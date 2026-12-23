@@ -77,7 +77,7 @@ policy {
 }
 EOF_CONF
 
-tmpfs=config2.conf:terminator=EOF_CONF
+tmpfs=config2.conf:terminator=EOF_CONF_2
 bus {
 	endpoint policy-commit-gate {
 		external { run "le test fixture reload/policy-commit-gate wait 203.0.113.0/24"; }
@@ -127,9 +127,9 @@ policy {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_2
 
-tmpfs=no-policy.conf:terminator=EOF_CONF
+tmpfs=no-policy.conf:terminator=EOF_CONF_3
 interface {
 	backend kernel;
 	ethernet eth1 {
@@ -140,7 +140,7 @@ interface {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_3
 
 # The host.
 cmd=foreground:seq=1:exec=ip netns add zepgh$PORT:exit=0

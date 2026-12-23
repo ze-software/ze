@@ -71,7 +71,7 @@ expect=bgp:conn=4:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101
 expect=bgp:conn=4:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
-stdin=roaming:terminator=EOF_PEER
+stdin=roaming:terminator=EOF_PEER_2
 option=asn:value=1
 option=tcp_connections:value=5
 option=linger:value=true
@@ -91,9 +91,9 @@ expect=bgp:conn=4:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 # 10.2.0.0/24
 expect=bgp:conn=5:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000140050400000064180A0200
 expect=bgp:conn=5:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
-EOF_PEER
+EOF_PEER_2
 
-stdin=kept:terminator=EOF_PEER
+stdin=kept:terminator=EOF_PEER_3
 option=asn:value=1
 option=tcp_connections:value=1
 option=linger:value=true
@@ -103,7 +103,7 @@ expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 # A NOTIFICATION of 21 bytes, which is what a restart sends.
 reject=bgp:conn=1:pattern=001503
-EOF_PEER
+EOF_PEER_3
 
 tmpfs=ze-bgp.conf:terminator=EOF_CONF
 system {
@@ -175,7 +175,7 @@ bgp {
 }
 EOF_CONF
 
-tmpfs=join.conf:terminator=EOF_CONF
+tmpfs=join.conf:terminator=EOF_CONF_2
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -249,9 +249,9 @@ bgp {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_2
 
-tmpfs=control.conf:terminator=EOF_CONF
+tmpfs=control.conf:terminator=EOF_CONF_3
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -325,9 +325,9 @@ bgp {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_3
 
-tmpfs=network.conf:terminator=EOF_CONF
+tmpfs=network.conf:terminator=EOF_CONF_4
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -401,9 +401,9 @@ bgp {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_4
 
-tmpfs=leave.conf:terminator=EOF_CONF
+tmpfs=leave.conf:terminator=EOF_CONF_5
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -471,9 +471,9 @@ bgp {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_5
 
-tmpfs=again.conf:terminator=EOF_CONF
+tmpfs=again.conf:terminator=EOF_CONF_6
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -547,7 +547,7 @@ bgp {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_6
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=le test peer --port $PORT:stdin=edge

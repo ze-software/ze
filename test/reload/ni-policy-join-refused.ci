@@ -108,7 +108,7 @@ policy {
 }
 EOF_CONF
 
-tmpfs=refused.conf:terminator=EOF_CONF
+tmpfs=refused.conf:terminator=EOF_CONF_2
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -176,9 +176,9 @@ policy {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_2
 
-tmpfs=join.conf:terminator=EOF_CONF
+tmpfs=join.conf:terminator=EOF_CONF_3
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -243,7 +243,7 @@ policy {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_3
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.

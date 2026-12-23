@@ -54,7 +54,7 @@ interface {
 }
 EOF_CONF
 
-tmpfs=kernel.conf:terminator=EOF_CONF
+tmpfs=kernel.conf:terminator=EOF_CONF_2
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -88,9 +88,9 @@ network {
 		interface [ eth0 ];
 	}
 }
-EOF_CONF
+EOF_CONF_2
 
-tmpfs=instance.conf:refused=config-plugin-verify:terminator=EOF_CONF
+tmpfs=instance.conf:refused=config-plugin-verify:terminator=EOF_CONF_3
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -124,7 +124,7 @@ network {
 		interface [ eth0 ];
 	}
 }
-EOF_CONF
+EOF_CONF_3
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 

@@ -47,11 +47,11 @@ policy {
 }
 EOF_CONF
 
-stdin=without:terminator=EOF_CONF
+stdin=without:terminator=EOF_CONF_2
 interface {
 	backend kernel;
 }
-EOF_CONF
+EOF_CONF_2
 
 cmd=foreground:seq=1:exec=ip netns add zesend$PORT:exit=0
 cmd=foreground:seq=2:exec=ip link set dev host0 netns zesend$PORT:exit=0

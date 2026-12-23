@@ -78,7 +78,7 @@ network {
 }
 EOF_CONF
 
-tmpfs=port-in-both.conf:refused=config-plugin-verify:terminator=EOF_CONF
+tmpfs=port-in-both.conf:refused=config-plugin-verify:terminator=EOF_CONF_2
 interface {
 	backend kernel;
 	ethernet eth0 {
@@ -128,7 +128,7 @@ network {
 		interface [ eth1 b ];
 	}
 }
-EOF_CONF
+EOF_CONF_2
 
 cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
 cmd=foreground:seq=2:exec=ip link set dev host0 netns zered$PORT:exit=0

@@ -92,7 +92,7 @@ network {
 }
 EOF_CONF
 
-tmpfs=renamed.conf:terminator=EOF_CONF
+tmpfs=renamed.conf:terminator=EOF_CONF_2
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -146,9 +146,9 @@ network {
 		interface [ c ];
 	}
 }
-EOF_CONF
+EOF_CONF_2
 
-tmpfs=without.conf:terminator=EOF_CONF
+tmpfs=without.conf:terminator=EOF_CONF_3
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -185,7 +185,7 @@ network {
 		table 1002;
 	}
 }
-EOF_CONF
+EOF_CONF_3
 
 cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
 cmd=foreground:seq=2:exec=ip link set dev host0 netns zered$PORT:exit=0

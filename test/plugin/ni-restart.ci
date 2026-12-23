@@ -168,7 +168,7 @@ cmd=background:seq=6:exec=ze start ze-bgp.conf:name=first:ready=Ze running.
 reject=stderr:pattern=panic
 cmd=foreground:seq=7:exec=le test fixture daemon/await-answer '"state":"active"' "show network instance red | json compact":exit=0
 cmd=foreground:seq=8:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
-cmd=foreground:seq=9:exec=le test fixture runner/run-to-file stdout before.index run cat /sys/class/net/red/ifindex:exit=0
+cmd=foreground:seq=9:exec=le test fixture runner/run-to-file stdout before.index run ip -o link show dev red:exit=0
 
 # From here to the second marker nothing of the instance changes. The first marker proves
 # that the watch was listening before the stop: without it the test is red.
@@ -199,7 +199,7 @@ reject=stderr:pattern=panic
 expect=stderr:contains=and Ze did not make that device
 cmd=foreground:seq=26:exec=le test fixture daemon/await-answer '"state":"active"' "show network instance red | json compact":exit=0
 cmd=foreground:seq=27:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
-cmd=foreground:seq=28:exec=le test fixture runner/run-to-file stdout after.index run cat /sys/class/net/red/ifindex:exit=0
+cmd=foreground:seq=28:exec=le test fixture runner/run-to-file stdout after.index run ip -o link show dev red:exit=0
 cmd=foreground:seq=29:exec=cmp before.index after.index:exit=0
 cmd=foreground:seq=30:exec=ip address show dev eth0:exit=0
 expect=stdout:contains=inet 192.0.2.1/24

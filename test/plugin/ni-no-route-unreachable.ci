@@ -91,7 +91,7 @@ interface {
 }
 EOF_CONF
 
-tmpfs=red.conf:terminator=EOF_CONF
+tmpfs=red.conf:terminator=EOF_CONF_2
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -148,7 +148,7 @@ network {
 		interface [ eth0 eth2 ];
 	}
 }
-EOF_CONF
+EOF_CONF_2
 
 cmd=foreground:seq=1:exec=ip netns add zesend$PORT:exit=0
 cmd=foreground:seq=2:exec=ip link set dev host0 netns zesend$PORT:exit=0

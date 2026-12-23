@@ -124,7 +124,7 @@ policy {
 }
 EOF_CONF
 
-tmpfs=join.conf:terminator=EOF_CONF
+tmpfs=join.conf:terminator=EOF_CONF_2
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -204,9 +204,9 @@ policy {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_2
 
-tmpfs=move.conf:terminator=EOF_CONF
+tmpfs=move.conf:terminator=EOF_CONF_3
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -290,9 +290,9 @@ policy {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_3
 
-tmpfs=table.conf:terminator=EOF_CONF
+tmpfs=table.conf:terminator=EOF_CONF_4
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -376,9 +376,9 @@ policy {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_4
 
-tmpfs=leave.conf:terminator=EOF_CONF
+tmpfs=leave.conf:terminator=EOF_CONF_5
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -452,7 +452,7 @@ policy {
 		}
 	}
 }
-EOF_CONF
+EOF_CONF_5
 
 cmd=foreground:seq=1:exec=ip netns add zesend$PORT:exit=0
 cmd=foreground:seq=2:exec=ip link set dev host0 netns zesend$PORT:exit=0
