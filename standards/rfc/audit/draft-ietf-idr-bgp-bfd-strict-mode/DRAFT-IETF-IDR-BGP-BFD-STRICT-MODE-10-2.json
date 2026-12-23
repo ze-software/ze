@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_pending_test.go::TestDraftBFDHoldDownDoesNotGateConnectionOrOPEN": "5eb453df0541999a",
     "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_pending_test.go::TestDraftBFDHoldDownDoesNotGateConnectionOrOPEN#2": "5eb453df0541999a",
-    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictEstablishesWhenPeerDoesNotAdvertise": "56ded9ff159b946a",
-    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictWithholdsKeepalive": "56ded9ff159b946a"
+    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictEstablishesWhenPeerDoesNotAdvertise": "d32b8f241edee5cc",
+    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictWithholdsKeepalive": "d32b8f241edee5cc"
   },
   "units": {
     "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_pending_test.go::TestDraftBFDHoldDownDoesNotGateConnectionOrOPEN": "f3fe5353eb37ee48",

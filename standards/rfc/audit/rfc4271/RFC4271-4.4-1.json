@@ -1,35 +1,14 @@
 {
   "code": {
-    "internal/component/bgp/fsm/fsm.go::FSM.handleOpenConfirm": "1e0ead7515467337",
-    "internal/component/bgp/fsm/fsm.go::FSM.handleOpenSent": "ac3634186c82d31e",
-    "internal/component/bgp/fsm/rfc4271_timer_test.go::newFakeTimers": "accb024032379f67",
-    "internal/component/bgp/fsm/timer.go::NewTimers": "9e2ff2580aaa509d",
-    "internal/component/bgp/fsm/timer.go::Timers.IsKeepaliveTimerRunning": "40fb41b1cbb65a18",
-    "internal/component/bgp/fsm/timer.go::Timers.OnKeepaliveTimerExpires": "32c6f1c78b173e8c",
-    "internal/component/bgp/fsm/timer.go::Timers.SetClock": "56b776616cb0ca2e",
-    "internal/component/bgp/fsm/timer.go::Timers.SetHoldTime": "afb11a93f857037e",
-    "internal/component/bgp/fsm/timer.go::Timers.SetKeepaliveTime": "78ba71b8fa68f9f4",
+    "internal/component/bgp/fsm/delay_open.go::FSM.handleDelayOpen": "c339e7c3951d5b57",
     "internal/component/bgp/fsm/timer.go::Timers.StartKeepaliveTimer": "565cc82df0927d15",
-    "internal/component/bgp/fsm/timer.go::Timers.StopAll": "fa54bb7623445c09",
-    "internal/component/bgp/fsm/timer.go::Timers.stopKeepaliveTimerLocked": "1795ad93cbaaf590",
     "internal/component/bgp/fsm/timer.go::jitter": "5fa94c9622af99d2",
-    "internal/component/bgp/reactor/peer_settings.go::NewPeerSettings": "d617db3a4e01fe27",
-    "internal/component/bgp/reactor/session.go::NewSession": "c4800c9dd02d5e2e",
-    "internal/component/bgp/reactor/session_bfd_strict.go::Session.advanceAfterOpen": "16df4308e609f230",
-    "internal/component/bgp/reactor/session_handlers.go::Session.handleKeepalive": "4bd9ae8fd775c489",
-    "internal/component/bgp/reactor/session_negotiate.go::Session.publishNegotiation": "e6a9a73a74b152b8",
-    "internal/component/bgp/reactor/session_write.go::Session.sendKeepalive": "9cf0d183ac3372a6",
-    "internal/component/bgp/reactor/session_write.go::Session.writeMessage": "40d67e5d57d829e4",
-    "internal/component/bgp/reactor/session_write.go::Session.writeMessageHeld": "6a5f9bac2ead0630",
-    "internal/component/bgp/reactor/session_write.go::Session.writeMessageWithin": "5bb18eb4acfbc592",
-    "internal/core/clock/clock.go::RealClock.AfterFunc": "c652748f610dbd3b",
-    "internal/test/sim/sim.go::FakeClock.Add": "a4ab5dd225bab7b2",
-    "internal/test/sim/sim.go::FakeClock.AfterFunc": "a368970ded19272a",
-    "internal/test/sim/sim.go::FakeClock.advanceTo": "be0d19956bd85821",
-    "internal/test/sim/sim.go::NewFakeClock": "e997efe2e64185a0",
-    "internal/test/sim/sim.go::fakeTimer.Stop": "8f67ed17bbad9914"
+    "internal/component/bgp/reactor/session_bfd_strict.go::Session.advanceAfterOpen": "58e0759b8a1c1744",
+    "internal/component/bgp/reactor/session_bfd_strict.go::Session.handleBFDEventLocked": "844058417075d679",
+    "internal/component/bgp/reactor/session_handlers.go::Session.confirmKeepaliveLocked": "fbceb87c2d03fa32",
+    "internal/component/bgp/reactor/session_write.go::Session.sendKeepalive": "9cf0d183ac3372a6"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 4271 Section 4.4 (\"KEEPALIVE messages MUST NOT be sent more frequently than one per second.\"). Cited producers changed since a530c29fcf: NewPeerSettings dropped MD5IP and seeds EnforceFirstAS=true; NewSession changed its lock documentation and fields; Session.publishNegotiation now takes writeMu before mu (lock order only), with the negotiated-hold clamp (1-2s raised to 3s) and the keepalive derivation (keepalive >= hold falls to hold/3) untouched; Session.writeMessageHeld gained control-write accounting and route-refresh helpers but gates no KEEPALIVE rate. Timers.StartKeepaliveTimer still arms max(time.Second, jitter(keepaliveInterval)) on the first arm and every re-arm. TestRFC4271KeepaliveNotFasterThanOnePerSecond (positive) and TestRFC4271KeepaliveIntervalNeverSubSecond (negative) are unchanged and prove the 1s floor at hold 3s/30s/90s and no periodic KEEPALIVE at hold 0.",
+  "note": "Independent re-judgment 2026-12-23 against RFC 4271 Section 4.4: \"KEEPALIVE messages MUST NOT be sent more frequently than one per second.\" The sentence binds every KEEPALIVE Ze sends. Both tagged tests run a bare fsm.Timers and count its callback, so they prove one sender of several. What they do prove: the periodic timer never fires sooner than one second after an arm, at hold 3s with the shortest jitter (positive, with a recorded mutant that removes the floor) and at hold 3s, 30s and 90s with random jitter, and hold 0 arms nothing (negative). What they cannot see: the KEEPALIVEs the session layer sends itself, in Session.advanceAfterOpen (two sites) and Session.handleBFDEventLocked, and the timer arm next to each. An extra sendKeepalive in Session.confirmKeepaliveLocked puts two KEEPALIVEs on the wire within milliseconds and leaves both tagged tests green, because they are in package fsm and build no Session. The negative tag also claims more than its body asserts: \"ze cannot be driven above one KEEPALIVE per second\", from three non-zero hold times and no Session. By reading, the code at HEAD complies: each session-layer KEEPALIVE is sent once per connection, 932fd85581 removed the timer restart from the move to Established and added no KEEPALIVE there, and StartKeepaliveTimer still arms max(1s, jitter) on every arm. One path is close to the limit and has no test: with the DelayOpen timer running, FSM.handleDelayOpen arms the KeepaliveTimer before advanceAfterOpen writes the KEEPALIVE, so the next one can follow in one second less the time of that write. The verdict was enforced; the tests did not change, the scope of the earlier judgment did. Fix: a tagged session-level test that counts KEEPALIVEs on the wire through OpenConfirm and Established at negotiated hold 3s, for the ordinary, DelayOpen and BFD-release paths, and a negative claim cut down to what its body asserts.",
   "requirement_sha": "4dee94933d7e1a35",
   "tests": {
     "internal/component/bgp/fsm/rfc4271_test.go::TestRFC4271KeepaliveIntervalNeverSubSecond": "732afd46f5d9b58f",
@@ -39,5 +18,5 @@
     "internal/component/bgp/fsm/rfc4271_test.go::TestRFC4271KeepaliveIntervalNeverSubSecond": "77ed83a5fd50d5a8",
     "internal/component/bgp/fsm/rfc4271_test.go::TestRFC4271KeepaliveNotFasterThanOnePerSecond": "22c84926a78de51b"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

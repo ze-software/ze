@@ -1,13 +1,13 @@
 {
   "code": {
     "internal/component/bgp/reactor/config.go::GlobalsFromTree": "d1bd066a031f4a03",
-    "internal/component/bgp/reactor/config.go::parsePeerSettings": "1d028ebfda80a81f",
+    "internal/component/bgp/reactor/config.go::parsePeerSettings": "f1318bb1a95e10d2",
     "internal/component/bgp/reactor/config.go::parseRouterID": "725c2d1de404f605",
     "internal/component/bgp/reactor/reload_globals.go::applyGlobalsJournaled": "40dbe0c4d2f50194",
     "internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot": "56763cd6d4504033",
     "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage": "e8471602eb1a0386"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 6286 Section 2.1 (\"The BGP Identifier is a 4-octet, unsigned, non-zero integer that should be unique within an AS. The value of the BGP Identifier for a BGP speaker is determined on startup and is the same for every local interface and every BGP peer.\"). parsePeerSettings changed since 9838ab616d only for unrelated peer leaves (enforce-first-as and the removal of md5 ip); the router-id -> parseRouterID path and the zero refusal are unchanged, and buildOpenMessage still sends settings.RouterID. All tagged tests are unchanged and prove zero-ID refusal, non-zero acceptance, one wire BGP Identifier across peers and interfaces, and preservation on an unchanged reload.",
+  "note": "Independent re-judgment 2026-12-23 against RFC 6286 Section 2.1: \"The BGP Identifier is a 4-octet, unsigned, non-zero integer that should be unique within an AS. The value of the BGP Identifier for a BGP speaker is determined on startup and is the same for every local interface and every BGP peer.\" No tagged test changed. Of the cited producers only parsePeerSettings moved, in the send-hold-time comment and refusal text; parseRouterID and its zero refusal, and the path from settings.RouterID to the OPEN, are the same. Non-zero: a peer-level and a global 0.0.0.0 are each refused with the RFC 6286 Section 2.1 error, and 0.0.0.1 is accepted and inherited, so the check refuses zero alone. Same value everywhere: 0.0.0.1, 128.0.0.0 and 255.255.255.255 are parsed from native configuration and read back from the OPEN on the wire for three peers with different IPv4 and IPv6 local addresses, twice each, which also pins the four unsigned octets. Fixed at startup: an unchanged reload keeps both Peer objects and the identifier in a fresh OPEN. Scope: this is the default path; per-peer and per-group overrides are an operator choice and are tested untagged. Uniqueness within an AS is a lowercase \"should\" and no tagged test claims it.",
   "requirement_sha": "922fb6533dd43d00",
   "tests": {
     "internal/component/bgp/reactor/config_test.go::TestParsePeerFromTreeInvalid": "795123477c63b3d5",
