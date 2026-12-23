@@ -417,7 +417,7 @@ rejected by `./le rfc check`.
 
 ```
 - [ ] [RFC5303-3-1] [MUST] <text> (§3) {not-applicable: Ze does not implement IS-IS mesh groups}
-- [ ] [RFC7606-5.1-1] [MUST] <text> (§5.1) {gap: Ze emits MP_REACH at its type-code position, after ORIGIN; docs/architecture/wire/mp-nlri-ordering.md}
+- [ ] [RFC7084-4.1-2] [MUST] <text> (§4.1) {gap: a packet from a point-to-point link for another address of that link's subnet is forwarded back onto it; docs/architecture/linux-limitations.md, LL-IPV6-POINT-TO-POINT-RETURN}
 - [ ] [RFC7606-4-1] [MUST] <text> (§4) {single-polarity: negative; no conforming input exists to assert positively}
 - [ ] [RFC4302-2.3-1] [MUST] <text> (§2.3) {lower-layer: Linux XFRM; internal/plugins/ospf/ipsec_install.go::buildIPsecSA installs the AH SA and the kernel builds every header, so no value Ze writes decides this field}
 - [ ] [RFC4302-2.5.1-1] [MUST] <text> (§2.5.1) {feature-declined: "a new option for sequence numbers SHOULD be offered, as an extension to the current, 32-bit sequence number field"; ze offers no ESN. internal/plugins/ospf/ipsec_install.go::buildIPsecSA builds one manually keyed state with no ESN in it}
@@ -447,7 +447,7 @@ remove `{gap}`, retag `positive` or `negative`. Keep setup and sanity checks out
 because every failure inside it reads as the gap standing. `./le rfc check` refuses a gap tag
 on a row that is not `{gap}`, in a function that does not call `Demonstrate` with that id, and
 in a `.ci` or `.et` file. A gap tag counts as no coverage and owes no discrimination record.
-Worked example: `TestRFC7606Section51MPAttributeEncodedFirst`. Contract:
+Worked example: `TestRFC7084PointToPointLinkReturnsNothing`. Contract:
 `docs/contributing/rfc-conformance-gates.md`, "Demonstrated gaps".
 
 **When to reach for `{lower-layer}`, and when not to.** Four questions decide it, in this
@@ -593,18 +593,20 @@ committed" above says when it is rebuilt.
 In the test that enforces a requirement:
 
 ```go
-// RFC requirement: RFC7606-7.1-1 negative — ORIGIN length 2 is treated as withdraw
+// RFC requirement: RFC7606-7.1-1 positive — ORIGIN length 2 is treated as withdraw
 func TestRFC7606MalformedOriginLength(t *testing.T) {
 
-// RFC requirement: RFC7606-7.1-1 positive — valid ORIGIN length 1 is accepted
+// RFC requirement: RFC7606-7.1-1 negative — valid ORIGIN length 1 is accepted
 func TestRFC7606OriginValueIGP(t *testing.T) {
 ```
 
 ```
-# RFC requirement: RFC7606-7.1-1 negative — malformed ORIGIN withdraws the route
+# RFC requirement: RFC7606-7.1-1 positive — malformed ORIGIN withdraws the route
 ```
 
 Rules:
+- `positive` is the case the clause describes, `negative` the case just outside it. A
+  clause about malformed input is proven positively by the malformed input.
 - One ID per tag line, with a mandatory polarity. Multiple tags = multiple lines.
 - **Every gated requirement needs BOTH a positive and a negative tag** unless it carries
   `{single-polarity: ...}` (why: `ai/rationale/ze-rfc.md`, "Why a requirement needs both

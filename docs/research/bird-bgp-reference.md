@@ -1233,9 +1233,10 @@ entry point called by `bgp_decode_attrs` (`proto/bgp/attrs.c:1564`).
 For each attribute it:
 
 1. Checks `BIT32_TEST(s->attrs_seen, code)` (the 256-bit duplicate
-   bitmap on the parse state). Duplicate of a well-known attribute is
-   a fatal parse error per RFC 7606 3(g); duplicate of an optional
-   attribute is `DISCARD`.
+   bitmap on the parse state). A duplicated MP_REACH_NLRI or
+   MP_UNREACH_NLRI is a fatal parse error (NOTIFICATION 3/1), per
+   RFC 7606 Section 3(g). A duplicate of any other attribute,
+   well-known or optional, is `DISCARD`.
 2. Validates the RFC 4271 Optional/Transitive/Partial/Extended flags
    against the attribute class's expected flags. Mismatch is
    `WITHDRAW` unless the class is flagged `BAF_DECODE_FLAGS`.

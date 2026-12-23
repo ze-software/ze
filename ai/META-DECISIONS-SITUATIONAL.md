@@ -385,7 +385,10 @@ or release-profile RFC list.
   may always be read as a further reference. Before a protocol
   design is approved, read FRR's and BIRD's source and quote the deciding
   function. Before an interop test expects a peer to accept, print or send
-  something, read that peer's source for it.
+  something, read that peer's source for it. The agent that reads that source
+  never writes Ze's code, tests or YANG: it reports the behaviour as facts with
+  their source, and an agent that has not read it writes from those facts
+  (`ai/META-DECISIONS.md`, clean-room engineering).
 - An RFC sentence quoted in a comment stays byte-exact, its full stop inside the
   quote included, and is never edited to satisfy a linter.
 - An RFC defines the required baseline behavior, not a ceiling on explicit

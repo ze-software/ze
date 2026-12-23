@@ -497,15 +497,21 @@ the requirement, so the coverage gate can prove the link exists and catch a late
 regression. When a test proves an RFC 2119 MUST-level obligation, tag it. In Go:
 
 ```go
-// RFC requirement: RFC7606-7.1-1 positive -- valid ORIGIN length 1 is accepted
-// RFC requirement: RFC7606-7.1-1 negative -- ORIGIN length 2 is treated as withdraw
+// RFC requirement: RFC7606-7.1-1 positive -- ORIGIN length 2 is treated as withdraw
+// RFC requirement: RFC7606-7.1-1 negative -- valid ORIGIN length 1 is accepted
 ```
+
+`positive` is the case the clause describes, and `negative` is the case just
+outside it, where the correct answer is the opposite one. This clause describes a
+malformed ORIGIN, so refusing it is the positive case. Many older tags name the
+valid input `positive` for such a clause. Swap the two words when you next change
+such a test, with the test judge's approval and fresh records.
 
 A `.ci` functional test uses a line-start `#` comment with the same fields (never
 inside a `terminator=` block):
 
 ```
-# RFC requirement: RFC7606-7.1-1 negative -- malformed ORIGIN withdraws the route
+# RFC requirement: RFC7606-7.1-1 positive -- malformed ORIGIN withdraws the route
 ```
 
 - **Allocate the id with `/ze-rfc <rfc>`.** Every Compliance Checklist line in
@@ -545,8 +551,8 @@ inside a `terminator=` block):
   pass:
 
   ```go
-  // RFC requirement: RFC7606-5.1-1 gap -- the MP_REACH_NLRI attribute is encoded first.
-  rfcgap.Demonstrate(t, "RFC7606-5.1-1", func(tb testing.TB) { /* assert against tb */ })
+  // RFC requirement: RFC7084-4.1-2 gap -- a packet for the subnet of a point-to-point link is not sent back onto that link.
+  rfcgap.Demonstrate(t, "RFC7084-4.1-2", func(tb testing.TB) { /* assert against tb */ })
   ```
 
   The row keeps its `{gap}`. The tag must sit in the same Go function as the
@@ -555,15 +561,19 @@ inside a `terminator=` block):
   `positive` or `negative`. The gate's three refusals are in
   `docs/contributing/rfc-conformance-gates.md`, "Demonstrated gaps".
 
-  Worked example: `TestRFC7606Section51MPAttributeEncodedFirst`
-  (`internal/component/bgp/message/rfc7606_mp_first_test.go`). It builds an
-  IPv6 announcement through `BuildUnicast` and walks the attribute block
-  outside the body, so a malformed block or a missing MP_REACH_NLRI fails the
-  test instead of reading as the gap standing. Only the ordering assertion runs
-  inside `Demonstrate`. Today it logs
-  `gap RFC7606-5.1-1 stands: first path attribute is type 1, ...`. With
-  `OrderAttributes` changed to put MP_REACH_NLRI first, it fails with
-  `gap RFC7606-5.1-1 closed: the behavior now conforms. Remove {gap} from standards/rfc/short/rfc7606.md ...`.
+  Worked example: `TestRFC7084PointToPointLinkReturnsNothing`
+  (`internal/component/iface/rfc7084_wan_kernel_integration_linux_test.go`). It
+  sends packets from a point-to-point link to a router. Two of them run outside
+  the body: the router must forward one, and must report the other as
+  undeliverable. A broken test network therefore fails the test instead of
+  reading as the gap standing. Only the assertions on the third packet, whose
+  destination is in the subnet of the link it came from, run inside
+  `Demonstrate`. While the kernel forwards that packet back, the test logs
+  `gap RFC7084-4.1-2 stands: the packet for ... was forwarded back onto the point-to-point link`.
+  When Ze refuses the packet as RFC 4443 Section 3.1 asks, the test fails with
+  `gap RFC7084-4.1-2 closed: the behavior now conforms. Remove {gap} from standards/rfc/short/rfc7084.md ...`.
+  <!-- source: internal/component/iface/rfc7084_wan_kernel_integration_linux_test.go -- TestRFC7084PointToPointLinkReturnsNothing -->
+  <!-- source: internal/test/rfcgap/rfcgap.go -- Demonstrate -->
 - **Place the tag inline at the table case** when one function covers many
   requirements. One id per line, polarity mandatory. The tag is the only authored
   half of the binding, so it dies with the test.

@@ -73,8 +73,15 @@ The announce builder inserted a NEXT_HOP unconditionally while the mandatory
 attribute writer had already copied the stored attribute block, NEXT_HOP
 included. The route server re-encodes every stored route through this path on
 peer-up replay, so every replayed IPv4 route carried NEXT_HOP twice, and MP
-families carried a second MP_REACH. RFC 7606 Section 3(g) makes a duplicated
-attribute treat-as-withdraw, so FRR discarded the lot.
+families carried a second MP_REACH.
+
+RFC 7606 Section 3(g) has two rules for a duplicate. For MP_REACH_NLRI and
+MP_UNREACH_NLRI the receiver MUST send a NOTIFICATION with the subcode Malformed
+Attribute List. For any other attribute it discards every occurrence but the
+first and continues to process the UPDATE. FRR 10.5.3 (`bgp_attr_parse`) differs
+on the second rule: it keeps the first occurrence on an EBGP session only, and
+resets any other session with 3/1. It resets every session type for a
+duplicated MP attribute.
 
 The attribute plan a contribution adds now REPLACES a NEXT_HOP the base already
 carries, rather than appending a second one. The defect lives on the origination
