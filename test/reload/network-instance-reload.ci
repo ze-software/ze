@@ -1,16 +1,16 @@
-# Test: a reload that names a network instance is refused, and the router keeps
+# Test: a reload with a wrong network instance is refused, and the router keeps
 #       the configuration it runs
 #
-# QUESTION: does a running daemon refuse a named network instance on reload and
-# keep its old configuration and its running network-instance plugin?
+# QUESTION: does a running daemon refuse two network instances in one table on
+# reload and keep its old configuration and its running network-instance plugin?
 # WHY NOT A UNIT TEST: a unit test loads a config once. Only a live daemon has a
 # running configuration and a running plugin to keep, and starts and stops the
 # plugin as reloads add and remove the `network` block.
 #
-# VALIDATES: spec-vrf-1-config-delivery AC-2 at the reload, and AC-4: `show
+# VALIDATES: spec-vrf-1-config-delivery AC-1 at the reload, and AC-4: `show
 #            network instance` answers the same row without the plugin, with the
 #            plugin running, after a refused reload, and once the block is gone.
-# PREVENTS:  a reload that accepts an instance ze does not create, a refused
+# PREVENTS:  a reload that accepts two instances in one table, a refused
 #            reload that stops the plugin or changes the running config, and a
 #            command that stops answering when the block appears or goes.
 
@@ -84,6 +84,9 @@ environment {
 	}
 }
 network {
+	instance blue {
+		table 1001;
+	}
 	instance red {
 		table 1001;
 	}
@@ -112,9 +115,9 @@ EOF_NOBLOCK
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
 expect=stderr:contains=reload error:
-expect=stderr:contains=network instance red: named network instances are not supported in this version of Ze
-expect=stderr:contains=this version of Ze supports only the default network instance
-expect=stderr:contains=fix: delete network instance red
+expect=stderr:contains=network instance red: table 1001 already belongs to network instance blue
+expect=stderr:contains=two instances in one table would share their routes
+expect=stderr:contains=fix: set network instance red table <unused ID from 1000 to 1999>
 reject=stderr:pattern=panic
 
 # No block: the plugin does not run, and the command answers.

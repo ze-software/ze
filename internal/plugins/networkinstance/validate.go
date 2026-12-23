@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -21,13 +22,25 @@ const interfaceSection = "interface"
 // block. register.go registers its explanation.
 const codeConfigNetworkInstance = "config-network-instance"
 
+// codeConfigOtherSystem is the code of a correct instance on a system that is
+// not Linux. The verdict is about this host and not about the config, so it has
+// a host-verdict code: a sweep of configs on a Mac does not call the file wrong.
+const codeConfigOtherSystem = diagnostic.CodeConfigHostBackend
+
 // validateNetworkInstanceTree judges the network instances of one config. It
 // runs on every config load, so a config that declares no instance passes.
 //
-// It refuses a wrong instance for what is wrong with it. It then refuses a
-// correct one too, because this version of Ze cannot run it. Both refusals
-// carry codeConfigNetworkInstance. When the interface schema cannot be read, the
-// error carries no code, so it is reported as a validator that is unavailable.
+// It refuses a wrong instance for what is wrong with it, and a feature of the
+// default instance that uses an interface of a named one. Those refusals carry
+// codeConfigNetworkInstance. It refuses a correct instance only on a system that
+// is not Linux, with codeConfigOtherSystem. When the interface schema cannot be
+// read, the error carries no code, so it is reported as a validator that is
+// unavailable.
+//
+// Two checks are not here. The kernel gate (the iface-vrf capability of
+// internal/plugins/iface/netlink, asked by internal/component/kernelcap)
+// refuses an instance on a kernel without VRF devices, and the data-plane check
+// refuses one on VPP (dataplane.go).
 func validateNetworkInstanceTree(tree *config.Tree) error {
 	if tree.GetContainer(ni.ConfigRoot) == nil {
 		return nil
@@ -50,7 +63,20 @@ func validateNetworkInstanceTree(tree *config.Tree) error {
 	if err := ni.ValidateInterfaceCollisions(instances, root, kinds); err != nil {
 		return refusedInstance(err)
 	}
-	return refusedInstance(unsupportedInstanceRefusal(named[0].Name))
+	listeners, err := listenAddressUse(tree)
+	if err != nil {
+		return opererr.Wrap(err, "the listen addresses could not be compared with the network instances",
+			"the compiled config schema is unavailable, so a service could listen where nobody reaches it",
+			"ze doctor")
+	}
+	// A feature of the default instance cannot use an interface of a named one.
+	if err := ni.ValidateInterfaceUses(instances, root, kinds, listeners); err != nil {
+		return refusedInstance(err)
+	}
+	if err := systemRefusal(config.SchemaOS(), named[0].Name); err != nil {
+		return &config.CodedError{Code: codeConfigOtherSystem, Err: err}
+	}
+	return nil
 }
 
 // refusedInstance puts codeConfigNetworkInstance on a refusal. Its text stays
@@ -59,15 +85,53 @@ func refusedInstance(refusal error) error {
 	return &config.CodedError{Code: codeConfigNetworkInstance, Err: refusal}
 }
 
-// unsupportedInstanceRefusal refuses a correct named instance. ValidateName
-// accepted name, so it needs no quotes in the fix.
-func unsupportedInstanceRefusal(name string) error {
-	var problem, fix textbuf.Buffer
-	problem.Str("network instance ").Str(name).
-		Str(": named network instances are not supported in this version of Ze")
-	fix.Str("delete ").Str(ni.ConfigRoot).Byte(' ').Str(ni.InstanceListKey).Byte(' ').Str(name)
-	return opererr.New(problem.String(),
-		"this version of Ze supports only the default network instance", fix.String())
+// systemRefusal refuses the named instance name on a system other than Linux,
+// and answers nil on Linux. system is a runtime.GOOS value. The config check and
+// `show network instance` both answer it. ValidateName accepted name, so it
+// needs no quotes in the fix.
+func systemRefusal(system, name string) error {
+	if system == "linux" {
+		return nil
+	}
+	var problem, why, fix textbuf.Buffer
+	problem.Str("network instance ").Str(name).Str(": network instances need Linux")
+	why.Str("this host runs on ").Str(system).
+		Str(", and Ze makes an instance with a Linux VRF device, so only a Linux router can run this config")
+	fix.Str("run ze config validate on the Linux router this config is for, or delete ").
+		Str(ni.ConfigRoot).Byte(' ').Str(ni.InstanceListKey).Byte(' ').Str(name)
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
+// listenAddressUse answers the use of the listen addresses of tree. They are no
+// registered use, because the schema says which lists are listeners: a service
+// needs no code of its own to have its addresses judged. A service that is
+// disabled listens nowhere and has none.
+func listenAddressUse(tree *config.Tree) (ni.InterfaceUse, error) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		return ni.InterfaceUse{}, err
+	}
+	endpoints := config.CollectListeners(tree, schema)
+	return ni.InterfaceUse{
+		Feature: "a listen address",
+		Kind:    ni.InterfaceUseLocalAddress,
+		Values: func(map[string]any) []ni.InterfaceUseValue {
+			values := make([]ni.InterfaceUseValue, 0, len(endpoints))
+			for i := range endpoints {
+				endpoint := &endpoints[i]
+				address := endpoint.IP.String()
+				if endpoint.Zone != "" {
+					address += "%" + endpoint.Zone
+				}
+				path := endpoint.Path
+				if path == "" { // a contributed endpoint, such as a container port, has the name of its service alone
+					path = endpoint.Service
+				}
+				values = append(values, ni.InterfaceUseValue{Value: address, Path: path})
+			}
+			return values
+		},
+	}, nil
 }
 
 // interfaceKinds answers the lists under `interface` in the compiled schema,

@@ -10,6 +10,10 @@ module ze-network-instance-cmd {
          network-instance plugin owns them, so removing the plugin removes the
          command and its handler together.";
 
+    revision 2026-12-22 {
+        description "Add the interfaces of each instance to show network instance.";
+    }
+
     revision 2026-12-21 {
         description "Initial revision adding show network instance.";
     }
@@ -24,11 +28,12 @@ module ze-network-instance-cmd {
                 config false;
                 ze:command "ze-networkinstance:show-instance";
                 description
-                    "Each row gives the name of an instance, its kernel routing table and
-                     its state. The default instance is always present, in the kernel main
-                     table. Narrow the answer with '| limit name <name>' or
-                     '| limit table <id>'.";
-                ze:help "Show the network instances and their kernel tables.";
+                    "Each row gives the name of an instance, its kernel routing table, its
+                     state and its interfaces. The default instance is always present, in
+                     the kernel main table, and it lists every configured interface that no
+                     other instance has. The loopback is not listed. Narrow the answer with
+                     '| limit name <name>' or '| limit table <id>'.";
+                ze:help "Show the network instances with their kernel tables and interfaces.";
             }
         }
     }

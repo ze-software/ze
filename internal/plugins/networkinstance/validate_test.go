@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/test/yangtest"
@@ -23,33 +24,78 @@ var configDoors = map[string]func(string, string, []string) (*config.LoadConfigR
 	"ReadConfig":         config.ReadConfig,
 }
 
-// VALIDATES: AC-2, R-1 and R-2: a correct named instance is refused as
-// unsupported on every door, start included, and a wrong one is refused for
-// what is wrong with it first.
-// PREVENTS: a start that drops the block and runs, and a refusal that hides a
-// mistake the operator meets again in a later version.
-func TestNetworkInstancePhasedRefusal(t *testing.T) {
-	const unsupported = ": named network instances are not supported in this version of Ze"
+// VALIDATES: AC-10: a correct named instance is accepted on Linux on every door,
+// start included, with its name, table and interfaces kept in the tree. Another
+// system refuses the same config, for the system, under a code that says the
+// verdict is about this host.
+// PREVENTS: a door that still refuses every named instance, a start that drops
+// the block and runs, and a sweep on a Mac that calls a correct file wrong.
+//
+// MUTATION: in validateNetworkInstanceTree return refusedInstance(err) for the
+// system refusal, and the code differs. Remove that refusal, and the darwin rows
+// are accepted. Return an error at the end, and the linux rows are refused.
+func TestNetworkInstanceAcceptedOnLinuxOnly(t *testing.T) {
+	// zeSetup of cmd/ze registers the built-in codes; no init() does it for a test.
+	diagnostic.RegisterBuiltinCodes()
 	for _, tc := range []struct {
-		name, text, problem, fix string
+		name, text string
+		want       []ni.Instance
 	}{
+		{"lowest table", "network { instance red { table 1000; } }", []ni.Instance{{Name: "red", TableID: 1000}}},
+		{"highest table", "network { instance red { table 1999; } }", []ni.Instance{{Name: "red", TableID: 1999}}},
 		{
-			"lowest table", "network { instance red { table 1000; } }",
-			"network instance red" + unsupported, "delete network instance red",
-		},
-		{
-			"highest table", "network { instance red { table 1999; } }",
-			"network instance red" + unsupported, "delete network instance red",
-		},
-		{
-			"first name of two", "network { instance red { table 1001; } instance blue { table 1002; } }",
-			"network instance blue" + unsupported, "delete network instance blue",
+			"two instances", "network { instance red { table 1001; } instance blue { table 1002; } }",
+			[]ni.Instance{{Name: "blue", TableID: 1002}, {Name: "red", TableID: 1001}},
 		},
 		{
 			"configured interface",
-			"interface { ethernet eth0 { } } network { instance red { table 1001; interface [ eth0 ]; } }",
-			"network instance red" + unsupported, "delete network instance red",
+			"interface { backend kernel; ethernet eth0 { } } network { instance red { table 1001; interface [ eth0 ]; } }",
+			[]ni.Instance{{Name: "red", TableID: 1001, Interfaces: []string{"eth0"}}},
 		},
+	} {
+		for door, load := range configDoors {
+			t.Run("linux/"+tc.name+"/"+door, func(t *testing.T) {
+				registerKernelBackend(t)
+				t.Cleanup(config.SetSchemaOSForTest("linux"))
+				result, err := load(tc.text, "test.conf", nil)
+				require.NoError(t, err)
+				instances, err := ni.ParseMap(result.Tree.ToPluginMap())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, instances.Named())
+			})
+			t.Run("darwin/"+tc.name+"/"+door, func(t *testing.T) {
+				registerKernelBackend(t)
+				t.Cleanup(config.SetSchemaOSForTest("darwin"))
+				_, err := load(tc.text, "test.conf", nil)
+				require.ErrorIs(t, err, config.ErrCustomValidation)
+				coded, ok := errors.AsType[*config.CodedError](err)
+				require.True(t, ok, "want a refusal with a code, got %v", err)
+				assert.Equal(t, "config-host-backend", coded.Code)
+				require.NotNil(t, diagnostic.Lookup(coded.Code))
+				assert.True(t, diagnostic.Lookup(coded.Code).HostVerdict)
+				refusal, ok := errors.AsType[*opererr.Error](err)
+				require.True(t, ok, "want an operator refusal, got %v", err)
+				first := tc.want[0].Name
+				assert.Equal(t, "network instance "+first+": network instances need Linux", refusal.Problem())
+				assert.Contains(t, refusal.Why(), "this host runs on darwin")
+				assert.Equal(t, "run ze config validate on the Linux router this config is for, or delete network instance "+first, refusal.Fix())
+			})
+		}
+	}
+}
+
+// VALIDATES: AC-2, R-1 and R-2: on every door a wrong instance is refused for
+// what is wrong with it, on Linux and on another system, and also when a correct
+// instance stands beside it.
+// PREVENTS: a system refusal that hides a mistake, which the operator then meets
+// on the router.
+//
+// MUTATION: in validateNetworkInstanceTree ask systemRefusal before
+// ni.ParseMap, and the darwin rows get the system refusal.
+func TestNetworkInstanceMistakeRefusedFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, problem, fix string
+	}{
 		{
 			"interface in two instances",
 			"interface { ethernet eth0 { } } network { instance blue { table 1001; interface [ eth0 ]; } instance red { table 1002; interface [ eth0 ]; } }",
@@ -63,14 +109,17 @@ func TestNetworkInstancePhasedRefusal(t *testing.T) {
 		},
 	} {
 		for door, load := range configDoors {
-			t.Run(tc.name+"/"+door, func(t *testing.T) {
-				_, err := load(tc.text, "test.conf", nil)
-				require.ErrorIs(t, err, config.ErrCustomValidation)
-				refusal, ok := errors.AsType[*opererr.Error](err)
-				require.True(t, ok, "want an operator refusal, got %v", err)
-				assert.Equal(t, tc.problem, refusal.Problem())
-				assert.Equal(t, tc.fix, refusal.Fix())
-			})
+			for _, system := range []string{"linux", "darwin"} {
+				t.Run(system+"/"+tc.name+"/"+door, func(t *testing.T) {
+					t.Cleanup(config.SetSchemaOSForTest(system))
+					_, err := load(tc.text, "test.conf", nil)
+					require.ErrorIs(t, err, config.ErrCustomValidation)
+					refusal, ok := errors.AsType[*opererr.Error](err)
+					require.True(t, ok, "want an operator refusal, got %v", err)
+					assert.Equal(t, tc.problem, refusal.Problem())
+					assert.Equal(t, tc.fix, refusal.Fix())
+				})
+			}
 		}
 	}
 }

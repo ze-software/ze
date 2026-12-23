@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -42,14 +43,16 @@ func networkInstanceReference(root map[string]any, _ []string) yang.ReferenceAns
 }
 
 // checkInstanceName accepts a name names holds and refuses any other, listing
-// what names holds.
+// what names holds and saying how to configure one.
 func checkInstanceName(value string, names []string) error {
 	if slices.Contains(names, value) {
 		return nil
 	}
-	var problem, why textbuf.Buffer
+	var problem, why, fix textbuf.Buffer
 	problem.Str("no network instance is named ").Quoted(value)
 	why.Str("the network instances of this config are ")
 	writeHeld(&why, names)
-	return opererr.New(problem.String(), why.String(), "write "+names[0]+" or another listed name")
+	fix.Str("configure it with network { instance ").Str(configtext.QuoteCommandWord(value)).
+		Str(" { table <1000-1999>; } }, or write ").Str(ni.DefaultName).Str(" or another listed name")
+	return opererr.New(problem.String(), why.String(), fix.String())
 }

@@ -9,8 +9,51 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
+
+// correctInstanceConfig declares a correct network instance with a member. It
+// names the backend, because only Linux has a default one.
+const correctInstanceConfig = `interface { backend kernel; dummy d0 { } } network { instance red { table 1001; interface [ d0 ]; } }`
+
+// TestValidationOfACorrectNetworkInstance validates one correct instance as a
+// Linux host and as another host judge it.
+//
+// VALIDATES: AC-10 at `ze config validate`: Linux reports no error. Another
+// system reports one error, under a code the registry marks a host verdict, and
+// its fix sends the operator to the router the config is for.
+// PREVENTS: an instance still refused on the router, and a Mac that calls the
+// config of a Linux router wrong.
+// MUTATION: return an error at the end of validateNetworkInstanceTree, and Linux
+// reports it. Wrap the system refusal in refusedInstance, and the code differs.
+func TestValidationOfACorrectNetworkInstance(t *testing.T) {
+	// The kernel of this machine is not the subject.
+	t.Cleanup(kernelcap.SnapshotForTest())
+	kernelcap.ResetForTest()
+
+	t.Run("linux", func(t *testing.T) {
+		t.Cleanup(config.SetSchemaOSForTest("linux"))
+		result := runValidation(correctInstanceConfig, "test.conf")
+		assert.Empty(t, diagsBySeverity(result.Diagnostics, diagnostic.SeverityError))
+		assert.True(t, result.Valid)
+	})
+	t.Run("darwin", func(t *testing.T) {
+		t.Cleanup(config.SetSchemaOSForTest("darwin"))
+		result := runValidation(correctInstanceConfig, "test.conf")
+		require.False(t, result.Valid)
+		refusals := diagsBySeverity(result.Diagnostics, diagnostic.SeverityError)
+		require.Len(t, refusals, 1)
+		assert.Equal(t, diagnostic.CodeConfigHostBackend, refusals[0].Code)
+		assert.Equal(t, "network instance red: network instances need Linux", refusals[0].Message)
+		assert.Contains(t, refusals[0].Help, "this host runs on darwin")
+		assert.Equal(t, "run ze config validate on the Linux router this config is for, or delete network instance red", refusals[0].Fix)
+		meta := diagnostic.Lookup(refusals[0].Code)
+		require.NotNil(t, meta)
+		assert.True(t, meta.HostVerdict)
+	})
+}
 
 // TestValidationNamesTheRefusedNetworkInstance asks what a program that reads
 // the findings of `show config validation <file> | json` learns about a network
@@ -29,13 +72,6 @@ func TestValidationNamesTheRefusedNetworkInstance(t *testing.T) {
 	for _, tc := range []struct {
 		name, config, problem, why, fix string
 	}{
-		{
-			name:    "a correct instance",
-			config:  `network { instance red { table 1001; } }`,
-			problem: "network instance red: named network instances are not supported in this version of Ze",
-			why:     "this version of Ze supports only the default network instance",
-			fix:     "delete network instance red",
-		},
 		{
 			name:    "a reserved name",
 			config:  `network { instance all { table 1001; } }`,

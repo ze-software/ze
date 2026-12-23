@@ -6,10 +6,12 @@ package networkinstance
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
@@ -29,13 +31,17 @@ const (
 	limitKeyName  = "name"
 	limitKeyTable = "table"
 
-	colName    = "name"
-	colTableID = "table-id"
-	colState   = "state"
+	colName       = "name"
+	colTableID    = "table-id"
+	colState      = "state"
+	colInterfaces = "interfaces"
 
-	// stateActive is the one state an instance has: Ze runs every instance it
-	// accepts.
+	// stateActive is the state of the default instance, and of a named one whose
+	// device the kernel has with the configured table.
 	stateActive = "active"
+	// stateFailed is the state of a named instance whose device is missing or has
+	// another table.
+	stateFailed = "failed"
 
 	fixShowLimit = cmdShowNetworkInstance + " | limit name " + ni.DefaultName
 
@@ -43,11 +49,44 @@ const (
 	heldListed = 16
 )
 
-// showNetworkInstanceRow is one row of `show network instance`.
+// showNetworkInstanceRow is one row of `show network instance`. Interfaces is
+// never nil, so an instance with none answers an empty list.
 type showNetworkInstanceRow struct {
-	Name    string `json:"name"`
-	TableID uint32 `json:"table-id"`
-	State   string `json:"state"`
+	Name       string   `json:"name"`
+	TableID    uint32   `json:"table-id"`
+	State      string   `json:"state"`
+	Interfaces []string `json:"interfaces"`
+}
+
+// instanceView is what `show network instance` reads of one config. The zero
+// value is the default instance alone, with no interface. Nothing changes a
+// view once newInstanceView made it.
+type instanceView struct {
+	// instances holds the named instances, and nil holds none.
+	instances *ni.Registry
+	// unassigned lists the configured interfaces in no named instance, sorted.
+	unassigned []string
+	// devices maps each configured interface to its kernel device.
+	devices map[string]ni.InterfaceDevice
+	// kernel reads the links of the kernel. It MUST be set when instances holds a
+	// named instance, and nothing calls it otherwise.
+	kernel kernelReader
+}
+
+// newInstanceView reads the interfaces of root, the config that declares
+// instances, in Tree.ToPluginMap form.
+func newInstanceView(instances *ni.Registry, root map[string]any) (instanceView, error) {
+	kinds, err := interfaceKinds()
+	if err != nil {
+		return instanceView{}, opererr.Wrap(err, "the interfaces of the network instances could not be read",
+			"the compiled interface schema is unavailable", "ze doctor")
+	}
+	return instanceView{
+		instances:  instances,
+		unassigned: ni.UnassignedInterfaces(instances, root, kinds),
+		devices:    ni.InterfaceDevices(root, kinds),
+		kernel:     readKernelLinks,
+	}, nil
 }
 
 // commandDecls declares the commands this plugin serves. registry.Registration
@@ -56,7 +95,7 @@ func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{{
 		Name:            cmdShowNetworkInstance,
 		Shape:           rpc.AnswerTypeTable,
-		Columns:         []string{colName, colTableID, colState},
+		Columns:         []string{colName, colTableID, colState, colInterfaces},
 		DefaultSelector: limitKeyName,
 		Examples: []sdk.CommandExampleDecl{
 			{Command: cmdShowNetworkInstance, Summary: "Show every network instance"},
@@ -83,8 +122,8 @@ func pipeDecls() []sdk.PipeDecl {
 
 // forwardShowNetworkInstance answers `show network instance`. The running
 // plugin answers it. A config with no `network` block runs no such plugin, and
-// that router still has the default instance, so the same handler then answers
-// here with no named instance.
+// that router still has the default instance, so showWithoutPlugin then answers
+// here from the running config.
 func forwardShowNetworkInstance(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
@@ -102,7 +141,7 @@ func forwardShowNetworkInstance(ctx *pluginserver.CommandContext, _ command.Vali
 	for _, operation := range operations {
 		pipe = append(pipe, sdk.PipeOperation(operation))
 	}
-	rows, err := handleShowNetworkInstance(nil, pipe)
+	rows, err := showWithoutPlugin(ctx, pipe)
 	if err != nil {
 		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
 			return plugin.OperatorErrorResponse(refusal), nil
@@ -112,37 +151,72 @@ func forwardShowNetworkInstance(ctx *pluginserver.CommandContext, _ command.Vali
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Slice[showNetworkInstanceRow](rows)}, nil
 }
 
+// showWithoutPlugin answers the rows of a process that runs no network-instance
+// plugin. A daemon reads its running config. When that config names an instance
+// the plugin has stopped, so the command is refused: a row of default alone would
+// say that the router has no other instance.
+//
+// With no reactor the process is `ze start --web-only`, because a daemon always
+// has one. No router runs there, so no interface is in the default instance.
+func showWithoutPlugin(ctx *pluginserver.CommandContext, pipe []sdk.PipeOperation) ([]showNetworkInstanceRow, error) {
+	const unavailable = cmdShowNetworkInstance + ": the interfaces of the router could not be read"
+	lifecycle := ctx.Reactor()
+	if lifecycle == nil {
+		return instanceView{}.rows(pipe)
+	}
+	tree := lifecycle.GetConfigTree()
+	if tree == nil {
+		return nil, opererr.New(unavailable, "the daemon holds no running config", "ze show doctor")
+	}
+	running := config.ActiveConfigMap(tree)
+	if use := namedInstanceInUse(running); use.InUse {
+		return nil, opererr.New("plugin "+pluginName+" is not running, so the instances cannot be shown",
+			"the running config has "+use.ConfigPath+", and only the plugin can answer for a named instance", "ze show doctor")
+	}
+	view, err := newInstanceView(nil, running)
+	if err != nil {
+		return nil, err
+	}
+	return view.rows(pipe)
+}
+
 // handleCommand answers a command the engine sent to the running plugin.
-func handleCommand(registry *ni.Registry, cmdName string, pipe []sdk.PipeOperation) (string, any, error) {
+func (v instanceView) handleCommand(cmdName string, pipe []sdk.PipeOperation) (string, any, error) {
 	if cmdName != cmdShowNetworkInstance {
 		var problem textbuf.Buffer
 		problem.Str("network-instance: unknown command ").Quoted(cmdName)
 		return rpc.StatusError, nil, opererr.New(problem.String(),
 			"network-instance does not implement that command", cmdShowNetworkInstance)
 	}
-	rows, err := handleShowNetworkInstance(registry, pipe)
+	rows, err := v.rows(pipe)
 	if err != nil {
 		return rpc.StatusError, nil, err
 	}
 	return rpc.StatusDone, rows, nil
 }
 
-// handleShowNetworkInstance answers the rows of `show network instance`, for
-// the running plugin and for a router that does not run it. A nil registry
-// holds the default instance alone.
+// rows answers `show network instance`, for the running plugin and for a router
+// that does not run it. The default instance lists the configured interfaces no
+// named instance has. The row of a named instance is what the kernel holds, so a
+// member that did not join is in no row. A kernel that does not answer is an
+// error, and the kernel is asked only for a named instance the filter admits.
 //
 // A name or a table no instance has is refused. A name and a table that belong
 // to two different instances answer an empty list.
-func handleShowNetworkInstance(registry *ni.Registry, pipe []sdk.PipeOperation) ([]showNetworkInstanceRow, error) {
+func (v instanceView) rows(pipe []sdk.PipeOperation) ([]showNetworkInstanceRow, error) {
 	filter, err := parseShowFilter(pipe)
 	if err != nil {
 		return nil, err
 	}
-	instances := registry.Instances()
+	instances := v.instances.Instances()
 	if err := refuseUnknownInstance(instances, filter); err != nil {
 		return nil, err
 	}
 	if err := refuseUnknownTable(instances, filter); err != nil {
+		return nil, err
+	}
+	held, err := v.kernelInstances(filter)
+	if err != nil {
 		return nil, err
 	}
 	rows := make([]showNetworkInstanceRow, 0, len(instances))
@@ -150,13 +224,37 @@ func handleShowNetworkInstance(registry *ni.Registry, pipe []sdk.PipeOperation) 
 		if !filter.admits(&instances[i]) {
 			continue
 		}
+		interfaces, state := v.unassigned, stateActive
+		if instances[i].Name != ni.DefaultName {
+			members, present := held.interfaces(&instances[i])
+			if !present {
+				state = stateFailed
+			}
+			interfaces = members
+		}
 		rows = append(rows, showNetworkInstanceRow{
-			Name:    instances[i].Name,
-			TableID: instances[i].TableID,
-			State:   stateActive,
+			Name:       instances[i].Name,
+			TableID:    instances[i].TableID,
+			State:      state,
+			Interfaces: append([]string{}, interfaces...),
 		})
 	}
 	return rows, nil
+}
+
+// kernelInstances reads the kernel when filter admits a named instance, and
+// answers the zero value when it admits none.
+func (v instanceView) kernelInstances(filter showFilter) (kernelInstances, error) {
+	named := v.instances.Named()
+	first := slices.IndexFunc(named, func(instance ni.Instance) bool { return filter.admits(&instance) })
+	if first < 0 {
+		return kernelInstances{}, nil
+	}
+	links, err := v.kernel(named[first].Name)
+	if err != nil {
+		return kernelInstances{}, err
+	}
+	return newKernelInstances(links, v.devices), nil
 }
 
 // showFilter holds the `| limit` values of one command. byTable says a table

@@ -98,8 +98,8 @@ var ErrCustomValidation = errors.New("config validation failed")
 // `network` was added on 2026-12-21 with the root itself, so no older config
 // holds it and the walk newly refuses none. Its module declares no ze:validate:
 // the entry checks YANG length, pattern and range on `instance`. The
-// network-instance plugin's tree validator runs before this walk and refuses
-// every named instance, so the walk reaches no entry while it does.
+// network-instance plugin's tree validator runs before this walk and reports a
+// bad name or table first, in the operator's words.
 //
 // Two further properties of the list are known and recorded rather than fixed
 // here (plan/journal/gate-excludes-part-of-its-population.md):

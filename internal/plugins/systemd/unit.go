@@ -177,7 +177,7 @@ func BuildUnitFile(spec UnitSpec) string {
 	b.Str("CapabilityBoundingSet=")
 	writeCapabilities(&b)
 	b.Byte('\n')
-	b.Str("# Host tuning may need CAP_SYS_NICE. Future VRF/netns support may need CAP_SYS_ADMIN.\n")
+	b.Str("# Host tuning may need CAP_SYS_NICE. Future support for network namespaces may need CAP_SYS_ADMIN.\n")
 	b.Str("# Add those capabilities only when the configured feature requires them.\n")
 	b.Str("NoNewPrivileges=true\n")
 	b.Str("ProtectSystem=true\n")

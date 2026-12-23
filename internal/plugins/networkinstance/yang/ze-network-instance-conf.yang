@@ -35,16 +35,18 @@ module ze-network-instance-conf {
     container network {
         description
             "A router with no network block runs one network instance, default, in the
-             kernel main table. This version of Ze supports only that instance, so a
-             commit that declares another one is refused.";
+             kernel main table. Each entry here adds one more instance. Ze makes it with
+             a Linux VRF device, so it needs Linux, a kernel with VRF support and the
+             kernel data plane, and Ze refuses it elsewhere.";
         ze:help "Network instances (VRFs) of this router.";
 
         list instance {
             key "name";
             description
                 "One entry gives a set of interfaces a routing table of its own, apart
-                 from the default instance. This version of Ze refuses every entry,
-                 because it cannot run a named instance yet.";
+                 from the default instance. Routing protocols and the services of Ze run
+                 in the default instance only, so Ze refuses one that uses an interface
+                 of a named instance.";
             ze:help "Named network instance (VRF).";
 
             leaf name {

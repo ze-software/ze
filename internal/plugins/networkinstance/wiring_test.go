@@ -26,12 +26,15 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 )
 
-const defaultInstanceRows = `[{"name":"default","table-id":254,"state":"active"}]`
+const defaultInstanceRows = `[{"name":"default","table-id":254,"state":"active","interfaces":[]}]`
 
 // VALIDATES: AC-1, AC-2, R-1 and R-2: every config door runs the tree validator
-// on a `network` block, a bad instance is refused for what is wrong with it,
-// and a valid one is refused as unsupported.
-// PREVENTS: a config door that accepts a named instance and does nothing.
+// on a `network` block, and a bad instance is refused for what is wrong with it.
+// TestNetworkInstanceAcceptedOnLinuxOnly holds the correct one.
+// PREVENTS: a config door that accepts a bad instance.
+//
+// MUTATION: in register.go remove the RegisterTreeValidator call, and every bad
+// instance is accepted.
 func TestNetworkInstanceTreeValidatorWiring(t *testing.T) {
 	refused := []struct {
 		name, text, problem, why, fix string
@@ -52,12 +55,6 @@ func TestNetworkInstanceTreeValidatorWiring(t *testing.T) {
 			"interface of the same name", "interface { dummy red { } } network { instance red { table 1001; } }",
 			"network instance red: an interface has the same name",
 			"interface dummy red creates device red, and the network instance needs a device of that name",
-			"delete network instance red",
-		},
-		{
-			"valid instance", "network { instance red { table 1001; } }",
-			"network instance red: named network instances are not supported in this version of Ze",
-			"this version of Ze supports only the default network instance",
 			"delete network instance red",
 		},
 	}
@@ -124,9 +121,15 @@ func registerKernelBackend(t *testing.T) {
 	}))
 }
 
+// newServer returns the server of a daemon whose running config is empty.
 func newServer(t *testing.T) *pluginserver.Server {
 	t.Helper()
-	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	return newServerWithConfig(t, map[string]any{})
+}
+
+func newServerWithConfig(t *testing.T, running map[string]any) *pluginserver.Server {
+	t.Helper()
+	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, plugin.NewCoordinator(running))
 	require.NoError(t, err)
 	return server
 }

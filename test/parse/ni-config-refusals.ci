@@ -1,22 +1,23 @@
-# Test: `ze config validate` refuses every named network instance, and says why
+# Test: `ze config validate` refuses each wrong network instance, and says why
 #
 # QUESTION: does the command an operator runs refuse each wrong `network` block
-# with the reason that fits it, and a correct one because this version of Ze
-# runs no named instance?
+# with the reason that fits it, on every operating system? A correct one is
+# accepted on Linux only, so TestValidationOfACorrectNetworkInstance
+# (internal/component/config/cli) covers it.
 # WHY NOT A UNIT TEST: three producers refuse these configs (the parser, the
 # YANG range, length and pattern rules, and the network-instance tree
 # validator). Only the command shows which one answers and what it prints.
 #
 # VALIDATES: spec-vrf-1-config-delivery AC-1 (names, tables, interfaces and
-#            name collisions), AC-2 (a correct named instance) and AC-3 (a
-#            block that a later version adds).
-# PREVENTS:  a named instance accepted and ignored, and the refusal of AC-2
-#            hiding the mistake that AC-1 names. Each AC-1 case therefore
-#            rejects the AC-2 text.
+#            name collisions) and AC-3 (a block that a later version adds).
+# PREVENTS:  a wrong instance accepted, and the refusal of another system than
+#            Linux hiding the mistake that AC-1 names. Each AC-1 case therefore
+#            rejects the text of that refusal.
 #
-# AC-1 also lists an interface the config does not declare. The refusal of AC-2
-# comes before the reference check, so TestNetworkInstanceReferenceSource
-# (internal/plugins/networkinstance) covers that one.
+# AC-1 also lists an interface the config does not declare. On a system that is
+# not Linux the system refusal comes before the reference check, so
+# TestNetworkInstanceReferenceSource (internal/plugins/networkinstance) covers
+# that one.
 
 # --- AC-1: names ---
 
@@ -153,7 +154,7 @@ network {
 }
 EOF_COLLIDE_UNIT
 
-# --- AC-2: a correct named instance ---
+# --- AC-1: a wrong instance beside a correct one ---
 
 stdin=named:refused=config-network-instance:terminator=EOF_NAMED
 interface {
@@ -162,9 +163,12 @@ interface {
 	}
 }
 network {
-	instance red {
+	instance blue {
 		table 1001;
 		interface [ eth0 ];
+	}
+	instance lo {
+		table 1002;
 	}
 }
 EOF_NAMED
@@ -253,34 +257,34 @@ expect=exit:code=1
 expect=stdout:contains=network instance "default": the name is reserved
 expect=stdout:contains=Ze always provides the default network instance
 expect=stdout:contains=fix: delete network instance default
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=name-all
 expect=exit:code=1
 expect=stdout:contains=network instance "all": the name is reserved
 expect=stdout:contains=all stands for every network instance in a command
 expect=stdout:contains=fix: delete network instance all
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=name-lo
 expect=exit:code=1
 expect=stdout:contains=network instance "lo": the name is reserved
 expect=stdout:contains=Linux already has a device named lo
 expect=stdout:contains=fix: delete network instance lo
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=4:exec=ze config validate -:stdin=name-long
 expect=exit:code=1
 expect=stdout:contains=line 2: network instance abcdefghijklmnop: "abcdefghijklmnop" is outside the accepted length (16 characters)
 expect=stdout:contains=name accepts 1..15 characters
 expect=stdout:contains=fix: instance <1..15 characters> { ... }
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=5:exec=ze config validate -:stdin=name-character
 expect=exit:code=1
 expect=stdout:contains="red@blue" is not in the accepted format
 expect=stdout:contains=fix: instance <network-instance-label> { ... }
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 # AC-1: tables
 
@@ -289,21 +293,21 @@ expect=exit:code=1
 expect=stdout:contains=line 3: network instance red table: "999" is outside the accepted range
 expect=stdout:contains=a network instance table ID is 1000 to 1999
 expect=stdout:contains=fix: table <1000..1999>;
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=7:exec=ze config validate -:stdin=table-above
 expect=exit:code=1
 expect=stdout:contains=line 3: network instance red table: "2000" is outside the accepted range
 expect=stdout:contains=a network instance table ID is 1000 to 1999
 expect=stdout:contains=fix: table <1000..1999>;
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=8:exec=ze config validate -:stdin=table-twice
 expect=exit:code=1
 expect=stdout:contains=network instance red: table 1001 already belongs to network instance blue
 expect=stdout:contains=two instances in one table would share their routes
 expect=stdout:contains=fix: set network instance red table <unused ID from 1000 to 1999>
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 # AC-1: interfaces
 
@@ -312,36 +316,37 @@ expect=exit:code=1
 expect=stdout:contains=network instance red: interface "eth0" already belongs to network instance blue
 expect=stdout:contains=an interface belongs to one network instance only
 expect=stdout:contains=fix: delete network instance red interface eth0
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=10:exec=ze config validate -:stdin=collide-ethernet
 expect=exit:code=1
 expect=stdout:contains=network instance eth0: an interface has the same name
 expect=stdout:contains=interface ethernet eth0 creates device eth0, and the network instance needs a device of that name
 expect=stdout:contains=fix: delete network instance eth0
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=11:exec=ze config validate -:stdin=collide-peer
 expect=exit:code=1
 expect=stdout:contains=network instance v0p: an interface has the same name
 expect=stdout:contains=interface veth v0 peer creates device v0p, and the network instance needs a device of that name
 expect=stdout:contains=fix: delete network instance v0p
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=12:exec=ze config validate -:stdin=collide-unit
 expect=exit:code=1
 expect=stdout:contains=network instance eth0.100: an interface has the same name
 expect=stdout:contains=interface ethernet eth0 unit v100 creates device eth0.100, and the network instance needs a device of that name
 expect=stdout:contains=fix: delete network instance eth0.100
-reject=stdout:contains=named network instances are not supported
+reject=stdout:contains=network instances need Linux
 
-# AC-2
+# AC-1: the refusal names the wrong instance, not the correct one before it.
 
 cmd=foreground:seq=13:exec=ze config validate -:stdin=named
 expect=exit:code=1
-expect=stdout:contains=network instance red: named network instances are not supported in this version of Ze
-expect=stdout:contains=this version of Ze supports only the default network instance
-expect=stdout:contains=fix: delete network instance red
+expect=stdout:contains=network instance "lo": the name is reserved
+expect=stdout:contains=fix: delete network instance lo
+reject=stdout:contains=network instance blue
+reject=stdout:contains=network instances need Linux
 
 # AC-3: the refusal names the keyword, and each key an instance does accept.
 

@@ -32,30 +32,40 @@ func limit(args ...string) sdk.PipeOperation {
 // PREVENTS: a mistyped name or table answered with an empty list, and a filter
 // that a router without the plugin ignores.
 func TestShowNetworkInstancePayloadContract(t *testing.T) {
-	named, err := ni.NewRegistry([]ni.Instance{{Name: "red", TableID: 1999}, {Name: "blue", TableID: 1000}})
+	named, err := ni.NewRegistry([]ni.Instance{
+		{Name: "red", TableID: 1999},
+		{Name: "blue", TableID: 1000, Interfaces: []string{"eth2", "eth1"}},
+	})
 	require.NoError(t, err)
+	view := instanceView{instances: named, unassigned: []string{"eth0"}, kernel: linksOf(
+		kernelLink{name: "red", index: 11, table: 1999},
+		kernelLink{name: "blue", index: 10, table: 1000},
+		kernelLink{name: "eth2", index: 3, master: 10},
+		kernelLink{name: "eth1", index: 2, master: 10},
+	)}
 	const (
-		blueRow = `{"name":"blue","table-id":1000,"state":"active"}`
-		redRow  = `{"name":"red","table-id":1999,"state":"active"}`
+		defaultRow = `{"name":"default","table-id":254,"state":"active","interfaces":["eth0"]}`
+		blueRow    = `{"name":"blue","table-id":1000,"state":"active","interfaces":["eth1","eth2"]}`
+		redRow     = `{"name":"red","table-id":1999,"state":"active","interfaces":[]}`
 	)
 
 	for _, tc := range []struct {
-		name     string
-		registry *ni.Registry
-		pipe     []sdk.PipeOperation
-		rows     string
+		name string
+		view instanceView
+		pipe []sdk.PipeOperation
+		rows string
 	}{
-		{"default alone", nil, nil, defaultInstanceRows},
-		{"every instance", named, nil, `[{"name":"default","table-id":254,"state":"active"},` + blueRow + `,` + redRow + `]`},
-		{"name", named, []sdk.PipeOperation{limit("name", "red")}, `[` + redRow + `]`},
-		{"main table", named, []sdk.PipeOperation{limit("table", "254")}, defaultInstanceRows},
-		{"lowest named table", named, []sdk.PipeOperation{limit("table", "1000")}, `[` + blueRow + `]`},
-		{"highest named table", named, []sdk.PipeOperation{limit("table", "1999")}, `[` + redRow + `]`},
-		{"name and table", named, []sdk.PipeOperation{limit("name", "red"), limit("table", "1999")}, `[` + redRow + `]`},
-		{"name and table of two instances", named, []sdk.PipeOperation{limit("name", "red"), limit("table", "1000")}, `[]`},
+		{"default alone", instanceView{}, nil, defaultInstanceRows},
+		{"every instance", view, nil, `[` + defaultRow + `,` + blueRow + `,` + redRow + `]`},
+		{"name", view, []sdk.PipeOperation{limit("name", "red")}, `[` + redRow + `]`},
+		{"main table", view, []sdk.PipeOperation{limit("table", "254")}, `[` + defaultRow + `]`},
+		{"lowest named table", view, []sdk.PipeOperation{limit("table", "1000")}, `[` + blueRow + `]`},
+		{"highest named table", view, []sdk.PipeOperation{limit("table", "1999")}, `[` + redRow + `]`},
+		{"name and table", view, []sdk.PipeOperation{limit("name", "red"), limit("table", "1999")}, `[` + redRow + `]`},
+		{"name and table of two instances", view, []sdk.PipeOperation{limit("name", "red"), limit("table", "1000")}, `[]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			status, rows, err := handleCommand(tc.registry, cmdShowNetworkInstance, tc.pipe)
+			status, rows, err := tc.view.handleCommand(cmdShowNetworkInstance, tc.pipe)
 			require.NoError(t, err)
 			assert.Equal(t, rpc.StatusDone, status)
 			document, err := json.Marshal(rows)
@@ -98,7 +108,7 @@ func TestShowNetworkInstancePayloadContract(t *testing.T) {
 	}
 	for _, tc := range refusals {
 		t.Run(tc.name, func(t *testing.T) {
-			status, rows, err := handleCommand(tc.registry, cmdShowNetworkInstance, tc.pipe)
+			status, rows, err := instanceView{instances: tc.registry}.handleCommand(cmdShowNetworkInstance, tc.pipe)
 			assert.Equal(t, rpc.StatusError, status)
 			assert.Nil(t, rows)
 			refusal, ok := errors.AsType[*opererr.Error](err)

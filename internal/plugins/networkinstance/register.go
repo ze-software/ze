@@ -2,11 +2,16 @@
 // Related: validate.go -- the config tree validator registered here
 // Related: reference.go -- the reference source registered here
 // Related: cmd_show.go -- the command registered here
+// Related: dataplane.go -- the data plane declared here
 
 package networkinstance
 
 import (
+	"encoding/json"
+	"fmt"
 	"net"
+	"slices"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
@@ -36,7 +41,8 @@ func init() {
 		Title: "Network instance refused",
 		Description: "The config declares a network instance that Ze refuses. The finding names the instance, the reason " +
 			"and the command that corrects it: a reserved name, a name an interface has, a table or an interface that " +
-			"two instances use, or a correct instance, because this version of Ze runs only the default one.",
+			"two instances use, or an interface that a feature of the default instance also uses. A correct instance on a " +
+			"system that is not Linux has the code " + codeConfigOtherSystem + ".",
 		Examples: []string{"ze show config validation ze.conf '|' json", "ze show diagnostic " + codeConfigNetworkInstance},
 	}); err != nil {
 		panic("BUG: network-instance: diagnostic code registration failed: " + err.Error())
@@ -59,9 +65,16 @@ func init() {
 		Features:    "yang",
 		YANG:        niyang.ZeNetworkInstanceConf,
 		ConfigRoots: []string{ni.ConfigRoot},
-		Commands:    commandDecls(),
-		Pipes:       pipeDecls(),
-		RunEngine:   runNetworkInstancePlugin,
+		// The interface component makes the VRF device of each instance.
+		Dependencies: []string{interfaceSection},
+		// `show network instance` lists the interfaces of the default instance,
+		// so a commit that changes only `interface` has to reach this plugin.
+		ConfigReads:       []string{interfaceSection},
+		DataPlaneFeatures: []registry.DataPlaneFeature{networkInstanceDataPlane()},
+		BootHoldRoots:     []string{instanceConfigPath},
+		Commands:          commandDecls(),
+		Pipes:             pipeDecls(),
+		RunEngine:         runNetworkInstancePlugin,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -91,27 +104,34 @@ func init() {
 	}
 }
 
-// parseNetworkInstanceSections reads the `network` section of one delivery.
-func parseNetworkInstanceSections(sections []sdk.ConfigSection) (*ni.Registry, bool, error) {
+// parseNetworkInstanceSections reads the `network` and `interface` sections of
+// one delivery. The engine delivers both when either changed.
+func parseNetworkInstanceSections(sections []sdk.ConfigSection) (instanceView, bool, error) {
+	delivered := make(map[string]any)
+	found := false
 	for _, section := range sections {
-		if section.Root != ni.ConfigRoot {
+		if !slices.Contains([]string{ni.ConfigRoot, interfaceSection}, section.Root) {
 			continue
 		}
-		instances, err := ni.ParseConfig(section.Data)
-		if err != nil {
-			return nil, true, err
+		found = true
+		var data map[string]any
+		if err := json.Unmarshal([]byte(section.Data), &data); err != nil {
+			return instanceView{}, true, fmt.Errorf("unmarshal %s config: %w", section.Root, err)
 		}
-		return instances, true, nil
+		// A root the config no longer holds arrives as an empty object.
+		if value, present := data[section.Root]; present {
+			delivered[section.Root] = value
+		}
 	}
-	return nil, false, nil
-}
-
-// installNetworkInstances publishes the instances of an accepted config in
-// this process.
-func installNetworkInstances(instances *ni.Registry) error {
-	ni.SetRegistry(instances)
-	logger().Info("network instances loaded", "named", len(instances.Named()))
-	return nil
+	if !found {
+		return instanceView{}, false, nil
+	}
+	instances, err := ni.ParseMap(delivered)
+	if err != nil {
+		return instanceView{}, true, err
+	}
+	view, err := newInstanceView(instances, delivered)
+	return view, true, err
 }
 
 func runNetworkInstancePlugin(conn net.Conn) int {
@@ -120,11 +140,19 @@ func runNetworkInstancePlugin(conn net.Conn) int {
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
 
-	var unconfigured *ni.Registry
-	sdk.NewConfigTx(unconfigured, parseNetworkInstanceSections, installNetworkInstances).Register(p)
+	var running atomic.Pointer[instanceView]
+	running.Store(&instanceView{})
+	// install publishes the instances of an accepted config in this process.
+	install := func(view instanceView) error {
+		ni.SetRegistry(view.instances)
+		running.Store(&view)
+		logger().Info("network instances loaded", "named", len(view.instances.Named()))
+		return nil
+	}
+	sdk.NewConfigTx(instanceView{}, parseNetworkInstanceSections, install).Register(p)
 
 	p.OnExecuteCommand(func(_, cmdName string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
-		return handleCommand(ni.GetRegistry(), cmdName, pipe)
+		return running.Load().handleCommand(cmdName, pipe)
 	})
 
 	ctx, cancel := sdk.SignalContext()
