@@ -4,11 +4,11 @@
     "polarity": "negative",
     "unit": "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes",
     "unit-sha": "6d71a2c4c7a3877d",
-    "claim-sha": "b90c88fc6960468f",
+    "claim-sha": "285bb9d0ad769a90",
     "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::authenticateEAP",
-    "producer-sha": "3e963a2a64e7441c",
-    "break": "body of authenticateEAP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer": "internal/component/radius/authenticator_eap.go::radiusAuthenticator.authenticateEAPWith",
+    "producer-sha": "065939f17afefd36",
+    "break": "body of radiusAuthenticator.authenticateEAPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC3579-2.6.3-1",

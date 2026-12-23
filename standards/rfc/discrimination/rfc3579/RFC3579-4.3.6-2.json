@@ -4,11 +4,11 @@
     "polarity": "negative",
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapDoesNotDowngradeAfterARejection",
     "unit-sha": "0a7506d727ca1143",
-    "claim-sha": "0d01223ad3f52b3f",
+    "claim-sha": "227f63d9f7a6950f",
     "route": "revert",
-    "producer": "internal/component/radius/authenticator.go::Authenticate",
-    "producer-sha": "cce9fdbace347544",
-    "break": "body of Authenticate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer": "internal/component/radius/authenticator.go::radiusAuthenticator.AuthenticateWith",
+    "producer-sha": "51c66b674ede18d3",
+    "break": "body of radiusAuthenticator.AuthenticateWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC3579-4.3.6-2",

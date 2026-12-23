@@ -7,7 +7,7 @@
     "claim-sha": "d9abf0e5ac564b8e",
     "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/attribute_length.go::refuseForAttributeLength",
-    "producer-sha": "608a6cf8cb787d84",
+    "producer-sha": "0a2920e94e412f57",
     "break": "body of refuseForAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
@@ -18,7 +18,7 @@
     "claim-sha": "2c9eca90667479f9",
     "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/attribute_length.go::refuseForAttributeLength",
-    "producer-sha": "608a6cf8cb787d84",
+    "producer-sha": "0a2920e94e412f57",
     "break": "body of refuseForAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
@@ -29,7 +29,7 @@
     "claim-sha": "adf5f0effda80dc4",
     "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/attribute_length.go::refuseForAttributeLength",
-    "producer-sha": "f76a4b405a78dfcf",
+    "producer-sha": "0a2920e94e412f57",
     "break": "body of refuseForAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
@@ -40,7 +40,29 @@
     "claim-sha": "897faf2a30c6c404",
     "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/attribute_length.go::refuseForAttributeLength",
-    "producer-sha": "f76a4b405a78dfcf",
+    "producer-sha": "0a2920e94e412f57",
+    "break": "body of refuseForAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2865-5-6",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go::TestFramedIPv6PrefixOfAWrongLengthRefusesTheLogin",
+    "unit-sha": "3b302dc1e6a1a50d",
+    "claim-sha": "375a26e807737a3a",
+    "route": "revert",
+    "producer": "internal/component/l2tp/plugins/authradius/attribute_length.go::refuseForAttributeLength",
+    "producer-sha": "0a2920e94e412f57",
+    "break": "body of refuseForAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2865-5-6",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go::TestFramedIPv6PrefixOfAWrongLengthRefusesTheLogin",
+    "unit-sha": "3b302dc1e6a1a50d",
+    "claim-sha": "e524054fcac92fc5",
+    "route": "revert",
+    "producer": "internal/component/l2tp/plugins/authradius/attribute_length.go::refuseForAttributeLength",
+    "producer-sha": "0a2920e94e412f57",
     "break": "body of refuseForAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
@@ -48,22 +70,66 @@
     "polarity": "positive",
     "unit": "internal/component/radius/empty_attribute_test.go::TestShortVendorSpecificRejectsTheLogin",
     "unit-sha": "0ffb3de11215ff6b",
-    "claim-sha": "2af429f172bbf11d",
+    "claim-sha": "f480c9ea7ee1041f",
     "route": "revert",
-    "producer": "internal/component/radius/empty_attribute.go::radiusAuthenticator.refusesShortVendorSpecific",
-    "producer-sha": "6cb890d4fa645ad1",
-    "break": "body of radiusAuthenticator.refusesShortVendorSpecific replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/radius/empty_attribute.go::radiusAuthenticator.refusesAttributeLength",
+    "producer-sha": "5c6bd5e0b6b08b28",
+    "break": "body of radiusAuthenticator.refusesAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2865-5-6",
     "polarity": "negative",
     "unit": "internal/component/radius/empty_attribute_test.go::TestShortVendorSpecificRejectsTheLogin",
     "unit-sha": "0ffb3de11215ff6b",
-    "claim-sha": "546ed09b1eea910b",
+    "claim-sha": "c22e25c8bb590076",
     "route": "revert",
-    "producer": "internal/component/radius/empty_attribute.go::radiusAuthenticator.refusesShortVendorSpecific",
-    "producer-sha": "6cb890d4fa645ad1",
-    "break": "body of radiusAuthenticator.refusesShortVendorSpecific replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/radius/empty_attribute.go::radiusAuthenticator.refusesAttributeLength",
+    "producer-sha": "5c6bd5e0b6b08b28",
+    "break": "body of radiusAuthenticator.refusesAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2865-5-6",
+    "polarity": "positive",
+    "unit": "internal/component/radius/rfc2865_attribute_length_test.go::TestAttributeOfAWrongLengthRejectsTheLogin",
+    "unit-sha": "1e5be1ebb4494da4",
+    "claim-sha": "d76fe0915d58e324",
+    "route": "revert",
+    "producer": "internal/component/radius/attribute_length.go::Packet.InvalidAttributeLength",
+    "producer-sha": "c65d7c3f15fe1587",
+    "break": "body of Packet.InvalidAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2865-5-6",
+    "polarity": "negative",
+    "unit": "internal/component/radius/rfc2865_attribute_length_test.go::TestAttributeOfAWrongLengthRejectsTheLogin",
+    "unit-sha": "1e5be1ebb4494da4",
+    "claim-sha": "8fd78880e6a4797b",
+    "route": "revert",
+    "producer": "internal/component/radius/attribute_length.go::Packet.InvalidAttributeLength",
+    "producer-sha": "c65d7c3f15fe1587",
+    "break": "body of Packet.InvalidAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2865-5-6",
+    "polarity": "positive",
+    "unit": "internal/component/radius/rfc2865_attribute_length_test.go::TestChallengeWithAnAttributeOfAWrongLengthRejectsTheLogin",
+    "unit-sha": "494951bd2709fbd9",
+    "claim-sha": "447c7cc068835be3",
+    "route": "revert",
+    "producer": "internal/component/radius/attribute_length.go::Packet.InvalidAttributeLength",
+    "producer-sha": "c65d7c3f15fe1587",
+    "break": "body of Packet.InvalidAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2865-5-6",
+    "polarity": "negative",
+    "unit": "internal/component/radius/rfc2865_attribute_length_test.go::TestChallengeWithAnAttributeOfAWrongLengthRejectsTheLogin",
+    "unit-sha": "494951bd2709fbd9",
+    "claim-sha": "795215fa99e13bcf",
+    "route": "revert",
+    "producer": "internal/component/radius/attribute_length.go::Packet.InvalidAttributeLength",
+    "producer-sha": "c65d7c3f15fe1587",
+    "break": "body of Packet.InvalidAttributeLength replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2865-5-6",

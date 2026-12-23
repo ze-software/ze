@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/bng-1-radius-attributes.md -- an attribute of a wrong length refuses the login
-// Related: attribute_length.go -- judgeVariable
+// Related: attribute_length.go -- refuseForAttributeLength
 // Related: rfc2865_attribute_length_test.go -- the attributes of a fixed length
 
 package l2tpauthradius

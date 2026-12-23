@@ -1913,11 +1913,11 @@ the session ended.
 <!-- source: internal/component/l2tp/ppp/manager.go -- AuthResponse, ErrLoginAnswered -->
 <!-- test: internal/component/l2tp/ppp/second_answer_test.go TestSecondAnswerIsNoEndedLogin -->
 
-An operator login that Ze refuses because the RADIUS server sent Filter-Id or
-State with no value raises `doctor-radius-admin-attribute-invalid` from `radius`,
-the subject the user name, at most once a minute for each user. The message names
-the attribute, and the fix the change on the RADIUS server.
-<!-- source: internal/component/radius/empty_attribute.go -- refusesEmpty -->
+An operator login that Ze refuses because the RADIUS server sent an attribute of a
+length its RFC does not allow raises `doctor-radius-admin-attribute-invalid` from
+`radius`, the subject the user name, at most once a minute for each user. The
+message names the attribute, and the fix the change on the RADIUS server.
+<!-- source: internal/component/radius/empty_attribute.go -- refusesAttributeLength -->
 <!-- test: internal/component/radius/empty_attribute_test.go TestEmptyFilterIDRejectsTheLogin -->
 
 Shared CLI history publishes failed reads and writes as

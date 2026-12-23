@@ -1,4 +1,4 @@
-// Related: authenticator_eap.go -- authenticateEAP and eapCredential, the EAP
+// Related: authenticator_eap.go -- authenticateEAPWith and eapCredential, the EAP
 //   Access-Request builder
 // RFC: standards/rfc/short/rfc2865.md -- Section 4.1
 //
@@ -35,7 +35,7 @@ import (
 //
 // RFC requirement: RFC2865-4.1-3 positive -- every EAP Access-Request carries
 // EAP-Message in place of User-Password or CHAP-Password, and each request
-// answering a challenge carries State (authenticator_eap.go authenticateEAP,
+// answering a challenge carries State (authenticator_eap.go authenticateEAPWith,
 // eapCredential).
 func TestRFC2865EAPAccessRequestCarriesTheExtensionCredential(t *testing.T) {
 	secret := []byte("testing123")

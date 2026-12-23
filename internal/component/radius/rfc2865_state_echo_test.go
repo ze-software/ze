@@ -32,7 +32,7 @@ import (
 // be sent by the server to the client in an Access-Challenge and MUST be sent
 // unmodified from the client to the server in the new Access-Request reply to
 // that challenge" (authenticator_eap.go eapCredential, which appends the value
-// authenticateEAP read from the challenge with resp.FindAttr(AttrState)).
+// authenticateEAPWith read from the challenge with resp.FindAttr(AttrState)).
 func TestRadiusAdminStateIsReturnedUnmodified(t *testing.T) {
 	secret := []byte("testing123")
 	srv := newEAPMockServer(t, secret, eap.TypeMSCHAPv2, "Hello",

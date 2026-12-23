@@ -1064,20 +1064,25 @@ encryption. The warning line and `ze show errors` carry
 `doctor-radius-encryption-required`, name the subscriber and give the change.
 <!-- source: internal/component/l2tp/plugins/authradius/encryption_policy.go -- refuseForEncryption, reportEncryptionRefusal -->
 
-Ze also treats an Access-Accept as an Access-Reject when an attribute it reads
-has a wrong length (RFC 2865 Section 5). These attributes carry exactly four
-octets: Service-Type, Framed-Protocol, Framed-IP-Address, Framed-IP-Netmask,
-Framed-MTU, Session-Timeout, Idle-Timeout, Acct-Interim-Interval,
-MS-Primary-DNS-Server and MS-Secondary-DNS-Server. These carry at least one
-octet: Filter-Id, Framed-Pool, Framed-Route, Framed-IPv6-Route and Class. A
-Vendor-Specific attribute of any vendor carries at least five octets, the vendor
-number and one more (RFC 2865 Section 5.26). The
+Ze also treats an Access-Accept as an Access-Reject when an attribute has a
+length its RFC does not allow (RFC 2865 Section 5). This applies to every
+attribute type Ze knows, also when Ze does not use the attribute: a
+Framed-IPv6-Prefix, for example, carries 2 to 18 octets. These attributes carry
+exactly four octets: Service-Type, Framed-Protocol, Framed-IP-Address,
+Framed-IP-Netmask, Framed-MTU, Session-Timeout, Idle-Timeout,
+Acct-Interim-Interval, MS-Primary-DNS-Server and MS-Secondary-DNS-Server. These
+carry at least one octet: Filter-Id, Framed-Pool, Framed-Route,
+Framed-IPv6-Route, Class and Reply-Message. A Vendor-Specific attribute of any
+vendor carries at least five octets, the vendor number and one more (RFC 2865
+Section 5.26). An attribute type Ze does not know refuses nothing, and neither
+does Chargeable-User-Identity, whose length Ze does not check. The
 subscriber is told `an attribute from the RADIUS server has a wrong length`. The
 warning line and `ze show errors` carry `doctor-radius-attribute-invalid`, name
 the subscriber, the attribute and the length it had, and give the change. The
 usual cause is a dictionary on the RADIUS server that gives the attribute another
 type, or an empty string in the subscriber's profile.
 <!-- source: internal/component/l2tp/plugins/authradius/attribute_length.go -- refuseForAttributeLength -->
+<!-- source: internal/component/radius/attribute_length.go -- InvalidAttributeLength, attributeLengths -->
 
 A server can pack several sub-attributes in one Vendor-Specific attribute (RFC
 2865 Section 5.26). Ze reads every one, in an Access-Accept, an Access-Reject

@@ -36,15 +36,20 @@ Section 5.2 permits, is a rejection too, made before any server is asked. As an
 infrastructure error it would let a long password skip RADIUS.
 <!-- source: internal/component/radius/authenticator.go -- radiusAuthenticator.AuthenticateWith -->
 
-So is a RADIUS answer in which an attribute Ze needs has no value: Filter-Id in
-an Access-Accept, for every `auth-method`, and State in an Access-Challenge of an
-EAP login. RFC 2865 Section 5 allows Ze to treat such a packet as an
-Access-Reject or to discard it. A discarded one would look like a silent server,
-and the login would go to the next backend. Both packets also reject the login
-over a Vendor-Specific attribute of fewer than five octets of value, whoever the
-vendor is (Section 5.26). The refusal is raised under
-`doctor-radius-admin-attribute-invalid`.
-<!-- source: internal/component/radius/empty_attribute.go -- refusesEmpty, refusesShortVendorSpecific -->
+So is a RADIUS answer with an attribute whose length its RFC does not allow: an
+Access-Accept, for every `auth-method`, and an Access-Challenge of an EAP login.
+RFC 2865 Section 5 allows Ze to treat such a packet as an Access-Reject or to
+discard it. A discarded one would look like a silent server, and the login would
+go to the next backend. Ze judges each attribute type it knows, also one the
+operator login does not use, against one table of lengths that the
+[subscriber login](l2tp/bng-1-radius-attributes.md) shares. Examples are an empty
+Filter-Id, State or EAP-Message, and a Session-Timeout that is not four octets.
+The refusal is raised under `doctor-radius-admin-attribute-invalid`. An
+Access-Accept refused this way raises no `doctor-radius-admin-eap-mismatch`,
+because that event says Ze followed the packet code.
+<!-- source: internal/component/radius/attribute_length.go -- attributeLengths, InvalidAttributeLength -->
+<!-- source: internal/component/radius/empty_attribute.go -- refusesAttributeLength -->
+<!-- test: internal/component/radius/rfc2865_attribute_length_test.go TestAttributeOfAWrongLengthRejectsTheLogin -->
 <!-- test: internal/component/radius/empty_attribute_test.go TestEmptyFilterIDRejectsTheLogin -->
 <!-- test: internal/component/radius/empty_attribute_test.go TestEmptyStateRejectsTheEAPLogin -->
 

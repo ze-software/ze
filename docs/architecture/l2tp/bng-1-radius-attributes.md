@@ -307,32 +307,44 @@ packet with an invalid length, the packet MUST either be treated as an
 Access-Reject or else silently discarded." Ze treats the Access-Accept as an
 Access-Reject, because a dropped answer would tell nobody which attribute is
 wrong. The check runs before Ze reads the profile, so none is stored. It judges
-every instance of each attribute in this table:
+every instance of each attribute type Ze knows, whether or not Ze reads it from
+an Access-Accept, because Section 5 excuses only an unknown type.
+
+`attributeLengths` in the RADIUS component is the one table of those lengths. It
+has a row for each type `dict.go` declares, taken from the section of the RFC
+that defines the attribute, and a test refuses a type with no row. The operator
+login uses the same table ([AAA](../aaa-tacacs.md)). Most attributes carry four
+octets, or one octet or more. The others are:
 
 | Attribute | Octets of value | Length given by |
 |-----------|-----------------|-----------------|
-| Service-Type, Framed-Protocol | 4 | RFC 2865 Sections 5.6 and 5.7 |
-| Framed-IP-Address, Framed-IP-Netmask | 4 | RFC 2865 Sections 5.8 and 5.9 |
-| Framed-MTU | 4 | RFC 2865 Section 5.12 |
-| Session-Timeout, Idle-Timeout | 4 | RFC 2865 Sections 5.27 and 5.28 |
-| Acct-Interim-Interval | 4 | RFC 2869 Section 5.16 |
-| MS-Primary-DNS-Server, MS-Secondary-DNS-Server | 4 | RFC 2548 Sections 2.7.6 and 2.7.7 |
-| Filter-Id, Framed-Route, Class | 1 or more | RFC 2865 Sections 5.11, 5.22 and 5.25 |
-| Framed-Pool | 1 or more | RFC 2869 Section 5.18 |
-| Framed-IPv6-Route | 1 or more | RFC 3162 Section 2.5 |
+| User-Password | 16 to 128 | RFC 2865 Section 5.2 |
+| CHAP-Password | 17 | RFC 2865 Section 5.3 |
 | Vendor-Specific, of any vendor | 5 or more | RFC 2865 Section 5.26 |
+| CHAP-Challenge | 5 or more | RFC 2865 Section 5.40 |
+| Message-Authenticator | 16 | RFC 3579 Section 3.2 |
+| NAS-IPv6-Address | 16 | RFC 3162 Section 2.1 |
+| Framed-Interface-Id | 8 | RFC 3162 Section 2.2 |
+| Framed-IPv6-Prefix | 2 to 18 | RFC 3162 Section 2.3 |
+
+Chargeable-User-Identity is not judged. The repository does not hold the text of
+RFC 4372, which defines it, so its row states no length.
+
+The subscriber login also judges MS-Primary-DNS-Server and
+MS-Secondary-DNS-Server, four octets each (RFC 2548 Sections 2.7.6 and 2.7.7).
+They are sub-attributes of a Vendor-Specific attribute, so the plugin holds their
+lengths. MS-MPPE-Encryption-Policy and MS-CHAP2-Success have checks of their own.
 
 A route text that has a right length and does not parse is another matter: Ze
-skips that route and accepts the login.
+skips that route and accepts the login. An attribute type Ze does not know, such
+as Port-Limit or Delegated-IPv6-Prefix, refuses nothing, whatever its length. The
+refusal is logged and raised under `doctor-radius-attribute-invalid`, with the
+attribute, the length it had and the change to the RADIUS profile.
 
-MS-MPPE-Encryption-Policy and MS-CHAP2-Success have checks of their own. Any
-other attribute Ze does not read refuses nothing, whatever its length. That includes
-Framed-IPv6-Prefix, Delegated-IPv6-Prefix and Framed-Interface-Id, which Ze does
-not take from an Access-Accept. The refusal is logged and raised under
-`doctor-radius-attribute-invalid`, with the attribute, the length it had and the
-change to the RADIUS profile.
-
-<!-- source: internal/component/l2tp/plugins/authradius/attribute_length.go -- refuseForAttributeLength, judgedAttributes -->
+<!-- source: internal/component/radius/attribute_length.go -- attributeLengths, InvalidAttributeLength -->
+<!-- source: internal/component/l2tp/plugins/authradius/attribute_length.go -- refuseForAttributeLength, msDNSLengths -->
+<!-- test: internal/component/radius/rfc2865_attribute_length_test.go TestEveryAttributeTypeHasALength -->
+<!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestFramedIPv6PrefixOfAWrongLengthRefusesTheLogin -->
 <!-- source: internal/component/l2tp/plugins/authradius/handler.go -- doRADIUS, reportAttributeRefusal -->
 <!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestAttributeOfAWrongLengthRefusesTheLogin -->
 <!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestUnreadAttributeOfAWrongLengthIsAccepted -->

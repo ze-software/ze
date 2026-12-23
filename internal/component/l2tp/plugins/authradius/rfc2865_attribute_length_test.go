@@ -135,19 +135,83 @@ func TestSecondAttributeOfAWrongLengthRefusesTheLogin(t *testing.T) {
 	}
 }
 
-// VALIDATES: an attribute Ze does not read never refuses a login, whatever its
-// length, and neither does the number of an attribute Ze reads under another
-// vendor.
-// PREVENTS: a refusal over an attribute that changes nothing for the subscriber.
+// VALIDATES: a Framed-IPv6-Prefix, which Ze does not read, refuses the login when
+// its length is one RFC 3162 Section 2.3 does not allow. The warning names the
+// attribute, the length it had and the change to make, and no profile is stored.
+// With a valid length the login is accepted with its profile.
+// PREVENTS: a login accepted with an attribute of an invalid length because Ze has
+// no use for the attribute.
+//
+// RFC requirement: RFC2865-5-6 positive -- an Access-Accept with a
+// Framed-IPv6-Prefix of 1 or of 19 octets of value is treated as an Access-Reject:
+// the PAP login is refused and no profile is stored (attribute_length.go
+// refuseForAttributeLength).
+// RFC requirement: RFC2865-5-6 negative -- the same Access-Accept with a
+// Framed-IPv6-Prefix of 2 or of 18 octets is not refused: the PAP login is accepted
+// and a profile is stored (attribute_length.go refuseForAttributeLength).
+func TestFramedIPv6PrefixOfAWrongLengthRefusesTheLogin(t *testing.T) {
+	prefix := []byte{0, 128, 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
+	for _, tc := range []struct {
+		name  string
+		value []byte
+		said  string // empty when the login is accepted
+	}{
+		{"1 octet", []byte{0}, "with a value of 1 octets, and its RFC gives it 2 to 18"},
+		{"2 octets", []byte{0, 0}, ""},
+		{"18 octets", prefix, ""},
+		{"19 octets", append(slices.Clone(prefix), 0), "with a value of 19 octets, and its RFC gives it 2 to 18"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report.ResetForTest()
+			t.Cleanup(report.ResetForTest)
+			logs := captureLogs(t, slog.LevelWarn)
+			call, stored := loginAnsweredWith(t, radius.Attr{Type: radius.AttrFramedIPv6Prefix, Value: tc.value})
+			if tc.said == "" {
+				if !call.accept {
+					t.Fatalf("the login was refused: %q", call.message)
+				}
+				if stored == nil {
+					t.Error("the login stored no profile")
+				}
+				return
+			}
+			if call.accept {
+				t.Fatal("the login was accepted")
+			}
+			if call.message != attributeLengthReply {
+				t.Errorf("the subscriber was told %q, want %q", call.message, attributeLengthReply)
+			}
+			if stored != nil {
+				t.Errorf("a refused login stored %+v", stored)
+			}
+			entries := report.Errors(0)
+			if len(entries) != 1 {
+				t.Fatalf("one refusal raised %d events, want one: %+v", len(entries), entries)
+			}
+			if entries[0].Code != codeDoctorRADIUSAttributeInvalid {
+				t.Errorf("the event code is %q, want %q", entries[0].Code, codeDoctorRADIUSAttributeInvalid)
+			}
+			for _, want := range []string{
+				codeDoctorRADIUSAttributeInvalid, "Framed-IPv6-Prefix (RFC 3162 Section 2.3) " + tc.said, "alice",
+				"on the RADIUS server, give Framed-IPv6-Prefix (RFC 3162 Section 2.3) a value of 2 to 18 octets, or remove it from the subscriber's profile",
+			} {
+				if !strings.Contains(logs.String(), want) {
+					t.Errorf("the log does not say %q: %s", want, logs.String())
+				}
+			}
+		})
+	}
+}
+
+// VALIDATES: an attribute whose type Ze does not know never refuses a login,
+// whatever its length, and neither does the number of a Microsoft attribute under
+// another vendor.
+// PREVENTS: a refusal over an attribute RFC 2865 Section 5 lets Ze ignore.
 func TestUnreadAttributeOfAWrongLengthIsAccepted(t *testing.T) {
-	const (
-		portLimit        = 62 // RFC 2865 Section 5.42, four octets
-		framedIPv6Prefix = 97 // RFC 3162 Section 2.3, 2 to 18 octets
-	)
+	const portLimit = 62 // RFC 2865 Section 5.42, four octets
 	for name, attr := range map[string]radius.Attr{
-		"Port-Limit":         {Type: portLimit, Value: []byte{0, 0, 1}},
-		"Framed-IPv6-Prefix": {Type: framedIPv6Prefix, Value: []byte{0}},
-		"another vendor":     buildVSAAttr(t, radius.VendorCisco, radius.MSPrimaryDNSServer, []byte{198, 51, 100}),
+		"Port-Limit":     {Type: portLimit, Value: []byte{0, 0, 1}},
+		"another vendor": buildVSAAttr(t, radius.VendorCisco, radius.MSPrimaryDNSServer, []byte{198, 51, 100}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			call, stored := loginAnsweredWith(t, attr)

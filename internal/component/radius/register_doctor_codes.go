@@ -40,12 +40,13 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:  doctorCodeAdminAttributeInvalid,
-		Title: "RADIUS admin answer carries an attribute that is too short",
-		Description: "An operator's login was refused because the RADIUS server sent an attribute shorter " +
-			"than RFC 2865 allows: an empty Filter-Id, which names the profile, in an Access-Accept, an " +
-			"empty State in an Access-Challenge of an EAP login, or a Vendor-Specific of fewer than five " +
-			"octets of value in either. RFC 2865 has the NAS treat such an answer as an Access-Reject, so no other login method was tried. The event " +
-			"names the user, the attribute and what to correct on the RADIUS server.",
+		Title: "RADIUS admin answer carries an attribute of a wrong length",
+		Description: "An operator's login was refused because the RADIUS server sent an attribute whose " +
+			"length its RFC does not allow, in an Access-Accept or in an Access-Challenge of an EAP login: " +
+			"for example an empty Filter-Id, State or EAP-Message, a Vendor-Specific of fewer than five " +
+			"octets of value, or a Session-Timeout that is not four octets. RFC 2865 has the NAS treat such " +
+			"an answer as an Access-Reject, so no other login method was tried. The event names the user, " +
+			"the attribute and what to correct on the RADIUS server.",
 		Examples: []string{"ze show errors", "ze show diagnostic doctor-radius-admin-attribute-invalid"},
 	},
 }

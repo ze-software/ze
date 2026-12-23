@@ -351,20 +351,29 @@ func TestEncodeDecodeVSAInverse(t *testing.T) {
 	}
 }
 
-func TestDecodeUint32(t *testing.T) {
-	val := AttrUint32(0x01020304)
-	decoded, err := decodeUint32(val)
-	if err != nil {
-		t.Fatal(err)
+// VALIDATES: an integer attribute is written most significant octet first, and
+// a value of 3 or of 5 octets is one the RFC does not allow.
+// PREVENTS: an integer read from a value that does not hold one.
+func TestIntegerAttributeIsFourOctets(t *testing.T) {
+	value := AttrUint32(0x01020304)
+	if want := []byte{1, 2, 3, 4}; !bytes.Equal(value, want) {
+		t.Errorf("AttrUint32 wrote %x, want %x", value, want)
 	}
-	if decoded != 0x01020304 {
-		t.Errorf("got %08x, want 01020304", decoded)
-	}
-}
-
-func TestDecodeUint32BadSize(t *testing.T) {
-	_, err := decodeUint32([]byte{1, 2, 3})
-	if err == nil {
-		t.Error("expected error for 3-byte value")
+	for _, tc := range []struct {
+		value   []byte
+		invalid bool
+	}{
+		{value, false},
+		{value[:3], true},
+		{append(value[:4:4], 5), true},
+	} {
+		answer := &Packet{Code: CodeAccessAccept, Attrs: []Attr{{Type: AttrSessionTimeout, Value: tc.value}}}
+		attr, _, invalid := answer.InvalidAttributeLength()
+		if invalid != tc.invalid {
+			t.Errorf("a Session-Timeout of %d octets: invalid = %v, want %v", len(tc.value), invalid, tc.invalid)
+		}
+		if invalid && !bytes.Equal(attr.Value, tc.value) {
+			t.Errorf("the attribute reported holds %x, want %x", attr.Value, tc.value)
+		}
 	}
 }

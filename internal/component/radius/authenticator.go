@@ -112,8 +112,8 @@ func authBudget(cfg ExtractedConfig) time.Duration {
 //   - (zero, ErrAuthRejected) on an Access-Accept that resolves to no profile
 //     names: the reply carried none, or reserved ones only, and no default is
 //     configured
-//   - (zero, ErrAuthRejected) on an Access-Accept whose profile attribute has no
-//     value, and on an EAP Access-Challenge whose State has none
+//   - (zero, ErrAuthRejected) on an Access-Accept, or an Access-Challenge of an
+//     EAP login, with an attribute whose length its RFC does not allow
 //   - (zero, ErrAuthRejected) on a PAP password longer than MaxUserPasswordLen,
 //     with no request sent
 //   - (zero, other error) on timeout/socket/unexpected-code, on a CHAP
@@ -232,9 +232,10 @@ func (a *radiusAuthenticator) request(ctx context.Context, username, port string
 // solely on the RADIUS Packet Type (Access-Accept/Access-Reject)", and "The
 // access control decision MUST NOT be based on the contents of the EAP packet
 // encapsulated in one or more EAP-Message attributes, if present." This
-// function therefore reads resp.Code and never an EAP-Message: the EAP peer has
-// already seen the encapsulated packet by the time the caller gets here, and
-// what the peer made of it changes nothing decided below.
+// function therefore never reads the packet inside an EAP-Message: the EAP peer
+// has already seen it by the time the caller gets here, and what the peer made of
+// it changes nothing decided below. The length of the attribute is judged like
+// that of any other (RFC 2865 Section 5).
 //
 // username is only logged here. The client chose it, so its length in a line is
 // bounded.
@@ -281,13 +282,10 @@ func (a *radiusAuthenticator) result(resp *Packet, username string) (aaa.AuthRes
 			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
 		}
 
-		// RFC 2865 Section 5. An empty value beside a valid one refuses the login
-		// too, and so does one where default-profile is set.
-		name := profileAttributeName(a.profileAttr)
-		if a.refusesEmpty(resp, a.profileAttr, name, profileAttributeFix(name), username) {
-			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
-		}
-		if a.refusesShortVendorSpecific(resp, username) {
+		// RFC 2865 Section 5. A wrong length beside a valid instance refuses the
+		// login too, and so does an empty profile attribute where default-profile
+		// is set.
+		if a.refusesAttributeLength(resp, username) {
 			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
 		}
 
@@ -368,7 +366,8 @@ func (a *radiusAuthenticator) credential(password string) ([]Attr, error) {
 // May return an empty set: the reply named no profiles and no default is
 // configured. That is a legal config and a legal reply, so this stays a pure
 // mapping and leaves the meaning to result, which rejects the login. The caller
-// MUST have refused a reply whose attribute has no value (refusesEmpty).
+// MUST have refused a reply whose attribute has no value
+// (refusesAttributeLength).
 func (a *radiusAuthenticator) mapProfiles(resp *Packet) []string {
 	var profiles []string
 	for _, v := range resp.FindAllAttr(a.profileAttr) {

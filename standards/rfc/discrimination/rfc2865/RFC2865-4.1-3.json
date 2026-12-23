@@ -59,7 +59,7 @@
     "polarity": "positive",
     "unit": "internal/component/radius/rfc2865_eap_credential_test.go::TestRFC2865EAPAccessRequestCarriesTheExtensionCredential",
     "unit-sha": "b27d98f28f969d4a",
-    "claim-sha": "5303da1f0a4a28b1",
+    "claim-sha": "5546955e98737632",
     "route": "revert",
     "producer": "internal/component/radius/authenticator_eap.go::eapCredential",
     "producer-sha": "4a2e054bc280a757",

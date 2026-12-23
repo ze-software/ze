@@ -28,7 +28,8 @@ const (
 	CodeCoANAK            = 45
 )
 
-// RADIUS attribute type codes (RFC 2865 Section 5).
+// RADIUS attribute type codes (RFC 2865 Section 5). Each one MUST have a row in
+// attributeLengths (attribute_length.go).
 const (
 	AttrUserName            = 1
 	AttrUserPassword        = 2

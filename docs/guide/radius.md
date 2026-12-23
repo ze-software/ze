@@ -440,11 +440,15 @@ definition ([Authorization](authorization.md#built-in-profiles)).
   Filter-Id the name of a Ze profile, or remove it from the user's reply. The
   warning carries the code `doctor-radius-admin-attribute-invalid`, and
   `ze show errors` lists the refusal, at most once a minute for each user.
-  <!-- source: internal/component/radius/empty_attribute.go -- refusesEmpty -->
-- A Vendor-Specific attribute of fewer than five octets of value rejects the
-  login in the same way, in an Access-Accept and in the Access-Challenge of an
-  EAP login: RFC 2865 §5.26 gives it a vendor number and at least one octet.
-  <!-- source: internal/component/radius/empty_attribute.go -- refusesShortVendorSpecific -->
+  <!-- source: internal/component/radius/empty_attribute.go -- refusesAttributeLength -->
+- Any other attribute whose length its RFC does not allow rejects the login in the
+  same way, in an Access-Accept and in the Access-Challenge of an EAP login. This
+  applies to every attribute type Ze knows, also when the operator login does not
+  use it: for example an empty EAP-Message, a Session-Timeout that is not four
+  octets, or a Vendor-Specific of fewer than five. An attribute type Ze does not
+  know rejects nothing, and neither does Chargeable-User-Identity, whose length Ze
+  does not check. The fix in the warning says what length to give the attribute.
+  <!-- source: internal/component/radius/attribute_length.go -- InvalidAttributeLength, attributeLengths -->
 - When neither is present the login resolves to no profile and is **rejected**,
   with a `RADIUS admin auth rejected: no profiles resolved` warning naming the
   user. Ze never authorizes a user it cannot attach a profile to: an

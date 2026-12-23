@@ -1,4 +1,4 @@
-// Related: authenticator_eap.go -- authenticateEAP and processEAPMessage, the
+// Related: authenticator_eap.go -- authenticateEAPWith and processEAPMessage, the
 //   loop these obligations bind
 // Related: authenticator.go -- request, which names the NAS on every request
 // RFC: standards/rfc/short/rfc3579.md -- Sections 1.2, 2.1, 2.2, 2.6.4, 3, 4.3.6
@@ -73,7 +73,7 @@ func eapPacketOf(t *testing.T, pkt *Packet) *eap.Packet {
 //
 // RFC requirement: RFC3579-2.1-3 positive -- "the NAS MUST copy the contents of
 // the Type-Data field of the EAP-Response/Identity received from the peer into
-// the User-Name attribute" (authenticator_eap.go authenticateEAP, which assigns
+// the User-Name attribute" (authenticator_eap.go authenticateEAPWith, which assigns
 // username from identity.Response.TypeData).
 func TestRadiusAdminEapUserNameIsThePeerIdentity(t *testing.T) {
 	secret := []byte("testing123")
@@ -109,7 +109,7 @@ func TestRadiusAdminEapUserNameIsThePeerIdentity(t *testing.T) {
 // RFC requirement: RFC3579-2.1-3 negative -- "MUST include the Type-Data field
 // of the EAP-Response/Identity in the User-Name attribute in every subsequent
 // Access-Request"; the subsequent requests carry no EAP-Response/Identity and
-// still carry that identity (authenticator_eap.go authenticateEAP, which passes
+// still carry that identity (authenticator_eap.go authenticateEAPWith, which passes
 // the same username to every a.request call).
 func TestRadiusAdminEapUserNameRidesEverySubsequentRequest(t *testing.T) {
 	secret := []byte("testing123")
@@ -229,7 +229,7 @@ func TestRadiusAdminEapRefusesAMalformedServerEAPHeader(t *testing.T) {
 //
 // RFC requirement: RFC3579-2.6.4-1 positive -- "the NAS MUST first process the
 // attributes, including the EAP-Message attribute(s), prior to processing the
-// Accept/Reject indication" (authenticator_eap.go authenticateEAP, which calls
+// Accept/Reject indication" (authenticator_eap.go authenticateEAPWith, which calls
 // processEAPMessage before it reads resp.Code).
 func TestRadiusAdminEapProcessesTheEAPMessageBeforeTheCode(t *testing.T) {
 	secret := []byte("testing123")
@@ -260,7 +260,7 @@ func TestRadiusAdminEapProcessesTheEAPMessageBeforeTheCode(t *testing.T) {
 // RFC requirement: RFC3579-2.6.4-1 negative -- the same sentence; the attribute
 // is processed even when processing it produces nothing usable, and the failure
 // does not become the access control decision (authenticator_eap.go
-// authenticateEAP, whose non-challenge branch logs eapErr and drops it).
+// authenticateEAPWith, whose non-challenge branch logs eapErr and drops it).
 func TestRadiusAdminEapProcessesAnUnparseableEAPMessageBeforeTheCode(t *testing.T) {
 	secret := []byte("testing123")
 	srv := newEAPMockServer(t, secret, eap.TypeMD5Challenge, "Hello",
@@ -454,7 +454,7 @@ func TestRadiusAdminEapAccessRejectDeniesAccess(t *testing.T) {
 //
 // RFC requirement: RFC3579-2.1-1 negative -- the same sentence; the denial
 // follows the RADIUS packet type and nothing in the EAP-Message overrides it
-// (authenticator_eap.go authenticateEAP, which drops eapErr on a non-challenge
+// (authenticator_eap.go authenticateEAPWith, which drops eapErr on a non-challenge
 // code, and authenticator.go result, which switches on resp.Code alone).
 func TestRadiusAdminEapAccessRejectDeniesEvenCarryingEAPSuccess(t *testing.T) {
 	secret := []byte("testing123")
@@ -515,7 +515,7 @@ func TestRadiusAdminEapNeverSendsAPasswordCredential(t *testing.T) {
 // RFC requirement: RFC3579-4.3.6-2 negative -- "An authenticating peer expecting
 // EAP to be negotiated for a session MUST NOT negotiate a weaker method, such as
 // CHAP or PAP"; the rejection produces no weaker attempt (authenticator.go
-// Authenticate, whose EAP branch returns authenticateEAP's result with no
+// Authenticate, whose EAP branch returns authenticateEAPWith's result with no
 // fallback path, and credential, which is never reached for an EAP method).
 func TestRadiusAdminEapDoesNotDowngradeAfterARejection(t *testing.T) {
 	secret := []byte("testing123")
@@ -550,7 +550,7 @@ func TestRadiusAdminEapDoesNotDowngradeAfterARejection(t *testing.T) {
 // RFC requirement: RFC3579-1-1 positive -- the NAS that implements the RADIUS
 // attributes for EAP is one that offers EAP service: the admin login runs an
 // EAP conversation and carries it in EAP-Message (authenticator_eap.go
-// authenticateEAP).
+// authenticateEAPWith).
 func TestRFC3579EAPAttributesServeALiveEAPMethod(t *testing.T) {
 	secret := []byte("testing123")
 	srv := newEAPMockServer(t, secret, eap.TypeMSCHAPv2, "Hello",

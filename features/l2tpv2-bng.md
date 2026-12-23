@@ -106,8 +106,8 @@ run.
 <!-- source: internal/le/interoplab/topology/check_wholesale.go -- checkAccessWholesale -->
 
 For RADIUS subscribers, L2TP and PPPoE alike, Ze refuses a PAP password over 128
-octets and asks no server. It refuses the login when an attribute it reads from
-the Access-Accept is empty or has another wrong length
+octets and asks no server. It refuses the login when an attribute of the
+Access-Accept has a length its RFC does not allow
 (`doctor-radius-attribute-invalid`). It also refuses a profile that requires PPP
 encryption (MS-MPPE-Encryption-Policy 2), or one it cannot read the policy of
 (`doctor-radius-encryption-required`), because Ze has no MPPE. An MS-CHAPv2

@@ -509,7 +509,7 @@ func carriesEAPMessage(pkt *Packet) bool {
 	return false
 }
 
-// credentialTypeARAPPassword is the RFC 2869 Section 5.1 type of
+// credentialTypeARAPPassword is the RFC 2869 Section 5.4 type of
 // ARAP-Password. It is an unexported literal here, and never an Attr constant
 // in dict.go, because RFC 2869 Section 1.1 forbids a NAS that cannot offer ARAP
 // from implementing the ARAP attributes (rfc2869_unoffered_service_attributes_test.go

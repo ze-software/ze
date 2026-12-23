@@ -1,5 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- RADIUS attribute encoding
 // Related: dict.go -- attribute type constants
+// Related: attribute_length.go -- the length an RFC gives each attribute's value
 
 package radius
 
@@ -214,26 +215,7 @@ const (
 	subAttributeHeaderLen = 2
 	// vsaMinLen is a Vendor-Specific value holding one empty sub-attribute.
 	vsaMinLen = vsaVendorIDLen + subAttributeHeaderLen
-	// vsaMinValueLen is the shortest value RFC 2865 Section 5.26 allows: Length
-	// ">= 7", less the two octets of type and length.
-	vsaMinValueLen = 5
 )
-
-// ShortVendorSpecific answers the length of the first Vendor-Specific value of
-// the packet that is shorter than RFC 2865 Section 5.26 allows, and false when
-// there is none. Section 5.26 gives the attribute Length ">= 7": the type, the
-// length, a Vendor-Id of four octets, and a String that "is one or more octets".
-//
-// It judges the attribute alone, whoever the vendor is. How the String is laid
-// out is a SHOULD of Section 5.26, and DecodeVSAs reads that.
-func (p *Packet) ShortVendorSpecific() (octets int, short bool) {
-	for _, value := range p.FindAllAttr(AttrVendorSpecific) {
-		if len(value) < vsaMinValueLen {
-			return len(value), true
-		}
-	}
-	return 0, false
-}
 
 // VSA is one sub-attribute of a Vendor-Specific attribute. Value is a subslice
 // of the decoded attribute and can be empty.
@@ -396,12 +378,4 @@ func AcceptedFramedProtocol(resp *Packet, offered uint32) bool {
 		return true
 	}
 	return bytes.Equal(value, AttrUint32(offered))
-}
-
-// decodeUint32 decodes a 4-byte attribute value as uint32.
-func decodeUint32(data []byte) (uint32, error) {
-	if len(data) != 4 {
-		return 0, fmt.Errorf("radius: expected 4 bytes for uint32, got %d", len(data))
-	}
-	return binary.BigEndian.Uint32(data), nil
 }

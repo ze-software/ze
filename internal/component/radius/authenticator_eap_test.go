@@ -459,7 +459,7 @@ func TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage(t *testing.T) {
 // challenge". Each round's expected value is reproduced from the server's own
 // recipe in this file rather than read back from the server, so a client that
 // parsed the attribute and rebuilt it would fail
-// (authenticator_eap.go authenticateEAP).
+// (authenticator_eap.go authenticateEAPWith).
 func TestRadiusAdminEapChallengeLoopCarriesState(t *testing.T) {
 	secret := []byte("testing123")
 
@@ -879,7 +879,7 @@ func TestRadiusAdminEapLongPacketCrossesTheAttributeBoundary(t *testing.T) {
 // VALIDATES: an Access-Accept carrying an EAP-Failure logs the operator in, and
 // the profile mapping runs as usual. The peer's own verdict is reported and
 // then dropped.
-// PREVENTS: the defect this pair found on 2026-09-04. authenticateEAP returned
+// PREVENTS: the defect this pair found on 2026-09-04. authenticateEAPWith returned
 // the peer's error before it read resp.Code, so an EAP-Failure inside an
 // Access-Accept ended the login as an infrastructure error and the AAA chain
 // carried on to the next backend. That put the encapsulated packet back in
@@ -900,7 +900,7 @@ func TestRadiusAdminEapLongPacketCrossesTheAttributeBoundary(t *testing.T) {
 // RFC requirement: RFC3579-2.6.3-1 negative -- a decision that followed
 // anything OTHER than the RADIUS Packet Type would refuse this login; it
 // succeeds, so the packet type alone decided it (authenticator_eap.go
-// authenticateEAP, authenticator.go result).
+// authenticateEAPWith, authenticator.go result).
 // RFC requirement: RFC3579-2.6.3-2 positive -- "The access control decision
 // MUST NOT be based on the contents of the EAP packet encapsulated in one or
 // more EAP-Message attributes, if present": the reply here carries an

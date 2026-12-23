@@ -3,7 +3,7 @@
 // Related: eap.go -- the EAP-Message split and concatenation
 // Related: internal/core/eap -- the EAP peer this drives
 // RFC: standards/rfc/short/rfc3579.md -- Sections 2.1, 2.6.3, 2.6.4, 3.1
-// RFC: standards/rfc/short/rfc2865.md -- Section 5.24 State
+// RFC: standards/rfc/short/rfc2865.md -- Section 5 invalid attribute length, Section 5.24 State
 
 package radius
 
@@ -124,7 +124,16 @@ func (a *radiusAuthenticator) authenticateEAPWith(ctx context.Context, request a
 			// an Access-Reject carrying an EAP-Success is still a rejection.
 			// Returning eapErr here would put the encapsulated packet back in charge
 			// of the decision through the error path.
-			if eapErr != nil {
+			//
+			// An Access-Accept with an attribute of a wrong length is refused by
+			// result (RFC 2865 Section 5). The event below would then be false,
+			// because it says that Ze followed the packet code.
+			followed := true
+			if resp.Code == CodeAccessAccept {
+				_, _, invalid := resp.InvalidAttributeLength()
+				followed = !invalid
+			}
+			if eapErr != nil && followed {
 				const fix = "inspect the RADIUS server EAP policy and run ze show log recent | limit level warn | limit component radius"
 				a.logger.Warn("RADIUS admin EAP concluding packet disagreed with encapsulated EAP; Ze followed the RADIUS packet code per RFC 3579 Section 2.6.3. Inspect the RADIUS server EAP policy",
 					"code", doctorCodeAdminEAPMismatch,
@@ -147,10 +156,7 @@ func (a *radiusAuthenticator) authenticateEAPWith(ctx context.Context, request a
 
 		// RFC 2865 Section 5. This comes before eapErr: a rejection ends the login,
 		// and eapErr would send it to the next backend.
-		if a.refusesEmpty(resp, AttrState, stateAttributeName, stateAttributeFix, username) {
-			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
-		}
-		if a.refusesShortVendorSpecific(resp, username) {
+		if a.refusesAttributeLength(resp, username) {
 			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
 		}
 

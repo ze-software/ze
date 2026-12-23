@@ -111,7 +111,7 @@ func declaredAttrConstants(t *testing.T) map[string]int {
 // for EAP ("a NAS that is unable to offer EAP service MUST NOT implement the
 // RADIUS attributes for EAP"). Ze IS able to offer it: `auth-method eap-md5`
 // and `eap-mschapv2` run a RADIUS/EAP conversation (authenticator_eap.go
-// authenticateEAP). This case asserts the other half of the pairing, that
+// authenticateEAPWith). This case asserts the other half of the pairing, that
 // AttrEAPMessage (dict.go, type 79) is declared, so the two halves together
 // hold the attribute and the service to each other.
 // RFC requirement: RFC2865-1.1-1 positive -- RFC 2865 Section 1.1 carries the

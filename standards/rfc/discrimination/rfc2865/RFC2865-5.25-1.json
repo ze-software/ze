@@ -4,11 +4,11 @@
     "polarity": "positive",
     "unit": "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapChallengeLoopCarriesState",
     "unit-sha": "fc16980d7a00d827",
-    "claim-sha": "3c714e83115d1b56",
+    "claim-sha": "8cde05f8eaa67962",
     "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::authenticateEAP",
-    "producer-sha": "3e963a2a64e7441c",
-    "break": "body of authenticateEAP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer": "internal/component/radius/authenticator_eap.go::radiusAuthenticator.authenticateEAPWith",
+    "producer-sha": "065939f17afefd36",
+    "break": "body of radiusAuthenticator.authenticateEAPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2865-5.25-1",

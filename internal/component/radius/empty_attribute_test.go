@@ -1,5 +1,5 @@
 // Design: docs/architecture/aaa-tacacs.md -- an answer with an empty attribute rejects the login
-// Related: empty_attribute.go -- refusesEmpty
+// Related: empty_attribute.go -- refusesAttributeLength
 // Related: rfc2865_authenticator_test.go -- newReplyServer, which writes an attribute with no value
 
 package radius
@@ -138,7 +138,9 @@ func TestEmptyStateRejectsTheEAPLogin(t *testing.T) {
 	capture := &radiusLogCapture{}
 	_, err := challengedLogin(t, nil, capture)
 	require.ErrorIs(t, err, aaa.ErrAuthRejected)
-	requireEmptyAttributeReported(t, capture, stateAttributeName)
+	requireEmptyAttributeReported(t, capture, "State (RFC 2865 Section 5.24)")
+	assert.Equal(t, "on the RADIUS server, give State (RFC 2865 Section 5.24) a value, or send the Access-Challenge without it",
+		report.Errors(0)[0].Fix)
 
 	returned, err := challengedLogin(t, []byte("x"), &radiusLogCapture{})
 	require.Error(t, err, "the server never decides")
@@ -154,7 +156,7 @@ func requireShortVendorReported(t *testing.T, capture *radiusLogCapture, said st
 	require.Len(t, warns, 1)
 	assert.Contains(t, warns[0].Message, "Vendor-Specific (RFC 2865 Section 5.26) "+said)
 	fix, _ := radiusRecordAttr(&warns[0], "fix")
-	assert.Equal(t, vendorAttributeFix, fix)
+	assert.Equal(t, "on the RADIUS server, give Vendor-Specific (RFC 2865 Section 5.26) a vendor number and at least 1 octet after it, or remove it from the user's reply", fix)
 	events := report.Errors(0)
 	require.Len(t, events, 1)
 	assert.Equal(t, doctorCodeAdminAttributeInvalid, events[0].Code)
@@ -179,8 +181,8 @@ func TestShortVendorSpecificRejectsTheLogin(t *testing.T) {
 			{"4 octets", vendor(0, 0, 0, 9), "with a value of 4 octets"},
 			{"5 octets", vendor(0, 0, 0, 9, 1), ""},
 		} {
-			// RFC requirement: RFC2865-5-6 positive -- an operator's login by PAP, CHAP, EAP-MD5 or EAP-MSCHAPv2 whose Access-Accept carries a Vendor-Specific attribute of 3 or 4 octets of value, where Section 5.26 gives at least 5, is rejected (empty_attribute.go refusesShortVendorSpecific).
-			// RFC requirement: RFC2865-5-6 negative -- the same Access-Accept with 5 octets of Vendor-Specific value is accepted with its profile (empty_attribute.go refusesShortVendorSpecific).
+			// RFC requirement: RFC2865-5-6 positive -- an operator's login by PAP, CHAP, EAP-MD5 or EAP-MSCHAPv2 whose Access-Accept carries a Vendor-Specific attribute of 3 or 4 octets of value, where Section 5.26 gives at least 5, is rejected (empty_attribute.go refusesAttributeLength).
+			// RFC requirement: RFC2865-5-6 negative -- the same Access-Accept with 5 octets of Vendor-Specific value is accepted with its profile (empty_attribute.go refusesAttributeLength).
 			t.Run(method.String()+" "+tc.name, func(t *testing.T) {
 				report.ResetForTest()
 				t.Cleanup(report.ResetForTest)

@@ -15,7 +15,7 @@
     "polarity": "positive",
     "unit": "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsReturnedUnmodified",
     "unit-sha": "3679d125b01c9311",
-    "claim-sha": "aa61e8275c3e5089",
+    "claim-sha": "bdeb7ff06987a477",
     "route": "revert",
     "producer": "internal/component/radius/authenticator_eap.go::eapCredential",
     "producer-sha": "4a2e054bc280a757",
