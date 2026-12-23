@@ -3,10 +3,10 @@
     "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced": "aa4e42cd2702861e",
     "internal/component/bgp/reactor/session_negotiate.go::prepareNegotiation": "677fd4798e92618c",
     "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation": "e6a9a73a74b152b8",
-    "internal/component/bgp/reactor/session_read.go::readFrame": "88a21212d4223c82",
+    "internal/component/bgp/reactor/session_read.go::readFrame": "2b36b79775769a16",
     "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 8654 Section 5 (\"A BGP speaker that has the ability to use BGP Extended Messages but has not advertised the BGP Extended Message Capability, presumably due to configuration, MUST NOT accept a BGP Extended Message.\"). Since 78fbc2ba97 Session.publishNegotiation takes writeMu before mu and publishes peerOpen under both; the Extended Message negotiation and the receive limit it publishes are unchanged, and readFrame and readAndProcessCoalesced still refuse a frame above the negotiated maximum. All tagged units are unchanged.",
+  "note": "Independent re-judgment 2026-12-23 at d16a540bd9 against RFC 8654 Section 5 (\"A BGP speaker that has the ability to use BGP Extended Messages but has not advertised the BGP Extended Message Capability, presumably due to configuration, MUST NOT accept a BGP Extended Message.\"). Since the last judgment 932fd85581 moved the failed-header-read path of Session.readFrame into Session.headerReadFailed. That path runs only when no header was read, so it decides nothing about a Length. The check itself is unchanged: readFrame still calls Header.ValidateLengthWithMax(s.extendedMessage) before it reads the body, sends NOTIFICATION 1/2 with the refused Length and closes, and readAndProcessCoalesced does the same. TestRFC8654ReceiveLimitFollowsLocalOPEN drives real OPENs through both readers at Length 4096, 4097 and 65535 for each side's advertisement: without a local capability 6 the two larger ones must give NOTIFICATION 1/2 and no dispatch, with it they must be dispatched whole. Removing or loosening the check fails it. The tagged units are unchanged at that commit. Judged on committed source: uncommitted edits to capability.Negotiate and readAndProcessCoalesced were in the working tree and are not covered.",
   "requirement_sha": "2f0a7ba066004af5",
   "tests": {
     "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "4eb31663a97bb3a8",
