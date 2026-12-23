@@ -321,11 +321,18 @@ func (r *Resolver) Resolve(name string, qtype uint16) ([]string, error) {
 // records is cached (put is called for no other outcome), so a hit is by
 // construction a name that resolved.
 func (r *Resolver) ResolveWithTTL(name string, qtype uint16) ([]string, uint32, Status, error) {
+	return r.ResolveWithTTLWithin(context.Background(), name, qtype)
+}
+
+// ResolveWithTTLWithin is ResolveWithTTL for a caller with a deadline: the whole
+// lookup ends at ctx's deadline at the latest, and the servers share that time
+// (query).
+func (r *Resolver) ResolveWithTTLWithin(ctx context.Context, name string, qtype uint16) ([]string, uint32, Status, error) {
 	if records, ttl, ok := r.cache.getWithTTL(name, qtype); ok {
 		return records, ttl, StatusSuccess, nil
 	}
 
-	records, ttl, status, err := r.query(context.Background(), name, qtype)
+	records, ttl, status, err := r.query(ctx, name, qtype)
 	if err != nil {
 		return nil, 0, StatusUnspecified, err
 	}
@@ -410,8 +417,10 @@ func (r *Resolver) ResolvePTR(address string) ([]string, error) {
 // the caller keeps what it had; when no server answered at all, the error
 // names the last failure.
 //
-// ctx bounds the walk: each exchange ends at its deadline at the latest, and
-// once it is done no further server is asked and its error is returned. The
+// ctx bounds the walk: once it is done no further server is asked and its error
+// is returned. The servers still to ask share the time to its deadline equally, so
+// a silent first server leaves time for the one that answers. A single server
+// keeps half of the time for its second try. The
 // callers with no deadline of their own pass context.Background(), which
 // leaves queryTries attempts of the configured timeout per server as the only
 // bound.
@@ -423,15 +432,22 @@ func (r *Resolver) query(ctx context.Context, name string, qtype uint16) ([]stri
 
 	var lastErr error
 	failure := StatusUnspecified
-	for range queryTries {
+	for try := range queryTries {
 		// silent: the servers of this pass that timed out, in order, which
 		// the next pass asks again.
 		var silent []string
-		for _, server := range servers {
+		for i, server := range servers {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, 0, StatusUnspecified, fmt.Errorf("dns query %s %s: %w", name, mdns.TypeToString[qtype], ctxErr)
 			}
-			records, ttl, status, err := r.queryServer(ctx, server, name, qtype)
+			// The rest of this pass. Time is kept for a later try only when there is
+			// one server: with several, the next server covers a lost query, and
+			// smaller shares would end before a distant server can answer.
+			possible := len(servers) - i
+			if len(servers) == 1 {
+				possible += queryTries - 1 - try
+			}
+			records, ttl, status, err := r.queryServerWithin(ctx, possible, server, name, qtype)
 			if err != nil {
 				if _, unanswered := errors.AsType[*unansweredError](err); !unanswered {
 					return nil, 0, StatusUnspecified, err
@@ -496,6 +512,19 @@ type unansweredError struct {
 
 func (e *unansweredError) Error() string { return e.err.Error() }
 func (e *unansweredError) Unwrap() error { return e.err }
+
+// queryServerWithin is queryServer with an equal share of the time to ctx's
+// deadline, when ctx has one. possible is how many exchanges share that time,
+// this one included, and MUST be at least 1.
+func (r *Resolver) queryServerWithin(ctx context.Context, possible int, server, name string, qtype uint16) ([]string, uint32, Status, error) {
+	deadline, bounded := ctx.Deadline()
+	if !bounded {
+		return r.queryServer(ctx, server, name, qtype)
+	}
+	share, cancel := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(possible))
+	defer cancel()
+	return r.queryServer(share, server, name, qtype)
+}
 
 // queryServer asks one server. A failure to obtain an answer is an
 // *unansweredError; an answer refused by DNSSEC policy is not, because another

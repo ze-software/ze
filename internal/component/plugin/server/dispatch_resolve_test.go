@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -25,7 +26,7 @@ func TestPluginResolveRPCReachesHubResolver(t *testing.T) {
 		gotName  string
 		gotQtype uint16
 	)
-	rpc.RegisterDNSResolver(func(name string, qtype uint16) ([]string, uint32, string, error) {
+	rpc.RegisterDNSResolver(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
 		gotName, gotQtype = name, qtype
 		return []string{"192.0.2.1"}, 300, "NOERROR", nil
 	})
@@ -72,7 +73,7 @@ func TestResolveRPCRefusesWithNoResolverRegistered(t *testing.T) {
 // TestResolveRPCRefusesAnEmptyName proves a call with no name is refused. An
 // empty name would otherwise reach the resolver and query the root.
 func TestResolveRPCRefusesAnEmptyName(t *testing.T) {
-	rpc.RegisterDNSResolver(func(string, uint16) ([]string, uint32, string, error) {
+	rpc.RegisterDNSResolver(func(context.Context, string, uint16) ([]string, uint32, string, error) {
 		t.Fatal("the resolver must not be reached with an empty name")
 		return nil, 0, "", nil
 	})
@@ -91,7 +92,7 @@ func TestResolveRPCRefusesAnEmptyName(t *testing.T) {
 // plugin as an error rather than as an empty answer. The plugin's whole
 // classification turns on telling a failure from an absence.
 func TestResolveRPCRelaysAResolverError(t *testing.T) {
-	rpc.RegisterDNSResolver(func(string, uint16) ([]string, uint32, string, error) {
+	rpc.RegisterDNSResolver(func(context.Context, string, uint16) ([]string, uint32, string, error) {
 		return nil, 0, "", errors.New("server unreachable")
 	})
 	t.Cleanup(func() { rpc.RegisterDNSResolver(nil) })
@@ -103,6 +104,25 @@ func TestResolveRPCRelaysAResolverError(t *testing.T) {
 	_, err = s.opResolveDNS(t.Context(), nil, params)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "server unreachable")
+}
+
+// TestResolveRPCHandsTheCallersLimitToTheResolver proves the context of the caller
+// reaches the resolver. A plugin in the daemon waits on this very call, so a resolver
+// that does not see the limit holds the plugin past it.
+func TestResolveRPCHandsTheCallersLimitToTheResolver(t *testing.T) {
+	rpc.RegisterDNSResolver(func(ctx context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
+		return nil, 0, "", ctx.Err()
+	})
+	t.Cleanup(func() { rpc.RegisterDNSResolver(nil) })
+
+	s := &Server{}
+	params, err := json.Marshal(&rpc.ResolveDNSInput{Name: "a.invalid", Type: 1})
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = s.opResolveDNS(ctx, nil, params)
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 // TestResolveRPCRefusesMalformedParams proves a bad payload is reported rather

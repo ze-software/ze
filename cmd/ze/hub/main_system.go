@@ -942,8 +942,8 @@ func registerPluginDNSResolver(resolvers *resolve.Resolvers) {
 		return
 	}
 	dnsResolver := resolvers.DNS
-	rpc.RegisterDNSResolver(func(name string, qtype uint16) ([]string, uint32, string, error) {
-		records, ttl, status, err := dnsResolver.ResolveWithTTL(name, qtype)
+	rpc.RegisterDNSResolver(func(ctx context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		records, ttl, status, err := dnsResolver.ResolveWithTTLWithin(ctx, name, qtype)
 		if err != nil {
 			return nil, 0, "", err
 		}

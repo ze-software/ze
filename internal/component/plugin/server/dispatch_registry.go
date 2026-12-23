@@ -272,7 +272,7 @@ var engineOps = []engineOp{
 		BusMessage: busMsgResolveDNS,
 		handle:     (*Server).opResolveDNS,
 		// No typed slot: a TTL-scheduled control-plane lookup, not a per-packet
-		// call, and its only caller runs forked. Same reasoning as route-install.
+		// call. Same reasoning as route-install.
 	},
 	{
 		method:     rpc.MethodBatchValidate,

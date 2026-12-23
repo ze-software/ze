@@ -22,6 +22,7 @@ func ifaceDHCPSends() []rpc.MessageSendDecl {
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventDHCPAcquired},
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventDHCPRenewed},
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventDHCPExpired},
+		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventDHCPHeld},
 	}
 }
 

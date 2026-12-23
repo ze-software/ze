@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- startup refusal releases resources already configured.
-// Related: register.go -- the NTP runner owns its worker and the plugin's two DHCP subscriptions.
+// Related: register.go -- the NTP runner owns its worker and the plugin's four subscriptions.
 
 package ntp
 
@@ -63,7 +63,7 @@ func ntpWorkerGoroutines() int {
 
 // TestNTPStartupFailureReleasesConfiguredWorker drives a real Stage-2 configure
 // followed by a Stage-3 refusal. A real worker publishes before the failure;
-// its goroutine and the plugin's two DHCP subscriptions must be gone when the runner exits.
+// its goroutine and the plugin's four subscriptions must be gone when the runner exits.
 // No servers and no state store make every clock-adjustment path unreachable.
 func TestNTPStartupFailureReleasesConfiguredWorker(t *testing.T) {
 	previousBus, previousState, previousStore := getEventBus(), loadState(), statestore.Store()
@@ -111,8 +111,8 @@ func TestNTPStartupFailureReleasesConfiguredWorker(t *testing.T) {
 			t.Fatal("configured NTP worker did not publish")
 		}
 	}
-	if !loadState().Enabled || ntpWorkerGoroutines() != beforeWorkers+1 || bus.subscribed.Load() != 2 {
-		t.Fatalf("configure did not leave exactly one real worker and the plugin's two DHCP subscriptions: state=%v workers=%d subscribed=%d",
+	if !loadState().Enabled || ntpWorkerGoroutines() != beforeWorkers+1 || bus.subscribed.Load() != 4 {
+		t.Fatalf("configure did not leave exactly one real worker and the plugin's four subscriptions: state=%v workers=%d subscribed=%d",
 			loadState(), ntpWorkerGoroutines(), bus.subscribed.Load())
 	}
 	select {
@@ -134,8 +134,8 @@ func TestNTPStartupFailureReleasesConfiguredWorker(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("NTP runner did not complete its failed-startup cleanup")
 	}
-	if got := bus.unsubscribed.Load(); got != 2 {
-		t.Errorf("failed startup removed %d DHCP subscriptions, want 2", got)
+	if got := bus.unsubscribed.Load(); got != 4 {
+		t.Errorf("failed startup removed %d subscriptions, want 4", got)
 	}
 	if got := ntpWorkerGoroutines(); got != beforeWorkers {
 		t.Errorf("failed startup left %d NTP workers, want baseline %d", got, beforeWorkers)

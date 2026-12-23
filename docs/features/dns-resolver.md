@@ -29,7 +29,7 @@ The client side shares no configuration and no cache with any of them.
 | TTL-aware | Respects response TTL, caps at configured maximum, honors TTL=0 (do not cache) |
 | Concurrent safe | Mutex-protected cache, safe for multi-goroutine use |
 | Server failover | The internal resolver asks the router's servers in order. A server that gives no answer, or answers SERVFAIL, REFUSED or any RCODE other than NOERROR and NXDOMAIN, passes the query to the next one. A server that did not answer in time is asked once more after every other server was tried, so a lost query is retransmitted, and each server is asked at most twice per query. When every server fails, the caller gets the last server failure, never an empty success |
-| Timeout control | Per-resolver configurable timeout (1-60 seconds) for each attempt at a server |
+| Timeout control | Per-resolver configurable timeout (1-60 seconds) for each attempt at a server. When the caller has a deadline of its own, the servers still to ask share the time that is left equally, so a silent first server leaves time for the next |
 | Fail closed | With no server selected, queries fail with `no DNS server configured`. No public resolver is ever added |
 | Cache management | List entries, inspect by name, and clear with `clear dns cache all/record/stats`: flush everything, delete by name/type, or reset the counters |
 | `\| resolve` pipe | Reverse DNS enrichment for IP addresses in any command's JSON output |

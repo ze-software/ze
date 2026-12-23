@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/beevik/ntp"
@@ -85,8 +86,18 @@ func steppedBetween(sent, replied time.Time) bool {
 	return absDuration(wall-replied.Sub(sent)) > clockStepSlack
 }
 
-// queryServer asks one server for the time.
+// errNotAnAddress refuses a server name that reached the query. addressOf looks the
+// name up first (lookup.go).
+var errNotAnAddress = errors.New("BUG: ntp: a server name reached the query without a lookup")
+
+// queryServer asks one server for the time. It takes an address, with or without a
+// port, and refuses a name: the dialer below would look that up at the DNS servers of
+// the host, which Ze does not use.
 func queryServer(address string) (*ntp.Response, error) {
+	host, _ := splitServer(address)
+	if _, err := netip.ParseAddr(host); err != nil {
+		return nil, errNotAnAddress
+	}
 	return queryWithin(address, queryPartTimeout)
 }
 

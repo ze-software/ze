@@ -1,17 +1,6 @@
 [
   {
     "rid": "RFC5905-7.4-5",
-    "polarity": "positive",
-    "unit": "internal/plugins/ntp/rfc5905_kiss_reply_wire_test.go::TestKissOfDeathTimestampsDoNotMoveTheClock",
-    "unit-sha": "9343d17643729ecf",
-    "claim-sha": "71a39a57779cfb09",
-    "route": "revert",
-    "producer": "internal/plugins/ntp/reply.go::acceptReply",
-    "producer-sha": "4ae9f13e44862ef5",
-    "break": "body of acceptReply replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC5905-7.4-5",
     "polarity": "negative",
     "unit": "internal/plugins/ntp/rfc5905_kiss_reply_wire_test.go::TestKissOfDeathTimestampsDoNotMoveTheClock",
     "unit-sha": "9343d17643729ecf",
@@ -20,5 +9,48 @@
     "producer": "internal/plugins/ntp/ntp.go::syncWorker.doSync",
     "producer-sha": "afb9db2290193e12",
     "break": "body of syncWorker.doSync replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC5905-7.4-5",
+    "polarity": "positive",
+    "unit": "internal/plugins/ntp/rfc5905_kiss_reply_wire_test.go::TestKissOfDeathTimestampsDoNotMoveTheClock",
+    "unit-sha": "9343d17643729ecf",
+    "claim-sha": "71a39a57779cfb09",
+    "route": "mutant",
+    "producer": "internal/plugins/ntp/reply.go::acceptReply",
+    "producer-sha": "4ae9f13e44862ef5",
+    "break": "line 75: \"resp.IsKissOfDeath()\" -\u003e \"false \u0026\u0026 resp.IsKissOfDeath()\"",
+    "paired": [
+      {
+        "producer": "internal/plugins/ntp/reply.go::acceptReply",
+        "producer-sha": "4ae9f13e44862ef5",
+        "break": "line 88: \"resp.Validate()\" -\u003e \"nil\""
+      },
+      {
+        "producer": "internal/plugins/ntp/query.go::ProcessResponse",
+        "producer-sha": "3d1af8a0344d790e",
+        "break": "line 54: \"reply[packetStratum] != 0\" -\u003e \"reply[packetStratum] \u003e= 0\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/plugins/ntp/reply.go::acceptReply",
+        "break": "line 75: \"resp.IsKissOfDeath()\" -\u003e \"false \u0026\u0026 resp.IsKissOfDeath()\"",
+        "seconds": 2,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/plugins/ntp\t0.479s"
+      },
+      {
+        "producer": "internal/plugins/ntp/reply.go::acceptReply",
+        "break": "line 88: \"resp.Validate()\" -\u003e \"nil\"",
+        "seconds": 2,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/plugins/ntp\t0.410s"
+      },
+      {
+        "producer": "internal/plugins/ntp/query.go::ProcessResponse",
+        "break": "line 54: \"reply[packetStratum] != 0\" -\u003e \"reply[packetStratum] \u003e= 0\"",
+        "seconds": 3,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/plugins/ntp\t0.597s"
+      }
+    ]
   }
 ]

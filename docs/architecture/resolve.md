@@ -57,7 +57,7 @@ and an error when the name could not be learned (the TXT query failed, every
 name server answered a server failure, or the record is not Team Cymru's
 format). Only a name is cached. The hub's Cymru asks through
 `dns.Resolver.ResolveTXTWithin`, which ends the exchange at the caller's
-deadline, so the looking glass's page budget and the origin pipe's timeout
+deadline and shares the time between the name servers, so the looking glass's page budget and the origin pipe's timeout
 bound the query. `resolve cymru asn-name` answers `{"name": "(unknown)"}` for
 the second answer and an error for the third.
 <!-- source: internal/component/resolve/cymru/cymru.go -- LookupASNName -->

@@ -44,6 +44,7 @@ const (
 	subjectRTCDevice      = "/dev/rtc0"
 	subjectLastTime       = "last-time"
 	subjectDHCPLeaseEvent = "dhcp-lease-event"
+	subjectDNSServers     = "dns-servers"
 	subjectNoServerSource = "server"
 
 	dhcpEventWarnInterval = time.Minute
@@ -114,6 +115,8 @@ type syncWorker struct {
 	done        chan struct{}
 	ready       <-chan struct{}   // closed on SDK OnStarted; nil in direct unit tests
 	state       stateClient       // daemon state RPC client (*sdk.Plugin); nil in unit tests without state
+	lookup      nameLookup        // Ze's own DNS client; nil in unit tests, which name servers no query reaches
+	routed      routeCheck        // hasRoute; a test that sets lookup sets it too
 	issues      *issuequeue.Queue // report-bus queue over *sdk.Plugin; nil in unit tests without publisher
 	eventBus    ze.EventBus       // for emitting clock-synced event
 	synced      atomic.Bool       // true after first successful NTP sync
@@ -291,12 +294,13 @@ func (w *syncWorker) readServers() ([]string, uint64) {
 	return learned, leases
 }
 
-// roundOwed reports whether the news from DHCP calls for a round before the
+// roundOwed reports whether the news calls for a round before the
 // schedule does. It compares with what the last round read, so a signal for
 // something that round has seen already owes nothing.
 //
-// A new lease owes one only until a server has corrected the clock. The uplink
-// has just come up, and a server that was silent a moment ago can answer now.
+// A new lease, or other DNS servers for the router, owes one only until a server has
+// corrected the clock. The uplink has just come up, and a server that was silent or
+// did not resolve a moment ago can answer now.
 func (w *syncWorker) roundOwed() bool {
 	servers, leases := w.readServers()
 	if !slices.Equal(servers, w.list) {
@@ -391,10 +395,25 @@ func (w *syncWorker) doSync(logger *slog.Logger) bool {
 			continue
 		}
 		asked = true
+		// A name that does not resolve sent nothing to the server, so the pace of
+		// that server does not change.
+		target, err := w.addressOf(addr)
+		if err != nil {
+			silent = true
+			ps.Reach = reachShift(ps.Reach, false)
+			ps.LastError = err.Error()
+			logger.Warn("ntp: server name lookup failed", "server", addr, "err", err,
+				"code", codeNTPServerUnreachable, "fix", fixShowSystemNTP)
+			continue
+		}
+		// A stop that arrived during the lookup must not wait for a reply as well.
+		if w.isStopped() {
+			return false
+		}
 		ps.LastQuery = now
 		sent := w.clock.Now()
 
-		resp, err := ntpQueryFn(addr)
+		resp, err := ntpQueryFn(target)
 		replied := w.clock.Now() // or the moment Ze stopped waiting
 		if err == nil && !isRateKiss(resp) && steppedBetween(sent, replied) {
 			err = errClockSteppedInQuery

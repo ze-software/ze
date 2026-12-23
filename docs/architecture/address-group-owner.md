@@ -97,7 +97,7 @@ through the hub's `resolve:dns` RPC (`MethodResolveDNS` in `pkg/plugin/rpc`,
 dispatched by `opResolveDNS` in `internal/component/plugin/server/dispatch_resolve.go`,
 wired to the hub's shared resolver in `cmd/ze/hub/main_system.go`).
 
-`ResolveWithTTL` (`internal/component/resolve/dns/resolver.go`) returns a typed
+`ResolveWithTTLWithin` (`internal/component/resolve/dns/resolver.go`) returns a typed
 `dns.Status` alongside records and TTL (zero value `StatusUnspecified` on
 error, `Authoritative` distinguishing name-level answers from server errors) so
 a DNS outage never empties a live firewall rule.
@@ -106,7 +106,7 @@ a DNS outage never empties a live firewall rule.
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- Plugin.ResolveDNS -->
 <!-- source: internal/component/plugin/server/dispatch_resolve.go -- opResolveDNS -->
 <!-- source: cmd/ze/hub/main_system.go -- registerPluginDNSResolver -->
-<!-- source: internal/component/resolve/dns/resolver.go -- ResolveWithTTL, Status -->
+<!-- source: internal/component/resolve/dns/resolver.go -- ResolveWithTTLWithin, Status -->
 
 ## Member sources
 

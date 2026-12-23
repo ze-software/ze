@@ -1703,6 +1703,17 @@ the kernel's error, with the commands that add the address again.
 <!-- source: internal/plugins/iface/netlink/monitor_report_linux.go -- reportAddressUnattributed -->
 <!-- source: internal/plugins/connected/connected.go -- routeObserver.prefixes, handleAddrAdded, handleAddrRemoved -->
 
+A DHCP client announces a lease once. A consumer that can start later, such as
+NTP, subscribes to `interface/dhcp-held` and then emits
+`interface/dhcp-replay-request`. Each client repeats the leases it holds as
+`dhcp-held`, a separate event, so that a consumer of `dhcp-acquired` does not act
+twice on one lease. The answer and the live events have no common order. A
+consumer therefore ignores a `dhcp-held` event for a unit that has sent a live
+event since the request.
+<!-- source: internal/core/iface/events/register.go -- DHCPReplayRequest -->
+<!-- source: internal/plugins/iface/dhcp/dhcp_replay_linux.go -- heldLeases, replayLeases -->
+<!-- source: internal/plugins/ntp/learned.go -- subscribe, storeHeld -->
+
 A late subscriber emits `interface/address-replay-request` after subscribing
 to the address events. The active monitor publishes its retained addresses as
 ordinary `addr-added` events. Replay and live changes share one publication

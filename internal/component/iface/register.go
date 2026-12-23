@@ -196,7 +196,8 @@ func init() {
 		ifaceevents.EventAddrAdded, ifaceevents.EventAddrRemoved,
 		ifaceevents.EventAddressReplayRequest,
 		ifaceevents.EventDHCPAcquired, ifaceevents.EventDHCPRenewed,
-		ifaceevents.EventDHCPExpired, ifaceevents.EventRollback,
+		ifaceevents.EventDHCPExpired, ifaceevents.EventDHCPHeld,
+		ifaceevents.EventDHCPReplayRequest, ifaceevents.EventRollback,
 		ifaceevents.EventRouterDiscovered, ifaceevents.EventRouterLost,
 		ifaceevents.EventNDUserOption,
 	)

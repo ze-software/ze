@@ -5601,6 +5601,15 @@ The wait also lasts when a commit removes the `ntp` block and a later one adds i
 again. A restart of Ze ends it. When NTP runs as a separate process, so does the
 removal of the block.
 
+A server given by name is looked up before each query, through the DNS servers of
+`system name-server` or those the router learned, in the order `dns-source` sets.
+Ze never reads `/etc/resolv.conf`. It uses the first IPv4 address, or the first
+IPv6 address when the name has no IPv4 one or the router has no route to it.
+`localhost` is this machine. While the name does not resolve, Ze sends the
+server nothing, keeps the lookup error as the last error of the server, and tries
+again as it does for a server that does not reply.
+<!-- source: internal/plugins/ntp/lookup.go -- addressOf, firstAddress -->
+
 Ze waits at most 4 seconds for the name of a server to resolve, and then at most
 4 seconds for its reply.
 <!-- source: internal/plugins/ntp/pace.go -- serverPace, rateExceeded -->
@@ -5640,11 +5649,18 @@ at once. A renewal that names the same servers changes nothing. A lease that
 names none, or one that ends, leaves the list of its unit in place until Ze
 restarts or a commit removes the `ntp` block.
 
+When NTP starts, at boot or because a commit adds the `ntp` block, it asks the DHCP
+clients for the leases they already hold. A lease obtained before NTP started thus
+names its servers too.
+<!-- source: internal/plugins/iface/dhcp/dhcp_replay_linux.go -- replayLeases -->
+
 When NTP runs as a separate process, it does not learn servers from DHCP. Name
 them with `server`. Ze logs a warning when there is none.
 
 Before the first synchronization a new lease also makes Ze start again with a
-burst, to configured servers too, because the uplink has just come up.
+burst, to configured servers too, because the uplink has just come up. A change of
+the DNS servers the router uses does the same, because a server given by name can
+resolve now. NTP as a separate process does not hear of either.
 
 A configuration reload keeps the lists, and so does a commit that disables NTP
 and a later one that enables it. Ze also reads the leases that arrive in between.

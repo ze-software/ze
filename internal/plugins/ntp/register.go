@@ -16,7 +16,9 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/events"
+	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -57,6 +59,9 @@ func getEventBus() ze.EventBus {
 func ntpSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: ntpevents.Namespace + ":" + ntpevents.EventClockSynced},
+		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventDHCPReplayRequest},
+		{Message: dnssource.Namespace + ":" + dnssource.SnapshotRequestEventType},
+		{Message: "resolve:dns"},
 	}
 }
 
@@ -293,6 +298,8 @@ func runNTPPlugin(conn net.Conn) int {
 		worker = newSyncWorker(cfg, eb)
 		worker.session = session
 		worker.state = p
+		worker.lookup = p.ResolveDNS
+		worker.routed = hasRoute
 		worker.issues = ensureIssues()
 		worker.ready = startedCh
 		worker.start()
@@ -544,6 +551,7 @@ func signalNTPWorker(ctx context.Context, worker *syncWorker) *opererr.Error {
 // operator corrected it. With no time to trust it writes nothing.
 func saveFinalTime(ctx context.Context, worker *syncWorker) *opererr.Error {
 	last, ok := worker.session.trustedNow(worker.clock.Now())
+	// refuse-by-default: guards signalNTPWorker -- a client with no trusted time has nothing to save, which is no failed save, so the stop goes on
 	if !ok {
 		return nil
 	}

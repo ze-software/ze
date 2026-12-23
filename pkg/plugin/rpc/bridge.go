@@ -1041,7 +1041,11 @@ func GetBatchValidator() BatchValidateHandler {
 //
 // An error means the exchange produced no answer at all. status then carries
 // no meaning, and a caller MUST check the error before reading it.
-type DNSResolveHandler func(name string, qtype uint16) (records []string, ttl uint32, status string, err error)
+//
+// The handler MUST return by the deadline of ctx. A plugin in the daemon waits on
+// this very call, so nothing else ends its lookup in time. For a plugin in its own
+// process ctx has no deadline, and the plugin stops waiting on its side.
+type DNSResolveHandler func(ctx context.Context, name string, qtype uint16) (records []string, ttl uint32, status string, err error)
 
 // globalDNSResolver holds the process-wide DNSResolveHandler the hub registers
 // at startup. The engine-side handler reads this to answer resolve-dns from

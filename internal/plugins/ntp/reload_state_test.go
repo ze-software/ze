@@ -35,13 +35,26 @@ type leaseBus struct {
 	mu       sync.Mutex
 	next     int
 	handlers map[string]map[int]func(any)
+	held     func() // what a DHCP client does when it is asked for its leases
 }
 
 func newLeaseBus() *leaseBus {
 	return &leaseBus{handlers: map[string]map[int]func(any){}}
 }
 
-func (*leaseBus) Emit(string, string, any) (int, error) { return 0, nil }
+// Emit answers a request for the held leases as a DHCP client does: inside the call.
+func (b *leaseBus) Emit(namespace, event string, _ any) (int, error) {
+	if namespace != ifaceevents.Namespace || event != ifaceevents.EventDHCPReplayRequest {
+		return 0, nil
+	}
+	b.mu.Lock()
+	answer := b.held
+	b.mu.Unlock()
+	if answer != nil {
+		answer()
+	}
+	return 1, nil
+}
 
 func (b *leaseBus) Subscribe(namespace, event string, handler func(any)) func() {
 	b.mu.Lock()

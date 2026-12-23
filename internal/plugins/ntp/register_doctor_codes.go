@@ -10,6 +10,7 @@ const (
 	codeDoctorNTPTimePersistFailed     = "doctor-ntp-time-persist-failed"
 	codeDoctorNTPDHCPEventMalformed    = "doctor-ntp-dhcp-event-malformed"
 	codeDoctorNTPNoServerSource        = "doctor-ntp-no-server-source"
+	codeDoctorNTPStartRequestFailed    = "doctor-ntp-start-request-failed"
 
 	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowWarnings   = "ze show warnings"
@@ -73,6 +74,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The NTP client is enabled and runs as a separate process, where it receives no DHCP lease events, and no server is configured. It never sets the clock. Add a server with `set environment ntp server <name> address <address>`.",
 		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorNTPNoServerSource},
 	},
+	{
+		Code:        codeDoctorNTPStartRequestFailed,
+		Title:       "NTP could not ask for the leases or DNS servers the router already has",
+		Description: "The NTP client asks at its start for the leases the DHCP clients hold and for the DNS servers the router uses, and one of these requests could not be published on the event bus. Servers named by DHCP option 42 in a lease obtained before NTP started stay unknown until that lease is renewed, and NTP learns of the DNS servers at their next change. Check the servers Ze uses with `ze show system ntp peers`.",
+		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorNTPStartRequestFailed},
+	},
 }
 
 // doctorEventCodes declares the transient report-bus event codes this package raises.
@@ -82,6 +89,7 @@ var doctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorNTPTimePersistFailed},
 	{Code: codeDoctorNTPDHCPEventMalformed},
 	{Code: codeDoctorNTPNoServerSource},
+	{Code: codeDoctorNTPStartRequestFailed},
 }
 
 func init() {

@@ -41,7 +41,7 @@ func (s *Server) opResolveDNS(ctx context.Context, _ *process.Process, params js
 	if fn == nil {
 		return nil, &rpc.RPCCallError{Message: "resolve-dns: no DNS resolver registered"}
 	}
-	records, ttl, status, err := fn(input.Name, input.Type)
+	records, ttl, status, err := fn(ctx, input.Name, input.Type)
 	if err != nil {
 		return nil, err
 	}

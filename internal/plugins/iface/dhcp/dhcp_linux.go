@@ -79,6 +79,9 @@ type DHCPClient struct {
 	// The caller MUST call the returned cancel.
 	v6Links func(name string) (<-chan iface.LinkEvent, func())
 
+	// held is what the client repeats on DHCPReplayRequest (dhcp_replay_linux.go).
+	held heldLeases
+
 	// v4Owner names this client in the leased-address registry
 	// (iface.RegisterLeasedAddresses). One client serves one unit.
 	v4Owner string
@@ -139,6 +142,8 @@ func (c *DHCPClient) Start() error {
 		workers++
 	}
 
+	unsubscribe := ifaceevents.DHCPReplayRequest.Subscribe(c.eventBus, c.replayLeases)
+
 	var wg sync.WaitGroup
 	wg.Add(workers)
 
@@ -157,6 +162,7 @@ func (c *DHCPClient) Start() error {
 
 	go func() {
 		wg.Wait()
+		unsubscribe()
 		close(c.done)
 	}()
 
@@ -263,6 +269,12 @@ func (c *DHCPClient) publishDHCP(topic string, payload iface.DHCPPayload) {
 	if payload.Unit == "" {
 		payload.Unit = c.unit
 	}
+	c.held.note(eventType, payload)
+	c.emitLease(eventType, payload)
+}
+
+// emitLease puts one lease event on the EventBus and reports a failure.
+func (c *DHCPClient) emitLease(eventType string, payload iface.DHCPPayload) { //nolint:gocritic // publishDHCP takes the same value
 	data, err := json.Marshal(payload)
 	if err != nil {
 		c.reportEventEmitFailed("marshal", eventType, err)
