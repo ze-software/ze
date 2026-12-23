@@ -14,4 +14,12 @@ and `shared-router-id-default-warns`. Three items remain, and no spec owns them.
 | 2 | The news fragment `website/changes/fragments/shared-router-id-default.md` is written and untracked | Commit it as it is. The committed `./le commit create` refuses its `change:` key | the commit that adds the `change` key to `internal/le/commit/newsfragment.go` |
 | 3 | The audit verdict of RFC6286-2.1-1 is stale: `GlobalsFromTree` changed in this commit | Re-judge it with the `ze-rfc-audit` skill in an independent agent, then stamp it with `./le rfc audit-stamp` and run `./le rfc update` | the commit of the MD5 password length check in `parsePeerSettings`, which the same verdict covers |
 
-Remove this file once all three have landed.
+CI run 51225868302 reported two more, also from this session's commits. Neither
+changes behavior.
+
+| # | Finding | Fix |
+|---|---------|-----|
+| 4 | Lint `rangeValCopy` in `sharedRouterIDWarnings` (`internal/component/bgp/reactor/routerid_shared_test.go`): each step copies 160 bytes | Keep the answer of `report.Warnings()` in a variable and range over its index |
+| 5 | The arch enumeration check on `operations` in `internal/le/interoplab/bgp/register_teraplane.go`: it takes `commit` and `delete` for Ze's CLI verbs | Put `// enumeration: exempt (these are the words of Teraplane's own teractl command, not Ze's CLI verbs)` above the function |
+
+Remove this file once all five have landed.
