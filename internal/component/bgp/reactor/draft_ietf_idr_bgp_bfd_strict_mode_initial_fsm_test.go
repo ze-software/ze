@@ -141,6 +141,13 @@ func TestDraftBFDNonzeroHoldDownInitialFSM(t *testing.T) {
 				}
 			}
 			if tc.holdDown != 0 {
+				if tc.initial == api.StateDown {
+					// Draft Section 8.5.1: BfdUp "sends a KEEPALIVE message, and"
+					// sets a KeepaliveTimer. Section 10: the hold-down is served in
+					// OpenConfirm, before Established.
+					wantState, wantSubstate = fsm.StateOpenConfirm, fsm.SubStateNone
+					wantWire = append(bytes.Clone(wantOpen), keepalive...)
+				}
 				bfdInitialCheckpoint(t, session, transport, wantState, wantSubstate, true, wantWire)
 				clock.Add(399 * time.Millisecond)
 				bfdInitialCheckpoint(t, session, transport, wantState, wantSubstate, true, wantWire)
@@ -223,7 +230,9 @@ func bfdInitialCheckpoint(t *testing.T, session *Session, transport *bfdInitialT
 	if !bytes.Equal(transport.wire, wire) {
 		t.Fatalf("TCP output = %x, want exactly %x", transport.wire, wire)
 	}
-	if state != fsm.StateEstablished && session.timers.IsKeepaliveTimerRunning() {
-		t.Fatal("KEEPALIVE timer started before establishment")
+	// RFC 4271 Section 8.2.2, Event 19: the KeepaliveTimer runs from OpenConfirm.
+	wantKeepalive := state == fsm.StateOpenConfirm || state == fsm.StateEstablished
+	if session.timers.IsKeepaliveTimerRunning() != wantKeepalive {
+		t.Fatalf("KEEPALIVE timer running = %v, want %v", !wantKeepalive, wantKeepalive)
 	}
 }
