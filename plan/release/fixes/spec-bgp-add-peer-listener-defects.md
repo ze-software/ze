@@ -238,6 +238,7 @@ Re-verified at HEAD on 2026-12-08. Citations name symbols, never line numbers, b
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is the line that opens a context" | agrees | Touches no editor validation hint. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A deactivated list entry never shares its key with another entry of the same list." | agrees | The reactor keys peers by `PeerKey` and adds no config list or key; a refusal names the peer the operator wrote, through `listenOwner`. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-18 | "`connection md5` of a BGP peer, a group and a dynamic group holds `password` alone." | agrees | The predicate compares the key at the peer's own address, the only address a password is bound to. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-23 | "A BGP configuration where the address of a single peer is inside the `range` of a dynamic group is refused" | agrees | Adds no peer inside a range: the static peer and the dynamic group of AC-10 share a port, not an address. |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support." | agrees | Adds no dampening. |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "The unit of an interface or neighbor change re-advertisement is the candidate family toward the peer whose answer changed" | agrees | Touches no re-advertisement; `handleAddressAdded` listener starts are unchanged. |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "A peer's link scope is published by the watch fan-out, the configuration reload and the establishment" | agrees | The atomic pre-start replacement is part of the reload, so the replacement peer's link scope is published by the reload's existing publication (`readLinkTables` inside `scopePublishMu`), exactly as the add loop publishes it today. |
@@ -428,7 +429,7 @@ N-A: this fix introduces no new numeric input fields, ranges, or parsers; all po
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `bgp-listen-privileged-port-refused` (existing) | `test/plugin/bgp-listen-privileged-port-refused.ci` | Proves unprivileged daemon start on privileged BGP port returns `cannot listen on ...`, `CAP_NET_BIND_SERVICE`, and `fix:` line | |
-| `dynamic-group-static-peer-wins` (existing) | `test/plugin/dynamic-group-static-peer-wins.ci` | Proves real daemon dynamic-group listener and static-peer precedence remain intact | |
+| `bgp-peer-in-dynamic-range-refused` (existing) | `test/plugin/bgp-peer-in-dynamic-range-refused.ci` | Proves that the real daemon still starts with a dynamic group and still refuses a configured peer whose address is inside the group's range (commit 7b809b3a57). The keyed static peer of AC-10 (b) therefore has an address outside the group's range | |
 | `lg-peer-history` (existing) | `test/plugin/lg-peer-history.ci` | Exercises the Stage-1 plugin rebuild before `StartPeers` path where Defect 4 was originally discovered | |
 
 ### Interop Tests (Scope: protocol)

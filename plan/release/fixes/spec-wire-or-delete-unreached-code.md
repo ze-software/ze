@@ -71,7 +71,7 @@ Verified at the producer on 2026-10-23.
 | `(*Editor).HasPendingLive` | none | exported method on a type that has callers; word match finds the type |
 | `fwdDedupMetricsPtr` | four `Load` calls, no `Store` | a variable that is read is "referenced" |
 | `(*Server).DecodeNLRI` | none | predates the added-symbol check |
-| `(*Transaction).QueueAnnounce` | none; the production `QueueAnnounce` call is on a `Peer` | word match counts the other receiver's call |
+| `(*Transaction).QueueAnnounce` | none; the production `QueueAnnounce` call is on a `Peer`. Since 2026-12-22 `request commit announce` calls it | word match counts the other receiver's call |
 | `installerKernelFallbackPath` | two callers, but its input `build/kernel/.variant` is written only by `internal/test/fixture/install_fixture.go` | the function is called; its input has no production writer |
 
 The analysis evidence for S5 (`SendAnnounce`, `builtinReadOnlyProfile`,
@@ -220,7 +220,6 @@ two check headers name it) and `.golangci.yml`, re-read at `df2a90c8d6` on
 | unwired-feature | 2026-10-08 | `findRPC`, `findRPCByCommand`, `registerCLICommand` test-only |
 | unwired-feature | 2026-10-08 | bridge `formatFlushRequest`; `newSocketReloadNotifier` |
 | unwired-feature | 2026-09-06 | `fwdDedupMetricsPtr` never stored |
-| unwired-feature | 2026-09-05 | `(*Transaction).QueueAnnounce` test-only |
 | unwired-feature | 2026-09-05 | `builtinReadOnlyProfile` test-only |
 | unwired-feature | 2026-08-31 | radius exported symbols with no cross-package caller |
 | unwired-feature | 2026-08-11 | iface vpp logger is `DiscardLogger` with no setter |
@@ -241,7 +240,7 @@ two check headers name it) and `.golangci.yml`, re-read at `df2a90c8d6` on
 | parameter-no-caller-ever-fills | 2026-09-15 | reactor test `yangEnumValues` `module` constant |
 | unwired-feature | 2026-09-14 | debug `set debug profile name` and `set debug active name` reached by no `.ci` |
 
-26 rows. On 2026-12-07 two moved to the table below, because their journal rows already read `fixed`; the earlier count of 30 was wrong, the table held 28.
+25 rows. On 2026-12-07 two moved to the table below, because their journal rows already read `fixed`; the earlier count of 30 was wrong, the table held 28. On 2026-12-23 the `QueueAnnounce` row moved there for the same reason.
 
 ## Rows found already fixed
 
@@ -250,6 +249,7 @@ two check headers name it) and `.golangci.yml`, re-read at `df2a90c8d6` on
 | unwired-feature | 2026-08-15 | rib storage `(*RouteEntry).ToWireBytes` no caller | called by `internal/component/bgp/plugins/rib/rib_recovery.go` (best-path recovery) and `rib_flowspec_validation.go` |
 | unwired-feature | 2026-08-16 | ike remote-access virtual IP pool allocator built, never used | the journal row reads `fixed: spec-ike-virtual-ip-assignment` (`cp.go` leases from the pool before SAr2) |
 | production-function-only-tests-call | 2026-10-17 | filter_irr `irrPrefixList.evaluateUpdate` test-only | the journal row reads `fixed`: the producer was removed, and the plugin judges through `judgeNLRI` |
+| unwired-feature | 2026-09-05 | `(*Transaction).QueueAnnounce` test-only | the journal row reads `fixed`: `request commit announce` calls it (`internal/component/bgp/plugins/cmd/commit/announce.go`) |
 
 ## Rows considered and not owned
 
@@ -327,7 +327,7 @@ run.
 | unwired-feature 2026-10-08, `findRPC`, `findRPCByCommand`, `registerCLICommand` | open | Callers only in `plugin/server/schema_test.go` | post-release engineering |
 | unwired-feature 2026-10-08, `formatFlushRequest`; `newSocketReloadNotifier` | half fixed | `formatFlushRequest` fixed by `ad7fb9a31d`. `newSocketReloadNotifier` (`cli/reload.go`) has one test caller | post-release engineering |
 | unwired-feature 2026-09-06, `fwdDedupMetricsPtr` | open | Four `Load` calls, no `Store` in the tree. No page names the Prometheus counters | post-release engineering |
-| unwired-feature 2026-09-05, `(*Transaction).QueueAnnounce` | open | Test callers only. `docs/guide/route-injection.md` already says a named commit cannot collect an announcement, so no page claims it | post-release engineering |
+| unwired-feature 2026-09-05, `(*Transaction).QueueAnnounce` | fixed since | `request commit announce` calls it (`internal/component/bgp/plugins/cmd/commit/announce.go`, commits 9acfffb85c and adb950097e) | none: the journal row is closed |
 | unwired-feature 2026-09-05, `builtinReadOnlyProfile` | open | Test callers only (`authz_test.go`, `explicit_test.go`). `docs/architecture/cli/command-verbs.md` cites it as the source of the read-only profile's `debug` denial | release child spec |
 | unwired-feature 2026-08-31, radius exported symbols | open | `EncodeUserPassword`, `EncodeVSA`, `VerifyResponseAuth` have no caller outside `internal/component/radius` | `spec-fixit-unexport-package-private-symbols.md` |
 | unwired-feature 2026-08-11, iface vpp logger | open | `ifacevpp.go` `init` stores `slogutil.DiscardLogger()` and the package has no setter | post-release: VPP is post-release (`ai/META-DECISIONS.md`); no VPP spec found yet that owns it |
@@ -352,7 +352,7 @@ run.
 
 | Part | Rows | Directories reached today | Destination |
 |------|------|---------------------------|-------------|
-| The one reachability check, replacing both checks (AC-1 to AC-6, AC-8 without AC-3), and the tree-clean pass over the dead-code rows | the eleven "post-release engineering" rows above | `internal/le/repo`, `internal/le/doc/wiring`, `internal/le/commit`, and each row's package | `plan/post-release/engineering/spec-reachability-from-ze-main.md`, which absorbed the check on 2026-12-09 as its commit-time tier (its C-1); AC-3 is dropped in favour of `unparam` |
+| The one reachability check, replacing both checks (AC-1 to AC-6, AC-8 without AC-3), and the tree-clean pass over the dead-code rows | the ten "post-release engineering" rows above | `internal/le/repo`, `internal/le/doc/wiring`, `internal/le/commit`, and each row's package | `plan/post-release/engineering/spec-reachability-from-ze-main.md`, which absorbed the check on 2026-12-09 as its commit-time tier (its C-1); AC-3 is dropped in favour of `unparam` |
 | Package-private exports | radius, ike engine | `internal/component/radius`, `internal/component/ike/engine` | amend `spec-fixit-unexport-package-private-symbols.md` |
 | Planned consumers | l2tp IPv6, `FeatureEntry.SrcAS` | `internal/component/l2tp`, `internal/component/trafficfeature` | amend `spec-l2tp-ipv6-subscriber.md` and `spec-anomaly-7-as-entities-cohorts.md` to own the rows |
 | VPP | iface vpp logger | `internal/plugins/iface/vpp` | a post-release VPP spec |
