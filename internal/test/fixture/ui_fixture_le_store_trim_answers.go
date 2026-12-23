@@ -68,8 +68,8 @@ type leStoreTrimResult struct {
 // store in text and JSON.
 //
 // The real checkout and the real per-user cache are never named to the le it
-// runs: ZE_REPO_ROOT, XDG_CACHE_HOME and CLAUDE_CONFIG_DIR all point into the
-// fixture's own directory, so the small budget can only trim what it seeded.
+// runs: ZE_REPO_ROOT, XDG_CACHE_HOME, CLAUDE_CONFIG_DIR, GOTMPDIR and TMPDIR all
+// point into the fixture's own directory, so the trim reaches only what it seeded.
 func leStoreTrimAnswers(ctx context.Context) error {
 	source := os.Getenv("ZE_REPO_ROOT")
 	if source == "" {
@@ -135,6 +135,10 @@ func leStoreTrimAnswers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	temporary := filepath.Join(work, "temporary")
+	if err := os.MkdirAll(temporary, 0o700); err != nil {
+		return leStoreTrimFailf("create the temporary directory: %v", err)
+	}
 	environment := childEnvironment(envRootedAt(checkout), map[string]string{
 		leStoreTrimGoBudgetKey:          leStoreTrimBudget,
 		leStoreTrimLintBudgetKey:        leStoreTrimBudget,
@@ -142,6 +146,8 @@ func leStoreTrimAnswers(ctx context.Context) error {
 		leStoreTrimSwitchKey:            "on",
 		leCacheLinkXDGKey:               perUser,
 		"CLAUDE_CONFIG_DIR":             filepath.Join(work, "claude"),
+		"GOTMPDIR":                      temporary,
+		"TMPDIR":                        temporary,
 	})
 	le := func(args ...string) (leStoreTrimResult, error) {
 		return leStoreTrimRun(ctx, lePath, checkout, environment, args...)

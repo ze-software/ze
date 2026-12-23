@@ -37,8 +37,8 @@ const launcherUnset = "(unset)"
 // for a base that is too long or relative, and with no home at all.
 // PREVENTS: the launcher builds compiling the export of HEAD and the checkout
 // into two trees of the shared Go cache (no -trimpath), a launcher build's
-// work directory left under TMPDIR, where no trim reaps it, and the shell and
-// the Go rule drifting apart.
+// work directory left under TMPDIR, which other programs share, and the
+// shell and the Go rule drifting apart.
 func TestLauncherGoSettingsMatchTheToolchain(t *testing.T) {
 	functions := map[string]string{}
 	builds := map[string]string{"le": "build_le", "launcher-lib": "launcher_build"}

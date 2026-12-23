@@ -1142,13 +1142,16 @@ func TestTrimReportJSON(t *testing.T) {
 		// A fresh HOME, and the XDG_CACHE_HOME set above, longer than 20 bytes, so the test-temp row is a
 		// skip and nothing of the user's is trimmed.
 		t.Setenv("HOME", t.TempDir())
+		// The fallback temp rows read these two, and must not reach the user's.
+		t.Setenv(goTempKey, t.TempDir())
+		t.Setenv("TMPDIR", t.TempDir())
 		root := zeCheckoutRoot(t)
 		report, code := trimStores(root, "maybe")
 		if code != 1 || !strings.Contains(report.Refusal, StoreTrimKey) {
 			t.Errorf("trimStores(maybe) = %d, refusal %q; want 1 naming the key", code, report.Refusal)
 		}
-		// The caches, the liveness stores, and the one test temp row.
-		if len(report.Stores) != len(cleanTargets(root, ""))+len(livenessRows(root))+1 {
+		// The caches, the liveness stores, and the three temp rows.
+		if len(report.Stores) != len(cleanTargets(root, ""))+len(livenessRows(root))+3 {
 			t.Errorf("trimStores(maybe) reported %d stores; the switch governs only the automatic trim", len(report.Stores))
 		}
 		// The ambient row is a skip, and still names the cache it leaves

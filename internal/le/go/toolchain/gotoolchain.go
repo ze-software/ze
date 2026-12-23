@@ -48,11 +48,13 @@
 //     with every link resolved, because zefs refuses a store under a link and
 //     tests open stores under t.TempDir(). The go command
 //     writes its go-build work directory there, and Go 1.27's t.TempDir()
-//     creates beneath it. It is never the system TMPDIR, which nothing reaps:
+//     creates beneath it. It is never the system TMPDIR, which other programs share:
 //     a go command removes its work directory only when it ends normally, so
 //     a killed one leaves it (51.7G of them were measured under TMPDIR on
 //     2026-12-07, most holding the vet.out files of killed `go vet` runs).
-//     The store trim reaps this one (internal/le/scratch, trimTestTemp). The
+//     The store trim reaps this one (internal/le/scratch, trimTestTemp), and
+//     in the GOTMPDIR a user set and in TMPDIR only the go-build directories
+//     (trimFallbackTemp). The
 //     owner ruled the cache device over the home device, which is too small
 //     for the work directories (docs/contributing/running-commands.md,
 //     "Design decisions"). TMPDIR itself is left alone: the socket helpers
@@ -655,7 +657,7 @@ var testTempOnce = sync.OnceValue(func() string {
 	if err != nil {
 		var tb textbuf.Buffer
 		tb.Str("le: Go commands keep their temp dirs where Go puts them by default (your GOTMPDIR, else TMPDIR), ").
-			Str("where no trim removes what a killed one leaves, because the Go temp dir is unusable: ").
+			Str("where the store trim removes only the go-build directories a killed one leaves, because the Go temp dir is unusable: ").
 			Str(err.Error()).Byte('\n')
 		_, _ = os.Stderr.WriteString(tb.String()) // A warning that cannot be written has nowhere else to go.
 		return ""

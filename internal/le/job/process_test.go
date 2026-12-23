@@ -52,7 +52,7 @@ func TestMain(m *testing.M) {
 // a command that is not go and a go with no subcommand keep their environment
 // as it was, and a build with no temp dir gains only -trimpath.
 // PREVENTS: the work directory of a `./le job run ... command go build` or
-// `go vet` landing under the system TMPDIR, which no trim reaps.
+// `go vet` landing under the system TMPDIR, which other programs share.
 func TestEveryDirectGoCommandGetsTheTempDir(t *testing.T) {
 	inherited := []string{
 		"PATH=/keep", "ZE_REPO_ROOT=outer", "CGO_ENABLED=1", "GOTMPDIR=/elsewhere", "GOFLAGS=-race=false",

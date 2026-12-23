@@ -75,9 +75,9 @@ ensure_cache_link() {
 #
 # GOTMPDIR is <cache home>/zt, the cache home being XDG_CACHE_HOME, else
 # HOME/.cache: the directory the store trim reaps, so a build killed half way
-# leaves its go-build work directory there rather than under TMPDIR, which
-# nothing reaps. It is spelled with the cache home's links resolved (pwd -P),
-# because zefs refuses a store under a link and tests open stores beneath it.
+# leaves its go-build work directory there rather than under TMPDIR, where
+# only go-build directories are reaped. It is spelled with the cache home's
+# links resolved (pwd -P), because zefs refuses a store under a link and tests open stores beneath it.
 # It is set only when the cache home is absolute, the resolved base at most 23
 # bytes (testTempPathMax, the room a socket under it leaves), and a directory,
 # not a link, created 0700 when missing, in which a build can create one; the

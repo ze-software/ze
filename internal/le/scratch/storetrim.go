@@ -691,13 +691,18 @@ func trimStoresWith(root, automatic string, scan func() ([]procscan.Process, err
 		}
 	}
 	// One scope probe and one process scan serve every row that judges an
-	// entry by the processes using it: the liveness stores, and the test temp
-	// row, which keeps a go-build work directory a running process names.
+	// entry by the processes using it: the liveness stores, and the temp
+	// rows, which keep a go-build work directory a running process names.
 	liveness := newLivenessPass(root, scan, scope)
 	report.Stores = append(report.Stores, livenessStores(ctx, root, liveness)...)
 	testTemp := testTempRow()
 	trimTestTemp(ctx, &testTemp, liveness)
 	report.Stores = append(report.Stores, testTemp)
+	goTemp, goTempErr := goTempDir(ctx)
+	for _, row := range fallbackTempRows(testTemp, goTemp, goTempErr, os.TempDir()) {
+		trimFallbackTemp(ctx, &row, liveness)
+		report.Stores = append(report.Stores, row)
+	}
 	return report, report.verdict()
 }
 

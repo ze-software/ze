@@ -54,6 +54,15 @@ var actions = leaction.New(area,
 		Writes:     true,
 		Parameters: []leaction.Parameter{{Keyword: backgroundKeyword, Kind: leaction.KindSwitch, Help: "run the trim in the background"}},
 		AnswerArgs: runStoreTrim},
+	leaction.Action{Verb: relieveVerb, Does: "clean", Summary: "free the cache disk when it runs low, for a scheduled job", Why: "read the free space of the disk that holds" +
+		" the build caches, and do nothing while it is at least `" + belowKeyword + "`. Under it, run the least costly step that" +
+		" is enough: the store trim, then `./le scratch clean`, then `./le scratch clean " + everythingMode + "`, which" +
+		" waits for the next run while any build may be reading a cache. A scheduled job runs this one command, so" +
+		" what may be removed is decided here and never in the schedule",
+		Writes: true,
+		Parameters: []leaction.Parameter{{Keyword: belowKeyword, Kind: leaction.KindLabel, Value: "size", Requirement: leaction.Required,
+			Help: "free space to keep: a whole number with M or G, such as 28G"}},
+		AnswerArgs: runRelieve},
 	leaction.Action{Verb: "migrate", Summary: "move a real tmp/ or cache/ out of the tree", Why: "the same cutover for a checkout whose tmp/ or cache/ is still a REAL" +
 		" directory: move its entries to the out-of-tree target and leave a symlink" +
 		" behind, refusing rather than clobbering a name the target already holds" +

@@ -1100,7 +1100,7 @@ its `go-build*` work directory there, test binaries included, and Go 1.27's
 `t.TempDir()` creates beneath it. A work directory holds 0.5-0.7G while a
 package builds, and a `go vet` leaves a `vet.out` for every package in it.
 
-It is never the system `TMPDIR`, because nothing reaps that. The go command
+It is never the system `TMPDIR`, which other programs share. The go command
 removes its work directory only when it ends normally, so a killed one leaves
 it: on 2026-12-07 a Mac held 1,037 of them under `TMPDIR`, 51.7G, most left by
 `go vet` runs le had started with no `GOTMPDIR` and that were killed mid-run.
@@ -1135,8 +1135,8 @@ base. The fix is an `XDG_CACHE_HOME` with no link in it, of at most 20 bytes.
 A home that does not resolve, a base that long,
 or a directory a go command cannot write leaves le without a base; le then
 writes one line to stderr naming the reason and its fix, and the command keeps
-Go's default: the `GOTMPDIR` you exported, unchanged, else `TMPDIR`, where no
-trim removes what it leaves. An exported `GOTMPDIR` that goes through a link
+Go's default: the `GOTMPDIR` you exported, unchanged, else `TMPDIR`, where the
+store trim removes only the `go-build` directories a killed command leaves. An exported `GOTMPDIR` that goes through a link
 fails the zefs tests the same way. An agent
 session confined to its workspace is such a case: it sees the directory and is
 denied it, and the line then says to give the session write access to it. The
@@ -1700,7 +1700,7 @@ command still running from a superseded build keeps its file.
 | `builds` | `.building/`, anything else | never: the launcher reclaims a lock whose owner died |
 | `agent-files` | any `bin/` entry but `le`, `le-*`, `le.*`, `ze*` and `builds`, in the Ze checkout only, whose `.gitignore` ignores `/bin/` | nothing in it (its newest mtime, the whole tree for a directory) was written for a day; a symbolic link is never removed |
 
-The last row, `test-temp`, is the per-user Go temp base `~/.cache/zt` (see
+The `test-temp` row is the per-user Go temp base `~/.cache/zt` (see
 "Where a Go test keeps its temp dirs"). No session owns an entry, because every
 checkout and session shares the base, so age judges it, and a run still writing
 an entry is younger than the floor: a `go-build*` work directory more than 2
@@ -1710,6 +1710,64 @@ program still executing from it never loses it. Like the rows above, this one
 removes nothing when the host's process table cannot be read: it is a skip
 inside a guest or a container, and an error after a failed scan. A cache home
 with no usable base makes the row a skip that says why.
+
+The last two rows cover the directories a go command uses instead of that base,
+because le found the base unusable or because le did not start the command:
+
+| Row | Directory |
+|-----|-----------|
+| `go-temp` | what `go env GOTMPDIR` answers |
+| `system-temp` | the system temp directory: `$TMPDIR`, else `/tmp` |
+
+Other programs keep files in both, so these rows judge only a directory you own
+whose name is `go-build` followed by digits, and never open, count or remove
+anything else. The rule is the one above: more than 2 hours old, named by no
+running process, and nothing removed when the process table cannot be read. A
+work directory you asked Go to keep falls under it too, so copy one elsewhere
+to keep it longer. A directory an earlier row trims is a skip that names that
+row. On 2026-12-23 the Mac held 35G of these leftovers, 30G of them in an
+exported `GOTMPDIR`: its `~/.cache` is a link that makes the base too long, and
+no row looked where Go had fallen back to.
+<!-- source: internal/le/scratch/gotemptrim.go -- fallbackTempRows, trimFallbackTemp, goWorkDirOwned -->
+
+### Relieving the disk on a schedule
+
+The automatic trim runs when somebody runs `./le`, at most once an hour, and it
+never empties a cache. A machine whose disk fills faster than that runs one more
+command from its scheduler (launchd, cron or a systemd timer), every few minutes:
+
+```
+./le scratch relieve below 28G
+```
+
+While the disk that holds the caches has that much free, the command reads the
+free space and stops. Below it, the command runs these steps, reads the free
+space again after each, and stops at the first one that is enough:
+
+| Step | What it runs | While builds run |
+|------|--------------|------------------|
+| 1 | the store trim, as `./le scratch trim` | safe |
+| 2 | `./le scratch clean`: cache entries older than 90 minutes | safe |
+| 3 | `./le scratch clean all`: every cache, when that reaches the size or at least doubles the free space | refused, and left to the next run |
+
+It exits 1 when a step fails, or when the disk is still short and le has nothing
+left worth removing. A step 3 refused for a running build exits 0 and says what
+it waits for.
+
+Step 3 makes the next build of every session a cold one, so a disk that other
+files fill does not lose its caches for a room they cannot give. The refusal is
+one look at the process table: a build that starts while the caches are being
+emptied can still fail with `cache entry not found`, and is run again.
+
+The schedule holds the time and the size, and le holds every rule about what may
+be removed. A job that deletes from these caches by its own rules is a second
+cleaner that drifts from this one: until 2026-12-23 the Mac ran two such jobs,
+and one of them emptied the whole Go cache on a test of process names alone. A
+scheduler starts with a bare environment, so its job states `PATH` (with `go`
+and `git`), `XDG_CACHE_HOME`, and the `GOTMPDIR` your shells export, which is
+how the `go-temp` row finds that directory. On a Mac, cron also needs `TMPDIR`,
+which launchd sets by itself, for the `system-temp` row.
+<!-- source: internal/le/scratch/relieve.go -- relieve, runRelieve, ReliefReport -->
 <!-- source: internal/le/scratch/livetrim.go -- trimLiveness, trimSessions, trimTestbins, trimBuilds, trimAgentFiles, pathNamedInArgv, trimTestTemp -->
 <!-- source: internal/le/session/reap.go -- Judge, JudgeWithScope -->
 <!-- source: internal/le/procscan/procscan.go -- Scan, HarnessOf -->

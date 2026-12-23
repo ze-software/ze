@@ -822,8 +822,8 @@ func TestAnExistingTestTempDirThisProcessCannotReadNamesItsCause(t *testing.T) {
 // make the directory adds none, so the command keeps Go's default rather than
 // naming a missing directory. An inherited GOTMPDIR loses to the override, on
 // a build and on a test run.
-// PREVENTS: go-build work directories under the system TMPDIR, which no trim
-// reaps (51.7G on 2026-12-07, most of them the vet.out files of killed `go
+// PREVENTS: go-build work directories under the system TMPDIR, which other
+// programs share (51.7G on 2026-12-07, most of them the vet.out files of killed `go
 // vet` runs le started with no GOTMPDIR), and a command that fails because
 // GOTMPDIR names a directory that does not exist.
 func TestEveryGoCommandKeepsItsTempDirsOnTheTempDir(t *testing.T) {

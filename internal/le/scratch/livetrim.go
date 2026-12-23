@@ -1,6 +1,7 @@
 // Design: docs/contributing/running-commands.md -- "Scratch files", the liveness stores of the store trim
 // Related: storetrim.go -- trimStores, which runs this pass after the caches
 // Related: cachetrim.go -- treeBytes, the allocated-size walk both passes share
+// Related: gotemptrim.go -- the rows of the temp directories Go falls back to
 
 package scratch
 
@@ -748,6 +749,14 @@ func testTempRow() StoreTrim {
 // opened back to its owner (openTestTempEntry); a young one that cannot be
 // measured is contention, a run still holding it, never the row's error.
 func trimTestTemp(ctx context.Context, row *StoreTrim, pass *livenessPass) {
+	trimTempEntries(ctx, row, pass, false)
+}
+
+// trimTempEntries is the judgement of one temp directory. shared says other
+// programs keep files in it (trimFallbackTemp): only the work directories of
+// go commands this user owns are then judged, and everything else there is
+// neither touched nor counted.
+func trimTempEntries(ctx context.Context, row *StoreTrim, pass *livenessPass, shared bool) {
 	if row.Skipped != "" {
 		return
 	}
@@ -778,6 +787,9 @@ func trimTestTemp(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 			row.Error = err.Error()
 			continue
 		}
+		if shared && !goWorkDirOwned(info) {
+			continue
+		}
 		floor := testTempIdleAge
 		workDir := strings.HasPrefix(entry.Name(), goBuildPrefix)
 		if workDir {
@@ -787,11 +799,24 @@ func trimTestTemp(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 		if old && workDir {
 			// A work directory a process still runs from is held like a young
 			// one: measured, kept, and never opened or removed.
-			old = !workDirInUse(pass.processes, row.Path, entry.Name())
+			if shared {
+				// A GOTMPDIR can itself be a link, so a process may name the
+				// directory under another parent: the name alone, which go
+				// picks at random, is the wider and safer match.
+				old = !pathNamedInArgv(pass.processes, entry.Name())
+			} else {
+				old = !workDirInUse(pass.processes, row.Path, entry.Name())
+			}
 		}
 		if old {
 			if err := openTestTempEntry(path); err != nil {
-				row.Error = testTempOpenFailure(err, row.Path)
+				// The error names a chown: of the whole base when it is le's, and
+				// of this one entry when other programs keep files beside it.
+				refused := row.Path
+				if shared {
+					refused = path
+				}
+				row.Error = testTempOpenFailure(err, refused)
 				row.Kept++
 				continue
 			}
