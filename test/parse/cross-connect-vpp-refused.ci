@@ -11,8 +11,8 @@ interface {
 	backend kernel;
 	cross-connect rb {
 		mtu 9000;
-		port rb-red { unit 0 { ipv4 { address 192.0.2.1/30; } } }
-		port rb-blue { unit 100 { vlan-id 100; ipv4 { address 198.51.100.1/30; } } }
+		port rb-red { unit 0 { ipv4 { address [ 192.0.2.1/30 ]; } } }
+		port rb-blue { unit 100 { vlan-id 100; ipv4 { address [ 198.51.100.1/30 ]; } } }
 	}
 }
 EOF_KERNEL
@@ -22,8 +22,8 @@ interface {
 	backend vpp;
 	cross-connect rb {
 		mtu 9000;
-		port rb-red { unit 0 { ipv4 { address 192.0.2.1/30; } } }
-		port rb-blue { unit 100 { vlan-id 100; ipv4 { address 198.51.100.1/30; } } }
+		port rb-red { unit 0 { ipv4 { address [ 192.0.2.1/30 ]; } } }
+		port rb-blue { unit 100 { vlan-id 100; ipv4 { address [ 198.51.100.1/30 ]; } } }
 	}
 }
 EOF_VPP

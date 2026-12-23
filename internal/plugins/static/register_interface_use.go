@@ -20,7 +20,10 @@ const (
 
 // init declares the interfaces a static route names. Each route is in a table
 // of the default network instance, so one that leaves by an interface of
-// another instance is refused.
+// another instance is refused. So is one that leaves by the kernel device of an
+// instance, because it leads into that instance. Behind a policy route on a
+// member it can also make an IPv6 packet circle in the router until its hop
+// limit ends.
 func init() {
 	if err := ni.RegisterInterfaceUse(ni.InterfaceUse{
 		Feature: "a static route",
@@ -31,8 +34,9 @@ func init() {
 			namedTables + "/route/next/interface/name",
 			namedTables + "/route/local/interface",
 		},
-		Kind:   ni.InterfaceUseName,
-		Values: interfaceUseValues,
+		Kind:         ni.InterfaceUseName,
+		Values:       interfaceUseValues,
+		SendsPackets: true,
 	}); err != nil {
 		panic("BUG: static: interface use: " + err.Error())
 	}

@@ -204,7 +204,10 @@ by its configured name or by its kernel device. A feature that connects to a
 configured server registers the interface that the server address names, `eth0` in
 `fe80::1%eth0`, and `ServerInterfaceUse` reads it from an address, a host with a
 port or a URL. `InterfaceUse.InInstance` lists the interfaces that a feature uses
-in a named instance, and the check refuses one that is outside it. The package
+in a named instance, and the check refuses one that is outside it. A feature that
+sends packets out of the interface it names, as a static route does, sets
+`InterfaceUse.SendsPackets`. The check then also refuses the name of an instance,
+because the kernel device of the instance has that name. The package
 `networkinstance`
 lists no feature: one that is not in the build registers nothing. Listen addresses
 are not registered. The check takes them from every `ze:listener` list of the

@@ -76,6 +76,12 @@ type InterfaceUse struct {
 	// outside that instance. It is nil for a feature that runs in the default
 	// instance only. The rules of Values hold for it.
 	InInstance func(root map[string]any) []InstanceInterfaceValue
+	// SendsPackets says that the feature sends packets out of the interface a
+	// value names. The kernel device of a named instance has the name of the
+	// instance, and a packet sent there goes on by the routes of that instance.
+	// So ValidateInterfaceUses also refuses a value that names an instance. Kind
+	// is InterfaceUseName then.
+	SendsPackets bool
 }
 
 // ErrInvalidInterfaceUse is returned for an InterfaceUse that is incomplete or
@@ -170,6 +176,7 @@ func ReplaceInterfaceUsesForTest(uses ...InterfaceUse) (restore func()) {
 // says which device it is.
 //
 // It also refuses the first interface of InInstance that is outside its instance.
+// Of a use with SendsPackets it refuses a value that names an instance too.
 func ValidateInterfaceUses(r *Registry, root map[string]any, kinds []string, further ...InterfaceUse) error {
 	members := newMembership(r, root, kinds)
 	uses := append(InterfaceUses(), further...)
@@ -180,6 +187,18 @@ func ValidateInterfaceUses(r *Registry, root map[string]any, kinds []string, fur
 		for _, value := range use.InInstance(root) {
 			if owner, outside := members.outside(value.Instance, value.Value); outside {
 				return outsideInstanceRefusal(value, owner)
+			}
+		}
+	}
+	for _, use := range uses {
+		if !use.SendsPackets {
+			continue
+		}
+		for _, value := range use.Values(root) {
+			for _, instance := range r.Named() {
+				if value.Value == instance.Name {
+					return instanceDeviceRefusal(use, value)
+				}
 			}
 		}
 	}
@@ -215,6 +234,17 @@ func interfaceUseRefusal(use InterfaceUse, value InterfaceUseValue, used usedMem
 	problem.Str(instanceSubject(instance))
 	why.Str(use.Feature).Str(" works in the default network instance only")
 	fix.Str("delete ").Str(instancePath(instance)).Str(" interface ").Str(commandWord(used.name))
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
+// instanceDeviceRefusal refuses a value that names a network instance, and with it the
+// kernel device of that instance.
+func instanceDeviceRefusal(use InterfaceUse, value InterfaceUseValue) error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str(value.Path).Str(": ").Quoted(value.Value).Str(" is a network instance, not an interface")
+	why.Str(use.Feature).Str(" works in the default network instance only, and this one would send packets into ").
+		Str(instanceSubject(value.Value)).Str(". Join two instances with an interface cross-connect")
+	fix.Str("delete ").Str(value.Path)
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
 

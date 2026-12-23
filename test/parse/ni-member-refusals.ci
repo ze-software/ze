@@ -4,7 +4,7 @@
 # STATE: not run yet since piece 6I of spec-vrf-3-linux-instances, and expected
 # green.
 #
-# The last command (seq=6) is a correct config with an instance, so it is accepted
+# The last command (seq=7) is a correct config with an instance, so it is accepted
 # on Linux only, and only when the kernel has VRF. The answer of the kernel is
 # forced to present: this file makes no device.
 #
@@ -149,6 +149,26 @@ environment {
 }
 EOF_LISTEN
 
+# The device of an instance has its name. A route out of it sends packets into the instance,
+# and an IPv6 packet that a policy steers there circles until its hop limit ends.
+stdin=device:refused=config-network-instance:terminator=EOF_DEVICE
+network {
+	instance blue {
+		table 1002;
+	}
+}
+static {
+	table default {
+		route ::/0 {
+			next {
+				interface blue {
+				}
+			}
+		}
+	}
+}
+EOF_DEVICE
+
 # A policy route joins the instance of its interface.
 stdin=works:terminator=EOF_WORKS
 interface {
@@ -208,7 +228,13 @@ expect=stdout:contains=environment ssh server main ip: address 192.0.2.1 is only
 expect=stdout:contains=a listen address works in the default network instance only
 expect=stdout:contains=fix: delete network instance red interface eth0
 
+cmd=foreground:seq=6:exec=ze config validate -:stdin=device
+expect=exit:code=1
+expect=stdout:contains=static table default route ::/0 next interface blue: "blue" is a network instance, not an interface
+expect=stdout:contains=Join two instances with an interface cross-connect
+expect=stdout:contains=fix: delete static table default route ::/0 next interface blue
+
 # The control: a member as such is no reason to refuse.
-cmd=foreground:seq=6:exec=ze config validate -:stdin=works
+cmd=foreground:seq=7:exec=ze config validate -:stdin=works
 expect=exit:code=0
 expect=stdout:contains=configuration valid

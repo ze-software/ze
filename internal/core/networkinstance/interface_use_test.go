@@ -322,6 +322,33 @@ func TestInterfaceDevices(t *testing.T) {
 	assert.Len(t, devices, 12)
 }
 
+// VALIDATES: a use that sends packets out of the interface it names is refused when it
+// names an instance, also one with no interface, and the message names the setting, the
+// instance and the command that removes it. A use that sends none is accepted, and so is
+// a name that is no instance.
+// PREVENTS: a route of the default instance out of the kernel device of another one.
+//
+// MUTATION: in ValidateInterfaceUses remove the loop over SendsPackets, or move it behind
+// the return for a config with no member, and "blue" is accepted. Remove the test of
+// SendsPackets, and the use that sends none is refused.
+func TestValidateInterfaceUsesOfAnInstanceDevice(t *testing.T) {
+	registry, err := NewRegistry([]Instance{{Name: "blue", TableID: 1002}})
+	require.NoError(t, err)
+	t.Cleanup(ReplaceInterfaceUsesForTest())
+
+	use := probeUse(InterfaceUseName, "blue")
+	assert.NoError(t, ValidateInterfaceUses(registry, nil, nil, use), "a use that sends no packets")
+	use.SendsPackets = true
+	requireRefusal(t, ValidateInterfaceUses(registry, nil, nil, use),
+		`probe target: "blue" is a network instance, not an interface`,
+		"would send packets into network instance blue", "delete probe target")
+	assert.NoError(t, ValidateInterfaceUses(nil, nil, nil, use), "a config with no named instance has no such device")
+
+	other := probeUse(InterfaceUseName, "green")
+	other.SendsPackets = true
+	assert.NoError(t, ValidateInterfaceUses(registry, nil, nil, other), "a name that is no instance")
+}
+
 // VALIDATES: a registration holds a feature, a schema path, a known kind and a
 // reader, and one schema path has one registration.
 // PREVENTS: a use that is registered and judges nothing.

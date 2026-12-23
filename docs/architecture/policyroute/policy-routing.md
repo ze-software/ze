@@ -428,11 +428,26 @@ fix in the finding changes the interface of the policy, and never moves the card
 
 A start refuses nothing, because a refusal would take every policy away.
 
-**A known limit.** A policy on a member can name a table that has a route out of the device
-of another instance, such as `default dev blue`. The packet then comes back in from that
-device with its mark still on it, because the chain `arrival` returns for a VRF device. It
-could be steered the same way again, and circle until its TTL ends. This is inferred from
-the rules and has not been observed. Ze writes no such route.
+**A known limit.** A policy on a member can name a table that has a route out of a VRF device,
+such as `default dev blue`. An IPv6 packet that the policy steers there circles in the router
+until its hop limit ends, and nobody receives it. A packet sent with the hop limit 64 passes
+63 times, so a host whose packets the policy steers can make the router do that work. This was
+observed on Linux 7.4. Two things make the circle:
+
+- The kernel looks up an IPv6 packet that leaves by a VRF device with its mark. So the rule of
+  the policy, at 100 to 999, finds the route into `blue` again. For IPv4 the kernel uses no
+  mark there, and the packet follows the routes of `blue`.
+- The chain `arrival` returns for a VRF device and leaves the mark. By the kind of the device
+  it cannot tell this packet from one of a member on its second pass.
+
+Ze refuses a static route, in any table, that names a network instance as its interface. So
+two routes can still lead there: one that another program wrote, and a static route out of a
+VRF device that somebody made by hand and that no instance names. To join two instances, use
+an `interface cross-connect`, where the mark ends on arrival.
+<!-- source: internal/plugins/static/register_interface_use.go -- init -->
+<!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse, instanceDeviceRefusal -->
+<!-- test: internal/plugins/policyroute/circle_integration_linux_test.go TestPolicyPacketDoesNotCircleNetNS -->
+<!-- test: internal/plugins/static/register_interface_use_test.go TestStaticRouteIntoAnInstance -->
 
 An unchanged commit reads the routing rules and the next-hop routes from the kernel when a
 policy has a next hop, to write a lost route again.

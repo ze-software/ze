@@ -25,17 +25,24 @@ import (
 // VALIDATES: a packet that a route of `red` sends out of the device of `blue` comes back in
 // once, and does not circle. When blue has its address, the router receives it there after
 // one pass of the prerouting hook with blue as input device. When blue has no route for it,
-// it is dropped with no pass at all. It is the same when a policy with a mark takes the packet
-// to that route, and when the table of red has it. IPv4 and IPv6 are the same.
-// Method: vrf_process_v4_outbound in drivers/net/vrf.c of Linux v7.3 looks the packet up in
-// the table of blue, with no mark. vrf_local_xmit gives a packet for an address of blue the
-// route it found, so the receive path does not ask for one again. A counter in the kernel
-// counts the passes, and the receipt of the last packet says that the others are through.
-// PREVENTS: a packet that is steered by its old mark each time it comes back, until its TTL
-// ends.
+// it is dropped with no pass at all. This holds for IPv4 and IPv6 when the table of red has
+// the route, and for IPv4 when a policy with a mark takes the packet to it.
+// The IPv6 packet of such a policy does circle, until its hop limit ends, and nobody receives
+// it. That is the known limit of docs/architecture/policyroute/policy-routing.md. Ze refuses
+// the static route that would lead there (TestStaticRouteIntoAnInstance of
+// internal/plugins/static), so the route of this test is one that another program wrote.
+// Method: vrf_process_v4_outbound in drivers/net/vrf.c of Linux v7.4 looks the packet up in
+// the table of blue, with no mark. vrf_process_v6_outbound sets flowi6_mark to the mark of the
+// packet, so the routing rule of the policy, in front of the l3mdev rule, answers the route
+// into blue again. vrf_local_xmit gives the packet the route it found, and the receive path
+// does not ask for one again. A counter in the kernel counts the passes. The receipt of the
+// last packet, or the end of the wait for it, says that the others are through.
+// PREVENTS: a packet of IPv4, or of no policy, that comes back again and again, and a page
+// that says of IPv6 what the kernel does not do.
 //
-// MUTATION: with no install of the policy, or no route into blue, nothing is received. The
-// count pins the kernel: no line of Ze is in it.
+// MUTATION: with no install of the policy, or no route into blue, nothing is received and
+// nothing passes. The counts pin the kernel: no line of Ze is in them. A kernel that looks the
+// IPv6 packet up with no mark turns this red, and then the known limit goes from the page.
 func TestPolicyPacketDoesNotCircleNetNS(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -105,6 +112,18 @@ func checkNoCircle(t *testing.T, steered bool) {
 		before := passes()
 		host.send(t, tc.unrouted, guardPort)
 		host.send(t, tc.own, guardPort)
+		if steered && tc.family == unix.AF_INET6 {
+			// The host sends with the hop limit 64. Each of the two packets loses one at each
+			// pass, and one that arrives with the hop limit 1 is not forwarded.
+			const circle = 2 * 63
+			if received(t, fd, 3*time.Second) {
+				t.Errorf("the router received the packet for %s, so this kernel does not look it up with its mark", tc.own)
+			}
+			if got := passes() - before; got != circle {
+				t.Errorf("the packets for %s and %s passed the hook %d times from blue, want %d", tc.own, tc.unrouted, got, circle)
+			}
+			continue
+		}
 		if !received(t, fd, 3*time.Second) {
 			t.Errorf("the router did not receive the packet for %s, an address of blue", net.ParseIP(tc.own))
 		}

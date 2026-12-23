@@ -193,6 +193,7 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A table in two instances | The two instances would share their routes |
 | An interface in two instances | An interface belongs to one instance only |
 | A service, a BGP peer or a protocol that uses an interface of the instance, or an address that only such an interface has | It works in the default instance only, so nobody would reach it |
+| A static route that names an instance as its interface, such as `next interface blue` | It would send packets into the instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances) |
 | `ipv4 dhcp` or `ipv6 dhcpv6` on an interface of the instance | The DHCP client works in the default instance only |
 | A port of a bridge or a bond in an instance | Put the bridge or the bond in the instance |
 | A `policy route` with `table` or `next-hop` that names no interface, or uses a pattern that matches an interface of an instance | It would send the packets of the instance by the routes of another one. Name the interfaces |
@@ -202,6 +203,7 @@ Each refusal names the setting, the reason and the command that corrects it.
 A service that listens on `0.0.0.0` or `::` is accepted. It answers in the default instance.
 <!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->
 <!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
+<!-- source: internal/core/networkinstance/interface_use.go -- instanceDeviceRefusal -->
 <!-- source: internal/plugins/iface/netlink/register_link_requirements_linux.go -- networkInstanceInUse -->
 <!-- source: internal/component/iface/register_interface_use.go -- dhcpClientUses -->
 <!-- source: internal/component/iface/instance_pairs.go -- verifyInstancePairs, refuseInstancePorts -->

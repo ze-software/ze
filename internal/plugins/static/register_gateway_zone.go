@@ -21,8 +21,9 @@ func init() {
 			staticTables + "/route/next/hop/address",
 			namedTables + "/route/next/hop/address",
 		},
-		Kind:   ni.InterfaceUseName,
-		Values: gatewayZoneValues,
+		Kind:         ni.InterfaceUseName,
+		Values:       gatewayZoneValues,
+		SendsPackets: true,
 	}); err != nil {
 		panic("BUG: static: gateway zone: " + err.Error())
 	}

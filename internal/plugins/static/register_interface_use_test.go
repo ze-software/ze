@@ -116,6 +116,73 @@ func TestStaticRouteInterfaceUse(t *testing.T) {
 	}
 }
 
+// VALIDATES: a static route that names a network instance where an interface goes is
+// refused in the main table and in a named one: as an interface next hop, as the
+// interface of a hop, as the zone of a gateway and as the interface of a local route.
+// blue has no interface, and its device is there all the same. A name that is no
+// instance is accepted.
+// PREVENTS: a route out of the VRF device of an instance. It carries packets of one
+// instance into another, and an IPv6 packet that a policy steers to it circles in the
+// router until its hop limit ends.
+//
+// MUTATION: remove SendsPackets from the registration of the interfaces, and each row but
+// "gateway zone" is accepted. Remove it from that of the gateways, and "gateway zone" is
+// accepted.
+func TestStaticRouteIntoAnInstance(t *testing.T) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	registry, err := ni.NewRegistry([]ni.Instance{
+		{Name: "red", TableID: 1001, Interfaces: []string{"eth0"}},
+		{Name: "blue", TableID: 1002},
+	})
+	if err != nil {
+		t.Fatalf("registry: %v", err)
+	}
+	const namedRoute = "routing table lab static route ::/0 "
+	for _, tc := range []struct {
+		name, feature, before string
+		leaf                  bool // The name is the value of a leaf, so the path ends before it.
+	}{
+		{"interface next hop", "a static route", "static table default route 10.0.0.0/8 next interface ", false},
+		{"interface next hop of a named table", "a static route", namedRoute + "next interface ", false},
+		{"local route", "a static route", namedRoute + "local interface ", true},
+		{"hop", "a static route", namedRoute + "next hop fe80::1 interface ", true},
+		{"gateway zone", "a link-local next hop of a static route", namedRoute + "next hop fe80::1%", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			judge := func(name string) error {
+				tree, err := config.NewSetParser(schema).Parse("set " + tc.before + name)
+				if err != nil {
+					t.Fatalf("parse: %v", err)
+				}
+				return ni.ValidateInterfaceUses(registry, tree.ToPluginMap(), []string{"ethernet"})
+			}
+			refusal, ok := errors.AsType[*opererr.Error](judge("blue"))
+			if !ok {
+				t.Fatal("want an operator refusal")
+			}
+			usePath := tc.before + "blue"
+			if tc.leaf {
+				usePath = strings.TrimSpace(tc.before)
+			}
+			if want := usePath + `: "blue" is a network instance, not an interface`; refusal.Problem() != want {
+				t.Errorf("problem %q, want %q", refusal.Problem(), want)
+			}
+			if want := tc.feature + " works in the default network instance only"; !strings.HasPrefix(refusal.Why(), want) {
+				t.Errorf("why %q, want it to start with %q", refusal.Why(), want)
+			}
+			if want := "delete " + usePath; refusal.Fix() != want {
+				t.Errorf("fix %q, want %q", refusal.Fix(), want)
+			}
+			if err := judge("green"); err != nil {
+				t.Errorf("green is no instance and is refused: %v", err)
+			}
+		})
+	}
+}
+
 // VALIDATES: a config with no routes, or with routes that name no interface,
 // gives the check no value. The name of a table is quoted in the path when a
 // command needs it, and the interface of a local route is read without the

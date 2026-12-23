@@ -59,7 +59,9 @@ The same prefix can appear in different tables independently.
 Routes in non-default tables are not redistributed into BGP.
 
 Static routes work in the default instance only. Ze refuses a route in any table whose next
-hop or `local interface` names an interface of a named [network instance](network-instances.md).
+hop or `local interface` names an interface of a named [network instance](network-instances.md),
+or the instance itself. To send packets from one instance to another, use a
+[cross-connect](configuration.md#join-two-network-instances).
 <!-- source: internal/plugins/static/register_interface_use.go -- init -->
 
 `static filter import` and `rib filter import` apply only to main-table
