@@ -91,7 +91,7 @@ Lock order is `emitMu` then `d.mu`. Never take `emitMu` while holding `d.mu`.
 
 The EventBus fan-out is synchronous and sequential on the emitting goroutine, and
 it reaches responders that reconcile the kernel inside the handler
-(`ddos-local onDetected` calls `firewall.ApplyAll` which calls the netlink API). Holding
+(`ddos-local onDetected` calls `firewall.ApplyTables` which calls the netlink API). Holding
 `d.mu` across that parks the detector's whole state behind a netlink round trip,
 because the rate tick, `Stop` and the baseline save all take `d.mu`.
 
@@ -111,9 +111,11 @@ The reason this matters: a stale `Detected` that lands after a `Cleared` install
 drop that its own `Cleared` no longer removes. `ddos-local` has a backstop: its
 worker removes a rule that has reached `max-mitigation-duration`, one hour by
 default. Until then the victim stays blocked for an attack that ended, and with
-the leaf at 0 there is no cap.
+the leaf at 0 there is no cap. The hour starts when the kernel confirms the rule, or
+at the attempt when the answer is unclear. A rule that the firewall refuses is tried
+again with no limit in time, and its hour starts only when the kernel takes it.
 <!-- source: internal/plugins/ddos/local/register.go -- startMaxDurationWorker -->
-<!-- source: internal/plugins/ddos/local/responder.go -- enforceMaxDuration, onCleared -->
+<!-- source: internal/plugins/ddos/local/responder.go -- enforceMaxDuration, capReached, onCleared -->
 
 The first version of this guard checked the generation under `d.mu`, released it,
 then emitted. That is a TOCTOU hole, and adversarial review found it, not a test.

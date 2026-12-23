@@ -100,7 +100,10 @@ type instanceView struct {
 	// operator who reads an effective-priority under the configured one sees
 	// which interface cost it. Omitted when nothing is down, which keeps the
 	// payload of a group that tracks nothing exactly as it was.
-	TrackedDown      []string  `json:"tracked-down,omitempty"`
+	TrackedDown []string `json:"tracked-down,omitempty"`
+	// FiltersWaiting names the dataplane filters whose last change the firewall did
+	// not take (filterledger.go). Omitted when none waits.
+	FiltersWaiting   []string  `json:"filters-waiting,omitempty"`
 	LastAdvertSource string    `json:"last-advertisement-source,omitempty"`
 	Since            time.Time `json:"since"`
 }

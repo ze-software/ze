@@ -5,11 +5,16 @@ package firewall
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
+	codeDoctorFirewallClose             = "doctor-firewall-close"
 	codeDoctorFirewallContributedTables = "doctor-firewall-contributed-tables"
+	codeDoctorFirewallLateRefusal       = "doctor-firewall-late-refusal"
 	codeDoctorFirewallSetOverlap        = "doctor-firewall-set-overlap"
 	codeSourcedGroupPending             = "doctor-firewall-sourced-group-pending"
 	codeSourcedGroupUnreadable          = "doctor-firewall-sourced-group-unreadable"
 	codeSourcedGroupApplyFailed         = "doctor-firewall-sourced-group-apply-failed"
+
+	closeSubject = "engine"
+	closeFix     = "ze show firewall ruleset"
 
 	exampleShowDoctor   = "ze show doctor"
 	exampleShowWarnings = "ze show warnings"
@@ -18,10 +23,28 @@ const (
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
+		Code:        codeDoctorFirewallReapply,
+		Title:       "Restarted dataplane did not take its firewall back",
+		Description: "The dataplane restarted while Ze kept running, which removes every firewall table and NAT rule, and applying them again failed. Its traffic is not filtered until they are applied. The finding holds the dataplane's answer. When it names an interface that is not present, clear the interface finding `doctor-iface-vpp-restore` first. Then run `ze request plugin restart firewall`. The finding clears at the next firewall reconcile that succeeds.",
+		Examples:    []string{exampleShowDoctor, exampleShowWarnings, reapplyFix, "ze show diagnostic doctor-firewall-reapply"},
+	},
+	{
+		Code:        codeDoctorFirewallClose,
+		Title:       "Firewall connection did not close",
+		Description: "The firewall engine stopped, and closing its connection to the kernel or to VPP failed. The event holds the answer. Ze uses the connection no more. `ze show firewall ruleset` lists the tables that are still there. The next start of the firewall opens a new connection.",
+		Examples:    []string{exampleShowDoctor, "ze show errors", closeFix, "ze show diagnostic doctor-firewall-close"},
+	},
+	{
 		Code:        codeDoctorFirewallContributedTables,
 		Title:       "Firewall tables a plugin contributed may not match the kernel",
 		Description: "A plugin compiled into ze contributes nft tables it reserved through the firewall engine operation, and a step that keeps the kernel in line with that contribution failed. Either a refused replacement could not put the plugin's previous set back, so the kernel may hold neither set, or the plugin ended and its tables could not be removed. The finding names the plugin and the backend's answer. `ze show firewall ruleset` lists what the kernel holds. Restarting the plugin contributes its set again, and the finding clears at the next firewall reconcile that succeeds, which also removes the tables of a plugin that ended.",
 		Examples:    []string{exampleShowDoctor, "ze show firewall ruleset", "ze show diagnostic doctor-firewall-contributed-tables"},
+	},
+	{
+		Code:        codeDoctorFirewallLateRefusal,
+		Title:       "Firewall refused tables that it had not confirmed before",
+		Description: "The firewall did not answer when a part of Ze changed its tables, or a filter restore made that change wait. A later firewall change applied those tables again, and the firewall refused them. Ze took them out, so that they do not block the tables of the other parts of Ze. That part has the tables again that the firewall accepted last, or none. The event names the owner, its refused tables and the answer of the firewall. Correct what the answer names in the configuration of that owner, then commit.",
+		Examples:    []string{exampleShowDoctor, "ze show errors", "ze show firewall ruleset", "ze show diagnostic doctor-firewall-late-refusal"},
 	},
 	{
 		Code:        codeDoctorFirewallSetOverlap,
@@ -63,6 +86,15 @@ func init() {
 		if err := diagnostic.Register(meta); err != nil {
 			panic("BUG: firewall: doctor code registration refused: " + err.Error())
 		}
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorFirewallReapply}); err != nil {
+		panic("BUG: firewall: reapply event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorFirewallClose}); err != nil {
+		panic("BUG: firewall: close event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorFirewallLateRefusal}); err != nil {
+		panic("BUG: firewall: late-refusal event code registration refused: " + err.Error())
 	}
 	for _, event := range sourcedGroupEventCodes {
 		if err := diagnostic.RegisterEventCode(event); err != nil {

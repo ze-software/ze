@@ -1,11 +1,14 @@
 // Design: docs/architecture/policyroute/policy-routing.md -- rtnetlink ip rule and route management
 // Related: iprule_linux.go -- the rtnetlink encoding of Mark and Source
+// Related: instance_linux.go -- the rtnetlink encoding of L3mdev and Local
+// Related: priorities.go -- the table of rule priorities
+// Related: marks.go -- the packet marks Ze reserves
 //
 // Package iprule builds Linux fib rules (`ip rule`) for every Ze producer that
 // steers traffic into a routing table of its own, and declares the table ranges
-// those producers allocate from. It is a core leaf: a gated plugin (policyroute)
-// and a gated component (the IKE engine) both use it, and neither may import the
-// other.
+// those producers allocate from, the priorities of the rules and the packet marks
+// they match. It is a core leaf: a gated plugin (policyroute) and a gated component
+// (the IKE engine) both use it, and neither may import the other.
 package iprule
 
 import (
@@ -33,6 +36,33 @@ type Source struct {
 	Priority int
 	From     netip.Prefix
 	Table    uint32
+}
+
+// L3mdev is the rule that sends each packet of a network instance to the table of
+// that instance, at L3mdevPriority. One rule serves every instance. The kernel adds
+// it for both families with the first VRF device of a network namespace, and never
+// again there. Family is unix.AF_INET or unix.AF_INET6, and any other value is
+// refused.
+type L3mdev struct {
+	Family int
+}
+
+// Local is the rule of the local table, which delivers a packet for one of the
+// router's own addresses. Family is unix.AF_INET or unix.AF_INET6, and any other
+// value is refused.
+type Local struct {
+	Family int
+	// WithInstance puts the rule where it belongs while a named network instance
+	// exists. Without it the rule is the kernel's own, at LocalPriority.
+	WithInstance bool
+}
+
+// Priority answers where the rule goes.
+func (r Local) Priority() int {
+	if r.WithInstance {
+		return LocalPriorityWithInstance
+	}
+	return LocalPriority
 }
 
 // TableRange is a run of routing table IDs one Ze producer allocates from, First
@@ -84,30 +114,24 @@ func Reserved(table uint32) (TableRange, bool) {
 	return TableRange{}, false
 }
 
-// IPsecSourceGuardPriority is the `ip rule` priority of the IKE engine's source
-// rules. It sits after the local table's rule (priority 0), so a packet for one of
-// the box's own addresses is still delivered locally, and before main (32766). The
-// policy routing plugin places its fwmark rules from priority 100 upward, one per
-// rule, so a guard rule never shares a priority with one of them.
-const IPsecSourceGuardPriority = 30000
-
-// PolicyRouteMarkFirst and PolicyRouteMarkLast bound the 32-bit fwmark range
-// reserved for the policy-routes plugin (`policy route`). Standalone routing
-// rules refuse marks inside this range so they cannot collide with
-// policy-routing packet marks.
-const (
-	PolicyRouteMarkFirst uint32 = 0x50000
-	PolicyRouteMarkLast  uint32 = 0x5FFFF
-)
-
 // Route is one route in a table a Ze producer owns: a device route to Dst through
 // the link at LinkIndex, or, with Unreachable, an unreachable route that answers a
 // sender with an error instead of falling through to another table. Protocol names
 // the producer, so a delete matches only Ze's own route.
+//
+// A route with a lower Metric wins over one with a higher Metric to the same Dst. Metric
+// 0 names none: a write gets the default of the kernel, which is 0 for IPv4 and 1024 for
+// IPv6, and a delete matches a route of any metric.
 type Route struct {
 	Table       uint32
 	Dst         netip.Prefix
 	LinkIndex   int
 	Unreachable bool
 	Protocol    rtproto.Proto
+	Metric      uint32
 }
+
+// UnreachableDefaultMetric is the metric of the unreachable default route in the table
+// of a network instance, the value the VRF guide of the kernel gives. Every other
+// default route of the table has a lower metric and wins over it.
+const UnreachableDefaultMetric uint32 = 4278198272

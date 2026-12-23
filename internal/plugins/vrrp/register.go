@@ -200,7 +200,7 @@ func runVRRPEngine(conn net.Conn) int {
 		initialized bool
 		issues      *issuequeue.Queue
 		rxStop      chan struct{}
-		rxWg        sync.WaitGroup
+		rxWg        sync.WaitGroup // The advertisement dispatcher and the filter retry worker.
 	)
 	defer func() {
 		if rxStop != nil {
@@ -283,6 +283,7 @@ func runVRRPEngine(conn net.Conn) int {
 			rxWg.Go(func() {
 				rxLoopUntil(stop, eng, sharedTransport.Receive())
 			})
+			rxWg.Go(func() { filterRetryLoop(stop, eng.clk) })
 		}
 		return nil
 	})
@@ -291,12 +292,7 @@ func runVRRPEngine(conn net.Conn) int {
 		return handleCommand(eng, command, pipe)
 	})
 
-	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
-		if name != checksumMismatchCheckName {
-			return nil, fmt.Errorf("unknown vrrp doctor check %s", name)
-		}
-		return eng.doctorChecksumMismatchFindings(), nil
-	})
+	p.OnDoctorCheck(eng.answerDoctorCheck)
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
@@ -308,7 +304,7 @@ func runVRRPEngine(conn net.Conn) int {
 		Commands:     commandDecls(),
 		Pipes:        pipeDecls(),
 		Sends:        vrrpSends(),
-		DoctorChecks: []rpc.DoctorCheckDecl{checksumMismatchCheckDecl()},
+		DoctorChecks: []rpc.DoctorCheckDecl{checksumMismatchCheckDecl(), filterWaitingCheckDecl()},
 	}); err != nil {
 		log.Error("vrrp: plugin failed", "error", err)
 		return 1

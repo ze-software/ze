@@ -1,15 +1,14 @@
 // Design: docs/architecture/traffic/cp-survival-2-copp-port179.md -- plugin registration
+// Related: apply.go -- coppEngine, the config handlers and what a failed apply leaves active
 
 package copp
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -38,7 +37,7 @@ func init() {
 		ConfigReads:  []string{bgpConfigRoot, policy.RootName},
 		Dependencies: []string{firewallPluginName},
 		// The table goes into the daemon's firewall table registry
-		// (firewall.RegisterTables, firewall.ApplyAll). A process of its own
+		// (firewall.ApplyTables). A process of its own
 		// would program the kernel from a registry of its own, which the daemon
 		// neither reconciles nor flushes.
 		RunsInProcessOnly: true,
@@ -140,7 +139,7 @@ var errApplyWithoutVerify = errors.New("copp config apply: no verified policy st
 // reachable).
 //
 // NOT safe for concurrent use on its own: the caller holds the plugin's mutex
-// across stage and take, as the handlers below do.
+// across stage and take, as the handlers do.
 type pendingPolicy struct {
 	policy *coppPolicy
 	staged bool
@@ -179,68 +178,11 @@ func runCoppPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("copp", conn)
 	defer func() { _ = p.Close() }()
 
-	var mu sync.Mutex
-	var currentPolicy *coppPolicy
-	var pending pendingPolicy
-
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		return stageVerifiedPolicy(sections, &pending, &mu)
-	})
-
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		for _, section := range sections {
-			if section.Root != configRoot {
-				continue
-			}
-			policy, found, err := parseCoppSections(sections, section.Data)
-			if err != nil {
-				return err
-			}
-			if found {
-				return applyCoppPolicy(&policy, &mu, &currentPolicy)
-			}
-			return applyCoppPolicy(nil, &mu, &currentPolicy)
-		}
-		return nil
-	})
-
-	var activeJournal *sdk.Journal
-
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		mu.Lock()
-		oldPolicy := currentPolicy
-		mu.Unlock()
-
-		j, err := applyStagedPolicy(&pending, &mu, oldPolicy, func(policy *coppPolicy) error {
-			return applyCoppPolicy(policy, &mu, &currentPolicy)
-		})
-		if err != nil {
-			return err
-		}
-		activeJournal = j
-		return nil
-	})
-
-	p.OnConfigRollback(func(_ string) error {
-		// A rollback ends the transaction, so the candidate this plugin verified
-		// is unstaged (pendingPolicy.clear). The SDK runs this handler
-		// only after an apply this plugin accepted (pkg/plugin/sdk/config_tx_gate.go). A
-		// candidate verified in a transaction that failed before this plugin's
-		// apply stays staged, as after an abort, until the next verify replaces it.
-		mu.Lock()
-		pending.clear()
-		mu.Unlock()
-
-		j := activeJournal
-		activeJournal = nil
-		if j == nil {
-			return nil
-		}
-		if errs := j.Rollback(); len(errs) > 0 {
-			return fmt.Errorf("copp rollback: %d errors", len(errs))
-		}
-		return nil
-	})
+	var engine coppEngine
+	p.OnConfigVerify(engine.verify)
+	p.OnConfigure(engine.configure)
+	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return engine.apply() })
+	p.OnConfigRollback(func(_ string) error { return engine.rollback() })
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
@@ -261,7 +203,7 @@ func runCoppPlugin(conn net.Conn) int {
 	// and would also ignore the operator's flush-on-shutdown choice.
 	//
 	// Config removal while the daemon runs is the other stop, and it withdraws
-	// through OnConfigApply -> applyCoppPolicy(nil, ...). That sentence stood
+	// through coppEngine.apply -> replacePolicy(nil, ...). That sentence stood
 	// here while it was false: a removal delivers an empty body, which
 	// parseCoppConfig reports as found false, and the apply read the nil that
 	// produced as "nothing staged" and returned without withdrawing, leaving the
@@ -282,13 +224,14 @@ func runCoppPlugin(conn net.Conn) int {
 // do, and copp's nftables table stayed in the kernel
 // (plan/journal/component-rebuilt-during-reload.md, 2026-09-09).
 //
-// install is applyCoppPolicy in production, closed over the plugin's own mutex
-// and current-policy slot. It is a parameter so the verify-to-apply seam can be
+// install is replacePolicy in production, closed over the running policy
+// (coppEngine.apply). It is a parameter so the verify-to-apply seam can be
 // proven without a firewall backend and without root; the Linux integration
 // test drives the same seam through the kernel.
 //
-// It is a named function rather than the closure it replaced because a closure
-// over four locals cannot be called from a test at all.
+// After an error the journal is nil, because install left old in place. The one
+// exception is sdk.ErrRunningConfigLost: the SDK then runs the rollback, and the
+// journal installs old again.
 func applyStagedPolicy(pending *pendingPolicy, mu *sync.Mutex, old *coppPolicy, install func(*coppPolicy) error) (*sdk.Journal, error) {
 	mu.Lock()
 	policy, staged := pending.take()
@@ -303,57 +246,19 @@ func applyStagedPolicy(pending *pendingPolicy, mu *sync.Mutex, old *coppPolicy, 
 		return nil, errApplyWithoutVerify
 	}
 
+	undo := func() error { return install(old) }
 	j := sdk.NewJournal()
-	err := j.Record(
-		func() error { return install(policy) },
-		func() error { return install(old) },
-	)
+	var lost error
+	err := j.Record(func() error {
+		installErr := install(policy)
+		if errors.Is(installErr, sdk.ErrRunningConfigLost) {
+			lost = installErr
+			return nil // The journal keeps undo, which is the repair.
+		}
+		return installErr
+	}, undo)
 	if err != nil {
-		j.Rollback()
 		return nil, err
 	}
-	return j, nil
-}
-
-func applyCoppPolicy(policy *coppPolicy, mu *sync.Mutex, currentPolicy **coppPolicy) error {
-	if policy == nil {
-		_ = firewall.RegisterTables("copp", nil) // a withdraw registers no name, so it cannot be refused
-		if err := firewall.ApplyAll(); err != nil {
-			return fmt.Errorf("copp withdraw: %w", err)
-		}
-		mu.Lock()
-		*currentPolicy = nil
-		mu.Unlock()
-		logger().Info("copp table withdrawn")
-		return nil
-	}
-
-	table := translatePolicy(*policy)
-	if err := firewall.RegisterTables("copp", []firewall.Table{table}); err != nil {
-		return fmt.Errorf("copp apply: %w", err)
-	}
-	if err := firewall.ApplyAll(); err != nil {
-		_ = firewall.RegisterTables("copp", nil) // a withdraw registers no name, so it cannot be refused
-		_ = firewall.ApplyAll()
-		return fmt.Errorf("copp apply: %w", err)
-	}
-
-	mu.Lock()
-	*currentPolicy = policy
-	mu.Unlock()
-	if policy.RateLimit == nil {
-		logger().Info("copp table applied",
-			"neighbors", len(policy.Neighbors),
-			"ports", policy.ProtectedPorts,
-			"rate", "none",
-		)
-		return nil
-	}
-	logger().Info("copp table applied",
-		"neighbors", len(policy.Neighbors),
-		"ports", policy.ProtectedPorts,
-		"rate", policy.RateLimit.Rate,
-		"unit", policy.RateLimit.RateUnit,
-	)
-	return nil
+	return j, lost
 }

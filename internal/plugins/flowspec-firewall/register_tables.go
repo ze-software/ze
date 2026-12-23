@@ -1,5 +1,5 @@
 // Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- Rule 2b, a producer's table name is reserved
-// Related: engine.go -- RegisterTables("flowspec")
+// Related: apply.go -- tableOwner, the owner that applies the table
 
 package flowspecfirewall
 

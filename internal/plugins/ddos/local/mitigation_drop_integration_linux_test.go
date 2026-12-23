@@ -55,6 +55,7 @@ func TestLocalMitigationDropsTheVectorAndNothingElse(t *testing.T) {
 	if !userns.Enter(t) {
 		return
 	}
+	useRealFirewall(t)
 	victim := netip.MustParseAddr("192.0.2.1")
 	dropProofVictimOnLo(t, victim)
 	vector := dropProofListen(t, victim, 53)

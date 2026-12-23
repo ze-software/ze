@@ -3,12 +3,14 @@ package local
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/ddosevent"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func withNoopFirewall() func() {
@@ -148,49 +150,61 @@ func TestLocalNarrowsInPlace(t *testing.T) {
 }
 
 func TestLocalApplyFailureRollsBack(t *testing.T) {
-	// VALIDATES: on a failed nftables apply the responder rolls the registry back to
-	// nil and clears active AND the published snapshot, rather than leaving a
-	// phantom active mitigation with the registry empty while the kernel keeps
-	// the last rule (review Run-4 NOTE).
-	origReg := registerTables
-	origApply := applyAll
-	var lastTables []firewall.Table
-	fail := false
-	registerTables = func(_ string, tables []firewall.Table) error { lastTables = tables; return nil }
-	applyAll = func() error {
-		if fail {
-			return errors.New("nftables apply failed")
-		}
-		return nil
-	}
-	defer func() { registerTables = origReg; applyAll = origApply }()
+	// VALIDATES: after a failed narrowing, active AND the published snapshot say what
+	// the kernel holds. A refused rule leaves the previous drop, so both keep it with
+	// its own target. A lost ruleset that is not repaired leaves no confirmed drop,
+	// so both clear it. What the registry holds is proven over the real one: straight
+	// after a loss in TestApplyTablesKeepsWhatWasNotRefused
+	// (internal/component/firewall), after a refusal in TestRefusedNarrowingKeepsTheDrop,
+	// and after a refused retry in TestRefusedRetryAfterALossKeepsTheWiderDrop.
+	for _, tt := range []struct {
+		name       string
+		err        error
+		wantActive bool
+	}{
+		{"a refused narrowing keeps the drop", errors.New("nftables apply failed"), true},
+		{"a lost ruleset that is not repaired clears it", sdk.ErrRunningConfigLost, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			origReg := registerTables
+			origApply := applyAll
+			fail := false
+			registerTables = func(string, []firewall.Table) error { return nil }
+			applyAll = func() error {
+				if fail {
+					return tt.err
+				}
+				return nil
+			}
+			defer func() { registerTables = origReg; applyAll = origApply }()
 
-	victim := netip.MustParsePrefix("10.0.0.1/32")
-	r := newResponder(&Config{ResponseLevel: "enforce"}, nil)
-	// Arm first. A responder that was never active cannot show whether the
-	// failure path CLEARS the mitigation state or merely never set it -- that is
-	// what made the snapshot assertion below vacuous when the failure landed on
-	// the very first apply.
-	r.onDetected(&ddosevent.AttackDetected{Target: ddosevent.VectorTuple{DstPrefix: victim}})
-	if active, _ := r.status(); !active {
-		t.Fatal("the first apply must install a drop: without it the failure path below proves nothing")
-	}
+			victim := netip.MustParsePrefix("10.0.0.1/32")
+			r := newResponder(&Config{ResponseLevel: "enforce"}, nil)
+			// Arm first. A responder that was never active cannot show whether the
+			// failure path KEEPS or CLEARS the mitigation state, or merely never set it.
+			r.onDetected(&ddosevent.AttackDetected{Target: ddosevent.VectorTuple{DstPrefix: victim}})
+			if active, _ := r.status(); !active {
+				t.Fatal("the first apply must install a drop: without it the failure path below proves nothing")
+			}
 
-	fail = true
-	r.onCharacterized(&ddosevent.AttackCharacterized{
-		Target: ddosevent.VectorTuple{DstPrefix: victim, Proto: 17},
-	})
+			fail = true
+			r.onCharacterized(&ddosevent.AttackCharacterized{
+				Target: ddosevent.VectorTuple{DstPrefix: victim, Proto: 17},
+			})
 
-	if r.active {
-		t.Error("a failed apply must not leave the responder active")
-	}
-	// The published snapshot must agree: `show ddos local` claiming a drop the
-	// kernel no longer holds is the same fail-open as claiming a withdrawn one.
-	if active, target := r.status(); active {
-		t.Errorf("status() = (active, %+v) after a failed apply: show ddos local reports a drop that was rolled back", target)
-	}
-	if lastTables != nil {
-		t.Errorf("registry must be rolled back to nil on apply failure, got %v", lastTables)
+			if r.active != tt.wantActive {
+				t.Errorf("active = %v after the failed narrowing, want %v", r.active, tt.wantActive)
+			}
+			// The published snapshot must agree: `show ddos local` claiming a drop the
+			// kernel does not hold is the same fail-open as claiming a withdrawn one.
+			active, target := r.status()
+			if active != tt.wantActive {
+				t.Errorf("status() = (%v, %+v) after the failed narrowing, want active %v", active, target, tt.wantActive)
+			}
+			if want := (ddosevent.VectorTuple{DstPrefix: victim}); active && target != want {
+				t.Errorf("status() names the drop %+v, want the one the kernel holds %+v", target, want)
+			}
+		})
 	}
 }
 
@@ -367,25 +381,25 @@ func TestLocalRefusesUnresolvedVictim(t *testing.T) {
 // TestKernelTimeoutSkipsRollbackReconcile pins R-8 of
 // fixit-firewall-concurrency-deadlock.
 //
-// VALIDATES: on a bounded-kernel timeout the responder rolls the REGISTRY back
-// but does not reconcile the kernel a second time; any other apply failure
-// still gets its rollback reconcile.
+// VALIDATES: for a first drop, the event handler applies a second time only when the
+// kernel lost its ruleset. After a bounded-kernel timeout the rule stays registered, because the
+// kernel can hold it. After a refusal of the first rule none stays registered.
 //
 // PREVENTS: an attack going unmitigated for twice the netlink deadline.
 // Bounding Backend.Apply turned a hang into an error, and this failure path
 // answered that error by applying again -- which, against a wedged kernel,
-// simply burns a second full deadline before failing identically. The detector
-// re-fires about once a second, so two 10s deadlines is a very long time to
-// leave a drop uninstalled. The registry state is already correct after the
-// rollback registration, so the second apply buys nothing.
+// simply burns a second full deadline before failing identically, with every
+// later event of the attack waiting. The worker tries again instead.
 func TestKernelTimeoutSkipsRollbackReconcile(t *testing.T) {
 	for _, tt := range []struct {
-		name      string
-		applyErr  error
-		wantCalls int
+		name           string
+		applyErr       error
+		wantCalls      int
+		wantRegistered []string
 	}{
-		{"kernel timeout does not reconcile twice", firewall.ErrKernelTimeout, 1},
-		{"ordinary failure still rolls the kernel back", errors.New("EINVAL: bad rule"), 2},
+		{"kernel timeout does not reconcile twice", firewall.ErrKernelTimeout, 1, []string{"install:" + tableName}},
+		{"a refusal does not reconcile twice", errors.New("EINVAL: bad rule"), 1, []string{"install:" + tableName, "withdraw:" + tableName}},
+		{"a lost ruleset is applied again", sdk.ErrRunningConfigLost, 2, []string{"install:" + tableName, "withdraw:" + tableName}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			origReg, origApply := registerTables, applyAll
@@ -401,7 +415,13 @@ func TestKernelTimeoutSkipsRollbackReconcile(t *testing.T) {
 				registered = append(registered, "install:"+name)
 				return nil
 			}
-			applyAll = func() error { calls++; return tt.applyErr }
+			applyAll = func() error {
+				calls++
+				if calls == 1 {
+					return tt.applyErr
+				}
+				return nil
+			}
 
 			r := newResponder(&Config{ResponseLevel: responseEnforce}, nil)
 			r.applyMitigation(ddosevent.VectorTuple{
@@ -412,10 +432,8 @@ func TestKernelTimeoutSkipsRollbackReconcile(t *testing.T) {
 			if calls != tt.wantCalls {
 				t.Fatalf("applyAll called %d times, want %d", calls, tt.wantCalls)
 			}
-			// Either way the registry must end up withdrawn, so the desired
-			// state is correct even when the kernel is not reconciled.
-			if len(registered) != 2 || registered[1] != "withdraw:"+tableName {
-				t.Fatalf("registry not rolled back: %v", registered)
+			if !slices.Equal(registered, tt.wantRegistered) {
+				t.Fatalf("registry calls = %v, want %v", registered, tt.wantRegistered)
 			}
 			if r.active {
 				t.Fatal("a failed apply must not leave r.active claiming a live mitigation")

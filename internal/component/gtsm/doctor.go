@@ -15,8 +15,10 @@
 // processes and the same question cannot be answered in both:
 //
 //   - Inside the daemon (`show doctor`, the support bundle), SetPeers has run,
-//     so the set this daemon asked the kernel for is known, and the check reads
-//     whether the kernel holds it. This is the installed-state question.
+//     so the set this daemon last asked the kernel for is known, whether or not
+//     the kernel took it, and the check reads whether the kernel holds it. This
+//     is the installed-state question. An update the kernel refused is reported
+//     too, because the rules it left can carry the names the check looks for.
 //   - In `ze doctor`, an operator's own process, nothing has been published,
 //     and the kernel state is legitimately absent before the daemon starts.
 //     The check derives the GTSM peer set from the configuration instead, and
@@ -101,13 +103,18 @@ func checkKernelState(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 	if !ok || tree == nil {
 		return nil
 	}
-	if tree.GetContainer("bgp") == nil {
-		return nil
-	}
-
 	peers, ranges, inDaemon := publishedPeers()
+	if tree.GetContainer("bgp") == nil {
+		// refuse-by-default: guards kernelStateDoctorCheck -- offline and with no bgp block there is no peer to check
+		if !inDaemon {
+			return nil
+		}
+		// A reload removed BGP. What its last publication could not withdraw is
+		// still in the kernel, and nothing else reports it.
+		return unsettledDiagnostics(false)
+	}
 	if inDaemon {
-		return installedStateDiagnostics(peers, ranges)
+		return append(unsettledDiagnostics(true), installedStateDiagnostics(peers, ranges)...)
 	}
 
 	peers, err := peersFromConfigTree(tree)
@@ -183,38 +190,51 @@ func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagno
 	}
 
 	for _, p := range peers {
-		var missing []string
+		if p.Floor != 0 {
+			if cause := unnamedLink(p.Addr); cause != nil {
+				diags = append(diags, unnamedLinkDiagnostic(p, cause))
+			}
+		}
+		var missing, effects []string
 		if p.HopLimit != 0 {
 			installed, err := hopLimitRouteInstalled(p)
 			switch {
 			case err != nil:
-				familyFlag := "-6"
-				if p.Addr.Is4() {
-					familyFlag = "-4"
-				}
 				diags = append(diags, diagnostic.Diagnostic{
 					Code: CodeDoctorKernelState, Severity: diagnostic.SeverityWarning,
 					Path: p.Addr.String(), Message: "gtsm: the host route to " + p.Addr.String() + " could not be read: " + err.Error(),
-					Fix: "ip " + familyFlag + " route show exact " + netip.PrefixFrom(p.Addr, p.Addr.BitLen()).String(),
+					Fix: routeShowCommand(p.Addr),
 				})
 			case !installed:
-				missing = append(missing, "the host route carrying hop limit "+textbuf.StringUint8(p.HopLimit))
+				if refusal := routeRefusal(p.Addr); refusal != nil {
+					diags = append(diags, refusedRouteDiagnostic(p, refusal))
+				} else {
+					missing = append(missing, "the host route carrying hop limit "+textbuf.StringUint8(p.HopLimit))
+					effects = append(effects, noRouteEffect)
+				}
+			default:
+				if refusal := routeInstallError(p.Addr); refusal != nil {
+					diags = append(diags, failedMoveDiagnostic(p, refusal))
+				}
 			}
 		}
 		if termsKnown {
-			missing = append(missing, missingTerms(peerTerms(p), installed)...)
+			if terms := missingTerms(peerTerms(p), installed); len(terms) != 0 {
+				missing = append(missing, terms...)
+				effects = append(effects, noTermEffect)
+			}
 		}
 		if len(missing) == 0 {
 			continue
 		}
-		diags = append(diags, missingStateDiagnostic(textbuf.StringAddr(p.Addr), missing))
+		diags = append(diags, missingPiecesDiagnostic(textbuf.StringAddr(p.Addr), missing, effects))
 	}
 
 	for _, r := range ranges {
 		if !termsKnown {
 			break
 		}
-		term, owed := listenPortTerm(r.Prefix, r.Port, r.Floor)
+		term, owed := rangeTerm(r)
 		if !owed {
 			continue
 		}
@@ -222,9 +242,32 @@ func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagno
 		if len(missing) == 0 {
 			continue
 		}
-		diags = append(diags, missingStateDiagnostic(r.Prefix.String(), missing))
+		source := r.Prefix.String()
+		if r.Link != "" {
+			source += " on interface " + r.Link
+		}
+		diags = append(diags, missingPiecesDiagnostic(source, missing, []string{noTermEffect}))
 	}
 	return diags
+}
+
+// unnamedLinkDiagnostic names a link-local peer that no rule protects, because Ze
+// has no interface name to put in one (unnamedLink). The operator corrects the
+// interface first, and the next publication then writes the rule.
+func unnamedLinkDiagnostic(p Peer, cause error) diagnostic.Diagnostic {
+	const look = "ip link show"
+	var tb textbuf.Buffer
+	tb.Str("gtsm: ").Addr(p.Addr).Str(": no ").Str(filterTableName).Str(" rule protects this peer (").Err(cause).
+		Str("), so ").Str(noTermEffect).
+		Str("; correct that cause, and Ze tries again at the next commit that changes a BGP peer, or at a restart; list the interfaces with: ").
+		Str(look)
+	return diagnostic.Diagnostic{
+		Code:     CodeDoctorKernelState,
+		Severity: diagnostic.SeverityWarning,
+		Message:  tb.String(),
+		Path:     textbuf.StringAddr(p.Addr),
+		Fix:      look,
+	}
 }
 
 // kernelFilterTermNames answers the names of the terms the kernel's ze_gtsm
@@ -262,19 +305,26 @@ func missingTerms(want []firewall.Term, installed map[string]bool) []string {
 	return missing
 }
 
-// missingStateDiagnostic names the peer or range, each piece of its state the
-// kernel does not hold, and the restart that republishes it. A reload does
-// not: SetPeers leaves an unchanged set alone. A restart starts a process
-// whose published set is empty, so its first reconcile installs everything.
-// `ze signal restart` exits without starting a new process, so
-// privilege.RestartRemedy words the restart for this process: systemctl only
-// under ze.service, the stop-and-start steps otherwise.
-func missingStateDiagnostic(source string, missing []string) diagnostic.Diagnostic {
+// What the loss of each half of the state means. The host route gives the ICMP
+// errors that Ze sends their hop limit, and the filter judges what arrives.
+const (
+	noRouteEffect = "ICMP errors to this peer leave with the default hop limit"
+	noTermEffect  = "a packet below its TTL floor is not dropped before it reaches BGP"
+)
+
+// missingPiecesDiagnostic names the peer or range, each piece of its state the
+// kernel does not hold, what the operator loses with it, and the restart that
+// republishes it. A reload does not once the kernel took the set: SetPeers then
+// leaves an unchanged set alone. A restart starts a process whose published set is
+// empty, so its first reconcile installs everything. `ze signal restart` exits
+// without starting a new process, so privilege.RestartRemedy words the restart for
+// this process: systemctl only under ze.service, the stop-and-start steps otherwise.
+func missingPiecesDiagnostic(source string, missing, effects []string) diagnostic.Diagnostic {
 	restart := privilege.RestartRemedy()
 	var tb textbuf.Buffer
 	tb.Str("gtsm: ").Str(source).Str(": the kernel does not hold ").Join(missing, " and ").
-		Str(", so a packet below its TTL floor is not dropped before it reaches BGP;").
-		Str(" restart ze to republish the GTSM kernel state: ").Str(restart)
+		Str(", so ").Join(effects, ", and ").
+		Str("; restart ze to republish the GTSM kernel state: ").Str(restart)
 	return diagnostic.Diagnostic{
 		Code:     CodeDoctorKernelState,
 		Severity: diagnostic.SeverityWarning,
@@ -282,6 +332,138 @@ func missingStateDiagnostic(source string, missing []string) diagnostic.Diagnost
 		Path:     source,
 		Fix:      restart,
 	}
+}
+
+// earlierRunDiagnostics reports the routes and the rules of an earlier process
+// that Ze could not read or remove, because they can still be in force. A
+// process that has no right to read nftables said so once in the log. It runs no
+// GTSM session either, and a warning that no command ends would hide the others.
+func earlierRunDiagnostics(bgpRuns bool) []diagnostic.Diagnostic {
+	routesErr, tableErr := earlierRunFailures()
+	var diags []diagnostic.Diagnostic
+	if routesErr != nil {
+		var tb textbuf.Buffer
+		tb.Str("gtsm: the host routes an earlier ze left could not be read (").Err(routesErr).
+			Str("), so packets to an old peer can keep an old next hop;")
+		diags = append(diags, leftStateDiagnostic(&tb, bgpRuns, "read them again", removeRoutesCommand))
+	}
+	switch {
+	case tableErr == nil, errors.Is(tableErr, errFilterUnseen):
+	case errors.Is(tableErr, errFilterQueued):
+		diags = append(diags, queuedDiagnostic("the removal of the "+filterTableName+" rules an earlier ze left",
+			"a neighbor with no TTL security can be blocked"))
+	default:
+		if stays, ok := errors.AsType[*filterStaysError](tableErr); ok {
+			diags = append(diags, filterStaysDiagnostic(stays.backend))
+			break
+		}
+		var tb textbuf.Buffer
+		tb.Str("gtsm: the ").Str(filterTableName).Str(" rules an earlier ze left could not be checked or removed (").Err(tableErr).
+			Str("), so a neighbor with no TTL security can be blocked;")
+		diags = append(diags, leftStateDiagnostic(&tb, bgpRuns, "remove them", removeFilterCommand))
+	}
+	return diags
+}
+
+// filterStaysDiagnostic reports a table that the firewall backend does not remove.
+// The fix is the command alone: a restart asks the same backend again.
+func filterStaysDiagnostic(backend string) diagnostic.Diagnostic {
+	var tb textbuf.Buffer
+	tb.Str("gtsm: the ").Str(filterTableName).Str(" rules an earlier ze left are still in force, because the firewall backend \"").
+		Str(backend).Str("\" does not remove them, so a neighbor with no TTL security can be blocked;").
+		Str(" a restart of ze does not remove them either; run: ").Str(removeFilterCommand)
+	return diagnostic.Diagnostic{
+		Code:     CodeDoctorKernelState,
+		Severity: diagnostic.SeverityWarning,
+		Message:  tb.String(),
+		Fix:      removeFilterCommand,
+	}
+}
+
+// removeRoutesCommand removes every GTSM host route (249 is rtproto.GTSM). It is
+// for a configuration without BGP, where no peer needs one.
+const removeRoutesCommand = "ip -4 route flush table main proto 249; ip -6 route flush table main proto 249"
+
+// leftStateDiagnostic ends a message with what the operator does. A restart
+// publishes the state again as long as the configuration has BGP. Without it a
+// start publishes nothing, so command removes the state by hand.
+func leftStateDiagnostic(tb *textbuf.Buffer, bgpRuns bool, purpose, command string) diagnostic.Diagnostic {
+	fix := command
+	if bgpRuns {
+		fix = privilege.RestartRemedy()
+		tb.Str(" restart ze to ").Str(purpose).Str(": ").Str(fix)
+	} else {
+		tb.Str(" the configuration has no bgp block, so a restart of ze does not remove it; run: ").Str(fix)
+	}
+	return diagnostic.Diagnostic{
+		Code:     CodeDoctorKernelState,
+		Severity: diagnostic.SeverityWarning,
+		Message:  tb.String(),
+		Fix:      fix,
+	}
+}
+
+// queuedDiagnostic reports a change of the rules that waits for a configuration
+// restore. The firewall applies it when the restore ends, so the operator only
+// looks again.
+func queuedDiagnostic(change, effect string) diagnostic.Diagnostic {
+	const fix = "ze show doctor"
+	var tb textbuf.Buffer
+	tb.Str("gtsm: ").Str(change).Str(" waits: ").Err(errFilterQueued).
+		Str("; until then ").Str(effect).Str("; look again after the restore: ").Str(fix)
+	return diagnostic.Diagnostic{
+		Code:     CodeDoctorKernelState,
+		Severity: diagnostic.SeverityWarning,
+		Message:  tb.String(),
+		Fix:      fix,
+	}
+}
+
+// unsettledDiagnostics reports what the last publication could not do and
+// no missing term or route shows. A kernel that refused the filter still holds
+// the rules of an older set. Those can carry the very names the new set wants
+// with an older floor, or can judge a source the new set leaves alone. A route
+// the kernel did not give up belongs to no published peer.
+//
+// The restart installs the filter again and withdraws the route, because the
+// first publications of a process do both. When its set has no GTSM peer, they
+// remove the rules (clearEarlierFilter). bgpRuns is false once the configuration
+// has no BGP: no publication follows then, not even after a restart.
+func unsettledDiagnostics(bgpRuns bool) []diagnostic.Diagnostic {
+	left, filterErr := unsettledState()
+	diags := earlierRunDiagnostics(bgpRuns)
+	switch {
+	case filterErr == nil:
+	case errors.Is(filterErr, errFilterQueued):
+		diags = append(diags, queuedDiagnostic("the last update of the "+filterTableName+" rules",
+			"a packet below a peer's TTL floor can reach BGP, and a peer whose floor was removed or lowered can be blocked"))
+	default:
+		var tb textbuf.Buffer
+		tb.Str("gtsm: the last update of the ").Str(filterTableName).Str(" rules failed (").Err(filterErr).
+			Str("), so the kernel can still hold older rules: a packet below a peer's TTL floor can reach BGP,").
+			Str(" and a peer whose floor was removed or lowered can be blocked;")
+		diags = append(diags, leftStateDiagnostic(&tb, bgpRuns, "publish the rules again", removeFilterCommand))
+	}
+	for _, p := range left {
+		var tb textbuf.Buffer
+		tb.Str("gtsm: the kernel still holds the host route to ").Addr(p.Addr).
+			Str(", which no GTSM peer needs, so packets to that address can keep an old next hop;")
+		remove := "ip -6 route del "
+		if p.Addr.Is4() {
+			remove = "ip -4 route del "
+		}
+		remove += netip.PrefixFrom(p.Addr, p.Addr.BitLen()).String()
+		// Without the interface, the command removes the first route to a link-local
+		// address, which can be the one of a peer on another link.
+		if link := routeTarget(p.Addr).Zone(); link != "" {
+			remove += " dev " + link
+		}
+		remove += " table main proto 249"
+		diag := leftStateDiagnostic(&tb, bgpRuns, "withdraw it", remove)
+		diag.Path = textbuf.StringAddr(p.Addr)
+		diags = append(diags, diag)
+	}
+	return diags
 }
 
 // resolvableRouteDiagnostics is the offline answer: one diagnostic for each
@@ -306,7 +488,7 @@ func resolvableRouteDiagnostics(peers []Peer) []diagnostic.Diagnostic {
 			Severity: diagnostic.SeverityWarning,
 			Message:  tb.String(),
 			Path:     textbuf.StringAddr(p.Addr),
-			Fix:      "ip route get " + textbuf.StringAddr(p.Addr),
+			Fix:      routeGetCommand(p.Addr),
 		})
 	}
 	return diags

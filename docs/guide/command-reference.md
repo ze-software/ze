@@ -268,7 +268,7 @@ validates on the host it is written for:
 |------|------|
 | `config-kernel-capability` | The config uses a subsystem this kernel cannot carry |
 | `config-node-other-os` | The config uses a node the schema holds only on another operating system (`interface xfrm`, `interface pppoe-client` and `mirror` exist only on Linux). The message names the node and its OS, and says to validate on that OS |
-| `config-host-backend` | A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), a hardware inventory a verifier reads (the CPU list for VPP) is absent here, or the command does not run with a privilege the config needs (an enabled container needs root) |
+| `config-host-backend` | A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), the config has a named [network instance](network-instances.md) and this OS is not Linux, a hardware inventory a verifier reads (the CPU list for VPP) is absent here, or the command does not run with a privilege the config needs (an enabled container needs root) |
 
 `ze show diagnostic <code>` explains each one.
 <!-- source: internal/component/config/os_restricted.go -- NodeOfAnotherOSError -->
@@ -1069,6 +1069,34 @@ be queued because the worker was stopped or the queue was full.
 
 <!-- source: internal/component/cmd/show/audit.go -- handleShowAudit -->
 <!-- source: internal/component/aaa/cmd/show.go -- handleShowAAAAccounting -->
+
+### ze show aaa servers
+
+The RADIUS and TACACS+ servers in use, and which of them are down.
+
+```
+ze show aaa servers
+ze show aaa servers '|' json
+```
+
+| Column | Value |
+|--------|-------|
+| `protocol` | `radius` or `tacacs` |
+| `purpose` | `login` for the servers that decide who logs in to this device, `subscriber` for the ones that decide which subscriber opens a session |
+| `server` | The address and the port |
+| `state` | `up`, or `down` after the server did not answer a request |
+| `cause` | Why the server is down, from the last request or check: it did not answer, it refused the connection, its answers are malformed, or its answers do not pass verification and which settings to check. JSON gives `null` while the server is up |
+| `since` | When the state last changed, or when Ze began to use the server |
+| `next-check` | When Ze next checks a server that is down. JSON gives `null` while the server is up |
+
+With no server configured, `servers` is an empty list. Ze skips a server that is
+down while another server or another login method can decide. It checks the server
+at once, then every 30 seconds, and uses it again when it answers. See
+[RADIUS](radius.md#server-order) and
+[TACACS+](tacacs.md#when-the-servers-are-silent).
+
+<!-- source: internal/component/aaa/cmd/show.go -- handleShowAAAServers, serverRow -->
+<!-- source: internal/component/aaa/server_states.go -- ServerState, ServerStates -->
 
 ### ze show system
 
@@ -2292,13 +2320,13 @@ with the pipe operation to type.
 **`show interface | limit type <type>`** is case-insensitive and takes two kinds
 of word: a type Ze knows (`ethernet`, `loopback`, `tunnel` and the other types
 the configuration names, each tunnel encapsulation such as `gre` or `vxlan`,
-`vlan` for a VLAN unit, `ppp` for a PPP session such as a PPPoE client's, and
-`macvlan`), and the link type an interface of the host has now, which is what the
+`vlan` for a VLAN unit, `ppp` for a PPP session such as a PPPoE client's, `vrf` for
+a Linux VRF device, and `macvlan`), and the link type an interface of the host has now, which is what the
 `type` field shows. On Linux a physical port and `lo` both have the link type
 `device`: `| limit type loopback` lists `lo`, and `| limit type device` lists
 both. `| limit type ethernet` lists the physical ports, and any other link that
 has a MAC address and a link type Ze does not know, such as a bond. It lists no
-VLAN and no macvlan. A known type the host has no interface of answers an empty
+VLAN, no macvlan and no VRF device. A known type the host has no interface of answers an empty
 list; any other word is refused with the sorted list of accepted types. An
 interface with no type is never matched by a link type.
 <!-- source: internal/component/iface/discover.go -- KnownInterfaceTypes, HasInterfaceType -->
@@ -2470,7 +2498,9 @@ show anomaly observe                  # Incident lifecycle, newest first
 Status of the shadow-first anomaly responder. Returns `{"enabled": bool, "mode":
 "shadow"|"armed", "action": "limit"|"drop", "kill-switch": bool, "armed-count": N,
 "armed": [source, ...]}`. In shadow mode (default) nothing is installed; armed
-sources carry a live rate-limit with a timed auto-revert.
+sources carry a live rate-limit with a timed auto-revert. When the firewall did not
+take a change, the answer also has `unconfirmed`, `withdrawing`, `refused` and `error`
+([what they mean](anomaly.md#when-the-firewall-does-not-take-a-change)).
 
 ```
 show anomaly shape                    # Responder mode + armed sources
@@ -4358,26 +4388,27 @@ compilation. See [the appliance guide](appliance.md) for the build-host setup.
 
 ### ze appliance key
 
-Manage per-appliance `ssh-ed25519` image signing keys on the build host.
+Manage per-appliance image signing keys on the build host. A signing key is
+`ecdsa-sha2-nistp384` or `ssh-mldsa-87`; every other key type is refused.
 
 ```sh
 ./bin/ze-host appliance key show <name>
 ./bin/ze-host appliance key generate <name>
 ./bin/ze-host appliance key generate --rotate <name>
-./bin/ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." <name>
+./bin/ze-host appliance key generate --agent-key "ecdsa-sha2-nistp384 AAAA..." <name>
 ```
 
 | Action / Flag | Purpose |
 |---------------|---------|
-| `generate <name>` | Generate a new local Ed25519 key pair (`secrets/image-signing.key` and `secrets/image-signing.pub`) |
+| `generate <name>` | Generate a new local ECDSA P-384 key pair (`secrets/image-signing.key` and `secrets/image-signing.pub`) |
 | `--rotate` | Keep existing trusted public keys in `secrets/image-signing.pub` and append the new key |
-| `--agent-key <pubkey>` | Trust an `ssh-ed25519` public key held in an SSH agent (`SSH_AUTH_SOCK`) without storing a local private key |
+| `--agent-key <pubkey>` | Trust an `ecdsa-sha2-nistp384` or `ssh-mldsa-87` public key held in an SSH agent (`SSH_AUTH_SOCK`) without storing a local private key |
 | `show <name>` | Print each trusted public key line and its `SHA256:` fingerprint |
 <!-- source: internal/appliance/cmd_key.go -- runKey, runKeyGenerate, runKeyShow -->
 
 ### ze appliance sign
 
-Create OpenSSH Ed25519 SSHSIG statements for standalone Ze daemon binaries or
+Create signed statements (OpenSSH SSHSIG) for standalone Ze daemon binaries or
 appliance disk images.
 
 ```sh
@@ -4391,10 +4422,50 @@ appliance disk images.
 | `version <v>` | Release version bound into the statement (required for `binary`, optional override for `image`) |
 | `os <os>`, `arch <arch>`, `flavor <flavor>` | Target OS (default host), arch (default host), and build flavor (`distro` default, or `appliance`) |
 | `minimum-version <mv>` | Signed minimum running release required before upgrading |
-| `key <keyfile>` | Sign using an unencrypted Ed25519 private key file (OpenSSH or raw 64-byte format; mutually exclusive with `agent`) |
-| `agent <selector>` | Sign through `SSH_AUTH_SOCK` using an `ssh-ed25519` public key line, `SHA256:...` fingerprint, or `auto` |
+| `key <keyfile>` | Sign using an unencrypted ECDSA P-384 or ML-DSA-87 private key file (PKCS#8, SEC1 EC or OpenSSH format; mutually exclusive with `agent`) |
+| `agent <selector>` | Sign through `SSH_AUTH_SOCK` using an `ecdsa-sha2-nistp384` or `ssh-mldsa-87` public key line, `SHA256:...` fingerprint, or `auto` |
 | `image <name> <image-path>` | Sign or re-sign `<image-path>` for appliance `<name>`, writing `.statement`, `.statement.sig`, and `.spdx.json` if absent |
 <!-- source: internal/appliance/cmd_sign.go -- runSign, runSignBinary, runSignImage -->
+
+### ze appliance model
+
+List the hardware models the appliance builder knows, or show one. A hardware
+model is a file that states the facts of one box, such as its architecture and
+its serial console. No appliance build reads a model yet. Run the command from
+the top of the Ze source tree, because it reads the files of
+`deploy/appliance/models/` there.
+
+```sh
+./bin/ze-host appliance model list
+./bin/ze-host appliance model show <name>
+```
+
+| Action | Purpose |
+|--------|---------|
+| `list` | Print the name, the architecture and the description of each model. The first row is `generic`, the name of having no model. It serves both architectures, so its architecture is `any` |
+| `show <name>` | Print every fact the model states, one on each line. A model that states no console shows `default`: the box keeps the consoles of an appliance with no model |
+
+With one model file, `basalt-9.model`, `list` prints:
+
+```
+NAME      ARCH   DESCRIPTION
+generic   any    No hardware model: the builder's defaults
+basalt-9  amd64  Rack box with four network ports
+```
+
+A model file that breaks the format is reported on stderr with the file, the key
+and the form the key accepts. The other models stay usable. `ze-host doctor`
+reports the same file as `doctor-appliance-model`.
+
+| Exit code | `list` | `show <name>` |
+|-----------|--------|---------------|
+| 0 | Every file was read, or there is no model directory. Without the directory, only `generic` is listed, and stderr names the directory | The model was printed, even when another model's file is malformed |
+| 1 | A model file is malformed, so the list is not complete, or the directory cannot be read | The model's own file is malformed, no model has that name, or the directory is absent or cannot be read. `show generic` reads no directory, so it always works |
+
+To add a model, write one file. The format is in
+`deploy/appliance/models/README.md`.
+<!-- source: internal/appliance/cmd_model.go -- runModel, runModelList, runModelShow -->
+<!-- source: internal/appliance/modelreg.go -- scanModels -->
 
 ### ze init
 
@@ -4672,8 +4743,8 @@ separate port and provides configuration viewing, editing, and admin commands.
 ```
 ze start --web 8443                              # Start daemon + web on port 8443
 ze start --web 8443 --insecure-web               # No authentication (forces 127.0.0.1)
-ze start --mcp 9718                              # Start daemon + MCP server
-ze start --web 8443 --mcp 9718                   # Both web and MCP
+ze start --mcp 9718 --mcp-token mcp-secret-token # Start daemon + MCP server
+ze start --web 8443 --mcp 9718 --mcp-token mcp-secret-token # Both web and MCP
 ```
 
 | Flag | Purpose |
@@ -4681,7 +4752,8 @@ ze start --web 8443 --mcp 9718                   # Both web and MCP
 | `--web <port>` | Start web interface on `0.0.0.0:<port>` (requires config) |
 | `--web-only` | Start web UI only, no daemon (config editing only, default port 3443) |
 | `--insecure-web` | Disable authentication (forces `127.0.0.1`, requires `--web` or `--web-only`) |
-| `--mcp <port>` | Start MCP server on `127.0.0.1:<port>` (AI control interface) |
+| `--mcp <port>` | Start MCP server on `127.0.0.1:<port>` (AI control interface). It needs a credential, or Ze does not open it |
+| `--mcp-token <token>` | Shared secret MCP clients send as `Authorization: Bearer <token>`. It is visible in the process arguments; `ZE_MCP_SECRET` or the config keeps it out of them |
 
 The web server uses a self-signed ECDSA P-256 certificate (persisted in zefs) with SANs
 for localhost, 127.0.0.1, ::1, and the listen address.
@@ -5420,7 +5492,7 @@ measures how quickly they propagate through to the receiver.
 | `--warmup-runs` | int | `1` | Warmup iterations (discarded from results) |
 | `--iter-delay` | duration | `3s` | Delay between iterations |
 | `--reconnect-wait` | duration | `0` | How long to keep dialing a DUT that closes a new connection before sending its OPEN, as a DUT holding the peer idle after the previous iteration's reset does (OpenBGPD). `0` fails the run at the first such close |
-| `--batch-size` | int | `0` | UPDATE batch size (0 = single UPDATE per prefix) |
+| `--batch-size` | int | `0` | Prefixes per UPDATE (`0` = as many as fit in a 4096-byte message, `1` = one prefix per UPDATE) |
 
 **Output flags:**
 
@@ -5701,7 +5773,7 @@ Config keys are parsed from the YANG `peer-fields` schema via `ParseInlineArgs`.
 | `local ip` | IP address | No | Local IP for this session |
 | `router-id` | IPv4 address | No | Router ID override |
 | `timer hold-time` | seconds (0-86400) | No | Hold time (default: 90) |
-| `timer connect-retry` | seconds | No | Connect retry interval (default: 120) |
+| `timer connect-retry` | seconds | No | Dynamic peers only: how long Ze keeps a disconnected dynamic peer (default: 120). It does not change how a configured peer reconnects |
 | `remote connect` | true/false | No | Initiate outbound connections (default: true) |
 | `local accept` | true/false | No | Accept inbound connections (default: true) |
 | `description` | text | No | Peer description |
@@ -6069,28 +6141,32 @@ ze show routing rule '|' limit table tproxy  # rules targeting routing table tpr
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show network instance` | read-only | List the network instances (`name`, `table-id`, `state`) |
+| `show network instance` | read-only | List the network instances (`name`, `table-id`, `state`, `interfaces`) |
 | `show network instance \| limit name <name>` | read-only | Show one instance by name (default selector: `show network instance <name>`) |
 | `show network instance \| limit table <id>` | read-only | Show the instance of a kernel routing table |
 
-This version of Ze runs one network instance, `default`, in kernel table 254, so
-the answer is one row. It needs no `network` block in the config. Ze refuses a
-config that declares a named instance, and refuses a filter value that no
-instance holds.
+The answer has one row for `default`, in kernel table 254, and one for each
+[network instance](network-instances.md) of the config. The `interfaces`
+of `default` are the configured interfaces that no instance lists, with each VLAN unit
+under its device name (`eth0.100`) and both ends of a veth pair. The loopback is not
+listed. Those of a named instance are the ones the kernel has in it, so an interface
+that did not join is absent. `state` is `active`, or `failed` when the Linux device of
+the instance is missing or has another table. The command needs no `network` block in
+the config, and refuses a filter value that no instance holds.
 
 ```
-ze show network instance                     # the default instance
+ze show network instance                     # every instance
 ze show network instance default             # default selector (same as | limit name default)
 ze show network instance '|' limit table 254  # the instance of kernel table 254
 ```
 <!-- source: internal/plugins/networkinstance/yang/ze-network-instance-cmd.yang -- show network instance -->
-<!-- source: internal/plugins/networkinstance/cmd_show.go -- commandDecls, pipeDecls, handleShowNetworkInstance -->
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- commandDecls, pipeDecls, instanceView.rows -->
 
 ### Connected Routes
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show rib connected` | read-only | Every connected interface prefix as `show rib` rows: one row per interface address covering it, `selected` true, `next-hop` and `distance` null, `table` `default`, the covering address and unit under `attributes` |
+| `show rib connected` | read-only | Every connected interface prefix as `show rib` rows: one row per interface address covering it, `selected` true, `next-hop` and `distance` null, `table` `default` or the network instance of the interface, the covering address and unit under `attributes`, with `table-id` for an instance |
 <!-- source: internal/plugins/connected/show_rib_provider.go -- ribProvider, routeObserver.ribRows -->
 
 ### Sysctl (Kernel Tunables)
@@ -6304,7 +6380,7 @@ Streaming command: use in interactive `ze cli` or via SSH. Press Esc to stop.
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show gnmi` | read-only | Show live gNMI server status when `ze_gnmi` is compiled in: `enabled`, `listen-address`, `auth-mode` (`user`, `secret`, or `none`), `secret-set` (replaces `token-set`), `tls-configured`, and `subscribers` <!-- source: internal/component/gnmi/show.go -- handleShowGNMI; internal/component/gnmi/server.go -- ServerStatus --> |
+| `show gnmi` | read-only | Show live gNMI server status when `ze_gnmi` is compiled in: `enabled`, `listen-address`, `auth-mode` (`user` or `secret`), `secret-set` (replaces `token-set`), `tls-configured`, and `subscribers` <!-- source: internal/component/gnmi/show.go -- handleShowGNMI; internal/component/gnmi/server.go -- ServerStatus --> |
 
 ### Logging
 
@@ -6404,11 +6480,12 @@ Chaos monkey for testing Ze BGP route server propagation. Run it as
 |------|-------------|
 | `--mcp <addr:port>` | Start chaos MCP server for AI queries (e.g. `:8001`) |
 | `--ze-mcp <port>` | Inject Ze MCP server port into generated config |
+| `--mcp-token <token>` | Bearer token for both MCP servers. Without it or `ze.chaos.mcp.token`, the run makes a random token and prints it on stderr |
 | `--ai-help` | Print chaos MCP tool definitions as JSON and exit |
 
 ```bash
-./le chaos run --mcp :8001 --web :8000 --peers 4  # MCP + web dashboard
-./le chaos run --ze-mcp 9718 --peers 4             # Inject MCP into Ze config
+./le chaos run --mcp :8001 --mcp-token mcp-secret-token --web :8000 --peers 4  # MCP + web dashboard
+./le chaos run --ze-mcp 9718 --mcp-token mcp-secret-token --peers 4             # Inject MCP into Ze config
 ./le chaos run --ai-help                           # Print tool schemas
 ```
 <!-- source: internal/chaos/orchestrator/cli.go -- CLI flags -->

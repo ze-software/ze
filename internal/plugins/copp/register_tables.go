@@ -1,5 +1,5 @@
 // Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- Rule 2b, a producer's table name is reserved
-// Related: register.go -- RegisterTables("copp")
+// Related: apply.go -- coppOwner, the owner that applies the table
 
 package copp
 

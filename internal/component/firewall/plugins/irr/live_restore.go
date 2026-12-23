@@ -83,6 +83,10 @@ func (plug *irrPlugin) completeRestore(ctx context.Context, id string, accepted 
 		}
 	})
 	if settled {
+		// The restore registered tables that no pass of this plugin did.
+		plug.reader.passMu.Lock()
+		plug.withdrawn = false
+		plug.reader.passMu.Unlock()
 		plug.reader.readAll()
 	}
 	return err

@@ -125,15 +125,26 @@ A group can watch other interfaces and lower the priority it advertises while
 one of them is down. That is how a router hands the gateway over when an uplink
 fails, rather than only when VRRP itself stops.
 
-```
-vrrp {
-    group uplink {
-        vrid 10;
-        virtual-address [ 192.0.2.1 ];
-        priority 200;
-        track {
-            interface eth1 {
-                priority-decrement 150;
+```ze
+interface {
+    backend kernel;
+    ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.251/24 ];
+                vrrp {
+                    group uplink {
+                        vrid 10;
+                        virtual-address [ 192.0.2.1 ];
+                        priority 200;
+                        track {
+                            interface eth1 {
+                                priority-decrement 150;
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -180,16 +191,30 @@ both need machinery Ze does not have, and neither is configurable.
 
 ### Choosing a version
 
-VRRPv3 is the default and is what you want unless something else on the segment
-cannot speak it. Set `version 2` per group for legacy peers:
+Both routers must use the same version. If the versions differ, each router
+ignores the other's advertisements and both claim the virtual address.
 
-```
-vrrp {
-    group legacy {
-        vrid 20;
-        version 2;
-        virtual-address [ 192.0.2.5 ];
-        advertise-interval-milliseconds 2000;
+VRRPv3 is Ze's default. VyOS and keepalived use version 2 for IPv4 unless you
+set them to version 3. Beside such a router, set version 3 on it, or set
+`version 2` on Ze's group:
+
+```ze
+interface {
+    backend kernel;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.251/24 ];
+                vrrp {
+                    group legacy {
+                        vrid 20;
+                        version 2;
+                        virtual-address [ 192.0.2.5 ];
+                        advertise-interval-milliseconds 2000;
+                    }
+                }
+            }
+        }
     }
 }
 ```
@@ -219,12 +244,22 @@ other form, so the two routers never hear each other and both take the virtual
 IP. Set `checksum rfc5798-compatible` on a group that shares its segment with
 them:
 
-```
-vrrp {
-    group gateway {
-        vrid 10;
-        checksum rfc5798-compatible;
-        virtual-address [ 192.0.2.1 ];
+```ze
+interface {
+    backend kernel;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.251/24 ];
+                vrrp {
+                    group gateway {
+                        vrid 10;
+                        checksum rfc5798-compatible;
+                        virtual-address [ 192.0.2.1 ];
+                    }
+                }
+            }
+        }
     }
 }
 ```
@@ -240,13 +275,21 @@ sums the message alone and refuses `rfc5798-compatible`.
 An IPv6 group's first virtual address must be the link-local one, because
 RFC 9568 Section 5.2.9 makes the first address the advert's source identity:
 
-```
-ipv6 {
-    vrrp {
-        group uplink-v6 {
-            vrid 10;
-            virtual-address [ fe80::1 2001:db8::1 ];
-            priority 200;
+```ze
+interface {
+    backend kernel;
+    ethernet eth0 {
+        unit 0 {
+            ipv6 {
+                address [ 2001:db8::2/64 ];
+                vrrp {
+                    group uplink-v6 {
+                        vrid 10;
+                        virtual-address [ fe80::1 2001:db8::1 ];
+                        priority 200;
+                    }
+                }
+            }
         }
     }
 }
@@ -449,6 +492,18 @@ A few consequences of this mechanism are worth knowing:
 State changes are logged as `vrrp: state change` with `from`, `to`, and a
 `reason`, so a failover leaves a record of what triggered it.
 
+`show vrrp` lists `filters-waiting` for a group when the firewall did not take the last
+change of one of its dataplane filters. The group stays in the election meanwhile, and
+Ze tries again by itself, at least every 30 seconds. `ze doctor` says what the group
+does wrong until then, and what the firewall answered.
+<!-- source: internal/plugins/vrrp/filterretry.go -- waitingFilters, filterRetryLoop -->
+
+| Name | The filter |
+|------|------------|
+| `backup-discard` | Stops a backup from forwarding frames sent to the virtual MAC. If its removal waits on a master, hosts have no gateway through this router. |
+| `accept-mode` | Stops a master from accepting packets sent to the virtual address, unless `accept-mode true` or ownership allows it. |
+| `address-owner` | Stops the parent interface from answering for the virtual address with its physical MAC. |
+
 The terminal lab keeps the shown Ze process running throughout two failures.
 First, losing `zetrk1` lowers its priority from 200 to 50, below keepalived's
 100. Then stopping only keepalived lets Ze take the VIP even at priority 50:
@@ -481,8 +536,9 @@ interface address accepts on it whatever the leaf says. The rules appear in
 `show firewall ruleset` under the `vrrp` table.
 
 **Tracking watches an interface, not a route or a script.** `track interface`
-lowers the advertised priority while a watched interface is down, which is the
-failover Junos, Nokia and VyOS drive the same way. Route tracking and
+lowers the advertised priority while a watched interface is down, as Junos and
+Nokia do. VyOS differs: there, a tracked interface that goes down puts the group
+in the FAULT state, and the router leaves the election. Route tracking and
 health-check-script tracking are not implemented: a tracked route needs a watch
 keyed on a prefix, and a health check needs a script runner with its own timers
 and security surface. Apart from tracking, failover is driven by VRRP's own
@@ -492,6 +548,11 @@ interface, or a graceful stop.
 **Kernel backend only.** VRRP needs macvlan devices and raw sockets, which the
 VPP backend does not provide. A VPP-backed config carrying a VRRP group is
 rejected at validation rather than started in a degraded state.
+
+**Default instance only.** Ze refuses a VRRP group on an interface that a named
+[network instance](network-instances.md) lists. `track interface` can name such an
+interface, because VRRP reads only its link state.
+<!-- source: internal/plugins/vrrp/register_interface_use.go -- init -->
 
 **Raw socket privileges.** Ze needs `CAP_NET_RAW` and `CAP_NET_ADMIN` to send
 adverts (IP protocol 112) and to manage the macvlan.
@@ -503,12 +564,14 @@ filters link-local multicast will break the election.
 
 ## Diagnostics
 
-`ze doctor` runs the same verifier a commit runs, so the two can never disagree.
+For the configuration, `ze doctor` runs the same verifier a commit runs, so the two can
+never disagree. It also asks the running daemon about checksum modes and filters.
 
 | Code | Meaning |
 |------|---------|
 | `doctor-vrrp-config-invalid` | A cross-leaf rule was broken (for example `accept-mode` with `version 2`, or `track` on the address-owner group). |
 | `doctor-vrrp-checksum-mismatch` | An IPv4 VRRPv3 group discarded advertisements whose checksum verified under the opposite mode (`rfc5798-compatible` vs `rfc9568`), such as a keepalived or VyOS peer sending the RFC 5798 pseudo-header checksum while Ze defaults to RFC 9568. |
+| `doctor-vrrp-filter-waiting` | The firewall did not add or remove a [dataplane filter](#operating) of a group. The message gives the effect and the firewall's answer. A table named in that answer can belong to another feature. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |
 
 A VPP-backed tree carrying a VRRP group is reported under `doctor-dataplane-mismatch` by the config component's data-plane check. Run `ze show diagnostic <code>` for the remediation.

@@ -12,7 +12,7 @@ visible, reconciled and removed, the traps a test plugin met while proving the
 last one, and the one-time removal that clears what a build before Rule 2 was
 enforced left in the kernel.
 
-<!-- source: internal/component/firewall/registry.go -- ApplyAll, FlushAllTables -->
+<!-- source: internal/component/firewall/registry.go -- ApplyTables, ApplyAll, applyPass, FlushAllTables -->
 <!-- source: internal/component/firewall/backend.go -- LoadBackend, loadBackendLocked -->
 
 ## Design decisions
@@ -77,7 +77,7 @@ prove renewal before enabling learning.
 | Vendored `google/nftables/set.go` `Conn.AddSet` emits a first `NFTA_SET_DESC` attribute when `Set.Constant` is true and a second `NFTA_SET_DESC` when `Set.Size > 0` or `Set.Concatenation` is true; `vendor/golang.org/x/sys/unix/ztypes_linux.go` defines 16-byte `NFT_REG_1..4` (`0x1..0x4`) and 4-byte `NFT_REG32_00..15` (`0x8..0x17`). | vendor/github.com/google/nftables/set.go AddSet, vendor/golang.org/x/sys/unix/ztypes_linux.go | verified: read `AddSet` in `vendor/github.com/google/nftables/set.go` and register constants in `vendor/golang.org/x/sys/unix/ztypes_linux.go` | 2026-12-18 |
 | Linux `nf_tables` `tproxy` requires `prerouting` filter chains and TCP/UDP L4 matching, while `socket` (`nft_socket_validate`) is valid on `prerouting`, `input`, and `output` chains (and rejected on `forward` and `postrouting`). Both use `Family: AF_INET`/`AF_INET6` in `inet`, `ip`, and `ip6` tables; `tproxy` returns `NFT_BREAK` when no matching `IP_TRANSPARENT` socket exists (skipping trailing expressions such as `meta mark set`), and `socket` stores 1-byte `1` for `NFT_SOCKET_TRANSPARENT`. | https://github.com/torvalds/linux v6.12 net/netfilter/nft_tproxy.c, https://github.com/torvalds/linux v6.12 net/netfilter/nft_socket.c, internal/plugins/firewall/nft/tproxy_integration_linux_test.go TestTProxyEndToEndNetNS | verified: `TestTProxyEndToEndNetNS` passed on Linux `7.3.0-ze` inside Ze's QEMU guest, proving `AF_INET`/`AF_INET6` on `inet`, `ip`, and `ip6` tables (where `NFPROTO_UNSPEC` returned `EINVAL`), `exprFromName` + `NFTA_TPROXY_FAMILY` readback, live IPv4/IPv6 TCP and UDP `IP_TRANSPARENT` delivery, 1-byte `socket-transparent` matching on established transparent sockets, and `NFT_BREAK` skipping `mark-set` when the listener is closed; `nft_socket_validate` hook mask (`prerouting`, `input`, `output`) verified in Linux `net/netfilter/nft_socket.c`. | 2026-12-18 |
 | External `policy address-group` sets (`SetFlagExternal`) survive unrelated `Apply` reloads and `PrepareTableRestore` rollbacks in place via `applyTableInPlace`, support live kernel readback via `readLiveSetFromKernel` with zero drift, and refuse incompatible pre-existing out-of-band kernel sets instead of wiping their live elements. (Correlated `address-pair-group` / PIPAPO pair sets and `firewall-concat-interval` were removed on 2026-12-20 in favor of separate `source-address` and `destination-address` terms.) | internal/plugins/firewall/nft/concat_external_set_integration_linux_test.go TestPIPAPOAndExternalSetPreservationNetNS, internal/plugins/firewall/nft/backend_linux.go findSurvivingStatefulSets, internal/plugins/firewall/nft/readback_linux.go readLiveSetFromKernel | verified: `TestPIPAPOAndExternalSetPreservationNetNS` (external set preservation subtest) covers live netlink writes, `readLiveSetFromKernel`, zero drift, reload/rollback survival, and incompatible external set refusal | 2026-12-20 |
-| `lowerDestinationLocalMatch` compares `expr.Fib{ResultADDRTYPE: true}` against a 4-byte host-order `uint32` `unix.RTN_LOCAL` (`binaryutil.NativeEndian.PutUint32`), and `CONFIG_NFT_FIB_INET` enables `expr.Fib` address-type lookups in `family inet` tables across hooks. On Linux IPv4 (`net/ipv4/netfilter/nft_fib_ipv4.c` `nft_fib4_eval_type` -> `inet_dev_addr_type`), address-type lookup queries only `RT_TABLE_LOCAL` and never reports `RTN_BLACKHOLE`, `RTN_UNREACHABLE`, or `RTN_PROHIBIT`; on IPv6 (`nft_fib6_eval_type`), all three are reported and `RTN_UNREACHABLE` also matches addresses with no route. | internal/plugins/firewall/nft/lower_linux.go lowerDestinationLocalMatch, internal/plugins/firewall/nft/lower_linux.go lowerFIBTypeMatch, internal/plugins/firewall/nft/fib_inet_mss_integration_linux_test.go TestFIBInetTCPFlagsAndMSSNetNS, https://github.com/torvalds/linux v6.12 net/netfilter/nft_fib_inet.c, https://github.com/torvalds/linux v6.12 net/ipv4/netfilter/nft_fib_ipv4.c nft_fib4_eval_type, https://github.com/torvalds/linux v6.12 net/ipv4/fib_frontend.c inet_dev_addr_type, https://github.com/torvalds/linux v6.12 net/ipv6/netfilter/nft_fib_ipv6.c nft_fib6_eval_type | verified: `TestFIBInetTCPFlagsAndMSSNetNS` passed on Linux `7.3.0-ze` inside Ze's QEMU guest (`fib_inet_hooks_and_dual_stack`, `fib_ipv6_discard_types`, `tcp_flags_masked_and_none`, `mss_clamp_inet_parity`, `kernelcap_probe`), proving `CONFIG_NFT_FIB_INET` dual-stack `destination-local` and single/multi-type `fib` across all 5 hooks (`prerouting`, `input`, `forward`, `output`, `postrouting`), IPv6 `blackhole`/`unreachable` (explicit route and unrouted)/`prohibit` in `family ip6` and IPv6-only `family inet` terms, `tcp-flags none/syn,rst`, and dual-stack `family inet` MSS clamping; `nft_fib4_eval_type` / `inet_dev_addr_type` verified in Linux source. | 2026-12-18 |
+| `lowerDestinationLocalMatch` compares `expr.Fib{ResultADDRTYPE: true}` against a 4-byte host-order `uint32` `unix.RTN_LOCAL` (`binaryutil.NativeEndian.PutUint32`), and `CONFIG_NFT_FIB_INET` enables `expr.Fib` address-type lookups in `family inet` tables across hooks. On Linux IPv4 (`net/ipv4/netfilter/nft_fib_ipv4.c` `nft_fib4_eval_type`), an address-type lookup with no interface flag, the form Ze writes, queries only `RT_TABLE_LOCAL` in v6.12 and v6.15 (`inet_dev_addr_type` with no device). From v6.16, and in v7.3, it queries the table of the VRF for a packet of a VRF member and `RT_TABLE_LOCAL` for any other (`inet_addr_type_dev_table`). It never reports `RTN_BLACKHOLE`, `RTN_UNREACHABLE`, or `RTN_PROHIBIT`; on IPv6 (`nft_fib6_eval_type`), all three are reported and `RTN_UNREACHABLE` also matches addresses with no route. | internal/plugins/firewall/nft/lower_linux.go lowerDestinationLocalMatch, internal/plugins/firewall/nft/lower_linux.go lowerFIBTypeMatch, internal/plugins/firewall/nft/fib_inet_mss_integration_linux_test.go TestFIBInetTCPFlagsAndMSSNetNS, https://github.com/torvalds/linux v6.12 net/netfilter/nft_fib_inet.c, https://github.com/torvalds/linux v6.12 net/ipv4/netfilter/nft_fib_ipv4.c nft_fib4_eval_type, https://github.com/torvalds/linux v6.12 net/ipv4/fib_frontend.c inet_dev_addr_type, https://github.com/torvalds/linux v6.12 net/ipv6/netfilter/nft_fib_ipv6.c nft_fib6_eval_type, https://github.com/torvalds/linux v6.15 net/ipv4/netfilter/nft_fib_ipv4.c nft_fib4_eval_type, https://github.com/torvalds/linux v6.16 net/ipv4/netfilter/nft_fib_ipv4.c nft_fib4_eval_type, https://github.com/torvalds/linux v7.3 net/ipv4/netfilter/nft_fib_ipv4.c nft_fib4_eval_type | verified: `TestFIBInetTCPFlagsAndMSSNetNS` passed on Linux `7.3.0-ze` inside Ze's QEMU guest (`fib_inet_hooks_and_dual_stack`, `fib_ipv6_discard_types`, `tcp_flags_masked_and_none`, `mss_clamp_inet_parity`, `kernelcap_probe`), proving `CONFIG_NFT_FIB_INET` dual-stack `destination-local` and single/multi-type `fib` across all 5 hooks (`prerouting`, `input`, `forward`, `output`, `postrouting`), IPv6 `blackhole`/`unreachable` (explicit route and unrouted)/`prohibit` in `family ip6` and IPv6-only `family inet` terms, `tcp-flags none/syn,rst`, and dual-stack `family inet` MSS clamping; `nft_fib4_eval_type` / `inet_dev_addr_type` verified in Linux source. The VRF part and its versions were read in the v6.12, v6.15, v6.16 and v7.3 sources on 2026-12-22, not run. | 2026-12-22 |
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply -->
 <!-- source: test/firewall/tproxy-and-socket-match.ci -- end-to-end TPROXY and socket-transparent functional test -->
 <!-- source: test/firewall/pair-and-external-sets.ci -- end-to-end external address-group set functional test -->
@@ -235,6 +235,78 @@ mechanisms cover every producer:
 <!-- source: internal/plugins/copp/register_table_builder.go -- buildCoppTablesFromTree -->
 <!-- source: internal/component/firewall/plugins/irr/irr.go -- buildIfaceBindingShapeTables -->
 
+
+## Rule 1a: one call changes a set and applies it
+
+An owner that registers and applies calls `ApplyTables(owner, tables)`. It puts the new
+tables in place of the owner's old ones, merges every owner, and applies the result in one
+hold of `reconcileMu`. The registry gets the new tables only after the answer. So an owner
+that reconciles meanwhile never applies a set that was refused. Between a `RegisterTables`
+and an `ApplyAll` it can, and after a refusal the refused tables stay registered and fail
+every later reconcile.
+
+A nil set withdraws the owner. An owner that needs the kernel state before it goes on reads
+the answer, which is `ReconcileApplied` or `ReconcileQueued`.
+
+| Answer of the apply | `ApplyTables` with tables: the owner has | `ReplaceTables`: the owner has |
+|---------------------|------------------------------------------|--------------------------------|
+| Applied | The new tables | The new tables |
+| Queued behind a filter restore | The new tables. When the restore replaces this owner's tables, nothing changes and the restore decides | The same |
+| The table name is refused | The previous tables, and nothing was applied | The same |
+| The verifier refused, or the dataplane did with a plain error | The previous tables, or the last accepted ones when the previous got no verdict | The previous tables |
+| `sdk.ErrRunningConfigLost`: the dataplane holds neither set for certain | The same as for a refusal, and the caller MUST call `ApplyAll` | The previous tables, and the caller MUST reconcile |
+| No backend is loaded, or the default one did not load | The new tables, which the next reconcile applies | The previous tables |
+| `ErrKernelTimeout` or `ErrApplyUnconfirmed`: the dataplane did not confirm | The new tables, which the next reconcile applies | The previous tables |
+| Any error of a withdrawal | None | The previous tables, but none when the contributing process has ended |
+
+`ReplaceTables` is for a caller that reports the change as refused after any error. The new
+tables are then not the running ones, and the registry holds what it held before the call.
+Contributed tables use it. The firewall engine applies the same rule to its own tables. Both
+apply the previous tables again when the kernel can hold another set.
+
+copp and firewall-wireguard call `ApplyTables` when they start, because they have no earlier
+config to go back to. For a commit they call `ReplaceTables`. After a lost answer they apply
+the tables of the running config again with `ApplyTables`. The error of the commit then says
+whether those tables are active or wait for a filter restore.
+
+The FlowSpec bridge follows the middle column, and applies a change that got no answer again
+every 30 seconds. ddos-local and anomaly-shape do so every 10 seconds, and take a refused rule
+out of the registry.
+<!-- source: internal/plugins/copp/apply.go -- startPolicy, replacePolicy -->
+<!-- source: internal/component/firewall/plugins/wireguard/apply.go -- startTables, replaceTables -->
+<!-- source: internal/component/firewall/answer.go -- AnswerPutBack, JoinPutBackFailure -->
+<!-- source: internal/plugins/flowspec-firewall/apply.go -- settle, retryRules -->
+<!-- source: internal/component/firewall/registry.go -- ApplyTables, ReplaceTables, applyOwnerTables, applyPass -->
+<!-- source: internal/component/firewall/reconcile_pass.go -- candidateRule, reconcilePass.keeps, queueCandidate -->
+<!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, withdrawContributedTables -->
+<!-- test: internal/component/firewall/late_refusal_test.go TestReplaceTablesChangesNothingAfterAnError, TestReplaceTablesRegistersWhatIsAccepted -->
+<!-- test: internal/component/firewall/apply_tables_test.go TestApplyTablesKeepsWhatWasNotRefused, TestApplyTablesRefusesAForeignName, TestApplyTablesDuringARestore, TestApplyTablesOvertakenByARestore -->
+<!-- test: internal/component/firewall/engine_refused_commit_test.go TestRefusedCommitIsNeverSeenByAnotherOwner -->
+
+### Tables that got no verdict
+
+Tables that `ApplyTables` keeps after a missing answer, or queues behind a filter restore, got
+no verdict. The registry marks them. It also holds the last tables of each owner that the
+dataplane accepted. An accepted pass of any owner confirms the marked tables. A withdrawal
+deletes both records.
+
+The kernel can refuse the marked tables later. They must not then block another owner:
+
+- When a pass is refused and another owner has marked tables, the pass runs once more with the
+  accepted tables of that owner.
+- When the second try is accepted, that owner is back on its accepted tables, or has none. Ze
+  raises the error `doctor-firewall-late-refusal`, which names the owner and the refusal.
+- When the second try is refused too, the marked tables stay registered.
+
+An owner can also have its new tables refused while its own previous ones are marked.
+`ApplyTables` then goes back to the accepted ones and applies them. When that apply fails, the
+error carries `sdk.ErrRunningConfigLost`.
+
+When the engine or contributed tables put the previous tables back, a refusal of those tables
+is an error, and they stay registered. The put-back takes them from the registry when it has
+the writer. So it does not undo tables that were applied after the commit failed.
+<!-- source: internal/component/firewall/reconcile_pass.go -- applyOnce, reconcilePass.fallBack, reconcilePass.settle, confirmTables, reportLateRefusal, putBackTables, reconcilePass.readAgain -->
+<!-- test: internal/component/firewall/late_refusal_test.go TestApplyTablesRefusedAfterNoAnswer, TestApplyTablesThatCannotGoBackSaysSo, TestUnansweredTablesDoNotBlockAnotherOwner, TestRefusedTablesLeaveTheUnansweredOnesOfAnotherOwner, TestWithdrawalForgetsTheRecords, TestAnotherOwnersPassConfirmsAnUnansweredSet, TestPutBackAnswersTheRefusalOfItsTables, TestPutBackAppliesTheNewestTables -->
 
 ## Rule 2: a producer's table name carries the `ze_` prefix
 
@@ -404,10 +476,18 @@ from a build that wrote it. The file is written to be deleted.
 
 ## Rule 3: teardown belongs to the firewall engine, gated by config
 
-`ProcessManager.Stop` cancels every plugin at once with no dependency order, so
-copp's own post-`Run` withdraw raced the firewall engine's `CloseBackend`. Once
-the backend closed, the table could not be removed: a fresh backend refuses to
-delete a `ze_` table that is not in its own applied set.
+A daemon stop ends the plugins in the reverse of their start order
+(`ProcessManager.StopInOrder`), so copp, policy routing, ddos-local and BGP end
+before the firewall engine. That order is not a promise. One time limit, 3
+seconds, covers all the plugins. When it ends, Ze signals the plugins that are
+left without a wait between them. When Ze has no start order to reverse, it stops
+them all together. A withdraw that copp makes after its own `Run` can therefore
+still meet the firewall engine's `CloseBackend`. Once the backend is closed, the
+table cannot be removed: a fresh backend refuses to delete a `ze_` table that is
+not in its own applied set.
+<!-- source: internal/component/plugin/process/manager.go -- StopInOrder -->
+<!-- source: internal/component/plugin/process/manager_shutdown.go -- stopEngines -->
+<!-- source: internal/component/plugin/process/exit_grace_norace.go -- pluginStopGrace -->
 
 The `flush-on-shutdown` boolean leaf, default true, drives `FlushAllTables` from
 the engine's post-`Run` path. One ordered actor holds a live backend and runs
@@ -427,16 +507,37 @@ Policy routing owns kernel state outside the tables, its ip rules and auto
 routes, which no flush of the firewall engine reaches. It withdraws them, and its
 table, after its own `Run`, and asks `FlushOnShutdownEnabled` first. With the
 option false a daemon stop leaves all of it, and a `bye` with the reason
-`removed` withdraws it whatever the option says. The next start reconciles what
-was left ([policy routing](../policyroute/policy-routing.md#what-a-stop-leaves-and-the-start-that-follows-it)).
-<!-- source: internal/plugins/policyroute/register.go -- withdrawOnStop -->
+`removed` withdraws it whatever the option says. The next start with a policy moves from
+what was left. When the firewall refuses to remove the table while the daemon runs on, the
+rules and routes stay with it, and the worker of policy routing tries again.
+
+The nftables backend deletes only a table it knows it made. It therefore also notes the
+tables of a batch that was sent and whose answer Ze could not read, whatever the reason,
+because the kernel may have taken it. The next reconcile without such a
+table deletes it, for every owner. A batch the kernel refused adds nothing. The external
+sets of such a batch are noted beside the earlier ones, so Ze recreates its own set whichever
+attributes the kernel has, and does not refuse it as one that another program changed. A
+filter restore knows the same sets.
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- batchUnconfirmed -->
+<!-- source: internal/plugins/firewall/nft/lost_answer_linux.go -- noteLostBatch, setsKnownBeforeRestore -->
+<!-- test: internal/plugins/firewall/nft/lost_answer_linux_test.go TestNftRestoreKnowsTheSetsOfALostBatch, TestNftApplyLateAnswerKeepsTheTablesKnown, TestNftLostBatchKeepsTheSetsKnown, TestNftLateAnswerSaysTheRulesMayBeActive, TestBatchUnconfirmed -->
+
+A start with no policy does not load the plugin, so a boot effect of policy routing
+(`registry.Registration.BootEffect`) removes the table, the rules and the routes. It
+deletes the table through nftables itself and not through this registry
+([policy routing](../policyroute/policy-routing.md#what-a-stop-leaves-and-the-start-that-follows-it)).
+<!-- source: internal/plugins/policyroute/installer.go -- policyState.stop -->
+<!-- source: internal/plugins/policyroute/left.go -- policyState.removeLeftAtStart -->
 
 ddos-local carries a per-plugin post-`Run` withdraw again, and it is NOT an
 exception to this rule. It exists for the stop where the daemon lives on. The
 parent `ddos` block deleted stops the plugin while the firewall engine keeps
 running. The withdraw is then the only thing left that can take the drop out.
-At a DAEMON stop it is best-effort and promises nothing: this rule's race is real
-there, and nothing orders it. What holds instead is Rule 4.
+At a DAEMON stop it is best-effort and promises nothing. ddos-local depends on the
+firewall, so it stops first and its withdraw normally finds a live backend. The
+time limit above can end before that withdraw does. What holds in every case is
+Rule 4.
+<!-- source: internal/plugins/ddos/local/register.go -- Dependencies -->
 
 The firewall engine parses `flush-on-shutdown` only when a `firewall` section is
 present. A copp-only config keeps the package default of true. `atomic.Bool`
@@ -466,12 +567,22 @@ short gap in copp's protection.
 <!-- test: internal/component/firewall/engine_restart_test.go TestEngineRestartGivesOtherOwnersTheirTablesBack -->
 
 The last stop is narrow because copp and policy routing may still hold their
-tables, and a full flush would take them away. It happens only with no
+tables, and a full flush would take them away. The engine then leaves the
+backend loaded, so those owners can still change and withdraw their tables. With
+the backend closed, a withdrawal would apply nothing and leave the table in the
+kernel. A daemon stop after that flushes nothing, because no engine runs. When a
+later reload brings a `firewall` section back, the engine loads a new backend in
+place of the kept one. The new one does not know a table whose withdrawal failed
+on the kept one, so it never deletes that table. Remove it with
+`nft delete table <family> <name>`. This stop happens only with no
 `firewall` section: a plugin stops on a reload only when the new config holds
 none of its roots, so with a `firewall` block left in place the engine keeps
 running, and the reload's apply withdraws the helper tables while the firewall
 tables stay.
 <!-- source: internal/component/firewall/engine.go -- runEngine, flushOnStop -->
+<!-- source: internal/component/firewall/backend.go -- LoadBackend -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- shouldDeleteTable -->
+<!-- test: internal/component/firewall/engine_removed_backend_test.go TestRemovedEngineLeavesOtherOwnersABackend -->
 <!-- source: internal/component/plugin/server/startup_removal.go -- Server.notifyPluginRemoval -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- rootRemovalStopsOwner -->
 
@@ -514,18 +625,33 @@ The claim is withdrawn even if the first reconcile fails. Failures are logged
 with their stage, and startup continues so the detector can still report attacks.
 If the first reconcile succeeded but the second failed, an empty table can remain
 without the original drop. Both reconciles retain every other owner's desired rules.
+
+ddos-local makes the same two reconciles while it runs, when it withdraws a drop and the
+backend that took the drop is not the loaded one. With no backend loaded, a withdrawal
+answers success and reaches no kernel. The claim loads the default backend. A backend
+loaded since then has an empty applied map, as in a fresh process.
+<!-- source: internal/plugins/ddos/local/drop.go -- withdrawDrop -->
+<!-- test: internal/plugins/ddos/local/drop_test.go TestRemovalAfterTheBackendClosedReachesTheKernel, TestRetriedRemovalOnANewBackendReachesTheKernel -->
+
+GTSM does the same two reconciles for a `ze_gtsm` table of an earlier process, when
+its first set owes no table. It reads nftables first, and does nothing when the
+table is not there, because a router without TTL security loads no backend
+([What a stop leaves](../gtsm.md#what-a-stop-leaves)).
+<!-- source: internal/component/gtsm/gtsm.go -- clearEarlierFilter -->
+
 <!-- source: internal/plugins/ddos/local/register.go -- clearStaleDropRule -->
 <!-- source: internal/component/firewall/registry.go -- RegisterTables, ApplyAll -->
 
 VPP discovers actual owned ACL indexes on every `reconcileWithOps`, including
 the firewall engine's initial apply. `discoverACLs` adopts desired `ze/` ACLs
-for in-place updates. `bindAllACLs` removes stale and duplicate owned indexes
+for in-place updates. `bindACLs` removes stale and duplicate owned indexes
 from every live interface while preserving foreign input and output ACLs;
-`reconcileRemovals` then deletes only the detached objects. Discovery, binding
+`removeReplaced` then deletes only the detached objects. Discovery, binding
 and deletion failures fail the apply rather than declaring cleanup successful.
 The nftables ownership explanation above does not establish that a VPP drop survives
 an incorrectly ordered ddos-local sweep.
-<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- reconcileWithOps, discoverACLs, bindAllACLs, reconcileRemovals -->
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- reconcileWithOps, discoverACLs, bindACLs -->
+<!-- source: internal/plugins/firewall/vpp/reconcile_linux.go -- removeReplaced -->
 
 The FlowSpec bridge uses the same two-reconcile ownership claim at initial
 configuration, after its firewall dependency has configured the backend. It
@@ -553,8 +679,9 @@ Apply has returned, with Apply's error, on success and on failure. A nil
 `after` is allowed. The calls are deferred, so a backend that panics still
 reaches every `after`, with an error naming the panic. A reconcile that returns
 before Apply (no backend, an autoload failure, a verifier refusal) runs no
-observer, so no `before` is left without its `after`. `FlushAllTables` reaches
-the observers through `ApplyAll`.
+observer, so no `before` is left without its `after`. `ApplyTables`, `Reconcile`
+and `FlushAllTables` take the same path (`applyPass`), so they reach the
+observers too.
 
 Observers run inside `reconcileMu`, the outermost firewall lock, so an observer
 MUST NOT call back into the firewall package: `ApplyAll` would wait on itself.
@@ -576,7 +703,14 @@ The registry verifies one complete replacement from the candidate and the
 saved IRR and sourced `policy address-group` records. It holds the normal writer through the nftables
 result, active configuration selection and any compensation. Ordinary
 registrations by unrelated owners remain queued for reconciliation after
-settlement. The backend replaces the tables and writes a generation to a
+settlement. A reconcile that finds the restore in its way answers
+`ReconcileQueued` and calls no backend. The tables that `ApplyTables` brings are
+registered then, unless the restore replaces the tables of that owner. They
+[got no verdict](#tables-that-got-no-verdict), so the reconcile after the restore can take
+them out again. The restore then reports, through
+`NeedsReconcile`, that a reconcile is owed. When the candidate wins, the registry records the
+restored tables as accepted. A flush during a restore is an error.
+The backend replaces the tables and writes a generation to a
 hookless receipt table in one netlink batch. The receipt also identifies the
 tables in the previous and candidate rulesets. On restart, when the previous
 config won, Ze matches the receipt against the interrupted restore's stored
@@ -595,7 +729,10 @@ atomic batch.
 Both candidate and rollback batches update tables holding surviving dynamic
 sets in place through `applyTableInPlace`. Live entries and remaining timeouts
 therefore survive restore and rollback.
-<!-- source: internal/component/firewall/restore.go -- TableRestore -->
+<!-- source: internal/component/firewall/restore.go -- TableRestore, NeedsReconcile -->
+<!-- source: internal/component/firewall/registry.go -- Reconcile, ReconcileResult -->
+<!-- test: internal/component/firewall/reconcile_result_test.go TestReconcileAnswersQueuedDuringRestore -->
+<!-- test: internal/component/firewall/late_refusal_test.go TestQueuedTablesRefusedAfterTheRestore, TestPutBackDuringARestoreOwesAReconcile -->
 <!-- source: internal/component/firewall/sourced_restore.go -- buildRestoredFirewallTables -->
 <!-- source: internal/plugins/addressgroup/live_restore.go -- registerRestore -->
 <!-- source: internal/plugins/firewall/nft/restore_linux.go -- PrepareTableRestore, nftRestorePlan.Select, stageNftRestoreBatchInPlace -->
@@ -605,7 +742,7 @@ therefore survive restore and rollback.
 
 `fakeddos` emits a synthetic `AttackDetected`, waits, then emits
 `AttackCleared`. It is the first and only test of the while-running withdraw
-path: `removeMitigation` to `RegisterTables(nil)` to `ApplyAll` delete. The copp
+path: `removeMitigation` to `ApplyTables(owner, nil)` to the kernel delete. The copp
 withdraw test exercises the shutdown flush path only, so the responder's
 clear-while-running withdraw had never run against a real backend.
 <!-- source: internal/test/plugins/fakeddos/fakeddos.go -- synthetic attack injector -->

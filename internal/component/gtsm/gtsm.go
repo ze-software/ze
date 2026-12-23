@@ -45,11 +45,13 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"slices"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 const (
@@ -115,22 +117,58 @@ type Peer struct {
 // It is published because a wider GTSM range on the same port would otherwise
 // judge its SYNs, and those SYNs belong to a session that is not GTSM-enabled
 // (claimTerm).
+//
+// Link is the interface of a source that is on one link only: a link-local peer,
+// or a group of link-local neighbors that listens on a link-local address. Empty
+// means every interface. A netip.Prefix holds no zone, so it is a field.
 type Range struct {
 	Prefix netip.Prefix
+	Link   string
 	Port   uint16
 	Floor  uint8
 }
 
 var (
-	mu      sync.Mutex
+	mu sync.Mutex
+	// current is the peer half of the set SetPeers was last asked for, whether
+	// or not the kernel took it. filterFailure, routesMissing and routesLeft
+	// say what the kernel did not take.
 	current []Peer
 	// currentRanges is the dynamic-group half of the set current holds.
 	currentRanges []Range
-	// routeMissing says the last reconcile left a peer without its host
-	// route, most often because the peer's interface was not up yet. It makes
-	// the next reconcile run even when it names the same peers, which is what
-	// the daemon's warning and the doctor check promise (doctor.go).
-	routeMissing bool
+	// filterFailure is the error of the last filter publication, or nil when
+	// the kernel took it. It makes the next publication reach the kernel
+	// whatever set it carries: the kernel then holds the rules of an older set,
+	// and the firewall registry can hold rules the kernel never got.
+	filterFailure error
+	// routesLeft names the host routes the kernel can hold and no peer asks
+	// for: one an earlier process left, or one whose withdrawal failed. The
+	// next publication withdraws them.
+	routesLeft []Peer
+	// earlierRoutesRead says the routes an earlier process left were read.
+	// They are read once, at the first publication of the routes.
+	earlierRoutesRead bool
+	// earlierRoutesFailure is the error of that read, nil once it answered.
+	earlierRoutesFailure error
+	// earlierFilterGone says that no ze_gtsm table of an earlier process is
+	// left: this process wrote its own, or looked and found or left none. Until
+	// then each publication that owes no table looks again.
+	earlierFilterGone bool
+	// earlierFilterFailure is why the last look, or the removal, did not end.
+	earlierFilterFailure error
+	// routesMissing names the peers of current that can be without their host
+	// route: SetFilter left the routes owed, or the last route step could not
+	// install one, most often because the peer's interface was not up yet. The
+	// next publication resolves them, even when it names the same peers, which is
+	// what the daemon's warning and the doctor check promise (doctor.go).
+	routesMissing []Peer
+	// routeErrors is why the last route step could not install the route of a
+	// peer, by the peer's address. It is nil while the routes are owed.
+	routeErrors map[netip.Addr]error
+	// earlierClaimQueued says the name of the earlier table was claimed while a
+	// restore of the firewall owned the kernel. The firewall empties the table
+	// when the restore ends, and the next publication removes it.
+	earlierClaimQueued bool
 	// published says SetPeers has run in this process, so current is the
 	// set this daemon asked the kernel for. It stays false in a process that
 	// only reads the kernel, such as `ze doctor`, and the doctor check reads
@@ -148,34 +186,245 @@ var (
 // deliberate: a filter published after the session it protects is the window
 // the rule exists to close.
 //
-// The error names every peer whose route the kernel refused, and the filter
+// The error names each link-local peer that no rule protects, because it names no
+// interface or an index that no interface has.
+//
+// It also names every peer whose route the kernel refused, and the filter
 // is published whatever the routes answered: a peer short of its route is
 // protected in one direction rather than neither. The reconcile that follows
 // retries the route, even when it names the same peers, because nothing in
-// the configuration changes when the peer's interface comes up.
+// the configuration changes when the peer's interface comes up. It retries a
+// filter the kernel refused and a route it did not give up in the same way.
+//
+// A reconcile asks for the next hop of a peer that is new, changed, failed the
+// last time, or whose route the kernel lost or does not send to the interface of
+// the peer's subnet. The routes of the other peers stay as they are, because each
+// write takes a route away for a moment.
+//
+// The first call also withdraws the GTSM host routes of an earlier process
+// that this set does not ask for. A stop of Ze leaves its routes in place. It
+// removes the ze_gtsm table of an earlier process too, when this set owes none.
 func SetPeers(peers []Peer, ranges []Range) error {
 	mu.Lock()
 	defer mu.Unlock()
 
+	set := nextSet(peers, ranges)
+	// current is replaced after the route step reads the routes it stands for,
+	// and whatever the kernel answers: a route this call writes is then known to
+	// the next one. The routes go first, so the order is fixed and a failure
+	// leaves a state a later reconcile can still reach.
+	routeErr := reconcileRoutes(set.peers, set.changed)
+	current, currentRanges = set.peers, set.ranges
+	return errors.Join(routeErr, set.linkErr, reconcileFilter(set.changed))
+}
+
+// SetFilter reconciles the filter to the set, as SetPeers does, and leaves the
+// host routes owed: the caller MUST call SetPeers once the routes of the start
+// are in the kernel, and that call writes them even for the same set.
+//
+// A host route is a copy of the next hop the kernel resolves. Ze's static routes
+// come after the BGP listeners open, so before them a peer resolves over a less
+// specific route, such as the default route of a management network.
+func SetFilter(peers []Peer, ranges []Range) error {
+	mu.Lock()
+	defer mu.Unlock()
+
+	set := nextSet(peers, ranges)
+	for _, p := range current {
+		if p.HopLimit == 0 {
+			continue // no route was installed for it
+		}
+		if !wantsRoute(set.peers, p.Addr) {
+			routesLeft = append(routesLeft, p)
+		}
+	}
+	routesMissing, routeErrors = set.peers, nil
+	current, currentRanges = set.peers, set.ranges
+	return errors.Join(set.linkErr, reconcileFilter(set.changed))
+}
+
+// publishedSet is the set of one publication, normalized. changed says that it
+// is not the set last asked for. linkErr names each source that no rule covers,
+// because its interface has no name to match (unnamedLinks).
+type publishedSet struct {
+	peers   []Peer
+	ranges  []Range
+	changed bool
+	linkErr error
+}
+
+// nextSet normalizes the set of a publication and compares it with the one
+// before. An interface given by its index gets its name, so a set that names an
+// index changes, and is published, once the interface is there. The caller MUST
+// hold mu.
+func nextSet(peers []Peer, ranges []Range) publishedSet {
 	published = true
-	wanted := sortedPeers(peers)
-	wantedRanges := owedRanges(sortedRanges(ranges))
-	if slices.Equal(wanted, current) && slices.Equal(wantedRanges, currentRanges) && !routeMissing {
-		return nil
+	// An error leaves the source as it was given, and unnamedLinks reports it when
+	// the source owes a rule.
+	peers, ranges = slices.Clone(peers), slices.Clone(ranges)
+	for i := range peers {
+		peers[i].Addr, _ = peerOnLink(peers[i].Addr)
 	}
-
-	// The routes go first, so the order is fixed and a failure leaves a state
-	// a later reconcile can still reach.
-	routeErr := applyRoutes(wanted, current)
-	routeMissing = routeErr != nil
-	if err := publishFilter(FilterTables(wanted, wantedRanges)); err != nil {
-		// current stays as it was, so the next reconcile republishes.
-		return errors.Join(routeErr, fmt.Errorf("gtsm filter: %w", err))
+	for i := range ranges {
+		if ranges[i].Link == "" {
+			continue
+		}
+		named, _ := peerOnLink(ranges[i].Prefix.Addr().WithZone(ranges[i].Link))
+		ranges[i].Link = named.Zone()
 	}
+	set := publishedSet{peers: sortedPeers(peers), ranges: owedRanges(sortedRanges(ranges))}
+	set.changed = !slices.Equal(set.peers, current) || !slices.Equal(set.ranges, currentRanges)
+	set.linkErr = unnamedLinks(set.peers, set.ranges)
+	return set
+}
 
-	current = wanted
-	currentRanges = wantedRanges
-	return routeErr
+// routeTarget is addr as its host route tells it from another peer. A link-local
+// address is another neighbor on each link, and each one has a route of its own,
+// so it keeps its zone. Every other address has one route, whatever its zone.
+func routeTarget(addr netip.Addr) netip.Addr {
+	if addr.IsLinkLocalUnicast() {
+		return addr
+	}
+	return addr.WithZone("")
+}
+
+// wantsRoute reports whether peers asks for the host route to addr.
+func wantsRoute(peers []Peer, addr netip.Addr) bool {
+	return slices.ContainsFunc(peers, func(w Peer) bool {
+		return w.HopLimit != 0 && routeTarget(w.Addr) == routeTarget(addr)
+	})
+}
+
+// previousRoutes answers the peers whose host route the kernel can hold. A peer
+// that is still wanted and is in routesMissing is left out, so the route step
+// resolves it and does not take it for one that has its route. A route of
+// routesLeft whose address is wanted again is left out for the same reason: it
+// was kept because its delete failed, and its next hop can be an old one. The
+// step replaces it, as it does any GTSM route to a peer it resolves. The caller
+// MUST hold mu.
+func previousRoutes(wanted []Peer) []Peer {
+	previous := make([]Peer, 0, len(current)+len(routesLeft))
+	for _, p := range current {
+		if slices.Contains(routesMissing, p) && wantsRoute(wanted, p.Addr) {
+			continue
+		}
+		previous = append(previous, p)
+	}
+	for _, p := range routesLeft {
+		if wantsRoute(wanted, p.Addr) {
+			continue
+		}
+		previous = append(previous, p)
+	}
+	return previous
+}
+
+// reconcileRoutes installs the host route of each peer in wanted that changed
+// or has none, and withdraws every other one this package can have in the
+// kernel: those of current, and those of routesLeft. The caller MUST hold mu,
+// and MUST NOT have replaced current yet.
+func reconcileRoutes(wanted []Peer, changed bool) error {
+	if !earlierRoutesRead {
+		held, err := listRoutes()
+		earlierRoutesFailure = err
+		if err == nil {
+			earlierRoutesRead = true
+			routesLeft = append(routesLeft, held...)
+		}
+	}
+	var routeErr error
+	if changed || len(routesMissing) != 0 || len(routesLeft) != 0 {
+		routeErr = applyRoutes(wanted, previousRoutes(wanted))
+		routesLeft, routesMissing, routeErrors = nil, nil, nil
+		left, kept := errors.AsType[*routesLeftError](routeErr)
+		if kept {
+			routesLeft = left.peers
+		}
+		missing, named := errors.AsType[*routesMissingError](routeErr)
+		switch {
+		case named:
+			routesMissing, routeErrors = missing.peers, missing.byAddr
+		case routeErr != nil && !kept:
+			// The error names no peer, so each one can be without its route.
+			routesMissing = wanted
+		}
+	}
+	return errors.Join(earlierRoutesFailure, routeErr)
+}
+
+// reconcileFilter publishes the filter of the current set when the kernel can
+// hold another one. The caller MUST hold mu.
+func reconcileFilter(changed bool) error {
+	tables := FilterTables(current, currentRanges)
+	if changed || filterFailure != nil {
+		filterFailure = publishFilter(tables)
+		if filterFailure != nil {
+			return fmt.Errorf("gtsm filter: %w", filterFailure)
+		}
+	}
+	if tables != nil {
+		// The kernel took a table of this name, so the earlier one is gone.
+		earlierFilterGone = true
+		earlierFilterFailure = nil
+	}
+	if !earlierFilterGone {
+		unseen := errors.Is(earlierFilterFailure, errFilterUnseen)
+		earlierFilterFailure = clearEarlierFilter()
+		earlierFilterGone = earlierFilterFailure == nil
+		// A process without the right to look never gets it. One report is
+		// enough, where each publication would repeat it.
+		if unseen && errors.Is(earlierFilterFailure, errFilterUnseen) {
+			return nil
+		}
+	}
+	return earlierFilterFailure
+}
+
+// unsettledState answers what the last publication could not do: the host
+// routes that no peer asks for and the kernel still holds, and the error of
+// the filter, nil when the kernel took it. The slice is a copy, so a caller
+// reads it outside the lock.
+//
+// A filter that a restore of the firewall had queued is settled once the
+// firewall applied it, which no publication reports.
+func unsettledState() ([]Peer, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if errors.Is(filterFailure, errFilterQueued) && filterInForce() {
+		filterFailure = nil
+	}
+	return slices.Clone(routesLeft), filterFailure
+}
+
+// earlierRunFailures answers why the host routes and the table of an earlier
+// process could not be read or removed, each nil when nothing of it is left.
+//
+// A removal that a restore of the firewall had queued is settled once the
+// firewall applied it, as unsettledState does for the filter. A claim leaves an
+// empty table then, which drops nothing, and the next publication removes it.
+//
+// A table that the backend does not remove is settled once the operator removed
+// it by hand, which no publication sees, so the kernel is asked again.
+func earlierRunFailures() (routes, filter error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if errors.Is(earlierFilterFailure, errFilterQueued) && earlierRulesGone() {
+		earlierFilterFailure = nil
+	}
+	if _, stays := errors.AsType[*filterStaysError](earlierFilterFailure); stays {
+		if held, err := filterHeld(); err == nil && !held {
+			earlierFilterGone, earlierFilterFailure = true, nil
+		}
+	}
+	return earlierRoutesFailure, earlierFilterFailure
+}
+
+// routeInstallError answers why the last route step could not install the host
+// route of the peer at addr, or nil when it named no such failure.
+func routeInstallError(addr netip.Addr) error {
+	mu.Lock()
+	defer mu.Unlock()
+	return routeErrors[addr]
 }
 
 // publishedPeers answers the peers and ranges this process last asked the
@@ -199,7 +448,7 @@ func sortedRanges(ranges []Range) []Range {
 		wanted = append(wanted, r)
 	}
 	slices.SortFunc(wanted, func(a, b Range) int {
-		if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {
+		if c := a.Prefix.Addr().WithZone(a.Link).Compare(b.Prefix.Addr().WithZone(b.Link)); c != 0 {
 			return c
 		}
 		return a.Prefix.Bits() - b.Prefix.Bits()
@@ -221,20 +470,173 @@ func sortedPeers(peers []Peer) []Peer {
 	return slices.Compact(wanted)
 }
 
-// applyRoutes and publishFilter are the two kernel writers this package has.
+// routesLeftError is the error applyRoutes answers when the kernel kept a host
+// route that no peer asks for. peers names each one, so the next publication
+// withdraws it again. cause holds every failure of the run, the routes that
+// could not be installed included.
+type routesLeftError struct {
+	peers []Peer
+	cause error
+}
+
+func (e *routesLeftError) Error() string { return e.cause.Error() }
+
+func (e *routesLeftError) Unwrap() error { return e.cause }
+
+// routesMissingError is the error applyRoutes answers when a peer that asks for
+// a host route did not get one. peers names each one, so the next publication
+// resolves those and leaves the routes of the others alone. byAddr is the error of
+// each one, by the peer's address, for the doctor check.
+type routesMissingError struct {
+	peers  []Peer
+	byAddr map[netip.Addr]error
+	cause  error
+}
+
+func (e *routesMissingError) Error() string { return e.cause.Error() }
+
+func (e *routesMissingError) Unwrap() error { return e.cause }
+
+// unresolvedRouteError says that the kernel gave no path to a peer. It is apart
+// from a refused write because the kernel can have the path by the time an
+// operator looks, and Ze then installs the route at its next try.
+type unresolvedRouteError struct {
+	addr  netip.Addr
+	cause error
+}
+
+func (e *unresolvedRouteError) Error() string {
+	var tb textbuf.Buffer
+	tb.Str("resolve route to ").Addr(e.addr).Str(": ").Err(e.cause)
+	return tb.String()
+}
+
+func (e *unresolvedRouteError) Unwrap() error { return e.cause }
+
+// applyRoutes and publishFilter are the two kernel writers this package has,
+// listRoutes reads the host routes an earlier process left, and filterHeld
+// looks for the table it left.
 //
 // They are vars so a test can read what this package asks the kernel for
 // without a kernel to ask, which is the seam vrrp's accept filter already uses.
 // The tagged Linux proofs drive the real ones.
-var applyRoutes = applyHopLimitRoutes
+var (
+	applyRoutes = applyHopLimitRoutes
+	listRoutes  = listHopLimitRoutes
+	filterHeld  = kernelFilterHeld
+)
+
+var (
+	// errFilterQueued says the firewall has the rules and the kernel does not.
+	// The firewall applies them itself once the restore ends (filterInForce).
+	errFilterQueued = errors.New("a configuration restore holds the firewall, so the rules take effect when it ends")
+	// errFilterUnseen says this process has no right to look for the table.
+	errFilterUnseen = errors.New("cannot tell whether an earlier ze left the nftables table " + filterTableName +
+		", because reading nftables needs CAP_NET_ADMIN; look with: nft list table inet " + filterTableName)
+)
 
 // publishFilter hands the desired tables to the firewall component, which owns
-// the kernel.
+// the kernel. Nil says that the kernel holds them. Tables that the firewall refuses
+// are not kept, so they do not block the other owners.
 var publishFilter = func(tables []firewall.Table) error {
-	if err := firewall.RegisterTables(filterOwner, tables); err != nil {
+	result, err := firewall.ApplyTables(filterOwner, tables)
+	if errors.Is(err, sdk.ErrRunningConfigLost) {
+		return errors.Join(err, firewall.ApplyAll())
+	}
+	if err != nil {
 		return err
 	}
-	return firewall.ApplyAll()
+	if result == firewall.ReconcileQueued {
+		return errFilterQueued
+	}
+	return nil
+}
+
+// filterInForce reports whether the last ruleset the firewall applied has the
+// GTSM rules of the set last asked for, and no others. The caller MUST hold mu.
+func filterInForce() bool {
+	var applied []firewall.Table
+	for _, table := range firewall.LastApplied() {
+		if table.Name == filterTableName {
+			applied = append(applied, table)
+		}
+	}
+	return reflect.DeepEqual(applied, FilterTables(current, currentRanges))
+}
+
+// clearEarlierFilter removes the ze_gtsm table an earlier process left, for a
+// set that owes no table. Its rules would keep dropping the packets of a
+// neighbor that has no GTSM now.
+//
+// RFC 5082 Section 3: "MUST NOT drop (as part of GTSM processing) packets
+// classified as Trusted or Unknown."
+//
+// It looks first, so a router with no GTSM session and no such table loads no
+// firewall backend. A backend deletes only a table it knows, so the name is
+// claimed with an empty table and then withdrawn, as ddos-local does for its
+// own (clearStaleDropRule, internal/plugins/ddos/local/register.go).
+func clearEarlierFilter() error {
+	held, err := filterHeld()
+	if err != nil {
+		return err
+	}
+	if !held {
+		return nil
+	}
+	earlierClaimQueued = false
+	claim := firewall.Table{Name: filterTableName, Family: firewall.FamilyInet}
+	if err := publishFilter([]firewall.Table{claim}); err != nil {
+		if errors.Is(err, errFilterQueued) {
+			// The claim stays, so the end of the restore empties the table.
+			earlierClaimQueued = true
+		} else {
+			// Leave no claim behind, or the next apply of another owner installs
+			// an empty table. A withdrawal registers no name, so it cannot be
+			// refused.
+			_ = firewall.RegisterTables(filterOwner, nil)
+		}
+		return fmt.Errorf("remove the %s table an earlier ze left: %w", filterTableName, err)
+	}
+	if err := publishFilter(nil); err != nil {
+		return fmt.Errorf("remove the empty %s table: %w", filterTableName, err)
+	}
+	// The firewall answers for its own backend. VPP takes the claim and the
+	// withdrawal and touches no nftables table, so only the kernel can say that
+	// the rules are gone.
+	held, err = filterHeld()
+	if err != nil {
+		return err
+	}
+	if held {
+		return &filterStaysError{backend: firewall.ActiveBackendName()}
+	}
+	return nil
+}
+
+// filterStaysError says that the firewall backend took the removal of the
+// ze_gtsm table and the kernel still holds it. The backend answers the same at
+// every try, after a restart included, so only the operator can remove the table.
+type filterStaysError struct{ backend string }
+
+func (e *filterStaysError) Error() string {
+	var tb textbuf.Buffer
+	tb.Str(`the firewall backend "`).Str(e.backend).Str(`" did not remove the nftables table `).Str(filterTableName).
+		Str(" an earlier ze left; remove it with: ").Str(removeFilterCommand)
+	return tb.String()
+}
+
+// removeFilterCommand removes the table by hand.
+const removeFilterCommand = "nft delete table inet " + filterTableName
+
+// earlierRulesGone reports whether the firewall has applied what it queued for
+// the table of an earlier process. A queued claim, or the rules that replaced
+// it, show as a table of this name: this process applied none before. A queued
+// withdrawal shows as no table. The caller MUST hold mu.
+func earlierRulesGone() bool {
+	applied := slices.ContainsFunc(firewall.LastApplied(), func(table firewall.Table) bool {
+		return table.Name == filterTableName
+	})
+	return applied == earlierClaimQueued
 }
 
 // FilterTables builds the nftables table that drops a Dangerous packet of a
@@ -257,18 +659,22 @@ var publishFilter = func(tables []firewall.Table) error {
 func FilterTables(peers []Peer, ranges []Range) []firewall.Table {
 	terms := make([]firewall.Term, 0, len(peers)*(len(relatedICMPTypes)*len(quotedPortSides)+1)+len(ranges))
 	for _, p := range peers {
+		if withoutLink(p.Addr) {
+			continue // it owns no packet, so it has nothing to claim either
+		}
 		terms = append(terms, peerTerms(p)...)
-		if claim, ok := claimTerm(netip.PrefixFrom(p.Addr, p.Addr.BitLen()), p.Port, ranges); ok {
+		source := Range{Prefix: netip.PrefixFrom(p.Addr, p.Addr.BitLen()), Link: linkOf(p.Addr), Port: p.Port}
+		if claim, ok := claimTerm(source, ranges); ok {
 			terms = append(terms, claim)
 		}
 	}
 	// The narrowest source first: a range inside a wider one owns its
 	// addresses, so its drop and its claim go before the wider range's drop.
 	for _, r := range narrowestFirst(ranges) {
-		if term, ok := listenPortTerm(r.Prefix, r.Port, r.Floor); ok {
+		if term, ok := rangeTerm(r); ok {
 			terms = append(terms, term)
 		}
-		if claim, ok := claimTerm(r.Prefix, r.Port, ranges); ok {
+		if claim, ok := claimTerm(r, ranges); ok {
 			terms = append(terms, claim)
 		}
 	}
@@ -319,12 +725,21 @@ func FilterTables(peers []Peer, ranges []Range) []firewall.Table {
 // performed by the kernel against the IPV6_MINHOPCOUNT that
 // network.SetIPMinTTL installs, so a rule here would be a second answer to a
 // question already answered.
+//
+// A link-local peer has its terms on its own interface (fromLink), and none while
+// it names no interface: SetPeers reports it.
 func peerTerms(p Peer) []firewall.Term {
+	// refuse-by-default: guards FilterTables -- a link-local peer with no interface has no session, and a rule for it would judge the packets of a peer on any link
+	if withoutLink(p.Addr) {
+		return nil
+	}
 	listen, ok := listenPortTerm(netip.PrefixFrom(p.Addr, p.Addr.BitLen()), p.Port, p.Floor)
 	// refuse-by-default: guards FilterTables -- a peer with no floor or port asked for no GTSM (A-5), so it owes no term, and a set of such peers withdraws ze_gtsm
 	if !ok {
 		return nil
 	}
+	// RFC 5082 Section 3
+	listen = fromLink(listen, linkOf(p.Addr))
 	if !p.Addr.Is4() {
 		return []firewall.Term{listen}
 	}
@@ -428,42 +843,23 @@ func listenPortTerm(source netip.Prefix, port uint16, floor uint8) (firewall.Ter
 // An accept here ends only this chain. A base chain that accepts does not
 // stop another table's base chain at the same hook, so the claim exempts the
 // segment from GTSM and from nothing else.
-func claimTerm(source netip.Prefix, port uint16, ranges []Range) (firewall.Term, bool) {
+func claimTerm(source Range, ranges []Range) (firewall.Term, bool) {
+	port := source.Port
 	if port == 0 {
 		return firewall.Term{}, false
 	}
-	if !coveredByWiderGTSMRange(source, port, ranges) {
+	if !coveredByWiderGTSMRange(source, ranges) {
 		return firewall.Term{}, false
 	}
-	return firewall.Term{
-		Name: claimTermName(source),
+	return fromLink(firewall.Term{
+		Name: claimTermName(source.Prefix),
 		Matches: []firewall.Match{
-			firewall.MatchSourceAddress{Prefixes: []netip.Prefix{source}},
+			firewall.MatchSourceAddress{Prefixes: []netip.Prefix{source.Prefix}},
 			firewall.MatchProtocol{Protocol: "tcp"},
 			firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: port, Hi: port}}},
 		},
 		Actions: []firewall.Action{firewall.Accept{}},
-	}, true
-}
-
-// coveredByWiderGTSMRange reports whether a GTSM range on port, strictly
-// wider than source, contains it.
-func coveredByWiderGTSMRange(source netip.Prefix, port uint16, ranges []Range) bool {
-	for _, r := range ranges {
-		if r.Floor == 0 {
-			continue
-		}
-		if r.Port != port {
-			continue
-		}
-		if r.Prefix.Bits() >= source.Bits() {
-			continue
-		}
-		if r.Prefix.Contains(source.Addr()) {
-			return true
-		}
-	}
-	return false
+	}, source.Link), true
 }
 
 // owedRanges keeps the ranges that yield a term: each GTSM range, and each
@@ -478,16 +874,42 @@ func owedRanges(ranges []Range) []Range {
 			owed = append(owed, r)
 			continue
 		}
-		if coveredByWiderGTSMRange(r.Prefix, r.Port, ranges) {
+		if coveredByWiderGTSMRange(r, ranges) {
 			owed = append(owed, r)
 		}
 	}
 	return owed
 }
 
+// coveredByWiderGTSMRange reports whether a GTSM range on the port of source,
+// strictly wider than source, contains it. A range on every link is wider than
+// the same prefix on one link. Ranges on two links have no packet in common.
+func coveredByWiderGTSMRange(source Range, ranges []Range) bool {
+	for _, r := range ranges {
+		if r.Floor == 0 {
+			continue
+		}
+		if r.Port != source.Port {
+			continue
+		}
+		if r.Link != "" && source.Link != "" && r.Link != source.Link {
+			continue
+		}
+		wider := r.Prefix.Bits() < source.Prefix.Bits()
+		if r.Prefix.Bits() == source.Prefix.Bits() {
+			wider = r.Link == "" && source.Link != ""
+		}
+		if wider && r.Prefix.Contains(source.Prefix.Addr()) {
+			return true
+		}
+	}
+	return false
+}
+
 // narrowestFirst copies ranges sorted IPv4 before IPv6, then by prefix
-// length, longest first, then in the order sortedRanges gives, so the rule
-// order is stable. Only a prefix of the same family can contain another.
+// length, longest first, then a range on one link before one on every link, then
+// in the order sortedRanges gives, so the rule order is stable. Only a prefix of
+// the same family can contain another.
 func narrowestFirst(ranges []Range) []Range {
 	ordered := slices.Clone(ranges)
 	slices.SortStableFunc(ordered, func(a, b Range) int {
@@ -497,9 +919,123 @@ func narrowestFirst(ranges []Range) []Range {
 			}
 			return 1
 		}
-		return b.Prefix.Bits() - a.Prefix.Bits()
+		if a.Prefix.Bits() != b.Prefix.Bits() {
+			return b.Prefix.Bits() - a.Prefix.Bits()
+		}
+		if (a.Link == "") == (b.Link == "") {
+			return 0
+		}
+		if a.Link == "" {
+			return 1
+		}
+		return -1
 	})
 	return ordered
+}
+
+// fromLink narrows a term to the packets that arrive on link. An empty link
+// leaves the term as it is, for a source that every interface can carry.
+//
+// RFC 5082 Section 3: "MUST NOT drop (as part of GTSM processing) packets
+// classified as Trusted or Unknown." A link-local address is another neighbor on
+// each link, so without the interface the term judges the packets of them all.
+//
+// The match compares the name of the interface at each packet. A rule that names
+// an interface that does not exist therefore loads, matches nothing, and applies
+// as soon as an interface of that name is there, also when one comes back. The
+// protocol stays the first match (listenPortTerm).
+//
+// The link ends the name of the term after an underscore, which no address holds,
+// so the names of two links differ from each other and from any other name. A byte
+// that a name refuses, and an underscore, become an underscore and two hexadecimal
+// digits, so two links never share a name.
+func fromLink(term firewall.Term, link string) firewall.Term {
+	if link == "" {
+		return term
+	}
+	const hexDigits = "0123456789abcdef"
+	var tb textbuf.Buffer
+	tb.Str(term.Name).Byte('_')
+	for i := range len(link) {
+		c := link[i]
+		plain := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.'
+		if plain {
+			tb.Byte(c)
+			continue
+		}
+		tb.Byte('_').Byte(hexDigits[c>>4]).Byte(hexDigits[c&0x0f])
+	}
+	term.Name = tb.String()
+	term.Matches = slices.Insert(term.Matches, 1, firewall.Match(firewall.MatchInputInterface{Name: link}))
+	return term
+}
+
+// rangeTerm builds the listen-port term of a range on its link, or false when the
+// range asks for no GTSM.
+func rangeTerm(r Range) (firewall.Term, bool) {
+	term, ok := listenPortTerm(r.Prefix, r.Port, r.Floor)
+	if !ok {
+		return firewall.Term{}, false
+	}
+	return fromLink(term, r.Link), true
+}
+
+// linkOf answers the zone of a link-local address, which is the interface the
+// address is on, or "" for any other address: it has the same rules on each link.
+func linkOf(addr netip.Addr) string { return routeTarget(addr).Zone() }
+
+// withoutLink reports whether addr is an IPv6 link-local address that names no
+// interface. No session runs with such a peer, because the kernel opens none
+// without the interface, so a packet from that address belongs to another session
+// or to none.
+func withoutLink(addr netip.Addr) bool {
+	if !addr.Is6() {
+		return false
+	}
+	if addr.Is4In6() {
+		return false
+	}
+	return addr.IsLinkLocalUnicast() && addr.Zone() == ""
+}
+
+// unnamedLink answers why no rule protects the link-local peer at addr, or nil
+// when a rule can. It asks about the address as Ze published it: an index that
+// named no interface then is still an index in it. No other address has an error.
+func unnamedLink(addr netip.Addr) error {
+	named, err := peerOnLink(addr)
+	if err != nil {
+		return err
+	}
+	if named != addr {
+		var tb textbuf.Buffer
+		tb.Str("interface ").Str(named.Zone()).Str(", which has the index ").Str(addr.Zone()).
+			Str(", was not there when Ze last published the rules")
+		return errors.New(tb.String())
+	}
+	return nil
+}
+
+// unnamedLinks answers one error for each peer and range that owes a rule and has
+// no interface to put in it (unnamedLink), or nil.
+func unnamedLinks(peers []Peer, ranges []Range) error {
+	var failures []error
+	for _, p := range peers {
+		if p.Floor == 0 {
+			continue
+		}
+		if err := unnamedLink(p.Addr); err != nil {
+			failures = append(failures, fmt.Errorf("gtsm filter: no rule protects %s: %w", p.Addr, err))
+		}
+	}
+	for _, r := range ranges {
+		if r.Link == "" {
+			continue
+		}
+		if err := unnamedLink(r.Prefix.Addr().WithZone(r.Link)); err != nil {
+			failures = append(failures, fmt.Errorf("gtsm filter: no rule applies to %s on interface %s: %w", r.Prefix, r.Link, err))
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // claimTermName names a claim rule after its source, as listenTermName does.

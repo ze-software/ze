@@ -170,12 +170,14 @@ environment and command line as well as its config.
 | A definition such as `policy address-group bad` fails validation | Ze leaves out that entry. The report gives the definition's problem and fix. Other entries remain available. |
 | A service block names a definition left out at startup | The service stays down. Its report names the block and the reference, such as `@bad`, and gives the same fix as the definition's report. |
 | The `l2tp` or `pppoe` block cannot be served, or its subsystem cannot be registered | That subsystem is not started, and the other BNG subsystem and ze keep running |
-| A management listener (web in insecure mode, MCP, gNMI, or REST/gRPC API) binds a non-loopback address without authentication, or gNMI/MCP binds non-loopback without TLS | Only the exposed listener address is not started; safe (loopback or protected) addresses and other services keep running |
+| L2TP or PPPoE refuses to start: an L2TP listen address does not bind, or a PPPoE access interface cannot be prepared | That subsystem is not started as a whole, its other listeners or interfaces included. A commit that corrects `pppoe` starts it and clears the report, and a reload that PPPoE still cannot serve is refused. L2TP needs a restart, so a reload of an `l2tp` configuration that can be read is accepted with a warning <!-- source: cmd/ze/hub/bng_start_refused.go -- l2tpAvailability, pppoeAvailability --> |
+| MCP, REST or gRPC has no credential to check, on any address; web in insecure mode binds a non-loopback address; or gNMI, MCP or gRPC binds a non-loopback address without TLS | Only the refused listener address is not started. With no credential, that is every address of the service, loopback included. Safe addresses and other services keep running |
 | A registered service block fails validation or a `ze:reference` check (for example, `environment web certificate` naming an undefined PKI certificate) | Only that service block is dropped from the in-memory tree for this start; the stored config file stays untouched (schema evolution does not write back), other services keep running, and `ze config validate` and reload still refuse the file |
 | A configured feature, FIB writer, secondary backend selector, `--plugin` selection, or `ze:backend` node targets a different data plane than the primary selector (for example, `vpn ipsec`, `fib kernel` alone, `l2tp`, `gtsm`, or `--plugin ze.flowspec-firewall` under `interface backend vpp`) | That feature is left off in memory (never programmed on either data plane) and reported under `doctor-dataplane-mismatch`; the stored config file stays untouched (schema evolution does not write back), `ze` starts on its active data plane, and commit, reload, and `ze config validate` still refuse the mismatch; unreadable selector names or [retired backend names](core-design.md#design-decisions), `fib dummy` beside another FIB writer, empty-backend host verdicts, and a mismatch whose exclusion would leave out a plugin that holds the boot or prune a node under its roots (the firewall: kernel `firewall` under `interface backend vpp`, or a kernel-only firewall node under `firewall backend vpp`) still refuse start with the commit verdict and its fix |
 | The `firewall` block or an `interface/wireguard` subtree fails validation, or the firewall refuses its configuration at Stage 2 (for example, a term naming an unknown policy group) | `ze start` refuses to start and exits 1 with the problem and its fix: `firewall` and `policy` hold the boot via `HoldsBoot: true`, while `interface` protects only `interface/wireguard` via narrow `BootHoldRoots: ["interface/wireguard"]` so bad WireGuard `allowed-ips` group references halt startup without blocking VPP startup pruning of kernel-only `interface/.../dhcp` and `interface/tunnel/.../gre/ttl` (`plan/records/ruling-essential-services-hold-boot.md`) |
 
-A reload that carries the same configuration is refused as a whole.
+Except for an L2TP start that was refused, a reload that carries the same
+configuration is refused as a whole.
 <!-- source: cmd/ze/hub/service_not_started.go -- reportServiceNotStarted, checkServicesNotStarted, serviceNotStartedDiagnostic, dataPlaneExcluded, listenUnreadable, configBlockDisplay, blockUnservable, buildFailed, lgRangesUnused -->
 <!-- source: cmd/ze/hub/service_not_started.go -- excludedBlockReport -->
 <!-- source: internal/component/config/service_blocks.go -- RegisterDefinitionBlock, ExcludedBlock -->
@@ -218,8 +220,10 @@ placements:
   (`maxTrackedUnresolvedNextHops = 4096`), reports the count and bounded sample
   of routes currently excluded from Phase 2 by an unresolvable next hop with
   fix `ze show rib bgp | match next-hop-unresolvable`, and clears automatically
-  on resolution, withdrawal, or peer teardown. Its code metadata is registered
-  in `doctor_codes.go`.
+  on resolution, withdrawal, or peer teardown. A sampled route whose next hop
+  resolves through itself carries the words "(this next hop resolves through
+  itself)" after the next hop (RFC 4271 Section 9.1.2.1). Its code metadata is
+  registered in `doctor_codes.go`.
 - `bgp-rib-next-hop-metrics` (`doctor-bgp-next-hop-metrics`, warning): reads
   live `remoteRIB.metricFailureActive` state without issuing an engine RPC so
   `show doctor` reports an active forked `route-metrics` lookup failure
@@ -297,9 +301,44 @@ plugin's process:
 | `ipsec-source-guard` | `ike` | an IPv6 address of a bound XFRM interface whose tunnel-source guard the kernel refused, its source rule or the publish of the nft table `ze_ipsec_source_guard`, so its if_id 0 source exemption stays uninstalled and IPv6 host traffic from it routed into the interface is dropped at the DISCARD catch-all, with the interface, the address, the refused step, the cause the kernel's answer gives and that cause's fix | `doctor-ipsec-source-guard-missing` |
 | `ipsec-spd-forward-bypass` | `ike` | an installed operator SPD bypass with a port, on a dataplane with a forward lookup (XFRM) whose kernel does not reassemble forwarded fragments first (no capability bit 3, or a receipt Ze could not read), whose local prefix is not one address the host holds now, so forwarded traffic on its ports misses it (RFC 4301 Section 7.4); a commit refuses such an entry and a start installs and logs it. Ze's runtime kernel gathers fragments, so the entry is projected and nothing is reported | `doctor-ipsec-spd-forward-bypass` |
 | `ipsec-ike-socket-bypass` | `ike` | an IKE socket the engine holds whose per-socket IPsec bypass the kernel refused, with the socket and the kernel's answer | `doctor-ipsec-ike-socket-bypass` |
-| `l2tp-shaper-apply` | `l2tp-shaper` | a subscriber session whose rate the traffic backend refused at session-up or at a rate change, with the interface, the cause and `ze show l2tp shaper` as fix; an interface whose original queueing the backend refused to restore after its session ended, with the departed subscriber, the cause and `ze show warnings` as fix (warning) | `doctor-l2tp-shaper-not-applied`, `doctor-l2tp-shaper-not-restored` |
+| `ddos-local-drop` | `ddos-local` | a change of the drop rule that the firewall refused or the kernel did not confirm, with the victim, the cause and `ze show firewall ruleset` as fix (error) | `doctor-ddos-local-drop-not-applied` |
+| `anomaly-shape-rules` | `anomaly-shape` | a change of the source rules that the firewall refused or the kernel did not confirm, with the sources, the cause and `ze show firewall ruleset` as fix (error) | `doctor-anomaly-shape-rules-not-applied` |
+| `l2tp-shaper-apply` | `l2tp-shaper` | a subscriber session whose rate the traffic backend refused at session-up, at a rate change or when traffic control loaded a backend, or that lost its rate because traffic control stopped or failed to start, with the interface, the cause and `ze show l2tp shaper` as fix, or the `tc` command that makes the interface usable; an interface whose original queueing the backend refused to restore after its session ended, with the departed subscriber, the cause, and as fix the command the backend names or else `ze show warnings` (warning) | `doctor-l2tp-shaper-not-applied`, `doctor-l2tp-shaper-not-restored` |
 | `routing-rule-delete` | `routing-table` | a stale or rolled-back standalone kernel fwmark `ip rule` that failed to delete during reconcile, rollback, or shutdown, retained in `pendingDeletes` and retried until a later reconcile deletes it cleanly (warning) | `doctor-routing-rule-delete-failed` |
+| `policyroute-next-hop` | `policy-routes` | each next hop of an installed policy whose route the kernel does not hold, with the table and the interface it waits for; read from the kernel at each answer, so it goes once the route is there (warning) | `doctor-policy-route-next-hop` |
+| `policyroute-left` | `policy-routes` | the table `ze_pr`, routing rules and next-hop routes that no installed policy uses, each with the reason its delete failed, and the command that deletes the first; read from the kernel at each answer, whether or not the plugin is loaded; and a `ze_pr` that still matches the old device of an interface, because the firewall refused the new table (warning) | `doctor-policy-route-left` |
+| `policyroute-guard-addresses` | `policy-routes` | a network instance whose addresses Ze could not read, or could not write to its sets in `ze_pr`, so a policy on it can send packets for the router away; Ze tries again every 5 seconds, and the finding goes at the first success (warning) | `doctor-policy-route-guard-addresses` |
+| `policyroute-held` | `policy-routes` | an interface that a policy steers or reaches a next hop over, and that the kernel has in another network instance than the configuration, so the packets the policy steers are dropped or the next-hop route is absent; both places and the command that ends it, or the reason of a failed read or update that Ze tries again every 5 seconds; silent during a reload until it is older than 10 minutes, the longest a commit takes, when Ze looks at the interface again; or an interface that Ze could not hold when policy routing ended during the commit that moves it, reported at once (warning) | `doctor-policy-route-held` |
+| `policyroute-member` | `policy-routes` | a policy of the default instance whose pattern or device name fits the device of a member of a network instance, so Ze leaves the packets of that member out of the policy; the policy, the member and the change of the policy that ends it (warning) | `doctor-policy-route-member` |
+| `iface-network-instances` | `iface` | what the kernel holds of each named network instance of the applied config: its VRF device missing, down, with another table or without Ze's mark, a VRF device made by hand that has its table, its unreachable default routes, an interface that is not in its instance or is in one the config does not put it in, the l3mdev rule or the local rule missing or misplaced, and an `l3mdev_accept` setting that is not 0 (errors); an interface with no device yet, a rule of another program before 1001, a device an earlier config left, an interface that a policy names in a VRF device made by hand, and each read that failed (warnings); the rules that act after the table of a VRF device made by hand (information). With no named instance and no VRF device it reads the VRF devices only and reports nothing. With no daemon, only the kernel capability check answers for an instance | `doctor-instance-device`, `doctor-instance-member`, `doctor-instance-rules`, `doctor-instance-sockets` <!-- source: internal/component/iface/doctor_instance.go -- instanceDoctorCheck, checkInstances --> |
 | `kernel-route-import` | `kernel` | a main routing table the plugin cannot open or follow, for both address families, with the cause and that cause's fix (error); a system with no such table, with `delete kernel` as fix (error); a family whose last round of reads failed, with the cause and that cause's fix (warning). A finding goes once a round of reads of the family succeeded, or, for a failed read, once no route is left to read for. The plugin answers an error while its importer does not run | `doctor-kernel-routewatch-down`, `doctor-kernel-routes-unreadable` |
+
+The VPP component registers one more kind of check for the packages that use a
+VPP plugin. Each `vpp-startup-<name>` check runs when the config needs the
+plugin, asks the VPP on `vpp api-socket` for its message table, and answers an
+error that names the plugin and the feature when the plugin's messages are
+missing. A VPP that cannot be asked is a warning. A config that needs the plugin
+and has no `vpp` block is an error.
+
+| Check | Registered by | Plugin | Code |
+|-------|---------------|--------|------|
+| `vpp-startup-firewall-acl` | `internal/plugins/firewall/vpp` | `acl_plugin.so` | `doctor-vpp-acl-plugin` |
+| `vpp-startup-firewall-nat` | `internal/plugins/firewall/vpp` | `nat_plugin.so` | `doctor-vpp-nat-plugin` |
+| `vpp-startup-vxlan-tunnel` | `internal/plugins/iface/vpp` | `vxlan_plugin.so` | `doctor-vpp-vxlan-plugin` |
+| `vpp-startup-gre-tunnel` | `internal/plugins/iface/vpp` | `gre_plugin.so` | `doctor-vpp-gre-plugin` |
+| `vpp-startup-firewall-limit` | `internal/plugins/firewall/vpp` | `policer_plugin.so` | `doctor-vpp-firewall-policer-plugin` |
+| `vpp-startup-traffic-policer` | `internal/plugins/traffic/vpp` | `policer_plugin.so` | `doctor-vpp-traffic-policer-plugin` |
+| `vpp-startup-pppoe-policer` | `internal/component/l2tp/plugins/pppoe-vpp` | `policer_plugin.so` | `doctor-vpp-pppoe-policer-plugin` |
+| `vpp-startup-pppoe` | `internal/component/l2tp/plugins/pppoe-vpp` | `pppoe_plugin.so` | `doctor-vpp-pppoe-plugin` |
+
+Each feature that needs the policer plugin has its own code, because one code
+belongs to one check.
+<!-- source: internal/plugins/traffic/vpp/register_startup.go -- init -->
+<!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, registerPolicerStartup -->
+<!-- source: internal/component/vpp/startup_doctor.go -- registerStartupDoctor, checkStartupDoctor -->
+<!-- source: internal/plugins/firewall/vpp/register_startup.go -- init -->
+<!-- source: internal/plugins/iface/vpp/register_startup.go -- init -->
+<!-- test: internal/test/cli/vpp_plugin_doctor_linux_test.go TestDoctorReportsMissingVPPPlugin -->
 
 What each finding means, and the stale-label sweep behind the
 `doctor-fib-vpp-mpls-stale-label` code, are in
@@ -338,17 +377,21 @@ shows them.
 The `l2tp-shaper` findings are report-bus warnings the running plugin raises, so
 its callback reads them. A
 session's not-applied warning, its subject the subscriber ID, is cleared by a
-later applied rate (a rate-change event or a confirmed CoA transaction) or by
-the session's session-down, which clears it even for a session the shaper never
-stored because its session-up apply failed. An interface's not-restored warning,
+later applied rate or by the session's session-down. The shaper keeps a session
+whose rate the backend refused, so that rate can come from a rate-change event, a
+confirmed CoA transaction, or the backend that traffic control loads next: the
+traffic engine calls `applyOwnedRates` then. After a refused rate-change event the
+shaper applies the previous rate again, and the warning says whether that rate is in
+force. A refused CoA transaction raises the warning only when the previous rate is
+refused too. An interface's not-restored warning,
 its subject the interface, is cleared by the next successful program or restore
-of that interface. A rate change for a session the shaper no longer holds is no
+of that interface, and by a backend load. A rate change for a session the shaper no longer holds is no
 problem site: the RADIUS CoA listener emits that event only after the shaper's
 `request l2tp shaper rate` transaction committed, and `prepareRate` refuses a
-subscriber the shaper never shaped, so a miss is a session that ended since. It
+subscriber the shaper does not know, so a miss is a session that ended since. It
 logs at `Debug`.
 <!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- shaperHealthDeclaration, checkShaperHealth, reportNotApplied, reportNotRestored -->
-<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, rememberQoS -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, applyOwnedRates, programQoS -->
 <!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate, applyRate -->
 <!-- source: internal/component/l2tp/plugins/authradius/coa.go -- applySubscriberCoA -->
 <!-- test: internal/component/l2tp/plugins/shaper/doctor_test.go TestShaperDoctorCheckAnswersRetainedWarning -->
@@ -783,12 +826,14 @@ loads on demand:
 | `xfrm-interface` | `CONFIG_XFRM_INTERFACE` | an `xfrm` interface under the kernel backend | `RTM_NEWLINK` with `NLM_F_CREATE` for kind `xfrm` and interface id 0, inside a throwaway network namespace: `EINVAL` is `xfrmi_newlink` refusing id 0 after the kind resolved, `EOPNOTSUPP` is "Unknown device type" |
 
 The kernel interface backend checks the driver for the configured link.
-Dummy, veth and bridge links each have their own driver. A unit with a
+Dummy, veth and bridge links each have their own driver. A cross-connect needs
+the `veth` driver, because its two ports are one veth pair. A unit with a
 `vlan-id` needs `8021q`. An untagged unit can use an arbitrary unit number.
 The nine tunnel choices use six drivers. GRE and GRETAP share `ip_gre`,
 their IPv6 counterparts share `ip6_gre`, and `ip6tnl` and `ipip6` share
 `ip6_tunnel`. The remaining drivers are `ipip`, `sit` and `vxlan`.
-A VRRP group needs `macvlan`. A PPPoE client needs `pppoe` even when the
+A named network instance needs `vrf`, also when the config has no
+`interface` block. A VRRP group needs `macvlan`. A PPPoE client needs `pppoe` even when the
 box runs no access concentrator.
 
 Other checks follow the feature that installs a rule or opens a socket.
@@ -1381,6 +1426,28 @@ linked modules carry no listener, so there is no schema listener to probe. The p
 from Go extractors (BGP, BFD, IPsec, TFTP, image server, NTP) do not depend on
 the schema and are still probed.
 
+The image server is probed on the first IPv4 address of each `listen-interface`,
+because it binds no other address. The device comes from
+`iface.SelectedNetDevice`, which reads the `os-name` and `mac match` selectors
+from the config tree, so the answer is the same in the CLI process. An interface
+that gives no address is a `doctor-image-listen` warning that names it and the
+commands that replace it. A selector that names no single device keeps the
+severity and fix of its own finding. With no interface named, doctor probes
+nothing: the config validator already refuses that block.
+<!-- source: internal/component/doctor/checks_listener_image.go -- imageListeners, namedInterfaceListeners, interfaceServer.selectorFinding, interfaceServer.interfaceFinding, deviceIPv4 -->
+<!-- test: internal/component/doctor/checks_listener_image_test.go TestImageServerProbesEachNamedInterface -->
+<!-- test: internal/component/doctor/checks_listener_image_test.go TestImageServerReportsUnresolvedInterface -->
+
+The TFTP server is probed through the same walk, on UDP port 69 of each
+`listen-interface`. On Linux the probe binds to the kernel device with
+`SO_BINDTODEVICE`, as the server does. Elsewhere it binds the address alone. The
+device needs no IPv4 address. An absent device, or a selector that names no
+single device, is reported under `doctor-tftp-listen`.
+<!-- source: internal/component/doctor/checks_listener.go -- tftpListeners -->
+<!-- source: internal/component/doctor/probe_device_linux.go -- bindDeviceProbe -->
+<!-- source: internal/component/doctor/probe_device_other.go -- bindDeviceProbe -->
+<!-- test: internal/component/doctor/checks_listener_tftp_test.go TestTFTPServerProbesEachNamedInterface -->
+
 A probe that fails reports the refusal the daemon reports for the same bind,
 built by the same producer (`network.ListenError`, the one the BGP listener
 answers at start, at reload and when an address appears;
@@ -1804,6 +1871,54 @@ minute per subscriber.
 <!-- source: internal/component/l2tp/plugins/authradius/register.go -- init -->
 <!-- test: internal/component/l2tp/plugins/authradius/extract_route_diagnostic_test.go TestFramedRouteSkippedCarriesCodeAndRaisesEventForSubscriber -->
 
+A login Ze refuses because its Access-Accept requires PPP encryption, or carries
+an encryption policy or a Microsoft attribute Ze cannot read, raises
+`doctor-radius-encryption-required` from `l2tp-auth-radius`, the subject the
+subscriber's user name, the message which of the three it is, and the fix the
+change to the RADIUS profile. No key attribute is read or copied. A refused
+subscriber dials again at once, so the event is raised at most once a minute per
+subscriber.
+<!-- source: internal/component/l2tp/plugins/authradius/encryption_policy.go -- reportEncryptionRefusal -->
+<!-- test: internal/component/l2tp/plugins/authradius/encryption_policy_test.go TestAcceptRequiringEncryptionIsRefusedWithItsReason -->
+
+A login Ze refuses because an attribute of its Access-Accept has another length
+than its RFC gives raises `doctor-radius-attribute-invalid` from
+`l2tp-auth-radius`, with the same subject and limit. The message gives the
+attribute and the length it had, and the fix the change to the RADIUS profile.
+An Access-Accept that names a Service-Type or a Framed-Protocol Ze does not offer
+raises the same code. The warning for an MS-CHAPv2 login with no usable
+MS-CHAP2-Success carries that code and raises no event.
+<!-- source: internal/component/l2tp/plugins/authradius/attribute_length.go -- refuseForAttributeLength -->
+<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- reportLoginRefusal, raiseLoginRefusal, doRADIUS -->
+<!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestAttributeOfAWrongLengthRefusesTheLogin -->
+<!-- test: internal/component/l2tp/plugins/authradius/empty_attribute_test.go TestEmptyAttributeRefusesTheLogin -->
+
+An answer that is neither an Access-Accept nor an Access-Reject refuses the login
+and raises `doctor-radius-unexpected-answer`, with the same subject and limit. The
+warning for a login no RADIUS server decided carries `doctor-radius-unreachable`
+and the fix `ze show aaa servers`. It raises no event, because the server monitor
+raises `doctor-aaa-server-down` for each server. The warning for a login that
+meets no RADIUS client carries the same code and the fix `ze doctor`.
+<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- handle, doRADIUS -->
+<!-- test: internal/component/l2tp/plugins/authradius/login_warning_test.go TestEachRefusedLoginWarningHasACodeAndAFix -->
+
+A subscriber login that ended before its answer is one Info line, with no code
+and no report, for L2TP and PPPoE alike. An answer PPP refuses for another reason
+raises the warning `doctor-internal-defect`, with the fix `ze show warnings`. A
+second answer to one login is such a reason, also after PPP took the first one or
+the session ended.
+<!-- source: internal/component/l2tp/drain.go -- LogUndeliveredAnswer -->
+<!-- source: internal/component/l2tp/ppp/request.go -- LoginEnded -->
+<!-- source: internal/component/l2tp/ppp/manager.go -- AuthResponse, ErrLoginAnswered -->
+<!-- test: internal/component/l2tp/ppp/second_answer_test.go TestSecondAnswerIsNoEndedLogin -->
+
+An operator login that Ze refuses because the RADIUS server sent Filter-Id or
+State with no value raises `doctor-radius-admin-attribute-invalid` from `radius`,
+the subject the user name, at most once a minute for each user. The message names
+the attribute, and the fix the change on the RADIUS server.
+<!-- source: internal/component/radius/empty_attribute.go -- refusesEmpty -->
+<!-- test: internal/component/radius/empty_attribute_test.go TestEmptyFilterIDRejectsTheLogin -->
+
 Shared CLI history publishes failed reads and writes as
 `doctor-cli-history-read` and `doctor-cli-history-write`, from `cli-history` on
 the fixed subject `command-recall`. Missing history raises nothing. Each class
@@ -2000,6 +2115,15 @@ In `show doctor`, `bgp-runtime` reports the active hold as an error.
 <!-- test: internal/component/bgp/reactor/session_health_test.go TestBGPReportCodesAreDoctorCodes -->
 <!-- test: internal/component/bgp/reactor/session_health_test.go TestBGPHealthRowDegradesOnSessionStuck -->
 <!-- test: internal/component/bgp/reactor/session_health_test.go TestBGPRaiseCarriesFix -->
+
+The FlowSpec bridge registers two codes. The error event
+`doctor-flowspec-rule-refused` names a route whose rule the kernel refused, at most
+once a minute, with `ze show doctor kernel-capabilities` as the fix. The warning
+`doctor-flowspec-rules-pending` stands while the firewall does not hold the last
+FlowSpec change, with `ze show firewall ruleset` as the fix. Both go to the report
+bus directly, because the bridge runs inside the daemon only.
+<!-- source: internal/plugins/flowspec-firewall/register_doctor_codes.go -- doctorDiagnosticCodes -->
+<!-- source: internal/plugins/flowspec-firewall/apply.go -- refuseRule, waitForFirewall -->
 
 The check declares `doctor-recent-events` and every event code. An owner that
 raises a transient code on the bus registers it from its `init()` with
@@ -2719,7 +2843,7 @@ needs no reactor.
 | `doctor-bgp-route-not-sent`, `doctor-bgp-forward-suppressed`, `doctor-bgp-aspath-edit-skipped` | warning | The peer's refusal counts by cause, including its latest reason and time | Inspect the route, next hop or destination in the finding |
 | `doctor-bgp-peer-congested` | warning | The destination's forwarding worker could not keep up, a transport write failed, or congestion forced a teardown. The row includes the current overflow depth | Inspect the named peer |
 | `doctor-bgp-malformed-from-peer` | warning | Received messages counted by disposition. The first occurrence of each disposition on each connection also raises a recent event (bounded by a per-peer burst and refill budget) | Inspect the sending peer |
-| `doctor-bgp-received-route-refused` | warning | Well-formed routes the peer sent that Ze does not use, counted by cause, with the latest reason and time. The one cause today is a route whose only next hop is link-local and not found on a link Ze shares with the peer. Every such route is refused when the route to the peer goes through another router. When that route has a link-local gateway, Ze keeps a next hop that is that gateway or a resolved neighbor on its link | Make the peer send a global IPv6 next hop, set one in an import filter, or peer over the shared link. Inspect the peer with `ze show bgp peer \| limit ip <addr>` |
+| `doctor-bgp-received-route-refused` | warning | Well-formed routes the peer sent that Ze does not use, counted by cause, with the latest reason and time. There are two causes. (1) A multicast prefix announced as an IPv4 or IPv6 unicast route: Ze ignores the prefix and keeps the other routes of the UPDATE. (2) A route whose only next hop is link-local and not found on a link Ze shares with the peer. Every such route is refused when the route to the peer goes through another router. When that route has a link-local gateway, Ze keeps a next hop that is that gateway or a resolved neighbor on its link | (1) Stop the peer from announcing prefixes inside 224.0.0.0/4 or ff00::/8 as unicast routes. (2) Make the peer send a global IPv6 next hop, set one in an import filter, or peer over the shared link. For both, inspect the peer with `ze show bgp peer \| limit ip <addr>` |
 | `doctor-bgp-as-set-withdrawn` | warning | The number of routes replaced by withdrawals because their paths contained AS_SET or AS_CONFED_SET (outbound RFC 9774 Section 3 guard) | Inspect the peer with `ze show bgp peer \| limit ip <addr>` and remove the set segment from the route's AS_PATH or AS4_PATH |
 | `doctor-bgp-config-not-in-effect` | error | A reload, rollback, peer filter rebuild or import-policy transaction failed. Each operation keeps its own outcome | Inspect `show config diff`, correct the affected configuration and commit |
 
@@ -2767,7 +2891,10 @@ while writing the file.
 
 GTSM publication failures use the GTSM component's existing
 `doctor-gtsm-kernel-state` check. The kernel inspection identifies the affected
-peers and missing protection. A capture that could never open its first file
+peers and missing protection. The check also reports an update of the rules
+that the kernel refused, a host route it did not give up, a host route Ze could
+not write again, and routes or rules of an earlier Ze process that Ze could not
+read or remove. A capture that could never open its first file
 uses `doctor-bgp-capture-directory`.
 <!-- source: internal/component/bgp/reactor/doctor_live.go -- Reactor.liveReactorFindings, Peer.livePeerFindings, familyDisableFix -->
 <!-- source: internal/component/bgp/reactor/listen_refusal.go -- listenerDoctorFailure -->

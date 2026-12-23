@@ -1,16 +1,15 @@
 // Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- firewall-wireguard plugin registration and engine lifecycle
 // Design: docs/architecture/config/yang-config-design.md -- Service source access lists
 // Related: table.go -- lowering WireGuard lists into ze_wireguard_source_access
+// Related: apply.go -- accessEngine, the config handlers and what a failed apply leaves active
 // Related: doctor.go -- wireguard-source-access-table doctor check
 
 package wireguard
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
-	"reflect"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -157,6 +156,9 @@ func stageVerifiedTables(sections []sdk.ConfigSection, pending *pendingTables, m
 	return nil
 }
 
+// applyStagedTables installs what the last verify staged, and answers the journal
+// that installs oldTables again. After an error there is a journal only when the
+// error wraps sdk.ErrRunningConfigLost: the rollback is then the repair.
 func applyStagedTables(
 	pending *pendingTables,
 	mu *sync.Mutex,
@@ -171,56 +173,21 @@ func applyStagedTables(
 		return nil, errApplyWithoutVerify
 	}
 
+	undo := func() error { return install(oldTables) }
 	j := sdk.NewJournal()
-	err := j.Record(
-		func() error { return install(tables) },
-		func() error { return install(oldTables) },
-	)
+	var lost error
+	err := j.Record(func() error {
+		installErr := install(tables)
+		if errors.Is(installErr, sdk.ErrRunningConfigLost) {
+			lost = installErr
+			return nil // The journal keeps undo, which is the repair.
+		}
+		return installErr
+	}, undo)
 	if err != nil {
-		j.Rollback()
 		return nil, err
 	}
-	return j, nil
-}
-
-func applyWireguardTables(tables []firewall.Table, mu *sync.Mutex, currentTables *[]firewall.Table) error {
-	mu.Lock()
-	prev := *currentTables
-	mu.Unlock()
-
-	if reflect.DeepEqual(prev, tables) {
-		return nil
-	}
-	if len(tables) == 0 {
-		_ = firewall.RegisterTables(tableOwner, nil) // withdraw registers no name, so it cannot be refused
-		if err := firewall.ApplyAll(); err != nil {
-			_ = firewall.RegisterTables(tableOwner, prev)
-			_ = firewall.ApplyAll()
-			return fmt.Errorf("firewall-wireguard withdraw: %w", err)
-		}
-		mu.Lock()
-		*currentTables = nil
-		mu.Unlock()
-		logger().Info("wireguard source-access table withdrawn")
-		return nil
-	}
-
-	if err := firewall.RegisterTables(tableOwner, tables); err != nil {
-		return fmt.Errorf("firewall-wireguard apply: %w", err)
-	}
-	if err := firewall.ApplyAll(); err != nil {
-		_ = firewall.RegisterTables(tableOwner, prev)
-		_ = firewall.ApplyAll()
-		return fmt.Errorf("firewall-wireguard apply: %w", err)
-	}
-	mu.Lock()
-	*currentTables = tables
-	mu.Unlock()
-	logger().Info("wireguard source-access table applied",
-		"sets", len(tables[0].Sets),
-		"terms", len(tables[0].Chains[0].Terms),
-	)
-	return nil
+	return j, lost
 }
 
 func runWireguardPlugin(conn net.Conn) int {
@@ -229,61 +196,11 @@ func runWireguardPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
 
-	var mu sync.Mutex
-	var currentTables []firewall.Table
-	var pending pendingTables
-
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		return stageVerifiedTables(sections, &pending, &mu)
-	})
-
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		rules, err := parseWireguardSections(sections)
-		if err != nil {
-			return err
-		}
-		tables := buildTables(rules)
-		if len(tables) > 0 {
-			if err := firewall.ValidateTables(tables); err != nil {
-				return err
-			}
-		}
-		return applyWireguardTables(tables, &mu, &currentTables)
-	})
-
-	var activeJournal *sdk.Journal
-
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		mu.Lock()
-		oldTables := currentTables
-		mu.Unlock()
-
-		j, err := applyStagedTables(&pending, &mu, oldTables, func(tables []firewall.Table) error {
-			return applyWireguardTables(tables, &mu, &currentTables)
-		})
-		if err != nil {
-			return err
-		}
-		activeJournal = j
-		return nil
-	})
-
-	p.OnConfigRollback(func(_ string) error {
-		mu.Lock()
-		pending.clear()
-		mu.Unlock()
-
-		j := activeJournal
-		activeJournal = nil
-		// refuse-by-default: guards sdk.Plugin.OnConfigRollback -- rollback before apply ran has no journal to undo
-		if j == nil {
-			return nil
-		}
-		if errs := j.Rollback(); len(errs) > 0 {
-			return fmt.Errorf("firewall-wireguard rollback: %d errors", len(errs))
-		}
-		return nil
-	})
+	var engine accessEngine
+	p.OnConfigVerify(engine.verify)
+	p.OnConfigure(engine.configure)
+	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return engine.apply() })
+	p.OnConfigRollback(func(_ string) error { return engine.rollback() })
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()

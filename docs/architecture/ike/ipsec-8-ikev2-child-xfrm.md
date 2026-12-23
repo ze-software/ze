@@ -1670,8 +1670,9 @@ The IPv6 source entry would also pass a packet from that address routed out of
 another interface, so under DISCARD each source address gets a tunnel-source
 guard (`source_guard.go`), and `installXFRMInterfaceEntries` installs a source
 entry only for an address `sourceGuards.install` answers as guarded. The guard
-is three kernel objects: the nft table `ze_ipsec_source_guard` (registered with
-`firewall.RegisterTables`, one postrouting chain, per address a pass term for
+is three kernel objects: the nft table `ze_ipsec_source_guard` (applied with
+`firewall.ApplyTables`, so a table the firewall refuses does not block the other
+owners; one postrouting chain, per address a pass term for
 its own device, a pass term for a packet entering an IPsec transform
 (`firewall.MatchIPsecTransform`, nftables `rt ipsec exists`) and a drop term for any
 other device), one `iprule.Source` rule per

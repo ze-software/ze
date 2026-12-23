@@ -105,6 +105,15 @@ type batchBufferSpec struct {
 	actualRecv    int
 }
 
+// dialed reports whether the batch socket was opened, which is where Flush starts to
+// send. netlinkBatchBuffers records the sizes then.
+func (s *batchBufferSpec) dialed() bool {
+	if s == nil {
+		return false
+	}
+	return s.actualRecv > 0
+}
+
 // recvClamped reports whether Linux clamped SO_RCVBUF below requestedRecv.
 // Linux doubles the accepted setsockopt value when storing sk_rcvbuf, so an
 // unclamped socket reports at least 2*requestedRecv from getsockopt(SO_RCVBUF).

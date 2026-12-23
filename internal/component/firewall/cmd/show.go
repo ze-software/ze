@@ -126,6 +126,8 @@ func formatMatch(m firewall.Match) string {
 		return tb.Str("protocol ").Str(v.Protocol).String()
 	case firewall.MatchInputInterface:
 		return tb.Str("input interface ").Str(formatIface(v.Name, v.Wildcard)).String()
+	case firewall.MatchInputInterfaceKind:
+		return tb.Str("input interface kind ").Str(v.Kind).String()
 	case firewall.MatchUnicast:
 		return "link-layer unicast"
 	case firewall.MatchIPsecTransform:
@@ -523,6 +525,8 @@ func matchTypeName(m firewall.Match) string {
 		return "firewall.MatchProtocol"
 	case firewall.MatchInputInterface:
 		return "firewall.MatchInputInterface"
+	case firewall.MatchInputInterfaceKind:
+		return "firewall.MatchInputInterfaceKind"
 	case firewall.MatchUnicast:
 		return "firewall.MatchUnicast"
 	case firewall.MatchIPsecTransform:

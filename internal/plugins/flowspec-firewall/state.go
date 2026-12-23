@@ -16,6 +16,8 @@ type ruleEntry struct {
 	flow   *flowspec.FlowSpec
 	action flowAction
 	terms  []firewall.Term
+	// confirmed is true once the firewall accepted a table that holds this rule.
+	confirmed bool
 }
 
 type ruleMap struct {
@@ -44,19 +46,74 @@ func (rm *ruleMap) remove(key string) {
 	delete(rm.rules, key)
 }
 
-func (rm *ruleMap) buildTable() []firewall.Table {
+func (rm *ruleMap) get(key string) ruleEntry {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	if len(rm.rules) == 0 {
-		return nil
+	return rm.rules[key]
+}
+
+// confirm records that the firewall accepted a table that holds the rules of keys.
+func (rm *ruleMap) confirm(keys []string) {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	for _, key := range keys {
+		entry, exists := rm.rules[key]
+		if !exists {
+			continue
+		}
+		entry.confirmed = true
+		rm.rules[key] = entry
 	}
-	type orderedRule struct {
-		key   string
-		entry ruleEntry
+}
+
+// unconfirmed answers, in key order, the rules that no accepted table has held yet.
+func (rm *ruleMap) unconfirmed() []string {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	var keys []string
+	for key, entry := range rm.rules {
+		if !entry.confirmed {
+			keys = append(keys, key)
+		}
 	}
+	slices.Sort(keys)
+	return keys
+}
+
+type orderedRule struct {
+	key   string
+	entry ruleEntry
+}
+
+// buildTable answers the table of every rule, accepted or not, or nil when there
+// is none.
+func (rm *ruleMap) buildTable() []firewall.Table {
+	return rm.buildTableWith(rm.unconfirmed())
+}
+
+// buildTableWith answers the table of the confirmed rules and of the rules of
+// pending, or nil when there is none.
+func (rm *ruleMap) buildTableWith(pending []string) []firewall.Table {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
 	ordered := make([]orderedRule, 0, len(rm.rules))
 	for key, entry := range rm.rules {
-		ordered = append(ordered, orderedRule{key, entry})
+		if entry.confirmed {
+			ordered = append(ordered, orderedRule{key, entry})
+		}
+	}
+	for _, key := range pending {
+		entry, exists := rm.rules[key]
+		if exists && !entry.confirmed {
+			ordered = append(ordered, orderedRule{key, entry})
+		}
+	}
+	return tableOf(ordered)
+}
+
+func tableOf(ordered []orderedRule) []firewall.Table {
+	if len(ordered) == 0 {
+		return nil
 	}
 	slices.SortFunc(ordered, func(a, b orderedRule) int {
 		if a.entry.flow != nil && b.entry.flow != nil {

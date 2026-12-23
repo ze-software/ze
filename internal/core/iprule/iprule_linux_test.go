@@ -158,3 +158,32 @@ func TestIPRuleMarkFamilyAndIif(t *testing.T) {
 		t.Error("unsupported address family AF_BRIDGE was accepted, want error")
 	}
 }
+
+// VALIDATES: spec-vrf-3-linux-instances AC-1 -- a route carries its metric to the
+// encoder, the metric of the unreachable default route included, which is above the
+// largest 32-bit int. A route with no metric names none, as before the field was there.
+// Method: encode routes and read the priority, with no kernel.
+// PREVENTS: an unreachable default route at the metric of the kernel, which wins over the
+// default route of the instance.
+//
+// MUTATION: leave Priority out of the route netlinkRoute builds.
+func TestRouteMetricEncoding(t *testing.T) {
+	for _, prefix := range []string{"0.0.0.0/0", "::/0"} {
+		route := Route{Table: 1001, Dst: netip.MustParsePrefix(prefix), Unreachable: true}
+		plain, err := route.netlinkRoute()
+		if err != nil {
+			t.Fatalf("%s: %v", prefix, err)
+		}
+		if plain.Priority != 0 {
+			t.Errorf("%s: a route with no metric has priority %d, want 0", prefix, plain.Priority)
+		}
+		route.Metric = UnreachableDefaultMetric
+		encoded, err := route.netlinkRoute()
+		if err != nil {
+			t.Fatalf("%s: %v", prefix, err)
+		}
+		if int64(encoded.Priority) != 4278198272 {
+			t.Errorf("%s: priority %d, want 4278198272", prefix, encoded.Priority)
+		}
+	}
+}

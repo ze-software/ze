@@ -31,6 +31,10 @@ const noticeGenerationsMax = 4096
 // key the store refused, or applying again tables the firewall refused.
 const retryInterval = time.Minute
 
+// errInterestUnsaved says that a pass programmed the tables and then could not
+// save the interest key.
+var errInterestUnsaved = errors.New("firewall-irr: the AS-SETs it enforces were not saved")
+
 // consumerState is what the reader needs of the SDK: reads of the irr
 // plugin's keys, and the write and notice of its own interest key.
 type consumerState interface {
@@ -55,6 +59,9 @@ type storeReader struct {
 	// wake has depth 1: requests that arrive during a pass collapse into the
 	// next one.
 	wake chan struct{}
+	// retry has depth 1: a commit whose pass failed asks the worker for a pass
+	// after retryInterval, because only the worker owns a timer.
+	retry chan struct{}
 
 	mu          sync.Mutex
 	all         bool                // read every reference again
@@ -80,6 +87,7 @@ func newStoreReader(plug *irrPlugin, state consumerState) *storeReader {
 		plug:  plug,
 		state: state,
 		wake:  make(chan struct{}, 1),
+		retry: make(chan struct{}, 1),
 		sets:  make(map[string]struct{}),
 	}
 }
@@ -123,6 +131,20 @@ func (r *storeReader) poke() {
 	}
 }
 
+// retryLater asks the worker for a pass after retryInterval that reads every
+// reference and writes the interest key: the commit that failed can have read
+// newer lists into references its rollback dropped. That pass applies the tables
+// when the last apply failed.
+func (r *storeReader) retryLater() {
+	r.mu.Lock()
+	r.all, r.interest = true, true
+	r.mu.Unlock()
+	select {
+	case r.retry <- struct{}{}:
+	default: // The worker has not taken the last request yet, and it covers this one.
+	}
+}
+
 // readerRequest is what one pass takes from the queue.
 type readerRequest struct {
 	all         bool
@@ -152,6 +174,9 @@ func (r *storeReader) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-r.retry:
+			retry.Reset(retryInterval)
+			continue
 		case <-r.wake:
 		case <-retry.C:
 			r.mu.Lock()
@@ -209,8 +234,8 @@ func (r *storeReader) pass(ctx context.Context) error {
 		}
 		if request.interest {
 			interestErr := r.writeInterest(ctx)
-			if applyErr == nil {
-				applyErr = interestErr
+			if applyErr == nil && interestErr != nil {
+				applyErr = fmt.Errorf("%w: %w", errInterestUnsaved, interestErr)
 			}
 		}
 	})

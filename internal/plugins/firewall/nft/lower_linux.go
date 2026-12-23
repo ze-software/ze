@@ -141,6 +141,13 @@ const (
 // 1 when the packet's dst is an XFRM bundle (`rt ipsec exists`).
 const nftRtXFRM expr.RtKey = 4
 
+// nftMetaIIFKIND is NFT_META_IIFKIND of enum nft_meta_keys (include/uapi/linux/
+// netfilter/nf_tables.h), 26, one before OIFKIND. golang.org/x/sys/unix and
+// google/nftables stop at PRANDOM, 24. nft_meta_get_eval stores the kind of the input
+// device NUL-padded to IFNAMSIZ bytes, and ends the rule with no match when the
+// packet has no input device or the device has no kind (`meta iifkind`).
+const nftMetaIIFKIND expr.MetaKey = 26
+
 // lowerDestinationLocalMatch lowers firewall.MatchDestinationLocal to nftables
 // `fib daddr type local`: a fib lookup of the destination address that stores
 // its route type, compared with RTN_LOCAL. nft_fib_eval stores the type as a
@@ -1252,6 +1259,8 @@ func lowerMatch(ctx *lowerCtx, m firewall.Match) ([]expr.Any, error) {
 		return lowerProtoMatch(v.Protocol)
 	case firewall.MatchInputInterface:
 		return lowerIfaceMatch(expr.MetaKeyIIFNAME, v.Name, v.Wildcard)
+	case firewall.MatchInputInterfaceKind:
+		return lowerIfaceMatch(nftMetaIIFKIND, v.Kind, false)
 	case firewall.MatchUnicast:
 		return []expr.Any{
 			&expr.Meta{Key: expr.MetaKeyPKTTYPE, Register: 1},

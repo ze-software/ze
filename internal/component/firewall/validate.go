@@ -237,6 +237,11 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 		if err := validateInterfaceName(tbl, ch, term, "input-interface", v.Name); err != nil {
 			return err
 		}
+	case MatchInputInterfaceKind:
+		// The kernel keeps a kind in a buffer of the size of an interface name.
+		if err := validateInterfaceName(tbl, ch, term, "input-interface kind", v.Kind); err != nil {
+			return err
+		}
 	case MatchOutputInterface:
 		if err := validateInterfaceName(tbl, ch, term, "output-interface", v.Name); err != nil {
 			return err

@@ -128,7 +128,7 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeIRRNotProgrammed,
 		Title:       "firewall-irr could not program its IRR sets",
-		Description: "The firewall refused the sets and tables firewall-irr built from the stored IRR lists, so the rules naming them are not in the kernel. The plugin applies them again every minute and after every stored list it reads. Fix the error in the message, then run 'update irr all' to send the notices that apply them now.",
+		Description: "The firewall refused the sets and tables firewall-irr built from the stored IRR lists, or did not confirm them. The firewall keeps what it enforced before, and a rule whose set it never took is not in the kernel. After a refused commit the plugin goes back to the configuration from before it. The plugin applies its tables again every minute and after every stored list it reads. Fix the error in the message, then run 'update irr all' to send the notices that apply them now.",
 		Examples:    []string{cmdDoctorJSON, cmdShowIRR, "ze show diagnostic " + codeIRRNotProgrammed},
 	},
 }

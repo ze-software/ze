@@ -81,7 +81,7 @@ func init() {
 			Check:        checkDetector,
 		}},
 		// The responder registers its tables in the daemon's firewall table registry
-		// (firewall.RegisterTables, firewall.ApplyAll), and the daemon answers the
+		// (firewall.ApplyTables), and the daemon answers the
 		// show command from this package's globalResponder.
 		RunsInProcessOnly: true,
 	}
@@ -121,17 +121,30 @@ func runEngine(conn net.Conn) int {
 		unsubDet, unsubOng, unsubClr = nil, nil, nil
 	}
 
-	stopResponder := func() {
+	// stopResponder reverts all armed actions (AC-9), and answers what the kernel did
+	// not confirm removed. The next responder adopts that. When the plugin ends there
+	// is none, and the next reconcile of any firewall owner removes the rules.
+	stopResponder := func() owedRules {
 		unsubscribe()
+		var owed owedRules
 		if resp != nil {
-			resp.Stop() // reconfigure or removal reverts all armed actions (AC-9)
+			resp.Stop()
+			owed = resp.release()
 			resp = nil
 		}
 		setGlobalResponder(nil)
+		return owed
 	}
 
 	activate := func(cfg *Config) error {
 		if cfg == nil {
+			if resp != nil {
+				unsubscribe()
+				resp.Stop()
+				if !resp.settled() {
+					return nil // It stays, retired, to try the removal again.
+				}
+			}
 			stopResponder()
 			return nil
 		}
@@ -139,9 +152,10 @@ func runEngine(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
-		stopResponder()
+		owed := stopResponder()
 		cfgCopy := *cfg
 		resp = newResponder(&cfgCopy)
+		resp.adopt(owed)
 		setGlobalResponder(resp)
 
 		// One empty reconcile while the one-time removal of the tables an older
@@ -157,7 +171,7 @@ func runEngine(conn net.Conn) int {
 		unsubOng = anomalyevent.Ongoing.Subscribe(bus, resp.onOngoing)
 		unsubClr = anomalyevent.Cleared.Subscribe(bus, resp.onCleared)
 		if cfgCopy.KillSwitch {
-			resp.killSwitch() // reverts anything the prior instance left + forces shadow
+			resp.killSwitch() // forces shadow, and reverts anything an earlier instance left registered
 		}
 		log.Info("anomaly-shape: configured", "mode", cfgCopy.Mode, "action", cfgCopy.Action)
 		return nil
@@ -165,11 +179,15 @@ func runEngine(conn net.Conn) int {
 
 	tx := sdk.NewConfigTx((*Config)(nil), parseShapeSections, activate)
 	tx.Register(p)
+	p.OnDoctorCheck(func(name string) ([]sdk.DoctorCheckDiagnostic, error) {
+		return answerRulesCheck(name, loadGlobalResponder())
+	})
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRoot},
+		DoctorChecks: []sdk.DoctorCheckDecl{rulesCheckDecl},
 		VerifyBudget: 2,
 		ApplyBudget:  10,
 	}); err != nil {

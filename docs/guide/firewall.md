@@ -49,6 +49,13 @@ still starts after VPP when a `vpp {}` block runs it. In a build without
 `firewall backend vpp` before anything is applied, naming the leaf and the
 `ze_vpp` tag, where the config used to pass validation and fail at apply.
 
+Ze loads VPP's ACL plugin for `backend vpp`, its NAT plugin once a chain of
+`type nat` is configured, and its policer plugin once a term has `limit-rate`.
+The commit that first needs one of them restarts a VPP that Ze started, and VPP
+forwards nothing until it is ready again
+([VPP guide](vpp.md#plugins-loaded-for-the-firewall-and-tunnels)).
+<!-- source: internal/plugins/firewall/vpp/register_startup.go -- aclPluginRequired, natPluginRequired, policerPluginRequired -->
+
 <!-- source: internal/component/firewall/register.go -- vppPlugin, backendVPP, ConfigNeeds -->
 <!-- source: internal/component/config/optional_provider.go -- refuseAbsentOptionalProviders -->
 
@@ -113,18 +120,22 @@ What `flush-on-shutdown false` keeps:
 | Producer | After an orderly stop | At the next start |
 |----------|-----------------------|-------------------|
 | firewall tables, `control-plane-protection` | The tables stay | Each table the configuration still names is replaced; one it no longer names stays |
-| `policy-routes` | The `ze_pr` table, its ip rules and the routes of its next-hop tables stay | Ze moves from them to what the configuration says, and removes the rules it no longer asks for |
+| `policy-routes` | The `ze_pr` table, its ip rules and the routes of its next-hop tables stay | Ze moves from them to what the configuration says, and removes the rules it no longer asks for. With no policy in the configuration, it removes all of it |
 | `ddos-local` | No promise: its drop rule can stay or go | It is cleared, because an attack response does not outlive the process that installed it |
 
 The last one is on purpose, so do not use one-shot mode to keep a DDoS drop; see
 [DDoS mitigation](ddos-mitigation.md). Deleting a producer's configuration and
 reloading always removes what it installed, whatever this option says.
 
-A producer whose configuration you delete while ze is stopped does not start, so
-nothing clears what its last run left. Start ze with that configuration, delete
-it, and reload.
-<!-- source: internal/plugins/policyroute/register.go -- withdrawOnStop -->
-<!-- source: internal/plugins/policyroute/rules_linux.go -- linuxRuleManager.leftBehind -->
+If you delete the configuration of the firewall or of `control-plane-protection` while ze
+is stopped, nothing clears the tables its last run left. Start ze with that
+configuration, delete it, and reload. Policy routing needs no such step: each start with
+no policy removes what an earlier run left, also after a crash, and logs a warning with
+the code `doctor-policy-route-left`
+([What stays after a stop or a crash](policy-routing.md#what-stays-after-a-stop-or-a-crash)).
+<!-- source: internal/plugins/policyroute/installer.go -- policyState.stop -->
+<!-- source: internal/plugins/policyroute/rules_linux.go -- linuxRuleManager.held -->
+<!-- source: internal/plugins/policyroute/left.go -- policyState.removeLeftAtStart -->
 <!-- source: internal/plugins/ddos/local/register.go -- stopResponder, clearStaleDropRule -->
 
 ### The reconcile deadline
@@ -160,6 +171,13 @@ dataplane did not answer within the backend deadline and its ruleset is now behi
 the registry. That log sits outside the metrics path, so it is written whether or
 not telemetry is enabled.
 
+A commit that the firewall refuses leaves the running rules, their counters and
+`flush-on-shutdown` as they were. When the answer to the commit is lost, the kernel
+can hold the new rules. Ze then applies the previous rules again, which sets their
+counters to zero, and the commit error says so.
+<!-- source: internal/component/firewall/engine.go -- keptTablesAfterRefusal, answerRefusedApply -->
+<!-- test: internal/component/firewall/engine_refused_commit_test.go TestCommitRefusedForAnotherOwnersTableKeepsTheFirewall, TestCommitWithALostAnswerAppliesThePreviousTables -->
+
 A dataplane that is ABSENT is a different condition and is deliberately not
 reported as a timeout: VPP not running, or a connect wait that ran out, means the
 reconcile failed for a reason with a different fix, and there is no ruleset to be
@@ -169,7 +187,7 @@ behind.
 |--------|------|--------|---------|
 | `ze_firewall_apply_duration_seconds` | histogram | `result` | Time spent in `Backend.Apply`. `result` is `ok`, `timeout`, `error`, or `panic`. |
 | `ze_firewall_apply_timeout_total` | counter | | Reconciles that failed because the dataplane did not answer within the backend deadline. |
-| `ze_flowspec_rules_refused_total` | counter | `reason` | FlowSpec routes received from a peer that did not become a firewall rule. `reason` is `unknown-protocol`, `unsupported-component`, `unsupported-action`, `parse`, or `max-rules`. |
+| `ze_flowspec_rules_refused_total` | counter | `reason` | FlowSpec routes received from a peer that did not become a firewall rule. `reason` is `unknown-protocol`, `unsupported-component`, `unsupported-action`, `parse`, `max-rules`, or `firewall-refused` (the kernel refused the rule). |
 
 The `result` label is what separates a healthy-but-slow apply from one that gave
 up: a backend deadline of 10s and a 10s successful reconcile land in the same
@@ -177,15 +195,26 @@ latency bucket, and only the label tells them apart. Both signals derive from on
 result value, so they cannot drift apart. A backend that panics is recorded as
 `panic` rather than lost or filed as healthy.
 
-A refused FlowSpec route is otherwise invisible: it is never registered, so no
-reconcile fails and `show firewall` has nothing to render. The peer believes ze
-filters the traffic and ze does not, which is what the counter reports.
+The firewall keeps no trace of a refused FlowSpec route, so `show firewall` has
+nothing to render. The peer believes ze filters the traffic and ze does not,
+which is what the counter reports.
 
 <!-- source: internal/component/firewall/metrics.go -- observeApply, applyDurationBuckets -->
 <!-- source: internal/plugins/flowspec-firewall/metrics.go -- countRuleRefused -->
 <!-- source: internal/component/firewall/registry.go -- ApplyAll -->
 
 ## Tables and Chains
+
+**An input chain with `policy drop` can lock you out.** It drops everything no
+term accepts, your own management session included. Before you commit one, check
+that its terms accept established and related traffic, the loopback interface,
+ICMP, ICMPv6 (IPv6 neighbour discovery stops without it) and SSH from your
+management network. Add a term for each protocol the router itself serves or
+speaks, such as BGP, OSPF, DHCP or DNS. Then commit with a confirmation window,
+for example `commit confirmed 120`: if you lose access and cannot type
+`commit accept`, Ze restores the previous configuration by itself. See
+[Commit Confirmed](config-editor.md#commit-confirmed). The examples on this page
+accept SSH from `192.0.2.0/24`: replace it with your own management network.
 
 Ze owns all tables whose kernel name starts with `ze_`. A table contains one or
 more chains; a base chain has a type, hook, priority, and default policy.
@@ -200,10 +229,43 @@ firewall {
             hook input;
             priority 0;
             policy drop;
-            term allow-ssh {
+            term established {
                 when {
-                    destination-port 22;
+                    connection-state established,related;
+                }
+                then {
+                    accept;
+                }
+            }
+            term loopback {
+                when {
+                    input-interface lo;
+                }
+                then {
+                    accept;
+                }
+            }
+            term icmpv4 {
+                when {
+                    protocol icmp;
+                }
+                then {
+                    accept;
+                }
+            }
+            term icmpv6 {
+                when {
+                    protocol icmpv6;
+                }
+                then {
+                    accept;
+                }
+            }
+            term management-ssh {
+                when {
                     protocol tcp;
+                    source-address 192.0.2.0/24;
+                    destination-port 22;
                 }
                 then {
                     accept;
@@ -245,6 +307,11 @@ group template's floor. A SYN to the listen port from any other source, or
 from the peer to any other port, matches no term: RFC 5082 Section 3 forbids
 dropping a packet GTSM classifies as Unknown.
 
+A link-local peer is on one interface, so its terms also match that input
+interface, and their names end with it: `dangerous-fe80--1-listen_eth0`. A peer
+with the same address on another interface has terms of its own, or none.
+<!-- source: internal/component/gtsm/gtsm.go -- fromLink -->
+
 A session source inside a wider GTSM range on the same port (a static peer,
 or a dynamic group whose range is longer) owns its own SYNs, because the
 listener gives the connection to that session. It gets a
@@ -256,7 +323,7 @@ sources share is judged only by the one the listener picks: a static peer
 before a group range of the same address, and the first of two groups whose
 ranges are the same prefix.
 <!-- source: internal/component/gtsm/gtsm.go -- claimTerm, narrowestFirst -->
-<!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmRanges -->
+<!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmRangesLocked -->
 
 Every term carries a packet counter (the kernel firewall backend adds one to each rule),
 so `show firewall ruleset | limit name gtsm` shows how many below-floor SYNs each
@@ -356,7 +423,7 @@ wire --> [ingress] --> [prerouting] --> (routing decision) --> [forward] --> [po
 | `postrouting` | Every outgoing packet (both forwarded and locally originated) after the routing decision, right before transmission | `ip`, `ip6`, `inet`, `bridge` | Source NAT (`snat`, `masquerade`), egress DSCP marking, TCP MSS clamping |
 | `egress` | Immediately before the packet is handed to the NIC driver for transmission | `netdev` | Late per-interface egress filtering at the link layer |
 
-In family `arp`, Linux defines only the `input` and `output` hooks; Ze refuses any other hook on an `arp` table. In `netdev` and `inet`, `ingress` and `egress` base chains are per-device hooks in the kernel (for flowtables, list the interfaces under `flowtable <name> { hook ingress; device [ ... ]; }`).
+In family `arp`, Linux defines only the `input` and `output` hooks; Ze refuses any other hook on an `arp` table. In `netdev` and `inet`, `ingress` and `egress` base chains are per-device hooks in the kernel (Ze has no setting that binds a chain to a device, so use a flowtable or another hook; for flowtables, list the interfaces under `flowtable <name> { hook ingress; device [ ... ]; }`).
 
 #### Chain types
 
@@ -408,7 +475,7 @@ Ze's `kernel` backend programs native Linux `nf_tables` chains directly over net
 | `destination-port` | Port, range, comma-list, or `@port-group` | `destination-port 22;` or `destination-port 80,443;` or `destination-port @web;` |
 | `protocol` | L4 protocol name (see below) | `protocol tcp;` |
 | `input-interface` | Interface name, prefix wildcard, or `@interface-group` | `input-interface eth0;` or `input-interface @lan-ifs;` |
-| `output-interface` | Interface name, prefix wildcard, or `@interface-group` | `output-interface "l2tp*";` or `output-interface @wan-ifs;` |
+| `output-interface` | Interface name, prefix wildcard, or `@interface-group` | `output-interface "ppp*";` or `output-interface @wan-ifs;` |
 | `icmp-type` | ICMP type (name or number) | `icmp-type echo-request;` |
 | `icmpv6-type` | ICMPv6 type (name or number) | `icmpv6-type nd-neighbor-solicit;` |
 | `hop-limit` | Exact IPv6 hop limit (0-255, `ip6`/`inet`, kernel only) | `hop-limit 255;` |
@@ -728,8 +795,9 @@ flag/mask summaries (such as `tcp flags 0x2/0x6` and `tcp flags 0x0/0x6`).
 ### Interface Wildcard
 
 A trailing `*` on an interface name produces a prefix match. For example,
-`input-interface "l2tp*"` matches any interface whose name starts with `l2tp`
-(l2tp0, l2tp1, l2tp-peer42, etc.). Without the `*`, the match is exact.
+`input-interface "ppp*"` matches any interface whose name starts with `ppp`
+(ppp0, ppp1, ppp42, etc.), which is how the kernel names the sessions of Ze's
+L2TP LNS. Without the `*`, the match is exact.
 
 A PPPoE client is matched by its configured name. The session device of
 `pppoe-client pppoe0` is the kernel device `pppoe0` on every session and every
@@ -740,6 +808,13 @@ no configured name. On such a box, `ppp*` matches the subscribers and never the
 client.
 <!-- source: internal/component/l2tp/ppp/kernel/devppp_linux.go -- DevPPPSetup -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
+
+A firewall rule cannot match an interface of a named [network instance](network-instances.md).
+Ze refuses `input-interface`, `output-interface`, a flowtable `device` and a `firewall irr`
+interface that name one, also with a pattern such as `eth*`, and a `tproxy` `to-address`
+that only such an interface has.
+<!-- source: internal/component/firewall/register_interface_use.go -- init -->
+<!-- source: internal/component/firewall/plugins/irr/register_interface_use.go -- init -->
 
 ## Action Types (then block)
 
@@ -757,8 +832,8 @@ client.
 | `redirect` | Redirect to port | `redirect { to 8080; }` |
 | `tproxy` | Deliver TCP/UDP packet to a local `IP_TRANSPARENT` socket without rewriting headers (prerouting filter chains, `kernel` backend only) | `tproxy { to-port 12345; }` or `tproxy { to-address 127.0.0.1; to-port 12345; }` |
 | `notrack` | Disable conntrack | `notrack;` |
-| `flow-offload` | Hardware offload | `flow-offload { flowtable ft0; }` |
-| `mark-set` | Set packet mark | `mark-set { value 0x10; }` |
+| `flow-offload` | Send established flows through the kernel's software fast path. Ze does not request offload to the network card | `flow-offload { flowtable ft0; }` |
+| `mark-set` | Set packet mark, outside [the marks Ze keeps](#marks-ze-keeps-for-itself) | `mark-set { value 0x10; }` |
 | `connection-mark-set` | Set connmark | `connection-mark-set { value 0x20/0xff; }` |
 | `dscp-set` | Set DSCP | `dscp-set 46;` |
 | `tcp-mss` | Clamp TCP MSS to at most the value: a larger MSS is lowered, a smaller one is left alone, and only a SYN carries the option | `tcp-mss 1400;` |
@@ -768,6 +843,45 @@ client.
 | `limit-rate` | Rate limit | `limit-rate { rate 10/second; burst 5; }` |
 | `add-to-group` | Learn packet source or destination address into a `dynamic` policy address group (filter chains, `kernel` backend only) | `add-to-group { group @recent; field source; }` |
 | `exclude` | Skip NAT (Return) | `exclude;` |
+
+### Marks Ze keeps for itself
+
+A mark is a number on a packet that a later firewall rule or a
+[routing rule](policy-routing.md) can read. Ze uses two ranges of marks for its
+own routing:
+
+| Marks | Used by |
+|-------|---------|
+| `0x50000` to `0x5ffff` | policy routing |
+| `0x5a000000` to `0x5a00ffff` | the MPLS bypass |
+
+With `backend kernel`, a commit refuses a `mark-set` that can give a packet one
+of these marks. The packet would otherwise follow a policy or a bypass that the
+term does not name. The refusal holds in every chain, also when the config has
+no policy route. The message names the table, the chain, the term and the range,
+and gives a value to write instead.
+
+A mask can lead into these ranges too, because a packet keeps the bits outside
+the mask. `mark-set { value 0x10/0xff; }` turns the mark `0x50001` into
+`0x50010`, so it is refused. `0x0/0xff`, which only clears low bits, is refused
+for the same reason. There are two ways out:
+
+| You want | Refused | Write |
+|----------|---------|-------|
+| Set the whole mark | `0x50001` | `0x10`, or any other mark outside both ranges |
+| Set some bits | `0x10/0xff` | `0x20010/0x200ff`, or `0x10` with no mask |
+| Clear some bits | `0x0/0xff` | `0x20000/0x200ff`, or `0x0` with no mask |
+
+The value `0x20010/0x200ff` works because it also sets bit 17, and no mark of
+Ze's has that bit. The bits 17, 19 to 24, 26, 29, 31 are free in this way. A rule
+that matches `0x10/0xff` still finds the packet.
+
+`connection-mark-set` takes any value, because it writes the mark of the
+connection and not that of the packet. `backend vpp` does not support `mark-set`
+([compatibility](#vpp-backend-compatibility-and-limits)).
+<!-- source: internal/component/firewall/validate_mark.go -- refuseZeMarkSets -->
+<!-- source: internal/core/iprule/marks.go -- ZeMarkRanges, ReservedMark, FreeMarkBits -->
+<!-- test: internal/component/firewall/validate_mark_test.go TestMarkSetRefusedInZeRanges, TestMarkSetTextsNameZeRanges -->
 
 ### TCP MSS Clamping
 
@@ -1036,6 +1150,48 @@ firewall {
             hook input;
             priority 0;
             policy drop;
+            term established {
+                when {
+                    connection-state established,related;
+                }
+                then {
+                    accept;
+                }
+            }
+            term loopback {
+                when {
+                    input-interface lo;
+                }
+                then {
+                    accept;
+                }
+            }
+            term icmpv4 {
+                when {
+                    protocol icmp;
+                }
+                then {
+                    accept;
+                }
+            }
+            term icmpv6 {
+                when {
+                    protocol icmpv6;
+                }
+                then {
+                    accept;
+                }
+            }
+            term management-ssh {
+                when {
+                    protocol tcp;
+                    source-address @trusted-nets;
+                    destination-port 22;
+                }
+                then {
+                    accept;
+                }
+            }
             term allow-trusted {
                 when {
                     input-interface @uplinks;
@@ -1233,6 +1389,8 @@ before you enforce it. Neither setting admits an unknown source. Without the
 `control-plane-protection bgp` container Ze builds no access list. The chain
 policy stays `accept`, so SSH, ICMP and every port the table does not name stay
 reachable. `ze doctor` names any part of `ze_copp` the kernel does not hold.
+When the kernel refuses a changed policy, or the deletion of one, the commit
+fails and the running access list stays active.
 The `copp` plugin runs inside the daemon only, because it writes to the daemon's
 firewall table registry: a commit refuses `process separate;` for it.
 Design: [CoPP for BGP](../architecture/traffic/cp-survival-2-copp-port179.md).
@@ -1255,7 +1413,9 @@ The `global-options` container provides keyword toggles for common network
 security defaults. Each keyword maps to a kernel sysctl. At
 config apply time, the firewall component emits these as sysctl defaults via
 EventBus. Explicit `sysctl { setting { ... } }` entries always override
-global-options (three-layer priority: config > transient > default).
+global-options (three-layer priority: config > transient > default). A commit
+that keeps an option leaves its value in the kernel. When you remove an option,
+the kernel gets back the value from before Ze.
 
 <!-- source: internal/component/firewall/config.go -- ExtractGlobalOptions, globalOptionDefs -->
 <!-- source: internal/component/firewall/engine.go -- emitGlobalOptionsSysctlDefaults -->
@@ -1318,6 +1478,48 @@ firewall {
             hook input;
             priority 0;
             policy drop;
+            term established {
+                when {
+                    connection-state established,related;
+                }
+                then {
+                    accept;
+                }
+            }
+            term loopback {
+                when {
+                    input-interface lo;
+                }
+                then {
+                    accept;
+                }
+            }
+            term icmpv4 {
+                when {
+                    protocol icmp;
+                }
+                then {
+                    accept;
+                }
+            }
+            term icmpv6 {
+                when {
+                    protocol icmpv6;
+                }
+                then {
+                    accept;
+                }
+            }
+            term management-ssh {
+                when {
+                    protocol tcp;
+                    source-address 192.0.2.0/24;
+                    destination-port 22;
+                }
+                then {
+                    accept;
+                }
+            }
             term from-cloudflare {
                 when {
                     source-asn 13335;
@@ -1343,6 +1545,16 @@ them. The two arrive at different times, and that one table waits: while a rule
 names a set no owner has registered, the table holding it is not programmed and
 the daemon logs `table held back`. Every other table is programmed as usual. The
 plugin registers the sets moments later and the table lands.
+
+**Until the set arrives, that table filters nothing.** The whole table is
+absent, its `policy drop` included, so the traffic it would drop is accepted
+unless another table drops it. This happens at every daemon start until the
+plugin registers its sets, and it lasts for as long as a list has no stored
+data. To keep a floor under it, put a second input chain with `policy drop` and
+the terms your router always needs in a table that names no ASN, AS-SET or
+sourced group. Each table decides separately and a drop in either one is final,
+so traffic that only the prefix list accepts must also be accepted by the
+second table.
 
 That line staying in the log means the prefixes never arrived. `show firewall
 irr` says which reference is `missing`, and `update irr asn <N>` or `update irr
@@ -1524,8 +1736,9 @@ empty or unavailable source never produces a universal match.
   programmed normally, and the held-back table is reported with a WARN log,
   report-bus warning, and `ze doctor` finding (`doctor-firewall-sourced-group-pending`).
   Because holding back a table withholds every other rule in that same table
-  until the feed lands, place baseline safety and management rules in a
-  separate firewall table from sourced-group rules.
+  until the feed lands, its `policy drop` included, traffic is unfiltered by
+  that table until then. Place the baseline `policy drop` and the management
+  rules in a separate firewall table from sourced-group rules.
 
 ### Operator Workflow
 
@@ -1597,6 +1810,48 @@ firewall {
             hook input;
             priority 0;
             policy drop;
+            term established {
+                when {
+                    connection-state established,related;
+                }
+                then {
+                    accept;
+                }
+            }
+            term loopback {
+                when {
+                    input-interface lo;
+                }
+                then {
+                    accept;
+                }
+            }
+            term icmpv4 {
+                when {
+                    protocol icmp;
+                }
+                then {
+                    accept;
+                }
+            }
+            term icmpv6 {
+                when {
+                    protocol icmpv6;
+                }
+                then {
+                    accept;
+                }
+            }
+            term management-ssh {
+                when {
+                    protocol tcp;
+                    source-address 192.0.2.0/24;
+                    destination-port 22;
+                }
+                then {
+                    accept;
+                }
+            }
             term block-feed {
                 when {
                     source-address @drop-list;
@@ -2055,19 +2310,191 @@ term.
 | Feature | `kernel` | `vpp` | Limits on VPP |
 |---------|----------|-------|---------------|
 | `source-address`, `destination-address` | Yes | Yes | One prefix per term; a leaf-list of more than one member is refused, so write one term per prefix. |
-| `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop` | Yes | Yes | |
-| `source-port`, `destination-port` | Yes | Yes | One port range per term. |
-| `connection-state` | Yes | `established`, `related` | Programmed as `PERMIT_REFLECT`; `new` and `invalid` are refused by `verifyConnState`. |
-| `mark-set` | Yes | Filter chains only | Within classify limits (IPv4 addresses, exact port, no `limit-rate` in the same term); refused in NAT chains. |
-| `limit-rate` | Yes | Yes | IPv4 addresses and exact ports only; cannot combine with `mark-set` in one term. |
+| `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop` | Yes | Yes | The matches of one term name one protocol and one address family. |
+| `source-port`, `destination-port` | Yes | Yes | One port range per term, beside `protocol tcp` or `protocol udp`. |
+| Tables of family `inet`, `ip`, `ip6` | Yes | Yes | A table of family `arp`, `bridge` or `netdev` is refused. |
+| Several filter chains | Yes | One per direction | See [chains on VPP](#chains-on-vpp). |
+| `connection-state` | Yes | Refused | A VPP ACL rule cannot test the state of a connection. |
+| `mark-set` | Yes | Refused | VPP has no packet mark. |
+| `limit-rate` | Yes | In bytes, IPv4, arriving packets, `policy drop` | Refused unless VPP does what the term says. See [rate limits on VPP](#rate-limits-on-vpp). |
 | `snat`, `masquerade` | Yes | IPv4 only | Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or `set firewall backend kernel`). No destination or protocol match, no port mapping, and no flags on `masquerade`. |
 | `dnat` | Yes | IPv4 only | Requires both a `protocol` match and a `destination-port` match. |
 | `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
 | `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
-<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints, verifyOnePrefix -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyOnePrefix -->
+<!-- source: internal/plugins/firewall/vpp/classify.go -- planTerm -->
 <!-- source: internal/component/firewall/producer_verify.go -- verifyProducerTables -->
+
+### Chains on VPP
+
+VPP filters a packet once where it arrives and once where it leaves. Hooks `input`,
+`forward`, `prerouting` and `ingress` are the first place, `output` and
+`postrouting` the second. The policy of a chain decides every packet its terms left
+over, so a second chain at the same place would do nothing. `backend vpp` accepts
+one filter chain for each place, counted over all tables. A chain on `input` beside
+one on `forward` is refused.
+
+The tables that Ze's plugins write count too. The refusal then names the plugin and
+the command that shows its rules. A clash with such a table is found when the
+configuration is applied, not by `ze config validate`.
+
+A table of family `ip` filters IPv4 packets and lets every IPv6 packet through, as
+with the `kernel` backend. A table of family `ip6` does the reverse. A table of
+family `inet` filters both, and a term with no address applies to both.
+<!-- source: internal/plugins/firewall/vpp/verify.go -- refuseHiddenChains -->
+<!-- source: internal/plugins/firewall/vpp/translate.go -- tableACLRules -->
+<!-- test: internal/plugins/firewall/vpp/exact_rules_test.go TestVerifyRefusesAHiddenChain, TestTableACLRulesByFamily -->
+
+An interface holds at most 255 ACLs on VPP, those of other programs included. An
+apply that needs more fails and names the interface.
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- readACLBindings, refuseTooManyACLs -->
+<!-- test: internal/plugins/firewall/vpp/exact_rules_linux_test.go TestApplyRefusesMoreACLsThanVPPCounts -->
+
+A term with both `accept` and `drop` is refused. The names of the table, the chain
+and, for NAT and `limit-rate`, the term go into one VPP name of at most 63
+characters. The refusal of a longer one shows it.
+<!-- source: internal/plugins/firewall/vpp/verify.go -- aclTagMaxLen -->
+<!-- test: internal/plugins/firewall/vpp/limit_exact_test.go TestVerifyRefusesTwoVerdicts, TestVerifyNameLengths -->
+
+Four kinds of packet are not filtered as with the `kernel` backend:
+
+- Only the first fragment of an IPv4 packet has ports. VPP matches the later fragments
+  by protocol and addresses alone, in every term with a port, an ICMP type or TCP flags.
+  So `accept` for TCP port 22 accepts every later TCP fragment, and `drop` for it drops
+  every one. The first term that matches decides.
+- A packet with fewer than 8 bytes after its IP header skips every term that names a
+  protocol. A term without one, or the chain policy, decides it.
+- VPP does not forward a packet with IPv4 options. It hands it to the router itself,
+  and neither the terms nor the rate limits see it.
+- The terms and the rate limits do not see IPv4 packets to a multicast address.
+
+### Rate limits on VPP
+
+VPP limits the packets that the terms accept, and drops one that is over the rate.
+It does not know which term accepted a packet. With the `kernel` backend, a packet
+over the rate stops matching the term and goes on to what follows. So `backend vpp`
+accepts `limit-rate` only where both give the same result:
+
+- The chain has `policy drop`.
+- The term has `accept`.
+- No other term accepts a packet of the limited term. An earlier or a later term
+  may drop some of them.
+- The term takes IPv4 packets only. In an `inet` table it needs an IPv4 address or
+  an `icmp-type`, because VPP would not limit its IPv6 packets. `source-address
+  0.0.0.0/0` is enough. A table of family `ip` works too, but it lets every IPv6
+  packet through.
+- No table has a chain of type `nat`. VPP can change the addresses and ports of a
+  packet after the terms accepted it and before the limit reads them. Delete the
+  `nat` chains or the limits, or use the `kernel` backend.
+
+Two terms are apart when they name different protocols, or source or destination
+addresses or ports that do not overlap.
+
+Terms that differ only in the port still share the later fragments of IPv4 packets. So a
+term for TCP port 22 with a limit is refused after a term that accepts TCP port 80 without
+one. Move the term with the limit first, as the error says. Its limit then also counts the
+later fragments of the packets to port 80.
+
+Do not move a limited term past a term that drops some of its packets: the firewall would
+then accept them. When such a term lies between the two, the error names it. Give the two
+accepting terms different protocols or addresses instead.
+
+This table accepts SSH over IPv4 up to a rate and drops the other IPv4 packets. Its
+family is `ip`, so it does not filter IPv6:
+
+```
+table wan {
+    family ip;
+    chain input {
+        type filter;
+        hook input;
+        priority 0;
+        policy drop;
+        term ssh {
+            when {
+                protocol tcp;
+                destination-port 22;
+            }
+            then {
+                limit-rate { rate 125kbytes/second; }
+                accept;
+            }
+        }
+    }
+}
+```
+
+With `policy accept`, the same chain is refused: the kernel would accept the
+packets over the rate, and VPP would drop them.
+
+The rate and the burst reach VPP unchanged, or they are refused:
+
+| Refused | Write instead |
+|---------|---------------|
+| A rate in packets, such as `10/second`. VPP would count each packet as 256 bytes, so 1000 packets a second of 1500 bytes would be held to about 170. | A rate in bytes |
+| A rate that is not a multiple of 125 bytes a second. VPP holds whole kilobits. `1mbytes/second` is 1048576 bytes, so it is refused. | The error names the nearest rate below and above, such as `1048500bytes/second` |
+| A burst under 65535 bytes and 7 milliseconds of the rate. A smaller one would give less than the rate, or let a large packet pass. At 125 megabytes a second, the smallest is 918868. | The error names the smallest burst, or write no burst |
+| A burst so large for its rate that VPP would hold another rate. At 125 bytes a second, that is any burst above 65535. | The error names the largest burst, or write no burst |
+
+With no burst, VPP allows one second of the rate, or the smallest burst when that
+is larger, and at most 4294967295 bytes.
+
+The term needs a chain with an input, forward, prerouting or ingress hook, in a
+table of family `inet` or `ip`. It can match a protocol, one IPv4 prefix, one
+port, an ICMP type and TCP flags. A port match needs a protocol in the same term.
+
+Two kinds of packet pass without their limit when a term accepts them:
+
+- IPv4 behind an LLC and SNAP header, an old Ethernet format. Only a host on the same
+  link can send it.
+- A packet that VPP decrypted for an IPsec policy without a tunnel interface. The terms see
+  the packet itself, but the limit still sees the encrypted one that carried it.
+
+Packets can also pass without their limit when another program turns on NAT in VPP, or
+bridges an interface, after Ze applied the limits. The next apply finds NAT44 and the
+bridge, and fails. Ze does not look for the other NAT plugins of VPP.
+<!-- source: internal/plugins/firewall/vpp/limit_layout_linux.go -- frameLayouts -->
+<!-- test: internal/plugins/firewall/vpp/limit_order_linux_test.go TestPacketsThatMissTheirLimitPass -->
+
+`ze config validate` and a commit make every refusal above. These cases
+fail only when the configuration is applied:
+
+- VPP has an interface that is not a DPDK, AF_PACKET, TAP or bond interface, or a
+  VLAN on one. A limit applies to every interface, and Ze does not know where VPP
+  would find the packets of the others. So a tunnel or a loopback in VPP refuses
+  every `limit-rate`. The error names the interface.
+- VPP has a sub-interface that takes more than one VLAN: the default one, one without an
+  exact match, or one for any outer VLAN id. One for VLAN id 0 is refused too. The VLANs
+  that Ze creates are exact.
+- An interface is in a VPP bridge or cross-connect, where the terms see its packets and
+  the limits do not. Take it out, or delete the limits.
+- VPP does NAT44 on an interface although no table has a chain of type `nat`. An
+  external VPP keeps the NAT of an earlier configuration. `vppctl nat44 plugin disable`
+  removes it, and ends every NAT44 translation of that VPP.
+- A traffic control class with a match uses the same interface, because VPP has
+  one place for both. The error names the interface.
+- An interface has no room for the ACLs, as described above.
+- VPP runs without its policer plugin, or refuses or does not answer a request, for
+  a NAT rule included.
+
+A failed apply never leaves a term that accepts without its limit. Ze puts the
+previous rules back. When it cannot, the error says that the running configuration
+was lost.
+
+After the last limit goes, up to three empty classify tables stay in VPP until it
+restarts, 1 MB each. They limit nothing, and Ze uses them again for a later limit. Do not
+delete them: an interface that VPP removed can still refer to one, and a later interface
+with the same index could then have no limit.
+<!-- source: internal/plugins/firewall/vpp/reconcile_linux.go -- undoApply -->
+<!-- source: internal/plugins/firewall/vpp/limit_place_linux.go -- limitInterfaces, ipHeaderOffset -->
+<!-- test: internal/plugins/firewall/vpp/limit_order_linux_test.go TestNoAcceptWithoutItsLimit, TestIPHeaderOffset -->
+<!-- source: internal/plugins/firewall/vpp/classify.go -- planTerm, refusePlace, planPolicer, policerBurstMin, limitPolicer, classifyMaskMatch -->
+<!-- source: internal/plugins/firewall/vpp/limit_neighbors.go -- neighborsOf, termsShareAPacket, refuseLimitsBesideNAT, refuseLimitsSharedByChains -->
+<!-- source: internal/plugins/firewall/vpp/classify_linux.go -- addLimits, removeLimits, slotTakenError -->
+<!-- test: internal/plugins/firewall/vpp/limit_neighbors_test.go TestVerifyLimitNeighbors, TestVerifyLimitAfterADropAndAnAccept, TestLimitBesideNAT, TestLimitsOfTwoChains -->
+<!-- test: internal/plugins/firewall/vpp/limit_linux_test.go TestLimitRefusedOnAnInterfaceVPPSwitchesOrTranslates, TestLimitsRemovedAfterZeRestartedKeepTheRoot -->
 
 ## CLI
 
@@ -2090,12 +2517,20 @@ term.
 
 <!-- source: internal/component/firewall/yang/ze-firewall-cmd.yang -- show firewall ruleset, group, trace, system conntrack -->
 
+`show firewall trace` reads the rules and not the router, so some matches have
+no answer there. It reports such a step as `unevaluated` with the reason, and
+marks the result `incomplete`. One of them is the match on the kind of the input
+interface, such as `vrf`, which only Ze's own tables use: the trace has the name
+of the interface, and not the kind of its device.
+<!-- source: internal/component/firewall/explain.go -- evalMatch -->
+
 ## Lifecycle
 
 The firewall component registers with ze's engine via `registry.Register`.
 On boot and config reload, the reactor parses the `firewall { }` section,
-loads the selected backend, and calls `Apply([]Table)`. On failure,
-`sdk.Journal` triggers a rollback to the previous state.
+loads the selected backend, and calls `Apply([]Table)`. When a reload fails, the
+previous rules stay registered, and Ze applies them again if the kernel can hold others.
+<!-- source: internal/component/firewall/engine.go -- answerRefusedApply -->
 
 On a **clean** shutdown the component removes every ze-owned table (unless
 `flush-on-shutdown false`; see [Clean-shutdown teardown](#clean-shutdown-teardown)),

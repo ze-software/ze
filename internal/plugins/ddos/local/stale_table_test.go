@@ -39,6 +39,7 @@ var sweepBackendID atomic.Uint64
 
 func newSweepBackend(t *testing.T) (*sweepBackend, string) {
 	t.Helper()
+	useRealFirewall(t)
 	b := &sweepBackend{tables: make(map[string]firewall.Table), applied: make(map[string]bool)}
 	name := fmt.Sprintf("ddos-sweep-%d", sweepBackendID.Add(1))
 	if err := firewall.RegisterBackend(name, func() (firewall.Backend, error) { return b, nil }); err != nil {

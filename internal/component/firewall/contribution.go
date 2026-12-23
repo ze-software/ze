@@ -2,7 +2,7 @@
 // Related: register_contribution.go -- the engine operation and the generation cleanup that call these
 // Related: reservation.go -- tableReservedBy, the reservations these checks read
 // Related: doctor_contribution.go -- the check that reports a contributed set the kernel may not hold
-// Related: registry.go -- RegisterTables and ApplyAll, the path configured tables take too
+// Related: registry.go -- ReplaceTables and ApplyTables, the path configured tables take too
 
 package firewall
 
@@ -91,13 +91,14 @@ func refuseUnreservedContribution(owner, endpoint string, tables []Table) error 
 // replaceContributedTables makes tables the complete set proc contributes and
 // reconciles the merged set of every owner, so the answer is the kernel's
 // outcome. The tables take the path the operator's configured tables take:
-// ValidateTables, then the table registry, then ApplyAll, which runs the
+// ValidateTables, then one pass over the table registry, which runs the
 // backend's verifier over the merged set before it applies. An empty set
 // withdraws every table the owner contributed.
 //
-// A refused set changes nothing: the owner's previous set is registered again
-// and reconciled. When that restore fails too, the kernel may hold neither
-// set, so the failure is raised as a warning that doctor reports.
+// A set that fails changes nothing: the owner's previous set stays registered,
+// and it is applied again when the kernel may not hold it
+// (keptTablesAfterRefusal). When that fails too, the failure is raised as a
+// warning that doctor reports.
 //
 // The caller MUST have passed refuseOwnerWithoutReservation and
 // refuseUnreservedContribution for these tables.
@@ -117,19 +118,24 @@ func replaceContributedTables(proc *process.Process, tables []Table) (*rpc.Firew
 	contributions.mu.Lock()
 	defer contributions.mu.Unlock()
 	contributions.callers[owner] = proc
-	previous := registeredTables(owner)
-	if err := RegisterTables(owner, contributedSet(tables)); err != nil {
-		return nil, opererr.Wrap(err,
-			"Plugin "+endpoint+" contributed firewall tables the table registry refused",
-			"The registry keeps the owner's previous set, so nothing was changed",
-			contributionFix,
-		)
-	}
-	if err := ApplyAll(); err != nil {
-		restoreContributedTables(owner, endpoint, previous)
-		return nil, opererr.Wrap(err,
-			"Plugin "+endpoint+" contributed firewall tables the firewall backend refused",
-			"The owner's previous set was registered and reconciled again, so the kernel keeps the tables it held",
+	if _, err := ReplaceTables(owner, contributedSet(tables)); err != nil {
+		why := "The owner's previous set stays registered, and the kernel keeps the tables it held"
+		cause := err
+		if !keptTablesAfterRefusal(err, false) {
+			why = "Ze applied the owner's previous set again, because the kernel could hold another one"
+			cause = CauseOf(err) // What err says about the active rules is no longer true.
+			again, againErr := putBackTables(owner)
+			if again == ReconcileQueued {
+				why = "The kernel could hold another set, and Ze applies the owner's previous one when the filter restore in progress ends"
+			}
+			if againErr != nil {
+				why = "The owner's previous set stays registered, but Ze could not apply it again, so the kernel may hold another one"
+				raiseContributionFailure(endpoint, "could not be applied again after a refused replacement", againErr)
+			}
+		}
+		return nil, opererr.Wrap(cause,
+			"Plugin "+endpoint+" contributed firewall tables that Ze could not apply",
+			why,
 			"Correct the contribution, or select a firewall backend that implements it; ze show firewall ruleset lists what the kernel holds",
 		)
 	}
@@ -163,26 +169,8 @@ func withdrawContributedTables(proc *process.Process) {
 	if registeredTables(owner) == nil {
 		return
 	}
-	if err := RegisterTables(owner, nil); err != nil {
-		raiseContributionFailure(endpoint, "were not withdrawn after the plugin ended", err)
-		return
-	}
-	if err := ApplyAll(); err != nil {
+	if _, err := ApplyTables(owner, nil); err != nil {
 		raiseContributionFailure(endpoint, "were not removed after the plugin ended", err)
-	}
-}
-
-// restoreContributedTables registers previous as owner's set again after a
-// refused replacement and reconciles it. A failure is raised under endpoint,
-// because the kernel may then hold neither the refused set nor the previous
-// one.
-func restoreContributedTables(owner, endpoint string, previous []Table) {
-	if err := RegisterTables(owner, previous); err != nil {
-		raiseContributionFailure(endpoint, "could not be registered again after a refused replacement", err)
-		return
-	}
-	if err := ApplyAll(); err != nil {
-		raiseContributionFailure(endpoint, "could not be applied again after a refused replacement", err)
 	}
 }
 
@@ -194,7 +182,7 @@ func registeredTables(owner string) []Table {
 	return tableRegistry.owners[owner]
 }
 
-// contributedSet answers the value RegisterTables takes for a contribution: nil
+// contributedSet answers the value the registry takes for a contribution: nil
 // for an empty set, which withdraws the owner, so an owner with no table holds
 // no registry entry.
 func contributedSet(tables []Table) []Table {

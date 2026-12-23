@@ -153,6 +153,47 @@ reply and in each Neighbor Advertisement's Target Link-Layer Address option. Its
 control phase, with no filter, captures the physical MAC; with the filter, only
 the virtual MAC arrives.
 
+### A filter the firewall did not take waits, and is tried again
+
+<!-- source: internal/plugins/vrrp/filterledger.go -- filterLedger, applyFilterTables -->
+<!-- source: internal/plugins/vrrp/filterretry.go -- filterRetryLoop, retryWaitingFilters -->
+<!-- source: internal/plugins/vrrp/doctor.go -- doctorFilterWaitingFindings -->
+
+The Backup discard, the owner filter and the `accept-mode` filter each publish
+through `firewall.ApplyTables`. The firewall can refuse a set, or a kernel can leave
+it unanswered. The router keeps its state and its place in the election then, and
+installs the addresses anyway: `doInstallVIPs` says why. Until the firewall takes the
+change, the router breaks the rule that the filter enforces:
+
+| Filter | RFC 9568 rule | While its entry is missing | While its withdrawal waits |
+|--------|---------------|----------------------------|----------------------------|
+| `backup-discard` | Section 6.4.2, a Backup MUST discard packets sent to the Virtual Router MAC | A Backup forwards them | An Active router drops them, which Section 6.4.3 forbids: hosts lose their gateway |
+| `address-owner` | Sections 8.1.2 and 8.2.2, the physical MAC MUST NOT be in an answer | The parent answers with it | The parent does not answer for its own address |
+| `accept-mode` | Section 6.4.3, a router that is not the owner MUST NOT accept packets sent to the address when Accept_Mode is False | It accepts them | It drops packets sent to the address |
+
+One firewall owner carries the entries of every virtual router, and the firewall
+accepts or refuses the whole set. Each filter therefore keeps two things: the entries
+that the firewall holds, and a ledger of the changes that wait. A publish is the held
+set with the change of one router, so a refused entry never enters the set of another
+router. It also carries every waiting withdrawal, so the last router to leave always
+withdraws the table.
+
+One worker for the whole plugin (`filterRetryLoop`) publishes the waiting changes
+again, after 1 second and then at a delay that doubles to 30 seconds. A new failure
+starts at 1 second again. An instance worker cannot carry the retry. A kernel that
+does not answer holds a publish until its deadline, and the advertisements of that
+instance would stop meanwhile. A removed router has no worker left at all. A pass ends
+at the first publish that gets no answer, for the same reason.
+
+The order between a filter and its addresses holds across a retry. The worker reads
+what the router wants at the moment it publishes, under the filter's lock, and only
+the instance's own ordered calls change that. So the retry never withdraws a rule whose
+address the router still holds under that rule.
+
+A waiting change is in the log, in `show vrrp` as `filters-waiting`, and in
+`ze doctor` as `doctor-vrrp-filter-waiting`. The doctor finding also covers a router
+that the configuration no longer has.
+
 ### The cold-start race is inherent
 
 The first resolution after a neighbour-cache flush can cache the parent's real

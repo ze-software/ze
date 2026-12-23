@@ -624,17 +624,22 @@ func (in *instance) doSendAdvert(priority uint8, intervalMs int) {
 // the addresses being installed. The same section requires this router to answer
 // ARP and Neighbor Solicitations for those addresses, and on Linux both follow
 // from the address being present, so withholding it would answer one MUST NOT by
-// breaking two MUSTs and take the gateway down with it.
+// breaking two MUSTs and take the gateway down with it. The filter's ledger keeps
+// the change, and the retry worker publishes it again (filterretry.go). The ledger
+// learns of each change from the ordered calls here and in doRemoveVIPs, so a retry
+// never withdraws a rule ahead of the address it governs.
 func (in *instance) doInstallVIPs(vips []netip.Addr) {
 	accept := in.spec.EffectiveAcceptMode()
 	if err := in.deps.setAcceptFilter(in.own, vips, accept); err != nil {
-		logger().Error("vrrp: set accept-mode dataplane filter failed",
+		logger().Error("vrrp: set accept-mode dataplane filter failed, and Ze tries again",
+			"code", codeVRRPFilterWaiting,
 			"interface", in.spec.Interface, "group", in.spec.Name, "vrid", in.spec.VRID,
 			"device", in.dev, "accept", accept, "error", err)
 	}
 	// RFC 9568 Section 8.1.2, Section 8.2.2
 	if err := in.deps.setOwnerFilter(in.own, in.spec.ParentDevice, in.spec.ownedVIPs(vips)); err != nil {
-		logger().Error("vrrp: set address-owner dataplane filter failed",
+		logger().Error("vrrp: set address-owner dataplane filter failed, and Ze tries again",
+			"code", codeVRRPFilterWaiting,
 			"interface", in.spec.Interface, "group", in.spec.Name, "vrid", in.spec.VRID,
 			"device", in.dev, "parent", in.spec.ParentDevice, "error", err)
 	}
@@ -653,11 +658,13 @@ func (in *instance) doInstallVIPs(vips []netip.Addr) {
 }
 
 // setBackupDiscard drops what the virtual-MAC device receives. A filter that
-// fails to apply is an operator-visible error; the state change goes on.
+// fails to apply is an operator-visible error; the state change goes on, and the
+// retry worker publishes the drop again.
 func (in *instance) setBackupDiscard() {
 	// RFC 9568 Section 6.4.2
 	if err := in.deps.setBackupFilter(in.own, in.dev); err != nil {
-		logger().Error("vrrp: set backup discard dataplane filter failed",
+		logger().Error("vrrp: set backup discard dataplane filter failed, and Ze tries again",
+			"code", codeVRRPFilterWaiting,
 			"interface", in.spec.Interface, "group", in.spec.Name, "vrid", in.spec.VRID,
 			"device", in.dev, "error", err)
 	}
@@ -666,7 +673,8 @@ func (in *instance) setBackupDiscard() {
 // clearBackupDiscard withdraws the drop setBackupDiscard installed.
 func (in *instance) clearBackupDiscard() {
 	if err := in.deps.clearBackupFilter(in.own); err != nil {
-		logger().Error("vrrp: withdraw backup discard dataplane filter failed",
+		logger().Error("vrrp: withdraw backup discard dataplane filter failed, and Ze tries again",
+			"code", codeVRRPFilterWaiting,
 			"interface", in.spec.Interface, "group", in.spec.Name, "vrid", in.spec.VRID,
 			"device", in.dev, "error", err)
 	}
@@ -702,12 +710,14 @@ func (in *instance) doRemoveVIPs() {
 			"interface", in.spec.Interface, "group", in.spec.Name, "vrid", in.spec.VRID, "device", in.dev, "error", err)
 	}
 	if err := in.deps.clearAcceptFilter(in.own); err != nil {
-		logger().Error("vrrp: withdraw accept-mode dataplane filter failed",
+		logger().Error("vrrp: withdraw accept-mode dataplane filter failed, and Ze tries again",
+			"code", codeVRRPFilterWaiting,
 			"interface", in.spec.Interface, "group", in.spec.Name, "vrid", in.spec.VRID,
 			"device", in.dev, "error", err)
 	}
 	if err := in.deps.clearOwnerFilter(in.own); err != nil {
-		logger().Error("vrrp: withdraw address-owner dataplane filter failed",
+		logger().Error("vrrp: withdraw address-owner dataplane filter failed, and Ze tries again",
+			"code", codeVRRPFilterWaiting,
 			"interface", in.spec.Interface, "group", in.spec.Name, "vrid", in.spec.VRID,
 			"device", in.dev, "error", err)
 	}
@@ -1045,6 +1055,7 @@ func (in *instance) snapshot() instanceView {
 		ActiveIntervalMs:     s.ActiveIntervalMs,
 		VIPs:                 addrStrings(in.spec.VIPs),
 		TrackedDown:          slices.Clone(in.trackDown),
+		FiltersWaiting:       waitingFilters(in.own),
 		LastAdvertSource:     addrString(s.LastAdvertSrc),
 		Since:                s.Since,
 	}

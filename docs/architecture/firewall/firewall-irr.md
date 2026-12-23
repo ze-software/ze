@@ -165,7 +165,19 @@ config `OnConfigVerify` approved into it, installs it with `configure`, and runs
 one pass on the commit's own goroutine (`passNow`): it reads every reference,
 applies the tables even when no copy changed (a commit can move a reference to
 another table or add an interface binding), and answers the apply's error, so
-the commit reports whether its tables reached the firewall.
+the commit reports whether its tables reached the firewall. A commit that takes the
+last reference away withdraws the plugin's tables from the kernel in the same pass.
+
+When that pass fails, the plugin goes back to the configuration, the references and
+the registered tables from before the commit, and the worker makes one more pass a
+minute later. The kernel still holds the previous tables after a refusal. When it did
+not confirm the new ones, or the interest key was not saved after they were applied,
+the plugin applies the previous tables once. If that fails too, the commit answers
+`sdk.ErrRunningConfigLost`. `OnConfigRollback` puts the previous configuration back
+when another plugin fails the commit after this one applied it.
+<!-- source: internal/component/firewall/plugins/irr/irr.go -- commit, putBack, rollback, applyTables -->
+<!-- source: internal/component/firewall/plugins/irr/stored.go -- retryLater -->
+<!-- test: internal/component/firewall/plugins/irr/apply_test.go TestLastReferenceRemovedLeavesTheKernel, TestFailedCommitKeepsTheRunningReferences, TestRollbackRestoresTheRunningReferences -->
 
 A reference whose name the previous config also carried keeps its enforced copy
 across the reload, and its pointer unchanged costs no dataset read. A

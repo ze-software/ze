@@ -1,5 +1,7 @@
 // Design: docs/architecture/policyroute/policy-routing.md -- rtnetlink ip rule and route management
 // Related: iprule.go -- the rule types and table ranges
+// Related: instance_linux.go -- the l3mdev and local rules
+// Related: list_linux.go -- the listing of the kernel's rules
 
 package iprule
 
@@ -201,6 +203,11 @@ func (r Route) netlinkRoute() (*netlink.Route, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The library types a metric as an int too, and leaves one out that turned negative.
+	metric, err := tableInt(r.Metric)
+	if err != nil {
+		return nil, fmt.Errorf("route %s in table %d: metric %d: %w", r.Dst, r.Table, r.Metric, err)
+	}
 	family := netlink.FAMILY_V6
 	if r.Dst.Addr().Is4() {
 		family = netlink.FAMILY_V4
@@ -210,6 +217,7 @@ func (r Route) netlinkRoute() (*netlink.Route, error) {
 		Table:    tableID,
 		Family:   family,
 		Protocol: netlink.RouteProtocol(r.Protocol),
+		Priority: metric,
 	}
 	if r.Unreachable {
 		route.Type = unix.RTN_UNREACHABLE

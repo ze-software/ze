@@ -14,10 +14,10 @@ import (
 
 // VALIDATES: AC-8 -- copp registers its config table builder "copp" with the
 // firewall component from init(), and the registered builder returns the exact
-// firewall.Table that translatePolicy / applyCoppPolicy installs for the same
+// firewall.Table that translatePolicy / policyTables installs for the same
 // candidate configuration (and returns nil when control-plane-protection is
 // absent).
-// PREVENTS: copp's commit-time table shape drifting from applyCoppPolicy, or
+// PREVENTS: copp's commit-time table shape drifting from policyTables, or
 // firewall-producer-tables missing copp at boot/commit/validate.
 func TestCoppRegistersItsTableBuilder(t *testing.T) {
 	builder, ok := firewall.ConfigTableBuilderFor("copp")

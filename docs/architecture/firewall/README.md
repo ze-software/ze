@@ -25,7 +25,29 @@ The `firewall` plugin owns two YANG config roots: `firewall` and `system conntra
 <!-- source: internal/component/firewall/engine.go -- runEngine, configureAtStart, emitGlobalOptionsSysctlDefaults -->
 <!-- source: internal/component/firewall/conntrack_helpers.go -- conntrackHelperTableInet, conntrackHelperTableIP -->
 
-Configuration parsing (`ParseFirewallConfig`) maps YANG JSON into abstract `[]Table` values, prefixes table names with `ze_`, and resolves prefixes (`address_list.go`) and protocols (`protocol.go`). It lowers `dynamic` address groups and `add-to-group` actions through `_ze_dyn_` helper chains (`dynamic_group.go`). It also synthesizes IPv6 twin terms (`expandProvidedTermV6`) for plugin-provided IPv4 sets (`provided_sets.go`). Verification (`VerifyConfig`, `parseAndVerifyFirewallSections`) runs `ValidateTables`, NAT placement checks (`validate_nft_nat.go`), reserved-name checks (`refuseReservedTableNames`), and `RunVerifier`. `ValidateTables` checks single-table dynamic-group ownership, writer presence, companion actions, and the 16-frame jump-stack limit. On reload, `OnConfigApply` wraps apply in an `sdk.Journal` so a failed apply rolls back to the previous tables.
+Configuration parsing (`ParseFirewallConfig`) maps YANG JSON into abstract `[]Table` values, prefixes table names with `ze_`, and resolves prefixes (`address_list.go`) and protocols (`protocol.go`). It lowers `dynamic` address groups and `add-to-group` actions through `_ze_dyn_` helper chains (`dynamic_group.go`). It also synthesizes IPv6 twin terms (`expandProvidedTermV6`) for plugin-provided IPv4 sets (`provided_sets.go`). Verification (`VerifyConfig`, `parseAndVerifyFirewallSections`) runs `ValidateTables`, NAT placement checks (`validate_nft_nat.go`), reserved-name checks (`refuseReservedTableNames`), and `RunVerifier`. `ValidateTables` checks single-table dynamic-group ownership, writer presence, companion actions, and the 16-frame jump-stack limit.
+
+On reload, `OnConfigApply` keeps one undo function for the transaction. The rollback of an accepted commit puts back the backend, the tables, the sourced-group reader, the flush option and the global options. When the previous backend does not load, the rollback answers that error and still puts the rest back.
+
+The registry gets the engine's new tables only when the apply succeeds, so a reconcile of another owner never brings refused ones in, not even while the apply runs. A first commit that fails also unloads the backend that it loaded, unless that backend holds a table of another owner. The flush option and the global options change only after a successful apply. What follows depends on what the dataplane can hold:
+
+| The apply failed with | The dataplane holds | `OnConfigApply` |
+|-----------------------|---------------------|-----------------|
+| `ErrApplyUnconfirmed`: the answer was lost | The previous tables or the new ones | Applies the previous tables once |
+| `sdk.ErrRunningConfigLost` | Neither for certain | Leaves the repair to the rollback of the transaction |
+| Any other error, after the commit switched the backend | Nothing certain in the previous backend | Loads the previous backend and applies the previous tables once |
+| Any other error | The previous tables | Returns the error, and applies nothing |
+
+When the second apply fails too, the error carries `sdk.ErrRunningConfigLost`, and the rollback of the transaction applies the previous tables again. A plain refusal gets no second apply because the registry can hold a table of another owner that the backend refuses. The second apply would fail on it, and report a firewall that still filters as lost.
+
+After a second apply, the error of the commit says whether the previous rules are active. When a filter restore is in progress, it says that they wait for its end.
+<!-- source: internal/component/firewall/engine.go -- keptTablesAfterRefusal, answerRefusedApply -->
+<!-- source: internal/component/firewall/answer.go -- CauseOf, JoinPutBackFailure, AnswerPutBack -->
+<!-- test: internal/component/firewall/engine_put_back_test.go TestRollbackRestoresTablesWhenPreviousBackendDoesNotLoad, TestAnswerAfterAPutBackTellsWhatIsActive, TestAnswerOfARefusedSwitchTellsQueuedFromApplied -->
+<!-- source: internal/component/firewall/sourced_reader.go -- sourcedReader.applyAndInstallVerifiedConfig, sourcedReader.rollbackAndRestoreSnapshot -->
+<!-- test: internal/component/firewall/engine_failed_apply_test.go TestFailedApplyPutsThePreviousTablesBack -->
+<!-- test: internal/component/firewall/engine_refused_commit_test.go TestCommitRefusedForAnotherOwnersTableKeepsTheFirewall, TestCommitWithALostAnswerAppliesThePreviousTables, TestCommitThatCannotBeUndoneIsRepairedByTheRollback, TestRefusedBackendSwitchLoadsThePreviousBackend, TestRollbackOfAnAcceptedCommitPutsTheOptionsBack, TestRefusedCommitIsNeverSeenByAnotherOwner, TestRefusedCommitSendsNoOptions, TestCommitToABackendThatDoesNotLoadChangesNothing, TestCommitLoadsTheBackendItNames, TestFirstCommitThatDoesNotStand -->
+<!-- test: internal/component/firewall/engine_deleted_block_linux_test.go TestCommitThatDeletesTheFirewallBlock -->
 <!-- source: internal/component/firewall/config.go -- ParseFirewallConfig, parseTableWithDatasets, expandProvidedTermV6 -->
 <!-- source: internal/component/firewall/dynamic_group.go -- parseDynamicPacketSet, parseAddToGroupAction, buildTermWithDynamicHelpers, validateDynamicSingleTable, validateDynamicTableWriters, validateTableJumpDepth -->
 <!-- source: internal/component/firewall/validate.go -- ValidateTables, validateMatch, validateFIBType, validateTCPFlags, validateAction -->
@@ -42,8 +64,14 @@ All dataplane operations go through the `firewall.Backend` interface (`Apply`, `
 <!-- source: internal/component/firewall/default_other.go -- defaultBackendName -->
 
 `ApplyAll` enforces a single-writer contract behind `reconcileMu`, the outermost firewall lock (`reconcileMu -> tableRegistry.mu -> backendsMu -> backend-internal`). Serializing snapshot creation and `Backend.Apply` together prevents stale snapshots from landing out of order and relieves backends from supporting concurrent `Apply` calls. Every backend MUST bound each dataplane round-trip to a deadline clamped to `MaxBackendDeadline` (`60s`), reporting an unanswered accepted request as `ErrKernelTimeout`. `observeApply` records reconcile latency (`ze_firewall_apply_duration_seconds`, whose highest finite bucket derives from `MaxBackendDeadline`) and timeouts (`ze_firewall_apply_timeout_total`), and logs timeouts even when telemetry is disabled.
-<!-- source: internal/component/firewall/backend.go -- MaxBackendDeadline, ErrKernelTimeout -->
-<!-- source: internal/component/firewall/registry.go -- reconcileMu, ApplyAll, applyAll -->
+
+An error of `Apply` MUST say what the dataplane holds. A plain error means the tables from before the call, so a backend that applies in steps undoes its partial work first. A change that was sent and got no answer wraps `ErrApplyUnconfirmed`. A failed undo wraps `sdk.ErrRunningConfigLost`. `ErrKernelTimeout` alone does not say that a change was sent: the kernel backend also returns it when the table list timed out.
+<!-- source: internal/component/firewall/backend.go -- MaxBackendDeadline, ErrKernelTimeout, ErrApplyUnconfirmed, Backend -->
+<!-- test: internal/plugins/firewall/nft/unconfirmed_linux_test.go TestNftApplyReportsAnUnconfirmedBatch -->
+
+`LoadBackend` and `CloseBackend` wait for an apply in progress. They take the same lock, so a backend switch never closes the backend that another owner applies through. A backend factory, a `Backend` method and a `CommitObserver` MUST NOT call them.
+<!-- source: internal/component/firewall/registry.go -- reconcileMu, ApplyAll, applyPass -->
+<!-- test: internal/component/firewall/backend_switch_test.go TestBackendIsClosedOnlyWithTheWriter -->
 <!-- source: internal/component/firewall/metrics.go -- observeApply, bindMetrics, applyDurationBuckets -->
 
 ## Backends
@@ -69,19 +97,46 @@ The `"kernel"` backend (`package firewallnft`) lowers abstract tables to `google
 
 ### VPP backend (`internal/plugins/firewall/vpp`)
 
-The `"vpp"` backend (`package firewallvpp`, gated by `ze_vpp`; works, post-release and not supported in the first release) translates filter chains to VPP ACLs, NAT chains to NAT44-ED state, and `set-mark`/`limit` actions to VPP classify tables. It registers a commit-time `Verifier` (`verify.go`) rejecting every unsupported match or action under exact-or-reject, and bounds GoVPP binary-API calls via `ze.firewall.vpp.reply-timeout` (`timeout_linux.go`, clamped to `[1s, MaxBackendDeadline]`, wrapping `core.ErrReplyTimeout` as `ErrKernelTimeout`). See [fw-6-firewall-vpp.md](fw-6-firewall-vpp.md) for full details.
+The `"vpp"` backend (`package firewallvpp`, gated by `ze_vpp`; works, post-release and not supported in the first release) translates filter chains to VPP ACLs, NAT chains to NAT44-ED state, and `limit-rate` to VPP policers behind classify tables. It refuses `mark-set`, because VPP has no packet mark, and every `limit-rate` for which VPP would do anything else than the config says. It registers a commit-time `Verifier` (`verify.go`) rejecting every unsupported match or action under exact-or-reject, and bounds GoVPP binary-API calls via `ze.firewall.vpp.reply-timeout` (`timeout_linux.go`, clamped to `[1s, MaxBackendDeadline]`, wrapping `core.ErrReplyTimeout` as `ErrKernelTimeout`). See [fw-6-firewall-vpp.md](fw-6-firewall-vpp.md) for full details.
 <!-- source: internal/plugins/firewall/vpp/firewallvpp.go -- package firewallvpp -->
 <!-- source: internal/plugins/firewall/vpp/timeout_linux.go -- vppReplyTimeout, newGovppOps, asDataplaneTimeout -->
 <!-- source: internal/plugins/firewall/vpp/verify.go -- Verify -->
 
 ## Multi-owner table registry and ownership rules
 
-Multiple components and plugins program rules into the shared firewall backend without overwriting one another. Each in-process owner calls `RegisterTables(owner, tables)` followed by `ApplyAll()`. Forked plugins compiled into `ze` that have reserved table names contribute tables through the daemon's contribution RPC (`contribution.go`, `register_contribution.go`), which validates and reconciles them under the calling process's registration identity and withdraws them on process exit.
+Multiple components and plugins program rules into the shared firewall backend without overwriting one another. An in-process owner that registers and applies calls `ApplyTables(owner, tables)`, which does both under one hold of the lock. `RegisterTables` followed by `ApplyAll` leaves a refused set in the registry, where every later reconcile fails on it. [Rule 1a](table-ownership-and-shutdown-flush.md#rule-1a-one-call-changes-a-set-and-applies-it) lists what the registry holds after each answer. A plugin that refuses its commit after any error calls `ReplaceTables`, which then leaves the registry as it was. [Tables that got no verdict](table-ownership-and-shutdown-flush.md#tables-that-got-no-verdict) and are refused later do not block another owner. Ze puts their owner back on its last accepted tables, and raises `doctor-firewall-late-refusal`.
+
+Forked plugins compiled into `ze` that have reserved table names contribute tables through the daemon's contribution RPC (`contribution.go`, `register_contribution.go`), which validates and reconciles them under the calling process's registration identity and withdraws them on process exit.
 
 `ApplyAll` merges tables sharing `(Name, Family)` across owners (`mergeSameNameTables`, allowing `firewall-irr` to attach sets to operator tables; sourced `policy address-group` sets are lowered directly by the firewall from stored datasets owned by `address-group`), holds back any table referencing an unprovided set (`dropTablesMissingAProvidedSet`), autoloads the OS default backend if a producer registers tables without a `firewall {}` block, runs the active backend's verifier on the merged set, notifies registered `CommitObserver` callbacks around `Backend.Apply`, and publishes a deep-copied snapshot to `StoreLastApplied`. Full ownership, reservation, legacy-sweep, restore, and `flush-on-shutdown` rules live in [table-ownership-and-shutdown-flush.md](table-ownership-and-shutdown-flush.md).
-<!-- source: internal/component/firewall/registry.go -- RegisterTables, ApplyAll, FlushAllTables, mergeSameNameTables, dropTablesMissingAProvidedSet -->
+
+`Reconcile` does the same work and also says what became of the tables, and `ApplyTables` gives the same answer. The answer is `ReconcileApplied` when the kernel holds them, and `ReconcileQueued` when a filter restore owns the writer and nothing reached the kernel. An error comes with `ReconcileUnspecified`. `ApplyAll` is `Reconcile` without the answer, so it returns nil for queued tables. An owner that changes other kernel state after its tables, such as policy routing with its rules and routes, must read that answer, from `Reconcile` or `ApplyTables`.
+<!-- source: internal/component/firewall/registry.go -- RegisterTables, ApplyTables, ReplaceTables, ApplyAll, Reconcile, ReconcileResult, FlushAllTables, mergeSameNameTables, dropTablesMissingAProvidedSet -->
+<!-- test: internal/component/firewall/reconcile_result_test.go TestReconcileAnswersQueuedDuringRestore -->
 <!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, refuseOwnerWithoutReservation, refuseUnreservedContribution -->
 <!-- source: internal/component/firewall/accessor.go -- StoreLastApplied, LastApplied, ActiveBackendName -->
+
+A dataplane can restart and lose its tables while Ze keeps running. Its backend then calls `ReapplyBackend` with the name it registered under. That is one more reconcile of every owner's tables behind `reconcileMu`, and it does nothing when another backend is active. A failure is logged and raised as `doctor-firewall-reapply`, and the next reconcile that succeeds clears it. The VPP backend is the one caller.
+<!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, clearReapplyFailure -->
+<!-- source: internal/plugins/firewall/vpp/restored_linux.go -- followRestoredInterfaces -->
+
+## Marks reserved for Ze's routing
+
+With the kernel backend, the check of the configured tables refuses a `mark-set` that can give a packet a mark of `0x50000` to `0x5ffff` (policy routing) or `0x5a000000` to `0x5a00ffff` (the MPLS bypass). A routing rule reads the mark whichever chain wrote it, so the check covers every chain, and it does not depend on a policy. It reads the firewall config only: `ze_pr` sets such marks on purpose and comes in through the registry. The ranges and the test of a value and mask are in `internal/core/iprule`.
+<!-- source: internal/component/firewall/validate_mark.go -- refuseZeMarkSets -->
+<!-- source: internal/component/firewall/engine.go -- validateConfiguredFirewallTables -->
+<!-- source: internal/core/iprule/marks.go -- ZeMarkRanges, ReservedMark, FreeMarkBitsText -->
+<!-- test: internal/component/firewall/validate_mark_test.go TestMarkSetRefusedInZeRanges -->
+
+## Match on the kind of the input device
+
+`MatchInputInterfaceKind` matches the kind of the device a packet arrives on, such as `vrf`. Only Ze's own tables use it, and the config has no word for it. The nftables backend lowers it to `meta iifkind`. The Go libraries have no name for this key, so `lower_linux.go` declares its number. A device with no kind matches no value, so a rule for every other kind follows one that takes this kind out.
+
+Each reader of a match knows it: validation accepts a kind of 1 to 15 bytes, the text form and the web page show it in words, the trace reports it as `unevaluated`, and the VPP verifier refuses it. The drift check and the audit count chains and terms and read no match.
+<!-- source: internal/component/firewall/model.go -- MatchInputInterfaceKind -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- nftMetaIIFKIND, lowerMatch -->
+<!-- test: internal/component/firewall/input_kind_match_test.go TestInputKindMatchReaders -->
+<!-- test: internal/plugins/firewall/nft/input_kind_match_linux_test.go TestInputKindMatchReaders, TestNftIntegrationInputInterfaceKind -->
 
 ## Inspection, tracing, and diagnostics
 

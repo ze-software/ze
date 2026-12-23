@@ -60,7 +60,7 @@ type sourcedSnapshot struct {
 // sourcedReader follows address-group/dataset-stored notices on one long-lived
 // worker goroutine, reads verified datasets from the daemon state store under
 // firewall's read-only grant, re-lowers affected firewall tables, reconciles
-// them via RegisterTables/ApplyAll, and serves clear-barrier, doctor, and
+// them via applyEngineTables, and serves clear-barrier, doctor, and
 // applied-destination queries.
 //
 // Lifecycle: newSourcedReader builds it; setInitialConfig records Stage 2
@@ -390,10 +390,14 @@ func readVerifiedGroupForCandidate(ctx context.Context, state policygroup.StateR
 	return stored, nil
 }
 
-// applyAndInstallVerifiedConfig serializes a live reload's table registration,
-// ApplyAll, and sourcedReader snapshot installation under r.passMu so a
-// concurrent notice pass cannot overwrite the reloaded config in the kernel
-// or table registry.
+// applyAndInstallVerifiedConfig serializes the apply of a live reload and the
+// sourcedReader snapshot installation under r.passMu so a concurrent notice pass
+// cannot overwrite the reloaded config in the kernel or table registry.
+//
+// After an error the registry and the reader are as they were before the call, so
+// the next reconcile of any owner does not bring the refused tables in, and the
+// caller has nothing to restore in either. The error says what the dataplane holds
+// (Backend.Apply).
 func (r *sourcedReader) applyAndInstallVerifiedConfig(ctx context.Context, cfg *firewallConfig) (sourcedSnapshot, error) {
 	r.passMu.Lock()
 	defer r.passMu.Unlock()
@@ -401,22 +405,31 @@ func (r *sourcedReader) applyAndInstallVerifiedConfig(ctx context.Context, cfg *
 	if err := registerConfigTables(cfg); err != nil {
 		return sourcedSnapshot{}, err
 	}
-	return r.installVerifiedConfigLocked(ctx, cfg), nil
+	snap := r.installVerifiedConfigLocked(ctx, cfg)
+	if len(cfg.AllSourcedGroups) > 0 {
+		// cfg holds the datasets that the verify read. A notice pass can have
+		// enforced a newer one since, and its notice does not come again.
+		r.requestReadAll()
+	}
+	return snap, nil
 }
 
-// rollbackAndRestoreSnapshot serializes a reload rollback's table registration,
-// ApplyAll, and sourcedReader snapshot restoration under r.passMu so a
-// concurrent notice pass cannot interleave with the rolled-back ruleset.
+// rollbackAndRestoreSnapshot serializes the apply of a reload rollback and the
+// sourcedReader snapshot restoration under r.passMu so a concurrent notice pass
+// cannot interleave with the rolled-back ruleset.
+//
+// The registry and the reader go back also when the apply fails, and the caller MUST
+// call it also when the previous backend did not load: the config rolled back is not
+// the running one, and neither the next reconcile nor a later notice pass may bring its
+// tables in. Only a filter restore that decides these tables keeps the registry as it is.
 func (r *sourcedReader) rollbackAndRestoreSnapshot(ctx context.Context, previous *firewallConfig, snap sourcedSnapshot) error {
 	r.passMu.Lock()
 	defer r.passMu.Unlock()
 
 	prevTables := assembleDesiredFirewallTables(previous.StaticTables, snap.enforcedSourcedTables)
-	if err := registerFirewallAndHelperTables(prevTables, previous.HelperTables, previous.Helpers); err != nil {
-		return err
-	}
+	err := applyEngineTables(prevTables, previous.HelperTables, previous.Helpers, keepAlways)
 	r.restoreSnapshotLocked(ctx, snap)
-	return nil
+	return err
 }
 
 func (r *sourcedReader) installVerifiedConfigLocked(ctx context.Context, cfg *firewallConfig) sourcedSnapshot {
@@ -695,13 +708,24 @@ func (r *sourcedReader) runPassLocked(ctx context.Context, req sourcedPassReq) (
 
 	if needsApply {
 		desiredTables := assembleDesiredFirewallTables(cfg.StaticTables, nextTables)
-		prevDesired := assembleDesiredFirewallTables(cfg.StaticTables, prevTables)
-		if err := applyFirewallTablesWithRollback(desiredTables, prevDesired, cfg.HelperTables, cfg.Helpers); err != nil {
+		err := applyEngineTables(desiredTables, cfg.HelperTables, cfg.Helpers, keepAccepted)
+		if errors.Is(err, errTableRestoreOwnsBackend) {
+			// Not a failure of these tables, so nothing is reported. The caller
+			// tries again: the restore can go back to the tables from before this
+			// pass, and this dataset is not enforced then.
+			r.log.Debug("firewall: a filter restore holds the firewall tables; the address-group refresh waits for it")
+			return true, err
+		}
+		if err != nil {
 			for _, meta := range cfg.SourcedTables {
 				nextApplyErrs[meta.BareName] = err.Error()
 			}
-			r.log.Warn("firewall: failed to apply refreshed sourced address-group tables; keeping previous rules",
-				"error", err, "code", codeSourcedGroupApplyFailed, "fix", "show firewall ruleset")
+			active := "the previous rules"
+			if !keptTablesAfterRefusal(err, false) {
+				active = "the previous rules or the new ones, until the next apply that succeeds"
+			}
+			r.log.Warn("firewall: failed to apply refreshed sourced address-group tables; retrying",
+				"error", err, "active", active, "code", codeSourcedGroupApplyFailed, "fix", "show firewall ruleset")
 			r.stateMu.Lock()
 			r.unreadableGroups = nextUnreadable
 			r.applyErrors = nextApplyErrs
@@ -940,21 +964,6 @@ func assembleDesiredFirewallTables(staticTables []Table, sourcedByBare map[strin
 		desired = append(desired, sourcedByBare[name])
 	}
 	return desired
-}
-
-func applyFirewallTablesWithRollback(desired, previous, helperTables []Table, helperNames []string) error {
-	if err := RegisterTables("firewall", desired); err != nil {
-		return err
-	}
-	if err := RegisterTables(conntrackHelperOwner, helperTables); err != nil {
-		_ = RegisterTables("firewall", previous)
-		return err
-	}
-	if err := ApplyAll(); err != nil {
-		_ = RegisterTables("firewall", previous)
-		return conntrackHelperApplyError(helperNames, err)
-	}
-	return nil
 }
 
 func groupsOfFailedTables(metas []SourcedTableMeta, applyErrs map[string]string) map[string]struct{} {

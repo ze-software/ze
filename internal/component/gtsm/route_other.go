@@ -31,6 +31,14 @@ func applyHopLimitRoutes(wanted, previous []Peer) error {
 	return nil
 }
 
+// listHopLimitRoutes answers no route: this build installs none, so an earlier
+// run left none.
+func listHopLimitRoutes() ([]Peer, error) { return nil, nil }
+
+// peerOnLink answers the address as it is: no rule of this build reaches a
+// kernel, so none needs the name of an interface.
+func peerOnLink(addr netip.Addr) (netip.Addr, error) { return addr, nil }
+
 // errNeedsLinux says the hop-limit route is a Linux route attribute, so no
 // kernel this build runs on can hold it.
 var errNeedsLinux = errors.New("the GTSM hop-limit route needs Linux")

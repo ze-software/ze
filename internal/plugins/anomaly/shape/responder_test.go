@@ -293,7 +293,7 @@ func TestRevertedCounterCountsClearAndAutoRevert(t *testing.T) {
 // TestResponderStatusDuringSlowApply.
 // VALIDATES: spec-fixit-firewall-concurrency-deadlock D-4 -- show.go
 // handleShowAnomalyShape calls statusSnapshot(), which used to take the same mu
-// that onDetected/withdraw/revertAll hold across applyAll.
+// that every change of the rules holds across settle (rules.go).
 // PREVENTS: `show anomaly-shape` blocking for a whole netlink round trip.
 func TestShapeStatusDuringSlowApply(t *testing.T) {
 	tr := newTestResponder(t, armedCfg())
@@ -335,10 +335,9 @@ func TestShapeStatusDuringSlowApply(t *testing.T) {
 
 // TestKillSwitchRepublishesStatus covers the kill-switch half of the snapshot
 // contract. Arming is proven by TestShapeStatusDuringSlowApply; the kill-switch
-// was proven nowhere, so deleting its publishStatus left every test in the
-// package green -- gauge's republish inside revertAll runs BEFORE killed is set,
-// so it publishes the OLD flag and the extra call is what makes the new one
-// visible.
+// was proven nowhere. killSwitch sets killed first, and the republish of gauge,
+// inside withdrawAll, carries the new flag. In the other order it would publish
+// the OLD one.
 //
 // VALIDATES: killSwitch republishes AFTER setting killed, so the lock-free
 // snapshot carries the flag that stopped the responder acting.
@@ -392,7 +391,7 @@ func TestStatusSnapshotDoesNotAliasPublished(t *testing.T) {
 // onOngoing, onCleared) install no rules, apply no firewall tables, and arm no
 // timers.
 // PREVENTS: an in-flight callback racing reconfigure/shutdown from calling
-// reinstall() and clobbering the successor's "anomaly-shape" firewall table.
+// settle() and clobbering the successor's "anomaly-shape" firewall table.
 func TestResponderRetiredIgnoresLateEvents(t *testing.T) {
 	tr := newTestResponder(t, armedCfg())
 	pfx := netip.MustParsePrefix("198.51.100.9/32")

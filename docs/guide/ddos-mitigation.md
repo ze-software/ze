@@ -625,6 +625,19 @@ drop rule in both cases: a worker in the plugin checks the age of the live rule
 once a second and removes a rule that has reached the cap, logging
 `max-mitigation-duration reached`. `show ddos local` then reports no mitigation.
 
+**When the firewall does not take a change.** If the firewall refuses a narrower rule
+for the same victim, the drop already installed stays. If it refuses the rule for
+another victim, Ze removes the drop of the earlier attack and tries the new rule again.
+If it refuses the first rule of an attack, or the
+kernel does not confirm that a rule was installed or removed, Ze tries again every 10
+seconds. `show ddos local` answers `active true` only for a drop the kernel confirmed. A change that
+is still being tried is under `waiting` (`install` or `removal`) and `waiting-target`,
+and `error` says why the last change failed. `show doctor` reports it as
+`doctor-ddos-local-drop-not-applied`. The cause can be a table of another feature,
+because the firewall applies all tables together.
+<!-- source: internal/plugins/ddos/local/drop.go -- installDrop, dropWasRefused, removeMitigation, retryWaiting -->
+<!-- source: internal/plugins/ddos/local/show.go -- handleShowDdosLocal -->
+
 **What a commit does to a live drop rule.** The plugin builds a new responder for
 the new config, and what happens to the rule depends on what the commit says.
 
@@ -632,7 +645,7 @@ the new config, and what happens to the rule depends on what the commit says.
 |------------|--------------------|
 | Any `ddos local` leaf, `response-level` still `enforce` | KEPT, with its cap. The new responder is handed the rule, the victim it covers and the instant it went in, so the cap keeps counting from the FIRST install and an `AttackCleared` still removes it. The new config governs from the commit, so a `commit` that shortens `max-mitigation-duration` applies the shorter cap to the rule already installed |
 | `response-level alert` | REMOVED at once. `alert` is detect-and-report, and un-blackholing a victim is what an operator commits it for. The log line is `response-level left enforce, removing the drop rule` |
-| `forward-mitigation false`, with the live rule on the FORWARD hook | REMOVED at once. The leaf's whole subject is whether this box drops a transit victim's traffic on-host, so turning it off is the commit that says stop. The log line is `forward-mitigation was disabled, removing the drop rule`. A drop on the INPUT hook, for a victim the box owns, is KEPT: this leaf says nothing about it |
+| `forward-mitigation false`, with the live rule on the FORWARD hook | REMOVED at once. The leaf's whole subject is whether this box drops a transit victim's traffic on-host, so turning it off is the commit that says stop. The log line is `forward-mitigation was disabled, removing the drop rule`. A drop on the INPUT hook, for a victim the box owns, is KEPT: this leaf says nothing about it. When an INPUT drop waits to replace the FORWARD one, Ze tries it at once, and the FORWARD drop goes also when the firewall refuses the INPUT one |
 | The `ddos local` block deleted | REMOVED at once. The plugin is stopped as soon as the reload lands, so a rule carried past this point would stay in the kernel with no responder and no cap worker left to remove it. The log line is `the ddos local section was removed, removing the drop rule` |
 | The parent `ddos` block deleted | REMOVED at once, as for the `ddos local` block. The reload records one removed key, `ddos`, and matches it as an ancestor of `ddos/local`, so the plugin is told that its section is gone. The log line is `the ddos local section was removed, removing the drop rule` |
 <!-- source: internal/plugins/ddos/local/responder.go -- enforceMaxDuration, adoptMitigation, withdrawMitigation; internal/plugins/ddos/local/register.go -- startMaxDurationWorker, replaceResponder, stopResponder -->
@@ -643,11 +656,12 @@ withdraw the rule as it exits. That withdrawal covers a stop that delivers no
 config, such as a plugin crash, while the daemon and the firewall engine both
 live on.
 
-At a DAEMON stop nothing orders it. `ProcessManager.Stop` cancels every plugin at
-once and waits on them together. So the firewall engine CAN close its backend
-while ddos local is still joining its cap worker. A withdrawal that lands after
-that close writes nothing to the kernel. A crash, a power loss and
-`firewall { flush-on-shutdown false; }` each leave the rule as well.
+At a DAEMON stop, Ze stops ddos local before the firewall. One limit of 3 seconds
+covers all the plugins, and after it Ze does not wait for the withdrawal. The firewall
+engine can then close its backend first. A withdrawal after that close loads the default
+backend to remove the rule, and the daemon can end before that is done. A crash and a
+power loss leave the rule in the kernel. With `firewall { flush-on-shutdown false; }`
+the withdrawal of ddos local is the only thing that removes it before the next start.
 
 **ddos local clears its previous drop at startup.** A ddos drop is an attack
 response, and a reboot is one way an operator clears state. The plugin sweeps

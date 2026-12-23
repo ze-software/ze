@@ -77,15 +77,66 @@ that the attack has stopped.
 
 ### The backend seams are replaceable
 
-<!-- source: internal/plugins/ddos/local/responder.go -- registerTables, applyAll -->
+<!-- source: internal/plugins/ddos/local/responder.go -- registerTables -->
+<!-- source: internal/plugins/ddos/local/drop.go -- applyTables, reconcileAll, firewallBackend -->
 <!-- source: internal/plugins/ddos/flowspec/responder.go -- routeDispatcher, newResponder -->
 
-`firewall.ApplyAll()` returns an error when no backend is loaded, which is the
-state of every unit test, so the responder cannot call it directly. The local
+`firewall.ApplyTables()` returns an error when no backend is loaded, which is the
+state of a plain unit test, so the responder does not call it directly. The local
 responder holds the firewall seam as package-level function variables
-(`registerTables`, `applyAll`), matching the existing `getActiveConnector`
-pattern. The flowspec responder takes a `routeDispatcher` at construction, so a
-test drives announce and withdraw with no BGP session.
+(`applyTables`, `reconcileAll`, `firewallBackend`, `registerTables`),
+matching the existing `getActiveConnector` pattern. The flowspec responder takes a `routeDispatcher` at
+construction, so a test drives announce and withdraw with no BGP session.
+
+### A drop the firewall did not take
+
+<!-- source: internal/plugins/ddos/local/drop.go -- publishDrop, withdrawDrop, startClock, installDrop, dropWasRefused, removePrevious, removeMitigation, retryWaiting -->
+<!-- source: internal/plugins/ddos/local/responder.go -- stopForwardDrop, capReached -->
+<!-- source: internal/plugins/ddos/local/doctor_drop.go -- answerDropCheck -->
+<!-- test: internal/plugins/ddos/local/drop_test.go TestRefusedNarrowingKeepsTheDrop, TestRefusedFirstDropIsRetried, TestUnconfirmedDropIsOwned, TestFailedRemovalIsRetried, TestRefusedDropAfterAFailedRemovalIsRetried, TestUnrepairedLossConfirmsNothing, TestDropWithoutABackendWaits, TestRefusedRetryAfterALossKeepsTheWiderDrop, TestRefusedDropForAnotherAttackIsRetried, TestLossAtAnotherVictimForgetsTheEarlierDrop, TestCapOfARefusedDropCountsFromItsInstall, TestCapOfAnUnconfirmedDropCountsFromTheAttempt, TestDropForAnotherVictimStartsItsOwnCap, TestForwardDropEndsWhileAnIngressDropWaits, TestRemovalAfterTheBackendClosedReachesTheKernel, TestRetriedRemovalOnANewBackendReachesTheKernel, TestDropWaitsWhenAnotherOwnerLoadsTheBackend, TestRefusedRetryOfAnUnconfirmedNarrowingRegistersTheWideDrop -->
+
+The local responder changes its rule with one `firewall.ApplyTables` call. `active`
+and `target` describe the drop the kernel confirmed last, and a change it did not
+confirm is kept beside them. `fallback` says whether a refused change goes back to
+`target`: not once its removal was asked for, and still after the kernel lost it. A drop
+for another victim or on another hook has no fallback, because the one before it belongs
+to an earlier attack.
+
+| The firewall answers | What the responder does |
+|----------------------|-------------------------|
+| It refuses a new rule for the victim and the hook of the active drop | The previous drop stays, in the kernel and in the registry |
+| It refuses a new rule for another victim or another hook | The previous drop is withdrawn, and the worker tries the new rule again |
+| It refuses the first rule | Nothing stays registered, and the worker tries the rule again. The detector reports an attack once, so no later event would |
+| It refuses a new rule while the removal of an old one waits | Nothing stays registered, and the worker tries the new rule again. The old one is never registered again |
+| The kernel does not confirm a new rule, or no backend is loaded | The rule stays registered and the responder owns it, so a clear withdraws it. The worker tries again |
+| It refuses the retry of a rule that replaces a drop which is still wanted | The previous drop is registered again, and the worker applies it |
+| The kernel does not confirm a removal, or refuses it | Nothing stays registered, `active` stays true, and the worker tries again |
+| The kernel lost its rules (`sdk.ErrRunningConfigLost`) | One `firewall.Reconcile` follows. When the kernel takes it, a new rule counts as refused and a removal as done. When it fails or is queued behind a filter restore, nothing is confirmed: `active` is false after a new rule, and the worker tries the change again |
+
+After a timeout the event handler does not apply again, because a second apply waits out
+one more deadline. It applies again after a loss, and to withdraw the previous drop after
+a refusal. The worker that checks the cap makes the retries, 10 seconds apart. A config
+apply hands a waiting change to the new responder. `show ddos local` answers it under
+`waiting` and `waiting-target`, with the reason under `error`, and the doctor reports
+`doctor-ddos-local-drop-not-applied`.
+
+The `max-mitigation-duration` of a drop counts from the moment the kernel confirms the
+rule. If the answer is unclear, it counts from the attempt, because the kernel can hold
+the rule already. A refused rule has no age, so the cap does not end its retries. A
+narrower rule for the same victim and hook keeps the clock of the first one.
+
+A backend deletes a `ze_` table only when it applied that table itself. The responder
+therefore remembers which backend took its drop (`heldBy`). When none is loaded at a
+withdrawal, or another one is, the responder first claims the table name and then
+withdraws it, as the sweep at start does.
+
+`forward-mitigation false` removes a drop on the FORWARD hook. When an INPUT drop waits
+to replace that one, the responder tries the INPUT drop at once. It takes the place of
+the FORWARD drop, and if the firewall refuses it, the FORWARD drop is withdrawn.
+
+When the plugin stops, its worker is gone. A removal that fails then is completed by
+the next successful reconcile of any firewall owner, if the backend that took the drop
+is still loaded. Otherwise the drop stays until ddos-local starts again.
 
 ### A blind detector is a runtime doctor check over the rate feed
 

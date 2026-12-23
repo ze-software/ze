@@ -2,7 +2,8 @@
 
 // Design: docs/architecture/anomaly/anomaly-2-shape.md -- armed limit action drops excess packets and counts drops
 // Related: match.go -- buildActions, buildSourceTerm, buildTables
-// Related: responder.go -- responder.onDetected, responder.onCleared, responder.reinstall
+// Related: responder.go -- responder.onDetected, responder.onCleared
+// Related: rules.go -- responder.settle
 
 package shape
 
@@ -44,7 +45,7 @@ type udpBurstResult struct {
 // after onCleared withdraws the rule.
 //
 // VALIDATES: AC-1 and the Wiring Test from responder.onDetected through
-// buildActions, firewall.RegisterTables, firewall.ApplyAll, and firewallnft
+// buildActions, firewall.ApplyTables, and firewallnft
 // against a real Linux kernel in an isolated user and network namespace.
 // PREVENTS: an action limit rule with no drop verdict or inverted Over polarity
 // reporting a source as armed while dropping nothing.
@@ -53,22 +54,15 @@ func TestAnomalyShapeLimitDropsTheExcess(t *testing.T) {
 		return
 	}
 
-	var registerErr error
+	// seam_test.go replaces the firewall call. This test needs the production one.
 	var applyErr error
-	origRegisterTables := registerTables
-	origApplyAll := applyAll
-	registerTables = func(own string, tables []firewall.Table) error {
-		registerErr = origRegisterTables(own, tables)
-		return registerErr
+	origApplyTables := applyTables
+	applyTables = func(own string, tables []firewall.Table) (firewall.ReconcileResult, error) {
+		result, err := productionApplyTables(own, tables)
+		applyErr = err
+		return result, err
 	}
-	applyAll = func() error {
-		applyErr = origApplyAll()
-		return applyErr
-	}
-	t.Cleanup(func() {
-		registerTables = origRegisterTables
-		applyAll = origApplyAll
-	})
+	t.Cleanup(func() { applyTables = origApplyTables })
 
 	cfg := DefaultConfig()
 	cfg.Mode = ModeArmed
@@ -104,9 +98,6 @@ func TestAnomalyShapeLimitDropsTheExcess(t *testing.T) {
 		EntityKind: anomalyevent.EntityKindSource,
 		Entity:     armedPrefix,
 	})
-	if registerErr != nil {
-		t.Fatalf("register anomaly-shape tables onDetected: %v", registerErr)
-	}
 	if applyErr != nil {
 		t.Fatalf("apply anomaly-shape tables onDetected in test namespace: %v", applyErr)
 	}
@@ -153,9 +144,6 @@ func TestAnomalyShapeLimitDropsTheExcess(t *testing.T) {
 		EntityKind: anomalyevent.EntityKindSource,
 		Entity:     armedPrefix,
 	})
-	if registerErr != nil {
-		t.Fatalf("register anomaly-shape withdrawal onCleared: %v", registerErr)
-	}
 	if applyErr != nil {
 		t.Fatalf("apply anomaly-shape withdrawal onCleared in test namespace: %v", applyErr)
 	}

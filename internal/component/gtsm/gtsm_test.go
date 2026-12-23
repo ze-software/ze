@@ -31,7 +31,11 @@ func captureSeams(t *testing.T) *capture {
 	t.Helper()
 
 	c := &capture{}
-	routes, publish, previous, wasPublished, wasMissing := applyRoutes, publishFilter, current, published, routeMissing
+	routes, publish, previous, wasPublished, wasMissing := applyRoutes, publishFilter, current, published, routesMissing
+	wasQueued, whyMissing := earlierClaimQueued, routeErrors
+	earlierClaimQueued = false
+	routesMissing, routeErrors = nil, nil
+	t.Cleanup(func() { routesMissing, earlierClaimQueued, routeErrors = wasMissing, wasQueued, whyMissing })
 
 	applyRoutes = func(wanted, gone []Peer) error {
 		c.routesWanted = append(c.routesWanted, wanted)
@@ -43,14 +47,23 @@ func captureSeams(t *testing.T) *capture {
 		return nil
 	}
 	previousRanges := currentRanges
+	list, failure, left, wereRead := listRoutes, filterFailure, routesLeft, earlierRoutesRead
+	held, gone, goneErr, readErr := filterHeld, earlierFilterGone, earlierFilterFailure, earlierRoutesFailure
+	listRoutes = func() ([]Peer, error) { return nil, nil }
+	filterHeld = func() (bool, error) { return false, nil }
+	earlierFilterGone, earlierFilterFailure, earlierRoutesFailure = false, nil, nil
 	current = nil
 	currentRanges = nil
 	published = false
-	routeMissing = false
+	filterFailure = nil
+	routesLeft = nil
+	earlierRoutesRead = false
 
 	t.Cleanup(func() {
-		applyRoutes, publishFilter, current, published, routeMissing = routes, publish, previous, wasPublished, wasMissing
+		applyRoutes, publishFilter, current, published = routes, publish, previous, wasPublished
 		currentRanges = previousRanges
+		listRoutes, filterFailure, routesLeft, earlierRoutesRead = list, failure, left, wereRead
+		filterHeld, earlierFilterGone, earlierFilterFailure, earlierRoutesFailure = held, gone, goneErr, readErr
 	})
 	return c
 }

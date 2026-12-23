@@ -19,14 +19,15 @@ const (
 	refusedReasonUnsupportedAct  = "unsupported-action"
 	refusedReasonParse           = "parse"
 	refusedReasonMaxRules        = "max-rules"
+	refusedReasonFirewall        = "firewall-refused"
 )
 
 // bridgeMetrics counts the FlowSpec routes this bridge accepted from a peer and
 // then did not turn into a firewall rule.
 //
-// A refusal is otherwise invisible. The rule is never registered, so no
-// firewall counter moves, no reconcile fails, and `show firewall` has nothing
-// to render: the peer believes ze filters the traffic and ze does not.
+// The firewall keeps no trace of a refused rule. No firewall counter moves and
+// `show firewall` has nothing to render: the peer believes ze filters the
+// traffic and ze does not.
 type bridgeMetrics struct {
 	rulesRefused metrics.CounterVec
 }

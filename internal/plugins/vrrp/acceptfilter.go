@@ -1,6 +1,7 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- Accept_Mode dataplane enforcement
 // RFC: standards/rfc/short/rfc9568.md (VRRPv3) -- Section 6.1 Accept_Mode, Section 6.4.3 Active
 // Related: instance.go -- doInstallVIPs and doRemoveVIPs own this filter's lifetime
+// Related: filterledger.go -- what the firewall holds, and the changes that wait
 //
 // RFC 9568 Section 6.4.3 states what an Active router does with a packet sent to
 // a virtual address: "It MUST accept packets addressed to the IPvX address(es)
@@ -41,7 +42,7 @@ import (
 
 const (
 	// acceptFilterTableName carries the "ze_" ownership prefix the firewall
-	// backend uses to recognize a ze-managed kernel table. RegisterTables
+	// backend uses to recognize a ze-managed kernel table. ApplyTables
 	// refuses a name without it.
 	acceptFilterTableName = "ze_vrrp"
 	// acceptFilterChainName is the base chain at the input hook. Local delivery
@@ -74,10 +75,25 @@ var (
 	acceptFilterState = map[string][]netip.Addr{}
 )
 
+// acceptFilterLedger holds the changes that wait because the firewall did not take
+// them. acceptFilterState never holds a refused entry.
+var acceptFilterLedger = &filterLedger[[]netip.Addr]{
+	filter:  "accept-mode",
+	missing: "it accepts packets sent to its virtual addresses, which it must not accept",
+	stays:   "it drops the packets sent to its virtual addresses",
+	same:    slices.Equal[[]netip.Addr],
+	waiting: map[string]filterWaiting[[]netip.Addr]{},
+}
+
 // setAcceptFilter records one instance's RFC 9568 Section 6.4.3 acceptance
 // decision and reconciles the kernel. accept true withdraws the instance's
 // suppression, which covers both of the section's accepting cases: the address
-// owner, and Accept_Mode True.
+// owner, and Accept_Mode True. After an error the retry worker publishes the
+// decision again.
+//
+// Every promotion calls it, and an accept-mode-true group publishes nothing,
+// because the ledger finds no entry to remove. Without that, a box that configured
+// no firewall would load the nftables backend on its first transition.
 //
 // instanceOwner is the caller's address-owner identity (ownerString), so the
 // entry is keyed the same way the addresses themselves are.
@@ -85,14 +101,12 @@ func setAcceptFilter(instanceOwner string, vips []netip.Addr, accept bool) error
 	acceptFilterMu.Lock()
 	defer acceptFilterMu.Unlock()
 
-	if accept {
-		return dropAcceptFilterEntryLocked(instanceOwner)
+	var want filterWant[[]netip.Addr]
+	if !accept {
+		want.set = true
+		want.entry = slices.Clone(vips)
 	}
-	if current, ok := acceptFilterState[instanceOwner]; ok && slices.Equal(current, vips) {
-		return nil
-	}
-	acceptFilterState[instanceOwner] = slices.Clone(vips)
-	return reconcileAcceptFilterLocked()
+	return acceptFilterLedger.change(acceptFilterState, instanceOwner, want, reconcileAcceptFilterLocked)
 }
 
 // clearAcceptFilter withdraws one instance's suppression entry. The caller MUST
@@ -102,32 +116,24 @@ func clearAcceptFilter(instanceOwner string) error {
 	acceptFilterMu.Lock()
 	defer acceptFilterMu.Unlock()
 
-	return dropAcceptFilterEntryLocked(instanceOwner)
+	return acceptFilterLedger.change(acceptFilterState, instanceOwner, filterWant[[]netip.Addr]{}, reconcileAcceptFilterLocked)
 }
 
-// dropAcceptFilterEntryLocked removes one instance's entry, and reconciles only
-// if the entry was there to remove.
-//
-// The early return is what keeps this feature off a deployment that does not use
-// it. Every promotion calls setAcceptFilter, so without it an accept-mode-true
-// group would reach firewall.ApplyAll on every transition, load the nftables
-// backend on a box that configured no firewall at all, and pay a kernel round
-// trip to publish a set that has not changed.
-func dropAcceptFilterEntryLocked(instanceOwner string) error {
-	if _, ok := acceptFilterState[instanceOwner]; !ok {
-		return nil
-	}
-	delete(acceptFilterState, instanceOwner)
-	return reconcileAcceptFilterLocked()
+// retryAcceptFilter publishes one instance's waiting change again.
+func retryAcceptFilter(instanceOwner string) error {
+	acceptFilterMu.Lock()
+	defer acceptFilterMu.Unlock()
+
+	return acceptFilterLedger.retry(acceptFilterState, instanceOwner, reconcileAcceptFilterLocked)
 }
 
 // reconcileAcceptFilterLocked publishes the current suppression set to the
 // firewall table registry and reconciles the kernel.
 //
-// The registration and the apply both run under acceptFilterMu so that two
+// The publish runs under acceptFilterMu so that two
 // instances changing state at the same moment cannot apply their snapshots out
 // of order and leave the kernel holding the older one. The firewall registry
-// takes its own process-wide reconcile lock inside ApplyAll, so this adds no
+// takes its own process-wide reconcile lock inside ApplyTables, so this adds no
 // new lock ordering: nothing under internal/component/firewall calls back here.
 //
 // The apply is SYNCHRONOUS, and the caller holds its instance lock across it, so
@@ -138,7 +144,8 @@ func dropAcceptFilterEntryLocked(instanceOwner string) error {
 // is the window the rule exists to close. The cost is bounded by how often it is
 // paid -- once per promotion, per demotion and per accept-mode change, never per
 // advertisement -- and internal/component/firewall times every apply and reports
-// a slow one (metrics.go, observeApply).
+// a slow one (metrics.go, observeApply). A retry after a failure runs on the retry
+// worker, which holds no instance lock (filterretry.go).
 func reconcileAcceptFilterLocked() error {
 	return acceptFilterPublish(acceptFilterTables(suppressedAddressesLocked()))
 }
@@ -148,10 +155,7 @@ func reconcileAcceptFilterLocked() error {
 // without a kernel to publish it to, which is the seam dataplane_linux.go
 // already uses for its sysctl reads and writes.
 var acceptFilterPublish = func(tables []firewall.Table) error {
-	if err := firewall.RegisterTables(acceptFilterOwner, tables); err != nil {
-		return err
-	}
-	return firewall.ApplyAll()
+	return applyFilterTables(acceptFilterOwner, tables)
 }
 
 // suppressedAddressesLocked flattens the per-instance entries into one sorted,

@@ -28,7 +28,7 @@ Owns the VRRP system plugin implementing VRRPv3 (RFC 9568, default for IPv4 and 
 
 ## Packages here
 
-- `.` -- VRRP plugin registration, instance lifecycle engine, macvlan dataplane wiring, nftables accept/backup/owner filters, proxy ARP, solicited-node multicast, `show vrrp` handlers, telemetry, and doctor checks.
+- `.` -- VRRP plugin registration, instance lifecycle engine, macvlan dataplane wiring, nftables accept/backup/owner filters and the worker that publishes a refused one again, proxy ARP, solicited-node multicast, `show vrrp` handlers, telemetry, and doctor checks.
 - `fsm` -- Pure, deterministic, single-threaded per-group VRRP state machine (events in, ordered actions out) and timer arithmetic.
 - `packet` -- Zero-allocation VRRPv3/VRRPv2 Advertisement wire codec, checksum calculation, and ordered receive-validation ladder.
 - `transport` -- Raw IP protocol 112 socket backend, gratuitous ARP, unsolicited Neighbor Advertisement, counters, metrics, panic guard, and raw-socket doctor check.

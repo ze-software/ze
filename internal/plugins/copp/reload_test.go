@@ -13,7 +13,7 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// recordingInstaller stands in for applyCoppPolicy: it records what the apply
+// recordingInstaller stands in for replacePolicy: it records what the apply
 // asked for, so the decision can be proven without a firewall backend.
 type recordingInstaller struct {
 	calls []*coppPolicy

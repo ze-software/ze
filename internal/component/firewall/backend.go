@@ -41,10 +41,28 @@ const MaxBackendDeadline = 60 * time.Second
 //
 // It exists because the caller's correct response differs from an ordinary
 // apply failure: on a timeout the registry's desired state is already correct
-// and only the kernel is behind, so re-applying cannot help and merely burns
-// another full deadline. An owner that rolls back MUST NOT reconcile again
-// after seeing this.
+// (ApplyTables keeps the owner's new tables) and only the kernel is behind, so
+// re-applying cannot help and merely burns another full deadline. An owner that
+// rolls back MUST NOT reconcile again after seeing this alone. Every owner that
+// answers a change as refused (the firewall engine, a contributing plugin, copp,
+// firewall-wireguard, firewall-irr) does it once when the kernel can have taken the
+// change (ErrApplyUnconfirmed): rules that the operator was told are refused MUST
+// NOT stay in force to save a second wait.
+//
+// It does not say whether the change was sent. ErrApplyUnconfirmed says that.
 var ErrKernelTimeout = errors.New("firewall: kernel did not answer within the backend deadline")
+
+// ErrApplyUnconfirmed reports that a Backend.Apply sent its change and lost the
+// answer, or could not read it, so the dataplane holds either the tables from
+// before or the desired ones. A backend that sent nothing, that got a refusal, or
+// that confirmed its own undo MUST NOT report it: an owner that refuses the change
+// (ReplaceTables) applies the previous tables again after it, which resets the
+// counters of the rules. The new tables of any other owner stay registered after it
+// (ApplyTables).
+//
+// The text does not say what the dataplane can hold, because it stays in the error
+// after the previous tables were applied again (CauseOf).
+var ErrApplyUnconfirmed = errors.New("firewall: the dataplane did not confirm the change")
 
 // loggerPtr is the package-level logger, disabled by default.
 // Updated by the component's register.go when the plugin starts.
@@ -87,6 +105,15 @@ type Backend interface {
 	// every firewall owner -- and any command handler that also needs a lock
 	// the calling plugin holds across ApplyAll. Bound every kernel call with a
 	// deadline and surface a timeout as an error rather than blocking.
+	//
+	// The error says what the dataplane holds, and a refused commit relies on it:
+	//
+	//   - An error that wraps neither of the two below: the tables from before the
+	//     call. An implementation that cannot apply in one step MUST undo its own
+	//     partial work before it returns such an error.
+	//   - ErrApplyUnconfirmed: the tables from before the call, or the desired ones.
+	//   - sdk.ErrRunningConfigLost: neither for certain. The caller MUST apply the
+	//     previous tables again.
 	Apply(desired []Table) error
 
 	// ListTables returns current ze_* tables from the kernel. For CLI show.
@@ -113,10 +140,10 @@ type Backend interface {
 type Verifier func(desired []Table) error
 
 // backendsMu protects the backends map, activeBackend, and verifiers.
-// Lock order: backendsMu sits UNDER reconcileMu (registry.go) -- ApplyAll holds
-// reconcileMu across its backendsMu section -- and is never held across a
-// backend kernel call (ApplyAll releases it before b.Apply). It nests below no
-// other firewall lock.
+// Lock order: backendsMu sits UNDER reconcileMu (registry.go) and is never held
+// across a backend kernel call (applyMerged releases it before b.Apply). Only a
+// holder of reconcileMu replaces activeBackend: an apply, LoadBackend, CloseBackend
+// and the settlement of a restore.
 var backendsMu sync.Mutex
 
 // backends maps backend names to factory functions. Populated by
@@ -211,23 +238,38 @@ func UnregisterBackendForTest(name string) error {
 // `ActiveBackendName() != ""`. Every failure path (factory lookup miss,
 // factory error) preserves the previous backend and name so CLI handlers
 // can trust that GetBackend() and ActiveBackendName() stay consistent.
+//
+// It waits for an apply in progress, so it never closes the backend that another
+// owner applies through. A backend factory, a Backend method and a CommitObserver
+// MUST NOT call it.
 func LoadBackend(name string) error {
+	if !lockOrdinaryTableWriter() {
+		return loadDuringRestore(name)
+	}
+	defer unlockTableWriter()
 	restoreWriters.Lock()
 	defer restoreWriters.Unlock()
+	// A restore can have reserved the active backend since the writer was taken.
 	if restoreWriters.restore != nil {
-		if name == ActiveBackendName() {
-			return nil
-		}
-		return errTableRestoreOwnsBackend
+		return loadDuringRestore(name)
 	}
 	backendsMu.Lock()
 	defer backendsMu.Unlock()
 	return loadBackendLocked(name)
 }
 
+// loadDuringRestore is LoadBackend while a filter restore owns the backend, which
+// must stay the active one.
+func loadDuringRestore(name string) error {
+	if name == ActiveBackendName() {
+		return nil
+	}
+	return errTableRestoreOwnsBackend
+}
+
 // loadBackendLocked creates and activates the named backend. Callers MUST
-// hold backendsMu. LoadBackend is the exported, self-locking entry point;
-// ApplyAll calls this directly because it already holds backendsMu when it
+// hold reconcileMu and backendsMu. LoadBackend is the exported, self-locking entry
+// point; applyMerged calls this directly because it already holds both when it
 // loads the OS-default backend on demand for plugin-owned tables.
 func loadBackendLocked(name string) error {
 	factory, ok := backends[name]
@@ -268,8 +310,19 @@ func GetBackend() Backend {
 	return activeBackend
 }
 
-// CloseBackend shuts down the active backend and clears it.
+// CloseBackend shuts down the active backend and clears it. It waits for an apply
+// in progress, and the callers that LoadBackend excludes MUST NOT call it either.
 func CloseBackend() error {
+	if !lockOrdinaryTableWriter() {
+		return errTableRestoreOwnsBackend
+	}
+	defer unlockTableWriter()
+	return closeBackendWithWriter()
+}
+
+// closeBackendWithWriter is CloseBackend for a caller that holds the writer
+// (lockOrdinaryTableWriter), which it MUST.
+func closeBackendWithWriter() error {
 	restoreWriters.Lock()
 	defer restoreWriters.Unlock()
 	if restoreWriters.restore != nil {

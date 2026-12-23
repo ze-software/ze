@@ -125,11 +125,7 @@ func (b *backend) PrepareTableRestore(ctx context.Context, previous, candidate [
 		}
 		key := tableKey{name: table.Name, family: table.Family}
 		if candTbl, ok := candidateByKey[key]; ok && hasDesiredStatefulSet(candTbl) {
-			var prevSets []firewall.Set
-			if prevTbl, hasPrev := previousByKey[key]; hasPrev {
-				prevSets = prevTbl.Sets
-			}
-			snap, hasSurviving, snapErr := snapshotInPlaceTable(conn, table, candTbl, prevSets)
+			snap, hasSurviving, snapErr := snapshotInPlaceTable(conn, table, candTbl, b.setsKnownBeforeRestore(key, previousByKey[key]))
 			if snapErr != nil {
 				if _, isOp := errors.AsType[*opererr.Error](snapErr); isOp {
 					return nil, snapErr

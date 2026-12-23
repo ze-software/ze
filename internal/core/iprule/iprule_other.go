@@ -28,3 +28,15 @@ func (r Route) Replace() error { return errNoFibRules }
 
 // Delete refuses: see errNoFibRules.
 func (r Route) Delete() error { return errNoFibRules }
+
+// Add refuses: see errNoFibRules.
+func (r L3mdev) Add() error { return errNoFibRules }
+
+// Delete refuses: see errNoFibRules.
+func (r L3mdev) Delete() error { return errNoFibRules }
+
+// Add refuses: see errNoFibRules.
+func (r Local) Add() error { return errNoFibRules }
+
+// Delete refuses: see errNoFibRules.
+func (r Local) Delete() error { return errNoFibRules }

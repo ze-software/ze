@@ -2,6 +2,7 @@
 // RFC: standards/rfc/short/rfc9568.md (VRRPv3) -- Sections 8.1.2 and 8.2.2
 // Related: acceptfilter.go -- the same firewall-registry route for the Accept_Mode filter
 // Related: instance.go -- doInstallVIPs and doRemoveVIPs own this filter's lifetime
+// Related: filterledger.go -- what the firewall holds, and the changes that wait
 //
 // The address owner's virtual address is also a real address of the parent
 // interface, so the kernel answers ARP and Neighbor Solicitations for it on the
@@ -37,7 +38,7 @@ import (
 
 const (
 	// ownerFilterARPTableName and ownerFilterNDTableName carry the "ze_"
-	// ownership prefix RegisterTables requires.
+	// ownership prefix ApplyTables requires.
 	ownerFilterARPTableName = "ze_vrrp_owner_arp"
 	ownerFilterNDTableName  = "ze_vrrp_owner_nd"
 	// ownerFilterChainName is the base chain at the output hook, where a reply
@@ -66,6 +67,18 @@ var (
 	ownerFilterState = map[string]ownerFilterEntry{}
 )
 
+// ownerFilterLedger holds the changes that wait because the firewall did not take
+// them. ownerFilterState never holds a refused entry.
+var ownerFilterLedger = &filterLedger[ownerFilterEntry]{
+	filter:  "address-owner",
+	missing: "its parent interface answers ARP and Neighbor Solicitations for the virtual address with the physical MAC",
+	stays:   "its parent interface does not answer ARP and Neighbor Solicitations for its own address",
+	same: func(a, b ownerFilterEntry) bool {
+		return a.parent == b.parent && slices.Equal(a.vips, b.vips)
+	},
+	waiting: map[string]filterWaiting[ownerFilterEntry]{},
+}
+
 // ownedVIPs returns the virtual addresses among vips that the parent also holds
 // as real addresses. Those are the addresses the parent answers for with its
 // physical MAC, and the only ones the owner filter names.
@@ -81,21 +94,20 @@ func (s GroupSpec) ownedVIPs(vips []netip.Addr) []netip.Addr {
 
 // setOwnerFilter records that parent MUST NOT answer for vips, and reconciles
 // the kernel. An empty vips withdraws the instance's entry, which is the case
-// of every group that is not the address owner. The caller MUST call
+// of every group that is not the address owner. After an error the retry worker
+// publishes the change again. The caller MUST call
 // clearOwnerFilter when the instance gives its addresses up, or the parent
 // stays silent for an address it is again the only holder of.
 func setOwnerFilter(instanceOwner, parent string, vips []netip.Addr) error {
 	ownerFilterMu.Lock()
 	defer ownerFilterMu.Unlock()
 
-	if len(vips) == 0 {
-		return dropOwnerFilterEntryLocked(instanceOwner)
+	var want filterWant[ownerFilterEntry]
+	if len(vips) > 0 {
+		want.set = true
+		want.entry = ownerFilterEntry{parent: parent, vips: slices.Clone(vips)}
 	}
-	if current, ok := ownerFilterState[instanceOwner]; ok && current.parent == parent && slices.Equal(current.vips, vips) {
-		return nil
-	}
-	ownerFilterState[instanceOwner] = ownerFilterEntry{parent: parent, vips: slices.Clone(vips)}
-	return reconcileOwnerFilterLocked()
+	return ownerFilterLedger.change(ownerFilterState, instanceOwner, want, reconcileOwnerFilterLocked)
 }
 
 // clearOwnerFilter withdraws one instance's entry. It MUST be called after
@@ -104,18 +116,15 @@ func clearOwnerFilter(instanceOwner string) error {
 	ownerFilterMu.Lock()
 	defer ownerFilterMu.Unlock()
 
-	return dropOwnerFilterEntryLocked(instanceOwner)
+	return ownerFilterLedger.change(ownerFilterState, instanceOwner, filterWant[ownerFilterEntry]{}, reconcileOwnerFilterLocked)
 }
 
-// dropOwnerFilterEntryLocked removes one instance's entry, and reconciles only
-// if the entry was there to remove, so a group that owns nothing never loads
-// the firewall backend.
-func dropOwnerFilterEntryLocked(instanceOwner string) error {
-	if _, ok := ownerFilterState[instanceOwner]; !ok {
-		return nil
-	}
-	delete(ownerFilterState, instanceOwner)
-	return reconcileOwnerFilterLocked()
+// retryOwnerFilter publishes one instance's waiting change again.
+func retryOwnerFilter(instanceOwner string) error {
+	ownerFilterMu.Lock()
+	defer ownerFilterMu.Unlock()
+
+	return ownerFilterLedger.retry(ownerFilterState, instanceOwner, reconcileOwnerFilterLocked)
 }
 
 // reconcileOwnerFilterLocked publishes the current entries and reconciles the
@@ -133,10 +142,7 @@ func reconcileOwnerFilterLocked() error {
 // ownerFilterPublish hands the desired tables to the firewall component. It is
 // a var so a test can watch what this package publishes without a kernel.
 var ownerFilterPublish = func(tables []firewall.Table) error {
-	if err := firewall.RegisterTables(ownerFilterOwner, tables); err != nil {
-		return err
-	}
-	return firewall.ApplyAll()
+	return applyFilterTables(ownerFilterOwner, tables)
 }
 
 // ownerFilterRule is one (parent, address) pair the filter drops answers for.

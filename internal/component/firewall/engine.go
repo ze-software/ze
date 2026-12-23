@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
@@ -187,23 +188,39 @@ func (c *firewallConfig) desiredTables() []Table {
 	return append(slices.Clone(c.Tables), c.HelperTables...)
 }
 
-// registerConfigTables registers both of the engine's table owners for cfg
-// and reconciles. A possible helper refusal names the helper fixes.
+// registerConfigTables is applyEngineTables for the tables of cfg, which are the
+// running config only once they are accepted.
 func registerConfigTables(cfg *firewallConfig) error {
-	return registerFirewallAndHelperTables(cfg.Tables, cfg.HelperTables, cfg.Helpers)
+	return applyEngineTables(cfg.Tables, cfg.HelperTables, cfg.Helpers, keepAccepted)
 }
 
-func registerFirewallAndHelperTables(fwTables, helperTables []Table, helperNames []string) error {
-	if err := RegisterTables("firewall", fwTables); err != nil {
+// applyEngineTables applies the tables of both of the engine's table owners in
+// one pass, as ApplyTables does for one owner. After an error the registry holds
+// the previous tables of both, unless keep is keepAlways. The error says what the
+// dataplane holds (Backend.Apply), and names the helper fixes when the kernel can
+// have refused a helper.
+//
+// It answers errTableRestoreOwnsBackend, and changes nothing, while a filter
+// restore replaces the engine's tables. The caller MUST NOT record the tables as
+// applied then: the restore can still go back to the ones before it.
+func applyEngineTables(fwTables, helperTables []Table, helperNames []string, keep candidateRule) error {
+	if err := verifyTableOwner(ConfigRoot, fwTables); err != nil {
 		return err
 	}
-	if err := RegisterTables(conntrackHelperOwner, helperTables); err != nil {
+	if err := verifyTableOwner(conntrackHelperOwner, helperTables); err != nil {
 		return err
 	}
-	if err := ApplyAll(); err != nil {
-		return conntrackHelperApplyError(helperNames, err)
+	_, err := applyPass(reconcilePass{
+		candidate: map[string][]Table{ConfigRoot: fwTables, conntrackHelperOwner: helperTables},
+		keep:      keep,
+	})
+	if err == nil {
+		return nil
 	}
-	return nil
+	if errors.Is(err, errTableRestoreOwnsBackend) {
+		return err
+	}
+	return conntrackHelperApplyError(helperNames, err)
 }
 
 // policySectionFromSections extracts the delivered policy section map from one
@@ -453,8 +470,14 @@ func validateConfiguredFirewallTables(cfg *firewallConfig) error {
 	if err := refuseReservedTableNames(cfg.Tables); err != nil {
 		return err
 	}
-	if err := validateTables(cfg.Tables, cfg.Backend == "kernel"); err != nil {
+	kernel := cfg.Backend == "kernel"
+	if err := validateTables(cfg.Tables, kernel); err != nil {
 		return err
+	}
+	if kernel {
+		if err := refuseZeMarkSets(cfg.Tables); err != nil {
+			return err
+		}
 	}
 	if err := ValidateTables(cfg.HelperTables); err != nil {
 		return fmt.Errorf("system conntrack module: %w", err)
@@ -475,20 +498,28 @@ const globalOptionsSource = "firewall:global-options"
 // section and emits each as a sysctl default via EventBus. The sysctl
 // plugin receives these at the default layer, so explicit sysctl config
 // settings always win. On reload, clears previous defaults first so
-// removed global-options revert to the original OS value.
+// removed global-options revert to the original OS value. The clear event names
+// the keys that come next, so the kernel keeps their value in between.
 func emitGlobalOptionsSysctlDefaults(eb ze.EventBus, data string, reload bool, log *slog.Logger) {
 	if eb == nil {
 		return
+	}
+	// A config with no `firewall {}` block has no data. It sets no option, and a
+	// reload to it still clears the options of the config before it.
+	if data == "" {
+		data = "{}"
 	}
 	opts, err := ExtractGlobalOptions(data)
 	if err != nil {
 		log.Warn("firewall: global-options extraction failed", "err", err)
 		return
 	}
+	next := slices.Sorted(maps.Keys(opts))
 	if reload {
 		clearPayload, _ := json.Marshal(struct {
-			Source string `json:"source"`
-		}{Source: globalOptionsSource})
+			Source string   `json:"source"`
+			Next   []string `json:"next,omitempty"`
+		}{Source: globalOptionsSource, Next: next})
 		if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventClearSourceDefaults, string(clearPayload)); emitErr != nil {
 			log.Warn("firewall: clear global-options defaults failed", "err", emitErr)
 		}
@@ -498,8 +529,8 @@ func emitGlobalOptionsSysctlDefaults(eb ze.EventBus, data string, reload bool, l
 		Value  string `json:"value"`
 		Source string `json:"source"`
 	}
-	for key, value := range opts {
-		payload, _ := json.Marshal(sysctlDefault{Key: key, Value: value, Source: globalOptionsSource})
+	for _, key := range next {
+		payload, _ := json.Marshal(sysctlDefault{Key: key, Value: opts[key], Source: globalOptionsSource})
 		if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventDefault, string(payload)); emitErr != nil {
 			log.Warn("firewall: emit sysctl default failed", "key", key, "err", emitErr)
 		}
@@ -507,6 +538,83 @@ func emitGlobalOptionsSysctlDefaults(eb ze.EventBus, data string, reload bool, l
 	if len(opts) > 0 {
 		log.Info("firewall: emitted global-options sysctl defaults", "keys", len(opts))
 	}
+}
+
+// keptTablesAfterRefusal reports whether the dataplane still holds the previous
+// tables after a commit that Backend.Apply refused with err. switched says that
+// the commit loaded another backend first, which holds none of them.
+func keptTablesAfterRefusal(err error, switched bool) bool {
+	if switched {
+		return false
+	}
+	if errors.Is(err, sdk.ErrRunningConfigLost) {
+		return false
+	}
+	return !errors.Is(err, ErrApplyUnconfirmed)
+}
+
+// answerRefusedApply is the answer to a commit whose apply failed with err. The
+// registry still holds the previous tables.
+//
+// It calls putBack, which applies them, only when the dataplane may not hold
+// them. After a plain refusal a second apply could only do harm: it resets the
+// counters of the rules, and a table of another owner that the backend refuses
+// makes it fail too, which would report a firewall that still filters as lost.
+//
+// An answer that wraps sdk.ErrRunningConfigLost makes the transaction call the
+// rollback handler, which MUST call putBack.
+func answerRefusedApply(err error, switched bool, putBack func() (ReconcileResult, error)) error {
+	if keptTablesAfterRefusal(err, switched) {
+		return err
+	}
+	if errors.Is(err, sdk.ErrRunningConfigLost) {
+		return err
+	}
+	result, putBackErr := putBack()
+	if putBackErr != nil {
+		return sdk.RunningConfigLost(JoinPutBackFailure(err, putBackErr),
+			"the firewall could not apply the new config, and could not put the running one back",
+			"correct what the error above names")
+	}
+	if errors.Is(err, ErrApplyUnconfirmed) {
+		return AnswerPutBack("firewall rules", err, result)
+	}
+	// The new backend refused. The text is in front of err, because an operator error
+	// ends with its fix line.
+	if result == ReconcileQueued {
+		return fmt.Errorf("firewall: Ze applies the previous firewall rules when the filter restore in progress ends, because the new ones failed: %w", err)
+	}
+	return fmt.Errorf("firewall: Ze applied the previous firewall rules again and they are active, because the new ones failed: %w", err)
+}
+
+// closeUnusedBackend closes the backend when it holds no table, logs what it did, and
+// reports whether the backend closed. It takes the writer, so an owner that applies its
+// first table at this moment does not lose the backend that must later remove it.
+func closeUnusedBackend(log *slog.Logger) bool {
+	if !lockOrdinaryTableWriter() {
+		log.Info("firewall backend stays loaded for the filter restore in progress")
+		return false
+	}
+	defer unlockTableWriter()
+	if len(LastApplied()) != 0 {
+		log.Info("firewall backend stays loaded for the tables it holds")
+		return false
+	}
+	return reportClose(log, closeBackendWithWriter())
+}
+
+// reportClose says how the close of the backend ended, and answers whether it closed.
+func reportClose(log *slog.Logger, err error) bool {
+	// refuse-by-default: guards closeUnusedBackend -- false is its answer for a backend that did not close
+	if err != nil {
+		log.Warn("firewall backend close failed",
+			"error", err, "code", codeDoctorFirewallClose, "fix", closeFix)
+		report.RaiseErrorFix(reportSourceFirewall, codeDoctorFirewallClose, closeSubject,
+			report.FitMessage("the firewall engine stopped, and its connection to the firewall did not close: "+err.Error()), closeFix)
+		return false
+	}
+	log.Info("firewall backend closed")
+	return true
 }
 
 // configureAfterFlush is configureAtStart for an engine that may follow another
@@ -574,7 +682,7 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 	// Step A (OnConfigure): apply static tables and conntrack helpers now with
 	// zero StateGet calls; tables referencing sourced policy address-groups stay
 	// pending until Step B (OnStarted) binds the state reader.
-	if err := registerFirewallAndHelperTables(cfg.StaticTables, cfg.HelperTables, cfg.Helpers); err != nil {
+	if err := applyEngineTables(cfg.StaticTables, cfg.HelperTables, cfg.Helpers, keepAccepted); err != nil {
 		return fmt.Errorf("firewall config apply: %w", err)
 	}
 	activeCfg.Store(cfg)
@@ -609,7 +717,9 @@ func runEngine(conn net.Conn) int {
 	// activeCfg holds the last successfully applied config so
 	// OnConfigApply can diff and OnConfigRollback can restore it.
 	var activeCfg atomic.Pointer[firewallConfig]
-	var activeJournal *sdk.Journal
+	// activeUndo undoes the apply of the transaction in progress. Nil means that it
+	// changed nothing here.
+	var activeUndo func() error
 	stageConfig := func(cfg *firewallConfig) bool {
 		return deferRestoredFirewallConfig(func() {
 			activeCfg.Store(cfg)
@@ -675,6 +785,9 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
+		// The undo belongs to one transaction. A path below that changes nothing
+		// sets none, and its rollback MUST NOT undo an earlier commit.
+		activeUndo = nil
 		cfg := pendingCfg
 		pendingCfg = nil
 		if cfg == nil {
@@ -684,11 +797,8 @@ func runEngine(conn net.Conn) int {
 		if stageConfig(cfg) {
 			return nil
 		}
-		// Track the option across reloads: removing the firewall section reverts
-		// FlushOnShutdown to the parsed default (true).
-		setFlushOnShutdown(cfg.FlushOnShutdown)
-
 		previousCfg := activeCfg.Load()
+		previousBackend := ActiveBackendName()
 
 		desiredBackend := cfg.Backend
 		if desiredBackend == "" && previousCfg != nil {
@@ -701,54 +811,94 @@ func runEngine(conn net.Conn) int {
 			return errFirewallConfigApplyNoBackendAvailable
 		}
 
-		if GetBackend() == nil || (previousCfg != nil && previousCfg.Backend != desiredBackend) {
+		if previousBackend != desiredBackend {
 			if err := LoadBackend(desiredBackend); err != nil {
 				return fmt.Errorf("firewall backend %q: %w", desiredBackend, err)
 			}
 			log.Info("firewall backend loaded", "backend", desiredBackend)
 		}
 
-		// The journal restores both owners, the firewall tables and the
-		// conntrack helper tables, as well as the sourced-group reader state,
-		// so a failed reload or a rollback puts the exact prior ruleset back.
-		var previousSnap sourcedSnapshot
-		var snapRecorded bool
-		j := sdk.NewJournal()
-		err := j.Record(
-			func() error {
-				snap, applyErr := reader.applyAndInstallVerifiedConfig(context.Background(), cfg)
-				if applyErr != nil {
-					return fmt.Errorf("firewall reload: %w", applyErr)
-				}
-				previousSnap = snap
-				snapRecorded = true
+		// unloadNewBackend closes the backend this commit loaded when there was
+		// none before. The dataplane MUST have given up the tables of this commit by
+		// then: a closed backend cannot remove them.
+		unloadNewBackend := func() {
+			if previousBackend != "" {
+				return
+			}
+			if GetBackend() != nil { // Nil when putBack closed it already.
+				closeUnusedBackend(log)
+			}
+		}
+		loadPreviousBackend := func() error {
+			if previousBackend == "" {
 				return nil
-			},
-			func() error {
-				previous := &firewallConfig{}
-				if previousCfg != nil {
-					previous = previousCfg
-				}
-				if snapRecorded {
-					if rollbackErr := reader.rollbackAndRestoreSnapshot(context.Background(), previous, previousSnap); rollbackErr != nil {
-						return fmt.Errorf("firewall rollback: %w", rollbackErr)
-					}
-				} else if rollbackErr := registerFirewallAndHelperTables(previous.Tables, previous.HelperTables, previous.Helpers); rollbackErr != nil {
-					return fmt.Errorf("firewall rollback: %w", rollbackErr)
-				}
-				if previousCfg != nil {
-					activeCfg.Store(previousCfg)
-					setFlushOnShutdown(previousCfg.FlushOnShutdown)
-				}
+			}
+			if previousBackend == ActiveBackendName() {
 				return nil
-			},
-		)
+			}
+			if err := LoadBackend(previousBackend); err != nil {
+				return fmt.Errorf("firewall rollback: backend %q: %w", previousBackend, err)
+			}
+			return nil
+		}
+
+		snap, err := reader.applyAndInstallVerifiedConfig(context.Background(), cfg)
 		if err != nil {
-			j.Rollback()
+			// Nothing but the backend and the dataplane can differ from before
+			// this commit: the registry still has the previous tables, and the
+			// options below are set only after a successful apply.
+			putBack := func() (ReconcileResult, error) {
+				if loadErr := loadPreviousBackend(); loadErr != nil {
+					return ReconcileUnspecified, loadErr
+				}
+				result, applyErr := putBackTables(ConfigRoot, conntrackHelperOwner)
+				if applyErr != nil {
+					return ReconcileUnspecified, fmt.Errorf("firewall rollback: %w", applyErr)
+				}
+				unloadNewBackend()
+				return result, nil
+			}
+			switched := previousBackend != "" && previousBackend != ActiveBackendName()
+			err = answerRefusedApply(fmt.Errorf("firewall reload: %w", err), switched, putBack)
+			if errors.Is(err, sdk.ErrRunningConfigLost) {
+				activeUndo = func() error {
+					_, putBackErr := putBack()
+					return putBackErr
+				}
+				return err
+			}
+			unloadNewBackend()
 			return err
 		}
+
+		// Track the option across reloads: removing the firewall section reverts
+		// FlushOnShutdown to the parsed default (true).
+		previousFlush := FlushOnShutdownEnabled()
+		setFlushOnShutdown(cfg.FlushOnShutdown)
 		activeCfg.Store(cfg)
-		activeJournal = j
+
+		// This undo puts back all that this commit changed. Each part goes back also when
+		// another one fails: when the previous backend does not load, the registry and the
+		// reader still MUST leave the config rolled back, or the next reconcile applies it
+		// again.
+		activeUndo = func() error {
+			setFlushOnShutdown(previousFlush)
+			activeCfg.Store(previousCfg)
+			previous := previousCfg
+			if previous == nil {
+				previous = &firewallConfig{}
+			}
+			emitGlobalOptionsSysctlDefaults(eb, previous.RawData, true, log)
+			loadErr := loadPreviousBackend()
+			tablesErr := reader.rollbackAndRestoreSnapshot(context.Background(), previous, snap)
+			// A dataset noticed since the commit is newer than snap.
+			reader.requestReadAll()
+			if tablesErr != nil {
+				return errors.Join(loadErr, fmt.Errorf("firewall rollback: %w", tablesErr))
+			}
+			unloadNewBackend()
+			return loadErr
+		}
 		log.Info("firewall config reloaded", "tables", len(cfg.Tables), "conntrack-helpers", cfg.Helpers)
 
 		emitGlobalOptionsSysctlDefaults(eb, cfg.RawData, true, log)
@@ -756,14 +906,14 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigRollback(func(_ string) error {
-		j := activeJournal
-		activeJournal = nil
-		// refuse-by-default: guards OnConfigRollback -- nil activeJournal means no apply journal was recorded to roll back
-		if j == nil {
+		undo := activeUndo
+		activeUndo = nil
+		// refuse-by-default: guards OnConfigRollback -- nil activeUndo means that this transaction changed nothing here
+		if undo == nil {
 			return nil
 		}
-		if errs := j.Rollback(); len(errs) > 0 {
-			return fmt.Errorf("firewall rollback: %d errors", len(errs))
+		if err := undo(); err != nil {
+			return err
 		}
 		log.Info("firewall config rolled back")
 		return nil
@@ -820,10 +970,15 @@ func runEngine(conn net.Conn) int {
 		log.Info("firewall flush-on-shutdown disabled: leaving tables in place")
 	}
 
-	if err := CloseBackend(); err != nil {
-		log.Warn("firewall backend close failed", "error", err)
+	// The daemon lives on, and so do the other owners' tables. Without a backend,
+	// the withdrawal of the last one would find nothing to apply and leave its
+	// table in the kernel.
+	if removed {
+		closeUnusedBackend(log)
+		return 0
 	}
-	log.Info("firewall backend closed")
+
+	reportClose(log, CloseBackend())
 
 	return 0
 }
@@ -840,8 +995,12 @@ const byeReasonRemoved = "removed"
 // config root away (`system conntrack`) while the daemon lives on. Those owners
 // may still hold their tables then, so it withdraws only its own two.
 func flushOnStop(removed bool) error {
-	if removed {
-		return registerConfigTables(&firewallConfig{})
+	if !removed {
+		return FlushAllTables()
 	}
-	return FlushAllTables()
+	err := applyEngineTables(nil, nil, nil, keepAlways)
+	if errors.Is(err, errTableRestoreOwnsBackend) {
+		return nil // The restore that removes this plugin decides its tables.
+	}
+	return err
 }

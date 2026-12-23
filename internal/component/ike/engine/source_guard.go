@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // The IPv6 source BYPASS of a bound XFRM interface (xfrmInterfaceExemptions) selects
@@ -93,14 +94,16 @@ func (kernelGuard) deleteRule(rule iprule.Source) error   { return rule.Delete()
 func (kernelGuard) replaceRoute(route iprule.Route) error { return route.Replace() }
 func (kernelGuard) deleteRoute(route iprule.Route) error  { return route.Delete() }
 
-// publish registers the guard's tables and reconciles the firewall. The registry is
-// process-local, and the engine runs in the daemon that holds it (RunsInProcessOnly,
+// publish makes tables the guard's set in the firewall and applies it. A table that
+// the firewall refuses is not kept, so it does not block the other owners. The registry
+// is process-local, and the engine runs in the daemon that holds it (RunsInProcessOnly,
 // register.go), so `show firewall` lists the table and a clean stop flushes it.
 func (kernelGuard) publish(tables []firewall.Table) error {
-	if err := firewall.RegisterTables(sourceGuardOwner, tables); err != nil {
-		return err
+	_, err := firewall.ApplyTables(sourceGuardOwner, tables)
+	if errors.Is(err, sdk.ErrRunningConfigLost) {
+		return errors.Join(err, firewall.ApplyAll())
 	}
-	return firewall.ApplyAll()
+	return err
 }
 
 // guardRouteKey names one tunnel route of a guard table: the if_id of the Child SAs

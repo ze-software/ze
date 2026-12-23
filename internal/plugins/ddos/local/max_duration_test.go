@@ -313,7 +313,7 @@ func TestLocalMaxDurationWorkerStops(t *testing.T) {
 // PREVENTS: the responder swap in OnConfigApply losing the mitigation. The
 // firewall registry is keyed by table name, so the kernel keeps the rule after
 // the responder that installed it is dropped. A fresh idle responder returns on
-// !active in enforceMaxDuration and in onCleared alike, so the drop is bounded
+// !owns() in enforceMaxDuration and in onCleared alike, so the drop is bounded
 // by neither the cap nor a clear, while show ddos local reports no mitigation.
 // One ordinary commit on any ddos local leaf reaches that state.
 //
@@ -359,7 +359,7 @@ func TestLocalMitigationSurvivesAConfigApply(t *testing.T) {
 //
 // VALIDATES: AC-6's premise -- a drop rule is removed when the attack clears,
 // including when the clear arrives after a config apply replaced the responder.
-// PREVENTS: onCleared returning on !active over a rule the previous responder
+// PREVENTS: onCleared returning on !owns() over a rule the previous responder
 // installed, which leaves the kernel dropping the victim's traffic after the
 // attack is over.
 func TestLocalClearSurvivesAConfigApply(t *testing.T) {
@@ -699,7 +699,7 @@ func TestLocalEngineStopRemovesTheDrop(t *testing.T) {
 // PREVENTS: a second withdrawal on the way out. `delete ddos local` withdraws at
 // the config boundary and THEN stops the plugin, so both paths run over one
 // commit. The engine holds the fresh idle responder by then, and withdrawMitigation
-// returns on !active, so the kernel is written once. A double withdrawal would
+// returns on !owns(), so the kernel is written once. A double withdrawal would
 // register an empty table over an empty table and reconcile twice, delaying the
 // stop by a second netlink round trip for nothing.
 func TestLocalEngineStopAfterAWithdrawTouchesTheKernelOnce(t *testing.T) {
@@ -830,7 +830,7 @@ func TestLocalDisablingForwardMitigationLeavesTheIngressDrop(t *testing.T) {
 // flood that is already running: mitigation resumes at the next generation. The
 // alternative would be re-installing from the outgoing responder's target, which
 // is a rule the box would have no evidence is still needed -- an AttackCleared
-// that arrived during the alert window returns on !active and leaves that target
+// that arrived during the alert window returns on !owns() and leaves that target
 // in place.
 func TestLocalReturningToEnforceWaitsForTheNextDetection(t *testing.T) {
 	installs, removals, _, restore := countingTables()

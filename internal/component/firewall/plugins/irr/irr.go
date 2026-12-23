@@ -99,6 +99,14 @@ type irrPlugin struct {
 
 	interestErr atomic.Pointer[interestFailure]
 	applyErr    atomic.Pointer[applyFailure]
+
+	// withdrawn says that neither the firewall registry nor the kernel holds a
+	// table of this plugin. False also means unknown: a restarted plugin finds the
+	// tables of the process before it. Guarded by the reader's passMu.
+	withdrawn bool
+	// previous is what a rollback of the open transaction goes back to, or nil.
+	// Only the config handlers use it, and the SDK calls them one at a time.
+	previous *irrRestoreState
 }
 
 func runFirewallIRR(conn net.Conn) int {
@@ -132,12 +140,12 @@ func runFirewallIRR(conn net.Conn) int {
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
 		cfg := pendingCfg
 		pendingCfg = nil
-		if cfg != nil {
-			plug.configure(cfg)
-		}
-		// No verify ran when cfg is nil, so nothing new was approved: the
-		// pass reconciles what is configured.
-		return plug.reader.passNow(context.Background())
+		return plug.commit(context.Background(), cfg)
+	})
+
+	p.OnConfigRollback(func(_ string) error {
+		pendingCfg = nil
+		return plug.rollback(context.Background())
 	})
 
 	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
@@ -206,8 +214,9 @@ func (plug *irrPlugin) handshakeConfigure(sections []sdk.ConfigSection) error {
 // configure installs cfg as the plugin's running configuration. A reference
 // whose name the previous config also carried keeps its enforced copy; every
 // other one starts from no list until the reader reads it. It reads and
-// writes no store and programs nothing: the reader does, on its pass.
-func (plug *irrPlugin) configure(cfg *irrConfig) {
+// writes no store and programs nothing: the reader does, on its pass. It answers
+// the configuration it replaced.
+func (plug *irrPlugin) configure(cfg *irrConfig) irrRestoreState {
 	refs := make(map[string]*refState)
 	for _, ref := range cfg.allRefs() {
 		if _, done := refs[ref.Name]; done {
@@ -221,10 +230,103 @@ func (plug *irrPlugin) configure(cfg *irrConfig) {
 			st.copy = previous.copy
 		}
 	}
+	previous := irrRestoreState{config: plug.config, refs: plug.refs}
 	plug.config = cfg
 	plug.refs = refs
 	plug.mu.Unlock()
 	logger().Debug("configured", "references", len(refs))
+	return previous
+}
+
+// commit makes cfg the running configuration and programs its tables. A nil cfg
+// means that no verify approved a new one, and what is configured is programmed
+// again. After an error the plugin runs the configuration from before the commit.
+func (plug *irrPlugin) commit(ctx context.Context, cfg *irrConfig) error {
+	plug.previous = nil
+	if cfg == nil {
+		err := plug.reader.passNow(ctx)
+		if err != nil {
+			plug.reader.retryLater()
+		}
+		return err
+	}
+	previous := plug.configure(cfg)
+	err := plug.reader.passNow(ctx)
+	if err != nil {
+		err = plug.putBack(previous, err)
+		if !errors.Is(err, sdk.ErrRunningConfigLost) {
+			return err
+		}
+	}
+	plug.previous = &previous
+	return err
+}
+
+// rollback puts back what the open transaction replaced. The SDK calls it only
+// after an apply this plugin accepted, or one that lost the running tables
+// (pkg/plugin/sdk/config_tx_gate.go).
+func (plug *irrPlugin) rollback(ctx context.Context) error {
+	previous := plug.previous
+	plug.previous = nil
+	// refuse-by-default: guards runFirewallIRR -- no previous configuration means that this transaction changed nothing here.
+	if previous == nil {
+		return nil
+	}
+	plug.swapRestoreState(*previous)
+	err := plug.reader.passNow(ctx)
+	if err == nil {
+		return nil
+	}
+	plug.reader.passMu.Lock()
+	defer plug.reader.passMu.Unlock()
+	plug.reader.retryLater()
+	if registerErr := plug.registerConfigured(); registerErr != nil {
+		return fmt.Errorf("%w: %w", registerErr, err)
+	}
+	return err
+}
+
+// putBack ends a commit that failed with cause: the configuration from before it
+// runs again, the registry holds its tables, and so does the kernel, or the error
+// wraps sdk.ErrRunningConfigLost. The worker makes one more pass over it after
+// retryInterval.
+func (plug *irrPlugin) putBack(previous irrRestoreState, cause error) error {
+	plug.reader.passMu.Lock()
+	defer plug.reader.passMu.Unlock()
+	plug.swapRestoreState(previous)
+	plug.reader.retryLater()
+	if err := plug.registerConfigured(); err != nil {
+		return fmt.Errorf("%w: %w", err, cause)
+	}
+	if errors.Is(cause, sdk.ErrRunningConfigLost) {
+		return cause
+	}
+	unconfirmed := errors.Is(cause, firewall.ErrApplyUnconfirmed)
+	if !unconfirmed && !errors.Is(cause, errInterestUnsaved) {
+		return cause // The kernel holds the tables from before the commit.
+	}
+	result, err := firewall.Reconcile()
+	if err != nil {
+		return sdk.RunningConfigLost(firewall.JoinPutBackFailure(cause, err),
+			"the firewall could not put the running IRR filters back after a commit that failed",
+			"correct what the error above names")
+	}
+	if unconfirmed {
+		return firewall.AnswerPutBack("IRR filter rules", cause, result)
+	}
+	return cause
+}
+
+// registerConfigured registers the tables of the running configuration and applies
+// nothing. ApplyTables can leave the tables of a failed commit registered, or none.
+// The caller MUST hold the reader's passMu.
+func (plug *irrPlugin) registerConfigured() error {
+	tables, err := plug.desiredTables()
+	if err != nil {
+		return err
+	}
+	plug.withdrawn = false
+	return firewall.RegisterTables(pluginName, tables)
 }
 
 // newRefState keys ref: an AS-SET reference by its name in key form, an ASN
@@ -393,10 +495,9 @@ func (plug *irrPlugin) snapshot() (*irrConfig, enforcedLists) {
 	return plug.config, lists
 }
 
-// applyTables registers the sets and tables the config and the enforced
-// copies ask for, and applies the merged ruleset. The reader is its only
-// caller, after a read.
-func (plug *irrPlugin) applyTables() error {
+// desiredTables builds the sets and tables the config and the enforced copies ask
+// for. Nil means none, which withdraws the plugin's tables.
+func (plug *irrPlugin) desiredTables() ([]firewall.Table, error) {
 	cfg, lists := plug.snapshot()
 	termRefs := cfg.termRefs()
 	var ifaceBindings []ifaceBinding
@@ -404,8 +505,7 @@ func (plug *irrPlugin) applyTables() error {
 		ifaceBindings = cfg.ifaceBindings
 	}
 	if len(termRefs) == 0 && len(ifaceBindings) == 0 {
-		_ = firewall.RegisterTables(pluginName, nil) // a withdraw registers no name, so it cannot be refused
-		return nil
+		return nil, nil
 	}
 
 	// A reference that does not fit a firewall set stops the apply, and the
@@ -413,18 +513,48 @@ func (plug *irrPlugin) applyTables() error {
 	// part of the operator's rule in the kernel and report a success
 	// (oversizedEntryError, sets.go).
 	if err := refuseOversizedRefs(lists, cfg.allRefs()); err != nil {
-		return err
+		return nil, err
 	}
 
 	tables := buildIRRTables(lists, termRefs)
 	tables = append(tables, buildIfaceTables(lists, ifaceBindings)...)
-	if err := firewall.RegisterTables(pluginName, tables); err != nil {
-		return fmt.Errorf("firewall-irr: register: %w", err)
+	if len(tables) == 0 {
+		return nil, nil
 	}
-	if err := firewall.ApplyAll(); err != nil {
+	return tables, nil
+}
+
+// applyTables programs desiredTables. The reader is its only caller, after a read.
+// What an error leaves registered is what firewall.ApplyTables says: the next pass
+// applies the desired tables again.
+func (plug *irrPlugin) applyTables() error {
+	tables, err := plug.desiredTables()
+	if err != nil {
+		return err
+	}
+	if tables == nil && plug.withdrawn {
+		return nil
+	}
+	plug.withdrawn = false
+	result, err := firewall.ApplyTables(pluginName, tables)
+	if err == nil {
+		plug.withdrawn = tables == nil && result == firewall.ReconcileApplied
+		return nil
+	}
+	if !errors.Is(err, sdk.ErrRunningConfigLost) {
 		return fmt.Errorf("firewall-irr: apply: %w", err)
 	}
-	return nil
+	// ApplyTables requires this call: the kernel holds neither set of any owner.
+	if repairErr := firewall.ApplyAll(); repairErr != nil {
+		return fmt.Errorf("firewall-irr: apply: %w, then %w", err, repairErr)
+	}
+	if tables == nil {
+		plug.withdrawn = true
+		return nil
+	}
+	// The kernel holds the registered tables again, so the answer no longer says
+	// that the running config is lost.
+	return errors.New("firewall-irr: apply: " + err.Error())
 }
 
 // isASSetName reports whether name is an AS-SET reference rather than a bare
@@ -448,14 +578,17 @@ func bareASN(name string) string {
 
 func extractIfaceRefs(root map[string]any) []irrRef {
 	fw, ok := root[configRoot].(map[string]any)
+	// refuse-by-default: guards checkIRRDataFreshness -- a config with no firewall block names no interface
 	if !ok {
 		return nil
 	}
 	irrBlock, ok := fw["irr"].(map[string]any)
+	// refuse-by-default: guards checkIRRDataFreshness -- a firewall block with no irr block names no interface
 	if !ok {
 		return nil
 	}
 	ifaceMap, ok := irrBlock["interface"].(map[string]any)
+	// refuse-by-default: guards checkIRRDataFreshness -- an irr block with no interface names none
 	if !ok {
 		return nil
 	}

@@ -18,9 +18,8 @@ The `copp` plugin generates a managed nftables input chain.
 CoPP is domain policy over the firewall datapath. Removing the plugin directory
 must remove all of CoPP, which is what plugin self-containment requires.
 
-At apply time it mirrors the `policyroute` pattern, `RegisterTables` plus
-`ApplyAll`: the shared firewall registry handles several owners coexisting on
-one table set. It also registers `buildCoppTablesFromTree` (which parses the
+At start it calls `firewall.ApplyTables`, and for a commit `firewall.ReplaceTables`.
+The shared firewall registry handles several owners coexisting on one table set. It also registers `buildCoppTablesFromTree` (which parses the
 candidate tree and calls `translatePolicy`) as a config table builder with the
 firewall component from `init()`. The firewall component's
 `firewall-producer-tables` original-tree validator runs every registered
@@ -39,6 +38,34 @@ nor flush it at a clean stop, and copp leaves that flush to the daemon. Config
 validation therefore refuses `process separate;` for copp, and `ze plugin copp`
 says why it stops.
 <!-- test: internal/plugins/copp/register_process_test.go TestCoppRunsInProcessOnly -->
+
+### A failed commit leaves the running protection in place
+
+After a commit fails, the registry holds the policy of the running config. The
+next reconcile of any firewall owner therefore applies that policy. This is also
+true for a refused deletion of the section, and when the kernel refused the
+table of another owner.
+
+| The apply of a commit failed with | What copp does |
+|-----------------------------------|----------------|
+| A refusal, or `ErrKernelTimeout` alone | Nothing more. The kernel still holds the running policy |
+| `ErrApplyUnconfirmed`: the answer was lost | Applies the running policy once. The error then says whether that policy is active or waits for a filter restore. If the second apply fails too, the error carries `sdk.ErrRunningConfigLost` |
+| `sdk.ErrRunningConfigLost` | Leaves the repair to the rollback, which applies the running policy |
+
+A rollback that fails returns its cause, and the engine restarts the plugin.
+
+At start there is no earlier policy in the config to go back to. A refusal fails
+the start of the plugin. A kernel that does not answer does not. The policy stays
+registered and the plugin runs. An error line under `doctor-copp-missing` says that
+the protection is not confirmed active.
+
+The next firewall reconcile applies the policy that stayed registered. If the kernel
+refuses the policy then, Ze takes it out and raises `doctor-firewall-late-refusal`. copp has
+no retry of its own.
+<!-- source: internal/component/firewall/reconcile_pass.go -- applyOnce, reportLateRefusal -->
+<!-- source: internal/plugins/copp/apply.go -- coppEngine.apply, startPolicy, replacePolicy -->
+<!-- source: internal/plugins/copp/register.go -- applyStagedPolicy -->
+<!-- test: internal/plugins/copp/refused_policy_test.go TestRefusedCommitKeepsTheRunningPolicy, TestCommitRefusedForAnotherOwnersTableKeepsTheRunningPolicy, TestRefusedFirstPolicyLeavesNothing, TestStartWithoutAnAnswerKeepsThePolicyRegistered, TestCommitWithALostAnswerPutsTheRunningPolicyBack, TestRollbackInstallsThePolicyACommitLost, TestRefusedRollbackRegistersThePolicyItGoesBackTo -->
 
 ### The neighbors come from the bgp root copp reads
 

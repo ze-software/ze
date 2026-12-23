@@ -23,7 +23,7 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
    "firewall" with YANG root `configRootFirewall` ("firewall"), `InProcessConfigVerifier:
    VerifyConfig`, `RunEngine: runEngine`.
 2. **5-stage SDK lifecycle.** `runEngine` (`firewall/engine.go`) wires `OnConfigure` (first apply,
-   `firewall/engine.go`), `OnConfigVerify` (`firewall/engine.go`), `OnConfigApply` with rollback journal
+   `firewall/engine.go`), `OnConfigVerify` (`firewall/engine.go`), `OnConfigApply` with its undo
    (`firewall/engine.go`), `OnConfigRollback` (`firewall/engine.go`), mirrors the traffic plugin's pattern.
 3. **JSON section → []Table.** `parseFirewallSections` (`firewall/engine.go`) extracts the `firewall`
    config section and calls `ParseFirewallConfig` (`firewall/config.go`), which walks
@@ -52,10 +52,11 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
 7. **Backend load + apply.** `LoadBackend(cfg.Backend)` (`firewall/engine.go`, also `firewall/engine.go` →
    `backend.go`) instantiates the registered factory for the config's `backend` leaf (default
    `"kernel"` on Linux, `default_linux.go`; empty/reject on non-Linux, `default_other.go`).
-   `RegisterTables("firewall", cfg.Tables)` (`firewall/engine.go` → `registry.go`) stores this
-   owner's desired tables; `ApplyAll()` (`firewall/engine.go` → `registry.go`) merges tables from
-   **every** registered owner by `(Name, Family)` via `mergeSameNameTables`
-   (`registry.go`). It runs the active backend's registered verifier against
+   `applyEngineTables` (`firewall/engine.go`) hands the engine's tables to one `applyPass`
+   (`registry.go`) as a candidate, and the registry gets them only when the apply succeeds. The
+   pass merges tables from **every** registered owner by `(Name, Family)` via
+   `mergeSameNameTables` (`registry.go`). `LoadBackend` and `CloseBackend` wait for a pass in
+   progress. The pass runs the active backend's registered verifier against
    this merged state before calling `backend.Apply(all)`, so plugin-owned tables
    cannot bypass the capability checks run for operator config. Refusal leaves
    the applied snapshot unchanged. Every registered `CommitObserver`
@@ -86,11 +87,13 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
     race the live config. That one call site is why a plugin-owned table (firewall-irr,
     copp, policy-routes, ddos-local) is visible to the readback. A failed apply leaves the
     previous snapshot, and `CloseBackend` (`backend.go`) clears it.
-11. **Reload with rollback.** `OnConfigApply` builds an `sdk.Journal` (`firewall/engine.go`) recording
-    a forward closure (apply new tables) and a rollback closure (re-`RegisterTables` +
-    `ApplyAll` the previous snapshot); on error the journal rolls back immediately
-    (`firewall/engine.go`); `OnConfigRollback` replays it on a coordinator-driven abort
-    (`firewall/engine.go`).
+11. **Reload with rollback.** `OnConfigApply` (`firewall/engine.go`) applies under the reader's
+    `passMu` (`applyAndInstallVerifiedConfig`), and the previous tables stay registered when the
+    apply fails. `answerRefusedApply` applies them again only after a lost answer
+    (`ErrApplyUnconfirmed`) or a backend switch: a plain error means that the dataplane did not
+    change (`Backend.Apply`). An accepted commit stores its undo in `activeUndo`, which
+    `OnConfigRollback` runs on a coordinator-driven abort. The undo puts the registry and the
+    reader back also when the previous backend does not load.
 12. **flowspec-firewall: BGP FlowSpec → nftables.** Registered with `Dependencies:
     ["firewall"]` (`internal/plugins/flowspec-firewall/register.go`,
     `internal/plugins/flowspec-firewall/register.go`). It never parses raw UPDATEs: `runEngine`
@@ -107,21 +110,22 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
     installed is refused and counted, never installed with a dropped condition. Every rule is
     installed in both base chains, so no local-address tracking chooses a hook.
     `ruleMap` (`state.go`) caps at `maxRulesDefault=1000`
-    (`internal/plugins/flowspec-firewall/engine.go`); `buildTable` (`state.go`) emits table
-    `"flowspec"` with `flowspec-fwd` (hook forward) / `flowspec-in` (hook input) chains,
-    priority -1, policy accept. `applyRules` (`internal/plugins/flowspec-firewall/engine.go`)
-    calls `firewall.RegisterTables("flowspec", tables)` + `firewall.ApplyAll()`
-    (`internal/plugins/flowspec-firewall/engine.go`), the same shared kernel firewall apply path.
-    Plugin shutdown clears the owner (`RegisterTables("flowspec", nil)`,
-    `internal/plugins/flowspec-firewall/engine.go`).
+    (`internal/plugins/flowspec-firewall/engine.go`); `tableOf` (`state.go`) emits table
+    `ze_flowspec` (owner `flowspec`) with `flowspec-fwd` (hook forward) / `flowspec-in` (hook
+    input) chains, priority -1, policy accept. `applyRules` (`engine.go`) calls `settle`
+    (`internal/plugins/flowspec-firewall/apply.go`), which offers the accepted rules and the
+    waiting ones to `firewall.ApplyTables`. A refused batch is searched by halves, and a refused
+    rule leaves the map. A change that got no answer stays, and `retryRules` applies it again
+    every 30 seconds. Removal of the plugin withdraws the table (`withdrawTable`).
 13. **policyroute: policy-based routing.** Registered with `Dependencies: ["firewall"]`
     (`internal/plugins/policyroute/register.go`,
     `internal/plugins/policyroute/register.go`). `parsePolicyConfig`
     (`internal/plugins/policyroute/config.go`) builds `[]PolicyRoute` from the `policy/route`
     tree. `OnConfigApply` (`internal/plugins/policyroute/register.go`) diffs old/new under an
-    `sdk.Journal` (`internal/plugins/policyroute/register.go`), calling `applyPolicies`
-    (`internal/plugins/policyroute/register.go`) both ways.
-    `alloc.translate(policies)` (`internal/plugins/policyroute/translate.go`) builds **one**
+    `sdk.Journal` (`internal/plugins/policyroute/register.go`), calling
+    `policyState.install` and `policyState.undo`
+    (`internal/plugins/policyroute/installer.go`).
+    `allocator.translate(policies)` (`internal/plugins/policyroute/translate.go`) builds **one**
     `"ze_pr"` table / `"prerouting"` chain (`ChainRoute`, hook prerouting, priority -150,
     `internal/plugins/policyroute/translate.go`) whose terms `SetMark` matching traffic
     (`internal/plugins/policyroute/translate.go` for `table N`,
@@ -129,16 +133,14 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
     from a private range `0x50000-0x5FFFF` (`allocateMark`,
     `internal/plugins/policyroute/marks.go`, `marks.go`) and auto next-hop route tables
     `2000-2999` (`allocateTable`, `marks.go`, `marks.go`).
-    `firewall.RegisterTables("policy-routes", result.Tables)` + `firewall.ApplyAll()`
-    (`internal/plugins/policyroute/register.go`) push the nftables side through the
-    shared registry; `rm.applyAll` (`internal/plugins/policyroute/register.go` →
-    `internal/plugins/policyroute/rules_linux.go`) then programs the **ip-rule/ip-route side
-    directly via `vishvananda/netlink`** (`RuleAdd`, `rules_linux.go`; `RouteAdd`,
-    `rules_linux.go`): nftables marks the packet, the netlink API's `ip rule` selects the table by
-    that mark. A partial-apply failure re-clears both sides
-    (`internal/plugins/policyroute/register.go`); rollback and shutdown reverse both
-    (`internal/plugins/policyroute/register.go`,
-    `internal/plugins/policyroute/register.go`, `rules_linux.go`).
+    `replaceRules` (`internal/plugins/policyroute/rules_diff.go`) adds the new routes and ip
+    rules **directly via `vishvananda/netlink`** (`rules_linux.go`), then changes `ze_pr`
+    through the shared registry (`firewall.RegisterTables("policy-routes", ...)` +
+    `firewall.ApplyAll()`, `policyState.switchTables`, `installer.go`), then removes the old
+    rules and routes. nftables marks the packet, and the `ip rule` selects the table by that
+    mark. A failure before the removals puts `ze_pr` back first. A worker writes a lost
+    next-hop route again (`repair.go`), and a boot effect removes what an earlier process left
+    when no policy is installed (`left.go`).
 14. **firewall/plugins/irr: dynamic address groups.**
     `internal/component/firewall/plugins/irr/irr.go` resolves IRR/PeeringDB AS-SET or ASN
     references into a cached `PrefixStore` (`irr.go`), refreshed on a timer
@@ -152,9 +154,9 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
     builds a dedicated `"ze_irr_iface"` table that accepts an interface's traffic only if the
     source address is in its AS-SET-derived set, else drops (default-deny per interface,
     `sets.go`). A binding whose entry has no prefixes emits NOTHING: the drop term alone
-    would drop every packet on the interface, and the apply would succeed. `RegisterTables
-    ("firewall-irr", tables)` + `ApplyAll` (`irr.go`) merge into the same shared nftables
-    state. `verifyRefs` (`irr.go`) refuses a commit whose referenced entry is absent or
+    would drop every packet on the interface, and the apply would succeed.
+    `firewall.ApplyTables("firewall-irr", tables)` (`irr.go`) merges into the same shared
+    nftables state. `verifyRefs` (`irr.go`) refuses a commit whose referenced entry is absent or
     holds no prefixes, and `checkIRRDataFreshness` (`plugins/irr/doctor.go`) reports the
     same condition to `ze doctor`. `firewall-irr` fetches nothing: the `irr` plugin
     (`internal/plugins/irr`) fetches and stores, and the reader (`plugins/irr/stored.go`
@@ -182,12 +184,15 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
 | File | Role |
 |------|------|
 | `register.go` | Plugin registration: YANG root, `InProcessConfigVerifier`, `RunEngine` |
-| `engine.go` | 5-stage SDK lifecycle, backend gate, global-options→sysctl bridge, reload journal |
+| `engine.go` | 5-stage SDK lifecycle, backend gate, global-options→sysctl bridge, reload undo |
 | `config.go` | JSON section → `[]Table` parser (terms/matches/actions/sets/flowtables, rate/NAT/mark/DSCP parsing) |
 | `model.go` | Backend-agnostic `Table`/`Chain`/`Term`/`Match`/`Action`/`Set` data model |
 | `validate.go` | Verify-time structural + cross-reference checks (`ValidateTables`) |
 | `backend.go` | `Backend` interface + `RegisterBackend`/`LoadBackend`/`GetBackend`/`RegisterVerifier` |
-| `registry.go` | Multi-owner table registry + `ApplyAll` (merge by Name+Family, dispatch to backend) |
+| `registry.go` | Multi-owner table registry + `ApplyAll` (merge by Name+Family, dispatch to backend); `Reconcile` is the same with the answer applied or queued (a filter restore owns the writer); `ApplyTables` changes one owner's set and applies it in one pass. `ReplaceTables` is the same, and leaves the registry as it was after any error |
+| `reconcile_pass.go` | What the registry holds after a pass (`candidateRule`, `settle`), the second try without the unconfirmed tables of another owner (`applyOnce`, `fallBack`, `doctor-firewall-late-refusal`), `putBackTables`, and the queue behind a filter restore |
+| `answer.go` | The error text of a commit after its previous tables were applied again (`CauseOf`, `JoinPutBackFailure`, `AnswerPutBack`) |
+| `validate_mark.go` | Refuses a configured `mark-set` that can give a mark of policy routing or the MPLS bypass, kernel backend only |
 | `accessor.go` | `LastApplied` deep-copied snapshot + `ActiveBackendName` |
 | `audit.go` | `AuditTables` drift/stale-table detection (feeds health check) |
 | `protocol.go` | Shared IANA protocol-number table (nftables L4PROTO, VPP classify/NAT) |

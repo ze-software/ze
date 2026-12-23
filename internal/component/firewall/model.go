@@ -591,6 +591,19 @@ type MatchInputInterface struct {
 	Wildcard bool
 }
 
+// MatchInputInterfaceKind matches packets by the kind of the device they arrive
+// on, as `ip -details link` prints it, such as "vrf". It holds for every device
+// of that kind, whoever made it and whenever. Kind MUST be 1 to 15 bytes, and
+// validateMatch refuses anything else.
+//
+// A device with no kind, such as many network cards and the loopback, matches no
+// Kind. A packet the router sends has no input device and matches none either. So
+// a rule for "every other kind" MUST be a rule that takes this kind out first,
+// and never this match reversed.
+//
+// Daemon-only. No config leaf produces it, so an operator cannot write it.
+type MatchInputInterfaceKind struct{ Kind string }
+
 // MatchUnicast matches link-layer packets classified as addressed to this host,
 // excluding broadcast and multicast. Its zero value is the complete predicate.
 // Daemon-only: VRRP combines it with its PRIVATE macvlan input interface to
@@ -847,6 +860,7 @@ func (MatchTCPFlags) matchMarker()           {}
 func (MatchUnicast) matchMarker()            {}
 func (MatchIPsecTransform) matchMarker()     {}
 
+func (MatchInputInterfaceKind) matchMarker()     {}
 func (MatchHopLimit) matchMarker()               {}
 func (MatchIPv4TTLBelow) matchMarker()           {}
 func (MatchIPv6HopLimitBelow) matchMarker()      {}

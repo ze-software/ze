@@ -4,15 +4,20 @@
 // deleting this plugin removes its diagnostics with it
 // (ai/rules/repo-maintenance.md, ai/rules/plugins.md). The
 // transport owns doctor-vrrp-raw-socket; the iface kernel backend owns
-// doctor-iface-macvlan. This file owns only what the CONFIG can be wrong about.
+// doctor-iface-macvlan. This file owns what the CONFIG can be wrong about, and the
+// two runtime checks: a peer's checksum mode, and a filter the firewall did not take.
 //
-// The check re-runs the plugin's own verifier rather than re-implementing the
+// The config check re-runs the plugin's own verifier rather than re-implementing the
 // rules: one rule set means `ze doctor` and a commit can never disagree.
 package vrrp
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/netip"
+	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -24,11 +29,86 @@ import (
 const (
 	codeVRRPConfigInvalid    = "doctor-vrrp-config-invalid"
 	codeVRRPChecksumMismatch = "doctor-vrrp-checksum-mismatch"
+	codeVRRPFilterWaiting    = "doctor-vrrp-filter-waiting"
 
-	// checksumMismatchCheckName is the runtime doctor check declared at Stage 1
-	// and answered from the plugin's doctor callback.
+	// The runtime doctor checks declared at Stage 1 and answered from the plugin's
+	// doctor callback (engine.answerDoctorCheck).
 	checksumMismatchCheckName = "vrrp-checksum-mismatch"
+	filterWaitingCheckName    = "vrrp-filter-waiting"
 )
+
+// filterWaitingCheckDecl declares the runtime check that reports a dataplane filter
+// that the firewall did not take or did not remove.
+func filterWaitingCheckDecl() rpc.DoctorCheckDecl {
+	return rpc.DoctorCheckDecl{
+		Name:  filterWaitingCheckName,
+		Phase: rpc.DoctorPhaseRuntime,
+		Codes: []string{codeVRRPFilterWaiting},
+	}
+}
+
+// answerDoctorCheck runs the runtime check of that name.
+func (e *engine) answerDoctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error) {
+	switch name {
+	case checksumMismatchCheckName:
+		return e.doctorChecksumMismatchFindings(), nil
+	case filterWaitingCheckName:
+		return e.doctorFilterWaitingFindings(filterFaults()), nil
+	default:
+		return nil, fmt.Errorf("unknown vrrp doctor check %s", name)
+	}
+}
+
+// doctorFilterWaitingFindings renders each waiting filter change. The virtual router
+// can be gone from the configuration while its withdrawal waits, and the finding then
+// names its device.
+func (e *engine) doctorFilterWaitingFindings(faults []filterFault) []rpc.DoctorCheckDiagnostic {
+	if len(faults) == 0 {
+		return nil
+	}
+	names := e.routerNames()
+	out := make([]rpc.DoctorCheckDiagnostic, 0, len(faults))
+	for _, fault := range faults {
+		name, running := names[fault.router]
+		if !running {
+			name = "removed VRRP group with device " + strings.TrimPrefix(fault.router, ownerPrefix)
+		}
+		var msg textbuf.Buffer
+		msg.Str(name).Str(": the firewall did not confirm a change of its ").Str(fault.filter).
+			Str(" filter. Without that change, ").Str(fault.effect).
+			Str(". Ze tries again by itself. Last answer: ").Err(fault.err)
+		out = append(out, rpc.DoctorCheckDiagnostic{
+			Code:     codeVRRPFilterWaiting,
+			Severity: string(diagnostic.SeverityError),
+			Message:  msg.String(),
+			Fix:      "ze show firewall ruleset",
+		})
+	}
+	return out
+}
+
+// routerNames maps the address-owner string of each running instance to the words an
+// operator knows it by.
+func (e *engine) routerNames() map[string]string {
+	e.mu.Lock()
+	instances := slices.Collect(maps.Values(e.instances))
+	e.mu.Unlock()
+
+	names := make(map[string]string, len(instances))
+	for _, in := range instances {
+		names[in.own] = in.operatorName()
+	}
+	return names
+}
+
+// operatorName says which group this instance runs.
+func (in *instance) operatorName() string {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	var tb textbuf.Buffer
+	return tb.Str("VRRP group ").Str(in.spec.Name).Str(" (VRID ").Uint8(in.spec.VRID).
+		Str(") on ").Str(in.spec.Interface).Str(" unit ").Str(in.spec.Unit).String()
+}
 
 // checksumMismatchCheckDecl declares the runtime check that reports IPv4 VRRPv3
 // advertisements discarded with ErrChecksum whose checksum verifies under the
@@ -56,6 +136,12 @@ var vrrpDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "VRRPv3 IPv4 peer uses the opposite checksum mode",
 		Description: "A VRRPv3 IPv4 group discarded advertisements from a peer because their checksum failed under the configured checksum mode, but the same packets verified under the opposite mode (RFC 9568 message-only vs RFC 5798 pseudo-header, used by keepalived and VyOS). While the two sides disagree, each discards the other's advertisements and both routers claim Active (split-brain). Configure both peers with the same checksum mode (rfc9568 or rfc5798-compatible).",
 		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-vrrp-checksum-mismatch"},
+	},
+	{
+		Code:        codeVRRPFilterWaiting,
+		Title:       "The firewall did not take a VRRP filter",
+		Description: "A VRRP group asked the firewall to add or remove one of its three filters, and the firewall refused or did not answer. The group stays in the election and keeps its state meanwhile. backup-discard stops a backup forwarding frames sent to the virtual MAC, accept-mode stops a master accepting packets sent to the virtual address, and address-owner stops the parent interface answering for the virtual address with its physical MAC. Ze tries again by itself, after 1 second at first and every 30 seconds at the longest, and the finding clears when the firewall takes the change. The message carries the firewall's last answer: a table it names is the one to correct, and it can belong to another feature.",
+		Examples:    []string{exampleDoctorJSON, exampleShowDiagPrefix + codeVRRPFilterWaiting, fixShowVRRP},
 	},
 }
 

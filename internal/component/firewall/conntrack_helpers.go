@@ -157,8 +157,8 @@ func conntrackHelperApplyError(modules []string, err error) error {
 	if _, ok := errors.AsType[*backendVerifierError](err); ok {
 		return err
 	}
-	// Buffer, memory, permission, backend-absence, and timeout failures give
-	// no evidence about kernel helper support.
+	// Buffer, memory, permission, backend-absence, timeout and lost-answer
+	// failures give no evidence about kernel helper support.
 	switch {
 	case errors.Is(err, syscall.ENOBUFS),
 		errors.Is(err, syscall.EMSGSIZE),
@@ -167,6 +167,7 @@ func conntrackHelperApplyError(modules []string, err error) error {
 		errors.Is(err, syscall.EACCES),
 		errors.Is(err, os.ErrPermission),
 		errors.Is(err, ErrKernelTimeout),
+		errors.Is(err, ErrApplyUnconfirmed),
 		errors.Is(err, errFirewallBackendNotLoaded):
 		return err
 	}

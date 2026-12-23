@@ -60,7 +60,7 @@ func init() {
 		},
 		DoctorChecks: []registry.DoctorCheckDef{detectorCheck},
 		// The responder registers its drop rule in the daemon's firewall table
-		// registry (firewall.RegisterTables, firewall.ApplyAll).
+		// registry (firewall.ApplyTables).
 		RunsInProcessOnly: true,
 	}
 	if err := registry.Register(reg); err != nil {
@@ -120,7 +120,7 @@ func startMaxDurationWorker(ctx context.Context, every time.Duration) (exited <-
 // commit orphaning it. The firewall registry is keyed by TABLE NAME rather than
 // by responder, so the nftables table applyMitigation registered outlives the
 // responder that registered it. A fresh idle responder believes no rule exists,
-// and both removal paths return on !active -- enforceMaxDuration and onCleared
+// and both removal paths return on !owns() -- enforceMaxDuration and onCleared
 // alike -- so the drop would be bounded by neither the operator's cap nor a
 // clear, for the life of the daemon, while show ddos local reported no
 // mitigation.
@@ -128,7 +128,7 @@ func startMaxDurationWorker(ctx context.Context, every time.Duration) (exited <-
 // Three commits say the opposite, that the box must stop dropping, and each
 // withdraws instead. All go through the OUTGOING responder, because the
 // incoming one has installed nothing and its own removal paths return on
-// !active:
+// !owns():
 //
 //   - The section is gone. The plugin is STOPPED as soon as this reload
 //     transaction commits (Server.collectProcessesForRemovedConfigPaths,
@@ -155,6 +155,8 @@ func startMaxDurationWorker(ctx context.Context, every time.Duration) (exited <-
 //     and the one path that could is applyMitigation, which now returns before
 //     reaching a removal. The hook is read rather than the direction so an INPUT
 //     drop for a LOCAL victim, which this leaf says nothing about, is left alone.
+//     One that still waits to replace the FORWARD drop is tried at once
+//     (stopForwardDrop, responder.go).
 //
 // prev MAY be nil, which is the first configure.
 //
@@ -181,8 +183,8 @@ func replaceResponder(cfg *Config, bus eventBus, prev *responder, configured boo
 			prev.withdrawMitigation(withdrawSectionRemoved)
 		case cfg.ResponseLevel != responseEnforce:
 			prev.withdrawMitigation(withdrawNotEnforcing)
-		case prev.hook == firewall.HookForward && !cfg.ForwardMitigation:
-			prev.withdrawMitigation(withdrawForwardDisabled)
+		case !cfg.ForwardMitigation:
+			prev.stopForwardDrop()
 		}
 		prev.retire()
 	}
@@ -242,8 +244,9 @@ func (p *pendingConfig) rollback(string) error {
 	return nil
 }
 
-// clearStaleDropRule removes a previous process's ze_ddos-local response table.
-// Cleanup failures are returned for best-effort startup logging.
+// clearStaleDropRule removes a ze_ddos-local table that the loaded backend did not
+// install: one a previous process left, or one whose backend was closed since
+// (withdrawDrop, drop.go). At startup a returned failure is logged, and startup goes on.
 //
 // A ddos drop is an attack response and not provisioned state. It is never saved
 // across a restart, because a reboot can be exactly how an operator clears state,
@@ -281,7 +284,7 @@ func (p *pendingConfig) rollback(string) error {
 // is loaded. Step 1 always presents a non-empty set, so ddos-local needs no
 // separate trigger for it (internal/component/firewall/legacy_tables.go).
 //
-// The caller MUST run this once at initial OnConfigure, after the firewall
+// The startup sweep MUST run once at initial OnConfigure, after the firewall
 // dependency configured its backend and before any responder subscribes.
 // Engines start concurrently before dependency-tier handshakes, so calling this
 // before the SDK handshake can reconcile against the wrong, autoloaded backend.
@@ -289,18 +292,13 @@ func clearStaleDropRule() error {
 	// No chains: the table exists for one reconcile, only so the backend counts
 	// the name as one it owns.
 	claim := firewall.Table{Name: tableName, Family: firewall.FamilyIP}
-	if err := registerTables(tableName, []firewall.Table{claim}); err != nil {
-		return fmt.Errorf("claiming the ddos-local table name: %w", err)
-	}
-	if err := applyAll(); err != nil {
+	if answer, err := publishDrop([]firewall.Table{claim}); answer != dropApplied {
 		// Leave no claim behind: a registration kept here would put an empty
 		// ddos-local table into the kernel on the next owner's reconcile.
 		_ = registerTables(tableName, nil) // a withdraw registers no name, so it cannot be refused
-		return fmt.Errorf("sweeping a drop rule left by a previous process: %w", err)
+		return fmt.Errorf("replacing a drop rule that this backend did not install: %w", err)
 	}
-
-	_ = registerTables(tableName, nil) // a withdraw registers no name, so it cannot be refused
-	if err := applyAll(); err != nil {
+	if answer, err := publishDrop(nil); answer != dropApplied {
 		return fmt.Errorf("removing the empty ddos-local table: %w", err)
 	}
 	return nil
@@ -329,22 +327,20 @@ func clearStaleDropRule() error {
 // reaches only this one: a daemon stop, a plugin crash, or any stop the reload
 // does not announce with a config.
 //
-// The two cannot double-withdraw. withdrawMitigation returns on !active, and a
+// The two cannot double-withdraw. withdrawMitigation returns on !owns(), and a
 // config-boundary withdrawal leaves the responder it acted on inactive while the
 // engine goes on holding the fresh idle one this call then finds.
 //
 // At a DAEMON stop this call is BEST-EFFORT and promises nothing. No caller and
 // no page may state that a daemon stop removes the drop.
 //
-// ProcessManager.Stop cancels every plugin at once, calls Process.Stop over its
-// process map in map order, then waits on every engine concurrently
-// (internal/component/plugin/process/manager.go). Nothing orders this withdrawal
-// against the firewall engine's own exit. That engine goes to CloseBackend as
-// soon as its p.Run returns, and at `flush-on-shutdown false` it does not flush
-// first (internal/component/firewall/engine.go). Once activeBackend is nil,
-// ApplyAll writes nothing to the kernel
-// (internal/component/firewall/registry.go). The same loss happens whenever this
-// path costs more than the manager's stop grace.
+// ProcessManager.StopInOrder (internal/component/plugin/process/manager.go) ends this
+// plugin before the firewall it depends on. One grace period covers every plugin, and
+// after it nothing waits for this path. The firewall engine can then close its backend
+// first, and at `flush-on-shutdown false` it does not flush before that
+// (internal/component/firewall/engine.go). A withdrawal after the close loads the
+// default backend to remove the table (withdrawDrop, drop.go), and the process can end
+// before that is done.
 //
 // The next ddos-local engine start attempts clearStaleDropRule after the firewall
 // dependency configures its backend. A failure is logged and startup continues.
@@ -386,12 +382,12 @@ func runEngine(conn net.Conn) int {
 	// outlives every config apply, and stops when the signal context is
 	// canceled, which is the plugin's own shutdown. The wait after the cancel is
 	// owed: a tick in flight sits inside enforceMaxDuration ->
-	// removeMitigation -> applyAll, a netlink round trip, so returning on the
+	// removeMitigation -> applyTables, a netlink round trip, so returning on the
 	// cancel alone would report the engine done while it was still writing the
 	// kernel (ai/rules/goroutine-lifecycle.md).
 	//
 	// The wait is bounded, and the bound is the firewall's rather than this
-	// plugin's: applyAll takes the process-wide reconcileMu
+	// plugin's: applyTables takes the process-wide reconcileMu
 	// (internal/component/firewall/registry.go) and every backend operation
 	// behind it runs under firewall.MaxBackendDeadline, 60 seconds
 	// (internal/component/firewall/backend.go). One tick is in flight at a time,
@@ -534,8 +530,13 @@ func runEngine(conn net.Conn) int {
 	// it (pendingConfig.clear).
 	p.OnConfigRollback(pending.rollback)
 
+	p.OnDoctorCheck(func(name string) ([]sdk.DoctorCheckDiagnostic, error) {
+		return answerDropCheck(name, activeResponder.Load())
+	})
+
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRoot},
+		DoctorChecks: []sdk.DoctorCheckDecl{dropCheckDecl},
 		VerifyBudget: 2,
 		ApplyBudget:  10,
 	}); err != nil {

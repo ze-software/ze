@@ -1946,9 +1946,10 @@ Three categories of filters:
 
 | Category | When it runs | Overridable | Example |
 |----------|-------------|-------------|---------|
-| Mandatory | Always, first | No | `rfc:otc` |
-| Default | Always unless overridden | Yes, per-peer | `rfc:no-self-as` |
-| User | When configured | N/A | `rpki:validate` |
+| Mandatory | When the peer meets the insertion's condition, before the operator's members | No | `bgp-role:otc-ingress` |
+| Default | The same, unless the chain names it `inactive:` | Yes, per-peer | `bgp-rs:transparency` |
+| User | When configured | N/A | `bgp-filter-community:ingress` |
+<!-- source: pkg/plugin/rpc/types.go -- FilterInsertion -->
 
 Filter references are cumulative (bgp > group > peer); the most-specific
 configured direction supplies the final decision. The chain itself is
@@ -2460,8 +2461,10 @@ config's base. The two leaves and their RFC reasoning are declared there, in
 <!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement -->
 <!-- source: internal/component/bgp/policychain/apply.go -- Bases, Apply -->
 
-A filter may declare `overrides` to remove a default filter from the chain for
-peers where it is configured (e.g., `allow-own-as:relaxed` overrides `rfc:no-self-as`).
+Stage 1 stores a filter's declared `overrides` list, but no chain code reads it,
+so a declared override removes nothing. To run a peer without a default member,
+name that member `inactive:` in the peer's chain.
+<!-- source: internal/component/plugin/registration.go -- FilterRegistration -->
 
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter containers -->
 <!-- source: internal/component/bgp/config/redistribution.go -- canonicalizeFilterRefs -->
@@ -2623,7 +2626,7 @@ route: Ze has no field to send it, so such a member fails every route under
   template (`reactor` `resolveDynamicPolicy`, `filterapi.Policy.CompileResolved`).
   A resolved name the config does not define fails closed: the member's library
   rejects every route in that direction.
-  `runIngressPolicyChainMeta` and `runEgressPolicyChainASN4` then run it in
+  `runIngressPolicyChainMeta` and `runEgressPolicyChainASN4ForPeer` then run it in
   process, with no API server, through `runLibraryChain`. Its view, sets and
   modification accumulator belong to one pooled run. Before that run returns
   to the pool, the view is cleared and the accumulator reset, so neither
@@ -2853,7 +2856,7 @@ Ze applies three optimizations to all production BGP TCP connections in `connect
 | Setting | Value | Rationale |
 |---------|-------|-----------|
 | `TCP_NODELAY` | enabled | BGP messages are application-framed and flushed explicitly via `bufio.Writer`. Nagle's algorithm only adds latency (up to 40ms) with no benefit since messages are never partial writes. |
-| `IP_TOS` (IPv4) | `0xC0` (DSCP CS6) | RFC 4271 S5.1 recommends IP precedence for BGP. CS6 (Internet Control) causes network devices with QoS policies to prioritize BGP keepalives and updates over regular data traffic, reducing hold timer expiry risk under congestion. |
+| `IP_TOS` (IPv4) | `0xC0` (DSCP CS6) | RFC 4271 Appendix E says the connection SHOULD be opened with bits 0-2 of the DSCP field set to 110. CS6 (Internet Control) causes network devices with QoS policies to prioritize BGP keepalives and updates over regular data traffic, reducing hold timer expiry risk under congestion. |
 | `IPV6_TCLASS` (IPv6) | `0xC0` (DSCP CS6) | Same as above, for IPv6 peers. |
 
 ### Receive admission and backpressure
@@ -2942,7 +2945,7 @@ Ze implements the Send Hold Timer to detect when the local side cannot send data
 <!-- source: internal/component/bgp/reactor/session_write.go -- sendHoldTimerExpired, resetSendHoldTimer -->
 <!-- source: internal/component/bgp/reactor/session.go -- logNotifyErrWithin -->
 
-Duration: `max(8 minutes, 2x hold-time)`, or the per-peer `send-hold-time` when it is set. RFC 9687 Section 4.4 requires a configured value to be greater than the hold time, and `parsePeerFromTree` refuses a pairing that is not.
+Duration: the greater of 8 minutes and twice the negotiated hold time (RFC 9687 Section 6), or the per-peer `send-hold-time` when it is set. Ze computes the duration once, when it arms the timer, and every later write reuses it without taking a lock. A reload that changes `send-hold-time` restarts the session, so a running session never changes its duration. RFC 9687 Section 4.4 requires a configured value to be greater than the hold time, and `parsePeerFromTree` refuses a pairing that is not. It also refuses a non-zero value below 480 seconds, which is Ze's own limit and not the RFC's.
 
 The timer is stopped, not armed, when the negotiated hold time is zero. RFC 4271 Section 4.2 permits that hold time and it stops KEEPALIVEs in both directions, so an idle session writes nothing at all and an armed Send Hold Timer would drop a session that is behaving as configured (RFC 9687 Section 4.3).
 <!-- source: internal/component/bgp/reactor/session_write.go -- startSendHoldTimer, sendHoldDuration -->
@@ -3212,7 +3215,7 @@ second config root, `system/conntrack`, so a config that lists a helper starts
 the engine with no `firewall {}` block. Verify lowers the helpers
 (`ConntrackHelperTables`) and judges them with the firewall tables through
 `ValidateTables` and the backend's verifier, apply registers them under their
-own owner beside the firewall tables, and the apply journal restores both on
+own owner beside the firewall tables, and the undo of the commit restores both on
 rollback. A reload delivers only the roots that changed, so the root a
 delivery does not carry keeps its running value, and a deleted block arrives
 as an empty section that withdraws the tables. A daemon stop flushes every
@@ -3236,12 +3239,12 @@ In-tree plugins that run internal or forked contribute tables through the
 `ze-firewall:tables-replace` engine operation (`replaceContributedTables` and
 `withdrawContributedTables` in `contribution.go`), which enforces reservations
 declared from `init()` with `firewall.MustReserveTableNames` (`reservation.go`),
-validates and applies the merged set through `ApplyAll`, restores the previous
-set on failure, and withdraws tables when the contributing process ends. For
+validates and applies the merged set in one pass (`ReplaceTables`), keeps the
+previous set registered on failure, and withdraws tables when the contributing process ends. For
 destination translation on router-owned addresses, `MatchDestinationLocal`
 (`destination-local`) is valid in `ip`, `ip6`, and `inet` tables on the `kernel`
 backend and is refused in `arp`, `bridge`, `netdev`, and on the VPP backend.
-<!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, withdrawContributedTables, restoreContributedTables -->
+<!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, withdrawContributedTables -->
 <!-- source: internal/component/firewall/register_contribution.go -- init, tablesReplaceHandler -->
 <!-- source: internal/component/firewall/reservation.go -- MustReserveTableNames, TableControlOf -->
 <!-- source: internal/component/firewall/model.go -- MatchDestinationLocal -->
@@ -3267,7 +3270,8 @@ policy-routes and ddos-local. `ApplyAll` merges every owner's tables and calls t
 once, so it serializes the whole snapshot-plus-apply behind a single process-wide
 `reconcileMu`. At most one `Apply` is ever in flight, which is why a backend may keep
 un-synchronized per-backend state; it also means no owner can land a stale snapshot over a
-newer one.
+newer one. A backend switch and a backend close wait for the same lock, so neither closes the
+backend under another owner's `Apply`.
 
 The cost of that single-writer design is that `reconcileMu` is held for the entire kernel
 round-trip, so an `Apply` that never returns stalls *every* firewall owner, not merely
@@ -3288,11 +3292,16 @@ rather than in a backend package so an owner can react without importing a backe
 the dataplane accepted the request and went quiet, and it deliberately excludes a dataplane
 that is ABSENT: the vpp backend's connect wait also times out, but "VPP is not running" is a
 different condition with a different fix, and both consumers of the sentinel would read it
-wrongly. The distinction matters to callers: on a timeout the registry's desired state is already correct
-and only the kernel is behind, so re-applying cannot help and merely burns a second full
-deadline. ddos-local relies on this -- it rolls the registry back but skips the rollback
-reconcile, because its detector re-fires about once a second and spending two deadlines would
-leave an attack unmitigated far longer than one.
+wrongly.
+
+A change that was sent and got no answer also wraps `ErrApplyUnconfirmed`, and the
+kernel can then hold either set. The distinction matters to callers. After a timeout,
+`ApplyTables` keeps the new tables registered for the next reconcile, and `ReplaceTables` keeps
+the previous ones. ddos-local relies on this: after a timeout its drop stays registered, and its worker
+tries again 10 seconds later. The event handler does not apply a second time, because one more
+deadline would hold back every later event of the attack.
+<!-- source: internal/plugins/ddos/local/drop.go -- installDrop -->
+<!-- source: internal/component/firewall/registry.go -- ApplyTables, ReplaceTables -->
 
 `ApplyAll` also measures what it serializes. Every reconcile observes
 `ze_firewall_apply_duration_seconds`, labeled by `result` (`ok`, `timeout`, `error`,
@@ -3330,7 +3339,9 @@ The traffic component also has its own reactor (`internal/component/traffic/regi
 `DataPlaneSelector` for `traffic control backend`, and `runEngine` uses the SDK 5-stage protocol
 (`OnConfigure`, `OnConfigVerify`, `OnConfigApply`, `OnConfigRollback`) to drive the active
 backend's `Apply` on boot and on every SIGHUP reload, with `sdk.Journal` recording a rollback Apply
-when the reload fails. Neither traffic nor firewall calls a backend feature gate of its own: the
+for a reload that succeeds. A reload that fails gets the previous config back in the transaction rollback
+([undoing a failed commit](traffic/fw-7-traffic-vpp.md#undoing-a-failed-commit)). A dataplane that restarts while Ze runs loses its state, so its backend calls
+`traffic.ReapplyBackend` or `firewall.ReapplyBackend` to get the running config again. Neither traffic nor firewall calls a backend feature gate of its own: the
 config component runs one whole-tree `ze:backend` walk at `LoadConfig` and `verifyTree` against
 each declared selector, so a kernel-only annotation (`ze:backend "kernel"`) remains a one-line YANG
 declaration.
@@ -3359,9 +3370,9 @@ rate field at verify and apply rather than ignoring it.
 `Backend.Apply` accepts a `context.Context` as its first parameter, plumbed from the traffic
 component's plugin lifetime. The `trafficvpp` backend honors the caller's ctx for its
 `conn.WaitConnected` call so a SIGTERM mid-reload does not block for the full VPP-reach timeout
-when VPP is unreachable. The `trafficnetlink` backend accepts but does not use the ctx because
+when VPP is unreachable, and holds each request to the ctx's deadline when it has one. The `trafficnetlink` backend accepts but does not use the ctx because
 vishvananda/netlink's traffic-control syscalls have no ctx-aware variant. For unit-testing, `trafficvpp` uses a
-narrow unexported `vppOps` interface (dump/policerAddDel/policerDel/policerOutput) that the
+narrow unexported `vppOps` interface (dump/policerAddDel/policerDelete/policerOutput) that the
 `govppOps` adapter implements on top of `api.Channel`; tests substitute a scripted `fakeOps` to
 exercise the create/update/undo/reconcile/orphan branches without a running VPP daemon.
 
@@ -3369,8 +3380,9 @@ exercise the create/update/undo/reconcile/orphan branches without a running VPP 
 <!-- source: internal/plugins/traffic/netlink/policer_linux.go -- ingress policer translation, priority allocation, teardown -->
 <!-- source: internal/plugins/traffic/netlink/kernelcap_linux.go -- trafficKernelCapabilities -->
 <!-- source: internal/plugins/traffic/vpp/verify.go -- errIngressPolicerNotSupportedByBackend -->
-<!-- source: internal/plugins/traffic/vpp/ops.go -- vppOps interface (dumpInterfaces, policerAddDel, policerDel, policerOutput) -->
-<!-- source: internal/plugins/traffic/vpp/backend_linux.go -- govppOps adapter, applyWithOps, and WaitConnected honoring caller ctx -->
+<!-- source: internal/plugins/traffic/vpp/ops.go -- vppOps interface (dumpInterfaces, policerAddDel, policerDelete, policerOutput) -->
+<!-- source: internal/plugins/traffic/vpp/ops_linux.go -- govppOps adapter -->
+<!-- source: internal/plugins/traffic/vpp/backend_linux.go -- applyWithOps, and WaitConnected honoring caller ctx -->
 <!-- source: internal/plugins/traffic/vpp/apply_test.go -- fakeOps + Apply-path unit tests -->
 <!-- source: internal/component/traffic/register.go -- runCtx synthesized from plugin lifetime, threaded to Backend.Apply call sites -->
 
@@ -3599,9 +3611,9 @@ again.
 
 **Which protocols insert, and what winning means.** Every protocol that competes
 for a MAIN-table prefix inserts a `locrib.Path`: BGP, OSPF, IS-IS, RSVP-TE, static and
-connected. A named routing table is outside this, because the Loc-RIB is keyed by
-(family, prefix) and carries no table
-(`docs/architecture/static-routes.md`).
+connected. A static route of a named routing table is outside this: the static
+plugin writes it to the kernel itself, though the Loc-RIB can hold a store for
+another table (`docs/architecture/static-routes.md`).
 
 A protocol whose forwarding entry the OPERATING SYSTEM creates DECLARES that at
 registration, with `redistevents.RegisterOSInstalled`, and sysrib reads the
@@ -3821,12 +3833,13 @@ affected route, and the output device's interface index (`OutIfindex`, from
 RTA_OIF) so a consumer can ask whether a route leaves through a given device.
 `fib-kernel` (route recovery) uses the process-wide watcher (`Global`), whose
 subscription lists the existing routes when it opens. Two consumers use no watcher.
-Each follows the main table on a socket of its own, a `MainTable`:
+Each follows one table on a socket of its own, a `MainTable`:
 
-- The `kernel` plugin (BGP redistribution), described in
+- The `kernel` plugin (BGP redistribution) follows the main table, as described in
   [Kernel Route Redistribution](#kernel-route-redistribution).
 - The `iface-ra` sender of a unit that numbers from a delegated prefix. It follows the
-  IPv6 default routes for the RFC 7084 G-4 Router Lifetime, and takes them from reads
+  IPv6 default routes for the RFC 7084 G-4 Router Lifetime, in the table of the network
+  instance of that unit or in the main table when it is in none, and takes them from reads
   alone: an event only calls for another read
   ([Send loop](../features/interfaces.md#send-loop)).
 
@@ -4466,6 +4479,59 @@ concrete interface names. Platform backends: Linux writes to `/proc/sys/`, Darwi
 `sysctlbyname(3)`. Original kernel values are saved before first write and restored on
 clean daemon stop.
 
+`configApplier` brings the settings and the user profiles to a whole `sysctl`
+section: at startup, at a reload, and when the reload runs the config operation of
+`apply-ordering.md`. A reload applies the section that its verify delivered, never
+the diff, whose keys are paths and which leaves out the settings that stay. One
+apply takes that section, so an apply with no verify before it is refused. A
+setting that the new section no longer holds falls back to its transient value,
+then its default, then the original kernel value. A key whose config value the
+kernel already has is not written again; values are compared number by number,
+because the kernel prints tabs between them, and prints as decimal what a config can write as `0x1`. A failed apply, and a rollback, give back
+the settings and the profiles of the old section. When a write of that undo fails,
+the apply reports `sdk.ErrRunningConfigLost` and the rollback tries the key again. An
+operation whose undo failed, or whose rollback was never asked for because its answer came
+too late, is undone when its refused transaction completes.
+
+An original is forgotten once it is back in the kernel, so a clean stop leaves a value
+set by hand after that, and the next layer that takes the key saves the value of that
+moment. An apply settles the removed settings, then saves the original of every key it
+is about to write, and only then writes, the propagating keys first: a write of
+`net.ipv6.conf.all.forwarding` changes every device, so an original read after it would
+be Ze's own value. An original can still be such a copy, when the switch was held before the
+device key was. The entry then names the switch (`copiedFrom`), and the value that the switch
+has at that moment is given back, or its opposite for a key of `KeyDef.Inverts`. A write that the
+kernel refuses leaves the layer as it was. It also leaves the kernel as it was: Linux stores the
+numbers of a value one by one, so the store reads the key again and puts the old value back
+(`takeBack`).
+
+A key can be missing from the kernel because its device is not there: a card that is taken
+out, or a device that Ze makes later, because this plugin starts before the interface
+component. The value then waits in its layer (`startWaiting`), and nothing else is held up. The
+kernel has under `default` each key that a device can have, so a typing error in the last part
+of a key is refused at a commit (`comesWithDevice`, `absentSettings`). At a start nothing that
+the kernel lacks, or that the kernel or the registry refuses, is an error, because a commit
+accepted that config (`applyConfigAtStart`). A value that `Validate` refuses is never written.
+A setting that waits is in the snapshot of a commit with its reason, so a rollback lets it wait
+again and does not write it. The start also notes each value that it let wait (`store.started`):
+when a commit is rejected after its end, the transaction that brings the old config back is
+accepted with that value.
+
+Three moments end the wait. When every plugin has started, `allStarted` writes the values of
+the devices that Ze made: the interface component listens for new devices only after it made
+its own, so no event tells of those. The end of each commit does the same (`complete`). Only
+then is a setting that still waits reported, once,
+under `doctor-sysctl-not-applied`. Later, one worker (`watchDevices`) hears the interface events
+`created`, `up` and `down`. A created device gets every value that a layer holds for it, and
+the value it came with becomes the original. The third moment is the next apply.
+<!-- source: internal/component/sysctl/config_apply.go -- configApplier, applyCandidate, replaceProfiles, complete -->
+<!-- source: internal/component/sysctl/sysctl.go -- applyConfig, applyConfigAtStart, settle, copySource, sameValue, rollbackConfig -->
+<!-- source: internal/component/sysctl/absent_settings.go -- absentSettings -->
+<!-- source: internal/component/sysctl/waiting.go -- comesWithDevice, startWaiting, writeHeld, allStarted -->
+<!-- source: internal/component/sysctl/devices.go -- watchDevices -->
+<!-- test: internal/component/sysctl/waiting_test.go -- TestSettingFollowsItsCard -->
+<!-- test: internal/component/sysctl/config_apply_test.go -- TestReloadAppliesTheWholeSection -->
+
 `sysctl.Read` (`backend.go`) is the one exported read, for a component that reports a
 tunable it does not manage: the path MTU diagnostic reads `tcp_mtu_probing` and
 `route.mtu_expires` through it. It answers the kernel's current value through the
@@ -4483,13 +4549,53 @@ component both declare `net.ipv6.conf.all.forwarding=1`, so the interface
 component withdrawing its claim leaves IPv6 forwarding on while fib-kernel runs.
 <!-- source: internal/component/sysctl/sysctl.go -- dropDefaults, setDefault -->
 
-A known key can declare the per-interface templates a write of it rewrites
-(`KeyDef.Propagates`). Linux copies a write of `net.ipv6.conf.all.forwarding`
-or `net.ipv4.conf.all.forwarding` into every device's `forwarding` and into
-`default.forwarding`, and the IPv6 write of 0 also zeroes every
-`force_forwarding` (`net/ipv6/addrconf.c` `addrconf_forward_change`,
-`net/ipv4/devinet.c` `inet_forward_change`). Every store write goes through
-`store.write`, which after such a write re-applies each matching key the store
+Linux has some values under two names: `net.ipv4.ip_forward` is
+`net.ipv4.conf.all.forwarding`, and a neighbor table has `retrans_time`,
+`base_reachable_time` and `unres_qlen` beside the same value in a finer unit (`_ms`,
+`_bytes`), as has `net.ipv6.route.gc_min_interval`. The second name declares the first (`KeyDef.SameAs`), and the store keeps one entry
+for both, under `sysctlreg.Canonical`. So a layer wins over a lower one that uses the other name,
+and a name that goes writes nothing while the other one is held. Each layer keeps the name it
+used, and its value is written under that name, because two names can count in two units
+(`KeyDef.OtherUnit`). The original is read and given back under the canonical one. A commit with
+two values for one kernel value is refused (`refuseTwoNames`). A start takes one of them
+(`goesBefore`) and reports the other, as it does a setting with no value (`tellUnused`).
+<!-- source: internal/core/sysctl/known.go -- KeyDef.SameAs, Canonical -->
+<!-- source: internal/component/sysctl/names.go -- oneNameEach, goesBefore, refuseTwoNames, tellUnused -->
+<!-- test: internal/component/sysctl/two_names_linux_test.go -- TestForwardingStaysWhileOneOfItsNamesIsHeld -->
+
+A known key can declare the per-interface templates into which the kernel copies a
+write of it (`KeyDef.Propagates`), the keys that such a write sets to another
+value (`KeyDef.AlsoWrites`), and those that it sets to the opposite (`KeyDef.Inverts`). Linux copies a write of `net.ipv6.conf.all.forwarding`
+or `net.ipv4.conf.all.forwarding`, which `net.ipv4.ip_forward` is another name of,
+into every device's `forwarding` and into `default.forwarding`. The IPv6 write of 0
+also zeroes every `force_forwarding`, and the IPv4 write sets
+`conf.all.accept_redirects` to the opposite value (`net/ipv6/addrconf.c`
+`addrconf_forward_change`, `net/ipv4/devinet.c` `inet_forward_change`). Under
+`net.ipv6.conf.all`, `disable_ipv6`, `ignore_routes_with_linkdown`, `addr_gen_mode`
+and `force_forwarding` are copied too.
+
+Linux copies a key of `net.ipv4.conf.default`, `net.ipv4.neigh.default` or
+`net.ipv6.neigh.default` into each device whose own key was never written, except
+`forwarding`, `disable_xfrm`, `disable_policy`, `promote_secondaries` and
+`drop_unicast_in_l2_multicast` (`devinet_copy_dflt_conf`, `neigh_copy_dflt_parms`). No key
+declares that: `copyTemplates` derives it from the name. Linux stops those copies once Ze
+wrote the device key, so a device that Ze let go of while it held `default` still gets
+the next value of `default` from Ze (`follow`), unless somebody set another one by hand.
+
+A write of 0 to `net.ipv6.conf.all.forwarding` clears the `force_forwarding` of every device,
+also when the value was 0 before, and leaves `all.force_forwarding` as it is
+(`KeyDef.ZeroClears`). So the store writes nothing when the kernel has the value already, and a
+restart of Ze stops nothing. When the value does change to 0, the store reads the devices first
+and writes theirs back at once (`clearedDevices`): while Ze manages `all.force_forwarding` and it
+is on, and always when it gives a value from before Ze back. Linux clears them within its own
+write, so the moment between the two writes cannot be avoided. When a device refuses its value,
+the switch gets its old one back and the operation fails. A kernel can also have
+`all.force_forwarding` at 1 and devices at 0. An apply repairs each such device that no layer
+holds, through the key of the device (`fillDevices`): a 0 in the `all` key would stop the others.
+The switch is settled before `all.force_forwarding`, so it comes on before the force goes.
+
+Every store write goes through
+`store.put`, which after such a write re-applies each matching key the store
 manages (a unit's `forwarding false`, a config value) whose kernel value
 changed. The kernel's copy stands on every other device and on `default`, as
 FRR and VyOS let it: with `all.forwarding` 1 Linux forwards IPv6 arriving on
@@ -4501,8 +4607,12 @@ the kernel flushes Router Advertisement default routes on every write of 1 to a
 per-device originals are the last write. The interface component holds the
 IPv6 switch on while any unit sets `ipv6 forwarding true`
 (`applyIPv6ForwardingSwitch`).
-<!-- source: internal/core/sysctl/known_linux.go -- Propagates -->
-<!-- source: internal/component/sysctl/sysctl.go -- write, reapplyManaged, restoreAll -->
+<!-- source: internal/core/sysctl/known_linux.go -- Propagates, Inverts, ZeroClears, SameAs -->
+<!-- source: internal/component/sysctl/write.go -- put, takeBack, clearedDevices, fillDevices -->
+<!-- source: internal/component/sysctl/sysctl.go -- reapplyManaged, sortForSettle, follow, restoreAll -->
+<!-- test: internal/component/sysctl/two_names_linux_test.go -- TestNothingIsWrittenWhenTheKernelHasTheValue -->
+<!-- source: internal/component/sysctl/device_key.go -- copyTemplates -->
+<!-- test: internal/component/sysctl/default_copies_test.go -- TestDeviceLosesTheDefaultOfZe -->
 
 A known key can also declare a value its type admits but Ze cannot run with
 (`KeyDef.Constraint`). `Validate` runs it after the type and range check, so the
@@ -4520,7 +4630,14 @@ kernel tunables. Five built-in profiles (dsr, router, hardened, multihomed, prox
 registered at init time. User-defined profiles are registered from sysctl config at
 load/reload time. Profiles are applied per interface unit via `sysctl-profile` leaf-list
 in the iface YANG schema. The iface plugin resolves profiles, substitutes `<iface>`
-templates, and emits settings as `(sysctl, default)` events. A conflict table
+templates, and emits settings as `(sysctl, default)` events, one for each kernel value. The
+`clear-profile-defaults` event before them names those keys (`next`), and the store does not
+give them their original in between: an interface would stop to forward at each commit. The
+leaves of the units are sent in the same way, under the source `interface:<device>`, and the
+firewall sends its global options so (`clear-source-defaults`, which has `next` too). The values
+are gathered for each device, because units with no `vlan-id` share one (`unitsByDevice`). A leaf
+wins over a profile, and only the winner is sent. A clear event with no `next` gives back what the
+config no longer names, also for a device that only the previous config has. A conflict table
 (`internal/core/sysctl/conflicts.go`) warns when incompatible keys are active on the
 same interface (e.g., arp_ignore + proxy_arp).
 <!-- source: internal/component/sysctl/sysctl.go -- store, three-layer precedence -->
@@ -4528,6 +4645,9 @@ same interface (e.g., arp_ignore + proxy_arp).
 <!-- source: internal/core/sysctl/profiles.go -- profile registry, builtinProfiles -->
 <!-- source: internal/core/sysctl/conflicts.go -- conflict table, CheckConflicts -->
 <!-- source: internal/component/sysctl/register.go -- plugin registration, EventBus wiring -->
+<!-- source: internal/component/iface/config_sysctl.go -- applySysctlProfiles, applyDeviceSysctls, unitsByDevice, clearLeafDefaults -->
+<!-- source: internal/component/firewall/engine.go -- emitGlobalOptionsSysctlDefaults -->
+<!-- source: internal/component/sysctl/sysctl.go -- clearProfileDefaults, clearSourceDefaults -->
 
 A write-guard registry (`internal/core/sysctl/guard.go`) lets a component refuse a
 transient write that would break it, without the sysctl component naming that
@@ -4999,6 +5119,60 @@ REST, gRPC, gNMI, looking glass, MCP, and the dispatcher record through it,
 while the hub owns log creation and provider registration for `show audit`.
 Components do not open audit files themselves.
 
+Refused logins (`auth-fail`) are the only records a client can add without
+logging in, so the log keeps them apart, in their own file. Three bounds hold
+them, and none is shared with the record of who changed what:
+
+- 20 kept a minute for each surface. A refusal past that budget is counted on
+  the newest one of its surface and writes nothing.
+- 1,000 kept in all. Past it, the log drops the oldest of the surface that holds
+  the most, so a flood on one surface never pushes out the refusals of another.
+- 128 octets of the offered username.
+
+They can therefore neither displace a change nor choose how often the disk is
+written. `Log.Query` sorts the records of both files by the time each carries,
+because a clock set back leaves neither file in time order.
+
+Every write rewrites the whole file: stage, then rename. The file of changes
+syncs the staged file before the rename and the directory after it, so a power
+cut leaves the old file or the new one. The refused logins sync only while
+entries move between the files or a damaged file is replaced.
+
+The rewrite has a cost for refused logins. Each one kept writes up to 1,000
+records again, at most 20 times a minute for each surface. Appending would be
+cheaper, and is not done, because Ze's writers publish a file by rename and a
+reader therefore never sees half a record. When the file of changes stands
+failed, refused logins retry it at once, then at most once a minute, because that
+file holds up to 10,000 records.
+
+A directory sync that fails after the rename is not a failed write, because the
+file is in place. It raises an error event and the move ends.
+
+An older Ze kept both kinds in the file of changes. `Open` moves the refused
+logins out in two durable writes: the file they join, then the file they leave. A
+crash between them leaves entries in both files, and the next `Open` adds none it
+already holds. A failed write never stops `Open`. It stands as the log's
+`WriteFailure`, the file of changes keeps the entries through every rewrite, and
+each later record that is kept tries the move again.
+
+A refused logins file that does not parse is read line by line. `keepDamaged`
+gives it a second name by hard link, or by a synced copy where the filesystem has
+no hard links, and one rename then replaces it. The real name exists throughout,
+so a stop in between leaves the damage for the next `Open` to find. The second
+name comes from the time the file was last written, so every try uses the same
+one. The damage ends, and its event is raised, only after the rename. A file of
+changes that does not parse still stops the start.
+<!-- source: internal/core/audit/refused.go -- refusedLogins.admit, refusedLogins.cut, refusedLoginsPath, boundActor -->
+<!-- source: internal/core/audit/store.go -- Open, recordFile.persist, recordFile.publish, recordFile.retrySpaced, syncDirectory -->
+<!-- source: internal/core/audit/query.go -- mergeByTime -->
+<!-- source: internal/core/audit/move.go -- splitUnmoved, releaseUnmoved, addMissing -->
+<!-- source: internal/core/audit/damaged.go -- keepDamaged, reportDamage -->
+<!-- test: internal/core/audit/durable_test.go TestChangeIsOnTheDiskBeforeItIsPublished, TestStopBeforeTheReplacementKeepsTheDamage, TestRefusedLoginsSpaceTheRetriesOfChanges -->
+<!-- test: internal/core/audit/refused_test.go TestRefusedLoginsNeverDisplaceChanges, TestRefusedLoginWritesAreBounded -->
+<!-- test: internal/core/audit/refused_surface_test.go TestTwoFloodedSurfacesKeepTheirEntries, TestLongFloodKeepsTheOtherSurface -->
+<!-- test: internal/core/audit/upgrade_test.go TestMoveWritesTheRefusedLoginsFirst, TestLaterRecordFinishesTheMove -->
+<!-- test: internal/core/audit/damaged_test.go TestTornRefusedFileIsSetAside -->
+
 **Infrastructure wiring** (SSH server creation, command executor, monitor
 factory, login warnings) is handled by the hub via `bgpconfig.InfraHook`.
 The BGP config package extracts plain data; the hub creates servers.
@@ -5141,7 +5315,9 @@ the `kernel` plugin reads the table again after a link change
 ([Kernel Route Redistribution](#kernel-route-redistribution); AC-35 of the same
 spec). The third is why that plugin and the router advertisement sender also read
 the IPv6 routes again after one, when the kernel is set to hide these losses
-(AC-39 of the same spec).
+(AC-39 of the same spec). The last two are what the kernel does with the source
+address a socket is bound to
+(`plan/release/fixes/spec-outbound-source-address-explicit.md`, sections 1 and 2).
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
@@ -5154,6 +5330,8 @@ the IPv6 routes again after one, when the kernel is set to hide these losses
 | Linux looks the gateway of a new route up in the route's own table when that table is not main, and falls back to a full lookup when that fails. A route in table 1001 whose gateway only a device route of table 1001 covers is therefore accepted. | https://github.com/torvalds/linux v7.0 net/ipv4/fib_semantics.c fib_check_nh_v4_gw, https://github.com/torvalds/linux v7.0 net/ipv6/route.c ip6_route_check_nh | verified: read in the Linux v7.0 source for IPv4 and IPv6 (through `ip6_nh_lookup_table`), not run | 2026-12-21 |
 | Linux v7.3 removes the IPv4 routes that lost their last next hop when a link goes down or is deleted, when a link loses its last IPv4 address, when it joins or leaves a VRF, and when a nexthop object is deleted. It sends a route event for such a route only when the preferred source address of the route was removed. | https://github.com/torvalds/linux v7.3 net/ipv4/fib_trie.c fib_table_flush, https://github.com/torvalds/linux v7.3 net/ipv4/fib_frontend.c fib_netdev_event, https://github.com/torvalds/linux v7.3 net/ipv4/fib_frontend.c fib_inetaddr_event, https://github.com/torvalds/linux v7.3 net/ipv4/fib_semantics.c fib_sync_down_addr, https://github.com/torvalds/linux v7.3 net/ipv4/nexthop.c __remove_nexthop_fib | verified: read in the Linux v7.3 source. `TestIntegration_KernelImporterFollowsALinkGoingDown` passed as root on Linux 7.3 and shows that the importer announces the next route of the prefix after the link goes down. It does not show that no event was sent | 2026-12-22 |
 | Linux v7.3 sends no route event for the IPv6 routes it removes because their link went down or was deleted, when `net.ipv6.route.skip_notify_on_dev_down` is 1. The setting is 0 by default, and each of these removals then has its event. | https://github.com/torvalds/linux v7.3 net/ipv6/route.c rt6_sync_down_dev, https://github.com/torvalds/linux v7.3 net/ipv6/route.c fib6_ifdown, https://github.com/torvalds/linux v7.3 net/ipv6/ip6_fib.c fib6_clean_all_skip_notify | verified: read in the Linux v7.3 source. `TestIntegration_KernelImporterFollowsIPv6DisabledOnALink` passed as root on Linux 7.3 and shows that, with the setting at 1, the importer withdraws an IPv6 route after IPv6 is disabled on its link. It takes no link down, and it does not show that no event was sent | 2026-12-22 |
+| Linux v7.3 refuses with `EADDRNOTAVAIL` to bind a TCP or UDP socket to a unicast address, IPv4 or IPv6, that the host does not hold. Three settings lift the refusal: the sysctl `ip_nonlocal_bind` of the address family, and the socket options for a free bind and for a transparent socket. | https://github.com/torvalds/linux v7.3 net/ipv4/af_inet.c __inet_bind, https://github.com/torvalds/linux v7.3 include/net/inet_sock.h inet_addr_valid_or_nonlocal, https://github.com/torvalds/linux v7.3 net/ipv6/af_inet6.c __inet6_bind, https://github.com/torvalds/linux v7.3 include/net/ipv6.h ipv6_can_nonlocal_bind | verified: read these functions whole in the Linux v7.3 source, not run | 2026-12-23 |
+| A TCP or UDP socket that is bound to `0.0.0.0` or `::` and then connected sends from the address the route lookup of Linux v7.3 gives. A socket bound to the IPv4-mapped `::ffff:0:0` does so toward an IPv4 destination, and toward an IPv6 one the connect fails with `EAFNOSUPPORT`. Go 1.27.5 never binds that form: it turns it into `0.0.0.0` on an IPv4 socket and into `::` on an IPv6 one. | https://github.com/torvalds/linux v7.3 net/ipv4/tcp_ipv4.c tcp_v4_connect, https://github.com/torvalds/linux v7.3 net/ipv4/datagram.c __ip4_datagram_connect, https://github.com/torvalds/linux v7.3 net/ipv6/tcp_ipv6.c tcp_v6_connect, https://github.com/torvalds/linux v7.3 net/ipv6/datagram.c __ip6_datagram_connect, https://github.com/torvalds/linux v7.3 net/ipv6/datagram.c ip6_datagram_dst_update, https://github.com/torvalds/linux v7.3 net/ipv6/ip6_output.c ip6_dst_lookup_tail, https://github.com/golang/go go1.27.5 src/net/ipsock_posix.go ipToSockaddrInet4, https://github.com/golang/go go1.27.5 src/net/ipsock_posix.go ipToSockaddrInet6 | verified: read these functions whole in the Linux v7.3 source and in an installed go1.27.5, not run. Not read: how the route lookup chooses among the addresses of the host | 2026-12-23 |
 
 ---
 

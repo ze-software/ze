@@ -608,6 +608,9 @@ func evalMatch(m Match, query *TraceQuery, sets map[string]*Set) (matchOutcome, 
 		return matchUnevaluated, "unevaluated predicate: fib"
 	case MatchSocketTransparent:
 		return matchUnevaluated, "unevaluated predicate: socket-transparent"
+	case MatchInputInterfaceKind:
+		return matchUnevaluated, tb.Reset().Str("unevaluated predicate: input-interface kind ").Str(v.Kind).
+			Str(" (a trace has the name of the interface, and not the kind of its device)").String()
 	case MatchUnicast:
 		return matchUnevaluated, "unevaluated predicate: unicast"
 	case MatchIPsecTransform:

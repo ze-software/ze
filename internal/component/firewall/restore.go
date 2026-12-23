@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 )
 
 var errTableRestoreOwnsBackend = errors.New("firewall: filter input restore owns the backend")
@@ -50,6 +52,7 @@ type TableRestore struct {
 	verify             Verifier
 	plan               TableRestoreBackendPlan
 	replacements       map[string][]Table
+	desired            map[string][]Table // The set of each owner in merged.
 	merged             []Table
 	stageRevision      uint64
 	revision           uint64
@@ -58,7 +61,7 @@ type TableRestore struct {
 	prepared           bool
 	settled            bool
 	deferred           bool
-	suppressedOrdinary bool
+	suppressedOrdinary atomic.Bool // Atomic: applyMerged and lockOrdinaryTableWriter set it under different locks.
 	acceptConfig       func()
 	finishCommit       func(error)
 }
@@ -78,7 +81,7 @@ func lockOrdinaryTableWriter() bool {
 	for {
 		restoreWriters.Lock()
 		if restoreWriters.restore != nil {
-			restoreWriters.restore.suppressedOrdinary = true
+			restoreWriters.restore.suppressedOrdinary.Store(true)
 			restoreWriters.Unlock()
 			return false
 		}
@@ -251,23 +254,16 @@ func (r *TableRestore) merge() []Table {
 	tableRegistry.mu.Lock()
 	defer tableRegistry.mu.Unlock()
 	r.revision = tableRegistry.revision
-	owners := make([]string, 0, len(tableRegistry.owners)+len(r.replacements))
-	for owner := range tableRegistry.owners {
+	r.desired = make(map[string][]Table, len(tableRegistry.owners)+len(r.replacements))
+	for owner, tables := range tableRegistry.owners {
 		if !r.owners[owner] {
-			owners = append(owners, owner)
+			r.desired[owner] = tables
 		}
 	}
-	for owner := range r.replacements {
-		owners = append(owners, owner)
-	}
-	slices.Sort(owners)
+	maps.Copy(r.desired, r.replacements)
 	var all []Table
-	for _, owner := range owners {
-		if r.owners[owner] {
-			all = append(all, deepCopyTables(r.replacements[owner])...)
-		} else {
-			all = append(all, deepCopyTables(tableRegistry.owners[owner])...)
-		}
+	for _, owner := range slices.Sorted(maps.Keys(r.desired)) {
+		all = append(all, deepCopyTables(r.desired[owner])...)
 	}
 	return mergeSameNameTables(all)
 }
@@ -315,12 +311,15 @@ func (r *TableRestore) Settle() error {
 	tableRegistry.mu.Lock()
 	if r.outcome == TableRestoreCandidate {
 		for owner, tables := range r.replacements {
+			delete(tableRegistry.unanswered, owner)
 			if tables == nil {
 				delete(tableRegistry.owners, owner)
+				delete(tableRegistry.accepted, owner)
 			} else {
 				tableRegistry.owners[owner] = tables
 			}
 		}
+		confirmTables(r.desired, r.revision)
 		StoreLastApplied(r.merged)
 		if r.private != nil {
 			backendsMu.Lock()
@@ -333,7 +332,7 @@ func (r *TableRestore) Settle() error {
 	if r.outcome == TableRestoreCandidate {
 		observed = r.revision
 	}
-	r.deferred = observed != tableRegistry.revision || r.suppressedOrdinary
+	r.deferred = observed != tableRegistry.revision || r.suppressedOrdinary.Load()
 	tableRegistry.restore = nil
 	tableRegistry.mu.Unlock()
 	if r.writer {

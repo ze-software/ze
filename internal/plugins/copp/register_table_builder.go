@@ -1,6 +1,6 @@
 // Design: docs/architecture/traffic/cp-survival-2-copp-port179.md -- config-time firewall table builder for CoPP
 // Related: translate.go -- translatePolicy builds the ze_copp table
-// Related: register.go -- applyCoppPolicy installs the same translated table at apply time
+// Related: apply.go -- policyTables, the same translated table at apply time
 
 package copp
 
@@ -22,7 +22,7 @@ func init() {
 
 // buildCoppTablesFromTree extracts control-plane-protection and bgp from tree
 // without mutating tree and returns the exact ze_copp table translatePolicy
-// produces for applyCoppPolicy. Returns (nil, nil) when control-plane-protection
+// produces for policyTables. Returns (nil, nil) when control-plane-protection
 // or its bgp container is absent or inactive.
 //
 // Safe for concurrent use.

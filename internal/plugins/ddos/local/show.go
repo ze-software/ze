@@ -33,8 +33,10 @@ func init() {
 	})
 }
 
-// handleShowDdosLocal reports whether an on-host nftables drop is currently installed
-// and, if so, the target vector (prefix / proto / port) it covers.
+// handleShowDdosLocal reports whether the kernel confirmed an on-host nftables drop
+// and, if so, the target vector (prefix / proto / port) it covers. A change the kernel
+// did not confirm is under "waiting" and "waiting-target", and why the last change did
+// not reach it is under "error". Each is absent when there is none.
 func handleShowDdosLocal(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	r := activeResponder.Load()
 	if r == nil {
@@ -43,10 +45,17 @@ func handleShowDdosLocal(_ *pluginserver.CommandContext, _ command.ValidatedArgs
 			Data:   plugin.Map{fieldEnabled: false, fieldActive: false},
 		}, nil
 	}
-	active, target := r.status()
-	data := plugin.Map{fieldEnabled: true, fieldActive: active}
-	if active {
-		data["target"] = target
+	s := r.snapshot()
+	data := plugin.Map{fieldEnabled: true, fieldActive: s.active}
+	if s.active {
+		data["target"] = s.target
+	}
+	if s.waiting != waitingNone {
+		data["waiting"] = s.waiting.String()
+		data["waiting-target"] = s.waitTarget
+	}
+	if s.failure != nil {
+		data["error"] = s.failure.Error()
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: data}, nil
 }

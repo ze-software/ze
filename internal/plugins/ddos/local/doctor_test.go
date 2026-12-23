@@ -10,25 +10,21 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
-// init registers the kernel backends that every accepted configuration selects by
-// default. This test binary links no real backend, and importing iface
-// makes the config loader judge the data plane. No test loads them.
+// init registers the kernel interface backend that every accepted configuration
+// selects by default. This test binary links no real one, and importing iface makes
+// the config loader judge the data plane. No test loads it. The kernel firewall
+// backend is the real one on Linux, linked by the test of the installed drop, and a
+// stand-in elsewhere (doctor_firewall_other_test.go).
 func init() {
 	if err := iface.RegisterBackend("kernel", func() (iface.Backend, error) {
 		return nil, errors.New("this test binary has no interface backend")
 	}); err != nil {
 		panic("BUG: test interface backend registration refused: " + err.Error())
-	}
-	if err := firewall.RegisterBackend("kernel", func() (firewall.Backend, error) {
-		return nil, errors.New("this test binary has no firewall backend")
-	}); err != nil {
-		panic("BUG: test firewall backend registration refused: " + err.Error())
 	}
 }
 

@@ -15,8 +15,11 @@ const cmdShowAnomalyShape = "show anomaly shape"
 
 // Keys of the answer of `show anomaly shape`.
 const (
-	fieldArmed   = "armed"
-	fieldEnabled = "enabled"
+	fieldArmed       = "armed"
+	fieldEnabled     = "enabled"
+	fieldUnconfirmed = "unconfirmed"
+	fieldWithdrawing = "withdrawing"
+	fieldRefused     = "refused"
 )
 
 func init() {
@@ -24,7 +27,7 @@ func init() {
 	command.RegisterColumns([]string{cmdShowAnomalyShape}, command.ColumnOrder{
 		fieldEnabled, fieldArmed,
 	})
-	command.RegisterAddressFields([]string{cmdShowAnomalyShape}, fieldArmed)
+	command.RegisterAddressFields([]string{cmdShowAnomalyShape}, fieldArmed, fieldUnconfirmed, fieldWithdrawing, fieldRefused)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -34,24 +37,44 @@ func init() {
 	)
 }
 
+// handleShowAnomalyShape reports the responder and its sources. "armed" lists the
+// sources whose rule the kernel confirmed. A rule it did not confirm is under
+// "unconfirmed", a removal it did not confirm under "withdrawing", the sources whose
+// rule the firewall refused under "refused", and the reason under "error". Each is
+// absent when there is none. After the configuration is deleted, "enabled" is false, and the other keys
+// stay only while a removal was not confirmed.
 func handleShowAnomalyShape(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	unconfigured := &plugin.Response{
+		Status: plugin.StatusDone,
+		Data:   plugin.Map{fieldEnabled: false, fieldArmed: []string{}},
+	}
 	r := loadGlobalResponder()
 	if r == nil {
-		return &plugin.Response{
-			Status: plugin.StatusDone,
-			Data:   plugin.Map{fieldEnabled: false, fieldArmed: []string{}},
-		}, nil
+		return unconfigured, nil
 	}
 	st := r.statusSnapshot()
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			fieldEnabled:  true,
-			"mode":        st.Mode,
-			"action":      st.Action,
-			"kill-switch": st.Killed,
-			"armed-count": len(st.ArmedList),
-			fieldArmed:    st.ArmedList,
-		},
-	}, nil
+	if st.Retired && len(st.Withdrawing) == 0 {
+		return unconfigured, nil
+	}
+	data := plugin.Map{
+		fieldEnabled:  !st.Retired,
+		"mode":        st.Mode,
+		"action":      st.Action,
+		"kill-switch": st.Killed,
+		"armed-count": len(st.ArmedList),
+		fieldArmed:    st.ArmedList,
+	}
+	if len(st.Unconfirmed) > 0 {
+		data[fieldUnconfirmed] = st.Unconfirmed
+	}
+	if len(st.Withdrawing) > 0 {
+		data[fieldWithdrawing] = st.Withdrawing
+	}
+	if len(st.Refused) > 0 {
+		data[fieldRefused] = st.Refused
+	}
+	if st.Failure != nil {
+		data["error"] = st.Failure.Error()
+	}
+	return &plugin.Response{Status: plugin.StatusDone, Data: data}, nil
 }

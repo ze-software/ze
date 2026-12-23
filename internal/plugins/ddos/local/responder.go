@@ -3,7 +3,6 @@
 package local
 
 import (
-	"errors"
 	"log/slog"
 	"net/netip"
 	"sync"
@@ -18,8 +17,8 @@ import (
 // recognize ze-managed kernel tables (mirrors copp's "ze_copp" and the firewall
 // engine's tableNamePrefix). Without it the kernel table is named "ddos-local":
 // the backend's reconcile never sees it as ze-owned, so a cleared mitigation
-// leaves the drop rule behind (removeMitigation registers nil + ApplyAll, but
-// ApplyAll's shouldDeleteTable only sweeps ze_* names). It doubles as the
+// leaves the drop rule behind (removeMitigation withdraws the table, but
+// the backend's shouldDeleteTable only sweeps ze_* names). It doubles as the
 // registry owner key, which is internal so the rename is inert there.
 const tableName = "ze_ddos-local"
 
@@ -42,13 +41,12 @@ type responder struct {
 	mu  sync.Mutex
 	cfg *Config
 	bus eventBus
-	// active, target and hook are guarded by mu. setStatus is their ONLY writer
-	// once this responder is live, in production and in tests: it is what keeps
-	// `published` in step with them. adoptMitigation is the exception at both
-	// ends of a config apply: it seeds them here, with installedAt and the clock
-	// beside them, from the responder the apply replaces, and it clears them on
-	// that responder, which is how ownership of one rule stays with one
-	// responder. It runs before this one is published.
+	// active, target and hook are the drop the kernel confirmed last, guarded by mu.
+	// setStatus writes them once this responder is live, and publishes them. There
+	// are two exceptions. dropWasLost (drop.go) clears active when the kernel lost
+	// the rule. adoptMitigation seeds them here, with installedAt and the clock
+	// beside them, from the responder a config apply replaces, before this one is
+	// published.
 	//
 	// hook is the netfilter hook the live rule sits on, and it is read once the
 	// rule exists: replaceResponder (register.go) needs it to tell a FORWARD drop,
@@ -69,14 +67,15 @@ type responder struct {
 	// internal/component/plugin/server/engine_event.go). So a handler blocked on
 	// mu across a config apply runs when the apply releases it, on a responder
 	// nothing can reach any more. The two REMOVAL paths are already closed by
-	// !active; the INSTALL is not, and a rule installed here has no owner, no cap
+	// !owns(); the INSTALL is not, and a rule installed here has no owner, no cap
 	// worker and no show handler left to reach it, which blackholes the victim
 	// for the life of the daemon.
 	retired bool
-	// installedAt is when the live drop rule went in, and now is the clock that
-	// stamped it. enforceMaxDuration compares the two against
-	// cfg.MaxMitigationDuration. setStatus writes installedAt on the transition
-	// into a live rule, so a refresh cannot restart the cap. now is a field so a
+	// installedAt is when the wanted drop rule went in, or was sent when the kernel did
+	// not confirm it, and now is the clock that stamped it. enforceMaxDuration compares
+	// the two against cfg.MaxMitigationDuration. Zero means that the kernel cannot hold
+	// the wanted rule, or that none is wanted, so no cap counts (capReached). startClock
+	// (drop.go) writes it once, so a refresh cannot restart the cap. now is a field so a
 	// test can move time without sleeping; newResponder MUST set it, and does,
 	// so clock() never has to answer for a nil. adoptMitigation is the second
 	// writer of now, and it copies prev.now, which newResponder set on prev: the
@@ -84,7 +83,27 @@ type responder struct {
 	// that constructor.
 	installedAt time.Time
 	now         func() time.Time
-	// published mirrors {active, target} for readers that must not wait on mu.
+	// waiting is the change the kernel has not confirmed, with the drop it is about
+	// and the instant the worker tries it again. failure is why the last change did
+	// not reach the kernel, since failedAt, or nil. Guarded by mu, written in drop.go
+	// and cleared by setStatus.
+	waiting    waitingChange
+	waitTarget ddosevent.VectorTuple
+	waitHook   firewall.ChainHook
+	retryAt    time.Time
+	failure    error
+	failedAt   time.Time
+	// fallback says that a refused change goes back to target and hook. It differs
+	// from active twice: a drop whose removal waits can be in the kernel and is not
+	// wanted, and one the kernel lost is not active and still wanted. Guarded by mu.
+	fallback bool
+	// held says that the kernel can hold a rule of this plugin: a change with a rule was
+	// applied, or got no clear answer, and no removal was confirmed since. Guarded by mu.
+	held bool
+	// heldBy is the backend that was loaded when the kernel confirmed the drop last, or
+	// nil. It knows the table, and another one may not (withdrawDrop). Guarded by mu.
+	heldBy firewall.Backend
+	// published mirrors the mitigation state for readers that must not wait on mu.
 	// mu is held across the whole firewall reconcile so concurrent mitigations
 	// stay ordered, and that reconcile is a netlink round trip: a reader taking
 	// mu waited it out. show ddos local is such a reader (show.go
@@ -97,8 +116,12 @@ type responder struct {
 // mitigationStatus is one immutable snapshot of the responder's mitigation
 // state. Never mutated after Store; a new value is published on every change.
 type mitigationStatus struct {
-	active bool
-	target ddosevent.VectorTuple
+	active     bool
+	target     ddosevent.VectorTuple
+	waiting    waitingChange
+	waitTarget ddosevent.VectorTuple
+	failure    error
+	failedAt   time.Time
 }
 
 type eventBus interface {
@@ -107,7 +130,6 @@ type eventBus interface {
 }
 
 var registerTables = firewall.RegisterTables
-var applyAll = firewall.ApplyAll
 
 func newResponder(cfg *Config, bus eventBus) *responder {
 	r := &responder{cfg: cfg, bus: bus, now: time.Now}
@@ -120,10 +142,9 @@ func newResponder(cfg *Config, bus eventBus) *responder {
 // setStatus records the mitigation state and republishes the lock-free snapshot
 // status() reads. Caller holds r.mu.
 //
-// It is also the only writer of installedAt, the instant the
-// max-mitigation-duration cap counts from. The write happens on the transition
-// from no rule to a live rule and nowhere else: applyMitigation re-installs in
-// place on every AttackCharacterized while the rule is already live, so a clock
+// It also starts the clock of the max-mitigation-duration cap, unless that runs
+// (startClock, drop.go), and ends it with the mitigation. applyMitigation re-installs
+// in place on every AttackCharacterized while the rule is already live, so a clock
 // written on each install would restart the cap on every characterization and
 // an attack that re-characterizes inside its own cap would never expire.
 //
@@ -131,13 +152,28 @@ func newResponder(cfg *Config, bus eventBus) *responder {
 // clears a mitigation passes r.hook back, so the pair keeps naming the rule that
 // was last installed.
 func (r *responder) setStatus(active bool, target ddosevent.VectorTuple, hook firewall.ChainHook) {
-	if active && !r.active {
-		r.installedAt = r.clock()
+	if active {
+		r.startClock()
+	} else {
+		r.installedAt = time.Time{}
 	}
 	r.active = active
+	r.held = active
+	r.fallback = active
 	r.target = target
 	r.hook = hook
-	r.published.Store(&mitigationStatus{active: active, target: target})
+	r.waiting = waitingNone
+	r.failure = nil
+	r.publish()
+}
+
+// publish stores the snapshot that status and snapshot read. Caller holds r.mu.
+func (r *responder) publish() {
+	r.published.Store(&mitigationStatus{
+		active: r.active, target: r.target,
+		waiting: r.waiting, waitTarget: r.waitTarget,
+		failure: r.failure, failedAt: r.failedAt,
+	})
 }
 
 // adoptMitigation carries a live drop rule from the responder a config apply
@@ -146,7 +182,7 @@ func (r *responder) setStatus(active bool, target ddosevent.VectorTuple, hook fi
 // Without the carry a config apply orphans the rule. The firewall registry is
 // keyed by table name rather than by responder, so the kernel keeps the drop
 // while the fresh responder believes there is none, and both removal paths
-// return on !active: enforceMaxDuration and onCleared alike.
+// return on !owns(): enforceMaxDuration and onCleared alike.
 //
 // One rule then has one owner at every instant, and that holds in BOTH
 // directions only because replaceResponder retires prev in the same critical
@@ -167,7 +203,7 @@ func (r *responder) setStatus(active bool, target ddosevent.VectorTuple, hook fi
 // call until after the publish. The cap worker reads activeResponder, so a tick
 // that loaded the old pointer before the swap runs on prev after it, and an
 // AttackCleared dispatched before unsubscribe does the same; the lock holds both
-// off until prev has stopped owning the rule, after which both find !active and
+// off until prev has stopped owning the rule, after which both find !owns() and
 // return. replaceResponder (register.go) is the one caller. prev MAY be nil and
 // MAY be idle, which are the first configure and the common case; a nil prev
 // needs no lock.
@@ -175,7 +211,7 @@ func (r *responder) adoptMitigation(prev *responder) {
 	if prev == nil {
 		return
 	}
-	if !prev.active {
+	if !prev.owns() {
 		return
 	}
 
@@ -183,19 +219,26 @@ func (r *responder) adoptMitigation(prev *responder) {
 	// Written here rather than through setStatus: setStatus stamps installedAt
 	// with the current clock on the transition into a live rule, which is right
 	// for an install this responder performs and wrong for one it inherits.
-	r.active = true
+	//
+	// A change that waits comes along, a removal included: prev's worker calls end
+	// with the hand-over, so nothing else would try it again.
+	r.active = prev.active
+	r.fallback = prev.fallback
+	r.held, r.heldBy = prev.held, prev.heldBy
 	r.target = prev.target
 	r.hook = prev.hook
 	r.installedAt = prev.installedAt
 	r.now = prev.now
-	r.published.Store(&mitigationStatus{active: true, target: prev.target})
+	r.waiting, r.waitTarget, r.waitHook = prev.waiting, prev.waitTarget, prev.waitHook
+	r.retryAt = prev.retryAt
+	r.failure, r.failedAt = prev.failure, prev.failedAt
+	r.publish()
 	r.mu.Unlock()
 
 	// Ownership has moved, so prev stops claiming the rule. Both of its removal
-	// paths return on !active, which is what keeps a late tick or a late clear
+	// paths return on !owns, which is what keeps a late tick or a late clear
 	// from taking out of the kernel a rule r has just published as live.
-	prev.active = false
-	prev.published.Store(&mitigationStatus{})
+	prev.setStatus(false, prev.target, prev.hook)
 }
 
 // withdrawReason is the whole log line a config-driven withdrawal writes. It is
@@ -221,11 +264,31 @@ const (
 // because the incoming one has installed nothing, and stopResponder on the
 // engine's exit path.
 func (r *responder) withdrawMitigation(reason withdrawReason) {
-	if !r.active {
+	if !r.owns() {
 		return
 	}
-	logger().Info(string(reason), "target", r.target.DstPrefix)
+	target, _ := r.drop()
+	logger().Info(string(reason), "target", target.DstPrefix)
 	r.removeMitigation()
+}
+
+// stopForwardDrop takes a FORWARD drop out of the kernel, because the new config turned
+// forward-mitigation off. An INPUT drop that waits is still wanted, and the FORWARD drop
+// before it can be the one in the kernel. Trying the INPUT drop now ends that one: it
+// takes its place, and a refusal removes the drop before it (dropWasRefused, drop.go).
+// Caller holds r.mu.
+func (r *responder) stopForwardDrop() {
+	target, wanted := r.drop()
+	if wanted == firewall.HookForward {
+		r.withdrawMitigation(withdrawForwardDisabled)
+		return
+	}
+	if r.waiting != waitingInstall {
+		return
+	}
+	if r.active && r.hook == firewall.HookForward {
+		r.installDrop(target, wanted, "forward-mitigation disabled")
+	}
 }
 
 // retire takes this responder out of service, so it can neither install a rule
@@ -297,8 +360,11 @@ func (r *responder) applyMitigation(target ddosevent.VectorTuple, family ddoseve
 		// The detector's traffic policy exempts this attack from the mitigation ACTION
 		// (record-only). If the fast path already installed a drop, withdraw it -- the
 		// characterized decision is authoritative.
-		if r.active {
+		if r.owns() {
 			r.removeMitigation()
+		}
+		if r.owns() {
+			return // The kernel did not confirm the removal, and its line says so.
 		}
 		logger().Info("ddos-local: policy exempts mitigation, not blocking",
 			"target", target.DstPrefix, "phase", phase)
@@ -328,42 +394,7 @@ func (r *responder) applyMitigation(target ddosevent.VectorTuple, family ddoseve
 		return
 	}
 
-	table := MitigationTable(target, hook)
-
-	if err := registerTables(tableName, []firewall.Table{table}); err != nil {
-		// The registry refused the table, so nothing was staged and there is
-		// nothing to roll back. Report no live mitigation, as the apply-failure
-		// path below does: r.active must never claim a rule the kernel lacks.
-		r.setStatus(false, r.target, r.hook)
-		logger().Error("ddos-local: failed to register the drop rule", "error", err, "phase", phase)
-		return
-	}
-	if err := applyAll(); err != nil {
-		// Roll the registry back to no ddos-local table and reconcile the kernel,
-		// so a half-applied narrow does not leave the registry empty while the
-		// kernel still holds the previous rule and r.active falsely claims a live
-		// mitigation. Best-effort: log a second failure but do not spin.
-		_ = registerTables(tableName, nil) // a withdraw registers no name, so it cannot be refused
-		// A wedged kernel is the one case where re-reconciling is worse than
-		// doing nothing: the registry rollback above has already made the
-		// desired state correct, and a second apply can only burn another full
-		// netlink deadline before failing the same way. The detector re-fires
-		// about once a second, so spending two deadlines here would leave an
-		// attack unmitigated for far longer than one. Registry state is right
-		// either way; the kernel catches up on the next successful reconcile.
-		if errors.Is(err, firewall.ErrKernelTimeout) {
-			logger().Error("ddos-local: kernel wedged, skipping rollback reconcile", "error", err, "phase", phase)
-		} else if rbErr := applyAll(); rbErr != nil {
-			logger().Error("ddos-local: rollback after failed apply also failed", "error", rbErr, "phase", phase)
-		}
-		r.setStatus(false, r.target, r.hook)
-		logger().Error("ddos-local: failed to apply drop rule", "error", err, "phase", phase)
-		return
-	}
-
-	r.setStatus(true, target, hook)
-	logger().Info("ddos-local: drop rule installed",
-		"target", target.DstPrefix, "hook", hookChainName(hook), "phase", phase)
+	r.installDrop(target, hook, phase)
 }
 
 // MitigationTable returns the nftables table that drops the target vector's traffic
@@ -419,7 +450,7 @@ func (r *responder) onCleared(_ *ddosevent.AttackCleared) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if !r.active {
+	if !r.owns() {
 		return
 	}
 	r.removeMitigation()
@@ -433,7 +464,8 @@ func (r *responder) clock() time.Time {
 }
 
 // enforceMaxDuration removes a drop rule that has outlived
-// max-mitigation-duration.
+// max-mitigation-duration. Before that, it tries a change again that the kernel did
+// not confirm, once it is due (retryWaiting, drop.go).
 //
 // removeMitigation has two other callers and neither is a timer: the suppress
 // branch of applyMitigation, and onCleared. So without this an attack that
@@ -450,48 +482,36 @@ func (r *responder) enforceMaxDuration() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if !r.active {
+	if !r.owns() {
 		return
+	}
+	if !r.capReached() {
+		r.retryWaiting()
+		return
+	}
+	target, _ := r.drop()
+	logger().Info("ddos-local: max-mitigation-duration reached, removing the drop rule",
+		"target", target.DstPrefix, "seconds", r.cfg.MaxMitigationDuration)
+	r.removeMitigation()
+}
+
+// capReached reports whether a drop that is still wanted has outlived
+// max-mitigation-duration. The clock does not run for a rule that the firewall refused,
+// which has no age, nor for one whose removal waits, which is not wanted. retryWaiting
+// paces both. Caller holds r.mu.
+func (r *responder) capReached() bool {
+	if r.installedAt.IsZero() {
+		return false
 	}
 	// Zero means no cap, as the leaf's description states and as the flowspec
 	// twin implements. It is a guard, checked explicitly rather than falling out
 	// of the arithmetic: a zero read as a deadline expires every rule on the
 	// first tick and leaves the box unprotected under a flood.
 	if r.cfg.MaxMitigationDuration <= 0 {
-		return
+		return false
 	}
 	limit := time.Duration(r.cfg.MaxMitigationDuration) * time.Second
-	if r.clock().Sub(r.installedAt) < limit {
-		return
-	}
-	logger().Info("ddos-local: max-mitigation-duration reached, removing the drop rule",
-		"target", r.target.DstPrefix, "seconds", r.cfg.MaxMitigationDuration)
-	r.removeMitigation()
-}
-
-// removeMitigation withdraws the drop rule and reports what the kernel did.
-// Caller holds r.mu.
-//
-// The two outcomes are two log lines and never both. A failed reconcile used to
-// be followed by "drop rule removed" on the next line, which reads as a success
-// an operator can act on. Most callers have a later reconcile that repairs a
-// failure -- the detector re-fires about once a second -- but the engine's exit
-// path has none, so there the line is the only witness the operator ever gets
-// (ai/rules/evidence.md).
-//
-// r.active is cleared either way, and the registry is empty either way, so the
-// responder never claims a rule the desired state no longer holds. What survives
-// a failure is the KERNEL's copy, which is what the error line names.
-func (r *responder) removeMitigation() {
-	_ = registerTables(tableName, nil) // a withdraw registers no name, so it cannot be refused
-	err := applyAll()
-	r.setStatus(false, r.target, r.hook)
-	if err != nil {
-		logger().Error("ddos-local: failed to remove drop rule, it is still in the kernel",
-			"error", err, "target", r.target.DstPrefix)
-		return
-	}
-	logger().Info("ddos-local: drop rule removed", "target", r.target.DstPrefix)
+	return r.clock().Sub(r.installedAt) >= limit
 }
 
 // status returns the published snapshot for the show handler: whether an on-host
@@ -508,6 +528,12 @@ func (r *responder) status() (active bool, target ddosevent.VectorTuple) {
 		return false, ddosevent.VectorTuple{}
 	}
 	return s.active, s.target
+}
+
+// snapshot returns the published state for the show handler and the doctor check. It
+// takes no lock, for the reason status gives, and the value MUST NOT be changed.
+func (r *responder) snapshot() *mitigationStatus {
+	return r.published.Load()
 }
 
 // familyFromPrefix maps the victim prefix to the nft table's address family.

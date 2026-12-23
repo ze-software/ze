@@ -20,4 +20,4 @@ Owns the Linux kernel state required for RFC 5082 Generalized TTL Security Mecha
 
 ## Packages here
 
-- `.` (`internal/component/gtsm`) -- `SetPeers` reconciler, `ze_gtsm` table builder and reservation, Linux `RTAX_HOPLIMIT` host-route installer/stub, kernel data-plane feature declaration, and `gtsm-kernel-state` doctor check
+- `.` (`internal/component/gtsm`) -- `SetPeers` reconciler, `SetFilter` (the same rules before the BGP listeners open, with the host routes left to `SetPeers`), `ze_gtsm` table builder and reservation, Linux `RTAX_HOPLIMIT` host-route installer/stub (an unchanged peer keeps its route when another peer joins or leaves), kernel data-plane feature declaration, and `gtsm-kernel-state` doctor check

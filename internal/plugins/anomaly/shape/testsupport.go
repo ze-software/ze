@@ -14,6 +14,9 @@ import (
 // so an in-process integration test can exercise judgment->response without the
 // plugin lifecycle. Test-only.
 func SubscribeForTest(bus ze.EventBus) (armedList func() []string, stop func()) {
+	applyTables = func(string, []firewall.Table) (firewall.ReconcileResult, error) {
+		return firewall.ReconcileApplied, nil
+	}
 	registerTables = func(string, []firewall.Table) error { return nil }
 	applyAll = func() error { return nil }
 

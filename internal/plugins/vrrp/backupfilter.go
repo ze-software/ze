@@ -2,6 +2,7 @@
 // RFC: standards/rfc/short/rfc9568.md (VRRPv3) -- Section 6.4.2 Backup
 // Related: ownerfilter.go -- the same firewall-registry route for the owner's answers
 // Related: instance.go -- run, doInstallVIPs and doRemoveVIPs own this filter's lifetime
+// Related: filterledger.go -- what the firewall holds, and the changes that wait
 //
 // The virtual-MAC macvlan exists for the whole life of a group, in every state:
 // it is created at config apply so its MAC stays stable across failovers. It
@@ -34,7 +35,7 @@ import (
 )
 
 const (
-	// backupFilterTableName carries the "ze_" ownership prefix RegisterTables
+	// backupFilterTableName carries the "ze_" ownership prefix ApplyTables
 	// requires.
 	backupFilterTableName = "ze_vrrp_backup"
 	// backupFilterChainName is the base chain at the prerouting hook, which
@@ -56,33 +57,45 @@ var (
 	backupFilterState = map[string]string{}
 )
 
+// backupFilterLedger holds the changes that wait because the firewall did not take
+// them. backupFilterState never holds a refused entry.
+var backupFilterLedger = &filterLedger[string]{
+	filter:  "backup-discard",
+	missing: "it forwards frames that hosts send to the virtual MAC while it is not master",
+	stays:   "it drops the frames that hosts send to the virtual MAC, also while it is master",
+	same:    func(a, b string) bool { return a == b },
+	waiting: map[string]filterWaiting[string]{},
+}
+
 // setBackupFilter records that device, one instance's virtual-MAC macvlan, MUST
-// NOT pass on VMAC-addressed unicast, and reconciles the kernel. The caller MUST call
+// NOT pass on VMAC-addressed unicast, and reconciles the kernel. After an error the
+// retry worker publishes the entry again. The caller MUST call
 // clearBackupFilter when the instance becomes Active, or it drops the traffic
 // an Active router has to forward, and when the instance stops.
 func setBackupFilter(instanceOwner, device string) error {
 	backupFilterMu.Lock()
 	defer backupFilterMu.Unlock()
 
-	if current, ok := backupFilterState[instanceOwner]; ok && current == device {
-		return nil
-	}
-	backupFilterState[instanceOwner] = device
-	return reconcileBackupFilterLocked()
+	want := filterWant[string]{entry: device, set: true}
+	return backupFilterLedger.change(backupFilterState, instanceOwner, want, reconcileBackupFilterLocked)
 }
 
 // clearBackupFilter withdraws one instance's entry. It MUST be called after
 // setBackupFilter once the instance is Active or stopped. It reconciles only if
-// the entry was there to remove.
+// there is an entry to remove or a change that waits.
 func clearBackupFilter(instanceOwner string) error {
 	backupFilterMu.Lock()
 	defer backupFilterMu.Unlock()
 
-	if _, ok := backupFilterState[instanceOwner]; !ok {
-		return nil
-	}
-	delete(backupFilterState, instanceOwner)
-	return reconcileBackupFilterLocked()
+	return backupFilterLedger.change(backupFilterState, instanceOwner, filterWant[string]{}, reconcileBackupFilterLocked)
+}
+
+// retryBackupFilter publishes one instance's waiting change again.
+func retryBackupFilter(instanceOwner string) error {
+	backupFilterMu.Lock()
+	defer backupFilterMu.Unlock()
+
+	return backupFilterLedger.retry(backupFilterState, instanceOwner, reconcileBackupFilterLocked)
 }
 
 // reconcileBackupFilterLocked publishes the current entries and reconciles the
@@ -100,10 +113,7 @@ func reconcileBackupFilterLocked() error {
 // backupFilterPublish hands the desired tables to the firewall component. It is
 // a var so a test can watch what this package publishes without a kernel.
 var backupFilterPublish = func(tables []firewall.Table) error {
-	if err := firewall.RegisterTables(backupFilterOwner, tables); err != nil {
-		return err
-	}
-	return firewall.ApplyAll()
+	return applyFilterTables(backupFilterOwner, tables)
 }
 
 // backupFilterTables builds the inet table that drops unicast each device

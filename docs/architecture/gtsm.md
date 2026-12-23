@@ -16,15 +16,80 @@ For main protocol packets, `internal/core/network/ttl_linux.go` configures `IP_T
 
 ## Entry point and data-plane registration
 
-The BGP reactor (`internal/component/bgp/reactor/gtsm.go`) calls `gtsm.SetPeers(peers, ranges)` synchronously on config apply and peer lifecycle changes, passing the complete active set on every call. `SetPeers` serializes on a package mutex, normalizes and sorts both slices (`sortedPeers`, `owedRanges(sortedRanges(ranges))`), and skips work when the normalized desired state equals the last published state and `routeMissing` is false.
+The BGP reactor (`internal/component/bgp/reactor/gtsm.go`) calls `gtsm.SetPeers(peers, ranges)` synchronously, passing the complete active set on every call (`publishGTSMKernelState`). It does so:
+
+- before BGP opens its listeners, for the filter alone (`gtsm.SetFilter`), and with the host routes when the peers start
+- at the end of a peer reconcile, and after its rollback
+- at the commit of the peer operations of a transaction, and on the receipt of a rejected transaction, after its rollback
+- when a connection creates a member of a dynamic group, before that connection goes to the session
+- when a member's idle time removes it
+- before and after a command creates a peer, or the undo of a rejected reload creates such a peer again
+- when a command removes a peer
+- when BGP stops while the daemon runs on: `Reactor.WithdrawGTSMKernelState` publishes an empty set after the reactor stopped
+
+The last one covers every stop but a stop of the daemon: a reload that removes `bgp`, a reload that fails before BGP runs, and a restart of the BGP plugin. The engine asks the plugin server whether the daemon stops (`registry.DaemonStopping`), because no message tells it of a stop before it runs. The answer is there in time: `Server.Stop` marks the server as stopped before it stops a plugin or cancels a context. A start that fails because a subsystem refuses to start is a stop of the daemon too. The engine then stops the plugins itself, so the hub gives it a plugin manager that stops the server first (`serverStopsPlugins`). The empty set is the last publication of that run (`gtsmWithdrawn`): a command that outlived the stop publishes nothing.
+
+One reactor at a time publishes, because the kernel state belongs to the process. A restart of the BGP plugin starts the next engine even when the earlier one has not stopped in time, and that one still has its withdrawal to come. A reactor that starts therefore closes the publications of the one before it (`takeOverGTSMPublications`), which then neither publishes nor withdraws. A stop of the daemon closes them too, without a withdrawal (`CloseGTSMPublications`). Only the publisher withdraws, so a reactor whose start was refused before its first publication takes nothing away.
+
+The start waits for a publication of the earlier reactor that is in progress, without a time limit. An earlier engine that is stuck in one, on its reactor lock or on the kernel, therefore holds the start of the next one. A start that did not wait could see its new set replaced by the old one.
+
+Nothing is published once the daemon began to stop (`publishesGTSMLocked`): a peer that joins then gets no route and no rule. A reactor with a simulated network publishes nothing at all (`KeepGTSMFromKernel`). `le chaos run --in-process` runs such a reactor, and its peers are not peers of the host.
+
+The reactor waits 2 seconds for its peers to stop. The last packets of a peer that is slower than that can leave without the route, so an ICMP error to it can carry the default TTL.
+
+At a start, `Reactor.StartWithContext` publishes the filter before it opens a listener, so the filter judges the first SYN. It leaves the host routes owed, and every publication until the peers start does the same. A host route is a copy of the next hop that the kernel resolves when Ze writes it, and Ze's static routes come after the listeners. A host route written before them would copy a less specific path, such as the default route of a management network. The publication at the start of the peers writes the routes. It publishes the filter again only when the set changed or the first try failed.
+
+BGP starts after a selected firewall plugin (`StartAfter`), because the publication uses the firewall backend and that plugin chooses it. A publication that fails is logged and does not stop the start.
+
+A command that creates a peer starts it in the same step. `publishGTSMWithJoining` therefore publishes the current set with the new peer in it, before the peer exists. Every publication names that peer until the step ends, so a member that connects meanwhile does not take its state away. The peers, the ranges and the joining peers are read in one hold of the reactor lock (`gtsmSessions`), so a peer that joins during a publication is in it as one or as the other. The publication after the step reads the set that is left, so a peer that was refused leaves no rule and no route. Between the two publications the rules of a refused peer are in force: when a dynamic group without GTSM covers that address, a SYN below the floor from it is dropped until the second publication.
+
+A commit that Ze applies as single peer operations (`operation.go`) publishes once, however many peers it adds, removes or modifies. Those operations and their undo steps publish nothing. The BGP plugin receives one operation commit, after the last operation of every owner, and `Reactor.CommitConfigOperations` publishes there. A commit that BGP refuses is not published. When a transaction is rejected, before or after that commit, `Reactor.CompleteSourcePolicyTx` receives the rejection after the whole rollback and publishes the set that ran before.
+
+The kernel state can therefore differ from the final configuration while a transaction runs:
+
+- A peer that an operation adds can connect before its kernel state is there. The gap lasts until the commit, which waits for the operations of the other owners.
+- Until the commit, a peer whose GTSM was removed or relaxed is still judged by the old rules. A neighbor that already sends with a lower TTL is dropped until then.
+- An owner whose commit comes after BGP's can still refuse the transaction. BGP has published the new set by then, and it stays until the rollback ends.
+- When a member of a dynamic group joins or leaves, or a command creates or removes a peer, in the middle of a transaction, that publication carries the peers as they are at that moment. The commit or the rollback publishes the final set.
+
+When a transaction also has a `reconcile-peers` operation, for the changes no single peer operation carries, that operation is a peer reconcile and publishes at its end, before the commit. If the commit is then refused, the rollback publishes the previous set again.
+
+A member of a dynamic group without GTSM changes no published set, so its connection never waits for the kernel (`publishGTSMForPeer`). Every other peer that a command creates or removes publishes, because a static peer without GTSM is a range with no floor. A member's publication runs on the goroutine of its own connection, never on the accept loop and never with the reactor lock held. A mutex (`Reactor.gtsmPublishMu`) covers both the read of the set and the kernel step. When two members connect together, the later publication therefore holds both. `SetPeers` serializes on a package mutex, normalizes and sorts both slices (`sortedPeers`, `owedRanges(sortedRanges(ranges))`), and compares the result with the set last asked for. That set is recorded whatever the kernel answers, so a set that follows a refused one is compared with the refused one, and is published even when it equals the set before it. An unchanged set does kernel work only for what is unsettled:
+
+| Unsettled | Variable | What the next call does |
+|-----------|----------|-------------------------|
+| The kernel refused the filter | `filterFailure` | publishes the filter again |
+| A configuration restore holds the firewall, so the firewall has the rules and the kernel does not | `filterFailure`, with `errFilterQueued` | publishes the filter again. The firewall also applies it when the restore ends, and `unsettledState` sees that |
+| A peer's route was not installed, or `SetFilter` left it owed | `routesMissing` | installs the route of each peer it names, and leaves the others alone |
+| The kernel did not give up a route no peer wants | `routesLeft` | withdraws it again |
+| The routes of an earlier process could not be read | `earlierRoutesFailure` | reads them again |
+| The table of an earlier process could not be looked for or removed | `earlierFilterFailure` | tries again, when the set owes no table |
+| A configuration restore holds the firewall while Ze removes that table | `earlierFilterFailure`, with `errFilterQueued` | tries again. The firewall also empties the table when the restore ends, and `earlierRunFailures` sees that |
 
 `register.go` enrolls `"gtsm"` as a kernel-only data-plane feature via `registry.RegisterDataPlaneFeature`. Its predicate (`gtsmDataPlaneInUse`) inspects `bgp` peers and peer groups for any nonzero `connection ttl` leaf (`max`, `set`, or `min`), so configurations mixing GTSM with a VPP dataplane are refused consistently at validate, commit, and start.
-<!-- source: internal/component/gtsm/gtsm.go -- SetPeers, sortedPeers, sortedRanges, owedRanges -->
+<!-- source: internal/component/bgp/reactor/gtsm.go -- publishGTSMKernelState, publishGTSMFilter, publishGTSMAtPeerStart, publishGTSMWithJoining, publishGTSMForPeer, publishGTSMAfterUndo, gtsmSessions, WithdrawGTSMKernelState -->
+<!-- source: internal/component/bgp/reactor/gtsm_publisher.go -- takeOverGTSMPublications, CloseGTSMPublications -->
+<!-- test: internal/component/bgp/reactor/gtsm_withdrawn_test.go TestReplacedReactorLeavesTheKernelStateToTheNextOne, TestGTSMPublishesNothingAfterTheClose -->
+<!-- test: internal/component/bgp/plugin/removed_kernel_state_test.go TestEngineWithdrawsTheKernelStateOfItsReactor -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- StartWithContext, preparePeerStartup -->
+<!-- source: internal/component/bgp/plugin/register.go -- StartAfter, withdrawStoppedKernelState -->
+<!-- source: internal/component/plugin/registry/registry.go -- DaemonStopping -->
+<!-- source: internal/component/plugin/server/server.go -- Server.Stop -->
+<!-- source: cmd/ze/hub/plugin_stop_order.go -- serverStopsPlugins -->
+<!-- test: internal/component/bgp/plugin/removed_kernel_state_test.go TestOnlyADaemonStopKeepsTheKernelState -->
+<!-- test: cmd/ze/hub/plugin_stop_order_test.go TestRefusedSubsystemStartIsADaemonStopToThePlugins -->
+<!-- source: internal/component/bgp/reactor/operation.go -- CommitConfigOperations -->
+<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- CompleteSourcePolicyTx -->
+<!-- source: internal/component/bgp/reactor/reactor_api.go -- reconcilePeersJournaled, RestoreCreatedPeers -->
+<!-- source: internal/component/bgp/reactor/reactor_peers.go -- AddDynamicPeerWithGrant, RemovePeer -->
+<!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- tryCreateDynamicPeerEligible, reconcileDynamicGroupsJournaled -->
+<!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- removeIdleDynamicPeer -->
+<!-- source: internal/component/gtsm/gtsm.go -- SetPeers, SetFilter, sortedPeers, sortedRanges, owedRanges, unsettledState -->
 <!-- source: internal/component/gtsm/register.go -- init, gtsmDataPlaneInUse, nonzeroTTLLeaf -->
 
 ## Firewall table `ze_gtsm` and rule ordering
 
-`register_tables.go` reserves `ze_gtsm` under owner `"gtsm"` via `firewall.MustReserveTableNames`, preventing operator tables or other producers from merging into it (`docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, Rule 2b). `SetPeers` publishes the result of `FilterTables(wanted, wantedRanges)` through `firewall.RegisterTables("gtsm", tables)` and `firewall.ApplyAll()`. When no peer and no range owes terms, `FilterTables` returns `nil` so non-GTSM deployments never autoload the firewall backend and removing the last GTSM peer withdraws `ze_gtsm`.
+`register_tables.go` reserves `ze_gtsm` under owner `"gtsm"` via `firewall.MustReserveTableNames`, preventing operator tables or other producers from merging into it (`docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, Rule 2b). `SetPeers` publishes the result of `FilterTables(wanted, wantedRanges)` through `firewall.ApplyTables("gtsm", tables)`, whose answer tells applied rules from queued ones. Tables that the firewall refuses are not kept, so they do not block the other owners. When no peer and no range owes terms, `FilterTables` returns `nil`, and removing the last GTSM peer withdraws `ze_gtsm`. A deployment without GTSM loads the firewall backend only when an earlier process left a `ze_gtsm` table ([What a stop leaves](#what-a-stop-leaves)).
 
 `FilterTables` builds one `FamilyInet` table (`ze_gtsm`) with one base chain (`input`, `ChainFilter`, `HookInput`, priority `0`, `PolicyAccept`) containing three kinds of terms:
 
@@ -41,22 +106,132 @@ Ordering invariants:
 <!-- source: internal/component/gtsm/register_tables.go -- init -->
 <!-- source: internal/component/gtsm/gtsm.go -- FilterTables, peerTerms, listenPortTerm, claimTerm, coveredByWiderGTSMRange, narrowestFirst, relatedICMPTypes, quotedPortSides -->
 
+### Rules of a link-local peer
+
+A link-local address is another neighbor on each interface. `fe80::1%eth0` can have GTSM while `fe80::1%eth1` has none, and RFC 5082 Section 3 says that a router "MUST NOT drop (as part of GTSM processing) packets classified as Trusted or Unknown." `fromLink` therefore adds `MatchInputInterface`, right after the first match, to each rule whose source is on one link:
+
+| Rule | Interface it matches |
+|------|----------------------|
+| The listen rule of a link-local peer, and its claim | The interface of the peer: the zone of its address, or that of its local address (`gtsmAddressOf`) |
+| The claim of a link-local static peer without GTSM | The same (`Range.Link`) |
+| The rules of a dynamic group range inside `fe80::/10`, when the group listens on a link-local address | The interface of that local address (`gtsmGroupLink`), because the group answers on no other |
+| The rules of any other range, and of a peer whose address is not an IPv6 link-local one | None |
+| The ICMP rules | None. They exist for IPv4 peers only, whose address is on no link in particular |
+
+- **Names:** The interface ends the name of the rule after an underscore: `dangerous-fe80--1-listen_eth1`. A character that is not a letter, a digit, `-` or `.` becomes an underscore and two hexadecimal digits, so two interfaces never share a name. The doctor compares names, so it tells the two peers apart.
+- **Ranges:** A range on every interface counts as wider than the same prefix on one interface. The reactor publishes a prefix once for each interface, so a peer at `fe80::1%eth0` leaves `fe80::1` on `eth1` to the group that has it.
+- **Interface that is not there:** The rule compares the name of the interface at each packet (nftables `iifname`). The kernel takes a rule that names an absent interface. The rule matches nothing until an interface of that name appears, and it applies again when the interface comes back. No packet can arrive on the interface before that.
+- **Interface given by its index:** `fe80::1%3` is valid, but no interface name equals `3`. Each publication puts the name in place of the index (`peerOnLink`). While no interface has that index, the peer has no working rule, and the log and the doctor name it (`unnamedLink`). The next publication after the interface appears writes the rule.
+- **No interface at all:** A link-local peer with no zone in either address cannot have a session. It gets no rule, because that rule would judge the packets of every link. The log and the doctor say so.
+- **VRF:** The kernel gives the packet to the VRF device before the input hook, so `iifname` is the name of the VRF device there and not that of the port (Linux v6.12, `vrf_ip6_rcv` in `drivers/net/vrf.c`, read and not run). A rule that names the port would match nothing. Ze has no such peer: BGP runs in the default network instance only, and a peer that names an interface of another one is refused.
+- **VPP:** The VPP backend refuses `MatchInputInterface`, and it refuses the TTL match of these rules as well. A configuration with GTSM on a VPP data plane is refused before that ([above](#entry-point-and-data-plane-registration)).
+
+A rule read as text does not prove that a packet is dropped. `TestKernelJudgesALinkLocalPeerOnItsOwnLink` sends SYNs from one address on two links of a real kernel.
+<!-- source: internal/component/gtsm/gtsm.go -- fromLink, rangeTerm, linkOf, withoutLink, unnamedLink, unnamedLinks, nextSet -->
+<!-- source: internal/component/gtsm/link_local_linux.go -- peerOnLink -->
+<!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmAddressOf, gtsmSourceOf, gtsmGroupLink, gtsmRangesLocked -->
+<!-- source: internal/component/bgp/config/register_interface_use.go -- init -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- verifyMatch -->
+<!-- test: internal/component/gtsm/filter_link_test.go TestLinkLocalPeersHaveTheirOwnRule, TestRangeSparesALinkLocalPeerOnItsLink, TestRangesOnTwoLinks, TestRuleNamesOfLinksAreUnique, TestOtherPeersKeepTheirRules -->
+<!-- test: internal/component/gtsm/filter_link_linux_test.go TestKernelJudgesALinkLocalPeerOnItsOwnLink, TestKernelAppliesARuleToALaterLink, TestIndexOfALinkBecomesItsName, TestGTSMDoctorTellsTheLinkOfARule -->
+<!-- test: internal/component/bgp/reactor/gtsm_link_test.go TestGTSMPublishesTheLinkOfAPlainPeer, TestGTSMPublishesTheLinkOfAGroup -->
+
 ## Per-peer `RTAX_HOPLIMIT` host routes
 
 On Linux (`route_linux.go`), `applyHopLimitRoutes` reconciles `/32` (IPv4) or `/128` (IPv6) host routes in `RT_TABLE_MAIN` tagged with `rtproto.GTSM`:
 
-- **Install (`installHopLimitRoute`):** Calls `netlink.RouteGet` (`resolveNextHop`) to copy the kernel's current outgoing interface and gateway, sets `Scope` to `SCOPE_LINK` when there is no gateway and `SCOPE_UNIVERSE` otherwise, attaches `Hoplimit = int(p.HopLimit)`, and replaces the route via `netlink.RouteReplace`. Reachability is unchanged; only the outgoing hop limit changes.
-- **Withdraw (`withdrawHopLimitRoute`):** Scans routes with `findHopLimitRoute` for `Protocol == rtproto.GTSM` and deletes the exact kernel route object so link-scoped IPv4 routes match cleanly and foreign host routes are never touched.
-- **Partial-failure ordering:** `SetPeers` runs `applyRoutes` before `publishFilter`. If a peer's interface is not yet up, `applyHopLimitRoutes` still installs routes for every other peer, sets `routeMissing = true` so the next reconcile retries even with an unchanged peer set, and still publishes `ze_gtsm` so receive protection stays active.
-- **Non-Linux (`route_other.go`):** Logs one warning per peer with nonzero `HopLimit` and returns `nil` (avoiding useless retries on development hosts); `hopLimitRouteInstalled` returns `false` and `peerRouteResolvable` returns `errNeedsLinux`.
-<!-- source: internal/component/gtsm/route_linux.go -- applyHopLimitRoutes, installHopLimitRoute, withdrawHopLimitRoute, findHopLimitRoute, hostRoute, hopLimitRouteInstalled, peerRouteResolvable -->
-<!-- source: internal/component/gtsm/route_other.go -- applyHopLimitRoutes, hopLimitRouteInstalled, peerRouteResolvable, errNeedsLinux -->
+- **One finder (`ownRoutes`):** Install, withdrawal and doctor find the GTSM routes of a peer the same way: by destination, in the main table, with the protocol `rtproto.GTSM`. Ze reads the table of each address family once per step, and reads it again when the kernel changed it during the read. It does not ask the kernel how it reaches the peer, because a policy rule can send that question to another table.
+- **Which peers:** `applyHopLimitRoutes` installs the route of a peer that is new, that changed, or that has no route. An unchanged peer keeps its route, whatever happens to the other peers. Ze replaces it only when the kernel answers that it no longer holds exactly one GTSM route with the wanted hop limit, or when the peer is in the subnet of an interface and its route does not go straight there ([below](#when-ze-resolves-the-next-hop-again)). Two peers with one address, on two ports, share one route, so Ze settles that address once. A route that was kept because its delete failed is not taken for the route of a peer that comes back at that address: Ze resolves the peer.
+- **Install (`install`, `installHopLimitRoute`):** Withdraws every GTSM route to the peer, asks the kernel for the path to it (`resolveNextHop`), copies the outgoing interface and the gateway of the answer, sets `Scope` to `SCOPE_LINK` when there is no gateway and `SCOPE_UNIVERSE` otherwise, attaches `Hoplimit = int(p.HopLimit)`, and writes the route with `addRoute`.
+- **Why the present route goes first:** The kernel would answer the lookup with that route, and its old next hop would be written again. Until the new route is there, packets to the peer take the route below, and an ICMP error to the peer leaves with the default TTL. A list of the other routes would leave no such instant, but it does not answer what the kernel does: it knows no policy rule and no hash of a multipath route.
+- **A failed install puts the earlier route back (`putRouteBack`):** When the lookup or the write fails, Ze writes the withdrawn route again, with its old next hop. The error still names the peer, so the next publication tries again. When that write fails too, the error holds both causes, and the peer has no GTSM route until then.
+- **IPv4 route of another owner:** Ze never replaces it, because the next hop can come from it, as on a point-to-point link. The GTSM route goes ahead of the routes with the same prefix and metric 0 (`ip route prepend`).
+- **IPv6 route of another owner:** The GTSM route has the metric 1, so the kernel prefers it to a route without a metric, which gets 1024. With `NLM_F_EXCL`, the kernel holds one IPv6 route for a prefix and a metric. When another owner already has a `/128` to the peer with the metric 1, the GTSM route is refused, and `occupiedRouteError` names that owner and the fix. When the GTSM route is there first, `fib-kernel` refuses its own route, because the slot belongs to another protocol. Ze uses the administrative distance as the metric, so a `/128` to a GTSM peer needs a distance above 1. The defaults are all higher.
+- **Link-local peer (`link_local_linux.go`):** `fe80::1%eth1` and `fe80::1%eth2` are two neighbors, and each gets a `/128` on its own interface, with the same metric. Ze asks the kernel for the path on that interface, and the install, the withdrawal and the doctor find the route by address and interface. The kernel holds the two side by side when the request has no `NLM_F_EXCL`, so `addRoute` leaves that flag out for a link-local route without a gateway. A packet to a link-local address takes only a route of its own link. The interface is the zone of the peer's address, or that of its local address when the peer's has none (`gtsmAddressOf`), because the socket is bound there. The zone is the kernel's name of the interface, or its index. A peer with no zone in either address, or whose interface does not exist, gets no route, and the log and the doctor say which of the two it is.
+- **Withdraw (`withdraw`):** Deletes the exact route objects that the kernel listed, so link-scoped IPv4 routes match and the route of another owner is never touched. A peer loses its route when it leaves the set, and also when it stays with no hop limit. A route the kernel does not give up is named in the error (`routesLeftError`) and kept in `routesLeft`, so the next call tries again.
+- **Routes of an earlier run:** A stop of Ze withdraws no host route. The first `SetPeers` call of a process, which comes at the start of the peers, reads every main-table route tagged `rtproto.GTSM` (`listHopLimitRoutes`) and withdraws those that no peer of its set wants. A read that fails is tried again at the next call.
+- **Partial-failure ordering:** `SetPeers` runs `applyRoutes` before `publishFilter`. If the interface of a peer is not up yet, `applyHopLimitRoutes` still installs the routes of the other peers and names the failed peers in its error (`routesMissingError`). `SetPeers` keeps them in `routesMissing`, so the next publication tries those peers again, also when the set is unchanged. It still publishes `ze_gtsm`, so receive protection stays active.
+- **Non-Linux (`route_other.go`):** Logs one warning per peer with nonzero `HopLimit` and returns `nil` (avoiding useless retries on development hosts); `listHopLimitRoutes` answers no route, `hopLimitRouteInstalled` returns `false` and `peerRouteResolvable` returns `errNeedsLinux`.
+<!-- source: internal/component/gtsm/gtsm.go -- SetPeers, reconcileRoutes, previousRoutes, routesLeftError, routesMissingError -->
+<!-- source: internal/component/gtsm/route_linux.go -- ownRoutes, applyHopLimitRoutes, installHopLimitRoute, putRouteBack, addRoute, occupiedRouteError, ipv6RoutePriority, listHopLimitRoutes, hostRoute, hopLimitRouteInstalled, peerRouteResolvable -->
+<!-- source: internal/component/gtsm/link_local_linux.go -- peerKey, peerLink, onLink, resolvePeer, besideOtherLinks -->
+<!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmAddressOf -->
+<!-- source: internal/plugins/fib/kernel/backend_linux.go -- replaceOwnedRoute -->
+<!-- test: internal/component/gtsm/link_local_linux_test.go TestEachLinkLocalPeerHasTheRouteOfItsOwnLink, TestGTSMDoctorTellsTheLinkOfALinkLocalRoute, TestLinkLocalPeerWithoutItsInterface, TestKernelHoldsALinkLocalRouteOnEachLink -->
+<!-- test: internal/component/bgp/reactor/gtsm_joining_test.go TestGTSMTakesTheLinkOfTheLocalAddress -->
+<!-- test: internal/component/gtsm/route_step_linux_test.go TestFailedInstallPutsTheEarlierRouteBack, TestIPv6RouteOfAnotherOwnerStays, TestRouteStepUnderAPolicyRule -->
+<!-- source: internal/component/gtsm/route_other.go -- applyHopLimitRoutes, listHopLimitRoutes, hopLimitRouteInstalled, peerRouteResolvable, errNeedsLinux -->
+
+### When Ze resolves the next hop again
+
+A GTSM host route is more specific than the route it was copied from, so a later change of that route does not reach the peer by itself. Ze resolves the next hop of a peer:
+
+- when the peer joins the set, or its address, hop limit, floor or port changes
+- at the next publication after its route could not be installed
+- at a publication with a changed set, or with a failed route step before it, when the kernel no longer holds its route, for example because its interface went away
+- at such a publication, when an interface has an address in the peer's subnet and the route does not go straight to such an interface (`followsItsSubnet`): it goes to another interface, or it has a gateway
+- when BGP starts
+
+Another peer that joins, changes or leaves does not move an unchanged peer, except in the last two cases before the start. A change in the routing table alone, from a static route, an IGP or a link, does not make Ze resolve again either, and an unchanged set with nothing unsettled runs no route step at all.
+
+Three kinds of peer can therefore keep an old path:
+
+- a multi-hop peer whose path changed keeps the old next hop
+- a directly connected peer whose subnet moved to another interface, while the old one stays up, keeps the route to the old interface. RFC 5082 Section 6 covers such peers, and their path is the interface itself
+- a directly connected peer that Ze resolved while its interface was down gets the gateway of a less specific route, such as the default route. Its packets then arrive with a TTL below 255, and a neighbor that demands 255 drops them, so the session does not establish
+
+The next publication with a changed set corrects the last two, once the interface that has the subnet is up. While it is down the kernel answers with the less specific route again. Until such a publication nothing corrects them, and the doctor does not report them.
+
+To move any of them, remove the peer in one commit and add it again in the next, or restart Ze.
+
+A multipath route gives the peer one of its paths, the one the kernel chooses for the peer's address, until the next route step.
+<!-- source: internal/component/gtsm/gtsm.go -- reconcileRoutes -->
+<!-- test: internal/component/gtsm/earlier_run_integration_linux_test.go TestHostRouteFollowsThePathOfThePeer, TestHostRouteLeavesTheDefaultRouteWhenItsInterfaceIsUp -->
+<!-- source: internal/component/gtsm/route_linux.go -- settle, followsItsSubnet -->
+<!-- test: internal/component/gtsm/route_step_linux_test.go TestRouteStepLeavesAnUnchangedPeerAlone, TestPublicationResolvesOnlyThePeerThatFailed -->
+<!-- test: internal/component/gtsm/route_settle_linux_test.go TestRouteFollowsTheSubnetOfAnUnchangedPeer, TestTwoPeersAtOneAddressShareTheirRoute -->
+<!-- test: internal/component/gtsm/restart_no_help_test.go TestPublicationReplacesTheLeftRouteOfAPeerThatReturns -->
+
+A test in another package that starts a BGP reactor, or changes the peers of one, calls `gtsm.KeepFromKernelForTest` first. Both publish, and the first publication of a process also withdraws the GTSM routes and the `ze_gtsm` table of a Ze that runs on the same machine. A package with such tests calls it in its `TestMain`. The tests of `internal/chaos` need no call, because `inprocess.Run` keeps its reactor off the kernel. A test that needs the kernel state runs in a network namespace of its own.
+<!-- source: internal/component/gtsm/fortest.go -- KeepFromKernelForTest, PublishedForTest -->
+<!-- source: internal/component/bgp/reactor/gtsm_publisher.go -- KeepGTSMFromKernel, publishesGTSMLocked, takeOverGTSMPublications -->
+<!-- source: internal/chaos/inprocess/runner.go -- Run -->
+<!-- test: internal/component/bgp/reactor/gtsm_no_publication_test.go TestReactorThatNeverStartedWithdrawsNothing, TestGTSMStaysOffTheKernelOfASimulation, TestGTSMPublishesNothingWhileTheDaemonStops -->
+<!-- test: internal/chaos/inprocess/gtsm_kernel_test.go TestInProcessRunPublishesNoGTSMState -->
+
+## What a stop leaves
+
+The host routes stay in the kernel after Ze stops. The firewall plugin removes every table of Ze when it stops (`FlushAllTables`), `ze_gtsm` included. BGP stops before it, because it starts after it. BGP also publishes nothing from the moment the daemon begins to stop, so a peer that joins then, or a command that outlived the stop, does not write the table again. One case is left: a publication that was in progress at that moment, and ends only after the firewall plugin removed the tables, loads the default firewall backend and writes the table again. `ze_gtsm` stays when:
+
+- such a publication ended that late
+- the configuration selects no firewall plugin
+- `firewall flush-on-shutdown` is `false`
+- the process was killed or crashed
+
+Its rules then keep dropping packets below the floor until Ze runs BGP again. The first publication replaces the table when the set owes one. When the set owes none, `clearEarlierFilter` removes it: it claims the name with an empty table and then withdraws it, as ddos-local does (`docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, Rule 4). A claim needs a firewall backend, and a router without TTL security must not load one for nothing. Ze therefore looks first, with a read of nftables that changes nothing (`kernelFilterHeld`). It cannot ask a backend, because a backend answers only once it is loaded. Without `CAP_NET_ADMIN` Ze cannot look, and logs that once with the command to run. After the withdrawal Ze looks again. A table that is still there is an error that names the backend and the command that removes it: `nft delete table inet ze_gtsm`. This happens with the VPP backend, which accepts the claim and touches no nftables table.
+
+A start whose configuration has no `bgp` block runs no BGP, so it removes neither the routes nor the table. A reload that removes `bgp` from a running daemon removes both. So does every other stop of BGP while the daemon runs on.
+
+Run one Ze in a network namespace. The routes and the table do not say which process made them, so the first publications of a second Ze in the same namespace withdraw the GTSM routes and the table of the first.
+<!-- source: internal/component/firewall/engine.go -- runEngine, flushOnStop -->
+<!-- source: internal/component/bgp/plugin/register.go -- StartAfter, withdrawStoppedKernelState -->
+<!-- source: internal/component/gtsm/filter_linux.go -- kernelFilterHeld -->
+<!-- source: internal/component/gtsm/gtsm.go -- clearEarlierFilter, reconcileFilter -->
+<!-- test: internal/component/gtsm/earlier_run_integration_linux_test.go TestFirstEmptySetRemovesTheKernelTable -->
+<!-- test: internal/component/gtsm/earlier_run_test.go TestEarlierTableTheBackendLeavesIsReported -->
 
 ## Doctor checks and diagnostic codes
 
 `register.go` and `register_doctor_codes.go` register the `gtsm-kernel-state` post-config doctor check (order `2220`, code `doctor-gtsm-kernel-state`). Because `ze doctor` runs offline before a daemon starts while `show doctor` runs inside the live daemon, `checkKernelState` answers two distinct questions based on `publishedPeers()`:
 
-- **In-daemon (`published == true`):** Compares expected term names from `FilterTables(peers, ranges)` against `ze_gtsm` terms read back via `firewall.GetBackend().ListTables()`, and checks each peer's `rtproto.GTSM` host route via `hopLimitRouteInstalled`. Missing kernel state reports `doctor-gtsm-kernel-state` with the restart remedy from `privilege.RestartRemedy()` (a reload leaves an unchanged peer set untouched).
+- **In-daemon (`published == true`):** Compares expected term names from `FilterTables(peers, ranges)` against `ze_gtsm` terms read back via `firewall.GetBackend().ListTables()`, and checks each peer's `rtproto.GTSM` host route via `hopLimitRouteInstalled`. Missing kernel state reports `doctor-gtsm-kernel-state` with the restart remedy from `privilege.RestartRemedy()` (a reload leaves an unchanged peer set untouched). When the last route step recorded why a peer has no route (`routeErrors`) and a restart would meet that cause again, the finding names the cause and the fix is the command that shows it, not a restart: `ip -6 route show exact <address>/128` when another route has the metric, `ip route get <address>` otherwise, and `ip -6 route get <address> oif <interface>` for a link-local peer, because `ip` takes no zone in an address. The text says that Ze tries again at the next commit that changes a BGP peer. A peer that has its route is reported too when the last write of it failed (`failedMoveDiagnostic`): Ze put the earlier route back, so its next hop can be old. The next publication that settles the route ends that finding. For a missing piece the text names only what that piece does: without the route, ICMP errors to the peer leave with the default hop limit, and without a rule, a packet below the floor reaches BGP. A peer that had no path then and has one now gets the restart, although the next commit that changes a BGP peer installs its route too. A table that the firewall backend does not remove has the fix `nft delete table inet ze_gtsm`, with or without `bgp`, and the finding ends once the table is gone. The set compared is the one last asked for, even when the kernel refused it. `unsettledDiagnostics` adds what that comparison cannot show, under the same code: the last update of the rules failed, so rules of an older set can still be in the kernel; the kernel still holds a host route that no peer needs; or the state an earlier process left could not be read or removed. A change that waits for a configuration restore has the fix `ze show doctor`, to look again after the restore, and not a restart.
+- **In-daemon, a link-local peer that no rule protects:** `unnamedLinkDiagnostic` names a peer with a floor and no interface name to match ([Rules of a link-local peer](#rules-of-a-link-local-peer)), with the cause and the fix `ip link show`. No published rule is missing then, so the comparison of names cannot show it.
+- **In-daemon without `bgp`:** Only `unsettledDiagnostics` runs. A restart publishes nothing then, so each fix is a command that removes the state by hand: `ip -4 route flush table main proto 249; ip -6 route flush table main proto 249` for the routes of an earlier process, `ip -4 route del <address>/32 table main proto 249` (or `ip -6` with `/128`, and with `dev <interface>` for a link-local address, which can have a route on another link) for one route, and `nft delete table inet ze_gtsm` for the rules. A daemon that runs no BGP from its start publishes nothing, so it has nothing to report about an earlier process.
 - **Offline (`published == false`):** Clones and prunes the candidate config tree, resolves the `bgp` section, and calls the BGP reactor's `ConfigPeersFunc` seam registered through `SetConfigPeers` (keeping `gtsm` decoupled from `internal/component/bgp/reactor`). For each peer with nonzero `HopLimit`, it checks `peerRouteResolvable` and warns when the kernel cannot resolve a route yet.
-<!-- source: internal/component/gtsm/doctor.go -- CodeDoctorKernelState, SetConfigPeers, kernelStateDoctorCheck, checkKernelState, peersFromConfigTree, installedStateDiagnostics, resolvableRouteDiagnostics -->
+<!-- source: internal/component/gtsm/doctor.go -- CodeDoctorKernelState, SetConfigPeers, kernelStateDoctorCheck, checkKernelState, peersFromConfigTree, installedStateDiagnostics, unnamedLinkDiagnostic, unsettledDiagnostics, earlierRunDiagnostics, leftStateDiagnostic, queuedDiagnostic, resolvableRouteDiagnostics -->
+<!-- source: internal/component/gtsm/doctor_route.go -- routeGetCommand, routeShowCommand, routeRefusal, refusedRouteDiagnostic, failedMoveDiagnostic -->
+<!-- test: internal/component/gtsm/doctor_route_linux_test.go TestGTSMDoctorReportsARouteThatWasNotRenewed, TestGTSMDoctorCommandsForALinkLocalPeer, TestGTSMDoctorNamesTheEffectOfEachMissingHalf -->
+<!-- test: internal/component/gtsm/route_settle_linux_test.go TestGTSMDoctorNamesWhyThePeerHasNoRoute -->
+<!-- test: internal/component/gtsm/restart_no_help_test.go TestGTSMDoctorAdvisesNoRestartForATableTheBackendLeaves -->
+<!-- test: internal/component/gtsm/earlier_run_test.go TestGTSMDoctorReportsWhatARemovedBGPLeft -->
 <!-- source: internal/component/gtsm/register_doctor_codes.go -- doctorDiagnosticCodes, init -->

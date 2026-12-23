@@ -10,6 +10,7 @@ package firewallnft
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -190,14 +191,8 @@ func (b *backend) Apply(desired []firewall.Table) error {
 
 	// Commit all changes atomically.
 	if err := batch.conn.Flush(); err != nil {
-		if isNetlinkReceiveOverflow(err) {
-			// The kernel may have committed this batch before the receive buffer
-			// overflowed. Union desiredNames into b.applied so a subsequent
-			// reload or withdraw still sweeps any newly created table rather
-			// than leaving it orphaned in the kernel.
-			for name := range desiredNames {
-				b.applied[name] = struct{}{}
-			}
+		if batchUnconfirmed(err, &spec) {
+			b.noteLostBatch(desired)
 		}
 		return nftApplyBatchError(err, &spec)
 	}
@@ -206,12 +201,24 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	return nil
 }
 
-func isNetlinkReceiveOverflow(err error) bool {
-	if !errors.Is(err, unix.ENOBUFS) {
-		return false
+// batchUnconfirmed reports whether Flush failed with err after it sent the batch, and
+// without an answer of the kernel, so the kernel may have committed it. A batch that could
+// not be sent is not one. Neither is one the kernel refused: Flush joins the failures in
+// their order, and a refusal has a sequence number.
+//
+// Every failure to send or to receive is a netlink.OpError. Another error comes from
+// before the dial, or from an answer that nftables could not read.
+func batchUnconfirmed(err error, spec *batchBufferSpec) bool {
+	if _, ok := errors.AsType[*netlink.OpError](err); ok {
+		return failedToReceive(err)
 	}
-	// A receive syscall failure has no sequence number. A kernel error
-	// reply can carry the same errno with the rejected request's sequence.
+	return spec.dialed()
+}
+
+// failedToReceive reports whether the first netlink failure in err is a receive that
+// failed. A receive syscall failure has no sequence number. A kernel error reply can
+// carry the same errno with the rejected request's sequence.
+func failedToReceive(err error) bool {
 	op, ok := errors.AsType[*netlink.OpError](err)
 	return ok && op.Op == "receive" && op.Sequence == 0
 }
@@ -224,15 +231,31 @@ func isNetlinkSendTooLarge(err error) bool {
 	return ok && op.Op == "send-messages" && op.Sequence == 0
 }
 
-func nftApplyBatchError(err error, spec *batchBufferSpec) error {
-	if isNetlinkReceiveOverflow(err) {
-		why := "The netlink receive buffer overflowed. The new rules may already be active. " +
+// unconfirmedBatchError is the error of a batch for which batchUnconfirmed holds.
+func unconfirmedBatchError(err error, spec *batchBufferSpec) error {
+	unconfirmed := fmt.Errorf("%w: %w", firewall.ErrApplyUnconfirmed, asKernelTimeout(err))
+	if !failedToReceive(err) {
+		return fmt.Errorf("firewallnft: flush: %w", unconfirmed)
+	}
+	why := "The answer of the kernel could not be read. The new rules may already be active. " +
+		"Check the active rules before you retry"
+	switch {
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		why = "The kernel did not answer in time. The new rules may already be active. " +
 			"Check the active rules before you retry"
-		if spec.recvClamped() {
-			why = "The kernel clamped the netlink receive buffer below the batch size (net.core.rmem_max) and it overflowed. " +
-				"The new rules may already be active. Raise net.core.rmem_max and check the active rules before you retry"
-		}
-		return opererr.Wrap(err, "Ze could not confirm the firewall update", why, "nft list ruleset")
+	case errors.Is(err, unix.ENOBUFS) && spec.recvClamped():
+		why = "The kernel clamped the netlink receive buffer below the batch size (net.core.rmem_max) and it overflowed. " +
+			"The new rules may already be active. Raise net.core.rmem_max and check the active rules before you retry"
+	case errors.Is(err, unix.ENOBUFS):
+		why = "The netlink receive buffer overflowed. The new rules may already be active. " +
+			"Check the active rules before you retry"
+	}
+	return opererr.Wrap(unconfirmed, "Ze could not confirm the firewall update", why, "nft list ruleset")
+}
+
+func nftApplyBatchError(err error, spec *batchBufferSpec) error {
+	if batchUnconfirmed(err, spec) {
+		return unconfirmedBatchError(err, spec)
 	}
 	if isNetlinkSendTooLarge(err) {
 		if spec.sendClamped() {
@@ -365,9 +388,19 @@ func findSurvivingStatefulSets(desired *firewall.Table, prevSets []firewall.Set,
 		}
 		byName[ks.Name] = ks
 	}
-	prevByName := make(map[string]*firewall.Set, len(prevSets))
-	for i := range prevSets {
-		prevByName[prevSets[i].Name] = &prevSets[i]
+	// ownedByZe reports whether Ze gave ks the attributes it has. prevSets can hold two
+	// sets of one name after a batch whose answer was lost (noteLostBatch).
+	ownedByZe := func(ks *nftables.Set) bool {
+		return slices.ContainsFunc(prevSets, func(prev firewall.Set) bool {
+			if prev.Name != ks.Name {
+				return false
+			}
+			if prev.Flags&firewall.SetFlagExternal == 0 {
+				return false
+			}
+			compat, _, err := statefulSetCompatible(&prev, ks)
+			return err == nil && compat
+		})
 	}
 	var surviving map[string]*nftables.Set
 	for i := range desired.Sets {
@@ -391,13 +424,10 @@ func findSurvivingStatefulSets(desired *firewall.Table, prevSets []firewall.Set,
 			continue
 		}
 		if ds.Flags&firewall.SetFlagExternal != 0 {
-			if prevSet, hadPrev := prevByName[ds.Name]; hadPrev && prevSet.Flags&firewall.SetFlagExternal != 0 {
-				prevCompat, _, prevErr := statefulSetCompatible(prevSet, ks)
-				if prevErr == nil && prevCompat {
-					// Operator explicitly changed this Ze-managed external set's
-					// attributes in config: recreate it cleanly.
-					continue
-				}
+			if ownedByZe(ks) {
+				// Operator explicitly changed this Ze-managed external set's
+				// attributes in config: recreate it cleanly.
+				continue
 			}
 			return nil, incompatibleExternalSetError(desired.Name, ds, reason)
 		}
