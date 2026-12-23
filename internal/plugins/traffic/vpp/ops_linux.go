@@ -8,6 +8,7 @@
 package trafficvpp
 
 import (
+	"errors"
 	"fmt"
 
 	"go.fd.io/govpp/api"
@@ -16,6 +17,8 @@ import (
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/policer"
 	"go.fd.io/govpp/binapi/policer_types"
+
+	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp/binapi/feature"
 )
 
 // govppOps is the production adapter that implements vppOps on top of a
@@ -124,7 +127,7 @@ func (g *govppOps) policerUpdate(index uint32, p *policer.PolicerAddDel) error {
 // policerAddDel wraps PolicerAddDel with retval checking. Retval != 0 is
 // decoded via api.RetvalToVPPApiError so the caller sees VPP's named error
 // (e.g. ENOMEM, INVALID_VALUE) instead of a raw integer. Returns the index
-// VPP assigned to the policer (required by policerDel).
+// VPP assigned to the policer (required by policerDelete).
 func (g *govppOps) policerAddDel(req *policer.PolicerAddDel) (uint32, error) {
 	reply := &policer.PolicerAddDelReply{}
 	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
@@ -136,12 +139,20 @@ func (g *govppOps) policerAddDel(req *policer.PolicerAddDel) (uint32, error) {
 	return reply.PolicerIndex, nil
 }
 
-// policerDel removes a policer by its VPP-assigned index. Used during
-// reconciliation to clean up policers no longer referenced.
-func (g *govppOps) policerDel(index uint32) error {
-	req := &policer.PolicerDel{PolicerIndex: index}
+// policerDelete removes the policer name at the index VPP gave it. It answers
+// NO_SUCH_ENTRY when that index does not hold that name: VPP gives the index of a
+// deleted policer to the next one it creates, and PolicerDel compares no name, so
+// a delete by index alone can take another owner's policer.
+func (g *govppOps) policerDelete(name string, index uint32) error {
+	_, held, err := g.policerRead(name, index)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return fmt.Errorf("policer %q at index %d: %w", name, index, api.NO_SUCH_ENTRY)
+	}
 	reply := &policer.PolicerDelReply{}
-	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+	if err := g.ch.SendRequest(&policer.PolicerDel{PolicerIndex: index}).ReceiveReply(reply); err != nil {
 		return fmt.Errorf("PolicerDel: %w", err)
 	}
 	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
@@ -164,10 +175,166 @@ func (g *govppOps) policerDeleteByName(name string) error {
 	return nil
 }
 
+// policerOutputFeature is the VPP node a bound output policer runs in, and
+// policerOutputArcs are the feature arcs PolicerOutput puts it on.
+const policerOutputFeature = "policer-output"
+
+var policerOutputArcs = [...]string{"ip4-output", "ip6-output"}
+
+// maxStackedFeatures bounds how many times one node is taken off an arc before
+// Ze reports that it does not go.
+const maxStackedFeatures = 1024
+
+// errOutputHalfBound reports a bind that filled the policer slot and then failed
+// on the arcs, so the interface may send unpoliced. The next Apply starts by
+// removing what VPP holds.
+var errOutputHalfBound = errors.New("the output policer is not on every output arc")
+
+// errOutputSlotStale reports that an output slot can still hold the index of a
+// policer VPP deleted. The removal MUST NOT pass over it (alreadyGone).
+var errOutputSlotStale = errors.New("the output slot still names a deleted policer")
+
 // policerOutput binds (apply=true) or unbinds (apply=false) a policer by
 // name to an interface's output. This is the mechanism by which a
 // configured class rate actually limits egress traffic.
+//
+// Every bind request adds the policer node to the output arcs again, although
+// the interface has one policer slot (vnet_config_add_feature compares nothing).
+// A packet then meets the policer once per bind and gets a fraction of the rate.
+// So a bind leaves the node on each arc exactly once, whatever was there before.
+//
+// A caller MUST unbind only an interface this VPP process had a bind for: VPP
+// writes the slot without checking that it exists. policerOutputRelease is for
+// an interface whose past is unknown.
+//
+// An unbind that answers NO_SUCH_ENTRY changed nothing: VPP looks the policer up
+// by name first, and a policer that someone deleted leaves its index in the slot.
+// The slot is then cleared (clearStaleOutput), so no packet reads that index, and
+// the answer still reaches the caller.
 func (g *govppOps) policerOutput(name string, swIfIndex interface_types.InterfaceIndex, apply bool) error {
+	err := g.setPolicerOutput(name, swIfIndex, apply)
+	if !apply && errors.Is(err, api.NO_SUCH_ENTRY) {
+		if clearErr := g.clearStaleOutput(name, swIfIndex); clearErr != nil {
+			return fmt.Errorf("%w: %w", errOutputSlotStale, clearErr)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if !apply {
+		return nil
+	}
+	for _, arc := range policerOutputArcs {
+		if err := g.clearOutputFeature(arc, swIfIndex); err != nil {
+			return fmt.Errorf("%w: %w", errOutputHalfBound, err)
+		}
+		if err := g.setOutputFeature(arc, swIfIndex, true); err != nil {
+			return fmt.Errorf("%w: %w", errOutputHalfBound, err)
+		}
+	}
+	return nil
+}
+
+// clearStaleOutput empties the output slot of an interface whose policer name is
+// gone from VPP.
+//
+// Taking the node off the two IP arcs is not enough. A bind also turns the
+// policer on for bridged (L2) output, and only an unbind turns that off and
+// writes the slot (policer_input). VPP unbinds by the name of a policer it holds,
+// so one is made under the same name for the release and deleted after it. It
+// drops nothing, and a Ze that stops half way finds it by its name at the next
+// start (cleanupStartupOrphans).
+func (g *govppOps) clearStaleOutput(name string, swIfIndex interface_types.InterfaceIndex) error {
+	// First, so that routed packets are safe when a later step fails.
+	for _, arc := range policerOutputArcs {
+		if err := g.clearOutputFeature(arc, swIfIndex); err != nil {
+			return err
+		}
+	}
+	index, err := g.policerAddDel(passAllPolicer(name))
+	if err != nil {
+		return fmt.Errorf("temporary policer %q: %w", name, err)
+	}
+	if err := g.policerOutputRelease(name, swIfIndex); err != nil {
+		return fmt.Errorf("release with the temporary policer %q: %w", name, err)
+	}
+	if err := g.policerDelete(name, index); err != nil {
+		return fmt.Errorf("delete the temporary policer %q: %w", name, err)
+	}
+	return nil
+}
+
+// passAllPolicer answers a policer that transmits every packet, at any rate.
+func passAllPolicer(name string) *policer.PolicerAddDel {
+	const kbps = 1_000_000
+	transmit := policer_types.Sse2QosAction{Type: policer_types.SSE2_QOS_ACTION_API_TRANSMIT}
+	return &policer.PolicerAddDel{
+		IsAdd:         true,
+		Name:          name,
+		Cir:           kbps,
+		Cb:            burstBytes(kbps),
+		RateType:      policer_types.SSE2_QOS_RATE_API_KBPS,
+		RoundType:     policer_types.SSE2_QOS_ROUND_API_TO_UP,
+		Type:          policer_types.SSE2_QOS_POLICER_TYPE_API_1R2C,
+		ConformAction: transmit,
+		ExceedAction:  transmit,
+		ViolateAction: transmit,
+	}
+}
+
+// policerOutputRelease leaves an interface with no output policer, whatever an
+// earlier Ze bound there and however often. The bind makes VPP create the slot
+// the unbind writes, and the node leaves the arcs before the slot is emptied,
+// because it reads the slot without checking it.
+func (g *govppOps) policerOutputRelease(name string, swIfIndex interface_types.InterfaceIndex) error {
+	if err := g.setPolicerOutput(name, swIfIndex, true); err != nil {
+		return err
+	}
+	for _, arc := range policerOutputArcs {
+		if err := g.clearOutputFeature(arc, swIfIndex); err != nil {
+			return err
+		}
+	}
+	return g.setPolicerOutput(name, swIfIndex, false)
+}
+
+// clearOutputFeature takes the policer node off an arc until VPP says it is
+// gone. The question comes after a removal because VPP answers "enabled" for an
+// interface its arc never held anything for (vnet_feature_is_enabled answers a
+// negative number there), and a removal makes the arc know the interface.
+func (g *govppOps) clearOutputFeature(arc string, swIfIndex interface_types.InterfaceIndex) error {
+	for range maxStackedFeatures {
+		if err := g.setOutputFeature(arc, swIfIndex, false); err != nil {
+			return err
+		}
+		reply := &feature.FeatureIsEnabledReply{}
+		req := &feature.FeatureIsEnabled{ArcName: arc, FeatureName: policerOutputFeature, SwIfIndex: swIfIndex}
+		if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+			return fmt.Errorf("FeatureIsEnabled %s: %w", arc, err)
+		}
+		if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
+			return fmt.Errorf("FeatureIsEnabled %s: %w", arc, apiErr)
+		}
+		if !reply.IsEnabled {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s is still on %s after %d removals", policerOutputFeature, arc, maxStackedFeatures)
+}
+
+func (g *govppOps) setOutputFeature(arc string, swIfIndex interface_types.InterfaceIndex, enable bool) error {
+	reply := &feature.FeatureEnableDisableReply{}
+	req := &feature.FeatureEnableDisable{ArcName: arc, FeatureName: policerOutputFeature, SwIfIndex: swIfIndex, Enable: enable}
+	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+		return fmt.Errorf("FeatureEnableDisable %s: %w", arc, err)
+	}
+	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
+		return fmt.Errorf("FeatureEnableDisable %s: %w", arc, apiErr)
+	}
+	return nil
+}
+
+func (g *govppOps) setPolicerOutput(name string, swIfIndex interface_types.InterfaceIndex, apply bool) error {
 	req := &policer.PolicerOutput{Name: name, SwIfIndex: swIfIndex, Apply: apply}
 	reply := &policer.PolicerOutputReply{}
 	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
@@ -187,21 +354,22 @@ func (g *govppOps) policerOutput(name string, swIfIndex interface_types.Interfac
 // real VPP v25.10 stores it as the table's NextTbl so a miss on the head falls
 // through (validated: chained head shows NextTbl = successor index).
 func (g *govppOps) classifyAddDelTable(tableIdx uint32, mask []byte, skipNVectors, nextTableIdx uint32, isAdd bool) (uint32, error) {
-	nVectors := uint32(len(mask)) / classifyVectorLen
-	if nVectors == 0 {
-		nVectors = 1
-	}
-	req := &classify.ClassifyAddDelTable{
-		IsAdd:          isAdd,
-		TableIndex:     tableIdx,
-		Nbuckets:       2,
-		MemorySize:     1 << 20,
-		SkipNVectors:   skipNVectors,
-		MatchNVectors:  nVectors,
-		NextTableIndex: nextTableIdx,
-		MissNextIndex:  ^uint32(0),
-		MaskLen:        uint32(len(mask)),
-		Mask:           mask,
+	// VPP refuses a request whose mask length is not its vector count times 16,
+	// on a delete too, so a delete sends the index and leaves both at zero.
+	req := &classify.ClassifyAddDelTable{TableIndex: tableIdx}
+	if isAdd {
+		req = &classify.ClassifyAddDelTable{
+			IsAdd:          true,
+			TableIndex:     tableIdx,
+			Nbuckets:       2,
+			MemorySize:     1 << 20,
+			SkipNVectors:   skipNVectors,
+			MatchNVectors:  uint32(len(mask)) / classifyVectorLen,
+			NextTableIndex: nextTableIdx,
+			MissNextIndex:  ^uint32(0),
+			MaskLen:        uint32(len(mask)),
+			Mask:           mask,
+		}
 	}
 	reply := &classify.ClassifyAddDelTableReply{}
 	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
@@ -217,15 +385,15 @@ func (g *govppOps) classifyAddDelTable(tableIdx uint32, mask []byte, skipNVector
 // a matching packet is steered to on the policer-classify arc, carried in
 // HitNextIndex -- byte-for-byte the session VPP's own CLI `classify session ...
 // policer-hit-next <name>` produces (next_index=policer index, action=0),
-// verified against VPP v25.10. (An earlier attempt failed INVALID_VALUE (-7);
-// the cause was the table's skip/match width, not this field -- the session
-// match must span skip+match vectors, so the traffic tables use skip=0 with a
-// full-width absolute-offset mask; see translate.go.)
+// verified against VPP v25.10. OpaqueIndex carries steerSessionTag. VPP refuses
+// a match that does not span the skipped and the matched vectors of the table,
+// so the tables skip none and mask from the first octet of the frame.
 func (g *govppOps) classifyAddDelSession(tableIdx, policerIdx uint32, match []byte, isAdd bool) error {
 	req := &classify.ClassifyAddDelSession{
 		IsAdd:        isAdd,
 		TableIndex:   tableIdx,
 		HitNextIndex: policerIdx,
+		OpaqueIndex:  steerSessionTag,
 		MatchLen:     uint32(len(match)),
 		Match:        match,
 	}
@@ -235,32 +403,6 @@ func (g *govppOps) classifyAddDelSession(tableIdx, policerIdx uint32, match []by
 	}
 	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
 		return fmt.Errorf("ClassifyAddDelSession: %w", apiErr)
-	}
-	return nil
-}
-
-// policerClassifySetInterface binds/unbinds ip4 and ip6 classify tables to
-// an interface's policer-classify feature. ^uint32(0) means "no table for
-// this family". On unbind (isAdd=false) VPP requires ^uint32(0) for the
-// table indices being removed.
-func (g *govppOps) policerClassifySetInterface(swIfIndex interface_types.InterfaceIndex, ip4TableIdx, ip6TableIdx uint32, isAdd bool) error {
-	if !isAdd {
-		ip4TableIdx = ^uint32(0)
-		ip6TableIdx = ^uint32(0)
-	}
-	req := &classify.PolicerClassifySetInterface{
-		SwIfIndex:     swIfIndex,
-		IP4TableIndex: ip4TableIdx,
-		IP6TableIndex: ip6TableIdx,
-		L2TableIndex:  ^uint32(0),
-		IsAdd:         isAdd,
-	}
-	reply := &classify.PolicerClassifySetInterfaceReply{}
-	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("PolicerClassifySetInterface: %w", err)
-	}
-	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
-		return fmt.Errorf("PolicerClassifySetInterface: %w", apiErr)
 	}
 	return nil
 }

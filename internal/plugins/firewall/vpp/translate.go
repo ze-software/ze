@@ -1,4 +1,5 @@
 // Design: docs/architecture/firewall/fw-6-firewall-vpp.md -- Translation contract
+// Related: families.go -- the address families of a rule
 //
 // Pure translation functions mapping ze firewall Match/Action types to
 // VPP ACL rule fields. These functions contain no I/O and no references
@@ -9,20 +10,111 @@
 package firewallvpp
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
+	"strconv"
 
 	"go.fd.io/govpp/binapi/acl_types"
 	"go.fd.io/govpp/binapi/ip_types"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// translateTerm converts a ze Term into one or more VPP ACL rules.
-// Most terms produce exactly one rule; the verifier guarantees that
-// multi-range ports and unsupported expressions have been rejected
-// before this point.
-func translateTerm(term *firewall.Term) ([]acl_types.ACLRule, error) {
+// tableACLRules answers the VPP ACL of a chain in a table of the given family.
+//
+// VPP drops a packet that no rule of a bound ACL matches. The kernel never shows
+// a packet to a table of the other address family, so for an ip or ip6 table the
+// last rule permits that family. It hides no other chain of Ze: the verifier
+// admits one filter chain per direction (refuseHiddenChains).
+func tableACLRules(family firewall.TableFamily, ch *firewall.Chain) ([]acl_types.ACLRule, error) {
+	held, supported := tableFamilies(family)
+	if !supported {
+		return nil, fmt.Errorf("chain %q: a table of family %s reached the VPP translation; verify refuses it", ch.Name, family)
+	}
+	chain, err := chainToACLRules(ch)
+	if err != nil {
+		return nil, err
+	}
+	var rules []acl_types.ACLRule
+	for i := range chain {
+		split := chain[i].inFamilies(held)
+		if len(split) == 0 {
+			return nil, fmt.Errorf("chain %q: a term that matches no packet of family %s reached the VPP translation; verify refuses it", ch.Name, family)
+		}
+		rules = append(rules, split...)
+	}
+	unjudged := defaultPolicyRule(firewall.PolicyAccept)
+	return append(rules, unjudged.inFamilies(familiesBoth&^held)...), nil
+}
+
+// chainToACLRules translates all terms in a chain to a flat list of
+// rules, each with the address families it reaches. The chain's default
+// policy becomes the final catch-all rule.
+func chainToACLRules(ch *firewall.Chain) ([]aclRule, error) {
+	var rules []aclRule
+	for i := range ch.Terms {
+		termRules, err := translateTerm(&ch.Terms[i])
+		if err != nil {
+			return nil, err
+		}
+		rules = append(rules, termRules...)
+	}
+	rules = append(rules, defaultPolicyRule(ch.Policy))
+	return rules, nil
+}
+
+func defaultPolicyRule(p firewall.Policy) aclRule {
+	action := acl_types.ACL_ACTION_API_DENY
+	if p == firewall.PolicyAccept {
+		action = acl_types.ACL_ACTION_API_PERMIT
+	}
+	return aclRule{
+		families: familiesBoth,
+		ACLRule: acl_types.ACLRule{
+			IsPermit:               action,
+			SrcportOrIcmptypeFirst: 0,
+			SrcportOrIcmptypeLast:  65535,
+			DstportOrIcmpcodeFirst: 0,
+			DstportOrIcmpcodeLast:  65535,
+		},
+	}
+}
+
+// refuseTwoVerdicts refuses a term that both accepts and drops. The kernel
+// backend stops at the first of the two, and an ACL rule holds one. The verifier
+// and the translation both ask it.
+func refuseTwoVerdicts(location string, term *firewall.Term) error {
+	accepts, drops := termVerdicts(term)
+	// refuse-by-default: guards translateTerm -- a term with no accept holds at most one verdict
+	if !accepts {
+		return nil
+	}
+	// refuse-by-default: guards translateTerm -- a term with no drop holds at most one verdict
+	if !drops {
+		return nil
+	}
+	return opererr.New(
+		location+": accept and drop in one term are not supported by backend vpp",
+		"a VPP ACL rule accepts or drops the packets it matches, and cannot do both",
+		"keep one of accept and drop in this term")
+}
+
+// translateTerm converts a ze Term into one rule and the address families
+// it reaches. The verifier has refused every term this cannot translate;
+// one that arrives here all the same is an error, never a wider rule.
+func translateTerm(term *firewall.Term) ([]aclRule, error) {
+	location := "term " + strconv.Quote(term.Name)
+	if err := refuseTwoVerdicts(location, term); err != nil {
+		return nil, err
+	}
+	if err := refuseMatchesTogether(location, term); err != nil {
+		return nil, err
+	}
+	if err := refusePorts(location, term); err != nil {
+		return nil, err
+	}
 	rule := acl_types.ACLRule{
 		SrcportOrIcmptypeFirst: 0,
 		SrcportOrIcmptypeLast:  65535,
@@ -31,12 +123,10 @@ func translateTerm(term *firewall.Term) ([]acl_types.ACLRule, error) {
 	}
 
 	var hasVerdict bool
-	var isStateful bool
-	var isICMP bool
 	var hasICMPType bool
 
 	for _, m := range term.Matches {
-		if err := applyMatch(&rule, m, &isStateful, &isICMP, &hasICMPType); err != nil {
+		if err := applyMatch(&rule, m, &hasICMPType); err != nil {
 			return nil, fmt.Errorf("term %q: %w", term.Name, err)
 		}
 	}
@@ -44,11 +134,7 @@ func translateTerm(term *firewall.Term) ([]acl_types.ACLRule, error) {
 	for _, a := range term.Actions {
 		switch a.(type) {
 		case firewall.Accept:
-			if isStateful {
-				rule.IsPermit = acl_types.ACL_ACTION_API_PERMIT_REFLECT
-			} else {
-				rule.IsPermit = acl_types.ACL_ACTION_API_PERMIT
-			}
+			rule.IsPermit = acl_types.ACL_ACTION_API_PERMIT
 			hasVerdict = true
 		case firewall.Drop:
 			rule.IsPermit = acl_types.ACL_ACTION_API_DENY
@@ -62,10 +148,21 @@ func translateTerm(term *firewall.Term) ([]acl_types.ACLRule, error) {
 		return nil, fmt.Errorf("term %q: no verdict action (accept/drop) found", term.Name)
 	}
 
-	return []acl_types.ACLRule{rule}, nil
+	families := termFamilies(term)
+	if termHasLimit(term) {
+		// The policer reads IPv4 packets only, and an IPv6 permit would let the
+		// IPv6 packets of the term through at any rate. The verifier refuses
+		// such a term (refuseLimitOnBothFamilies). One that arrives all the same
+		// gets no IPv6 rule, so those packets meet the policy, which is drop.
+		families &= familyIPv4
+		if families == familiesNone {
+			return nil, fmt.Errorf("term %q: a limit on IPv6 packets reached the VPP translation; verify refuses it", term.Name)
+		}
+	}
+	return []aclRule{{ACLRule: rule, families: families}}, nil
 }
 
-func applyMatch(rule *acl_types.ACLRule, m firewall.Match, isStateful, isICMP, hasICMPType *bool) error {
+func applyMatch(rule *acl_types.ACLRule, m firewall.Match, hasICMPType *bool) error {
 	switch v := m.(type) {
 	case firewall.MatchSourceAddress:
 		// verifyOnePrefix refused any other count at commit; a model that
@@ -94,7 +191,6 @@ func applyMatch(rule *acl_types.ACLRule, m firewall.Match, isStateful, isICMP, h
 		proto := ip_types.IPProto(num)
 		rule.Proto = proto
 		if proto == ip_types.IP_API_PROTO_ICMP || proto == ip_types.IP_API_PROTO_ICMP6 {
-			*isICMP = true
 			if !*hasICMPType {
 				rule.SrcportOrIcmptypeFirst = 0
 				rule.SrcportOrIcmptypeLast = 255
@@ -103,19 +199,20 @@ func applyMatch(rule *acl_types.ACLRule, m firewall.Match, isStateful, isICMP, h
 			}
 		}
 	case firewall.MatchSourcePort:
-		if len(v.Ranges) == 1 {
-			rule.SrcportOrIcmptypeFirst = v.Ranges[0].Lo
-			rule.SrcportOrIcmptypeLast = v.Ranges[0].Hi
+		if len(v.Ranges) != 1 {
+			return fmt.Errorf("source-port with %d ranges reached the VPP translation; verify admits exactly one", len(v.Ranges))
 		}
+		rule.SrcportOrIcmptypeFirst = v.Ranges[0].Lo
+		rule.SrcportOrIcmptypeLast = v.Ranges[0].Hi
 	case firewall.MatchDestinationPort:
-		if len(v.Ranges) == 1 {
-			rule.DstportOrIcmpcodeFirst = v.Ranges[0].Lo
-			rule.DstportOrIcmpcodeLast = v.Ranges[0].Hi
+		if len(v.Ranges) != 1 {
+			return fmt.Errorf("destination-port with %d ranges reached the VPP translation; verify admits exactly one", len(v.Ranges))
 		}
+		rule.DstportOrIcmpcodeFirst = v.Ranges[0].Lo
+		rule.DstportOrIcmpcodeLast = v.Ranges[0].Hi
 	case firewall.MatchConnState:
-		*isStateful = true
+		return errors.New("connection-state reached the VPP translation; a VPP ACL rule cannot test it, and verify refuses it")
 	case firewall.MatchICMPType:
-		*isICMP = true
 		*hasICMPType = true
 		rule.Proto = ip_types.IP_API_PROTO_ICMP
 		rule.SrcportOrIcmptypeFirst = uint16(v.Type)
@@ -123,7 +220,6 @@ func applyMatch(rule *acl_types.ACLRule, m firewall.Match, isStateful, isICMP, h
 		rule.DstportOrIcmpcodeFirst = 0
 		rule.DstportOrIcmpcodeLast = 255
 	case firewall.MatchICMPv6Type:
-		*isICMP = true
 		*hasICMPType = true
 		rule.Proto = ip_types.IP_API_PROTO_ICMP6
 		rule.SrcportOrIcmptypeFirst = uint16(v.Type)
@@ -138,6 +234,10 @@ func applyMatch(rule *acl_types.ACLRule, m firewall.Match, isStateful, isICMP, h
 			mask = uint8(v.Flags)
 		}
 		rule.TCPFlagsMask = mask
+	default:
+		// Matches are an open set, and a rule that left one out would take
+		// packets the term does not name.
+		return fmt.Errorf("match %T reached the VPP translation, which has no ACL field for it", m)
 	}
 	return nil
 }
@@ -163,35 +263,5 @@ func prefixToVPP(p netip.Prefix) ip_types.Prefix {
 			Un: ip_types.AddressUnionIP6(ip_types.IP6Address(a16)),
 		},
 		Len: uint8(bits),
-	}
-}
-
-// chainToACLRules translates all terms in a chain to a flat list of
-// VPP ACL rules. The chain's default policy becomes the final
-// catch-all rule.
-func chainToACLRules(ch *firewall.Chain) ([]acl_types.ACLRule, error) {
-	var rules []acl_types.ACLRule
-	for i := range ch.Terms {
-		termRules, err := translateTerm(&ch.Terms[i])
-		if err != nil {
-			return nil, err
-		}
-		rules = append(rules, termRules...)
-	}
-	rules = append(rules, defaultPolicyRule(ch.Policy))
-	return rules, nil
-}
-
-func defaultPolicyRule(p firewall.Policy) acl_types.ACLRule {
-	action := acl_types.ACL_ACTION_API_DENY
-	if p == firewall.PolicyAccept {
-		action = acl_types.ACL_ACTION_API_PERMIT
-	}
-	return acl_types.ACLRule{
-		IsPermit:               action,
-		SrcportOrIcmptypeFirst: 0,
-		SrcportOrIcmptypeLast:  65535,
-		DstportOrIcmpcodeFirst: 0,
-		DstportOrIcmpcodeLast:  65535,
 	}
 }

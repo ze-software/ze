@@ -378,6 +378,16 @@ interface-only resolution on `iface.ActiveBackendName() == "vpp"` and rejects a
 zero or invalid index. Any future VPP-aware consumer of `iface.Resolve` needs
 the same gate.
 
+A VPP that restarts while Ze runs holds no route. Once the interface component
+has put the interfaces back (`iface.FollowDataplaneRestored`), static closes the
+channel of the ended connection, opens a new one and programs every named-table
+route again (`reinstallAfterVPPRestart`). A route VPP refuses is recorded as
+skipped, as at a commit, and a route skipped before is tried again. Main-table
+routes need nothing here, because `fib-vpp` programs them from the Loc-RIB. Under
+`kernel` a VPP reconnect changes nothing.
+<!-- source: internal/plugins/static/restored.go -- reinstallAfterVPPRestart -->
+<!-- test: internal/plugins/static/restored_test.go TestStaticVPPRestartProgramsNamedTableRoutesAgain, TestStaticVPPRestartRecordsARouteItCouldNotProgram, TestStaticVPPRestartLeavesTheKernelPlaneAlone -->
+
 **A zero `netip.Addr` reports `Is4() == false`.** An address-less path was
 therefore encoded as `PROTO_IP6` with an all-zero IPv6 next hop, even for an
 IPv4 route. `toFibPath` takes the route prefix and derives the family from the

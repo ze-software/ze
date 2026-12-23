@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"runtime"
 	"sync"
@@ -14,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
@@ -32,7 +35,11 @@ const (
 	engReadyMethod        = "ze-plugin-engine:ready"
 )
 
+// inertCountingBus counts the subscriptions of all events in subscribes, and
+// those of each event under its "namespace/type" in byEvent.
 type inertCountingBus struct {
+	mu           sync.Mutex
+	byEvent      map[string]int
 	subscribes   atomic.Int64
 	unsubscribes atomic.Int64
 	active       atomic.Int64
@@ -44,7 +51,13 @@ func (b *inertCountingBus) Emit(_, _ string, _ any) (int, error) {
 	return 0, nil
 }
 
-func (b *inertCountingBus) Subscribe(_, _ string, _ func(any)) func() {
+func (b *inertCountingBus) Subscribe(namespace, eventType string, _ func(any)) func() {
+	b.mu.Lock()
+	if b.byEvent == nil {
+		b.byEvent = make(map[string]int)
+	}
+	b.byEvent[namespace+"/"+eventType]++
+	b.mu.Unlock()
 	b.subscribes.Add(1)
 	b.active.Add(1)
 	var once sync.Once
@@ -53,6 +66,22 @@ func (b *inertCountingBus) Subscribe(_, _ string, _ func(any)) func() {
 			b.unsubscribes.Add(1)
 			b.active.Add(-1)
 		})
+	}
+}
+
+// requireRuntimeSubscriptions requires exactly the two subscriptions static
+// holds while it runs, once each: the redistribute replay request, and the VPP
+// reconnection after which it installs its routes again.
+func (b *inertCountingBus) requireRuntimeSubscriptions(t *testing.T, when string) {
+	t.Helper()
+	want := map[string]int{
+		redistevents.ReplayRequestEvent.Namespace() + "/" + redistevents.ReplayRequestEvent.EventType(): 1,
+		vppevents.Namespace + "/" + vppevents.EventReconnected:                                          1,
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !maps.Equal(b.byEvent, want) {
+		t.Fatalf("%s, subscriptions = %v, want %v", when, b.byEvent, want)
 	}
 }
 
@@ -173,7 +202,7 @@ func runStaticStage1AbortCase(t *testing.T, internal bool, runner func(net.Conn)
 		t.Fatalf("Stage 1 abort clobbered activeRouteManager: got %p, want sentinel %p", got, sentinel)
 	}
 	if got := bus.subscribes.Load(); got != 0 {
-		t.Fatalf("Stage 1 abort registered %d replay subscriptions, want 0", got)
+		t.Fatalf("Stage 1 abort registered %d subscriptions, want 0", got)
 	}
 	if leaked := waitStaticGoroutineBaseline(baseline); leaked > 0 {
 		t.Fatalf("Stage 1 abort leaked %d goroutine(s)", leaked)
@@ -181,7 +210,7 @@ func runStaticStage1AbortCase(t *testing.T, internal bool, runner func(net.Conn)
 }
 
 // TestRunStaticInertOnStage1Abort verifies that static starts no issuequeue,
-// resolves no Loc-RIB, subscribes to no replay events, and preserves a
+// resolves no Loc-RIB, subscribes to no event, and preserves a
 // pre-populated activeRouteManager sentinel on Stage 1 abort, and initializes
 // once across normal startup and Stage 2 configure redelivery.
 //
@@ -322,9 +351,7 @@ func TestRunStaticInertOnStage1Abort(t *testing.T) {
 		if got := resolves.Load(); got != 1 {
 			t.Fatalf("after Stage 2 configure, resolves = %d, want 1", got)
 		}
-		if got := bus.subscribes.Load(); got != 1 {
-			t.Fatalf("after Stage 2 configure, replay subscribes = %d, want 1", got)
-		}
+		bus.requireRuntimeSubscriptions(t, "after Stage 2 configure")
 
 		waitStage(caps, "declare-capabilities")
 		if _, err := mux.CallRPC(ctx, cbShareRegistryMethod, rpc.ShareRegistryInput{}); err != nil {
@@ -349,9 +376,7 @@ func TestRunStaticInertOnStage1Abort(t *testing.T) {
 		if got := resolves.Load(); got != 1 {
 			t.Fatalf("after configure redelivery, resolves = %d, want 1", got)
 		}
-		if got := bus.subscribes.Load(); got != 1 {
-			t.Fatalf("after configure redelivery, replay subscribes = %d, want 1", got)
-		}
+		bus.requireRuntimeSubscriptions(t, "after configure redelivery")
 
 		answer, err := mux.CallAnswer(ctx, cbExecuteCmdMethod, rpc.ExecuteCommandInput{Command: cmdShowRIBProvider})
 		if err != nil {
@@ -399,7 +424,7 @@ func TestRunStaticInertOnStage1Abort(t *testing.T) {
 			t.Fatalf("after shutdown, activeRouteManager = %p, want nil", got)
 		}
 		if got := bus.active.Load(); got != 0 {
-			t.Fatalf("after shutdown, active replay subscriptions = %d, want 0", got)
+			t.Fatalf("after shutdown, active subscriptions = %d, want 0", got)
 		}
 		if leaked := waitStaticGoroutineBaseline(baseline); leaked > 0 {
 			t.Fatalf("after clean shutdown, leaked %d goroutine(s)", leaked)

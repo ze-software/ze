@@ -5,14 +5,11 @@
 // top of VPP's binary API via GoVPP. It is registered under the name "vpp"
 // alongside the kernel backend.
 //
-// Current scope: HTB and TBF qdiscs translate to a single VPP policer per
-// interface bound to interface egress via PolicerOutput. Multi-class
-// configurations, every other qdisc type, and every filter type are
-// rejected at OnConfigVerify via traffic.RegisterVerifier per
-// `rules/exact-or-reject.md`. Filter support and multi-class class-based
-// shaping are deferred to follow-up specs that design the missing VPP
-// pipelines (classify-table attachment, QoS record+mark chain); see
-// plan/deferrals/ (sharded per source) for the destination specs.
+// Each class of an HTB or TBF qdisc becomes one VPP policer. A single class
+// with no filter is bound to the interface output. Classes with protocol or
+// dscp filters are reached through classify tables on the packets the interface
+// receives. Every other qdisc type and the mark filter are refused at
+// OnConfigVerify (Verify).
 package trafficvpp
 
 import (

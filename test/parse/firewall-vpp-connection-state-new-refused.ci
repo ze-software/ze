@@ -1,13 +1,14 @@
 # Test: firewall backend vpp refuses connection-state new via verifyConnState.
 # Question: does `ze config validate` refuse `connection-state new` under
 #           `firewall backend vpp` with `verifyConnState`'s message naming
-#           `new/invalid` and `PERMIT_REFLECT`?
+#           `new/invalid`, the reason and the fix?
 #           A unit test cannot prove `ze config validate` reaches
 #           `firewallvpp.Verify` (`verifyConnState`) now that `connection-state`
 #           has no `ze:backend` annotation.
 # VALIDATES: spec-dataplane-compatibility-guard AC-17 (C-2b) -- removing the
 #            YANG annotation delegates `connection-state` to `verifyConnState`,
-#            which still refuses `new` and `invalid`.
+#            which refuses `new` and `invalid`, because a VPP ACL rule cannot
+#            test the state of a connection.
 # PREVENTS: removing the YANG annotation accidentally permitting `new` or
 #           `invalid` connection-state matches on VPP.
 stdin=config:terminator=EOF_CONF
@@ -38,5 +39,6 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=config
 expect=exit:code=1
-expect=stdout:contains=new/invalid not supported by backend vpp
-expect=stdout:contains=PERMIT_REFLECT
+expect=stdout:contains=connection-state with new/invalid not supported by backend vpp
+expect=stdout:contains=cannot test the state of a connection
+expect=stdout:contains=set firewall backend kernel

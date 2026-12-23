@@ -1,0 +1,218 @@
+# Test: firewall backend vpp accepts a limit-rate only when VPP does what it says.
+# Question: does `ze config validate` accept a `limit-rate` in bytes in a chain
+#           with `policy drop` under `firewall backend vpp`, and refuse one in
+#           packets, one whose chain accepts the packets over the rate, one
+#           beside a term that accepts the same packets, and one beside NAT?
+#           A unit test cannot prove what the parser hands `firewallvpp.Verify`:
+#           the unit of the rate, the chain policy and the order of the terms all
+#           come from the parsed text.
+# VALIDATES: a `limit-rate` that VPP would hold to another rate, or whose packets
+#            over the rate the config accepts, is refused at the check.
+# PREVENTS: VPP dropping packets that the written config lets through.
+stdin=exact:terminator=EOF_EXACT
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family ip;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy drop;
+			term ssh {
+				when {
+					protocol tcp;
+					destination-port 22;
+				}
+				then {
+					limit-rate {
+						rate 125kbytes/second;
+					}
+					accept;
+				}
+			}
+			term dns {
+				when {
+					protocol udp;
+					destination-port 53;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_EXACT
+
+stdin=packets:terminator=EOF_PACKETS
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family ip;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy drop;
+			term ssh {
+				when {
+					protocol tcp;
+					destination-port 22;
+				}
+				then {
+					limit-rate {
+						rate 10/second;
+					}
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_PACKETS
+
+stdin=policy-accept:terminator=EOF_POLICY
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family ip;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term ssh {
+				when {
+					protocol tcp;
+					destination-port 22;
+				}
+				then {
+					limit-rate {
+						rate 125kbytes/second;
+					}
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_POLICY
+
+stdin=established:terminator=EOF_ESTABLISHED
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family ip;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy drop;
+			term established {
+				when {
+					connection-state established,related;
+				}
+				then {
+					accept;
+				}
+			}
+			term ssh {
+				when {
+					protocol tcp;
+					destination-port 22;
+				}
+				then {
+					limit-rate {
+						rate 125kbytes/second;
+					}
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_ESTABLISHED
+
+stdin=nat:terminator=EOF_NAT
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family ip;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy drop;
+			term ssh {
+				when {
+					protocol tcp;
+					destination-port 22;
+				}
+				then {
+					limit-rate {
+						rate 125kbytes/second;
+					}
+					accept;
+				}
+			}
+		}
+	}
+	table nat {
+		family ip;
+		chain prerouting {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term publish-web {
+				when {
+					protocol tcp;
+					destination-port 8080;
+				}
+				then {
+					dnat {
+						to "192.0.2.5:80";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_NAT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=exact
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=packets
+expect=exit:code=1
+expect=stdout:contains=table "wan" chain "input" term "ssh": a limit-rate in packets is not supported by backend vpp
+expect=stdout:contains=rate 125kbytes/second
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=policy-accept
+expect=exit:code=1
+expect=stdout:contains=table "wan" chain "input" term "ssh": limit-rate in a chain without policy drop is not supported by backend vpp
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=established
+expect=exit:code=1
+expect=stdout:contains=table "wan" chain "input" term "ssh": limit-rate is not supported by backend vpp after term "established", which can accept the same packets
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=nat
+expect=exit:code=1
+expect=stdout:contains=table "wan" chain "input" term "ssh": limit-rate is not supported by backend vpp beside a chain of type nat (table "nat" chain "prerouting")

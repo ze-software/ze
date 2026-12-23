@@ -1,5 +1,8 @@
 // Design: docs/architecture/traffic/fw-7-traffic-vpp.md -- VPP traffic backend
 // Related: ops.go -- vppOps interface consumed by applyWithOps / applyAll / applyInterface / reconcileRemovals
+// Related: classify_linux.go -- the classify half of applyInterface and reconcileRemovals
+// Related: answer_linux.go -- which errors say that VPP did not answer
+// Related: restored_linux.go -- what a VPP restart does to this backend
 
 //go:build linux
 
@@ -9,19 +12,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/policer"
+	"go.fd.io/govpp/core"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/traffic"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/component/vpp/incarnation"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 var errVppComponentNotInitialized = errors.New("vpp component not initialized")
+
+// errPreviousDeleted reports a removal that failed after it deleted a table or
+// policer of the previous config, which no undo step can put back.
+var errPreviousDeleted = errors.New("part of the previous config is already deleted")
 
 // waitConnectedTimeout bounds how long Apply blocks waiting for VPP to be
 // reachable. Value is the 5s agreed in spec Decision 1.
@@ -51,9 +65,14 @@ type backend struct {
 	connector func() *vppcomp.Connector
 
 	// interfaceOutputPolicers maps ifaceName -> (policer name -> policer
-	// index). The index is required by PolicerDel; the name is used for
-	// PolicerOutput binding and for human-readable reconciliation.
+	// index). PolicerDel takes the index, and the name confirms that the index
+	// is still Ze's. PolicerOutput takes the name.
 	interfaceOutputPolicers map[string]map[string]uint32
+
+	// interfaceOutputIndex maps ifaceName -> the VPP index those policers were
+	// bound at. An interface that is deleted and made again can come back with
+	// another index, and VPP took the policer off with the old one.
+	interfaceOutputIndex map[string]interface_types.InterfaceIndex
 
 	// interfaceQdiscTypes records the qdisc type configured per
 	// interface so ListQdiscs reports the correct type. Populated
@@ -66,6 +85,18 @@ type backend struct {
 	// is the only handle to unbind + delete them on a later Apply (see
 	// classify_linux.go). Absent key == no classify pipeline on that iface.
 	interfaceClassifyBindings map[string]classifyBinding
+
+	// leftClassifySlots holds the classify tables still in the slot of an
+	// interface that is gone from VPP (releaseClassifyTables).
+	leftClassifySlots map[interface_types.InterfaceIndex]classifyBinding
+
+	// process is the VPP process the maps above describe
+	// (forgetRestartedProcess).
+	process incarnation.Tracker
+
+	// restored applies the traffic control again after a VPP restart. Nil when
+	// the process has no EventBus, as in a unit test.
+	restored *iface.RestoreFollower
 }
 
 // newBackend is the factory registered with traffic.RegisterBackend("vpp").
@@ -77,18 +108,24 @@ func newBackend() (traffic.Backend, error) {
 		interfaceOutputPolicers:   make(map[string]map[string]uint32),
 		interfaceQdiscTypes:       make(map[string]traffic.QdiscType),
 		interfaceClassifyBindings: make(map[string]classifyBinding),
+		restored:                  followRestoredInterfaces(),
 	}, nil
 }
 
 // Apply reconciles VPP's policer state to match desired InterfaceQoS.
-// On an apply error, the backend MUST undo new resources and restore read-back
-// configurations of updated policers. Recovery failures are returned alongside
-// the apply failure. Startup cleanup remains outside this transaction.
+// On an apply error, the backend MUST undo new resources, restore read-back
+// configurations of updated policers and bind again what the removal released.
+// When it cannot confirm that the previous config is back, the error wraps
+// sdk.ErrRunningConfigLost and the caller MUST apply the previous config again
+// (undoApply). Startup cleanup has no undo, so a failure after it is such a case.
 //
 // ctx is propagated from the traffic component's plugin lifecycle. A canceled
 // ctx short-circuits WaitConnected so a daemon shutdown is not blocked for the
 // full waitConnectedTimeout when VPP is unreachable. WaitConnected applies its
 // own timeout on top of the caller's ctx.
+//
+// The error of a VPP that did not answer wraps traffic.ErrDataplaneUnreachable,
+// so a commit that leaves this backend is not held by it.
 func (b *backend) Apply(ctx context.Context, desired map[string]traffic.InterfaceQoS) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -97,27 +134,39 @@ func (b *backend) Apply(ctx context.Context, desired map[string]traffic.Interfac
 	conn, err := b.waitConnector(connCtx)
 	connCancel()
 	if err != nil {
-		return fmt.Errorf("traffic-vpp: %w", err)
+		return unreached(ctx, fmt.Errorf("traffic-vpp: %w", err))
 	}
 	if err := conn.WaitConnected(ctx, waitConnectedTimeout); err != nil {
+		return unreached(ctx, fmt.Errorf("traffic-vpp: %w", err))
+	}
+	if err := b.forgetRestartedProcess(conn); err != nil {
 		return fmt.Errorf("traffic-vpp: %w", err)
 	}
 
 	ch, err := conn.NewChannel()
 	if err != nil {
-		return fmt.Errorf("traffic-vpp: new channel: %w", err)
+		return unreached(ctx, fmt.Errorf("traffic-vpp: new channel: %w", err))
 	}
 	// ch.Close on GoVPP is a void method (no error return), so nothing
 	// to log here. Kept documented so a future GoVPP version bump that
 	// gains an error return is a compile-time signal to decide how to
 	// handle it (propagate vs warn-only via logger()).
 	defer ch.Close()
+	return b.applyOnChannel(ctx, ch, desired)
+}
 
+// applyOnChannel is Apply once VPP is connected: it runs the pipeline on ch, held
+// to the deadline of ctx. The caller MUST hold b.mu, and closes ch.
+func (b *backend) applyOnChannel(ctx context.Context, ch api.Channel, desired map[string]traffic.InterfaceQoS) error {
 	// newGovppOps binds the reply deadline to the channel before the first
 	// request goes out. govpp leaves a new channel on core.DefaultReplyTimeout,
 	// which is 0 and means "wait forever", and a pooled one carries whatever
 	// its previous owner set (timeout_linux.go).
-	return b.applyWithOps(newGovppOps(ch), desired)
+	err := b.applyWithOps(newGovppOps(boundByDeadline(ctx, ch)), desired)
+	if noAnswer(err) {
+		return unreached(ctx, err)
+	}
+	return err
 }
 
 func (b *backend) waitConnector(ctx context.Context) (*vppcomp.Connector, error) {
@@ -154,56 +203,95 @@ func (b *backend) applyWithOps(ops vppOps, desired map[string]traffic.InterfaceQ
 		if qos.Qdisc.RateBps != 0 {
 			return errRootRateNotSupportedByBackend
 		}
+		// The verifier rejects an ingress policer. Refuse it here too, before VPP
+		// is changed: a programmatic caller (the l2tp shaper) reaches Apply
+		// without passing through OnConfigVerify, and programming the egress half
+		// alone would leave the subscriber's upload rate stored, shown and
+		// unenforced.
+		if qos.Ingress.Set() {
+			return errIngressPolicerNotSupportedByBackend
+		}
 	}
 	nameIndex, err := ops.dumpInterfaces()
 	if err != nil {
 		return fmt.Errorf("traffic-vpp: %w", err)
 	}
-	if err := b.cleanupStartupOrphans(ops, nameIndex); err != nil {
-		return fmt.Errorf("traffic-vpp: %w", err)
+	emptied, err := b.cleanupStartupOrphans(ops, nameIndex)
+	if err != nil {
+		return b.undoApply(err, nil, emptied)
 	}
 
 	newOutputPolicers := make(map[string]map[string]uint32)
 	newQdiscTypes := make(map[string]traffic.QdiscType, len(desired))
 	newClassifyBindings := make(map[string]classifyBinding)
 	var undo []func() error
-	applyErr := b.applyAll(ops, nameIndex, desired, newOutputPolicers, newQdiscTypes, newClassifyBindings, &undo)
-	if applyErr != nil {
-		// The component journal records undo only after Apply succeeds.
-		// This backend MUST recover its own partially applied changes.
-		for _, rollback := range slices.Backward(undo) {
-			if err := rollback(); err != nil {
-				applyErr = errors.Join(applyErr, fmt.Errorf("rollback: %w", err))
-			}
-		}
-		return fmt.Errorf("traffic-vpp: %w", applyErr)
+	if err := b.applyAll(ops, nameIndex, desired, newOutputPolicers, newQdiscTypes, newClassifyBindings, &undo); err != nil {
+		return b.undoApply(err, undo, emptied)
+	}
+	left, err := b.reconcileRemovals(ops, nameIndex, newOutputPolicers, newClassifyBindings, &undo)
+	if err != nil {
+		return b.undoApply(fmt.Errorf("remove the previous classes: %w", err), undo, emptied)
 	}
 
-	// Reconcile removals: policer bindings and classify tables present in
-	// previous state but absent from the new desired state get torn down.
-	// Tolerant of VPP-side absence (e.g. after a VPP restart the cached
-	// indexes are stale); those deletions log a warning and continue instead
-	// of failing the whole Apply.
-	b.reconcileRemovals(ops, nameIndex, newOutputPolicers, newClassifyBindings)
-	b.reconcileClassifyRemovals(ops, nameIndex, newClassifyBindings, newOutputPolicers)
-
+	b.leftClassifySlots = left
+	b.interfaceOutputIndex = make(map[string]interface_types.InterfaceIndex, len(newOutputPolicers))
+	for ifaceName := range newOutputPolicers {
+		b.interfaceOutputIndex[ifaceName] = nameIndex[ifaceName]
+	}
 	b.interfaceOutputPolicers = newOutputPolicers
 	b.interfaceQdiscTypes = newQdiscTypes
 	b.interfaceClassifyBindings = newClassifyBindings
 	return nil
 }
 
-// cleanupStartupOrphans reconciles names left by a previous Ze process.
+// undoApply puts back what VPP held before a failed Apply, and answers the error
+// Apply returns. The component journal records its undo only after Apply
+// succeeds, so this backend MUST recover its own partial work.
+//
+// The previous config is not known to be back when an undo step fails, when a
+// request may have been carried out although it failed, when the removal already
+// deleted a part of it, or when emptied says the startup cleanup took it out. The
+// trackers are then forgotten, so the next Apply asks VPP what is left and
+// removes it. The error wraps sdk.ErrRunningConfigLost, so the transaction
+// rollback gives that next Apply the previous config.
+//
+// Called with b.mu held.
+func (b *backend) undoApply(cause error, undo []func() error, emptied bool) error {
+	known := !emptied
+	if mayHaveTakenEffect(cause) {
+		known = false
+	}
+	if errors.Is(cause, errPreviousDeleted) {
+		known = false
+	}
+	cause = fmt.Errorf("traffic-vpp: %w", cause)
+	for _, step := range slices.Backward(undo) {
+		if err := step(); err != nil {
+			// The later steps delete tables and policers, and VPP deletes one
+			// that a packet can still reach.
+			cause = fmt.Errorf("%w; rollback: %w", cause, err)
+			known = false
+			break
+		}
+	}
+	if known {
+		return cause
+	}
+	b.forgetApplied()
+	return sdk.RunningConfigLost(cause,
+		"backend vpp could not apply the traffic control config, and could not confirm that VPP holds the one that ran before",
+		"correct what the error above names")
+}
+
+// cleanupStartupOrphans reconciles names left by a previous Ze process, and
+// answers whether it changed anything in VPP.
 // PolicerDetails has no index, even for PolicerDumpV2. Delete confirmed owned
 // names before recreating desired policers to recover their real indices:
 // PolicerAddDel is create/delete, NOT upsert. This introduces an unpoliced
 // startup interval and occurs before the apply undo list.
 //
-// Classify tables are anonymous and are not reclaimed here. A desired
-// classification replaces the old chain heads, but removing classification
-// across Ze restart cannot recover those old bindings from named policers.
-// Same-process reconcile still owns its tracked tables. See the limitation in
-// docs/architecture/traffic/followup-vpp-traffic.md.
+// Classify tables have no name. Their sessions carry Ze's tag, so they are
+// found and removed first: their sessions name the policers deleted here.
 //
 // The encoded interface is exclusively managed by Ze. VPP 26.06 unbind clears
 // its output slot regardless of which policer a concurrent writer put there.
@@ -213,32 +301,76 @@ func (b *backend) applyWithOps(ops vppOps, desired map[string]traffic.InterfaceQ
 func (b *backend) cleanupStartupOrphans(
 	ops vppOps,
 	nameIndex map[string]interface_types.InterfaceIndex,
-) error {
+) (bool, error) {
 	if len(b.interfaceOutputPolicers) != 0 {
-		return nil
+		return false, nil
 	}
 	if len(b.interfaceClassifyBindings) != 0 {
-		return nil
+		return false, nil
+	}
+	if len(b.leftClassifySlots) != 0 {
+		return false, nil
+	}
+	tables, err := ops.steerTables()
+	if err != nil {
+		return false, err
+	}
+	changed := len(tables) != 0
+	if err := removeOrphanTables(ops, nameIndex, tables); err != nil {
+		return changed, err
 	}
 	existing, err := ops.dumpPolicers()
 	if err != nil {
-		return fmt.Errorf("dump policers: %w", err)
+		return changed, fmt.Errorf("dump policers: %w", err)
 	}
 	for _, name := range existing {
 		ifaceName, owned := ifaceNameFromPolicerName(name)
 		if !owned {
 			continue
 		}
+		changed = true
 		if swIfIndex, present := nameIndex[ifaceName]; present {
-			if err := ops.policerOutput(name, swIfIndex, false); err != nil {
-				return fmt.Errorf("unbind startup policer %q: %w", name, err)
+			if err := ops.policerOutputRelease(name, swIfIndex); err != nil {
+				return changed, fmt.Errorf("unbind startup policer %q: %w", name, err)
 			}
 		}
 		if err := ops.policerDeleteByName(name); err != nil {
-			return fmt.Errorf("delete startup policer %q: %w", name, err)
+			return changed, fmt.Errorf("delete startup policer %q: %w", name, err)
 		}
 	}
-	return nil
+	return changed, nil
+}
+
+// boundOutputAt reports whether the output policers Ze tracks for an interface
+// were bound at this index. VPP writes the output slot of an index on an unbind
+// without checking that the slot exists, so an unbind is sent only then.
+// Called with b.mu held.
+func (b *backend) boundOutputAt(ifaceName string, swIfIndex interface_types.InterfaceIndex) bool {
+	bound, known := b.interfaceOutputIndex[ifaceName]
+	if !known {
+		return false
+	}
+	return bound == swIfIndex
+}
+
+// mayHaveTakenEffect reports whether VPP can have carried out a request that
+// failed, in full or in part. After such an output bind the policer MUST NOT be
+// deleted before the slot is released: VPP keeps the index of a deleted policer
+// in the slot and reads it for every packet.
+//
+// core.ErrNotConnected is not such a failure: GoVPP answers it before it sends
+// anything (processRequest).
+func mayHaveTakenEffect(err error) bool {
+	if errors.Is(err, errOutputHalfBound) {
+		return true
+	}
+	if errors.Is(err, errOutputSlotStale) {
+		return true
+	}
+	if errors.Is(err, core.ErrReplyTimeout) {
+		return true
+	}
+	return connectionBroke(err)
 }
 
 func ifaceNameFromPolicerName(name string) (string, bool) {
@@ -276,7 +408,7 @@ func (b *backend) applyAll(
 	for ifaceName, qos := range desired {
 		swIfIndex, ok := nameIndex[ifaceName]
 		if !ok {
-			return fmt.Errorf("interface %q not present in vpp", ifaceName)
+			return &traffic.MissingInterfaceError{Interface: ifaceName, Cause: fmt.Errorf("interface %q not present in vpp", ifaceName)}
 		}
 		if err := b.applyInterface(ops, ifaceName, swIfIndex, qos, newOutputPolicers, newQdiscTypes, newClassifyBindings, undo); err != nil {
 			return fmt.Errorf("interface %q: %w", ifaceName, err)
@@ -305,13 +437,6 @@ func (b *backend) applyInterface(
 	newClassifyBindings map[string]classifyBinding,
 	undo *[]func() error,
 ) error {
-	// The verifier rejects an ingress policer. Fail loudly here too: a
-	// programmatic caller (the l2tp shaper) reaches Apply without passing
-	// through OnConfigVerify, and programming the egress half alone would leave
-	// the subscriber's upload rate stored, shown and unenforced.
-	if desired.Ingress.Set() {
-		return errIngressPolicerNotSupportedByBackend
-	}
 	qdisc := desired.Qdisc
 	if qdisc.Type != traffic.QdiscHTB && qdisc.Type != traffic.QdiscTBF {
 		// Verifier rejects every other qdisc type. Fail loudly here so a
@@ -337,11 +462,10 @@ func (b *backend) applyInterface(
 	for _, cls := range qdisc.Classes {
 		name := policerName(ifaceName, cls.Name)
 		policerIdx, wasOutput := prevOutput[name]
+		isUpdate := wasOutput
 		if !wasOutput {
-			policerIdx, _ = prevClassify[name]
+			policerIdx, isUpdate = prevClassify[name]
 		}
-		_, wasClassify := prevClassify[name]
-		isUpdate := wasOutput || wasClassify
 		var prior policer.PolicerAddDel
 		if isUpdate {
 			var err error
@@ -374,7 +498,7 @@ func (b *backend) applyInterface(
 		} else {
 			addedIdx := policerIdx
 			*undo = append(*undo, func() error {
-				return ops.policerDel(addedIdx)
+				return ops.policerDelete(name, addedIdx)
 			})
 		}
 
@@ -385,6 +509,10 @@ func (b *backend) applyInterface(
 			// filtered classes share one table chain per family. The policer is
 			// tracked in classifyPolicers (not thisOutputPolicers) so the output
 			// reconcile never unbinds a feature that was never applied.
+			// A session carries the index in 16 bits (vnet_classify_add_del_session).
+			if policerIdx > math.MaxUint16 {
+				return fmt.Errorf("class %q: VPP gave its policer index %d, and a classify session holds at most %d", cls.Name, policerIdx, math.MaxUint16)
+			}
 			classifyPolicers[name] = policerIdx
 			steerings = append(steerings, collectClassSteerings(cls, policerIdx)...)
 			continue
@@ -393,26 +521,38 @@ func (b *backend) applyInterface(
 		// Unfiltered class: bind on both CREATE and UPDATE. UPDATE rebinding
 		// repairs the same-process case where VPP loses the output feature
 		// binding between two Apply calls but Ze still tracks the policer.
-		if err := ops.policerOutput(name, swIfIndex, true); err != nil {
-			return fmt.Errorf("class %q: %w", cls.Name, err)
+		bindErr := ops.policerOutput(name, swIfIndex, true)
+		// An interface that was made again can have another index. Nothing of the
+		// previous config is bound there, so the undo leaves nothing there: the
+		// tracker keeps the old index, and no later removal would unbind this one.
+		boundHere := b.boundOutputAt(ifaceName, swIfIndex)
+		needsOutputUndo := !wasOutput || !isUpdate || !boundHere
+		if bindErr != nil {
+			needsOutputUndo = needsOutputUndo && mayHaveTakenEffect(bindErr)
 		}
-		needsOutputUndo := !wasOutput || !isUpdate
 		if needsOutputUndo {
-			boundName, boundIdx := name, swIfIndex
 			var previousName string
 			// The verifier permits only one unfiltered class per interface.
 			// A renamed class replaces that output slot, not a second binding.
-			for oldName := range prevOutput {
-				if oldName != name {
-					previousName = oldName
+			if boundHere {
+				for oldName := range prevOutput {
+					if oldName != name {
+						previousName = oldName
+					}
 				}
 			}
 			*undo = append(*undo, func() error {
 				if previousName != "" {
-					return ops.policerOutput(previousName, boundIdx, true)
+					return ops.policerOutput(previousName, swIfIndex, true)
 				}
-				return ops.policerOutput(boundName, boundIdx, false)
+				if bindErr != nil {
+					return ops.policerOutputRelease(name, swIfIndex)
+				}
+				return ops.policerOutput(name, swIfIndex, false)
 			})
+		}
+		if bindErr != nil {
+			return fmt.Errorf("class %q: %w", cls.Name, bindErr)
 		}
 		thisOutputPolicers[name] = policerIdx
 	}
@@ -420,9 +560,16 @@ func (b *backend) applyInterface(
 	// Program the classify pipeline once for all filtered classes on this
 	// interface: fresh tables (anonymous, no upsert) chained per family and
 	// bound to the interface policer-classify feature. The previous binding is
-	// torn down by reconcileClassifyRemovals.
+	// deleted by reconcileRemovals.
 	if len(steerings) > 0 {
-		binding, err := applyInterfaceClassify(ops, swIfIndex, steerings, classifyPolicers, b.interfaceClassifyBindings[ifaceName], undo)
+		if qdisc.DefaultClass != "" {
+			defaultPolicer, configured := classifyPolicers[policerName(ifaceName, qdisc.DefaultClass)]
+			if !configured {
+				return fmt.Errorf("default-class %q does not name any configured class (verifier bypass?)", qdisc.DefaultClass)
+			}
+			steerings = append(steerings, defaultClassSteerings(defaultPolicer)...)
+		}
+		binding, err := applyInterfaceClassify(ops, ifaceName, swIfIndex, steerings, classifyPolicers, b.classifySlots()[swIfIndex], undo)
 		if err != nil {
 			return fmt.Errorf("interface %q classify: %w", ifaceName, err)
 		}
@@ -431,6 +578,9 @@ func (b *backend) applyInterface(
 		// output attachment without deleting the newly classified policer.
 		for name := range prevOutput {
 			if _, migrated := classifyPolicers[name]; !migrated {
+				continue
+			}
+			if !b.boundOutputAt(ifaceName, swIfIndex) {
 				continue
 			}
 			if err := ops.policerOutput(name, swIfIndex, false); err != nil {
@@ -447,24 +597,19 @@ func (b *backend) applyInterface(
 	return nil
 }
 
-// reconcileRemovals diffs the previous programmed state against the new
-// state and unbinds + deletes policers no longer referenced. Deletion
-// failures are logged as warnings rather than propagated because they
-// happen naturally after a VPP restart (the cached policer index no
-// longer exists), and failing the whole Apply for a stale cleanup would
-// leave the new desired state partially programmed.
+// reconcileRemovals takes out of VPP what the previous Apply made and the new state
+// does not keep. It runs after the new state is programmed.
 //
-// When an interface has disappeared from VPP (nameIndex lookup fails),
-// we still attempt PolicerDel for each of its policers: VPP policers
-// are named entities independent of interface bindings, so a gone
-// interface auto-unbinds but does NOT auto-delete the policer. Without
-// the delete call those policers would leak in VPP forever (the
-// backend's in-memory tracker gets cleared by the caller's
-// `b.interfaceOutputPolicers = newOutputPolicers` assignment).
+// VPP deletes a table that a slot still holds and a policer that a slot or a
+// session still names, and a packet then reads memory that was freed. So every
+// slot is released first, then the tables go, and the policers last. A failure
+// ends the removal and is returned, and undo then holds how to fill the released
+// slots again. A table or policer that is deleted has no undo, so a failure after
+// the first one wraps errPreviousDeleted. An object that VPP no longer holds is
+// not a failure.
 //
-// VPP 26.06 has one output slot per interface, not a list of policers. This
-// cleanup runs after programming new state; output-to-classify migration has
-// already removed its obsolete output attachment in applyInterface.
+// It answers the classify slots of interfaces that are gone
+// (releaseClassifyTables).
 //
 // Called with b.mu held.
 func (b *backend) reconcileRemovals(
@@ -472,39 +617,105 @@ func (b *backend) reconcileRemovals(
 	nameIndex map[string]interface_types.InterfaceIndex,
 	newOutputPolicers map[string]map[string]uint32,
 	newClassifyBindings map[string]classifyBinding,
-) {
-	lg := logger()
-	for ifaceName, prevSet := range b.interfaceOutputPolicers {
-		newSet := newOutputPolicers[ifaceName]
-		newClassify := newClassifyBindings[ifaceName].policers
-		swIfIndex, ifacePresent := nameIndex[ifaceName]
-		for name, policerIdx := range prevSet {
-			if _, keep := newSet[name]; keep {
+	undo *[]func() error,
+) (map[interface_types.InterfaceIndex]classifyBinding, error) {
+	policers, err := b.releaseOutputs(ops, nameIndex, newOutputPolicers, newClassifyBindings, undo)
+	if err != nil {
+		return nil, err
+	}
+	left, tables, err := b.releaseClassifyTables(ops, nameIndex, newClassifyBindings, undo)
+	if err != nil {
+		return nil, err
+	}
+	deleted := false
+	refused := func(err error) error {
+		if deleted {
+			return fmt.Errorf("%w: %w", errPreviousDeleted, err)
+		}
+		return err
+	}
+	for _, table := range tables {
+		_, err := ops.classifyAddDelTable(table, nil, classifySkipVectors, noTable, false)
+		if alreadyGone(err) {
+			logger().Info("traffic-vpp: VPP no longer holds a classify table of the previous config", "table", table)
+			continue
+		}
+		if err != nil {
+			return nil, refused(fmt.Errorf("delete classify table %d: %w", table, err))
+		}
+		deleted = true
+	}
+	maps.Copy(policers, b.staleClassifyPolicers(newClassifyBindings, newOutputPolicers))
+	for name, policerIdx := range policers {
+		err := ops.policerDelete(name, policerIdx)
+		if alreadyGone(err) {
+			logger().Info("traffic-vpp: VPP no longer holds a policer of the previous config", "policer", name)
+			continue
+		}
+		if err != nil {
+			return nil, refused(fmt.Errorf("delete policer %q: %w", name, err))
+		}
+		deleted = true
+	}
+	return left, nil
+}
+
+// releaseOutputs takes the output policers that the new state does not keep off
+// their interfaces, and answers every such policer, for its deletion.
+//
+// A policer of an interface that is gone from VPP is answered too: VPP took the
+// policer node off with the interface, and keeps the policer.
+//
+// Called with b.mu held.
+func (b *backend) releaseOutputs(
+	ops vppOps,
+	nameIndex map[string]interface_types.InterfaceIndex,
+	newOutputPolicers map[string]map[string]uint32,
+	newClassifyBindings map[string]classifyBinding,
+	undo *[]func() error,
+) (map[string]uint32, error) {
+	stale := make(map[string]uint32)
+	for ifaceName, previous := range b.interfaceOutputPolicers {
+		swIfIndex, bound := nameIndex[ifaceName]
+		if !b.boundOutputAt(ifaceName, swIfIndex) {
+			bound = false
+		}
+		// VPP has one output slot per interface. A new output policer already
+		// took it, and an unbind by the old name would empty it.
+		if len(newOutputPolicers[ifaceName]) != 0 {
+			bound = false
+		}
+		for name, policerIdx := range previous {
+			if _, keep := newOutputPolicers[ifaceName][name]; keep {
 				continue
 			}
-			// Migrated to the classify path (class gained a steering filter):
-			// the same-named policer is now tracked in the classify binding, so
-			// do NOT delete it here -- reconcileClassifyRemovals owns it.
-			if _, migrated := newClassify[name]; migrated {
+			// The class gained a match and keeps its policer. applyInterface took
+			// it off the output.
+			if _, keep := newClassifyBindings[ifaceName].policers[name]; keep {
 				continue
 			}
-			// A newly programmed output already replaced this interface's slot.
-			// Unbinding by the old name would remove the new binding as well.
-			if ifacePresent && len(newSet) == 0 {
-				if err := ops.policerOutput(name, swIfIndex, false); err != nil {
-					lg.Warn("traffic-vpp: unbind stale policer failed (treating as already gone)",
-						"policer", name, "iface", ifaceName, "err", err)
-				}
+			stale[name] = policerIdx
+			if !bound {
+				continue
 			}
-			// Always attempt PolicerDel: interface-absent means VPP
-			// already auto-unbinded, but the named policer entity
-			// persists until explicitly deleted.
-			if err := ops.policerDel(policerIdx); err != nil {
-				lg.Warn("traffic-vpp: delete stale policer failed (treating as already gone)",
-					"policer", name, "idx", policerIdx, "iface-present", ifacePresent, "err", err)
+			err := ops.policerOutput(name, swIfIndex, false)
+			if alreadyGone(err) {
+				// Nothing to put back: VPP binds a policer by name.
+				logger().Info("traffic-vpp: VPP no longer holds an output policer of the previous config",
+					"policer", name, "iface", ifaceName)
+				continue
+			}
+			if err == nil || mayHaveTakenEffect(err) {
+				*undo = append(*undo, func() error {
+					return ops.policerOutput(name, swIfIndex, true)
+				})
+			}
+			if err != nil {
+				return nil, fmt.Errorf("unbind policer %q from the output of %q: %w", name, ifaceName, err)
 			}
 		}
 	}
+	return stale, nil
 }
 
 // ListQdiscs returns the currently-desired state for an interface. VPP
@@ -610,5 +821,12 @@ func (b *backend) listQdiscsLocked(ifaceName string) traffic.InterfaceQoS {
 }
 
 // Close releases backend resources. The VPP connection itself is owned by
-// the vpp component; this backend holds no persistent channel.
-func (b *backend) Close() error { return nil }
+// the vpp component; this backend holds no persistent channel. It does not wait
+// for a reapply in progress, because LoadBackend calls it under a lock that
+// reapply takes.
+func (b *backend) Close() error {
+	if b.restored != nil {
+		b.restored.Stop()
+	}
+	return b.process.Close()
+}

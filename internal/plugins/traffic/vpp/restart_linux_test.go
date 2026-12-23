@@ -36,6 +36,7 @@ type restartPolicer struct {
 // Unexpected RPCs fail rather than manufacturing success.
 type restartChannel struct {
 	recordingChannel
+	classifyModel
 	policers  map[string]restartPolicer
 	outputs   map[interface_types.InterfaceIndex]string
 	fail      map[string]error
@@ -52,6 +53,7 @@ type restartChannel struct {
 
 func newRestartChannel() *restartChannel {
 	return &restartChannel{
+		classifyModel: newClassifyModel(),
 		policers: map[string]restartPolicer{
 			"ze/eth0/c1":    {index: 73, config: policer_types.PolicerConfig{Cir: 99}},
 			"operator/eth1": {index: 11, config: policer_types.PolicerConfig{Cir: 250}},
@@ -74,9 +76,17 @@ func (c *restartChannel) SendMultiRequest(req api.Message) api.MultiRequestCtx {
 	dump := &restartDump{err: c.fail[req.GetMessageName()]}
 	switch req := req.(type) {
 	case *interfaces.SwInterfaceDump:
-		dump.replies = []api.Message{
-			&interfaces.SwInterfaceDetails{InterfaceName: "eth0", SwIfIndex: 5},
-			&interfaces.SwInterfaceDetails{InterfaceName: "eth1", SwIfIndex: 8},
+		for _, held := range c.interfaces {
+			if req.SwIfIndex == held.SwIfIndex || req.SwIfIndex == ^interface_types.InterfaceIndex(0) {
+				dump.replies = append(dump.replies, held)
+			}
+		}
+	case *classify.ClassifySessionDump:
+		for match, index := range c.tables[req.TableID] {
+			dump.replies = append(dump.replies, &classify.ClassifySessionDetails{
+				TableID: req.TableID, HitNextIndex: index, OpaqueIndex: c.tags[req.TableID],
+				MatchLength: uint32(len(match)), Match: []byte(match),
+			})
 		}
 	case *policer.PolicerDump:
 		for name := range c.policers {
@@ -126,6 +136,11 @@ type restartRequest struct {
 
 func (r *restartRequest) ReceiveReply(reply api.Message) error {
 	c := r.channel
+	if c.refuse != nil {
+		if err := c.refuse(r.request); err != nil {
+			return err
+		}
+	}
 	if failures := c.failNext[r.request.GetMessageName()]; len(failures) != 0 {
 		c.failNext[r.request.GetMessageName()] = failures[1:]
 		if failures[0] != nil {
@@ -141,16 +156,20 @@ func (r *restartRequest) ReceiveReply(reply api.Message) error {
 		p, exists := c.policers[req.Name]
 		if req.IsAdd {
 			c.adds++
+			config := policer_types.PolicerConfig{
+				Cir: req.Cir, Eir: req.Eir, Cb: req.Cb, Eb: req.Eb,
+				RateType: req.RateType, RoundType: req.RoundType, Type: req.Type,
+				ColorAware: req.ColorAware, ConformAction: req.ConformAction,
+				ExceedAction: req.ExceedAction, ViolateAction: req.ViolateAction,
+			}
+			if rv == 0 {
+				rv = policerRetval(config)
+			}
 			if exists {
 				rv = int32(api.VALUE_EXIST)
 			}
 			if rv == 0 {
-				p = restartPolicer{index: c.nextIndex, config: policer_types.PolicerConfig{
-					Cir: req.Cir, Eir: req.Eir, Cb: req.Cb, Eb: req.Eb,
-					RateType: req.RateType, RoundType: req.RoundType, Type: req.Type,
-					ColorAware: req.ColorAware, ConformAction: req.ConformAction,
-					ExceedAction: req.ExceedAction, ViolateAction: req.ViolateAction,
-				}}
+				p = restartPolicer{index: c.nextIndex, config: config}
 				c.nextIndex++
 				c.policers[req.Name] = p
 			}
@@ -160,6 +179,7 @@ func (r *restartRequest) ReceiveReply(reply api.Message) error {
 				rv = int32(api.NO_SUCH_ENTRY)
 			}
 			if rv == 0 {
+				c.checkPolicerUnused(req.Name)
 				delete(c.policers, req.Name)
 			}
 		}
@@ -167,6 +187,9 @@ func (r *restartRequest) ReceiveReply(reply api.Message) error {
 	case *policer.PolicerUpdate:
 		c.updates++
 		name, found := c.nameAt(req.PolicerIndex)
+		if rv == 0 {
+			rv = policerRetval(req.Infos)
+		}
 		if !found {
 			rv = int32(api.NO_SUCH_ENTRY)
 		}
@@ -181,32 +204,18 @@ func (r *restartRequest) ReceiveReply(reply api.Message) error {
 			rv = int32(api.NO_SUCH_ENTRY)
 		}
 		if rv == 0 {
+			c.checkPolicerUnused(name)
 			delete(c.policers, name)
 		}
 		return restartReply(&policer.PolicerDelReply{Retval: rv}, reply)
 	case *policer.PolicerOutput:
-		if _, found := c.policers[req.Name]; !found {
-			rv = int32(api.NO_SUCH_ENTRY)
-		}
 		if rv == 0 {
-			if req.Apply {
-				c.outputs[req.SwIfIndex] = req.Name
-			} else {
-				c.unbinds++
-				delete(c.outputs, req.SwIfIndex)
-			}
+			rv = c.setOutput(req)
 		}
 		return restartReply(&policer.PolicerOutputReply{Retval: rv}, reply)
 	case *classify.ClassifyAddDelTable:
-		index := req.TableIndex
-		if req.IsAdd {
-			index = c.nextIndex
-			c.nextIndex++
-			c.tables[index] = make(map[string]uint32)
-		} else {
-			delete(c.tables, index)
-		}
-		return restartReply(&classify.ClassifyAddDelTableReply{NewTableIndex: index}, reply)
+		index, rv := c.setTable(req)
+		return restartReply(&classify.ClassifyAddDelTableReply{Retval: rv, NewTableIndex: index}, reply)
 	case *classify.ClassifyAddDelSession:
 		table, exists := c.tables[req.TableIndex]
 		if !exists {
@@ -216,27 +225,19 @@ func (r *restartRequest) ReceiveReply(reply api.Message) error {
 			if _, exists := c.nameAt(req.HitNextIndex); !exists {
 				return errors.New("session references absent policer")
 			}
+			if len(req.Match) != len(c.masks[req.TableIndex]) {
+				return restartReply(&classify.ClassifyAddDelSessionReply{Retval: int32(api.INVALID_VALUE)}, reply)
+			}
 			table[string(req.Match)] = req.HitNextIndex
+			c.tags[req.TableIndex] = req.OpaqueIndex
 		} else {
 			delete(table, string(req.Match))
 		}
 		return restartReply(&classify.ClassifyAddDelSessionReply{}, reply)
 	case *classify.PolicerClassifySetInterface:
-		if req.IsAdd {
-			for _, index := range []uint32{req.IP4TableIndex, req.IP6TableIndex} {
-				if index != noTable {
-					if _, exists := c.tables[index]; !exists {
-						return errors.New("binding references absent table")
-					}
-				}
-			}
-			c.classify[req.SwIfIndex] = [2]uint32{req.IP4TableIndex, req.IP6TableIndex}
-		} else {
-			delete(c.classify, req.SwIfIndex)
-		}
-		return restartReply(&classify.PolicerClassifySetInterfaceReply{}, reply)
+		return restartReply(&classify.PolicerClassifySetInterfaceReply{Retval: c.setClassifySlots(req)}, reply)
 	default:
-		return fmt.Errorf("unexpected request %T", req)
+		return c.attachReply(req, reply)
 	}
 }
 
@@ -644,7 +645,7 @@ func TestLaterInterfaceFailureRestoresPolicersAndAttachments(t *testing.T) {
 			}
 			want := errors.New("second interface failed")
 			if initiallyClassified {
-				ch.failNext["policer_classify_set_interface"] = []error{nil, want}
+				ch.refuse = refuseSecondClassifyBind(want)
 			} else {
 				ch.failNext["policer_output"] = []error{nil, want}
 			}

@@ -37,7 +37,9 @@ func TestTranslateTermAcceptDrop(t *testing.T) {
 	}
 }
 
-func TestTranslateTermStatefulAccept(t *testing.T) {
+// VALIDATES: the translation refuses a connection-state match and names the term.
+// PREVENTS: a permit+reflect rule, which accepts the packets of every state.
+func TestTranslateTermRefusesConnectionState(t *testing.T) {
 	term := firewall.Term{
 		Name: "allow-established",
 		Matches: []firewall.Match{
@@ -45,13 +47,8 @@ func TestTranslateTermStatefulAccept(t *testing.T) {
 		},
 		Actions: []firewall.Action{firewall.Accept{}},
 	}
-	rules, err := translateTerm(&term)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rules[0].IsPermit != acl_types.ACL_ACTION_API_PERMIT_REFLECT {
-		t.Errorf("expected PERMIT_REFLECT, got %v", rules[0].IsPermit)
-	}
+	_, err := translateTerm(&term)
+	requireRefusal(t, err, `term "allow-established"`, "connection-state")
 }
 
 func TestTranslateTermSrcDstAddress(t *testing.T) {
@@ -153,6 +150,7 @@ func TestTranslateTermPortRange(t *testing.T) {
 	term := firewall.Term{
 		Name: "high-ports",
 		Matches: []firewall.Match{
+			firewall.MatchProtocol{Protocol: "tcp"},
 			firewall.MatchSourcePort{Ranges: []firewall.PortRange{{Lo: 1024, Hi: 65535}}},
 		},
 		Actions: []firewall.Action{firewall.Accept{}},
@@ -162,6 +160,9 @@ func TestTranslateTermPortRange(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	r := rules[0]
+	if r.Proto != ip_types.IP_API_PROTO_TCP {
+		t.Errorf("want TCP proto, got %v", r.Proto)
+	}
 	if r.SrcportOrIcmptypeFirst != 1024 || r.SrcportOrIcmptypeLast != 65535 {
 		t.Errorf("src port: want 1024-65535, got %d-%d", r.SrcportOrIcmptypeFirst, r.SrcportOrIcmptypeLast)
 	}

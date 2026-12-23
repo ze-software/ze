@@ -6,9 +6,8 @@
 // calls. Keeping translation pure lets us unit-test the wire-level
 // parameters without a running VPP.
 //
-// Current scope: HTB and TBF policers plus protocol classify (filter
-// protocol). DSCP and mark filter translations remain rejected at verify
-// until their VPP pipelines land; see verify.go.
+// Current scope: HTB and TBF policers, and the classify vectors of the protocol
+// and dscp filters. The mark filter is refused at verify; see verify.go.
 
 package trafficvpp
 
@@ -28,8 +27,8 @@ import (
 const policerNamePrefix = "ze/"
 
 // policerName builds the VPP policer name from interface and class as
-// "ze/<iface>/<class>". VPP limits names to 64 bytes; the verifier rejects any
-// class whose produced name exceeds the limit, so this function does not
+// "ze/<iface>/<class>". The verifier rejects any class whose produced name is
+// longer than VPP lists back (maxPolicerNameLen), so this function does not
 // truncate. Lives here (no build tag) so the cross-platform verifier and the
 // linux-only backend share one definition.
 func policerName(ifaceName, className string) string {
@@ -45,13 +44,14 @@ func policerName(ifaceName, className string) string {
 // packets to the class's policer, so only the configured protocol is
 // policed (unfiltered classes stay on the egress policer-output path).
 //
-// Wire offsets are the GROUND TRUTH emitted by VPP's own CLI for
-// `classify table mask l3 ip4|ip6 proto` (captured on VPP v25.10-release):
-// the feature skips the first 16-byte vector (skip_n_vectors=1, covering the
-// L2 header region) and matches within the following 16-byte vector, where
+// The policer-classify node reads from the first octet of the frame
+// (policer_classify_inline), so every offset here counts from there. The tables
+// skip no vector and match two, which hold, in an untagged frame:
 //
-//	IPv4 protocol    -> match-vector byte 7  (absolute 23 = eth 14 + ip4 proto 9)
-//	IPv6 next-header -> match-vector byte 4  (absolute 20 = eth 14 + ip6 nexthdr 6)
+//	IPv4 protocol    -> octet 23 (Ethernet 14 + IPv4 protocol 9)
+//	IPv6 next-header -> octet 20 (Ethernet 14 + IPv6 next header 6)
+//
+// steeringsInFrame (classify_linux.go) moves them for a VLAN sub-interface.
 //
 // The first traffic implementation matched at L3-relative offset 9 with
 // skip=0; that indexed the wrong bytes on the policer-classify arc and the
@@ -213,7 +213,7 @@ func rateToKbps(bps uint64) (uint32, error) {
 		return 0, errRatetokbpsRateMustBe0
 	}
 	if bps > maxBpsForKbpsFit {
-		return 0, fmt.Errorf("rateToKbps: %d bps exceeds uint32 kbps range", bps)
+		return 0, fmt.Errorf("%d bps exceeds the %d bps a VPP policer can hold; lower it", bps, maxBpsForKbpsFit)
 	}
 	kbps := (bps + kbpsPerBps - 1) / kbpsPerBps
 	return uint32(kbps), nil
@@ -236,8 +236,8 @@ func burstBytes(kbps uint32) uint64 {
 // policerFromClass builds a PolicerAddDel message for one TrafficClass.
 // For HTB: two-rate three-color policer (2R3C RFC 2698) with CIR=Rate,
 // EIR=Ceil, color-blind, conform=transmit, exceed=transmit, violate=drop.
-// For TBF: single-rate two-color policer (1R2C) with CIR=EIR=Rate,
-// conform=transmit, exceed=drop, violate=drop.
+// For TBF: single-rate two-color policer (1R2C) with CIR=Rate and no excess
+// rate or burst, conform=transmit, exceed=drop, violate=drop.
 // Other qdisc types are a translation bug (the verifier should have
 // rejected them at config-verify time).
 func policerFromClass(cls traffic.TrafficClass, qdiscType traffic.QdiscType) (policer.PolicerAddDel, error) {
@@ -250,7 +250,10 @@ func policerFromClass(cls traffic.TrafficClass, qdiscType traffic.QdiscType) (po
 		return policer.PolicerAddDel{}, fmt.Errorf("class %q: qdisc %s not translatable to policer", cls.Name, qdiscType)
 	}
 
+	// VPP refuses a one-rate policer that carries an excess rate or burst
+	// (x86_pol_compute_hw_params, INVALID_VALUE), so TBF leaves both at zero.
 	var eir uint32
+	var excessBurst uint64
 	polType := policer_types.SSE2_QOS_POLICER_TYPE_API_1R2C
 	exceedAction := policer_types.SSE2_QOS_ACTION_API_DROP
 
@@ -264,24 +267,22 @@ func policerFromClass(cls traffic.TrafficClass, qdiscType traffic.QdiscType) (po
 				return policer.PolicerAddDel{}, fmt.Errorf("class %q Ceil: %w", cls.Name, err)
 			}
 		}
+		excessBurst = burstBytes(eir)
 		polType = policer_types.SSE2_QOS_POLICER_TYPE_API_2R3C_RFC_2698
 		exceedAction = policer_types.SSE2_QOS_ACTION_API_TRANSMIT
-	} else {
-		// QdiscTBF: single-rate two-color, EIR mirrors CIR.
-		eir = cir
 	}
 
 	// Name is a placeholder here: the backend overwrites it with the
 	// composed "ze/<iface>/<class>" form before sending the request.
-	// The verifier enforces the 64-byte VPP limit on that composed
-	// name, so no truncation is needed in the translator.
+	// The verifier enforces maxPolicerNameLen on that composed name, so
+	// no truncation is needed in the translator.
 	return policer.PolicerAddDel{
 		IsAdd:      true,
 		Name:       cls.Name,
 		Cir:        cir,
 		Eir:        eir,
 		Cb:         burstBytes(cir),
-		Eb:         burstBytes(eir),
+		Eb:         excessBurst,
 		RateType:   policer_types.SSE2_QOS_RATE_API_KBPS,
 		RoundType:  policer_types.SSE2_QOS_ROUND_API_TO_UP,
 		Type:       polType,

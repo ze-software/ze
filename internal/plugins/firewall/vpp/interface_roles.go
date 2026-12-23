@@ -14,7 +14,6 @@ import (
 const (
 	interfaceRoleProviderName = "firewall-vpp"
 	backendVPP                = "vpp"
-	backendKernel             = "kernel"
 	firewallBackendSchemaPath = "firewall/backend"
 )
 
@@ -38,12 +37,6 @@ func interfaceRoleUsages(candidate *config.Tree) ([]vppcomp.InterfaceUsage, erro
 	backend, err := resolveFirewallBackend(fwTree)
 	if err != nil {
 		return nil, err
-	}
-	if backend == "" {
-		return nil, nil
-	}
-	if backend == backendKernel {
-		return nil, nil
 	}
 	if backend != backendVPP {
 		return nil, nil

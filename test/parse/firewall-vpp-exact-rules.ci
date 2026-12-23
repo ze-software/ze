@@ -1,0 +1,138 @@
+# Test: firewall backend vpp refuses rules that VPP would apply to other packets.
+# Question: does `ze config validate` refuse, under `firewall backend vpp`, a
+#           `connection-state` match, a port with no protocol, and a chain on
+#           hook input beside one on hook forward, while it accepts a chain in
+#           each direction?
+#           A unit test cannot prove what the parser hands `firewallvpp.Verify`:
+#           the implied matches of a term, the hooks and the table family all
+#           come from the parsed text.
+# VALIDATES: a config that VPP would hold as wider rules, or with a chain that
+#            decides nothing, is refused at the check with the fix.
+# PREVENTS: an accept of established packets, or of port 22, that accepts every
+#           packet.
+stdin=both-directions:terminator=EOF_BOTH
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family inet;
+		chain in {
+			type filter;
+			hook input;
+			priority 0;
+			policy drop;
+			term ssh {
+				when {
+					protocol tcp;
+					destination-port 22;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+		chain out {
+			type filter;
+			hook output;
+			priority 0;
+			policy accept;
+		}
+	}
+}
+EOF_BOTH
+
+stdin=established:terminator=EOF_ESTABLISHED
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family inet;
+		chain in {
+			type filter;
+			hook input;
+			priority 0;
+			policy drop;
+			term return {
+				when {
+					connection-state established,related;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_ESTABLISHED
+
+stdin=port-alone:terminator=EOF_PORT
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family inet;
+		chain in {
+			type filter;
+			hook input;
+			priority 0;
+			policy drop;
+			term ssh {
+				when {
+					destination-port 22;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_PORT
+
+stdin=hidden:terminator=EOF_HIDDEN
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family inet;
+		chain in {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+		}
+		chain fwd {
+			type filter;
+			hook forward;
+			priority 0;
+			policy drop;
+		}
+	}
+}
+EOF_HIDDEN
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=both-directions
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=established
+expect=exit:code=1
+expect=stdout:contains=table "wan" chain "in" term "return": connection-state not supported by backend vpp
+expect=stdout:contains=set firewall backend kernel
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=port-alone
+expect=exit:code=1
+expect=stdout:contains=table "wan" chain "in" term "ssh": a port match needs a protocol match with backend vpp
+expect=stdout:contains=add protocol tcp or protocol udp to this term
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=hidden
+expect=exit:code=1
+expect=stdout:contains=more than one filter chain for the packets that arrive

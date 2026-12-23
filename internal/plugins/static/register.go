@@ -508,10 +508,17 @@ func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB fu
 		initialized bool
 		issues      *issuequeue.Queue
 		unsubReplay func()
+		restored    *iface.RestoreFollower
 	)
 	defer func() {
 		if !initialized {
 			return
+		}
+		if restored != nil {
+			// Ended first: a reinstall after shutdown would program routes that
+			// nothing withdraws.
+			restored.Stop()
+			restored.Wait()
 		}
 		rm.shutdown()
 		if err := rm.closeBackend(); err != nil {
@@ -559,6 +566,7 @@ func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB fu
 			unsubReplay = redistevents.ReplayRequestEvent.Subscribe(bus, func(r *redistevents.ReplayRequest) {
 				rm.reemitAll(r.ReplayID)
 			})
+			restored = iface.FollowDataplaneRestored(bus, rm.reinstallAfterVPPRestart)
 		}
 	}
 

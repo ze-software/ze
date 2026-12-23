@@ -9,6 +9,7 @@ import (
 	"go.fd.io/govpp/binapi/acl_types"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
+	"go.fd.io/govpp/binapi/policer"
 )
 
 // vppOps is the narrow VPP-call surface that firewallvpp's Apply path
@@ -30,11 +31,66 @@ type vppOps interface {
 	nat44AddDelInterfaceFeature(swIfIndex interface_types.InterfaceIndex, isInside bool, isAdd bool) error
 	nat44StaticMappingDump() ([]natStaticMapping, error)
 
-	classifyAddDelTable(tableIdx uint32, mask []byte, isAdd bool) (uint32, error)
-	classifyAddDelSession(tableIdx uint32, match []byte, opaqueIndex uint32, isAdd bool) error
-	classifySetInterfaceIPTable(swIfIndex interface_types.InterfaceIndex, tableIdx uint32, isAdd bool) error
-	policerClassifySetInterface(swIfIndex interface_types.InterfaceIndex, tableIdx uint32, isAdd bool) error
-	policerAddDel(name string, cir uint32, burst uint32, isPackets bool, isAdd bool) (uint32, error)
+	// ipOffsets answers the octet of the packet buffer the IP header starts at,
+	// for each interface where Ze knows it. An interface it leaves out can have
+	// no limit (ipHeaderOffset).
+	ipOffsets() (map[interface_types.InterfaceIndex]uint8, error)
+	// natInterfaces answers the interfaces with NAT44, whoever turned it on, and
+	// switchedInterfaces those in a bridge domain or a cross-connect.
+	natInterfaces() (map[interface_types.InterfaceIndex]bool, error)
+	switchedInterfaces() (map[interface_types.InterfaceIndex]bool, error)
+
+	// dumpPolicers answers names alone: VPP's reply has no index.
+	dumpPolicers() ([]string, error)
+	// policerAt answers the configuration at index, its name included, and false
+	// when no policer is there.
+	policerAt(index uint32) (policer.PolicerAddDel, bool, error)
+	// policerCreate refuses a name VPP already holds. policerUpdate changes one.
+	policerCreate(want *policer.PolicerAddDel) (uint32, error)
+	policerUpdate(index uint32, want *policer.PolicerAddDel) error
+	policerDel(index uint32) error
+	policerDeleteByName(name string) error
+
+	// heldLimits answers the classify tables of Ze's rate limits, those that no
+	// chain uses included.
+	heldLimits() ([]heldLimitTable, error)
+	// classifyAddTable creates a table whose misses go on to next, or past the
+	// policers when next is noTable. classifySetNext changes next in one step, so
+	// a packet takes the old way or the new one.
+	classifyAddTable(mask []byte, next uint32) (uint32, error)
+	classifySetNext(table, next uint32) error
+	classifyDelTable(table uint32) error
+	classifyAddSession(table uint32, match []byte, policerIndex uint32) error
+
+	// policerClassifyBind answers false when another table holds the slot of
+	// the interface, and policerClassifyUnbind when this table does not.
+	policerClassifyBind(swIfIndex interface_types.InterfaceIndex, table uint32) (bool, error)
+	policerClassifyUnbind(swIfIndex interface_types.InterfaceIndex, table uint32) (bool, error)
+}
+
+// heldLimitTable is one classify table of Ze's rate limits as VPP holds it.
+type heldLimitTable struct {
+	index uint32
+	next  uint32
+
+	// root says that this is the table bound to the interfaces whose IP header
+	// starts at ipOffset.
+	root     bool
+	ipOffset uint8
+
+	// policers holds the policer of each session. A root has none.
+	policers []uint32
+}
+
+// classifyTable is one classify table of any owner as VPP holds it.
+type classifyTable struct {
+	index    uint32
+	next     uint32
+	mask     []byte
+	sessions int
+
+	// policers holds the policer of each session that has Ze's tag.
+	policers []uint32
 }
 
 // ifaceACLList holds the current ACL binding for one interface as

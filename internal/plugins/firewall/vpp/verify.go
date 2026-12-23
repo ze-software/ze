@@ -6,18 +6,83 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"slices"
+	"reflect"
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// aclTagMaxLen is VPP's string[64] limit on ACL tags. The backend uses
-// the format "ze/<table>/<chain>" as the tag; if the resulting tag would
-// exceed this, two chains could truncate to the same tag. Reject at
-// verify so the operator picks shorter names.
-const aclTagMaxLen = 64
+// aclTagMaxLen is the longest name VPP keeps whole in the string[64] of an ACL
+// tag, a NAT tag and a policer name: the last octet ends the string. VPP refuses
+// an ACL tag of 64 octets (acl_add_list), and cuts a policer name of 64 when it
+// lists the policer, so Ze would not know its own again. Reject at verify so
+// the operator picks shorter names.
+const aclTagMaxLen = 63
+
+// refuseHiddenChains refuses filter chains that VPP would never reach. It binds
+// the ACLs of every chain of one direction to each interface, and the first
+// rule that matches decides (linear_multi_acl_match_5tuple). Each ACL ends in
+// the policy of its chain, which matches every packet, so only the first counts.
+//
+// A chain that says the same as the first loses nothing by that. The FlowSpec
+// table is such a pair: the same rules on hook forward and on hook input.
+func refuseHiddenChains(desired []firewall.Table, arriving bool) error {
+	var chains, writers textbuf.Buffer
+	var first *firewall.Chain
+	var firstFamily firewall.TableFamily
+	hidden := false
+	for i := range desired {
+		tbl := &desired[i]
+		here := false
+		for j := range tbl.Chains {
+			ch := &tbl.Chains[j]
+			if !filtersPackets(ch, arriving) {
+				continue
+			}
+			here = true
+			if first == nil {
+				first, firstFamily = ch, tbl.Family
+			} else {
+				chains.Str(" and ")
+				if tbl.Family != firstFamily || !sameFilter(first, ch) {
+					hidden = true
+				}
+			}
+			chains.Str("table ").Quoted(tbl.OperatorName()).Str(" chain ").Quoted(ch.Name)
+		}
+		if !here {
+			continue
+		}
+		// The operator wrote no chain in a reserved table, so say who did.
+		if control, reserved := firewall.TableControlOf(tbl.Name); reserved {
+			writers.Str("; the ").Str(control.Plugin).Str(" writes table ").Quoted(tbl.OperatorName()).
+				Str(", its rules follow ").Str(control.Decides).Str(", and this command shows them: ").Str(control.Command)
+		}
+	}
+	if !hidden {
+		return nil
+	}
+	packets := "leave (hooks output and postrouting)"
+	if arriving {
+		packets = "arrive (hooks input, forward, prerouting and ingress)"
+	}
+	what := chains.Str(": more than one filter chain for the packets that ").Str(packets).
+		Str(" is not supported by backend vpp").String()
+	return opererr.New(what,
+		"VPP reads these chains one after the other, and the policy of the first decides every packet, so the others would do nothing"+writers.String(),
+		"keep one of these chains, with the terms of all of them, or "+kernelFix)
+}
+
+// filtersPackets reports a chain that becomes a VPP ACL in that direction.
+func filtersPackets(ch *firewall.Chain, arriving bool) bool {
+	return ch.IsBase && ch.Type != firewall.ChainNAT && hookIsInput(ch.Hook) == arriving
+}
+
+// sameFilter reports two chains of the same terms and policy.
+func sameFilter(a, b *firewall.Chain) bool {
+	return a.Policy == b.Policy && reflect.DeepEqual(a.Terms, b.Terms)
+}
 
 // Verify walks the parsed desired state and rejects expression types
 // that the VPP ACL backend cannot represent faithfully. Registered via
@@ -27,13 +92,21 @@ const aclTagMaxLen = 64
 //
 // Accepted matches: MatchSourceAddress, MatchDestinationAddress,
 // MatchSourcePort (single range only), MatchDestinationPort (single
-// range only), MatchProtocol, MatchConnState, MatchICMPType,
-// MatchICMPv6Type, MatchTCPFlags.
+// range only), MatchProtocol, MatchICMPType, MatchICMPv6Type,
+// MatchTCPFlags. A port match needs protocol tcp or udp (refusePorts), and
+// the matches of one term name one protocol and one address family
+// (refuseMatchesTogether).
+//
+// Accepted tables: family inet, ip and ip6, with one filter chain for the
+// packets that arrive and one for those that leave, counted over every table
+// of every owner (refuseHiddenChains).
 //
 // Accepted actions: Accept, Drop and FlowOffload (VPP is the fast
-// path) in a filter chain; SetMark and Limit in a filter chain under
-// verifyClassifyConstraints; SNAT, DNAT and Masquerade in a NAT chain
-// only (verifyNATChain).
+// path) in a filter chain, whose every term needs an Accept or a Drop;
+// Limit in a filter chain when VPP does what the term says (planTerm,
+// refuseLimitsBesideNAT, refuseLimitsSharedByChains); SNAT, DNAT and
+// Masquerade in a NAT chain only (verifyNATChain). SetMark is refused by
+// planTerm.
 //
 // Everything else is rejected with a specific error naming the
 // unsupported type and the reason. Errors from every table are
@@ -48,6 +121,17 @@ func Verify(desired []firewall.Table) error {
 			if control, reserved := firewall.TableControlOf(desired[i].Name); reserved {
 				err = fmt.Errorf("the rules of table %q follow %s: %w", desired[i].Name, control.Decides, err)
 			}
+			errs = append(errs, err)
+		}
+	}
+	if err := refuseLimitsBesideNAT(desired); err != nil {
+		errs = append(errs, err)
+	}
+	if err := refuseLimitsSharedByChains(desired); err != nil {
+		errs = append(errs, err)
+	}
+	for _, arriving := range []bool{true, false} {
+		if err := refuseHiddenChains(desired, arriving); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -74,6 +158,14 @@ func verifyTable(tbl *firewall.Table) error {
 	if len(tbl.CtHelpers) > 0 {
 		errs = append(errs, fmt.Errorf("table %q: conntrack helpers (system conntrack module) not supported by backend vpp (VPP has no conntrack helper or ALG); remove system conntrack module, or use firewall backend kernel", tbl.OperatorName()))
 	}
+	if _, supported := tableFamilies(tbl.Family); !supported {
+		var tb textbuf.Buffer
+		errs = append(errs, opererr.New(
+			tb.Str("table ").Quoted(tbl.OperatorName()).Str(": family ").Str(tbl.Family.String()).
+				Str(" is not supported by backend vpp").String(),
+			"a VPP ACL rule matches IPv4 or IPv6 packets, so the rules of this table would apply to other packets than it names",
+			"use family inet, ip or ip6, or "+kernelFix))
+	}
 	for i := range tbl.Chains {
 		if err := verifyChain(tbl, &tbl.Chains[i]); err != nil {
 			errs = append(errs, err)
@@ -97,7 +189,7 @@ func verifyChain(tbl *firewall.Table, ch *firewall.Chain) error {
 	}
 	var errs []error
 	for i := range ch.Terms {
-		if err := verifyTerm(tbl, ch, &ch.Terms[i]); err != nil {
+		if err := verifyTerm(tbl, ch, i); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -190,7 +282,7 @@ func verifyNATSourceMatches(prefix string, term *firewall.Term) error {
 			return opererr.New(
 				prefix+": source-address match is not supported with snat/masquerade by backend vpp",
 				"VPP NAT44 applies to the whole inside interface and does not narrow translation by source address",
-				"delete the source-address match from this term, or set firewall backend kernel",
+				"delete the source-address match from this term, or set firewall backend kernel and set interface backend kernel",
 			)
 		case firewall.MatchDestinationPort, firewall.MatchDestinationAddress,
 			firewall.MatchProtocol:
@@ -248,7 +340,8 @@ func verifyNATAddrFamily(prefix, action string, addrs ...netip.Addr) error {
 	return nil
 }
 
-func verifyTerm(tbl *firewall.Table, ch *firewall.Chain, term *firewall.Term) error {
+func verifyTerm(tbl *firewall.Table, ch *firewall.Chain, index int) error {
+	term := &ch.Terms[index]
 	prefix := termLocation(tbl, ch, term)
 	var errs []error
 	for _, m := range term.Matches {
@@ -256,22 +349,73 @@ func verifyTerm(tbl *firewall.Table, ch *firewall.Chain, term *firewall.Term) er
 			errs = append(errs, err)
 		}
 	}
+	if err := refuseMatchesTogether(prefix, term); err != nil {
+		errs = append(errs, err)
+	} else if err := refuseTermOutsideTable(prefix, tbl.Family, term); err != nil {
+		errs = append(errs, err)
+	}
+	matchRefused := len(errs) != 0
+	if !matchRefused {
+		if err := refuseLimitOnBothFamilies(prefix, tbl, term); err != nil {
+			errs = append(errs, err)
+		}
+		// planTerm refuses the ports of a term with a limit.
+		if !termHasLimit(term) {
+			if err := refusePorts(prefix, term); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
 	for _, a := range term.Actions {
 		if err := verifyAction(prefix, a); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	if termUsesClassify(term) {
-		polName := classifyPolicerName(tbl.Name, ch.Name, term.Name)
-		if len(polName) > aclTagMaxLen {
-			errs = append(errs, fmt.Errorf("%s: classify policer name %q exceeds VPP's %d-byte limit; shorten names",
+	if termHasLimit(term) {
+		if polName := limitPolicerName(tbl.Name, ch.Name, term.Name); len(polName) > aclTagMaxLen {
+			errs = append(errs, fmt.Errorf("%s: policer name %q exceeds VPP's %d-byte limit; shorten the table, chain or term name",
 				prefix, polName, aclTagMaxLen))
 		}
-		if err := verifyClassifyConstraints(prefix, term); err != nil {
+	} else if err := refuseTwoVerdicts(prefix, term); err != nil {
+		// planTerm refuses the drop of a term with a limit.
+		errs = append(errs, err)
+	}
+	// planTerm reads the same matches, and would report a refused one again.
+	if termUsesClassify(term) && !matchRefused {
+		if _, _, err := planTerm(tbl, ch, index); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	if len(errs) != 0 {
+		return errors.Join(errs...)
+	}
+	// translateTerm has no ACL rule for a term that decides nothing.
+	if accepts, drops := termVerdicts(term); !accepts && !drops {
+		return opererr.New(prefix+": a term without accept or drop is not supported by backend vpp",
+			"a VPP ACL rule must accept or drop the packets it matches",
+			"add accept or drop to this term, or "+kernelFix)
+	}
+	return nil
+}
+
+// refuseLimitOnBothFamilies refuses a limit on a term that takes IPv4 and IPv6
+// packets. The policer sees the IPv4 ones only, so the IPv6 ones would pass at
+// any rate or not at all.
+func refuseLimitOnBothFamilies(prefix string, tbl *firewall.Table, term *firewall.Term) error {
+	if !termHasLimit(term) {
+		return nil
+	}
+	// Only an inet table sees both families.
+	if tbl.Family != firewall.FamilyInet {
+		return nil
+	}
+	if termFamilies(term) != familiesBoth {
+		return nil
+	}
+	return opererr.New(
+		prefix+": limit-rate on a term that takes IPv4 and IPv6 packets is not supported by backend vpp",
+		"Ze writes the VPP classify table of a limit for IPv4 headers, so VPP would not limit the IPv6 packets of the term",
+		"add an IPv4 address match to this term, such as source-address 0.0.0.0/0, or set family ip on the table, which then filters no IPv6 packet and lets every one through, or "+kernelFix)
 }
 
 func termUsesClassify(term *firewall.Term) bool {
@@ -283,46 +427,6 @@ func termUsesClassify(term *firewall.Term) bool {
 	}
 	return false
 }
-
-func verifyClassifyConstraints(prefix string, term *firewall.Term) error {
-	var hasMark, hasLimit bool
-	for _, a := range term.Actions {
-		switch a.(type) {
-		case firewall.SetMark:
-			hasMark = true
-		case firewall.Limit:
-			hasLimit = true
-		}
-	}
-	if hasMark && hasLimit {
-		return fmt.Errorf("%s: set-mark and limit cannot be combined in the same term by backend vpp (VPP classify session key collision; use separate terms)", prefix)
-	}
-	var errs []error
-	for _, m := range term.Matches {
-		switch v := m.(type) {
-		case firewall.MatchSourcePort:
-			if len(v.Ranges) > 0 && v.Ranges[0].Lo != v.Ranges[0].Hi {
-				errs = append(errs, fmt.Errorf("%s: source port range %d-%d not supported with set-mark/limit by backend vpp (VPP classify needs exact port; use separate terms)", prefix, v.Ranges[0].Lo, v.Ranges[0].Hi))
-			}
-		case firewall.MatchDestinationPort:
-			if len(v.Ranges) > 0 && v.Ranges[0].Lo != v.Ranges[0].Hi {
-				errs = append(errs, fmt.Errorf("%s: destination port range %d-%d not supported with set-mark/limit by backend vpp (VPP classify needs exact port; use separate terms)", prefix, v.Ranges[0].Lo, v.Ranges[0].Hi))
-			}
-		case firewall.MatchSourceAddress:
-			if slices.ContainsFunc(v.Prefixes, isIPv6Prefix) {
-				errs = append(errs, fmt.Errorf("%s: IPv6 source address not supported with set-mark/limit by backend vpp (VPP classify table uses IPv4 header layout)", prefix))
-			}
-		case firewall.MatchDestinationAddress:
-			if slices.ContainsFunc(v.Prefixes, isIPv6Prefix) {
-				errs = append(errs, fmt.Errorf("%s: IPv6 destination address not supported with set-mark/limit by backend vpp (VPP classify table uses IPv4 header layout)", prefix))
-			}
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// isIPv6Prefix reports whether p is an IPv6 prefix.
-func isIPv6Prefix(p netip.Prefix) bool { return p.Addr().Is6() }
 
 // verifyOnePrefix refuses an address match that does not carry exactly one
 // prefix. A VPP ACL rule holds one source and one destination prefix, so an
@@ -338,7 +442,7 @@ func verifyOnePrefix(prefix, leaf string, prefixes []netip.Prefix) error {
 			Str(" prefixes is not supported by backend vpp").String(),
 		tb.Reset().Str("A VPP ACL rule holds one ").Str(leaf).
 			Str(" prefix, so a list of prefixes has no exact translation.").String(),
-		"write one term per prefix, or set firewall backend kernel",
+		"write one term per prefix, or set firewall backend kernel and set interface backend kernel",
 	)
 }
 
@@ -356,12 +460,12 @@ func verifyMatch(prefix string, m firewall.Match) error {
 	case firewall.MatchConnState:
 		return verifyConnState(prefix, v)
 	case firewall.MatchSourcePort:
-		if len(v.Ranges) > 1 {
+		if len(v.Ranges) != 1 {
 			return fmt.Errorf("%s: source port with %d ranges not supported by backend vpp (VPP ACLRule has one port range per rule; use separate terms)", prefix, len(v.Ranges))
 		}
 		return nil
 	case firewall.MatchDestinationPort:
-		if len(v.Ranges) > 1 {
+		if len(v.Ranges) != 1 {
 			return fmt.Errorf("%s: destination port with %d ranges not supported by backend vpp (VPP ACLRule has one port range per rule; use separate terms)", prefix, len(v.Ranges))
 		}
 		return nil
@@ -391,8 +495,27 @@ func verifyMatch(prefix string, m firewall.Match) error {
 		return fmt.Errorf("%s: hop-limit match not supported by backend vpp (VPP ACL has no IPv6 hop-limit match); use backend kernel", prefix)
 	case firewall.MatchInSet:
 		return fmt.Errorf("%s: set match %q not supported by backend vpp (VPP ACL has no set equivalent)", prefix, v.SetName)
+	case firewall.MatchIPv4TTLBelow:
+		return refuseMatch(prefix, "IPv4 TTL", "a VPP ACL rule does not read the TTL of a packet")
+	case firewall.MatchIPv6HopLimitBelow:
+		return refuseMatch(prefix, "IPv6 hop limit floor", "a VPP ACL rule does not read the hop limit of a packet")
+	case firewall.MatchICMPErrorQuotedTCPPort:
+		return refuseMatch(prefix, "TCP port quoted in an ICMP error", "a VPP ACL rule does not read the packet that an ICMP error quotes")
+	case firewall.MatchICMPErrorQuotedDestination:
+		return refuseMatch(prefix, "destination address quoted in an ICMP error", "a VPP ACL rule does not read the packet that an ICMP error quotes")
+	case firewall.MatchARPOperation:
+		return refuseMatch(prefix, "ARP operation", "a VPP ACL rule matches IPv4 and IPv6 packets, and ARP is neither")
+	case firewall.MatchARPSenderAddress:
+		return refuseMatch(prefix, "ARP sender address", "a VPP ACL rule matches IPv4 and IPv6 packets, and ARP is neither")
+	case firewall.MatchNDTargetAddress:
+		return refuseMatch(prefix, "neighbor discovery target address", "a VPP ACL rule reads the type and the code of an ICMPv6 message, and nothing after them")
 	}
 	return fmt.Errorf("%s: match type %T not recognized by backend vpp", prefix, m)
+}
+
+func refuseMatch(prefix, match, why string) error {
+	return opererr.New(prefix+": "+match+" match is not supported by backend vpp", why,
+		"delete the match from this term, or "+kernelFix)
 }
 
 func verifyAction(prefix string, a firewall.Action) error {
@@ -445,21 +568,21 @@ func verifyAction(prefix string, a firewall.Action) error {
 	return fmt.Errorf("%s: action type %T not recognized by backend vpp", prefix, a)
 }
 
-// verifyConnState rejects MatchConnState combinations that don't map
-// faithfully to VPP's PERMIT_REFLECT. PERMIT_REFLECT creates a reflexive
-// session for return traffic, which is the VPP equivalent of nftables'
-// "connection state established,related" pattern. Only that combination
-// (with or without related) is accepted. ConnStateNew alone or
-// ConnStateInvalid have no VPP ACL equivalent.
+// verifyConnState refuses every connection-state match. A VPP ACL rule compares
+// header fields only (single_acl_match_5tuple). Its permit+reflect action is no
+// substitute: it opens a session for the replies to the packets it permits, and
+// it permits every packet the other fields match, new connections included.
 func verifyConnState(prefix string, m firewall.MatchConnState) error {
-	acceptable := firewall.ConnStateEstablished | firewall.ConnStateRelated
-	if m.States&^acceptable != 0 {
-		return fmt.Errorf("%s: connection state match with new/invalid not supported by backend vpp (VPP PERMIT_REFLECT only models established+related)", prefix)
+	states := "connection-state"
+	if m.States&(firewall.ConnStateNew|firewall.ConnStateInvalid) != 0 {
+		states = "connection-state with new/invalid"
 	}
 	if m.States == 0 {
-		return fmt.Errorf("%s: connection state match with empty state mask", prefix)
+		states = "connection-state with an empty state mask"
 	}
-	return nil
+	return opererr.New(prefix+": "+states+" not supported by backend vpp",
+		"a VPP ACL rule cannot test the state of a connection, so this term would take the packets of every state",
+		"match the packets by address, protocol and port instead, or "+kernelFix)
 }
 
 // termLocation names a term in a refusal an operator reads.
@@ -471,22 +594,15 @@ func termLocation(tbl *firewall.Table, ch *firewall.Chain, term *firewall.Term) 
 
 // aclTag builds the VPP ACL tag from table and chain names. VPP ACL
 // tags are descriptive strings stored alongside the ACL; the verifier
-// rejects names whose tag exceeds the 64-byte limit.
+// rejects names whose tag exceeds aclTagMaxLen.
 func aclTag(tableName, chainName string) string {
 	var tb textbuf.Buffer
 	return tb.Str("ze/").Str(tableName).Byte('/').Str(chainName).String()
 }
 
 // natTag builds the VPP NAT static mapping tag from table, chain, and
-// term names. Same 64-byte limit as ACL tags.
+// term names. Same aclTagMaxLen limit as ACL tags.
 func natTag(tableName, chainName, termName string) string {
 	var tb textbuf.Buffer
 	return tb.Str("ze/").Str(tableName).Byte('/').Str(chainName).Byte('/').Str(termName).String()
-}
-
-// classifyPolicerName builds the VPP policer name for classify-backed
-// actions (Limit). Same 64-byte limit as ACL/NAT tags.
-func classifyPolicerName(tableName, chainName, termName string) string {
-	var tb textbuf.Buffer
-	return tb.Str("ze/fw/").Str(tableName).Byte('/').Str(chainName).Byte('/').Str(termName).String()
 }

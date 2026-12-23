@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-23 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -566,11 +566,11 @@ Who reacts, each in its own package, none named by `vpp` or `iface`:
 
 | Owner | On `lost` | On `adopted` | On `reconnected` | On the withdrawal's interface events |
 |-------|-----------|--------------|------------------|--------------------------------------|
-| `iface` and its VPP backend | Nothing | Reconcile without a reload; new channel and event registration | Reload and reconcile (today) | Publishes them |
+| `iface` and its VPP backend | Nothing | Reconcile without a reload; new channel and event registration | Reload and reconcile (today). **Built on 2026-12-22, not run on a real VPP:** when the connected VPP is another process than the one the backend programmed (`DataplaneRestarted`), the whole interface config is applied again as at boot (`oweFullApply`). The same process gets the address reconcile only. The owners below are called after this pass (`notifyDataplaneRestored`), a failed pass included | Publishes them |
 | `fib-vpp` | Nothing; writes fail on the retired generation as today | Replay then sweep, with the retired writer's own record as the mark and no dump (D-7) | Mark by dump, replay, sweep (today) | Routes leave through the system RIB |
-| `firewall/vpp`, `traffic/vpp`, `static` on VPP, the IKE VPP data plane | Nothing | Apply the desired state again | Apply the desired state again. None subscribes today (only `iface` and `fib-vpp` do), so a restarted VPP loses their state until the next commit: "as at boot" needs it | None |
+| `firewall/vpp`, `traffic/vpp`, `static` on VPP, the IKE VPP data plane | Nothing | Apply the desired state again | Apply the desired state again: "as at boot" needs it. **Built on 2026-12-22 for the firewall, traffic control and static, not run on a real VPP:** each follows `iface.FollowDataplaneRestored`, which calls it after the interface pass of a reconnect, because `reconnected` fires before the interfaces exist. The firewall and traffic control apply their running tables and config again (`ReapplyBackend` in each component), and static programs its named-table routes again (`reinstallAfterVPPRestart`). Not built: the IKE data plane does not react, so a restarted VPP holds no IPsec state from it | None |
 | PPPoE | Fences admission, holds sessions | Keeps sessions; option C in the background | Drains per OD-2 (PPPoE spec) | None |
-| Static | Nothing | Nothing | Its VPP backend applies again (the row above). The existing `moved` case (`setLinkLocked`) also reprograms a route when the `up` carries another sw_if_index. No withdrawal either way | Existing `down` reaction |
+| Static | Nothing | Nothing | Its VPP backend applies the named-table routes again (built, the row above); `fib-vpp` programs the main-table routes. The existing `moved` case (`setLinkLocked`) also reprograms a route when the `up` carries another sw_if_index. No withdrawal either way | Existing `down` reaction |
 | OSPFv2, OSPFv3, IS-IS | Nothing | Nothing | New, the rebind (table below): on an `up` or `appeared` for an interface it holds open, the transport resolves the kernel device again and, when its ifindex is not the open socket's, opens a socket on the new device and closes the old one without the interface-down callback, so the adjacency and its routes are kept when neither side's timer has expired. The resolver delivers every `up` to a subscriber that already holds the interface, and keeps the newest event when a subscriber is behind (`onLinkEvent`, `sendLatest`); the newest event of a restart is that `up`, so a full channel cannot lose the rebind | Existing `down` reaction |
 | VRRP | Nothing | Nothing | Existing wake on `up`: readiness is recomputed | Existing reaction |
 | LDP | Nothing | Nothing | New, the rebind (table below). Read at design: `waitForInterface` subscribes only until the device first resolves and then cancels, and `discoverOnInterface` holds one multicast socket for the life of discovery, so today LDP hears no `up` once it runs and stays joined on the deleted TAP for ever | Nothing today: discovery does not subscribe once it runs. With the subscription kept for the rebind, a `down` still changes nothing in LDP: its Hello hold time and session keepalive end what the link no longer carries |
@@ -779,13 +779,14 @@ phase that edits the file reads the page first.
 | `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | the `// Design:` page of `register_doctor_codes.go`; a page this spec modifies | "an IP route or labeled push a previous run left in VPP that could not be removed" | agrees | The page lists each runtime check with its owner and code; the three checks of D-10 are added as rows of the same table |
 | `docs/architecture/api/process-protocol.md` | Subscription Namespace | the `// Design:` page of `events.go`; a page this spec modifies | "A non-empty" | agrees | A plugin subscribes to `vpp` by naming the namespace, as the section describes. The page gains the `vpp` section it lacks, in the shape of its `system-dns` section |
 | `docs/architecture/fib/fib-vpp-route-ownership.md` | The sweep | the `// Design:` page of `routesource.go`; a page this spec modifies | "When it opens, before it installs anything or asks sysrib and the label" | agrees | The mark, the replay and the sweep all stay, on every writer open. Against a new process or after a Ze restart the mark is the dump the section describes, declared as a long read. On an adoption the mark is the retired writer's own record of the same routes, so the list the section calls "a previous run's" is known without asking VPP (D-7, C-5). The page gains both |
-| `docs/architecture/traffic/fw-7-traffic-vpp.md` | Tolerant reconcile after a VPP restart | the `// Design:` page of `traffic/vpp/backend_linux.go`; a page this spec modifies | "No reconnect subscription is needed." | departs | The page relies on "the first Apply" after a restart, and an Apply runs only at a commit, so a restarted VPP has no policers until someone commits. "As at boot" (R-5) needs them at once: the backend subscribes to `adopted` and `reconnected` and applies again. The tolerant deletes the section describes stay. Its section "A Ze restart with external VPP" keeps its content under a heading that no longer says external |
+| `docs/architecture/traffic/fw-7-traffic-vpp.md` | After a VPP restart | the `// Design:` page of `traffic/vpp/backend_linux.go`; a page this spec modifies | "A VPP that restarts while Ze runs holds no policer. The backend follows the" | agrees | Read again on 2026-12-22. The section "Tolerant reconcile after a VPP restart" and its sentence "No reconnect subscription is needed.", from which this design departed, are no longer on the page. The page now says what "as at boot" (R-5) needs: the running config is applied again once the interfaces are back. The page does not know `adopted`: that reaction is still to be built, and the page gains it then. Its section "A Ze restart with external VPP" keeps its content under a heading that no longer says external |
 | `docs/architecture/traffic/followup-vpp-traffic.md` | Reconcile | anchored to `traffic/vpp/backend_linux.go`; a page this spec modifies | "After a Ze restart, policer discovery returns names but no indices." | agrees | Unchanged; the link to the renamed heading is updated |
 | `docs/architecture/bgp/interface-event-reactions.md` | The decisions | the `// Design:` page of `reactor_iface.go`; a page this spec modifies | "Watch the kernel address table, not the interface bus topics." | departs | The reactor also subscribes to the `interface` address events, and a session whose local address leaves Ze's model stops (C-9) |
 | `docs/architecture/bfd.md` | Stage 2 complete (production transport hardening) | anchored to `bfd/session_identity.go` and `bfd/bfd.go`; a page this spec modifies | "target derived from pinned sessions." | agrees | The "Device choice" row stands: `resolveLoopDevices` still chooses a loop's device, and the reopen gives a bound loop a new socket on the same device name when the device is recreated, never a rebind of a live one (C-20). The "Egress link" row stands: an unbound loop still pins each packet by ifindex, and A-14 is whether that index is read at each send. The Down the address event causes goes through `session.Machine` like any other transition. The page gains the reaction with its diagnostic, and the reopen of a bound loop |
 | `docs/architecture/testing/interop.md` | Real VPP SRv6 service-route proof | the `// Design:` page of the deployment scenarios; a page this spec modifies | "A normal Ze restart against the still-running external" | agrees | That proof stays: under `systemd` the VPP outlives Ze (C-4). Its config converts from `external true`, and the page gains the `vpplifecycle` suite |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | a page this spec modifies | "D-1 (a VPP API loss with the process alive) resolves on the VPP lifecycle's two recovery forms." | agrees | This design supplies the two forms and the events PPPoE reacts to. The foreign-process exception is C-15 |
 | `docs/functional-tests.md` | Choosing functional tests | the `// Design:` page of `cmd_vpp_stub.go`, `misc_fixture_vpp_shutdown.go` | "Runs stub-backed VPP scenarios and checks the stub request log." | agrees | Still true; the page gains that Ze starts the stub (C-13) |
+| `docs/architecture/vpp-host-tuning.md` | Design decisions | the `// Design:` page of `misc_fixture_vpp.go` | "it warns and still starts VPP" | agrees | This design refuses no start or restart over a resource estimate. The page's check "runs at every start"; whether a restart by Ze repeats it is not written here, and it belongs to the spec that row names |
 | `docs/features/interfaces.md` | Bus Topics | the `// Design:` page of `iface/register.go`, `config_apply.go`; a page this spec modifies | "BGP does not read `interface/addr-added` or `interface/addr-removed` either," | departs | After this work BGP reads both, for one reaction: stopping and restarting the sessions sourced from the address (C-9). Its listeners still follow the kernel table, for the reason the section gives. The topic table's triggers also change: under the VPP backend `interface/down` and `interface/addr-removed` are published at a withdrawal as well |
 | `docs/architecture/ospf/ospf-3-ip-transport.md` | Decisions | the `// Design:` page of `ospf/transport/transport.go` | "device by ifindex and the source by the interface IPv4 address" | agrees | The socket stays bound to one device by ifindex. The moved rule opens a new socket on the new device and closes the old one; it adds no second socket per interface, beyond the receive and transmit pair the section requires, which move together. The section, read whole, says three things the design meets. "The ifindex comes from the iface resolver, whose cache a link event clears when a device is re-created": the rebind's second resolve is that read, and under the VPP backend the resolver must answer the kernel device for it to be true (finding 12). Names resolve through the resolver, "never `net.InterfaceByName`": the control device is part of the binding, so that stays. And "A reader that ends for any other reason, such as a socket error, takes the same path (`receiveEnded`)": closing the old socket ends its reader, so the rebind retires the old state before it closes the socket (D-8, "Retiring the old socket"), and that reader then ends into the two guards the code already has and runs no link-down. The page gains the rebind and that order; a page this spec modifies |
 | `docs/architecture/ospf/ospfv3-3-ipv6-transport.md` | Decisions | the `// Design:` page of `ospf/v3/transport/transport.go`; a page this spec modifies | "ifindex and hop limit come from the control message" | agrees | Receive is unchanged. The section, read whole, mirrors the OSPFv2 orchestrator ("the link lifecycle are the same"), so the rebind is the same in both, and it ends with "A reader that ends for any other reason takes the same path (`receiveEnded`)": the same retirement order keeps the old reader's end from running the link-down. The transport binds the send source to the link-local address the checksum covers: a rebind reads the new device's link-local again, and the adjacency is kept only when it is the address sent before (A-13). The page gains the rebind and the order |
@@ -1024,7 +1025,7 @@ and routes back with no operator action.
 | AC-8 | After a declared loss the same process answers inside `verify-time` | `vpp/adopted` is published; the process identity is unchanged; routes the system RIB changed while fenced are in VPP afterwards; a route deleted from VPP during the loss is back; PPPoE sessions and protocol adjacencies are still established | A mismatch is repaired in the background and is never a loss (A-4). No interface event is published, because nothing left Ze's model |
 | AC-9 | `fib-vpp` runs its mark dump for longer than `alive-time` against a VPP that kept a full table | VPP stays Ready and the dump completes, provided VPP is never silent for `long-read-time` | A probe that is late for a reason other than a declared read still counts toward `alive-time` |
 | AC-30 | VPP's main thread hangs while a declared long read is open, and sends nothing more | `vpp/lost` with cause `alive-test` is published once the connection has been silent for `long-read-time` (60 s by default), and form (1) then the kill follow as for any loss | Silence shorter than `long-read-time` during the read: that is the allowance the read declares. Nothing is open-ended: R-4 forbids a wait with no bound |
-| AC-10 | `verify-time` expires without form (1) on a unit or child process | The process receives SIGKILL through the retained pidfd, its exit is proven, VPP is started by the method, and `vpp/reconnected` is published; interfaces, LCP pairs, routes, ACLs, policers, VPP static routes and IPsec state are in the new VPP; no `vpp/withdrawn` and no `addr-removed` is published | The blackhole between the loss and the recovery: R-6 accepts it. No `down` is published either: static routes over VPP interfaces are programmed again by the VPP static backend on `reconnected` and never leave the system RIB, and RSVP-TE keeps its LSP state (C-8) |
+| AC-10 | `verify-time` expires without form (1) on a unit or child process | The process receives SIGKILL through the retained pidfd, its exit is proven, VPP is started by the method, and `vpp/reconnected` is published; interfaces, LCP pairs, routes, ACLs, policers, VPP static routes and IPsec state are in the new VPP; no `vpp/withdrawn` and no `addr-removed` is published | The blackhole between the loss and the recovery: R-6 accepts it. No `down` is published either: static routes over VPP interfaces are programmed again by the VPP static backend on `reconnected` and never leave the system RIB, and RSVP-TE keeps its LSP state (C-8). **State on 2026-12-22 (code read, no run on a real VPP seen):** after a VPP restart the interface config, the firewall tables with their rate limits, the policers and the named-table static routes are applied again, and `fib-vpp` programs the main-table routes. Not built: IPsec state is not put back, and nothing kills VPP at `verify-time`. Owed: a real-VPP run that kills VPP while Ze runs and reads each of these back |
 | AC-11 | The same recovery, where the outage outlasted the dead or hold time of an OSPFv2, an OSPFv3 and an IS-IS adjacency over VPP interfaces, with a static route over one of them | With no `down` published and no operator action, each transport holds a socket on the new TAP, each adjacency forms again there and reaches Full or Up, and the peer holds Ze's routes again; the static route never left the system RIB | The adjacency that went down by its own timer during the outage: A-5. One whose timers had not expired is kept, not formed again: AC-32 |
 | AC-12 | A BFD session and a BGP session run over a VPP interface while VPP is frozen for longer than their timers and shorter than the deadline | The BFD session goes Down at its detection time and the BGP session ends at its hold time, exactly as with no recovery in hand | Nothing holds or extends a timer: A-5 |
 | AC-13 | Under `systemd`, the unit is activating or in auto-restart after the exit proof | Ze sends no start request, waits, and proves the restart: the new peer is in the unit's cgroup under another InvocationID; then it reconfigures | A unit with Restart=no is started by Ze instead (AC-14): no unit policy is required (R-9) |
@@ -1507,12 +1508,14 @@ at a withdrawal. `docs/architecture/core-design.md`, section 14, already says
 the opposite of that page ("draining sessions when addresses disappear"): the
 two pages disagree today, and C-9 settles which one is corrected.
 
-`docs/architecture/traffic/fw-7-traffic-vpp.md`, "Tolerant reconcile after a
-VPP restart". The page says: "No reconnect subscription is needed." Before:
-after a VPP restart the policers and classify sessions are absent until the
-next commit runs an Apply. After: the backend subscribes to `adopted` and
-`reconnected` and applies at once, and the page says so. The same holds for
-the firewall, static and IKE backends, whose pages say nothing of it.
+`docs/architecture/traffic/fw-7-traffic-vpp.md`: no longer a departure
+(2026-12-22). On 2026-11-23 the page said "No reconnect subscription is
+needed.", and the policers were absent after a VPP restart until the next
+commit. The backend now applies its running config again once the interfaces
+are back, and the page says so in "After a VPP restart". `fw-6-firewall-vpp.md`
+and `static-routes.md` say the same of their backends. Still to build and to
+document: the reaction of each backend to `adopted`, and any reaction of the
+IKE data plane, whose page says nothing of a restart.
 
 `docs/architecture/l2tp/bng-5-pppoe.md`, "Design decisions". The row "Adoption
 happens only inside the single VPP loss timer" is superseded by his later
@@ -1648,6 +1651,51 @@ exits by itself (C-15).
   this spec.
 - Where the `exec` program comes from on the appliance is
   `plan/post-release/features/spec-vpp-embedded-runtime.md`.
+
+### Owed work on the reapply after a restart (2026-12-22)
+
+The reapply of D-8 is built for `iface`, the firewall, traffic control and
+static, ahead of this design's approval. Every point below was read in the
+code. Nothing was run on a real VPP.
+
+- An interface restore can be missed. After a reconnect to the same process,
+  the new interface backend remembers no process until its first call. If VPP
+  restarts before that call, and the first call then reaches the new process
+  before the reconnect pass, the backend records the new process as its own.
+  `DataplaneRestarted` then answers false and only the addresses are
+  reconciled, so the interfaces stay absent.
+- `Close` of the interface VPP backend sets its channel to nil under `chMu`,
+  while the other methods read the channel without that lock after
+  `ensureChannel`. A call in progress during a reconnect can meet a nil or a
+  closed channel.
+- An interface engine that stops between the `reconnected` event and its
+  worker loses the signal. The followers skipped the event because an engine
+  was counted, and the worker returns on stop without running the pending
+  pass, so the firewall, traffic control and static are not applied again for
+  that restart.
+- The firewall is applied again also when only the connection was lost and
+  the process is the same. Its ACLs are then replaced in place and its rate
+  limits are kept. Traffic control and the named-table static routes are
+  applied again in that case too.
+- IKE does not follow a VPP restart. Its VPP data plane opens one channel when
+  it is made, and nothing under `internal/component/ike` reads a `vpp` event
+  or the process identity, so its SAs and policies are absent from the new
+  process.
+- Packets pass unfiltered between a VPP restart and the new firewall apply:
+  the interfaces are put back first, because an ACL binds to an interface that
+  exists, and nothing holds the links down until then. How to close this
+  window is open here. The related decision and its state are in
+  `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`.
+- No lab scenario kills VPP while Ze runs and then reads back the interfaces,
+  the static routes, traffic control or the firewall. `TestVPPSRv6ManagedProbe`
+  kills the managed VPP, but it checks the new process and the SRv6 tables
+  only.
+
+The rows of 2026-11-23 that say no owner but `iface` and `fib-vpp` reacts to a
+restart describe the code of that day: the digest constraint in Required
+Reading, the `fw-6-firewall-vpp.md` and `static-routes.md` rows of Design
+documents, the `none subscribes` row of the census, A-6 and phase 5. They still
+hold for `adopted` and for IKE.
 
 ## Independent design review (strongest tier, 2026-11-23)
 

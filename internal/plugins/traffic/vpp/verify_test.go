@@ -434,10 +434,11 @@ func TestVerifyAcceptsDefaultClassMatchingSingleClass(t *testing.T) {
 }
 
 func TestPolicerNameBoundaryMultiClass(t *testing.T) {
-	// VALIDATES: R-5 boundary -- in a multi-class config the 64-byte VPP policer
-	// name limit is enforced per class. "ze/eth0/" is 8 bytes, so a 56-char
-	// class name yields exactly 64 (valid) and 57 yields 65 (rejected). Both
-	// classes carry a filter (multi-class requirement).
+	// VALIDATES: R-5 boundary -- in a multi-class config the policer name limit is
+	// enforced per class. 63 octets is the longest name VPP v26.06 lists
+	// (send_policer_details). "ze/eth0/" is 8 octets, so a 55-octet class name
+	// gives 63 (valid) and 56 gives 64 (rejected). Both classes carry a filter
+	// (multi-class requirement).
 	mk := func(longLen int) map[string]traffic.InterfaceQoS {
 		return map[string]traffic.InterfaceQoS{
 			"eth0": {
@@ -451,12 +452,12 @@ func TestPolicerNameBoundaryMultiClass(t *testing.T) {
 			},
 		}
 	}
-	if err := Verify(mk(56)); err != nil { // "ze/eth0/" (8) + 56 = 64, at the limit
-		t.Fatalf("64-byte policer name should be accepted, got %v", err)
+	if err := Verify(mk(55)); err != nil { // "ze/eth0/" (8) + 55 = 63, at the limit
+		t.Fatalf("63-octet policer name should be accepted, got %v", err)
 	}
-	err := Verify(mk(57)) // 65 bytes, over the limit
+	err := Verify(mk(56)) // 64 octets, over the limit
 	if err == nil {
-		t.Fatal("65-byte policer name should be rejected in multi-class")
+		t.Fatal("64-octet policer name should be rejected in multi-class")
 	}
 	if !strings.Contains(err.Error(), "exceeds") {
 		t.Errorf("want 'exceeds' message, got %v", err)

@@ -15,7 +15,6 @@ import (
 const (
 	interfaceRoleProviderName = "traffic-vpp"
 	backendVPP                = "vpp"
-	backendKernel             = "kernel"
 	trafficBackendSchemaPath  = "traffic/control/backend"
 )
 
@@ -48,12 +47,6 @@ func interfaceRoleUsages(candidate *config.Tree) ([]vppcomp.InterfaceUsage, erro
 	backend, err := resolveTrafficControlBackend(controlTree)
 	if err != nil {
 		return nil, err
-	}
-	if backend == "" {
-		return nil, nil
-	}
-	if backend == backendKernel {
-		return nil, nil
 	}
 	if backend != backendVPP {
 		return nil, nil

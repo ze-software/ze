@@ -24,7 +24,7 @@ import (
 //   - policerRead:    PolicerDumpV2 at one index -> name-checked configuration
 //   - policerAddDel:  PolicerAddDel create, returns VPP-assigned index
 //   - policerUpdate:  PolicerUpdate at a confirmed index
-//   - policerDel:     PolicerDel(PolicerIndex)
+//   - policerDelete:  PolicerDel(PolicerIndex) after a name check at that index
 //   - deleteByName:   PolicerAddDel(IsAdd=false, Name) for startup cleanup
 //   - policerOutput:  PolicerOutput(Name, SwIfIndex, Apply=true|false)
 //
@@ -32,21 +32,30 @@ import (
 // production adapter, stub on fakeOps. Keeping it narrow makes
 // regressions obvious.
 //
-// The classify* / policerClassify* methods program the VPP classify +
-// policer-classify pipeline used by protocol filters (only matching traffic
-// is policed). They mirror the proven firewall/vpp classify wrappers, with
-// two traffic-specific parameters: skip_n_vectors (the L2-skip the
-// policer-classify arc needs) and the session hit-next index (the policer
-// index a matching packet is steered to).
+// The classify* methods program the VPP classify + policer-classify pipeline
+// the protocol and dscp filters use: a packet is policed by the policer its
+// session names.
 type vppOps interface {
 	dumpInterfaces() (map[string]interface_types.InterfaceIndex, error)
 	dumpPolicers() ([]string, error)
 	policerRead(name string, index uint32) (policer.PolicerAddDel, bool, error)
 	policerUpdate(index uint32, req *policer.PolicerAddDel) error
 	policerAddDel(req *policer.PolicerAddDel) (uint32, error)
-	policerDel(index uint32) error
+	// policerDelete answers NO_SUCH_ENTRY, and deletes nothing, when the index
+	// does not hold the policer of that name.
+	policerDelete(name string, index uint32) error
 	policerDeleteByName(name string) error
 	policerOutput(name string, swIfIndex interface_types.InterfaceIndex, apply bool) error
+	// policerOutputRelease leaves an interface with no output policer when Ze
+	// does not know what is bound there. name MUST be a policer VPP holds.
+	policerOutputRelease(name string, swIfIndex interface_types.InterfaceIndex) error
+
+	// ipOffset answers where the IP header starts in the frames an interface
+	// receives, and false when it carries no Ethernet frames.
+	ipOffset(swIfIndex interface_types.InterfaceIndex) (uint8, bool, error)
+	// steerTables answers the classify tables this backend wrote sessions in,
+	// those of an earlier Ze process included.
+	steerTables() ([]uint32, error)
 
 	// classifyAddDelTable creates (isAdd=true, tableIdx=^uint32(0)) or removes
 	// a classify table with the given mask and skip_n_vectors. nextTableIdx is
@@ -58,8 +67,10 @@ type vppOps interface {
 	// is the policer index a matching packet is steered to on the
 	// policer-classify arc.
 	classifyAddDelSession(tableIdx, hitNextIndex uint32, match []byte, isAdd bool) error
-	// policerClassifySetInterface binds (isAdd=true) or unbinds the given
-	// ip4/ip6 classify tables to an interface's policer-classify feature.
+	// classifyBind puts the ip4/ip6 classify tables in the policer-classify
+	// slots of an interface, and answers false when another table holds a slot.
+	// classifyUnbind takes them out, and answers whether a slot held one.
 	// A table index of ^uint32(0) means "no table for this family".
-	policerClassifySetInterface(swIfIndex interface_types.InterfaceIndex, ip4TableIdx, ip6TableIdx uint32, isAdd bool) error
+	classifyBind(swIfIndex interface_types.InterfaceIndex, ip4Table, ip6Table uint32) (bool, error)
+	classifyUnbind(swIfIndex interface_types.InterfaceIndex, ip4Table, ip6Table uint32) (bool, error)
 }

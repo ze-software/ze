@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-14 |
+| Updated | 2026-12-23 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -274,6 +274,10 @@ for the residual until this spec closes.
 | AC-2 | From `plan/release/fixes/spec-one-owner-per-domain-fact.md` AC-10 (its "vpp ARP/ND verifier" pair), moved 2026-11-28 because VPP is post-release. A firewall table with `MatchARPOperation`, `MatchARPSenderAddress` or `MatchNDTargetAddress` under `backend vpp` | `verifyMatch` (`internal/plugins/firewall/vpp/verify.go`) names each of these matches with its own refusal reason, or lowers it, so the kernel and VPP implementations give one answer per match (journal row of 2026-09-27; its design is D2 of `plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md`). Also carries that spec's AC-9, moved 2026-11-28 for the same reason: one error per match naming it and the reason VPP ACLs cannot match it, never "not recognized". Test: `TestVerifyRejectsARPAndNDMatchesWithReason` (`internal/plugins/firewall/vpp/verify_test.go`) | Matches the VPP backend already lowers stay accepted |
 | AC-3 | From `plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md` AC-10, moved 2026-11-28 because VPP is post-release. vpp `Verify` over a table of family arp, bridge or netdev (`verifyTable` never reads `Table.Family` today) | Refused naming the family. Test: `TestVerifyRejectsNonIPFamilies` (`internal/plugins/firewall/vpp/verify_test.go`) | Tables of family ip, ip6 and inet stay accepted |
 | AC-4 | From `plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md` AC-12, moved 2026-11-28 because VPP is post-release. `applyMatch` (`internal/plugins/firewall/vpp/translate.go`) given a match type it has no case for (the switch has no default arm today, so the constraint is dropped silently) | Returns an error naming the type; no rule is produced. Test: `TestApplyMatchRejectsUnknownMatch` (`internal/plugins/firewall/vpp/translate_test.go`) | Every match type `applyMatch` already handles translates as before |
+| AC-5 | A table under `backend vpp` with a `connection-state` match, or a `mark-set` action | Refused at verify, naming what VPP cannot do: an ACL rule cannot test the state of a connection, and VPP has no packet mark. Tests: parse tests `firewall-vpp-connection-state-new-refused` and `firewall-vpp-mark-set-refused`. Both are in `test/parse/`, committed 2026-12-23 with the code. The same commit removes `firewall-vpp-connection-state-accepted` and `firewall-vpp-mark-set-accepted`, which expected these configs to be valid | The kernel backend accepts both as before |
+| AC-6 | Under `backend vpp`: a rule with a port and no protocol, two different filter chains for one direction, or a rule whose matches name a family that its table never sees | Verify refuses each one with the reason. Every rule it accepts lowers to the packets it names, except the later fragments and the short packets under Known Limitations. Tests: `internal/plugins/firewall/vpp/exact_rules_test.go`, parse test `firewall-vpp-exact-rules` (in `test/parse/`, committed 2026-12-23) | One filter chain per direction, with protocol `tcp` or `udp` on each port rule, applies as before. Chains with the same family, terms and policy count as one |
+| AC-7 | `limit-rate` terms under `backend vpp`, applied, changed, removed, and after a restart of Ze or of VPP | Each limit polices the packets of its own term, in the order of the terms. It also counts the later fragments that the ACL rule of its term takes. An apply that fails and is undone keeps the previous limits. An undo that fails reports that the running config is lost. Tests: `limit_linux_test.go` and `limit_order_linux_test.go` in `internal/plugins/firewall/vpp/`. Owed on a real VPP: the order of the acl, nat and policer features; fragments, and frames with VLAN id 0, above the rate; and what a miss in the last classify table does | IPv4 behind an LLC and SNAP header, and packets that IPsec decrypted in policy mode, can pass without their limit (`docs/architecture/firewall/fw-6-firewall-vpp.md`, "Packets that pass without their limit") |
+| AC-8 | `limit-rate` under `backend vpp` beside a chain of type `nat`, or while VPP has an interface with NAT44-ED, a loopback, a tunnel, or a bridged or cross-connected interface | Refused, because VPP would not run the policer where the term says. Verify refuses the chain of type `nat`. The apply refuses the others before it changes an ACL, a limit in use or a slot. Tests: `limit_neighbors_test.go` and `limit_linux_test.go` in `internal/plugins/firewall/vpp/`, parse test `firewall-vpp-limit-rate-exact` (in `test/parse/`, committed 2026-12-23) | Rules without a limit apply beside NAT as before. Ze does not ask VPP about NAT44-EI and DET44, because it configures neither |
 
 ## End-to-End User Stories
 
@@ -410,6 +414,7 @@ for the residual until this spec closes.
 | `plan/journal/probe-inability-read-as-absence.md` | 2026-11-11 | static picks the kernel backend once, while VPP is still starting |
 | `bound-wraps-before-it-refuses` | 2026-10-06 | `bindAllACLs` (AC-1, from `spec-network-services-2-firewall-policyroute-defects`) |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-09-27 | VPP firewall verifier refuses ARP and ND matches nft lowers (AC-2, from `spec-one-owner-per-domain-fact`) |
+| `one-members-bad-input-fails-every-member.md` | 2026-12-22 | GTSM `publishFilter`: a refused GTSM filter blocks every firewall commit (fixed in `738d338f96`) |
 
 ## Key Design Decisions
 <!-- "Chose X over Y because Z." The rejected alternative is the valuable half. -->
@@ -417,7 +422,21 @@ for the residual until this spec closes.
 |----------|------------------------|-----------|
 
 ## Known Limitations
-- [What was deliberately not done and why]
+
+These differences from the kernel firewall were found on 2026-12-22. They were read
+in the code and on the firewall page, and not observed on a real VPP. Each one needs
+a design before VPP is announced as supported:
+
+- The chains of one direction are not combined by priority. Verify refuses a second chain that differs from the first.
+- `hook input` also filters forwarded traffic, because an ACL is bound to an interface and not to the local host.
+- Arriving IPv4 multicast traffic is never filtered. Other multicast traffic was not checked.
+- A fragment that is not the first one matches a rule on protocol and addresses alone, whatever port, ICMP type or TCP flags the rule names.
+- A packet with fewer than 8 octets after its IP header skips every rule that names a protocol.
+- VPP reads the ACLs of arriving packets before NAT. The kernel translates a destination before its input and forward chains, so the same rule can see another address.
+- An interface that is created after the last apply has no ACL until the next apply.
+- One tunnel or loopback interface in VPP makes Ze refuse every limit of the configuration, and only at apply: verify does not see the interfaces.
+- A bridge or a NAT that is turned on after an apply is found only at the next apply. Until then packets can pass without their limit.
+- An undo that fails in part can leave limits bound that no rule needs, with their root classify table. The next apply looks for them in VPP. An empty root table also stays in VPP after the last limit, by design.
 
 ## RFC Documentation (Scope: protocol)
 N-A: Scope is plugin.

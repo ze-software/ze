@@ -3,6 +3,7 @@
 package firewallvpp
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.fd.io/govpp/adapter"
 	govppacl "go.fd.io/govpp/binapi/acl"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
@@ -168,33 +170,6 @@ func (f *fakeOps) nat44StaticMappingDump() ([]natStaticMapping, error) {
 	return nil, nil
 }
 
-func (f *fakeOps) classifyAddDelTable(tableIdx uint32, mask []byte, isAdd bool) (uint32, error) {
-	f.calls = append(f.calls, fmt.Sprintf("classifyTable:idx=%d:add=%v:maskLen=%d", tableIdx, isAdd, len(mask)))
-	f.nextIdx++
-	return f.nextIdx, nil
-}
-
-func (f *fakeOps) classifyAddDelSession(tableIdx uint32, match []byte, opaqueIndex uint32, isAdd bool) error {
-	f.calls = append(f.calls, fmt.Sprintf("classifySession:table=%d:opaque=%d:add=%v", tableIdx, opaqueIndex, isAdd))
-	return nil
-}
-
-func (f *fakeOps) classifySetInterfaceIPTable(swIfIndex interface_types.InterfaceIndex, tableIdx uint32, isAdd bool) error {
-	f.calls = append(f.calls, fmt.Sprintf("classifyIfaceIP:%d:table=%d:add=%v", swIfIndex, tableIdx, isAdd))
-	return nil
-}
-
-func (f *fakeOps) policerClassifySetInterface(swIfIndex interface_types.InterfaceIndex, tableIdx uint32, isAdd bool) error {
-	f.calls = append(f.calls, fmt.Sprintf("policerClassify:%d:table=%d:add=%v", swIfIndex, tableIdx, isAdd))
-	return nil
-}
-
-func (f *fakeOps) policerAddDel(name string, cir, burst uint32, isPackets, isAdd bool) (uint32, error) {
-	f.calls = append(f.calls, fmt.Sprintf("policerAddDel:%s:cir=%d:pps=%v:add=%v", name, cir, isPackets, isAdd))
-	f.nextIdx++
-	return f.nextIdx, nil
-}
-
 func (f *fakeOps) countPrefix(prefix string) int {
 	n := 0
 	for _, c := range f.calls {
@@ -317,7 +292,7 @@ func TestApplyReconcileRemovesStaleACLs(t *testing.T) {
 		Chains: []firewall.Chain{
 			{Name: "input", IsBase: true, Type: firewall.ChainFilter, Hook: firewall.HookInput, Policy: firewall.PolicyDrop,
 				Terms: []firewall.Term{{Name: "t1", Actions: []firewall.Action{firewall.Accept{}}}}},
-			{Name: "forward", IsBase: true, Type: firewall.ChainFilter, Hook: firewall.HookForward, Policy: firewall.PolicyDrop,
+			{Name: "output", IsBase: true, Type: firewall.ChainFilter, Hook: firewall.HookOutput, Policy: firewall.PolicyDrop,
 				Terms: []firewall.Term{{Name: "t2", Actions: []firewall.Action{firewall.Drop{}}}}},
 		},
 	}}
@@ -484,6 +459,36 @@ func TestApplyEmptyDesired(t *testing.T) {
 	}
 }
 
+// A config that drops the firewall restarts a VPP that Ze starts without the
+// ACL plugin, and the flush that follows meets a VPP with no ACL messages.
+//
+// VALIDATES: a flush of a VPP without the ACL plugin has nothing left to do.
+// PREVENTS: a commit that removes the firewall failing on the ACL dump, and the
+// opposite: rules reported as applied to a VPP that cannot hold them.
+func TestApplyWithoutACLPlugin(t *testing.T) {
+	missing := fmt.Errorf("ACLDump: %w", &adapter.UnknownMsgError{MsgName: "acl_dump"})
+
+	b := newOpsBackend()
+	b.lastApplied = oneChainTable()
+	fake := newFakeOps(map[string]interface_types.InterfaceIndex{"eth0": 5})
+	fake.aclDumpErr = missing
+	if err := applyWithOpsLocked(b, fake, nil); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if len(b.lastApplied) != 0 {
+		t.Fatalf("tables after the flush=%v", b.lastApplied)
+	}
+
+	if err := applyWithOpsLocked(b, fake, oneChainTable()); !errors.Is(err, missing) {
+		t.Fatalf("apply with a table=%v, want the missing plugin", err)
+	}
+
+	fake.aclDumpErr = errors.New("connection closed")
+	if err := applyWithOpsLocked(b, fake, nil); !errors.Is(err, fake.aclDumpErr) {
+		t.Fatalf("flush over a failed dump=%v, want the failure", err)
+	}
+}
+
 func TestSplitForeignPreservesOrder(t *testing.T) {
 	zeACLs := map[uint32]bool{10: true, 20: true}
 	existing := ifaceACLList{
@@ -594,7 +599,7 @@ func TestReconcileRemovalsDeleteFailurePropagates(t *testing.T) {
 		Chains: []firewall.Chain{
 			{Name: "input", IsBase: true, Type: firewall.ChainFilter, Hook: firewall.HookInput, Policy: firewall.PolicyDrop,
 				Terms: []firewall.Term{{Name: "t1", Actions: []firewall.Action{firewall.Accept{}}}}},
-			{Name: "forward", IsBase: true, Type: firewall.ChainFilter, Hook: firewall.HookForward, Policy: firewall.PolicyDrop,
+			{Name: "output", IsBase: true, Type: firewall.ChainFilter, Hook: firewall.HookOutput, Policy: firewall.PolicyDrop,
 				Terms: []firewall.Term{{Name: "t2", Actions: []firewall.Action{firewall.Drop{}}}}},
 		},
 	}}
@@ -884,18 +889,18 @@ func TestApplySetMark(t *testing.T) {
 		}},
 	}}
 
-	if err := applyWithOpsLocked(b, fake, tables); err != nil {
-		t.Fatalf("Apply: %v", err)
+	err := applyWithOpsLocked(b, fake, tables)
+	if err == nil {
+		t.Fatal("Apply accepted a mark-set, and VPP has no packet mark")
+	}
+	if want := `term "mark-voip": mark-set is not supported by backend vpp`; !strings.Contains(err.Error(), want) {
+		t.Errorf("Apply = %v, want %q", err, want)
 	}
 
-	if fake.countPrefix("classifyTable:") != 1 {
-		t.Errorf("want 1 classify table, got %d", fake.countPrefix("classifyTable:"))
-	}
-	if fake.countPrefix("classifySession:") != 1 {
-		t.Errorf("want 1 classify session, got %d", fake.countPrefix("classifySession:"))
-	}
-	if fake.countPrefix("classifyIfaceIP:") != 1 {
-		t.Errorf("want 1 classify interface bind, got %d", fake.countPrefix("classifyIfaceIP:"))
+	for _, call := range []string{"classifyTable:", "classifySession:", "policerAddDel:", "policerClassify:"} {
+		if got := fake.countPrefix(call); got != 0 {
+			t.Errorf("a refused mark-set made %d %s call(s)", got, call)
+		}
 	}
 }
 
@@ -905,7 +910,7 @@ func TestApplyLimit(t *testing.T) {
 
 	tables := []firewall.Table{{
 		Name:   "wan",
-		Family: firewall.FamilyInet,
+		Family: firewall.FamilyIP,
 		Chains: []firewall.Chain{{
 			Name: "input", IsBase: true, Type: firewall.ChainFilter,
 			Hook: firewall.HookInput, Policy: firewall.PolicyDrop,
@@ -921,11 +926,11 @@ func TestApplyLimit(t *testing.T) {
 		t.Fatalf("Apply: %v", err)
 	}
 
-	if fake.countPrefix("classifyTable:") != 1 {
-		t.Errorf("want 1 classify table, got %d", fake.countPrefix("classifyTable:"))
+	if fake.countPrefix("classifyTable:") != 7 {
+		t.Errorf("want 7 classify tables, got %d", fake.countPrefix("classifyTable:"))
 	}
-	if fake.countPrefix("policerAddDel:") != 1 {
-		t.Errorf("want 1 policer add, got %d", fake.countPrefix("policerAddDel:"))
+	if fake.countPrefix("policerAddDel:") != 2 {
+		t.Errorf("want 2 policer adds, got %d", fake.countPrefix("policerAddDel:"))
 	}
 	if fake.countPrefix("policerClassify:") != 1 {
 		t.Errorf("want 1 policer classify bind, got %d", fake.countPrefix("policerClassify:"))

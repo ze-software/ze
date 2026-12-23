@@ -46,8 +46,13 @@ func TestACLRestartAdoptsAndUpdatesSingleton(t *testing.T) {
 	if err := applyWithOpsLocked(newOpsBackend(), ops, desired); err != nil {
 		t.Fatal(err)
 	}
-	if len(ops.existingACL) != 1 || ops.existingACL[0].Index != index || len(ops.existingACL[0].Rules) != 1 {
+	if len(ops.existingACL) != 1 || ops.existingACL[0].Index != index {
 		t.Fatalf("adopted ACL was not updated in place: %v", ops.existingACL)
+	}
+	// An inet table filters both families, and a VPP rule matches one.
+	want := []string{"deny ip4/0 ip4/0 proto 0", "deny ip6/0 ip6/0 proto 0"}
+	if got := describeRules(ops.existingACL[0].Rules); !slices.Equal(got, want) {
+		t.Fatalf("rules of the adopted ACL = %v, want %v", got, want)
 	}
 }
 
@@ -170,7 +175,8 @@ func TestACLPartialBindingFailureRetainsOwnership(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		t.Run(fmt.Sprintf("restart=%t", restart), func(t *testing.T) {
 			ops := newFakeOps(map[string]interface_types.InterfaceIndex{"eth0": 0, "eth1": 1})
-			ops.bindFailAt = 2
+			// eth1 refuses the undo too, so eth0 keeps the new ACL.
+			ops.bindFailOn[1] = errors.New("bind rejected")
 			b := newOpsBackend()
 			if err := applyWithOpsLocked(b, ops, oneChainTable()); err == nil {
 				t.Fatal("partial binding should fail")
@@ -190,7 +196,7 @@ func TestACLPartialBindingFailureRetainsOwnership(t *testing.T) {
 			if restart {
 				b = newOpsBackend()
 			}
-			ops.bindFailAt = 0
+			clear(ops.bindFailOn)
 			if err := applyWithOpsLocked(b, ops, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -201,6 +207,24 @@ func TestACLPartialBindingFailureRetainsOwnership(t *testing.T) {
 				assertACLBinding(t, ops, iface, 0, nil)
 			}
 		})
+	}
+}
+
+// VALIDATES: an apply that fails after it bound one interface puts the previous
+// lists back on every interface and deletes the ACL it created.
+// PREVENTS: a failed apply that leaves its ACL filtering some interfaces.
+func TestACLPartialBindingFailureIsTakenBack(t *testing.T) {
+	ops := newFakeOps(map[string]interface_types.InterfaceIndex{"eth0": 0, "eth1": 1})
+	ops.bindFailAt = 2
+	b := newOpsBackend()
+	if err := applyWithOpsLocked(b, ops, oneChainTable()); err == nil {
+		t.Fatal("partial binding should fail")
+	}
+	if len(ops.existingACL) != 0 || len(b.aclIndexes) != 0 {
+		t.Fatalf("the undo left the new ACL: objects=%v indexes=%v calls=%v", ops.existingACL, b.aclIndexes, ops.calls)
+	}
+	for _, iface := range ops.ifaces {
+		assertACLBinding(t, ops, iface, 0, nil)
 	}
 }
 

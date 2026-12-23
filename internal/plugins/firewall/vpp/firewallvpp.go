@@ -6,11 +6,11 @@
 //
 // It programs three VPP features. A filter chain becomes ACL rules
 // (src/dst prefix, port range, protocol, ICMP type/code, TCP flags,
-// permit/deny/reflect). A chain of type nat becomes NAT44-ED state
-// (snat, dnat, masquerade). A set-mark or limit action in a filter
-// chain becomes a classify table session that sets the session
-// metadata or binds a policer. The verifier rejects every other
-// expression at commit (ai/rationale/exact-or-reject.md).
+// permit/deny). A chain of type nat becomes NAT44-ED state
+// (snat, dnat, masquerade). A limit action in a filter chain becomes
+// a classify table session that sends its packets to a policer. The
+// verifier rejects every other expression at commit
+// (ai/rationale/exact-or-reject.md).
 package firewallvpp
 
 import (

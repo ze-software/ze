@@ -243,8 +243,10 @@ func (b *backend) cleanupNATOrphans(ops vppOps, desired []firewall.Table) error 
 }
 
 // isNATTag returns true if tag matches the NAT format ze/<table>/<chain>/<term>
-// (4 segments), distinguishing from ACL tags ze/<table>/<chain> (3 segments)
-// and classify policer names ze/fw/<table>/<chain>/<term> (5 segments).
+// (4 segments), distinguishing from ACL tags ze/<table>/<chain> (3 segments).
+// The policers of rate limits are named ze-fw/..., so none starts with ze/. A tag
+// that starts with ze/fw/ is left alone: no config makes one, because the name
+// of a configured table starts with ze_.
 func isNATTag(tag string) bool {
 	return strings.HasPrefix(tag, natTagPrefix) &&
 		!strings.HasPrefix(tag, "ze/fw/") &&

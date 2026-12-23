@@ -188,7 +188,7 @@ Ze does the following, in order, every time it starts or VPP crashes:
 | 7 | Connects one non-reconnecting GoVPP transport to the configured API socket (10 attempts, 1 s apart), retaining its actual Unix peer. Managed mode matches that peer to the child's atomic process descriptor, then waits for the configured original startup CLI file on the same generation. | `conn.go: Connect`, `process_exit.go: bindManagedProcess`, `startup_cli.go: activateManagedRuntime` |
 | 8 | Opens the configured statistics mapping and checks that its actual Unix peer is the same live physical API process before reading or publishing counters. Starts optional telemetry. | `runtime_stats.go`, `process_peer.go` |
 | 9 | Checks selected plugin APIs, then emits `("vpp", "connected")` and completes service readiness. | `runtime_stats.go: activateRuntimeStatsGeneration` |
-| 10 | Waits for VPP to exit. On crash: emits `("vpp", "disconnected")`, backs off (1 s, 2 s, 4 s, capped at 30 s), restarts, emits `("vpp", "reconnected")`. `fib-vpp` replays the RIB on reconnect. | `vpp.go: Run loop`, `fibvpp.go: reconnect handler` |
+| 10 | Waits for VPP to exit. On crash: emits `("vpp", "disconnected")`, backs off (1 s, 2 s, 4 s, capped at 30 s), restarts, emits `("vpp", "reconnected")`. Ze then puts its configuration back, as [After VPP restarts](#after-vpp-restarts) describes. | `vpp.go: Run loop`, `fibvpp.go: reconnect handler`, `restored.go: FollowDataplaneRestored` |
 | 11 | On shutdown: kills the exact supervised VPP child and joins its wait, then restores each owned NIC's original driver and driver override. A NIC that originally had no driver returns to that state. | `vpp.go: waitVPPConnection`, `dpdk.go: UnbindAll` |
 
 The point is that VPP's system-level prerequisites (vfio module load,
@@ -196,6 +196,37 @@ NIC unbind, original driver and override restoration) are part of ze's job, not
 the operator's. This matters on a gokrazy appliance where there is no
 systemd and ze is PID 1 for the data plane.
 <!-- source: internal/plugins/init/main.go -- gokrazy PID-1 appliance lifecycle -->
+
+### After VPP restarts
+
+A new VPP process starts empty. Ze puts back what it had configured, in this
+order:
+
+1. The interfaces: loopbacks, tunnels, LCP pairs, MTU, state and addresses.
+2. The firewall, the traffic control, and the static routes in named tables. Each
+   waits for the interfaces, because it uses them.
+
+The routes of the main table and of the network instances do not wait: `fib-vpp`
+sends them as soon as VPP answers.
+
+Until the firewall is back, VPP forwards traffic that no rule filters. Tunnels of
+`vpn ipsec` are not put back by this. If VPP refuses a part, Ze keeps running and
+`ze show doctor` names the part that is missing and the fix:
+
+| Code | What is missing |
+|------|-----------------|
+| `doctor-iface-vpp-restore` | the interfaces Ze made, or a config committed before VPP connected |
+| `doctor-firewall-reapply` | the firewall |
+| `doctor-traffic-reapply` | the traffic control |
+| `doctor-static-route-skipped` | a static route |
+
+When an external VPP loses only its connection to Ze and keeps running, the
+interfaces are still there and Ze does not make them again.
+<!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
+<!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPReady -->
+<!-- source: internal/component/firewall/reapply.go -- ReapplyBackend -->
+<!-- source: internal/component/traffic/reapply.go -- ReapplyBackend -->
+<!-- source: internal/plugins/static/restored.go -- reinstallAfterVPPRestart -->
 
 ### Where the VPP program comes from
 
@@ -375,6 +406,46 @@ The candidate must enable both VPP and LCP; a missing provider or disabled
 prerequisite is refused before apply. No separate plugin toggle is required.
 <!-- source: internal/component/l2tp/pppoe/backend_gate.go -- validateBackendGate -->
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, startupRequired -->
+
+### Plugins loaded for the firewall and tunnels
+
+Ze loads five more VPP plugins only when the config uses them. There is no
+setting for them:
+
+| The config has | VPP plugin | `ze doctor` code when it is missing |
+|----------------|------------|-------------------------------------|
+| `firewall backend vpp` | `acl_plugin.so` | `doctor-vpp-acl-plugin` |
+| a firewall chain of `type nat` on VPP | `nat_plugin.so` | `doctor-vpp-nat-plugin` |
+| a `vxlan` tunnel under `interface backend vpp` | `vxlan_plugin.so` | `doctor-vpp-vxlan-plugin` |
+| a `gre` or `gretap` tunnel under `interface backend vpp` | `gre_plugin.so` | `doctor-vpp-gre-plugin` |
+| a firewall term with [a `limit-rate` that VPP accepts](firewall.md#rate-limits-on-vpp) | `policer_plugin.so` | `doctor-vpp-firewall-policer-plugin` |
+| `traffic control backend vpp` | `policer_plugin.so` | `doctor-vpp-traffic-policer-plugin` |
+| PPPoE access under `interface backend vpp` | `policer_plugin.so` | `doctor-vpp-pppoe-policer-plugin` |
+
+VPP loads plugins only when it starts. A commit that uses one of these for the
+first time, or removes the last use, therefore restarts the VPP that Ze
+started, and **VPP forwards nothing until it is ready again**. If the new VPP
+is not ready within 45 seconds, Ze starts VPP with the previous settings and
+refuses the commit. Later changes to the same feature restart nothing, and
+neither does a commit that needs a plugin another feature already loaded.
+<!-- source: internal/plugins/traffic/vpp/register_startup.go -- policerPluginRequired -->
+<!-- source: internal/component/vpp/startup_requirements.go -- startsSameVPP -->
+
+Ze programs the interfaces, the firewall and the traffic control again after such
+a restart ([After VPP restarts](#after-vpp-restarts)).
+
+A later commit that adds a tunnel without a restart does not add the firewall to
+that tunnel until the next firewall commit, so commit a firewall change with it.
+
+With `vpp external true`, Ze writes no `startup.conf`: enable the plugin there
+and restart VPP before the commit. Ze does not use a VPP that lacks a plugin
+the config needs, and `ze doctor` names the plugin and the feature.
+<!-- source: internal/plugins/firewall/vpp/register_startup.go -- init, aclPluginRequired, natPluginRequired -->
+<!-- source: internal/plugins/iface/vpp/register_startup.go -- init, vxlanPluginRequired, grePluginRequired -->
+<!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.Install, startupReadyTimeout -->
+<!-- test: internal/component/vpp/startup_lifecycle_test.go TestVPPFirstFeatureUseReplacesRunningVPP -->
+
+### A minimal configuration
 
 The `vpp { ... }` container lives in the main ze config. Minimal example:
 

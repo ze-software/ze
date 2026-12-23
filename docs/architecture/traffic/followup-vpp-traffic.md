@@ -49,6 +49,43 @@ through. `show classify table index N verbose` reports `elts 2` with
 `next_index 40` and `41`, which is two classes steering to two policers from one
 table.
 
+The chain has a fixed order, because the classes come from the config in none. A
+packet that matches a protocol class and a DSCP class goes to the protocol class.
+<!-- test: internal/plugins/traffic/vpp/scenarios_linux_test.go TestScenarioProtocolBeforeDSCP -->
+
+`default-class` adds a last table to each chain. Its mask is all zeros, so it
+matches every packet no other table took and sends it to the policer of that
+class. That VPP accepts such a table was read in its source and not yet seen on
+a running VPP.
+<!-- source: internal/plugins/traffic/vpp/classify_linux.go -- defaultClassSteerings, groupSteeringsByMask -->
+<!-- test: internal/plugins/traffic/vpp/scenarios_linux_test.go TestScenarioDefaultClassBesideMatches -->
+
+## VLAN sub-interfaces
+
+VPP reads the mask from the first octet of the frame, and the IP header sits
+behind 14 octets of Ethernet header and 4 for each VLAN tag. The backend asks VPP
+how many tags an interface has and moves the vectors by that many octets. It
+refuses a match on an interface that carries no Ethernet frames.
+<!-- source: internal/plugins/traffic/vpp/classify_linux.go -- steeringsInFrame, applyInterfaceClassify -->
+<!-- source: internal/plugins/traffic/vpp/ops_classify_linux.go -- ipOffset -->
+<!-- test: internal/plugins/traffic/vpp/scenarios_linux_test.go TestScenarioVLANSubInterface -->
+
+## One policer table per interface and IP version
+
+VPP answers success to a second bind and ignores it. So the backend takes its
+previous tables out before it binds the new ones, and the interface is not
+policed between the two requests. Each IP version has its own request, because
+VPP stops at the first slot in use and skips the rest.
+
+To learn whether a slot is free, the backend binds its table, unbinds it and binds
+it again: the unbind is the one call for which VPP compares the tables. A slot
+that holds another owner's table fails the apply. A firewall `limit-rate` term
+uses the IPv4 slot of every interface, so it and a `match` here exclude each
+other.
+<!-- source: internal/plugins/traffic/vpp/classify_linux.go -- bindClassify, slotTakenError -->
+<!-- source: internal/plugins/traffic/vpp/ops_classify_linux.go -- classifyBind, claimPolicerSlot -->
+<!-- test: internal/plugins/traffic/vpp/scenarios_linux_test.go TestScenarioChangedClass, TestScenarioForeignTableInTheSlot -->
+
 ## Rejections that remain
 
 <!-- source: internal/plugins/traffic/vpp/verify.go -- multi-class rules, verifyNoDuplicateSteering -->
@@ -83,8 +120,8 @@ classify keeps the same policer object but explicitly removes its old output
 attachment: VPP 26.06 updates preserve attachments. Failure to unbind aborts the
 apply and triggers backend recovery of the prior configuration and tracked
 bindings. A later failure likewise restores an already removed output binding.
-Recovery errors are returned, not hidden. The two reconcile paths retain
-policers still referenced by the other path rather than deleting migrated objects.
+Recovery errors are returned, not hidden. One removal covers the output and the
+classify policers, and keeps a policer that a class moved from one to the other.
 
 `policerName`, `policerNamePrefix` and `classSteers` live in the
 build-tag-free `translate.go`, so the verifier and the Linux backend share one
@@ -98,12 +135,8 @@ name check at the cached index first. See [startup reconciliation](fw-7-traffic-
 for the replacement interval and exclusive-interface ownership assumption.
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- cleanupStartupOrphans, applyInterface -->
 
-Anonymous tables from a previous Ze process are not swept. A desired classify
-configuration replaces its interface's old chain heads, but startup cannot
-recover the old table ownership from policer names. If the restarted config
-removes classification entirely, this path does not identify or unbind those
-old classify chains. This is an existing limitation, not a cleanup guarantee.
-<!-- source: internal/plugins/traffic/vpp/backend_linux.go -- cleanupStartupOrphans -->
+The classify tables of a previous Ze process are found by the tag in their
+sessions and removed at the first apply, also when the new config has no match.
 
 ## Where a rejection comes from
 

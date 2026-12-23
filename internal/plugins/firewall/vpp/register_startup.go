@@ -27,6 +27,9 @@ const (
 	chainTypeLeafNAT = "nat"
 )
 
+// exampleDoctor is the command that lists every finding, which each code names first.
+const exampleDoctor = "ze doctor"
+
 // init declares the VPP plugins this backend programs. The VPP component
 // writes them into the startup.conf of a VPP that Ze starts, checks the live
 // VPP for their messages before it announces readiness, and answers the doctor
@@ -41,21 +44,21 @@ func init() {
 			Code:        codeDoctorVPPACLPlugin,
 			Title:       "VPP ACL plugin not loaded",
 			Description: "`firewall backend vpp` programs filter chains through VPP's acl_plugin.so, and the running VPP does not answer for the binary APIs Ze uses from it. The check asks the VPP on the configured API socket, so a plugin file that is installed and not loaded is reported too. A VPP that Ze starts loads the plugin from the startup.conf Ze writes: when this code appears there, the installed VPP does not ship acl_plugin.so or is a release with other message layouts, so install VPP v26.06 with its plugins. For a VPP that something else starts (`vpp external true`), add `plugin acl_plugin.so { enable }` to the plugins section of its startup.conf and restart it. A socket that does not answer is a warning, because it does not show which plugins are loaded.",
-			Examples:    []string{"ze doctor", "ze show diagnostic " + codeDoctorVPPACLPlugin},
+			Examples:    []string{exampleDoctor, "ze show diagnostic " + codeDoctorVPPACLPlugin},
 			HostVerdict: true,
 		},
 		{
 			Code:        codeDoctorVPPNATPlugin,
 			Title:       "VPP NAT plugin not loaded",
 			Description: "A firewall chain of type nat under `firewall backend vpp` is programmed through the NAT44-ED feature of VPP's nat_plugin.so, and the running VPP does not answer for the binary APIs Ze uses from it. The check asks the VPP on the configured API socket, so a plugin file that is installed and not loaded is reported too. A VPP that Ze starts loads the plugin from the startup.conf Ze writes: when this code appears there, the installed VPP does not ship nat_plugin.so or is a release with other message layouts, so install VPP v26.06 with its plugins. For a VPP that something else starts (`vpp external true`), add `plugin nat_plugin.so { enable }` to the plugins section of its startup.conf and restart it. A socket that does not answer is a warning, because it does not show which plugins are loaded.",
-			Examples:    []string{"ze doctor", "ze show diagnostic " + codeDoctorVPPNATPlugin},
+			Examples:    []string{exampleDoctor, "ze show diagnostic " + codeDoctorVPPNATPlugin},
 			HostVerdict: true,
 		},
 		{
 			Code:        codeDoctorVPPPolicerPlugin,
 			Title:       "VPP policer plugin not loaded for the firewall",
 			Description: "A firewall term with `then limit-rate` under `firewall backend vpp` is programmed as a policer. VPP v26.06 serves policers from its policer_plugin.so, and the running VPP does not answer for the binary APIs Ze uses from it. The check asks the VPP on the configured API socket, so a plugin file that is installed and not loaded is reported too. A VPP that Ze starts loads the plugin from the startup.conf Ze writes: when this code appears there, the installed VPP does not ship policer_plugin.so or is a release with other message layouts, so install VPP v26.06 with its plugins. For a VPP that something else starts (`vpp external true`), add `plugin policer_plugin.so { enable }` to the plugins section of its startup.conf and restart it. A socket that does not answer is a warning, because it does not show which plugins are loaded.",
-			Examples:    []string{"ze doctor", "ze show diagnostic " + codeDoctorVPPPolicerPlugin},
+			Examples:    []string{exampleDoctor, "ze show diagnostic " + codeDoctorVPPPolicerPlugin},
 			HostVerdict: true,
 		},
 	} {

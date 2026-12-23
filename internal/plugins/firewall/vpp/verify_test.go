@@ -83,26 +83,22 @@ func TestVerifyAcceptsBasicACLConfig(t *testing.T) {
 	}
 }
 
-func TestVerifyAcceptsConnStateEstablishedRelated(t *testing.T) {
+func TestVerifyRejectsConnStateEstablishedRelated(t *testing.T) {
 	tables := simpleTable(baseChain(firewall.Term{
 		Name:    "allow-established",
 		Matches: []firewall.Match{firewall.MatchConnState{States: firewall.ConnStateEstablished | firewall.ConnStateRelated}},
 		Actions: []firewall.Action{firewall.Accept{}},
 	}))
-	if err := Verify(tables); err != nil {
-		t.Fatalf("established+related should be accepted, got %v", err)
-	}
+	requireRefusal(t, Verify(tables), `table "wan" chain "input" term "allow-established": connection-state not supported by backend vpp`)
 }
 
-func TestVerifyAcceptsConnStateEstablishedOnly(t *testing.T) {
+func TestVerifyRejectsConnStateEstablishedOnly(t *testing.T) {
 	tables := simpleTable(baseChain(firewall.Term{
 		Name:    "established-only",
 		Matches: []firewall.Match{firewall.MatchConnState{States: firewall.ConnStateEstablished}},
 		Actions: []firewall.Action{firewall.Accept{}},
 	}))
-	if err := Verify(tables); err != nil {
-		t.Fatalf("established-only should be accepted, got %v", err)
-	}
+	requireRefusal(t, Verify(tables), `table "wan" chain "input" term "established-only": connection-state not supported by backend vpp`)
 }
 
 func TestVerifyRejectsConnStateNew(t *testing.T) {
@@ -601,25 +597,37 @@ func TestVerifyRejectsIPv6DNATAddress(t *testing.T) {
 	}
 }
 
-func TestVerifyAcceptsSetMarkInFilterChain(t *testing.T) {
+func TestVerifyAcceptsLimitInFilterChain(t *testing.T) {
+	tables := familyTable(firewall.FamilyIP, firewall.Term{
+		Name:    "rate-limit",
+		Matches: []firewall.Match{firewall.MatchProtocol{Protocol: "tcp"}, firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 22, Hi: 22}}}},
+		Actions: []firewall.Action{bytesASecond(1_000_000, 0), firewall.Accept{}},
+	})
+	if err := Verify(tables); err != nil {
+		t.Fatalf("Limit in filter chain should be accepted, got %v", err)
+	}
+}
+
+// VALIDATES: the check refuses a mark-set by itself, with the table, the chain,
+// the term and the fix.
+// PREVENTS: a mark-set that passes the check and fails at the apply.
+func TestVerifyRejectsSetMarkInFilterChain(t *testing.T) {
 	tables := simpleTable(baseChain(firewall.Term{
 		Name:    "mark-voip",
 		Matches: []firewall.Match{firewall.MatchProtocol{Protocol: "udp"}},
 		Actions: []firewall.Action{firewall.SetMark{Value: 0x10, Mask: 0xffffffff}, firewall.Accept{}},
 	}))
-	if err := Verify(tables); err != nil {
-		t.Fatalf("SetMark in filter chain should be accepted, got %v", err)
+	err := Verify(tables)
+	if err == nil {
+		t.Fatal("SetMark in filter chain should be rejected: VPP has no packet mark")
 	}
-}
-
-func TestVerifyAcceptsLimitInFilterChain(t *testing.T) {
-	tables := simpleTable(baseChain(firewall.Term{
-		Name:    "rate-limit",
-		Matches: []firewall.Match{firewall.MatchProtocol{Protocol: "tcp"}, firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 22, Hi: 22}}}},
-		Actions: []firewall.Action{firewall.Limit{Rate: 100, Unit: "second"}, firewall.Accept{}},
-	}))
-	if err := Verify(tables); err != nil {
-		t.Fatalf("Limit in filter chain should be accepted, got %v", err)
+	for _, want := range []string{
+		`table "wan" chain "input" term "mark-voip": mark-set is not supported by backend vpp`,
+		"delete the mark-set from this term, or set firewall backend kernel",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q in message, got %v", want, err)
+		}
 	}
 }
 
@@ -631,10 +639,13 @@ func TestVerifyRejectsPortRangeWithSetMark(t *testing.T) {
 	}))
 	err := Verify(tables)
 	if err == nil {
-		t.Fatal("port range with set-mark should be rejected (classify needs exact port)")
+		t.Fatal("port range with set-mark should be rejected (VPP has no packet mark)")
 	}
-	if !strings.Contains(err.Error(), "port range") {
-		t.Errorf("want port range message, got %v", err)
+	if !strings.Contains(err.Error(), `term "mark-range": mark-set is not supported by backend vpp`) {
+		t.Errorf("want the mark-set refusal, got %v", err)
+	}
+	if strings.Contains(err.Error(), "port range") {
+		t.Errorf("the refusal blames the port range, and an exact port is refused too: %v", err)
 	}
 }
 
@@ -685,8 +696,11 @@ func TestVerifyRejectsIPv6WithSetMark(t *testing.T) {
 	if err == nil {
 		t.Fatal("IPv6 source address with set-mark should be rejected")
 	}
-	if !strings.Contains(err.Error(), "IPv6 source address") {
-		t.Errorf("want IPv6 source address message, got %v", err)
+	if !strings.Contains(err.Error(), `term "mark-v6": mark-set is not supported by backend vpp`) {
+		t.Errorf("want the mark-set refusal, got %v", err)
+	}
+	if strings.Contains(err.Error(), "IPv6") {
+		t.Errorf("the refusal blames the address family, and IPv4 is refused too: %v", err)
 	}
 }
 
@@ -747,8 +761,11 @@ func TestVerifyRejectsSetMarkAndLimitCombined(t *testing.T) {
 	if err == nil {
 		t.Fatal("SetMark + Limit on same term should be rejected")
 	}
-	if !strings.Contains(err.Error(), "cannot be combined") {
-		t.Errorf("want 'cannot be combined' message, got %v", err)
+	if !strings.Contains(err.Error(), `term "mark-and-limit": mark-set is not supported by backend vpp`) {
+		t.Errorf("want the mark-set refusal, got %v", err)
+	}
+	if strings.Contains(err.Error(), "separate terms") {
+		t.Errorf("the refusal advises separate terms, and a mark-set alone is refused too: %v", err)
 	}
 }
 

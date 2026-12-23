@@ -18,7 +18,8 @@ optional setter would leave every context-less call site valid forever.
 The kernel backend accepts the context and cannot honor it, because
 `vishvananda/netlink` has no context-aware syscall. Its doc block is the template
 for an "accept but cannot honor" case. The VPP backend honors it in
-`WaitConnected`.
+`WaitConnected`, and honors its deadline in every request
+([the deadline of the caller](#the-deadline-of-the-caller)).
 
 ## The context comes from the plugin's own signal handler
 
@@ -73,6 +74,16 @@ assert removal of the old output attachment and retention of the classified
 policer, plus recovery when the required unbind fails. A restore-failure case
 requires both apply and recovery errors to survive the backend error boundary.
 
+The channel model answers what VPP v26.06 answers where that differs from what a
+caller expects: an ignored bind over a slot in use, a refused mask length on a
+table delete, a refused excess rate, one more pass through the output policer for
+each bind. A deleted interface loses its output and policer-classify features and
+keeps its slots. It also records what VPP would do in silence: a table or policer
+deleted while a packet can still reach it. The scenario tests ask it which
+policer an arriving frame goes to, so they check the effect and not the calls.
+<!-- source: internal/plugins/traffic/vpp/restart_vpp_linux_test.go -- classifyModel, policerFor -->
+<!-- source: internal/plugins/traffic/vpp/scenarios_linux_test.go -- mustApply, mustPolice -->
+
 `newGovppOps` is the one place that builds the production adapter, and it
 installs the reply deadline on the channel before it returns. That placement is
 part of the seam contract, not an implementation detail of one call site. GoVPP
@@ -125,14 +136,54 @@ Each one gets its own deadline. On failure the undo list issues more. Against a 
 that accepts every request and answers none, `b.mu` is therefore held for
 roughly the request count times the deadline, which is minutes for a
 many-interface configuration rather than the 10 seconds the default reads like.
-`Channel.ReceiveReply` still takes no context, so the caller's `ctx` cannot cut
-the apply short either. What the deadline buys is termination: the apply ends,
-reports an error and releases the lock, instead of never ending at all.
+What the deadline buys is termination: the apply ends, reports an error and
+releases the lock, instead of never ending at all. The deadline of the caller,
+below, is what bounds a whole apply. The apply at the start of Ze has none.
 
-No timeout sentinel crosses the traffic `Backend` boundary. The firewall
-equivalent exists to drive a counter and a rollback skip, and traffic has
-neither consumer, so a reply-deadline failure surfaces as the wrapped GoVPP
-error like any other VPP failure.
+### The deadline of the caller
+
+`Channel.ReceiveReply` takes no context, so `Apply` holds the deadline of its
+`ctx` on the channel. `boundByDeadline` gives each request the time that is left
+as its reply timeout, when that is less than the bound of one round trip. Past the
+deadline it sends nothing and answers `context.DeadlineExceeded`, which counts as
+a VPP that did not answer. A `ctx` with no deadline changes nothing, and only the
+apply at the start of Ze passes one. A canceled `ctx` still does not end a wait for
+a reply.
+
+| The apply | Its bound |
+|-----------|-----------|
+| empties the backend a commit leaves | 5 seconds (`emptyTimeout`) |
+| of a commit, counted from its start | 8 seconds (`programTimeout`) |
+| of a rollback or a reapply | 8 seconds (`programTimeout`) |
+
+The plugin asks for an apply budget of 10 seconds. The bound is below it, so that a
+commit on a silent VPP fails with the error of VPP, and the engine lock is free
+before the rollback needs it. The reapply has it because a commit waits for the
+same lock. A new backend that lost its config is emptied in the rollback and not in
+the commit, so that rollback takes at most 13 seconds, 5 and then 8.
+
+The kernel backend gets no deadline (`applyWithin`). A netlink call cannot be
+interrupted and does not stay silent. With many interfaces, a deadline only made a
+commit fail that went well.
+<!-- source: internal/component/traffic/leave.go -- programTimeout, applyWithin -->
+<!-- source: internal/component/traffic/register.go -- runEngine -->
+<!-- test: internal/component/traffic/missing_undo_test.go TestTrafficAppliesAreBoundedBelowTheBudget, TestApplyWithinNamesTheBound -->
+<!-- test: internal/component/traffic/start_test.go TestTrafficNewBackendIsEmptiedInTheRollback, TestTrafficUndoOfAnExchangeKeepsBothDevicesShaped -->
+<!-- source: internal/plugins/traffic/vpp/backend_linux.go -- applyOnChannel -->
+<!-- source: internal/plugins/traffic/vpp/deadline_linux.go -- deadlineChannel, boundByDeadline -->
+<!-- test: internal/plugins/traffic/vpp/deadline_linux_test.go TestApplyOnASilentVPPEndsAtTheCallersDeadline, TestDeadlineChannelSendsNothingPastTheDeadline -->
+
+### An answer that does not come
+
+A reply that does not come in time crosses the traffic `Backend` boundary under
+`traffic.ErrDataplaneUnreachable`, with a VPP that is not connected and a
+connection that breaks. One consumer reads it: a commit that leaves this backend
+goes on without VPP's answer ([leaving the backend](fw-7-traffic-vpp.md#leaving-the-backend)).
+The mark changes no message. Inside the backend the same timeout also means that
+the request may have taken effect (`mayHaveTakenEffect`). Unlike the firewall's
+`ErrKernelTimeout`, it drives no counter and includes a VPP that is absent.
+<!-- source: internal/component/traffic/leave.go -- ErrDataplaneUnreachable, emptyBackend -->
+<!-- source: internal/plugins/traffic/vpp/answer_linux.go -- noAnswer, unreached -->
 
 `fakeOps.failOnNthAddDel` makes a two-interface partial-failure test
 deterministic. Go map iteration is unordered, and count-based scripting is

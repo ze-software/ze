@@ -124,8 +124,16 @@ func TestPolicerFromClassTBF(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if p.Cir != p.Eir {
-		t.Errorf("TBF must have Cir == Eir, got Cir=%d Eir=%d", p.Cir, p.Eir)
+	if p.Cir != 100_000 {
+		t.Errorf("Cir: want 100000 kbps, got %d", p.Cir)
+	}
+	if p.Cb != burstBytes(100_000) {
+		t.Errorf("Cb: want %d octets, got %d", burstBytes(100_000), p.Cb)
+	}
+	// VPP v26.06 x86_pol_compute_hw_params answers INVALID_VALUE to a one-rate
+	// policer that carries either of these.
+	if p.Eir != 0 || p.Eb != 0 {
+		t.Errorf("a one-rate policer must carry no excess rate or burst, got Eir=%d Eb=%d", p.Eir, p.Eb)
 	}
 	if p.Type != policer_types.SSE2_QOS_POLICER_TYPE_API_1R2C {
 		t.Errorf("Type: want 1R2C, got %v", p.Type)
@@ -272,7 +280,7 @@ func TestPolicerFromClassNameIsPassthrough(t *testing.T) {
 	// VALIDATES: policerFromClass does NOT truncate or rewrite the class
 	// name. The backend overwrites PolicerAddDel.Name with the composed
 	// "ze/<iface>/<class>" form before sending, so truncation here would
-	// be dead code. The verifier enforces the 64-byte limit on the
+	// be dead code. The verifier enforces the 63-octet limit on the
 	// composed name at verify time instead.
 	longName := strings.Repeat("a", 100)
 	cls := traffic.TrafficClass{Name: longName, Rate: 1000}

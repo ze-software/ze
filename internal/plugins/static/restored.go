@@ -1,0 +1,59 @@
+// Design: docs/architecture/static-routes.md -- named-table routes after a VPP restart
+// Related: inject.go -- routeManager, programRouteLocked and applyRouteLocked
+
+package static
+
+import "maps"
+
+// reinstallFix is what an operator runs for a route VPP did not take back.
+const reinstallFix = "ze request plugin restart static"
+
+// reinstallAfterVPPRestart programs every named-table route again after VPP
+// reconnected. It opens a new channel first, because the one it held belongs to
+// the connection that ended. Main-table routes need nothing here: fib-vpp
+// programs them again from the Loc-RIB. A manager on the kernel data plane does
+// nothing. A route VPP refuses is logged and recorded as skipped, as at a
+// commit, and a route skipped before is tried again.
+func (rm *routeManager) reinstallAfterVPPRestart() {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	if rm.dataPlane != dataPlaneVPP {
+		return
+	}
+	if rm.openBackend != nil && rm.backend != nil {
+		if err := rm.backend.close(); err != nil {
+			logger().Warn("static: close the route channel of the previous VPP connection",
+				"code", doctorCodeVPPChannel, "error", err)
+		}
+		rm.backend = nil
+		rm.backendPlane = ""
+	}
+
+	// applyRouteLocked changes both maps, so each loop reads a copy.
+	skipped := maps.Clone(rm.skipped)
+	for _, rs := range maps.Clone(rm.routes) {
+		if rs.route.inMainTable() {
+			continue
+		}
+		rs.programmed = nil
+		if err := rm.programRouteLocked(rs); err == nil {
+			continue
+		}
+		// The full apply of this one route records the skip and its reason.
+		if err := rm.applyRouteLocked(rs.route); err != nil {
+			logger().Warn("static: VPP restarted and did not take this route back",
+				"code", doctorCodeRouteSkipped, "prefix", rs.route.Prefix, "table", rs.route.Table,
+				"error", err, "fix", reinstallFix)
+		}
+	}
+	for _, sk := range skipped {
+		if sk.route.inMainTable() {
+			continue
+		}
+		if err := rm.applyRouteLocked(sk.route); err != nil {
+			logger().Warn("static: this route is still skipped after a VPP reconnect",
+				"code", doctorCodeRouteSkipped, "prefix", sk.route.Prefix, "table", sk.route.Table,
+				"error", err, "fix", reinstallFix)
+		}
+	}
+}

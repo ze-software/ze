@@ -1,5 +1,6 @@
 // Design: docs/architecture/firewall/fw-6-firewall-vpp.md -- VPP firewall backend
 // Related: timeout_linux.go -- the reply deadline and the typed timeout error
+// Related: restored_linux.go -- the firewall after a VPP restart
 
 //go:build linux
 
@@ -9,24 +10,29 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"go.fd.io/govpp/adapter"
 	"go.fd.io/govpp/api"
 	govppacl "go.fd.io/govpp/binapi/acl"
-	"go.fd.io/govpp/binapi/classify"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/nat44_ed"
 	"go.fd.io/govpp/binapi/nat_types"
-	govpppolicer "go.fd.io/govpp/binapi/policer"
-	"go.fd.io/govpp/binapi/policer_types"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/component/vpp/incarnation"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 var errVppComponentNotInitialized = errors.New("vpp component not initialized")
@@ -46,12 +52,24 @@ type backend struct {
 	// lastApplied holds the tables from the most recent successful Apply
 	// so ListTables can return them without querying VPP.
 	lastApplied []firewall.Table
+
+	// limits is what VPP holds for the limit-rate terms. Nil when that is not
+	// known, so the next apply looks for it in VPP first (classify_linux.go).
+	limits *limitState
+
+	// process is the VPP process limits describes (forgetRestartedProcess).
+	process incarnation.Tracker
+
+	// restored applies the firewall again after a VPP restart. Nil when the
+	// process has no EventBus, as in a unit test.
+	restored *iface.RestoreFollower
 }
 
 func newBackend() (firewall.Backend, error) {
 	return &backend{
 		connector:  vppcomp.GetActiveConnector,
 		aclIndexes: make(map[string]uint32),
+		restored:   followRestoredInterfaces(),
 	}, nil
 }
 
@@ -80,10 +98,14 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	}
 	defer ch.Close()
 
+	b.forgetRestartedProcess(conn)
+
 	// newGovppOps binds the reply deadline to the channel before the first
 	// request goes out. govpp leaves a new channel on core.DefaultReplyTimeout,
 	// which is 0 and means "wait forever" (timeout_linux.go).
-	return b.applyWithOps(newGovppOps(ch), desired)
+	ops := newGovppOps(ch)
+	ops.openStream = conn.NewStream
+	return b.applyWithOps(ops, desired)
 }
 
 func (b *backend) waitConnector(ctx context.Context) (*vppcomp.Connector, error) {
@@ -117,51 +139,77 @@ func (b *backend) applyWithOps(ops vppOps, desired []firewall.Table) error {
 	return asDataplaneTimeout(b.reconcileWithOps(ops, desired))
 }
 
+// reconcileWithOps makes VPP hold desired and no other table of Ze's.
+//
+// An ACL that accepts the packets of a limited term is never live without a
+// limit on them. So all that can be asked before a write is asked first, the new
+// limits go in before the ACLs change, and the previous limits come out after. A
+// failure before the removal is taken back in the opposite order (undoApply).
 func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
+	limits, err := planLimits(desired)
+	if err != nil {
+		return fmt.Errorf("firewall-vpp: %w", err)
+	}
+	acls, err := planACLs(desired)
+	if err != nil {
+		return fmt.Errorf("firewall-vpp: %w", err)
+	}
+
 	nameIndex, err := ops.dumpInterfaces()
 	if err != nil {
 		return fmt.Errorf("firewall-vpp: %w", err)
 	}
 
-	ownedACLs, err := b.discoverACLs(ops, desired)
+	heldACLs, err := b.discoverACLs(ops, desired)
+	if err != nil {
+		if flushesAbsentACLPlugin(err, desired) {
+			b.aclIndexes = make(map[string]uint32)
+			b.lastApplied = nil
+			return nil
+		}
+		return fmt.Errorf("firewall-vpp: %w", err)
+	}
+	bindings, err := readACLBindings(ops, nameIndex, heldACLs, acls)
 	if err != nil {
 		return fmt.Errorf("firewall-vpp: %w", err)
 	}
 
-	newACLIndexes := make(map[string]uint32)
-	var undo []func() error
-
-	applyErr := b.applyAll(ops, desired, newACLIndexes, &undo)
-	if applyErr != nil {
-		for _, rollback := range slices.Backward(undo) {
-			if err := rollback(); err != nil {
-				applyErr = errors.Join(applyErr, err)
-			}
+	previous := b.limits
+	if previous == nil {
+		if previous, err = adoptLimits(ops); err != nil {
+			return fmt.Errorf("firewall-vpp: read the limits that VPP holds: %w", err)
 		}
-		return fmt.Errorf("firewall-vpp: %w", applyErr)
+	}
+	previous.filtered = make(map[interface_types.InterfaceIndex]bool, len(bindings))
+	for i := range bindings {
+		previous.filtered[bindings[i].swIfIndex] = bindings[i].filtered
 	}
 
-	for _, index := range newACLIndexes {
-		ownedACLs[index] = true
+	next := newLimitState()
+	newACLIndexes := make(map[string]uint32, len(acls))
+	var undo []func() error
+	if err := addLimits(ops, nameIndex, limits, previous, next, &undo); err != nil {
+		return b.undoApply(err, undo, true)
 	}
-	if err := bindAllACLs(ops, nameIndex, desired, newACLIndexes, ownedACLs); err != nil {
-		// An earlier interface write, or a timed-out write, may have bound
-		// a new ACL. MUST retain it until discovery and detachment succeed.
-		return fmt.Errorf("firewall-vpp: %w", err)
+	if err := b.programACLs(ops, acls, heldACLs, newACLIndexes, &undo); err != nil {
+		return b.undoApply(err, undo, true)
+	}
+	if err := bindACLs(ops, bindings, acls, newACLIndexes, &undo); err != nil {
+		return b.undoApply(err, undo, true)
+	}
+	if err := b.applyNATChains(ops, desired, nameIndex); err != nil {
+		// A NAT apply deletes mappings and keeps no record of them.
+		return b.undoApply(err, undo, false)
 	}
 
-	if err := reconcileRemovals(ops, ownedACLs, newACLIndexes); err != nil {
-		return fmt.Errorf("firewall-vpp: %w", err)
+	if err := removeReplaced(ops, nameIndex, heldACLs, newACLIndexes, previous, next); err != nil {
+		b.limits = nil
+		return sdk.RunningConfigLost(fmt.Errorf("firewall-vpp: %w", err),
+			"backend vpp applied the new firewall rules, and could not remove the previous ones from VPP",
+			"correct what the error above names")
 	}
 	b.aclIndexes = newACLIndexes
-
-	if err := b.applyNATChains(ops, desired, nameIndex); err != nil {
-		return err
-	}
-
-	if err := b.applyClassifyActions(ops, desired, nameIndex); err != nil {
-		return err
-	}
+	b.limits = next
 
 	cp := make([]firewall.Table, len(desired))
 	copy(cp, desired)
@@ -169,22 +217,149 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	return nil
 }
 
+// aclBinding is the ACL list of one interface before an apply.
+type aclBinding struct {
+	name      string
+	swIfIndex interface_types.InterfaceIndex
+	list      ifaceACLList
+
+	// foreignInput and foreignOutput are the ACLs of other programs in list.
+	foreignInput, foreignOutput []uint32
+
+	// filtered says that list holds an ACL of Ze.
+	filtered bool
+}
+
+// readACLBindings reads the ACL list of every interface, in the order of their
+// names. It refuses an interface that has no room for the planned ACLs.
+//
+// An empty plan still needs every list, to detach the ACLs an earlier Ze left:
+// process-local binding history cannot supply this.
+func readACLBindings(
+	ops vppOps,
+	nameIndex map[string]interface_types.InterfaceIndex,
+	held map[uint32]aclDumpEntry,
+	acls []plannedACL,
+) ([]aclBinding, error) {
+	owned := make(map[uint32]bool, len(held))
+	for index := range held {
+		owned[index] = true
+	}
+	inputs := 0
+	for i := range acls {
+		if acls[i].input {
+			inputs++
+		}
+	}
+	bindings := make([]aclBinding, 0, len(nameIndex))
+	for _, name := range slices.Sorted(maps.Keys(nameIndex)) {
+		binding := aclBinding{name: name, swIfIndex: nameIndex[name]}
+		var err error
+		binding.list, err = ops.aclInterfaceListDump(binding.swIfIndex)
+		if err != nil {
+			return nil, fmt.Errorf("dump ACL list for interface %q: %w", name, err)
+		}
+		binding.foreignInput, binding.foreignOutput = splitForeign(binding.list, owned)
+		binding.filtered = slices.ContainsFunc(binding.list.acls, func(index uint32) bool { return owned[index] })
+		if err := refuseTooManyACLs(name, len(binding.foreignInput)+inputs, len(binding.foreignOutput)+len(acls)-inputs); err != nil {
+			return nil, err
+		}
+		bindings = append(bindings, binding)
+	}
+	return bindings, nil
+}
+
+// refuseTooManyACLs refuses a list that VPP cannot count. It counts the list, and
+// the input part of it, in one octet each: longer ones would wrap, and VPP would
+// bind a few of the ACLs and report success.
+func refuseTooManyACLs(name string, input, output int) error {
+	if input+output <= math.MaxUint8 {
+		return nil
+	}
+	var tb textbuf.Buffer
+	return opererr.New(
+		tb.Str("interface ").Quoted(name).Str(" needs ").Int(int64(input)).Str(" input and ").
+			Int(int64(output)).Str(" output ACLs, and VPP holds at most ").Int(math.MaxUint8).
+			Str(" on one interface").String(),
+		"Ze keeps the ACLs that another program bound to the interface, and VPP counts all of them together",
+		"remove the ACLs that another program bound to this interface, which vppctl show acl-plugin interface lists, or "+kernelFix)
+}
+
+// bindACLs writes the new ACL list of every interface: the ACLs of other
+// programs that readACLBindings found, then those of Ze.
+//
+// VPP's ACLInterfaceSetACLList replaces the entire ACL vector in one
+// call: the first nInput entries are input ACLs, the rest are output.
+// Both directions are merged into a single call per interface.
+//
+// Base chains bind to ALL known interfaces in the direction determined
+// by the chain's hook point.
+func bindACLs(
+	ops vppOps,
+	bindings []aclBinding,
+	acls []plannedACL,
+	aclIndexes map[string]uint32,
+	undo *[]func() error,
+) error {
+	var zeInput, zeOutput []uint32
+	for i := range acls {
+		index := aclIndexes[acls[i].request.Tag]
+		if acls[i].input {
+			zeInput = append(zeInput, index)
+		} else {
+			zeOutput = append(zeOutput, index)
+		}
+	}
+	for i := range bindings {
+		binding := &bindings[i]
+		input := slices.Concat(binding.foreignInput, zeInput)
+		list := slices.Concat(input, binding.foreignOutput, zeOutput)
+		// Recorded first: VPP writes the two directions one after the other, so a
+		// failed write can have changed one.
+		*undo = append(*undo, func() error {
+			if err := ops.aclInterfaceSetACLList(binding.swIfIndex, binding.list.nInput, binding.list.acls); err != nil {
+				return fmt.Errorf("bind the previous ACLs to interface %q: %w", binding.name, err)
+			}
+			return nil
+		})
+		// readACLBindings refused a list that one octet cannot count.
+		if err := ops.aclInterfaceSetACLList(binding.swIfIndex, uint8(len(input)), list); err != nil {
+			return fmt.Errorf("bind ACLs to interface %q: %w", binding.name, err)
+		}
+	}
+	return nil
+}
+
+// flushesAbsentACLPlugin answers whether an apply of no tables failed only
+// because VPP holds no ACL messages. A configuration that drops the firewall
+// restarts a VPP that Ze starts without acl_plugin.so, and that VPP holds no
+// ACL to remove, so the flush has nothing left to do. With a table to program
+// the same answer is a missing plugin, and the apply MUST fail.
+func flushesAbsentACLPlugin(err error, desired []firewall.Table) bool {
+	if len(desired) != 0 {
+		return false
+	}
+	_, unknown := errors.AsType[*adapter.UnknownMsgError](err)
+	return unknown
+}
+
 // discoverACLs refreshes ownership from VPP on every apply. Cached indexes can
 // have been reused by a foreign controller after a VPP restart. MUST discover
-// before updating or detaching; the returned set includes legacy duplicates.
-func (b *backend) discoverACLs(ops vppOps, desired []firewall.Table) (map[uint32]bool, error) {
+// before updating or detaching; the answer includes legacy duplicates. It holds
+// the rules of each ACL, which an undo writes back.
+func (b *backend) discoverACLs(ops vppOps, desired []firewall.Table) (map[uint32]aclDumpEntry, error) {
 	existing, err := ops.aclDump()
 	if err != nil {
 		return nil, fmt.Errorf("dump ACLs: %w", err)
 	}
 	desiredTags := desiredACLTags(desired)
 	indexes := make(map[string]uint32, len(desiredTags))
-	owned := make(map[uint32]bool)
+	owned := make(map[uint32]aclDumpEntry)
 	for _, entry := range existing {
 		if !strings.HasPrefix(entry.Tag, aclTagPrefix) {
 			continue
 		}
-		owned[entry.Index] = true
+		owned[entry.Index] = entry
 		if !desiredTags[entry.Tag] {
 			continue
 		}
@@ -208,135 +383,6 @@ func desiredACLTags(desired []firewall.Table) map[string]bool {
 	return tags
 }
 
-func (b *backend) applyAll(
-	ops vppOps,
-	desired []firewall.Table,
-	newACLIndexes map[string]uint32,
-	undo *[]func() error,
-) error {
-	for i := range desired {
-		tbl := &desired[i]
-		for j := range tbl.Chains {
-			ch := &tbl.Chains[j]
-			if !ch.IsBase || ch.Type == firewall.ChainNAT {
-				continue
-			}
-
-			rules, err := chainToACLRules(ch)
-			if err != nil {
-				return fmt.Errorf("table %q: %w", tbl.Name, err)
-			}
-
-			tag := aclTag(tbl.Name, ch.Name)
-			prevIndex, isUpdate := b.aclIndexes[tag]
-			replaceIndex := uint32(0xffffffff)
-			if isUpdate {
-				replaceIndex = prevIndex
-			}
-
-			req := &govppacl.ACLAddReplace{
-				ACLIndex: replaceIndex,
-				Tag:      tag,
-				Count:    uint32(len(rules)),
-				R:        rules,
-			}
-			aclIdx, err := ops.aclAddReplace(req)
-			if err != nil {
-				return fmt.Errorf("table %q chain %q: %w", tbl.Name, ch.Name, err)
-			}
-			newACLIndexes[tag] = aclIdx
-			b.aclIndexes[tag] = aclIdx
-
-			if !isUpdate {
-				capturedIdx := aclIdx
-				*undo = append(*undo, func() error {
-					if err := ops.aclDel(capturedIdx); err != nil {
-						return fmt.Errorf("rollback ACL %q index %d: %w", tag, capturedIdx, err)
-					}
-					delete(b.aclIndexes, tag)
-					return nil
-				})
-			}
-		}
-	}
-	return nil
-}
-
-// hookIsInput returns true for hooks where ACLs apply as input (ingress)
-// filtering, false for output (egress).
-func hookIsInput(h firewall.ChainHook) bool {
-	// Only input-direction hooks belong to this ACL membership predicate.
-	//exhaustive:ignore
-	switch h {
-	case firewall.HookInput, firewall.HookForward, firewall.HookPrerouting, firewall.HookIngress:
-		return true
-	default:
-		return false
-	}
-}
-
-// bindAllACLs reads the current per-interface ACL bindings from VPP,
-// strips ze-owned ACL indexes, merges in the new ze ACLs, and writes
-// back. This read-merge-write preserves non-ze ACL bindings that
-// another controller may have installed.
-//
-// VPP's ACLInterfaceSetACLList replaces the entire ACL vector in one
-// call: the first nInput entries are input ACLs, the rest are output.
-// Both directions are merged into a single call per interface.
-//
-// Base chains bind to ALL known interfaces in the direction determined
-// by the chain's hook point.
-func bindAllACLs(
-	ops vppOps,
-	nameIndex map[string]interface_types.InterfaceIndex,
-	desired []firewall.Table,
-	aclIndexes map[string]uint32,
-	ownedACLs map[uint32]bool,
-) error {
-	var zeInput, zeOutput []uint32
-	for i := range desired {
-		tbl := &desired[i]
-		for j := range tbl.Chains {
-			ch := &tbl.Chains[j]
-			if !ch.IsBase || ch.Type == firewall.ChainNAT {
-				continue
-			}
-			tag := aclTag(tbl.Name, ch.Name)
-			aclIdx, ok := aclIndexes[tag]
-			if !ok {
-				continue
-			}
-			if hookIsInput(ch.Hook) {
-				zeInput = append(zeInput, aclIdx)
-			} else {
-				zeOutput = append(zeOutput, aclIdx)
-			}
-		}
-	}
-
-	// Empty desired state still has to detach discovered startup orphans on
-	// every live interface; process-local binding history cannot supply this.
-	for _, swIfIndex := range nameIndex {
-		existing, err := ops.aclInterfaceListDump(swIfIndex)
-		if err != nil {
-			return fmt.Errorf("dump ACL list for interface %d: %w", swIfIndex, err)
-		}
-
-		foreignInput, foreignOutput := splitForeign(existing, ownedACLs)
-		acls := make([]uint32, 0, len(foreignInput)+len(zeInput)+len(foreignOutput)+len(zeOutput))
-		acls = append(acls, foreignInput...)
-		acls = append(acls, zeInput...)
-		nInput := uint8(len(acls))
-		acls = append(acls, foreignOutput...)
-		acls = append(acls, zeOutput...)
-
-		if err := ops.aclInterfaceSetACLList(swIfIndex, nInput, acls); err != nil {
-			return fmt.Errorf("bind ACLs to interface %d: %w", swIfIndex, err)
-		}
-	}
-	return nil
-}
-
 // splitForeign separates an interface's existing ACL list into
 // foreign (non-ze) input and output slices, preserving order.
 func splitForeign(existing ifaceACLList, zeACLs map[uint32]bool) (foreignInput, foreignOutput []uint32) {
@@ -352,20 +398,6 @@ func splitForeign(existing ifaceACLList, zeACLs map[uint32]bool) (foreignInput, 
 		}
 	}
 	return foreignInput, foreignOutput
-}
-
-// reconcileRemovals MUST run only after every live interface's read-merge-write
-// has detached the unwanted owned indexes. Desired ACLs remain in place.
-func reconcileRemovals(ops vppOps, ownedACLs map[uint32]bool, newACLIndexes map[string]uint32) error {
-	for _, index := range newACLIndexes {
-		delete(ownedACLs, index)
-	}
-	for index := range ownedACLs {
-		if err := ops.aclDel(index); err != nil {
-			return fmt.Errorf("delete detached ACL index %d: %w", index, err)
-		}
-	}
-	return nil
 }
 
 func (b *backend) ListTables() ([]firewall.Table, error) {
@@ -386,12 +418,25 @@ func (b *backend) GetCounters(tableName string) ([]firewall.ChainCounters, error
 	return nil, nil
 }
 
-func (b *backend) Close() error { return nil }
+// Close ends the reapply after a VPP restart and releases the lease on the VPP
+// process. The VPP connection is owned by the vpp component. It does not wait
+// for a reapply in progress, because the firewall engine calls it under a lock
+// that reapply takes.
+func (b *backend) Close() error {
+	if b.restored != nil {
+		b.restored.Stop()
+	}
+	return b.process.Close()
+}
 
 // govppOps is the production adapter implementing vppOps on top of a
 // live GoVPP api.Channel.
 type govppOps struct {
 	ch api.Channel
+
+	// openStream serves the call that VPP ends with a reply of its own, which a
+	// channel cannot read (natOutputInterfaces).
+	openStream func(context.Context, ...api.StreamOption) (api.Stream, error)
 }
 
 func (g *govppOps) dumpInterfaces() (map[string]interface_types.InterfaceIndex, error) {
@@ -479,6 +524,10 @@ func (g *govppOps) aclInterfaceListDump(swIfIndex interface_types.InterfaceIndex
 }
 
 func (g *govppOps) aclInterfaceSetACLList(swIfIndex interface_types.InterfaceIndex, nInput uint8, acls []uint32) error {
+	// refuseTooManyACLs refuses such a list with the interface named.
+	if len(acls) > math.MaxUint8 {
+		return fmt.Errorf("ACLInterfaceSetACLList: %d ACLs for one interface, and the message counts at most %d", len(acls), math.MaxUint8)
+	}
 	req := &govppacl.ACLInterfaceSetACLList{
 		SwIfIndex: swIfIndex,
 		Count:     uint8(len(acls)),
@@ -606,130 +655,4 @@ func (g *govppOps) nat44StaticMappingDump() ([]natStaticMapping, error) {
 		})
 	}
 	return entries, nil
-}
-
-func (g *govppOps) classifyAddDelTable(tableIdx uint32, mask []byte, isAdd bool) (uint32, error) {
-	nVectors := uint32(len(mask)) / 16
-	if nVectors == 0 {
-		nVectors = 1
-	}
-	req := &classify.ClassifyAddDelTable{
-		IsAdd:         isAdd,
-		TableIndex:    tableIdx,
-		Nbuckets:      2,
-		MemorySize:    1 << 20,
-		MatchNVectors: nVectors,
-		MissNextIndex: ^uint32(0),
-		MaskLen:       uint32(len(mask)),
-		Mask:          mask,
-	}
-	reply := &classify.ClassifyAddDelTableReply{}
-	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return 0, fmt.Errorf("ClassifyAddDelTable: %w", err)
-	}
-	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
-		return 0, fmt.Errorf("ClassifyAddDelTable: %w", apiErr)
-	}
-	return reply.NewTableIndex, nil
-}
-
-func (g *govppOps) classifyAddDelSession(tableIdx uint32, match []byte, opaqueIndex uint32, isAdd bool) error {
-	req := &classify.ClassifyAddDelSession{
-		IsAdd:       isAdd,
-		TableIndex:  tableIdx,
-		OpaqueIndex: opaqueIndex,
-		Action:      classify.CLASSIFY_API_ACTION_SET_METADATA,
-		Metadata:    opaqueIndex,
-		MatchLen:    uint32(len(match)),
-		Match:       match,
-	}
-	reply := &classify.ClassifyAddDelSessionReply{}
-	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("ClassifyAddDelSession: %w", err)
-	}
-	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
-		return fmt.Errorf("ClassifyAddDelSession: %w", apiErr)
-	}
-	return nil
-}
-
-func (g *govppOps) classifySetInterfaceIPTable(swIfIndex interface_types.InterfaceIndex, tableIdx uint32, isAdd bool) error {
-	idx := tableIdx
-	if !isAdd {
-		idx = ^uint32(0)
-	}
-	req := &classify.ClassifySetInterfaceIPTable{
-		SwIfIndex:  swIfIndex,
-		TableIndex: idx,
-	}
-	reply := &classify.ClassifySetInterfaceIPTableReply{}
-	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("ClassifySetInterfaceIPTable: %w", err)
-	}
-	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
-		return fmt.Errorf("ClassifySetInterfaceIPTable: %w", apiErr)
-	}
-	return nil
-}
-
-func (g *govppOps) policerClassifySetInterface(swIfIndex interface_types.InterfaceIndex, tableIdx uint32, isAdd bool) error {
-	idx := tableIdx
-	if !isAdd {
-		idx = ^uint32(0)
-	}
-	req := &classify.PolicerClassifySetInterface{
-		SwIfIndex:     swIfIndex,
-		IP4TableIndex: idx,
-		IP6TableIndex: ^uint32(0),
-		IsAdd:         isAdd,
-	}
-	reply := &classify.PolicerClassifySetInterfaceReply{}
-	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("PolicerClassifySetInterface: %w", err)
-	}
-	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
-		return fmt.Errorf("PolicerClassifySetInterface: %w", apiErr)
-	}
-	return nil
-}
-
-func (g *govppOps) policerAddDel(name string, cir, burst uint32, isPackets, isAdd bool) (uint32, error) {
-	cb := uint64(burst)
-	if cb == 0 {
-		cb = uint64(cir) * 1000 / 8
-	}
-	rateType := policer_types.SSE2_QOS_RATE_API_KBPS
-	if isPackets {
-		rateType = policer_types.SSE2_QOS_RATE_API_PPS
-		if cb == 0 {
-			cb = uint64(cir)
-		}
-	}
-	req := &govpppolicer.PolicerAddDel{
-		IsAdd:    isAdd,
-		Name:     name,
-		Cir:      cir,
-		Eir:      cir,
-		Cb:       cb,
-		Eb:       cb,
-		RateType: rateType,
-		Type:     policer_types.SSE2_QOS_POLICER_TYPE_API_1R2C,
-		ConformAction: policer_types.Sse2QosAction{
-			Type: policer_types.SSE2_QOS_ACTION_API_TRANSMIT,
-		},
-		ExceedAction: policer_types.Sse2QosAction{
-			Type: policer_types.SSE2_QOS_ACTION_API_DROP,
-		},
-		ViolateAction: policer_types.Sse2QosAction{
-			Type: policer_types.SSE2_QOS_ACTION_API_DROP,
-		},
-	}
-	reply := &govpppolicer.PolicerAddDelReply{}
-	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return 0, fmt.Errorf("PolicerAddDel: %w", err)
-	}
-	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
-		return 0, fmt.Errorf("PolicerAddDel: %w", apiErr)
-	}
-	return reply.PolicerIndex, nil
 }

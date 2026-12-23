@@ -21,7 +21,7 @@ var (
 	// reads it back into the packet the way Linux SKB fwmark persists. So no
 	// faithful mark semantic exists -- rejection is retained. Rationale and
 	// evidence: docs/architecture/traffic/followup-vpp-traffic.md (A-3, AC-3).
-	errFilterMarkNotSupportedByBackend = errors.New("filter mark: not supported by backend vpp (Linux SKB fwmark has no faithful VPP equivalent; classify SET_METADATA stores opaque graph-node metadata, not a persistent packet mark -- validated on VPP v25.10, see plan/spec-followup-vpp-traffic.md AC-3)")
+	errFilterMarkNotSupportedByBackend = errors.New("filter mark: not supported by backend vpp (Linux SKB fwmark has no faithful VPP equivalent: VPP keeps no mark on a packet -- use a protocol or dscp match instead, or set traffic control backend kernel)")
 	// errQdiscPrioNotSupportedByBackend names AC-4's rejection-retained
 	// resolution (USER decision 2026-07-10): `qdisc prio` is a priority
 	// SCHEDULER in the kernel backend, but VPP exposes no prio scheduler API -- only
@@ -40,7 +40,7 @@ var (
 	// closed on the kernel side. Rejecting is the exact-or-reject posture the rest of
 	// file takes.
 	errIngressPolicerNotSupportedByBackend = errors.New("ingress policer: not supported by backend vpp (tc polices ingress with a clsact matchall+police filter; the vpp backend binds policers to the egress output arc and to the ingress classify pipeline for filtered classes only, so an interface-wide upload rate has no faithful translation here)")
-	errQdiscPrioNotSupportedByBackend      = errors.New("qdisc prio: not supported by backend vpp (prio is a priority scheduler; VPP has no prio scheduler API, only classify+policer shaping -- use htb/tbf with per-class protocol/dscp filters instead, see plan/spec-followup-vpp-traffic.md AC-4)")
+	errQdiscPrioNotSupportedByBackend      = errors.New("qdisc prio: not supported by backend vpp (prio is a priority scheduler; VPP has no prio scheduler API, only classify+policer shaping -- use htb/tbf with per-class protocol/dscp filters instead, or set traffic control backend kernel)")
 )
 
 // maxProtocol is the largest IP protocol / IPv6 next-header value that fits in
@@ -48,12 +48,14 @@ var (
 // backend's bound).
 const maxProtocol = 255
 
-// maxPolicerNameLen is VPP's string[64] limit on policer names. The
-// backend uses the format "ze/<iface>/<class>"; if the resulting name
-// would exceed this, two classes could truncate to the same name and
-// one policer would silently upsert the other. Reject at verify time
-// so the operator picks a shorter class or interface name.
-const maxPolicerNameLen = 64
+// maxPolicerNameLen is the longest policer name, in octets, that VPP both takes
+// and lists back. The API field is string[64], and the policer dump always ends
+// it with a NUL (send_policer_details in VPP's policer_api.c, v26.06), so a name
+// of 64 octets comes back one short and Ze does not find its own policer. The
+// name is "ze/<iface>/<class>", and two classes whose names VPP cut short could
+// share one policer. Verify refuses a longer name, so the operator picks a
+// shorter class or interface name.
+const maxPolicerNameLen = 63
 
 // nameSeparator is the character the backend uses to compose policer
 // names from interface and class parts. Names containing this separator
@@ -210,9 +212,8 @@ func verifyClass(ifaceName string, qdiscType traffic.QdiscType, cls traffic.Traf
 	if strings.Contains(cls.Name, nameSeparator) {
 		return fmt.Errorf("class %q must not contain %q (reserved as policer-name separator)", cls.Name, nameSeparator)
 	}
-	// Reject class names that would produce a policer name longer than VPP's
-	// 64-byte limit. Silent truncation there would let two distinct classes
-	// collide on the same name.
+	// Reject class names that would produce a policer name longer than VPP
+	// lists back (maxPolicerNameLen).
 	fullName := policerName(ifaceName, cls.Name)
 	if len(fullName) > maxPolicerNameLen {
 		return fmt.Errorf("class %q: policer name %q exceeds VPP's %d-byte limit; shorten interface or class name",
@@ -226,6 +227,10 @@ func verifyClass(ifaceName string, qdiscType traffic.QdiscType, cls traffic.Traf
 	}
 	if qdiscType == traffic.QdiscHTB && cls.Ceil != 0 && cls.Ceil < cls.Rate {
 		return fmt.Errorf("class %q: ceil (%d) must be >= rate (%d)", cls.Name, cls.Ceil, cls.Rate)
+	}
+	// The apply builds this policer, so a rate VPP cannot hold is refused here.
+	if _, err := policerFromClass(cls, qdiscType); err != nil {
+		return err
 	}
 	for _, f := range cls.Filters {
 		if err := verifyFilter(f); err != nil {

@@ -204,13 +204,13 @@ type fakeOps struct {
 	dumpPolicerErr error
 	// addDelFailOn: policer.Name → error to return from policerAddDel.
 	addDelFailOn map[string]error
-	// delFailOn: policer index → error to return from policerDel. Used to
-	// exercise reconcileRemovals' warn-on-delete-error branch.
+	// delFailOn: policer index → error to return from policerDelete. A removal
+	// that gets it fails the Apply and runs the undo list.
 	delFailOn map[uint32]error
 	// deleteByNameFailOn: policer name → error to return from policerDeleteByName.
 	deleteByNameFailOn map[string]error
 	// outputFailOn: policer.Name → error to return from policerOutput(any
-	// apply flag). Used to exercise the warn-on-unbind-error branch.
+	// apply flag). A bind or an unbind that gets it fails the Apply.
 	outputFailOn map[string]error
 	// failOnNthAddDel: 1-indexed count; when >0 and addDelCount == N, fail.
 	// Used to force "the 2nd interface's addDel fails" tests where map
@@ -272,7 +272,7 @@ func (f *fakeOps) policerUpdate(index uint32, req *policer.PolicerAddDel) error 
 	return f.addDelFailOn[req.Name]
 }
 
-func (f *fakeOps) policerDel(idx uint32) error {
+func (f *fakeOps) policerDelete(_ string, idx uint32) error {
 	f.calls = append(f.calls, fmt.Sprintf("del:%d", idx))
 	return f.delFailOn[idx]
 }
@@ -336,6 +336,28 @@ func (f *fakeOps) policerClassifySetInterface(swIfIndex interface_types.Interfac
 	}
 	return nil
 }
+
+func (f *fakeOps) classifyBind(swIfIndex interface_types.InterfaceIndex, ip4Table, ip6Table uint32) (bool, error) {
+	err := f.policerClassifySetInterface(swIfIndex, ip4Table, ip6Table, true)
+	return err == nil, err
+}
+
+func (f *fakeOps) classifyUnbind(swIfIndex interface_types.InterfaceIndex, ip4Table, ip6Table uint32) (bool, error) {
+	err := f.policerClassifySetInterface(swIfIndex, ip4Table, ip6Table, false)
+	return err == nil, err
+}
+
+func (f *fakeOps) policerOutputRelease(name string, swIfIndex interface_types.InterfaceIndex) error {
+	return f.policerOutput(name, swIfIndex, false)
+}
+
+// ipOffset and steerTables only ask: this double's interfaces are untagged
+// Ethernet and its VPP holds no table of an earlier Ze.
+func (f *fakeOps) ipOffset(interface_types.InterfaceIndex) (uint8, bool, error) {
+	return ethernetHeaderOctets, true, nil
+}
+
+func (f *fakeOps) steerTables() ([]uint32, error) { return nil, nil }
 
 // countPrefix returns the number of recorded calls starting with prefix.
 func (f *fakeOps) countPrefix(prefix string) int {
@@ -967,13 +989,11 @@ func TestReconcileOrphanFixDeletesPolicer(t *testing.T) {
 	}
 }
 
-// VALIDATES: reconcileRemovals tolerates PolicerDel/PolicerOutput errors
-// (VPP-side staleness after a daemon restart). The backend logs a warn and
-// continues instead of failing the whole Apply, so the newly-desired state
-// still lands.
-// PREVENTS: a single stale policer rejecting its deletion from aborting an
-// entire reload and leaving the new config unapplied.
-func TestReconcileWarnsOnVPPDeleteError(t *testing.T) {
+// VALIDATES: an unbind VPP refuses fails the Apply. The policer is not deleted,
+// and Ze still tracks it, so the previous config is the one in force.
+// PREVENTS: a policer deleted while the output slot still names it: VPP keeps the
+// index in the slot and reads freed memory for every packet.
+func TestReconcileRefusedUnbindKeepsThePolicer(t *testing.T) {
 	b := newOpsBackend()
 
 	// First apply establishes one policer bound to eth0.
@@ -983,28 +1003,29 @@ func TestReconcileWarnsOnVPPDeleteError(t *testing.T) {
 	}
 
 	// Second apply: empty desired (drop eth0's policer). Script VPP to fail
-	// both the unbind AND the delete -- reconcileRemovals must log warns
-	// and still return nil so the caller commits the new (empty) state.
+	// both the unbind AND the delete: the delete must never be asked for.
+	unbindErr := errors.New("scripted vpp unbind error")
 	fake2 := newFakeOps(map[string]interface_types.InterfaceIndex{"eth0": 5})
-	fake2.outputFailOn["ze/eth0/c1"] = errors.New("scripted vpp unbind error")
+	fake2.outputFailOn["ze/eth0/c1"] = unbindErr
 	fake2.delFailOn[1] = errors.New("scripted vpp delete error")
 
-	if err := applyWithOpsLocked(b, fake2, map[string]traffic.InterfaceQoS{}); err != nil {
-		t.Fatalf("reconcile apply returned %v, want nil (warn-path must not fail Apply)", err)
+	err := applyWithOpsLocked(b, fake2, map[string]traffic.InterfaceQoS{})
+	if !errors.Is(err, unbindErr) {
+		t.Fatalf("reconcile apply returned %v, want one that wraps %v", err, unbindErr)
+	}
+	if errors.Is(err, errRunningConfigLost) {
+		t.Errorf("reconcile apply returned %v, and the previous config is still in force", err)
 	}
 
 	want := []string{
 		"dump",
 		"output:ze/eth0/c1:off:idx=5",
-		"del:1",
 	}
 	if got := fake2.calls; !equalSlices(got, want) {
 		t.Fatalf("reconcile calls = %v, want %v", got, want)
 	}
-	// Caller state cleared even though VPP rejected both ops: the backend
-	// considers the policer gone from its tracker so it won't try again.
-	if len(b.interfaceOutputPolicers) != 0 {
-		t.Fatalf("interfaceOutputPolicers after warn-path reconcile = %v, want empty", b.interfaceOutputPolicers)
+	if got := b.interfaceOutputPolicers["eth0"]["ze/eth0/c1"]; got != 1 {
+		t.Fatalf("Ze tracks the policer at index %d, want 1", got)
 	}
 }
 

@@ -129,19 +129,33 @@ func TestLimitToKbps(t *testing.T) {
 		want uint32
 	}{
 		{"bytes-per-second", firewall.Limit{Rate: 1000, Unit: "second", Dimension: firewall.RateDimensionBytes}, 8},
-		{"packets-per-second", firewall.Limit{Rate: 1000, Unit: "second"}, 1000},
-		{"per-minute", firewall.Limit{Rate: 6000, Unit: "minute"}, 100},
-		{"minimum-1", firewall.Limit{Rate: 1, Unit: "day"}, 1},
 		{"bytes-per-minute", firewall.Limit{Rate: 120000, Unit: "minute", Dimension: firewall.RateDimensionBytes}, 16},
+		{"bytes-per-hour", firewall.Limit{Rate: 450000, Unit: "hour", Dimension: firewall.RateDimensionBytes}, 1},
+		{"minimum-1", firewall.Limit{Rate: 125 * 86400, Unit: "day", Dimension: firewall.RateDimensionBytes}, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := limitToRate(&tc.lim)
+			got, err := limitToKbps(&tc.lim)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if got != tc.want {
-				t.Errorf("limitToRate = %d, want %d", got, tc.want)
+				t.Errorf("limitToKbps = %d, want %d", got, tc.want)
+			}
+		})
+	}
+
+	// A packet rate has no exact VPP policer: VPP counts 256 octets for each
+	// packet. A rate below one used to be rounded up to one, which made one
+	// packet a day 86400 of them.
+	for name, lim := range map[string]firewall.Limit{
+		"packets-per-second": {Rate: 1000, Unit: "second"},
+		"packets-per-minute": {Rate: 6000, Unit: "minute"},
+		"packet-per-day":     {Rate: 1, Unit: "day"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := limitToKbps(&lim); err == nil {
+				t.Errorf("limitToKbps = %d, want a refusal", got)
 			}
 		})
 	}

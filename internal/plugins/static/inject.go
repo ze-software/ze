@@ -1,5 +1,6 @@
 // Design: docs/architecture/static-routes.md -- BFD integration and active NH tracking
 // Related: doctor.go -- checkRouteSkipped reads routeManager.skipped + activeRouteManager
+// Related: restored.go -- the named-table routes after a VPP restart
 
 package static
 

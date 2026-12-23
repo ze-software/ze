@@ -1,0 +1,78 @@
+# Test: firewall backend vpp refuses mark-set when the config is checked.
+# Question: does `ze config validate` refuse `mark-set` in a filter chain under
+#           `firewall backend vpp`, naming the table, the chain and the term,
+#           while it accepts the same term under `firewall backend kernel`?
+#           A unit test cannot prove that `ze config validate` reaches
+#           `firewallvpp.Verify` for `mark-set`, which has no `ze:backend`
+#           annotation, so the schema walk does not refuse it first.
+# VALIDATES: `mark-set` on VPP is refused at the check. It used to pass the check
+#            and fail at the apply, because VPP has no packet mark.
+# PREVENTS: a commit that passes `ze config validate` and then cannot be applied.
+stdin=vpp-mark:terminator=EOF_VPP
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term mark-http {
+				when {
+					protocol tcp;
+					destination-port 80;
+				}
+				then {
+					mark-set {
+						value 1;
+					}
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP
+
+stdin=kernel-mark:terminator=EOF_KERNEL
+interface {
+	backend kernel;
+}
+firewall {
+	backend kernel;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term mark-http {
+				when {
+					protocol tcp;
+					destination-port 80;
+				}
+				then {
+					mark-set {
+						value 1;
+					}
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_KERNEL
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-mark
+expect=exit:code=1
+expect=stdout:contains=table "wan" chain "input" term "mark-http": mark-set is not supported by backend vpp
+expect=stdout:contains=delete the mark-set from this term, or set firewall backend kernel
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=kernel-mark
+expect=exit:code=0
+expect=stdout:contains=configuration valid
