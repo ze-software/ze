@@ -38,6 +38,14 @@ the socket in Active, with ConnectRetryTimer stopped and no OPEN written.
 <!-- source: internal/component/bgp/reactor/session_connection.go — Accept -->
 <!-- source: internal/component/bgp/reactor/session_connection.go — connectionEstablished -->
 
+An accepted socket is held in Active in the same way, whatever `delay-open` says,
+while an import filter's plugin has no data for the peer. The peer's OPEN is checked
+when it arrives, and is answered when the data is there. At the bound of the wait Ze
+closes with no NOTIFICATION
+([the wait for a filter's data](peer-lifecycle.md#the-wait-for-a-filters-data)).
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- awaitFilterData, holdsForFilterData -->
+<!-- source: internal/component/bgp/reactor/session_filter_wait.go -- beginFilterHoldLocked, filterHoldExpired -->
+
 ## Events handled in Active
 
 | Event | Produced by | FSM reaction | Wire side effect | Next state |
@@ -91,11 +99,14 @@ the socket in Active, with ConnectRetryTimer stopped and no OPEN written.
 
 ## `acceptWithOpen` variant
 
-The compatibility entry accepts a socket whose OPEN was buffered by its caller.
-The run loop calls `acceptWithOpen(conn, peerOpen, wire)` on a fresh Session
-after the previous cycle is cleaned up. Listener collision handling instead
-retains and adopts the incoming connection's original Session, reader and timers.
-The compatibility path:
+`acceptWithOpen(conn, peerOpen, wire)` accepts a socket whose OPEN its caller
+already read. `Peer.consumeInbound` calls it for a `bufferedIncoming` receipt, and
+no shipped code builds one: only tests do. A connection that arrives during a
+collision takes another path. `handlePendingCollision` gives it its own Session,
+which reads and validates its OPEN (`incomingCandidate.admitFrame`, `admitOpen`)
+before `resolveIncoming` compares the two connections. A winner keeps that
+Session, its reader and its timers, and `adoptIncoming` installs it.
+The `acceptWithOpen` path:
 
 1. Calls `connectionEstablished`, which refuses a sealed Session and otherwise
    publishes the socket and fires Event 17. DelayOpen holds the local OPEN.
@@ -117,7 +128,8 @@ or zero-hold BfdHoldTimer bounds the wait.
 
 <!-- source: internal/component/bgp/reactor/session_connection.go — acceptWithOpen -->
 <!-- source: internal/component/bgp/reactor/session_connection.go — processOpen -->
-<!-- source: internal/component/bgp/reactor/incoming_candidate.go -- resolveIncoming, adoptIncoming -->
+<!-- source: internal/component/bgp/reactor/peer_connection.go -- consumeInbound -->
+<!-- source: internal/component/bgp/reactor/incoming_candidate.go -- handlePendingCollision, admitFrame, resolveIncoming, adoptIncoming -->
 <!-- source: internal/component/bgp/reactor/peer_run.go — runOnce -->
 
 The Session factory installs wire observers before TCP. Their `plugin.PeerInfo`
@@ -133,7 +145,8 @@ been learned, `rpc.RemoteASOf` represents that absence as `remote as unknown`
 |---------|------|--------|
 | State transitions | `internal/component/bgp/fsm/fsm.go` | `handleActive` |
 | Accept and socket setup | `internal/component/bgp/reactor/session_connection.go` | `Accept`, `acceptWithOpen`, `connectionEstablished` |
-| Pre-buffered OPEN path for collision resolution | `internal/component/bgp/reactor/session_connection.go` | `processOpen` |
+| Incoming connection during a collision | `internal/component/bgp/reactor/incoming_candidate.go` | `handlePendingCollision`, `admitFrame`, `resolveIncoming`, `adoptIncoming` |
+| Already-parsed OPEN path, reached only from tests | `internal/component/bgp/reactor/session_connection.go` | `acceptWithOpen`, `processOpen` |
 | Peer-level inbound connection dispatch | `internal/component/bgp/reactor/peer_run.go` | `takeInboundConnection`, run loop |
 
 <!-- source: internal/component/bgp/fsm/fsm.go — handleActive -->

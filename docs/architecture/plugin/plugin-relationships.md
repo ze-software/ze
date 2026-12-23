@@ -50,7 +50,8 @@ These are top-level plugins that own config roots and manage OS or routing resou
 | `interface/` | `addr/added` (start listener), `addr/removed` (stop listener) |
 | `locator-origin/snapshot` | Updates the read-locked in-daemon SRv6 locator-originator index consulted by BGP-MUP receive checks |
 | `bgp:filter-definition-changed` | On `apply`/`rollback`, raises the export generation and watermark of each matching peer and sends no UPDATEs. On `commit`, enqueues matching established peers (optionally narrowed by `peers`/`groups`) onto the export-reconcile worker. On empty `phase`, does both. Runs inside the emit and never takes `r.mu` (`onFilterDefinitionChanged`) |
-<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- subscribeFilterDefinitions, onFilterDefinitionChanged -->
+| `bgp:peer-readiness-changed` | Wakes each peer the notice names that waits for the data of an import filter, so the peer asks its filter plugins again. Starts and ends no session itself, and never takes `r.mu` (`onPeerReadinessChanged`) |
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- subscribeFilterDefinitions, onFilterDefinitionChanged, subscribePeerReadiness, onPeerReadinessChanged -->
 <!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- enqueueExportReconcile, runExportReconcileWorker -->
 
 ---

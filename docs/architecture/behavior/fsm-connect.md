@@ -33,6 +33,15 @@ this Session, the retry timer is stopped, and no OPEN is written yet.
 <!-- source: internal/component/bgp/reactor/session_connection.go — Connect -->
 <!-- source: internal/component/bgp/reactor/session_connection.go — connectionEstablished -->
 
+An import filter whose plugin has no data for the peer changes both steps. Before
+the dial, the peer run loop asks the plugins and starts no Session while they
+answer `wait`. A connection made before the data is there holds its OPEN here, with
+the DelayOpen timer running whatever `delay-open` says. Ze ends that hold with its
+OPEN when the data arrives, or closes with no NOTIFICATION at its bound
+([the wait for a filter's data](peer-lifecycle.md#the-wait-for-a-filters-data)).
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- awaitFilterData, holdsForFilterData -->
+<!-- source: internal/component/bgp/reactor/session_filter_wait.go -- beginFilterHoldLocked, filterHoldExpired -->
+
 ## Events handled in Connect
 
 | Event | Produced by | FSM reaction | Wire side effect | Next state |

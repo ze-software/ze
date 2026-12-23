@@ -66,11 +66,13 @@ dedicated goroutine.
 | To State | Valid From |
 |----------|-----------|
 | IDLE | Any state (error/shutdown) |
-| ACTIVE | IDLE, ACTIVE, OPENSENT |
+| ACTIVE | IDLE, ACTIVE, OPENSENT when the TCP connection fails, CONNECT when it fails while the DelayOpen timer runs |
 | CONNECT | IDLE, CONNECT, ACTIVE |
-| OPENSENT | CONNECT only |
-| OPENCONFIRM | OPENSENT, OPENCONFIRM |
+| OPENSENT | CONNECT, ACTIVE |
+| OPENCONFIRM | OPENSENT, OPENCONFIRM, and CONNECT or ACTIVE when the peer's OPEN arrives while the DelayOpen timer runs |
 | ESTABLISHED | OPENCONFIRM, ESTABLISHED |
+<!-- source: internal/component/bgp/fsm/fsm.go -- handleIdle, handleConnect, handleActive, handleOpenSent, handleOpenConfirm, handleEstablished -->
+<!-- source: internal/component/bgp/fsm/delay_open.go -- handleDelayOpen -->
 
 ## Events
 
@@ -79,30 +81,40 @@ dedicated goroutine.
 <!-- source: internal/component/bgp/fsm/fsm.go -- handleIdle, EventManualStart -->
 
 **TCP Connection Established:** TCP handshake completes. From CONNECT or ACTIVE,
-sends OPEN message and transitions to OPENSENT.
+sends OPEN message and transitions to OPENSENT. With `timer { delay-open; }` set,
+Ze keeps the state, sends no OPEN and starts the DelayOpen timer. When that timer
+expires, Ze sends the OPEN and transitions to OPENSENT.
+Ze also sends no OPEN while an import filter still waits for its data, such as the
+IRR list of the peer
+([the wait for a filter's data](architecture/behavior/peer-lifecycle.md#the-wait-for-a-filters-data)).
 <!-- source: internal/component/bgp/fsm/fsm.go -- handleConnect, handleActive, EventTCPConnectionConfirmed -->
+<!-- source: internal/component/bgp/fsm/delay_open.go -- handleDelayOpen -->
 
 **Receive OPEN:** Valid OPEN message received. From OPENSENT, validates
-capabilities, sends KEEPALIVE, transitions to OPENCONFIRM.
+capabilities, sends KEEPALIVE, transitions to OPENCONFIRM. While the DelayOpen
+timer runs in CONNECT or ACTIVE, Ze answers with its own OPEN and a KEEPALIVE and
+transitions to OPENCONFIRM directly.
 <!-- source: internal/component/bgp/fsm/fsm.go -- handleOpenSent, EventBGPOpen -->
+<!-- source: internal/component/bgp/fsm/delay_open.go -- handleDelayOpen -->
 
 **Receive KEEPALIVE:** From OPENCONFIRM, transitions to ESTABLISHED. The session
 is now exchanging routes.
 <!-- source: internal/component/bgp/fsm/fsm.go -- handleOpenConfirm, EventKeepaliveMsg -->
 
-**Error Events:** NOTIFICATION received, TCP error, or hold timer expired. From
-any state, transitions to IDLE.
-<!-- source: internal/component/bgp/fsm/state.go -- EventHoldTimerExpires, EventTCPConnectionFails, EventNotifMsg -->
+**Error Events:** NOTIFICATION received, TCP error, or hold timer expired. These
+transition to IDLE, with two exceptions. A TCP failure in OPENSENT, or in CONNECT
+while the DelayOpen timer runs, transitions to ACTIVE. IDLE ignores all of them.
+<!-- source: internal/component/bgp/fsm/fsm.go -- handleIdle, handleConnect, handleOpenSent, EventTCPConnectionFails -->
 
 ## Timers
 
 | Timer | Default | Purpose |
 |-------|---------|---------|
-| Connect Retry | 120s | Delay between connection attempts |
+| Reconnect wait | 5s, doubling to 60s | Delay between connection attempts of a configured peer. The `timer { connect-retry; }` leaf (default 120s) does not change it: Ze reads that leaf for dynamic peers alone, as the time a disconnected one is kept. |
 | Hold | Negotiated (min of local and peer, 0 disables) | Detect dead peer. Reset on KEEPALIVE/UPDATE received. |
-| Keepalive | Hold / 3 | Send periodic KEEPALIVE messages |
-| Open Wait | 60s | Timeout waiting for OPEN in OPENSENT |
-| Send Hold | max(8min, 2x hold) | Detect inability to send (RFC 9687). Set per peer with `send-hold-time`, which RFC 9687 Section 4.4 requires to exceed the hold time. Stopped when the negotiated hold time is zero, because such a session sends nothing by design. |
+| Keepalive | Hold / 3 | Send periodic KEEPALIVE messages. Runs from the entry into OPENCONFIRM. |
+| Open Wait | 120s (`ze.bgp.openwait`) | Timeout waiting for OPEN in OPENSENT |
+| Send Hold | max(8min, 2x negotiated hold) | Detect inability to send (RFC 9687). Set per peer with `send-hold-time`, which RFC 9687 Section 4.4 requires to exceed the hold time. Stopped when the negotiated hold time is zero, because such a session sends nothing by design. |
 <!-- source: internal/component/bgp/fsm/state.go -- EventHoldTimerExpires, EventKeepaliveTimerExpires, EventConnectRetryTimerExpires -->
 <!-- source: internal/component/bgp/reactor/session_write.go -- sendHoldTimerExpired, Send Hold Timer (RFC 9687) -->
 
@@ -131,8 +143,11 @@ Each admitted incoming connection has its own Session before OPEN. Its shared
 frame reader bounds and validates OPEN before collision resolution. A winning
 candidate retains that same Session, socket, reader and timer deadlines after
 the losing Session is cleaned up. An existing Established session retains its
-connection and the candidate retires independently. Admission remains bounded
-to one pending candidate.
+connection and the candidate retires independently, with one exception. If the
+peer advertised Graceful Restart for an address family on the established
+session, the new connection replaces it (RFC 4724 Section 4.2). Admission
+remains bounded to one pending candidate.
+<!-- source: internal/component/bgp/reactor/session.go -- detectCollision, peerAdvertisedGRFamilies -->
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- acceptOrReject -->
 <!-- source: internal/component/bgp/reactor/incoming_candidate.go -- handlePendingCollision, resolveIncoming, adoptIncoming -->
 <!-- source: internal/component/bgp/reactor/peer_run.go -- runOnce -->
@@ -170,7 +185,7 @@ session moves the separate revocation epoch instead.
 <!-- source: internal/component/bgp/reactor/reactor_notify.go -- notifyPeerEstablished, notifyPeerClosed -->
 
 TCP sockets are tuned for BGP: `TCP_NODELAY` (messages are application-framed),
-`DSCP CS6` (RFC 4271 S5.1 IP precedence for network control), and half-close on
+`DSCP CS6` (RFC 4271 Appendix E, DSCP bits 0-2 set to 110), and half-close on
 shutdown to ensure the remote peer reads pending NOTIFICATIONs.
 <!-- source: internal/component/bgp/reactor/session_connection.go -- connectionEstablished, closeConn -->
 
@@ -202,8 +217,8 @@ wire side effects, RFC deviations, tests):
 
 ## RFC References
 
-- **RFC 4271** Section 8: BGP FSM specification. See [standards/rfc/short/rfc4271.md](../rfc/short/rfc4271.md).
-- **RFC 9687**: Send Hold Timer. Ze implements this as `max(8min, 2x hold-time)` unless `send-hold-time` names a value, and stops it when the negotiated hold time is zero.
+- **RFC 4271** Section 8: BGP FSM specification. See [standards/rfc/short/rfc4271.md](../standards/rfc/short/rfc4271.md).
+- **RFC 9687**: Send Hold Timer. Ze implements this as `max(8min, 2x the negotiated hold time)` unless `send-hold-time` names a value, and stops it when the negotiated hold time is zero.
 - **RFC 5082**: TTL Security / GTSM for session protection.
 - **RFC 2385**: TCP MD5 authentication.
 

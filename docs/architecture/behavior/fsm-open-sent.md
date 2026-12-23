@@ -33,12 +33,21 @@ On entry, three things happen in fixed order inside
 <!-- source: internal/component/bgp/reactor/session_connection.go — connectionEstablished FSM event + sendOpen + StartHoldTimer -->
 <!-- source: internal/component/bgp/fsm/timer.go — StartHoldTimer -->
 
-A variant path exists: the peer run loop gives a retained collision winner
-to a fresh Session after the losing cycle's cleanup. `acceptWithOpen` goes
-through `connectionEstablished`, observes the original received OPEN bytes,
-and calls `processOpen`. Validation and negotiation precede `advanceAfterOpen`;
-the BFD strict-mode wait described below can keep this path in OpenSent too.
+A connection that arrives during a collision has its own Session, which runs
+`connectionEstablished` and validates its OPEN (`incomingCandidate.admitFrame`,
+`admitOpen`) before `resolveIncoming` compares the two connections. After the
+losing cycle's cleanup, `runOnce` installs the winner's own Session with
+`adoptIncoming`. If its OPEN has not been acted on yet, `openAdmission.advance`
+does that next, and the BFD strict-mode wait described below can keep it in
+OpenSent too.
 
+A variant path exists for an OPEN its caller already parsed. `acceptWithOpen`
+goes through `connectionEstablished`, observes the original received OPEN bytes,
+and calls `processOpen`, which validates and negotiates before
+`advanceAfterOpen`. No shipped code builds the `bufferedIncoming` receipt that
+leads to it: only tests do.
+
+<!-- source: internal/component/bgp/reactor/incoming_candidate.go -- admitFrame, resolveIncoming, adoptIncoming -->
 <!-- source: internal/component/bgp/reactor/session_connection.go — acceptWithOpen, processOpen -->
 <!-- source: internal/component/bgp/reactor/peer_run.go — runOnce -->
 
@@ -56,7 +65,7 @@ OPEN from parsed capabilities.
 | `EventManualStart` / `EventAutomaticStart` / `EventAutomaticStartWithDampPeerOscillations` | administrative start if delivered after startup; normal startup uses a fresh Idle FSM | ignored; ConnectRetryCounter untouched | none | `OpenSent` |
 | `EventManualStop` | `Session.Stop` / `Session.Teardown` | cleanup in caller; **sets ConnectRetryCounter to zero** | Cease NOTIFICATION from `Session.Teardown` when a conn exists; `Session.Stop` sends nothing | `Idle` |
 | `EventAutomaticStop` / `EventOpenCollisionDump` | `Session.teardownAutomatic` / `Session.CloseWithNotification` | cleanup in caller; **increments ConnectRetryCounter** | Cease NOTIFICATION in caller | `Idle` |
-| `EventBGPOpen` | `handleOpen` after version + hold-time validation + capability negotiation, through `advanceAfterOpen` | log transition | KEEPALIVE sent immediately after transition, hold timer reset to negotiated value. Not fired at all while BFD strict mode holds the session (see below) | `OpenConfirm` |
+| `EventBGPOpen` | `handleOpen` after version + hold-time validation + capability negotiation, through `advanceAfterOpen` | log transition | KEEPALIVE sent immediately after transition, KeepaliveTimer started, hold timer reset to negotiated value. Not fired at all while BFD strict mode holds the session (see below) | `OpenConfirm` |
 | `EventHoldTimerExpires` | hold-timer callback in `Session.newSession` | log transition; **increments ConnectRetryCounter** | NOTIFICATION (HoldTimerExpired) in caller | `Idle` |
 | `EventBGPHeaderErr` | `session_read.readAndProcessMessage` on header parse / length error | log transition; **increments ConnectRetryCounter** | NOTIFICATION in caller | `Idle` |
 | `EventBGPOpenMsgErr` | `handleOpen` on version, hold-time, or capability validation failure | log transition; **increments ConnectRetryCounter** | NOTIFICATION in caller | `Idle` |
@@ -142,7 +151,8 @@ In order:
    explicitly fire an event, so the read loop exits and the session
    tears down.
 9. Finally `advanceAfterOpen` runs, and it forks. In the ordinary case it
-   fires `fsm.Event(EventBGPOpen)`, `sendKeepalive` writes our KEEPALIVE and
+   fires `fsm.Event(EventBGPOpen)`, `sendKeepalive` writes our KEEPALIVE,
+   `timers.StartKeepaliveTimer` starts the keepalive timer and
    `timers.ResetHoldTimer` restarts the hold timer with the negotiated value.
    Under BFD strict mode it does none of that: see the section below.
 
@@ -155,10 +165,15 @@ Section 8.5.5 withholds the KEEPALIVE. `advanceAfterOpen` then calls
 OpenSent carrying the `OpenSentBfdUpPending` sub-state, and the BfdHoldTimer is
 armed if the negotiated hold time is zero.
 
+AdminDown here is that of either side. The neighbor's own AdminDown, which BFD
+records as a local Down, does not hold the session at the OPEN and releases one
+that already waits (RFC 5882 Section 4.1, `bfdClientState` in `peer_bfd.go`).
+
 Two events leave that sub-state. A BFD Up (or AdminDown, or Disabled) sends the
 withheld KEEPALIVE and advances. A KEEPALIVE received from the peer, which is
 an FSM error in the unmodified state, moves the sub-state to
-`OpenSentConfirmedBfdUpPending` so the next BFD Up goes straight to Established.
+`OpenSentConfirmedBfdUpPending`. The next BFD Up then sends the KEEPALIVE and goes
+straight to Established, or to OpenConfirm when a `hold-down` is left to serve.
 Both are `Session.handleBFDEvent` and `FSM.handleOpenSent`, and the whole table
 is in `fsm.md`.
 
@@ -204,7 +219,7 @@ interval can finish before the BGP hold timer expires.
 | Timer | Status | Managed by |
 |-------|--------|------------|
 | HoldTimer | **running** (large value per RFC, seeded from `settings.ReceiveHoldTime`) | started on entry (`StartHoldTimer`), stopped on any exit (via `StopAll` or `StopHoldTimer`) |
-| KeepaliveTimer | not running | started later, in OpenConfirm via the KEEPALIVE receive path |
+| KeepaliveTimer | not running | started on the exit to OpenConfirm (`advanceAfterOpen`), or on the BFD strict-mode release (`handleBFDEvent`) |
 | ConnectRetryTimer | not running | not used in production in ze |
 | SendHoldTimer (RFC 9687) | not running | started later in the OpenConfirm -> Established path |
 
@@ -229,8 +244,8 @@ no reprieve, per RFC 4271 Section 8.2.2, Event10.
 
 - **On entry:** OPEN is written to the peer via `sendOpen(conn)`.
 - **On exit to OpenConfirm:** our KEEPALIVE is written via
-  `sendKeepalive(conn)`. The hold timer is reset to the negotiated
-  value. Under BFD strict mode there is no exit yet and no KEEPALIVE: the
+  `sendKeepalive(conn)`. The keepalive timer starts and the hold timer is
+  reset to the negotiated value. Under BFD strict mode there is no exit yet and no KEEPALIVE: the
   session stays here until BFD is Up (see the fork above).
 - **On exit to Idle via validation failure:** NOTIFICATION with the
   appropriate OpenMessage error code is sent via `logNotifyErr`. The
@@ -255,7 +270,7 @@ no reprieve, per RFC 4271 Section 8.2.2, Event10.
 | Entry wiring + OPEN send + hold start | `internal/component/bgp/reactor/session_connection.go` | `connectionEstablished`, `sendOpen` |
 | OPEN validation + capability negotiation + exit to OpenConfirm | `internal/component/bgp/reactor/session_handlers.go` | `handleOpen` |
 | The BFD strict-mode fork on that exit | `internal/component/bgp/reactor/session_bfd_strict.go` | `advanceAfterOpen` |
-| Alternate path with pre-buffered OPEN | `internal/component/bgp/reactor/session_connection.go` | `acceptWithOpen`, `processOpen` |
+| Already-parsed OPEN path, reached only from tests | `internal/component/bgp/reactor/session_connection.go` | `acceptWithOpen`, `processOpen` |
 | TCP read loop producing message events | `internal/component/bgp/reactor/session_read.go` | `readAndProcessMessage`, `processMessage` |
 | Hold timer callback -> `EventHoldTimerExpires` | `internal/component/bgp/reactor/session.go` | `newSession` (wires `OnHoldTimerExpires`) |
 | Timer implementation | `internal/component/bgp/fsm/timer.go` | `StartHoldTimer`, `ResetHoldTimer` |
@@ -315,7 +330,7 @@ no reprieve, per RFC 4271 Section 8.2.2, Event10.
   lifecycle tests driving the full handshake through OpenSent.
   <!-- source: internal/component/bgp/reactor/session_test.go -->
 
-Both ordinary OPEN receipt and the pre-parsed collision receipt use one semantic
+Both ordinary OPEN receipt and the pre-parsed receipt use one semantic
 admission constructor. Admission checks all required and refused capabilities
 before publishing negotiation or sending KEEPALIVE. An incoming candidate must
 hold a valid admission before collision arbitration; an invalid winning

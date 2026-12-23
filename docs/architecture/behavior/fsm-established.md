@@ -31,10 +31,23 @@ One thing delays that entry. A peer running BFD strict mode with a
 `hold-down` interval stays in OpenConfirm until the BFD session has been Up
 for the whole interval (draft-ietf-idr-bgp-bfd-strict-mode Section 10):
 `handleKeepalive` arms the timer, resets the HoldTimer, and returns without
-firing the event, and the timer's expiry re-enters the transition. The
-second rail into Established is the strict-mode release itself, from the
+firing the event, and the timer's expiry re-enters the transition. The expiry
+reads the BFD Up time again first, and starts the timer again when a part of
+the interval is still owed. When the
+peer's KEEPALIVE arrived in OpenSent, before BFD was Up, the BFD Up arms the
+same timer and moves the session to OpenConfirm.
+
+The second rail into Established is the strict-mode release itself, from the
 `OpenSentConfirmedBfdUpPending` sub-state, where the peer's KEEPALIVE
-already arrived and the BFD session comes Up afterwards.
+already arrived and the BFD session comes Up afterwards. It goes there
+directly only when no `hold-down` is left to serve. This rail never enters
+OpenConfirm, so the callback below publishes the `negotiated` event here, before
+its first step.
+
+On both strict-mode rails a goroutine other than the read loop makes the
+transition. The read loop leaves an UPDATE unread until the callback below
+returned, because the callback installs the receive context.
+<!-- source: internal/component/bgp/reactor/session_bfd_strict.go -- releaseBFDHoldDown, awaitBFDHoldDownRelease, releaseHeldReader -->
 
 <!-- source: internal/component/bgp/fsm/fsm.go — handleOpenConfirm case EventKeepaliveMsg -->
 <!-- source: internal/component/bgp/reactor/session_handlers.go — handleKeepalive -->
@@ -68,7 +81,7 @@ The state-change callback in `peer_run.go`:
 | `EventUpdateMsgErr` | `processMessage` / RFC 7606 session-reset path | cleanup in caller; **increments ConnectRetryCounter** | NOTIFICATION (Update error) in caller | `Idle` |
 | `EventBGPHeaderErr` | `readAndProcessMessage` / `handleUnknownType` | cleanup in caller; **increments ConnectRetryCounter** | Message Header Error NOTIFICATION in caller (`notifyHeaderErr`: 1/1 for a bad Marker, 1/2 for a bad Length, 1/3 for an unknown Type), the Section 6.1 code rather than the Finite State Machine Error the "any other event" list names (standards/rfc/corrections/rfc4271.md, `RFC4271-8.2.2-28`) | `Idle` |
 | `EventTCPConnectionFails` | `handleConnectionClose` | cleanup in caller; **increments ConnectRetryCounter** | none | `Idle` |
-| any other event (RFC 4271 lists 9, 12-13, 20-22) | a second OPEN (`EventBGPOpen`, from `handleOpen`); Ze has no Event 9, 12, 13 or 20, and Events 21 and 22 follow Section 6 (header error above, unexpected same-connection OPEN diagnosed by RFC 6608 before parsing) | `ErrFSMError`; **increments ConnectRetryCounter** | RFC 6608 FSM Error NOTIFICATION 5/3 from `handleOpen`, carrying the single OPEN type octet (Data 1), then connection close | `Idle` |
+| any other event (RFC 4271 lists 9, 12-13, 20-22) | a second OPEN (`EventBGPOpen`, from `refuseUnexpectedOpen`, before any plugin sees the message); Ze never raises Event 9 and has no Event 13; it raises Events 12 and 20 only in Connect or Active, while DelayOpen runs or a DelayOpen session waits for BFD; Events 21 and 22 follow Section 6 (header error above, unexpected same-connection OPEN diagnosed by RFC 6608 before parsing) | `ErrFSMError`; **increments ConnectRetryCounter** | RFC 6608 FSM Error NOTIFICATION 5/3 from `refuseUnexpectedOpen`, carrying the single OPEN type octet (Data 1), then connection close | `Idle` |
 
 <!-- source: internal/component/bgp/fsm/fsm.go — handleEstablished -->
 <!-- source: internal/component/bgp/reactor/session_handlers.go — handleKeepalive, handleNotification, handleUnknownType -->
@@ -190,9 +203,9 @@ snapshot (`SessionPrefixCounts.RoutesReceived`) without a lock.
 When a KEEPALIVE arrives in Established, `handleKeepalive` just fires
 `EventKeepaliveMsg`. The FSM handler for that event performs the
 RFC 4271 §8.2.2 Event 26 HoldTimer restart. The keepalive timer and
-send-hold timer are **not** started here because they were already
-started in the OpenConfirm -> Established transition (see OpenConfirm
-runbook).
+send-hold timer are **not** started here because they already run: the
+keepalive timer since the entry into OpenConfirm, the send-hold timer since
+the transition to Established (see OpenConfirm runbook).
 
 <!-- source: internal/component/bgp/reactor/session_handlers.go — handleKeepalive state check -->
 <!-- source: internal/component/bgp/fsm/fsm.go — handleEstablished case EventKeepaliveMsg calls f.timers.ResetHoldTimer -->
@@ -302,7 +315,10 @@ changes neither that action nor the existing message-driven restart rule.
   validates OPEN before collision arbitration, then rejects it with Cease /
   Connection Collision. The shared frame reader bounds the OPEN before reading
   its body. The established connection remains usable; the rejected candidate
-  retires its own Session without replacing the selected one.
+  retires its own Session without replacing the selected one. If the peer
+  advertised Graceful Restart for an address family on the established
+  session, the new connection replaces it instead (RFC 4724 Section 4.2).
+  <!-- source: internal/component/bgp/reactor/session.go -- detectCollision, peerAdvertisedGRFamilies -->
   <!-- source: internal/component/bgp/reactor/reactor_connection.go -- acceptOrReject -->
   <!-- source: internal/component/bgp/reactor/incoming_candidate.go -- handlePendingCollision, resolveIncoming, beginIncomingRetirement -->
 
@@ -337,6 +353,12 @@ changes neither that action nor the existing message-driven restart rule.
   the session's `OnKeepaliveTimerExpires` callback body; the FSM handler
   is documentation.
   <!-- source: internal/component/bgp/reactor/session.go — OnKeepaliveTimerExpires -->
+- **An UPDATE does not restart the KeepaliveTimer.** RFC 4271 §8.2.2 says
+  "Each time the local system sends a KEEPALIVE or UPDATE message, it restarts
+  its KeepaliveTimer". Ze lets the timer run on its own interval, so the peer
+  receives KEEPALIVEs it does not need. No session is lost by it
+  (`RFC4271-8.2.2-47`).
+  <!-- source: internal/component/bgp/fsm/timer.go — StartKeepaliveTimer -->
 
 ## Compatibility notes
 

@@ -1626,7 +1626,7 @@ peer transit-a {
 `request peer <selector> disable [<message>]` sets it again; a runtime change
 lasts until a commit adds or removes the container. ExaBGP's `shutdown true`
 migrates to this container.
-<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- shutdown; internal/component/bgp/reactor/peer_admin.go -- holdAdminDown, rejectAdminDownConnection; internal/component/bgp/reactor/peer_settings_apply.go -- applyAdminShutdownChange -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- shutdown; internal/component/bgp/reactor/peer_admin.go -- holdAdminDown, rejectInboundConnection; internal/component/bgp/reactor/peer_settings_apply.go -- applyAdminShutdownChange -->
 
 ## Capabilities
 

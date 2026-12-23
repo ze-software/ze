@@ -74,7 +74,7 @@ transitions Idle to Connect.
 | Timer | Status | Managed by |
 |-------|--------|------------|
 | HoldTimer | not running | started later on entry to OpenSent |
-| KeepaliveTimer | not running | started later on entry to Established (via OpenConfirm KEEPALIVE path) |
+| KeepaliveTimer | not running | started later on entry to OpenConfirm, or to Established on a BFD strict-mode release that skips it |
 | ConnectRetryTimer | not running | declared but never generated in production (see architectural note below) |
 | SendHoldTimer (RFC 9687) | not running | started later on entry to Established path |
 

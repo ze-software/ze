@@ -2997,9 +2997,12 @@ A standing budget is cleared by the next release of that destination's write pat
 Refusals written to a raw connection with no Session writer carry a 30-second
 write deadline of their own. Capacity admission refusal sends Cease / Connection
 Rejected (6/5); a collision loser sends Cease / Connection Collision (6/7).
-A connection to an administratively held peer has its own bounded refusal.
+A connection to a peer held down, by the operator or after a prefix-limit
+teardown, is refused with Cease / Connection Rejected too. When a Session already
+owns that connection, as the winner of a collision does, the refusal goes through
+that Session, so the socket keeps one writer (`refuseHeldInbound`).
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- rejectConnectionAdmissionWithSettings, rejectPendingConnection, rejectConnectionCollision -->
-<!-- source: internal/component/bgp/reactor/peer_admin.go -- rejectAdminDownConnection -->
+<!-- source: internal/component/bgp/reactor/peer_admin.go -- refuseHeldInbound, rejectInboundConnection -->
 
 ---
 

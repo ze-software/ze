@@ -33,6 +33,8 @@ the current exportable selection. [Ordinary transit configuration](../docs/guide
 `bgp peer <address> timer delay-open <seconds>` holds the local OPEN until the
 remote OPEN arrives or the configured 1–240 second timer expires. Zero disables
 the wait. Strict BFD keeps the handshake bounded while waiting for BFD Up.
+Ze also holds its OPEN while an import filter still lacks the data to judge the
+peer's routes, such as an IRR prefix list, whatever `delay-open` says.
 An incoming connection validates its role without changing an incumbent's
 learned relationship; selection publishes its retained OPEN pair before peer-up.
 <!-- source: internal/component/bgp/reactor/session_connection.go -- connectionEstablished -->

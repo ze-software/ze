@@ -16,7 +16,7 @@ Primary design document for the BGP engine subsystem (`internal/component/bgp`),
 
 ### Reactor, Peer Lifecycle, and FSM
 
-`Reactor` manages BGP peer sessions, listener and outbound dialing, the session read/write loops, the recent-UPDATE cache (`msg-id`), and callbacks into the plugin event dispatcher. Peers start only after all plugin phases finish. Each peer runs an RFC 4271 Section 8 `FSM` tracking state transitions, hold/keepalive/connect-retry timers, passive mode, graceful drain, and BFD strict gating. See [../behavior/fsm.md](../behavior/fsm.md) and `ai/digests/bgp-reactor.md`.
+`Reactor` manages BGP peer sessions, listener and outbound dialing, the session read/write loops, the recent-UPDATE cache (`msg-id`), and callbacks into the plugin event dispatcher. Peers start only after all plugin phases finish. A peer whose import filter still lacks its data, such as an IRR prefix list, waits for that data before its session comes up ([the wait for a filter's data](../behavior/peer-lifecycle.md#the-wait-for-a-filters-data)). Each peer runs an RFC 4271 Section 8 `FSM` tracking state transitions, hold/keepalive/connect-retry timers, passive mode, graceful drain, and BFD strict gating. See [../behavior/fsm.md](../behavior/fsm.md) and `ai/digests/bgp-reactor.md`.
 
 <!-- source: internal/component/bgp/reactor/reactor.go -- Reactor, New, Reactor.Start -->
 <!-- source: internal/component/bgp/fsm/fsm.go -- FSM, New, StateCallback -->
