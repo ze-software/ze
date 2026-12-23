@@ -617,9 +617,8 @@ module ze-firewall-conf {
         }
         container mark-set {
             presence "Set packet mark";
-            description "Set the per-packet mark. On the kernel backend this writes the kernel skb mark; on the vpp
-                backend this programs a classify session in a filter chain through ClassifyAddDelSession (refused in a
-                NAT chain or with IPv6 addresses, port ranges, or limit in the same term).";
+            description "Set the per-packet mark. The kernel backend writes the kernel skb mark. The vpp backend refuses
+                the action, because a VPP packet has no mark that a later rule could read.";
             ze:help "Set the per-packet mark.";
             leaf value {
                 type mark-value;
@@ -627,7 +626,10 @@ module ze-firewall-conf {
                 description "With no mask Ze writes all 32 bits. With a mask Ze reads the current mark, clears
                     the masked bits, puts the new value in and writes the mark back, so the bits outside
                     the mask survive. The value is decimal or 0x-prefixed, and the mask follows a slash
-                    in the same form.";
+                    in the same form. Ze refuses a value that can give a packet a mark of its own:
+                    0x50000 to 0x5ffff for policy routing, and 0x5a000000 to 0x5a00ffff for the MPLS
+                    bypass. With a mask, set a bit that no mark of Ze has, 17, 19 to 24, 26, 29, 31,
+                    as 0x20010/0x200ff does with bit 17.";
                 ze:help "Mark value with optional mask";
             }
         }
