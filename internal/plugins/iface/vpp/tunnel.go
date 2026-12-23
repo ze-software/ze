@@ -27,6 +27,10 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// vppAutoInstance lets VPP choose the instance number of a new tunnel. Any other
+// value, 0 included, asks for that number, and VPP refuses one that is in use.
+const vppAutoInstance = ^uint32(0)
+
 // CreateTunnel dispatches on the tunnel kind. VPP supports the v4-underlay
 // point-to-point kinds gre/gretap/ipip plus vxlan (a distinct message family,
 // see vxlan.go); every other kind is rejected so a widened ze:backend
@@ -102,10 +106,11 @@ func (b *vppBackendImpl) createGRETunnel(spec iface.TunnelSpec, typ gre.GreTunne
 		return nil
 	}
 	tun := gre.GreTunnel{
-		Type: typ,
-		Mode: tunnel_types.TUNNEL_API_MODE_P2P,
-		Src:  src,
-		Dst:  dst,
+		Type:     typ,
+		Mode:     tunnel_types.TUNNEL_API_MODE_P2P,
+		Instance: vppAutoInstance,
+		Src:      src,
+		Dst:      dst,
 	}
 	reply := &gre.GreTunnelAddDelReply{}
 	if err := b.ch.SendRequest(&gre.GreTunnelAddDel{IsAdd: true, Tunnel: tun}).ReceiveReply(reply); err != nil {
@@ -162,9 +167,10 @@ func (b *vppBackendImpl) createIPIPTunnel(spec iface.TunnelSpec) error {
 	}
 	reply := &ipip.IpipAddTunnelReply{}
 	req := &ipip.IpipAddTunnel{Tunnel: ipip.IpipTunnel{
-		Src:  src,
-		Dst:  dst,
-		Mode: tunnel_types.TUNNEL_API_MODE_P2P,
+		Instance: vppAutoInstance,
+		Src:      src,
+		Dst:      dst,
+		Mode:     tunnel_types.TUNNEL_API_MODE_P2P,
 	}}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
 		return fmt.Errorf("ifacevpp: IpipAddTunnel %q: %w", spec.Name, err)

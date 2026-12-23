@@ -19,10 +19,12 @@ import (
 var restartGone = []string{"again-gre", "again-wg"}
 
 // restartKept is what the second Ze must leave as it found it.
-var restartKept = []string{"again-dum", "again-dum.300", "again-ipip", "again-vxlan"}
+var restartKept = []string{"again-dum", "again-dum.300", "again-ipip", "again-ipip2", "again-vxlan"}
 
 // The endpoints differ from those of the gre-tunnel scenario, because VPP holds
-// one tunnel for a pair of endpoints and the scenarios share one VPP.
+// one tunnel for a pair of endpoints and the scenarios share one VPP. The GRE
+// tunnel is the second one of that VPP, and the config has two IPIP tunnels, so
+// both kinds also prove that Ze can make more than one.
 const (
 	restartKeptBlock = `    dummy again-dum {
         unit default { ipv4 { address [ 10.96.1.1/24 ]; } }
@@ -33,6 +35,9 @@ const (
     }
     tunnel again-ipip {
         encapsulation { ipip { local { ip 10.96.1.1; } remote { ip 10.96.1.3; } } }
+    }
+    tunnel again-ipip2 {
+        encapsulation { ipip { local { ip 10.96.1.1; } remote { ip 10.96.1.5; } } }
     }
     tunnel again-vxlan {
         encapsulation { vxlan { vni 300; local { ip 10.96.1.1; } remote { ip 10.96.1.4; } } }

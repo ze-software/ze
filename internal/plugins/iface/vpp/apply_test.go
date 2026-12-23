@@ -2396,6 +2396,42 @@ func TestCreateTunnelGRE(t *testing.T) {
 	}
 }
 
+// TestCreateTunnelLetsVPPChooseTheInstance covers a config with two tunnels of
+// one kind.
+//
+// VALIDATES: every tunnel request leaves the instance number to VPP.
+// PREVENTS: each one asking for instance 0, which VPP refuses from the second
+// tunnel on ("Instance in use").
+func TestCreateTunnelLetsVPPChooseTheInstance(t *testing.T) {
+	for _, kind := range []iface.TunnelKind{iface.TunnelKindGRE, iface.TunnelKindGRETap, iface.TunnelKindIPIP, iface.TunnelKindVxlan} {
+		t.Run(kind.String(), func(t *testing.T) {
+			ch := &progChannel{swIfIndex: 7}
+			b := newTunnelBackend(ch)
+			spec := iface.TunnelSpec{Kind: kind, Name: "tun0", LocalAddress: "192.0.2.1", RemoteAddress: "192.0.2.2"}
+			if kind == iface.TunnelKindVxlan {
+				spec.VNI, spec.VNISet = 100, true
+			}
+			if err := b.CreateTunnel(spec); err != nil {
+				t.Fatalf("CreateTunnel: %v", err)
+			}
+			var instance uint32
+			switch req := ch.requests[0].(type) {
+			case *gre.GreTunnelAddDel:
+				instance = req.Tunnel.Instance
+			case *ipip.IpipAddTunnel:
+				instance = req.Tunnel.Instance
+			case *vxlan.VxlanAddDelTunnelV3:
+				instance = req.Instance
+			default:
+				t.Fatalf("request type: got %T", req)
+			}
+			if instance != ^uint32(0) {
+				t.Errorf("instance = %d, want VPP to choose it", instance)
+			}
+		})
+	}
+}
+
 // TestCreateTunnelGRETap verifies AC-2: gretap maps to the TEB (transparent
 // ethernet bridging) gre tunnel type.
 // VALIDATES: AC-2 -- GRETAP programmed as TEB.

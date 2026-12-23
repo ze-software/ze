@@ -23,9 +23,6 @@ const vxlanMaxVNI = 16777215
 // vxlanDefaultPort is the IANA-assigned VXLAN UDP destination port (RFC 7348).
 const vxlanDefaultPort = 4789
 
-// vxlanAutoInstance lets VPP auto-assign the vxlan tunnel instance number.
-const vxlanAutoInstance = ^uint32(0)
-
 // createVxlanTunnel programs a vxlan_add_del_tunnel_v3. VNI is validated
 // backend-side (1..16777215) as defense in depth behind the YANG range, and
 // the UDP destination port defaults to 4789 when the operator omits it.
@@ -49,7 +46,7 @@ func (b *vppBackendImpl) createVxlanTunnel(spec iface.TunnelSpec) error {
 	}
 	req := &vxlan.VxlanAddDelTunnelV3{
 		IsAdd:      true,
-		Instance:   vxlanAutoInstance,
+		Instance:   vppAutoInstance,
 		SrcAddress: src,
 		DstAddress: dst,
 		DstPort:    vxlanPort(&spec),
