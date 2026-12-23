@@ -3,6 +3,7 @@
 // RFC: standards/rfc/short/rfc7911.md — a removed peer's Path Identifiers are released
 // RFC: standards/rfc/short/rfc8654.md — a peer's outgoing pool is sized for extended messages
 // Overview: reactor.go — BGP reactor event loop and peer management
+// Related: created_peer_in_range.go — the refusal of an address a dynamic group accepts
 
 package reactor
 
@@ -571,13 +572,18 @@ func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, 
 	name := peerConfigNameFor(addr)
 
 	// Refuse before mutating tree, building settings, or publishing a peer when
-	// the derived name already belongs to another peer (rechecked under the
-	// write lock below before addPeerLocked publishes anything).
+	// the derived name already belongs to another peer, or a dynamic group
+	// already accepts the address (both rechecked under the write lock below
+	// before addPeerLocked publishes anything).
 	r.mu.RLock()
 	collisionErr := r.createdPeerNameCollisionLocked(addr, name)
+	rangeErr := r.createdPeerInRangeLocked(addr)
 	r.mu.RUnlock()
 	if collisionErr != nil {
 		return collisionErr
+	}
+	if rangeErr != nil {
+		return rangeErr
 	}
 
 	conn := treeContainer(tree, "connection")
@@ -609,6 +615,10 @@ func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, 
 		return ErrPeerExists
 	}
 	if err := r.createdPeerNameCollisionLocked(normAddr, settings.Name); err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	if err := r.createdPeerInRangeLocked(normAddr); err != nil {
 		r.mu.Unlock()
 		return err
 	}

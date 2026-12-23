@@ -31,7 +31,6 @@ func init() {
 	Register("plugin/config-plaintext-password-at-boot", pluginShellExtra2PlaintextPasswordAtBoot)
 	Register("plugin/config-validate-agrees-with-boot", pluginShellExtra2ValidateBootAgreement)
 	Register("plugin/debug-toggle", pluginShellExtra2DebugToggle)
-	Register("plugin/dynamic-group-static-peer-wins-trigger", pluginShellExtra2StopTrigger(3*time.Second))
 	Register("plugin/dynamic-peer-applies-group-filters-trigger", pluginShellExtra2StopTrigger(5*time.Second))
 	Register("plugin/dynamic-peer-gets-group-role-capability-trigger", pluginShellExtra2StopTrigger(5*time.Second))
 }

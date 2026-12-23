@@ -1,7 +1,7 @@
 # Test: `show event delivery | json` and `ze config graph` report delivery origins and attribute dynamic peers to their admitting group while static peers carry no group.
 # QUESTION: on a running daemon with a static peer `edge1`, a group `transit` with
 # member `t1` exercising an inherited `send > to`, a dynamic group `dyn1` accepting
-# loopback `127.0.0.0/24`, and endpoints exercising `written`, `inherited`,
+# loopback `127.0.0.1/32`, and endpoints exercising `written`, `inherited`,
 # `registered`, and `dormant` origins, once a live `le test peer --dial` connects
 # from `127.0.0.1`, does `show event delivery | json` report every edge with a valid
 # origin (covering `written`, `inherited`, `registered`, `dormant`), name `/bgp/group/dyn1`
@@ -128,7 +128,7 @@ bgp {
 			remote {
 				ip dynamic;
 				connect false;
-				range 127.0.0.0/24;
+				range 127.0.0.1/32;
 			}
 			local {
 				ip 127.0.0.1;

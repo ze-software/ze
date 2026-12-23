@@ -231,3 +231,94 @@ func TestEditorEngineRefusalFixSetsTheLocalAddress(t *testing.T) {
 		})
 	}
 }
+
+// peerInsideGroupRange holds peer customer inside the range of dynamic group
+// ix, on the line peerInsideGroupRangeLine.
+const (
+	peerInsideGroupRangeLine = 8
+	peerInsideGroupRange     = `bgp {
+  router-id 203.0.113.253
+  session {
+    asn {
+      local 65000
+    }
+  }
+  peer customer {
+    connection {
+      remote {
+        ip 192.0.2.10
+      }
+      local {
+        ip 192.0.2.254
+      }
+    }
+    session {
+      asn {
+        remote 65001
+      }
+      family {
+        ipv4/unicast {
+          prefix {
+            maximum 1000
+          }
+        }
+      }
+    }
+  }
+  group ix {
+    connection {
+      remote {
+        ip dynamic
+        connect false
+        range 192.0.2.0/24
+      }
+      local {
+        ip 192.0.2.254
+      }
+    }
+    session {
+      family {
+        ipv4/unicast {
+          prefix {
+            maximum 1000
+          }
+        }
+      }
+    }
+  }
+}`
+)
+
+// TestEditorRefusesAPeerInsideAGroupRange runs the editor's commit check over a
+// single peer inside a dynamic group's range, then over the same peer outside.
+//
+// VALIDATES: the editor reports the overlap once, on the line of the peer, with
+// the command that takes the peer out; the configuration without the overlap
+// has no such error.
+// PREVENTS: an overlap the operator meets at the commit with no line to look
+// at, or reported twice, by the editor and by the engine.
+// Break: drop the checkPeersInRanges call from validateWithYANG; the engine
+// then answers alone, with no typed fix, and the Fix assertion goes red.
+func TestEditorRefusesAPeerInsideAGroupRange(t *testing.T) {
+	const problem = "bgp peer customer has the address 192.0.2.10, which is inside the range 192.0.2.0/24 of bgp group ix"
+	overlaps := func(content string) []cli.ConfigValidationError {
+		var found []cli.ConfigValidationError
+		for _, issue := range commitCheckErrors(t, content) {
+			if strings.HasPrefix(issue.Message, problem) {
+				found = append(found, issue)
+			}
+		}
+		return found
+	}
+
+	found := overlaps(peerInsideGroupRange)
+	require.Len(t, found, 1)
+	assert.Equal(t, peerInsideGroupRangeLine, found[0].Line)
+	require.NotNil(t, found[0].Fix)
+	assert.Equal(t, "delete", found[0].Fix.Verb)
+	assert.Equal(t, []string{"bgp", "peer", "customer"}, found[0].Fix.Args)
+	assert.True(t, strings.HasSuffix(found[0].Message, "\nfix: delete bgp peer customer"), "got %q", found[0].Message)
+
+	outside := strings.Replace(peerInsideGroupRange, "ip 192.0.2.10", "ip 198.51.100.10", 1)
+	assert.Empty(t, overlaps(outside))
+}

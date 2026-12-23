@@ -447,6 +447,12 @@ type Reactor struct {
 	// them, and are removed when the peer leaves via RemovePeer. Guarded by mu.
 	createdPeerMeta map[netip.Addr]createdPeerMeta
 
+	// configReturns counts the reloads now running that bring an earlier
+	// configuration back (BeginConfigReturn, created_peer_in_range.go). Above
+	// zero, a range over a created peer removes the peer instead of being
+	// refused.
+	configReturns atomic.Int32
+
 	connCallback    connectionCallback
 	messageReceiver MessageReceiver       // Receives raw BGP messages
 	eventBus        ze.EventBus           // Namespaced pub/sub for cross-component notifications (nil until SetEventBus)

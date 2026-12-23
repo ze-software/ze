@@ -79,6 +79,9 @@ func (a *reactorAPIAdapter) verifyConfigOperation(txID string, op *rpc.ConfigOpe
 		if err := a.r.resolveDisseminationSettings(loaded.peers, loaded.groups); err != nil {
 			return err
 		}
+		if err := a.r.verifyRangesOverCreatedPeers(loaded.groups); err != nil {
+			return err
+		}
 		// RFC 8212 Section 3
 		return a.verifyImportRelaxations(loaded)
 	default:

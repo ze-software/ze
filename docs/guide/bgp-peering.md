@@ -289,7 +289,77 @@ A dynamic group is held to the same rules as a static peer. A family with no pre
 The group opens its own listening socket on `connection/local/ip` and the group's listen port. A configuration that names no static peer is enough to accept members. Ze selects a dynamic group using the connection's actual local address and port before choosing the longest remote prefix. An `auto` local address accepts any local address on that listen port. Explicit wildcard addresses `0.0.0.0` and `::` keep TCP wildcard binding semantics while still checking the receiving port. A group whose local address or port does not admit the socket cannot create or reuse a member through it. The member keeps the remote address's interface zone in its identity.
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- findDynamicGroupEligible, tryCreateDynamicPeerAt -->
 
-When a static peer and a dynamic group share one socket, Ze attributes each connection by remote address, so a static peer inside the group's range keeps its own session and its own settings. The incoming source port is ephemeral; it does not replace the configured remote port in the peer's key.
+An address belongs to a single peer or to a dynamic group, never to both. Ze refuses a configuration where the address of a single peer is inside a dynamic group's range: otherwise the group would admit the neighbor, without the peer's own password and filters, whenever Ze does not run the peer. `ze config validate`, a commit and a reload refuse it, `create bgp peer` refuses an address a running group accepts, and a reload refuses a range that contains the address of a peer `create bgp peer` added. `ze start` stops with the same refusal, and `ze doctor` names the peer and the group. A link-local address counts whatever its interface, because a range names no interface: `fe80::1%eth0` is inside `fe80::/10`.
+
+An earlier configuration always comes back. When a confirmed commit is reverted or aborted, or a reload is rejected, a range of the earlier configuration can contain the address of a peer that `create bgp peer` added meanwhile. Ze then removes that peer with a Cease and logs `doctor-bgp-created-peer-removed`, which names the peer, the group and the range, and gives the command that creates the peer again. The peer stays removed until you run that command, which Ze accepts once the range leaves the address out. Add the options the peer was created with.
+
+For a member of the fabric that needs its own settings, leave its address out of the group. Write the range as prefixes that do not contain it, or name an address group that leaves it out. The refusal names each member of the range that contains the address, so the other members stay as they are:
+
+```ze
+policy {
+    address-group ix-members {
+        cidr [ 198.51.100.0/25 198.51.100.128/26 ]
+    }
+}
+bgp {
+    router-id 198.51.100.1
+    session {
+        asn {
+            local 64500
+        }
+        family {
+            ipv4/unicast {
+                prefix {
+                    maximum 200000
+                }
+            }
+        }
+    }
+    filter {
+        import {
+            final accept
+        }
+        export {
+            final accept
+        }
+    }
+    group ix {
+        connection {
+            remote {
+                ip dynamic
+                connect false
+                range [ @ix-members ]
+            }
+            local {
+                ip 198.51.100.1
+                accept true
+            }
+        }
+    }
+    peer customer {
+        connection {
+            remote {
+                ip 198.51.100.200
+            }
+            local {
+                ip 198.51.100.1
+            }
+        }
+        session {
+            asn {
+                remote 65010
+            }
+        }
+    }
+}
+```
+
+A peer written inside a group that has no range is not affected. A deactivated peer or group does not count.
+<!-- source: internal/component/config/bgp_peer_in_range.go -- BGPPeersInRanges, RefuseBGPPeersInRanges -->
+<!-- source: internal/component/bgp/config/resolve.go -- refuseIncompletePeers -->
+<!-- source: internal/component/bgp/reactor/created_peer_in_range.go -- createdPeerInRangeLocked, refuseRangesOverCreatedPeersLocked, yieldCreatedPeersLocked -->
+
+When a static peer and a dynamic group share one socket, Ze attributes each connection by remote address. The incoming source port is ephemeral; it does not replace the configured remote port in the peer's key.
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- peerForConnection, handleListenerConnection -->
 
 A per-peer plugin config that a group states reaches its members. RFC 9234 role checks, the RPKI action, the blackhole block, and the community policy all resolve through the group when the member has no entry of its own. See the [BGP Role guide](bgp-role.md).

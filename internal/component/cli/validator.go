@@ -681,6 +681,8 @@ func (v *ConfigValidator) validateWithYANG(active activeConfig, content string) 
 
 		// Check for duplicate remote > ip across all peers.
 		v.checkDuplicateRemoteIPs(bgp, active.keys, lines, &errs)
+		// Check for a single peer whose address a dynamic group accepts.
+		v.checkPeersInRanges(bgp, active, lines, &errs)
 
 		// Validate BGP-level fields — YANG schema defines which are mandatory.
 		// ToPluginMap carries !list-key written keys for repeated ze:ordered entries.
@@ -1479,6 +1481,28 @@ func (v *ConfigValidator) checkDuplicateRemoteIPs(bgp *config.Tree, keys candida
 		for peerName, peerTree := range groupTree.GetList(keyPeer) {
 			checkPeer(groupTree, peerName, peerTree)
 		}
+	}
+}
+
+// checkPeersInRanges refuses a single peer whose address is inside a dynamic
+// group's range, on the peer's line. config.BGPPeersInRanges finds them, for
+// the editor and for the BGP engine; each name is the key the candidate stores
+// the entry under (active.keys).
+func (v *ConfigValidator) checkPeersInRanges(bgp *config.Tree, active activeConfig, lines []string, errs *[]ConfigValidationError) {
+	groups := bgp.GetList(keyGroup)
+	for _, found := range config.BGPPeersInRanges(bgp.ToMap(), config.PolicyLookup(active.tree)) {
+		parent := bgp
+		if found.PeerGroup != "" {
+			parent = groups[found.PeerGroup]
+			found.PeerGroup = active.keys.address(bgp, keyGroup, found.PeerGroup).key
+		}
+		peer := active.keys.address(parent, keyPeer, found.Peer)
+		found.Peer = peer.key
+		found.Group = active.keys.address(bgp, keyGroup, found.Group).key
+		var tb textbuf.Buffer
+		before := tb.Str(found.Problem()).Byte('\n').Str(found.Why()).Str("\nfix: ").String()
+		*errs = append(*errs, issueWithFix(findPeerLine(lines, peer), severityError, before,
+			FixCommand{Verb: cmdDelete, Args: found.PeerPath()}, ""))
 	}
 }
 

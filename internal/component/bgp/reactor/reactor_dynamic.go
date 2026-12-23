@@ -2,6 +2,7 @@
 // RFC: standards/rfc/short/rfc4271.md — Section 4.2, the peer's AS arrives in its OPEN
 // Related: reactor_connection.go — TCP accept integration point
 // Related: reactor_peers.go — peer add/remove/lookup
+// Related: created_peer_in_range.go — a created peer and a group's range never share an address
 // Related: dynamic_peer_as.go — how long a learned AS stands, and the return of another AS
 // Related: dynamic_peer_idle.go — the removal of a member whose neighbor does not return
 
@@ -20,6 +21,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/config"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -86,13 +88,8 @@ func (d *DynamicPeerRefusals) Last() (cause string, at time.Time, ok bool) {
 // containsAddr reports whether addr falls within any of the group's ranges.
 func (d *DynamicGroupConfig) containsAddr(addr netip.Addr) bool {
 	// Prefix membership uses address bits. The caller keeps its transport zone.
-	addr = addr.WithZone("")
-	for _, r := range d.Ranges {
-		if r.Contains(addr) {
-			return true
-		}
-	}
-	return false
+	_, held := config.BGPRangeHolding(d.Ranges, addr)
+	return held
 }
 
 // findDynamicGroup answers the address-only range question used by non-socket
@@ -106,8 +103,6 @@ func (r *Reactor) findDynamicGroup(addr netip.Addr) *DynamicGroupConfig {
 // templates eligible for this admission. It never publishes or counts a peer.
 // Must be called with r.mu held (RLock or Lock).
 func (r *Reactor) findDynamicGroupEligible(addr netip.Addr, eligible func(*PeerSettings) bool) *DynamicGroupConfig {
-	// Match address bits without changing the scoped identity used to create a peer.
-	addr = addr.WithZone("")
 	var best *DynamicGroupConfig
 	bestBits := -1
 	for _, dg := range r.dynamicGroups {
@@ -117,11 +112,15 @@ func (r *Reactor) findDynamicGroupEligible(addr netip.Addr, eligible func(*PeerS
 		if !eligible(dg.Settings) {
 			continue
 		}
-		for _, prefix := range dg.Ranges {
-			if prefix.Contains(addr) && prefix.Bits() > bestBits {
-				best = dg
-				bestBits = prefix.Bits()
-			}
+		// The match reads address bits and leaves the scoped identity that
+		// creates a peer alone.
+		prefix, held := config.BGPRangeHolding(dg.Ranges, addr)
+		if !held {
+			continue
+		}
+		if prefix.Bits() > bestBits {
+			best = dg
+			bestBits = prefix.Bits()
 		}
 	}
 	return best
@@ -356,6 +355,12 @@ type dynamicSwap struct {
 // nothing names it, and its next connection is accepted under the restored
 // group. A peer built since the step installed groups holds a template of the
 // refused configuration, and is removed (removeRefusedMembersLocked).
+//
+// The previous group set always comes back. A peer `create bgp peer` built in a
+// range this step freed is removed by the undo, because the restored range
+// contains its address (yieldCreatedPeersLocked). So is one the step meets when
+// it installs a configuration that comes back (BeginConfigReturn). Both stay
+// removed, also when that step is undone.
 func (a *reactorAPIAdapter) reconcileDynamicGroupsJournaled(groups []*DynamicGroupConfig, label string, j configJournal) error {
 	r := a.r
 	var previous []*DynamicGroupConfig
@@ -370,13 +375,21 @@ func (a *reactorAPIAdapter) reconcileDynamicGroupsJournaled(groups []*DynamicGro
 		swapped = &dynamicSwapJournal{internalJournal: inner, txID: txID, deadline: deadline}
 		transactional = txID != ""
 	}
+	// The created peers the apply removed. An undo leaves them removed, and
+	// resolves the dissemination owners without them.
+	var yielded []yieldedPeer
 	restore := func() error {
 		errs := inner.Rollback()
 		r.mu.Lock()
 		r.installDynamicGroupsLocked(previous)
 		stops := r.removeRefusedMembersLocked(groups)
+		removals, inPrevious := r.yieldCreatedPeersLocked(previous)
 		r.mu.Unlock()
-		r.completeRemovals(stops...)
+		r.completeRemovals(append(stops, removals...)...)
+		reportYieldedPeers(inPrevious)
+		if len(inPrevious)+len(yielded) > 0 {
+			r.reconcileRunningDisseminationOwners(nil)
+		}
 		r.publishGTSMKernelState()
 		return errors.Join(errs...)
 	}
@@ -390,9 +403,12 @@ func (a *reactorAPIAdapter) reconcileDynamicGroupsJournaled(groups []*DynamicGro
 				return err
 			}
 			r.installDynamicGroupsLocked(groups)
+			var removals []peerRemoval
+			removals, yielded = r.yieldCreatedPeersLocked(groups)
 			r.mu.Unlock()
 
-			r.completeRemovals(stops...)
+			r.completeRemovals(append(stops, removals...)...)
+			reportYieldedPeers(yielded)
 			// An import decision that falls or rises takes the same
 			// transition a configured peer's does (swapPeerJournaled).
 			for _, swap := range swaps {
@@ -472,11 +488,17 @@ func (j *dynamicSwapJournal) SourcePolicyTransaction() (string, time.Time) { ret
 // Each swap is judged first (refuseImportSwapEarly, transactional naming
 // whether the step belongs to a config transaction): a refused import
 // transition fails the plan before any peer is removed, so nothing is torn
-// down for a step that cannot apply.
+// down for a step that cannot apply. A range over the address of a created peer
+// fails it the same way (refuseRangesOverCreatedPeersLocked), in the critical
+// section that installs the groups, so no creation slips in between. It does
+// not fail a configuration that comes back: the caller removes that peer.
 //
 // The caller MUST hold r.mu for writing, and the old groups MUST still be
 // installed: removeDynamicPeer decrements the counter of the group it finds.
 func (r *Reactor) planDynamicGroupsLocked(groups []*DynamicGroupConfig, label string, transactional bool) ([]peerRemoval, []dynamicSwap, error) {
+	if err := r.refuseRangesOverCreatedPeersLocked(groups); err != nil {
+		return nil, nil, err
+	}
 	nextByName := make(map[string]*DynamicGroupConfig, len(groups))
 	for _, g := range groups {
 		nextByName[g.GroupName] = g

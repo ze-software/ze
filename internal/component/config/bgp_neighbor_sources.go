@@ -1,5 +1,6 @@
 // Design: docs/architecture/traffic/cp-survival-2-copp-port179.md -- the neighbor set CoPP derives from the bgp section
 // Related: validate_mandatory_bgp.go -- IsDynamicBGPGroup and listEntries, the other readers of the bgp section's shape
+// Related: bgp_peer_in_range.go -- the refusal of a single peer inside a dynamic group's range
 //
 // The addresses a BGP neighbor may connect from are declared once, in the
 // `connection > remote` container of a peer or a dynamic group. This file is
@@ -234,10 +235,22 @@ func BGPNeighborSources(bgp map[string]any, groups policygroup.Lookup) ([]netip.
 	return slices.Compact(sources), nil
 }
 
-// bgpStaticPeerSource answers one static peer's source as a host prefix. The
-// layers are read in ResolveBGPTree's precedence: peer, then group (nil for a
-// standalone peer), then the bgp level.
+// bgpStaticPeerSource answers one static peer's source as a host prefix.
 func bgpStaticPeerSource(peer, group, bgp map[string]any) (netip.Prefix, error) {
+	addr, err := bgpStaticPeerAddress(peer, group, bgp)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	// A link-local peer carries its zone; a prefix holds no zone, and the
+	// filter that consumes this set matches the address alone.
+	addr = addr.WithZone("")
+	return netip.PrefixFrom(addr, addr.BitLen()), nil
+}
+
+// bgpStaticPeerAddress answers one static peer's `connection > remote > ip` as
+// written, zone included. The layers are read in ResolveBGPTree's precedence:
+// peer, then group (nil for a standalone peer), then the bgp level.
+func bgpStaticPeerAddress(peer, group, bgp map[string]any) (netip.Addr, error) {
 	text, ok := BGPRemoteIP(peer)
 	if !ok && group != nil {
 		text, ok = BGPRemoteIP(group)
@@ -246,19 +259,16 @@ func bgpStaticPeerSource(peer, group, bgp map[string]any) (netip.Prefix, error) 
 		text, ok = BGPRemoteIP(bgp)
 	}
 	if !ok {
-		return netip.Prefix{}, errors.New("missing required connection > remote > ip")
+		return netip.Addr{}, errors.New("missing required connection > remote > ip")
 	}
 	if text == bgpRemoteIPDynamic {
-		return netip.Prefix{}, errors.New("ip dynamic is only valid at group level, not on individual peers")
+		return netip.Addr{}, errors.New("ip dynamic is only valid at group level, not on individual peers")
 	}
 	addr, err := netip.ParseAddr(text)
 	if err != nil {
-		return netip.Prefix{}, fmt.Errorf("invalid remote ip %q: %w", text, err)
+		return netip.Addr{}, fmt.Errorf("invalid remote ip %q: %w", text, err)
 	}
-	// A link-local peer carries its zone; a prefix holds no zone, and the
-	// filter that consumes this set matches the address alone.
-	addr = addr.WithZone("")
-	return netip.PrefixFrom(addr, addr.BitLen()), nil
+	return addr, nil
 }
 
 // comparePrefix orders prefixes by address, then by length, so a sorted list

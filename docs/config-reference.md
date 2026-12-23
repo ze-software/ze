@@ -281,11 +281,12 @@ group ix {
 |------|------|---------|-------------|
 | `ip dynamic` | union with `enum dynamic` | (none) | Group level only. A peer that states it is skipped with a warning |
 | `connect` | boolean | `true` | Must be stated as `false`. A dynamic group with no `connect` leaf is rejected |
-| `range` | leaf-list of IP prefix | (none) | Accept a session from any address inside these prefixes. At least one is needed |
+| `range` | leaf-list of IP prefix | (none) | Accept a session from any address inside these prefixes. At least one is needed. A prefix that contains the address of a single peer is refused |
 | `max-peers` | uint32, 1 to 100000 | `1000` | Maximum number of dynamic members of this group |
 
 Overlapping ranges are resolved by longest prefix match. Each member is named
 `dyn-<address>`.
+<!-- source: internal/component/config/bgp_peer_in_range.go -- BGPPeersInRanges, RefuseBGPPeersInRanges -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- container connection/remote -->
 
 ## Blackhole (RFC 7999)

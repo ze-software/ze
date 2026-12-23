@@ -117,9 +117,9 @@ The `input` base chain holds, in this order:
 | `unknown-source-drop` | TCP to a protected port, any source, any state | count, drop |
 
 The neighbor sets are interval sets named `bgp-neighbor-ipv4` and
-`bgp-neighbor-ipv6`, one per family that has a neighbor. A static peer inside a
-dynamic group's range is folded into the range, because the kernel refuses
-overlapping intervals. A family with no neighbor gets no set and no term.
+`bgp-neighbor-ipv6`, one per family that has a neighbor. A dynamic group's range
+inside the range of another is folded into the wider one, because the kernel
+refuses overlapping intervals. A family with no neighbor gets no set and no term.
 
 The regular chain `bgp-neighbor` holds the limiter, when `rate` is set, then an
 accept. One limiter serves both families, so `rate` is one budget for all

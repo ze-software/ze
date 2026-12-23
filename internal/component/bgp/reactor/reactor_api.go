@@ -691,13 +691,18 @@ type restoredPeer struct {
 }
 
 // createdPeersToRebuild answers the recorded created peers no peer runs at the
-// address of, which before holds an entry for, built from that entry. The
+// address of, which before holds an entry for, built from that entry. An address
+// a running group's range contains is left out: it belongs to the group, the
+// build would refuse it, and that refusal would hold the compensation back. The
 // caller MUST NOT hold r.mu.
 func (a *reactorAPIAdapter) createdPeersToRebuild(before map[string]any, created map[netip.Addr]string) ([]restoredPeer, error) {
 	var missing map[netip.Addr]string
 	a.r.mu.RLock()
 	for addr, name := range created {
 		if _, running := a.r.findPeerByAddr(addr); running {
+			continue
+		}
+		if a.r.createdPeerInRangeLocked(addr) != nil {
 			continue
 		}
 		if missing == nil {
@@ -890,15 +895,21 @@ func (a *reactorAPIAdapter) dropPeerConfig(name string) {
 	a.r.mu.Lock()
 	defer a.r.mu.Unlock()
 
-	root, bgp, peers := copyToPeerList(a.r.configTree)
-	if _, declared := peers[name]; !declared {
+	a.r.dropPeerConfigLocked(name)
+}
+
+// dropPeerConfigLocked is dropPeerConfig for a caller that holds r.mu for
+// writing.
+func (r *Reactor) dropPeerConfigLocked(name string) {
+	root, bgp, peers := copyToPeerList(r.configTree)
+	if _, known := peers[name]; !known {
 		return
 	}
 	order := slices.DeleteFunc(peerEntryOrder(bgp, peers), func(key string) bool { return key == name })
 	delete(peers, name)
 	writePeerList(bgp, peers, order)
-	a.r.configTree = root
-	a.r.configTreeSnap.Store(&root)
+	r.configTree = root
+	r.configTreeSnap.Store(&root)
 }
 
 // peerConfigName answers the name the running configuration declares a peer
@@ -1120,6 +1131,9 @@ func (a *reactorAPIAdapter) VerifyConfig(tree map[string]any) error {
 		return err
 	}
 	if err := validateConfigOpenSizes(loaded); err != nil {
+		return err
+	}
+	if err := a.r.verifyRangesOverCreatedPeers(loaded.groups); err != nil {
 		return err
 	}
 	// RFC 8212 Section 3
@@ -1731,6 +1745,12 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 	// once the set has stopped moving: a peer this apply removed takes its host
 	// route and its ICMP and listen-port filter terms with it (gtsm.go).
 	r.publishGTSMKernelState()
+
+	// A created peer the returning configuration removed can have owned the
+	// dissemination of a peer that stays, as `delete bgp peer` can.
+	if r.configReturns.Load() > 0 {
+		r.reconcileRunningDisseminationOwners(nil)
+	}
 
 	return nil
 }

@@ -29,7 +29,9 @@
 # their config states, and ze ACCEPTS the dynamic one, because that is the only
 # shape a dynamic group has. The test port override (ze.test.bgp.port) flattens
 # every BGP port to $PORT, so no endpoint may share an address with another:
-# each listening peer binds its own, and ze listens on 127.0.0.2 alone.
+# each listening peer binds its own, and ze listens on 127.0.0.2 alone. The
+# group's range is the two addresses a local dial of 127.0.0.2 can come from: an
+# address belongs to a peer or to a group, so it leaves the static members out.
 
 # The member that keeps its group's list. ze dials it at 127.0.0.3.
 stdin=inherits:terminator=EOF_INHERITS
@@ -99,7 +101,7 @@ bgp {
 			remote {
 				ip dynamic
 				connect false
-				range 127.0.0.0/8
+				range [ 127.0.0.1/32 127.0.0.2/32 ]
 			}
 			local {
 				ip 127.0.0.2

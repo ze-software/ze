@@ -1,0 +1,200 @@
+# Test: a single BGP peer inside a dynamic group's range is refused by `ze config
+#       validate`, by `ze start` and by a commit
+# QUESTION: do `ze config validate`, `ze start` and a commit over SSH each refuse
+#   a peer whose address is inside the range of a dynamic group, name the peer,
+#   its address, the range and the group, and give the command that ends it? A
+#   unit test cannot decide it: the answer is what the operator's command prints
+#   with its exit code, and what a live editing session shows when its commit is
+#   refused by the daemon that runs the group.
+# VALIDATES: the 2026-12-23 decision in docs/architecture/config/syntax.md: an
+#   address belongs to the peer or to the group, never to both.
+# PREVENTS: a peer the group admits, without the peer's own password and
+#   filters, whenever Ze does not run the peer.
+#
+# The control is the same configuration with the peer outside the range: a
+# validator that refused every peer beside a dynamic group fails there. The daemon
+# of the last step is the control of the start: the group alone starts.
+
+option=timeout:value=90s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+# "dynamic peer created" and "session established" are Info lines and the base
+# level is warn, so the rejects of the start step would hold against a daemon
+# that logged nothing.
+option=env:var=ze.log.bgp.reactor:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=inside:refused=config-bgp-peer:terminator=EOF_INSIDE
+bgp {
+	router-id 203.0.113.253;
+	session { asn { local 65000; } }
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer customer {
+		connection {
+			remote { ip 192.0.2.10; }
+			local { ip 127.0.0.1; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+		}
+	}
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 192.0.2.0/24; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session { family { ipv4/unicast { prefix { maximum 1000; } } } }
+	}
+}
+EOF_INSIDE
+
+stdin=outside:terminator=EOF_OUTSIDE
+bgp {
+	router-id 203.0.113.253;
+	session { asn { local 65000; } }
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer customer {
+		connection {
+			remote { ip 198.51.100.10; }
+			local { ip 127.0.0.1; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+		}
+	}
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 192.0.2.0/24; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session { family { ipv4/unicast { prefix { maximum 1000; } } } }
+	}
+}
+EOF_OUTSIDE
+
+# The overlap at an address a neighbor can dial from.
+tmpfs=overlap.conf:refused=config-bgp-peer:terminator=EOF_OVERLAP
+bgp {
+	router-id 203.0.113.253;
+	session { asn { local 65000; } }
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer customer {
+		connection {
+			remote { ip 127.0.0.1; connect false; }
+			local { ip 127.0.0.1; port $PORT; accept true; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+		}
+	}
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 127.0.0.0/8; }
+			local { ip 127.0.0.1; port $PORT; accept true; }
+		}
+		session { family { ipv4/unicast { prefix { maximum 1000; } } } }
+	}
+}
+EOF_OVERLAP
+
+# The neighbor. A sink owes no exchange: it retries its dial for up to 30 s.
+stdin=dialer:terminator=EOF_DIALER
+option=asn:value=65001
+EOF_DIALER
+
+# The daemon runs the group alone; the session adds the peer.
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bgp {
+	router-id 203.0.113.253;
+	session { asn { local 65000; } }
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 192.0.2.0/24; }
+			local { ip 127.0.0.1; port $PORT; accept true; }
+		}
+		session { family { ipv4/unicast { prefix { maximum 1000; } } } }
+	}
+}
+EOF_CONF
+
+tmpfs=overlap.script:terminator=EOF_SCRIPT
+send set bgp peer customer connection remote ip 192.0.2.10
+send set bgp peer customer connection local ip 127.0.0.1
+send set bgp peer customer session asn remote 65001
+send set bgp peer customer session family ipv4/unicast prefix maximum 1000
+send commit now
+wait commit blocked
+send show | errors
+wait bgp peer customer has the address 192.0.2.10
+wait delete bgp peer customer
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=inside:exit=1
+expect=stdout:contains=bgp peer customer has the address 192.0.2.10, which is inside the range 192.0.2.0/24 of bgp group ix
+expect=stdout:contains=An address belongs to the peer or to the group, never to both.
+expect=stdout:contains=fix: delete bgp peer customer
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=outside:exit=0
+
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+
+# This step proves the exit and the refusal, not that a dial met an open listener.
+# TestPeerInDynamicRangeStartAndDoctor (internal/component/bgp/config) proves that
+# the first build holds neither the peer nor the group. ze runs through env, so
+# the runner waits for its exit before the next step.
+cmd=background:seq=4:name=dialer:exec=le test peer --mode sink --dial 127.0.0.1:$PORT:stdin=dialer
+cmd=foreground:seq=5:exec=env ze start overlap.conf:timeout=30s:exit=1
+expect=stderr:contains=bgp peer customer has the address 127.0.0.1, which is inside the range 127.0.0.0/8 of bgp group ix
+expect=stderr:contains=delete bgp peer customer
+reject=stderr:pattern=dynamic peer created
+reject=stderr:pattern=session established
+reject=stderr:pattern=panic
+cmd=stop:seq=6:name=dialer:signal=term
+
+cmd=background:seq=7:name=daemon:exec=ze start running.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=8:exec=le test fixture plugin/session-editor $PORT2 running.conf overlap.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=stop:seq=9:name=daemon:signal=term

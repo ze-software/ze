@@ -35,7 +35,7 @@ bgp {
 
 	group ix {
 		connection {
-			remote { ip dynamic; connect false; range 10.0.0.0/8; }
+			remote { ip dynamic; connect false; range 10.1.0.0/16; }
 			local  { ip 10.0.0.1; accept true; }
 			md5 { password ixp-secret; }
 			ttl { max 2; }

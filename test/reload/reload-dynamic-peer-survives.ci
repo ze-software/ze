@@ -114,15 +114,16 @@ bgp {
 }
 EOF_CONF
 
-# Rewritten config: one static peer that never connects. The dynamic group is
-# byte-identical, so nothing about the running dynamic session changed. The added
+# Rewritten config: one static peer that never connects, at an address outside
+# the group's range. The dynamic group is byte-identical, so nothing about the
+# running dynamic session changed. The added
 # peer is what makes the reload a real reconcile rather than a no-op.
 tmpfs=config2.conf:terminator=EOF_CONF2
 bgp {
 	peer spare {
 		connection {
 			remote {
-				ip 127.0.0.3
+				ip 192.0.2.3
 				connect false
 			}
 			local {

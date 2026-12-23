@@ -215,9 +215,9 @@ func neighborSet(name string, setType firewall.SetType, prefixes []netip.Prefix)
 	}
 }
 
-// outermostPrefixes drops every prefix another prefix in the list contains: a
-// static peer inside a dynamic group's range is an ordinary configuration, and
-// the kernel refuses an interval set whose intervals overlap.
+// outermostPrefixes drops every prefix another prefix in the list contains: the
+// range of one dynamic group inside the range of another is an ordinary
+// configuration, and the kernel refuses an interval set whose intervals overlap.
 //
 // Two aligned prefixes are either disjoint or one holds the other, so after a
 // sort by first address, shorter prefix first, a contained prefix comes after

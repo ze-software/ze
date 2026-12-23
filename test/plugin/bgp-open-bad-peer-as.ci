@@ -13,7 +13,7 @@
 # KEEPALIVE, and the NOTIFICATION below never arrives.
 #
 # The dynamic-peer exemption (AC-3 of spec-bgp-as-migration) needs no file of its
-# own: every dynamic-group .ci (dynamic-group-static-peer-wins.ci among them)
+# own: every dynamic-group .ci (attach-process-dynamic-group.ci among them)
 # establishes a session whose remote AS is unknown until OPEN, which a check
 # without the exemption would refuse.
 

@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/syntax.md — BGP peer-group resolution and inheritance
 // Related: variables.go — config variable substitution for dynamic peers
+// Detail: resolve_left_out.go — the peers and groups a start leaves out and every other door refuses
 
 package bgpconfig
 
@@ -69,6 +70,16 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 	// Build result map with global bgp values.
 	result := bgp.ToMap()
 
+	// Both faults are found over the whole bgp block before any peer or group
+	// is resolved, so neither depends on the order they are written in. At
+	// `ze start` each peer and dynamic group a fault names stays out while the
+	// others run; commit, reload and `ze config validate` refuse
+	// (refuseIncompletePeers, refuseLeftOutPeersInTree).
+	groups := activePolicyLookup(tree)
+	collisions := peerGroupNameCollisions(tree)
+	inRanges := config.BGPPeersInRanges(result, groups)
+	left := leftOutOfStart(collisions, inRanges)
+
 	// Remove raw group and peer lists -- we'll rebuild as a flat peer map.
 	delete(result, "group")
 	delete(result, "peer")
@@ -87,21 +98,6 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 	peerMap := make(map[string]any)
 	peerNames := make(map[string]string) // name -> addr (for uniqueness check)
 
-	// Detect peer/group name collisions across the entire bgp block before
-	// resolving any peer or dynamic group (order-independent). At `ze start`,
-	// only the colliding peer and colliding dynamic group stay unstarted while
-	// healthy peers remain in service; commit, reload, and `ze config validate`
-	// refuse via refuseIncompletePeers / refusePeerGroupNameCollisionsInTree.
-	collisions := peerGroupNameCollisions(tree)
-	var collidingNames map[string]bool
-	if len(collisions) > 0 {
-		collidingNames = make(map[string]bool, len(collisions))
-		for _, c := range collisions {
-			collidingNames[c.name] = true
-		}
-	}
-
-	groups := activePolicyLookup(tree)
 	var dynamicGroups []DynamicGroupTemplate
 
 	// Resolve grouped peers: bgp { group <name> { peer <name> { } } }
@@ -119,7 +115,7 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 		delete(groupFields, "peer") // Peer list is not a group-level field.
 
 		// Detect dynamic group: connection > remote > ip == "dynamic".
-		if config.IsDynamicBGPGroup(groupFields) && !collidingNames[groupName] {
+		if config.IsDynamicBGPGroup(groupFields) && !left.groups[groupName] {
 			tmpl, err := resolveDynamicGroup(groupName, groupFields, bgpDefaults, peerSchema, groups)
 			if err != nil {
 				return nil, err
@@ -140,7 +136,7 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 				return nil, fmt.Errorf("bgp/group %s peer %s: duplicate peer name (already used by %s)", groupName, peerName, existingAddr)
 			}
 			peerNames[peerName] = peerName
-			if collidingNames[peerName] {
+			if left.peers[peerName] {
 				continue
 			}
 
@@ -178,7 +174,7 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 			return nil, fmt.Errorf("bgp/peer %s: duplicate peer name (already used by %s)", peerName, existingAddr)
 		}
 		peerNames[peerName] = peerName
-		if collidingNames[peerName] {
+		if left.peers[peerName] {
 			continue
 		}
 
@@ -211,6 +207,10 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 
 	if len(collisions) > 0 {
 		result[nameCollisionsKey] = collisions
+	}
+
+	if len(inRanges) > 0 {
+		result[peersInRangesKey] = inRanges
 	}
 
 	return result, nil
@@ -429,12 +429,12 @@ func (c peerGroupNameCollision) errorText() string {
 		Str(" so peer and group names are distinct").String()
 }
 
-// doctorMessage explains the startup isolation for `ze doctor` under
+// doctorMessage explains the refusal for `ze doctor` under
 // CodeDoctorBGPPeerGroupNameCollision.
 func (c peerGroupNameCollision) doctorMessage() string {
 	var tb textbuf.Buffer
 	return tb.Str(c.peerPath).Str(" and ").Str(c.groupPath).
-		Str(" are not started: peer and group share name ").Str(c.name).
+		Str(" stop `ze start`: peer and group share name ").Str(c.name).
 		Str(", which collides in BGP's shared peer/group lookup namespace; rename ").
 		Str(c.peerPath).Str(" or ").Str(c.groupPath).
 		Str(" so peer and group names are distinct").String()
@@ -517,7 +517,10 @@ func refusePeerGroupNameCollisions(bgpTree map[string]any) error {
 	return formatPeerGroupNameCollisions(resolvedNameCollisions(bgpTree))
 }
 
-func refusePeerGroupNameCollisionsInTree(tree *config.Tree) error {
+// refuseLeftOutPeersInTree refuses a tree that holds a peer or a dynamic group
+// a start would leave out. It reads a pruned clone, so an inactive entry does
+// not count and the caller's tree keeps it.
+func refuseLeftOutPeersInTree(tree *config.Tree) error {
 	if tree == nil {
 		return nil
 	}
@@ -528,23 +531,37 @@ func refusePeerGroupNameCollisionsInTree(tree *config.Tree) error {
 	if schema, err := config.YANGSchema(); err == nil {
 		config.PruneInactive(cloned, schema)
 	}
-	return formatPeerGroupNameCollisions(peerGroupNameCollisions(cloned))
+	if err := formatPeerGroupNameCollisions(peerGroupNameCollisions(cloned)); err != nil {
+		return err
+	}
+	return config.RefuseBGPPeersInRanges(peersInRangesOf(cloned))
 }
 
-// CheckRequiredFields logs each missing peer setting and each peer/group name
-// collision with the command that fixes it. Ze starts with the complete,
-// non-colliding peers, and the editor remains available to fix the gaps that
-// the bgp-peer-complete and bgp-peer-group-name-collision doctor checks report.
+// CheckRequiredFields logs each missing peer setting, each peer/group name
+// collision and each single peer inside a dynamic group's range, with the
+// command that fixes it, under the codes of the bgp-peer-complete,
+// bgp-peer-group-name-collision and bgp-peer-in-dynamic-range doctor checks. It
+// refuses nothing itself: a commit, a reload and the rebuild `ze start` runs
+// before it opens a session refuse what it logs (refuseIncompletePeers).
 func CheckRequiredFields(schema *config.Schema, bgpTree map[string]any) error {
 	for _, c := range resolvedNameCollisions(bgpTree) {
-		configLogger().Error("peer and group share the same name: the colliding peer/group is not started",
+		configLogger().Error("peer and group share the same name: Ze refuses the configuration",
 			"name", c.name,
 			"peer", c.peerPath,
 			"group", c.groupPath,
 			"code", CodeDoctorBGPPeerGroupNameCollision,
 			"fix", c.fix())
 	}
-	delete(bgpTree, nameCollisionsKey)
+	for _, p := range resolvedPeersInRanges(bgpTree) {
+		configLogger().Error("the address of a single peer is inside the range of a dynamic group: Ze refuses the configuration",
+			"peer", config.FormatEditPath(p.PeerPath()),
+			"address", p.Address.String(),
+			"group", p.GroupText(),
+			"range", p.Range.String(),
+			"code", CodeDoctorBGPPeerInDynamicRange,
+			"fix", p.Fix())
+	}
+	dropLeftOutKeys(bgpTree)
 	for _, gap := range requiredFieldGaps(schema, bgpTree) {
 		configLogger().Error("incomplete peer definition: the peer is not started",
 			"peer", gap.peer,
@@ -567,9 +584,13 @@ func (g requiredFieldGap) fix() string {
 
 // refuseIncompletePeers prevents a commit or reload from replacing working
 // peers with a candidate that the tolerant startup parser would skip (either
-// peer/group name collisions or incomplete peers).
+// peer/group name collisions, single peers inside a dynamic group's range, or
+// incomplete peers).
 func refuseIncompletePeers(schema *config.Schema, bgpTree map[string]any) error {
 	if err := refusePeerGroupNameCollisions(bgpTree); err != nil {
+		return err
+	}
+	if err := config.RefuseBGPPeersInRanges(resolvedPeersInRanges(bgpTree)); err != nil {
 		return err
 	}
 	gaps := requiredFieldGaps(schema, bgpTree)

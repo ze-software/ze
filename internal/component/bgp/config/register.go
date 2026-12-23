@@ -200,14 +200,14 @@ func doctorRegistrationFailed(check string, err error) {
 }
 
 // resolveBGPTreeForInfra wraps ResolveBGPTree for the always-on infra seam
-// (diff and dump), stripping the internal nameCollisionsKey so external map
+// (diff and dump), stripping the internal left-out keys so external map
 // walkers never observe a synthetic key.
 func resolveBGPTreeForInfra(tree *zeconfig.Tree) (map[string]any, error) {
 	resolved, err := ResolveBGPTree(tree)
 	if err != nil {
 		return nil, err
 	}
-	delete(resolved, nameCollisionsKey)
+	dropLeftOutKeys(resolved)
 	return resolved, nil
 }
 
@@ -215,7 +215,7 @@ func resolveBGPTreeForInfra(tree *zeconfig.Tree) (map[string]any, error) {
 // seam: callers use it purely as a gate, and the built []*reactor.PeerSettings
 // is a BGP type the always-on side must not name.
 func validatePeersFromTree(tree *zeconfig.Tree) error {
-	if err := refusePeerGroupNameCollisionsInTree(tree); err != nil {
+	if err := refuseLeftOutPeersInTree(tree); err != nil {
 		return err
 	}
 	_, _, err := peersAndDynamicGroupsCollected(tree, nil)
@@ -233,7 +233,7 @@ func validatePeersFromTree(tree *zeconfig.Tree) error {
 // reactor warns then. The zero PeerAS is that "decided by the OPEN" case, not
 // a missing answer.
 func policyAbsencesFromTree(tree *zeconfig.Tree) ([]infra.BGPPolicyAbsence, error) {
-	if err := refusePeerGroupNameCollisionsInTree(tree); err != nil {
+	if err := refuseLeftOutPeersInTree(tree); err != nil {
 		return nil, err
 	}
 	peers, groups, err := peersAndDynamicGroupsCollected(tree, nil)

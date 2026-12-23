@@ -5799,6 +5799,16 @@ are optional: `local-as`, `local-address`, `router-id`, `receive-hold-time`,
 take a comma-separated list. A keyword the command does not take is refused by
 name, and so is a value it cannot use.
 
+An address inside the range of a running dynamic group is refused: it belongs to
+the peer or to the group, never to both. For the same reason, a commit or a
+reload that brings a range over the address of a peer created here is refused,
+and the peer keeps its session. A revert of a confirmed commit is not refused:
+when the range it brings back contains the address, Ze removes the peer and logs
+`doctor-bgp-created-peer-removed` with the command that creates it again. The
+peer stays removed until you run that command, which Ze accepts once the range
+leaves the address out. Add the options the peer was created with.
+<!-- source: internal/component/bgp/reactor/created_peer_in_range.go -- createdPeerInRangeLocked, refuseRangesOverCreatedPeersLocked, yieldCreatedPeersLocked -->
+
 The peer lives in the running daemon. The running configuration carries it, and
 the configuration FILE does not, so `show config` does not carry it. A commit or
 a reload whose configuration does not declare the peer keeps it running, with its
