@@ -195,7 +195,7 @@ func (l linkEnd) syn(hopLimit uint8, sourcePort uint16) {
 	l.t.Helper()
 	segment := tcpSegment(sharedPeer, sharedZe, sourcePort, bgpPort, 1000, 0, tcpFlagSYN)
 	packet := ipv6Packet(sharedPeer, sharedZe, hopLimit, unix.IPPROTO_TCP, segment)
-	to := &unix.SockaddrLinklayer{Protocol: htons(unix.ETH_P_ALL), Ifindex: l.far, Halen: 6}
+	to := &unix.SockaddrLinklayer{Protocol: allEtherTypes, Ifindex: l.far, Halen: 6}
 	copy(to.Addr[:], l.zeMAC)
 	if err := unix.Sendto(l.injectFD, ethernetFrame(l.zeMAC, peerMAC, ethertypeIPv6, packet), 0, to); err != nil {
 		l.t.Fatalf("send a SYN on the interface %d: %v", l.far, err)

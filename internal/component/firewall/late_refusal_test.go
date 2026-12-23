@@ -26,13 +26,13 @@ func takesWithoutAnswer([]string) (bool, error) {
 	return true, fmt.Errorf("late: %w", ErrKernelTimeout)
 }
 
-// registryRecords reports whether the registry holds an accepted set for owner, and
+// registryRecords reports whether the registry holds an accepted set for lateOwner, and
 // whether its registered set still waits for a verdict.
-func registryRecords(owner string) (accepted, unanswered bool) {
+func registryRecords() (accepted, unanswered bool) {
 	tableRegistry.mu.Lock()
 	defer tableRegistry.mu.Unlock()
-	_, accepted = tableRegistry.accepted[owner]
-	_, unanswered = tableRegistry.unanswered[owner]
+	_, accepted = tableRegistry.accepted[lateOwner]
+	_, unanswered = tableRegistry.unanswered[lateOwner]
 	return accepted, unanswered
 }
 
@@ -51,18 +51,18 @@ func lateRefusals() []report.Issue {
 	return found
 }
 
-// applyUnanswered gives owner ze_kept, which the dataplane accepts when accepted is true,
+// applyUnanswered gives lateOwner ze_kept, which the dataplane accepts when accepted is true,
 // and then ze_late, which gets no answer.
-func applyUnanswered(t *testing.T, backend *scriptedBackend, owner string, accepted bool) {
+func applyUnanswered(t *testing.T, backend *scriptedBackend, accepted bool) {
 	t.Helper()
 	if accepted {
-		_, err := ApplyTables(owner, []Table{inetTable("ze_kept")})
+		_, err := ApplyTables(lateOwner, []Table{inetTable("ze_kept")})
 		require.NoError(t, err)
 	}
 	backend.script(takesWithoutAnswer)
-	_, err := ApplyTables(owner, []Table{inetTable("ze_late")})
+	_, err := ApplyTables(lateOwner, []Table{inetTable("ze_late")})
 	require.ErrorIs(t, err, ErrKernelTimeout)
-	require.Equal(t, []string{"ze_late"}, tableNames(registeredTables(owner)))
+	require.Equal(t, []string{"ze_late"}, tableNames(registeredTables(lateOwner)))
 }
 
 // VALIDATES: an owner whose set got no answer, and whose next set is refused, is back on
@@ -82,7 +82,7 @@ func TestApplyTablesRefusedAfterNoAnswer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			backend := &scriptedBackend{}
 			installBackend(t, "late-refusal-own", backend)
-			applyUnanswered(t, backend, lateOwner, tt.accepted)
+			applyUnanswered(t, backend, tt.accepted)
 
 			backend.script(func(names []string) (bool, error) {
 				if len(names) == len(tt.want) && (len(names) == 0 || names[0] == tt.want[0]) {
@@ -110,7 +110,7 @@ func TestApplyTablesRefusedAfterNoAnswer(t *testing.T) {
 func TestApplyTablesThatCannotGoBackSaysSo(t *testing.T) {
 	backend := &scriptedBackend{}
 	installBackend(t, "late-refusal-lost", backend)
-	applyUnanswered(t, backend, lateOwner, true)
+	applyUnanswered(t, backend, true)
 
 	backend.script(func([]string) (bool, error) { return false, errTestRefusal })
 	_, err := ApplyTables(lateOwner, []Table{inetTable("ze_refused")})
@@ -132,7 +132,7 @@ func TestUnansweredTablesDoNotBlockAnotherOwner(t *testing.T) {
 	t.Cleanup(report.ResetForTest)
 	backend := &scriptedBackend{}
 	installBackend(t, "late-refusal-other", backend)
-	applyUnanswered(t, backend, lateOwner, true)
+	applyUnanswered(t, backend, true)
 
 	backend.script(refuses("late"))
 	result, err := ApplyTables(laterOwner, []Table{inetTable("ze_other")})
@@ -163,7 +163,7 @@ func TestRefusedTablesLeaveTheUnansweredOnesOfAnotherOwner(t *testing.T) {
 	t.Cleanup(report.ResetForTest)
 	backend := &scriptedBackend{}
 	installBackend(t, "late-refusal-innocent", backend)
-	applyUnanswered(t, backend, lateOwner, true)
+	applyUnanswered(t, backend, true)
 
 	backend.script(refuses("bad"))
 	_, err := ApplyTables(laterOwner, []Table{inetTable("ze_bad")})
@@ -232,15 +232,15 @@ func TestWithdrawalForgetsTheRecords(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			backend := &scriptedBackend{}
 			installBackend(t, "late-refusal-withdrawn", backend)
-			applyUnanswered(t, backend, lateOwner, true)
-			accepted, unanswered := registryRecords(lateOwner)
+			applyUnanswered(t, backend, true)
+			accepted, unanswered := registryRecords()
 			require.True(t, accepted)
 			require.True(t, unanswered)
 
 			backend.script(nil)
 			require.NoError(t, withdraw())
 			require.Empty(t, registeredTables(lateOwner))
-			accepted, unanswered = registryRecords(lateOwner)
+			accepted, unanswered = registryRecords()
 			require.False(t, accepted)
 			require.False(t, unanswered)
 
@@ -260,12 +260,12 @@ func TestWithdrawalForgetsTheRecords(t *testing.T) {
 func TestAnotherOwnersPassConfirmsAnUnansweredSet(t *testing.T) {
 	backend := &scriptedBackend{}
 	installBackend(t, "late-refusal-confirmed", backend)
-	applyUnanswered(t, backend, lateOwner, true)
+	applyUnanswered(t, backend, true)
 
 	backend.script(refuses("bad"))
 	_, err := ApplyTables(laterOwner, []Table{inetTable("ze_other")})
 	require.NoError(t, err)
-	_, unanswered := registryRecords(lateOwner)
+	_, unanswered := registryRecords()
 	require.False(t, unanswered)
 
 	_, err = ApplyTables(lateOwner, []Table{inetTable("ze_bad")})
@@ -301,7 +301,7 @@ func TestReplaceTablesChangesNothingAfterAnError(t *testing.T) {
 			want := []string{"ze_kept"}
 			if tt.unanswered {
 				want = []string{"ze_late"}
-				applyUnanswered(t, backend, lateOwner, true)
+				applyUnanswered(t, backend, true)
 			} else {
 				_, err := ApplyTables(lateOwner, []Table{inetTable("ze_kept")})
 				require.NoError(t, err)
@@ -312,7 +312,7 @@ func TestReplaceTablesChangesNothingAfterAnError(t *testing.T) {
 			require.ErrorIs(t, err, tt.answer)
 			require.Equal(t, ReconcileUnspecified, result)
 			require.Equal(t, want, tableNames(registeredTables(lateOwner)))
-			accepted, unanswered := registryRecords(lateOwner)
+			accepted, unanswered := registryRecords()
 			require.True(t, accepted)
 			require.Equal(t, tt.unanswered, unanswered)
 		})
@@ -342,7 +342,7 @@ func TestReplaceTablesRegistersWhatIsAccepted(t *testing.T) {
 func TestPutBackAnswersTheRefusalOfItsTables(t *testing.T) {
 	backend := &scriptedBackend{}
 	installBackend(t, "late-refusal-put-back", backend)
-	applyUnanswered(t, backend, lateOwner, true)
+	applyUnanswered(t, backend, true)
 
 	backend.script(refuses("late"))
 	_, err := putBackTables(lateOwner)
@@ -372,7 +372,7 @@ func TestPutBackDuringARestoreOwesAReconcile(t *testing.T) {
 	result, err := putBackTables(lateOwner)
 	require.NoError(t, err)
 	require.Equal(t, ReconcileQueued, result)
-	_, unanswered := registryRecords(lateOwner)
+	_, unanswered := registryRecords()
 	require.True(t, unanswered)
 	require.NoError(t, restore.Settle())
 	require.True(t, restore.NeedsReconcile())

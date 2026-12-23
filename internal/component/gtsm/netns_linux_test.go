@@ -243,14 +243,14 @@ func (b *testbed) peerLinkIndex() int {
 func (b *testbed) openPacketSocket(ifIndex int) int {
 	b.t.Helper()
 
-	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, int(htons(unix.ETH_P_ALL)))
+	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, int(allEtherTypes))
 	if err != nil {
 		b.t.Fatalf("open a packet socket: %v", err)
 	}
 	b.t.Cleanup(func() { unix.Close(fd) }) //nolint:errcheck // best-effort cleanup
 
 	addr := &unix.SockaddrLinklayer{
-		Protocol: htons(unix.ETH_P_ALL),
+		Protocol: allEtherTypes,
 		Ifindex:  ifIndex,
 	}
 	if err := unix.Bind(fd, addr); err != nil {
@@ -263,8 +263,8 @@ func (b *testbed) openPacketSocket(ifIndex int) int {
 	return fd
 }
 
-// htons is the byte order a packet socket's protocol field is given in.
-func htons(v uint16) uint16 { return v<<8 | v>>8 }
+// allEtherTypes is ETH_P_ALL in the byte order a packet socket's protocol field is given in.
+const allEtherTypes = uint16(unix.ETH_P_ALL&0xff<<8 | unix.ETH_P_ALL>>8)
 
 // inject writes one ethernet frame out of the peer's end of the veth pair, so
 // the kernel sees it arrive on ze's end.
@@ -272,7 +272,7 @@ func (b *testbed) inject(frame []byte) {
 	b.t.Helper()
 
 	addr := &unix.SockaddrLinklayer{
-		Protocol: htons(unix.ETH_P_ALL),
+		Protocol: allEtherTypes,
 		Ifindex:  b.peerLinkIndex(),
 		Halen:    6,
 	}

@@ -38,18 +38,18 @@ func TestNftApplyReportsAnUnconfirmedBatch(t *testing.T) {
 		spec  batchBufferSpec
 		want  bool
 	}{
-		"answer late":                  {received(os.ErrDeadlineExceeded), os.ErrDeadlineExceeded, dialed, true},
-		"answer overflowed":            {received(os.NewSyscallError("recvmsg", unix.ENOBUFS)), unix.ENOBUFS, dialed, true},
-		"answer with no memory":        {received(os.NewSyscallError("recvmsg", unix.ENOMEM)), unix.ENOMEM, dialed, true},
-		"answer truncated":             {fmt.Errorf("conn.Receive: %w", received(truncated)), truncated, dialed, true},
-		"answer not parsed":            {received(unparsed), unparsed, dialed, true},
-		"answer of another kind":       {fmt.Errorf("conn.Receive: %w", unread), unread, dialed, true},
-		"answer late, no netlink type": {fmt.Errorf("conn.Receive: %w", os.ErrDeadlineExceeded), os.ErrDeadlineExceeded, dialed, true},
-		"refused":                      {&netlink.OpError{Op: "receive", Sequence: 7, Err: unix.EINVAL}, unix.EINVAL, dialed, false},
-		"kernel ENOBUFS":               {&netlink.OpError{Op: "receive", Sequence: 7, Err: unix.ENOBUFS}, unix.ENOBUFS, dialed, false},
-		"not sent in time":             {&netlink.OpError{Op: "send-messages", Err: os.ErrDeadlineExceeded}, os.ErrDeadlineExceeded, dialed, false},
-		"too large to send":            {&netlink.OpError{Op: "send-messages", Err: os.NewSyscallError("sendmsg", unix.EMSGSIZE)}, unix.EMSGSIZE, dialed, false},
-		"never dialed":                 {unparsed, unparsed, batchBufferSpec{}, false},
+		"answer late":                   {received(os.ErrDeadlineExceeded), os.ErrDeadlineExceeded, dialed, true},
+		"answer overflowed":             {received(os.NewSyscallError("recvmsg", unix.ENOBUFS)), unix.ENOBUFS, dialed, true},
+		"answer with no memory":         {received(os.NewSyscallError("recvmsg", unix.ENOMEM)), unix.ENOMEM, dialed, true},
+		"answer truncated":              {fmt.Errorf("conn.Receive: %w", received(truncated)), truncated, dialed, true},
+		"answer not parsed":             {received(unparsed), unparsed, dialed, true},
+		"answer of another kind":        {fmt.Errorf("conn.Receive: %w", unread), unread, dialed, true},
+		"answer late, no netlink error": {fmt.Errorf("conn.Receive: %w", os.ErrDeadlineExceeded), os.ErrDeadlineExceeded, dialed, true},
+		"refused":                       {&netlink.OpError{Op: "receive", Sequence: 7, Err: unix.EINVAL}, unix.EINVAL, dialed, false},
+		"kernel ENOBUFS":                {&netlink.OpError{Op: "receive", Sequence: 7, Err: unix.ENOBUFS}, unix.ENOBUFS, dialed, false},
+		"not sent in time":              {&netlink.OpError{Op: "send-messages", Err: os.ErrDeadlineExceeded}, os.ErrDeadlineExceeded, dialed, false},
+		"too large to send":             {&netlink.OpError{Op: "send-messages", Err: os.NewSyscallError("sendmsg", unix.EMSGSIZE)}, unix.EMSGSIZE, dialed, false},
+		"never dialed":                  {unparsed, unparsed, batchBufferSpec{}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, test.want, batchUnconfirmed(test.err, &test.spec))

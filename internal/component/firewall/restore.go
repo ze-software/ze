@@ -261,7 +261,7 @@ func (r *TableRestore) merge() []Table {
 		}
 	}
 	maps.Copy(r.desired, r.replacements)
-	var all []Table
+	all := make([]Table, 0, len(r.desired))
 	for _, owner := range slices.Sorted(maps.Keys(r.desired)) {
 		all = append(all, deepCopyTables(r.desired[owner])...)
 	}

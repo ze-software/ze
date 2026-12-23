@@ -204,7 +204,8 @@ func TestFailedReadOfEarlierRoutesIsKept(t *testing.T) {
 	if err := SetPeers(nil, nil); err != nil {
 		t.Fatalf("the second SetPeers: %v", err)
 	}
-	if routesErr, _ := earlierRunFailures(); routesErr != nil {
+	routesErr, _ := earlierRunFailures()
+	if routesErr != nil {
 		t.Errorf("the doctor still gets %v after a good read", routesErr)
 	}
 }
@@ -344,7 +345,9 @@ func TestFilterQueuedByARestoreIsNotInForce(t *testing.T) {
 		if err := firewall.CloseBackend(); err != nil {
 			t.Error(err)
 		}
-		firewall.UnregisterBackendForTest(backend)
+		if err := firewall.UnregisterBackendForTest(backend); err != nil {
+			t.Error(err)
+		}
 		firewall.StoreLastApplied(nil)
 	})
 	restore, err := firewall.StageTableRestoreForBackend(t.Context(), []string{"gtsm-test-restore"}, backend)

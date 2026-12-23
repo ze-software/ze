@@ -38,8 +38,8 @@ func kernelFilterHeld() (bool, error) {
 		if errors.Is(err, os.ErrPermission) {
 			return false, errFilterUnseen
 		}
-		// The first is a kernel with no netfilter netlink. The other two are one
-		// whose netfilter netlink has no nftables behind it.
+		// The first is a kernel with no netfilter sockets. The other two are one
+		// whose netfilter sockets have no nftables behind it.
 		for _, absent := range []error{unix.EPROTONOSUPPORT, unix.EINVAL, unix.EOPNOTSUPP} {
 			if errors.Is(err, absent) {
 				return false, nil

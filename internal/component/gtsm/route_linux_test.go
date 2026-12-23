@@ -3,7 +3,7 @@
 // Design: docs/architecture/gtsm.md -- per-peer RTAX_HOPLIMIT host routes
 // Overview: route_linux.go -- applyHopLimitRoutes and listHopLimitRoutes, the code under test
 //
-// These tests stand in for the kernel through the netlink vars of route_linux.go,
+// These tests stand in for the kernel through the kernel-call vars of route_linux.go,
 // so they need no privilege.
 
 package gtsm

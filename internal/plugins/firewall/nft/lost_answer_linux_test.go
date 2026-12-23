@@ -241,7 +241,7 @@ func TestNftLateAnswerSaysTheRulesMayBeActive(t *testing.T) {
 }
 
 // VALIDATES: a receive that failed, with no refusal before it, counts as a batch with no
-// answer. An error that is not of netlink counts only when the socket was opened.
+// answer. An error that is no netlink error counts only when the socket was opened.
 // PREVENTS: a batch that was refused, or never sent, taken for one the kernel can hold.
 func TestBatchUnconfirmed(t *testing.T) {
 	dialed := &batchBufferSpec{actualRecv: 1}
@@ -256,7 +256,7 @@ func TestBatchUnconfirmed(t *testing.T) {
 		"refused":               {refused, false},
 		"refused and then late": {errors.Join(refused, late), false},
 		"not sent in time":      {&netlink.OpError{Op: "send-messages", Err: os.ErrDeadlineExceeded}, false},
-		"no error of netlink":   {errors.New("expected header error, but got done"), true},
+		"no netlink error":      {errors.New("expected header error, but got done"), true},
 	} {
 		require.Equal(t, test.want, batchUnconfirmed(test.err, dialed), name)
 	}

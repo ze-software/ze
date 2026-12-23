@@ -8,6 +8,7 @@ package gtsm
 
 import (
 	"errors"
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -97,7 +98,11 @@ func TestGTSMDoctorCommandsForALinkLocalPeer(t *testing.T) {
 
 	t.Run("before a start", func(t *testing.T) {
 		offlineWithConfiguredPeers(t, peer)
-		standInKernel(t, &kernelStandIn{resolveErr: unix.ENETUNREACH})
+		standInKernel(t, &kernelStandIn{})
+		// A link-local peer is looked up on its own interface. This call puts the lookup
+		// back when the case ends, so the next cases find a route.
+		standInLinks(t, "eth1")
+		routeResolveOn = func(net.IP, int) ([]netlink.Route, error) { return nil, unix.ENETUNREACH }
 		checkRoutes(t, peer.Addr.String(), get)
 	})
 	for name, test := range map[string]struct {

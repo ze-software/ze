@@ -9,6 +9,7 @@ package vrrp
 import (
 	"bufio"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/netip"
 	"os"
@@ -206,7 +207,9 @@ func waitAddressUsable(t *testing.T, dev string, addr netip.Addr) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		addrs, err := netlink.AddrList(link, netlink.FAMILY_V6)
-		if err != nil {
+		// An address can change state while the kernel lists it. The list can then lack
+		// an entry, but each entry it has is true, and the loop asks again.
+		if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
 			t.Fatalf("list the addresses of %s: %v", dev, err)
 		}
 		for _, a := range addrs {

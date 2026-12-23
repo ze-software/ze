@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -140,10 +141,8 @@ func TestRefusedEntryDoesNotTouchTheOtherRouters(t *testing.T) {
 	inForce := []string{}
 	withFilterPublish(t, func(_ string, tables []firewall.Table) error {
 		devices := discardedDevices(tables)
-		for _, device := range devices {
-			if device == "zv4-bad" {
-				return errTestFirewallRefusal
-			}
+		if slices.Contains(devices, "zv4-bad") {
+			return errTestFirewallRefusal
 		}
 		inForce = devices
 		return nil
