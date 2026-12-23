@@ -85,7 +85,8 @@ environment {
 	}
 	mcp {
 		enabled true;
-		auth-mode none;
+		auth-mode secret;
+		secret mcp-secret-token;
 		server main {
 			ip 127.0.0.1;
 			port $PORT2;
@@ -123,7 +124,7 @@ expect=stderr:pattern=FIXTURE: external-yang command show acme-monitor target ar
 reject=stderr:pattern=args=\[[^\]]*this-name-is-far-too-long
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 
-cmd=foreground:seq=3:exec=le test mcp --port $PORT2:stdin=mcp:timeout=30s
+cmd=foreground:seq=3:exec=le test mcp --port $PORT2 --token mcp-secret-token:stdin=mcp:timeout=30s
 expect=exit:code=0
 expect=stdout:contains=probe status=200 code=ok
 # The plugin's tool: action, the typed leaf name (required), and the shared

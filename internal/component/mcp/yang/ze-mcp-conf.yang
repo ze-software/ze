@@ -69,7 +69,8 @@ step rejects a config that does not meet that condition.";
                 description "In oauth mode, Ze validates a token locally against the JWKS of
 the configured authorization server. If the secret leaf is set and the auth-mode leaf is
 absent, Ze infers 'secret'. There is no default: with neither leaf set, and no secret from
---mcp-token or ze.mcp.secret, Ze opens no MCP listener, on 127.0.0.1 either.
+the mcp-token flag of ze start or ze.mcp.secret, Ze opens no MCP listener, on 127.0.0.1
+either.
 
 secret reads one shared secret from the secret leaf. secret-list names one principal per
 entry of the identity list, each carrying its own secret.";
