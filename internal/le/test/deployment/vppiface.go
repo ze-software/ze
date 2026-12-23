@@ -260,7 +260,7 @@ func (v *vppIface) writeScratch(work string) error {
 	if err := os.MkdirAll(filepath.Join(work, "ze"), 0o750); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(work, "startup.conf"), []byte(VPPStartupConfig), 0o644); err != nil { //nolint:gosec // a scratch file VPP reads inside a container
+	if err := os.WriteFile(filepath.Join(work, "startup.conf"), []byte(vppIfaceStartupConfig), 0o644); err != nil { //nolint:gosec // a scratch file VPP reads inside a container
 		return err
 	}
 	for i := range vppScenarios {
@@ -412,9 +412,6 @@ func (v *vppIface) proveScenarios(report VPPIfaceReport) (VPPIfaceReport, error)
 // proveOne runs one scenario: start ze on its configuration, ask VPP whether
 // the object exists, and answer what happened.
 func (v *vppIface) proveOne(container string, one *vppScenario, loaded map[string]bool) (ScenarioResult, error) {
-	if one.qosReload {
-		return v.proveVLANQoSReload(container, one)
-	}
 	result := ScenarioResult{Feature: one.feature}
 
 	for _, plugin := range one.needsPlugins {
@@ -424,6 +421,9 @@ func (v *vppIface) proveOne(container string, one *vppScenario, loaded map[strin
 		result.Outcome = OutcomeSkip
 		result.Detail = one.skipDetail
 		return result, nil
+	}
+	if one.prove != nil {
+		return one.prove(v, container, one)
 	}
 
 	if err := v.stageConfig(container, one.file); err != nil {

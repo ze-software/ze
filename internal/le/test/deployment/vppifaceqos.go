@@ -4,19 +4,13 @@
 package testdeployment
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
 // This VLAN ID belongs only to the QoS scenario inside its private container.
@@ -56,22 +50,9 @@ func (v *vppIface) proveVLANQoSReload(container string, one *vppScenario) (Scena
 	if err := v.stageConfig(container, one.file); err != nil {
 		return result, err
 	}
-	seen := newCollector()
-	spec := v.daemonExec(container, daemonRel(v.Goarch), one.file)
-	daemon, err := startWatchedExec(v.ctx, v.Docker, spec, "ze> ", seen, v.Progress)
+	daemon, seen, err := v.startReloadable(container, one.file)
 	if err != nil {
 		return result, err
-	}
-	// The private container and exact argv identify the command this proof
-	// started, as in startEvidenceDaemon. Never signal the local docker client.
-	pattern := "^" + regexp.QuoteMeta(strings.Join(spec.Command, " ")) + "$"
-	daemon.signal = func(signal syscall.Signal) error {
-		_, signalErr := v.Docker.ExecAttached(context.WithoutCancel(v.ctx), interoplab.ContainerExec{
-			Container: container,
-			Command:   []string{"pkill", "-" + strconv.Itoa(int(signal)), "-f", pattern},
-			Timeout:   stopGrace,
-		})
-		return signalErr
 	}
 	defer v.stopVPPProcess(daemon, seen)
 
@@ -94,7 +75,7 @@ func (v *vppIface) proveVLANQoSReload(container string, one *vppScenario) (Scena
 	}
 	for _, stage := range stages {
 		expected[3], expected[5] = stage.pcp3, stage.pcp5
-		if err := v.reloadVLANQoS(container, one.file, stage.mappings, daemon); err != nil {
+		if err := v.reloadConfig(container, one.file, vlanQoSConfig(stage.mappings), daemon); err != nil {
 			return result, err
 		}
 		_, _, evidence, err = v.awaitVLANQoS(container, daemon, name, index, &expected, stage.marked)
@@ -107,22 +88,6 @@ func (v *vppIface) proveVLANQoSReload(container string, one *vppScenario) (Scena
 	result.Outcome = OutcomePass
 	result.Detail = one.provenDetail
 	return result, nil
-}
-
-func (v *vppIface) reloadVLANQoS(container, configFile, mappings string, daemon *running) error {
-	if daemon.exited() {
-		return errors.New("QoS daemon exited before reload")
-	}
-	_, err := v.Docker.ExecAttached(v.ctx, interoplab.ContainerExec{
-		Container:   container,
-		Command:     []string{"tee", filepath.Join(zeRunDir, configFile, "ze.conf")},
-		Interactive: true, Stdin: strings.NewReader(vlanQoSConfig(mappings)),
-		Stdout: io.Discard, Timeout: vppctlTimeout,
-	})
-	if err != nil {
-		return fmt.Errorf("replace QoS candidate: %w", err)
-	}
-	return daemon.signal(syscall.SIGHUP)
 }
 
 // awaitVLANQoS requires the same existing VLAN at every stage, so deleting the

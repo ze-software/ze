@@ -665,6 +665,33 @@ func configHas(name, text string) bool {
     return strings.Contains(string(data), text)
 }
 
+// deleteBody is the configuration the deletion scenario's daemon runs on: the
+// last one it was reloaded with, else the one it started with, else none.
+func deleteBody() string {
+    if !hasState("delete-live") { return "" }
+    path := filepath.Join(readWork(), "ze", "delete.conf", "ze.conf")
+    if hasState("delete-reloaded") { path = statePath("reloaded.delete.conf") }
+    data, _ := os.ReadFile(path)
+    return string(data)
+}
+
+// Index 20 is gone0's, and added0 takes it once gone0 has released it.
+func deleteInterfaces() string {
+    body, out := deleteBody(), ""
+    if strings.Contains(body, "dummy gone0") || strings.Contains(body, "dummy added0") { out += "loop5 20 up\ntap5 21 up\n" }
+    if strings.Contains(body, "vlan-id 200") { out += "loop5.200 26 up\n" }
+    if strings.Contains(body, "dummy kept0") { out += "loop6 22 up\ntap6 23 up\nloop7 24 up\ntap7 25 up\n" }
+    return out
+}
+
+func deletePairs() string {
+    body, out := deleteBody(), ""
+    if strings.Contains(body, "dummy gone0") { out += "itf-pair: [1] loop5 tap5 gone0 5 type tap netns host\n" }
+    if strings.Contains(body, "dummy added0") { out += "itf-pair: [1] loop5 tap5 added0 8 type tap netns host\n" }
+    if strings.Contains(body, "dummy kept0") { out += "itf-pair: [2] loop6 tap6 kept0 6 type tap netns host\nitf-pair: [3] loop7 tap7 plain0 7 type tap netns host\n" }
+    return out
+}
+
 func dockerMain() {
     args := os.Args[1:]
     _ = os.MkdirAll(stateDir(), 0755)
@@ -822,9 +849,18 @@ func dockerExec(args []string, joined string) {
         if hasState("urpf") { fmt.Println("ip4-rx-urpf-strict") }
         if hasState("pol-default") { fmt.Println("policer-output") }
         if hasState("pol-tcp") || hasState("pol-cs6") || hasState("pol-web") || hasState("pol-dns") { fmt.Println("policer-classify") }
+    case strings.Contains(joined, "show interface features "):
+        // The deletion scenario's interfaces. loop7 is plain0, the one that
+        // does not accept labeled frames.
+        record(args)
+        fmt.Print("Feature paths configured...\n\nmpls-input:\n")
+        if strings.HasSuffix(joined, " loop7") { fmt.Println("  mpls-not-enabled") }
+        fmt.Print("\nip4-unicast:\n")
+        if strings.HasSuffix(joined, " loop5") { fmt.Println("  ip4-rx-urpf-strict") }
     case strings.Contains(joined, "show interface"):
         record(args)
         fmt.Print("loop0 7 up\npg1 8 up\nlocal0 0 down\n")
+        fmt.Print(deleteInterfaces())
         if hasState("qos-vlan") {
             fmt.Print("loop2.100 9 up\n")
         }
@@ -892,7 +928,8 @@ func dockerExec(args []string, joined string) {
     case strings.Contains(joined, "show lcp"):
         awaitDaemon("lcp.conf")
         record(args)
-        fmt.Println("itf-pair: [0] loop0 tap0 host")
+        fmt.Println("itf-pair: [0] loop0 tap0 loop0 4 type tap netns host")
+        fmt.Print(deletePairs())
     case strings.Contains(joined, "show ip fib 10.20.0.0/24"):
         record(args)
         if hasState("fib") { fmt.Println("10.20.0.0/24 via 10.0.0.1") }
@@ -987,6 +1024,8 @@ func dockerExec(args []string, joined string) {
             }
         case "fib-stale-after.conf":
             if !strings.Contains(body, "10.29.1.0/24") { clearState("fib-stale-ctrl") }
+        case "delete.conf":
+            setState("delete-reloaded")
         case "qos.conf":
             clearState("qos-pcp3")
             clearState("qos-pcp5")
@@ -1039,6 +1078,9 @@ func dockerExec(args []string, joined string) {
             setState("clear-fib-stale-1029")
         case "urpf.conf":
             if configHas(conf, "rpf-check strict") { setState("urpf") }
+            fmt.Fprintln(os.Stderr, "ze: interface backend vpp ready")
+        case "delete.conf":
+            setState("delete-live")
             fmt.Fprintln(os.Stderr, "ze: interface backend vpp ready")
         case "qos.conf":
             setState("qos-vlan")

@@ -1711,6 +1711,20 @@ daemon cannot satisfy the proof. The signal targets the exact daemon command in
 the proof's private container, as the other VPP deployment scenarios do.
 <!-- source: internal/le/test/deployment/vppifaceqos.go -- proveVLANQoSReload, awaitVLANQoS, qosVLANRow -->
 
+The `vpp-iface` deletion scenario (`interface-delete`) also keeps one Ze daemon
+running through three reloads. It starts with a dummy that accepts labeled
+frames, checks source addresses and carries a VLAN. The first reload removes the
+VLAN, and the dummy must keep its interface index. The second removes the dummy,
+and its TAP and LCP pair must go with it. The third adds a new dummy, which must
+take the index the deleted one released, accept labeled frames and check source
+addresses. After every step, a dummy the reloads do not name must still accept
+labeled frames on its interface and on its TAP. The scenario reads the features
+VPP runs on each interface (`show interface features`), because the enable count
+`show mpls interface` prints is the value that outlives a deleted interface. If
+VPP hands the new dummy another index, the run fails and says that it proved
+nothing.
+<!-- source: internal/le/test/deployment/vppifacedelete.go -- proveInterfaceDelete, keptUnchanged, indexReused -->
+
 The `l2tp`, `vpp` and `vpp-iface` deployment proofs run no suite,
 and neither does `TestVPPSRv6ServiceRoute` (build tag `integration`), which
 prepares its daemon through the step `vpp-iface` uses. Each cross-compiles its own daemon to `tmp/evidence/bin/ze-linux-<arch>`, and

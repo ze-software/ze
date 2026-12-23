@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,13 +69,13 @@ func fixtureVPPIface(t *testing.T) *vppIface {
 	}
 }
 
-// VALIDATES: the table declares six features, each with its own configuration
+// VALIDATES: the table declares seven features, each with its own configuration
 // file, its own probe and something for that probe to look for.
 // PREVENTS: a new scenario added with a field left empty, which would probe
 // nothing and pass on the first poll.
 func TestEveryScenarioNamesAFileAProbeAndANeedle(t *testing.T) {
-	if len(vppScenarios) != 6 {
-		t.Fatalf("the table holds %d scenarios, want 6", len(vppScenarios))
+	if len(vppScenarios) != 7 {
+		t.Fatalf("the table holds %d scenarios, want 7", len(vppScenarios))
 	}
 
 	files := map[string]bool{}
@@ -108,7 +109,8 @@ func TestEveryScenarioNamesAFileAProbeAndANeedle(t *testing.T) {
 	}
 }
 
-// VALIDATES: LCP is enabled in exactly one scenario's configuration.
+// VALIDATES: LCP is enabled in the two scenarios that prove something about its
+// pairs and in no other, and each of them is gated on the plugin.
 // PREVENTS: the failure the comment in vppifacescenarios.go names. When LCP is
 // enabled, ze creates an lcp_itf_pair for every loopback. This fails the whole
 // apply on a VPP build without linux_cp_plugin.so. Thus, a scenario that enables
@@ -117,12 +119,12 @@ func TestOnlyTheGatedScenarioEnablesLCP(t *testing.T) {
 	for i := range vppScenarios {
 		one := &vppScenarios[i]
 		enabled := strings.Contains(one.config, "lcp { enabled true;")
-		gated := len(one.needsPlugins) > 0
-		if enabled && !gated {
+		if enabled && !slices.Contains(one.needsPlugins, LinuxCPPlugin) {
 			t.Errorf("scenario %q enables LCP without gating on the plugin", one.feature)
 		}
-		if enabled && one.feature != "lcp-pair" {
-			t.Errorf("scenario %q enables LCP and is not the LCP proof", one.feature)
+		wanted := one.feature == "lcp-pair" || one.feature == "interface-delete"
+		if enabled != wanted {
+			t.Errorf("scenario %q enables LCP: %v, want %v", one.feature, enabled, wanted)
 		}
 	}
 }

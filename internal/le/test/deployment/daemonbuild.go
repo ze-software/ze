@@ -18,6 +18,7 @@ package testdeployment
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -27,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 // buildTimeout bounds the cross-compile. It allows a cold-cache build on a slow
@@ -118,6 +120,15 @@ func runDaemonBuild(ctx context.Context, tree, outRel string, extra []string, pr
 
 	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
+
+	// The compiled YANG files are generated and git ignores them, so a fresh
+	// checkout does not compile without this step.
+	// A test's stand-in tree carries no generator and has nothing to generate.
+	if _, statErr := os.Stat(filepath.Join(tree, yangglue.CompilerCacheMarker)); statErr == nil {
+		if _, err := yangglue.EnsureBuildCache(ctx, tree); err != nil {
+			return fmt.Errorf("generate the built-in YANG files for the daemon build: %w", err)
+		}
+	}
 
 	build := exec.CommandContext(ctx, "go", argv...) //nolint:gosec // the argv is derived from the manifest, never from an operator
 	build.Dir = tree

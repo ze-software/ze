@@ -1,19 +1,20 @@
 // Design: docs/architecture/testing/interop.md -- what one VPP feature proof is
 // Overview: vppiface.go -- the run that drives this table
 //
-// vppifacescenarios.go contains the DATA for the six interface features. Each
+// vppifacescenarios.go contains the DATA for the seven interface features. Each
 // row defines the ze configuration, the vppctl query that checks whether VPP
 // created the object and the words that a reader gets back.
 //
 // This is a table because only the data differs between the initial-state features. Each
 // scenario writes a configuration, starts ze on it, polls one VPP query and
-// matches a needle. The QoS row additionally checks three reloads against the same running daemon.
+// matches a needle. A row that sets prove runs that function instead, which
+// reloads one running daemon several times.
 //
-// LCP must stay off in the other five configurations. When it is enabled, ze
+// LCP must stay off in the first five configurations. When it is enabled, ze
 // creates an lcp_itf_pair for every loopback. This fails the whole apply on a
 // VPP build without linux_cp_plugin.so. This is an honest exact-or-reject at the
-// binapi layer. Only the LCP scenario turns it on, and only after its plugin
-// probe has passed.
+// binapi layer. Only the LCP and deletion scenarios turn it on, and only after
+// their plugin probe has passed.
 
 package testdeployment
 
@@ -21,11 +22,31 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// VPPStartupConfig is what VPP itself is started with. Every plugin except dpdk
-// loads. Thus, wireguard and linux-cp are present whenever the image ships them.
-// dpdk is disabled because it claims physical devices, and the container has
-// none.
-const VPPStartupConfig = `unix {
+// VPPStartupConfig is what VPP itself is started with. Every plugin VPP loads
+// by default is present, wireguard and urpf among them. dpdk is disabled because
+// it claims physical devices, and the container has none. The two Linux control
+// plane plugins declare themselves off by default, so they are absent here.
+const VPPStartupConfig = vppStartupBase + `plugins {
+  plugin dpdk_plugin.so { disable }
+}
+`
+
+// vppIfaceStartupConfig adds the Linux control plane, with the two settings Ze
+// writes for the VPP it starts (internal/component/vpp/startupconf.go). It names
+// no default netns, so the TAPs land in VPP's own namespace.
+const vppIfaceStartupConfig = vppStartupBase + `plugins {
+  plugin dpdk_plugin.so { disable }
+  plugin linux_cp_plugin.so { enable }
+  plugin linux_nl_plugin.so { enable }
+}
+
+linux-cp {
+  lcp-sync
+  lcp-auto-subint
+}
+`
+
+const vppStartupBase = `unix {
   nodaemon
   cli-listen /run/vpp/cli.sock
   log /run/vpp/vpp.log
@@ -39,13 +60,10 @@ socksvr {
   socket-name /run/vpp/api.sock
 }
 
-plugins {
-  plugin dpdk_plugin.so { disable }
-}
-
 statseg {
   socket-name /run/vpp/stats.sock
 }
+
 `
 
 // The two ends of the GRE tunnel the first scenario asks for. They are stated
@@ -158,6 +176,8 @@ func joined(parts ...string) string {
 // as evidence. The LCP pair's whole point is that a TAP appears in a Linux
 // netns. The listing is the second half of that proof. The Python wrote it to
 // standard error, where no operator was able to pipe it.
+//
+// prove, when set, replaces the single query with a proof of several stages.
 type vppScenario struct {
 	feature         string
 	file            string
@@ -171,7 +191,7 @@ type vppScenario struct {
 	provenDetail    string
 	missingDetail   string
 	hostLinks       bool
-	qosReload       bool
+	prove           func(v *vppIface, container string, one *vppScenario) (ScenarioResult, error)
 }
 
 // vppScenarios is the table in the order that the run performs it. After the
@@ -202,7 +222,7 @@ var vppScenarios = []vppScenario{
 		needles:       []string{"vlan"},
 		provenDetail:  "real VPP recorded and marked a VLAN given its maps by a reload, replaced its row, and held none of them after the maps were removed",
 		missingDetail: "VLAN QoS maps added, replaced or removed by a reload were not observed in real VPP",
-		qosReload:     true,
+		prove:         (*vppIface).proveVLANQoSReload,
 	},
 	{
 		feature: "gre-tunnel",
@@ -254,6 +274,19 @@ var vppScenarios = []vppScenario{
 		provenDetail:  "real VPP created an LCP pair shadowing loop0",
 		missingDetail: "LCP pair not observed on real VPP",
 		hostLinks:     true,
+	},
+	{
+		feature:      "interface-delete",
+		file:         "delete.conf",
+		config:       deleteConfig(deleteGoneHead, deleteGoneVLAN, deleteBlockEnd, deleteKept),
+		needsPlugins: []string{LinuxCPPlugin, LinuxNLPlugin, URPFPlugin},
+		skipDetail: joined(LinuxCPPlugin, " / ", LinuxNLPlugin, " / ", URPFPlugin,
+			" not loaded in this image; the deletion order is unit-tested. Image limit recorded."),
+		probe:         "show lcp",
+		needles:       []string{"gone0"},
+		provenDetail:  "real VPP deleted a VLAN without its parent, then the parent, and the next interface on the released index checks sources and accepts labeled frames",
+		missingDetail: "real VPP did not reach the state a deleted interface owes",
+		prove:         (*vppIface).proveInterfaceDelete,
 	},
 }
 
