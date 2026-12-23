@@ -39,7 +39,7 @@ func (r L3mdev) request(command, flags int) (*nl.NetlinkRequest, error) {
 		return nil, err
 	}
 	request := nl.NewNetlinkRequest(command, flags|unix.NLM_F_ACK)
-	request.AddData(&nl.RtMsg{RtMsg: unix.RtMsg{Family: family, Type: unix.FR_ACT_TO_TBL}})
+	request.AddData(&nl.RtMsg{Family: family, Type: unix.FR_ACT_TO_TBL})
 	request.AddData(nl.NewRtAttr(nl.FRA_PRIORITY, nl.Uint32Attr(L3mdevPriority)))
 	request.AddData(nl.NewRtAttr(nl.FRA_L3MDEV, nl.Uint8Attr(1)))
 	// The protocol of the kernel's own rule. The kernel compares it when it looks for a

@@ -15,8 +15,8 @@ const attempts = 4
 
 // Complete repeats a dump while the kernel reports it interrupted: the table changed
 // during the walk, so the answer can lack an entry the table holds. dump MUST answer
-// netlink.ErrDumpInterrupted for such a dump, as the list functions of the netlink
-// library do. When every attempt is interrupted, Complete answers that error and no
+// netlink.ErrDumpInterrupted for such a dump, as the list functions of that library
+// do. When every attempt is interrupted, Complete answers that error and no
 // entries.
 func Complete[T any](dump func() ([]T, error)) ([]T, error) {
 	for range attempts {

@@ -568,6 +568,14 @@ func censusTable() []censusRow {
 			refuses: []string{"nosuch", "254", "", "two words"},
 		},
 		{
+			// This binary configures no table and holds no route, so the main table
+			// is the only one that exists.
+			command: "show rib", key: "table-id", kind: "routing-table-id",
+			handler: "sysrib register_route_value_kinds.go checkRoutingTableID",
+			accepts: []string{"254"},
+			refuses: []string{"", "main", "default", "-1", "1999", "4294967296"},
+		},
+		{
 			// The spec's Value kinds table says a name the sysctl registry
 			// holds; the handler took any non-empty word, so the kind is
 			// judged by form and the owner refuses an unknown key.

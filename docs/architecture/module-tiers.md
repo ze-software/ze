@@ -139,7 +139,9 @@ them in guest tests;
 `internal/test/pluginengine` drives the engine side of one plugin connection;
 `internal/test/testcond` skips a test whose condition does not hold, copies the
 test binary where another user can start it, and answers whether a stopped
-process can still run. These helpers may import `testing` and manage test
+process can still run;
+`internal/test/vrftest` makes VRF devices and their members in the network
+namespace of a test. These helpers may import `testing` and manage test
 resources. The `test-only-imports` check refuses a shipped file outside
 `internal/le` that imports one, naming the file and the package. A `_test.go`
 file anywhere may import it, and so may tooling under `internal/le`, which is

@@ -21,6 +21,7 @@ var Packages = [...]string{
 	"internal/test/gptfixture",
 	"internal/test/pluginengine",
 	"internal/test/testcond",
+	"internal/test/vrftest",
 }
 
 // Owner answers the declared test-only package that rel, a module-relative

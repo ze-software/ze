@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
-// VALIDATES: spec-vrf-3-linux-instances AC-5 -- the nft form of the match is
+// VALIDATES: spec-vrf-3-linux-instances AC-5 -- the kernel form of the match is
 // `meta iifkind`: key 26 of the kernel header, and the kind padded to 16 bytes.
 // PREVENTS: a compare of the kind alone, which would take every kind that starts so,
 // and an empty kind that matches nothing without a word.

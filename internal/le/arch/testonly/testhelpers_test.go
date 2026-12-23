@@ -19,6 +19,7 @@ func TestTheProcessAndEngineHelpersAreDeclaredTestOnly(t *testing.T) {
 		"internal/test/gptfixture",
 		"internal/test/pluginengine",
 		"internal/test/testcond",
+		"internal/test/vrftest",
 	} {
 		for _, held := range []string{helper, helper + "/file.go"} {
 			if owner, _ := Owner(held); owner != helper {

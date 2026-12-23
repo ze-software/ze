@@ -25,7 +25,7 @@ func inputKindTables(kind string) []Table {
 // VALIDATES: spec-vrf-3-linux-instances AC-5 -- the validation, the trace, the drift
 // check and the audit each know the match on the kind of the input device.
 // Method: one table with the match through each reader. The backend of the drift check
-// answers what the nft backend reads back: the chain and the name of the term, with
+// answers what the kernel backend reads back: the chain and the name of the term, with
 // no match. A backend that lost the term is the positive control.
 // PREVENTS: a reader that takes the match for an unknown one, or that reports drift
 // for a rule that is in the kernel.

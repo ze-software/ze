@@ -24,6 +24,7 @@ const (
 	isisEvents      = "internal/plugins/isis/events.go"
 	l2tpEvents      = "internal/component/l2tp/events/events.go"
 	gptPlacement    = "internal/core/gptdisk/place.go"
+	rulePriorities  = "internal/core/iprule/priorities.go"
 )
 
 // allowKey identifies one exempt declaration.
@@ -42,6 +43,13 @@ var wiringAllowlist = map[allowKey]bool{
 	// a written record back and compare the commit HEAD named when the check
 	// ended. Production prints that commit inside the record package (Line).
 	{Path: "internal/le/push/record/record.go", Name: "EndCommit"}: true,
+
+	// Cross-package test API: the table of rule priorities. The tests of
+	// internal/plugins/routingtable compare the guide and the YANG module with it, so
+	// that a priority changed in the code alone goes red. The zero use is there for the
+	// rule that a typed enum starts with an unspecified value, and no row has it.
+	{Path: rulePriorities, Name: "RuleLayout"}:         true,
+	{Path: rulePriorities, Name: "RuleUseUnspecified"}: true,
 
 	// The writer of a placed image. Its caller is the installer of
 	// plan/post-release/features/spec-onie-3-installer.md ("Placement and the

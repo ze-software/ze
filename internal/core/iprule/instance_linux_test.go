@@ -64,7 +64,7 @@ func TestL3mdevRuleRoundTrip(t *testing.T) {
 // rules beside it, and a read past the end of a short attribute.
 func TestDecodeRule(t *testing.T) {
 	message := func(attributes ...*nl.RtAttr) []byte {
-		header := &nl.RtMsg{RtMsg: unix.RtMsg{Family: unix.AF_INET, Src_len: 24, Type: unix.FR_ACT_UNREACHABLE}}
+		header := &nl.RtMsg{Family: unix.AF_INET, Src_len: 24, Type: unix.FR_ACT_UNREACHABLE}
 		out := append([]byte(nil), header.Serialize()...)
 		for _, attribute := range attributes {
 			out = append(out, attribute.Serialize()...)
@@ -120,7 +120,7 @@ func TestDecodeRule(t *testing.T) {
 func TestInstanceRulesAreKnownByWhatTheyDo(t *testing.T) {
 	decode := func(attributes ...*nl.RtAttr) *Installed {
 		t.Helper()
-		header := &nl.RtMsg{RtMsg: unix.RtMsg{Family: unix.AF_INET, Type: unix.FR_ACT_TO_TBL}}
+		header := &nl.RtMsg{Family: unix.AF_INET, Type: unix.FR_ACT_TO_TBL}
 		message := append([]byte(nil), header.Serialize()...)
 		for _, attribute := range attributes {
 			message = append(message, attribute.Serialize()...)
