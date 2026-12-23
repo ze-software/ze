@@ -46,9 +46,9 @@ Items 16 to 22 were recorded on 2026-12-22 from code reading. Items 16, 17 and 1
 21. DHCPv4 default-route failover compares a kernel name with a logical name (`internal/component/iface/register.go` `handleLinkDown`, `handleLinkUp`, `link_queue.go` `resyncCarrierState`), so an entry bound by `os-name` or `mac/match` keeps its route metric when the link drops. Proof: the failover test passes on an entry whose logical and kernel names differ.
 22. IPv6 `route-priority` keys `accept_ra_defrtr` and the priority map by the logical name (`internal/component/iface/register.go` `writtenRoutePriorities`, `suppressAcceptRaDefrtr`, `handleRouterDiscovered`), so on such an entry Ze deletes the kernel's default route and installs none. Proof: with differing names, a kernel integration test finds one `::/0` at the configured metric after a Router Advertisement.
 
-Item 23 was recorded on 2026-12-23 from code reading, not reproduced. It is open and not designed yet: its design, its acceptance criterion, its tests and its declared subsystem (`internal/plugins/ntp/` is new to this spec) are owed at design.
+Item 23 was recorded on 2026-12-23 from code reading and fixed the same day outside this spec's phases, in commit `8df0197d54`. It owes this spec no design and no code. When NTP subscribes, it asks the DHCP clients for the leases they hold, and each client repeats them. `TestNTPAsksForWhatItMissed` and `TestDHCPv4RepeatsTheLeaseItHolds` cover the two halves. The lab scenario `dhcpv4-ntp-servers-late-dnsmasq`, which is not part of that commit, covers a reload that adds the `ntp` block after the lease.
 
-23. NTP misses a DHCP lease announced before it subscribes. The interface plugin starts the DHCP clients in its configure, in boot stage 1 (`internal/component/iface/register.go` `reconcileDHCP`), and NTP subscribes to the lease events in its own configure, in stage 3 (`internal/plugins/ntp/register.go` `startWorker`). `DHCPClient.installV4Lease` announces a lease once and nothing replays it, so a router that takes its NTP servers only from DHCP option 42 has none until a later lease event. The same happens when a commit adds the first `ntp` block after the lease. Precedent for a fix: `ifaceevents.AddressReplayRequest`, which makes the interface monitor announce the addresses it holds. Proof: a lease that arrives before NTP starts still gives NTP its servers.
+23. (Fixed.) NTP misses a DHCP lease announced before it subscribes. The interface plugin starts the DHCP clients in its configure, in boot stage 1 (`internal/component/iface/register.go` `reconcileDHCP`), and NTP subscribes to the lease events in its own configure, in stage 3 (`internal/plugins/ntp/register.go` `startWorker`). `DHCPClient.installV4Lease` announces a lease once and nothing replays it, so a router that takes its NTP servers only from DHCP option 42 has none until a later lease event. The same happens when a commit adds the first `ntp` block after the lease. Precedent for a fix: `ifaceevents.AddressReplayRequest`, which makes the interface monitor announce the addresses it holds. Proof: a lease that arrives before NTP starts still gives NTP its servers.
 
 ## Work Not Done
 
@@ -450,7 +450,6 @@ none
 | `rfc-extension-not-implemented` | 2026-12-22 | item 19: DHCPv4 client does not verify its lease when the link returns |
 | `identity-default-hides-a-mapping` | 2026-12-22 | item 21: DHCPv4 default-route failover |
 | `identity-default-hides-a-mapping` | 2026-12-22 | item 22: IPv6 `route-priority` |
-| `first-notification-drops-current-state` | 2026-12-23 | item 23: NTP misses a DHCP lease announced before it subscribes |
 
 ## Disposition
 

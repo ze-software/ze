@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2131-3.5-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/iface/dhcp/rfc2131_client_frames_integration_linux_test.go::TestRFC2131ParameterListIsRepeatedOnVeth",
+    "unit-sha": "73f1bf57b3c678a4",
+    "claim-sha": "009fe361fe8cfeed",
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4ExtendRequest",
+    "producer-sha": "c2ff65fb9f3cd7c1",
+    "break": "line 358: \"c.v4RequestModifiers()\" -\u003e \"[]dhcpv4.Modifier{}\""
+  }
+]

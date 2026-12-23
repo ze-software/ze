@@ -6,7 +6,8 @@
 // Ze's client: what its DHCPDISCOVER and DHCPREQUEST carry, how it is
 // addressed, which answers it discards, and how large an answer it reads.
 // PREVENTS: a library update, or a change to the modifiers Ze passes it, that
-// breaks one of them unseen, since no Ze code writes these fields.
+// breaks one of them unseen. The library writes these fields, except the NTP
+// servers entry of the parameter request list, which Ze adds.
 
 //go:build linux
 

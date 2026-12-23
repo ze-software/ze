@@ -3175,8 +3175,14 @@ log (`log-dhcp`) and Ze's interface:
   other server to log a DHCPREQUEST and a DHCPACK for `.50`, then, once the
   first lease has run out, `.50` still on Ze's eth0 and no DHCPDISCOVER after
   the stop.
+- `dhcpv4-ntp-servers-late-dnsmasq` serves a lease of one hour that names an NTP
+  server (option 42) to a Ze with no `ntp` block. A reload then adds a block that
+  names no server. The scenario requires `show system ntp peers` to list the
+  server of the lease, with one DHCPACK in dnsmasq's log, so no renewal can have
+  named it again.
 
 <!-- source: internal/le/interoplab/bgp/check_dhcp.go -- checkDHCPRenewNak, checkDHCPRebind -->
+<!-- source: internal/le/interoplab/bgp/check_dhcp_ntp.go -- checkDHCPNTPLate -->
 <!-- source: internal/le/interoplab/bgp/prepare.go -- dnsmasq sidecars -->
 
 **Positive tests** (expect success):

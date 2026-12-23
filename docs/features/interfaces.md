@@ -86,7 +86,7 @@ addresses, or report-bus warnings.
 | | Hostname in DHCPv4 (option 12) | have | |
 | | Client-ID in DHCPv4 (option 61) | have | |
 | | DHCPv4 flags bits 1 to 15 sent as zero, even when the server's OFFER or ACK sets them (RFC 2131 section 2) | have | |
-| | NTP servers from DHCP (option 42) | have | |
+| | NTP servers from DHCP (option 42), requested in every DHCPv4 message, because a server may send only the options a client asks for | have | <!-- source: internal/plugins/iface/dhcp/dhcp_v4_linux.go -- v4RequestModifiers --> |
 | | DHCPv6 proper Renew (not re-solicit) | have | |
 | | DHCP relay | missing | lower |
 | | DHCPv4 server (RFC 2131) on each `listen-interface`, with pools, static mappings and PXE options | have | <!-- source: internal/plugins/dhcpserver/register.go -- bindListeners, serveRequests --> |

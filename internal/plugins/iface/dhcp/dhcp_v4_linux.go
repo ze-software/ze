@@ -808,12 +808,20 @@ func clearReservedFlags(d *dhcpv4.DHCPv4) {
 
 // v4RequestModifiers builds dhcpv4 packet modifiers from the client config.
 // Adds hostname (option 12) and client-id (option 61) when configured, and
-// always clears the reserved flags bits. Every DHCPREQUEST the client sends,
-// acquiring or extending, carries them.
+// always clears the reserved flags bits and asks for the NTP servers. The
+// DHCPDISCOVER and every DHCPREQUEST, acquiring or extending, carry them.
 // RFC 2132 Section 3.14 (hostname), Section 9.14 (client-id).
+//
+// The library asks for the subnet mask, router, domain name and DNS servers. A
+// server may send only what the list names, so each other option v4Payload reads
+// is added here. These modifiers go on every message, which keeps the lists equal.
+//
+// RFC 2131 Section 3.5: "If the client includes a list of parameters in a
+// DHCPDISCOVER message, it MUST include that list in any subsequent
+// DHCPREQUEST messages."
 func (c *DHCPClient) v4RequestModifiers() []dhcpv4.Modifier {
 	// RFC 2131 Section 2
-	mods := []dhcpv4.Modifier{clearReservedFlags}
+	mods := []dhcpv4.Modifier{clearReservedFlags, dhcpv4.WithRequestedOptions(dhcpv4.OptionNTPServers)}
 	if c.config.Hostname != "" {
 		mods = append(mods, dhcpv4.WithOption(dhcpv4.OptHostName(c.config.Hostname)))
 	}

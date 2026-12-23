@@ -236,6 +236,37 @@ func TestV4RequestModifiersEmpty(t *testing.T) {
 	assert.Equal(t, uint16(0x8000), msg.Flags, "reserved flags bits cleared, BROADCAST kept")
 }
 
+// TestV4EveryRequestAsksForNTPServers builds the messages of a lease the way
+// the client does.
+//
+// VALIDATES: the DHCPDISCOVER, the DHCPREQUEST of the acquisition and the one that
+// extends the lease ask for the NTP servers (option 42) as well as the subnet mask,
+// the router and the DNS servers.
+// PREVENTS: a server that sends only what it is asked for never naming its NTP
+// servers, so that Ze has none.
+func TestV4EveryRequestAsksForNTPServers(t *testing.T) {
+	t.Parallel()
+	client, err := newDHCPClient("eth0", "default", stubEventBus{}, true, false, dHCPConfig{}, clock.RealClock{})
+	require.NoError(t, err)
+
+	discover, err := dhcpv4.NewDiscovery(net.HardwareAddr{2, 0, 0, 0, 0, 1}, client.v4RequestModifiers()...)
+	require.NoError(t, err)
+	answer, err := dhcpv4.NewReplyFromRequest(discover, dhcpv4.WithYourIP(net.IP{192, 0, 2, 50}))
+	require.NoError(t, err)
+	selecting, err := dhcpv4.NewRequestFromOffer(answer, client.v4RequestModifiers()...)
+	require.NoError(t, err)
+	extending, err := client.v4ExtendRequest(answer)
+	require.NoError(t, err)
+
+	for name, msg := range map[string]*dhcpv4.DHCPv4{"DISCOVER": discover, "SELECTING": selecting, "extending": extending} {
+		for _, option := range []dhcpv4.OptionCode{
+			dhcpv4.OptionSubnetMask, dhcpv4.OptionRouter, dhcpv4.OptionDomainNameServer, dhcpv4.OptionNTPServers,
+		} {
+			assert.True(t, msg.IsOptionRequested(option), "%s does not ask for %s", name, option)
+		}
+	}
+}
+
 func TestSleepOrStopWithClosedChannel(t *testing.T) {
 	t.Parallel()
 
