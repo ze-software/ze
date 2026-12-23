@@ -39,4 +39,4 @@ The proposal, to be settled by the spec's design:
 
 ## State
 
-Not implemented. `docs/architecture/bgp/filter-irr.md` describes the present behavior until the work lands.
+Implemented on 2026-12-23, by spec-bgp-peer-waits-for-filter-data. The wait lasts half the hold time of the peer's OPEN, at most 30 seconds, and then closes the connection with no NOTIFICATION. `docs/architecture/bgp/filter-irr.md` describes what the filter does, and `docs/architecture/behavior/peer-lifecycle.md` how a peer waits.

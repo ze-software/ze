@@ -233,6 +233,9 @@ See the [Looking Glass guide](../../guides/looking-glass/) for the browser and B
 - A limit that is too high weakens protection against a leak.
 - Missing ADD-PATH can reduce the paths sent to a member.
 - RPKI or IRR cache failure behavior must match the IXP's written policy.
+- A new member filtered by IRR comes up only once Ze has stored its prefix list. While the IRR server does not answer, that member stays down and `show bgp peer` says why. Members whose list is stored are not affected. See the [IRR filtering guide](../../guides/irr-filtering/).
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- Peer.awaitFilterData, Peer.holdsForFilterData -->
+<!-- source: internal/component/bgp/plugins/filter_irr/readiness.go -- irrPlugin.answerPeerReady -->
 - A slow member can create backpressure during churn.
 - Route-server role compatibility must be checked before enabling strict enforcement.
 

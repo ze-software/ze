@@ -1962,9 +1962,8 @@ binds a dynamic group's key and listen TTL on the listeners its neighbors
 reach (every TCP-MD5 row, and the rows on which listen socket gets a
 connection, on the address family of a key, on a key with no length, on the
 TTL of a SYN-ACK, and on what FRR does with a listen range and a dialed
-socket). The two rows on a neighbor whose OPEN gets no answer are the facts
-`plan/release/fixes/spec-bgp-peer-waits-for-filter-data.md` rests on when it
-closes a connection that waited too long for filter data.
+socket). The two rows on a neighbor whose OPEN gets no answer are why Ze closes a
+connection that waited too long for filter data with no NOTIFICATION.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|

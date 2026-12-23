@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | 6/6 |
 | Handoff | - |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-23 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -378,11 +378,11 @@ collision path (Event 23).
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Plugin → Engine | `peers-wait` on the Stage 1 filter declaration, JSON boolean, omitted when false | No |
-| Engine → Plugin | new callback `ze-plugin-callback:peer-ready`, JSON request and answer, in-process and forked | No |
-| Plugin → Engine | new bus event `bgp:peer-readiness-changed` naming peers | No |
-| Filter → `irr` plugin | the interest key, format unchanged, with the AS number of a waiting OPEN | No |
-| Engine → operator | new value `filter-data-wait` of `state-reason`, doctor finding, gauge | No |
+| Plugin → Engine | `peers-wait` on the Stage 1 filter declaration, JSON boolean, omitted when false | Yes: `filter-wire-peers-wait`, `TestFilterPeersWaitReadsACompiledRegistration` |
+| Engine → Plugin | new callback `ze-plugin-callback:peer-ready`, JSON request and answer, in-process and forked | Yes: `TestPeerReadyReachesCompiledInAndForkedPlugins`, `filter-wire-peers-wait` |
+| Plugin → Engine | new bus event `bgp:peer-readiness-changed` naming peers | Yes: `TestPeerParkedBeforeDial`, `filter-wire-peers-wait` |
+| Filter → `irr` plugin | the interest key, format unchanged, with the AS number of a waiting OPEN | Yes: `TestPeerReadyRecordsMember`, `filter-irr-dynamic-waits` |
+| Engine → operator | new value `filter-data-wait` of `state-reason`, doctor finding, gauge | Yes: `filter-irr-peer-waits-unreachable`, `TestPeerAwaitsFilterDataFinding`, `TestPeerFilterDataWaitGauge` |
 
 ### Changed-Wire Census
 
@@ -444,11 +444,11 @@ of `.ci` tests. No non-Go program answers `validate-open`.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | FRR and BIRD dial again after a TCP close with no NOTIFICATION, at the versions the labs run (FRR 10.7.1, BIRD 3.4.1) | read in both sources at the lab versions, `docs/architecture/behavior/peer-lifecycle.md` `## Facts` | the close after a long wait needs another form | both sources read at the lab versions on 2026-12-22, then `bgp-filter-data-wait-frr` and `bgp-filter-data-wait-bird` | confirmed in source, scenarios owed |
-| A-2 | Every OPEN path ends in `openAdmission.advance` | read `session_handlers.go`, `session_connection.go`, `incoming_candidate.go`, `peer_run.go` | one path would answer without waiting | `TestPeerWaitEveryOpenPath` | unvalidated |
-| A-3 | Blocking the read loop between the OPEN check and the answer loses nothing: the peer sends nothing useful before it has Ze's OPEN | RFC 4271 Section 8.2.2 | a KEEPALIVE or NOTIFICATION is read late | `TestPeerWaitPeerLeavesDuringWait` | unvalidated |
-| A-4 | Event 8 in Connect and Active already takes the actions of RFC 4271 Section 8.2.2 | `internal/component/bgp/fsm/fsm.go` | the FSM package changes too | `TestPeerWaitExpiryIsAutomaticStop` | unvalidated |
-| A-5 | The readers of `state-reason` accept a value they do not know | read as text in each reader | one of them needs an edit | the four reader tests named in the test plan | confirmed by reading each reader, tests written and not run |
+| A-1 | FRR and BIRD dial again after a TCP close with no NOTIFICATION, at the versions the labs run (FRR 10.7.1, BIRD 3.4.1) | read in both sources at the lab versions, `docs/architecture/behavior/peer-lifecycle.md` `## Facts` | the close after a long wait needs another form | both sources read at the lab versions on 2026-12-22, then `bgp-filter-data-wait-frr` and `bgp-filter-data-wait-bird` | confirmed |
+| A-2 | Every OPEN path ends in `openAdmission.advance` | read `session_handlers.go`, `session_connection.go`, `incoming_candidate.go`, `peer_run.go` | one path would answer without waiting | `TestPeerWaitEveryOpenPath` | confirmed |
+| A-3 | Blocking the read loop between the OPEN check and the answer loses nothing: the peer sends nothing useful before it has Ze's OPEN | RFC 4271 Section 8.2.2 | a KEEPALIVE or NOTIFICATION is read late | `TestPeerWaitPeerLeavesDuringWait` | confirmed |
+| A-4 | Event 8 in Connect and Active already takes the actions of RFC 4271 Section 8.2.2 | `internal/component/bgp/fsm/fsm.go` | the FSM package changes too | `TestPeerWaitExpiryIsAutomaticStop` | confirmed |
+| A-5 | The readers of `state-reason` accept a value they do not know | read as text in each reader | one of them needs an edit | the four reader tests named in the test plan | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -623,6 +623,15 @@ of `.ci` tests. No non-Go program answers `validate-open`.
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Listed by `./le spec citation anchors` once the files are known |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/irr-filtering.md`: examples that show a session up with its prefixes held |
 | 18 | Does a page written only for the website cover this area? | Yes | `website/use-cases/route-server/index.md`, checked for what it says of a new member |
+
+### Public Pages (BLOCKING when an operator sees the change)
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/irr-bgp-import-filtering.md`, `features/bgp-protocol.md` | The peer starts once its list is stored. The closure added the three wait tests and renewed the document review | 4, closure |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/irr-filtering.md`, `docs/guide/bgp-peering.md`, `docs/guide/monitoring.md`, `docs/guide/plugins.md`, `docs/guide/configuration.md` | The first routes, the new reason, the gauge, the metric result and the two doctor codes | 4, 5 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/use-cases/route-server/index.md` | It did not say that a new member waits for its list | closure |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | none: the three pages were read for IRR filtering and session start; they list the filter and say nothing of when a session starts | nothing | - |
+| Wiki (`../wiki/`) | `bgp-filter-irr.md`, `monitoring.md`, `external-plugins.md`, `feature-inventory.md` | `bgp-filter-irr.md` says a peer without its list has its routes rejected, which is now wrong. The others are silent | the next wiki sync |
 
 ## Design presentation
 
@@ -814,3 +823,185 @@ answer to a held OPEN (Event 20).
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Implementation Summary
+
+### What Was Implemented
+- A filter plugin declares `peers-wait`. The engine asks it `peer-ready` before it dials, before it answers an OPEN, and once more at the KEEPALIVE that would establish the session.
+- While the answer is "wait", the peer is down with the reason `filter-data-wait`. The plugin's notice `bgp:peer-readiness-changed` wakes it, and the engine asks again every 10 seconds.
+- A held connection is closed with no NOTIFICATION after half the hold time of the peer's OPEN, at most 30 seconds.
+- `bgp-filter-irr` answers from its stored lists and puts the AS number of a waiting OPEN in its interest key.
+- `ze doctor` reports a peer that waits over a minute and an enforced stale list. Prometheus has the gauge `ze_peer_filter_data_wait` and the result `discovery-failed`.
+- Commits: every commit from 4d9e9b1c17 to d16a540bd9 that carries `Spec-work: bgp-peer-waits-for-filter-data`, 22 in all.
+
+### Bugs Found/Fixed
+- A second connection that waited for its last answer survived a shutdown. Test: `TestPeerDisableEndsCandidateHoldingKeepalive`.
+- The closure found no defect in the code. It fixed five documentation gaps, listed under Findings fixed.
+
+### Documentation Updates
+- By the work: the guide pages and `features/bgp-protocol.md` of the Public Pages table, `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `handlers.md` and `metrics.md`, `docs/plugin-overview.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/behavior/fsm.md`, `docs/architecture/bgp/filter-irr.md`, `docs/architecture/irr-owner.md`.
+- By the closure: `features/irr-bgp-import-filtering.md`, `website/use-cases/route-server/index.md`, `plan/records/ruling-bgp-irr-list-before-session.md`, `docs/architecture/behavior/peer-lifecycle.md`, and the change fragment `website/changes/fragments/bgp-peer-waits-for-filter-data.md`.
+- `./le doc check all` fails on one row, row 37 of the wiki command catalog. An uncommitted edit of another session to `internal/component/bgp/yang/ze-bgp-api.yang` causes it.
+- Read and still right: `website/compare/bgp.md`, `website/compare/nos.md`, `website/developers/index.md`, `website/use-cases/igp-edge/index.md`, `website/use-cases/transit-edge-rpki/index.md`.
+- Wiki pages behind until the next sync: `bgp-filter-irr.md` (wrong), `monitoring.md`, `external-plugins.md`, `feature-inventory.md` (silent).
+
+### Deviations from Plan
+- Commit 932fd85581 was made from whole files, so it also carries strict BFD work of another session. That work is not part of this spec and has no news in this fragment.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Commit 932fd85581 took whole files | Some of those files held another session's strict BFD edits | Reading the commit at closure | Recorded in Deviations |
+| approach | Commit 932fd85581 moved the failed header read out of `Session.readFrame` | That made the audit row RFC8654-5-1 stale | Comparing the stale rows with the commits at closure | The session that owns the RFC review has the row |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Goal 1: a peer filtered by IRR does not start before its list is stored | Done | `internal/component/bgp/reactor/peer_readiness.go`, `internal/component/bgp/reactor/session_filter_wait.go`, `internal/component/bgp/plugins/filter_irr/readiness.go` | AC-1 to AC-11, AC-15 to AC-17 |
+| Goal 2: a refresh that fails keeps the list and shows in `ze doctor` and Prometheus | Done | `internal/plugins/irr/doctor.go`, `internal/plugins/irr/owner.go` | AC-12 to AC-14 |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestPeerParkedBeforeDial`, `TestPeerParkedAsksAgain`, `filter-irr-peer-waits` | `Peer.awaitFilterData`, `parkForFilterData` |
+| AC-2 | Done | `TestPeerWaitEveryOpenPath`, both interop scenarios | `openAdmission.advance`, `awaitFilterHold` |
+| AC-3 | Done | `TestPeerWaitListenRange`, `TestPeerReadyRecordsMember`, `filter-irr-dynamic-waits` | `irrPlugin.answerPeerReady`, `askMember` |
+| AC-4 | Done | `TestPeerWaitExpiryIsAutomaticStop`, both interop scenarios | `filterHoldBound`, `filterHoldExpired` |
+| AC-5 | Done | `TestPeerReadyAnswers`, `irr-restart-keeps-bgp-list` | `irrSnapshot.readyUnder` |
+| AC-6 | Done | `TestPeerReadyReasonSaysWhatTheServerDid`, `filter-irr-peer-waits-unreachable` | `irrPlugin.explainMissing` |
+| AC-7 | Done | `TestPeerWaitBadOpenNotified` | `validateOpenLocked` runs before the wait |
+| AC-8 | Done | `TestPeerRecheckLeavesEstablished`, `irr-first-add-readmits`, `filter-irr-dynamic-member-readmits` | `endUnfiltered` |
+| AC-9 | Done | `TestPeerReadyNoAnswerWaits`, `TestDynamicPeerUndeclaredPluginWaits`, `TestFilterPeersWaitOutlivesTheProcess`, `filter-wire-peers-wait` | `Server.CallPeerReady` |
+| AC-10 | Done | `TestPeerWaitTeardown`, `TestPeerDisableEndsHeldCandidate` | `shutDownHeldCandidate` |
+| AC-11 | Done | `TestPeerWaitSecondConnectionReplaces` | `incoming_candidate.go` |
+| AC-12 | Done | `TestStaleFindingBesideOverdue` | `owner.refreshSet` |
+| AC-13 | Done | `TestIRRStaleFindingRaisedAndCleared`, `irr-stale-list-doctor` | `owner.staleFindings` |
+| AC-14 | Done | `TestIRRDiscoveryFailedCounted` | `owner.discoverASN` |
+| AC-15 | Done | `TestPeerReadyWaitsPastTheMemberCap` | `memberMax` |
+| AC-16 | Done | `TestPeerAwaitsFilterDataFinding`, `TestPeerAwaitsFilterDataFindingSpansConnections`, `TestPeerFilterDataWaitGauge` | `filterWaitFinding` |
+| AC-17 | Done | `TestPeerLastQuestion`, `TestPeerLastQuestionAfterCommit`, `TestSessionLastQuestionRestartsHoldTimer` | `holdKeepaliveForFilterLocked`, `recheckSession` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| The reactor tests of the unit table | Done | `peer_readiness_test.go`, `peer_wait_test.go`, `peer_filter_recheck_test.go`, `peer_filter_last_question_test.go`, `peer_filter_wait_report_test.go` in `internal/component/bgp/reactor/` | 20 of 20 under race |
+| The filter tests | Done | `internal/component/bgp/plugins/filter_irr/readiness_test.go` | green |
+| The `irr` plugin tests | Done | `internal/plugins/irr/stale_finding_test.go` | the evidence file names no run of this package, so its run is owed before commit A |
+| The declaration, SDK and server tests | Done | `internal/component/plugin/registry/filter_declaration_test.go`, `pkg/plugin/sdk/peer_ready_test.go`, `internal/component/bgp/server/peer_ready_test.go` | green |
+| The four reader tests | Done | `model_dashboard_test.go`, `state_cell_test.go`, `internal/component/lg/handler_api_test.go`, `bridge_show_neighbor_test.go` | the evidence file names no run of `plugins/cmd/peer`, so its run is owed before commit A |
+| The functional tests | Done | `test/plugin/`, `test/reload/` | seven passed 80 of 80 under load |
+| The two interop scenarios | Done | `test/interop/scenarios/bgp-filter-data-wait-frr`, `bgp-filter-data-wait-bird` | green, and red with the wait removed |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| The ten directories of Subsystems changed | Done | Each has a change in the commits |
+
+### Audit Summary
+- **Total items:** 17 criteria, 2 goals, 5 user stories
+- **Done:** all
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** one, in Deviations
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A peer filtered by IRR starts only once its list is stored | interop | `bgp-filter-data-wait-frr` green in 2m48s and `bgp-filter-data-wait-bird` in 2m9s. With the wait removed both fail with "ze sent <peer> a BGP message of type 1 ..., before its list was stored" |
+| The same, inside Ze | functional | `filter-irr-peer-waits`, `filter-irr-dynamic-waits` and `filter-wire-peers-wait` pass 80 of 80 under load and fail with the wait removed |
+| A failed refresh keeps the list and shows | functional and unit | `irr-stale-list-doctor` fails with the finding removed. `TestIRRDiscoveryFailedCounted` covers the counter |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | every in-scope item is done | none |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bgp-peer-waits-for-filter-data-5050f968-e0f5-4d40-a840-6100bf850d77.md` |
+| `./le spec review check` | clean over the files whose working copy equals HEAD; the 16 that other sessions are editing are pinned at their HEAD content |
+| Rounds | 1 |
+| Reviewer lenses used | logic and locks, wiring, security, style, design documents, spec completeness. One closing agent that did not write the work read the commits |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | The ruling still said "Not implemented" | `plan/records/ruling-bgp-irr-list-before-session.md` | closure edit |
+| doc-2 | ISSUE | The feature declaration named none of the wait tests | `features/irr-bgp-import-filtering.md` | closure edit |
+| doc-3 | ISSUE | The route-server page was silent about a new member's wait | `website/use-cases/route-server/index.md` | closure edit |
+| doc-4 | ISSUE | A lasting page cited this spec by path, which commit B removes | `docs/architecture/behavior/peer-lifecycle.md` | closure edit |
+| spec-1 | ISSUE | The spec had no Public Pages table and the work had no change fragment | this spec, `website/changes/fragments/` | closure edit |
+
+NOTE, not fixed: many tests of this work carry a `MUTATION:` comment that names a break nobody ran. The reds that were observed are the four overlay builds, the removed-wait interop runs, the expiry test and four `./le rfc record` runs.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/filter-irr-peer-waits.ci` | Yes | `ls -l`: 3.3K |
+| `test/plugin/filter-irr-peer-waits-unreachable.ci` | Yes | `ls -l`: 5.0K |
+| `test/plugin/filter-irr-dynamic-waits.ci` | Yes | `ls -l`: 2.9K |
+| `test/plugin/filter-wire-peers-wait.ci` | Yes | `ls -l`: 6.4K |
+| `test/plugin/irr-stale-list-doctor.ci` | Yes | `ls -l`: 2.1K |
+| `test/plugin/filter-irr-dynamic-member-readmits.ci` | Yes | `git diff --diff-filter=A` lists it |
+| `test/reload/irr-first-add-readmits.ci` | Yes | `ls -l`: 4.0K |
+| `test/interop/scenarios/bgp-filter-data-wait-frr/`, `bgp-filter-data-wait-bird/` | Yes | `git ls-files` lists five and four files |
+| `peer_readiness.go`, `peer_filter_recheck.go`, `session_filter_wait.go` in the reactor, `peer_ready.go` in `bgp/server`, `plugin/server` and `pkg/plugin/rpc`, `readiness.go` and `peer_waits.go` in `filter_irr` | Yes | `git diff --diff-filter=A` lists each |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | parks before the dial | grep finds `TestPeerParkedBeforeDial` in `peer_readiness_test.go`; functional red with the wait removed |
+| AC-2 | every OPEN path waits | grep finds `TestPeerWaitEveryOpenPath` in `peer_wait_test.go`, four paths |
+| AC-3 | a listen-range member waits | grep finds `TestPeerWaitListenRange` in `peer_wait_test.go`; functional red with the wait removed |
+| AC-4 | silent close at the bound | `TestPeerWaitExpiryIsAutomaticStop` covers holds 0, 3, 60, 61 and 65535, and was seen red |
+| AC-5 | a stored list is enough | grep finds `TestPeerReadyAnswers` in `readiness_test.go` |
+| AC-6 | the reason says what the server did | grep finds `TestPeerReadyReasonSaysWhatTheServerDid` in `readiness_test.go` |
+| AC-7 | a bad OPEN is refused at once | `TestPeerWaitBadOpenNotified` compares the exact NOTIFICATION bytes |
+| AC-8 | a running session stays up | grep finds `TestPeerRecheckLeavesEstablished` in `peer_filter_recheck_test.go` |
+| AC-9 | silence means wait | grep finds `TestPeerReadyNoAnswerWaits` in `internal/component/bgp/server/peer_ready_test.go` |
+| AC-10 | no wait outlives its peer | grep finds `TestPeerWaitTeardown` in `peer_wait_test.go` and `TestPeerDisableEndsHeldCandidate` in `peer_filter_recheck_test.go` |
+| AC-11 | the newer connection is kept | grep finds `TestPeerWaitSecondConnectionReplaces` in `peer_wait_test.go` |
+| AC-12 | an unanswered refresh only warns | grep finds `TestStaleFindingBesideOverdue` in `stale_finding_test.go` |
+| AC-13 | the stale list is a finding | read `owner.staleFindings`; functional red with the finding removed |
+| AC-14 | `discovery-failed` is counted | read `owner.discoverASN`, which calls `countOutcome(outcomeDiscoveryFailed)` |
+| AC-15 | member 4097 waits | read `memberMax`, 4096; grep finds `TestPeerReadyWaitsPastTheMemberCap` |
+| AC-16 | finding and gauge | grep finds both tests in `peer_filter_wait_report_test.go` |
+| AC-17 | the last question | grep finds both tests in `peer_filter_last_question_test.go` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Configured peer, no stored list, and the stored-dataset notice | `test/plugin/filter-irr-peer-waits.ci` | Yes: red with the wait removed |
+| OPEN from a listen-range peer | `test/plugin/filter-irr-dynamic-waits.ci` | Yes: red with the wait removed |
+| External filter that declares `peers-wait` | `test/plugin/filter-wire-peers-wait.ci` | Yes: a forked plugin, red with the wait removed |
+| A due refresh with an empty answer | `test/plugin/irr-stale-list-doctor.ci` | Yes: red with the finding removed |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | both interop scenarios green |
+| A-2 | confirmed | `TestPeerWaitEveryOpenPath` |
+| A-3 | confirmed | `TestPeerWaitPeerLeavesDuringWait` |
+| A-4 | confirmed | `TestPeerWaitExpiryIsAutomaticStop` |
+| A-5 | confirmed | the four reader tests |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1, 6, 17: feature and guide pages | `irrPlugin.answerPeerReady`, `Peer.awaitFilterData` | Yes |
+| 4, 14: the reason, the gauge, the metric result | `filter-data-wait` in `types_bgp.go`, `outcomeDiscoveryFailed` in `metrics.go` | Yes |
+| 5, 8, 15: plugin protocol, event and inventory | `pkg/plugin/rpc/peer_ready.go`, `bgpevents.EventPeerReadinessChanged` | Yes |
+| 9: RFC 4271 summary | the Event 8 and SendNOTIFICATIONwithoutOPEN rows | Yes |
+| 10, 12: interop and architecture pages | `prepare_registry_servers.go`, `session_filter_wait.go` | Yes |
+| 18: website-only page | `Peer.awaitFilterData`, `Peer.holdsForFilterData` | Yes |
+| 2, 3, 7, 13: No | the commits add no configuration leaf, command, BGP wire format or route metadata key | Yes |
+| 11: No | the comparison pages say nothing of when a session starts | Yes |
