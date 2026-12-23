@@ -459,6 +459,13 @@ See `ai/rules/config.md`.
 |---------|-------------|--------|
 | `ze.fwd.pool.size` | `ze.fwd.pool.maxbytes` | Legacy overlap, confusing semantics |
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The syslog client of Go 1.27.5's standard library, `log/syslog`, takes no source address: `Dial` receives a network, a remote address, a priority and a tag, and the connection is opened with `net.Dial`, which lets the operating system choose the local address. | https://github.com/golang/go go1.27.5 src/log/syslog/syslog.go Dial, https://github.com/golang/go go1.27.5 src/log/syslog/syslog.go connect | verified: read in the source of an installed go1.27.5, not run | 2026-12-22 |
+| Given an empty network, `log/syslog` of Go 1.27.5 never reaches a remote address: it does not use the address it was given. On Unix systems it tries a `unixgram` socket, then a `unix` one, each at `/dev/log`, `/var/run/syslog` and `/var/run/log` in that order, and keeps the first that opens. When none opens, `Dial` returns an error. | https://github.com/golang/go go1.27.5 src/log/syslog/syslog.go Dial, https://github.com/golang/go go1.27.5 src/log/syslog/syslog.go connect, https://github.com/golang/go go1.27.5 src/log/syslog/syslog_unix.go unixSyslog | verified: read the three functions whole in the source of an installed go1.27.5, not run | 2026-12-23 |
+
 ---
 
 **Last Updated:** 2026-06-12

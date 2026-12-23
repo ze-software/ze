@@ -139,8 +139,18 @@ rule: it goes in the spec or commit it applies to.
   the router or leave its behaviour to chance, the setting is explicit: Ze
   refuses the configuration, and the refusal names what to set. A service that
   answers without a login names every interface it listens on, and its
-  configuration accepts several. The source address of the packets Ze sends is
-  set explicitly too.
+  configuration accepts several. Where Ze initiates the
+  connection to a configured server, the entry of that server states the source
+  address: an IP address, or `auto`, which lets the operating system choose it.
+  Ze refuses the configuration when neither is written. An IPsec peer that Ze
+  connects to follows the same rule. A service that only listens or answers
+  needs none.
+
+- Ze sends no traffic to an outside service that the operator did not
+  configure. No DNS, whois, web or other server is built in as a default, in
+  YANG or in code: the operator writes the server, and completion offers the
+  known ones, each with a comment that says what it is. The people who run those services then get no traffic from Ze
+  that nobody asked for.
 
 - Ze is built by clean-room engineering against every other implementation
   of the same function (NOSaic, for example), open source included: reading
