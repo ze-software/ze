@@ -2150,7 +2150,8 @@ interface instead.
 
 <!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- xfrmInterfaceExemptions, interfaceSPDCatchAll, planXFRMInterfaceEntries, installXFRMInterfaceEntries, pruneXFRMInterfaceEntries -->
 <!-- source: internal/component/ike/engine/source_guard.go -- guardSources, refuseTunnelAddressAsIKEEndpoint, install, prune, sourceGuardTerms, guardTunnelRoute -->
-<!-- source: internal/core/iprule/iprule.go -- IPsecSourceGuardTables, IPsecSourceGuardPriority, Reserved -->
+<!-- source: internal/core/iprule/iprule.go -- IPsecSourceGuardTables, Reserved -->
+<!-- source: internal/core/iprule/priorities.go -- IPsecSourceGuardPriority -->
 <!-- source: internal/component/ike/engine/dynamic_wan.go -- startAddressWorker, followAddress -->
 <!-- source: internal/component/ike/dataplane/dataplane.go -- PriorityUnmatchedXFRMInterface -->
 
@@ -2850,7 +2851,7 @@ same fix applies to it: match UDP to port 4500 from the peer as well as ESP.
   rule that accepts the peer's IKE on UDP port 4500 accepts it too. Accept the
   peer's IKE ahead of the UDP drop, as the IKE SA needs anyway.
 
-<!-- source: internal/core/iprule/iprule.go -- IPsecSourceGuardPriority, the rules Ze adds behind the local rule -->
+<!-- source: internal/core/iprule/priorities.go -- IPsecSourceGuardPriority, the rules Ze adds behind the local rule -->
 <!-- source: internal/plugins/policyroute/translate.go -- allocator.translate, the fwmark rule priorities from 10000 -->
 <!-- source: internal/plugins/fib/kernel/mplscontext_linux.go -- ensureMPLSSelector, the local rule kept at priority 0 -->
 <!-- source: internal/component/firewall/commit_observer.go -- CommitObserver, the hold's window -->

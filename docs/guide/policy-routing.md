@@ -357,7 +357,9 @@ Ze reserves these ranges to prevent collisions:
 | Priority 30000 | ze IPsec | IPsec source-guard `ip rule` (`IPsecSourceGuardPriority`) |
 | fwmarks 0x50000-0x5FFFF | ze policy-routing | Packet marks for table steering |
 
-<!-- source: internal/core/iprule/iprule.go -- ZeTableRanges, IPsecSourceGuardPriority, PolicyRouteMarkFirst, PolicyRouteMarkLast -->
+<!-- source: internal/core/iprule/iprule.go -- ZeTableRanges -->
+<!-- source: internal/core/iprule/priorities.go -- IPsecSourceGuardPriority -->
+<!-- source: internal/core/iprule/marks.go -- PolicyRouteMarks -->
 <!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- leaf table -->
 <!-- source: internal/plugins/policyroute/marks.go — autoTableBase/autoTableMax 2000-2999 -->
 
