@@ -5,8 +5,8 @@
     "internal/component/radius/rfc3579_eap_header_fields_test.go::TestRFC3579NASForwardsTheCurrentIdentifierBothWays": "f054a173ff5c1bf7",
     "internal/component/radius/rfc3579_eap_header_fields_test.go::TestRFC3579NASRefusesANonRequestCodeInAChallenge": "f054a173ff5c1bf7",
     "internal/component/radius/rfc3579_eap_header_fields_test.go::TestRFC3579NASRefusesAResponseOffTheCurrentIdentifier": "f054a173ff5c1bf7",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapReadsTheServerEAPHeaderFields": "3e2826d5945d064d",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapRefusesAMalformedServerEAPHeader": "3e2826d5945d064d"
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapReadsTheServerEAPHeaderFields": "fb285fbf637a6bb5",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapRefusesAMalformedServerEAPHeader": "fb285fbf637a6bb5"
   },
   "units": {
     "internal/component/radius/rfc3579_eap_header_fields_test.go::TestRFC3579NASForwardsTheCurrentIdentifierBothWays": "e5d29f7a85187c66",

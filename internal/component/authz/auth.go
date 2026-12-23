@@ -60,6 +60,18 @@ func (a *LocalAuthenticator) users() ([]UserConfig, error) {
 	return a.Users, nil
 }
 
+// HasUsers implements aaa.UserListAuthenticator: it reports whether the list can
+// be read and names a user. Without one, a rejection from this authenticator is
+// no verdict on the login.
+func (a *LocalAuthenticator) HasUsers() bool {
+	users, err := a.users()
+	// refuse-by-default: guards ChainAuthenticator.Authenticate -- a list that cannot be read names nobody, so its rejection ends no login and the servers that are down are asked.
+	if err != nil {
+		return false
+	}
+	return len(users) > 0
+}
+
 // Authenticate checks username/password against the local user list.
 // Returns (result, nil) on success, (result, ErrAuthRejected) on failure.
 // Timing-safe for bcrypt accounts: invokes bcrypt even for unknown users. An

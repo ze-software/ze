@@ -426,15 +426,17 @@ Correct logins sent together can therefore be refused too, when there are too ma
 
 A login counts when its password or secret was judged wrong. When a RADIUS or TACACS+ server does not answer, Ze asks the local user list. If the local list refuses the password, the login counts like any other refused login. If nothing could judge the password, for example because the local list cannot be read either, the login is refused and does not count.
 
-**While every RADIUS or TACACS+ server is silent, a busy address can be refused.** Ze asks each server before it asks the local user list, and the login holds its place in the limit all that time. With the default settings, each silent RADIUS server costs a login 21 seconds, up to 2 minutes for all servers together. Each silent TACACS+ server costs 5 seconds, and Ze sends one login at a time to a TACACS+ server, so logins sent together also wait for each other. Ten such logins from one address hold every place. The next login from that address to the same interface is refused after 2 seconds, even with a correct local password.
+**When a RADIUS or TACACS+ server stops answering, the first logins wait for it.** With the default settings, the login that finds the server silent waits 21 seconds for a RADIUS server, or 5 seconds for a TACACS+ server. All RADIUS servers together cost it at most 2 minutes. Ze then marks the server down, and later logins skip it. When every server is down, they go straight to the local user list. Ze checks the server at once, then every 30 seconds, and uses it again when it answers. `show aaa servers` lists the state of each one.
 
-These ways in still work:
+A login holds its place in the limit while it waits. Ten logins from one address that arrive before the server is marked down hold every place. The next login from that address to the same interface is refused after 2 seconds, even with a correct local password. The places are free again when those logins end. If Ze has no local user, there is no other method to ask, so every login still waits for the servers. The super-admin that `ze init` creates counts as a local user.
+
+During that first wait, these ways in still work:
 
 - An SSH public key of a local user. Ze asks no server about it.
-- SSH and the web interface over loopback, `ze cli` on the router included. The limit does not apply there, but a password still waits for the servers first.
-- A login from another client address. It waits for the servers too.
+- SSH and the web interface over loopback, `ze cli` on the router included. The limit does not apply there, but a password still waits for a server that is not marked down yet.
+- A login from another client address. It waits for such a server too.
 
-To shorten the wait, lower `timeout` and `retries` for RADIUS, or `timeout` for TACACS+. These values cost a login 3 seconds for each silent RADIUS server and 2 seconds for each silent TACACS+ server. A server that needs longer than that to answer is then treated as silent.
+To shorten that first wait, lower `timeout` and `retries` for RADIUS, or `timeout` for TACACS+. These values cost a login 3 seconds for each silent RADIUS server and 2 seconds for each silent TACACS+ server. A server that needs longer than that to answer is then marked down.
 
 ```ze
 set system authentication radius timeout 1
@@ -442,11 +444,13 @@ set system authentication radius retries 2
 set system authentication tacacs timeout 2
 ```
 
-When only some RADIUS servers are silent, Ze [asks them last](radius.md#server-order) for a minute. It keeps no such memory for TACACS+.
+The [RADIUS](radius.md#server-order) and [TACACS+](tacacs.md#when-the-servers-are-silent) guides say which requests still ask a server that is down.
+<!-- source: internal/component/aaa/server_monitor.go -- ServerMonitor, ServerCheckInterval -->
+<!-- source: internal/component/aaa/types.go -- ChainAuthenticator.Authenticate -->
 <!-- source: internal/component/radius/client.go -- Client.exchange, Client.sendToServers -->
 <!-- source: internal/component/radius/authenticator.go -- authBudget -->
 <!-- source: internal/component/radius/config.go -- defaultTimeout, defaultRetries -->
-<!-- source: internal/component/tacacs/client.go -- TacacsClient.sendToServers, TacacsClient.sendReceive, TacacsClient.dial -->
+<!-- source: internal/component/tacacs/client.go -- TacacsClient.sendToServers, TacacsClient.sendReceive, TacacsClient.dialContext -->
 <!-- source: internal/component/ssh/pubkey.go -- authenticatePublicKeyResult -->
 
 When all 4,096 places are held by clients whose logins are being checked at that moment, Ze also asks a new client to try again after 1 second.

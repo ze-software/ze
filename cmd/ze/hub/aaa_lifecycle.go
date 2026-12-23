@@ -102,10 +102,13 @@ func installAAABundle(b *aaa.Bundle) *aaa.Bundle {
 // closeRetiredAAABundle retires the bundle installAAABundle replaced. It MUST
 // be called after installation, outside aaaAcceptance. Outstanding accounting
 // commands keep the bundle until their STOP; otherwise Close drains it now.
+// Either way its checks of servers that are down, and their warnings, end now:
+// the configuration that named those servers is gone.
 func closeRetiredAAABundle(prev *aaa.Bundle, logger *slog.Logger) {
 	if prev == nil {
 		return
 	}
+	prev.Retire()
 	aaaAccountingLifetime.Lock()
 	if refs := aaaAccountingLifetime.active[prev]; refs != nil {
 		refs.retired = true

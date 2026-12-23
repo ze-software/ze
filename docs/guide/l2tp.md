@@ -602,8 +602,10 @@ so a `Framed-MTU` larger than the transmit limit leaves the limit in place
 PPP control replies keep the LCP limit. A `Framed-MTU` below 1280 keeps
 IPv6CP from starting for that session, because Linux removes IPv6 from an
 interface below the IPv6 minimum.
-<!-- source: internal/component/l2tp/ppp/framed_mtu.go -- interfaceMTU, framedMTUBelowIPv6 -->Code-Reject, Protocol-Reject and Echo-Reply use the same effective transmit
-limit for their returned payloads; a larger receive buffer does not permit an
+<!-- source: internal/component/l2tp/ppp/framed_mtu.go -- interfaceMTU, framedMTUBelowIPv6 -->
+
+Code-Reject, Protocol-Reject and Echo-Reply use the same effective transmit
+limit for the data they return; a larger receive buffer does not permit an
 oversized reply.
 Set `l2tp mru` to the requested receive MRU (68..1500, default 1500), for
 example 1492 behind a PPPoE LAC. It does not cap receive buffers or describe
@@ -821,6 +823,16 @@ response on success and the structured error fields on failure, shortening
 only human-readable text. Cached PAP replies preserve their original outcome
 with an empty message. A required structured result that cannot fit fails
 visibly instead of sending a truncated authenticator or challenge field.
+
+Every MS-CHAPv2 refusal carries the RFC 2759 Section 6 fields, whichever
+backend refuses it: `E=691 R=0 C=<the challenge sent> V=3 M=<reason>`. When the
+RADIUS server sent an MS-CHAP-Error with its Access-Reject, `E=`, `C=` and `M=`
+are the server's, so a client can tell an expired password (`E=648`) from a
+wrong one. A server challenge that is not 32 hexadecimal digits is replaced
+with the one Ze sent, and a server error with no `M=` text takes the
+Reply-Message. `R=` is always 0, because Ze closes the link after a refusal.
+<!-- source: internal/component/l2tp/ppp/mschapv2_failure.go -- AuthReplyMessage, ParseMSCHAPv2Failure, MSCHAPv2Failure.Message -->
+<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- rejectMessage, extractMSCHAPError -->
 <!-- source: internal/component/l2tp/ppp/pap.go -- runPAPAuthPhase, reanswerPAP -->
 <!-- source: internal/component/l2tp/ppp/chap.go -- runCHAPAuthPhase -->
 <!-- source: internal/component/l2tp/ppp/mschapv2.go -- runMSCHAPv2AuthPhase, fitMSCHAPv2FailureMessage -->
@@ -976,6 +988,16 @@ RADIUS client plugin providing:
 <!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/l2tp/plugins/authradius/metrics.go -- coaSourceRefused -->
 
+A RADIUS server that does not answer a subscriber login is marked down. Later
+logins ask the servers that are up first, then the ones that are down, because a
+subscriber has no other login method. Ze checks the server at once, then every
+30 seconds, and uses it in its place again when it answers. `show aaa servers`
+lists these servers with the purpose `subscriber`, and says why one is down.
+Accounting keeps the configured order. See
+[RADIUS server order](radius.md#server-order).
+<!-- source: internal/component/l2tp/plugins/authradius/register.go -- activateRadiusConfig -->
+<!-- source: internal/component/radius/silent_server.go -- Client.route -->
+
 `l2tp-auth-radius` runs inside the daemon only: the L2TP and PPPoE servers call
 the login handler it registers with them, and a process of its own cannot reach
 them. A commit refuses `process separate;` for it, `ze doctor` reports an
@@ -994,6 +1016,14 @@ an extension. The handler denies a request without a usable credential with
 PAP Peer-ID produces an Access-Request without User-Name rather than an empty
 User-Name attribute.
 
+A PAP password can have at most 128 octets, the longest User-Password that RFC
+2865 Section 5.2 permits. Ze refuses the login of a longer one with `password is
+longer than the 128 octets RADIUS can carry` and asks no server. The refusal is
+an INFO line with the subscriber's name and never the password. CHAP-MD5 and
+MS-CHAPv2 send a digest and have no such limit in RADIUS.
+<!-- source: internal/component/radius/attr.go -- MaxUserPasswordLen -->
+<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- handle -->
+
 An Access-Accept naming a Service-Type other than Framed-User is treated as an
 Access-Reject, and the session is denied with `unsupported Service-Type`. The
 LNS provides framed PPP access and asks for it by name, so an Accept authorizing
@@ -1004,15 +1034,60 @@ a value it does not define) is treated as an Access-Reject, and the session is
 denied with `unsupported Framed-Protocol`, because L2TP carries PPP frames only. An Accept
 with no Framed-Protocol is honored.
 
-For MS-CHAPv2 the Accept must also carry a readable MS-CHAP2-Success, and one
-that does not is denied with `no MS-CHAP2-Success in Access-Accept`. RFC 2759
+For MS-CHAPv2 the Accept must also carry an MS-CHAP2-Success that Ze can use, and
+one that does not is denied with `no usable MS-CHAP2-Success in Access-Accept`.
+The `problem` of the warning line says which check failed: no attribute, no
+Ident, the Ident of another exchange, a wrong length, or no `S=` and 40
+hexadecimal digits. RFC 2759
 completes the method with a 20-octet Authenticator Response the client checks,
 so an Accept without one authorizes a session neither end can finish. The
 attribute is not that value: RFC 2548 Section 2.3.3 defines it as an Ident
 octet followed by the string `S=` and the response as 40 hexadecimal digits, so
 ze strips the Ident and decodes the digits rather than passing the attribute
-through.
-<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- buildAuthAttrs, doRADIUS, extractMSCHAP2Success, decodeMSCHAP2Success -->
+through. The Ident must be the Identifier of the subscriber's own Response, and
+nothing may follow the 40 digits: an attribute that fails either check is not
+used.
+<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- buildAuthAttrs, doRADIUS, extractMSCHAP2Success, mschap2SuccessProblem, decodeMSCHAP2Success -->
+
+Ze does not encrypt PPP: it has no MPPE. For every authentication method, Ze
+treats an Access-Accept as an Access-Reject when a Microsoft attribute requires
+PPP encryption, or when Ze cannot tell whether one does:
+
+| The Access-Accept carries | The subscriber is told | Change on the RADIUS server |
+|---------------------------|------------------------|-----------------------------|
+| MS-MPPE-Encryption-Policy 2 (Encryption-Required, RFC 2548 Section 2.4.4) | `PPP encryption required but not supported` | Remove MS-MPPE-Encryption-Policy from the subscriber's profile, or set it to 1 |
+| An MS-MPPE-Encryption-Policy that is not four octets | `the RADIUS encryption policy cannot be read` | The same |
+| A Microsoft (vendor 311) attribute that Ze cannot decode, because it can hold the policy | `a Microsoft attribute from the RADIUS server cannot be read` | Correct the lengths in the Microsoft attributes of the subscriber's profile |
+
+Ze accepts the value 1 (Encryption-Allowed) and serves the session without
+encryption. The warning line and `ze show errors` carry
+`doctor-radius-encryption-required`, name the subscriber and give the change.
+<!-- source: internal/component/l2tp/plugins/authradius/encryption_policy.go -- refuseForEncryption, reportEncryptionRefusal -->
+
+Ze also treats an Access-Accept as an Access-Reject when an attribute it reads
+has a wrong length (RFC 2865 Section 5). These attributes carry exactly four
+octets: Service-Type, Framed-Protocol, Framed-IP-Address, Framed-IP-Netmask,
+Framed-MTU, Session-Timeout, Idle-Timeout, Acct-Interim-Interval,
+MS-Primary-DNS-Server and MS-Secondary-DNS-Server. These carry at least one
+octet: Filter-Id, Framed-Pool, Framed-Route, Framed-IPv6-Route and Class. A
+Vendor-Specific attribute of any vendor carries at least five octets, the vendor
+number and one more (RFC 2865 Section 5.26). The
+subscriber is told `an attribute from the RADIUS server has a wrong length`. The
+warning line and `ze show errors` carry `doctor-radius-attribute-invalid`, name
+the subscriber, the attribute and the length it had, and give the change. The
+usual cause is a dictionary on the RADIUS server that gives the attribute another
+type, or an empty string in the subscriber's profile.
+<!-- source: internal/component/l2tp/plugins/authradius/attribute_length.go -- refuseForAttributeLength -->
+
+A server can pack several sub-attributes in one Vendor-Specific attribute (RFC
+2865 Section 5.26). Ze reads every one, in an Access-Accept, an Access-Reject
+and a CoA-Request. A malformed sub-attribute is not used, and neither is what
+follows it in the same attribute. Three cases are refused instead. In an
+Access-Accept, a malformed Microsoft attribute refuses the login, and so does a
+Microsoft DNS server attribute of a wrong length, both as above. In a
+CoA-Request, one malformed or unsupported sub-attribute refuses the whole request
+with NAK 407.
+<!-- source: internal/component/radius/attr.go -- DecodeVSAs, Packet.VSAs -->
 
 A login whose handling meets a Ze defect (a Go panic) is denied with
 `internal error`, and every other login is served as before. The panic is
@@ -1555,14 +1630,15 @@ re-authentication when non-zero. Values 1-4 are rejected to prevent re-auth stor
 ### RADIUS subscriber attributes
 
 Ze reads these attributes from an Access-Accept, for L2TP and PPPoE subscribers.
-The sections below describe most of them in detail:
+The sections below describe most of them in detail. A numeric or address attribute
+whose value is not four octets refuses the login, as above:
 
 | Attribute | RFC | Ze Behavior |
 |-----------|-----|-------------|
 | Framed-IP-Address (8) | RFC 2865 S5.8 | Bypasses pool; assigns address directly to PPP session |
 | Framed-IP-Netmask (9) | RFC 2865 S5.9 | Read and stored. Nothing uses the value yet |
-| Framed-Pool (88) | RFC 2865 | Selects a named pool for IP allocation |
-| Framed-MTU (12) | RFC 2865 S5.12 | Lowers the IP MTU of the subscriber's pppN, never above the limit LCP agreed; 64 to 67 is raised to 68, a malformed value is ignored and logged |
+| Framed-Pool (88) | RFC 2869 | Selects a named pool for IP allocation |
+| Framed-MTU (12) | RFC 2865 S5.12 | Lowers the IP MTU of the subscriber's pppN, never above the limit LCP agreed; 64 to 67 is raised to 68. A value below 64 or above 65535 is ignored and logged |
 | Session-Timeout (27) | RFC 2865 S5.27 | Enforces maximum session duration, counted from the session's first activation, on L2TP and PPPoE; the session ends on expiry |
 | Idle-Timeout (28) | RFC 2865 S5.28 | Disconnects after inactivity period (Linux RX byte counters) |
 | Filter-Id (11) | RFC 2865 S5.11 | Multi-valued: "cos:\<name\>" selects a dynamic 802.1p CoS profile for the access VLAN; other values set the initial shaping rate |
@@ -1826,9 +1902,10 @@ is cleared at the next good read or when the session ends.
 <!-- source: internal/component/l2tp/session_timeout.go -- runIdleTimeout, watchIdleTimeout, idleReadInterval, idleCounter -->
 `Framed-MTU` (RFC 2865 Section 5.12) lowers the IP MTU of the subscriber's
 `pppN`, as described under PPP negotiation above. A value from 64 to 67 is
-raised to 68, the IPv4 minimum. A value of the wrong length, or outside 64 to
-65535, is ignored. Both are logged and raised under
-`doctor-radius-framed-mtu` (`ze show errors`), naming the subscriber.
+raised to 68, the IPv4 minimum. A value outside 64 to 65535 is ignored. Both are
+logged and raised under `doctor-radius-framed-mtu` (`ze show errors`), naming
+the subscriber. A value of a wrong length refuses the login, as described under
+[l2tp-auth-radius](#l2tp-auth-radius).
 `Acct-Interim-Interval` sets the accounting update cadence, clamped to 60..3600
 seconds. It applies to a session whose deployment left `acct-interval` unset.
 RFC 2869 Section 2.1 gives a configured `acct-interval` precedence over it.

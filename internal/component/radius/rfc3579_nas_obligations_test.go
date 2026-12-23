@@ -1,6 +1,6 @@
 // Related: authenticator_eap.go -- authenticateEAP and processEAPMessage, the
 //   loop these obligations bind
-// Related: authenticator.go -- exchange, which names the NAS on every request
+// Related: authenticator.go -- request, which names the NAS on every request
 // RFC: standards/rfc/short/rfc3579.md -- Sections 1.2, 2.1, 2.2, 2.6.4, 3, 4.3.6
 //
 // VALIDATES: the RFC 3579 obligations ze meets by RUNNING the conversation, as
@@ -110,7 +110,7 @@ func TestRadiusAdminEapUserNameIsThePeerIdentity(t *testing.T) {
 // of the EAP-Response/Identity in the User-Name attribute in every subsequent
 // Access-Request"; the subsequent requests carry no EAP-Response/Identity and
 // still carry that identity (authenticator_eap.go authenticateEAP, which passes
-// the same username to every a.exchange call).
+// the same username to every a.request call).
 func TestRadiusAdminEapUserNameRidesEverySubsequentRequest(t *testing.T) {
 	secret := []byte("testing123")
 	srv := newEAPMockServer(t, secret, eap.TypeMSCHAPv2, "Hello",
@@ -291,7 +291,7 @@ func TestRadiusAdminEapProcessesAnUnparseableEAPMessageBeforeTheCode(t *testing.
 //
 // RFC requirement: RFC3579-3-1 positive -- "either NAS-Identifier,
 // NAS-IP-Address or NAS-IPv6-Address attributes MUST be included" in an
-// Access-Request (authenticator.go exchange, which appends both).
+// Access-Request (authenticator.go request, which appends both).
 func TestRadiusAdminEapAccessRequestNamesTheNAS(t *testing.T) {
 	secret := []byte("testing123")
 	srv := newEAPMockServer(t, secret, eap.TypeMSCHAPv2, "Hello",
@@ -326,7 +326,7 @@ func TestRadiusAdminEapAccessRequestNamesTheNAS(t *testing.T) {
 //
 // RFC requirement: RFC3579-3-1 positive -- the same sentence read as a
 // disjunction: one of the three is enough, and the absent NAS-IP-Address does
-// not leave the request unidentified (authenticator.go exchange, which appends
+// not leave the request unidentified (authenticator.go request, which appends
 // NAS-IP-Address only when sourceIP.To4() resolves).
 func TestRadiusAdminEapNamesTheNASWithoutASourceAddress(t *testing.T) {
 	secret := []byte("testing123")
@@ -580,7 +580,7 @@ func TestRFC3579EAPAttributesServeALiveEAPMethod(t *testing.T) {
 // RFC requirement: RFC3579-3-1 negative -- "either NAS-Identifier,
 // NAS-IP-Address or NAS-IPv6-Address attributes MUST be included": with none
 // of the three available, no Access-Request leaves ze (authenticator.go
-// exchange, which refuses before SendToServers).
+// request, which refuses before SendToServers).
 func TestRadiusAdminEapWithNoNASIdentityIsNotSent(t *testing.T) {
 	secret := []byte("testing123")
 	srv := newEAPMockServer(t, secret, eap.TypeMSCHAPv2, "Hello",
@@ -617,7 +617,7 @@ func TestRadiusAdminEapWithNoNASIdentityIsNotSent(t *testing.T) {
 // RFC requirement: RFC3579-3-2 positive -- "The NAS-Port or NAS-Port-Id
 // attributes SHOULD be included by the NAS in Access-Request packets": every
 // request of an `ssh` and of a `web` login carries NAS-Port-Id with that text
-// (authenticator.go exchange).
+// (authenticator.go request).
 // RFC requirement: RFC3579-3-2 negative -- a request whose channel is unnamed
 // carries no NAS-Port-Id at all rather than a zero-length one, which RFC 2865
 // Section 5 forbids.
@@ -654,7 +654,7 @@ func TestRadiusAdminEapAccessRequestNamesThePort(t *testing.T) {
 // PREVENTS: a port attribute added on the EAP path alone.
 //
 // RFC requirement: RFC3579-3-2 positive -- the PAP Access-Request of an `ssh`
-// login carries NAS-Port-Id `ssh` (authenticator.go exchange, shared by both
+// login carries NAS-Port-Id `ssh` (authenticator.go request, shared by both
 // paths).
 func TestRadiusAdminPapAccessRequestNamesThePort(t *testing.T) {
 	secret := []byte("testing123")

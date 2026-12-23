@@ -6,7 +6,7 @@ vendor-specific attributes. Ze's native mechanism is the `cos:` prefix on
 Filter-Id. Parsing those five vendors' attributes as a fallback means the
 operator does not have to reconfigure the RADIUS infrastructure to migrate.
 
-<!-- source: internal/component/l2tp/plugins/authradius/extract_vsa.go -- extractVSACoSProfile, extractVSARate, matchVendorCoS, parseCiscoAVPairCoS, parseMikrotikRate -->
+<!-- source: internal/component/l2tp/plugins/authradius/extract_vsa.go -- extractVSACoSProfile, extractVSARates, matchVendorCoS, parseCiscoAVPairCoS, parseMikrotikRate -->
 <!-- source: internal/component/l2tp/plugins/authradius/extract.go -- extractAuthMetadata -->
 
 ## Decisions
@@ -49,6 +49,16 @@ RADIUS data, and a silent overflow produces a nonsensical rate.
 <!-- source: internal/component/radius/dict.go -- vendor id and attribute type constants -->
 
 ## Traps this code exists to avoid
+
+**One Vendor-Specific attribute can hold several sub-attributes.** RFC 2865
+Section 5.26 allows it, so a profile or a rate can follow a sub-attribute Ze
+does not read. A reader walks `Packet.VSAs` (or `DecodeVSAs` for one attribute),
+never `DecodeVSA`, which refuses an attribute that holds more than one. In a
+CoA-Request each sub-attribute is a requested change: two CoS profiles in one
+attribute, or an unsupported sub-attribute beside a rate, answer NAK 407 as they
+do in two attributes.
+<!-- source: internal/component/radius/attr.go -- DecodeVSAs, Packet.VSAs, DecodeVSA -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- addVendorSpecific, addVSA -->
 
 **An empty vendor attribute value is valid on the wire.** Encoding a
 vendor-specific attribute with a zero-length value produces valid bytes, and

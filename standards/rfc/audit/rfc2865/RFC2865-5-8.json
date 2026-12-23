@@ -4,10 +4,10 @@
   "tests": {
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberZeroLengthUserNameOmitted": "1147f999ce6a8df8",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberZeroLengthUserNameOmitted#2": "1147f999ce6a8df8",
-    "internal/component/radius/rfc2865_nas_obligations_test.go::TestRFC2865ZeroLengthTextIsOmitted": "ae06d1fa559aa47c",
-    "internal/component/radius/rfc2865_nas_obligations_test.go::TestRFC2865ZeroLengthTextIsOmitted#2": "ae06d1fa559aa47c",
-    "internal/component/radius/rfc2865_walk_test.go::TestOneOctetAttributeIsNotOmitted": "b2130b948e87c69f",
-    "internal/component/radius/rfc2865_walk_test.go::TestZeroLengthAttributeIsOmitted": "b2130b948e87c69f"
+    "internal/component/radius/rfc2865_nas_obligations_test.go::TestRFC2865ZeroLengthTextIsOmitted": "2231a37272bad887",
+    "internal/component/radius/rfc2865_nas_obligations_test.go::TestRFC2865ZeroLengthTextIsOmitted#2": "2231a37272bad887",
+    "internal/component/radius/rfc2865_walk_test.go::TestOneOctetAttributeIsNotOmitted": "1d4ab05a160fc58d",
+    "internal/component/radius/rfc2865_walk_test.go::TestZeroLengthAttributeIsOmitted": "1d4ab05a160fc58d"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberZeroLengthUserNameOmitted": "8dd1dc2a9ee8183d",

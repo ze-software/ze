@@ -35,15 +35,34 @@ const (
 	AuthPriorityLocal = subscriber.AuthPriorityLocal
 )
 
+// loginEndedRefusal answers a login that ended before its handler read it.
+const loginEndedRefusal = "the login ended before it was decided"
+
+// clearEarlierProfile removes the profile that an earlier login of the same
+// session stored. An original login decides anew what the session may use. LCP can
+// restart before the network phase, and then no teardown cleared the profile of
+// the login before. A periodic re-authentication keeps the profile of its session.
+func clearEarlierProfile(req ppp.EventAuthRequest) error {
+	if !req.OriginalLogin() {
+		return nil
+	}
+	return req.StoreProfile(func() { ClearSessionMetadata(req.SubscriberID) })
+}
+
 // RegisterAuthHandler delegates to subscriber.RegisterAuthHandler at priority,
-// adapting the L2TP-typed handler to the subscriber type system.
-// Safe for concurrent use.
+// adapting the L2TP-typed handler to the subscriber type system. An original
+// login reaches h with no profile stored for its session, whichever handler
+// answered the login before. Safe for concurrent use.
 func RegisterAuthHandler(priority AuthPriority, h AuthHandler) {
 	if h == nil {
 		subscriber.RegisterAuthHandler(priority, nil)
 		return
 	}
 	subscriber.RegisterAuthHandler(priority, func(req ppp.EventAuthRequest, respond subscriber.AuthRespondFunc) subscriber.AuthResult {
+		// refuse-by-default: guards EventAuthRequest -- the login ended or has an answer, so nothing is stored for it and the auth drain logs why PPP does not take the refusal.
+		if err := clearEarlierProfile(req); err != nil {
+			return subscriber.AuthResult{Accept: false, Message: loginEndedRefusal}
+		}
 		l2tpRespond := AuthRespondFunc(respond)
 		r := h(req, l2tpRespond)
 		return subscriber.AuthResult{

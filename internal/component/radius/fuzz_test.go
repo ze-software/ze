@@ -4,11 +4,11 @@ import (
 	"testing"
 )
 
-// FuzzDecodeRADIUSVSA feeds arbitrary bytes into DecodeVSA, the vendor-specific
-// attribute decoder the L2TP RADIUS client (authradius) runs over vendor
-// attributes extracted from RADIUS server replies. Input shape is the
-// attribute value AFTER the outer Type+Length, matching Packet.FindAllAttr and
-// EncodeVSA.
+// FuzzDecodeRADIUSVSA feeds arbitrary bytes into DecodeVSA, the form for a
+// Vendor-Specific attribute that holds one sub-attribute. Only tests call it:
+// code that reads what a server sent runs DecodeVSAs, which FuzzDecodeRADIUSVSAs
+// covers. Input shape is the attribute value AFTER the outer Type+Length,
+// matching Packet.FindAllAttr and EncodeVSA.
 //
 // The decoder must never panic, and on success the returned value must be
 // exactly vendorLen-2 bytes and lie within the input (4+vendorLen <= len),

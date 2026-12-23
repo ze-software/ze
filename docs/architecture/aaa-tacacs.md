@@ -31,6 +31,23 @@ Without that distinction, a wrong TACACS+ password falls through to the local
 bcrypt hash. That is a security regression wearing the costume of a resilience
 feature: the central server said no, and the box says yes.
 
+A RADIUS PAP login whose password is longer than 128 octets, the most RFC 2865
+Section 5.2 permits, is a rejection too, made before any server is asked. As an
+infrastructure error it would let a long password skip RADIUS.
+<!-- source: internal/component/radius/authenticator.go -- radiusAuthenticator.AuthenticateWith -->
+
+So is a RADIUS answer in which an attribute Ze needs has no value: Filter-Id in
+an Access-Accept, for every `auth-method`, and State in an Access-Challenge of an
+EAP login. RFC 2865 Section 5 allows Ze to treat such a packet as an
+Access-Reject or to discard it. A discarded one would look like a silent server,
+and the login would go to the next backend. Both packets also reject the login
+over a Vendor-Specific attribute of fewer than five octets of value, whoever the
+vendor is (Section 5.26). The refusal is raised under
+`doctor-radius-admin-attribute-invalid`.
+<!-- source: internal/component/radius/empty_attribute.go -- refusesEmpty, refusesShortVendorSpecific -->
+<!-- test: internal/component/radius/empty_attribute_test.go TestEmptyFilterIDRejectsTheLogin -->
+<!-- test: internal/component/radius/empty_attribute_test.go TestEmptyStateRejectsTheEAPLogin -->
+
 The ZeFS super-admin uses the separately assigned reserved recovery profile.
 On web login, only a successful local result carrying that profile can override
 a central rejection. Ordinary configuration users cannot use the web fallback
@@ -52,30 +69,101 @@ A login holds a slot of its client's refused-login limit until the chain answers
 so the wait for a silent server also decides how many logins one address can make
 (`docs/architecture/api/architecture.md`, "REST and gRPC authentication flow").
 
-The RADIUS client remembers a silent server. `Client.noteAnswer` marks a server
-for `serverSilentFor` (1 minute) when it answered none of the transmissions of an
-Access-Request, or sent only unsigned answers that Ze discarded. Both cost the
-whole retransmission schedule, 21 seconds by default. `Client.serverOrder` then
-puts the marked servers after the others, in the configured order. No server is
-left out, so when all are marked the configured order stands. When a mark
-expires, one request asks the server in its configured place and renews the mark,
-so the logins beside it do not wait for the same server. A usable answer removes
-the mark.
+A server that does not answer is therefore marked down, for RADIUS and TACACS+
+alike, with nothing to configure. `aaa.ServerMonitor` holds the state, one
+monitor for each client, and `aaa.OrderServers` applies it to a request. Every
+server starts up, so a reload that replaces the client starts with none down.
+<!-- source: internal/component/aaa/server_monitor.go -- ServerMonitor, NewServerMonitor, OrderServers -->
 
-- A request that carries a State attribute does not ask a server whose mark
-  expired in its configured place: it continues a conversation another server
-  started.
-- An Accounting-Request always follows the configured order and changes no mark.
-- Each `Client` holds its own marks, so the admin and the subscriber client do not
-  share them, and a reload that replaces the client starts with none.
-<!-- source: internal/component/radius/silent_server.go -- Client.serverOrder, Client.noteAnswer, serverSilentFor -->
-<!-- source: internal/component/radius/client.go -- Client.sendToServers -->
+The first request that a server leaves without an answer marks it down. That
+request paid the wait: by default 21 seconds for a RADIUS server and 5 seconds
+for a TACACS+ server. An answer that denies the login leaves the server up.
 
-The TACACS+ client remembers nothing: `sendToServers` walks the configured order
-for each request. `sendReceive` holds the mutex of a server for the whole
-exchange, so logins that overlap wait for a silent server one after the other,
-each for `timeout` (5 seconds by default).
+| What the server did | RADIUS | TACACS+ |
+|---------------------|--------|---------|
+| No answer | down | down |
+| It refused the connection | not applicable to UDP | down |
+| A valid answer, a rejection or a TACACS+ ERROR included | up | up |
+| Only answers with no Message-Authenticator, which Ze discards | down | not applicable |
+| Only answers whose attributes do not decode, which Ze discards | down, with a cause that says the answers are malformed | unchanged: the exchange ends at once |
+| An answer under another shared secret | down: Ze cannot tell it from a forged one, so it waits for a better one | unchanged: the exchange ends at once |
+
+<!-- source: internal/component/radius/silent_server.go -- Client.noteResult, downCause -->
+<!-- source: internal/component/tacacs/server_down.go -- TacacsClient.noteExchange, downCause -->
+
+The monitor ignores a request that got no answer when the server answered
+another one after that request started. The server is there, and only that
+request was left unanswered.
+<!-- source: internal/component/aaa/server_monitor.go -- ServerMonitor.NoteUnanswered -->
+
+A login whose time ends while it waits marks the server down when it waited the
+configured `timeout`, or 10 seconds when `timeout` is longer. A host name whose
+DNS lookup does not end in that time counts as no answer.
+<!-- source: internal/component/radius/silent_server.go -- silentWait, Client.requestEnded, Client.lookupFailed -->
+
+**What a request asks.** `ChainAuthenticator` walks the login methods twice, with
+the two choices of `aaa.LoginRounds`. The first round asks no server that is
+down. The second round goes to the backends that left a server out, and asks
+only the servers the first round did not ask, so a login never waits for one
+server twice. The two rounds share the RADIUS time budget. The second round runs
+only when no method judged the login. A local user list with no user on it is not
+another method: its refusal stands only when the servers give nothing. The
+super-admin that `ze init` creates is a user on that list.
+<!-- source: internal/component/aaa/types.go -- ChainAuthenticator.Authenticate -->
+<!-- source: internal/component/aaa/server_choice.go -- LoginRounds, ServerChoice, UserListAuthenticator, judgesLogins -->
+<!-- source: cmd/ze/hub/main_servers.go -- liveLocalUsers -->
+
+- A TACACS+ command authorization leaves out the servers that are down, because
+  the local profiles can decide. With `strict-fallback true` they cannot, so it
+  asks the servers that are down too.
+- A RADIUS request that carries a State attribute goes only to the server that
+  issued it (RFC 2865 section 5.24), even while that server is down.
+- An accounting record is owed whatever the state is. RADIUS accounting follows
+  the configured order and changes no state. TACACS+ accounting asks the servers
+  that are down last.
+- The subscriber client has no other method, so it asks the servers that are up
+  first and still asks the others.
+- `sendReceive` runs one exchange at a time for each TACACS+ server. A request
+  that waited its turn while the server failed the request in front does not ask
+  it again, so logins that overlap do not wait one after the other.
+<!-- source: internal/component/tacacs/authorizer.go -- TacacsAuthorizer.serverChoice -->
+<!-- source: internal/component/radius/silent_server.go -- Client.route -->
 <!-- source: internal/component/tacacs/client.go -- TacacsClient.sendToServers, TacacsClient.sendReceive -->
+
+**How a server returns.** One worker for each server checks it when it goes down,
+then every 30 seconds until it answers, and does nothing while it is up. The
+first check matters when a healthy server leaves one login unanswered, for
+example a name whose realm its proxy cannot reach: the server is back after one
+round trip. The check is a login as the user `ze-server-check` with a random
+password. Any valid answer returns the server to use, a rejection included. An
+answer to a real request does the same. A TACACS+ check opens its own connection,
+so no login waits for a check. `Close` ends the workers and waits for them.
+
+A reload that replaces the AAA bundle calls `Bundle.Retire` at once, which stops
+the checks of the old servers and clears their warnings. The old client still
+sends the STOP records it owes, and `Close` follows the last one.
+<!-- source: internal/component/aaa/types.go -- Bundle.Retire -->
+<!-- source: cmd/ze/hub/aaa_lifecycle.go -- closeRetiredAAABundle -->
+<!-- source: internal/component/aaa/server_monitor.go -- ServerCheckInterval, ServerMonitor.watch -->
+<!-- source: internal/component/radius/silent_server.go -- Client.checkServer -->
+<!-- source: internal/component/tacacs/server_down.go -- TacacsClient.checkServer -->
+
+RFC 2865 section 2.6 says of test requests that show whether a server is alive:
+"This practice is strongly discouraged, since it adds to load and harms
+scalability without providing any additional useful information." Ze departs from
+that advice in one case only: it sends a test request to a server that already
+failed to answer. A server that answers never gets one.
+<!-- source: standards/rfc/full/rfc2865.txt -- Section 2.6 -->
+
+**What an operator sees.** A server that goes down is a warning in the log, with
+its cause, and one that returns is an Info line. `show aaa servers` lists every
+server with its state and the cause of the last failure: no answer, a refused
+connection, malformed answers, or answers that do not pass verification, with the
+shared secret and the Message-Authenticator setting to check. While a server is down, the report
+`doctor-aaa-server-down` is active with the same cause.
+<!-- source: internal/component/aaa/server_states.go -- ServerStates, CodeAAAServerDown -->
+<!-- source: internal/plugins/aaa-cmd/yang/ze-aaa-cmd.yang -- show aaa servers -->
+<!-- source: internal/component/aaa/cmd/show.go -- handleShowAAAServers -->
 
 ## A backend that will not BUILD is dropped, and the chain carries on
 
@@ -181,16 +269,19 @@ non-reusable), so an error return and a panic's unwind both leave no
 connection mid-stream in the pool (RFC 8907 section 4.4).
 <!-- source: internal/component/tacacs/client.go -- trySend, closeAndEvict -->
 
-A Ze defect met during a request costs that request only. The client runs no
-goroutine of its own: each request runs on its caller, so `Authenticate`,
-`SendAuthorization` and `SendAccounting` each defer the `tacacs` guard's task
-`request`. A contained panic is logged, counted in
+A Ze defect met during a request costs that request only. Each request runs on
+its caller, so `Authenticate`, `SendAuthorization` and `SendAccounting` each
+defer the `tacacs` guard's task `request`. A contained panic is logged, counted in
 `ze_task_panics_total{component="tacacs",task="request"}` and crash-recorded,
 and the request answers the `*taskguard.Panic` as its error. Every caller
 treats an error as an unreachable server, as RFC 8907 section 5.4.3 has a
 host in unrecoverable error treated, so the AAA chain moves to its next
 backend. The per-server mutex and the wire buffer are released by `defer`.
+A server check runs on a worker of `aaa.ServerMonitor`, whose own guard counts a
+panic in `ze_task_panics_total{component="aaa",task="server-check"}`. The server
+then stays down until a later check.
 <!-- source: internal/component/tacacs/panic_guard.go -- requestTask, containRequest, bindTacacsMetrics -->
+<!-- source: internal/component/aaa/server_monitor.go -- checkTask, ServerMonitor.check -->
 
 Usernames use the RFC 8265 UsernameCasePreserved profile: width mapping and NFC
 normalization preserve case, and disallowed Unicode or invalid bidirectional
@@ -393,6 +484,3 @@ that the deployment meets them.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handles it, with nothing to configure. A server that fails to answer one login is marked down and skipped, Ze checks it in the background every 30 seconds, and a valid answer returns it to use at once. When every server is down, a login goes straight to the next login method, and the servers are still tried when there is no other method. Ze logs each change, and a `show` command lists the servers that are down. Thomas said of that proposal: "Okay, copy Nokia and document it. Yes, for both radius and T+." | Asking a server known to be down before each login; a setting that must be turned on to get this; a memory of silent servers for one protocol only; a login that waits for servers known to be down while another method can judge it | plan/handover/2026-12-22-documentation-fixes.md | 2026-12-22 |
-
-This is not built yet. [Server order while a server is
-silent](#server-order-while-a-server-is-silent) describes what Ze does today.

@@ -41,10 +41,11 @@ const (
 // IP MTU it configures on the subscriber's interface (ppp interfaceMTU).
 //
 // A value Ze cannot use is logged at WARN and raised on the report bus under
-// subscriber; it never fails the Access-Accept. A malformed value is ignored,
-// so the interface MTU comes from PPP alone. A value from 64 to 67 is legal
-// RADIUS but below what IPv4 needs, so it is raised to 68, the same floor
-// LCP applies when it Naks a peer's MRU.
+// subscriber, and the interface MTU comes from PPP alone. It does not fail the
+// Access-Accept, except for its length: refuseForAttributeLength refuses the
+// login of a value that is not four octets before this function reads it. A
+// value from 64 to 67 is legal RADIUS but below what IPv4 needs, so it is raised
+// to 68, the same floor LCP applies when it Naks a peer's MRU.
 func extractFramedMTU(resp *radius.Packet, subscriber string) (uint16, bool) {
 	raw := resp.FindAttr(radius.AttrFramedMTU)
 	if raw == nil {

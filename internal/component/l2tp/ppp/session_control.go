@@ -81,6 +81,22 @@ func (attempt SessionAttempt) Cancel() bool {
 	return true
 }
 
+// whileNotCanceled runs action unless the handoff was canceled. Cancel takes the
+// same mutex, so a transport that cancels before it clears what action records
+// always clears after action returned. action MUST NOT block or call into PPP.
+func (attempt SessionAttempt) whileNotCanceled(action func()) error {
+	if attempt.binding == nil {
+		return ErrSessionAttemptInvalid
+	}
+	attempt.binding.mu.Lock()
+	defer attempt.binding.mu.Unlock()
+	if attempt.binding.canceled {
+		return ErrSessionAttemptCanceled
+	}
+	action()
+	return nil
+}
+
 // RecordUntransferredClose records the actual Close of this canceled handoff's
 // exact unused owner. The producer MUST call it only after closing that owner
 // and MUST NOT call it after delivering StartSession to the Driver. It records

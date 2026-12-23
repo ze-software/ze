@@ -1,5 +1,15 @@
 // Design: docs/architecture/aaa-tacacs.md -- RADIUS server order while a server does not answer
-// Related: silent_server.go -- serverOrder, noteAnswer
+// Related: silent_server.go -- route, noteResult, checkServer
+// Related: server_down_test.go -- the fixtures, and the rest of the server state
+//
+// These tests follow one outage through SendToServers, with every request on
+// the wire. server_down_test.go covers these neighbors of them:
+//   - the only server is asked by every request while it is down:
+//     TestSendToServersAsksOnlyServerWhileDown
+//   - two servers that are down and stay silent are both asked, in the
+//     configured order: TestAllServersDown
+//   - a State attribute stays with its server when an earlier one is up again:
+//     TestEAPLoginKeepsToServerThatSentChallenge
 
 package radius
 
@@ -9,133 +19,147 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/aaa"
 )
 
-const silentTestTimeout = 100 * time.Millisecond
-
-// silentPair answers a client of two servers. The first answers nothing until
-// answers is set, and the second always accepts.
-func silentPair(t *testing.T) (client *Client, first, second *scriptedServer, answers chan struct{}) {
-	t.Helper()
-	secret := []byte("silent-secret")
-	accept := func(req []byte) [][]byte {
-		return [][]byte{buildReplyResponse(CodeAccessAccept, req, secret, nil)}
-	}
-	answers = make(chan struct{})
-	first = newScriptedServer(t, func(req []byte) [][]byte {
-		select {
-		case <-answers:
-			return accept(req)
-		default:
-			return nil
-		}
-	})
-	second = newScriptedServer(t, accept)
-	client, _ = blastClient(t, []Server{
-		{Address: first.addr, SharedKey: secret},
-		{Address: second.addr, SharedKey: secret},
-	}, silentTestTimeout, 1)
-	return client, first, second, answers
-}
-
-func sendLogin(t *testing.T, client *Client) {
+// sendAccepted sends one Access-Request the way a subscriber login does, and
+// requires that a server accepts it.
+func sendAccepted(t *testing.T, client *Client) {
 	t.Helper()
 	resp, err := client.SendToServers(t.Context(), accessRequest(t, 0))
 	require.NoError(t, err)
 	require.Equal(t, uint8(CodeAccessAccept), resp.Code)
 }
 
-// expireSilence ends the time every silent server is tried last.
-func expireSilence(client *Client) {
-	client.mu.Lock()
-	defer client.mu.Unlock()
-	for server := range client.silentUntil {
-		client.silentUntil[server] = time.Now().Add(-time.Second)
-	}
-}
-
-// TestSilentServerIsTriedLast logs in again after the first server answered
-// nothing.
+// TestSilentServerIsTriedLast follows a server from its first silence until it
+// is back in its place.
 //
-// VALIDATES: the second login goes to the server that answers and does not ask
-// the silent one, and the silent one is asked again once its time ended.
+// VALIDATES: the server that did not answer moves behind the one that does, no
+// login asks it while its checks fail, and it is first again once a check is
+// answered.
 // PREVENTS: every login waiting for the whole retransmission schedule of a dead
 // server, which holds the login slots of its client.
 func TestSilentServerIsTriedLast(t *testing.T) {
-	client, first, second, answers := silentPair(t)
-	sendLogin(t, client)
-	require.Len(t, first.received(), 1)
-	require.Len(t, second.received(), 1)
+	p := newDownPair(t)
+	sendAccepted(t, p.client)
+	require.Len(t, logins(p.first), 1)
+	require.Len(t, p.second.received(), 1)
 
-	sendLogin(t, client)
-	assert.Len(t, first.received(), 1, "a silent server is not asked before one that answers")
-	assert.Len(t, second.received(), 2)
+	sendAccepted(t, p.client)
+	assert.Len(t, logins(p.first), 1, "a silent server is not asked before one that answers")
+	assert.Len(t, p.second.received(), 2)
+	assert.Equal(t, []string{p.second.addr, p.first.addr}, addressesOf(t, p.client, aaa.AnyServer),
+		"the silent server is tried last, and is not left out")
 
-	close(answers)
-	expireSilence(client)
-	sendLogin(t, client)
-	assert.Len(t, first.received(), 2, "the server is asked again once its time ended")
-	assert.Len(t, second.received(), 2)
+	require.True(t, p.clock.AwaitTimers(1, downTestWait), "the first check failed and the next one waits")
+	p.firstAnswers <- CodeAccessAccept
+	p.clock.Add(aaa.ServerCheckInterval)
+	require.Eventually(t, func() bool {
+		return len(addressesOf(t, p.client, aaa.UpServers)) == 2
+	}, downTestWait, time.Millisecond)
+	assert.Len(t, logins(p.first), 1, "the check found the server, and no login waited for it")
 
-	sendLogin(t, client)
-	assert.Len(t, first.received(), 3, "a server that answered is back in its place")
+	for asked := 2; asked <= 3; asked++ {
+		sendAccepted(t, p.client)
+		assert.Len(t, logins(p.first), asked, "a server that answered is back in its place")
+		assert.Len(t, p.second.received(), 2)
+	}
 }
 
-// TestExpiredSilenceIsProbedByOneLogin orders the servers for two logins once
-// the time of the silent server ended.
+// TestOnlyTheCheckAsksServerThatIsDown sends several logins in each of two
+// check intervals of a server that stays dead.
 //
-// VALIDATES: one login asks the server again and the next keeps it last. A
-// request that carries a State attribute never makes that probe.
-// PREVENTS: all the logins of a moment waiting for a server that is still dead,
-// and a State attribute sent to a server that did not issue it.
-func TestExpiredSilenceIsProbedByOneLogin(t *testing.T) {
-	client, first, second, _ := silentPair(t)
-	sendLogin(t, client)
-	expireSilence(client)
+// VALIDATES: the end of an interval sends the server one check and no login.
+// PREVENTS: a login that waits for a server that is still dead because some
+// time passed, and checks that grow with the number of logins.
+func TestOnlyTheCheckAsksServerThatIsDown(t *testing.T) {
+	p := newDownPair(t)
+	markDown(p.client, p.first)
+	answered := 0
+	for checks := 1; checks <= 2; checks++ {
+		require.True(t, p.clock.AwaitTimers(1, downTestWait), "the check failed and the next one waits")
+		for range 3 {
+			sendAccepted(t, p.client)
+			answered++
+		}
+		assert.Empty(t, logins(p.first))
+		assert.Len(t, p.first.received(), checks, "one check for each interval")
+		assert.Len(t, p.second.received(), answered)
 
+		p.clock.Add(aaa.ServerCheckInterval)
+		require.Eventually(t, func() bool {
+			return len(p.first.received()) == checks+1
+		}, downTestWait, time.Millisecond)
+	}
+}
+
+// TestContinuedLoginIsNotSentToAnotherServer sends a request that carries a
+// State attribute, and the server that issued it no longer answers.
+//
+// VALIDATES: the request fails. The other server is up and does not get it.
+// PREVENTS: a State attribute sent to a server that did not issue it.
+func TestContinuedLoginIsNotSentToAnotherServer(t *testing.T) {
+	p := newDownPair(t)
 	continued := accessRequest(t, 0)
 	continued.Attrs = append(continued.Attrs, Attr{Type: AttrState, Value: []byte("s")})
-	assert.Equal(t, second.addr, client.serverOrder(continued)[0].Address)
-	assert.Equal(t, first.addr, client.serverOrder(accessRequest(t, 0))[0].Address)
-	assert.Equal(t, second.addr, client.serverOrder(accessRequest(t, 0))[0].Address)
+	_, _, err := p.client.sendLogin(t.Context(), continued, aaa.AnyServer, p.first.addr)
+	require.ErrorIs(t, err, errServerSilent)
+	assert.Len(t, logins(p.first), 1)
+	assert.Empty(t, p.second.received())
 }
 
-// TestSilentServersAreNeverSkipped asks a client whose only server answered
-// nothing, and one whose servers are all silent.
+// TestSilentServersAreNeverSkipped sends a request while both servers are
+// marked down, and the second one answers again.
 //
-// VALIDATES: the only server is asked by every login, and servers that are all
-// silent keep the configured order.
+// VALIDATES: the servers are asked in the configured order, and the answer of a
+// server that was marked down is used.
 // PREVENTS: a login refused, or handed to the local user list, with no server
 // asked.
 func TestSilentServersAreNeverSkipped(t *testing.T) {
-	secret := []byte("silent-secret")
-	only := newScriptedServer(t, func([]byte) [][]byte { return nil })
-	client, _ := blastClient(t, []Server{{Address: only.addr, SharedKey: secret}}, silentTestTimeout, 1)
-	for asked := 1; asked <= 2; asked++ {
-		_, err := client.SendToServers(t.Context(), accessRequest(t, 0))
-		require.ErrorIs(t, err, errServerSilent)
-		require.Len(t, only.received(), asked)
-	}
+	first := newScriptedServer(t, noAnswer)
+	second := newScriptedServer(t, loginsOnly)
+	client, _ := downTestClient(t, 1, first.addr, second.addr)
+	markDown(client, first)
+	markDown(client, second)
+	require.Empty(t, addressesOf(t, client, aaa.UpServers), "both servers are down")
 
-	pair, first, second, _ := silentPair(t)
-	pair.noteAnswer(first.addr, errServerSilent)
-	pair.noteAnswer(second.addr, errServerSilent)
-	order := pair.serverOrder(accessRequest(t, 0))
-	require.Len(t, order, 2)
-	assert.Equal(t, first.addr, order[0].Address)
-	assert.Equal(t, second.addr, order[1].Address)
+	sendAccepted(t, client)
+	assert.Len(t, logins(first), 1, "the first server is asked before the second one answers")
+	assert.Len(t, logins(second), 1)
 }
 
-// TestAccountingKeepsTheConfiguredOrder orders an Accounting-Request while the
-// first server is marked silent.
+// TestAccountingKeepsTheConfiguredOrder sends an Accounting-Request to a server
+// that does not answer it, then another one while that server is marked down.
 //
-// VALIDATES: only an Access-Request is reordered.
+// VALIDATES: an unanswered Accounting-Request marks no server down, and only an
+// Access-Request is reordered.
 // PREVENTS: a silent authentication server moving accounting records to another
-// server.
+// server, and a lost accounting record taking a server from the logins.
 func TestAccountingKeepsTheConfiguredOrder(t *testing.T) {
-	client, first, _, _ := silentPair(t)
-	client.noteAnswer(first.addr, errServerSilent)
-	order := client.serverOrder(&Packet{Code: CodeAccountingReq})
-	require.Len(t, order, 2)
-	assert.Equal(t, first.addr, order[0].Address)
+	first := newScriptedServer(t, noAnswer)
+	second := newScriptedServer(t, func(req []byte) [][]byte {
+		return [][]byte{buildResponse(CodeAccountingResp, req, downTestSecret)}
+	})
+	client, _ := downTestClient(t, 1, first.addr, second.addr)
+	record := func() {
+		t.Helper()
+		resp, err := client.SendToServers(t.Context(), &Packet{
+			Code:  CodeAccountingReq,
+			Attrs: []Attr{{Type: AttrAcctStatusType, Value: AttrUint32(AcctStatusStart)}},
+		})
+		require.NoError(t, err)
+		require.Equal(t, uint8(CodeAccountingResp), resp.Code)
+	}
+
+	record()
+	require.Len(t, first.received(), 1)
+	require.Len(t, second.received(), 1)
+	assert.Equal(t, []string{first.addr, second.addr}, addressesOf(t, client, aaa.UpServers),
+		"an unanswered record says nothing about logins")
+
+	markDown(client, first)
+	record()
+	assert.Len(t, logins(first), 2, "the record goes to the first server although it is down")
+	assert.Len(t, second.received(), 2)
 }

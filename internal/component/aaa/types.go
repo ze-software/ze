@@ -82,6 +82,11 @@ type Contribution struct {
 	Authorizer    Authorizer
 	Accountant    Accountant
 	Close         func() error
+	// Retire (optional) is invoked by Bundle.Retire. It ends the background work
+	// of a backend that a newer bundle replaced, and MUST leave the backend able
+	// to send what its callers still owe, such as an accounting STOP. It MUST be
+	// idempotent and safe for concurrent use.
+	Retire func()
 }
 
 // Bundle is the composed AAA surface. Close MUST be called on shutdown so
@@ -94,6 +99,7 @@ type Bundle struct {
 	Accountant              Accountant
 	localAuthorizerSelected bool
 	closers                 []func() error
+	retirers                []func() // written by Build only
 	closeOnce               sync.Once
 	closeErr                error // set by the first Close call, returned by all calls
 }
@@ -192,8 +198,21 @@ type AuthRequest struct {
 //   - Connection error (any other error): try the next backend.
 //
 // First successful authentication wins.
+//
+// A backend with servers is first asked for the ones that are up only, so a
+// login does not wait for a server Ze knows is down while another backend can
+// answer. When no backend judged the login, the ones that left a server out are
+// asked again, for the servers this login did not ask yet: no other login
+// method exists then.
 type ChainAuthenticator struct {
 	Backends []Authenticator
+}
+
+// secondRound is a backend that left out a server that is down, with the choice
+// that asks the servers it left out.
+type secondRound struct {
+	backend Authenticator
+	choice  ServerChoice
 }
 
 // Authenticate walks the chain in registration order.
@@ -202,8 +221,30 @@ func (c *ChainAuthenticator) Authenticate(request AuthRequest) (AuthResult, erro
 		return AuthResult{}, errNoAuthenticationBackendsConfigured
 	}
 	var lastErr error
+	var skipped []secondRound
+	var refused *AuthResult // the refusal of a user list that names nobody
 	for _, backend := range c.Backends {
-		result, err := backend.Authenticate(request)
+		first, second := LoginRounds()
+		result, err := authenticateWith(backend, request, first)
+		if err == nil && result.Authenticated {
+			return result, nil
+		}
+		if errors.Is(err, ErrAuthRejected) {
+			// An empty user list refuses everybody. That is no reason to leave a
+			// server unasked, so the refusal waits for the second round.
+			if len(skipped) > 0 && !judgesLogins(backend) {
+				refused = &result
+				continue
+			}
+			return result, ErrAuthRejected
+		}
+		if first.leftServerOut(err) {
+			skipped = append(skipped, secondRound{backend: backend, choice: second})
+		}
+		lastErr = err
+	}
+	for _, round := range skipped {
+		result, err := authenticateWith(round.backend, request, round.choice)
 		if err == nil && result.Authenticated {
 			return result, nil
 		}
@@ -212,10 +253,24 @@ func (c *ChainAuthenticator) Authenticate(request AuthRequest) (AuthResult, erro
 		}
 		lastErr = err
 	}
+	if refused != nil {
+		return *refused, ErrAuthRejected
+	}
 	if lastErr != nil {
 		return AuthResult{}, fmt.Errorf("all authentication backends failed: %w", lastErr)
 	}
 	return AuthResult{}, errAllAuthenticationBackendsFailed
+}
+
+// Retire ends the background work of a bundle that a newer one replaced: the
+// checks of servers that are down stop and their warnings end. Its authorizer
+// and accountant still work, because a command that runs across the reload owes
+// its STOP record to this bundle. The caller still calls Close once the last
+// such command ended. Idempotent and safe for concurrent use.
+func (b *Bundle) Retire() {
+	for _, retire := range b.retirers {
+		retire()
+	}
 }
 
 // Close invokes every contributed Close function in registration order.
@@ -354,6 +409,9 @@ func (r *backendRegistry) Build(params BuildParams) (*Bundle, error) {
 		}
 		if contrib.Close != nil {
 			bundle.closers = append(bundle.closers, contrib.Close)
+		}
+		if contrib.Retire != nil {
+			bundle.retirers = append(bundle.retirers, contrib.Retire)
 		}
 	}
 	if len(authChain) == 0 {

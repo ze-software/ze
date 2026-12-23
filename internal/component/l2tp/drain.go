@@ -96,7 +96,8 @@ func startAuthDrain(logger *slog.Logger, d authDrainDriver, resolve func() AuthH
 			}
 			handler := resolve()
 			respond := func(accept bool, msg string, blob []byte) error {
-				return d.AuthResponse(req, accept, msg, blob)
+				// RFC 2759 Section 6.
+				return d.AuthResponse(req, accept, ppp.AuthReplyMessage(req, accept, msg), blob)
 			}
 			r := callAuthHandler(handler, req, respond)
 			subscriber.RecordAuthResult(subscriber.AccessL2TP, r.Accept)
@@ -123,15 +124,32 @@ func startAuthDrain(logger *slog.Logger, d authDrainDriver, resolve func() AuthH
 // sendAuthDrainResponse serves both ordinary decisions and missing-ID refusals.
 // Callers MUST pass only a synchronous decision; an async provider owns its reply.
 func sendAuthDrainResponse(logger *slog.Logger, d authDrainDriver, req ppp.EventAuthRequest, result AuthResult) {
-	if cause := d.AuthResponse(req, result.Accept, result.Message, result.AuthResponseBlob); cause != nil {
-		const problem = "Ze could not deliver a subscriber authentication decision"
-		const why = "The PPP session may have ended before its decision arrived"
-		const fix = "ze show errors"
-		err := opererr.Wrap(cause, problem, why, fix)
-		logger.Warn(err.Error(), "code", report.CodeInternalDefect,
-			"subscriber", req.SubscriberID, "tunnel", req.TunnelID, "session", req.SessionID)
-		report.RaiseWarningFix("subscriber", report.CodeInternalDefect, "authentication answer", problem+": "+why, fix)
+	// RFC 2759 Section 6.
+	message := ppp.AuthReplyMessage(req, result.Accept, result.Message)
+	if cause := d.AuthResponse(req, result.Accept, message, result.AuthResponseBlob); cause != nil {
+		LogUndeliveredAnswer(logger, req, cause)
 	}
+}
+
+// LogUndeliveredAnswer logs why PPP did not take the answer to a login. A login
+// that ended first is an ordinary event, because the subscriber left while Ze
+// decided: it is one Info line and no report. Any other cause is a Ze defect,
+// logged as a warning and raised on the report bus. The auth drain of each
+// transport calls it, and so does a handler that answers on its own goroutine.
+// Safe for concurrent use.
+func LogUndeliveredAnswer(logger *slog.Logger, req ppp.EventAuthRequest, cause error) {
+	if ppp.LoginEnded(cause) {
+		logger.Info("subscriber login ended before its answer; the answer is discarded",
+			"subscriber", req.SubscriberID, "tunnel", req.TunnelID, "session", req.SessionID, "cause", cause)
+		return
+	}
+	const problem = "Ze could not deliver a subscriber authentication decision"
+	const why = "PPP refused the decision although the subscriber did not leave first, for example because the login was answered twice"
+	const fix = "ze show warnings"
+	err := opererr.Wrap(cause, problem, why, fix)
+	logger.Warn(err.Error(), "code", report.CodeInternalDefect,
+		"subscriber", req.SubscriberID, "tunnel", req.TunnelID, "session", req.SessionID)
+	report.RaiseWarningFix("subscriber", report.CodeInternalDefect, "authentication answer", problem+": "+why, fix)
 }
 
 func callAuthHandler(handler AuthHandler, req ppp.EventAuthRequest, respond AuthRespondFunc) (result AuthResult) {

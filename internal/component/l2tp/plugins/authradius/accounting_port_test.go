@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
@@ -122,11 +123,35 @@ func expectSilence(t *testing.T, srv *capturingRADIUS, what string) {
 	}
 }
 
+// expectOnlyServerChecks fails when srv received anything but the checks Ze
+// sends to a server that is down: an Access-Request as aaa.ServerCheckUser.
+func expectOnlyServerChecks(t *testing.T, srv *capturingRADIUS, what string) {
+	t.Helper()
+	for {
+		select {
+		case raw := <-srv.reqs:
+			pkt, err := radius.Decode(raw)
+			if err != nil {
+				t.Errorf("the %s socket received a packet that does not decode: %v", what, err)
+				continue
+			}
+			user := string(pkt.FindAttr(radius.AttrUserName))
+			if pkt.Code == radius.CodeAccessRequest && user == aaa.ServerCheckUser {
+				continue
+			}
+			t.Errorf("the %s socket received code %d for user %q, want only server checks", what, pkt.Code, user)
+		default:
+			return
+		}
+	}
+}
+
 // VALIDATES: through the production wiring (parser, activateRadiusConfig, the
 // auth handler and the accountant), an Access-Request reaches the entry's
 // `port` and every Accounting-Request reaches its `accounting-port`. Two
 // capture sockets stand for the two server ports, and each must see only its
-// own code.
+// own code. The authentication socket signs no answer, so Ze discards the
+// answer, marks the server down and sends it a check, which is no login.
 // PREVENTS: accounting sharing the authentication client, so that every
 // Accounting-Request goes to the authentication port.
 func TestAccountingRequestGoesToTheAccountingPort(t *testing.T) {
@@ -182,5 +207,5 @@ func TestAccountingRequestGoesToTheAccountingPort(t *testing.T) {
 	if code := awaitCode(t, acctServer, "accounting"); code != radius.CodeAccountingReq {
 		t.Errorf("accounting socket received code %d for the Stop, want Accounting-Request (%d)", code, radius.CodeAccountingReq)
 	}
-	expectSilence(t, authServer, "authentication")
+	expectOnlyServerChecks(t, authServer, "authentication")
 }

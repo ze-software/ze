@@ -7,11 +7,10 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
-	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -44,7 +43,8 @@ func startPPPoEAuthDrain(logger *slog.Logger, d authDrainDriver, resolve func() 
 			// Plugins can replace the provider after this drain has started.
 			handler := resolve()
 			respond := func(accept bool, msg string, blob []byte) error {
-				return d.AuthResponse(req, accept, msg, blob)
+				// RFC 2759 Section 6.
+				return d.AuthResponse(req, accept, ppp.AuthReplyMessage(req, accept, msg), blob)
 			}
 			r := callPPPoEAuthHandler(handler, req, subscriber.AuthRespondFunc(respond))
 			subscriber.RecordAuthResult(subscriber.AccessPPPoE, r.Accept)
@@ -77,14 +77,10 @@ func startPPPoEAuthDrain(logger *slog.Logger, d authDrainDriver, resolve func() 
 // sendPPPoEAuthDrainResponse serves ordinary decisions and missing-ID refusals.
 // Callers MUST pass only a synchronous decision; an async provider owns its reply.
 func sendPPPoEAuthDrainResponse(logger *slog.Logger, d authDrainDriver, req ppp.EventAuthRequest, result subscriber.AuthResult) {
-	if cause := d.AuthResponse(req, result.Accept, result.Message, result.AuthResponseBlob); cause != nil {
-		const problem = "Ze could not deliver a subscriber authentication decision"
-		const why = "The PPP session may have ended before its decision arrived"
-		const fix = "ze show errors"
-		err := opererr.Wrap(cause, problem, why, fix)
-		logger.Warn(err.Error(), "code", report.CodeInternalDefect,
-			"subscriber", req.SubscriberID)
-		report.RaiseWarningFix("subscriber", report.CodeInternalDefect, "authentication answer", problem+": "+why, fix)
+	// RFC 2759 Section 6.
+	message := ppp.AuthReplyMessage(req, result.Accept, result.Message)
+	if cause := d.AuthResponse(req, result.Accept, message, result.AuthResponseBlob); cause != nil {
+		l2tp.LogUndeliveredAnswer(logger, req, cause)
 	}
 }
 

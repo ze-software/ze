@@ -3,6 +3,7 @@
 // RFC: standards/rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17)
 // Related: l2tpauthradius.go -- atomic logger, Name constant
 // Related: nasportid.go -- NAS-Port-Id template resolution
+// Related: attribute_length.go -- refuseForAttributeLength, which refuses an Access-Accept
 
 package l2tpauthradius
 
@@ -22,6 +23,31 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+const (
+	// mschap2SuccessRefusal is what the subscriber is told when the
+	// Access-Accept gives Ze no Authenticator Response to send. The log line
+	// names the check that failed.
+	mschap2SuccessRefusal = "no usable MS-CHAP2-Success in Access-Accept"
+	// longPasswordRefusal is what the subscriber is told when the password is
+	// longer than radius.MaxUserPasswordLen.
+	longPasswordRefusal = "password is longer than the 128 octets RADIUS can carry"
+	// mschap2SuccessFix is what changes on the RADIUS server for every problem
+	// mschap2SuccessProblem names.
+	mschap2SuccessFix = "on the RADIUS server, enable MS-CHAPv2 (RFC 2759) for the subscriber, so its Access-Accept answers this login with an MS-CHAP2-Success"
+	// serviceTypeFix and framedProtocolFix are what changes for an Access-Accept
+	// that authorizes a service Ze does not offer.
+	serviceTypeFix    = "on the RADIUS server, set Service-Type to Framed-User (2) in the subscriber's profile, or remove it"
+	framedProtocolFix = "on the RADIUS server, set Framed-Protocol to PPP (1) in the subscriber's profile, or remove it"
+	// serverStateFix lists each RADIUS server with its state and the cause.
+	serverStateFix = "ze show aaa servers"
+	// noClientFix reports what the configured servers lack.
+	noClientFix = "ze doctor"
+	// internalDefectFix opens the report of a defect in Ze.
+	internalDefectFix = "ze show errors"
+	// unexpectedAnswerFix is what changes for an answer that decides nothing.
+	unexpectedAnswerFix = "on the RADIUS server, use a login method for the subscriber that ends in one Access-Accept or Access-Reject, with no challenge"
 )
 
 // radiusAuth holds the RADIUS client and implements the auth handler.
@@ -80,6 +106,7 @@ func (a *radiusAuth) handle(req ppp.EventAuthRequest, respond l2tp.AuthRespondFu
 	if err := subscriber.RequireID(logger(), req.SubscriberID); err != nil {
 		return l2tp.AuthResult{Accept: false, Message: err.Error()}
 	}
+
 	a.mu.RLock()
 	client := a.client
 	nasID := a.nasID
@@ -108,8 +135,21 @@ func (a *radiusAuth) handle(req ppp.EventAuthRequest, respond l2tp.AuthRespondFu
 
 	if client == nil {
 		logger().Warn("l2tp-auth-radius: no RADIUS client configured; rejecting",
+			"code", codeDoctorRADIUSUnreachable, "fix", noClientFix,
 			"tunnel", req.TunnelID, "session", req.SessionID)
 		return l2tp.AuthResult{Accept: false, Message: "no RADIUS client"}
+	}
+
+	// RFC 2865 Section 5.2: "The String field is between 16 and 128 octets long, inclusive."
+	//
+	// No Access-Request can carry a longer password, so no server is asked and
+	// none is marked down. CHAP-MD5 and MS-CHAPv2 send a digest, which has no
+	// such limit.
+	if req.Method == ppp.AuthMethodPAP {
+		if len(req.Response) > radius.MaxUserPasswordLen {
+			logRejected(req, longPasswordRefusal)
+			return l2tp.AuthResult{Accept: false, Message: longPasswordRefusal}
+		}
 	}
 
 	incAuthSent(sAddr, sAddr)
@@ -124,31 +164,30 @@ func (a *radiusAuth) handle(req ppp.EventAuthRequest, respond l2tp.AuthRespondFu
 func (a *radiusAuth) doRADIUS(req ppp.EventAuthRequest, client *radius.Client, nasID string, sourceAddr net.IP, policy attributePolicy, respond l2tp.AuthRespondFunc) {
 	describe := func() taskguard.Context { return sessionUnit(req.TunnelID, req.SessionID) }
 	defer authRequestTask.Contain(describe, func(*taskguard.Panic) {
-		if err := respond(false, "internal error", nil); err != nil {
-			logger().Warn("l2tp-auth-radius: respond failed after an internal error", "error", err)
-		}
+		answerRefusal(req, respond, "internal error")
 	})
 
 	auth, err := radius.RandomAuthenticator()
 	if err != nil {
-		logger().Error("l2tp-auth-radius: random authenticator failed", "error", err)
-		if respErr := respond(false, "internal error", nil); respErr != nil {
-			logger().Warn("l2tp-auth-radius: respond failed", "error", respErr)
-		}
+		logger().Error("l2tp-auth-radius: random authenticator failed",
+			"code", report.CodeInternalDefect, "fix", internalDefectFix, "error", err)
+		raiseLoginRefusal(req, report.CodeInternalDefect, "Ze could not draw a random Request Authenticator", internalDefectFix)
+		answerRefusal(req, respond, "internal error")
 		return
 	}
 
 	attrs, ok := buildAccessRequestAttrs(req, nasID, sourceAddr, policy)
 	if !ok {
 		// RFC 2865 Section 4.1: "An Access-Request MUST contain either a
-		// User-Password or a CHAP-Password or a State." The peer supplied no
+		// User-Password or a CHAP-Password or a State." The request holds no
 		// credential this LNS can carry, so there is no conformant Access-Request
-		// to send and no server to ask. Deny the session.
+		// to send and no server to ask. Deny the session. PPP checks the length of
+		// each response before it asks, so only a defect in Ze reaches this.
 		logger().Warn("l2tp-auth-radius: no credential attribute for this method; rejecting",
+			"code", report.CodeInternalDefect, "fix", internalDefectFix,
 			"tunnel", req.TunnelID, "session", req.SessionID, "method", req.Method)
-		if respErr := respond(false, "no usable credential", nil); respErr != nil {
-			logger().Warn("l2tp-auth-radius: respond failed", "error", respErr)
-		}
+		raiseLoginRefusal(req, report.CodeInternalDefect, "PPP passed a login with no credential that RADIUS can carry", internalDefectFix)
+		answerRefusal(req, respond, "no usable credential")
 		return
 	}
 
@@ -166,19 +205,37 @@ func (a *radiusAuth) doRADIUS(req ppp.EventAuthRequest, client *radius.Client, n
 	srvAddr := a.serverAddr
 	a.mu.RUnlock()
 
+	// handle refuses such a password before it starts a request. A caller that
+	// did not would reach this: no server was asked, so none failed.
+	if errors.Is(err, radius.ErrUserPasswordTooLong) {
+		logRejected(req, longPasswordRefusal)
+		answerRefusal(req, respond, longPasswordRefusal)
+		return
+	}
 	if err != nil {
 		setRadiusUp(srvAddr, srvAddr, false)
+		// The server monitor raises the state of each server, so one more report
+		// for each login would add nothing.
 		logger().Warn("l2tp-auth-radius: RADIUS request failed",
+			"code", codeDoctorRADIUSUnreachable, "fix", serverStateFix,
 			"tunnel", req.TunnelID, "session", req.SessionID, "error", err)
-		if respErr := respond(false, "RADIUS unreachable", nil); respErr != nil {
-			logger().Warn("l2tp-auth-radius: respond failed", "error", respErr)
-		}
+		answerRefusal(req, respond, "RADIUS unreachable")
 		return
 	}
 	setRadiusUp(srvAddr, srvAddr, true)
 
 	switch resp.Code {
 	case radius.CodeAccessAccept:
+		// RFC 2865 Section 5: "If an Attribute is received in an Access-Accept,
+		// Access-Reject or Access-Challenge packet with an invalid length, the
+		// packet MUST either be treated as an Access-Reject or else silently
+		// discarded."
+		if refusal, refused := refuseForAttributeLength(resp); refused {
+			reportAttributeRefusal(req, refusal.problem, refusal.fix)
+			answerRefusal(req, respond, attributeLengthReply)
+			return
+		}
+
 		// RFC 2865 Section 5.6: "A NAS is not required to implement all of these
 		// service types, and MUST treat unknown or unsupported Service-Types as
 		// though an Access-Reject had been received instead."
@@ -191,10 +248,10 @@ func (a *radiusAuth) doRADIUS(req ppp.EventAuthRequest, client *radius.Client, n
 		// coming up under an authorization ze cannot honor.
 		if !radius.AcceptedServiceType(resp, radius.ServiceTypeFramed) {
 			logger().Warn("l2tp-auth-radius: Access-Accept names an unsupported Service-Type; rejecting",
+				"code", codeDoctorRADIUSAttributeInvalid, "fix", serviceTypeFix,
 				"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username)
-			if respErr := respond(false, "unsupported Service-Type", nil); respErr != nil {
-				logger().Warn("l2tp-auth-radius: respond failed", "error", respErr)
-			}
+			raiseLoginRefusal(req, codeDoctorRADIUSAttributeInvalid, "the Access-Accept names an unsupported Service-Type", serviceTypeFix)
+			answerRefusal(req, respond, "unsupported Service-Type")
 			return
 		}
 		// RFC 2865 Section 1.1: "A NAS MUST treat a RADIUS access-accept
@@ -204,32 +261,55 @@ func (a *radiusAuth) doRADIUS(req ppp.EventAuthRequest, client *radius.Client, n
 		// ARAP or any other framing authorizes a service this LNS cannot offer.
 		if !radius.AcceptedFramedProtocol(resp, radius.FramedProtocolPPP) {
 			logger().Warn("l2tp-auth-radius: Access-Accept names an unsupported Framed-Protocol; rejecting",
+				"code", codeDoctorRADIUSAttributeInvalid, "fix", framedProtocolFix,
 				"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username)
-			if respErr := respond(false, "unsupported Framed-Protocol", nil); respErr != nil {
-				logger().Warn("l2tp-auth-radius: respond failed", "error", respErr)
-			}
+			raiseLoginRefusal(req, codeDoctorRADIUSAttributeInvalid, "the Access-Accept names an unsupported Framed-Protocol", framedProtocolFix)
+			answerRefusal(req, respond, "unsupported Framed-Protocol")
+			return
+		}
+
+		// RFC 2865 Section 1.1: "A NAS MUST treat a RADIUS access-accept
+		// authorizing an unavailable service as an access-reject instead."
+		//
+		// Ze does not encrypt PPP, so an Accept whose policy requires encryption
+		// (RFC 2548 Section 2.4.4) authorizes a session Ze cannot offer. Serving it
+		// would carry in clear text what the operator said must be encrypted.
+		if refusal, refused := refuseForEncryption(resp); refused {
+			reportEncryptionRefusal(req, refusal)
+			answerRefusal(req, respond, refusal.reply)
 			return
 		}
 
 		// RFC 2865: extract subscriber profile attributes from Access-Accept.
 		meta := extractAuthMetadata(resp, req.Username)
+		var authBlob []byte
+		if req.Method == ppp.AuthMethodMSCHAPv2 {
+			// RFC 2548 Section 2.3.3.
+			authBlob = extractMSCHAP2Success(resp, req.Identifier)
+			if authBlob == nil {
+				logger().Warn("l2tp-auth-radius: Access-Accept has no usable MS-CHAP2-Success; rejecting",
+					"code", codeDoctorRADIUSAttributeInvalid, "fix", mschap2SuccessFix,
+					"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username,
+					"problem", mschap2SuccessProblem(resp, req.Identifier))
+				answerRefusal(req, respond, mschap2SuccessRefusal)
+				return
+			}
+		}
+		// Every check that refuses the login comes first, so a refused login
+		// stores no profile and logs none as stored.
 		if meta != nil {
-			l2tp.StoreSessionMetadata(req.SubscriberID, meta)
+			// The session can end while the server decides. Its teardown clears the
+			// profile once, and a later PPPoE session can hold the same ID, so a
+			// profile stored after that would go to another subscriber.
+			// refuse-by-default: guards EventAuthRequest -- the subscriber left while the server decided, which is no fault, so the line is Info and the late response is discarded.
+			if err := req.StoreProfile(func() { l2tp.StoreSessionMetadata(req.SubscriberID, meta) }); err != nil {
+				logger().Info("l2tp-auth-radius: Access-Accept arrived after its login ended; profile discarded",
+					"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username, "error", err)
+				return
+			}
 			logger().Info("l2tp-auth-radius: stored session metadata",
 				"tunnel", req.TunnelID, "session", req.SessionID,
 				"framed-ip", meta.FramedIP, "framed-pool", meta.FramedPool, "framed-mtu", meta.FramedMTU)
-		}
-		var authBlob []byte
-		if req.Method == ppp.AuthMethodMSCHAPv2 {
-			authBlob = extractMSCHAP2Success(resp)
-			if authBlob == nil {
-				logger().Warn("l2tp-auth-radius: Access-Accept carries no readable MS-CHAP2-Success; rejecting",
-					"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username)
-				if respErr := respond(false, "no MS-CHAP2-Success in Access-Accept", nil); respErr != nil {
-					logger().Warn("l2tp-auth-radius: respond failed", "error", respErr)
-				}
-				return
-			}
 		}
 		if meta != nil && len(meta.FramedRoutes) != 0 {
 			// refuse-by-default: guards EventAuthRequest -- the original auth wait retired or already has a decision, so staging framed routes is a no-op and the late response is discarded.
@@ -247,27 +327,59 @@ func (a *radiusAuth) doRADIUS(req ppp.EventAuthRequest, client *radius.Client, n
 		logger().Info("l2tp-auth-radius: accepted",
 			"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username)
 		if respErr := respond(true, "", authBlob); respErr != nil {
-			logger().Warn("l2tp-auth-radius: respond failed", "error", respErr)
+			l2tp.LogUndeliveredAnswer(logger(), req, respErr)
 		}
 
 	case radius.CodeAccessReject:
-		msg := "RADIUS rejected"
-		if reply := resp.FindAttr(radius.AttrReplyMessage); reply != nil {
-			msg = string(reply)
-		}
-		logger().Info("l2tp-auth-radius: rejected",
-			"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username, "reason", msg)
-		if respErr := respond(false, msg, nil); respErr != nil {
-			logger().Warn("l2tp-auth-radius: respond failed", "error", respErr)
-		}
+		msg := rejectMessage(resp, req)
+		logRejected(req, msg)
+		answerRefusal(req, respond, msg)
 
 	default:
-		logger().Warn("l2tp-auth-radius: unexpected response code",
-			"tunnel", req.TunnelID, "session", req.SessionID, "code", resp.Code)
-		if respErr := respond(false, "unexpected RADIUS response", nil); respErr != nil {
-			logger().Warn("l2tp-auth-radius: respond failed", "error", respErr)
-		}
+		logger().Warn("l2tp-auth-radius: the RADIUS server answered with neither Access-Accept nor Access-Reject; rejecting",
+			"code", codeDoctorRADIUSUnexpectedAnswer, "tunnel", req.TunnelID, "session", req.SessionID,
+			"username", req.Username, "packet-code", resp.Code, "fix", unexpectedAnswerFix)
+		raiseLoginRefusal(req, codeDoctorRADIUSUnexpectedAnswer, "the RADIUS server answered with neither Access-Accept nor Access-Reject", unexpectedAnswerFix)
+		answerRefusal(req, respond, "unexpected RADIUS response")
 	}
+}
+
+// answerRefusal answers a login with a refusal, and logs why when PPP does not
+// take it.
+func answerRefusal(req ppp.EventAuthRequest, respond l2tp.AuthRespondFunc, message string) {
+	if err := respond(false, message, nil); err != nil {
+		l2tp.LogUndeliveredAnswer(logger(), req, err)
+	}
+}
+
+// raiseLoginRefusal raises the refusal of a login on the report bus under the
+// subscriber, at most once per framedRouteEventWindow: a refused subscriber
+// dials again at once. problem and fix MUST hold no octet of the server's
+// answer. The caller writes the log line. Safe for concurrent use.
+func raiseLoginRefusal(req ppp.EventAuthRequest, code, problem, fix string) {
+	subject := req.Username
+	if subject == "" {
+		subject = framedRouteNoUserName
+	}
+	report.RaiseErrorFixOnce(Name, code, subject,
+		report.FitMessage("login refused: "+problem), fix, framedRouteEventWindow)
+}
+
+// logRejected logs a login the subscriber can correct, such as a wrong password.
+func logRejected(req ppp.EventAuthRequest, reason string) {
+	logger().Info("l2tp-auth-radius: rejected",
+		"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username, "reason", reason)
+}
+
+// reportAttributeRefusal logs the refusal of a login over the length of an
+// attribute and raises it on the report bus. problem and fix MUST hold no octet
+// of the server's answer. Safe for concurrent use.
+func reportAttributeRefusal(req ppp.EventAuthRequest, problem, fix string) {
+	logger().Warn("l2tp-auth-radius: login refused: "+problem,
+		"code", codeDoctorRADIUSAttributeInvalid,
+		"tunnel", req.TunnelID, "session", req.SessionID,
+		"subscriber", req.Username, "fix", fix)
+	raiseLoginRefusal(req, codeDoctorRADIUSAttributeInvalid, problem, fix)
 }
 
 // stageFramedMTU stages a resolved RADIUS Framed-MTU on req. Expired or
@@ -419,18 +531,122 @@ func buildAuthAttrs(req ppp.EventAuthRequest, nasID string, sourceAddr net.IP) (
 	return attrs, true
 }
 
-func extractMSCHAP2Success(resp *radius.Packet) []byte {
-	for _, val := range resp.FindAllAttr(radius.AttrVendorSpecific) {
-		vendorID, vendorType, data, err := radius.DecodeVSA(val)
+// extractMSCHAP2Success returns the raw Authenticator Response of the first
+// MS-CHAP2-Success in resp that answers the MS-CHAPv2 Response numbered
+// identifier, and nil when no attribute does. One whose Ident names another
+// exchange is skipped: its authenticator string was computed over another
+// Response, so the peer would refuse it.
+//
+// RFC 2548 Section 2.3.3: "Identical to the PPP MS-CHAP v2 Identifier."
+func extractMSCHAP2Success(resp *radius.Packet, identifier uint8) []byte {
+	for vsa, err := range resp.VSAs() {
 		if err != nil {
 			continue
 		}
-		if vendorID != radius.VendorMicrosoft || vendorType != radius.MSCHAP2Success {
+		if vsa.VendorID != radius.VendorMicrosoft {
 			continue
 		}
-		return decodeMSCHAP2Success(data)
+		if vsa.VendorType != radius.MSCHAP2Success {
+			continue
+		}
+		if len(vsa.Value) == 0 {
+			continue
+		}
+		if vsa.Value[0] != identifier {
+			continue
+		}
+		return decodeMSCHAP2Success(vsa.Value)
 	}
 	return nil
+}
+
+// mschap2SuccessProblem says which check left extractMSCHAP2Success without an
+// Authenticator Response. The answer names a cause to correct on the RADIUS
+// server and holds no octet of the attribute.
+func mschap2SuccessProblem(resp *radius.Packet, identifier uint8) string {
+	problem := "the Access-Accept carries no MS-CHAP2-Success"
+	for vsa, err := range resp.VSAs() {
+		if err != nil {
+			continue
+		}
+		if vsa.VendorID != radius.VendorMicrosoft {
+			continue
+		}
+		if vsa.VendorType != radius.MSCHAP2Success {
+			continue
+		}
+		if len(vsa.Value) == 0 {
+			problem = "MS-CHAP2-Success has no Ident octet"
+			continue
+		}
+		// RFC 2548 Section 2.3.3: "Identical to the PPP MS-CHAP v2 Identifier."
+		if vsa.Value[0] != identifier {
+			problem = "the Ident of MS-CHAP2-Success names another MS-CHAPv2 exchange"
+			continue
+		}
+		if len(vsa.Value) != mschap2SuccessLen {
+			return "MS-CHAP2-Success is not 43 octets (Ident and a 42-octet authenticator string)"
+		}
+		return "the authenticator string of MS-CHAP2-Success is not S= and 40 hexadecimal digits"
+	}
+	return problem
+}
+
+// rejectMessage answers the text an Access-Reject refuses the subscriber with.
+//
+// For MS-CHAPv2 it is the RFC 2759 Section 6 message, built from the server's
+// MS-CHAP-Error when the reject carries a readable one: the server's error code,
+// challenge and text, with Ze's own R= and V= (ppp.MSCHAPv2Failure.Message). A
+// server error with no M= text takes the plain text below, and so does a reject
+// with no readable MS-CHAP-Error, which the auth drain then formats
+// (ppp.AuthReplyMessage). For every other method it is the plain text:
+// Reply-Message, or Ze's own words when the server sent none.
+func rejectMessage(resp *radius.Packet, req ppp.EventAuthRequest) string {
+	text := "RADIUS rejected"
+	if reply := resp.FindAttr(radius.AttrReplyMessage); reply != nil {
+		text = string(reply)
+	}
+	if req.Method != ppp.AuthMethodMSCHAPv2 {
+		return text
+	}
+	failure, ok := extractMSCHAPError(resp)
+	if !ok {
+		return text
+	}
+	if failure.Text == "" {
+		failure.Text = text
+	}
+	// RFC 2759 Section 6.
+	return failure.Message(req.Challenge)
+}
+
+// extractMSCHAPError reads the first readable MS-CHAP-Error of an
+// Access-Reject. Its value is an Ident octet and a String.
+//
+// RFC 2548 Section 2.1.5: "This field contains specially formatted ASCII text,
+// which is interpreted by the authenticating peer."
+//
+// The Ident octet is not compared: the String authorizes nothing, and Ze writes
+// its own Identifier on the Failure packet.
+func extractMSCHAPError(resp *radius.Packet) (ppp.MSCHAPv2Failure, bool) {
+	for vsa, err := range resp.VSAs() {
+		if err != nil {
+			continue
+		}
+		if vsa.VendorID != radius.VendorMicrosoft {
+			continue
+		}
+		if vsa.VendorType != radius.MSCHAPError {
+			continue
+		}
+		if len(vsa.Value) < 2 {
+			continue
+		}
+		if failure, ok := ppp.ParseMSCHAPv2Failure(string(vsa.Value[1:])); ok {
+			return failure, true
+		}
+	}
+	return ppp.MSCHAPv2Failure{}, false
 }
 
 // mschapv2AuthenticatorResponseLen is the raw Authenticator Response the PPP
@@ -438,6 +654,10 @@ func extractMSCHAP2Success(resp *radius.Packet) []byte {
 // (internal/component/l2tp/ppp/mschapv2.go) fails the session on any other
 // length and hex-encodes these octets itself into the Success packet.
 const mschapv2AuthenticatorResponseLen = 20
+
+// mschap2SuccessLen is the length of a well-formed MS-CHAP2-Success value: the
+// Ident octet, "S=" and two hexadecimal digits for each octet.
+const mschap2SuccessLen = 1 + 2 + 2*mschapv2AuthenticatorResponseLen
 
 // mschap2SuccessPrefix opens the authenticator string RFC 2548 carries.
 var mschap2SuccessPrefix = []byte("S=")
@@ -463,7 +683,8 @@ var mschap2SuccessPrefix = []byte("S=")
 // peer verifies and discards (RFC 2759 Section 5: "If the authenticator
 // response is either missing or incorrect, the peer MUST" terminate).
 func decodeMSCHAP2Success(data []byte) []byte {
-	// The Ident octet is not part of the authenticator string.
+	// The Ident octet is not part of the authenticator string, and
+	// extractMSCHAP2Success has compared it.
 	if len(data) < 1 {
 		return nil
 	}
@@ -472,12 +693,14 @@ func decodeMSCHAP2Success(data []byte) []byte {
 		return nil
 	}
 	digits := authString[len(mschap2SuccessPrefix):]
-	if len(digits) < 2*mschapv2AuthenticatorResponseLen {
+	// RFC 2548 Section 2.3.3: "The 42-octet authenticator string (see above)."
+	// Text after the 40 digits is not part of that string, so it is refused.
+	if len(digits) != 2*mschapv2AuthenticatorResponseLen {
 		return nil
 	}
 	raw := make([]byte, mschapv2AuthenticatorResponseLen)
 	// refuse-by-default: guards doRADIUS -- returning nil on invalid hex causes the caller to reject the session per RFC 2759 Section 5.
-	if _, err := hex.Decode(raw, digits[:2*mschapv2AuthenticatorResponseLen]); err != nil {
+	if _, err := hex.Decode(raw, digits); err != nil {
 		return nil
 	}
 	return raw

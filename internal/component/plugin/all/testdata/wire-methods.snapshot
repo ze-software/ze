@@ -1,4 +1,5 @@
 ze-aaa:show-accounting
+ze-aaa:show-servers
 ze-addressgroup:clear
 ze-addressgroup:show
 ze-addressgroup:update

@@ -1,0 +1,16 @@
+# Question: when a TACACS+ server does not answer one login, does the daemon mark
+# it down, take the next logins to the local password without asking it again, and
+# list it in show aaa servers?
+# Why a unit test cannot decide it: only a live daemon proves that the login
+# chain, the TACACS+ client and the command read the same state.
+#
+# VALIDATES: a silent TACACS+ server is asked by the first login only.
+# PREVENTS: every login waiting for a server that Ze knows is down.
+
+cmd=foreground:seq=1:exec=le test fixture plugin/tacacs-server-down:timeout=30s
+expect=exit:code=0
+expect=stderr:pattern=AAA server is down.*protocol=tacacs
+expect=stderr:pattern=auth success.*source=local
+reject=stderr:pattern=auth success.*source=tacacs
+expect=stderr:contains=OK: the silent server was asked by the first login only
+expect=stderr:contains=OK: show aaa servers lists the server as down

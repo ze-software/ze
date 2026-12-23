@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -65,6 +67,16 @@ type ClientConfig struct {
 	Retries       int           // retransmit count (default 3)
 	SourceAddress net.IP        // bind outbound socket to this IP; nil = any
 	Logger        *slog.Logger
+	// Purpose is what this client's servers decide (aaa.PurposeLogin,
+	// aaa.PurposeSubscriber), as show aaa servers names it. Empty for a client
+	// that sends no Access-Request of its own, such as the accounting one.
+	Purpose string
+	// NASIdentifier names this device in the check of a server that is down. A
+	// caller with a Purpose gives the name its own requests carry. Empty sends
+	// "ze".
+	NASIdentifier string
+	// Clock times those checks; nil means the system clock.
+	Clock clock.Clock
 }
 
 // Client is a RADIUS UDP client with retransmit and server failover.
@@ -81,9 +93,8 @@ type Client struct {
 	// It is guarded by mu and bounded by the servers this client addresses,
 	// because dispatchResponse reaches it only for a datagram a waiter matched.
 	unsignedLog map[string]*unsignedLogState
-	// silentUntil holds, by address, the servers serverOrder tries last and
-	// when each is asked again. It is guarded by mu.
-	silentUntil map[string]time.Time
+	// servers holds which servers are down and checks those (silent_server.go).
+	servers *aaa.ServerMonitor
 }
 
 type responseKey struct {
@@ -107,6 +118,14 @@ type responseWaiter struct {
 	// this waiter for carrying no Message-Authenticator. Exchange reads it to
 	// report ErrUnsignedResponse rather than an unreachable server.
 	unsignedDiscarded atomic.Bool
+	// unverified records that dispatchResponse discarded an answer to this
+	// waiter that did not pass verification: another shared secret, or a
+	// forgery. It only words the cause; the timers run on.
+	unverified atomic.Bool
+	// malformed records an answer Ze discarded because its attribute list does
+	// not decode. It passed the Response Authenticator, so the shared secret is
+	// the right one. It only words the cause; the timers run on.
+	malformed atomic.Bool
 }
 
 // NewClient creates a RADIUS client.
@@ -139,15 +158,17 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		wait:   make(map[responseKey][]*responseWaiter),
 
 		unsignedLog: make(map[string]*unsignedLogState),
-		silentUntil: make(map[string]time.Time),
 	}
+	c.servers = c.newServerMonitor()
 	go c.readLoop()
 	return c, nil
 }
 
-// Close fences new requests, consumes the UDP socket and joins its answer reader.
-// Every concurrent/idempotent caller joins the same reader before returning.
+// Close fences new requests, consumes the UDP socket, and joins its answer
+// reader and the server checks. Every concurrent/idempotent caller joins the
+// same goroutines before returning.
 func (c *Client) Close() error {
+	defer c.servers.Close()
 	c.mu.Lock()
 	if c.closed {
 		done := c.done
@@ -218,7 +239,7 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 
 	addr, err := resolveRequestAddress(ctx, serverAddr)
 	if err != nil {
-		return nil, fmt.Errorf("radius: resolve %s: %w", serverAddr, err)
+		return nil, fmt.Errorf("radius: resolve %s: %w", serverAddr, c.lookupFailed(ctx, err, firstAttempt))
 	}
 	// draft-ietf-radext-deprecating-radius-10 Section 4.6: "This flag MUST NOT
 	// be consulted for responses to other types of request packets."
@@ -233,11 +254,14 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 	defer func() { c.unregisterWaiter(key, waiter) }()
 
 	timeout := c.config.Timeout
+	waitStart := time.Now() // the server had nothing to answer before this
 
 retryLoop:
 	for attempt := range c.config.Retries {
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("radius: request to %s ended before it was sent: %w", serverAddr, err)
+		if err := context.Cause(ctx); err != nil {
+			return nil, c.requestEnded(ctx,
+				fmt.Errorf("radius: request to %s ended before it was sent: %w", serverAddr, err),
+				waitStart, waiter.silence(srv))
 		}
 
 		// The two request codes want OPPOSITE things from this loop.
@@ -282,6 +306,7 @@ retryLoop:
 			case data := <-waiter.ch:
 				resp, decErr := Decode(data)
 				if decErr != nil {
+					waiter.malformed.Store(true)
 					c.logger.Warn("radius: decode response failed",
 						"server", serverAddr, "error", decErr)
 					continue
@@ -300,7 +325,9 @@ retryLoop:
 				continue retryLoop
 			case <-ctx.Done():
 				stopTimer(timer)
-				return nil, fmt.Errorf("radius: request to %s ended before it answered: %w", serverAddr, ctx.Err())
+				return nil, c.requestEnded(ctx,
+					fmt.Errorf("radius: request to %s ended before it answered: %w", serverAddr, context.Cause(ctx)),
+					waitStart, waiter.silence(srv))
 			case <-c.done:
 				stopTimer(timer)
 				return nil, fmt.Errorf("radius: client closed before %s answered", serverAddr)
@@ -308,17 +335,18 @@ retryLoop:
 		}
 	}
 
-	if waiter.unsignedDiscarded.Load() {
-		return nil, unsignedResponseError(srv)
+	silence := waiter.silence(srv)
+	if errors.Is(silence, ErrUnsignedResponse) {
+		return nil, fmt.Errorf("radius: %w", silence)
 	}
-	return nil, fmt.Errorf("radius: all %d retries exhausted for %s: %w", c.config.Retries, serverAddr, errServerSilent)
+	return nil, fmt.Errorf("radius: all %d retries exhausted for %s: %w", c.config.Retries, serverAddr, silence)
 }
 
 // unsignedResponseError names the server whose only answers were unsigned,
 // why they were dropped, and the two fixes: a server that signs, or the leaf
-// that accepts a legacy server.
+// that accepts a legacy server. The caller adds the package name.
 func unsignedResponseError(srv Server) error {
-	return fmt.Errorf("radius: server %s: %w, so Ze discarded it (BlastRADIUS, CVE-2024-3596); %s",
+	return fmt.Errorf("server %s: %w, so Ze discarded it (BlastRADIUS, CVE-2024-3596); %s",
 		srv.Address, ErrUnsignedResponse, unsignedResponseFix(srv.ConfigPath))
 }
 
@@ -393,7 +421,10 @@ func encodeRequest(pkt *Packet, secret, buf []byte) (int, [AuthenticatorLen]byte
 		}
 	}
 
-	wirePkt := prepareWirePacket(pkt, secret)
+	wirePkt, err := prepareWirePacket(pkt, secret)
+	if err != nil {
+		return 0, [AuthenticatorLen]byte{}, err
+	}
 	n, err := wirePkt.EncodeTo(buf, 0)
 	if err != nil {
 		return 0, [AuthenticatorLen]byte{}, fmt.Errorf("radius: encode: %w", err)
@@ -659,6 +690,7 @@ func (c *Client) dispatchResponse(key responseKey, data []byte) {
 			}
 		}
 		if !VerifyResponseAuth(data, w.auth, w.secret) {
+			w.unverified.Store(true)
 			continue
 		}
 		// RFC 2869 Section 5.14: "A RADIUS Client receiving an Access-Accept,
@@ -676,6 +708,7 @@ func (c *Client) dispatchResponse(key responseKey, data []byte) {
 		}
 		if verdict != responseIntegrityAccepted {
 			c.logger.Warn("radius: discarding the answer", "server", key.server, "reason", verdict.String())
+			w.noteDiscard(verdict)
 			judged = true
 			continue
 		}
@@ -731,7 +764,8 @@ func stopTimer(timer *time.Timer) {
 // prepareWirePacket returns a copy of pkt with User-Password attributes
 // XOR-encoded per RFC 2865 Section 5.2. The original packet is not modified
 // so failover to a different server (different secret) re-encodes correctly.
-func prepareWirePacket(pkt *Packet, secret []byte) *Packet {
+// A password no User-Password can carry answers ErrUserPasswordTooLong.
+func prepareWirePacket(pkt *Packet, secret []byte) (*Packet, error) {
 	hasUserPassword := false
 	for _, a := range pkt.Attrs {
 		if a.Type == AttrUserPassword {
@@ -740,14 +774,18 @@ func prepareWirePacket(pkt *Packet, secret []byte) *Packet {
 		}
 	}
 	if !hasUserPassword {
-		return pkt
+		return pkt, nil
 	}
 
 	encoded := make([]Attr, len(pkt.Attrs))
 	copy(encoded, pkt.Attrs)
 	for i := range encoded {
 		if encoded[i].Type == AttrUserPassword {
-			encoded[i].Value = EncodeUserPassword(encoded[i].Value, secret, pkt.Authenticator)
+			hidden, err := EncodeUserPassword(encoded[i].Value, secret, pkt.Authenticator)
+			if err != nil {
+				return nil, err
+			}
+			encoded[i].Value = hidden
 		}
 	}
 	return &Packet{
@@ -755,20 +793,29 @@ func prepareWirePacket(pkt *Packet, secret []byte) *Packet {
 		Identifier:    pkt.Identifier,
 		Authenticator: pkt.Authenticator,
 		Attrs:         encoded,
-	}
+	}, nil
 }
 
 // SendToServers sends a request to RADIUS servers in failover order: the
-// configured order, with a server that lately gave an Access-Request no usable
-// answer tried last (serverOrder). Returns the first successful response, or a serverFailures error naming
-// every server tried and why its answer was not used.
+// configured order, with a server that is down tried last (route). Returns the
+// first successful response, or a serverFailures error naming every server and
+// why its answer was not used.
 func (c *Client) SendToServers(ctx context.Context, pkt *Packet) (*Packet, error) {
 	return c.sendToServers(ctx, pkt, nil)
 }
 
 func (c *Client) sendToServers(ctx context.Context, pkt *Packet, observe func(RequestWrite)) (*Packet, error) {
+	resp, _, err := c.askChosen(ctx, pkt, aaa.AnyServer, "", observe)
+	return resp, err
+}
+
+// askChosen sends pkt to each server choice and issuer allow (route) until one
+// gives a usable answer, and returns that answer with the server's address. The
+// error names the servers choice left out too, each with aaa.ErrServerDown.
+func (c *Client) askChosen(ctx context.Context, pkt *Packet, choice aaa.ServerChoice, issuer string, observe func(RequestWrite)) (*Packet, string, error) {
+	order, skipped := c.route(pkt, choice, issuer)
 	var failures serverFailures
-	for _, srv := range c.serverOrder(pkt) {
+	for _, srv := range order {
 		pkt.Identifier = c.NextID()
 
 		// RFC 2865 Section 4.1: "The Request Authenticator value MUST be changed
@@ -783,14 +830,19 @@ func (c *Client) sendToServers(ctx context.Context, pkt *Packet, observe func(Re
 		// User-Password keystream, which is MD5(secret + Request Authenticator).
 		auth, err := RandomAuthenticator()
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		pkt.Authenticator = auth
 
+		started := c.servers.Now()
 		resp, err := c.exchange(ctx, pkt, srv, observe)
-		if pkt.Code == CodeAccessRequest {
-			c.noteAnswer(srv.Address, err)
+		if errors.Is(err, ErrUserPasswordTooLong) {
+			return nil, "", err // no server can be sent it, and none was asked
 		}
+		if pkt.Code == CodeAccessRequest {
+			c.noteResult(srv.Address, started, err)
+		}
+		choice.NoteAsked(srv.Address, err)
 		if err != nil {
 			c.logger.Warn("radius: no usable answer from server, trying the next",
 				"server", srv.Address, "error", err)
@@ -802,12 +854,18 @@ func (c *Client) sendToServers(ctx context.Context, pkt *Packet, observe func(Re
 			}
 			continue
 		}
-		return resp, nil
+		return resp, srv.Address, nil
+	}
+	for _, srv := range skipped {
+		failures = append(failures, fmt.Errorf("radius: %s: %w", srv.Address, aaa.ErrServerDown))
 	}
 	if len(failures) == 0 {
-		return nil, errors.New("radius: no server is configured, so the request was not sent")
+		if len(c.config.Servers) > 0 {
+			return nil, "", errors.New("radius: this login already asked every server")
+		}
+		return nil, "", errors.New("radius: no server is configured, so the request was not sent")
 	}
-	return nil, failures
+	return nil, "", failures
 }
 
 // serverFailures is the error of a SendToServers call in which no server gave

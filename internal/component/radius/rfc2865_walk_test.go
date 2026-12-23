@@ -446,7 +446,7 @@ func TestAttributeLookupDoesNotRequireContiguity(t *testing.T) {
 
 // VALIDATES: a response whose attributes all have valid lengths is delivered.
 // PREVENTS: the invalid-length guard refusing a well-formed reply.
-// RFC requirement: RFC2865-5-6 positive -- the packet is not one Section 5 asks
+// RFC requirement: RFC2865-5-6 negative -- the packet is not one Section 5 asks
 // ze to discard.
 func TestResponseWithValidAttributeLengthsIsDelivered(t *testing.T) {
 	pkt := encodedPacket(t, CodeAccessAccept, 9, []Attr{{Type: AttrFilterID, Value: []byte("netops")}})
@@ -459,7 +459,7 @@ func TestResponseWithValidAttributeLengthsIsDelivered(t *testing.T) {
 // discarded rather than partly read.
 // PREVENTS: acting on the attributes that happened to parse before the bad one,
 // which is a reply the server never sent.
-// RFC requirement: RFC2865-5-6 negative -- "If an Attribute is received in an
+// RFC requirement: RFC2865-5-6 positive -- "If an Attribute is received in an
 // Access-Accept, Access-Reject or Access-Challenge packet with an invalid
 // length, the packet MUST either be treated as an Access-Reject or else
 // silently discarded" (Section 5).

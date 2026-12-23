@@ -1,6 +1,6 @@
 # TACACS+ (internal/component/tacacs)
 
-Owns Ze's RFC 8907 TACACS+ client and compile-out-able (`ze_tacacs`) AAA backend: packet framing and body obfuscation, TCP server failover, authentication (`Authenticator`), per-command authorization (`Authorizer`), START/STOP command accounting (`Accountant`), server-reachability doctor checks, and the offline `ze tacacs` probe CLI. Does not own the AAA backend chain or local RBAC/bcrypt fallback (`internal/component/aaa`, `internal/component/authz`).
+Owns Ze's RFC 8907 TACACS+ client and compile-out-able (`ze_tacacs`) AAA backend: packet framing and body obfuscation, TCP server failover, the check that tells whether a server that is down answers again (`server_down.go`), authentication (`Authenticator`), per-command authorization (`Authorizer`), START/STOP command accounting (`Accountant`), server-reachability doctor checks, and the offline `ze tacacs` probe CLI. Does not own the AAA backend chain, the up and down state of the servers, or local RBAC/bcrypt fallback (`internal/component/aaa`, `internal/component/authz`).
 
 ## Primary design document (read first)
 

@@ -25,7 +25,7 @@ Owns Ze's pluggable Authentication, Authorization, and Accounting (AAA) interfac
 
 | Package | Responsibility |
 |---------|----------------|
-| `.` | Core AAA interfaces (`Authenticator`, `Authorizer`, `Accountant`), priority-ordered backend registry, chain evaluation, login-service checks, plugin command profile seam, reserved identities, and doctor checks |
+| `.` | Core AAA interfaces (`Authenticator`, `Authorizer`, `Accountant`), priority-ordered backend registry, chain evaluation, the up and down state of the RADIUS and TACACS+ servers with its background checks (`server_monitor.go`), login-service checks, plugin command profile seam, reserved identities, and doctor checks |
 | `all` | Hand-written composition root blank-importing `authz` and gated RADIUS/TACACS+ backends into `aaa.Default` |
-| `cmd` | Engine-side RPC handler for `show aaa` accounting inspection |
+| `cmd` | Engine-side RPC handlers for `show aaa accounting` and `show aaa servers` |
 | `httpsession` | Shared HTTP session store and `return_to` / `HX-Current-URL` sanitizer used by the web UI and looking glass |

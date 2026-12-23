@@ -64,7 +64,11 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
    order (`aaa/types.go`): a backend returning `ErrAuthRejected`
    (`aaa/aaa.go`) stops the chain immediately (explicit reject); any other
    error tries the next backend (infra failure); the first `Authenticated:true`
-   result wins.
+   result wins. The login walks the backends with the two choices of
+   `aaa.LoginRounds` (`aaa/server_choice.go`). The first round asks no server
+   that is marked down. When no backend judged the login, the second round goes
+   to the backends that left a server out, and asks only the servers the first
+   round did not ask.
 9. **TACACS+ authenticate (when `tacacs.HasServers()`,
    `tacacs/config.go`).** `TacacsAuthenticator.Authenticate`
    (`tacacs/authenticator.go`) sends a PAP AUTHEN request. PASS ->
@@ -72,7 +76,10 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
    (`tacacs/authenticator.go`); an unmapped priv-lvl is AC-18 and
    returns `ErrAuthRejected` even though the server said PASS. FAIL ->
    `ErrAuthRejected` (chain stops). ERROR or connection failure -> plain error
-   (chain tries local next).
+   (chain tries local next). No answer also marks the server down
+   (`noteExchange`, `tacacs/server_down.go`). RADIUS does the same
+   (`noteResult`, `radius/silent_server.go`). `aaa.ServerMonitor` checks a
+   server at once when it goes down, then every 30 seconds until it answers.
 10. **Local bcrypt authenticate (always present, priority 200).**
     `LocalAuthenticator.Authenticate` (`authz/auth.go`) resolves its
     `UsersFunc` and scans that list for a name match. It calls
@@ -116,7 +123,8 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
     everything is allowed. `TacacsAuthorizer.Authorize`
     (`tacacs/authorizer.go`) instead sends an RFC 8907 AUTHOR REQUEST
     and only calls the local fallback on server error or
-    unreachability (`strictFallback` flips that to deny).
+    unreachability (`strictFallback` flips that to deny). It asks a server
+    that is down only when the local fallback may not decide (`serverChoice`).
 16. **Accounting.** `BeginAccounting` (`internal/component/plugin/server/command.go`)
     calls `Accountant.CommandStart`/`CommandStop` around the handler. When TACACS+ accounting is enabled
     (`tacacs/register.go`), `TacacsAccountant.CommandStart`/`CommandStop`
@@ -138,6 +146,12 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
 | `aaa/aaa.go` | Core interfaces: `Authenticator`, `Authorizer`, `Accountant`, `Backend`, `ErrAuthRejected` |
 | `aaa/types.go` | Value types (`AuthResult`, `AuthRequest`, `Bundle`, `Contribution`, `BuildParams`), `BackendRegistry`, `ChainAuthenticator`, `Default` registry |
 | `aaa/command_args.go` | `CommandArgsAuthorizer`, `CanonicalCommand`/`CanonicalCommandTokens` (typed-dispatch RBAC string) |
+| `aaa/server_monitor.go` | `ServerMonitor`: which servers of one client are down, one check worker for each server, `OrderServers` |
+| `aaa/server_choice.go` | `ServerChoice` (`AnyServer`, `UpServers`), `LoginRounds`, `ServerAuthenticator`, `UserListAuthenticator`, `ErrServerDown` |
+| `aaa/server_states.go` | `ServerStates` (rows of `show aaa servers`), the log lines and the `doctor-aaa-server-down` report |
+| `aaa/cmd/show.go` | Handlers of `show aaa accounting` and `show aaa servers` |
+| `radius/silent_server.go` | Which servers a RADIUS request asks, what marks one down, and the check request |
+| `tacacs/server_down.go` | The same for TACACS+; a check uses its own connection |
 | `aaa/all/all.go` | Blank-imports every backend package so `init()` self-registration fires |
 | `authz/auth.go` | `LocalAuthenticator`, `CheckPassword` (bcrypt / hash-as-token), timing-safe dummy hash |
 | `authz/authz.go` | `Profile`/`Section`/`Entry` RBAC model, `Store.Authorize` fail-closed evaluation |
@@ -170,6 +184,10 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
   the next backend. Every `Authenticate` implementation must preserve this
   distinction or a reachable-but-wrong-password TACACS+ server would let a
   bad credential fall through to local auth.
+- **A server that is down is skipped, not removed.** `AnyServer` is the zero
+  value of `ServerChoice`, so a caller that names no choice still reaches the
+  servers when all are down. Only a caller with another way to decide passes
+  `UpServers`. A server that answers "no" is up.
 - **Priority order is fixed at compile time via `init()`**: radius(50) <
   tacacs(100) < local(200). Local is deliberately last so it is the fallback
   when a remote AAA server is unreachable, not the primary check.

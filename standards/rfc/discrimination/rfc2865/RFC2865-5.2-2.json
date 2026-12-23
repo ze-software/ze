@@ -3,11 +3,33 @@
     "rid": "RFC2865-5.2-2",
     "polarity": "positive",
     "unit": "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPassword",
-    "unit-sha": "3cc293a0eeb2b5d3",
+    "unit-sha": "a07ee4fae84b7612",
     "claim-sha": "2374f0a080d71cb9",
-    "route": "mutant",
+    "route": "revert",
     "producer": "internal/component/radius/attr.go::EncodeUserPassword",
-    "producer-sha": "f045c834d05b11ca",
-    "break": "line 22: \"padLen += 16 - padLen%16\" -\u003e \"padLen += 0\""
+    "producer-sha": "638bf9b1128ca128",
+    "break": "body of EncodeUserPassword replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2865-5.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordLimit",
+    "unit-sha": "2c6a0e2ca7a93ffe",
+    "claim-sha": "5d250610c6f4f93d",
+    "route": "revert",
+    "producer": "internal/component/radius/attr.go::EncodeUserPassword",
+    "producer-sha": "638bf9b1128ca128",
+    "break": "body of EncodeUserPassword replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2865-5.2-2",
+    "polarity": "negative",
+    "unit": "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordLimit",
+    "unit-sha": "2c6a0e2ca7a93ffe",
+    "claim-sha": "19b258cc75aa107c",
+    "route": "revert",
+    "producer": "internal/component/radius/attr.go::EncodeUserPassword",
+    "producer-sha": "638bf9b1128ca128",
+    "break": "body of EncodeUserPassword replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

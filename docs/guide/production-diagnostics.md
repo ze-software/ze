@@ -1095,11 +1095,15 @@ service that refused the login.
   once. Behind a reverse proxy, all its clients share this limit. See
   [refused-login rate limiting](authentication.md#refused-login-rate-limiting).
 - **A central server is configured**. If it answers and refuses the password,
-  Ze does not try the local password. If it does not answer, Ze tries the
-  local account, after 21 seconds for each silent RADIUS server and 5 seconds
-  for each silent TACACS+ server by default. Ten logins that wait like this
-  fill the limit of their address, and Ze then refuses a correct local password
-  from it. Use an SSH public key, or run `ze cli` on the router.
+  Ze does not try the local password. If it does not answer, the first login
+  waits, by default 21 seconds for each silent RADIUS server and 5 seconds for
+  each silent TACACS+ server. Ze then marks the server down, and later logins go
+  to the other servers, or straight to the local account when every server is
+  down. Run `show aaa servers` to see which servers are down and why. Ten logins
+  sent during that first wait fill the limit of their address, and Ze then
+  refuses a correct local password from it until they end. Use an SSH public
+  key, or run `ze cli` on the router. If Ze has no local user, every login waits
+  for the servers. The super-admin that `ze init` creates counts as a local user.
 - **Prometheus refuses a scrape**. Prometheus writes no audit entry for a wrong
   credential. Look for `doctor-login-limited` in the log.
 - **The login works but a command is refused**. Check the user's

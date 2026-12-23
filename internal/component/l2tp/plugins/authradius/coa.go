@@ -322,10 +322,12 @@ func (cl *coaListener) answerRequest(pkt *radius.Packet, from *net.UDPAddr) {
 	}
 
 	// RFC 5176 Section 2.3: "In CoA-Request and Disconnect-Request packets, all
-	// attributes MUST be treated as mandatory," and a NAS "MUST respond to a
-	// CoA-Request containing one or more unsupported attributes or Attribute
-	// values with a CoA-NAK". Section 3 adds that "A Disconnect-Request MUST
-	// contain only NAS and session identification attributes."
+	// attributes MUST be treated as mandatory." The same section: "A NAS MUST
+	// respond to a CoA-Request containing one or more unsupported attributes or
+	// Attribute values with a CoA-NAK; an Error-Cause Attribute with value 401
+	// (Unsupported Attribute) or 407 (Invalid Attribute Value) MAY be included."
+	// Section 3 adds that "A Disconnect-Request MUST contain only NAS and session
+	// identification attributes."
 	if attrType, found := unsupportedAttr(pkt); found {
 		logger().Debug("coa: unsupported attribute", "attribute", attrType, "from", from)
 		cl.sendResponse(from, pkt, nakCode(pkt.Code), radius.ErrorCauseUnsupportedAttribute)
@@ -777,14 +779,14 @@ type coaChange struct {
 // carry out, with nothing applied.
 //
 // RFC 5176 Section 2.3: "In CoA-Request and Disconnect-Request packets, all
-// attributes MUST be treated as mandatory," and "A NAS MUST respond to a
-// CoA-Request containing one or more unsupported attributes or Attribute values
-// with a CoA-NAK; an Error-Cause Attribute with value 401 (Unsupported
-// Attribute) or 407 (Invalid Attribute Value) MAY be included." Every Filter-Id
-// and every Vendor-Specific is read, so a value the NAS cannot apply is refused
-// even when a supported one rides beside it. A second rate or a second CoS
-// profile is refused too: the NAS applies one of each, so the other would be
-// ignored.
+// attributes MUST be treated as mandatory." The same section: "A NAS MUST
+// respond to a CoA-Request containing one or more unsupported attributes or
+// Attribute values with a CoA-NAK; an Error-Cause Attribute with value 401
+// (Unsupported Attribute) or 407 (Invalid Attribute Value) MAY be included."
+// Every Filter-Id and every Vendor-Specific is read, so a value the NAS cannot
+// apply is refused even when a supported one rides beside it. A second rate or a
+// second CoS profile is refused too: the NAS applies one of each, so the other
+// would be ignored.
 //
 // A request that asks for no change at all is answered 401: it carries no
 // authorization attribute this NAS implements.
@@ -826,22 +828,38 @@ func (c *coaChange) addFilterID(value string) uint32 {
 	return radius.ErrorCauseInvalidAttributeValue
 }
 
-// addVendorSpecific adds one Vendor-Specific attribute to the change: a MikroTik
-// Rate-Limit, or a vendor CoS profile attribute matchVendorCoS reads. Any other
-// vendor or vendor type is a value this NAS does not support, answered 407.
+// addVendorSpecific adds every sub-attribute of one Vendor-Specific attribute to
+// the change. One it cannot decode or does not support answers 407 for the whole
+// request, wherever the attribute holds it: readCoAChange then discards what the
+// sub-attributes in front of it asked for.
+//
+// RFC 5176 Section 2.3: "In CoA-Request and Disconnect-Request packets, all
+// attributes MUST be treated as mandatory."
 func (c *coaChange) addVendorSpecific(raw []byte) uint32 {
-	vendorID, vendorType, value, err := radius.DecodeVSA(raw)
-	if err != nil {
+	// RFC 2865 Section 5.26.
+	for vsa, err := range radius.DecodeVSAs(raw) {
+		if err != nil {
+			return radius.ErrorCauseInvalidAttributeValue
+		}
+		if cause := c.addVSA(vsa); cause != 0 {
+			return cause
+		}
+	}
+	return 0
+}
+
+// addVSA adds one vendor sub-attribute to the change: a MikroTik Rate-Limit, or
+// a vendor CoS profile attribute matchVendorCoS reads. Any other vendor or vendor
+// type is a value this NAS does not support, answered 407.
+func (c *coaChange) addVSA(vsa radius.VSA) uint32 {
+	if len(vsa.Value) == 0 {
 		return radius.ErrorCauseInvalidAttributeValue
 	}
-	if len(value) == 0 {
-		return radius.ErrorCauseInvalidAttributeValue
-	}
-	if vendorID == radius.VendorMikrotik && vendorType == radius.MikrotikRateLimit {
-		down, up := parseMikrotikRate(value)
+	if vsa.VendorID == radius.VendorMikrotik && vsa.VendorType == radius.MikrotikRateLimit {
+		down, up := parseMikrotikRate(vsa.Value)
 		return c.setRate(down, up)
 	}
-	if name := matchVendorCoS(vendorID, vendorType, value); name != "" {
+	if name := matchVendorCoS(vsa.VendorID, vsa.VendorType, vsa.Value); name != "" {
 		return c.setCoSProfile(name)
 	}
 	return radius.ErrorCauseInvalidAttributeValue

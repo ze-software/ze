@@ -13,32 +13,37 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// extractVSACoSProfile scans Vendor-Specific attributes for a CoS
-// profile name. Returns the first match across Cisco, Juniper, Nokia,
-// and Huawei VSAs. Unknown vendors are silently ignored.
+// extractVSACoSProfile scans every sub-attribute of the Vendor-Specific
+// attributes for a CoS profile name. Returns the first match across Cisco,
+// Juniper, Nokia, and Huawei VSAs. Unknown vendors are silently ignored.
 func extractVSACoSProfile(pkt *radius.Packet) string {
-	for _, raw := range pkt.FindAllAttr(radius.AttrVendorSpecific) {
-		vendorID, vendorType, value, err := radius.DecodeVSA(raw)
-		if err != nil || len(value) == 0 {
+	for vsa, err := range pkt.VSAs() {
+		if err != nil {
 			continue
 		}
-		if name := matchVendorCoS(vendorID, vendorType, value); name != "" {
+		if len(vsa.Value) == 0 {
+			continue
+		}
+		if name := matchVendorCoS(vsa.VendorID, vsa.VendorType, vsa.Value); name != "" {
 			return name
 		}
 	}
 	return ""
 }
 
-// extractVSARate scans Vendor-Specific attributes for a MikroTik
-// rate value. Returns download rate in bits per second, or 0 if not found.
+// extractVSARates scans every sub-attribute of the Vendor-Specific attributes
+// for a MikroTik rate value. Returns the download and upload rates in bits per
+// second, or zeros if not found.
 func extractVSARates(pkt *radius.Packet) (download, upload uint64) {
-	for _, raw := range pkt.FindAllAttr(radius.AttrVendorSpecific) {
-		vendorID, vendorType, value, err := radius.DecodeVSA(raw)
-		if err != nil || len(value) == 0 {
+	for vsa, err := range pkt.VSAs() {
+		if err != nil {
 			continue
 		}
-		if vendorID == radius.VendorMikrotik && vendorType == radius.MikrotikRateLimit {
-			dl, ul := parseMikrotikRate(value)
+		if len(vsa.Value) == 0 {
+			continue
+		}
+		if vsa.VendorID == radius.VendorMikrotik && vsa.VendorType == radius.MikrotikRateLimit {
+			dl, ul := parseMikrotikRate(vsa.Value)
 			if dl > 0 {
 				return dl, ul
 			}

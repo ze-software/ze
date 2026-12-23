@@ -70,11 +70,13 @@ func registerAAAMetrics() {
 	registry.InjectPluginMetrics(aaaMetricsHookName, bindAAAMetrics)
 }
 
-// bindAAAMetrics publishes the AAA login-service counters into reg.
+// bindAAAMetrics publishes the AAA login-service counters and the server
+// check's ze_task_panics_total series into reg.
 func bindAAAMetrics(reg metrics.Registry) {
 	if reg == nil {
 		return
 	}
+	checkGuard.SetMetricsRegistry(reg)
 	aaaMetricsPtr.Store(&aaaMetrics{
 		loginServiceRefusedTotal: reg.CounterVec(
 			"ze_aaa_login_service_refused_total",

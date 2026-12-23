@@ -4,13 +4,14 @@
 // VALIDATES: RFC 2865 client obligations -- the Request Authenticator is 16 random
 // octets (Section 3), an attribute Length never exceeds 255 octets (Section 5), a
 // response is matched only to the server address it was sent to (Section 3), the
-// User-Password ciphertext depends on the shared secret (Section 5.2), an over-long
-// User-Password clamps to 128 octets (Section 5.2), and every Access-Request the
-// admin authenticator builds carries a User-Name attribute (Section 5).
+// User-Password ciphertext depends on the shared secret (Section 5.2), a User-Password
+// carries at most 128 octets and Ze refuses to hide a longer password (Section 5.2),
+// and every Access-Request the admin authenticator builds carries a User-Name
+// attribute (Section 5).
 // PREVENTS: a constant/short Request Authenticator, an over-long attribute escaping the
 // 255-octet limit, a spoofed-source response being accepted, a User-Password encoded
-// independently of the secret, an unclamped password, and an Access-Request missing
-// User-Name.
+// independently of the secret, a password cut to fit the attribute, and an
+// Access-Request missing User-Name.
 
 package radius
 
@@ -151,8 +152,10 @@ func TestRFC2865UserPasswordDependsOnSecret(t *testing.T) {
 	copy(auth[:], "0123456789abcdef")
 	password := []byte("hunter2!")
 
-	c1 := EncodeUserPassword(password, []byte("secret-A"), auth)
-	c2 := EncodeUserPassword(password, []byte("secret-B"), auth)
+	c1, err := EncodeUserPassword(password, []byte("secret-A"), auth)
+	require.NoError(t, err)
+	c2, err := EncodeUserPassword(password, []byte("secret-B"), auth)
+	require.NoError(t, err)
 	// RFC requirement: RFC2865-5.2-1 negative -- the ciphertext is a function of the shared
 	// secret through MD5(S+RA); the same password under a different secret yields a different
 	// ciphertext, so the encoding is not a fixed pad independent of the secret.
@@ -160,27 +163,36 @@ func TestRFC2865UserPasswordDependsOnSecret(t *testing.T) {
 		t.Fatal("same password under different secrets must produce different ciphertext")
 	}
 
+	c3, err := EncodeUserPassword(password, []byte("secret-A"), [AuthenticatorLen]byte{})
+	require.NoError(t, err)
 	// RFC requirement: RFC2865-5.2-1 negative -- MD5(S+RA) also folds in the Request
 	// Authenticator; a different authenticator yields a different ciphertext.
-	c3 := EncodeUserPassword(password, []byte("secret-A"), [AuthenticatorLen]byte{})
 	if bytes.Equal(c1, c3) {
 		t.Fatal("same password under different authenticators must produce different ciphertext")
 	}
 }
 
-func TestRFC2865UserPasswordClamp(t *testing.T) {
+// TestRFC2865UserPasswordLimit drives the encoder at the most octets a
+// User-Password carries and one octet over it. The lengths are the numbers of RFC
+// 2865 Section 5.2, not Ze's constant, so a changed constant fails here.
+func TestRFC2865UserPasswordLimit(t *testing.T) {
+	secret := []byte("secret")
 	var auth [AuthenticatorLen]byte
 	copy(auth[:], "0123456789abcdef")
 
-	// RFC requirement: RFC2865-5.2-2 positive -- a password longer than 128 octets is clamped
-	// to the 128-octet maximum, which is still a multiple of 16.
-	encoded := EncodeUserPassword(make([]byte, 130), []byte("secret"), auth)
-	if len(encoded) != 128 {
-		t.Fatalf("a 130-octet password must clamp to 128 octets, got %d", len(encoded))
-	}
-	if len(encoded)%16 != 0 {
-		t.Fatalf("clamped length %d must remain a multiple of 16", len(encoded))
-	}
+	longest := typedPassword(128)
+	hidden, err := EncodeUserPassword([]byte(longest), secret, auth)
+	require.NoError(t, err)
+	// RFC requirement: RFC2865-5.2-2 positive -- a password of 128 octets is hidden in
+	// 128 octets, and reversing the chain gives back every octet of it.
+	require.Len(t, hidden, 128)
+	require.Equal(t, longest, revealPassword(hidden, secret, auth))
+
+	hidden, err = EncodeUserPassword([]byte(typedPassword(129)), secret, auth)
+	// RFC requirement: RFC2865-5.2-2 negative -- a password of 129 octets is refused with
+	// ErrUserPasswordTooLong and gives no octets to send.
+	require.ErrorIs(t, err, ErrUserPasswordTooLong)
+	require.Nil(t, hidden)
 }
 
 func TestRFC2865AccessRequestUserName(t *testing.T) {

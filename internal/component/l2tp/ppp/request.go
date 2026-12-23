@@ -20,6 +20,10 @@ type authRequest struct {
 	subscriberID string
 	// Immutable link to the actual initial L2TP auth round, not its answer wait.
 	admission *authAdmissionBinding
+	// original marks a login that decides what the session may use: its network
+	// phase has not started. It is the first round, and also a round after LCP
+	// restarted before then. A round of an established session is periodic.
+	original bool
 	// profileAllowed marks the original credentialed round, the only one
 	// whose answer may carry a subscriber profile (framed routes, Framed-MTU).
 	profileAllowed bool
@@ -100,6 +104,15 @@ func (request EventIPRequest) validLocked() bool {
 	return request.pending.waiting
 }
 
+// expiredLocked answers why a request that validLocked refuses takes no answer:
+// it had its answer, or its wait ended without one. Caller MUST hold pending.mu.
+func (request EventAuthRequest) expiredLocked() error {
+	if request.pending.answered {
+		return ErrLoginAnswered
+	}
+	return ErrRequestExpired
+}
+
 // Active reports whether this exact emitted request can still accept its first
 // answer on a live admitted worker. It grants no authority by itself: delivery
 // rechecks under the pending mutex. Synthetic and retired requests are inactive.
@@ -116,6 +129,16 @@ func (request EventAuthRequest) Active() bool {
 		return false
 	}
 	return request.Control.Active()
+}
+
+// OriginalLogin reports whether this request decides what its session may use,
+// so nothing an earlier login of the same session was given applies any more.
+// It is false for a periodic round, and for a request PPP did not emit.
+func (request EventAuthRequest) OriginalLogin() bool {
+	if request.pending == nil {
+		return false
+	}
+	return request.pending.original
 }
 
 // StageFramedRoutes copies the bounded, validated profile for the original
@@ -156,17 +179,67 @@ func (request EventAuthRequest) stageProfile(store func(*authRequest)) error {
 	}
 	pending.mu.Lock()
 	defer pending.mu.Unlock()
-	if !request.validLocked() {
-		return ErrRequestExpired
+	if err := request.acceptableLocked(); err != nil {
+		return err
 	}
-	if pending.answered {
+	store(pending)
+	return nil
+}
+
+// acceptableLocked reports why this exact request can no longer take its first
+// answer, and nil while it can. Caller MUST hold pending.mu.
+func (request EventAuthRequest) acceptableLocked() error {
+	if !request.validLocked() {
+		return request.expiredLocked()
+	}
+	if request.pending.answered {
 		return ErrAuthResponsePending
 	}
 	if !request.Control.Active() {
 		return ErrRequestExpired
 	}
-	store(pending)
 	return nil
+}
+
+// LoginEnded reports whether err says that a login no longer waits for an answer
+// because its round, its session or the PPP driver ended. A subscriber who leaves
+// while its login is decided causes that, so it is no fault. err comes from
+// Driver.AuthResponse, StoreProfile or a Stage call. ErrAuthResponsePending and
+// ErrLoginAnswered are not such errors: a second answer to one login is a defect
+// of its handler, also when the wait or the session ended after the first.
+func LoginEnded(err error) bool {
+	if errors.Is(err, ErrLoginAnswered) {
+		return false
+	}
+	for _, ended := range [...]error{ErrRequestExpired, ErrSessionNotFound, ErrSessionAttemptCanceled, ErrDriverStopped} {
+		if errors.Is(err, ended) {
+			return true
+		}
+	}
+	return false
+}
+
+// StoreProfile runs store, which records this login's Access-Accept profile
+// outside PPP under SubscriberID, or clears the one before it. It runs only
+// while the login still waits for its answer. After an error store did not run:
+// the session ended or was answered, so the profile has no session, and a later
+// session can hold the same ID.
+//
+// The session's end cannot fall between the check and store. PPP retires the
+// wait before it publishes the end, and a transport cancels the attempt before
+// it removes the session. Each takes a mutex held here, so the transport clears
+// the profile after store returned. store MUST NOT block or call into PPP.
+// Safe for concurrent use.
+func (request EventAuthRequest) StoreProfile(store func()) error {
+	if request.pending == nil {
+		return ErrRequestExpired
+	}
+	request.pending.mu.Lock()
+	defer request.pending.mu.Unlock()
+	if err := request.acceptableLocked(); err != nil {
+		return err
+	}
+	return request.Control.Attempt().whileNotCanceled(store)
 }
 
 func (request EventIPRequest) Active() bool {
@@ -194,7 +267,7 @@ func (request EventAuthRequest) answer(decision authResponseMsg) error {
 	request.pending.mu.Lock()
 	defer request.pending.mu.Unlock()
 	if !request.validLocked() {
-		return ErrRequestExpired
+		return request.expiredLocked()
 	}
 	if request.pending.answered {
 		return ErrAuthResponsePending

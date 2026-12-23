@@ -167,8 +167,9 @@ type authResponseMsg struct {
 	terminate bool
 	// displayText marks message as human-readable text Ze wrote itself
 	// (Driver.RefuseAuth), not a handler's reply. An MS-CHAPv2 reject wraps
-	// such text in the RFC 2759 Section 6 field set; a handler's message is
-	// sent as the handler wrote it.
+	// such text in the RFC 2759 Section 6 field set. A handler's message has
+	// that form already when Driver.AuthResponse receives it, because the
+	// transport's auth drain passed it through AuthReplyMessage.
 	displayText bool
 }
 

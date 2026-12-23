@@ -272,8 +272,10 @@ route, and a rate change alone is applied.
 decides whether to offer them.** `extractMSDNSServers` reads
 MS-Primary-DNS-Server and MS-Secondary-DNS-Server (RFC 2548 Sections 2.7.6
 and 2.7.7: vendor 311, types 28 and 29, a four-octet address) into
-`AuthMetadata.DNSPrimary` and `DNSSecondary`. The first well-formed attribute
-of each type wins, and one whose value is not four octets names no server.
+`AuthMetadata.DNSPrimary` and `DNSSecondary`. The first attribute of
+each type wins, and one whose value is not four octets refuses the login, as
+below.
+A server can pack both in one Vendor-Specific attribute (`Packet.VSAs`).
 The pool's `radius` source reads the two fields; its `dns-source` list,
 `radius` first by default, decides what IPCP carries
 (`docs/features/dns-resolver.md`). IPv6 subscriber DNS (RFC 6911 attribute
@@ -281,6 +283,67 @@ The pool's `radius` source reads the two fields; its `dns-source` list,
 
 <!-- source: internal/component/l2tp/plugins/authradius/extract_dns.go -- extractMSDNSServers -->
 <!-- source: internal/component/l2tp/session_metadata.go -- AuthMetadata -->
+
+**A profile that requires PPP encryption refuses the login.** Ze has no MPPE, so
+an Access-Accept with MS-MPPE-Encryption-Policy 2 (RFC 2548 Section 2.4.4)
+authorizes a service Ze cannot offer, and RFC 2865 Section 1.1 makes that an
+Access-Reject. The check runs before the session metadata is stored, for every
+authentication method, because the attribute is about the link and not about how
+the subscriber logged in. Two more cases are refused, because Ze cannot tell what
+the profile requires: a policy that is not four octets, and a Microsoft
+attribute that does not decode, which can hold the policy. RFC 2865 Section 5
+allows an Access-Accept with an invalid attribute length to be treated as an
+Access-Reject. A malformed attribute of another vendor cannot hold the policy
+and is skipped. `DecodeVSAs` yields the Vendor-Id beside its error, which is how
+the check tells the two apart. Each case has its own problem, fix and subscriber
+text, and all are logged and raised under `doctor-radius-encryption-required`.
+
+<!-- source: internal/component/l2tp/plugins/authradius/encryption_policy.go -- refuseForEncryption, reportEncryptionRefusal -->
+<!-- source: internal/component/radius/attr.go -- DecodeVSAs -->
+
+**An attribute of a wrong length refuses the login.** RFC 2865 Section 5: "If an
+Attribute is received in an Access-Accept, Access-Reject or Access-Challenge
+packet with an invalid length, the packet MUST either be treated as an
+Access-Reject or else silently discarded." Ze treats the Access-Accept as an
+Access-Reject, because a dropped answer would tell nobody which attribute is
+wrong. The check runs before Ze reads the profile, so none is stored. It judges
+every instance of each attribute in this table:
+
+| Attribute | Octets of value | Length given by |
+|-----------|-----------------|-----------------|
+| Service-Type, Framed-Protocol | 4 | RFC 2865 Sections 5.6 and 5.7 |
+| Framed-IP-Address, Framed-IP-Netmask | 4 | RFC 2865 Sections 5.8 and 5.9 |
+| Framed-MTU | 4 | RFC 2865 Section 5.12 |
+| Session-Timeout, Idle-Timeout | 4 | RFC 2865 Sections 5.27 and 5.28 |
+| Acct-Interim-Interval | 4 | RFC 2869 Section 5.16 |
+| MS-Primary-DNS-Server, MS-Secondary-DNS-Server | 4 | RFC 2548 Sections 2.7.6 and 2.7.7 |
+| Filter-Id, Framed-Route, Class | 1 or more | RFC 2865 Sections 5.11, 5.22 and 5.25 |
+| Framed-Pool | 1 or more | RFC 2869 Section 5.18 |
+| Framed-IPv6-Route | 1 or more | RFC 3162 Section 2.5 |
+| Vendor-Specific, of any vendor | 5 or more | RFC 2865 Section 5.26 |
+
+A route text that has a right length and does not parse is another matter: Ze
+skips that route and accepts the login.
+
+MS-MPPE-Encryption-Policy and MS-CHAP2-Success have checks of their own. Any
+other attribute Ze does not read refuses nothing, whatever its length. That includes
+Framed-IPv6-Prefix, Delegated-IPv6-Prefix and Framed-Interface-Id, which Ze does
+not take from an Access-Accept. The refusal is logged and raised under
+`doctor-radius-attribute-invalid`, with the attribute, the length it had and the
+change to the RADIUS profile.
+
+<!-- source: internal/component/l2tp/plugins/authradius/attribute_length.go -- refuseForAttributeLength, judgedAttributes -->
+<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- doRADIUS, reportAttributeRefusal -->
+<!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestAttributeOfAWrongLengthRefusesTheLogin -->
+<!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestUnreadAttributeOfAWrongLengthIsAccepted -->
+<!-- test: internal/component/l2tp/plugins/authradius/empty_attribute_test.go TestEmptyAttributeRefusesTheLogin -->
+
+**A PAP password over 128 octets refuses the login before a request exists.** RFC
+2865 Section 5.2 limits User-Password to 128 octets. The handler answers in
+`handle`, before it counts a request or starts one, so no server is asked and
+none is marked down.
+
+<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- handle -->
 
 ## What every Accounting-Request carries
 
@@ -331,8 +394,8 @@ non-empty Class of a subscriber's Access-Accept, in order, onto
 them once, when it builds the session's accounting at its first address
 assignment, and `buildAcctPacket` writes each one, octets unmodified, into the
 Start, every Interim-Update and the Stop. The copy is taken once because the
-auth handler stores the metadata of every Access-Accept, a periodic
-re-authentication round's included: the session keeps the Class values of the
+auth handler stores the metadata of every Access-Accept it does not refuse, a
+periodic re-authentication round's included: the session keeps the Class values of the
 Access-Accept it was admitted under, across a renegotiation and a
 re-authentication alike. A session whose Access-Accept carried no Class sends
 none. Class is not among the attributes `attributes exclude` can hold back.
@@ -615,6 +678,43 @@ other's running.
 
 **Metadata must be cleared on BOTH teardown paths.** Session teardown and tunnel
 teardown each reach the store. Missing either one leaks map entries.
+
+**A late Access-Accept stores no profile.** A subscriber can disconnect while
+the RADIUS server decides, and teardown clears the profile only once. A PPPoE
+session ID is free again as soon as its session ends, so a profile stored after
+that clear would reach the next subscriber on the same ID: its rate and CoS,
+its addresses and pool, its timeouts and its Class. `StoreProfile` stores only
+while the login still waits for its answer, and holds the two mutexes that end
+that wait: PPP retires the wait before it publishes the end of the session, and
+the L2TP reactor cancels the attempt before it clears. A profile is therefore
+either stored before the clear or refused, and the handler logs the refusal.
+<!-- source: internal/component/l2tp/ppp/request.go -- StoreProfile -->
+<!-- source: internal/component/l2tp/ppp/session_control.go -- whileNotCanceled, Cancel -->
+<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- doRADIUS -->
+<!-- test: internal/component/l2tp/plugins/authradius/late_accept_test.go TestLateAcceptStoresNoProfile -->
+<!-- test: internal/component/l2tp/ppp/profile_store_test.go TestStoreProfileHoldsOffTheEndOfTheSession -->
+
+**An original login starts with no profile.** LCP can restart after an
+Access-Accept and before the network phase starts. The session then logs in
+again, perhaps under another name, and no teardown ran in between.
+`l2tp.RegisterAuthHandler` therefore wraps every login handler, RADIUS and the
+local users alike, and clears the stored profile when an original login arrives,
+before the handler reads it. The new Access-Accept can carry no profile, a
+session that now has no authentication asks no server, and a reload can have
+removed RADIUS since the first login. Without the clear, the session would keep
+the address, rate, time limit and Class of the first login. A PPPoE login that a
+realm relay takes reaches no handler, because its LNS decides it. A periodic
+re-authentication is not an original login, so it keeps the profile when its
+answer carries none or refuses it. `EventAuthRequest.OriginalLogin` tells the
+two apart: PPP sets it while no network phase has started and the session has
+never been up.
+<!-- source: internal/component/l2tp/ppp/request.go -- OriginalLogin -->
+<!-- source: internal/component/l2tp/ppp/auth.go -- awaitAuthDecision -->
+<!-- source: internal/component/l2tp/handler_registry.go -- RegisterAuthHandler, clearEarlierProfile -->
+<!-- test: internal/component/l2tp/ppp/original_login_test.go TestLoginAfterLCPRestartBeforeSessionUpIsOriginal -->
+<!-- test: internal/component/l2tp/plugins/authradius/relogin_profile_test.go TestOriginalLoginWithoutRADIUSClearsTheEarlierProfile -->
+<!-- test: internal/component/l2tp/plugins/authradius/relogin_profile_test.go TestOriginalLoginClearsTheEarlierProfile -->
+<!-- test: internal/component/l2tp/plugins/authradius/relogin_profile_test.go TestPeriodicLoginKeepsTheProfile -->
 
 **Filter-Id rate accepts two spellings.** RADIUS servers vary, so both
 `rate:20mbit/5mbit` and the bare `20mbit/5mbit` parse. The prefix is optional.

@@ -42,9 +42,9 @@ func splitTacacsTokens(tokens []string) []string {
 }
 
 // tacacsAuthorizer wraps a local authorizer with TACACS+ per-command authorization.
-// When the TACACS+ server is reachable, its decision is authoritative. On
-// connection failure, the default policy falls back to the local authorizer;
-// strictFallback changes that fail mode to deny.
+// When a TACACS+ server is reachable, its decision is authoritative. When none
+// answers, or every one is marked down, the default policy falls back to the
+// local authorizer; strictFallback changes that fail mode to deny.
 type tacacsAuthorizer struct {
 	client         *TacacsClient
 	local          aaa.Authorizer
@@ -180,7 +180,7 @@ func (a *tacacsAuthorizer) authorize(username, remoteAddr, command string, args 
 		Args:          args,
 	}
 
-	resp, err := a.client.SendAuthorization(req)
+	resp, err := a.client.sendAuthorizationWith(req, a.serverChoice())
 	if err != nil {
 		if errors.Is(err, errRequestInvalid) {
 			return false
@@ -212,6 +212,20 @@ func (a *tacacsAuthorizer) authorize(username, remoteAddr, command string, args 
 	a.logger.Warn("TACACS+ authorization unsupported status, denying",
 		"username", username, "command", config.DisplayCommand(command), "status", resp.Status)
 	return false
+}
+
+// serverChoice names the servers a command authorization may ask. While the
+// local profiles can decide, a server that is marked down is not asked, so a
+// command does not wait for it. When they cannot, because strictFallback denies
+// instead or there is no local authorizer, every server is asked.
+func (a *tacacsAuthorizer) serverChoice() aaa.ServerChoice {
+	if a.strictFallback {
+		return aaa.AnyServer
+	}
+	if a.local == nil {
+		return aaa.AnyServer
+	}
+	return aaa.UpServers
 }
 
 // applyAuthorizationArgs checks the effective authorization against the consumer.

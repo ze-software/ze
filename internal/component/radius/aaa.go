@@ -42,12 +42,22 @@ func (radiusBackend) Build(params aaa.BuildParams) (aaa.Contribution, error) {
 		return aaa.Contribution{}, nil
 	}
 
+	// NAS-Identifier (RFC 2865 Section 4.1) identifies this device to the
+	// server. The hostname is the natural identifier; fall back to the backend
+	// name so the required attribute is never empty.
+	nasID, _ := os.Hostname()
+	if nasID == "" {
+		nasID = aaaName
+	}
+
 	client, err := NewClient(ClientConfig{
 		Servers:       cfg.Servers,
 		Timeout:       cfg.Timeout,
 		Retries:       cfg.Retries,
 		SourceAddress: cfg.SourceAddress,
 		Logger:        params.Logger,
+		Purpose:       aaa.PurposeLogin,
+		NASIdentifier: nasID,
 	})
 	if err != nil {
 		// Degrade, do NOT abort: a client-init failure (e.g. an unbindable
@@ -63,18 +73,11 @@ func (radiusBackend) Build(params aaa.BuildParams) (aaa.Contribution, error) {
 		return aaa.Contribution{}, nil
 	}
 
-	// NAS-Identifier (RFC 2865 Section 4.1) identifies this device to the
-	// server. The hostname is the natural identifier; fall back to the backend
-	// name so the required attribute is never empty.
-	nasID, _ := os.Hostname()
-	if nasID == "" {
-		nasID = aaaName
-	}
-
 	return aaa.Contribution{
 		Authenticator: newRadiusAuthenticator(client, cfg, nasID, params.Logger),
 		// Close drains the client's UDP socket on every AAA bundle swap
 		// (config reload or shutdown) so reloads do not leak sockets.
-		Close: client.Close,
+		Close:  client.Close,
+		Retire: client.StopServerChecks,
 	}, nil
 }

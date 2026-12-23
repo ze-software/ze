@@ -121,6 +121,11 @@ const (
 
 // Microsoft vendor-specific attribute types.
 const (
+	// RFC 2548 Section 2.1.5: "2 for MS-CHAP-Error."
+	MSCHAPError = 2
+	// RFC 2548 Section 2.4.4: "7 for MS-MPPE-Encryption-Policy."
+	MSMPPEEncryptionPolicy = 7
+
 	MSCHAPChallenge = 11 // MS-CHAP-Challenge
 	MSCHAP2Response = 25 // MS-CHAP2-Response
 	MSCHAP2Success  = 26 // MS-CHAP2-Success

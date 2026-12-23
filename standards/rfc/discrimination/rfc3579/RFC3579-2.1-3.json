@@ -15,10 +15,10 @@
     "polarity": "negative",
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameRidesEverySubsequentRequest",
     "unit-sha": "daf5c6bedc6fab5f",
-    "claim-sha": "82ebcd5546f7e938",
+    "claim-sha": "7289dd5a76630cae",
     "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::authenticateEAP",
-    "producer-sha": "3e963a2a64e7441c",
-    "break": "body of authenticateEAP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer": "internal/component/radius/authenticator_eap.go::radiusAuthenticator.authenticateEAPWith",
+    "producer-sha": "f5449c97d8fee8fd",
+    "break": "body of radiusAuthenticator.authenticateEAPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

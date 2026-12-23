@@ -131,17 +131,22 @@ func TestRFC2865FailoverRegeneratesRequestAuthenticator(t *testing.T) {
 	sentCipher := decoded.FindAttr(AttrUserPassword)
 	require.NotNil(t, sentCipher, "the second request MUST carry the User-Password")
 
+	underSecond, err := EncodeUserPassword(password, secret2, secondAuth)
+	require.NoError(t, err)
+	underFirst, err := EncodeUserPassword(password, secret2, firstAuth)
+	require.NoError(t, err)
+
 	// RFC requirement: RFC2865-4.1-6 positive -- the User-Password keystream is
 	// MD5(secret + Request Authenticator), so the ciphertext the second server
 	// receives is the one derived from the Request Authenticator that request
 	// actually carries.
-	assert.Equal(t, EncodeUserPassword(password, secret2, secondAuth), sentCipher,
+	assert.Equal(t, underSecond, sentCipher,
 		"User-Password MUST be re-encoded under the request's own authenticator")
 
 	// RFC requirement: RFC2865-4.1-6 negative -- the previous request's
 	// authenticator is NOT reused: encoding under it yields a different
 	// ciphertext than the one sent, so no keystream was carried over.
-	assert.NotEqual(t, EncodeUserPassword(password, secret2, firstAuth), sentCipher,
+	assert.NotEqual(t, underFirst, sentCipher,
 		"the previous Request Authenticator MUST NOT still key the User-Password")
 }
 

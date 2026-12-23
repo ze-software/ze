@@ -259,7 +259,8 @@ func TestFailoverSignsWithEachServerSecret(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uint8(CodeAccessAccept), resp.Code)
 
-	fromA := serverA.received()
+	// A left the login unanswered, so the client may already be checking it.
+	fromA := logins(serverA)
 	require.Len(t, fromA, 2)
 	assert.Equal(t, fromA[0], fromA[1], "a retransmission to the same server is byte-identical")
 	assert.True(t, requestMAVerifies(t, fromA[0], secretA))

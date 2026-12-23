@@ -48,6 +48,10 @@ var (
 
 	// ErrRequestExpired refuses an answer to a wait that has already ended.
 	ErrRequestExpired = errors.New("ppp: provider request is no longer active")
+	// ErrLoginAnswered refuses a second answer to a login whose wait ended after
+	// its first one. It wraps ErrRequestExpired, because the wait did end, and
+	// LoginEnded tells the two apart: the second answer is a defect of its handler.
+	ErrLoginAnswered = fmt.Errorf("the login already had its answer: %w", ErrRequestExpired)
 	// ErrIPResponseFamilyMismatch refuses a decision for another NCP family.
 	ErrIPResponseFamilyMismatch = errors.New("ppp: IP response family does not match its request")
 )
@@ -306,6 +310,18 @@ func (d *Driver) IPResponse(request EventIPRequest, args IPResponseArgs) error {
 	return request.answer(msg)
 }
 
+// hasAnswer reports whether this request already took an answer. It is false for
+// a request PPP did not emit. Safe for concurrent use.
+func (request EventAuthRequest) hasAnswer() bool {
+	// refuse-by-default: guards AuthResponse -- a request PPP did not emit has no wait, so no answer reached one.
+	if request.pending == nil {
+		return false
+	}
+	request.pending.mu.Lock()
+	defer request.pending.mu.Unlock()
+	return request.pending.answered
+}
+
 // AuthResponse delivers the external handler's auth decision to the
 // per-session goroutine. Returns ErrSessionNotFound if no session
 // matches the exact admitted control -- this covers invalid, foreign,
@@ -313,10 +329,15 @@ func (d *Driver) IPResponse(request EventIPRequest, args IPResponseArgs) error {
 //
 // Safe for concurrent use. Only the actual emitted request permits an answer.
 // Expired waits return ErrRequestExpired; an already answered request returns
-// ErrAuthResponsePending. Neither result enqueues into a different wait.
+// ErrAuthResponsePending while its wait lasts. After that its error is
+// ErrLoginAnswered, which also wraps ErrRequestExpired, and joins the session's
+// error when the session is gone. No result enqueues into a different wait.
 func (d *Driver) AuthResponse(request EventAuthRequest, accept bool, message string, authResponseBlob []byte) error {
 	_, err := d.liveSession(request.Control)
 	if err != nil {
+		if request.hasAnswer() {
+			return fmt.Errorf("%w: %w", ErrLoginAnswered, err)
+		}
 		return err
 	}
 	msg := authResponseMsg{

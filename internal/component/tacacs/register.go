@@ -112,6 +112,7 @@ func (tacacsBackend) Build(params aaa.BuildParams) (aaa.Contribution, error) {
 		client.Close()
 		return nil
 	}
+	contrib.Retire = client.StopServerChecks
 
 	return contrib, nil
 }

@@ -3,8 +3,8 @@
 Ze authenticates SSH and web logins, and `auth-mode user` logins on gNMI and the
 looking glass, against TACACS+ servers (RFC 8907) when the
 `system.authentication.tacacs` block is present. Local bcrypt users are the
-fallback when no server answers. That fallback is [slow while the servers are
-silent](#when-the-servers-are-silent).
+fallback when no server answers. A server that does not answer is [marked down
+and skipped](#when-the-servers-are-silent).
 
 ## What it does
 
@@ -42,11 +42,11 @@ system {
 
 | Leaf | Type | Default | Notes |
 |------|------|---------|-------|
-| `tacacs.server <ip>` | list, ordered-by-user | - | Tried in declaration order on connection failure or ERROR |
+| `tacacs.server <ip>` | list, ordered-by-user | - | Tried in declaration order on connection failure or ERROR. A server that is down is [skipped](#when-the-servers-are-silent) |
 | `tacacs.server <ip>.port` | uint16 | 49 | TCP |
-| `tacacs.server <ip>.key` | string (`ze:sensitive`) | required | Shared secret. A missing key refuses the TACACS+ backend; other successfully built backends remain available at boot |
+| `tacacs.server <ip>.key` | string (`ze:sensitive`) | required | Shared secret. A configuration with a server that has no key is refused |
 | `tacacs.timeout` | uint16 (1-300) | 5 | Per-server connection timeout in seconds |
-| `tacacs.source-address` | ip-address | none | Local source IP for outbound TACACS+ TCP. An address that does not parse is refused at load with the address named, the same way a keyless server is, rather than binding the wildcard |
+| `tacacs.source-address` | ip-address | none | Local source IP for outbound TACACS+ TCP. An address that does not parse is refused at load with the address named, rather than binding the wildcard |
 | `tacacs.authorization` | boolean | false | Enable per-command TACACS+ authorization |
 | `tacacs.strict-fallback` | boolean | false | Deny authorization when TACACS+ is unavailable instead of falling back to local RBAC |
 | `tacacs.accounting` | boolean | false | Enable START/STOP accounting records |
@@ -64,29 +64,12 @@ TAC_PLUS_UNENCRYPTED_FLAG", which is the only honest wire form for an
 unobfuscated body. A client with no secret therefore has no conformant packet to
 send.
 
-Two refusals follow, and neither one stops the daemon. The AAA build refuses a
-server declared without a key and names the address. The packet writer refuses
-one too. No path reaches the socket with a cleartext body under a header that
-claims otherwise.
-
-What a keyless server costs depends on what else the config declares.
-
-**The tacacs backend is dropped and the rest of the chain composes without it.**
-A user who exists locally still logs in against the local backend, and the local
-authorization profiles still govern what they run. The daemon logs the drop at
-ERROR.
-
-| What the config has | What happens |
-|---------------------|--------------|
-| A local user as well | that user logs in, and their profiles decide what they run |
-| No other backend that builds | nothing authenticates, and ssh is not started |
-
-The chain order is unchanged. TACACS+ is asked first where it built, a reject
-stops the chain, and only a failure to ANSWER reaches the local account.
-
-A commit is REFUSED rather than dropped, and only while a chain is already
-running. The same error already in the file at boot is logged and startup
-continues. So `ze config validate` before a reboot.
+The leaf is therefore mandatory. `ze config validate`, a commit and a reload
+refuse a `server` with no `key`, and Ze does not start on a configuration that
+holds one. The error names the missing field. Run `ze config validate` before a
+reboot when you edited the file by hand.
+<!-- source: internal/component/tacacs/yang/ze-tacacs-conf.yang -- tacacs/server/key, mandatory -->
+<!-- test: test/parse/tacacs-key-required.ci -->
 
 The `ze:sensitive` marking hides the key from `show` and from the web editor.
 When the editor saves or commits, Ze writes the key in its `$9$` form, whether
@@ -139,20 +122,54 @@ than sixteen characters; keys of thirty-two characters or longer are supported.
 
 ### When the servers are silent
 
-A server that does not answer costs each login the whole `timeout`, 5 seconds by
-default. A server that refuses the connection costs no wait. Ze always tries the
-servers in the configured order and does not remember which one was silent, so
-every login waits for it again. Put the server that answers first, or lower
-`timeout`.
+The first login that a server does not answer waits the whole `timeout`, 5
+seconds by default. A server that refuses the connection costs no wait. In both
+cases Ze marks the server down, and the next logins skip it. There is nothing to
+configure.
 
-Ze sends one request at a time to each server, so logins sent together wait for
-each other. With one silent server, the last of ten such logins reaches the local
-user list after about 50 seconds. Until then the ten logins use up the
-refused-login limit of their address, and Ze refuses a correct local password
-from there. See
+- While another TACACS+ server is up, logins go to that server.
+- When every TACACS+ server is down, a login goes straight to the next login
+  method, normally the local user list.
+- When there is no other method, for example because Ze has no local user, each
+  login still asks the servers that are down, each one once. The super-admin that
+  `ze init` creates counts as a local user.
+- A command that TACACS+ must authorize uses the local profiles at once. With
+  `strict-fallback true` they cannot decide, so each command asks the servers
+  that are down and waits for them.
+<!-- source: internal/component/aaa/types.go -- ChainAuthenticator.Authenticate -->
+<!-- source: internal/component/tacacs/authorizer.go -- TacacsAuthorizer.serverChoice -->
+
+Logins sent together while the server is not marked down yet wait for it, and use
+up the refused-login limit of their address. See
 [refused-login rate limiting](authentication.md#refused-login-rate-limiting) for
 the ways in that still work.
-<!-- source: internal/component/tacacs/client.go -- TacacsClient.sendToServers, TacacsClient.sendReceive, TacacsClient.dial -->
+<!-- source: internal/component/tacacs/client.go -- TacacsClient.sendToServers, TacacsClient.sendReceive -->
+
+Ze checks a server as soon as it is marked down, then every 30 seconds, and uses
+it again when it answers. The check is a login as the user `ze-server-check` with
+a random password, so the log of the server shows a refused login for that user.
+Do not create this user on the server.
+<!-- source: internal/component/aaa/server_monitor.go -- ServerMonitor, ServerCheckInterval, ServerCheckUser -->
+<!-- source: internal/component/tacacs/server_down.go -- TacacsClient.checkServer -->
+
+A server that answers "no" still ends the login, whatever the state of the other
+servers. A wrong shared secret does not mark a server down: the answer arrives at
+once, so it costs no wait.
+<!-- source: internal/component/tacacs/server_down.go -- TacacsClient.noteExchange -->
+
+To see the servers, their state and why one is down:
+
+```
+ze show aaa servers
+```
+
+Ze writes the warning `AAA server is down` to the log when a server goes down,
+with its cause. When the server returns, it writes `AAA server is up: it
+answered, so Ze uses it again` at the info level. The
+[command reference](command-reference.md#ze-show-aaa-servers) describes the
+columns.
+<!-- source: internal/component/aaa/cmd/show.go -- handleShowAAAServers -->
+<!-- source: internal/component/aaa/server_states.go -- ServerStates -->
 
 ### Replies that end the login
 
@@ -174,6 +191,7 @@ its cause, and the fix for the first server's cause:
 | Nothing listens on the port | `<address> refused the connection` | `set system authentication tacacs server <ip> port <the port the server listens on>` |
 | No answer within `timeout` | `<address> did not answer in time` | `show ping <ip>` |
 | Wrong shared secret | `<address> sent a reply that does not decode with the configured key` | `set system authentication tacacs server <ip> key <the server's shared secret>` |
+| Marked down, and another method can decide | `<address> is down, so Ze did not ask it` | `show aaa servers`, whose `cause` column says why |
 | Any other error | `<address> failed (<the error>)` | `ze doctor` |
 
 The error never shows either secret. For example, with one server whose key
@@ -379,6 +397,7 @@ The `.ci` tests in `test/plugin/` cover the main behaviours:
 | `tacacs-auth.ci` | TACACS+ PASS + priv-lvl 15 -> admin profile, no local fallback consulted |
 | `tacacs-author.ci` | TACACS+ command authorization PASS/FAIL with local fallback |
 | `tacacs-fallback.ci` | Server unreachable -> local bcrypt accepted, log shows `source=local` |
+| `tacacs-server-down.ci` | A silent server is asked by the first login only, and `show aaa servers` lists it as down |
 | `tacacs-local-only.ci` | No `tacacs` block -> existing local-only auth path unchanged |
 | `tacacs-readonly.ci` | Read-only profile restricts write commands |
 | `tacacs-acct.ci` | `accounting true` -> mock receives ACCT START followed by STOP |
@@ -418,7 +437,7 @@ local bcrypt user accepted the credentials.
 - **VRF**: TACACS+ has no VRF setting and does not follow the VRF of the SSH
   server. Ze opens its connections in the daemon's own network namespace and
   binds them to no VRF. `source-address` sets the source IP address only.
-  <!-- source: internal/component/tacacs/client.go -- TacacsClient.dial -->
+  <!-- source: internal/component/tacacs/client.go -- TacacsClient.dialContext -->
 - **Single-connect mode** (RFC 8907 section 4.3) is tested via `tacacs-singleconnect.ci`.
 - **Operational tooling**: `ze tacacs show <config>` probes every TACACS+
   server the config names and reports whether it answers, with no daemon

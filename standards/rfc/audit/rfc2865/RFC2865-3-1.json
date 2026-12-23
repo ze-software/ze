@@ -6,8 +6,8 @@
     "internal/component/radius/packet_test.go::TestDecodeTooLong": "d7805a7dbe0458f7",
     "internal/component/radius/packet_test.go::TestDecodeTooShort": "d7805a7dbe0458f7",
     "internal/component/radius/packet_test.go::TestPacketRoundTrip": "d7805a7dbe0458f7",
-    "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOfTheMinimumAndMaximumLengthIsAccepted": "e07ed284fad29606",
-    "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOutsideTheLengthBoundsIsRefused": "e07ed284fad29606"
+    "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOfTheMinimumAndMaximumLengthIsAccepted": "41947a02375aae5d",
+    "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOutsideTheLengthBoundsIsRefused": "41947a02375aae5d"
   },
   "units": {
     "internal/component/radius/packet_test.go::TestDecodeBadLength": "9fcdb8433915aec3",

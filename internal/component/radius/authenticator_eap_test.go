@@ -178,8 +178,15 @@ func newEAPMockServer(t *testing.T, secret []byte, method uint8, password string
 
 // answer verifies one Access-Request, drives the EAP authenticator with the EAP
 // packet it carries, and builds the reply.
+//
+// The check Ze sends to a server that is down is no part of the login: it gets
+// no answer and no place in requests or rounds. Its user name alone tells it
+// apart, so any other request without an EAP-Message still fails the test.
 func (s *eapMockServer) answer(t *testing.T, req, secret []byte, session *eap.Session, reply []Attr) []byte {
 	t.Helper()
+	if userOf(req) == aaa.ServerCheckUser {
+		return nil
+	}
 	s.mu.Lock()
 	s.requests = append(s.requests, append([]byte{}, req...))
 	round := s.rounds
@@ -223,6 +230,13 @@ func (s *eapMockServer) answer(t *testing.T, req, secret []byte, session *eap.Se
 		// which is what leaves the peer in peerStateIdentity when the Failure
 		// arrives.
 		next = &eap.Packet{Code: eap.CodeFailure, Identifier: response.Identifier}
+	case forever:
+		// A server that never concludes. The session is not asked: it gives its
+		// verdict on the first method Response and answers nothing after that.
+		next = &eap.Packet{
+			Code: eap.CodeRequest, Identifier: response.Identifier + 1,
+			Type: eap.TypeMD5Challenge, TypeData: []byte{16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		}
 	case notify:
 		// RFC 3748 Section 5.2 lets a Notification Request ride between the
 		// method's rounds. The peer's method Response is stashed rather than fed
@@ -246,13 +260,6 @@ func (s *eapMockServer) answer(t *testing.T, req, secret []byte, session *eap.Se
 	}
 	if next == nil {
 		return nil
-	}
-	if forever {
-		// A server that never concludes: re-issue the method's first Request.
-		next = &eap.Packet{
-			Code: eap.CodeRequest, Identifier: response.Identifier + 1,
-			Type: eap.TypeMD5Challenge, TypeData: []byte{16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
-		}
 	}
 
 	if failEAP && next.Code == eap.CodeSuccess {
@@ -542,18 +549,26 @@ func TestRadiusAdminEapStopsAtTheRoundCap(t *testing.T) {
 	srv.challengeForever = true
 	srv.mu.Unlock()
 
-	a := eapAuthenticator(t, srv.addr, secret, AuthMethodEAPMD5)
+	// The timeout is the whole budget, so no request is sent twice and the
+	// server's count is the count of rounds.
+	client, err := NewClient(ClientConfig{
+		Servers: []Server{{Address: srv.addr, SharedKey: secret}},
+		Timeout: minAuthBudget, Retries: 1,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+	a := newRadiusAuthenticator(client, ExtractedConfig{AuthMethod: AuthMethodEAPMD5}, "ze-test", nil)
 	start := time.Now()
 	res, err := a.Authenticate(aaa.AuthRequest{Username: "alice", Password: "Hello"})
 
-	require.Error(t, err)
+	require.ErrorIs(t, err, eap.ErrTooManyRounds, "the round cap ends the login, not a server that went silent")
 	assert.NotErrorIs(t, err, aaa.ErrAuthRejected, "the chain MUST try the next backend")
 	assert.False(t, res.Authenticated)
 	assert.Less(t, time.Since(start), a.budget,
 		"the round cap MUST end the conversation before the time budget does")
-	// 20 is eap.maxEAPRounds. The identity round is one of them, so the server
-	// can never see more than that many requests.
-	assert.LessOrEqual(t, srv.requestCount(), 20,
+	// 20 is eap.maxEAPRounds. The identity round is one of them, and the packet
+	// past the cap is a challenge that Ze does not answer.
+	assert.Equal(t, 20, srv.requestCount(),
 		"the peer's round cap bounds the number of Access-Requests")
 }
 

@@ -1,5 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- PPP auth-phase MS-CHAPv2 codec
 // Related: auth_events.go -- EventAuthRequest emitted from runMSCHAPv2AuthPhase
+// Related: mschapv2_failure.go -- the fields of a Failure message
 // Related: chap.go -- sibling CHAP-MD5 codec sharing Auth-Protocol 0xC223 and chapIdentifier
 // Related: session.go -- pppSession.chapIdentifier counter shared with CHAP-MD5
 // Related: session_run.go -- frame pool (getFrameBuf/putFrameBuf) and sendAuthEvent
@@ -14,7 +15,6 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"strconv"
 	"strings"
@@ -276,9 +276,10 @@ func writeMSCHAPv2Success(buf []byte, off int, identifier uint8, authResponseBlo
 }
 
 // writeMSCHAPv2Failure encodes an MS-CHAPv2 Failure (code 4). The
-// Message is written verbatim. RFC 2759 Section 5 specifies a
-// structured format `E=<code> R=<retry> C=<32-hex> V=<ver> M=<text>` --
-// the auth handler is responsible for assembling that string. ze's
+// Message is written verbatim. RFC 2759 Section 6 specifies a
+// structured format `E=<code> R=<retry> C=<32-hex> V=<ver> M=<text>`:
+// the transports' auth drains build it for a handler's refusal
+// (AuthReplyMessage), and runMSCHAPv2AuthPhase for Driver.RefuseAuth. ze's
 // encoder does not interpret the error code.
 func writeMSCHAPv2Failure(buf []byte, off int, identifier uint8, message []byte) int {
 	return writeMSCHAPv2Reply(buf, off, MSCHAPv2CodeFailure, identifier, message)
@@ -511,32 +512,16 @@ const mschapv2ErrorAuthenticationFailure = 691
 // MS-CHAP-V2, this value SHOULD always be 3."
 const mschapv2PasswordChangeVersion = 3
 
-// mschapv2RefusalMessage formats display text Ze wrote itself (a realm relay
-// refusing a subscriber, Driver.RefuseAuth) as the Message field of an
-// MS-CHAPv2 Failure. A free-text Failure is not one a peer can parse, and,
-// with no M= field, fitMSCHAPv2FailureMessage cannot shorten it, so a long
-// one never reaches the wire.
+// mschapv2RefusalMessage formats display text (a realm relay refusing a
+// subscriber, Driver.RefuseAuth, or a handler's plain refusal, AuthReplyMessage)
+// as the Message field of an MS-CHAPv2 Failure. A free-text Failure is not one a
+// peer can parse, and, with no M= field, fitMSCHAPv2FailureMessage cannot
+// shorten it, so a long one never reaches the wire.
 //
-// RFC 2759 Section 6: "There is, however, formatted text stored in the
-// Message field which, contrary to the standard CHAP rules, does affect the
-// operation of the protocol."
-//
-//	"E=eeeeeeeeee R=r C=cccccccccccccccccccccccccccccccc V=vvvvvvvvvv M=<msg>"
-//
-// R is 0: Ze offers no retry, because the refusal closes the link (RFC 1661
-// Section 3.5). C is the Authenticator Challenge this exchange sent, in the
-// upper case hexadecimal Section 5 writes. RFC 2759 Section 6: "This field
-// MUST be exactly 32 octets long and MUST be present." challenge is
-// mschapv2ChallengeValueLen (16) octets, so its hexadecimal form is 32.
+// RFC 2759 Section 6: "This field MUST be exactly 32 octets long and MUST be
+// present." MSCHAPv2Failure.Message writes that C= field and the others.
 func mschapv2RefusalMessage(challenge []byte, text string) string {
-	if len(challenge) != mschapv2ChallengeValueLen {
-		panic("BUG: mschapv2RefusalMessage: challenge is not the 16-octet Authenticator Challenge")
-	}
-	var tb textbuf.Buffer
-	tb.Str("E=").Int(mschapv2ErrorAuthenticationFailure).Str(" R=0 C=")
-	tb.Str(strings.ToUpper(hex.EncodeToString(challenge)))
-	tb.Str(" V=").Int(mschapv2PasswordChangeVersion).Str(" M=").Str(text)
-	return tb.String()
+	return MSCHAPv2Failure{Code: mschapv2ErrorAuthenticationFailure, Text: text}.Message(challenge)
 }
 
 // fitMSCHAPv2FailureMessage preserves every fitting handler message. For an

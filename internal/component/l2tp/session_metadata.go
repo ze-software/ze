@@ -19,9 +19,9 @@ import (
 // RFC 2865 Section 5.22, RFC 3162 Section 2.5.
 type FramedRoute = l2tpevents.FramedRoute
 
-// RFC 6911 Section 3: Framed-IPv6-Prefix (attr 97).
+// RFC 3162 Section 2.3: Framed-IPv6-Prefix (attr 97).
 // RFC 4818 Section 3: Delegated-IPv6-Prefix (attr 123).
-// RFC 6911 Section 3.1: Framed-IPv6-Pool (attr 100).
+// RFC 3162 Section 2.6: Framed-IPv6-Pool (attr 100).
 
 // AuthMetadata carries RADIUS Access-Accept attributes extracted by
 // the auth handler. Stored per-session via StoreSessionMetadata so
@@ -44,9 +44,9 @@ type AuthMetadata struct {
 	FramedIPNegotiated  bool
 	FramedNetmask       net.IPMask
 	FramedPool          string
-	FramedIPv6Prefix    netip.Prefix // RFC 6911 attr 97
+	FramedIPv6Prefix    netip.Prefix // RFC 3162 attr 97
 	DelegatedIPv6Prefix netip.Prefix // RFC 4818 attr 123
-	FramedIPv6Pool      string       // RFC 6911 attr 100
+	FramedIPv6Pool      string       // RFC 3162 attr 100
 	SessionTimeout      uint32       // seconds, 0 = not set
 	IdleTimeout         uint32       // seconds, 0 = not set
 	FramedMTU           uint16       // RFC 2865 attr 12, 68..65535; lowers the pppN IP MTU; 0 = none usable
@@ -57,7 +57,7 @@ type AuthMetadata struct {
 	// DNSPrimary and DNSSecondary are the subscriber's resolvers from
 	// MS-Primary-DNS-Server and MS-Secondary-DNS-Server (RFC 2548 Sections
 	// 2.7.6 and 2.7.7, vendor 311 types 28 and 29). The zero Addr means the
-	// Access-Accept carried no such attribute, or one that was malformed.
+	// Access-Accept carried no such attribute.
 	DNSPrimary   netip.Addr
 	DNSSecondary netip.Addr
 	// Class holds each Class attribute (RFC 2865 Section 5.25, type 25) of
@@ -77,6 +77,8 @@ var sessionMeta sync.Map
 // before responding to the PPP session goroutine. Multiple consumers
 // (pool, reactor, shaper, acct) read via LoadSessionMetadata;
 // ClearSessionMetadata removes the entry on session teardown.
+// Teardown clears once, so an auth handler MUST call this through
+// EventAuthRequest.StoreProfile, which refuses once the login has ended.
 func StoreSessionMetadata(subscriberID string, meta *AuthMetadata) {
 	if meta == nil {
 		return

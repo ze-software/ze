@@ -12,7 +12,10 @@ func TestEncodeUserPassword(t *testing.T) {
 	copy(auth[:], "0123456789abcdef")
 
 	password := []byte("mypassword")
-	encoded := EncodeUserPassword(password, secret, auth)
+	encoded, err := EncodeUserPassword(password, secret, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// RFC requirement: RFC2865-5.2-2 positive -- the encoded User-Password is padded to a
 	// multiple of 16 octets.
@@ -49,9 +52,12 @@ func TestEncodeUserPasswordEmpty(t *testing.T) {
 	secret := []byte("secret")
 	var auth [AuthenticatorLen]byte
 
+	encoded, err := EncodeUserPassword(nil, secret, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// RFC requirement: RFC2865-5.2-2 positive -- an empty password still pads up to the
 	// 16-octet minimum block.
-	encoded := EncodeUserPassword(nil, secret, auth)
 	if len(encoded) != 16 {
 		t.Errorf("empty password should pad to 16 bytes, got %d", len(encoded))
 	}
@@ -70,7 +76,10 @@ func TestEncodeUserPasswordMultiBlock(t *testing.T) {
 
 	// 20-char password needs 2 blocks (32 bytes).
 	password := []byte("12345678901234567890")
-	encoded := EncodeUserPassword(password, secret, auth)
+	encoded, err := EncodeUserPassword(password, secret, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// RFC requirement: RFC2865-5.2-2 positive -- a 20-octet password pads up to the next
 	// multiple of 16 (32 octets).

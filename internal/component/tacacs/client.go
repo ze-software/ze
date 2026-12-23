@@ -21,7 +21,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/core/bufpool"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -72,6 +74,7 @@ type TacacsClientConfig struct {
 	Timeout       time.Duration // per-server connection timeout
 	SourceAddress string        // optional source IP for outbound connections
 	Logger        *slog.Logger
+	Clock         clock.Clock // times the checks of a server that is down; nil means the system clock
 }
 
 // TacacsClient is a TACACS+ client that connects to servers in order.
@@ -96,6 +99,8 @@ type TacacsClient struct {
 	serverMu map[string]*sync.Mutex // server address -> I/O serialization mutex
 	closed   bool                   // set by Close(); new pool inserts close the conn instead of storing
 	bufs     *bufpool.Pool          // pre-allocated wire buffers; used for every read path
+
+	servers *aaa.ServerMonitor // which servers are down, and their checks (server_down.go)
 }
 
 // NewTacacsClient creates a TACACS+ client.
@@ -107,13 +112,15 @@ func NewTacacsClient(cfg TacacsClientConfig) *TacacsClient {
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 5 * time.Second
 	}
-	return &TacacsClient{
+	c := &TacacsClient{
 		config:   cfg,
 		logger:   logger,
 		pool:     make(map[string]net.Conn),
 		serverMu: make(map[string]*sync.Mutex),
 		bufs:     bufpool.New(poolBufs, poolBufSize, "tacacs"),
 	}
+	c.servers = c.newServerMonitor()
+	return c
 }
 
 // lockServer returns the per-server I/O mutex, creating it on first use.
@@ -136,7 +143,12 @@ func (c *TacacsClient) lockServer(address string) *sync.Mutex {
 // after this point will close it instead of re-populating the pool.
 // Safe to call multiple times. Callers should invoke this when the AAA
 // bundle is replaced so the previous client's connections drain cleanly.
+//
+// It first stops the checks of servers that are down and waits for their
+// workers, before it takes poolMu.
 func (c *TacacsClient) Close() {
+	c.servers.Close()
+
 	c.poolMu.Lock()
 	defer c.poolMu.Unlock()
 	c.closed = true
@@ -156,7 +168,12 @@ func (c *TacacsClient) Close() {
 // The request body uses a caller-owned pooled buffer. Username preparation
 // may allocate normalized text; reply fields own their storage after the
 // scratch buffer is cleared and returned to the pool.
-func (c *TacacsClient) Authenticate(username, password, port, remAddr string) (reply *AuthenReply, err error) {
+func (c *TacacsClient) Authenticate(username, password, port, remAddr string) (*AuthenReply, error) {
+	return c.authenticateWith(username, password, port, remAddr, aaa.AnyServer)
+}
+
+// authenticateWith is Authenticate for the servers choice allows.
+func (c *TacacsClient) authenticateWith(username, password, port, remAddr string, choice aaa.ServerChoice) (reply *AuthenReply, err error) {
 	// RFC 8907 Section 5.4.3
 	defer requestTask.Contain(containRequest("authentication", &err))
 
@@ -166,7 +183,7 @@ func (c *TacacsClient) Authenticate(username, password, port, remAddr string) (r
 	buf := c.bufs.Get()
 	defer c.releaseBuffer(buf)
 
-	replyData, err := c.sendToServers(buf, start.MarshalBinaryInto, typeAuthentication, start.Version(), "authentication")
+	replyData, err := c.sendToChosen(buf, start.MarshalBinaryInto, typeAuthentication, start.Version(), "authentication", choice)
 	if err != nil {
 		return nil, err
 	}
@@ -181,14 +198,19 @@ func (c *TacacsClient) Authenticate(username, password, port, remAddr string) (r
 // SendAuthorization sends an authorization REQUEST to the first reachable TACACS+ server.
 // Returns the AuthorResponse on success or error if all servers are unreachable.
 // RFC 8907 Section 6.
-func (c *TacacsClient) SendAuthorization(req *AuthorRequest) (resp *AuthorResponse, err error) {
+func (c *TacacsClient) SendAuthorization(req *AuthorRequest) (*AuthorResponse, error) {
+	return c.sendAuthorizationWith(req, aaa.AnyServer)
+}
+
+// sendAuthorizationWith is SendAuthorization for the servers choice allows.
+func (c *TacacsClient) sendAuthorizationWith(req *AuthorRequest, choice aaa.ServerChoice) (resp *AuthorResponse, err error) {
 	// RFC 8907 Section 5.4.3
 	defer requestTask.Contain(containRequest("authorization", &err))
 
 	buf := c.bufs.Get()
 	defer c.releaseBuffer(buf)
 
-	replyData, err := c.sendToServers(buf, req.MarshalBinaryInto, typeAuthorization, 0xC0, "authorization")
+	replyData, err := c.sendToChosen(buf, req.MarshalBinaryInto, typeAuthorization, 0xC0, "authorization", choice)
 	if err != nil {
 		return nil, err
 	}
@@ -236,6 +258,12 @@ func (c *TacacsClient) releaseBuffer(buf []byte) {
 // attempt so a previous attempt's in-place Encrypt does not corrupt the
 // body on retry.
 func (c *TacacsClient) sendToServers(buf []byte, marshalBody func([]byte) (int, error), pktType, version uint8, purpose string) ([]byte, error) {
+	return c.sendToChosen(buf, marshalBody, pktType, version, purpose, aaa.AnyServer)
+}
+
+// sendToChosen is sendToServers for the servers choice allows. The error names
+// the servers it left out too, each with aaa.ErrServerDown.
+func (c *TacacsClient) sendToChosen(buf []byte, marshalBody func([]byte) (int, error), pktType, version uint8, purpose string, choice aaa.ServerChoice) ([]byte, error) {
 	// Validate before selecting a destination: invalid credentials or policy
 	// remain a terminal local refusal even when no server is configured.
 	bodyLen, err := marshalBody(buf[hdrLen:])
@@ -243,7 +271,8 @@ func (c *TacacsClient) sendToServers(buf []byte, marshalBody func([]byte) (int, 
 		return nil, fmt.Errorf("%w: %w", errRequestInvalid, err)
 	}
 	var failures serverFailures
-	for index, srv := range c.config.Servers {
+	order, skipped := c.orderServers(choice)
+	for index, srv := range order {
 		if index > 0 {
 			// The preceding exchange overwrote the plaintext in this buffer.
 			bodyLen, err = marshalBody(buf[hdrLen:])
@@ -266,6 +295,7 @@ func (c *TacacsClient) sendToServers(buf []byte, marshalBody func([]byte) (int, 
 		}
 
 		replyData, sendErr := c.sendReceive(buf, marshalBody, srv, pkt)
+		choice.NoteAsked(srv.Address, sendErr)
 		if sendErr != nil {
 			if errors.Is(sendErr, errRequestInvalid) {
 				return nil, sendErr
@@ -295,19 +325,27 @@ func (c *TacacsClient) sendToServers(buf []byte, marshalBody func([]byte) (int, 
 		return replyData, nil
 	}
 
+	for _, srv := range skipped {
+		failures = append(failures, serverFailure{address: srv.Address, err: aaa.ErrServerDown})
+	}
 	return nil, c.allServersFailed(purpose, failures)
 }
 
 // allServersFailed builds the operator error sendToServers returns when no
 // server gave a usable answer. The error names each server tried, in order,
-// with its cause, and the fix for the first server's cause: the first server
-// is the one the configuration asks to answer. Unwrap reaches every server's
+// with its cause, then each server that is down and was not asked, and the fix
+// for the first cause it names. Unwrap reaches every server's
 // own error, so errors.Is still sees ErrBadSecret or a refused connection.
 func (c *TacacsClient) allServersFailed(purpose string, failures serverFailures) error {
 	if len(failures) == 0 {
+		var problem textbuf.Buffer
+		if len(c.config.Servers) > 0 {
+			problem.Str("no TACACS+ server is left to ask, so the ").Str(purpose).Str(" request was not sent")
+			return opererr.New(problem.String(),
+				"this login already asked every configured server", "show aaa servers")
+		}
 		// Build refuses to make the TACACS+ backend from an empty server
 		// list, so only a client built by hand reaches this.
-		var problem textbuf.Buffer
 		problem.Str("no TACACS+ server is configured, so the ").Str(purpose).Str(" request was not sent")
 		return opererr.New(problem.String(),
 			"the TACACS+ backend needs one server or more to send a request to",
@@ -315,9 +353,11 @@ func (c *TacacsClient) allServersFailed(purpose string, failures serverFailures)
 	}
 	var problem textbuf.Buffer
 	problem.Str("no TACACS+ server answered the ").Str(purpose).Str(" request")
-	return opererr.Wrap(failures, problem.String(),
-		"Ze tried each configured server in order, and each one failed",
-		failures[0].fix())
+	why := "Ze tried each configured server in order, and each one failed"
+	if errors.Is(failures, aaa.ErrServerDown) {
+		why = "Ze does not ask a server that is down, and each server it asked failed"
+	}
+	return opererr.Wrap(failures, problem.String(), why, failures[0].fix())
 }
 
 // serverFailure is why one TACACS+ server gave no usable answer. It holds the
@@ -362,10 +402,14 @@ const (
 	failureRefused                       // nothing listens on the server's port
 	failureTimeout                       // no answer within the configured timeout
 	failureBadSecret                     // the reply does not de-obfuscate with the configured key
+	failureDown                          // the server is marked down, so this request did not ask it
 )
 
 // class sorts the failure's error into the cause the operator acts on.
 func (f serverFailure) class() failureClass {
+	if errors.Is(f.err, aaa.ErrServerDown) {
+		return failureDown
+	}
 	if errors.Is(f.err, ErrBadSecret) {
 		return failureBadSecret
 	}
@@ -404,6 +448,8 @@ func (f serverFailure) describe(b *textbuf.Buffer) {
 		b.Str(" did not answer in time")
 	case failureBadSecret:
 		b.Str(" sent a reply that does not decode with the configured key")
+	case failureDown:
+		b.Str(" is down, so Ze did not ask it")
 	case failureOther:
 		b.Str(" failed (").Err(f.err).Byte(')')
 	}
@@ -419,6 +465,8 @@ func (f serverFailure) fix() string {
 		b.Str("show ping ").Str(f.host())
 	case failureBadSecret:
 		b.Str("set system authentication tacacs server ").Str(f.host()).Str(" key <the server's shared secret>")
+	case failureDown:
+		b.Str("show aaa servers")
 	case failureOther:
 		b.Str("ze doctor")
 	}
@@ -446,10 +494,27 @@ func (f serverFailure) fix() string {
 //     evicted and a fresh dial retried once; persistent failure surfaces
 //     to the caller which will try the next server.
 func (c *TacacsClient) sendReceive(buf []byte, marshalBody func([]byte) (int, error), srv TacacsServer, pkt *Packet) ([]byte, error) {
+	before, monitored := c.servers.SilenceCount(srv.Address)
 	mu := c.lockServer(srv.Address)
 	mu.Lock()
 	defer mu.Unlock()
+	// A server the monitor does not hold is never marked down, so it is asked.
+	if monitored {
+		// The server failed the request this one waited for. Asking it again would
+		// make requests sent together wait for a dead server one after the other.
+		if now, _ := c.servers.SilenceCount(srv.Address); now != before {
+			return nil, aaa.ErrServerDown
+		}
+	}
+	started := c.servers.Now()
+	reply, err := c.sendLocked(buf, marshalBody, srv, pkt)
+	// Recorded before the unlock, so the next request in the queue sees it.
+	c.noteExchange(srv.Address, started, err)
+	return reply, err
+}
 
+// sendLocked is sendReceive for a caller that holds the server's mutex.
+func (c *TacacsClient) sendLocked(buf []byte, marshalBody func([]byte) (int, error), srv TacacsServer, pkt *Packet) ([]byte, error) {
 	if reply, err := c.trySend(buf, srv, pkt, true); err == nil {
 		return reply, nil
 	} else if !isPooledConnError(err) {
@@ -514,15 +579,53 @@ func (c *TacacsClient) trySend(buf []byte, srv TacacsServer, pkt *Packet, allowP
 		pkt.Header.Flags |= FlagSingleConnect
 	}
 
+	reply, keepOpen, err := c.exchange(conn, buf, srv, pkt)
+	if err != nil {
+		// Only a failure of the connection itself is a reason to dial again: a
+		// reply Ze refused arrived on a working connection.
+		var silent silenceError
+		if reused && errors.As(err, &silent) {
+			return nil, pooledConnErr{err: silent.cause}
+		}
+		return nil, err
+	}
+
+	// Post-exchange connection disposition: if this was a fresh TCP AND
+	// the server echoed FlagSingleConnect, promote the conn to the pool;
+	// otherwise close it. When reused == true the connection is already in
+	// the pool and stays there. settled is set only once the disposition
+	// returned, so a panic inside it still closes the connection.
+	if !reused {
+		if keepOpen {
+			c.storeConn(srv.Address, conn)
+		} else {
+			// refuse-by-default: guards sendReceive -- the TACACS+ reply is already read and validated; a close error on the non-reusable socket must not overturn the settled AAA answer or trigger aaa.ErrAuthRejected.
+			if closeErr := conn.Close(); closeErr != nil {
+				c.logger.Debug("TACACS+ close non-reusable connection",
+					"server", srv.Address, "error", closeErr)
+			}
+		}
+	}
+	settled = true
+	return reply, nil
+}
+
+// exchange writes pkt to conn and reads its reply, both in buf. It returns the
+// decrypted reply body, a slice of buf that the caller MUST parse before it
+// releases buf, and whether the server agreed to keep the connection for later
+// sessions (RFC 8907 Section 4.3). It leaves conn open: the caller owns it.
+//
+// An error that wraps silenceError says the server did not answer.
+func (c *TacacsClient) exchange(conn net.Conn, buf []byte, srv TacacsServer, pkt *Packet) (reply []byte, keepOpen bool, err error) {
 	if deadlineErr := conn.SetDeadline(time.Now().Add(c.config.Timeout)); deadlineErr != nil {
-		return nil, fmt.Errorf("set deadline: %w", deadlineErr)
+		return nil, false, fmt.Errorf("set deadline: %w", deadlineErr)
 	}
 
 	// Marshal the full packet into the pool buffer -- header written into
 	// buf[:hdrLen] and body encrypted in place via the self-aliased copy.
 	wireLen, marshalErr := pkt.MarshalInto(buf, srv.Key)
 	if marshalErr != nil {
-		return nil, fmt.Errorf("marshal packet: %w", marshalErr)
+		return nil, false, fmt.Errorf("marshal packet: %w", marshalErr)
 	}
 	written, writeErr := conn.Write(buf[:wireLen])
 	if writeErr == nil {
@@ -531,26 +634,20 @@ func (c *TacacsClient) trySend(buf []byte, srv TacacsServer, pkt *Packet, allowP
 		}
 	}
 	if writeErr != nil {
-		if reused {
-			return nil, pooledConnErr{err: writeErr}
-		}
-		return nil, fmt.Errorf("write: %w", writeErr)
+		return nil, false, fmt.Errorf("write: %w", silenceError{writeErr})
 	}
 
 	// Read the response header into the same buffer (overwrites the
 	// request bytes that have already been flushed to the socket).
 	if _, readErr := io.ReadFull(conn, buf[:hdrLen]); readErr != nil {
-		if reused {
-			return nil, pooledConnErr{err: readErr}
-		}
-		return nil, fmt.Errorf("read header: %w", readErr)
+		return nil, false, fmt.Errorf("read header: %w", silenceError{readErr})
 	}
 	respHdr, hdrErr := UnmarshalPacketHeader(buf[:hdrLen])
 	if hdrErr != nil {
-		return nil, fmt.Errorf("parse header: %w", hdrErr)
+		return nil, false, fmt.Errorf("parse header: %w", hdrErr)
 	}
 	if err := validateResponseHeader(pkt.Header, respHdr); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// RFC 8907 Section 10.5.2: "the TACACS+ client MUST close the TCP session, and
@@ -562,25 +659,22 @@ func (c *TacacsClient) trySend(buf []byte, srv TacacsServer, pkt *Packet, allowP
 	// shared secret at all, because the client would simply skip de-obfuscation and
 	// read the attacker's cleartext PASS.
 	if unencrypted := respHdr.Flags&FlagUnencrypted != 0; unencrypted != (len(srv.Key) == 0) {
-		return nil, errObfuscationMismatch
+		return nil, false, errObfuscationMismatch
 	}
 
 	if respHdr.SessionID != pkt.Header.SessionID {
-		return nil, fmt.Errorf("session ID mismatch: sent %x, got %x",
+		return nil, false, fmt.Errorf("session ID mismatch: sent %x, got %x",
 			pkt.Header.SessionID, respHdr.SessionID)
 	}
 	if respHdr.Length > maxBodyLen {
-		return nil, ErrBodyTooBig
+		return nil, false, ErrBodyTooBig
 	}
 
 	// Read the response body directly into the buffer slot immediately
 	// after the header.
 	bodyEnd := hdrLen + int(respHdr.Length)
 	if _, bodyErr := io.ReadFull(conn, buf[hdrLen:bodyEnd]); bodyErr != nil {
-		if reused {
-			return nil, pooledConnErr{err: bodyErr}
-		}
-		return nil, fmt.Errorf("read body: %w", bodyErr)
+		return nil, false, fmt.Errorf("read body: %w", silenceError{bodyErr})
 	}
 
 	// The obfuscation guard above already refused every reply whose flag disagrees
@@ -593,35 +687,22 @@ func (c *TacacsClient) trySend(buf []byte, srv TacacsServer, pkt *Packet, allowP
 	if bodyErr != nil {
 		// RFC 8907 Section 4.4: "Once all active sessions are completed,
 		// then the connection MUST be closed." This client serializes them.
-		return nil, bodyErr
+		return nil, false, bodyErr
 	}
 	if err := validateReplyStatus(pkt.Header.Type, status); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-
-	// Post-exchange connection disposition: if this was a fresh TCP AND
-	// the server echoed FlagSingleConnect, promote the conn to the pool;
-	// otherwise close it. When reused == true the connection is already in
-	// the pool and stays there. settled is set only once the disposition
-	// returned, so a panic inside it still closes the connection.
-	if !reused {
-		if respHdr.Flags&FlagSingleConnect == 0 {
-			// refuse-by-default: guards sendReceive -- the TACACS+ reply is already read and validated; a close error on the non-reusable socket must not overturn the settled AAA answer or trigger aaa.ErrAuthRejected.
-			if closeErr := conn.Close(); closeErr != nil {
-				c.logger.Debug("TACACS+ close non-reusable connection",
-					"server", srv.Address, "error", closeErr)
-			}
-		} else {
-			c.storeConn(srv.Address, conn)
-		}
-	}
-	settled = true
-
-	// Return a slice of the pool buffer aliasing the decrypted body. The
-	// caller (Authenticate/SendAuthorization/SendAccounting) MUST parse
-	// it before its deferred Put releases the buffer.
-	return buf[hdrLen:bodyEnd], nil
+	return buf[hdrLen:bodyEnd], respHdr.Flags&FlagSingleConnect != 0, nil
 }
+
+// silenceError marks an error as the server not answering: the connection could
+// not be made, or it failed or timed out before the whole reply arrived. It
+// keeps the text of its cause.
+type silenceError struct{ cause error }
+
+func (e silenceError) Error() string { return e.cause.Error() }
+
+func (e silenceError) Unwrap() error { return e.cause }
 
 func validateResponseHeader(req, resp PacketHeader) error {
 	if resp.Type != req.Type {
@@ -702,7 +783,7 @@ func (c *TacacsClient) acquireConn(address string, allowPool bool) (net.Conn, bo
 		}
 		c.poolMu.Unlock()
 	}
-	conn, err := c.dial(address)
+	conn, err := c.dialContext(context.Background(), address)
 	if err != nil {
 		return nil, false, err
 	}
@@ -750,18 +831,23 @@ func (c *TacacsClient) closeAndEvict(address string, conn net.Conn) {
 	}
 }
 
-// dial creates a TCP connection to the server with the configured timeout.
+// dialContext creates a TCP connection to the server with the configured
+// timeout. It ends early when ctx does. A failure to connect is a silenceError.
 // The source address goes through network.RealDialer.SetSourceAddress, the one
 // validator every service shares: it refuses an address it cannot parse instead
 // of binding the wildcard, so a mistyped source-address can never leave by
 // whichever address the route picks. Build refuses the same address at config
 // load, so this error is reachable only from a client built by hand.
-func (c *TacacsClient) dial(address string) (net.Conn, error) {
+func (c *TacacsClient) dialContext(ctx context.Context, address string) (net.Conn, error) {
 	dialer := &network.RealDialer{Timeout: c.config.Timeout}
 	if err := dialer.SetSourceAddress(c.config.SourceAddress); err != nil {
 		return nil, err
 	}
-	return dialer.DialContext(context.Background(), "tcp", address)
+	conn, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, silenceError{err}
+	}
+	return conn, nil
 }
 
 // randomSessionID generates a cryptographically random 4-byte session ID.

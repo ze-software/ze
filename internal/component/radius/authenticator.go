@@ -33,7 +33,12 @@ const (
 	maxAuthBudget = 2 * time.Minute
 )
 
-// radiusAuthenticator implements aaa.Authenticator using a RADIUS client.
+// The chain finds AuthenticateWith by a type assertion. Without this line, a
+// changed signature would still compile, and every login would ask servers that
+// are down.
+var _ aaa.ServerAuthenticator = (*radiusAuthenticator)(nil)
+
+// radiusAuthenticator implements aaa.ServerAuthenticator using a RADIUS client.
 type radiusAuthenticator struct {
 	client          *Client
 	nasID           string
@@ -105,18 +110,45 @@ func authBudget(cfg ExtractedConfig) time.Duration {
 //   - (success, nil) on Access-Accept, Profiles mapped from the reply
 //   - (zero, ErrAuthRejected) on Access-Reject so the chain stops
 //   - (zero, ErrAuthRejected) on an Access-Accept that resolves to no profile
-//     names, whether the reply carried none and no default is configured, or the
-//     names it carried were all empty
+//     names: the reply carried none, or reserved ones only, and no default is
+//     configured
+//   - (zero, ErrAuthRejected) on an Access-Accept whose profile attribute has no
+//     value, and on an EAP Access-Challenge whose State has none
+//   - (zero, ErrAuthRejected) on a PAP password longer than MaxUserPasswordLen,
+//     with no request sent
 //   - (zero, other error) on timeout/socket/unexpected-code, on a CHAP
 //     challenge that could not be generated, or on an EAP conversation that hit
 //     its round cap or could not be continued, so the chain tries the next
 //     backend (local fallback)
 func (a *radiusAuthenticator) Authenticate(request aaa.AuthRequest) (aaa.AuthResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), a.budget)
+	return a.AuthenticateWith(request, aaa.AnyServer)
+}
+
+// AuthenticateWith implements aaa.ServerAuthenticator: it is Authenticate for
+// the servers choice allows. The two rounds of one login share one budget.
+func (a *radiusAuthenticator) AuthenticateWith(request aaa.AuthRequest, choice aaa.ServerChoice) (aaa.AuthResult, error) {
+	started := time.Now()
+	defer func() { choice.NoteSpent(time.Since(started)) }()
+	ctx, cancel := context.WithTimeout(context.Background(), choice.Remaining(a.budget))
 	defer cancel()
 
 	if _, isEAP := a.method.EAPType(); isEAP {
-		return a.authenticateEAP(ctx, request)
+		return a.authenticateEAPWith(ctx, request, choice)
+	}
+
+	// RFC 2865 Section 5.2: "The String field is between 16 and 128 octets long, inclusive."
+	//
+	// A longer password cannot be asked about, and it is not an infrastructure
+	// error: that would send the login to the next backend, so typing a long
+	// password would be a way around RADIUS. CHAP and EAP send a digest, which
+	// has no such limit.
+	if a.method == AuthMethodPAP {
+		if len(request.Password) > MaxUserPasswordLen {
+			a.logger.Info("RADIUS admin auth rejected: the password is longer than User-Password can carry, "+
+				"so no server was asked; use a shorter password",
+				"username", slogutil.BoundText(request.Username), "max-octets", MaxUserPasswordLen)
+			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
+		}
 	}
 
 	credential, err := a.credential(request.Password)
@@ -125,25 +157,27 @@ func (a *radiusAuthenticator) Authenticate(request aaa.AuthRequest) (aaa.AuthRes
 	}
 
 	// RFC 3579 Section 3
-	resp, err := a.exchange(ctx, request.Username, request.Service, credential)
+	resp, _, err := a.request(ctx, request.Username, request.Service, credential, choice, "")
 	if err != nil {
 		return aaa.AuthResult{}, err
 	}
 	return a.result(resp, request.Username)
 }
 
-// exchange sends one Access-Request carrying credential beside the attributes
-// every admin login owes, and returns the server's reply. port names the access
-// channel the login arrived on (AuthRequest.Service: "ssh", "web"), and is
-// empty when the caller names none.
+// request sends one Access-Request carrying credential beside the attributes
+// every admin login owes, to the servers choice allows. It returns the reply and
+// the address of the server that gave it. port names the access channel the
+// login arrived on (AuthRequest.Service: "ssh", "web"), and is empty when the
+// caller names none. issuer is the address the reply before returned, for a
+// credential that carries that reply's State, and empty otherwise.
 //
-// The Request Authenticator is drawn here and overwritten by SendToServers,
+// The Request Authenticator is drawn here and overwritten by Client.askChosen,
 // which draws its own per server. RFC 2865 Section 4.1 requires a new one with
 // each new Identifier, and failover assigns both.
-func (a *radiusAuthenticator) exchange(ctx context.Context, username, port string, credential []Attr) (*Packet, error) {
+func (a *radiusAuthenticator) request(ctx context.Context, username, port string, credential []Attr, choice aaa.ServerChoice, issuer string) (*Packet, string, error) {
 	auth, err := RandomAuthenticator()
 	if err != nil {
-		return nil, fmt.Errorf("radius: random authenticator: %w", err)
+		return nil, "", err
 	}
 
 	attrs := make([]Attr, 0, len(credential)+5)
@@ -156,7 +190,7 @@ func (a *radiusAuthenticator) exchange(ctx context.Context, username, port strin
 	// has nothing to name the NAS with, so it sends nothing.
 	v4 := a.sourceIP.To4()
 	if a.nasID == "" && v4 == nil {
-		return nil, errors.New("radius: no NAS identity: neither a NAS-Identifier nor a source address")
+		return nil, "", errors.New("radius: no NAS identity: neither a NAS-Identifier nor a source address")
 	}
 	attrs = AppendTextAttr(attrs, AttrNASIdentifier, a.nasID)
 	// RFC 2865 Section 5: "Text of length zero (0) MUST NOT be sent; omit the
@@ -182,13 +216,13 @@ func (a *radiusAuthenticator) exchange(ctx context.Context, username, port strin
 		Attrs:         attrs,
 	}
 
-	resp, err := a.client.SendToServers(ctx, pkt)
+	resp, server, err := a.client.sendLogin(ctx, pkt, choice, issuer)
 	if err != nil {
 		// Infra failure (timeout / all servers unreachable): let the chain try
 		// the next backend rather than lock the operator out (R-4).
-		return nil, fmt.Errorf("radius: %w", err)
+		return nil, "", err
 	}
-	return resp, nil
+	return resp, server, nil
 }
 
 // result turns a server's reply into the login's verdict. It is the whole
@@ -247,6 +281,16 @@ func (a *radiusAuthenticator) result(resp *Packet, username string) (aaa.AuthRes
 			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
 		}
 
+		// RFC 2865 Section 5. An empty value beside a valid one refuses the login
+		// too, and so does one where default-profile is set.
+		name := profileAttributeName(a.profileAttr)
+		if a.refusesEmpty(resp, a.profileAttr, name, profileAttributeFix(name), username) {
+			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
+		}
+		if a.refusesShortVendorSpecific(resp, username) {
+			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
+		}
+
 		profiles := a.mapProfiles(resp)
 		if len(profiles) == 0 {
 			a.logger.Warn("RADIUS admin auth rejected: no profiles resolved",
@@ -280,9 +324,9 @@ func (a *radiusAuthenticator) result(resp *Packet, username string) (aaa.AuthRes
 		// an infrastructure failure, and the chain would try TACACS+ and local
 		// next.
 		//
-		// The two EAP methods DO support it, and authenticateEAP consumes every
-		// challenge before it calls this function, so a challenge reaching here is
-		// always a login that cannot answer one.
+		// The two EAP methods DO support it, and authenticateEAPWith consumes
+		// every challenge before it calls this function, so a challenge reaching
+		// here is always a login that cannot answer one.
 		a.logger.Info("RADIUS admin auth rejected: Access-Challenge and no challenge/response support",
 			"username", username, "method", a.method.String())
 		return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
@@ -301,7 +345,7 @@ func (a *radiusAuthenticator) result(resp *Packet, username string) (aaa.AuthRes
 // per-server (Section 5.2) inside Exchange, so it never reaches the wire in the
 // clear. CHAP hashes it here and the password never leaves this process.
 //
-// EAP credentials belong to authenticateEAP and remain unsupported here.
+// EAP credentials belong to authenticateEAPWith and remain unsupported here.
 // ExtractConfig normalizes the method before construction, so an unnamed
 // method is an internal defect, never a reason to invent a credential.
 func (a *radiusAuthenticator) credential(password string) ([]Attr, error) {
@@ -323,14 +367,12 @@ func (a *radiusAuthenticator) credential(password string) ([]Attr, error) {
 //
 // May return an empty set: the reply named no profiles and no default is
 // configured. That is a legal config and a legal reply, so this stays a pure
-// mapping and leaves the meaning to Authenticate, which rejects the login.
+// mapping and leaves the meaning to result, which rejects the login. The caller
+// MUST have refused a reply whose attribute has no value (refusesEmpty).
 func (a *radiusAuthenticator) mapProfiles(resp *Packet) []string {
 	var profiles []string
 	for _, v := range resp.FindAllAttr(a.profileAttr) {
 		s := string(v)
-		if s == "" {
-			continue
-		}
 		// Fail closed: the reply attribute is untrusted server input and can never
 		// name a reserved identity. Dropping it stops a hostile or compromised
 		// RADIUS server from spoofing the break-glass recovery profile (or any

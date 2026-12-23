@@ -23,11 +23,14 @@ const metricsHookName = "tacacs-client"
 const requestRestart = "the request fails as if no TACACS+ server could be reached, so the AAA " +
 	"chain moves to its next backend; the connection it used is closed"
 
-// requestGuard is the panic boundary of every TACACS+ request. The client has
-// no goroutine of its own: each request runs on its caller (an SSH login, the
-// command authorizer, the accounting worker), so the boundary is the request
-// entry. A contained panic is logged, counted in
+// requestGuard is the panic boundary of every TACACS+ request. Each request runs
+// on its caller (an SSH login, the command authorizer, the accounting worker),
+// so the boundary is the request entry. A contained panic is logged, counted in
 // ze_task_panics_total{component="tacacs",task="request"} and crash-recorded.
+//
+// The client's own goroutines are the workers that check a server that is down.
+// aaa.ServerMonitor starts them and guards each check with its own task,
+// ze_task_panics_total{component="aaa",task="server-check"}.
 var requestGuard = taskguard.New("tacacs", slogutil.Logger("tacacs"))
 
 // requestTask is declared once so its count exists before the first panic.

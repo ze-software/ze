@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/config"
 	txevents "github.com/ze-software/ze/internal/component/config/transaction/events"
 	"github.com/ze-software/ze/internal/component/l2tp"
@@ -107,6 +108,20 @@ func init() {
 	// reportFramedRouteSkipped), so recent-events declares and reports it.
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorRADIUSFramedRouteSkipped}); err != nil {
 		panic("BUG: RADIUS framed-route event registration failed: " + err.Error())
+	}
+	// A login refused because its profile requires PPP encryption is raised on
+	// the report bus (encryption_policy.go reportEncryptionRefusal).
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorRADIUSEncryptionRequired}); err != nil {
+		panic("BUG: RADIUS encryption-policy event registration failed: " + err.Error())
+	}
+	// A login refused over the length of an attribute, or over the service it
+	// authorizes, is raised on the report bus (handler.go raiseLoginRefusal).
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorRADIUSAttributeInvalid}); err != nil {
+		panic("BUG: RADIUS attribute event registration failed: " + err.Error())
+	}
+	// So is a login the server answered with no decision.
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorRADIUSUnexpectedAnswer}); err != nil {
+		panic("BUG: RADIUS unexpected-answer event registration failed: " + err.Error())
 	}
 	// A Framed-MTU Ze did not apply as sent is raised on the report bus, by
 	// extractFramedMTU here and by the PPP session when the value keeps IPv6CP
@@ -460,12 +475,19 @@ func retireAuthClient() {
 }
 
 func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error {
+	// The check of a server that is down names the NAS as a login does.
+	nasID := cfg.NASIdentifier
+	if nasID == "" {
+		nasID = hostNASIdentifier()
+	}
 	client, err := radius.NewClient(radius.ClientConfig{
 		Servers:       cfg.Servers,
 		Timeout:       cfg.Timeout,
 		Retries:       cfg.Retries,
 		SourceAddress: cfg.SourceAddress,
 		Logger:        logger(),
+		Purpose:       aaa.PurposeSubscriber,
+		NASIdentifier: nasID,
 	})
 	if err != nil {
 		return fmt.Errorf("%s: create client: %w", Name, err)

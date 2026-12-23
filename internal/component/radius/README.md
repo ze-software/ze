@@ -1,6 +1,6 @@
 # RADIUS Client and Admin AAA Backend (internal/component/radius)
 
-Owns Ze's RFC 2865/2866/3579 RADIUS client and admin AAA backend (`ze_radius` feature gate): buffer-first packet and attribute codec, attribute dictionary, pooled UDP transport with retransmit, failover, and BlastRADIUS Message-Authenticator enforcement, PAP/CHAP/EAP-MSCHAPv2 admin authentication, Prometheus metrics, doctor checks, and YANG configuration schema. Does not own subscriber RADIUS accounting/CoA handlers (`internal/component/l2tp/plugins/authradius`) or the AAA chain orchestrator (`internal/component/aaa`).
+Owns Ze's RFC 2865/2866/3579 RADIUS client and admin AAA backend (`ze_radius` feature gate): buffer-first packet and attribute codec, attribute dictionary, pooled UDP transport with retransmit, failover, and BlastRADIUS Message-Authenticator enforcement, the check request that tells whether a server that is down answers again (`silent_server.go`), PAP/CHAP/EAP-MSCHAPv2 admin authentication, Prometheus metrics, doctor checks, and YANG configuration schema. Does not own subscriber RADIUS accounting/CoA handlers (`internal/component/l2tp/plugins/authradius`) or the AAA chain orchestrator (`internal/component/aaa`).
 
 ## Primary design document (read first)
 

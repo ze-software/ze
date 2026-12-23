@@ -4,25 +4,34 @@
 package radius
 
 import (
+	"bytes"
 	"crypto/md5" //nolint:gosec // RFC 2865 Section 5.2 requires MD5 for User-Password encoding
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"iter"
 )
 
 // EncodeUserPassword encodes a PAP password per RFC 2865 Section 5.2.
 // The encoding XORs the password with MD5(secret+authenticator) in
 // 16-byte blocks, chaining the previous ciphertext block into the next
 // MD5 input.
-func EncodeUserPassword(password, secret []byte, authenticator [AuthenticatorLen]byte) []byte {
-	// RFC 2865 Section 5.2: pad password to multiple of 16, max 128 bytes.
+//
+// A password over MaxUserPasswordLen answers ErrUserPasswordTooLong and no
+// octets. Section 5.2 does not say what to do with one. Cutting it would make
+// the server judge a password the user did not type.
+func EncodeUserPassword(password, secret []byte, authenticator [AuthenticatorLen]byte) ([]byte, error) {
+	if len(password) > MaxUserPasswordLen {
+		return nil, ErrUserPasswordTooLong
+	}
+
+	// RFC 2865 Section 5.2: "The password is first padded at the end with nulls
+	// to a multiple of 16 octets."
 	padLen := len(password)
 	if padLen == 0 {
 		padLen = 16
 	} else if padLen%16 != 0 {
 		padLen += 16 - padLen%16
-	}
-	if padLen > 128 {
-		padLen = 128
 	}
 
 	padded := make([]byte, padLen)
@@ -55,8 +64,24 @@ func EncodeUserPassword(password, secret []byte, authenticator [AuthenticatorLen
 		}
 	}
 
-	return result
+	return result, nil
 }
+
+// ErrUserPasswordTooLong says a password has more octets than a User-Password
+// attribute can carry, so no Access-Request was built for it. It says nothing
+// about a server: a caller MUST NOT count it as a server that failed.
+var ErrUserPasswordTooLong = errors.New("the password is longer than the 128 octets a User-Password carries; use a shorter password")
+
+// MaxUserPasswordLen is the longest password, in octets, that a User-Password
+// attribute can carry.
+//
+// RFC 2865 Section 5.2: "The String field is between 16 and 128 octets long, inclusive."
+//
+// A caller that puts a password a user typed in an Access-Request MUST refuse
+// the login of a longer one itself, before it sends the request. The error of
+// EncodeUserPassword is no verdict on the login, so the AAA chain would ask the
+// next login method.
+const MaxUserPasswordLen = 128
 
 // EncodeCHAPPassword encodes a CHAP-Password attribute value.
 // RFC 2865 Section 5.3: CHAP-Ident (1 byte) + CHAP-Response (16 bytes).
@@ -162,23 +187,147 @@ func EncodeVSA(vendorID uint32, vendorType uint8, value []byte) ([]byte, error) 
 //	|  Vendor type  | Vendor length |    Attribute-Specific ...     |  4..5, 6..
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 //
+// It reads an attribute that holds exactly one sub-attribute, and refuses one
+// that holds more, so no caller loses the rest without an error. Code that
+// reads what a server sent MUST use DecodeVSAs or Packet.VSAs.
+//
 // Returns vendorID, vendorType, and a subslice of data holding the
 // Attribute-Specific octets.
 func DecodeVSA(data []byte) (vendorID uint32, vendorType uint8, value []byte, err error) {
-	if len(data) < 6 {
+	if len(data) < vsaMinLen {
 		return 0, 0, nil, fmt.Errorf("radius: VSA too short (%d)", len(data))
 	}
-	vendorID = binary.BigEndian.Uint32(data[0:4])
-	vendorType = data[4]
-	vendorLen := int(data[5])
-	if vendorLen < 2 {
-		return 0, 0, nil, fmt.Errorf("radius: VSA vendor length invalid (%d)", vendorLen)
+	vendorType, value, err = decodeSubAttribute(data[vsaVendorIDLen:])
+	if err != nil {
+		return 0, 0, nil, err
 	}
-	if 4+vendorLen > len(data) {
-		return 0, 0, nil, fmt.Errorf("radius: VSA vendor length invalid (%d)", vendorLen)
+	if extra := len(data) - vsaMinLen - len(value); extra != 0 {
+		return 0, 0, nil, fmt.Errorf("radius: VSA holds %d octets after its first sub-attribute", extra)
 	}
-	value = data[6 : 4+vendorLen]
-	return vendorID, vendorType, value, nil
+	return binary.BigEndian.Uint32(data[:vsaVendorIDLen]), vendorType, value, nil
+}
+
+const (
+	// vsaVendorIDLen is the Vendor-Id field, which opens the attribute value.
+	vsaVendorIDLen = 4
+	// subAttributeHeaderLen is the Vendor type octet and the Vendor length octet.
+	subAttributeHeaderLen = 2
+	// vsaMinLen is a Vendor-Specific value holding one empty sub-attribute.
+	vsaMinLen = vsaVendorIDLen + subAttributeHeaderLen
+	// vsaMinValueLen is the shortest value RFC 2865 Section 5.26 allows: Length
+	// ">= 7", less the two octets of type and length.
+	vsaMinValueLen = 5
+)
+
+// ShortVendorSpecific answers the length of the first Vendor-Specific value of
+// the packet that is shorter than RFC 2865 Section 5.26 allows, and false when
+// there is none. Section 5.26 gives the attribute Length ">= 7": the type, the
+// length, a Vendor-Id of four octets, and a String that "is one or more octets".
+//
+// It judges the attribute alone, whoever the vendor is. How the String is laid
+// out is a SHOULD of Section 5.26, and DecodeVSAs reads that.
+func (p *Packet) ShortVendorSpecific() (octets int, short bool) {
+	for _, value := range p.FindAllAttr(AttrVendorSpecific) {
+		if len(value) < vsaMinValueLen {
+			return len(value), true
+		}
+	}
+	return 0, false
+}
+
+// VSA is one sub-attribute of a Vendor-Specific attribute. Value is a subslice
+// of the decoded attribute and can be empty.
+type VSA struct {
+	VendorID   uint32
+	VendorType uint8
+	Value      []byte
+}
+
+// DecodeVSAs yields every sub-attribute of one Vendor-Specific attribute value
+// (the octets DecodeVSA documents), in the order the attribute holds them. A
+// malformed sub-attribute is yielded as an error and ends the walk: its length
+// is what would locate the next one. The sub-attributes in front of it have
+// been yielded by then, so a caller that must refuse the whole attribute acts
+// on the error and applies nothing before the walk ends.
+//
+// The VSA beside an error holds the Vendor-Id alone, so a caller can tell whose
+// attribute it could not read. It is the zero VSA when data is too short to hold
+// a Vendor-Id.
+//
+// The walk is bounded by len(data): each step consumes at least two octets.
+//
+// RFC 2865 Section 5.26: "Multiple subattributes MAY be encoded within a single Vendor-
+// Specific attribute, although they do not have to be."
+//
+// Wire format of data, with byte offsets, where L1 is the first Vendor length:
+//
+//	0..3        Vendor-Id
+//	4           Vendor type 1
+//	5           Vendor length 1 (L1, counts its own two header octets)
+//	6..3+L1     Attribute-Specific 1
+//	4+L1        Vendor type 2
+//	5+L1        Vendor length 2
+//	6+L1..      Attribute-Specific 2, and so on to the end of data
+func DecodeVSAs(data []byte) iter.Seq2[VSA, error] {
+	return func(yield func(VSA, error) bool) {
+		if len(data) < vsaVendorIDLen {
+			yield(VSA{}, fmt.Errorf("radius: VSA too short (%d)", len(data)))
+			return
+		}
+		vendorID := binary.BigEndian.Uint32(data[:vsaVendorIDLen])
+		if len(data) < vsaMinLen {
+			yield(VSA{VendorID: vendorID}, fmt.Errorf("radius: VSA too short (%d)", len(data)))
+			return
+		}
+		rest := data[vsaVendorIDLen:]
+		for len(rest) > 0 {
+			vendorType, value, err := decodeSubAttribute(rest)
+			if err != nil {
+				yield(VSA{VendorID: vendorID}, err)
+				return
+			}
+			if !yield(VSA{VendorID: vendorID, VendorType: vendorType, Value: value}, nil) {
+				return
+			}
+			rest = rest[subAttributeHeaderLen+len(value):]
+		}
+	}
+}
+
+// VSAs yields every sub-attribute of every Vendor-Specific attribute of the
+// packet, in packet order. A malformed sub-attribute is yielded as an error with
+// its Vendor-Id (DecodeVSAs) and ends only the attribute that holds it: the walk
+// goes on with the next one.
+func (p *Packet) VSAs() iter.Seq2[VSA, error] {
+	return func(yield func(VSA, error) bool) {
+		for _, raw := range p.FindAllAttr(AttrVendorSpecific) {
+			// RFC 2865 Section 5.26.
+			for sub, err := range DecodeVSAs(raw) {
+				if !yield(sub, err) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// decodeSubAttribute decodes the sub-attribute at the start of data and
+// returns its type and a subslice of data holding its value.
+//
+// RFC 2865 Section 5.26: "It SHOULD be encoded as a sequence of vendor type / vendor length
+// / value fields, as follows."
+func decodeSubAttribute(data []byte) (vendorType uint8, value []byte, err error) {
+	if len(data) < subAttributeHeaderLen {
+		return 0, nil, fmt.Errorf("radius: VSA sub-attribute too short (%d)", len(data))
+	}
+	vendorLen := int(data[1])
+	if vendorLen < subAttributeHeaderLen {
+		return 0, nil, fmt.Errorf("radius: VSA vendor length invalid (%d)", vendorLen)
+	}
+	if vendorLen > len(data) {
+		return 0, nil, fmt.Errorf("radius: VSA vendor length invalid (%d)", vendorLen)
+	}
+	return data[0], data[subAttributeHeaderLen:vendorLen], nil
 }
 
 // AttrUint32 encodes a uint32 value as a 4-byte attribute value.
@@ -227,11 +376,7 @@ func AcceptedServiceType(resp *Packet, offered uint32) bool {
 	if value == nil {
 		return true
 	}
-	serviceType, err := decodeUint32(value)
-	if err != nil {
-		return false
-	}
-	return serviceType == offered
+	return bytes.Equal(value, AttrUint32(offered))
 }
 
 // AcceptedFramedProtocol reports whether an Access-Accept authorizes framed
@@ -250,11 +395,7 @@ func AcceptedFramedProtocol(resp *Packet, offered uint32) bool {
 	if value == nil {
 		return true
 	}
-	framing, err := decodeUint32(value)
-	if err != nil {
-		return false
-	}
-	return framing == offered
+	return bytes.Equal(value, AttrUint32(offered))
 }
 
 // decodeUint32 decodes a 4-byte attribute value as uint32.

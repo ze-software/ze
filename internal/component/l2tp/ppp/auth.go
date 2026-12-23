@@ -399,13 +399,17 @@ func (s *pppSession) awaitAuthDecision(req EventAuthRequest, label string) (auth
 	req.Control = s.control
 	req.pending = newAuthRequest(s.control, s.subscriberID)
 	req.pending.admission = admission
-	// Periodic authentication does not replace an already admitted profile.
-	// Both transports stage it: the session installs each IPv4 route through
-	// its own interface (framed_route.go) and lowers that interface's MTU to
-	// the Framed-MTU (framed_mtu.go), for L2TP as for PPPoE.
+	// Periodic authentication does not replace the routes and the MTU the
+	// session was admitted with. The profile a provider keeps outside PPP
+	// (StoreProfile) is another matter: a periodic Access-Accept that carries a
+	// profile replaces that one.
+	// Both transports stage the routes and the MTU: the session installs each
+	// IPv4 route through its own interface (framed_route.go) and lowers that
+	// interface's MTU to the Framed-MTU (framed_mtu.go), for L2TP as for PPPoE.
 	// A renegotiation round of an established session runs before its NCP
 	// phase (ncpStarted is clear) and is periodic all the same.
-	req.pending.profileAllowed = !s.ncpStarted && !s.sessionUpSent && req.Method != AuthMethodNone
+	req.pending.original = !s.ncpStarted && !s.sessionUpSent
+	req.pending.profileAllowed = req.pending.original && req.Method != AuthMethodNone
 	s.authRequest = req.pending
 	defer func() {
 		req.pending.retire()

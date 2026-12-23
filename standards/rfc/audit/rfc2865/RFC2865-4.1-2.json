@@ -3,8 +3,8 @@
   "requirement_sha": "57dcd4808cf06bba",
   "tests": {
     "internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go::TestRFC2865AccessRequestNamesTheNASWithNoIdentityConfigured": "b090f2710856c0e7",
-    "internal/component/l2tp/plugins/authradius/rfc2865_handler_test.go::TestRADIUSAuthNASIPAddress": "65c7c2d20b235c15",
-    "internal/component/radius/rfc2865_walk_test.go::TestAdminAccessRequestIdentifiesTheNAS": "b2130b948e87c69f"
+    "internal/component/l2tp/plugins/authradius/rfc2865_handler_test.go::TestRADIUSAuthNASIPAddress": "bcbcad8c30b9577d",
+    "internal/component/radius/rfc2865_walk_test.go::TestAdminAccessRequestIdentifiesTheNAS": "1d4ab05a160fc58d"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go::TestRFC2865AccessRequestNamesTheNASWithNoIdentityConfigured": "abc7b083cead6eb3",

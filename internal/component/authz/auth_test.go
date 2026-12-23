@@ -396,6 +396,23 @@ func TestLocalAuthenticatorUsersFuncIsReadPerCall(t *testing.T) {
 		"a credential the current list no longer holds must not authenticate")
 }
 
+// VALIDATES: HasUsers follows the live list: false when it is empty or cannot be
+// read, true when it names a user.
+// PREVENTS: an empty local list counting as a login method while every RADIUS or
+// TACACS+ server is down, which would refuse every login unasked.
+func TestLocalAuthenticatorHasUsers(t *testing.T) {
+	var current []UserConfig
+	var readErr error
+	var auth aaa.UserListAuthenticator = &LocalAuthenticator{
+		UsersFunc: func() ([]UserConfig, error) { return current, readErr },
+	}
+	assert.False(t, auth.HasUsers())
+	current = []UserConfig{{Name: "alice"}}
+	assert.True(t, auth.HasUsers())
+	readErr = assert.AnError
+	assert.False(t, auth.HasUsers())
+}
+
 // VALIDATES: UsersFunc replaces Users rather than adding to it.
 // PREVENTS: a snapshot surviving beside the live reader and re-admitting exactly
 // the users the live reader was added to exclude.

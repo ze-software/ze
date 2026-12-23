@@ -1,5 +1,6 @@
 // Design: docs/architecture/l2tp/bng-1-radius-attributes.md -- RADIUS attribute extraction
 // Related: handler.go -- doRADIUS calls extractAuthMetadata on Access-Accept
+// Related: attribute_length.go -- refuseForAttributeLength, which judges the lengths first
 
 package l2tpauthradius
 
@@ -156,8 +157,9 @@ func extractAuthMetadata(resp *radius.Packet, subscriber string) *l2tp.AuthMetad
 // the packet carried them, each copied out of the packet's buffer: the values
 // outlive the packet, because every Accounting-Request of the session repeats
 // them. A Class is undistinguished octets, so none is parsed, checked as text
-// or compared; an empty value is dropped only because RFC 2865 Section 5.25
-// gives the String field as "one or more octets". The count is bounded by the
+// or compared. RFC 2865 Section 5.25 gives the String field as "one or more
+// octets", so refuseForAttributeLength refuses the login of an empty one before
+// this function runs, and none is stored here. The count is bounded by the
 // admitted packet length.
 //
 // RFC 2865 Section 5.25: "This Attribute is available to be sent by the server
@@ -183,7 +185,8 @@ func extractClass(resp *radius.Packet) [][]byte {
 // gateway of :: means the subscriber itself.
 // An entry Ze cannot parse is skipped, logged at WARN and raised on the
 // report bus under subscriber, and the rest of the authorization still
-// applies: the text cannot fail the Access-Accept.
+// applies: the text cannot fail the Access-Accept. An attribute with no text at
+// all has a wrong length, and refuseForAttributeLength refused its login.
 // Keep one valid entry beyond the supported limit as an overflow witness.
 // The route owner must refuse the whole update, rather than accept a truncated
 // authorization. A witness reports at least this many routes, not the full count.

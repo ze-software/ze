@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go::TestRFC2865AccessRequestOmitsAnUnavailableUserName": "b090f2710856c0e7",
     "internal/component/l2tp/plugins/authradius/rfc2865_test.go::TestRFC2865SubscriberAccessRequestUserName": "054d6a1a1f61250c",
-    "internal/component/radius/rfc2865_test.go::TestRFC2865AccessRequestUserName": "03d2bcc722828db4"
+    "internal/component/radius/rfc2865_test.go::TestRFC2865AccessRequestUserName": "912a699dfe16f7fc"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go::TestRFC2865AccessRequestOmitsAnUnavailableUserName": "3e9558c8b591ea4d",

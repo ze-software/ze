@@ -1889,7 +1889,7 @@ An Access-Accept that names a Service-Type or a Framed-Protocol Ze does not offe
 raises the same code. The warning for an MS-CHAPv2 login with no usable
 MS-CHAP2-Success carries that code and raises no event.
 <!-- source: internal/component/l2tp/plugins/authradius/attribute_length.go -- refuseForAttributeLength -->
-<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- reportLoginRefusal, raiseLoginRefusal, doRADIUS -->
+<!-- source: internal/component/l2tp/plugins/authradius/handler.go -- reportAttributeRefusal, raiseLoginRefusal, doRADIUS -->
 <!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestAttributeOfAWrongLengthRefusesTheLogin -->
 <!-- test: internal/component/l2tp/plugins/authradius/empty_attribute_test.go TestEmptyAttributeRefusesTheLogin -->
 

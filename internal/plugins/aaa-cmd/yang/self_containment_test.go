@@ -8,6 +8,7 @@ import (
 func TestAAACmdSchemaOwnsShowCommands(t *testing.T) {
 	for _, want := range []string{
 		`ze:command "ze-aaa:show-accounting"`,
+		`ze:command "ze-aaa:show-servers"`,
 		`clishowcmd:show`,
 		"container aaa",
 	} {

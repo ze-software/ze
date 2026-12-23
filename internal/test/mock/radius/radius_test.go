@@ -16,7 +16,8 @@ func TestDecodeUserPasswordRoundTrip(t *testing.T) {
 	secret := []byte("s3cr3t")
 	auth, err := radius.RandomAuthenticator()
 	require.NoError(t, err)
-	enc := radius.EncodeUserPassword([]byte("hunter2"), secret, auth)
+	enc, err := radius.EncodeUserPassword([]byte("hunter2"), secret, auth)
+	require.NoError(t, err)
 	assert.Equal(t, "hunter2", decodeUserPassword(enc, secret, auth))
 }
 
@@ -30,13 +31,15 @@ func TestHandleRequestAcceptReject(t *testing.T) {
 	require.NoError(t, err)
 
 	encode := func(pass string) []byte {
+		hidden, hideErr := radius.EncodeUserPassword([]byte(pass), secret, auth)
+		require.NoError(t, hideErr)
 		req := &radius.Packet{
 			Code:          radius.CodeAccessRequest,
 			Identifier:    7,
 			Authenticator: auth,
 			Attrs: []radius.Attr{
 				{Type: radius.AttrUserName, Value: radius.AttrString("alice")},
-				{Type: radius.AttrUserPassword, Value: radius.EncodeUserPassword([]byte(pass), secret, auth)},
+				{Type: radius.AttrUserPassword, Value: hidden},
 			},
 		}
 		buf := make([]byte, radius.MaxPacketLen)

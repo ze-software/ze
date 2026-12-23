@@ -280,7 +280,7 @@ func TestRFC2865AttributeLengthOctetThatOmitsTheHeaderIsRefused(t *testing.T) {
 // PREVENTS: the invalid-length guard discarding a well-formed reply of either
 // code, which would read as a timeout.
 //
-// RFC requirement: RFC2865-5-6 positive -- Client.Exchange returns an
+// RFC requirement: RFC2865-5-6 negative -- Client.Exchange returns an
 // Access-Reject and an Access-Challenge that each carry a valid Reply-Message
 // attribute, with the code the server sent (client.go Exchange).
 func TestRFC2865RejectAndChallengeWithValidAttributeLengthsAreDelivered(t *testing.T) {
@@ -304,7 +304,7 @@ func TestRFC2865RejectAndChallengeWithValidAttributeLengthsAreDelivered(t *testi
 // Authenticator is recomputed over the damaged octets, so the reply passes the
 // authenticator check and only the length rule can refuse it.
 //
-// RFC requirement: RFC2865-5-6 negative -- for each of the three codes and each
+// RFC requirement: RFC2865-5-6 positive -- for each of the three codes and each
 // of the two invalid lengths, the damaged reply still passes VerifyResponseAuth,
 // Decode refuses it, and Client.Exchange returns an error with no packet, the
 // silent discard (client.go Exchange, packet.go Decode).

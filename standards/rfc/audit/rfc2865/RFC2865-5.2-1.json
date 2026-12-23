@@ -1,17 +1,17 @@
 {
-  "note": "Forbidden: a User-Password cipher not chained as MD5(S+RA) then MD5(S+c(i-1)). TestEncodeUserPasswordMultiBlock compares a 2-block ciphertext with one the test builds from the RFC recipe (red if block 2 is keyed on RA), TestEncodeUserPassword reverses block 1 with MD5(S+RA); the negatives assert the ciphertext changes with the secret and with the Request Authenticator.",
+  "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. Forbidden: a User-Password cipher not chained as b1 = MD5(S+RA), bi = MD5(S+c(i-1)). TestEncodeUserPasswordMultiBlock builds the two-block ciphertext from the RFC recipe without calling the encoder and compares every octet, so keying block 2 on RA, or swapping S and RA, goes red; TestEncodeUserPassword reverses block 1 with MD5(S+RA). The negatives assert that the ciphertext changes with the secret alone and with the Request Authenticator alone. The tests changed only to read the error EncodeUserPassword now returns; no assertion moved. The repeated case, blocks 3 to 8, is reversed by TestRFC2865UserPasswordLimit, which is tagged for 5.2-2.",
   "requirement_sha": "813e6f1b4c8c3531",
   "tests": {
-    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPassword": "b9472c9bdeb3562e",
-    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPasswordMultiBlock": "b9472c9bdeb3562e",
-    "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordDependsOnSecret": "03d2bcc722828db4",
-    "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordDependsOnSecret#2": "03d2bcc722828db4"
+    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPassword": "9502c948bcd2afcf",
+    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPasswordMultiBlock": "9502c948bcd2afcf",
+    "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordDependsOnSecret": "912a699dfe16f7fc",
+    "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordDependsOnSecret#2": "912a699dfe16f7fc"
   },
   "units": {
-    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPassword": "aadf0897134b3c36",
-    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPasswordMultiBlock": "4c60521b9b93f140",
-    "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordDependsOnSecret": "4b863d59b24dcb66",
-    "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordDependsOnSecret#2": "4b863d59b24dcb66"
+    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPassword": "9e905b8066cdbd04",
+    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPasswordMultiBlock": "f15cf6c26091db75",
+    "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordDependsOnSecret": "589b76fa6170a3e7",
+    "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordDependsOnSecret#2": "589b76fa6170a3e7"
   },
   "verdict": "enforced"
 }

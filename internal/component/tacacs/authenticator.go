@@ -51,7 +51,16 @@ func newTacacsAuthenticator(
 //   - (rejected result, ErrAuthRejected) on unsupported mandatory session policy
 //     or a privilege level that resolves to no profiles
 //   - (zero, error) on ERROR status or connection failure (chain tries next backend)
+//
+// It may ask every server, one that is marked down included.
 func (a *tacacsAuthenticator) Authenticate(request aaa.AuthRequest) (aaa.AuthResult, error) {
+	return a.AuthenticateWith(request, aaa.AnyServer)
+}
+
+// AuthenticateWith implements aaa.ServerAuthenticator: it is Authenticate for
+// the servers choice allows. The choice covers both exchanges of the login. An
+// error that wraps aaa.ErrServerDown says a server was left out.
+func (a *tacacsAuthenticator) AuthenticateWith(request aaa.AuthRequest, choice aaa.ServerChoice) (aaa.AuthResult, error) {
 	username, err := prepareUsername(request.Username)
 	if err != nil {
 		return aaa.AuthResult{Source: backendName}, aaa.ErrAuthRejected
@@ -69,7 +78,7 @@ func (a *tacacsAuthenticator) Authenticate(request aaa.AuthRequest) (aaa.AuthRes
 		port = defaultService
 	}
 
-	reply, err := a.client.Authenticate(request.Username, request.Password, port, request.RemoteAddr)
+	reply, err := a.client.authenticateWith(request.Username, request.Password, port, request.RemoteAddr, choice)
 	if err != nil {
 		if errors.Is(err, errRequestInvalid) {
 			return aaa.AuthResult{Source: backendName}, aaa.ErrAuthRejected
@@ -80,7 +89,7 @@ func (a *tacacsAuthenticator) Authenticate(request aaa.AuthRequest) (aaa.AuthRes
 
 	// Handle each status explicitly. RFC 8907 Section 5.2.
 	if reply.Status == AuthenStatusPass {
-		return a.handlePass(request, port)
+		return a.handlePass(request, port, choice)
 	}
 	if reply.Status == AuthenStatusFail {
 		// Explicit rejection: chain must NOT try next backend.
@@ -107,13 +116,14 @@ func (a *tacacsAuthenticator) Authenticate(request aaa.AuthRequest) (aaa.AuthRes
 }
 
 // handlePass obtains the session policy before granting profiles, naming the
-// same port the authentication START named. PAP reply
+// same port the authentication START named and asking the servers choice allows.
+// PAP reply
 // data is not a privilege assignment: RFC 8907 Section 9 states, "This privilege
 // level is returned by the server in a session-based shell authorization (when
 // \"service\" equals \"shell\" and \"cmd\" is empty).".
-func (a *tacacsAuthenticator) handlePass(request aaa.AuthRequest, port string) (aaa.AuthResult, error) {
+func (a *tacacsAuthenticator) handlePass(request aaa.AuthRequest, port string, choice aaa.ServerChoice) (aaa.AuthResult, error) {
 	args := []string{"service=shell", "cmd="}
-	reply, err := a.client.SendAuthorization(&AuthorRequest{
+	reply, err := a.client.sendAuthorizationWith(&AuthorRequest{
 		AuthenMethod:  AuthenMethodTACACS,
 		PrivLvl:       1,
 		AuthenType:    authenTypePAP,
@@ -122,7 +132,7 @@ func (a *tacacsAuthenticator) handlePass(request aaa.AuthRequest, port string) (
 		Port:          port,
 		RemAddr:       request.RemoteAddr,
 		Args:          args,
-	})
+	}, choice)
 	if err != nil {
 		if errors.Is(err, errRequestInvalid) {
 			return aaa.AuthResult{Source: backendName}, aaa.ErrAuthRejected

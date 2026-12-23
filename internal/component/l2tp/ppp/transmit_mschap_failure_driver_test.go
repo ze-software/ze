@@ -10,11 +10,12 @@ import (
 	"time"
 )
 
-// The RADIUS handler passes an Access-Reject's Reply-Message to AuthResponse
-// without adding MS-CHAPv2 fields (plugins/authradius/handler.go, doRADIUS).
-// Eighty ASCII octets fit that backend's attribute but exceed the 64-octet
-// Message budget on a valid IPv4-only link with MRU 68. Refusing that result
-// must happen before the bounded encoder can turn it into a truncated Failure.
+// The auth drains of the transports add the RFC 2759 Section 6 fields to a
+// refusal (AuthReplyMessage) before they call AuthResponse. This test calls
+// AuthResponse directly. Eighty ASCII octets without those fields exceed the
+// 64-octet Message budget on a valid IPv4-only link with MRU 68. Refusing that
+// result must happen before the bounded encoder can turn it into a truncated
+// Failure.
 // The structured control still sends its complete required fields and fitting
 // display-text prefix; rejecting every result cannot satisfy both cases.
 // MUTATION: let fitMSCHAPv2FailureMessage accept its unfit-prefix branch; the

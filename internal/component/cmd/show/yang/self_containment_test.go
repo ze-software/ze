@@ -88,6 +88,7 @@ func TestShowSchemaHasNoMigratedOwnerCommands(t *testing.T) {
 		`"ze-storage:show-smart"`:                "storage SMART -> internal/plugins/storage-cmd/yang",
 		`"ze-gnmi:show-gnmi"`:                    "gNMI server status -> internal/plugins/gnmi-cmd/yang",
 		`"ze-aaa:show-accounting"`:               "AAA accounting -> internal/plugins/aaa-cmd/yang",
+		`"ze-aaa:show-servers"`:                  "AAA server state -> internal/plugins/aaa-cmd/yang",
 		`"ze-mpls:show-forwarding"`:              "MPLS forwarding -> internal/plugins/mpls-cmd/yang",
 		`"ze-ntp:show-system-ntp"`:               "NTP status -> internal/plugins/ntp/yang",
 		`"ze-ntp:show-system-ntp-peers"`:         "NTP peers -> internal/plugins/ntp/yang",

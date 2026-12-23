@@ -293,14 +293,13 @@ func TestRADIUSAuthAcceptsProfileAttributes(t *testing.T) {
 	})
 	defer cleanup()
 
-	result := a.handle(ppp.EventAuthRequest{
-		SubscriberID: subscriber.SessionID(subscriber.AccessL2TP, uint64(1), 5),
-		TunnelID:     1,
-		SessionID:    5,
-		Method:       ppp.AuthMethodPAP,
-		Username:     "erin",
-		Response:     []byte("password123"),
-	}, resp.respond)
+	login := newLiveLogin(t, subscriber.SessionID(subscriber.AccessL2TP, uint64(1), 5)).request
+	login.TunnelID = 1
+	login.SessionID = 5
+	login.Method = ppp.AuthMethodPAP
+	login.Username = "erin"
+	login.Response = []byte("password123")
+	result := a.handle(login, resp.respond)
 
 	if !result.Handled {
 		t.Fatal("expected Handled=true")

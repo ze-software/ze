@@ -30,23 +30,24 @@ const msDNSServerOctets = 4
 //	offset 1: Vendor-Length, 6
 //	offset 2: IP-Address, 4 octets
 //
-// The first well-formed attribute of each type wins. One whose IP-Address is
-// not four octets carries no address, so it is skipped and the slot stays
-// the zero Addr, which the pool reads as "RADIUS named no resolver here".
+// The first attribute of each type wins. With none, the slot stays the zero
+// Addr, which the pool reads as "RADIUS named no resolver here". One whose
+// IP-Address is not four octets gives no address here. refuseForAttributeLength
+// has already refused its login.
 func extractMSDNSServers(pkt *radius.Packet) (primary, secondary netip.Addr) {
-	for _, raw := range pkt.FindAllAttr(radius.AttrVendorSpecific) {
-		vendorID, vendorType, value, err := radius.DecodeVSA(raw)
+	// A server can send both in one Vendor-Specific attribute.
+	for vsa, err := range pkt.VSAs() {
 		if err != nil {
 			continue
 		}
-		if vendorID != radius.VendorMicrosoft {
+		if vsa.VendorID != radius.VendorMicrosoft {
 			continue
 		}
-		if len(value) != msDNSServerOctets {
+		if len(vsa.Value) != msDNSServerOctets {
 			continue
 		}
-		addr := netip.AddrFrom4([4]byte(value))
-		switch vendorType {
+		addr := netip.AddrFrom4([4]byte(vsa.Value))
+		switch vsa.VendorType {
 		case radius.MSPrimaryDNSServer:
 			// RFC 2548 Section 2.7.6: "The MS-Primary-DNS-Server Attribute is used to indicate the
 			// address of the primary Domain Name Server (DNS) [16, 17] server to

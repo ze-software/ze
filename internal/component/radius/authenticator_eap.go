@@ -1,5 +1,5 @@
 // Design: docs/guide/radius.md -- RADIUS/EAP admin login
-// Overview: authenticator.go -- exchange and result, which this loop reuses
+// Overview: authenticator.go -- request and result, which this loop reuses
 // Related: eap.go -- the EAP-Message split and concatenation
 // Related: internal/core/eap -- the EAP peer this drives
 // RFC: standards/rfc/short/rfc3579.md -- Sections 2.1, 2.6.3, 2.6.4, 3.1
@@ -25,7 +25,7 @@ import (
 // Access-Request and the conversation cannot continue.
 var errEAPNoResponse = errors.New("radius: the EAP peer discarded the challenge and has no response to send")
 
-// authenticateEAP runs one RADIUS/EAP conversation for an operator login.
+// authenticateEAPWith runs one RADIUS/EAP conversation for an operator login.
 //
 // Ze is both the NAS and the EAP peer. RFC 3579 Section 2.1 describes a NAS
 // that "initially sends an EAP-Request/Identity message to the peer" and then
@@ -41,7 +41,10 @@ var errEAPNoResponse = errors.New("radius: the EAP peer discarded the challenge 
 // Codes are discarded before that counter. The context carries the authenticator's
 // time budget, which SendToServers cannot outlive. A server that challenges
 // forever therefore ends the login with an error, and AAA tries the next backend.
-func (a *radiusAuthenticator) authenticateEAP(ctx context.Context, request aaa.AuthRequest) (aaa.AuthResult, error) {
+//
+// choice says which servers the first Access-Request may ask. Each later one
+// goes to the server that sent the challenge it answers.
+func (a *radiusAuthenticator) authenticateEAPWith(ctx context.Context, request aaa.AuthRequest, choice aaa.ServerChoice) (aaa.AuthResult, error) {
 	method, ok := a.method.EAPType()
 	if !ok {
 		return aaa.AuthResult{}, fmt.Errorf("radius: auth method %s runs no EAP conversation", a.method)
@@ -84,6 +87,7 @@ func (a *radiusAuthenticator) authenticateEAP(ctx context.Context, request aaa.A
 	// interpret the attribute locally". Nothing below parses it, logs it, or
 	// keeps it past the login.
 	var state []byte
+	var issuer string // the server that sent the last challenge, and its State
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -95,10 +99,11 @@ func (a *radiusAuthenticator) authenticateEAP(ctx context.Context, request aaa.A
 			return aaa.AuthResult{}, err
 		}
 		// RFC 3579 Section 3
-		resp, err := a.exchange(ctx, username, request.Service, credential)
+		resp, server, err := a.request(ctx, username, request.Service, credential, choice, issuer)
 		if err != nil {
 			return aaa.AuthResult{}, err
 		}
+		issuer = server
 
 		// RFC 3579 Section 2.6.4: "the NAS MUST first process the attributes,
 		// including the EAP-Message attribute(s), prior to processing the
@@ -138,6 +143,15 @@ func (a *radiusAuthenticator) authenticateEAP(ctx context.Context, request aaa.A
 					report.FitMessage(msg.String()), fix, time.Minute)
 			}
 			return a.result(resp, username)
+		}
+
+		// RFC 2865 Section 5. This comes before eapErr: a rejection ends the login,
+		// and eapErr would send it to the next backend.
+		if a.refusesEmpty(resp, AttrState, stateAttributeName, stateAttributeFix, username) {
+			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
+		}
+		if a.refusesShortVendorSpecific(resp, username) {
+			return aaa.AuthResult{Source: aaaName}, aaa.ErrAuthRejected
 		}
 
 		if eapErr != nil {

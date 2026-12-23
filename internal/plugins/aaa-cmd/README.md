@@ -1,6 +1,6 @@
 # AAA Command Schema (internal/plugins/aaa-cmd)
 
-Embeds and registers the `ze-aaa-cmd` YANG command schema module (`show aaa accounting`), relocated out of the central show schema for plugin self-containment. Does not implement the `show aaa accounting` RPC handler (`internal/component/aaa/cmd`) or AAA backend evaluation (`internal/component/aaa`).
+Embeds and registers the `ze-aaa-cmd` YANG command schema module (`show aaa accounting` and `show aaa servers`), relocated out of the central show schema for plugin self-containment. Does not implement the RPC handlers of these commands (`internal/component/aaa/cmd`) or AAA backend evaluation (`internal/component/aaa`).
 
 ## Primary design document (read first)
 
@@ -21,4 +21,4 @@ Embeds and registers the `ze-aaa-cmd` YANG command schema module (`show aaa acco
 
 | Package | Responsibility |
 |---------|----------------|
-| `yang` | Embeds and registers the `ze-aaa-cmd` YANG command schema module for `show aaa accounting` |
+| `yang` | Embeds and registers the `ze-aaa-cmd` YANG command schema module for `show aaa accounting` and `show aaa servers` |

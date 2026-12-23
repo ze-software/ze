@@ -54,7 +54,7 @@ system {
 
 | Leaf | Type | Default | Notes |
 |------|------|---------|-------|
-| `radius.server <ip>` | list, ordered-by-user | - | IPv4 only (shared udp4 client); tried in declaration order on failure |
+| `radius.server <ip>` | list, ordered-by-user | - | IPv4 only (shared udp4 client); tried in declaration order on failure; a server that is down is [skipped](#server-order) |
 | `radius.server <ip>.port` | uint16 (1-65535) | 1812 | UDP authentication port |
 | `radius.server <ip>.key` | string, length 1..max (`ze:sensitive`) | required | Shared secret. Ze writes it as a `$9$` value, which is reversible obfuscation (see [Operational notes](#operational-notes)). RFC 2865 §3 forbids an empty secret, so a zero-length key is refused at config load and the RADIUS backend is not built |
 | `radius.server <ip>.require-message-authenticator` | boolean | `true` | Discard an answer from this server that carries no Message-Authenticator. Set `false` only for a server that cannot sign its answers |
@@ -96,6 +96,13 @@ system {
 5. **Access-Reject** -- explicit rejection. The chain stops here; local bcrypt
    is NOT tried. This prevents a wrong password against RADIUS from succeeding
    via a stale local hash.
+   With `pap`, Ze gives the same answer to a password longer than 128 octets,
+   the longest User-Password RFC 2865 §5.2 permits. It asks no server, does not
+   try TACACS+ or local accounts, and logs `RADIUS admin auth rejected` at INFO
+   with the username and never the password. `chap` and the EAP methods send a
+   digest and have no such limit.
+   <!-- source: internal/component/radius/authenticator.go -- AuthenticateWith -->
+   <!-- source: internal/component/radius/attr.go -- MaxUserPasswordLen -->
 6. **Access-Challenge** -- the answer depends on `auth-method`.
    - With `pap` or `chap` it is treated as an Access-Reject and the chain stops.
      Those two send one Access-Request and read one answer, so ze does not
@@ -116,28 +123,75 @@ system {
 
 The total time one login spends talking to RADIUS is bounded, so a slow or
 unreachable server falls through to local rather than hanging the login. With
-the default `timeout` and `retries`, a silent server costs 3 + 6 + 12 = 21
-seconds, and one login never spends more than 2 minutes on RADIUS. Lower the two
-values to shorten the wait. While every server is silent, ten logins that wait
-like this use up the refused-login limit of their address, and Ze refuses a
+the default `timeout` and `retries`, a silent server costs the first login
+3 + 6 + 12 = 21 seconds, and one login never spends more than 2 minutes on
+RADIUS. Ze then marks the server down, and the next logins
+[skip it](#server-order). Lower the two values to shorten that first wait. Ten
+logins from one address that arrive before the server is marked down all wait,
+and use up the refused-login limit of that address. Until they end, Ze refuses a
 correct local password from there. See
 [refused-login rate limiting](authentication.md#refused-login-rate-limiting) for
 the ways in that still work.
 
 ### Server order
 
-Ze tries the servers in the configured order. A server that did not answer an
-Access-Request is tried after the others for one minute, so the next logins do
-not wait for it first. A server whose answers Ze discarded because they carried
-no Message-Authenticator is treated the same way. After the minute, one login
-asks the server in its configured place again. If it still does not answer, it
-goes last for another minute. An answer returns it to its place at once.
+Ze tries the servers in the configured order. A server that does not answer one
+login is marked down, and the next logins skip it. A server whose answers Ze
+discarded because they carried no Message-Authenticator is treated the same way.
+So is a server with another shared secret, because Ze cannot tell its answer from
+a forged one. There is nothing to configure.
 
-No server is left out: when every server is silent, the configured order stands
-and each login waits for all of them. Accounting always keeps the configured
-order. Subscriber RADIUS uses the same rule for its own servers and keeps its own
-memory of the silent ones.
-<!-- source: internal/component/radius/silent_server.go -- Client.serverOrder, Client.noteAnswer, serverSilentFor -->
+- While another RADIUS server is up, logins go to that server.
+- When every RADIUS server is down, a login goes straight to the next login
+  method: TACACS+ when it is configured, then the local user list.
+- When there is no other method, for example because Ze has no local user, each
+  login still asks the servers that are down. It asks each server once, and all
+  of them together within its 2 minutes. The super-admin that `ze init` creates
+  counts as a local user.
+- An Access-Reject still ends the login, whatever the state of the other servers.
+- An EAP login that already started stays with the server that sent the
+  challenge.
+<!-- source: internal/component/radius/silent_server.go -- Client.route, Client.noteResult -->
+<!-- source: internal/component/aaa/server_monitor.go -- ServerMonitor, OrderServers -->
+<!-- source: internal/component/aaa/server_choice.go -- LoginRounds -->
+<!-- source: cmd/ze/hub/main_servers.go -- liveLocalUsers -->
+
+Accounting always keeps the configured order. Subscriber RADIUS marks its own
+servers down in the same way and keeps its own state. It asks the servers that
+are up first. It has no other method, so it still asks the ones that are down.
+<!-- source: internal/component/radius/silent_server.go -- Client.route, Client.newServerMonitor -->
+
+Ze checks a server as soon as it is marked down, then every 30 seconds, and uses
+it again when it answers. The check is an Access-Request for the user
+`ze-server-check` with a random password, so the log of the server shows a
+refused login for that user. Do not create this user on the server.
+
+RFC 2865 section 2.6 advises against test requests:
+
+> Some implementers have adopted the practice of sending test RADIUS requests to
+> see if a server is alive. This practice is strongly discouraged, since it adds
+> to load and harms scalability without providing any additional useful
+> information.
+
+Ze sends a test request only to a server that already failed to answer, and stops
+when it answers. A server that answers never gets one.
+<!-- source: internal/component/radius/silent_server.go -- Client.checkServer -->
+<!-- source: internal/component/aaa/server_monitor.go -- ServerCheckInterval, ServerCheckUser -->
+<!-- source: standards/rfc/full/rfc2865.txt -- Section 2.6 -->
+
+To see the servers, their state and why one is down:
+
+```
+ze show aaa servers
+```
+
+Ze writes the warning `AAA server is down` to the log when a server goes down,
+with its cause. When the server returns, it writes `AAA server is up: it
+answered, so Ze uses it again` at the info level. The
+[command reference](command-reference.md#ze-show-aaa-servers) describes the
+columns.
+<!-- source: internal/component/aaa/cmd/show.go -- handleShowAAAServers -->
+<!-- source: internal/component/aaa/server_states.go -- ServerStates -->
 
 <!-- source: internal/component/aaa/types.go -- ChainAuthenticator.Authenticate -->
 <!-- source: internal/component/aaa/aaa.go -- ErrAuthRejected -->
@@ -183,9 +237,11 @@ returns an error.
 <!-- source: internal/component/radius/client_observed.go -- RequestWrite.Server, RequestWrite.Bytes, RequestWrite.Err -->
 
 `Client.Close` prevents new requests, closes the UDP socket, and waits for
-the answer reader to stop. Concurrent and repeated calls each wait for that
-same reader before they return.
+the answer reader to stop. It also ends the checks of servers that are down
+and waits for them. Concurrent and repeated calls each wait for the same
+reader and the same checks before they return.
 <!-- source: internal/component/radius/client.go -- Client.Close, Client.readLoop -->
+<!-- source: internal/component/aaa/server_monitor.go -- ServerMonitor.Close -->
 
 ## Choosing the credential
 
@@ -204,6 +260,7 @@ attribute.
 | Attribute | User-Password (2) | CHAP-Password (3) plus CHAP-Challenge (60) | EAP-Message (79) | EAP-Message (79) |
 | What travels | The password, XORed with MD5(secret + Request Authenticator) (§5.2) | MD5(identifier, password, challenge) (§5.3) | MD5(identifier, password, challenge), inside EAP (RFC 3748 §5.4) | The MS-CHAPv2 NT-Response (RFC 2759 §4) |
 | Recoverable from a capture | Yes, by anyone holding the shared secret: the §5.2 hiding is a reversible XOR | No | No | No |
+| Longest password | 128 octets (§5.2); a longer one is rejected before any request | No limit from RADIUS | No limit from RADIUS | No limit from RADIUS |
 | Server must store | A hash or the cleartext | The cleartext | The cleartext | The NT hash |
 | RADIUS round trips | 1 | 1 | 2 or more | 3 or more |
 
@@ -253,7 +310,9 @@ One login is a sequence of Access-Requests:
 3. Ze feeds the EAP-Request to its peer and sends the peer's EAP-Response in a
    new Access-Request, with the State copied byte for byte. Ze never reads
    State: RFC 2865 §5.24 says "the client MUST NOT interpret the attribute
-   locally".
+   locally". A State with no value rejects the login and stops the chain, with
+   the same code as an [empty Filter-Id](#profile-mapping), because §5.24 gives
+   State at least one octet. A challenge without a State is answered normally.
 4. The exchange ends on Access-Accept or Access-Reject. Profiles map exactly as
    they do for PAP.
 
@@ -349,7 +408,7 @@ whole virtual server, with the reasoning beside the section, is
 `test/interop-radius/site-default`.
 
 <!-- source: test/interop-radius/site-default -- the authenticate sections the lab server runs -->
-<!-- source: internal/component/radius/authenticator_eap.go -- authenticateEAP, eapCredential -->
+<!-- source: internal/component/radius/authenticator_eap.go -- authenticateEAPWith, eapCredential -->
 <!-- source: internal/component/radius/eap.go -- appendEAPMessage, eapPacketFrom -->
 <!-- source: internal/component/radius/packet.go -- SignMessageAuthenticator -->
 <!-- source: internal/core/eap -- NewPeerSession, PeerSession.Process -->
@@ -370,6 +429,22 @@ definition ([Authorization](authorization.md#built-in-profiles)).
 - When the Access-Accept carries no such attribute, the `default-profile`
   leaf-list applies. Commit validates it: each name must be a defined profile
   or a built-in one, and any other is refused with the profiles it may name.
+- A Filter-Id with no value rejects the login, for every `auth-method`, even
+  beside a valid Filter-Id or with a `default-profile`. RFC 2865 §5.11 gives
+  Filter-Id at least one octet, and §5 has Ze treat an Access-Accept with an
+  invalid attribute length as an Access-Reject. The chain stops, so TACACS+ and
+  local accounts are not tried. The usual cause is an empty string in the user's
+  reply on the RADIUS server. The log shows the warning `RADIUS admin auth
+  rejected: the RADIUS server sent Filter-Id (RFC 2865 Section 5.11) with no
+  value, and its RFC gives it at least 1 octet`, with the user and the fix: give
+  Filter-Id the name of a Ze profile, or remove it from the user's reply. The
+  warning carries the code `doctor-radius-admin-attribute-invalid`, and
+  `ze show errors` lists the refusal, at most once a minute for each user.
+  <!-- source: internal/component/radius/empty_attribute.go -- refusesEmpty -->
+- A Vendor-Specific attribute of fewer than five octets of value rejects the
+  login in the same way, in an Access-Accept and in the Access-Challenge of an
+  EAP login: RFC 2865 §5.26 gives it a vendor number and at least one octet.
+  <!-- source: internal/component/radius/empty_attribute.go -- refusesShortVendorSpecific -->
 - When neither is present the login resolves to no profile and is **rejected**,
   with a `RADIUS admin auth rejected: no profiles resolved` warning naming the
   user. Ze never authorizes a user it cannot attach a profile to: an
@@ -441,8 +516,7 @@ to the next.
 ## A config the chain cannot build
 
 The order above is what happens when RADIUS ANSWERS. A RADIUS block the daemon
-cannot build a client from is a different case. So is a TACACS+ server declared
-with no shared secret in the same config.
+cannot build a client from is a different case.
 
 **That backend is dropped and the rest of the chain composes without it.** A
 user who exists locally still logs in against the local backend, and the local

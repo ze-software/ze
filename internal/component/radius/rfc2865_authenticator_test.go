@@ -240,8 +240,8 @@ func TestRadiusAuthenticateProfileResolutionShapes(t *testing.T) {
 		// Every default-profile member deactivated: Tree.GetSlice returns nil
 		// (tree.go:183-185), reaching the same shape without an empty leaf-list.
 		{"no attrs empty default denies", nil, []string{}, nil},
-		// mapProfiles skips empty attribute values (authenticator.go:153), so an
-		// Accept carrying Filter-Id = "" resolves to nothing just like no attr.
+		// refusesEmpty (empty_attribute.go) rejects an Accept that carries
+		// Filter-Id = "" before any profile is resolved.
 		{"empty attr values no default denies", filterID("", ""), nil, nil},
 	}
 
