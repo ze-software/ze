@@ -120,6 +120,53 @@ func tunnelEndpointClaims(raw string) []tunnelEndpointClaim {
 	return claims
 }
 
+// tunnelScannerBlindTo reports whether a .ci file configures an encapsulation
+// that tunnelEndpointClaims reads no endpoint from.
+func tunnelScannerBlindTo(raw string) bool {
+	if !namesEncapsulation(raw) {
+		return false
+	}
+	return len(tunnelEndpointClaims(raw)) == 0
+}
+
+// namesEncapsulation reports whether raw holds the word outside a comment. It
+// does not call readConfig: the reader it is there to catch must not decide
+// what the reader is asked about.
+func namesEncapsulation(raw string) bool {
+	for line := range strings.Lines(raw) {
+		if strings.Contains(withoutComment(line), "encapsulation") {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutComment cuts line at the first `#` outside quotes, where both a .ci
+// file and a ze configuration start a comment.
+func withoutComment(line string) string {
+	var quote byte
+	for at := 0; at < len(line); at++ {
+		ch := line[at]
+		if quote != 0 {
+			if ch == '\\' {
+				at++ // The next character is escaped and cannot close the string.
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'':
+			quote = ch
+		case '#':
+			return line[:at]
+		}
+	}
+	return line
+}
+
 // duplicateTunnelEndpoints reports every claim made by more than one INTERFACE,
 // one line per collision, sorted. files maps a display path to file content.
 //
@@ -214,10 +261,7 @@ func TestCITunnelEndpointsAreUniqueAcrossTests(t *testing.T) {
 	// against the corpus rather than a fixture, because the config dialect is
 	// what moves under it.
 	for path, raw := range files {
-		if !strings.Contains(raw, "encapsulation") {
-			continue
-		}
-		if len(tunnelEndpointClaims(raw)) == 0 {
+		if tunnelScannerBlindTo(raw) {
 			t.Errorf("%s configures an encapsulation and this check read no endpoint from it: "+
 				"the scanner no longer matches the config dialect", path)
 		}
@@ -228,6 +272,35 @@ func TestCITunnelEndpointsAreUniqueAcrossTests(t *testing.T) {
 			"the suites share one VM and a link outlives the test that made it, so the second "+
 			"interface gets `file exists` for a device it never created; give the new test its own "+
 			"block of addresses", dup)
+	}
+}
+
+// TestCITunnelEndpointLintKnowsWhenItIsBlind proves the blindness guard judges
+// the configuration: prose about an encapsulation is not one, and a stanza the
+// scanner cannot read is reported whatever the comments around it say.
+//
+// VALIDATES: tunnelScannerBlindTo on comments, on a stanza the scanner reads,
+// and on stanzas it cannot read.
+// PREVENTS: a red on a test that only mentions the word, and a guard that goes
+// quiet when the config dialect moves under the scanner.
+func TestCITunnelEndpointLintKnowsWhenItIsBlind(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		blind     bool
+	}{
+		{"whole-line comments", "# a route without encapsulation\n\t# encapsulation { gre {\nbgp {\n}\n", false},
+		{"comment after a statement", "bgp {\n\trouter-id 1.2.3.4; # no encapsulation here\n}\n", false},
+		{"stanza the scanner reads", "tunnel t {\n\tencapsulation {\n\t\tgre { remote { ip 192.0.2.1; } }\n\t}\n}\n", false},
+		{"dialect the scanner does not know", "# plain\ntunnel t {\n\tencapsulation gre {\n\t\tendpoint 192.0.2.1;\n\t}\n}\n", true},
+		{"remote endpoint moved", "tunnel t {\n\tencapsulation {\n\t\tgre { peer { ip 192.0.2.1; } }\n\t}\n}\n", true},
+		{"text the scanner cannot cut", "tunnel t {\n\tencapsulation {\n\t\tgre { remote { ip 192.0.2.1; } }\n", true},
+		{"hash inside quotes", "tunnel t { description \"a # b\"; encapsulation { gre { } } }\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tunnelScannerBlindTo(tc.raw); got != tc.blind {
+				t.Errorf("tunnelScannerBlindTo = %t, want %t for:\n%s", got, tc.blind, tc.raw)
+			}
+		})
 	}
 }
 

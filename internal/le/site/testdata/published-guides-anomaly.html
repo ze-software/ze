@@ -59,7 +59,10 @@
 <li><a href="#poisoning-and-false-positive-guards">Poisoning and false-positive guards</a></li>
 <li><a href="#viewing-anomaly-incidents">Viewing anomaly incidents</a></li>
 <li><a href="#incident-lifecycle-store">Incident lifecycle store</a></li>
-<li><a href="#shadow-first-responder">Shadow-first responder</a></li>
+<li><a href="#shadow-first-responder">Shadow-first responder</a>
+<ol>
+<li><a href="#when-the-firewall-does-not-take-a-change">When the firewall does not take a change</a></li>
+</ol></li>
 <li><a href="#configuration-reference">Configuration reference</a>
 <ol>
 <li><a href="#anomaly-detect">anomaly detect</a></li>
@@ -209,7 +212,37 @@ anomaly {
 <p>Inspect the responder state with:</p>
 <pre><code class="language-text">show anomaly shape
 </code></pre>
-<p>The output reports the mode, configured action, kill-switch state, armed count, and armed sources.</p>
+<p>The output reports the mode, configured action, kill-switch state, armed count, and armed sources. A source is under <code>armed</code> only when the kernel confirmed its rule.</p>
+<h3 id="when-the-firewall-does-not-take-a-change">When the firewall does not take a change</h3>
+<p>If the firewall refuses the rule of one source, nothing limits or drops that source, and the rules of the other sources stay. Ze tries the refused rule again every 10 seconds. It stops when the incident clears, when no signal about the source came for <code>auto-revert-ttl</code>, or when you engage the kill switch or change the <code>anomaly shape</code> configuration. A refused source takes no place under <code>blast-radius-cap</code>, and its retry waits while the cap is full. If the kernel does not confirm that a rule was installed or removed, Ze also tries again every 10 seconds. The kill switch forces shadow mode at once, even when a removal must be tried again.</p>
+<p><code>show anomaly shape</code> then has more keys. Each is absent when there is nothing to report:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>unconfirmed</code></td>
+<td>Sources whose rule is not confirmed active</td>
+</tr>
+<tr>
+<td><code>withdrawing</code></td>
+<td>Sources whose rule is not wanted any more, and can still be in the kernel</td>
+</tr>
+<tr>
+<td><code>refused</code></td>
+<td>Sources whose rule the firewall refused, and that Ze tries again</td>
+</tr>
+<tr>
+<td><code>error</code></td>
+<td>Why the last change failed</td>
+</tr>
+</tbody>
+</table>
+<p><code>ze show doctor</code> reports it as <code>doctor-anomaly-shape-rules-not-applied</code>. The cause can be a table of another feature, because the firewall applies all tables together.</p>
 <h2 id="configuration-reference">Configuration reference</h2>
 <h3 id="anomaly-detect">anomaly detect</h3>
 <table>

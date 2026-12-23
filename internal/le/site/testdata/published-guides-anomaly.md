@@ -172,7 +172,25 @@ Inspect the responder state with:
 show anomaly shape
 ```
 
-The output reports the mode, configured action, kill-switch state, armed count, and armed sources.
+The output reports the mode, configured action, kill-switch state, armed count, and armed sources. A source is under `armed` only when the kernel confirmed its rule.
+
+### When the firewall does not take a change
+
+If the firewall refuses the rule of one source, nothing limits or drops that source, and the rules of the other sources stay. Ze tries the refused rule again every 10 seconds. It stops when the incident clears, when no signal about the source came for `auto-revert-ttl`, or when you engage the kill switch or change the `anomaly shape` configuration. A refused source takes no place under `blast-radius-cap`, and its retry waits while the cap is full. If the kernel does not confirm that a rule was installed or removed, Ze also tries again every 10 seconds. The kill switch forces shadow mode at once, even when a removal must be tried again.
+
+`show anomaly shape` then has more keys. Each is absent when there is nothing to report:
+
+| Key | Meaning |
+|-----|---------|
+| `unconfirmed` | Sources whose rule is not confirmed active |
+| `withdrawing` | Sources whose rule is not wanted any more, and can still be in the kernel |
+| `refused` | Sources whose rule the firewall refused, and that Ze tries again |
+| `error` | Why the last change failed |
+
+`ze show doctor` reports it as `doctor-anomaly-shape-rules-not-applied`. The cause can be a table of another feature, because the firewall applies all tables together.
+<!-- source: internal/plugins/anomaly/shape/rules.go -- settle, refuse, retryFire, retryRefused -->
+<!-- source: internal/plugins/anomaly/shape/show.go -- handleShowAnomalyShape -->
+<!-- source: internal/plugins/anomaly/shape/doctor_rules.go -- answerRulesCheck -->
 
 ## Configuration reference
 

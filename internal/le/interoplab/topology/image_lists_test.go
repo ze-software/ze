@@ -45,9 +45,10 @@ func shapes(builds []interoplab.ImageBuild) []buildShape {
 // METHOD: every suite package is linked, so every registration ran; each
 // owner's SuiteImages under a fixed checkout is compared with the literal
 // list each suite's builder held before the change, plus the images added
-// since (ze-ipsec-dns, ze-topology-webftp, ze-topology-wireguard, and the
-// l2tp scale pair ze-l2tp-scale and ze-l2tp-kl2tpd from register_scale.go), in
-// registration order: a package's init functions run in file-name order.
+// since (teraplane-interop, ze-ipsec-dns, ze-topology-webftp,
+// ze-topology-wireguard, and the l2tp scale pair ze-l2tp-scale and
+// ze-l2tp-kl2tpd from register_scale.go), in registration order: a package's
+// init functions run in file-name order.
 func TestSuiteImageListsUnchanged(t *testing.T) {
 	root := "/checkout"
 	join := func(parts ...string) string { return filepath.Join(append([]string{root}, parts...)...) }
@@ -73,6 +74,7 @@ func TestSuiteImageListsUnchanged(t *testing.T) {
 			{"stayrtr-interop", filepath.Join(interop, "Dockerfile.stayrtr"), interop, false, false},
 			{"pmacct/pmbmpd:v1.8.0", "", "", false, true},
 			{"nginx-interop", filepath.Join(interop, "Dockerfile.nginx"), interop, false, false},
+			{"teraplane-interop", filepath.Join(interop, "Dockerfile.teraplane"), interop, false, false},
 		}},
 		{"interop-l2tp", []buildShape{
 			{"ze-l2tp-interop", filepath.Join(l2tp, "Dockerfile.ze"), root, true, false},
