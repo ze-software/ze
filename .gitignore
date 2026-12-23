@@ -74,20 +74,6 @@ test/draft/*
 test/draft/plugin/*
 !test/draft/plugin/gr-vacuity-*.ci
 
-# Drafts carried to another machine, tracked by exception until they are proven
-# and promoted (plan/handover/2026-12-22-documentation-fixes.md). Remove a line
-# when its draft is moved to test/<suite>/.
-!test/draft/plugin/login-limit-remote-client.ci
-!test/draft/isis/
-test/draft/isis/*
-!test/draft/isis/isis-*.ci
-!test/draft/ospf/
-test/draft/ospf/*
-!test/draft/ospf/ospf-auth-no-usable-key.ci
-!test/draft/ui/
-test/draft/ui/*
-!test/draft/ui/doctor-*.ci
-
 # MRT data files (large, downloaded)
 test/internet/*.gz
 test/internet/*.bz2
