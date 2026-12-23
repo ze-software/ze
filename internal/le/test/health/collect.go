@@ -799,7 +799,11 @@ func yearOf(stamp int64) string {
 	return tb.Int(int64(time.Unix(stamp, 0).UTC().Year())).String()
 }
 
-// collectKnownFailures answers the tests logged as known-red. Debt that is
+// knownFailuresLabel names the metric for what it counts: failures somebody
+// filed because nobody could diagnose them, not tests that fail.
+const knownFailuresLabel = "Undiagnosed test failures on file"
+
+// collectKnownFailures answers the undiagnosed test failures on file. Debt that is
 // tracked but still debt.
 //
 // One file per LIVE failure; RESOLVED.md archives the history verbatim;
@@ -818,7 +822,7 @@ func collectKnownFailures(t *tree) (Metric, error) {
 		return Metric{
 			Key:      "known-failures",
 			Question: "Q3",
-			Label:    "Logged known-failing tests",
+			Label:    knownFailuresLabel,
 			Status:   statusUnknown,
 			Value:    statusUnknown,
 			Detail:   "plan/known-failures/ does not exist, so nothing was measured.",
@@ -880,17 +884,17 @@ func collectKnownFailures(t *tree) (Metric, error) {
 	data.set("resolved", resolved)
 
 	var tb textbuf.Buffer
-	detail := tb.Str("Reds logged rather than fixed, one shard file per live failure (").
+	detail := tb.Str("Test failures nobody could reproduce or diagnose, one file for each (").
 		Int(int64(resolved)).
-		Str(" entries archived in plan/known-failures/RESOLVED.md are not counted). Structural " +
-			"gates may never be logged here, but a live entry is not necessarily flaky: some " +
-			"are deterministic product bugs awaiting a fix.").String()
+		Str(" resolved entries are not counted). This is not the number of tests that fail in CI: " +
+			"GitHub Actions shows the result of each pushed commit at " +
+			"https://github.com/ze-software/ze/actions/workflows/verify.yml.").String()
 	tb.Reset()
 
 	return Metric{
 		Key:      "known-failures",
 		Question: "Q3",
-		Label:    "Logged known-failing tests",
+		Label:    knownFailuresLabel,
 		Status:   status,
 		Value:    tb.Int(int64(live)).String(),
 		Detail:   detail,
