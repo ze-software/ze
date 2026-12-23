@@ -26,7 +26,7 @@ func TestVPPStartupCleanupRetainsOriginalBinderBeforeReplacement(t *testing.T) {
 		var starts int
 		var allowReplacement bool
 		var original *VPPManager
-		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ bool, ready chan<- error) error {
+		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
 			starts++
 			manager := newCleanupOutcomeManager(t)
 			if starts == 1 {
@@ -116,7 +116,7 @@ func TestVPPStartupCleanupHistoryDoesNotBlockConfirmedRestoration(t *testing.T) 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var starts int
-		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ bool, ready chan<- error) error {
+		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
 			starts++
 			current := starts
 			manager := newCleanupOutcomeManager(t)
@@ -192,7 +192,7 @@ func TestVPPStartupCleanupRetainsPartialInitialBind(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var starts, childStarts int
-		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ bool, ready chan<- error) error {
+		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
 			starts++
 			manager := NewVPPManager(settings, confDir, "/unused/partial-bind-vpp")
 			if starts == 1 {
@@ -263,7 +263,7 @@ func TestVPPStartupCleanupKeepsChildFailureAfterDriverRestoration(t *testing.T) 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var starts int
-		runtime := newVPPLifecycle(ctx, func(ctx context.Context, _ *VPPSettings, _ bool, ready chan<- error) error {
+		runtime := newVPPLifecycle(ctx, func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
 			starts++
 			if starts != 1 {
 				return errors.New("fresh manager entered after independent child cleanup failure")

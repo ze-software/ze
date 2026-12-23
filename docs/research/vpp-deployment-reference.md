@@ -1,9 +1,12 @@
 # VPP Deployment Reference
 
+VPP works with Ze but is not supported in the first release. This page is
+background research: it describes how other operators deploy VPP and what Ze
+generates. The [VPP guide](../guide/vpp.md) says how to use it.
+
 Source: 83 blog articles from ipng.ch (Pim van Pelt / IPng Networks, AS8298 / AS50869),
 VyOS VPP integration, and GoVPP documentation.
 
-Full article archive: `~/Code/site/ipng.ch/articles/` (external, not checked in)
 Consolidated notes: `docs/research/vpp-deployment-notes.md`
 Feasibility analysis: `docs/research/ze-vpp-analysis.md`
 
@@ -47,6 +50,8 @@ Europe and US. VPP replaces Linux kernel routing, achieving 8-35x forwarding per
 | plugins | plugin tap_plugin.so { enable } | (line) | TAP device plugin required by LCP in VPP v26.06 with `plugin default { disable }`. <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf --> |
 | plugins | plugin linux_cp_plugin.so { enable } | (line) | LCP. Enable when control-plane connectivity needed. |
 | plugins | plugin linux_nl_plugin.so { enable } | (line) | Netlink socket listener. Enable with LCP. |
+| plugins | plugin acl_plugin.so, nat_plugin.so, vxlan_plugin.so, gre_plugin.so { enable } | (line each) | Each is emitted only when the config uses its feature: a firewall on VPP, a NAT chain, a vxlan tunnel, a gre or gretap tunnel. None has a section of its own here. <!-- source: internal/plugins/firewall/vpp/register_startup.go -- init --> <!-- source: internal/plugins/iface/vpp/register_startup.go -- init --> |
+| plugins | plugin policer_plugin.so { enable } | (line) | Emitted once when a firewall `limit-rate`, `traffic control backend vpp` or PPPoE access on VPP needs it, however many do. VPP v26.06 moved policers out of its core. <!-- source: internal/plugins/traffic/vpp/register_startup.go -- init --> <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerPolicerStartup --> |
 | linux-cp | lcp-sync | (flag) | VPP state changes propagate to Linux TAP mirrors. |
 | linux-cp | lcp-auto-subint | (flag) | Auto-create sub-TAPs for dot1q/QinQ sub-interfaces. |
 | linux-cp | default netns | dataplane | LCP TAPs created in `dataplane` netns. Routing daemons run there. |
@@ -68,7 +73,7 @@ directives. These links are release-pinned; they cover every section emitted by
 | `cpu` | Optional `main-core`, `corelist-workers` | [`cpu_config`](https://github.com/FDio/vpp/blob/v26.06/src/vlib/threads.c) |
 | `buffers` | `buffers-per-numa`, `default data-size 2048`, `page-size` | [`vlib_buffers_configure`](https://github.com/FDio/vpp/blob/v26.06/src/vlib/buffer.c) |
 | `dpdk` | `dev <pci>` with optional block containing `name`, `num-rx-queues`, `num-tx-queues` | [`dpdk_config`, `dpdk_device_config`](https://github.com/FDio/vpp/blob/v26.06/src/plugins/dpdk/device/init.c) |
-| `plugins` | `plugin default { disable }`; `plugin <name> { enable }` for DPDK, optional Linux CP/NL and WireGuard | [`vlib_plugin_config`, `config_one_plugin`](https://github.com/FDio/vpp/blob/v26.06/src/vlib/unix/plugin.c) |
+| `plugins` | `plugin default { disable }`; `plugin <name> { enable }` for DPDK, uRPF, the plugins the `vpp` block switches on (Linux CP/NL, WireGuard, LACP, AF_PACKET) and those the registered startup features select | [`vlib_plugin_config`, `config_one_plugin`](https://github.com/FDio/vpp/blob/v26.06/src/vlib/unix/plugin.c) |
 | `linux-cp` | Optional `lcp-sync`, `lcp-auto-subint`, `default netns` | [`lcp_itf_pair_config`](https://github.com/FDio/vpp/blob/v26.06/src/plugins/linux-cp/lcp_interface.c) |
 | `linux-nl` | `nl-rx-buffer-size 67108864` | [`lcp_itf_pair_config`](https://github.com/FDio/vpp/blob/v26.06/src/plugins/linux-cp/lcp_nl.c) |
 | `memory` | `main-heap-size` | [`main` early configuration pass](https://github.com/FDio/vpp/blob/v26.06/src/vpp/vnet/main.c) |
@@ -102,6 +107,23 @@ plugin's `ConfigReads`; the SDK delivery list derives from the same declarations
 `ParseConfigSections` selects immutable requirements from the delivered candidate,
 and `GenerateStartupConf` renders only the selected requirements. The VPP
 component does not enumerate the forwarding features that consume it.
+
+The section is optional. A plugin that reads no startup.conf section, such as
+the ACL, NAT, VXLAN, GRE and policer ones, is only loaded, and flags without a
+section are refused at registration. Several features can select one plugin:
+startup.conf names it once, and at most one of them may bring its section.
+
+`TestBackendPluginAPIsAreDeclared` reads the product source and fails when a
+package uses a plugin's binary API that no registered feature declares. It
+takes plugin or core from the header of the generated binding, which names the
+VPP release GoVPP was generated from (v25.10). An API that moved into a plugin
+after that release still reads as core there, and the checkout holds no VPP
+source to compare with. The test therefore lists such moves by hand, in
+`movedToPlugin`. The policer is the only one in v26.06 among the APIs Ze
+binds. The list is tied to the VPP commit that Ze builds, so a new VPP fails
+the test until somebody compares the locations again.
+<!-- source: internal/component/vpp/startup_feature.go -- validateStartupSection, RegisteredStartupFeatures -->
+<!-- test: internal/le/build/vpp/declared_test.go TestBackendPluginAPIsAreDeclared -->
 <!-- source: internal/component/vpp/register_startup_feature.go -- RegisterStartupFeature -->
 <!-- source: internal/component/vpp/startup_feature.go -- ParseConfigSections, startupConfigRoots -->
 <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf -->
@@ -154,6 +176,15 @@ child-cleanup result remains a separate barrier. If restoration also fails,
 the transaction retains the original settings for a later retry.
 Selected startup settings contain immutable requirements; registry predicates
 are used during selection and do not make equal settings compare unequal.
+
+A candidate that differs only in which features need the plugins already
+loaded starts the same VPP, so it restarts nothing. The lifecycle checks the
+candidate's messages on the live VPP and then adopts its requirements, which a
+later crash restart checks as well. Missing messages refuse the commit, and the
+running VPP keeps its settings. When the live VPP cannot be asked, the
+lifecycle takes the ordinary replacement.
+<!-- source: internal/component/vpp/startup_requirements.go -- startupRequirements.adopt, startsSameVPP -->
+<!-- test: internal/component/vpp/startup_requirements_test.go TestVPPMovedPluginNeedKeepsRunningVPP, TestVPPMovedPluginNeedRefusedKeepsPreviousSettings -->
 <!-- source: internal/component/vpp/register.go -- runVPPEngine, runConfiguredVPP -->
 <!-- source: internal/component/vpp/startup_lifecycle.go -- newVPPConfigTx, vppLifecycle.Install, vppLifecycle.replace -->
 <!-- source: internal/component/vpp/cleanup_outcome.go -- nativeCleanupReceipt.retry -->

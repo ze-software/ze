@@ -129,9 +129,10 @@ func runVPPEngine(conn net.Conn) int {
 	return rc
 }
 
-func runConfiguredVPP(ctx context.Context, settings *VPPSettings,
+func runConfiguredVPP(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
 	reconnected bool, receipt chan<- error) error {
 	manager := NewVPPManager(settings, defaultConfDir, defaultVPPBinary)
+	manager.requirements = requirements
 	manager.hasRunOnce = reconnected
 	manager.startup = receipt
 	return manager.Run(ctx)

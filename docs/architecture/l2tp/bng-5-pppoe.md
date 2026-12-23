@@ -203,6 +203,15 @@ so an installed `.so` file alone cannot satisfy this check.
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup -->
 <!-- source: internal/component/vpp/startup_doctor.go -- checkStartupDoctor, probeStartupRuntime -->
 
+The same predicate selects a second startup feature, `pppoe-policer`, which
+loads `policer_plugin.so`: VPP v26.06 serves policers from that plugin. Every
+VPP access loads it, although no configuration names a rate. RADIUS gives the
+rate when a session comes up, and loading the plugin then would restart VPP
+under the sessions it carries. Its doctor code is
+`doctor-vpp-pppoe-policer-plugin`. No session creates a policer yet: the rate
+owner in the VPP data plane has no production caller.
+<!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerPolicerStartup -->
+
 **A factory result has two explicit owners.** `NewOpenedSession` is the only
 constructor for the sealed `OpenedSession` result. It validates the borrowed
 frame streams, data-plane handle and transport owner, including typed nils.

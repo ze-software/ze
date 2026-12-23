@@ -180,6 +180,11 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 	})
 
 	for _, feature := range s.startup {
+		// Loading the plugin is the whole requirement of a feature that names
+		// no section.
+		if feature.section == "" {
+			continue
+		}
 		b.section(feature.section, func() {
 			for _, flag := range feature.flags {
 				b.flag(flag)

@@ -122,7 +122,7 @@ func (s *VPPSettings) checkStartupAPI(ctx context.Context, channel api.Channel) 
 			continue
 		}
 		if err := channel.CheckCompatiblity(feature.runtime.messages...); err != nil {
-			return opererr.Wrap(err, "VPP plugin "+feature.plugin+" does not provide its required binary APIs",
+			return opererr.Wrap(err, "VPP plugin "+feature.plugin+", needed by "+feature.name+", does not provide its required binary APIs",
 				"The running VPP must load the plugin with the same message layouts as this Ze build.", feature.runtime.fix)
 		}
 		if err := ctx.Err(); err != nil {

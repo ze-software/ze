@@ -11,9 +11,11 @@
 package ifacevpp
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 
+	"go.fd.io/govpp/adapter"
 	"go.fd.io/govpp/binapi/gre"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
@@ -193,6 +195,16 @@ func (b *vppBackendImpl) GetTunnelInfo(name string) (iface.TunnelInfo, error) {
 	return iface.TunnelInfo{}, fmt.Errorf("ifacevpp: %q is not a VPP tunnel interface", name)
 }
 
+// tunnelPluginAbsent answers whether a dump failed because the running VPP
+// holds no such message, which is how GoVPP reports an API whose plugin is not
+// loaded. A VPP without the plugin holds no tunnel of that kind, so the dump
+// answers "none" and the next kind is asked: only the plugins of the configured
+// kinds are loaded, and a missing GRE plugin says nothing about a VXLAN tunnel.
+func tunnelPluginAbsent(err error) bool {
+	_, unknown := errors.AsType[*adapter.UnknownMsgError](err)
+	return unknown
+}
+
 func (b *vppBackendImpl) dumpGRETunnelInfo(name string, idx interface_types.InterfaceIndex) (iface.TunnelInfo, bool, error) {
 	ctx := b.ch.SendMultiRequest(&gre.GreTunnelDump{SwIfIndex: idx})
 	var found bool
@@ -202,6 +214,9 @@ func (b *vppBackendImpl) dumpGRETunnelInfo(name string, idx interface_types.Inte
 		d := &gre.GreTunnelDetails{}
 		last, err := ctx.ReceiveReply(d)
 		if err != nil {
+			if tunnelPluginAbsent(err) {
+				return iface.TunnelInfo{}, false, nil
+			}
 			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q: %w", name, err)
 		}
 		if last {
@@ -314,6 +329,9 @@ func (b *vppBackendImpl) dumpVxlanTunnelInfo(name string, idx interface_types.In
 		d := &vxlan.VxlanTunnelV2Details{}
 		last, err := ctx.ReceiveReply(d)
 		if err != nil {
+			if tunnelPluginAbsent(err) {
+				return iface.TunnelInfo{}, false, nil
+			}
 			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: VxlanTunnelV2Dump %q: %w", name, err)
 		}
 		if last {

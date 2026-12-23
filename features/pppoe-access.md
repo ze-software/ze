@@ -38,10 +38,10 @@ client: `./le test deployment vpp-pppoe product` covers plain,
 named-namespace, VLAN and hundred-client topologies, and `product-framed` a
 RADIUS Framed-Route through a session. Subscribers on the VPP provider are not
 rate limited yet. Session-up hands each session to the subscriber shaper,
-whose upload policer the VPP traffic backend refuses, and the shaper only logs
-the failure, so neither the default nor the RADIUS rate is enforced. A CoA
-rate change for such a session is answered with a CoA-NAK, because the shaper
-holds no confirmed state for it.
+whose upload policer the VPP traffic backend refuses, so neither the default nor
+the RADIUS rate is enforced. `ze doctor` lists each such session under
+`doctor-l2tp-shaper-not-applied`. A CoA rate change for it is answered with a
+CoA-NAK, because the backend refuses the upload policer of the new rate too.
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/register.go -- init -->
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- validateControlPlane, startupRequired -->
 <!-- source: internal/component/l2tp/pppoe/backend_gate.go -- ConfiguredSessionBackendName -->
@@ -49,7 +49,7 @@ holds no confirmed state for it.
 <!-- source: internal/le/test/deployment/vpppppoe/register.go -- the product and product-framed actions -->
 <!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, applyTC -->
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- applyInterface -->
-<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate -->
+<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate, applyRate -->
 
 Subscriber PPP policy uses the flat ordered-set leaf `pppoe authentication-allow`.
 Absent or empty lists derive `[chap-md5]` for `auth-method chap-md5`,

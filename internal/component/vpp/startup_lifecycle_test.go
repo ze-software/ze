@@ -5,9 +5,12 @@ package vpp
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -136,10 +139,82 @@ func TestVPPStartupFailedRestorationRetainsBrokenTransaction(t *testing.T) {
 	}
 }
 
+// The first use of a feature on a running VPP replaces that VPP: a plugin loads
+// at startup only, so the apply stops the old process, starts one whose
+// startup.conf enables the plugin, and answers once that one is ready. A later
+// change of the same root that selects the same features restarts nothing.
+//
+// VALIDATES: AC-11 (the plugin is loaded before the owner of the feature applies).
+// PREVENTS: an apply that answers success while the running VPP lacks the
+// plugin, and a restart on every edit of a root the VPP plugin only reads.
+func TestVPPFirstFeatureUseReplacesRunningVPP(t *testing.T) {
+	const name, root = "lifecycle-probe", "lifecycle-probe"
+	saved := registry.Snapshot()
+	t.Cleanup(func() {
+		registry.Restore(saved)
+		startupFeatures.withdraw(name)
+	})
+	if err := RegisterStartupFeature(name, StartupFeature{Plugin: "probe_plugin.so", ConfigReads: []string{root},
+		Enabled: func(tree *config.Tree) (bool, error) { return tree.GetContainer(root) != nil, nil }}); err != nil {
+		t.Fatal(err)
+	}
+	sections := func(feature string) []sdk.ConfigSection {
+		return append(startupLifecycleSections("first"), sdk.ConfigSection{Root: root, Data: feature})
+	}
+
+	runtime, runs := startupLifecycleTestRuntime(t)
+	tx := newVPPConfigTx(runtime)
+	if err := tx.Configure(startupLifecycleSections("first")); err != nil {
+		t.Fatal(err)
+	}
+	started := startupLifecycleCall(runtime.Start)
+	first := <-runs
+	first.ready <- nil
+	if err := <-started; err != nil {
+		t.Fatal(err)
+	}
+	if len(first.plugins) != 0 {
+		t.Fatalf("plugins before the feature=%v", first.plugins)
+	}
+
+	if err := tx.Verify(sections(`{"lifecycle-probe":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+	applied := startupLifecycleCall(tx.Apply)
+	second := <-runs
+	select {
+	case <-first.stopped:
+	default:
+		t.Fatal("the replacement started before the old VPP stopped")
+	}
+	if !slices.Equal(second.plugins, []string{"probe_plugin.so"}) {
+		t.Fatalf("replacement plugins=%v", second.plugins)
+	}
+	second.ready <- nil
+	if err := <-applied; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tx.Verify(sections(`{"lifecycle-probe":{"edited":"true"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-runs:
+		t.Fatal("an edit that selects the same features restarted VPP")
+	default:
+	}
+}
+
 type startupLifecycleProbe struct {
 	socket  string
-	ready   chan error
-	stopped chan struct{}
+	plugins []string
+	// requirements is what the manager of this run checks each VPP against.
+	requirements *startupRequirements
+	ready        chan error
+	stopped      chan struct{}
 }
 
 func startupLifecycleTestRuntime(t *testing.T) (*vppLifecycle, <-chan *startupLifecycleProbe) {
@@ -147,11 +222,15 @@ func startupLifecycleTestRuntime(t *testing.T) (*vppLifecycle, <-chan *startupLi
 	ctx, cancel := context.WithCancel(context.Background())
 	runs := make(chan *startupLifecycleProbe, 8)
 	var active atomic.Int32
-	runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ bool, receipt chan<- error) error {
+	runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, requirements *startupRequirements, _ bool, receipt chan<- error) error {
 		if active.Add(1) != 1 {
 			t.Error("two VPP process owners overlap")
 		}
-		probe := &startupLifecycleProbe{socket: settings.APISocket, ready: make(chan error, 1), stopped: make(chan struct{})}
+		probe := &startupLifecycleProbe{socket: settings.APISocket, requirements: requirements,
+			ready: make(chan error, 1), stopped: make(chan struct{})}
+		for _, feature := range settings.startup {
+			probe.plugins = append(probe.plugins, feature.plugin)
+		}
 		defer close(probe.stopped)
 		defer active.Add(-1)
 		runs <- probe

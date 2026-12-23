@@ -164,6 +164,9 @@ type VPPManager struct {
 	hasRunOnce bool         // tracks first vs subsequent starts for connected/reconnected events
 	ready      bool         // this manager currently owns one published readiness lifetime
 	startup    chan<- error // configured before Run; one buffered startup receipt
+	// requirements holds the messages every VPP of this manager must answer
+	// for. The lifecycle can replace its content while Run is active.
+	requirements *startupRequirements
 }
 
 // NewVPPManager creates a VPP lifecycle manager from parsed settings.
@@ -171,11 +174,12 @@ type VPPManager struct {
 // vppBinary is the path to the VPP executable.
 func NewVPPManager(settings *VPPSettings, confDir, vppBinary string) *VPPManager {
 	return &VPPManager{
-		settings:  settings,
-		dpdk:      newDPDKBinder(),
-		connector: NewConnector(settings.APISocket),
-		confDir:   confDir,
-		vppBinary: vppBinary,
+		settings:     settings,
+		dpdk:         newDPDKBinder(),
+		connector:    NewConnector(settings.APISocket),
+		confDir:      confDir,
+		vppBinary:    vppBinary,
+		requirements: newStartupRequirements(settings),
 	}
 }
 

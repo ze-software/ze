@@ -5,6 +5,7 @@ package vpp
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"go.fd.io/govpp/api"
@@ -46,8 +47,13 @@ func TestStartupRuntimeRejectsIncompatiblePlugin(t *testing.T) {
 	want := &api.CompatibilityError{IncompatibleMessages: []string{"probe_request_1234abcd"}}
 	channel := startupProbeChannel{check: func(...api.Message) error { return want }}
 	settings := VPPSettings{startup: []startupFeature{feature}}
-	if err := settings.checkStartupAPI(context.Background(), channel); !errors.Is(err, want) {
+	err := settings.checkStartupAPI(context.Background(), channel)
+	if !errors.Is(err, want) {
 		t.Fatalf("readiness refusal=%v", err)
+	}
+	// The operator configured the feature, not the plugin, so both are named.
+	if !strings.Contains(err.Error(), "probe_plugin.so, needed by probe,") {
+		t.Fatalf("refusal names no plugin and feature: %v", err)
 	}
 }
 

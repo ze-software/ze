@@ -18,10 +18,13 @@ module ze-vpp-conf {
     }
 
     container vpp {
-        description "Ze reads this subtree at startup and writes /etc/vpp/startup.conf from it, then starts /usr/bin/vpp.
-            A change committed later logs \"config reload requires daemon restart to take effect\" and does not reach
-            VPP until the daemon restarts. The enabled leaf is false by default, so every other leaf here changes
-            nothing until you set it to true.";
+        description "Ze writes /etc/vpp/startup.conf from this subtree, then starts /usr/bin/vpp. A commit that changes a
+            leaf here stops VPP and starts it again with the new settings. VPP forwards no traffic until it is
+            ready again. A commit elsewhere does the same when it changes which plugins VPP must load, as the first
+            use of firewall backend vpp does. Other commits leave VPP running. If VPP does not become ready with the
+            new settings, Ze refuses the commit and starts VPP again with the previous ones. When external is true,
+            Ze never stops or starts VPP: it only opens its connection again. The enabled leaf is false by default,
+            so every other leaf here changes nothing until you set it to true.";
         ze:help "VPP data plane configuration.";
 
         leaf enabled {

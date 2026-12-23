@@ -1,5 +1,6 @@
 // Design: docs/research/vpp-deployment-reference.md -- startup configuration transactions
 // Related: register.go -- SDK lifecycle and configuration transaction wiring
+// Related: startup_requirements.go -- settings the running VPP already satisfies
 
 package vpp
 
@@ -9,17 +10,20 @@ import (
 	"sync"
 	"time"
 
+	"go.fd.io/govpp/api"
+
 	"github.com/ze-software/ze/internal/core/opererr"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // vppLifecycle owns exactly one manager worker. Start opens its boot lifetime;
-// Install cancels and joins that worker before replacing it. Stop MUST join
-// the final worker before the plugin returns. Safe for concurrent use.
+// Install cancels and joins that worker before replacing it, or keeps it when
+// the new settings start the same VPP. Stop MUST join the final worker before
+// the plugin returns. Safe for concurrent use.
 type vppLifecycle struct {
 	mu       sync.Mutex
 	ctx      context.Context
-	run      func(context.Context, *VPPSettings, bool, chan<- error) error
+	run      vppRun
 	settings *VPPSettings
 	active   *vppLifetime
 	// started guards the SDK phase boundary: Configure records settings, but
@@ -28,10 +32,17 @@ type vppLifecycle struct {
 	everReady bool
 }
 
+// vppRun runs one manager for its whole lifetime. It MUST check the messages of
+// requirements, not those of the settings it started with, on every VPP it
+// connects to, because Install can replace them while the manager runs.
+type vppRun func(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
+	reconnected bool, ready chan<- error) error
+
 type vppLifetime struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-	result error // published by closing done, then immutable
+	requirements *startupRequirements
+	cancel       context.CancelFunc
+	done         chan struct{}
+	result       error // published by closing done, then immutable
 	// cleanup is installed only after the original worker has joined. Its
 	// receipt keeps the original manager alive through explicit cleanup retry.
 	cleanup *nativeCleanupError
@@ -41,8 +52,7 @@ const startupReadyTimeout = 45 * time.Second
 
 // newVPPLifecycle starts no worker. The caller MUST Stop it before returning.
 // Unresolved cleanup MUST block replacement for this lifecycle's lifetime.
-func newVPPLifecycle(ctx context.Context,
-	run func(context.Context, *VPPSettings, bool, chan<- error) error) *vppLifecycle {
+func newVPPLifecycle(ctx context.Context, run vppRun) *vppLifecycle {
 	return &vppLifecycle{ctx: ctx, run: run, settings: &VPPSettings{Enabled: false}}
 }
 
@@ -78,12 +88,29 @@ func (r *vppLifecycle) Start() error {
 // cleanup. Unresolved cleanup MUST retain the original owner and block both
 // candidate and restoration. ConfigTx's broken-state retry keeps the old
 // settings as its target when the running configuration could not be restored.
+//
+// Settings that start the VPP that already runs keep that process: only its
+// messages are checked for them. A refusal leaves the process and the previous
+// settings in force.
 func (r *vppLifecycle) Install(settings *VPPSettings) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.started {
 		r.settings = settings
 		return nil
+	}
+	if r.runs(settings) {
+		err := r.active.requirements.adopt(r.ctx, settings)
+		if err == nil {
+			r.settings = settings
+			return nil
+		}
+		if _, incompatible := errors.AsType[*api.CompatibilityError](err); incompatible {
+			return opererr.Wrap(err, "VPP could not apply the candidate configuration",
+				"The running VPP and its previous configuration are unchanged.", "ze doctor")
+		}
+		// No connected VPP could be asked, as between a crash and the restart.
+		// A replacement answers when it becomes ready.
 	}
 	previous := r.settings
 	if err := r.replace(settings); err != nil {
@@ -102,6 +129,20 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 	return nil
 }
 
+// runs answers whether the active worker runs the VPP that settings ask for. A
+// worker that ended runs none, so its settings are never adopted.
+func (r *vppLifecycle) runs(settings *VPPSettings) bool {
+	if r.active == nil {
+		return false
+	}
+	select {
+	case <-r.active.done:
+		return false
+	default:
+		return startsSameVPP(r.settings, settings)
+	}
+}
+
 func (r *vppLifecycle) replace(settings *VPPSettings) error {
 	if err := r.stop(); err != nil {
 		return err
@@ -115,13 +156,13 @@ func (r *vppLifecycle) replace(settings *VPPSettings) error {
 	ctx, cancel := context.WithCancel(r.ctx)
 	done := make(chan struct{})
 	ready := make(chan error, 1)
-	active := &vppLifetime{cancel: cancel, done: done}
+	active := &vppLifetime{requirements: newStartupRequirements(settings), cancel: cancel, done: done}
 	r.active = active
 	// One worker owns one complete managed or external connection lifetime.
 	// Every result path below cancels and joins it before a replacement starts.
 	go func() {
 		defer close(done)
-		active.result = r.run(ctx, settings, r.everReady, ready)
+		active.result = r.run(ctx, settings, active.requirements, r.everReady, ready)
 	}()
 	timer := time.NewTimer(startupReadyTimeout)
 	defer timer.Stop()

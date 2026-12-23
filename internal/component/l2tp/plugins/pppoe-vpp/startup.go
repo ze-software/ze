@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/policer"
+
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	vppdataplane "github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp"
@@ -18,7 +21,10 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-const pppoeVPPPluginCode = "doctor-vpp-pppoe-plugin"
+const (
+	pppoeVPPPluginCode        = "doctor-vpp-pppoe-plugin"
+	pppoeVPPPolicerPluginCode = "doctor-vpp-pppoe-policer-plugin"
+)
 
 func registerStartup() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
@@ -39,8 +45,42 @@ func registerStartup() {
 	}); err != nil {
 		panic("BUG: cannot register VPP PPPoE startup requirements: " + err.Error())
 	}
+	registerPolicerStartup()
 	if err := vppcomp.RegisterInterfaceRoleProvider("pppoe-vpp", interfaceRoleUsages); err != nil {
 		panic("BUG: cannot register VPP PPPoE interface role provider: " + err.Error())
+	}
+}
+
+// registerPolicerStartup declares the plugin that serves the policers of a
+// subscriber's rates. Every VPP access needs it from the start, although no
+// configuration names a rate: RADIUS gives the rate when a session comes up, and
+// loading a plugin then would restart VPP under the sessions it carries.
+//
+// Messages holds what the rate owner (policer_api.go of the session data plane)
+// sends and receives. VPP answers PolicerOutputV2 with PolicerOutputReply.
+func registerPolicerStartup() {
+	if err := diagnostic.Register(diagnostic.CodeMeta{
+		Code: pppoeVPPPolicerPluginCode, Title: "VPP policer plugin not loaded for PPPoE",
+		Description: "PPPoE access on VPP limits a subscriber's rates with policers. VPP v26.06 serves policers from its policer_plugin.so, and the running VPP does not answer for the binary APIs Ze uses from it. The check asks the VPP on the configured API socket, so a plugin file that is installed and not loaded is reported too. A VPP that Ze starts loads the plugin from the startup.conf Ze writes: when this code appears there, the installed VPP does not ship policer_plugin.so or has other message layouts, so install the VPP that ./le build vpp run builds. For a VPP that something else starts (`vpp external true`), add `plugin policer_plugin.so { enable }` to the plugins section of its startup.conf and restart it. A socket that does not answer is a warning, because it does not show which plugins are loaded.",
+		Examples:    []string{"ze doctor", "ze show diagnostic " + pppoeVPPPolicerPluginCode}, HostVerdict: true,
+	}); err != nil {
+		panic("BUG: cannot register VPP PPPoE policer diagnostic: " + err.Error())
+	}
+	if err := vppcomp.RegisterStartupFeature("pppoe-policer", vppcomp.StartupFeature{
+		Plugin: "policer_plugin.so", ConfigReads: []string{"interface", "pppoe"}, Enabled: startupRequired,
+		Runtime: &vppcomp.StartupRuntime{
+			Messages: []api.Message{
+				(*policer.PolicerAdd)(nil), (*policer.PolicerAddReply)(nil),
+				(*policer.PolicerDel)(nil), (*policer.PolicerDelReply)(nil),
+				(*policer.PolicerDumpV2)(nil), (*policer.PolicerDetails)(nil),
+				(*policer.PolicerInputV2)(nil), (*policer.PolicerInputV2Reply)(nil),
+				(*policer.PolicerOutputV2)(nil), (*policer.PolicerOutputReply)(nil),
+				(*policer.PolicerUpdate)(nil), (*policer.PolicerUpdateReply)(nil),
+			},
+			Code: pppoeVPPPolicerPluginCode, Fix: "ze show diagnostic " + pppoeVPPPolicerPluginCode,
+		},
+	}); err != nil {
+		panic("BUG: cannot register VPP PPPoE policer startup requirement: " + err.Error())
 	}
 }
 

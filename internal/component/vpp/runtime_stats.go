@@ -98,7 +98,7 @@ func (m *VPPManager) activateRuntimeStatsGeneration(ctx context.Context, generat
 		logger().Warn("vpp: statistics unavailable; consumers requiring counters will refuse",
 			"code", codeDoctorVPPStats, "fix", runtimeStatsFix, "error", err)
 	}
-	if err := m.settings.checkStartupRuntime(ctx, m.connector); err != nil {
+	if err := m.requirements.check(ctx, m.connector); err != nil {
 		if lease != nil {
 			lease.Close()
 		}

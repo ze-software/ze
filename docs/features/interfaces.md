@@ -196,6 +196,16 @@ close the access and its backend.
 
 <!-- source: internal/component/iface/iface.go — bus topics, payload types, InterfaceStats -->
 <!-- source: internal/plugins/iface/netlink/manage_linux.go — CreateDummy, CreateVeth, CreateBridge, etc. -->
+Under `interface backend vpp`, a `vxlan` tunnel makes Ze load
+`vxlan_plugin.so` in the VPP it starts, and a `gre` or `gretap` tunnel
+`gre_plugin.so`. An `ipip` tunnel needs no plugin, and a disabled tunnel loads
+none. `ze doctor` reports a running VPP without the plugin as
+`doctor-vpp-vxlan-plugin` or `doctor-vpp-gre-plugin`. The first such tunnel
+restarts VPP
+([VPP guide](../guide/vpp.md#plugins-loaded-for-the-firewall-and-tunnels)).
+<!-- source: internal/plugins/iface/vpp/register_startup.go -- init, vxlanPluginRequired, grePluginRequired -->
+<!-- source: internal/plugins/iface/vpp/tunnel.go -- tunnelPluginAbsent -->
+
 <!-- source: internal/plugins/iface/netlink/tunnel_linux.go — CreateTunnel for 8 tunnel kinds via Gretun/Gretap/Iptun/Sittun/Ip6tnl -->
 <!-- source: internal/plugins/iface/netlink/wireguard_linux.go — CreateWireguardDevice (via netlink), ConfigureWireguardDevice and GetWireguardDevice (wgctrl) -->
 <!-- source: internal/plugins/iface/netlink/monitor_linux.go — netlink multicast subscription -->

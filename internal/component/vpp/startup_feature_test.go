@@ -235,3 +235,48 @@ func TestStartupFeatureDuplicateConfigRootRefused(t *testing.T) {
 		t.Fatal("duplicate root published settings")
 	}
 }
+
+// A plugin that reads no startup.conf section is loaded and nothing else is
+// written for it: the generated file differs from the unselected one by the
+// plugin line alone.
+//
+// VALIDATES: AC-11 (a feature whose plugin needs no section can register).
+// PREVENTS: an empty section name rendered as a nameless block, which VPP
+// refuses at startup.
+func TestStartupFeatureWithoutSection(t *testing.T) {
+	render := func(selected bool) string {
+		t.Helper()
+		feature, err := newStartupFeature("probe", StartupFeature{Plugin: "probe_plugin.so",
+			Enabled: func(*config.Tree) (bool, error) { return selected, nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings, err := parseStartupSections([]sdk.ConfigSection{{Root: "vpp", Data: `{"vpp":{"enabled":"true"}}`}}, []startupFeature{feature})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := GenerateStartupConf(&out, settings, testHostInventory()); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	const line = "  plugin probe_plugin.so {\n    enable\n  }\n"
+	selected := render(true)
+	if count := strings.Count(selected, line); count != 1 {
+		t.Fatalf("plugin blocks=%d:\n%s", count, selected)
+	}
+	if unselected := render(false); strings.Replace(selected, line, "", 1) != unselected {
+		t.Fatalf("a feature without a section wrote more than its plugin:\n%s\nunselected:\n%s", selected, unselected)
+	}
+}
+
+// Flags without a section have nowhere to go, so registration refuses them
+// instead of dropping them.
+func TestStartupFeatureFlagsNeedSection(t *testing.T) {
+	_, err := newStartupFeature("probe", StartupFeature{Plugin: "probe_plugin.so", Flags: []string{"control-punt"},
+		Enabled: func(*config.Tree) (bool, error) { return true, nil }})
+	if err == nil {
+		t.Fatal("flags without a section were accepted")
+	}
+}

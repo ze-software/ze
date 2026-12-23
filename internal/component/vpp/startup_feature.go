@@ -24,6 +24,10 @@ import (
 // validates and copies it before publication. Enabled reads the candidate
 // configuration only; it MUST NOT retain or mutate that tree, or inspect or
 // change the running data plane. Predicates MUST be safe for concurrent calls.
+//
+// Section is empty when the plugin reads no startup.conf section of its own.
+// Loading the plugin is then the whole requirement, so Flags MUST be empty too:
+// a flag has no section to be written in, and registration refuses it.
 type StartupFeature struct {
 	Plugin      string
 	Section     string
@@ -34,6 +38,7 @@ type StartupFeature struct {
 }
 
 type startupFeature struct {
+	name    string
 	plugin  string
 	section string
 	flags   []string
@@ -101,7 +106,7 @@ func newStartupFeature(name string, input StartupFeature) (startupFeature, error
 	if err := naming.ValidateNodeName("VPP startup plugin", plugin, 127); err != nil {
 		return startupFeature{}, err
 	}
-	if err := naming.ValidateNodeName("VPP startup section", input.Section, 63); err != nil {
+	if err := validateStartupSection(input.Section, input.Flags); err != nil {
 		return startupFeature{}, err
 	}
 	if input.Enabled == nil {
@@ -124,9 +129,48 @@ func newStartupFeature(name string, input StartupFeature) (startupFeature, error
 	if err != nil {
 		return startupFeature{}, err
 	}
-	return startupFeature{plugin: input.Plugin, section: input.Section,
+	return startupFeature{name: name, plugin: input.Plugin, section: input.Section,
 		flags: slices.Clone(input.Flags), reads: slices.Clone(input.ConfigReads), enabled: input.Enabled,
 		runtime: runtime}, nil
+}
+
+// validateStartupSection accepts a feature with no section, and refuses one
+// that names no section but declares flags to write in it.
+func validateStartupSection(section string, flags []string) error {
+	if section != "" {
+		return naming.ValidateNodeName("VPP startup section", section, 63)
+	}
+	if len(flags) != 0 {
+		return errors.New("a VPP startup feature with flags must name the section that holds them")
+	}
+	return nil
+}
+
+// StartupFeatureAPI is one registered feature's declaration, as a check over
+// the registered features reads it: the plugin the feature loads and the
+// binary API messages it requires of that plugin.
+type StartupFeatureAPI struct {
+	Name     string
+	Plugin   string
+	Messages []string
+}
+
+// RegisteredStartupFeatures answers every registered feature in name order.
+// The answer is the caller's own copy. A feature with no Runtime declaration
+// answers no messages. Safe for concurrent use.
+func RegisteredStartupFeatures() []StartupFeatureAPI {
+	features := startupFeatures.snapshot()
+	declared := make([]StartupFeatureAPI, 0, len(features))
+	for _, feature := range features {
+		entry := StartupFeatureAPI{Name: feature.name, Plugin: feature.plugin}
+		if feature.runtime != nil {
+			for _, message := range feature.runtime.messages {
+				entry.Messages = append(entry.Messages, message.GetMessageName())
+			}
+		}
+		declared = append(declared, entry)
+	}
+	return declared
 }
 
 func (r *startupFeatureRegistry) snapshot() []startupFeature {

@@ -61,8 +61,9 @@ func publishedCounterDumpRows(t *testing.T) int {
 func runtimeStatsTestManager(t *testing.T) *VPPManager {
 	t.Helper()
 	runtimeStatsTestState(t)
+	settings := &VPPSettings{Stats: StatsSettings{SocketPath: "/test/stats.sock", PollInterval: 30}}
 	return &VPPManager{connector: &Connector{connected: true, conn: &physicalFixtureConnection{connectorConnection: new(recordingConnection), peer: newRuntimeStatsTestPeer(t)}, generation: 7},
-		settings: &VPPSettings{Stats: StatsSettings{SocketPath: "/test/stats.sock", PollInterval: 30}}}
+		settings: settings, requirements: newStartupRequirements(settings)}
 }
 
 // Drive the manager's post-API activation entry point and read real counter

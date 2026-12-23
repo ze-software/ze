@@ -101,7 +101,9 @@ func TestVPPPPPoEStartupSelectsOnlyAccessBackend(t *testing.T) {
 			if err := vppcomp.GenerateStartupConf(&out, settings, vppcomp.CPUInventory{}); err != nil {
 				t.Fatal(err)
 			}
-			for _, value := range []string{"plugin pppoe_plugin.so", "enable-pass-nd-and-dhcpv6"} {
+			// The rate of a session comes from RADIUS, so the policer plugin is
+			// loaded for the access itself, with no rate in the configuration.
+			for _, value := range []string{"plugin pppoe_plugin.so", "enable-pass-nd-and-dhcpv6", "plugin policer_plugin.so"} {
 				if strings.Contains(out.String(), value) != (backend == "vpp") {
 					t.Fatalf("backend %q unexpected %q:\n%s", backend, value, out.String())
 				}
