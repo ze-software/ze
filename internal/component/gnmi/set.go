@@ -183,7 +183,8 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	commitErr := s.sessions.Commit(&api.ConfigCommitRequest{
 		Username:  caller.Username,
 		SessionID: sessionID,
-		Origin:    sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, remoteAddr, false, false),
+		Origin: sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, remoteAddr, false, false).
+			WithLocalAddr(peerLocalAddr(ctx)),
 	})
 	if commitErr != nil {
 		s.recordError("Set", codes.Aborted)

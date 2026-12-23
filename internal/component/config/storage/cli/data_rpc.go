@@ -624,7 +624,8 @@ func commandCommitOrigin(ctx *pluginserver.CommandContext) sourceaccess.CommitOr
 			return origin.WithConfirmed(false).WithSupportsConfirm(false)
 		}
 	}
-	return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), ctx.RemoteAddr, false, false)
+	return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), ctx.RemoteAddr, false, false).
+		WithLocalAddr(sourceaccess.HTTPLocalAddr(ctx.Context()))
 }
 
 // checkDaemonConfigNotFrozen refuses an operator's mutation of the daemon's

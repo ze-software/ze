@@ -183,7 +183,13 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 					// listener; editing another stored or managed client config
 					// cannot lock out this hub's SSH session.
 					if daemonOwnConfig {
-						m.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, true))
+						origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, true)
+						// Only the SSH server has the socket, so the address this
+						// session is connected to comes from its origin.
+						if carried, ok := sourceaccess.CommitOriginFromContext(sessionCtx); ok {
+							origin.LocalAddr = carried.LocalAddr
+						}
+						m.SetCommitOrigin(origin)
 					} else {
 						m.SetCommitOrigin(sourceaccess.LocalCommitOrigin())
 					}

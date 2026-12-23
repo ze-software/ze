@@ -607,6 +607,7 @@ func (s *GRPCServer) checkAuth(ctx context.Context) (api.CallerIdentity, error) 
 		return api.CallerIdentity{}, status.Error(codes.Unauthenticated, "invalid credentials")
 	}
 	authenticated.RemoteAddr = remoteAddr
+	authenticated.LocalAddr = grpcLocalAddr(ctx)
 	authenticated.Surface = audit.GRPC
 	return authenticated, nil
 }
@@ -1223,7 +1224,8 @@ func (s *zeConfigServiceImpl) CommitSession(ctx context.Context, req *zepb.Commi
 	remoteAddr := grpcPeerAddr(ctx, caller.RemoteAddr)
 	detail, _ := s.sessions.Diff(fromProtoSessionRequest(&zepb.SessionRequest{SessionId: req.GetSessionId()}, caller.Username))
 	commitReq := fromProtoCommitRequest(req, caller.Username)
-	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false)
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false).
+		WithLocalAddr(grpcLocalAddr(ctx))
 	if err := s.sessions.Commit(commitReq); err != nil {
 		return nil, sessionStatusError(err)
 	}
@@ -1279,6 +1281,17 @@ func grpcPeerAddr(ctx context.Context, fallback string) string {
 		}
 	}
 	return fallback
+}
+
+// grpcLocalAddr returns the address of this router that the RPC's connection reached, or
+// empty when ctx carries none.
+func grpcLocalAddr(ctx context.Context) string {
+	if p, ok := peer.FromContext(ctx); ok {
+		if p.LocalAddr != nil {
+			return p.LocalAddr.String()
+		}
+	}
+	return ""
 }
 
 // refusalWithOwnFix answers text as an operator error when its last line is

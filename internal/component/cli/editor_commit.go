@@ -143,7 +143,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 
 	var previousMap map[string]any
 	if !origin.LocalVerified && !origin.Confirmed {
-		previousMap = committedTree.ToMap()
+		previousMap = config.LockoutMap(committedTree, e.schema)
 	}
 
 	// No conflicts, or force overrides them: apply my changes to committed tree.
@@ -182,7 +182,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 		return nil, err
 	}
 	if !origin.LocalVerified && !origin.Confirmed {
-		if err := sourceaccess.CheckCommitLockout(origin, previousMap, committedTree.ToMap()); err != nil {
+		if err := sourceaccess.CheckCommitLockout(origin, previousMap, config.LockoutMap(committedTree, e.schema)); err != nil {
 			return nil, err
 		}
 	}
@@ -375,7 +375,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 
 	var previousMap map[string]any
 	if !origin.LocalVerified && !origin.Confirmed {
-		previousMap = committedTree.ToMap()
+		previousMap = config.LockoutMap(committedTree, e.schema)
 	}
 
 	applyEntries := func() error {
@@ -401,7 +401,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		return nil, "", err
 	}
 	if !origin.LocalVerified && !origin.Confirmed {
-		if err := sourceaccess.CheckCommitLockout(origin, previousMap, committedTree.ToMap()); err != nil {
+		if err := sourceaccess.CheckCommitLockout(origin, previousMap, config.LockoutMap(committedTree, e.schema)); err != nil {
 			return nil, "", err
 		}
 	}
@@ -506,11 +506,11 @@ func (e *Editor) LockoutConfigMaps() (previous, candidate map[string]any, err er
 	if e.tree == nil {
 		return nil, nil, errVerifyNoTree
 	}
-	candidate = e.tree.ToMap()
+	candidate = config.LockoutMap(e.tree, e.schema)
 	if strings.TrimSpace(e.originalContent) != "" {
 		prevTree, _, parseErr := parseConfigWithFormat(e.originalContent, e.schema)
 		if parseErr == nil && prevTree != nil {
-			previous = prevTree.ToMap()
+			previous = config.LockoutMap(prevTree, e.schema)
 		}
 	}
 	return previous, candidate, nil

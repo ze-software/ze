@@ -65,6 +65,7 @@ type historySession struct {
 func (s *historySession) Context() charmssh.Context { return s.ctx }
 func (s *historySession) User() string              { return s.ctx.User() }
 func (s *historySession) RemoteAddr() net.Addr      { return s.ctx.RemoteAddr() }
+func (s *historySession) LocalAddr() net.Addr       { return s.ctx.LocalAddr() }
 func (*historySession) Environ() []string           { return nil }
 
 // Pty answers that the exec session holds no pseudo-terminal, as an SSH exec

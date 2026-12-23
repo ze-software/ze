@@ -59,12 +59,13 @@ type webCommitAnswer struct {
 // with no HTTP peer address. Callers serving an HTTP request use runCommitFrom
 // so the management commit lockout guard receives r.RemoteAddr.
 func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (webCommitAnswer, error) {
-	return m.runCommitFrom(username, req, nil, "")
+	return m.runCommitFrom(username, req, nil, "", "")
 }
 
 // runCommitFrom runs one parsed commit subcommand for username carrying the
 // current committing HTTP request's trusted peer address (r.RemoteAddr, never
-// a client header or creator address). Every subcommand but verify goes
+// a client header or creator address) and the address of this router that it
+// reached (sourceaccess.HTTPLocalAddr). Every subcommand but verify goes
 // through cli.WindowCommit, the path the SSH session editor takes, so the
 // window's owner rules apply to a web user unchanged. A commit is judged by
 // the SSH editor's validation and refused with its words (cli.CommitRefusal):
@@ -74,7 +75,7 @@ func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (
 // position the commit was typed at, the one its refusal's fixes are framed for
 // (cli.CommitRefusal); a caller that holds no position (the commit modal,
 // CommitNow) passes nil and gets the root form.
-func (m *EditorManager) runCommitFrom(username string, req contract.CommitRequest, operator []string, remoteAddr string) (webCommitAnswer, error) {
+func (m *EditorManager) runCommitFrom(username string, req contract.CommitRequest, operator []string, remoteAddr, localAddr string) (webCommitAnswer, error) {
 	if req.Action == contract.CommitVerify {
 		return m.verifyCommit(username)
 	}
@@ -87,7 +88,7 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 		remoteAddr,
 		req.Action == contract.CommitConfirmed,
 		window != nil && m.store != nil,
-	)
+	).WithLocalAddr(localAddr)
 	forced := contract.ForcedCommand(req)
 	var refusal string
 	var skipped int

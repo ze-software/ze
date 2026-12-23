@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 const (
@@ -57,6 +58,7 @@ func (s *RESTServer) withAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		caller.RemoteAddr = r.RemoteAddr
+		caller.LocalAddr = sourceaccess.HTTPLocalAddr(r.Context())
 		caller.Surface = audit.REST
 
 		ctx := context.WithValue(r.Context(), callerKey, caller)

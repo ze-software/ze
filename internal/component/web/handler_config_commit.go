@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -149,7 +150,7 @@ func handleCommitPost(w http.ResponseWriter, r *http.Request, mgr *EditorManager
 	// The modal holds no editor position, so a refusal's fixes are the root form.
 	// Always pass the current committing request's socket peer address, never a
 	// forwarded header or the address that opened the editor session.
-	answer, err := mgr.runCommitFrom(username, contract.CommitRequest{Action: contract.CommitNow}, nil, r.RemoteAddr)
+	answer, err := mgr.runCommitFrom(username, contract.CommitRequest{Action: contract.CommitNow}, nil, r.RemoteAddr, sourceaccess.HTTPLocalAddr(r.Context()))
 	if err != nil {
 		writeCommitFailure(w, r, mgr, renderer, username, err.Error())
 		return

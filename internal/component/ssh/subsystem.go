@@ -77,7 +77,7 @@ func (s *Server) serveSubsystem(sess ssh.Session, handler SubsystemHandler) {
 	remoteAddr := sshRemoteAddr(sess.RemoteAddr())
 	ctx = sourceaccess.WithCommitOrigin(
 		ctx,
-		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, false),
+		sshCommitOrigin(sess, remoteAddr, false),
 	)
 	err := handler(ctx, sess, plugin.CallerIdentity{
 		Username: sess.User(), RemoteAddr: remoteAddr,

@@ -117,7 +117,8 @@ func HandleConfigUpload(mgr *EditorManager, validate func(content, path string) 
 			http.Error(w, readRefusal.Error(), http.StatusInternalServerError)
 			return
 		}
-		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, r.RemoteAddr, false, false)
+		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, r.RemoteAddr, false, false).
+			WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context()))
 		if lockErr := config.CheckCommitLockoutContent(origin, mgr.schema, string(previous), content); lockErr != nil {
 			if opErr, ok := errors.AsType[*opererr.Error](lockErr); ok {
 				http.Error(w, opErr.Error(), http.StatusBadRequest)

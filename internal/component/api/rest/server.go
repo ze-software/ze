@@ -945,7 +945,8 @@ func (s *RESTServer) handleConfigCommit(w http.ResponseWriter, r *http.Request) 
 	}
 	detail, _ := s.sessions.Diff(fromRESTConfigDiffRequest(caller.Username, id))
 	commitReq := fromRESTConfigCommitRequest(caller.Username, id)
-	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false)
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false).
+		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context()))
 	if err := s.sessions.Commit(commitReq); err != nil {
 		writeSessionError(w, err)
 		return

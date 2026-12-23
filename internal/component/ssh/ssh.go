@@ -1126,7 +1126,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 				remoteAddr := sshRemoteAddr(sess.RemoteAddr())
 				execCtx := sourceaccess.WithCommitOrigin(
 					sess.Context(),
-					sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, false),
+					sshCommitOrigin(sess, remoteAddr, false),
 				)
 				executor := factory(execCtx, sess.User(), remoteAddr, getSessionAuthorizer(sess))
 				rendered, err := executor("plugin protocol")
@@ -1220,7 +1220,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 			remoteAddr := sshRemoteAddr(sess.RemoteAddr())
 			execCtx := sourceaccess.WithCommitOrigin(
 				sess.Context(),
-				sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, false),
+				sshCommitOrigin(sess, remoteAddr, false),
 			)
 			executor := factory(execCtx, sess.User(), remoteAddr, getSessionAuthorizer(sess))
 			result, err := executor(input)
@@ -1318,7 +1318,7 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 	}
 	sessCtx := sourceaccess.WithCommitOrigin(
 		sess.Context(),
-		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, true),
+		sshCommitOrigin(sess, remoteAddr, true),
 	)
 	model, err := s.createSessionModel(sessCtx, username, remoteAddr, getSessionAuthorizer(sess), request)
 	if err != nil {
@@ -1444,13 +1444,19 @@ func (s *Server) teaProgramHandler(sess ssh.Session) *tea.Program {
 	return tea.NewProgram(model, progOpts...)
 }
 
-// sshRemoteAddr returns the string form of an SSH peer address, or empty when
-// the session carries no remote address.
+// sshRemoteAddr returns the string form of an address of an SSH connection, or empty when
+// the session carries none.
 func sshRemoteAddr(addr net.Addr) string {
 	if addr == nil {
 		return ""
 	}
 	return addr.String()
+}
+
+// sshCommitOrigin returns the origin of a commit that sess makes from remoteAddr.
+func sshCommitOrigin(sess ssh.Session, remoteAddr string, supportsConfirm bool) sourceaccess.CommitOrigin {
+	return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, supportsConfirm).
+		WithLocalAddr(sshRemoteAddr(sess.LocalAddr()))
 }
 
 // sessionCloseMiddleware captures the stable generation assembled by Start

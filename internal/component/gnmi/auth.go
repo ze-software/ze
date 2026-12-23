@@ -102,6 +102,17 @@ func peerRemoteAddr(ctx context.Context) string {
 	return addr
 }
 
+// peerLocalAddr returns the address of this router that the RPC's connection reached, or
+// empty when ctx carries none.
+func peerLocalAddr(ctx context.Context) string {
+	if p, ok := peer.FromContext(ctx); ok {
+		if p.LocalAddr != nil {
+			return p.LocalAddr.String()
+		}
+	}
+	return ""
+}
+
 // authUnaryInterceptor authenticates every unary RPC and attaches the resolved
 // callerContext to the handler context.
 func (s *Server) authUnaryInterceptor(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
