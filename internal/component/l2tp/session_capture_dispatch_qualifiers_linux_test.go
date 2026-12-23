@@ -57,8 +57,10 @@ func TestCapturedSessionRegisteredCommandRefusesInvalidDetailsBeforeMutation(t *
 		{"cause", "cause requires a value"},
 		{"reason", "reason requires a value"},
 		{"actor", "actor requires a value"},
-		{"unknown value", ""},
-		{"actor alice actor bob", ""},
+		{"unknown value", "\"clear l2tp session id 7 unknown value\" holds the words unknown value, which clear l2tp session id does not take\n" +
+			"clear l2tp session id declares no argument or view that takes them\n" +
+			"fix: clear l2tp session id 7"},
+		{"actor alice actor bob", `duplicate keyword "actor"`},
 	} {
 		t.Run(tc.suffix, func(t *testing.T) {
 			subsystem, _, _, observe := l2tp.SessionCaptureDispatchFixtureForTest(t)

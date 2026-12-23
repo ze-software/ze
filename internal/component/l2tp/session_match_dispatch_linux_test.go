@@ -51,23 +51,27 @@ func TestClearSessionByUserOrAddressThroughTheDispatcher(t *testing.T) {
 
 // TestClearSessionByUserOrAddressRefusesBadInputBeforeMutation checks two
 // refusals through the daemon dispatcher: the address form refuses an IPv6
-// address, because it takes only the IPv4 address IPCP assigned, and the user
-// form refuses the tunnel-id qualifier, which narrows a session ID and this
-// form names none. Each refusal comes before any selection, so the session's
-// resource stays and nothing is deleted or closed.
+// address, because it takes only the IPv4 address IPCP assigned, and the
+// dispatcher refuses the tunnel-id qualifier after the user form, which
+// declares none because the qualifier narrows a session ID. Each refusal comes
+// before any selection, so the session's resource stays and nothing is deleted
+// or closed.
 func TestClearSessionByUserOrAddressRefusesBadInputBeforeMutation(t *testing.T) {
 	subsystem, _, _, observe := l2tp.SessionCaptureDispatchFixtureForTest(t)
 	l2tp.SetSessionSubscriberForTest(t, subsystem, 7, "alice@example.net", netip.MustParseAddr("192.0.2.10"))
-	dispatch := captureActionDispatcher(t, subsystem)
-	for _, line := range []string{
-		"clear l2tp session address 2001:db8::10",
-		"clear l2tp session user alice@example.net tunnel-id 100",
+	for _, tc := range []struct{ line, refusal string }{
+		// A well-formed address for the model, so the handler refuses it.
+		{"clear l2tp session address 2001:db8::10", ""},
+		// The user form declares no tunnel-id, so the dispatcher refuses the words.
+		{"clear l2tp session user alice@example.net tunnel-id 100",
+			"\"clear l2tp session user alice@example.net tunnel-id 100\" holds the words tunnel-id 100, which clear l2tp session user does not take\n" +
+				"clear l2tp session user declares no argument or view that takes them\n" +
+				"fix: clear l2tp session user alice@example.net"},
 	} {
-		answer := dispatch(line)
-		require.Equal(t, plugin.StatusError, answer.Status, line)
+		requireCaptureRefusal(t, subsystem, tc.line, tc.refusal)
 		resources, deletes, closes := observe()
-		require.Equal(t, 1, resources, line)
-		require.Zero(t, deletes, line)
-		require.Zero(t, closes, line)
+		require.Equal(t, 1, resources, tc.line)
+		require.Zero(t, deletes, tc.line)
+		require.Zero(t, closes, tc.line)
 	}
 }
