@@ -120,22 +120,18 @@ What `flush-on-shutdown false` keeps:
 | Producer | After an orderly stop | At the next start |
 |----------|-----------------------|-------------------|
 | firewall tables, `control-plane-protection` | The tables stay | Each table the configuration still names is replaced; one it no longer names stays |
-| `policy-routes` | The `ze_pr` table, its ip rules and the routes of its next-hop tables stay | Ze moves from them to what the configuration says, and removes the rules it no longer asks for. With no policy in the configuration, it removes all of it |
+| `policy-routes` | The `ze_pr` table, its ip rules and the routes of its next-hop tables stay | Ze moves from them to what the configuration says, and removes the rules it no longer asks for. With no policy in the configuration, all of it stays |
 | `ddos-local` | No promise: its drop rule can stay or go | It is cleared, because an attack response does not outlive the process that installed it |
 
 The last one is on purpose, so do not use one-shot mode to keep a DDoS drop; see
 [DDoS mitigation](ddos-mitigation.md). Deleting a producer's configuration and
 reloading always removes what it installed, whatever this option says.
 
-If you delete the configuration of the firewall or of `control-plane-protection` while ze
-is stopped, nothing clears the tables its last run left. Start ze with that
-configuration, delete it, and reload. Policy routing needs no such step: each start with
-no policy removes what an earlier run left, also after a crash, and logs a warning with
-the code `doctor-policy-route-left`
-([What stays after a stop or a crash](policy-routing.md#what-stays-after-a-stop-or-a-crash)).
-<!-- source: internal/plugins/policyroute/installer.go -- policyState.stop -->
-<!-- source: internal/plugins/policyroute/rules_linux.go -- linuxRuleManager.held -->
-<!-- source: internal/plugins/policyroute/left.go -- policyState.removeLeftAtStart -->
+If you delete the configuration of the firewall, of `control-plane-protection` or of
+policy routing while ze is stopped, nothing clears what its last run left. Start ze with
+that configuration, delete it, and reload.
+<!-- source: internal/plugins/policyroute/register.go -- withdrawOnStop -->
+<!-- source: internal/plugins/policyroute/rules_linux.go -- linuxRuleManager.leftBehind -->
 <!-- source: internal/plugins/ddos/local/register.go -- stopResponder, clearStaleDropRule -->
 
 ### The reconcile deadline
