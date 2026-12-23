@@ -325,8 +325,17 @@ the kernel unit's disconnect/EOF drain still fences reconnection.
   (`subscriber/service.go`). Both `pppoe.Subsystem.eventConsumer` and L2TP's
   `subscriberBridge` write to it directly; tests that run both subsystems in the same
   process share one registry.
-- **Auth handlers are prioritized by `AuthPriority`; pool and shaper handlers
-  are package-level singletons** (`subscriber/handler_registry.go`).
+- **The shaper keeps the limit a session is owed apart from the limit the backend
+  holds.** `sessions` has every live session, also one whose rate the backend refused;
+  `confirmed` has the interfaces whose limit a backend accepted, with that backend.
+  Read it through `heldQoS`, which ignores a replaced backend
+  (`plugins/shaper/shaper.go`). Closing a traffic backend removes every limit, so the
+  traffic engine calls `applyOwnedRates` after each load, and after it stopped or
+  failed to start (`traffic.RegisterBackendObserver`, `internal/component/traffic/backend.go`). It
+  takes `mutationMu` for one session at a time, and a refusal raises
+  `doctor-l2tp-shaper-not-applied`.
+- **Auth handlers are prioritized by `AuthPriority`; the pool handler is a
+  package-level singleton** (`subscriber/handler_registry.go`).
   `l2tp-auth-local` registers at `AuthPriorityLocal` (200) in `init()`, and
   `l2tp-auth-radius` registers at `AuthPriorityRemote` (50) when configured and
   unregisters it on removal, so `GetAuthHandler()` always selects configured

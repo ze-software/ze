@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/shaper/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -52,6 +53,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + ": registration failed: " + err.Error())
 	}
+	// The traffic engine closes and loads its backend on its own: the shaper then
+	// applies the limits of the live sessions again.
+	traffic.RegisterBackendObserver(shaperInstance.applyOwnedRates)
 	// show l2tp shaper and request l2tp shaper rate are declared in
 	// ze-l2tp-shaper-cmd.yang, so the dispatcher judges the words typed after
 	// each against its node, on every route (cmd_proxy.go).
@@ -66,15 +70,39 @@ func init() {
 }
 
 func verifyShaperConfig(sections []sdk.ConfigSection) error {
+	_, err := shaperConfigOf(sections)
+	return err
+}
+
+// shaperConfigOf answers the shaper settings of sections, and nil when they have no
+// `l2tp shaper` block: the sessions that start then get no limit.
+func shaperConfigOf(sections []sdk.ConfigSection) (*shaperConfig, error) {
+	var cfg *shaperConfig
 	for _, sec := range sections {
 		if sec.Root != configRootL2TP {
 			continue
 		}
-		if _, _, err := parseShaperConfig(sec.Data); err != nil {
-			return err
+		parsed, _, err := parseShaperConfig(sec.Data)
+		if err != nil {
+			return nil, err
 		}
+		cfg = parsed
 	}
-	return nil
+	return cfg, nil
+}
+
+// useConfig makes cfg the settings of the sessions that start from now on. A session
+// that is up keeps the rate it was given.
+func (s *shaperPlugin) useConfig(cfg *shaperConfig) {
+	s.cfgPtr.Store(cfg)
+	if cfg == nil {
+		logger().Info("l2tp-shaper: no shaper block, so new sessions get no rate limit")
+		return
+	}
+	logger().Info("l2tp-shaper: configured",
+		"qdisc", cfg.QdiscType,
+		"download-rate", cfg.DefaultRate,
+		"upload-rate", cfg.uploadRateOrDefault())
 }
 
 func runPlugin(conn net.Conn) int {
@@ -86,48 +114,36 @@ func runPlugin(conn net.Conn) int {
 	// The running shaper raises its warnings itself, so its runtime check is
 	// answered here (doctor.go, checkShaperHealth).
 	p.OnDoctorCheck(checkShaperHealth)
-	p.OnConfigVerify(verifyShaperConfig)
 
-	var pending *shaperConfig
+	// verified is the config of the last verify. The commit of the same transaction
+	// puts it in force, and the next verify replaces one that was not committed.
+	var verified *shaperConfig
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		for _, sec := range sections {
-			if sec.Root != configRootL2TP {
-				continue
-			}
-			cfg, found, err := parseShaperConfig(sec.Data)
-			if err != nil {
-				return err
-			}
-			if found {
-				pending = cfg
-			}
+		cfg, err := shaperConfigOf(sections)
+		if err != nil {
+			return err
 		}
-		if pending != nil {
-			shaperInstance.cfgPtr.Store(pending)
-			logger().Info("l2tp-shaper: configured",
-				"qdisc", pending.QdiscType,
-				"download-rate", pending.DefaultRate,
-				"upload-rate", pending.uploadRateOrDefault())
-			pending = nil
-		}
+		shaperInstance.useConfig(cfg)
 		return nil
 	})
 
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		if pending != nil {
-			shaperInstance.cfgPtr.Store(pending)
-			logger().Info("l2tp-shaper: configured",
-				"qdisc", pending.QdiscType,
-				"download-rate", pending.DefaultRate,
-				"upload-rate", pending.uploadRateOrDefault())
-			pending = nil
+	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
+		cfg, err := shaperConfigOf(sections)
+		if err != nil {
+			return err
 		}
+		verified = cfg
 		return nil
 	})
 
-	p.OnConfigRollback(func(_ string) error {
-		pending = nil
+	// A session that comes up before the commit gets the settings in force. The refused
+	// ones would stay on it, because no rollback changes the limit of a session.
+	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return nil })
+
+	// The SDK calls this only after an apply that was not rolled back.
+	p.OnConfigCommitted(func(_ string) error {
+		shaperInstance.useConfig(verified)
 		return nil
 	})
 

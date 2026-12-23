@@ -31,9 +31,16 @@ func init() { //nolint:gochecknoinits // logger bootstrap only
 // through this interface. Implementations are registered via RegisterBackend
 // and selected by the "backend" config leaf (default: "kernel").
 //
-// Apply programs the desired state keyed by interface name. Backends that own
-// durable external objects must either reconcile removals inside Apply or
-// implement OriginalStateRestorer for explicit ownership release.
+// Apply programs the desired state keyed by interface name. The backends differ
+// in what they do with an interface the map does not name:
+//   - kernel leaves it as it is. RestoreOriginal releases one interface, and
+//     Close releases all of them.
+//   - vpp takes the map as the full desired state, and removes the policers and
+//     classify tables of every other interface.
+//
+// So a caller that manages one interface MUST NOT assume that an Apply with that
+// interface alone keeps the others. It does on a backend that implements
+// OriginalStateRestorer, and on no other.
 //
 // Caller MUST call CloseBackend when done.
 type Backend interface {
@@ -44,6 +51,18 @@ type Backend interface {
 	// Backends whose underlying library has no ctx-aware API may ignore it.
 	//
 	// ctx MUST NOT be nil. Callers pass context.Background() as the floor.
+	//
+	// An Apply that fails can leave the interfaces before the failure changed on
+	// a backend that implements OriginalStateRestorer, and the caller MUST put the
+	// earlier config back. Any other backend MUST undo its own failed Apply, or
+	// wrap sdk.ErrRunningConfigLost when it cannot confirm that. A dataplane that
+	// did not answer is marked with DataplaneUnreachable.
+	//
+	// An interface that does not exist fails the Apply with a
+	// MissingInterfaceError. One whose earlier state Ze could not put back, or
+	// with a filter of somebody else where Ze puts its own, fails it with a
+	// RefusedInterfaceError. So a start, an undo and a reapply can go on without it. No other failure answers either. A backend that finds several
+	// joins the errors.
 	Apply(ctx context.Context, desired map[string]InterfaceQoS) error
 
 	// ListQdiscs returns current traffic control state for an interface. For CLI show.
@@ -58,6 +77,15 @@ type Backend interface {
 // Backends that reconcile their own owned objects during Apply do not need it.
 type OriginalStateRestorer interface {
 	RestoreOriginal(ctx context.Context, ifaceName string) error
+}
+
+// LeftoverRestorer is implemented by a backend whose dataplane keeps its state when
+// Ze crashes. RestoreLeftovers gives back every interface that no Apply of this
+// backend programmed and that an earlier Ze did not release. It MUST be called
+// after the first Apply, which takes over the interfaces the config still names.
+// It answers one ShapedInterfaceError for each interface it could not give back.
+type LeftoverRestorer interface {
+	RestoreLeftovers(ctx context.Context) error
 }
 
 // QdiscReader provides read-only access to live traffic control state for one
@@ -242,6 +270,20 @@ func RunVerifier(backendName string, desired map[string]InterfaceQoS) error {
 // On failure, the previous backend remains active.
 // Caller MUST call CloseBackend when done.
 func LoadBackend(name string) error {
+	closeErr, err := replaceBackend(name)
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		loggerPtr.Load().Warn("traffic: close previous backend", "err", closeErr)
+	}
+	return nil
+}
+
+// replaceBackend is LoadBackend for a caller that reports what the previous
+// backend left behind. closeErr is the error of its Close, and the new backend is
+// active whatever that says. err means that the previous backend remains active.
+func replaceBackend(name string) (closeErr, err error) {
 	backendsMu.Lock()
 	defer backendsMu.Unlock()
 
@@ -251,28 +293,63 @@ func LoadBackend(name string) error {
 		// both fixes (registry.CompiledOutValueError), from the same
 		// ConfigNeed the config doors refuse it by.
 		if compiledOut := registry.CompiledOutValueError("traffic", name); compiledOut != nil {
-			return compiledOut
+			return nil, compiledOut
 		}
 		registered := make([]string, 0, len(backends))
 		for k := range backends {
 			registered = append(registered, k)
 		}
-		return fmt.Errorf("traffic: unknown backend %q (registered: %v)", name, registered)
+		return nil, fmt.Errorf("traffic: unknown backend %q (registered: %v)", name, registered)
 	}
 
 	b, err := factory()
 	if err != nil {
-		return fmt.Errorf("traffic: backend %q init: %w", name, err)
+		return nil, fmt.Errorf("traffic: backend %q init: %w", name, err)
 	}
 
 	prev := activeBackend
 	activeBackend = b
 	if prev != nil {
-		if closeErr := prev.Close(); closeErr != nil {
-			loggerPtr.Load().Warn("traffic: close previous backend", "err", closeErr)
-		}
+		closeErr = prev.Close()
 	}
-	return nil
+	return closeErr, nil
+}
+
+// backendObservers holds the callbacks of RegisterBackendObserver. backendsMu
+// protects it.
+var backendObservers []func()
+
+// RegisterBackendObserver adds observe to the callbacks of the traffic engine. The
+// engine runs them, in registration order:
+//   - once for each backend it loads, after that backend took a config. The new
+//     backend holds nothing that another component applied through the one before,
+//     whose Close can have removed it from the dataplane;
+//   - after it stopped, or failed to start, and closed its backend, so that an
+//     observer finds out that what it applied is gone. GetBackend then answers nil.
+//     A stop of the daemon runs none.
+//
+// They run on the goroutine of a start, a commit, a rollback or a stop, which waits
+// for them, and outside every lock of this package. So observe can call GetBackend and
+// Apply. Call this from the init() of the package that owns observe, which MUST NOT
+// be nil. Safe for concurrent use.
+func RegisterBackendObserver(observe func()) {
+	if observe == nil {
+		panic("BUG: traffic: RegisterBackendObserver called with a nil observer")
+	}
+	backendsMu.Lock()
+	defer backendsMu.Unlock()
+	backendObservers = append(backendObservers, observe)
+}
+
+// notifyBackendObservers runs the callbacks of RegisterBackendObserver. The caller
+// MUST NOT hold backendsMu or the lock of the engine.
+func notifyBackendObservers() {
+	backendsMu.Lock()
+	observers := slices.Clone(backendObservers)
+	backendsMu.Unlock()
+	for _, observe := range observers {
+		observe()
+	}
 }
 
 // GetBackend returns the active backend, or nil if none loaded.

@@ -16,15 +16,12 @@ import (
 func verifyDesired(desired map[string]traffic.InterfaceQoS) error {
 	for _, name := range sortedDesiredNames(desired) {
 		qos := desired[name]
-		// An absent qdisc block carries no root configuration to verify.
-		if qos.Qdisc.Type != 0 || qos.Qdisc.RateBps != 0 || len(qos.Qdisc.Classes) != 0 || qos.Qdisc.DefaultClass != "" {
-			if _, err := translateQdisc(qos.Qdisc, 0); err != nil {
-				return fmt.Errorf("interface %q: %w", name, err)
-			}
-			for i, class := range qos.Qdisc.Classes {
-				if _, err := translateClass(qos.Qdisc.Type, class, 0, tcHandle(0), uint32(i+1)); err != nil {
-					return fmt.Errorf("interface %q class %q: %w", name, class.Name, err)
-				}
+		if _, err := translateQdisc(qos.Qdisc, 0); err != nil {
+			return fmt.Errorf("interface %q: %w", name, err)
+		}
+		for i, class := range qos.Qdisc.Classes {
+			if _, err := translateClass(qos.Qdisc.Type, class, 0, tcHandle(0), uint32(i+1)); err != nil {
+				return fmt.Errorf("interface %q class %q: %w", name, class.Name, err)
 			}
 		}
 		if qos.Ingress.Set() {

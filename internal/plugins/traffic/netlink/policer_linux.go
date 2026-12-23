@@ -9,6 +9,7 @@ package trafficnetlink
 import (
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
@@ -113,12 +114,67 @@ func ingressPolicerFilter(p traffic.Policer, linkIndex int) (*netlink.MatchAll, 
 	}, nil
 }
 
+// deletePolicerFix is the command that removes Ze's ingress policer from device. It
+// names the filter that policerAt selects.
+func deletePolicerFix(device string) string {
+	return "tc filter del dev " + device + " ingress protocol all prio " + strconv.Itoa(int(policerFilterPriority))
+}
+
+// refuseIngressFilter refuses link when somebody else has a filter at the priority of
+// Ze's ingress policer, whatever its kind and protocol. Linux keeps one kind and one
+// protocol at each priority of a chain (tc_new_tfilter, net/sched/cls_api.c), so the
+// policer fits beside none. Ze uses chain 0, and a filter of another chain is not in
+// its place. The caller MUST hold b.mu.
+func (b *backend) refuseIngressFilter(link netlink.Link) error {
+	device, index := link.Attrs().Name, link.Attrs().Index
+	for _, snap := range b.snapshots {
+		if snap.Policer && snap.BootID == b.bootID && snap.IfIndex == index {
+			return nil // the filter there is Ze's own
+		}
+	}
+	filters, err := b.ops.filterList(link, netlink.HANDLE_MIN_INGRESS)
+	if err != nil {
+		return fmt.Errorf("list ingress filters: %w", err)
+	}
+	for _, filter := range filters {
+		attrs := filter.Attrs()
+		if attrs.Priority != policerFilterPriority {
+			continue
+		}
+		if attrs.Chain != nil && *attrs.Chain != 0 {
+			continue
+		}
+		return &traffic.RefusedInterfaceError{
+			// With no protocol, the command removes a filter of any protocol.
+			Fix:   "tc filter del dev " + device + " ingress prio " + strconv.Itoa(int(policerFilterPriority)),
+			Cause: fmt.Errorf("it has an ingress filter %q with priority %d that Ze did not install, where Ze puts its upload limit", filter.Type(), policerFilterPriority),
+		}
+	}
+	return nil
+}
+
+// recordPolicer persists that Ze's ingress policer is on device, which MUST have a
+// snapshot. The caller MUST hold b.mu.
+func (b *backend) recordPolicer(device string) error {
+	snap := b.snapshots[device]
+	if snap.Policer {
+		return nil
+	}
+	snap.Policer = true
+	return b.storeSnapshot(device, snap)
+}
+
 // applyIngressPolicer programs the interface's upload rate limit. An interface
-// that asks for none leaves the shared hook untouched, because another
-// subsystem's filters live there.
+// that asks for none loses the one Ze installed, and keeps every other filter of
+// the shared hook. For one that asks for a limit, ensureSnapshot MUST have run: it
+// refuses a filter of somebody else in the place of the policer, and records the
+// policer. So a filter that is there now is Ze's own. The caller MUST hold b.mu.
 func (b *backend) applyIngressPolicer(link netlink.Link, p traffic.Policer) error {
 	if !p.Set() {
-		return nil
+		if !b.snapshots[link.Attrs().Name].Policer {
+			return nil
+		}
+		return errors.Join(b.removeIngressPolicer(link), b.saveSnapshots())
 	}
 	linkIndex := link.Attrs().Index
 	filter, err := ingressPolicerFilter(p, linkIndex)
@@ -147,22 +203,63 @@ func (b *backend) applyIngressPolicer(link netlink.Link, p traffic.Policer) erro
 	return nil
 }
 
-// removeIngressPolicer clears this backend's priority on the ingress hook and
-// leaves the qdisc. A teardown cannot know who else attached to it, and the set
-// of attached filters can change between reading it and acting on it.
-//
-// The delete is unconditional rather than gated on remembered state: the
-// desired end state is "no policer at this priority", and asking the kernel for
-// it is correct whether or not this process installed one.
-func (b *backend) removeIngressPolicer(link netlink.Link) error {
-	filter := &netlink.MatchAll{
-		LinkIndex: link.Attrs().Index,
+// policerAt answers a filter that selects this backend's priority on the ingress
+// hook of the device with that index.
+func policerAt(index int) *netlink.MatchAll {
+	return &netlink.MatchAll{
+		LinkIndex: index,
 		Parent:    netlink.HANDLE_MIN_INGRESS,
 		Priority:  policerFilterPriority,
 		Protocol:  unix.ETH_P_ALL,
 	}
-	if err := b.ops.filterDel(filter); err != nil && !isPolicerAbsent(err) {
+}
+
+// removeIngressPolicer removes the ingress policer that Ze installed on link, and
+// no filter when the snapshot under its name says that Ze installed none. It leaves
+// the qdisc: a teardown cannot know who else attached to it, and the set of attached
+// filters can change between reading it and acting on it.
+//
+// It records the removal in memory alone. The caller MUST persist the snapshots or
+// forget the device, and MUST hold b.mu.
+func (b *backend) removeIngressPolicer(link netlink.Link) error {
+	device := link.Attrs().Name
+	snap := b.snapshots[device]
+	if !snap.Policer {
+		return nil
+	}
+	if err := b.ops.filterDel(policerAt(link.Attrs().Index)); err != nil && !isPolicerAbsent(err) {
 		return fmt.Errorf("remove ingress policer filter: %w", err)
+	}
+	snap.Policer = false
+	b.snapshots[device] = snap
+	return nil
+}
+
+// removeSnapshotPolicer is removeIngressPolicer for the device snap was taken of,
+// under the name it has now, when its root is not Ze's any more. Without that root,
+// only the index tells the device after its hardware address changed. A device that is
+// gone took the policer with it. The error is a traffic.ShapedInterfaceError. The
+// caller MUST hold b.mu.
+func (b *backend) removeSnapshotPolicer(snap tcInterfaceSnapshot) error {
+	if !snap.Policer {
+		return nil
+	}
+	// After a reboot another device can have the index, and no policer is left.
+	if snap.BootID != b.bootID {
+		return nil
+	}
+	links, err := b.ops.linkList()
+	if err != nil {
+		return stillPoliced(snap.Interface, fmt.Errorf("list the devices to find the one with Ze's ingress policer: %w", err))
+	}
+	for _, link := range links {
+		attrs := link.Attrs()
+		if attrs.Index != snap.IfIndex {
+			continue
+		}
+		if err := b.ops.filterDel(policerAt(attrs.Index)); err != nil && !isPolicerAbsent(err) {
+			return stillPoliced(attrs.Name, fmt.Errorf("remove ingress policer filter: %w", err))
+		}
 	}
 	return nil
 }

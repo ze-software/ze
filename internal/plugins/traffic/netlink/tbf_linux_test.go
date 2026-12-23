@@ -117,6 +117,7 @@ func TestTBFInvalidInputLeavesKernelUntouched(t *testing.T) {
 		qdisc   traffic.Qdisc
 		ingress traffic.Policer
 	}{
+		{name: "no-qdisc", ingress: traffic.NewPolicer(8_000_000)},
 		{name: "missing", qdisc: traffic.Qdisc{Type: traffic.QdiscTBF}},
 		{name: "sub-byte", qdisc: traffic.Qdisc{Type: traffic.QdiscTBF, RateBps: 7}},
 		{name: "fractional-byte", qdisc: traffic.Qdisc{Type: traffic.QdiscTBF, RateBps: 10_000_001}},

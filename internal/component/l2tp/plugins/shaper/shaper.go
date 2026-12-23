@@ -26,9 +26,13 @@ type shaperPlugin struct {
 	// sessions maps a canonical subscriber ID to its sessionState. The ID is
 	// the one key both transports always carry: the L2TP tunnel and session
 	// labels are reused, and a PPPoE session has none.
-	sessions    sync.Map
-	mutationMu  sync.Mutex
-	confirmed   map[string]traffic.InterfaceQoS
+	sessions   sync.Map
+	mutationMu sync.Mutex
+	// confirmed holds, for each interface, the last state a backend accepted. An
+	// interface leaves it when its session ends, and when the backend refuses the
+	// limit that the session is owed. heldQoS reads it, because the backend can have
+	// been replaced since.
+	confirmed   map[string]confirmedQoS
 	ratePending rateChange
 	rateLast    rateChange
 	rateNow     func() time.Time // nil uses the system clock; tests can advance a private clock.
@@ -38,14 +42,22 @@ type shaperPlugin struct {
 	unsub func()
 }
 
-// sessionState is one shaped subscriber session. The access type and the
-// L2TP tunnel and session labels are display values for `show l2tp shaper`;
-// they never select a session.
+// confirmedQoS is the state of one interface with the backend that accepted it.
+type confirmedQoS struct {
+	qos     traffic.InterfaceQoS
+	backend traffic.Backend
+}
+
+// sessionState is one subscriber session with the limit the shaper owes it. The
+// dataplane holds that limit only while heldQoS answers one for iface. The
+// access type and the L2TP tunnel and session labels are display values for
+// `show l2tp shaper`; they never select a session.
 type sessionState struct {
 	iface        string
 	accessType   subscriber.AccessType
 	tunnelID     uint16
 	sessionID    uint16
+	qdiscType    traffic.QdiscType
 	downloadRate uint64
 	uploadRate   uint64
 	appliedAt    time.Time
@@ -111,6 +123,7 @@ func (s *shaperPlugin) onSessionUp(payload *subevents.SessionUpPayload) {
 		accessType:   sess.AccessType,
 		tunnelID:     sess.TunnelID,
 		sessionID:    sess.SessionID,
+		qdiscType:    cfg.QdiscType,
 		downloadRate: cfg.DefaultRate,
 		uploadRate:   cfg.uploadRateOrDefault(),
 		appliedAt:    time.Now(),
@@ -131,15 +144,15 @@ func (s *shaperPlugin) onSessionUp(payload *subevents.SessionUpPayload) {
 		}
 	}
 
-	if err := s.applyTC(sess.PppInterface, cfg.QdiscType, state.downloadRate, state.uploadRate); err != nil {
-		// The session is not stored, so no rate change can reach it: its
-		// session-down clears the warning (onSessionDown).
-		reportNotApplied(sess.ID, sess.PppInterface, notAppliedAtSessionUp, notAppliedUpWhy, err)
+	// Stored before the answer of the backend: a rate it refuses is still owed, and
+	// applyOwnedRates or a rate change applies it later.
+	s.sessions.Store(sess.ID, state)
+	if err := s.applyTC(sess.PppInterface, state.qdiscType, state.downloadRate, state.uploadRate); err != nil {
+		delete(s.confirmed, sess.PppInterface)
+		reportNotApplied(sess.ID, sess.PppInterface, notAppliedAtSessionUp, notAppliedOwedWhy, err)
 		return
 	}
 	clearNotApplied(sess.ID)
-
-	s.sessions.Store(sess.ID, state)
 	logger().Info("l2tp-shaper: applied shaping",
 		"subscriber", sess.ID, "interface", sess.PppInterface,
 		"download-bps", state.downloadRate, "upload-bps", state.uploadRate)
@@ -155,12 +168,10 @@ func (s *shaperPlugin) onSessionDown(payload *subevents.SessionDownPayload) {
 	}
 	s.mutationMu.Lock()
 	defer s.mutationMu.Unlock()
-	// Cleared before the lookup: a session whose session-up apply failed was
-	// never stored, and its warning ends with it.
 	clearNotApplied(id)
 	val, loaded := s.sessions.LoadAndDelete(id)
 	if !loaded {
-		logger().Debug("l2tp-shaper: session-down for a session the shaper did not shape", "subscriber", id)
+		logger().Debug("l2tp-shaper: session-down for a session the shaper did not know", "subscriber", id)
 		return
 	}
 	state, ok := val.(sessionState)
@@ -169,6 +180,8 @@ func (s *shaperPlugin) onSessionDown(payload *subevents.SessionDownPayload) {
 	}
 	delete(s.confirmed, state.iface)
 	s.invalidateRateInterface(state.iface)
+	// Also for a session with no confirmed limit: an Apply that failed can leave one
+	// direction programmed.
 	if restorer, ok := traffic.GetBackend().(traffic.OriginalStateRestorer); ok {
 		if err := restorer.RestoreOriginal(context.Background(), state.iface); err != nil {
 			reportNotRestored(id, state.iface, err)
@@ -188,7 +201,7 @@ func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangeP
 		// RADIUS CoA listener (l2tpauthradius applySubscriberCoA and the L2TP
 		// walk of handleCoA), which emits the event only after confirmCoA's
 		// "request l2tp shaper rate" transaction committed, and prepareRate
-		// refuses a subscriber the shaper never shaped, answering the server
+		// refuses a subscriber the shaper does not know, answering the server
 		// CoA-NAK. A miss here is a session that ended after that commit: there
 		// is nothing left to shape.
 		logger().Debug("l2tp-shaper: rate-change for a session that is no longer shaped", "subscriber", payload.SessionID)
@@ -197,12 +210,6 @@ func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangeP
 	state, ok2 := val.(sessionState)
 	if !ok2 {
 		return
-	}
-
-	cfg := s.cfgPtr.Load()
-	qdiscType := traffic.QdiscTBF
-	if cfg != nil {
-		qdiscType = cfg.QdiscType
 	}
 
 	// A payload that names no upload rate is a download-only change. Keeping the
@@ -215,13 +222,26 @@ func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangeP
 	// CoA emits its notification after the synchronous owner command applied
 	// this pair. Other event producers retain the existing change behavior.
 	if state.downloadRate == payload.DownloadRate && state.uploadRate == uploadRate {
-		if _, confirmed := s.confirmed[state.iface]; confirmed {
+		if _, held := s.heldQoS(state.iface); held {
 			return
 		}
 	}
 
-	if err := s.applyTC(state.iface, qdiscType, payload.DownloadRate, uploadRate); err != nil {
-		reportNotApplied(payload.SessionID, state.iface, notAppliedAtRate, notAppliedRateWhy, err)
+	// The session keeps its queueing discipline: a commit since its start can have
+	// changed or deleted the configured one, which is for new sessions only.
+	if err := s.applyTC(state.iface, state.qdiscType, payload.DownloadRate, uploadRate); err != nil {
+		why := notAppliedOwedWhy
+		if _, held := s.heldQoS(state.iface); held {
+			// The refused apply can have removed the previous rate already.
+			restoreErr := s.applyTC(state.iface, state.qdiscType, state.downloadRate, state.uploadRate)
+			if restoreErr == nil {
+				why = notAppliedRateWhy
+			} else {
+				delete(s.confirmed, state.iface)
+				err = fmt.Errorf("%w; put the previous rate back: %w", err, restoreErr)
+			}
+		}
+		reportNotApplied(payload.SessionID, state.iface, notAppliedAtRate, why, err)
 		return
 	}
 	clearNotApplied(payload.SessionID)
@@ -234,6 +254,54 @@ func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangeP
 	logger().Info("l2tp-shaper: updated shaping",
 		"subscriber", payload.SessionID, "interface", state.iface,
 		"download-bps", payload.DownloadRate, "upload-bps", uploadRate)
+}
+
+// applyOwnedRates applies the limit of every session again. The traffic engine
+// calls it after it loaded a backend, because the Close of the one before removed
+// those limits, and after it stopped, when no backend is loaded and every session
+// gets its not-applied warning (traffic.RegisterBackendObserver).
+//
+// It takes mutationMu for one session at a time, so sessions come up and end while
+// it runs. The engine waits for it, one backend Apply for each session.
+func (s *shaperPlugin) applyOwnedRates() {
+	// The Close of the backend before and the RestoreLeftovers of this one gave back
+	// the interfaces of ended sessions, or reported them for traffic control.
+	if traffic.GetBackend() != nil {
+		clearEveryNotRestored()
+	}
+	s.sessions.Range(func(key, _ any) bool {
+		if id, ok := key.(string); ok {
+			s.applyOwnedRate(id)
+		}
+		return true
+	})
+}
+
+// applyOwnedRate applies the limit of the session id again. It reports a failure as
+// the session's not-applied warning, and the limit then no longer counts as
+// confirmed, so that a change to the same rate applies it.
+func (s *shaperPlugin) applyOwnedRate(id string) {
+	s.mutationMu.Lock()
+	defer s.mutationMu.Unlock()
+	// Loaded under the lock: a session that ended since MUST NOT be limited again,
+	// and one whose rate changed gets the new rate.
+	val, found := s.sessions.Load(id)
+	if !found {
+		return
+	}
+	state, ok := val.(sessionState)
+	if !ok {
+		return
+	}
+	if err := s.applyTC(state.iface, state.qdiscType, state.downloadRate, state.uploadRate); err != nil {
+		delete(s.confirmed, state.iface)
+		reportNotApplied(id, state.iface, notAppliedAtLoad, notAppliedOwedWhy, err)
+		return
+	}
+	clearNotApplied(id)
+	logger().Info("l2tp-shaper: applied shaping again on the loaded traffic backend",
+		"subscriber", id, "interface", state.iface,
+		"download-bps", state.downloadRate, "upload-bps", state.uploadRate)
 }
 
 // applyTC programs both directions of one subscriber interface.
@@ -249,10 +317,6 @@ func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangeP
 // accepted and never programmed is the failure this design exists to avoid.
 // Callers MUST hold mutationMu across this call and their session-state update.
 func (s *shaperPlugin) applyTC(ifaceName string, qdiscType traffic.QdiscType, downloadBps, uploadBps uint64) error {
-	backend := traffic.GetBackend()
-	if backend == nil {
-		return errNoTrafficBackendLoadedConfigureTraffic
-	}
 	if err := traffic.ValidateRate(downloadBps); err != nil {
 		return fmt.Errorf("subscriber download rate: %w", err)
 	}
@@ -264,11 +328,42 @@ func (s *shaperPlugin) applyTC(ifaceName string, qdiscType traffic.QdiscType, do
 	if err != nil {
 		return err
 	}
-	if err := backend.Apply(context.Background(), map[string]traffic.InterfaceQoS{ifaceName: qos}); err != nil {
+	return s.programQoS(qos)
+}
+
+// programQoS gives the loaded backend the limits of one interface, and records them
+// when the backend accepts them. Callers MUST hold mutationMu across this call and
+// their session-state update.
+func (s *shaperPlugin) programQoS(qos traffic.InterfaceQoS) error {
+	backend := traffic.GetBackend()
+	if backend == nil {
+		return errNoTrafficBackendLoadedConfigureTraffic
+	}
+	if err := backend.Apply(context.Background(), map[string]traffic.InterfaceQoS{qos.Interface: qos}); err != nil {
 		return err
 	}
-	s.rememberQoS(qos)
+	if s.confirmed == nil {
+		s.confirmed = make(map[string]confirmedQoS)
+	}
+	s.confirmed[qos.Interface] = confirmedQoS{qos: qos, backend: backend}
+	// The backend programmed both directions, which replaces what the failed restore
+	// of a departed session left there.
+	clearNotRestored(qos.Interface)
 	return nil
+}
+
+// heldQoS answers the limits that the loaded backend holds on iface, and false when it
+// holds none. What another backend accepted is gone since its Close, also while
+// applyOwnedRates did not reach the session yet. Callers MUST hold mutationMu.
+func (s *shaperPlugin) heldQoS(iface string) (traffic.InterfaceQoS, bool) {
+	last, found := s.confirmed[iface]
+	if !found {
+		return traffic.InterfaceQoS{}, false
+	}
+	if last.backend != traffic.GetBackend() {
+		return traffic.InterfaceQoS{}, false
+	}
+	return last.qos, true
 }
 
 // subscriberQoS constructs the exact two directions the shaper owns.
@@ -302,22 +397,10 @@ func subscriberQoS(ifaceName string, qdiscType traffic.QdiscType, downloadBps, u
 	return qos, nil
 }
 
-// rememberQoS records only a successfully programmed state. Callers MUST hold
-// mutationMu, as they do across the backend apply and the owner-state update.
-// The backend just programmed both directions of the interface, which replaces
-// whatever a departed session's failed restore left there, so the interface's
-// not-restored warning ends here.
-func (s *shaperPlugin) rememberQoS(qos traffic.InterfaceQoS) {
-	if s.confirmed == nil {
-		s.confirmed = make(map[string]traffic.InterfaceQoS)
-	}
-	s.confirmed[qos.Interface] = qos
-	clearNotRestored(qos.Interface)
-}
-
 // showSessions answers `show l2tp shaper`: one row per shaped subscriber
-// session of either transport. The tunnel and session labels appear for an
-// L2TP session only.
+// session of either transport. A session whose limit the backend does not hold has
+// no row: its not-applied warning reports it. The tunnel and session labels appear
+// for an L2TP session only.
 func (s *shaperPlugin) showSessions() any {
 	type entry struct {
 		SubscriberID string `json:"subscriber-id"`
@@ -330,6 +413,8 @@ func (s *shaperPlugin) showSessions() any {
 		AppliedAt    string `json:"applied-at"`
 	}
 
+	s.mutationMu.Lock()
+	defer s.mutationMu.Unlock()
 	var entries []entry
 	s.sessions.Range(func(key, val any) bool {
 		id, ok := key.(string)
@@ -338,6 +423,9 @@ func (s *shaperPlugin) showSessions() any {
 		}
 		st, ok := val.(sessionState)
 		if !ok {
+			return true
+		}
+		if _, held := s.heldQoS(st.iface); !held {
 			return true
 		}
 		entries = append(entries, entry{

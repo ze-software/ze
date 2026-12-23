@@ -7,6 +7,7 @@ package trafficnetlink
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/vishvananda/netlink"
@@ -216,11 +217,16 @@ func TestRestoreOriginalToleratesMissingPolicer(t *testing.T) {
 		ops.filterDelErr = errno
 		b := testBackend(t, ops)
 
-		if err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"ppp3": desiredHTB("ppp3")}); err != nil {
+		qos := desiredHTB("ppp3")
+		qos.Ingress = traffic.NewPolicer(3_000_000)
+		if err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"ppp3": qos}); err != nil {
 			t.Fatalf("Apply: %v", err)
 		}
 		if err := b.RestoreOriginal(context.Background(), "ppp3"); err != nil {
 			t.Fatalf("RestoreOriginal did not tolerate %v: %v", errno, err)
+		}
+		if !slices.Contains(ops.calls, "filterDel:matchall") {
+			t.Fatalf("RestoreOriginal asked for no policer removal, so %v was not answered: calls=%v", errno, ops.calls)
 		}
 	}
 }
@@ -235,7 +241,9 @@ func TestRestoreOriginalReportsPolicerRemovalFailure(t *testing.T) {
 	ops.filterDelErr = unix.EPERM
 	b := testBackend(t, ops)
 
-	if err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"ppp4": desiredHTB("ppp4")}); err != nil {
+	qos := desiredHTB("ppp4")
+	qos.Ingress = traffic.NewPolicer(3_000_000)
+	if err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"ppp4": qos}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	err := b.RestoreOriginal(context.Background(), "ppp4")

@@ -1,11 +1,10 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- confirmed CoA shaping changes
 // Related: shaper.go -- serialized shaper state and backend application
-// Related: doctor.go -- applyRate clears a session's not-applied warning
+// Related: doctor.go -- applyRate raises and clears a session's not-applied warning
 
 package l2tpshaper
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -45,7 +44,7 @@ type rateRequest struct {
 	UploadRate   uint64 `json:"upload-rate,omitempty"`
 }
 
-// rateChange holds a prepared change, an attempted or applied write, or its
+// rateChange holds a prepared change, a refused or applied write, or its
 // terminal outcome. nil is the absent owner transaction.
 type rateChange interface {
 	transaction() *rateTransaction
@@ -55,7 +54,8 @@ type rateChange interface {
 // rateTransaction holds a validated prepared change. Its zero is uninitialized
 // and is never admitted into the owner's transaction slots.
 // A shaper retains at most one pending transaction and one last outcome. The
-// snapshots are the complete inputs whose backend Apply last succeeded, not a
+// snapshot before is the complete input whose backend Apply last succeeded, or the
+// limit the shaper owes a session that has none in the dataplane. Neither is a
 // claim that arbitrary changes made outside the owner were read from the kernel.
 type rateTransaction struct {
 	request rateRequest
@@ -69,6 +69,8 @@ type rateTransaction struct {
 func (tx *rateTransaction) transaction() *rateTransaction { return tx }
 func (*rateTransaction) restoreRequired() bool            { return false }
 
+// rateAttemptedChange is a change whose apply the backend refused. applyRate restores
+// it at once, so it is never the pending one.
 type rateAttemptedChange struct{ *rateTransaction }
 
 func (*rateAttemptedChange) restoreRequired() bool { return true }
@@ -88,7 +90,8 @@ func (*rateCommittedChange) restoreRequired() bool { return true }
 func (s *shaperPlugin) executeRate(args []string, peer string) (any, error) {
 	data, err := s.rateOperation(args, peer)
 	if err != nil {
-		return nil, opererr.Wrap(err, "Subscriber rate change failed", "The requested change was not confirmed by the traffic backend", "show l2tp shaper")
+		fix, cause := sessionFailure(err, "show l2tp shaper")
+		return nil, opererr.Wrap(cause, "Subscriber rate change failed", "The requested change was not confirmed by the traffic backend", fix)
 	}
 	return data, nil
 }
@@ -181,13 +184,9 @@ func (s *shaperPlugin) prepareRate(request rateRequest, peer netip.Addr) (any, e
 	if err := subscriber.RequireID(logger(), request.SubscriberID); err != nil {
 		return nil, err
 	}
-	before, found := s.confirmed[request.Interface]
-	if !found {
-		return nil, fmt.Errorf("interface %q has no confirmed shaping state", request.Interface)
-	}
 	// RFC 5176 Section 2.3: "If one or more authorization changes specified in
 	// a CoA-Request cannot be carried out, the NAS MUST send a CoA-NAK." A
-	// session the shaper never shaped has no state to change or to restore.
+	// session the shaper does not know has no state to change or to restore.
 	value, found := s.sessions.Load(request.SubscriberID)
 	if !found {
 		return nil, fmt.Errorf("subscriber %q has no shaping state", request.SubscriberID)
@@ -198,6 +197,16 @@ func (s *shaperPlugin) prepareRate(request rateRequest, peer netip.Addr) (any, e
 	}
 	if state.iface != request.Interface {
 		return nil, errors.New("subscriber identity does not own the requested shaping interface")
+	}
+	// A session whose limit the backend does not hold can still get a new one. Its
+	// rollback then applies the limit the shaper owes it.
+	before, held := s.heldQoS(request.Interface)
+	if !held {
+		owed, err := subscriberQoS(state.iface, state.qdiscType, state.downloadRate, state.uploadRate)
+		if err != nil {
+			return nil, err
+		}
+		before = owed
 	}
 	if request.DownloadRate == 0 {
 		return nil, errors.New("subscriber download rate must be positive")
@@ -255,23 +264,18 @@ func (s *shaperPlugin) applyRate(request rateRequest, peer netip.Addr) (any, err
 	if _, prepared := change.(*rateTransaction); !prepared {
 		return nil, errors.New("rate transaction is no longer prepared")
 	}
-	backend := traffic.GetBackend()
-	if backend == nil {
-		return nil, errNoTrafficBackendLoadedConfigureTraffic
+	if err := s.programQoS(tx.after); err != nil {
+		// The refused apply can have changed one direction, or removed both limits.
+		if _, restoreErr := s.restoreRate(&rateAttemptedChange{tx}); restoreErr != nil {
+			err = fmt.Errorf("%w; %w", err, restoreErr)
+			reportNotApplied(tx.request.SubscriberID, tx.after.Interface, notAppliedAtRate, notAppliedOwedWhy, err)
+		}
+		return nil, err
 	}
-	// Apply may fail after changing one direction. Mark it before the call so
-	// rollback also compensates that partial failure.
-	attempted := &rateAttemptedChange{tx}
-	s.ratePending = attempted
-	if err := backend.Apply(context.Background(), map[string]traffic.InterfaceQoS{tx.after.Interface: tx.after}); err != nil {
-		_, restoreErr := s.restoreRate(attempted)
-		return nil, errors.Join(err, restoreErr)
-	}
-	s.rememberQoS(tx.after)
 	s.publishRate(tx, tx.after)
 	// The session now runs at the rate the CoA asked for, which settles an
-	// earlier refused apply of it. A restore below does not: it puts back the
-	// rate that was in force, not the one a refused change owed.
+	// earlier refused apply of it. A restore of a rate that was in force does
+	// not (restoreRate): that rate is not the one a refused change owed.
 	clearNotApplied(tx.request.SubscriberID)
 	s.ratePending = &rateAppliedChange{tx}
 	return map[string]string{rateAnswerTokenKey: tx.token}, nil
@@ -288,18 +292,31 @@ func (s *shaperPlugin) rollbackRate(request rateRequest, peer netip.Addr) (any, 
 	return s.restoreRate(change)
 }
 
+// restoreRate puts back the limit from before change. When the backend refuses that
+// and holds the changed limit, the change stays, so that a later operation tries
+// again. Any other change ends, and its session is owed the limit from before.
 func (s *shaperPlugin) restoreRate(change rateChange) (any, error) {
 	tx := change.transaction()
 	if change.restoreRequired() {
-		backend := traffic.GetBackend()
-		if backend == nil {
-			return nil, errNoTrafficBackendLoadedConfigureTraffic
-		}
-		if err := backend.Apply(context.Background(), map[string]traffic.InterfaceQoS{tx.before.Interface: tx.before}); err != nil {
+		_, held := s.heldQoS(tx.before.Interface)
+		if err := s.programQoS(tx.before); err != nil {
+			// The backend refused the new limit, and can have removed the earlier one.
+			if _, attempted := change.(*rateAttemptedChange); attempted {
+				held = false
+			}
+			// With no limit in the backend, a retry has none to replace. The slot MUST
+			// NOT stay taken, because that refuses the change of every other subscriber.
+			if !held {
+				delete(s.confirmed, tx.before.Interface)
+				s.publishRate(tx, tx.before)
+				s.rateLast, s.ratePending = &rateRolledBackChange{tx}, nil
+			}
 			return nil, fmt.Errorf("restore previous subscriber shaping: %w", err)
 		}
-		s.rememberQoS(tx.before)
 		s.publishRate(tx, tx.before)
+		if !held {
+			clearNotApplied(tx.request.SubscriberID)
+		}
 	}
 	s.rateLast, s.ratePending = &rateRolledBackChange{tx}, nil
 	return map[string]string{rateAnswerTokenKey: tx.token}, nil
@@ -316,6 +333,13 @@ func (s *shaperPlugin) commitRate(request rateRequest, peer netip.Addr) (any, er
 	}
 	if _, applied := change.(*rateAppliedChange); !applied {
 		return nil, errors.New("rate transaction has not been applied")
+	}
+	// Traffic control can have loaded a backend since the apply. That backend can have
+	// refused the new rate, or not have been asked yet (applyOwnedRate).
+	// RFC 5176 Section 2.3: "If one or more authorization changes specified in a
+	// CoA-Request cannot be carried out, the NAS MUST send a CoA-NAK."
+	if _, held := s.heldQoS(tx.after.Interface); !held {
+		return nil, errors.New("traffic control changed its backend, which does not hold the new rate")
 	}
 	s.rateLast, s.ratePending = &rateCommittedChange{tx}, nil
 	return map[string]string{rateAnswerTokenKey: tx.token}, nil

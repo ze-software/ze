@@ -1511,35 +1511,51 @@ Disconnect-NAK 504 without selecting a replacement.
 <!-- source: internal/component/l2tp/plugins/authradius/acct.go -- genSessionID, recordIssuedID, onSessionIPAssigned, detach -->
 <!-- source: internal/component/l2tp/subscriber/cmd/subscriber.go -- sessionFull -->
 
+A CoA-Request that holds one change Ze cannot apply is refused whole. Ze answers
+CoA-NAK and applies none of the other changes in the request, because RFC 5176
+Section 2.3 makes every attribute of it mandatory. Send only the rate and the
+CoS profile Ze supports, with at most one of each.
+<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- readCoAChange, addVendorSpecific -->
+
 A CoA-Request prepares every requested control before changing either one.
 The listener then asks the shaper and class-of-service owners to apply through
 the command dispatcher and waits for their backend results before sending an
 ACK. A failed operation rolls the prepared owners back in reverse order. The
 shaper restores the complete state it last successfully programmed, including
 both rates and the queueing discipline; it does not claim to read arbitrary
-changes made outside that owner. A session with no confirmed shaping state is
-refused. The class-of-service owner captures the VLAN maps it reads from the
+changes made outside that owner. A session the shaper does not know is refused.
+A session whose rate the traffic backend refused earlier is accepted, so the new
+rate can repair it. The class-of-service owner captures the VLAN maps it reads from the
 interface backend. A pending rate transaction has a one-minute lease. Before
 the next admitted owner operation, the shaper rolls back an expired transaction;
-this also releases a prepare whose reply was lost. A failed restoration retains
-the original token and snapshot for retry. If restoration itself fails, the
+this also releases a prepare whose reply was lost. When the backend took the new
+rate and then refuses the earlier one, the shaper keeps the original token and
+snapshot for a retry. When the backend refused the new rate and refuses the earlier
+one too, the transaction ends. The session then has no limit and gets the warning
+`doctor-l2tp-shaper-not-applied`, and other sessions can still change their rate.
+If restoration itself fails, the
 listener sends NAK 506 and records that failure; it cannot claim that the backend
 restored the old state.
 Notifications follow successful application and carry no acknowledgement
 authority. The command transport also reaches a forked owner, which refuses a
-change when it has no configured backend or confirmed session state; this does
-not establish support for shaping from a separate process.
+change when it has no traffic backend or does not know the session; this does
+not establish support for shaping from a separate process. When traffic control
+loads another backend during the change, the shaper confirms the change only after
+that backend took the new rate. Otherwise the listener sends a NAK.
+<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- applyRate, restoreRate, commitRate -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- heldQoS -->
 
 `show doctor` on the running daemon retains a `doctor-radius-coa-apply` finding
 after an owner fails to apply or restore a change. It includes the backend cause
-and `show l2tp shaper` as the next inspection step. Repair the backend and retry
-the authenticated request. A successful retry for the same session clears the
+and `show l2tp shaper` as the next inspection step. When the interface has a queueing
+discipline that Ze could not put back, the cause names the `tc qdisc` command that makes it
+usable. Repair the backend and retry the authenticated request. A successful retry for the same session clears the
 finding; session teardown and provider shutdown also clear it. Attribute refusals
 handled before application do not raise that runtime finding.
 
 <!-- source: internal/component/l2tp/plugins/authradius/coa_transaction.go -- confirmCoA -->
 <!-- source: internal/component/l2tp/plugins/authradius/coa_health.go -- checkCoAHealth, recordCoAHealth, subscribeCoAHealth -->
-<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate, applyRate, restoreRate -->
+<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- executeRate, prepareRate, applyRate, restoreRate, commitRate -->
 
 A Disconnect-Request carries identification attributes, plus the Reply-Message,
 Class and Acct-Terminate-Cause the RFC 5176 Section 3.6 table admits. Ze reads
@@ -1856,21 +1872,40 @@ A PPPoE subscriber gets the same pair of mechanisms. Both access types
 terminate on a `pppN`, so one implementation serves them both.
 
 When the traffic backend refuses to shape a session, the session stays up.
-At session-up it runs unshaped, and at a rate change it keeps its previous
-rate. The shaper logs the refusal and raises the warning
+At session-up it runs unshaped. At a rate change the shaper puts the previous rate
+back, and the session runs unshaped only when the backend refuses that rate too.
+The shaper logs the refusal and raises the warning
 `doctor-l2tp-shaper-not-applied` for the subscriber, with the interface and the
 backend's cause, and `ze show l2tp shaper` as the fix: that command lists each
-session the shaper holds with the rate in force. The warning is cleared when a
-later rate for the session is applied or when the session ends. A session that
-came up unshaped is shaped when the subscriber reconnects. When the backend
-refuses to put back the interface's original queueing after a session ends,
-the shaper raises `doctor-l2tp-shaper-not-restored` for the interface, with
-`ze show warnings` as the fix. The next session on that `pppN` is limited to the
+shaped session with the rate in force, and a session with no limit is not in it.
+When the interface has a queueing discipline that Ze could not put back, the fix is
+the `tc qdisc` command that makes the interface usable.
+The warning is cleared when a rate for the session is applied or when the session
+ends.
+
+Closing a traffic backend removes the limits of every session. That happens when
+the `traffic` plugin restarts and when a commit changes `traffic control backend`.
+When traffic control has loaded a backend, the shaper applies the rate of each live
+session again, also of one that came up while no backend was loaded. A session whose
+rate the backend refuses then gets the same warning. Every session gets it when the
+`traffic` plugin stops, or when its start fails. A stop of Ze raises none. A session
+with the warning is
+shaped when traffic control next loads a backend that accepts the rate, when RADIUS
+sets a rate, or when the subscriber reconnects.
+<!-- source: internal/component/traffic/backend.go -- RegisterBackendObserver -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- applyOwnedRates, showSessions -->
+
+When the backend refuses to put back the interface's original queueing after a session ends,
+the shaper raises `doctor-l2tp-shaper-not-restored` for the interface. The fix is the
+command that removes the shaping when the backend names one, and `ze show warnings`
+otherwise. The next session on that `pppN` is limited to the
 departed subscriber's rate until the shaper programs the interface again, and
-that program clears the warning. `ze show doctor` reports both warnings
-through the shaper's `l2tp-shaper-apply` check.
+that program clears the warning. It is also cleared when traffic control loads a
+backend, because the restore is tried again then. When that fails too, traffic
+control reports the interface as `doctor-traffic-left-behind`. `ze show doctor`
+reports both shaper warnings through the `l2tp-shaper-apply` check.
 <!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- reportNotApplied, reportNotRestored, checkShaperHealth -->
-<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, rememberQoS -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, applyOwnedRates, programQoS -->
 
 Configured under the `l2tp` config tree:
 
@@ -1883,6 +1918,14 @@ l2tp {
     }
 }
 ```
+
+A commit that changes this block applies to the sessions that start after it. A
+session that is up keeps its rate and its `qdisc-type`, and a RADIUS CoA can change
+the rate. After a commit that deletes the block, a new session gets no limit. A
+session that comes up while a commit runs gets the settings from before it, also
+when the commit is refused.
+<!-- source: internal/component/l2tp/plugins/shaper/register.go -- runPlugin, useConfig -->
+<!-- test: internal/component/l2tp/plugins/shaper/config_apply_test.go TestShaperCommitChangesTheRateOfNewSessions, TestShaperCommitThatDeletesTheBlockLimitsNoNewSession, TestShaperRefusedCommitReachesNoSession -->
 
 RADIUS `Filter-Id` can override the default shaping rate when it contains a
 parseable rate, otherwise Ze keeps the configured default rate. The forms

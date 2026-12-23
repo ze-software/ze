@@ -35,7 +35,9 @@ func controlSubtree(root map[string]any) map[string]any {
 // parseTrafficConfig parses the traffic control config section JSON into a map
 // of interface name to InterfaceQoS. The JSON is wrapped:
 // {"traffic": {"control": {"interface": {...}}}}.
-// Returns nil, nil if no traffic/control section is present.
+// It answers an empty map if no traffic/control section is present, and leaves out
+// an entry with no qdisc block: Ze limits nothing on that interface, and a commit
+// that removes the block releases it as if the entry was gone.
 func parseTrafficConfig(data string) (map[string]InterfaceQoS, error) {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(data), &root); err != nil {
@@ -61,6 +63,9 @@ func parseTrafficConfig(data string) (map[string]InterfaceQoS, error) {
 		qos, err := parseInterfaceQoS(name, im)
 		if err != nil {
 			return nil, fmt.Errorf("traffic interface %q: %w", name, err)
+		}
+		if qos.Qdisc.Type == qdiscUnknown {
+			continue
 		}
 		result[name] = qos
 	}

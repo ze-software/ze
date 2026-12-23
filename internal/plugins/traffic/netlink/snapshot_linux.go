@@ -9,6 +9,8 @@
 package trafficnetlink
 
 import (
+	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +38,10 @@ type tcInterfaceSnapshot struct {
 	HardwareAddr string          `json:"hardware-address"`
 	BootID       string          `json:"boot-id"`
 	Qdisc        tcQdiscSnapshot `json:"qdisc"`
+	// Policer says that Ze installed its ingress policer on the device, or was about to
+	// (ensureSnapshot). While it is false, a filter in the place of that policer is
+	// somebody else's.
+	Policer bool `json:"policer,omitempty"`
 }
 
 type tcQdiscSnapshot struct {
@@ -124,21 +130,44 @@ func newInterfaceSnapshot(link netlink.Link, bootID string, qdisc netlink.Qdisc)
 	}, nil
 }
 
-func (s tcInterfaceSnapshot) validateLink(link netlink.Link, bootID string) error {
+// linkIdentity answers whether a live link is the device a snapshot was taken of.
+type linkIdentity uint8
+
+const (
+	linkIdentityUnspecified linkIdentity = iota
+	// linkSame is that device.
+	linkSame
+	// linkOther is another device under its name, or any device after a reboot. It
+	// holds no qdisc that Ze installed under that snapshot. It can hold one that Ze
+	// installed under another name, when it was renamed (followRenames).
+	linkOther
+	// linkAddressChanged differs in the hardware address alone. That is the same
+	// device after an address change, or one of another network namespace that
+	// has the same index.
+	linkAddressChanged
+)
+
+// compareLink compares the snapshot with a live link of the same name. Within one
+// boot and one network namespace the kernel gives a new device a new index.
+func (s tcInterfaceSnapshot) compareLink(link netlink.Link, bootID string) linkIdentity {
 	attrs := link.Attrs()
 	if s.BootID != bootID {
-		return fmt.Errorf("snapshot boot id %q does not match current boot id %q", s.BootID, bootID)
+		return linkOther
 	}
 	if s.Interface != attrs.Name {
-		return fmt.Errorf("snapshot interface %q does not match current interface %q", s.Interface, attrs.Name)
+		return linkOther
 	}
 	if s.IfIndex != attrs.Index {
-		return fmt.Errorf("snapshot ifindex %d does not match current ifindex %d", s.IfIndex, attrs.Index)
+		return linkOther
 	}
-	if s.HardwareAddr != attrs.HardwareAddr.String() {
-		return fmt.Errorf("snapshot hardware address %q does not match current hardware address %q", s.HardwareAddr, attrs.HardwareAddr.String())
+	stored, err := hex.DecodeString(strings.ReplaceAll(s.HardwareAddr, ":", ""))
+	if err != nil {
+		return linkAddressChanged
 	}
-	return nil
+	if !bytes.Equal(stored, attrs.HardwareAddr) {
+		return linkAddressChanged
+	}
+	return linkSame
 }
 
 // qdiscTypeNoqueue is the kernel's name for "this interface has no queueing
@@ -146,6 +175,19 @@ func (s tcInterfaceSnapshot) validateLink(link netlink.Link, bootID string) erro
 // veth, dummy, bridge, and anything else the kernel gives no real queue -- so it
 // is the state a QoS config is most often applied FROM, not an exotic corner.
 const qdiscTypeNoqueue = "noqueue"
+
+// qdiscTypeNoop is the kernel's name for the root of an interface that has none
+// yet: one that was not up since it was made, or since its root was deleted. The
+// kernel does not list it, and makes its default when the interface comes up.
+const qdiscTypeNoop = "noop"
+
+// hiddenRoot stands for the noop root that the kernel does not list.
+func hiddenRoot(linkIndex int) netlink.Qdisc {
+	return &netlink.GenericQdisc{
+		QdiscAttrs: netlink.QdiscAttrs{LinkIndex: linkIndex, Parent: netlink.HANDLE_ROOT},
+		QdiscType:  qdiscTypeNoop,
+	}
+}
 
 const (
 	// qdiscTypeHTB is the kernel's name for the HTB root this package installs for
@@ -161,21 +203,22 @@ const (
 	qdiscTypeNetem   = "netem"
 )
 
+// newQdiscSnapshot records a root qdisc. A root the kernel made itself needs no
+// parameters and can be of any kind (restoredByDelete). One that somebody
+// installed is recorded with its parameters, or refused when Ze cannot make it
+// again.
 func newQdiscSnapshot(qdisc netlink.Qdisc) (tcQdiscSnapshot, error) {
+	bare := tcQdiscSnapshot{Type: qdisc.Type(), Attrs: snapshotAttrs(qdisc.Attrs())}
+	if bare.restoredByDelete() {
+		return bare, nil
+	}
 	if generic, ok := qdisc.(*netlink.GenericQdisc); ok {
-		// noqueue is exactly restorable even though it has no reconstructable
-		// parameters, because it is the ABSENCE of a discipline: deleting whatever
-		// root we installed returns the interface to it (restoreOriginalLocked).
-		// Rejecting it meant ze refused to apply any traffic control to a veth,
-		// dummy or bridge -- `qdisc "noqueue" cannot be snapshotted exactly by
-		// backend kernel` -- which is every container and VM deployment.
-		//
-		// Other GenericQdisc types (mq, clsact, ...) stay rejected: those DO carry
-		// state, and this backend cannot reproduce it (ai/rules/protocol.md).
+		// noqueue has no parameters. Any other GenericQdisc (mq, cake, ...) does
+		// carry state, and this backend cannot reproduce it (ai/rules/protocol.md).
 		if generic.Type() != qdiscTypeNoqueue {
 			return tcQdiscSnapshot{}, fmt.Errorf("qdisc %q cannot be snapshotted exactly by backend kernel", qdisc.Type())
 		}
-		return tcQdiscSnapshot{Type: qdiscTypeNoqueue, Attrs: snapshotAttrs(qdisc.Attrs())}, nil
+		return bare, nil
 	}
 	switch qdisc.(type) {
 	case *netlink.PfifoFast, *netlink.Prio, *netlink.Htb, *netlink.Hfsc,
@@ -206,10 +249,16 @@ func (a tcQdiscAttrs) toNetlink(linkIndex int) netlink.QdiscAttrs {
 // restoredByDelete reports whether returning the interface to this snapshot is
 // done by DELETING the root qdisc rather than by replacing it.
 //
-// Only noqueue qualifies. Deleting the root drops the interface back to the
-// kernel default, and noqueue being what was observed there before ze touched
-// anything is precisely the evidence that the default IS noqueue.
-func (s tcQdiscSnapshot) restoredByDelete() bool { return s.Type == qdiscTypeNoqueue }
+// Handle 0 says so. The kernel gives it to the roots it makes itself, and a handle
+// of its own to each root that a request installed (qdisc_alloc_handle,
+// net/sched/sch_api.c). When a root is deleted, the kernel makes its default again:
+// noqueue on a virtual interface, mq on a card with several queues, and
+// net.core.default_qdisc on another. When that sysctl changed since the snapshot,
+// the interface gets the new default.
+//
+// The snapshots of an earlier Ze hold the parameters of such a root too. They are
+// not used.
+func (s tcQdiscSnapshot) restoredByDelete() bool { return s.Attrs.Handle == 0 }
 
 func (s tcQdiscSnapshot) toNetlink(linkIndex int) (netlink.Qdisc, error) {
 	// Callers must route a delete-restored snapshot through qdiscDel; there is no
@@ -219,6 +268,8 @@ func (s tcQdiscSnapshot) toNetlink(linkIndex int) (netlink.Qdisc, error) {
 		return nil, fmt.Errorf("qdisc %q is restored by deleting the root, not by replacing it", s.Type)
 	}
 	switch s.Type {
+	case qdiscTypeNoqueue:
+		return &netlink.GenericQdisc{QdiscAttrs: s.Attrs.toNetlink(linkIndex), QdiscType: qdiscTypeNoqueue}, nil
 	case "pfifo_fast":
 		var q netlink.PfifoFast
 		return finishSnapshotQdisc(&q, s, linkIndex)

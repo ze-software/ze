@@ -179,6 +179,24 @@ func TestRunTrafficEngineInertOnStage1Abort(t *testing.T) {
 
 func driveTrafficNormalLifecycle(t *testing.T, initialCfg, redeliverCfg *rpc.ConfigureInput) int {
 	t.Helper()
+	return driveTrafficLifecycle(t, initialCfg, func(ctx context.Context, bridge *rpc.DirectBridge) {
+		if redeliverCfg == nil {
+			return
+		}
+		cfgRaw, err := json.Marshal(redeliverCfg)
+		if err != nil {
+			t.Fatalf("marshal redeliver configure: %v", err)
+		}
+		if _, err := bridge.SendCallback(ctx, inertnessConfigureMethod, cfgRaw); err != nil {
+			t.Fatalf("redelivered configure: %v", err)
+		}
+	})
+}
+
+// driveTrafficLifecycle starts a traffic engine with initialCfg, runs during
+// once the engine is ready, and stops it cleanly. It returns the exit code.
+func driveTrafficLifecycle(t *testing.T, initialCfg *rpc.ConfigureInput, during func(context.Context, *rpc.DirectBridge)) int {
+	t.Helper()
 
 	ctx, cancel := context.WithTimeout(t.Context(), inertnessStage1Timeout)
 	defer cancel()
@@ -246,15 +264,7 @@ func driveTrafficNormalLifecycle(t *testing.T, initialCfg, redeliverCfg *rpc.Con
 		t.Fatalf("runtime-ready: %v", err)
 	}
 
-	if redeliverCfg != nil {
-		cfgRaw, err := json.Marshal(redeliverCfg)
-		if err != nil {
-			t.Fatalf("marshal redeliver configure: %v", err)
-		}
-		if _, err := bridge.SendCallback(ctx, inertnessConfigureMethod, cfgRaw); err != nil {
-			t.Fatalf("redelivered configure: %v", err)
-		}
-	}
+	during(ctx, bridge)
 
 	bridge.CloseCallbacks()
 	_ = mux.Close()        //nolint:errcheck // trigger clean shutdown

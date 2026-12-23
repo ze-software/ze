@@ -127,7 +127,7 @@ func TestShaperRefusedSessionUpRaisesNotApplied(t *testing.T) {
 }
 
 // VALIDATES: the session-down of a session whose session-up apply failed
-// clears its not-applied warning, although the shaper never stored it.
+// clears its not-applied warning.
 // PREVENTS: a warning that outlives its session and never clears.
 func TestShaperSessionDownClearsNotAppliedOfUnshapedSession(t *testing.T) {
 	owner, backend := newDoctorOwner(t)

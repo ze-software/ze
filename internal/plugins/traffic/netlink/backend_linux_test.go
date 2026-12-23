@@ -107,11 +107,42 @@ func (f *fakeTCOps) qdiscList(link netlink.Link) ([]netlink.Qdisc, error) {
 	return all, nil
 }
 
+// liveRoot answers the root qdisc of the device with that index, and the name of
+// the device. The root is nil when there is none.
+func (f *fakeTCOps) liveRoot(index int) (string, netlink.Qdisc) {
+	for name, link := range f.links {
+		if link.Attrs().Index != index {
+			continue
+		}
+		for _, qdisc := range f.qdiscs[name] {
+			if qdisc.Attrs().Parent == netlink.HANDLE_ROOT {
+				return name, qdisc
+			}
+		}
+		return name, nil
+	}
+	return "", nil
+}
+
+// qdiscReplace models one case in which the kernel installs no new qdisc: a
+// request with no handle, for the kind that is live, changes the live one, which
+// keeps its handle (tc_modify_qdisc, net/sched/sch_api.c). A live root with
+// handle 0 is the kernel's default, and is always replaced.
 func (f *fakeTCOps) qdiscReplace(qdisc netlink.Qdisc) error {
 	f.calls = append(f.calls, "replace:"+qdisc.Type())
+	attrs := qdisc.Attrs()
+	if _, live := f.liveRoot(attrs.LinkIndex); live != nil && live.Attrs().Handle != 0 {
+		if attrs.Handle == 0 && live.Type() == qdisc.Type() {
+			// fq_codel_change refuses a number of flows on a live qdisc.
+			if codel, ok := qdisc.(*netlink.FqCodel); ok && codel.Flows != 0 {
+				return unix.EINVAL
+			}
+			attrs.Handle = live.Attrs().Handle
+		}
+	}
 	f.replaced = append(f.replaced, qdisc)
-	// The kernel replaces the root qdisc in place: a later list answers the
-	// new one, so a snapshot taken after this call would record it.
+	// A later list answers the new root, so a snapshot taken after this call
+	// would record it.
 	for name, link := range f.links {
 		if link.Attrs().Index != qdisc.Attrs().LinkIndex {
 			continue
@@ -146,9 +177,31 @@ func (f *fakeTCOps) filterDel(filter netlink.Filter) error {
 	return nil
 }
 
+// qdiscDel answers and does what the kernel does for a root (tc_get_qdisc): with
+// no root, or with the default one, whose handle is 0, it answers ENOENT, and with
+// another handle than the one asked for EINVAL. After a delete the kernel's
+// default is back, which is noqueue on a virtual device.
 func (f *fakeTCOps) qdiscDel(qdisc netlink.Qdisc) error {
 	f.calls = append(f.calls, "del:"+qdisc.Type())
+	attrs := qdisc.Attrs()
+	// A qdisc at the ingress hook is not the root, and is deleted whatever the root is.
+	if attrs.Parent != netlink.HANDLE_ROOT {
+		f.deleted = append(f.deleted, qdisc)
+		return nil
+	}
+	name, live := f.liveRoot(attrs.LinkIndex)
+	if live == nil || live.Attrs().Handle == 0 {
+		return unix.ENOENT
+	}
+	if attrs.Handle != 0 && attrs.Handle != live.Attrs().Handle {
+		return unix.EINVAL
+	}
 	f.deleted = append(f.deleted, qdisc)
+	kept := slices.DeleteFunc(slices.Clone(f.qdiscs[name]), func(q netlink.Qdisc) bool {
+		return q.Attrs().Parent == netlink.HANDLE_ROOT
+	})
+	f.qdiscs[name] = append(kept, &netlink.GenericQdisc{QdiscAttrs: rootAttrs(attrs.LinkIndex), QdiscType: qdiscTypeNoqueue})
+	delete(f.classes, name)
 	return nil
 }
 
@@ -241,7 +294,7 @@ func rootAttrs(index int) netlink.QdiscAttrs {
 }
 
 func originalFQ(index int) netlink.Qdisc {
-	return &netlink.Fq{QdiscAttrs: rootAttrs(index), Pacing: 1, Quantum: 1514}
+	return &netlink.Fq{QdiscAttrs: installedAttrs(index), Pacing: 1, Quantum: 1514}
 }
 
 func desiredHTB(iface string) traffic.InterfaceQoS {
@@ -560,7 +613,7 @@ func TestApplyRejectsUnrestorableOriginalBeforeReplace(t *testing.T) {
 	ops := newFakeTCOps()
 	ops.links["eth0"] = testLink("eth0", 5)
 	ops.qdiscs["eth0"] = []netlink.Qdisc{
-		&netlink.GenericQdisc{QdiscAttrs: rootAttrs(5), QdiscType: "cake"},
+		&netlink.GenericQdisc{QdiscAttrs: installedAttrs(5), QdiscType: "cake"},
 	}
 	b := testBackend(t, ops)
 
@@ -581,9 +634,9 @@ func TestApplyRejectsUnrestorableOriginalBeforeReplace(t *testing.T) {
 func TestApplyRejectsOriginalWithClassStateBeforeReplace(t *testing.T) {
 	ops := newFakeTCOps()
 	ops.links["eth0"] = testLink("eth0", 5)
-	ops.qdiscs["eth0"] = []netlink.Qdisc{originalFQ(5)}
+	ops.qdiscs["eth0"] = []netlink.Qdisc{&netlink.Htb{QdiscAttrs: installedAttrs(5)}}
 	ops.classes["eth0"] = []netlink.Class{
-		&netlink.GenericClass{LinkIndex: 5, ClassType: "foreign"},
+		&netlink.GenericClass{LinkIndex: 5, ClassType: "htb"},
 	}
 	b := testBackend(t, ops)
 
@@ -639,9 +692,10 @@ func TestPersistedSnapshotSurvivesBackendRestart(t *testing.T) {
 	}
 }
 
-func TestPersistedSnapshotRejectsChangedLinkIdentity(t *testing.T) {
+func TestPersistedSnapshotOfAnotherDeviceIsReplaced(t *testing.T) {
 	ops := newFakeTCOps()
 	ops.links["eth0"] = testLink("eth0", 5)
+	ops.qdiscs["eth0"] = []netlink.Qdisc{originalFQ(5)}
 	snap, err := newInterfaceSnapshot(testLink("eth0", 6), "boot-1", originalFQ(6))
 	if err != nil {
 		t.Fatalf("newInterfaceSnapshot: %v", err)
@@ -649,40 +703,48 @@ func TestPersistedSnapshotRejectsChangedLinkIdentity(t *testing.T) {
 	registerSnapshotStore(t)
 	b := newBackendWithOps(ops, nil, "boot-1", map[string]tcInterfaceSnapshot{"eth0": snap})
 
-	err = b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"eth0": desiredHTB("eth0")})
-	if err == nil {
-		t.Fatal("Apply returned nil, want link identity rejection")
+	if err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"eth0": desiredHTB("eth0")}); err != nil {
+		t.Fatalf("Apply: %v", err)
 	}
-	if !strings.Contains(err.Error(), "ifindex") {
-		t.Fatalf("Apply error = %v, want ifindex mismatch", err)
+	got := b.snapshots["eth0"]
+	if got.IfIndex != 5 {
+		t.Fatalf("snapshot ifindex = %d, want 5, the live device", got.IfIndex)
 	}
-	for _, call := range ops.calls {
-		if strings.HasPrefix(call, "replace:") {
-			t.Fatalf("Apply replaced qdisc despite identity mismatch: calls=%v", ops.calls)
-		}
+	if got.Qdisc.Type != "fq" {
+		t.Fatalf("snapshot qdisc = %q, want fq, the root before Ze", got.Qdisc.Type)
+	}
+	if want := originalFQ(5).Attrs().Handle; got.Qdisc.Attrs.Handle != want {
+		t.Fatalf("snapshot handle = %#x, want %#x, the one of the root before Ze", got.Qdisc.Attrs.Handle, want)
 	}
 }
 
 func TestApplyRejectsOriginalWithFilterStateBeforeReplace(t *testing.T) {
-	ops := newFakeTCOps()
-	ops.links["eth0"] = testLink("eth0", 5)
-	ops.qdiscs["eth0"] = []netlink.Qdisc{originalFQ(5)}
-	ops.filters["eth0"] = []netlink.Filter{
-		&netlink.GenericFilter{LinkIndex: 5, FilterType: "u32"},
-	}
-	b := testBackend(t, ops)
+	for name, root := range map[string]netlink.Qdisc{
+		"installed":        originalFQ(5),
+		"the kernel's own": &netlink.Fq{QdiscAttrs: rootAttrs(5), Pacing: 1, Quantum: 1514},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ops := newFakeTCOps()
+			ops.links["eth0"] = testLink("eth0", 5)
+			ops.qdiscs["eth0"] = []netlink.Qdisc{root}
+			ops.filters["eth0"] = []netlink.Filter{
+				&netlink.GenericFilter{LinkIndex: 5, FilterType: "u32"},
+			}
+			b := testBackend(t, ops)
 
-	err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"eth0": desiredHTB("eth0")})
-	if err == nil {
-		t.Fatal("Apply returned nil, want filter-state rejection")
-	}
-	if !strings.Contains(err.Error(), "cannot snapshot filter state exactly") {
-		t.Fatalf("Apply error = %v, want filter-state rejection", err)
-	}
-	for _, call := range ops.calls {
-		if strings.HasPrefix(call, "replace:") {
-			t.Fatalf("Apply replaced qdisc before rejecting: calls=%v", ops.calls)
-		}
+			err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"eth0": desiredHTB("eth0")})
+			if err == nil {
+				t.Fatal("Apply returned nil, want filter-state rejection")
+			}
+			if !strings.Contains(err.Error(), "cannot snapshot filter state exactly") {
+				t.Fatalf("Apply error = %v, want filter-state rejection", err)
+			}
+			for _, call := range ops.calls {
+				if strings.HasPrefix(call, "replace:") {
+					t.Fatalf("Apply replaced qdisc before rejecting: calls=%v", ops.calls)
+				}
+			}
+		})
 	}
 }
 
@@ -733,19 +795,17 @@ func TestCloseRestoresAllOwnedInterfaces(t *testing.T) {
 }
 
 func TestCloseDropsStaleSnapshotsWhenInterfaceGone(t *testing.T) {
-	ops := newFakeTCOps()
+	b, ops := newRestoreBackend(t)
 	ops.links["eth0"] = testLink("eth0", 5)
 	ops.qdiscs["eth0"] = []netlink.Qdisc{originalFQ(5)}
-	b := testBackend(t, ops)
 
 	if err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"eth0": desiredHTB("eth0")}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	delete(ops.links, "eth0")
 
-	err := b.Close()
-	if err == nil {
-		t.Fatal("Close returned nil, want error for missing interface")
+	if err := b.Close(); err != nil {
+		t.Fatalf("Close of a backend whose device is gone = %v, want nil", err)
 	}
 	if len(b.snapshots) != 0 {
 		t.Fatalf("snapshots after Close = %d, want 0 (stale should be dropped)", len(b.snapshots))

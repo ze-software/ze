@@ -146,6 +146,7 @@ func TestShaperRateChange(t *testing.T) {
 	key := "l2tp-1-100"
 	s.sessions.Store(key, sessionState{
 		iface:        "ppp0",
+		qdiscType:    traffic.QdiscTBF,
 		downloadRate: 10_000_000,
 		appliedAt:    time.Now(),
 	})
@@ -350,6 +351,7 @@ func TestRateChangeUpdatesUploadRate(t *testing.T) {
 	key := "l2tp-7-700"
 	s.sessions.Store(key, sessionState{
 		iface:        "ppp7",
+		qdiscType:    traffic.QdiscTBF,
 		downloadRate: 10_000_000,
 		uploadRate:   1_000_000,
 		appliedAt:    time.Now(),
@@ -387,6 +389,7 @@ func TestRateChangeKeepsUploadRateWhenPayloadOmitsIt(t *testing.T) {
 	key := "l2tp-8-800"
 	s.sessions.Store(key, sessionState{
 		iface:        "ppp8",
+		qdiscType:    traffic.QdiscTBF,
 		downloadRate: 10_000_000,
 		uploadRate:   3_000_000,
 		appliedAt:    time.Now(),

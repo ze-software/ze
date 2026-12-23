@@ -495,25 +495,47 @@ Responsibilities:
   backend result. Rollback reapplies that confirmed state, including after a
   partially failed backend call. One pending transaction and one completed token
   are retained. Pending transactions expire after one minute; the next admitted
-  owner command restores the prior state before handling its operation. A failed
-  restore retains the original token and snapshot for retry, and a lost prepare
+  owner command restores the prior state before handling its operation. When the
+  backend took the change and refuses the restore, the original token and snapshot
+  stay for a retry. When it refused both, the transaction ends, and the session has
+  no limit and its not-applied warning. A lost prepare
   reply cannot occupy the slot forever. Tokens belong to the requesting Dynamic
   Authorization Client's address. Session removal invalidates tokens so a late rollback cannot restore
   a departed subscriber's shaping. The listener ACKs only after every requested
   owner confirms its apply. Post-commit rate events remain notifications.
 
-<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- rateOperation, prepareRate, applyRate, restoreRate -->
+<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- rateOperation, prepareRate, applyRate, restoreRate, commitRate -->
 <!-- source: internal/component/l2tp/plugins/authradius/coa_transaction.go -- confirmCoA -->
+- Apply the limit of every live session again when traffic control loaded a
+  backend, because the `Close` of the one before removed it. The traffic engine
+  calls `applyOwnedRates` (`traffic.RegisterBackendObserver`). The session table
+  holds the limit each session is owed, also one the backend refused, and
+  `confirmed` says which limits a backend accepted, and which backend: `heldQoS`
+  ignores the answer of a backend that was replaced. `prepareRate` takes the owed
+  limit as the state to restore when the backend holds none. If that restore fails, the
+  transaction ends and frees the pending slot. The engine calls it also after it
+  stopped, with no backend loaded, so each session gets its warning. `commitRate`
+  refuses a rate that the loaded backend does not hold, and the listener then sends a NAK.
+- Use the `l2tp shaper` settings of a commit for the sessions that start after it.
+  `OnConfigCommitted` puts them in force, not `OnConfigApply`: a session that comes
+  up during a commit that is then refused would keep the refused settings, because no
+  rollback changes the limit of a session.
 - Restore the interface's original queueing discipline on
   `(subscriber, session-down)`, for either transport.
 - Report a backend refusal through its `l2tp-shaper-apply` runtime check: a
-  refused session-up or rate-change apply raises `doctor-l2tp-shaper-not-applied`
+  refused apply at session-up, at a rate change or after a backend load, and a
+  stop of traffic control, raises
+  `doctor-l2tp-shaper-not-applied`
   for the subscriber, cleared by a later applied rate or the session-down; a
   refused restore raises `doctor-l2tp-shaper-not-restored` for the interface,
-  cleared by the next program of that interface
+  cleared by the next program of that interface and by a backend load. Its fix is
+  the command the backend names, if any
   (`docs/architecture/doctor-and-health-checks.md`).
 
 <!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- shaperHealthDeclaration, reportNotApplied, reportNotRestored -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- applyOwnedRates, applyOwnedRate, heldQoS -->
+<!-- source: internal/component/l2tp/plugins/shaper/register.go -- runPlugin -->
+<!-- source: internal/component/traffic/backend.go -- RegisterBackendObserver -->
 
 The hidden transaction command is registered by `commandDecls` and validates
 its keyword, bounded JSON value and authenticated source in `rateOperation`.

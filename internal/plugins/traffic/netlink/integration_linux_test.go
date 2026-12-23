@@ -4,11 +4,14 @@ package trafficnetlink
 
 import (
 	"context"
+	"errors"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/vishvananda/netlink"
+	"github.com/vishvananda/netlink/nl"
 	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
 
@@ -251,6 +254,194 @@ func TestNetlinkIntegration_RestoreOriginalQdiscAfterRestart(t *testing.T) {
 	})
 }
 
+// rootInKernel reads the root qdisc of a device back from the kernel.
+func rootInKernel(t *testing.T, link netlink.Link) netlink.Qdisc {
+	t.Helper()
+
+	qdiscs, err := netlink.QdiscList(link)
+	if err != nil {
+		t.Fatalf("list qdiscs for %q: %v", link.Attrs().Name, err)
+	}
+	root, err := rootQdisc(qdiscs)
+	if err != nil {
+		t.Fatalf("root qdisc for %q: %v", link.Attrs().Name, err)
+	}
+	return root
+}
+
+// VALIDATES: a multi-queue device that is up, whose mq root the kernel made itself,
+// is shaped and released with no step by the operator. The kernel makes mq again,
+// and Ze shapes the device again.
+// PREVENTS: a multi-queue card that Ze refuses or that a release leaves without mq.
+//
+// The device is a tap. The kernel gives a veth and a dummy noqueue, whatever their
+// number of queues.
+func TestNetlinkIntegration_KernelMakesTheMultiQueueRootAgain(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	if _, err := os.Stat("/dev/net/tun"); errors.Is(err, os.ErrNotExist) {
+		t.Skip("this kernel has no tun driver")
+	}
+	withTrafficNetNS(t, func() {
+		const ifaceName = "ze_tc12"
+		tap := &netlink.Tuntap{Mode: netlink.TUNTAP_MODE_TAP, Flags: netlink.TUNTAP_MULTI_QUEUE_DEFAULTS, NonPersist: true, Queues: 2}
+		tap.Name = ifaceName
+		if err := netlink.LinkAdd(tap); err != nil {
+			t.Fatalf("add a tap with two queues: %v", err)
+		}
+		t.Cleanup(func() {
+			for _, queue := range tap.Fds {
+				queue.Close() //nolint:errcheck // best-effort cleanup
+			}
+		})
+		link, err := netlink.LinkByName(ifaceName)
+		if err != nil {
+			t.Fatalf("link %q: %v", ifaceName, err)
+		}
+		if err := netlink.LinkSetUp(link); err != nil {
+			t.Fatalf("set %q up: %v", ifaceName, err)
+		}
+		mustBeKernelMQ := func(when string) {
+			t.Helper()
+			root := rootInKernel(t, link)
+			if root.Type() != "mq" {
+				t.Fatalf("the root %s is %q, want mq", when, root.Type())
+			}
+			if got := root.Attrs().Handle; got != 0 {
+				t.Fatalf("the mq root %s has handle %#x, want 0, the one of the kernel's own", when, got)
+			}
+		}
+		mustBeKernelMQ("before Ze")
+
+		registerSnapshotStore(t)
+		b := newBackendWithOps(netlinkOps{}, nil, "boot-1", nil)
+		for range 2 {
+			if err := b.Apply(t.Context(), desiredTBF(ifaceName)); err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			if got := rootQdiscTypeInKernel(t, ifaceName); got != qdiscTypeTBF {
+				t.Fatalf("applied root qdisc = %q, want tbf", got)
+			}
+			if err := b.RestoreOriginal(t.Context(), ifaceName); err != nil {
+				t.Fatalf("RestoreOriginal: %v", err)
+			}
+			mustBeKernelMQ("after the release")
+		}
+	})
+}
+
+// VALIDATES: the kernel gets an installed root of the kind the config sets back as a
+// new qdisc: without Ze's handle 1:0, and with its own parameters.
+// PREVENTS: Linux changing Ze's root in place, which keeps 1:0 for fq and answers
+// EINVAL for fq_codel.
+func TestNetlinkIntegration_RestoreInstalledRootOfTheSameKind(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	for kind, original := range map[traffic.QdiscType]func(index int) netlink.Qdisc{
+		traffic.QdiscFQ: func(index int) netlink.Qdisc {
+			return &netlink.Fq{QdiscAttrs: rootAttrs(index), Pacing: 1, Quantum: 9000}
+		},
+		traffic.QdiscFQCodel: func(index int) netlink.Qdisc {
+			return &netlink.FqCodel{QdiscAttrs: rootAttrs(index), Flows: 512, Quantum: 9000}
+		},
+	} {
+		t.Run(original(0).Type(), func(t *testing.T) {
+			withTrafficNetNS(t, func() {
+				const ifaceName = "ze_tc8"
+				link := addTrafficVeth(t, ifaceName, "ze_tc9")
+				if err := netlink.QdiscReplace(original(link.Attrs().Index)); err != nil {
+					t.Fatalf("install the original root: %v", err)
+				}
+				before := rootInKernel(t, link)
+
+				registerSnapshotStore(t)
+				b := newBackendWithOps(netlinkOps{}, nil, "boot-1", nil)
+				desired := map[string]traffic.InterfaceQoS{ifaceName: {Interface: ifaceName, Qdisc: traffic.Qdisc{Type: kind}}}
+				if err := b.Apply(t.Context(), desired); err != nil {
+					t.Fatalf("Apply: %v", err)
+				}
+				if got := rootInKernel(t, link).Attrs().Handle; got != tcHandle(0) {
+					t.Fatalf("the root Ze installed has handle %#x, want 1:0", got)
+				}
+
+				if err := b.RestoreOriginal(t.Context(), ifaceName); err != nil {
+					t.Fatalf("RestoreOriginal: %v", err)
+				}
+				after := rootInKernel(t, link)
+				if after.Attrs().Handle == tcHandle(0) {
+					t.Error("the released root still has Ze's handle 1:0")
+				}
+				if after.Type() != before.Type() {
+					t.Errorf("the released root is %q, want %q", after.Type(), before.Type())
+				}
+				if got := quantumOf(after); got != 9000 {
+					t.Errorf("the released root has quantum %d, want the original 9000", got)
+				}
+
+				next := newBackendWithOps(netlinkOps{}, nil, "boot-1", nil)
+				if err := next.Apply(t.Context(), desired); err != nil {
+					t.Errorf("Apply of the next Ze: %v", err)
+				}
+			})
+		})
+	}
+}
+
+// VALIDATES: on a multi-queue device, the command that Ze's refusals name gives a
+// root that Ze accepts and restores.
+// PREVENTS: a guide and an error that send the operator to the next refusal.
+func TestNetlinkIntegration_FQRootMakesAMultiQueueDeviceUsable(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	withTrafficNetNS(t, func() {
+		const ifaceName = "ze_tc10"
+		if err := netlink.LinkAdd(&netlink.Veth{Name: ifaceName, NumTxQueues: 2, PeerName: "ze_tc11"}); err != nil {
+			t.Fatalf("add a veth with two queues: %v", err)
+		}
+		link, err := netlink.LinkByName(ifaceName)
+		if err != nil {
+			t.Fatalf("link %q: %v", ifaceName, err)
+		}
+		index := link.Attrs().Index
+		if err := netlink.QdiscReplace(&netlink.GenericQdisc{QdiscAttrs: rootAttrs(index), QdiscType: "mq"}); err != nil {
+			t.Fatalf("install an mq root: %v", err)
+		}
+		registerSnapshotStore(t)
+		b := newBackendWithOps(netlinkOps{}, nil, "boot-1", nil)
+
+		err = b.Apply(t.Context(), desiredTBF(ifaceName))
+		if err == nil {
+			t.Fatal("Apply over mq = nil, want a refusal")
+		}
+		qdiscs, listErr := netlink.QdiscList(link)
+		if listErr != nil {
+			t.Fatalf("list qdiscs for %q: %v", ifaceName, listErr)
+		}
+		if want := replaceRootFix(ifaceName, qdiscs); !strings.Contains(err.Error(), want) {
+			t.Errorf("Apply over mq = %v, want one that names %q", err, want)
+		}
+
+		// What replaceRootFix does.
+		fix := &netlink.Fq{QdiscAttrs: rootAttrs(index), Pacing: 1}
+		fix.Attrs().Handle = netlink.MakeHandle(2, 0)
+		if err := netlink.QdiscReplace(fix); err != nil {
+			t.Fatalf("replace the mq root: %v", err)
+		}
+		if err := b.Apply(t.Context(), desiredTBF(ifaceName)); err != nil {
+			t.Fatalf("Apply over fq: %v", err)
+		}
+		if err := b.RestoreOriginal(t.Context(), ifaceName); err != nil {
+			t.Fatalf("RestoreOriginal: %v", err)
+		}
+		if got := rootQdiscTypeInKernel(t, ifaceName); got != "fq" {
+			t.Errorf("restored root qdisc = %q, want fq", got)
+		}
+	})
+}
+
 // ingressPolicerInKernel reads the police action the kernel holds at the
 // backend's priority on an interface's ingress hook. It reports ok=false when
 // no policer is installed there.
@@ -440,6 +631,67 @@ func TestNetlinkIntegration_IngressPolicerLeavesOtherHookOwnersAlone(t *testing.
 		}
 		if !ingressFilterPresent(t, ifaceName, 1) {
 			t.Fatal("removing the policer took the other subsystem's filter with it")
+		}
+	})
+}
+
+// VALIDATES: a u32 filter of protocol ip at the priority of the ingress policer refuses
+// the upload limit before Ze changes the device, and the command of the refusal makes
+// the device usable.
+// PREVENTS: a raw EINVAL of the kernel after Ze replaced the root, and a command that
+// Linux refuses because the filter has another kind or protocol than it names.
+func TestNetlinkIntegration_ForeignIngressFilterIsRefused(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	withTrafficNetNS(t, func() {
+		const ifaceName = "ze_tc12"
+		link := addTrafficVeth(t, ifaceName, "ze_tc13")
+		replaceRootFQ(t, link)
+		index := link.Attrs().Index
+		if err := netlink.QdiscAdd(ingressClsactQdisc(index)); err != nil {
+			t.Fatalf("add the clsact qdisc: %v", err)
+		}
+		if err := netlink.FilterAdd(&netlink.U32{
+			LinkIndex: index,
+			Parent:    netlink.HANDLE_MIN_INGRESS,
+			Priority:  policerFilterPriority,
+			Protocol:  unix.ETH_P_IP,
+			Actions:   []netlink.Action{&netlink.GenericAction{Action: netlink.TC_ACT_PIPE}},
+		}); err != nil {
+			t.Fatalf("add the u32 filter: %v%s", err, kernelfeature.Explain("CONFIG_NET_CLS_U32"))
+		}
+		registerSnapshotStore(t)
+		b := newBackendWithOps(netlinkOps{}, nil, "boot-1", nil)
+
+		err := b.Apply(t.Context(), desiredBoth(ifaceName))
+		refused, ok := errors.AsType[*traffic.RefusedInterfaceError](err)
+		if !ok {
+			t.Fatalf("Apply = %v, want a traffic.RefusedInterfaceError", err)
+		}
+		if want := "tc filter del dev " + ifaceName + " ingress prio 200"; refused.Fix != want {
+			t.Errorf("the fix is %q, want %q", refused.Fix, want)
+		}
+		if got := rootQdiscTypeInKernel(t, ifaceName); got != "fq" {
+			t.Errorf("the root after the refusal is %q, want fq", got)
+		}
+
+		// What that command asks of the kernel: a priority, no kind and no protocol.
+		fix := nl.NewNetlinkRequest(unix.RTM_DELTFILTER, unix.NLM_F_ACK)
+		fix.AddData(&nl.TcMsg{
+			Family:  nl.FAMILY_ALL,
+			Ifindex: int32(index),
+			Parent:  netlink.HANDLE_MIN_INGRESS,
+			Info:    netlink.MakeHandle(policerFilterPriority, 0),
+		})
+		if _, err := fix.Execute(unix.NETLINK_ROUTE, 0); err != nil {
+			t.Fatalf("delete the filter at the priority: %v", err)
+		}
+		if err := b.Apply(t.Context(), desiredBoth(ifaceName)); err != nil {
+			t.Fatalf("Apply after the command: %v", err)
+		}
+		if err := b.RestoreOriginal(t.Context(), ifaceName); err != nil {
+			t.Fatalf("RestoreOriginal: %v", err)
 		}
 	})
 }

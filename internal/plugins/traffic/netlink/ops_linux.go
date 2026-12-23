@@ -16,9 +16,8 @@ type tcOps interface {
 	// shared clsact hook at ffff:, whose object the mirror and sampling paths
 	// also attach filters to: replacing it would drop theirs.
 	qdiscAdd(qdisc netlink.Qdisc) error
-	// qdiscDel removes the root before a same-handle replacement, or restores
-	// noqueue by deleting Ze's root. Adding a qdisc named noqueue does not
-	// restore the kernel's default queueing discipline.
+	// qdiscDel removes a root that Linux would otherwise change in place, or
+	// restores the kernel's own root by deleting Ze's.
 	qdiscDel(qdisc netlink.Qdisc) error
 	classList(link netlink.Link, parent uint32) ([]netlink.Class, error)
 	classAdd(class netlink.Class) error

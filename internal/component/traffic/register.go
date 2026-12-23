@@ -1,6 +1,8 @@
 // Design: docs/architecture/core-design.md -- Traffic component reactor
 // Related: backend.go -- Backend interface consumed by OnConfigure/OnConfigApply
 // Related: config.go -- ParseTrafficConfig called from parseTrafficSections
+// Related: reapply.go -- engineState and ReapplyBackend
+// Related: leave.go -- putBack and emptyBackend, which undo a commit and leave a backend
 
 package traffic
 
@@ -13,6 +15,7 @@ import (
 	"net"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	trafficyang "github.com/ze-software/ze/internal/component/traffic/yang"
@@ -139,6 +142,10 @@ func init() {
 		panic("BUG: traffic: registration failed: " + err.Error())
 	}
 	registerQdiscMetricsCollector()
+	registerReapplyCode()
+	registerLeftBehindCode()
+	registerMissingCode()
+	registerRefusedCode()
 }
 
 func verifyTrafficConfig(sections []sdk.ConfigSection) error {
@@ -182,16 +189,27 @@ func runEngine(conn net.Conn) int {
 	// Stage 1 abort (or a run that never loaded a backend) MUST NOT close a
 	// backend owned by another live instance.
 	var ownsBackend atomic.Bool
+	state := &engineState{}
 	defer func() {
 		if !ownsBackend.Load() {
 			return
 		}
-		if err := CloseBackend(); err != nil {
-			log.Warn("traffic backend close failed", "error", err)
-			return
+		closeErr := CloseBackend()
+		reportUnrestored(state.loaded, closeErr)
+		if closeErr == nil {
+			log.Info("traffic backend closed")
 		}
-		log.Info("traffic backend closed")
+		// What the observers applied went with the backend. At daemon stop that is
+		// expected, and each of them would report every limit it lost.
+		if !registry.DaemonStopping() {
+			notifyBackendObservers()
+		}
 	}()
+
+	// A dataplane restart can have a reapply in progress when the engine ends.
+	// Deferred calls run last to first: runCtx is canceled, stop waits for that
+	// reapply, and only then does the function above close the backend.
+	defer state.stop()
 
 	// runCtx is the plugin-lifetime context captured by the OnConfigure /
 	// OnConfigApply closures and threaded into backend.Apply. The SDK's
@@ -208,13 +226,74 @@ func runEngine(conn net.Conn) int {
 	// OnConfigApply. Cleared when OnConfigApply consumes it.
 	var pendingCfg *trafficConfig
 
-	// activeCfg tracks the last successfully applied config so OnConfigApply
-	// can diff against it and OnConfigRollback can restore it. Initialized
+	// activeCfg tracks the config that is to run, so OnConfigApply can diff
+	// against it and OnConfigRollback can restore it: the last one applied, or
+	// the one before a commit that was refused, stored before the undo applies
+	// it. It is no proof that the dataplane holds that config. Initialized
 	// from OnConfigure so the first reload rollback restores startup state.
-	var activeCfg atomic.Pointer[trafficConfig]
+	// A backend whose dataplane restarted applies it again (ReapplyBackend),
+	// which state.mu keeps apart from the handlers below.
+	state.ctx = runCtx
+	activeCfg := &state.active
 	var activeJournal *sdk.Journal
 
+	// loadBackend replaces the loaded backend, which LoadBackend closes. The
+	// caller MUST hold state.mu.
+	//
+	// unrestored is the error of that close, nil when the backend left nothing in
+	// its dataplane. The caller reports it, unless the backend comes back.
+	var unrestored error
+	// leftoversOwed is set until the loaded backend took a config, because only then
+	// can Ze release what an earlier one left limited in its dataplane.
+	leftoversOwed := false
+	// observersOwed is set when the loaded backend took its first config, until
+	// notifyOwed runs the callbacks. state.mu protects it.
+	observersOwed := false
+	loadBackend := func(name string) error {
+		closeErr, err := replaceBackend(name)
+		if err != nil {
+			return fmt.Errorf("traffic-control backend %q: %w", name, err)
+		}
+		unrestored = closeErr
+		leftoversOwed = true
+		ownsBackend.Store(true)
+		state.loaded = name
+		log.Info("traffic-control backend loaded", "backend", name)
+		return nil
+	}
+
+	// releaseLeftovers runs restoreLeftovers once for each backend loaded. The caller
+	// MUST hold state.mu, and the loaded backend MUST have taken a config, so that it
+	// knows the interfaces that config still names.
+	releaseLeftovers := func() {
+		if !leftoversOwed {
+			return
+		}
+		leftoversOwed = false
+		restoreLeftovers(runCtx, GetBackend(), state.loaded)
+		observersOwed = true
+	}
+
+	// notifyOwed runs the callbacks of RegisterBackendObserver when a handler left
+	// them owed. A handler MUST defer it before it takes state.mu: deferred calls run
+	// last to first, so the callbacks run with the lock released.
+	notifyOwed := func() {
+		state.mu.Lock()
+		owed := observersOwed
+		observersOwed = false
+		state.mu.Unlock()
+		if owed {
+			notifyBackendObservers()
+		}
+	}
+
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		defer notifyOwed()
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		// Published here and not at the start of the run: an engine refused at
+		// Stage 1 MUST NOT take the place of the live one.
+		runningEngine.Store(state)
 		cfg, err := parseTrafficSections(sections)
 		if err != nil {
 			return fmt.Errorf("traffic-control config: %w", err)
@@ -232,17 +311,16 @@ func runEngine(conn net.Conn) int {
 			return errTrafficControlNoBackendConfiguredAnd
 		}
 
-		if err := LoadBackend(cfg.Backend); err != nil {
-			return fmt.Errorf("traffic-control backend %q: %w", cfg.Backend, err)
+		if err := loadBackend(cfg.Backend); err != nil {
+			return err
 		}
-		ownsBackend.Store(true)
-		log.Info("traffic-control backend loaded", "backend", cfg.Backend)
 
-		b := GetBackend()
-		if err := b.Apply(runCtx, cfg.Interfaces); err != nil {
-			return fmt.Errorf("traffic-control config apply: %w", err)
+		if err := applyPresent(runCtx, GetBackend(), cfg.Interfaces); err != nil {
+			return fmt.Errorf("traffic-control config apply: %w", outsideCommit(err))
 		}
+		releaseLeftovers()
 		activeCfg.Store(cfg)
+		clearReapplyFailure()
 		log.Info("traffic-control config applied", "interfaces", len(cfg.Interfaces))
 		return nil
 	})
@@ -262,6 +340,9 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
+		defer notifyOwed()
+		state.mu.Lock()
+		defer state.mu.Unlock()
 		cfg := pendingCfg
 		pendingCfg = nil
 		if cfg == nil {
@@ -273,7 +354,15 @@ func runEngine(conn net.Conn) int {
 			return nil
 		}
 
+		// Counted from here, so the time spent on emptying the backend this commit
+		// leaves comes off that of the next one (applyWithin). An undo runs after
+		// this handler returned, and takes a bound of its own.
+		started := time.Now()
+
+		// The undo set kept from the last commit undoes that commit, not this one.
+		activeJournal = nil
 		previousCfg := activeCfg.Load()
+		previous := interfacesOf(previousCfg)
 
 		// Pick the backend to program: explicit config wins, then the
 		// previously-applied backend, finally the OS default.
@@ -288,69 +377,167 @@ func runEngine(conn net.Conn) int {
 			return errTrafficControlConfigApplyNoBackend
 		}
 
-		if GetBackend() == nil || (previousCfg != nil && previousCfg.Backend != desiredBackend) {
-			if err := LoadBackend(desiredBackend); err != nil {
-				return fmt.Errorf("traffic-control backend %q: %w", desiredBackend, err)
+		// leaveToRollback ends a commit that failed with cause, and makes undo what
+		// the transaction rollback runs. undo MUST NOT run here: the interface
+		// component applied first, so the config names still select the devices of
+		// the refused commit, and a device that commit deleted is not back. Its own
+		// undo restores both before the rollback reaches this plugin.
+		leaveToRollback := func(cause error, undo func() error) error {
+			owed := sdk.NewJournal()
+			if err := owed.Record(func() error { return nil }, undo); err != nil {
+				return errors.Join(cause, err)
 			}
-			ownsBackend.Store(true)
-			log.Info("traffic-control backend loaded", "backend", desiredBackend)
+			activeJournal = owed
+			return &undoOwedError{cause: cause}
+		}
+
+		j := sdk.NewJournal()
+
+		// replaced is the backend this commit takes the place of, empty when the
+		// commit keeps the loaded backend or loads the first one. Leaving it is a
+		// step of its own: undoing the commit loads it again and gives it the
+		// previous config, which the new backend cannot hold.
+		replaced := ""
+		leaving := state.loaded
+		if leaving != desiredBackend {
+			replaced = leaving
+		}
+		unrestored = nil
+		restorePrevious := func() error {
+			// Before the attempt: this commit is refused, so a dataplane that
+			// restarts after a failed attempt MUST NOT get its config.
+			activeCfg.Store(previousCfg)
+			if state.loaded != replaced {
+				abandoned := state.loaded
+				if err := loadBackend(replaced); err != nil {
+					return fmt.Errorf("traffic-control rollback: %w", err)
+				}
+				reportUnrestored(abandoned, unrestored)
+			}
+			if err := applyAgain(runCtx, GetBackend(), previous); err != nil {
+				return fmt.Errorf("traffic-control rollback to backend %q: %w", replaced, err)
+			}
+			releaseLeftovers()
+			clearReapplyFailure()
+			return nil
+		}
+
+		// unreached is why the replaced backend could not be emptied, nil when it
+		// was.
+		var unreached error
+		if replaced != "" {
+			var err error
+			unreached, err = emptyBackend(runCtx, GetBackend())
+			if err != nil {
+				err = fmt.Errorf("traffic-control: remove the config from backend %q: %w", replaced, err)
+				if !errors.Is(err, sdk.ErrRunningConfigLost) {
+					// The backend put its config back itself (Backend.Apply).
+					return err
+				}
+				return leaveToRollback(err, restorePrevious)
+			}
+			if err := j.Record(func() error { return loadBackend(desiredBackend) }, restorePrevious); err != nil {
+				return leaveToRollback(err, restorePrevious)
+			}
+		} else if GetBackend() == nil || state.loaded == "" {
+			// Never over itself: a new instance reads what the old one stored
+			// before the Close of the old one removes it.
+			if err := loadBackend(desiredBackend); err != nil {
+				return err
+			}
 		}
 
 		b := GetBackend()
 
-		j := sdk.NewJournal()
+		// undoProgram undoes this commit on the backend it programmed. The
+		// interfaces only this commit has are released first, because the kernel
+		// Apply leaves an interface it is not given as it is. With no previous
+		// config, that and an empty Apply leave nothing of the commit. A backend
+		// this commit loaded in place of another is emptied: restorePrevious then
+		// gives the previous config to the one it belongs to.
+		undoProgram := func() error {
+			if replaced != "" {
+				abandonBackend(runCtx, b, desiredBackend)
+				return nil
+			}
+			// Before the attempt, as in restorePrevious. A later reload measures
+			// against this config too.
+			activeCfg.Store(previousCfg)
+			if err := putBack(runCtx, b, cfg.Interfaces, previous); err != nil {
+				return fmt.Errorf("traffic-control rollback: %w", err)
+			}
+			// Owed still when the undone commit loaded the first backend and failed.
+			releaseLeftovers()
+			clearReapplyFailure()
+			return nil
+		}
+
 		err := j.Record(
 			func() error {
-				if previousCfg != nil {
-					if restorer, ok := b.(OriginalStateRestorer); ok {
-						for name := range previousCfg.Interfaces {
-							if _, still := cfg.Interfaces[name]; still {
-								continue
-							}
-							if restoreErr := restorer.RestoreOriginal(runCtx, name); restoreErr != nil {
-								return fmt.Errorf("traffic-control cleanup removed interface %q: %w", name, restoreErr)
-							}
-						}
-					}
+				err := applyWithin(runCtx, b, started, func(ctx context.Context) error { return b.Apply(ctx, cfg.Interfaces) })
+				if err != nil {
+					return fmt.Errorf("traffic-control reload: %w", err)
 				}
-				if applyErr := b.Apply(runCtx, cfg.Interfaces); applyErr != nil {
-					return fmt.Errorf("traffic-control reload: %w", applyErr)
+				// Last, because the Apply can still find an interface that does not
+				// exist, and such a commit MUST NOT change anything.
+				if err := releaseInterfaces(runCtx, b, previous, cfg.Interfaces); err != nil {
+					return fmt.Errorf("traffic-control reload: %w", err)
 				}
 				return nil
 			},
-			func() error {
-				// Rollback: re-apply previous config. When no previous
-				// config exists (first reload after boot with no initial
-				// section), an empty desired state unprograms any qdiscs
-				// that the failed reload installed.
-				desired := map[string]InterfaceQoS{}
-				if previousCfg != nil {
-					desired = previousCfg.Interfaces
-				}
-				if rollbackErr := b.Apply(runCtx, desired); rollbackErr != nil {
-					return fmt.Errorf("traffic-control rollback: %w", rollbackErr)
-				}
-				return nil
-			},
+			undoProgram,
 		)
 		if err != nil {
-			j.Rollback()
-			return err
+			// The journal keeps no undo for a step that failed, so each case below
+			// names its own. A backend that restores the original state of an
+			// interface leaves a failed Apply half done. Any other one undid it,
+			// unless its error says it could not (Backend.Apply).
+			lost := errors.Is(err, sdk.ErrRunningConfigLost)
+			if replaced != "" {
+				return leaveToRollback(err, func() error {
+					// Here and not before the answer of this commit: the dataplane has
+					// emptyTimeout for it, which the apply budget does not hold.
+					if lost {
+						abandonBackend(runCtx, b, desiredBackend)
+					}
+					return restorePrevious()
+				})
+			}
+			if _, halfDone := b.(OriginalStateRestorer); halfDone {
+				return leaveToRollback(err, undoProgram)
+			}
+			if !lost {
+				return err
+			}
+			// The backend starts from nothing at its next Apply, which the
+			// rollback makes.
+			return leaveToRollback(err, undoProgram)
 		}
+		if unreached != nil {
+			reportLeftBehind(replaced, unreached)
+		}
+		reportUnrestored(leaving, unrestored)
 		activeCfg.Store(cfg)
+		clearReapplyFailure()
+		clearLeftOut(nil, nil) // the commit limits every interface it names
+		releaseLeftovers()
 		activeJournal = j
 		log.Info("traffic-control config reloaded", "interfaces", len(cfg.Interfaces))
 		return nil
 	})
 
 	p.OnConfigRollback(func(_ string) error {
+		defer notifyOwed()
+		state.mu.Lock()
+		defer state.mu.Unlock()
 		j := activeJournal
 		activeJournal = nil
+		// refuse-by-default: guards runEngine -- with no undo set, this transaction changed nothing that is still in force
 		if j == nil {
 			return nil
 		}
 		if errs := j.Rollback(); len(errs) > 0 {
-			return fmt.Errorf("traffic-control rollback: %d errors", len(errs))
+			return fmt.Errorf("traffic-control rollback: %d errors: %w", len(errs), errors.Join(errs...))
 		}
 		log.Info("traffic-control config rolled back")
 		return nil
@@ -360,7 +547,7 @@ func runEngine(conn net.Conn) int {
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRootTraffic},
 		VerifyBudget: 2,
-		ApplyBudget:  10,
+		ApplyBudget:  int(applyBudget / time.Second),
 	}); err != nil {
 		log.Error("traffic plugin failed", "error", err)
 		return 1

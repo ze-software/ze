@@ -26,6 +26,8 @@ import (
 
 var errNoRootQdiscFound = errors.New("no root qdisc found")
 
+var errRenamedDuringRelease = errors.New("the interface was renamed again while Ze gave it its original qdisc back")
+
 // errSnapshotPersistUnavailable gates the destructive qdisc replace: when no state
 // store is registered, saveTCSnapshots silently no-ops, so replacing the operator's
 // root qdisc would strand the original unrestorable across a crash/restart. The
@@ -33,20 +35,9 @@ var errNoRootQdiscFound = errors.New("no root qdisc found")
 // config directory did before persistence moved into the shared zefs store.
 var errSnapshotPersistUnavailable = errors.New("traffic control snapshot persistence unavailable: no state store registered")
 
-// resolveOSName translates a logical interface name to its kernel device via the
-// shared iface resolver, so traffic control operations honor the os-name / mac-match
-// selectors. Best-effort: if no backend is loaded or the device is absent, the
-// name passes through unchanged (identical to pre-resolver behavior). Resolving
-// at the backend's logic methods -- not inside the tcOps kernel adapter -- keeps
-// the snapshot map and the kernel link keyed consistently on the os device name
-// (ensureSnapshot keys by link.Attrs().Name), so RestoreOriginal finds the
-// snapshot Apply stored even when the logical name differs from the os device.
-func resolveOSName(name string) string {
-	if b, err := iface.Resolve(name); err == nil && b.OsName != "" {
-		return b.OsName
-	}
-	return name
-}
+// errBackendClosed refuses to change the kernel through a backend that Close closed:
+// the backend after it owns the devices and the stored snapshots.
+var errBackendClosed = errors.New("trafficnetlink: this traffic control backend is closed, so it changes no interface")
 
 // classMeta holds the Ze-configured class names and default class name for one
 // OS interface so class readback can label kernel handles with operator
@@ -73,6 +64,18 @@ type backend struct {
 	snapshots        map[string]tcInterfaceSnapshot
 	classNames       map[string]map[uint32]string // osName -> handle -> Ze class name
 	defaultClasses   map[string]string            // osName -> Ze default class name
+	closed           bool                         // set by Close; every call that writes then answers errBackendClosed
+
+	// kernelDevice answers the kernel device of a config name now
+	// (iface.ResolveDevice). Snapshots and holders are kept by that device. After an
+	// error the caller MUST NOT look the name itself up: another card can have it.
+	kernelDevice func(name string) (string, error)
+	// holders is the config name each kernel device was last programmed for. A
+	// commit publishes the new interface names before traffic control runs, so
+	// kernelDevice no longer finds the device of an entry that was removed or that
+	// selects another device. It is not persisted: a restart applies every
+	// configured name before it releases one.
+	holders map[string]string
 }
 
 var (
@@ -111,11 +114,15 @@ func newBackendWithOps(ops tcOps, snapshotReadyErr error, bootID string, snapsho
 		snapshots:        snapshots,
 		classNames:       map[string]map[uint32]string{},
 		defaultClasses:   map[string]string{},
+		kernelDevice:     iface.ResolveDevice,
+		holders:          map[string]string{},
 	}
 }
 
 // Apply programs traffic control configuration on each named interface: snapshot the original
-// root qdisc, replace it, then rebuild classes and filters. Removing ownership
+// root qdisc, replace it, then rebuild classes and filters. It finds every interface and
+// records every original root before it changes the first one, so an entry that names no
+// interface, or one that Ze refuses, changes nothing in the kernel. Removing ownership
 // is explicit via RestoreOriginal or Close so callers that manage one dynamic
 // interface do not accidentally remove other traffic-control-owned interfaces.
 //
@@ -138,21 +145,95 @@ func (b *backend) Apply(ctx context.Context, desired map[string]traffic.Interfac
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closed {
+		return errBackendClosed
+	}
 
-	for _, name := range sortedDesiredNames(desired) {
+	names := sortedDesiredNames(desired)
+	links, err := b.findLinks(names)
+	if err != nil {
+		return err
+	}
+	current, err := b.recordOriginals(names, desired, links)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
 		qos := desired[name]
-		link, err := b.ops.linkByName(resolveOSName(name))
-		if err != nil {
-			return fmt.Errorf("trafficnetlink: interface %q: %w", name, err)
-		}
-		if err := b.ensureSnapshot(link); err != nil {
-			return fmt.Errorf("trafficnetlink: interface %q: snapshot original qdisc: %w", name, err)
-		}
-		if err := b.applyInterface(link, &qos); err != nil {
+		if err := b.applyInterface(links[name], &qos); err != nil {
 			return fmt.Errorf("trafficnetlink: interface %q: %w", name, err)
 		}
 	}
+	if err := b.releaseMoved(current); err != nil {
+		return fmt.Errorf("release the devices these interfaces no longer select: %w", err)
+	}
 	return nil
+}
+
+// findLinks answers the link of each config name. When one does not exist, or its
+// selector finds no device or several, it answers a traffic.MissingInterfaceError
+// for each of them, joined. Any other failure is answered at once: the entry can
+// still have its device. It changes nothing.
+func (b *backend) findLinks(names []string) (map[string]netlink.Link, error) {
+	links := make(map[string]netlink.Link, len(names))
+	var missing []error
+	for _, name := range names {
+		device, err := b.kernelDevice(name)
+		if iface.SelectorNamesNoSingleDevice(err) {
+			missing = append(missing, &traffic.MissingInterfaceError{Interface: name, Cause: fmt.Errorf("trafficnetlink: %w", err)})
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("trafficnetlink: %w", err)
+		}
+		link, err := b.ops.linkByName(device)
+		if _, gone := errors.AsType[netlink.LinkNotFoundError](err); gone {
+			missing = append(missing, &traffic.MissingInterfaceError{Interface: name, Cause: fmt.Errorf("trafficnetlink: interface %q: %w", name, err)})
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("trafficnetlink: interface %q: %w", name, err)
+		}
+		links[name] = link
+	}
+	if len(missing) > 0 {
+		return nil, errors.Join(missing...)
+	}
+	return links, nil
+}
+
+// recordOriginals makes sure that the root qdisc before Ze is recorded for each
+// link, with the ingress policer that desired wants there, and answers the kernel
+// device of each config name. For each name that ensureSnapshot refuses it answers a
+// traffic.RefusedInterfaceError, joined. Any other failure is answered at once. It
+// changes nothing in the kernel. The caller MUST hold b.mu.
+func (b *backend) recordOriginals(names []string, desired map[string]traffic.InterfaceQoS, links map[string]netlink.Link) (map[string]string, error) {
+	devices := make(map[string]string, len(names))
+	var refusals []error
+	for _, name := range names {
+		link := links[name]
+		err := b.ensureSnapshot(link, desired[name].Ingress.Set())
+		if refused, ok := errors.AsType[*traffic.RefusedInterfaceError](err); ok {
+			refusals = append(refusals, &traffic.RefusedInterfaceError{
+				Interface: name,
+				Fix:       refused.Fix,
+				Cause:     fmt.Errorf("trafficnetlink: interface %q: %w", name, refused.Cause),
+			})
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("trafficnetlink: interface %q: snapshot original qdisc: %w", name, err)
+		}
+		// Now and not once it is programmed, so that the undo of an Apply which stops
+		// before that forgets the snapshot too.
+		device := link.Attrs().Name
+		devices[name] = device
+		b.holders[device] = name
+	}
+	if len(refusals) > 0 {
+		return nil, errors.Join(refusals...)
+	}
+	return devices, nil
 }
 
 func (b *backend) applyInterface(link netlink.Link, qos *traffic.InterfaceQoS) error {
@@ -215,82 +296,203 @@ func (b *backend) applyInterface(link netlink.Link, qos *traffic.InterfaceQoS) e
 	return b.applyIngressPolicer(link, qos.Ingress)
 }
 
-// replaceRootQdisc rebuilds a root even when its handle is already installed.
-// Linux qdisc_change (net/sched/sch_api.c) treats a same-handle replacement as
-// an in-place change. HTB has no change callback and returns EINVAL; other
-// schedulers can retain stale classes and filters. Delete that root first.
+// replaceRootQdisc installs desired, which MUST name a handle, as a new root. When
+// the live root has that handle, Linux changes it and installs no new qdisc
+// (tc_modify_qdisc, net/sched/sch_api.c): HTB has no change callback and returns
+// EINVAL, another kind is refused, and stale classes and filters can stay. So that
+// root is deleted first.
 // Both callers retain the durable original snapshot until restoration succeeds.
 func (b *backend) replaceRootQdisc(link netlink.Link, desired netlink.Qdisc) error {
+	live, _, err := b.liveRoot(link)
+	if err != nil {
+		return err
+	}
+	return b.replaceRoot(live, desired)
+}
+
+// liveRoot answers the root qdisc of link and every qdisc it has. The root is
+// hiddenRoot when the kernel lists none.
+func (b *backend) liveRoot(link netlink.Link) (netlink.Qdisc, []netlink.Qdisc, error) {
 	qdiscs, err := b.ops.qdiscList(link)
 	if err != nil {
-		return fmt.Errorf("list qdiscs before replacement: %w", err)
+		return nil, nil, fmt.Errorf("list qdiscs: %w", err)
 	}
-	for _, current := range qdiscs {
-		attrs := current.Attrs()
-		if desired.Attrs().Handle != 0 && attrs.Parent == netlink.HANDLE_ROOT && attrs.Handle == desired.Attrs().Handle {
-			if err := b.ops.qdiscDel(current); err != nil {
-				return fmt.Errorf("delete same-handle root qdisc: %w", err)
-			}
-			break
+	root, err := rootQdisc(qdiscs)
+	if errors.Is(err, errNoRootQdiscFound) {
+		return hiddenRoot(link.Attrs().Index), qdiscs, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return root, qdiscs, nil
+}
+
+// replaceRoot is replaceRootQdisc for a caller that read live, the live root.
+func (b *backend) replaceRoot(live, desired netlink.Qdisc) error {
+	if live.Attrs().Handle == desired.Attrs().Handle {
+		if err := b.ops.qdiscDel(live); err != nil {
+			return fmt.Errorf("delete the root qdisc before its replacement: %w", err)
 		}
 	}
 	return b.ops.qdiscReplace(desired)
 }
 
-func (b *backend) ensureSnapshot(link netlink.Link) error {
-	name := link.Attrs().Name
-	if snap, ok := b.snapshots[name]; ok {
-		return snap.validateLink(link, b.bootID)
+// replaceRootFix is the command that gives device a root qdisc Ze can record and
+// put back, whatever qdiscs it has now. fq holds no classes.
+func replaceRootFix(device string, qdiscs []netlink.Qdisc) string {
+	return "tc qdisc replace dev " + device + " root handle " + freeRootHandle(qdiscs) + " fq"
+}
+
+// deleteRootFix is the command that removes the root qdisc of device. The kernel
+// then runs its own root there.
+func deleteRootFix(device string) string { return "tc qdisc del dev " + device + " root" }
+
+// unrecordedRootError refuses a root with Ze's handle that no snapshot describes.
+// Deleting it brings the kernel's own root back, which Ze accepts whatever its
+// kind.
+func unrecordedRootError(device, kind string) error {
+	return &traffic.RefusedInterfaceError{
+		Fix:   deleteRootFix(device),
+		Cause: fmt.Errorf("its root qdisc %q has handle 1:0, the one Ze gives its own, and Ze has no record of the qdisc before it, so Ze could not restore the interface later", kind),
 	}
+}
+
+// ensureSnapshot records the root qdisc of link, unless it is recorded already. A
+// root that somebody installed in place of Ze's takes the place of the recorded one.
+// With upload set, it records Ze's ingress policer too, before the caller installs it:
+// after a crash, the next Ze removes only what is recorded.
+//
+// For a root that Ze could not give back later, and for a filter of somebody else in
+// the place of that policer, it answers a traffic.RefusedInterfaceError without the
+// name of the config entry. The caller MUST hold b.mu.
+func (b *backend) ensureSnapshot(link netlink.Link, upload bool) error {
+	name := link.Attrs().Name
+	// First, because without a boot id every stored snapshot looks foreign.
 	if b.snapshotReadyErr != nil {
 		return b.snapshotReadyErr
 	}
+	if upload {
+		if err := b.refuseIngressFilter(link); err != nil {
+			return err
+		}
+	}
+	kept, err := b.keepSnapshot(link)
+	if err != nil {
+		return err
+	}
+	if !kept && b.renameSeen(link) {
+		if _, err := b.followRenames(); err != nil {
+			return err
+		}
+		kept, err = b.keepSnapshot(link)
+		if err != nil {
+			return err
+		}
+	}
+	if kept {
+		if upload {
+			return b.recordPolicer(name)
+		}
+		return nil
+	}
 	// Persistence interlock: a NEW snapshot is only durable if a state store is
-	// registered. With none, saveSnapshots below no-ops, so replacing the root
-	// qdisc would leave the original unrestorable after a restart. Bail BEFORE the
+	// registered. With none, saveSnapshots no-ops, so replacing the root qdisc
+	// would leave the original unrestorable after a restart. Bail BEFORE the
 	// caller's qdiscReplace rather than destroy state we cannot persist.
 	if statestore.Store() == nil {
 		return errSnapshotPersistUnavailable
 	}
-	qdiscs, err := b.ops.qdiscList(link)
-	if err != nil {
-		return fmt.Errorf("list qdiscs: %w", err)
-	}
-	root, err := rootQdisc(qdiscs)
+	root, qdiscs, err := b.liveRoot(link)
 	if err != nil {
 		return err
 	}
-	if err := b.requireRestorableRoot(link, root); err != nil {
-		return err
+	if root.Attrs().Handle == tcHandle(0) {
+		return unrecordedRootError(name, root.Type())
 	}
+	// The kind first: an mq that somebody installed has a class for each queue, and
+	// the refusal of a class would not name the kind.
 	snap, err := newInterfaceSnapshot(link, b.bootID, root)
 	if err != nil {
+		return &traffic.RefusedInterfaceError{Fix: replaceRootFix(name, qdiscs), Cause: err}
+	}
+	// The kernel makes its own root again with the classes it gave it, those of mq,
+	// but not with a filter that somebody added.
+	if !snap.Qdisc.restoredByDelete() {
+		if err := b.refuseClasses(link, root, qdiscs); err != nil {
+			return err
+		}
+	}
+	if err := b.refuseFilters(link, root, qdiscs); err != nil {
 		return err
 	}
-	b.snapshots[name] = snap
-	if err := b.saveSnapshots(); err != nil {
-		delete(b.snapshots, name)
+	snap.Policer = upload
+	return b.replaceSnapshots(name, snap)
+}
+
+// replaceSnapshots records snap for device in place of every snapshot of that device
+// from this boot, one under an earlier name included, and persists it. Ze's ingress
+// policer is not below the root, so snap takes over what they say of it. When the
+// store refuses, the record is what it was. The caller MUST hold b.mu.
+func (b *backend) replaceSnapshots(device string, snap tcInterfaceSnapshot) error {
+	snapshots := maps.Clone(b.snapshots)
+	for name, old := range b.snapshots {
+		if old.BootID == b.bootID && old.IfIndex == snap.IfIndex {
+			snap.Policer = snap.Policer || old.Policer
+			delete(snapshots, name)
+		}
+	}
+	snapshots[device] = snap
+	if err := saveTCSnapshots(snapshots); err != nil {
 		return err
 	}
+	b.snapshots = snapshots
 	return nil
 }
 
-func (b *backend) requireRestorableRoot(link netlink.Link, root netlink.Qdisc) error {
+// refuseClasses refuses a root that has classes. qdiscs is every qdisc of link.
+//
+// A classless root holds no class state, also when Linux lists classes of it, as it
+// does for tbf. The one of tbf or netem can hold a qdisc that somebody put there,
+// and Ze could not give that one back.
+func (b *backend) refuseClasses(link netlink.Link, root netlink.Qdisc, qdiscs []netlink.Qdisc) error {
+	if isClasslessQdisc(root) {
+		below := qdiscBelow(root, qdiscs)
+		if below == nil {
+			return nil
+		}
+		return &traffic.RefusedInterfaceError{
+			Fix:   replaceRootFix(link.Attrs().Name, qdiscs),
+			Cause: fmt.Errorf("qdisc %q has a qdisc %q below it, which backend kernel cannot snapshot", root.Type(), below.Type()),
+		}
+	}
 	classes, err := b.ops.classList(link, root.Attrs().Handle)
 	if err != nil {
 		return fmt.Errorf("list classes for qdisc %q: %w", root.Type(), err)
 	}
-	if len(classes) > 0 {
-		return fmt.Errorf("qdisc %q has %d class(es); backend kernel cannot snapshot class state exactly", root.Type(), len(classes))
+	if len(classes) == 0 {
+		return nil
 	}
+	return &traffic.RefusedInterfaceError{
+		Fix:   replaceRootFix(link.Attrs().Name, qdiscs),
+		Cause: fmt.Errorf("qdisc %q has %d class(es); backend kernel cannot snapshot class state exactly", root.Type(), len(classes)),
+	}
+}
+
+// refuseFilters refuses a root that has filters. For a root with handle 0 Linux
+// lists the filters of the root (tc_dump_tfilter, net/sched/cls_api.c). qdiscs is
+// every qdisc of link.
+func (b *backend) refuseFilters(link netlink.Link, root netlink.Qdisc, qdiscs []netlink.Qdisc) error {
 	filters, err := b.ops.filterList(link, root.Attrs().Handle)
 	if err != nil {
 		return fmt.Errorf("list filters for qdisc %q: %w", root.Type(), err)
 	}
-	if len(filters) > 0 {
-		return fmt.Errorf("qdisc %q has %d filter(s); backend kernel cannot snapshot filter state exactly", root.Type(), len(filters))
+	if len(filters) == 0 {
+		return nil
 	}
-	return nil
+	return &traffic.RefusedInterfaceError{
+		Fix:   replaceRootFix(link.Attrs().Name, qdiscs),
+		Cause: fmt.Errorf("qdisc %q has %d filter(s); backend kernel cannot snapshot filter state exactly", root.Type(), len(filters)),
+	}
 }
 
 func rootQdisc(qdiscs []netlink.Qdisc) (netlink.Qdisc, error) {
@@ -312,68 +514,308 @@ func (b *backend) RestoreOriginal(ctx context.Context, ifaceName string) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.restoreOriginalLocked(ifaceName)
+	if b.closed {
+		return errBackendClosed
+	}
+	if len(b.devicesHeldBy(ifaceName)) == 0 {
+		device, err := b.kernelDevice(ifaceName)
+		// refuse-by-default: guards RestoreOriginal -- no device is programmed for this name and it selects none, so there is nothing to give back; RestoreLeftovers releases what an earlier Ze shaped
+		if iface.SelectorNamesNoSingleDevice(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("trafficnetlink: %w", err)
+		}
+		// refuse-by-default: guards RestoreOriginal -- the device now belongs to another config name, which still shapes it
+		if _, held := b.holders[device]; held {
+			return nil
+		}
+		return b.restoreOriginalLocked(device)
+	}
+	return b.releaseDevices(func() []string { return b.devicesHeldBy(ifaceName) })
 }
 
-func (b *backend) restoreOriginalLocked(ifaceName string) error {
-	// Resolve to the os device so the snapshot lookup (Apply stores snapshots
-	// keyed by os via ensureSnapshot's link.Attrs().Name) and the kernel link
-	// agree even when the caller passes a logical name. Idempotent when
-	// ifaceName is already an os device. If the device is gone, resolution
-	// fails and falls back to the logical name; the os-keyed snapshot is then
-	// not found and restore is a correct no-op -- a removed device has no traffic control
-	// state to restore, and ensureSnapshot re-validates (and replaces on a
-	// bootID change) any stale snapshot when the device returns.
-	ifaceName = resolveOSName(ifaceName)
-	snap, ok := b.snapshots[ifaceName]
-	if !ok {
-		return nil
-	}
-	if b.snapshotReadyErr != nil {
-		return b.snapshotReadyErr
-	}
-	link, err := b.ops.linkByName(ifaceName)
-	if err != nil {
-		return fmt.Errorf("trafficnetlink: interface %q: %w", ifaceName, err)
-	}
-	if err := snap.validateLink(link, b.bootID); err != nil {
-		return fmt.Errorf("trafficnetlink: interface %q: %w", ifaceName, err)
-	}
-	// Clear the ingress policer before the root qdisc goes back. A policer left
-	// on the hook rate-limits whoever gets this interface next, and a pppN
-	// number is reused as soon as the subscriber count drops.
-	if err := b.removeIngressPolicer(link); err != nil {
-		return fmt.Errorf("trafficnetlink: interface %q: %w", ifaceName, err)
-	}
-	if snap.Qdisc.restoredByDelete() {
-		// The original root was noqueue: the interface had no queueing discipline.
-		// Re-enter that state by deleting the root ze installed, which is what
-		// `tc qdisc del dev X root` does; the kernel then reports noqueue again. There
-		// is no qdisc object to replace with, and adding one named noqueue is not
-		// the inverse operation.
-		root := &netlink.GenericQdisc{
-			QdiscAttrs: snap.Qdisc.Attrs.toNetlink(link.Attrs().Index),
-			QdiscType:  snap.Qdisc.Type,
-		}
-		if err := b.ops.qdiscDel(root); err != nil {
-			return fmt.Errorf("trafficnetlink: interface %q: restore original %q by deleting the root qdisc: %w", ifaceName, snap.Qdisc.Type, err)
-		}
-	} else {
-		qdisc, err := snap.Qdisc.toNetlink(link.Attrs().Index)
-		if err != nil {
-			return fmt.Errorf("trafficnetlink: interface %q: %w", ifaceName, err)
-		}
-		if err := b.replaceRootQdisc(link, qdisc); err != nil {
-			return fmt.Errorf("trafficnetlink: interface %q: restore qdisc %q: %w", ifaceName, qdisc.Type(), err)
-		}
-	}
-	delete(b.snapshots, ifaceName)
-	if err := b.saveSnapshots(); err != nil {
-		b.snapshots[ifaceName] = snap
+// RestoreLeftovers restores and drops the snapshot of every device that no Apply of
+// this backend programmed. An earlier Ze shaped it, and crashed before it released
+// it.
+func (b *backend) RestoreLeftovers(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	delete(b.classNames, ifaceName)
-	delete(b.defaultClasses, ifaceName)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return errBackendClosed
+	}
+	return b.releaseDevices(func() []string {
+		var left []string
+		for _, device := range slices.Sorted(maps.Keys(b.snapshots)) {
+			if _, held := b.holders[device]; !held {
+				left = append(left, device)
+			}
+		}
+		return left
+	})
+}
+
+// devicesHeldBy answers the kernel devices last programmed for the config name
+// ifaceName, sorted. There is more than one only after an Apply that failed. The
+// caller MUST hold b.mu.
+func (b *backend) devicesHeldBy(ifaceName string) []string {
+	var devices []string
+	for _, device := range slices.Sorted(maps.Keys(b.holders)) {
+		if b.holders[device] == ifaceName {
+			devices = append(devices, device)
+		}
+	}
+	return devices
+}
+
+// shapedDevice answers the kernel device programmed for the config name ifaceName,
+// or the one the name resolves to when none is.
+func (b *backend) shapedDevice(ifaceName string) (string, error) {
+	resolved, err := b.kernelDevice(ifaceName)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	devices := b.devicesHeldBy(ifaceName)
+	if len(devices) == 0 {
+		return resolved, err
+	}
+	if slices.Contains(devices, resolved) {
+		return resolved, nil
+	}
+	return devices[0], nil
+}
+
+// releaseMoved releases each device that a config name of current held before
+// this Apply and no longer selects. current maps those names to their devices.
+// The caller MUST hold b.mu.
+func (b *backend) releaseMoved(current map[string]string) error {
+	return b.releaseDevices(func() []string {
+		var left []string
+		for _, device := range slices.Sorted(maps.Keys(b.holders)) {
+			now, applied := current[b.holders[device]]
+			if !applied {
+				continue
+			}
+			if now != device {
+				left = append(left, device)
+			}
+		}
+		return left
+	})
+}
+
+// identifyLink answers whether link is the device snap was taken of: linkSame,
+// linkAddressChanged for that device with a new hardware address, or linkOther.
+// When the address alone differs, the live root decides. Only the device Ze
+// shaped has Ze's root handle, and to forget its snapshot would make Ze record
+// its own qdisc as the original one.
+func (b *backend) identifyLink(link netlink.Link, snap tcInterfaceSnapshot) (linkIdentity, error) {
+	identity := snap.compareLink(link, b.bootID)
+	if identity != linkAddressChanged {
+		return identity, nil
+	}
+	root, _, err := b.liveRoot(link)
+	if err != nil {
+		return linkIdentityUnspecified, err
+	}
+	if root.Attrs().Handle != tcHandle(0) {
+		return linkOther, nil
+	}
+	return linkAddressChanged, nil
+}
+
+// storeSnapshot records snap for device and persists it. When that fails, the
+// record is what it was.
+func (b *backend) storeSnapshot(device string, snap tcInterfaceSnapshot) error {
+	previous, had := b.snapshots[device]
+	b.snapshots[device] = snap
+	err := b.saveSnapshots()
+	if err == nil {
+		return nil
+	}
+	if had {
+		b.snapshots[device] = previous
+	} else {
+		delete(b.snapshots, device)
+	}
+	return err
+}
+
+// forgetDevice drops what the backend remembers of device: its snapshot, on disk
+// too, its class names and its holder. When the store refuses, it keeps them.
+func (b *backend) forgetDevice(device string) error {
+	if snap, ok := b.snapshots[device]; ok {
+		delete(b.snapshots, device)
+		if err := b.saveSnapshots(); err != nil {
+			b.snapshots[device] = snap
+			return err
+		}
+	}
+	delete(b.classNames, device)
+	delete(b.defaultClasses, device)
+	delete(b.holders, device)
+	return nil
+}
+
+// restoreOriginalLocked gives the kernel device its pre-Ze root qdisc back and
+// forgets the device, under its new name when it was renamed. A device that is
+// gone holds nothing of Ze, because the kernel dropped Ze's qdisc with it. Its
+// snapshot is forgotten and never written to a device that took the name. A device
+// with a new hardware address and a root that is not Ze's loses Ze's policer alone.
+//
+// A device that can still be shaped answers a traffic.ShapedInterfaceError. The
+// caller MUST hold b.mu.
+func (b *backend) restoreOriginalLocked(device string) error {
+	snap, ok := b.snapshots[device]
+	if !ok {
+		return b.forgetDevice(device)
+	}
+	if b.snapshotReadyErr != nil {
+		return b.stillShaped(device, b.snapshotReadyErr)
+	}
+	found, err := b.restoreNamed(device)
+	if err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	// The device has not this name any more. It is gone only when no device has
+	// its index: a renamed one still has Ze's qdisc.
+	moved, err := b.followRenames()
+	if err != nil {
+		return b.stillShaped(device, err)
+	}
+	now, renamed := moved[device]
+	// refuse-by-default: guards releaseDevices -- a device that is not found under any name is gone or has a root that is not Ze's, so there is no root to give back
+	if !renamed {
+		// The device can still be there: identifyLink gives it up when its address
+		// changed and its root is not Ze's. That root stays, and Ze's policer goes.
+		if err := b.removeSnapshotPolicer(snap); err != nil {
+			return err
+		}
+		// Another device can have taken the name, with its own snapshot.
+		if b.snapshots[device].IfIndex == snap.IfIndex {
+			return b.forgetDevice(device)
+		}
+		return nil
+	}
+	found, err = b.restoreNamed(now)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return b.stillShaped(now, errRenamedDuringRelease)
+	}
+	return nil
+}
+
+// restoreNamed gives the device that has the name device now its original root
+// back and forgets it. found is false when no device has that name, or another
+// one than the snapshot was taken of, and then nothing changed. The caller MUST
+// hold b.mu, and device MUST have a snapshot.
+func (b *backend) restoreNamed(device string) (found bool, err error) {
+	snap := b.snapshots[device]
+	link, err := b.ops.linkByName(device)
+	if _, gone := errors.AsType[netlink.LinkNotFoundError](err); gone {
+		return false, nil
+	}
+	if err != nil {
+		return false, b.stillShaped(device, err)
+	}
+	identity, err := b.identifyLink(link, snap)
+	if err != nil {
+		return false, b.stillShaped(device, err)
+	}
+	if identity == linkOther {
+		return false, nil
+	}
+	if err := b.writeOriginal(link, snap); err != nil {
+		return false, err
+	}
+	return true, b.forgetDevice(device)
+}
+
+// keepSnapshot reports whether the snapshot under the name of link is of link,
+// and stays. It does not stay when somebody else installed the live root: Apply
+// replaces that root, so that is the one to give back later. It stores the new
+// address of a device whose address changed. The caller MUST hold b.mu.
+func (b *backend) keepSnapshot(link netlink.Link) (bool, error) {
+	name := link.Attrs().Name
+	snap, ok := b.snapshots[name]
+	if !ok {
+		return false, nil
+	}
+	identity, err := b.identifyLink(link, snap)
+	if err != nil {
+		return false, err
+	}
+	if identity == linkOther {
+		return false, nil
+	}
+	root, _, err := b.liveRoot(link)
+	if err != nil {
+		return false, err
+	}
+	if foreignRoot(root) {
+		return false, nil
+	}
+	if identity == linkAddressChanged {
+		snap.HardwareAddr = link.Attrs().HardwareAddr.String()
+		return true, b.storeSnapshot(name, snap)
+	}
+	return true, nil
+}
+
+// writeOriginal removes Ze's ingress policer from link and puts the root qdisc of
+// snap back. It tries both, so that one failure does not leave both limits. The error
+// is a traffic.ShapedInterfaceError whose fix removes what is left. snap MUST be the
+// snapshot under the name of link and of that device. The caller MUST hold b.mu.
+func (b *backend) writeOriginal(link netlink.Link, snap tcInterfaceSnapshot) error {
+	device := link.Attrs().Name
+	// A policer left on the hook rate-limits whoever gets this interface next, and
+	// a pppN number is reused as soon as the subscriber count drops.
+	policerErr := b.removeIngressPolicer(link)
+	if err := b.restoreRoot(link, snap); err != nil {
+		// The snapshot stays, and the store has to say whether the policer does.
+		return b.stillShaped(device, errors.Join(policerErr, err, b.saveSnapshots()))
+	}
+	if policerErr != nil {
+		return stillPoliced(device, policerErr)
+	}
+	return nil
+}
+
+// restoreRoot puts the root qdisc of snap back on link. A root that has neither Ze's
+// handle nor the kernel's 0 was installed by somebody else since, and stays.
+func (b *backend) restoreRoot(link netlink.Link, snap tcInterfaceSnapshot) error {
+	live, _, err := b.liveRoot(link)
+	if err != nil {
+		return err
+	}
+	if foreignRoot(live) {
+		return nil
+	}
+	if snap.Qdisc.restoredByDelete() {
+		// The kernel runs its own root already after a failed install, or after somebody
+		// ran `tc qdisc del dev <device> root`, and Linux answers ENOENT to a delete.
+		if live.Attrs().Handle == 0 {
+			return nil
+		}
+		if err := b.ops.qdiscDel(live); err != nil {
+			return fmt.Errorf("restore original %q by deleting the root qdisc: %w", snap.Qdisc.Type, err)
+		}
+		return nil
+	}
+	qdisc, err := snap.Qdisc.toNetlink(link.Attrs().Index)
+	if err != nil {
+		return err
+	}
+	if err := b.replaceRoot(live, qdisc); err != nil {
+		return fmt.Errorf("restore qdisc %q: %w", qdisc.Type(), err)
+	}
 	return nil
 }
 
@@ -414,7 +856,10 @@ func (b *backend) snapshotAllMeta() map[string]classMeta {
 // ListQdiscs returns current traffic control state and live statistics for an
 // interface.
 func (b *backend) ListQdiscs(ifaceName string) (traffic.InterfaceQoS, error) {
-	osName := resolveOSName(ifaceName)
+	osName, err := b.shapedDevice(ifaceName)
+	if err != nil {
+		return traffic.InterfaceQoS{}, fmt.Errorf("trafficnetlink: %w", err)
+	}
 	return readQdiscForInterface(b.ops, ifaceName, osName, b.snapshotMetaFor(osName))
 }
 
@@ -427,7 +872,10 @@ func (b *backend) ListAllQdiscs() ([]traffic.InterfaceQoS, error) {
 // ListQdiscs returns current traffic control state and live statistics for an
 // interface without Ze class-name metadata.
 func (r readOnlyReader) ListQdiscs(ifaceName string) (traffic.InterfaceQoS, error) {
-	osName := resolveOSName(ifaceName)
+	osName, err := iface.ResolveDevice(ifaceName)
+	if err != nil {
+		return traffic.InterfaceQoS{}, fmt.Errorf("trafficnetlink: %w", err)
+	}
 	return readQdiscForInterface(r.ops, ifaceName, osName, classMeta{})
 }
 
@@ -640,27 +1088,25 @@ func resolveDefaultClass(root netlink.Qdisc, classNames map[uint32]string, defau
 	return formatTCHandle(defHandle)
 }
 
-// Close restores qdiscs still owned by this backend instance. Snapshots that
-// fail to restore (interface gone at shutdown) are dropped from disk so stale
-// entries do not block the next startup.
+// Close restores qdiscs still owned by this backend instance. The snapshot of a
+// device that could not be restored stays in the store. The device still has
+// Ze's root, and without the snapshot the next start would take that root for
+// the original one.
+//
+// A caller can still hold this backend, so nothing changes the kernel or the store
+// through it afterwards.
 func (b *backend) Close() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var errs []error
-	for _, name := range sortedSnapshotNames(b.snapshots) {
-		if err := b.restoreOriginalLocked(name); err != nil {
-			errs = append(errs, err)
-		}
+	if b.closed {
+		return errBackendClosed
 	}
-	if len(b.snapshots) > 0 {
-		b.snapshots = map[string]tcInterfaceSnapshot{}
-		if saveErr := b.saveSnapshots(); saveErr != nil {
-			errs = append(errs, saveErr)
-		}
-	}
+	b.closed = true
+	err := b.releaseDevices(func() []string { return sortedSnapshotNames(b.snapshots) })
 	clear(b.classNames)
 	clear(b.defaultClasses)
-	return errors.Join(errs...)
+	clear(b.holders)
+	return err
 }
 
 func sortedDesiredNames(desired map[string]traffic.InterfaceQoS) []string {
