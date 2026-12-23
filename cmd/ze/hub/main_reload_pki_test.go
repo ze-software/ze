@@ -235,6 +235,109 @@ func pkiLGTree(caB64, certB64, keyB64, certName string, lg map[string]any) map[s
 	}
 }
 
+// lgTLSServer is a looking-glass server list with one HTTPS entry that writes
+// its ip and port. This file also runs in the bare ze_core build, which links no
+// looking-glass schema: an entry left out there has no default to take, so the
+// block describes no listener and a reload has no certificate to check. The
+// block with no server entry is reloaded in main_reload_pki_lg_test.go.
+func lgTLSServer() map[string]any {
+	return map[string]any{"main": map[string]any{"ip": "127.0.0.1", "port": "8443"}}
+}
+
+// lgBlock is an enabled looking glass that names certificate. A nil server
+// leaves the server list out, so the looking glass is on its default endpoint.
+func lgBlock(certificate string, server map[string]any) map[string]any {
+	block := map[string]any{"enabled": "true", "auth-mode": "open", "certificate": certificate}
+	if server != nil {
+		block["server"] = server
+	}
+	return block
+}
+
+// requireReloadReadsPinnedLGCertificate reloads a looking glass with the given
+// server list, and requires the refusal to name the certificate "pinned". The
+// caller pins that name in ze.looking-glass.certificate.
+func requireReloadReadsPinnedLGCertificate(t *testing.T, server map[string]any) {
+	t.Helper()
+	t.Cleanup(func() { _ = zepki.Load(nil) })
+	require.NoError(t, zepki.Load(nil))
+
+	// The config names a certificate the store DOES define, the environment
+	// names one it does not. The reload is refused over the environment's
+	// name, which no reload reading the config file could produce.
+	caB64, certB64, keyB64 := caSignedB64(t, "config lg cert")
+	newTree := pkiLGTree(caB64, certB64, keyB64, "from-config", lgBlock("from-config", server))
+
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+
+	cp := zeconfig.NewProvider()
+	cp.SetRoot("pki", map[string]any{})
+
+	fake := &fakeTLSUpdatable{}
+	lm := &listenerMigrator{}
+	lm.setLGTransport(fake)
+
+	load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
+		return newTree, treeFromMap(newTree), nil, nil
+	}
+
+	err = runReload(srv, cp, load, lm)
+	require.Error(t, err)
+	// The refusal names the certificate it FAILED to resolve. "from-config"
+	// appears too, in the list of names the store does hold, so the
+	// assertion is on the failing name rather than on its absence.
+	require.Contains(t, err.Error(), "certificate pinned not found",
+		"the reload must resolve the environment value, not the config file's")
+	require.Zero(t, fake.calls)
+}
+
+// requireReloadRejectsBrokenLGReference reloads a looking glass with the given
+// server list and a certificate the store lacks. It requires the refusal, an
+// untouched listener and the prior store.
+//
+// Both stores define "shared" and the material behind it DIFFERS, so the
+// restore assertion cannot pass by the name merely surviving.
+func requireReloadRejectsBrokenLGReference(t *testing.T, server map[string]any) {
+	t.Helper()
+	t.Cleanup(func() { _ = zepki.Load(nil) })
+
+	oldCA, oldCert, oldKey := caSignedB64(t, "old lg cert")
+	newCA, newCert, newKey := caSignedB64(t, "new lg cert")
+
+	priorTree := pkiLGTree(oldCA, oldCert, oldKey, "shared", map[string]any{"enabled": "true", "auth-mode": "open"})
+	priorPKI, err := preparePKIConfig(treeFromMap(priorTree))
+	require.NoError(t, err)
+	require.NoError(t, zepki.Load(priorPKI))
+	require.Equal(t, "old lg cert", zepki.CertCN("shared"), "precondition: the prior store is installed")
+
+	newTree := pkiLGTree(newCA, newCert, newKey, "shared", lgBlock("absent-cert", server))
+
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+
+	cp := zeconfig.NewProvider()
+	priorPKIRoot, ok := priorTree["pki"].(map[string]any)
+	require.True(t, ok)
+	cp.SetRoot("pki", priorPKIRoot)
+
+	fake := &fakeTLSUpdatable{}
+	lm := &listenerMigrator{}
+	lm.setLGTransport(fake)
+
+	load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
+		return newTree, treeFromMap(newTree), nil, nil
+	}
+
+	err = runReload(srv, cp, load, lm)
+	require.Error(t, err, "a reload naming an absent certificate must fail")
+	require.Contains(t, err.Error(), "absent-cert")
+	require.Contains(t, err.Error(), "environment.looking-glass.certificate")
+	require.Zero(t, fake.calls, "nothing may be installed on the listener by a rejected reload")
+	require.Equal(t, "old lg cert", zepki.CertCN("shared"),
+		"the refused commit must leave the prior store installed, not the one it was rejected for")
+}
+
 func TestLGCertificateEnvWins(t *testing.T) {
 	// VALIDATES: AC-10 -- ze.looking-glass.certificate beats the config file on
 	// the startup path and on the reload path.
@@ -259,41 +362,7 @@ func TestLGCertificateEnvWins(t *testing.T) {
 	})
 
 	t.Run("the reload path serves the environment value", func(t *testing.T) {
-		t.Cleanup(func() { _ = zepki.Load(nil) })
-		require.NoError(t, zepki.Load(nil))
-
-		// The config names a certificate the store DOES define, the environment
-		// names one it does not. The reload is refused over the environment's
-		// name, which no reload reading the config file could produce.
-		caB64, certB64, keyB64 := caSignedB64(t, "config lg cert")
-		newTree := pkiLGTree(caB64, certB64, keyB64, "from-config", map[string]any{
-			"enabled":     "true",
-			"auth-mode":   "open",
-			"certificate": "from-config",
-		})
-
-		srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
-		require.NoError(t, err)
-
-		cp := zeconfig.NewProvider()
-		cp.SetRoot("pki", map[string]any{})
-
-		fake := &fakeTLSUpdatable{}
-		lm := &listenerMigrator{}
-		lm.setLGTransport(fake)
-
-		load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
-			return newTree, treeFromMap(newTree), nil, nil
-		}
-
-		err = runReload(srv, cp, load, lm)
-		require.Error(t, err)
-		// The refusal names the certificate it FAILED to resolve. "from-config"
-		// appears too, in the list of names the store does hold, so the
-		// assertion is on the failing name rather than on its absence.
-		require.Contains(t, err.Error(), "certificate pinned not found",
-			"the reload must resolve the environment value, not the config file's")
-		require.Zero(t, fake.calls)
+		requireReloadReadsPinnedLGCertificate(t, lgTLSServer())
 	})
 }
 
@@ -387,49 +456,7 @@ func TestReloadRejectsBrokenLGCertificateReference(t *testing.T) {
 	// PREVENTS: a config edit silently downgrading a public looking glass to its
 	// self-signed certificate at reload time, and the subtler half: a rejected
 	// commit leaving the daemon serving the NEW material under the OLD config.
-	//
-	// Both stores define "shared" and the material behind it DIFFERS, so the
-	// restore assertion cannot pass by the name merely surviving.
-	t.Cleanup(func() { _ = zepki.Load(nil) })
-
-	oldCA, oldCert, oldKey := caSignedB64(t, "old lg cert")
-	newCA, newCert, newKey := caSignedB64(t, "new lg cert")
-
-	priorTree := pkiLGTree(oldCA, oldCert, oldKey, "shared", map[string]any{"enabled": "true", "auth-mode": "open"})
-	priorPKI, err := preparePKIConfig(treeFromMap(priorTree))
-	require.NoError(t, err)
-	require.NoError(t, zepki.Load(priorPKI))
-	require.Equal(t, "old lg cert", zepki.CertCN("shared"), "precondition: the prior store is installed")
-
-	newTree := pkiLGTree(newCA, newCert, newKey, "shared", map[string]any{
-		"enabled":     "true",
-		"auth-mode":   "open",
-		"certificate": "absent-cert",
-	})
-
-	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
-	require.NoError(t, err)
-
-	cp := zeconfig.NewProvider()
-	priorPKIRoot, ok := priorTree["pki"].(map[string]any)
-	require.True(t, ok)
-	cp.SetRoot("pki", priorPKIRoot)
-
-	fake := &fakeTLSUpdatable{}
-	lm := &listenerMigrator{}
-	lm.setLGTransport(fake)
-
-	load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
-		return newTree, treeFromMap(newTree), nil, nil
-	}
-
-	err = runReload(srv, cp, load, lm)
-	require.Error(t, err, "a reload naming an absent certificate must fail")
-	require.Contains(t, err.Error(), "absent-cert")
-	require.Contains(t, err.Error(), "environment.looking-glass.certificate")
-	require.Zero(t, fake.calls, "nothing may be installed on the listener by a rejected reload")
-	require.Equal(t, "old lg cert", zepki.CertCN("shared"),
-		"the refused commit must leave the prior store installed, not the one it was rejected for")
+	requireReloadRejectsBrokenLGReference(t, lgTLSServer())
 }
 
 func TestReloadRotatesLGCertificate(t *testing.T) {
