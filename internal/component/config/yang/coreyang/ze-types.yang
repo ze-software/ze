@@ -1135,8 +1135,9 @@ module ze-types {
         leaf state-reason {
             type string;
             description "A stable code for the current condition: operator-shutdown, prefix-limit,
-                         bfd-wait, notification-received, notification-sent, connect-refused,
-                         connect-timeout, connect-unreachable, connect-failed, passive-wait, or none.";
+                         bfd-wait, filter-data-wait, notification-received, notification-sent,
+                         connect-refused, connect-timeout, connect-unreachable, connect-failed,
+                         passive-wait, or none.";
             ze:help "Current reason code";
         }
         leaf reason-detail {
@@ -1216,7 +1217,7 @@ module ze-types {
         leaf send-hold-time {
             type uint16;
             description "The send hold time in seconds configured for this peer. A value of 0 means
-                         Ze uses the larger of 8 minutes and twice the receive hold time.";
+                         Ze uses the larger of 8 minutes and twice the negotiated hold time.";
             ze:help "Configured send hold time (RFC 9687, 0=auto)";
         }
         leaf connect-retry {
