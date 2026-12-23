@@ -26,18 +26,51 @@ rule: it goes in the spec or commit it applies to.
 
 # Rules for every agent
 
+## How to read and write these rules
+
+- This rule comes first because it decides how every other one is read and
+  written. A rule exists to give understanding, not orders. Thomas asks for a
+  rule because something went wrong, and that problem is what the rule has to
+  explain: an agent that understands it sees the right behaviour by itself,
+  even in a case nobody wrote down. An agent that has only the order follows it
+  where it does harm, defers clear work because of its wording, or asks a
+  question its purpose already answers. Orders without their reasons also end up
+  contradicting each other, and the more of them there are, the fewer are
+  followed, so one explained cause is worth more than ten instructions drawn
+  from it. His words, copied without the problem behind them, have become rules
+  he never meant: a rule whose cause is still unclear is not ready to be
+  written, and he is the one who can explain it. The hard bans in AGENTS.md, the
+  git bans among them, are the exception: they are absolute and hold as written.
+
+## Thomas's requests and the design
+
+- Thomas keeps control of the design, and he holds more of it in his head than
+  an agent can see. When he asks for something he knows what he is asking for,
+  so it is done, without a review, a confirmation or a condition he did not ask
+  for: each of those is friction, and it slows the development he is steering.
+  Only words a transcription has garbled are worth checking with him first.
+  An agent that thinks a request is wrong tells him so once, with its reasons,
+  because he may want to know. When he asks again, he has weighed them, and it
+  is done.
+- A question to Thomas usually means the agent has not understood a principle
+  behind his decisions, and he has been asked many times what he had already
+  answered. His rulings (the `## Design decisions` rows, `plan/records/`, this
+  file), the agreed design, the pages that document the surface and the
+  governing standard (`standards/`, with its updating and obsoleting RFCs in
+  `standards/rfc/graph.tsv`, then FRR and BIRD where it is silent, read by an
+  agent that writes no Ze code) answer most questions once they are read for
+  what he was trying to achieve. A bug is fixed and unfinished work is finished:
+  neither is a question. Where the answer follows from what he has said, the
+  agent states it with its reasoning, so that he can correct the understanding.
+  Where a doubt remains, the principle is what to ask about, with what was found
+  and what each answer changes, because one principle settles the next ten
+  questions and can become a rule.
+
 ## Goal and scope
 
 - The goal behind all work is shipping Ze in production as a NOS. A change to
   the shipped binary outranks tooling, and recording a problem never counts as
   closing it.
-- The rules exist to reach that goal and are read for the objective each one
-  serves, never applied in a vacuum. A rule is never the reason to defer clear
-  work, hand it to another session, or put a question to Thomas that its
-  purpose already answers; where a rule's wording would defeat its objective,
-  the work follows the objective and the wording is corrected in the same
-  turn. The hard bans in AGENTS.md are not read this way: they hold as
-  written.
 - Every RFC Ze implements gets full, correct coverage; an absent requirement of
   an implemented RFC is owed work, never a question. There are two exceptions: a
   basic primitive Linux cannot provide, named with evidence, and a role or
@@ -69,20 +102,6 @@ rule: it goes in the spec or commit it applies to.
   DragonFly, WASI, Windows) is a release target. A check, test or defect
   that exists only on a non-Linux system waits until after the first
   release.
-- A logic bug or misbehaviour is fixed, never put to Thomas as a question.
-- Look for the information before asking Thomas. Before any agent puts a
-  question or a choice to him, it searches his rulings (the `## Design
-  decisions` rows, `plan/records/`, this file), the pages that document the
-  surface, and — for any protocol or external contract — the governing standard
-  text under `standards/rfc/full/`, `standards/rfc/drafts/`, or
-  `standards/<publisher>/full/` (including any updating or obsoleting RFC in
-  `standards/rfc/graph.tsv`, plus FRR and BIRD source where the standard is
-  silent, which an agent that writes Ze's code, tests or YANG never opens
-  itself: it asks for a research agent to read it and report the behaviour),
-  and reads a ruling for its intent. Where that settles the question,
-  it is not asked. Where a doubt remains, or the rulings, standards, and pages
-  are inconsistent, it is asked, saying what was found.
-- An agreed design answers the questions that follow from it.
 - VPP is post-release: there is not the time to finish it before the first
   release. The first release ships the kernel dataplane, and no VPP work holds
   it. A spec whose work is mostly VPP lives under `plan/post-release/`; a
@@ -273,14 +292,6 @@ rule: it goes in the spec or commit it applies to.
 - Never change the system (the machine: its files outside the repository, its
   caches, services and settings), `ai/META-DECISIONS.md` or
   `ai/META-DECISIONS-SITUATIONAL.md` without Thomas's authorisation.
-- A rule exists to give understanding, not orders. Thomas asks for a rule
-  because something went wrong, and that problem is what the rule has to
-  explain: an agent that understands it sees the right behaviour by itself,
-  even in a case nobody wrote down. An agent that has only the order follows it
-  where it does harm, and two orders without their reasons end up contradicting
-  each other. His words, copied without the problem behind them, have become
-  rules he never meant, so a rule whose cause is still unclear is not ready to
-  be written, and he is the one who can explain it.
 - Run the `./le` commands needed for authorized work without asking Thomas
   for permission again.
 - Agent memory is public: it is linked into the repository. Private work
@@ -325,12 +336,10 @@ rule: it goes in the spec or commit it applies to.
   on words of his that would remove a feature or code, reverse an earlier
   ruling, or read oddly, the main session states the reading it took and
   confirms it with him, once.
-- What Thomas asked for or decided is done, never put back to him. No later
-  session or agent asks him about it again, re-presents it for confirmation,
-  shows him a rewording of it, or sends it back through a judge to re-confirm
-  it: the next session reads the record and carries on. A record never
-  attributes to him words or rulings he did not give: what an agent derived
-  from his words is written as the agent's reading, not as his decision.
+- A record never attributes to Thomas words or rulings he did not give, because
+  the next session acts on it as his: what an agent derived from his words is
+  written as the agent's reading, not as his decision. What he did decide is on
+  record, so no later session shows it to him again or has it judged again.
 - Report defects found and fixes made during requested work promptly, rather
   than waiting for the final report. Say what each defect blocks, distinguish
   a written patch from a verified fix, and give the evidence when it is fixed.
@@ -422,9 +431,6 @@ rule: it goes in the spec or commit it applies to.
   created or claimed for it unless the work is complex enough to need a design
   of its own, and a spec is never a way to hold work in place of doing it: the
   WIP cap is not a reason to stop work he ordered.
-- Never present your own unfinished work as a question: do it. An ask that
-  remains carries the evidence needed to answer it (the identifier, the current
-  value, what each answer changes); one that cannot is not ready to be asked.
 - A design decision Thomas makes is written into the `## Design decisions`
   section of the design page that documents its subject, never into a
   separate register of decisions. Before an agent edits a file, it reads that
@@ -724,11 +730,6 @@ rule: it goes in the spec or commit it applies to.
   him is asked one at a time, with a small example, the choices, and the one
   recommended. When several decisions are open, the table lists them all and
   the message asks only the first.
-- A design question whose answer follows from what Thomas has already said, or
-  from how the design fits together, is not put to him as a choice. The main
-  session states the answer it believes is right and why, showing how the
-  pieces fit, with the configuration an operator would write, so that he can
-  check its understanding and correct it.
 - Thomas is not an agent, and a message to him is never written in the
   vocabulary agents use among themselves. Every term in it is explained in
   plain words, and an internal label (an acceptance-criterion or choice
