@@ -5381,7 +5381,8 @@ protocol behavior.
 no session before the peer's IRR list is stored
 ([peer lifecycle](../behavior/peer-lifecycle.md)). Both passed on 2026-12-23 at
 `1d37539d19`, on the Linux server, with a fast, a slow and a stopped IRR server.
-No run against a Ze that does not wait is recorded yet.
+The same day, both failed against that commit built with the wait taken out: Ze
+sent its OPEN before the list was stored.
 
 Each has a configured peer (AS 65001, `AS-V4ONLY`) and a listen-range member
 (AS 65004, the prefixes of the AS itself). FRR uses one container for each. BIRD
