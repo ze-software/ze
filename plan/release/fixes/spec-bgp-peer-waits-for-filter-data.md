@@ -278,6 +278,11 @@ plugin means the peer waits.
 | docs/architecture/config/syntax.md | Design decisions | plugin | "A deactivated list entry never shares its key" | agrees | No configuration text changes |
 | docs/architecture/config/syntax.md | Design decisions | plugin | "refuses a config name the folder's store holds" | agrees | No configuration text changes |
 | docs/architecture/config/syntax.md | Design decisions | plugin | "of a BGP peer, a group and a dynamic group holds" | agrees | The TCP-MD5 configuration is untouched |
+| docs/architecture/config/syntax.md | Design decisions | plugin | "A BGP configuration where the address of a single peer is inside the" | agrees | A peer waits as a configured peer or as a member of a range, and no design step or test configures both for one address |
+| docs/architecture/config/yang-config-design.md | Design decisions | coreyang | "Ze has no built-in server." | agrees | No server is added: the wait uses the fetch from the IRR server Ze already uses |
+| docs/architecture/config/yang-config-design.md | Design decisions | coreyang | "An IPsec peer that Ze connects to follows the source address rule of a server" | agrees | IPsec is untouched |
+| docs/architecture/config/yang-config-design.md | Design decisions | coreyang | "Completion lists the well-known public DNS servers" | agrees | No completion changes |
+| docs/architecture/core-design.md | Design decisions | reactor | "Ze never starts with a policy route" | agrees | Policy routes are untouched, and a missing list refuses no configuration |
 | docs/architecture/meta/role.md | Design decisions | reactor, server | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge" | agrees | The role plugin still judges the OPEN, before the wait |
 | docs/architecture/exabgp-bridge.md | Design decisions | plugin | "answers a route refresh the way ExaBGP does" | agrees | Route refresh is untouched |
 | docs/architecture/exabgp-bridge.md | Design decisions | plugin | "Use the 5.0 format for API 4 neighbor inspection." | agrees | The format is unchanged |
