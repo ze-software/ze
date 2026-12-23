@@ -16,6 +16,9 @@ import (
 	"github.com/ze-software/ze/internal/core/gptdisk"
 )
 
+// The parameter, the flag, and the three answers.
+//
+// enumeration: gated by internal/plugins/imageserver:TestReformatValuesMatchTheModel
 const (
 	// Param is the kernel command-line key parsed by the installer.
 	Param = "ze.reformat"

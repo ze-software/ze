@@ -61,6 +61,8 @@ var consolePorts = []struct {
 // another, so a value opens with at most one of them.
 //
 // LINUX-SERIAL-CONSOLE: "The maximum baudrate is 115200."
+//
+// enumeration: gated by TestConsoleSpeedsMatchTheModel
 var consoleSpeeds = []struct {
 	text string
 	baud uint32
