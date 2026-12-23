@@ -18,10 +18,10 @@ ONIE booted in is not a model value: the ONIE installer reads it on the
 switch. A model may leave the serial console unstated: the
 image then keeps the console of the checked-in gokrazy config and the ISO
 installer its per-architecture console, as for an appliance with no model.
-The first models planned are `generic`, the model of the captured board
-(the one N100 board Thomas uses, "Design decisions"), `dell-s4048-on` and
-`dell-s5232f-on`. The captured board's model states no console: the kernel
-command line of the captured board's unit names none and its active console
+`generic` is the name of having no model. The first model files planned are
+the captured board's (the one N100 board Thomas uses, "Design decisions"),
+the Dell S4048-ON's and the Dell S5232F-ON's. The captured board's model
+states no console: the kernel command line of the captured board's unit names none and its active console
 is `tty0` ("Facts").
 
 What was observed of the two Dell switches is on `onie-installer.md`, "Facts",
@@ -50,8 +50,9 @@ fixture's BIOS version; whether the fixture was captured on that same unit was
 not read. The Source of a unit row is
 `plan/records/captured-board-unit-read-2026-11-29.md`, which holds the values
 as the session that ran the read transcribed them; the raw output of the read
-was not kept. The last three
-rows are about the installer: which profile the installer-kernel README gives
+was not kept. One row is of a later read, on 2026-12-22, of the N100 unit's
+MMC devices and root file system; it does not show that the unit is the one
+read on 2026-11-29. Three rows are about the installer: which profile the installer-kernel README gives
 a headless box, what it says of the N100's screen, and the firmware mode of
 the unit.
 
@@ -73,7 +74,8 @@ the unit.
 | The captured board's unit has a SATA controller with PCI ID `8086:54d3` and class `0x010601`, bound to the `ahci` driver. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the values, and the raw output was not kept | 2026-11-29 |
 | The captured board's unit has four network ports with PCI ID `8086:125c`, on the `igc` driver. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the values, and the raw output was not kept | 2026-11-29 |
 | The captured board's unit has an NVMe controller with PCI ID `126f:2263`. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the value, and the raw output was not kept | 2026-11-29 |
-| The captured board's unit has an SD and eMMC host controller with PCI ID `8086:54c4`, on the `sdhci-pci` driver. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the values, and the raw output was not kept; the drivers the captured board's model names ("Design decisions") do not include it, and whether they should is not decided | 2026-11-29 |
+| The captured board's unit has an SD and eMMC host controller with PCI ID `8086:54c4`, on the `sdhci-pci` driver. | plan/records/captured-board-unit-read-2026-11-29.md | verified: read on the captured board's unit on 2026-11-29, read-only, at Thomas's order; the session that ran the read transcribed the values, and the raw output was not kept; the drivers the captured board's model names ("Design decisions") do not include it, and choice 3 of `plan/post-release/features/spec-onie-1-shipped-models.md` settles that they stay without it | 2026-11-29 |
+| On the N100 unit read on 2026-12-22, `/sys/bus/mmc/devices` lists no device, and the root file system is ext4 on `/dev/nvme0n1p2`, a partition of an NVMe disk. | plan/records/n100-unit-mmc-read-2026-12-22.md | verified: Thomas ran `ls -l /sys/bus/mmc/devices; findmnt /` on the N100 unit on 2026-12-22, read-only, and returned the output: `total 0` for the listing, and the source `/dev/nvme0n1p2` with type `ext4` for `/`; the output holds nothing that identifies the unit, so it does not show that this is the captured board's unit read on 2026-11-29, nor whether a driver was bound to an SD and eMMC host when the listing was made; whether the board has a card slot, and whether one was empty, was not read | 2026-12-22 |
 | The SATA disk on the captured board's unit is an extra drive fitted to that one unit and is not part of the board. | plan/records/captured-board-unit-read-2026-11-29.md | verified: Thomas's statement on 2026-11-29, held in the record as the session understood it; the D-14 row of "Design decisions" restates it | 2026-11-29 |
 | The installer-kernel README gives `hardware` as the profile for a bare-metal PXE or ISO install on a headless box with a serial console, `hardware-kms` as the one for bare metal where a working monitor is needed, and `qemu` as the one for QEMU tests. | deploy/kernel/installer/README.md | verified: the table of the README section "Profiles" read | 2026-11-28 |
 | The installer-kernel README says that on Intel Alder Lake-N and Twin Lake iGPUs, the N100 among them, the firmware drops display output at EFI ExitBootServices(): the `hardware` profile boots on serial with a black monitor, and `hardware-kms` is the profile for operators who need monitor output. | deploy/kernel/installer/README.md | verified: the README section "Monitor output on Intel Alder Lake-N and newer" read | 2026-11-28 |
