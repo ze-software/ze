@@ -113,6 +113,12 @@ func (v *vppIface) runRestartStage(container, file, reload string, names []strin
 	}
 	defer v.stopVPPProcess(daemon, seen)
 	if reload != "" {
+		// A Ze that has not read its file yet would start on the new one, and
+		// would then have no interface to delete.
+		if !await(seen, vppDaemonReadyLine, daemon, v.ScenarioWait) {
+			result.LogTail = seen.tailLines()
+			return nil, "", errors.New("the second Ze did not start in time for its reload")
+		}
 		if err := v.reloadConfig(container, file, reload, daemon); err != nil {
 			return nil, "", err
 		}

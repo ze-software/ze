@@ -21,7 +21,7 @@ import (
 // startReloadable starts ze on configFile, with a handle whose signals reach
 // the daemon inside the container. The caller MUST defer stopVPPProcess.
 func (v *vppIface) startReloadable(container, configFile string) (*running, *collector, error) {
-	seen := newCollector()
+	seen := newCollector(vppDaemonReadyLine)
 	spec := v.daemonExec(container, daemonRel(v.Goarch), configFile)
 	daemon, err := startWatchedExec(v.ctx, v.Docker, spec, "ze> ", seen, v.Progress)
 	if err != nil {

@@ -32,7 +32,7 @@ func TestRestartReloadRemovesTheNamedInterfaces(t *testing.T) {
 			t.Errorf("%s must be in the first configuration only", name)
 		}
 	}
-	for _, name := range []string{"again-dum", "vlan-id 300", "again-ipip", "again-vxlan"} {
+	for _, name := range []string{"again-dum", "vlan-id 300", "again-ipip ", "again-ipip2", "again-vxlan"} {
 		if !strings.Contains(after, name) {
 			t.Errorf("%s must stay in the second configuration", name)
 		}
