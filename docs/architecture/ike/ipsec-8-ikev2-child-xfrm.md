@@ -2783,7 +2783,9 @@ Both eBPF loads, the guard and the ESP form fast path, run in a daemon that is
 not root and holds only the capabilities the systemd unit grants
 (`privilege.DaemonCapabilities`). That set carries no `CAP_PERFMON`, so the
 verifier judges both hand-assembled programs by its unprivileged rules, which
-every other test here hides by loading as root. Two guest-root tests prove each
+every other test here hides by loading as root. Linux 7.4 made one of them
+stricter: it refuses a read of stack that only a helper has written, so both
+programs zero a buffer before they hand it to one. Two guest-root tests prove each
 load passes them: each starts this test binary again under uid 65534, with the
 unit's set as its only effective capabilities, in a network namespace of its
 own. `TestESPFormFastPathLoadsUnderTheUnitCapabilities` loads the fast path's

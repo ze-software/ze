@@ -439,6 +439,7 @@ func espFormFastPathInstructions(l2 int32) asm.Instructions {
 		// The frame's ether type, copied to the stack: a frame too short to hold it
 		// fails the copy and goes on untouched.
 		insns = append(insns,
+			asm.StoreImm(asm.RFP, espFormFastPathEtherAt, 0, asm.Half),
 			asm.Mov.Reg(asm.R1, asm.R6),
 			asm.Mov.Imm(asm.R2, espFormFastPathEtherType),
 			asm.Mov.Reg(asm.R3, asm.RFP),
@@ -733,8 +734,16 @@ func espFormFastPathIPv6(l2 int32) asm.Instructions {
 // espFormFastPathLoad copies bufLen octets from the IP header into the stack buffer,
 // and answers TCX_NEXT for a packet too short to hold them: bpf_skb_load_bytes
 // fails with -EFAULT and zeroes the buffer (net/core/filter.c).
+//
+// The buffer is zeroed first. The verifier of Linux 7.4 does not count what the
+// helper writes as initialized stack for a loader without CAP_PERFMON, which the
+// daemon does not hold. bufLen MUST be a multiple of 4.
 func espFormFastPathLoad(l2, bufLen int32) asm.Instructions {
-	return asm.Instructions{
+	insns := make(asm.Instructions, 0, bufLen/4+7)
+	for at := int32(0); at < bufLen; at += 4 {
+		insns = append(insns, asm.StoreImm(asm.RFP, int16(espFormFastPathBuf+at), 0, asm.Word))
+	}
+	return append(insns,
 		asm.Mov.Reg(asm.R1, asm.R6),
 		asm.Mov.Imm(asm.R2, l2),
 		asm.Mov.Reg(asm.R3, asm.RFP),
@@ -742,7 +751,7 @@ func espFormFastPathLoad(l2, bufLen int32) asm.Instructions {
 		asm.Mov.Imm(asm.R4, bufLen),
 		asm.FnSkbLoadBytes.Call(),
 		asm.JNE.Imm(asm.R0, 0, espFormFastPathLabelNext),
-	}
+	)
 }
 
 // espFormFastPathLookup looks the SPI at stack offset spi up in the named watched
