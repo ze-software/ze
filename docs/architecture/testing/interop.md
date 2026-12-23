@@ -448,7 +448,7 @@ addresses. Relays `.10` and `.11` connect them to Ze independently. The consumer
 originates no test routes: its decoded path must come from `.11` with AS_PATH
 `65001 65002`, and `allowas-in 1` admits the producer's AS once.
 The old one-daemon topology presented the same `(AS, router ID)` on two configured
-Ze peers. Ze's default identifier-claim policy rejected the second OPEN with 2/3
+Ze peers. Ze's default identifier-claim policy then rejected the second OPEN with 2/3
 through `Peer.validateOpen`, `routerIDClaims.claim`, and
 `Session.runOpenValidator`. This was not RFC 4271 Section 6.8 TCP collision
 resolution, which closes the losing connection with Cease.
@@ -456,8 +456,10 @@ resolution, which closes the losing connection with Cease.
 says an identifier "should be unique within an AS"; Section 2.2 mandates Bad BGP
 Identifier for zero or a self-identifier from an internal peer, not this case.
 Section 3 explicitly mentions parallel sessions between the same speakers.
-The fixture therefore uses distinct native speakers compatible with Ze's default
-policy; it does not disable that policy or rewrite identifiers in transit.
+Ze's default now accepts that second session and warns
+(`allow-shared-router-id`, `docs/guide/configuration.md`). The fixture keeps
+distinct native speakers, which raise no warning, and does not rewrite
+identifiers in transit.
 FRR's [`bgp_open_make`](https://github.com/FRRouting/frr/blob/frr-10.3.1/bgpd/bgp_packet.c)
 writes each peer's native `local_id` into its OPEN.
 <!-- source: internal/le/interoplab/bgp/register_extended_message.go -- independent producer and consumer -->

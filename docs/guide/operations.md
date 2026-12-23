@@ -940,7 +940,7 @@ Symptom: session establishes briefly then NOTIFICATION received
    | Code | Subcode | Meaning |
    |------|---------|---------|
    | 2 | 2 | Bad Peer AS -- AS number mismatch |
-   | 2 | 3 | Bad BGP Identifier -- duplicate router-id |
+   | 2 | 3 | Bad BGP Identifier -- a zero router-id, the receiver's own router-id from an internal peer, or a router-id another peer of the AS uses when `allow-shared-router-id` is `false` |
    | 2 | 6 | Unacceptable Hold Time |
    | 2 | 11 | Role Mismatch (RFC 9234) |
    | 6 | 2 | Administrative Shutdown |

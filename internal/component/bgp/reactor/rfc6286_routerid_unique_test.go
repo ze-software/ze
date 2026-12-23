@@ -45,10 +45,16 @@ func TestRouterIDConflictError(t *testing.T) {
 }
 
 // newClaimReactor builds a reactor with no plugin dispatcher, so validateOpen resolves to
-// the RFC 6286 Section 2.1 identifier claim and nothing else.
+// the RFC 6286 Section 2.1 identifier claim and nothing else. allowShared is the value the
+// configuration writes in bgp/session/allow-shared-router-id; the default, the leaf left
+// out, is tested in routerid_shared_test.go.
 func newClaimReactor(t *testing.T, allowShared bool) *Reactor {
 	t.Helper()
-	r := New(&Config{AllowSharedRouterID: allowShared})
+	policy := SharedRouterIDRefuse
+	if allowShared {
+		policy = SharedRouterIDAccept
+	}
+	r := New(&Config{SharedRouterID: policy})
 	r.eventDispatcher = nil
 	return r
 }
@@ -99,13 +105,14 @@ func claimPeerSession(t *testing.T, peer *Peer) *Session {
 }
 
 // TestValidateOpenAllowSharedRouterID verifies the bgp/session/allow-shared-router-id
-// opt-out gates the AS-wide uniqueness rejection in validateOpen.
+// leaf decides the AS-wide uniqueness rejection in validateOpen.
 //
-// VALIDATES: default (AllowSharedRouterID=false) rejects a peer whose BGP Identifier
-// duplicates a same-AS peer that already claimed it (a routerIDConflictError).
-// VALIDATES: opt-in (AllowSharedRouterID=true) accepts it -- the AS112 v4+v6 case.
-// PREVENTS: the load-dependent check-then-act race being the only behavior; and a
-// zero-value reactor.Config silently DISABLING enforcement (fail-closed: false enforces).
+// VALIDATES: false rejects a peer whose BGP Identifier duplicates a same-AS peer that
+// already claimed it (a routerIDConflictError).
+// VALIDATES: true accepts it -- the AS112 v4+v6 case.
+// VALIDATES: the leaf left out accepts it too. The warning that case raises is asserted
+// by TestSharedRouterIDDefaultAcceptsAndWarns.
+// PREVENTS: the load-dependent check-then-act race being the only behavior.
 func TestValidateOpenAllowSharedRouterID(t *testing.T) {
 	// An ESTABLISHED iBGP peer in AS 65001, router-id 1.2.3.4, is the realistic shape of
 	// the holder: it went through the full handshake before the second peer shows up.
@@ -118,15 +125,16 @@ func TestValidateOpenAllowSharedRouterID(t *testing.T) {
 
 	cases := []struct {
 		name         string
-		allow        bool
+		policy       SharedRouterIDPolicy
 		wantConflict bool
 	}{
-		{"default enforces uniqueness (reject)", false, true},
-		{"opt-in accepts shared router-id", true, false},
+		{"false enforces uniqueness (reject)", SharedRouterIDRefuse, true},
+		{"true accepts shared router-id", SharedRouterIDAccept, false},
+		{"default accepts shared router-id", SharedRouterIDUnset, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			r := newClaimReactor(t, c.allow)
+			r := sharedRouterIDReactor(t, c.policy)
 			dup.SetReactor(r)
 			r.mu.Lock()
 			r.peers[dup.settings.PeerKey()] = dup
@@ -144,9 +152,9 @@ func TestValidateOpenAllowSharedRouterID(t *testing.T) {
 			err := p.validateOpen(session, "192.0.2.2", remoteOpen)
 			var conflictErr *routerIDConflictError
 			if c.wantConflict {
-				require.ErrorAs(t, err, &conflictErr, "duplicate router-id must be rejected by default")
+				require.ErrorAs(t, err, &conflictErr, "duplicate router-id must be rejected when the leaf is false")
 			} else {
-				require.NoError(t, err, "shared router-id must be accepted when opted in")
+				require.NoError(t, err, "shared router-id must be accepted")
 			}
 		})
 	}
@@ -465,9 +473,10 @@ func TestRouterIDConflictMultiplePeers(t *testing.T) {
 // TestRouterIDClaimConcurrentOnlyOneWins is the regression test for the load-dependent
 // check-then-act race (spec-fixit-load-dependent-functional-failures, failure 345).
 //
-// RFC requirement: RFC6286-2.1-2 positive -- the BGP Identifier is kept unique within an
-// AS: of N peers of one AS presenting one identifier simultaneously, exactly one is
-// accepted and every other is rejected with Bad BGP Identifier.
+// RFC requirement: RFC6286-2.1-2 positive -- with bgp/session/allow-shared-router-id
+// false, the BGP Identifier is kept unique within an AS: of N peers of one AS presenting
+// one identifier simultaneously, exactly one is accepted and every other is refused with
+// a router-id conflict.
 //
 // VALIDATES: N peers of one AS presenting one BGP Identifier at the same instant produce
 // exactly ONE accepted peer; every other one is rejected with a routerIDConflictError.

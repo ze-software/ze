@@ -9,6 +9,10 @@ module ze-bgp-conf {
 
     description "BGP configuration for ZeBGP";
 
+    revision 2026-12-22 {
+        description "Accept, by default, two neighbors of one AS that use one router-id, and warn: session allow-shared-router-id has no default value, and false refuses the second one. An aggregate with no brief-origin-as is originated from the local AS.";
+    }
+
     revision 2026-12-19 {
         description "Replace opaque NLRI content with typed operation, qualifier, prefix, and plugin-augmented payload choices.";
     }
@@ -271,15 +275,14 @@ module ze-bgp-conf {
             }
             leaf allow-shared-router-id {
                 type boolean;
-                default false;
-                description "The default is false, which enforces AS-wide uniqueness: Ze rejects the second OPEN with Bad BGP
-                    Identifier. RFC 6286 Section 2.1 makes AS-wide uniqueness a SHOULD alone, so a shared identifier is
-                    conformant. Set the leaf true when the duplication is intentional, for example one anycast speaker
-                    (AS112) that peers over both IPv4 and IPv6 with the same router-id. When the leaf is true, Ze skips
-                    the AS-wide uniqueness claim alone. RFC 6286 Section 2.2 validation still applies, and it rejects a
-                    zero identifier, and this speaker's own identifier from an internal peer. Section 2.3 connection
-                    collision resolution is implemented, and this leaf does not disable it.";
-                ze:help "Accept a peer whose BGP Identifier duplicates another established peer in the same AS.";
+                description "One router uses one router-id on every session, so a neighbor that peers over both IPv4 and
+                    IPv6 presents it twice. When the leaf is absent, Ze accepts the second session and warns, because
+                    two different routers must not share a router-id. Set true to accept it with no warning. Set false
+                    to refuse the second session with Bad BGP Identifier. RFC 6286 Section 2.1 says that the identifier
+                    should be unique within an AS, and does not require it. Under every value Ze refuses a zero
+                    identifier, and refuses this router's own identifier from an internal peer (RFC 6286 Section 2.2).
+                    A change applies to the next OPEN and leaves running sessions up.";
+                ze:help "Accept two neighbors in one AS with one router-id (absent: accept and warn).";
             }
         }
 

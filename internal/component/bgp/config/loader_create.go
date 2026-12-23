@@ -1,4 +1,5 @@
 // Design: docs/architecture/config/syntax.md — reactor creation from config tree
+// Design: docs/architecture/core-design.md -- the default for a shared router-id
 // Overview: loader.go — config loading pipeline
 // Related: infra_hook.go -- infrastructure setup hook types and callback
 
@@ -38,25 +39,12 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	}
 	_ = pruneSchema // kept available for listener validation below
 
-	// The global router-id and local AS come from the one parser the reload
-	// path also uses (reactor.GlobalsFromTree), so startup and reload cannot
-	// disagree about the same leaf.
+	// The global router-id, local AS and shared router-id policy come from the
+	// one parser the reload path also uses (reactor.GlobalsFromTree), so startup
+	// and reload cannot disagree about the same leaf.
 	globals, err := treeGlobals(tree)
 	if err != nil {
 		return nil, err
-	}
-
-	// bgp/session/allow-shared-router-id (YANG boolean, default false): opt out
-	// of AS-wide BGP-Identifier uniqueness enforcement. Tree booleans arrive as
-	// the string "true"/"false" (config.md), same idiom as resolve.go's
-	// rs-client read. Absent leaf keeps the strict default.
-	var allowSharedRouterID bool
-	if bgpContainer := tree.GetContainer("bgp"); bgpContainer != nil {
-		if sessionContainer := bgpContainer.GetContainer("session"); sessionContainer != nil {
-			if v, ok := sessionContainer.Get("allow-shared-router-id"); ok {
-				allowSharedRouterID = v == configTrue
-			}
-		}
 	}
 
 	// Startup convergence hold (`bgp update-delay`). Read from the tree here
@@ -120,12 +108,12 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	// Build reactor config
 	reactorCfg := &reactor.Config{
 		// No global ListenAddr -- Ze derives listeners from per-peer connection > local.
-		RouterID:            globals.RouterID,
-		LocalAS:             globals.LocalAS,
-		DrainOnShutdownSec:  globals.DrainOnShutdownSec,
-		AllowSharedRouterID: allowSharedRouterID,
-		UpdateDelay:         updateDelay,
-		ConfigDir:           configDir,
+		RouterID:           globals.RouterID,
+		LocalAS:            globals.LocalAS,
+		DrainOnShutdownSec: globals.DrainOnShutdownSec,
+		SharedRouterID:     globals.SharedRouterID,
+		UpdateDelay:        updateDelay,
+		ConfigDir:          configDir,
 		// Running authority retains list order and inactive member intent.
 		// Public plugin delivery projects it back to active-only data.
 		ConfigTree:         tree.ToRunningMap(),

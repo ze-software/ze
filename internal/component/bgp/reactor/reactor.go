@@ -126,18 +126,14 @@ type Config struct {
 	// LocalAS is the local AS number.
 	LocalAS uint32
 
-	// AllowSharedRouterID opts OUT of the default AS-wide BGP-Identifier
-	// uniqueness enforcement. Default false (the zero value) keeps the strict
-	// behavior: an OPEN whose BGP Identifier is already claimed by another peer
-	// in the same AS is rejected. Set true (config `bgp/session/allow-shared-router-id`)
-	// to accept it -- e.g. one anycast speaker (AS112) peering over both IPv4 and
-	// IPv6 with the same router-id. RFC 6286 Section 2.1 makes AS-wide uniqueness a
-	// SHOULD, so both are conformant; when true ze performs no AS-wide router-id
-	// check at all. It does NOT relax RFC 6286 Section 2.2 (a zero identifier, or
-	// this speaker's own identifier from an internal peer), which is enforced
-	// unconditionally by Session.validateOpenIdentifier. See routerid_unique.go /
-	// validateOpen.
-	AllowSharedRouterID bool
+	// SharedRouterID says what Ze does with a peer whose BGP Identifier another
+	// peer of the same AS already uses (config `bgp/session/allow-shared-router-id`).
+	// The zero value accepts the peer and warns. New reads this field once: a
+	// reload changes the reactor's own copy (setGlobals). It does NOT relax
+	// RFC 6286 Section 2.2 (a zero identifier, or this speaker's own identifier
+	// from an internal peer), which Session.validateOpenIdentifier enforces
+	// unconditionally. See routerid_unique.go / validateOpen.
+	SharedRouterID SharedRouterIDPolicy
 
 	// Plugins defines external plugin processes for API communication.
 	Plugins []PluginConfig
@@ -324,7 +320,10 @@ type Reactor struct {
 	// doRemovePeer removes one. routeInbound reads it to see that a peer was
 	// added while it looked for one, and tests read it to tell a settings
 	// swap, which keeps the Peer, from a restart.
-	peerGeneration  atomic.Uint64
+	peerGeneration atomic.Uint64
+	// sharedRouterID is the SharedRouterIDPolicy in force. OPEN validation reads
+	// it on session goroutines, so it is atomic and needs no reactor lock.
+	sharedRouterID  atomic.Uint32
 	routerIDs       routerIDClaims       // RFC 6286 Section 2.1 AS-wide BGP Identifier claims (own leaf mutex)
 	listener        *Listener            // deprecated: single listener for backward compat
 	listeners       map[string]*Listener // keyed by "addr:port" (local endpoint)
@@ -723,6 +722,7 @@ func New(config *Config) *Reactor {
 		// inferred from r.api at startup.
 		externalServer: !config.Standalone,
 	}
+	r.sharedRouterID.Store(uint32(config.SharedRouterID))
 	// The published peer list starts empty, as r.peers does.
 	r.peerList.Store(&[]*Peer{})
 	// The initial drain scope is undrained (epoch 0, replaced equals active).

@@ -2053,20 +2053,19 @@ func (p *Peer) validateOpen(session *Session, peerAddr string, remote *message.O
 		return nil
 	}
 
-	// RFC 6286 Section 2.1: the BGP Identifier SHOULD be unique within an AS. Ze enforces
-	// that by default by CLAIMING the identifier for this peer here, while its OPEN is
-	// validated -- so two peers of one AS presenting one identifier at the same instant race
-	// for a single registry entry and exactly one wins, whatever the scheduler does. An
-	// operator opts out with bgp/session/allow-shared-router-id when the duplication is
-	// intentional, e.g. one anycast speaker (AS112) peering over both IPv4 and IPv6 with the
-	// same router-id; because uniqueness is only a SHOULD, ze then performs no AS-wide
-	// identifier check at all and both behaviors are conformant.
+	// RFC 6286 Section 2.1: "The BGP Identifier is a 4-octet, unsigned, non-zero integer that should be unique within an AS."
+	// The peer CLAIMS its identifier here, while its OPEN is validated -- so two peers of one
+	// AS presenting one identifier at the same instant see each other, whatever the scheduler
+	// does. One router peering over both IPv4 and IPv6 is such a pair, so by default the
+	// second one is accepted with a warning. bgp/session/allow-shared-router-id drops the
+	// warning or refuses the second peer (SharedRouterIDPolicy).
 	//
 	// This is independent of RFC 6286 Section 2.2 (a zero identifier, or this speaker's OWN
 	// identifier from an internal peer), which Session.validateOpenIdentifier has already
-	// rejected on both OPEN rails and which the opt-out does NOT relax.
-	if !r.config.AllowSharedRouterID {
-		peerAS := proposal.judgedPeerAS(remote)
+	// rejected on both OPEN rails and which no policy relaxes.
+	peerAS := proposal.judgedPeerAS(remote)
+	switch r.sharedRouterIDPolicy() {
+	case SharedRouterIDRefuse:
 		conflictAddr, claimed := r.routerIDs.claim(p, session, settings.Address, peerAS, remote.BGPIdentifier)
 		if !claimed {
 			return &routerIDConflictError{
@@ -2074,6 +2073,13 @@ func (p *Peer) validateOpen(session *Session, peerAddr string, remote *message.O
 				peerAS:       peerAS,
 				bgpID:        remote.BGPIdentifier,
 			}
+		}
+	case SharedRouterIDAccept:
+		r.routerIDs.claimShared(p, session, settings.Address, peerAS, remote.BGPIdentifier)
+	case SharedRouterIDUnset:
+		other, shared := r.routerIDs.claimShared(p, session, settings.Address, peerAS, remote.BGPIdentifier)
+		if shared {
+			p.warnRouterIDShared(other, peerAS, remote.BGPIdentifier)
 		}
 	}
 
@@ -2190,8 +2196,11 @@ func (p *Peer) releaseSessionRouterIDClaim(session *Session) {
 	p.mu.RLock()
 	r := p.reactor
 	p.mu.RUnlock()
-	if r != nil {
-		r.routerIDs.releaseSession(p, session)
+	if r == nil {
+		return
+	}
+	if r.routerIDs.releaseSession(p, session) {
+		clearRouterIDShared(p.peerAddrLabel())
 	}
 }
 
@@ -2207,7 +2216,11 @@ func (p *Peer) releaseRouterIDClaim() {
 	if r == nil {
 		return
 	}
-	r.routerIDs.release(p)
+	// Only the release that dropped a claim clears the warning. A later one can
+	// run after a new Peer at the same address raised its own.
+	if r.routerIDs.release(p) {
+		clearRouterIDShared(p.peerAddrLabel())
+	}
 }
 
 // addPathFor returns whether ADD-PATH is negotiated for the given family.

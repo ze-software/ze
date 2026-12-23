@@ -46,6 +46,8 @@ func TestIncumbentCleanupPreservesCandidateRouterID(t *testing.T) {
 	for _, candidateID := range []uint32{0x02020202, 0x03030303} {
 		t.Run(bgpIDString(candidateID), func(t *testing.T) {
 			r, peer, incumbent, _, _ := incomingListenerPeer(t, false, 0)
+			// Only the refusing policy excludes another Peer.
+			r.sharedRouterID.Store(uint32(SharedRouterIDRefuse))
 			remote := incomingListenerDial(t, r)
 			delayOpenReadType(t, remote, 1)
 			incomingListenerEstablish(t, peer, remote)

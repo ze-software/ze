@@ -102,4 +102,5 @@ var sessionEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorBGPSessionDropped},
 	{Code: codeDoctorBGPRouteCountAnomaly},
 	{Code: codeDoctorBGPSendHoldExpired},
+	{Code: codeDoctorBGPRouterIDShared},
 }

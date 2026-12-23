@@ -167,7 +167,9 @@ new values. A peer whose effective BGP Identifier changes is restarted: ze
 sends NOTIFICATION Cease "Other Configuration Change" and the next OPEN carries
 the new Identifier (RFC 4271 Section 4.2). A peer that sets its own
 `session { router-id }` keeps its session. A peer added at run time inherits
-the new values. A reload that fails restores the previous values.
+the new values. A changed `session { allow-shared-router-id }` applies to the
+next OPEN and restarts no peer; `true` also clears the shared router-id
+warnings. A reload that fails restores the previous values.
 <!-- source: internal/component/bgp/reactor/reload_globals.go -- applyGlobalsJournaled -->
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- reconcilePeersJournaled -->
 

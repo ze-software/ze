@@ -101,6 +101,7 @@ in the architecture reference.
 | `doctor-bgp-session-stuck` | peer address | `state` (the FSM state the session waits in) | The peer has not reached Established for 5 minutes | The peer reaches Established, stops, or is held down |
 | `doctor-bgp-session-flap` | peer address | `transitions` | The session left Established 3 times within 5 minutes | A later transition finds the last 3 older than 5 minutes, or the peer stops |
 | `doctor-bgp-eor-timeout` | peer address | `restart_time`, `pending`, `expected` | Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established | The last End-of-RIB arrives, the session leaves Established, or the peer stops |
+| `doctor-bgp-router-id-shared` | peer address | `router-id`, `other-peer`, `peer-as` | The peer opened with a router-id that another peer of the same AS already used, and `bgp { session { allow-shared-router-id } }` is absent | The peer's session ends, or a reload sets the leaf to `true` |
 | `doctor-bgp-op-queue-full` | peer address | `operation`, `queue-size`, `queue-max` | The peer's queue filled and Ze dropped the named announcement, withdrawal, teardown, or route-refresh marker. The fix names live-reloadable `behavior { op-queue-size }`. | No clear path exists in the reactor today |
 
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- raisePrefixThreshold, clearPrefixThreshold, raisePrefixStale, clearPrefixStale -->

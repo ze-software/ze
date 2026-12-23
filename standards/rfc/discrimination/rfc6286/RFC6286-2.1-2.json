@@ -4,11 +4,11 @@
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc6286_routerid_unique_test.go::TestRouterIDClaimConcurrentOnlyOneWins",
     "unit-sha": "73002bf73b9774ba",
-    "claim-sha": "83a9f87c5655aed6",
+    "claim-sha": "4af44fbc67036819",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/routerid_unique.go::claim",
-    "producer-sha": "6d92285a784abe04",
-    "break": "line 104: \"if holder, taken := c.byID[key]; taken \u0026\u0026 holder.peer != p {\" -\u003e \"if holder, taken := c.byID[key]; false \u0026\u0026 taken \u0026\u0026 holder.peer != p { // MUTATION-APPLIED: accept every duplicate owner\""
+    "producer-sha": "f7743ecf0c84fbc6",
+    "break": "line 150: \"; shared {\" -\u003e \"; false \u0026\u0026 shared {\""
   },
   {
     "rid": "RFC6286-2.1-2",

@@ -1,4 +1,5 @@
 // Design: docs/guide/config-reload.md — a reload applies a changed global router-id and local AS
+// Design: docs/architecture/core-design.md -- the default for a shared router-id
 // Related: reactor_api.go — reconcilePeersJournaled applies these before the peer diff
 // Related: config.go — GlobalsFromTree reads them from the BGP config tree
 package reactor
@@ -38,8 +39,8 @@ func (a *reactorAPIAdapter) applyGlobalsJournaled(globals Globals, j configJourn
 	)
 }
 
-// setGlobals writes the global router-id and local AS, and moves the ze_info
-// gauge with them. Safe for concurrent use: it takes r.mu.
+// setGlobals writes the global settings, and moves the ze_info gauge with the
+// router-id and local AS. Safe for concurrent use: it takes r.mu.
 func (r *Reactor) setGlobals(globals Globals) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -47,6 +48,14 @@ func (r *Reactor) setGlobals(globals Globals) {
 	r.config.RouterID = globals.RouterID
 	r.config.LocalAS = globals.LocalAS
 	r.config.DrainOnShutdownSec = globals.DrainOnShutdownSec
+	r.sharedRouterID.Store(uint32(globals.SharedRouterID))
+	// The warning asks whether the sharing is intended, and Accept is the
+	// answer. A rollback does not raise it again: the peer's next OPEN does.
+	if globals.SharedRouterID == SharedRouterIDAccept {
+		for _, p := range r.peers {
+			clearRouterIDShared(p.peerAddrLabel())
+		}
+	}
 	if globals.LocalAS != 0 {
 		ribpolicy.SetLocalOriginAS(globals.LocalAS)
 	}
@@ -56,7 +65,14 @@ func (r *Reactor) setGlobals(globals Globals) {
 	r.rmetrics.setInfo(localRouterIDString(globals.RouterID), textbuf.StringUint(uint64(globals.LocalAS)))
 }
 
-// globals returns the reactor's global router-id, local AS, and drain wait.
+// sharedRouterIDPolicy returns the shared router-id policy in force. Safe for
+// concurrent use.
+func (r *Reactor) sharedRouterIDPolicy() SharedRouterIDPolicy {
+	return SharedRouterIDPolicy(r.sharedRouterID.Load()) //nolint:gosec // New and setGlobals store only a SharedRouterIDPolicy here
+}
+
+// globals returns the reactor's global router-id, local AS, drain wait, and
+// shared router-id policy.
 // Safe for concurrent use: it takes r.mu.
 func (r *Reactor) globals() Globals {
 	r.mu.RLock()
@@ -65,5 +81,6 @@ func (r *Reactor) globals() Globals {
 		RouterID:           r.config.RouterID,
 		LocalAS:            r.config.LocalAS,
 		DrainOnShutdownSec: r.config.DrainOnShutdownSec,
+		SharedRouterID:     r.sharedRouterIDPolicy(),
 	}
 }

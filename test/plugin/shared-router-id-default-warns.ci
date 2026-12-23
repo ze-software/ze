@@ -1,0 +1,81 @@
+# Test: two neighbors of one AS present one router-id, and the configuration
+# does not say whether that is intended.
+#
+# THE QUESTION: does a daemon started from a configuration with no
+# allow-shared-router-id leaf keep both sessions up and answer the warning in
+# `show warnings`? A unit test cannot decide it: the answer runs through the
+# config loader, two real OPENs and the operator's command.
+#
+# VALIDATES: each neighbor receives its initial-sync End-of-RIB, which Ze sends
+# only on an Established session, and `show warnings` holds one
+# doctor-bgp-router-id-shared warning.
+# PREVENTS: Ze refusing the IPv6 session of a router whose IPv4 session is up
+# (Bad BGP Identifier).
+#
+# ze-peer answers with ze's own router-id plus one, so both neighbors present
+# 1.2.3.5. Both linger: a neighbor that closed would end its session, and the
+# warning would clear before the fixture reads it.
+
+stdin=peer4:terminator=EOF_PEER4
+option=tcp_connections:value=1
+option=timeout:value=15s
+option=asn:value=65001
+option=linger:value=true
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER4
+
+stdin=peer6:terminator=EOF_PEER6
+option=bind:value=ipv6
+option=tcp_connections:value=1
+option=timeout:value=15s
+option=asn:value=65001
+option=linger:value=true
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000201
+EOF_PEER6
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint shared-router-id-test {
+		external {
+			run "le test fixture plugin/shared-router-id-default-warns";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer4 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+	}
+	peer peer6 {
+		connection {
+			remote { ip ::1; }
+			local { ip ::1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv6/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer4
+cmd=background:seq=2:exec=le test peer --bind ::1 --port $PORT:stdin=peer6
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=15s
+expect=exit:code=0

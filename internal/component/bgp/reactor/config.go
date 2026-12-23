@@ -755,26 +755,34 @@ func validateBFDHoldDown(peerName string, bfd *BFDSettings, holdTime time.Durati
 }
 
 // Globals holds the BGP-wide defaults a configuration declares: the global
-// router-id, the global local AS, and the graceful-shutdown stop-drain wait.
+// router-id, the global local AS, the graceful-shutdown stop-drain wait, and
+// the shared router-id policy.
 // A peer inherits router-id and local AS unless it sets its own. Zero means
 // the configuration declares no global value (or stop-drain disabled).
 type Globals struct {
 	RouterID           uint32
 	LocalAS            uint32
 	DrainOnShutdownSec uint32
+	SharedRouterID     SharedRouterIDPolicy
 }
 
 // GlobalsFromTree reads the global defaults from a BGP config tree. The global
 // local AS sits under bgp > session > asn > local, the router-id at bgp >
-// router-id, and drain-on-shutdown at bgp > drain-on-shutdown. All are
-// optional. An invalid router-id or an out-of-budget drain-on-shutdown is an
-// error.
+// router-id, drain-on-shutdown at bgp > drain-on-shutdown, and the shared
+// router-id policy at bgp > session > allow-shared-router-id. All are
+// optional. An invalid router-id or policy, or an out-of-budget
+// drain-on-shutdown, is an error.
 func GlobalsFromTree(bgpTree map[string]any) (Globals, error) {
 	var globals Globals
 	if sessionMap, ok := mapMap(bgpTree, "session"); ok {
 		if asnMap, ok := mapMap(sessionMap, "asn"); ok {
 			globals.LocalAS, _ = mapUint32(asnMap, "local")
 		}
+		policy, err := parseSharedRouterID(sessionMap)
+		if err != nil {
+			return Globals{}, err
+		}
+		globals.SharedRouterID = policy
 	}
 
 	drainSec, err := parseDrainOnShutdown(bgpTree)

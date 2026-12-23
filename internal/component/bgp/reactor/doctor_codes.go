@@ -1,4 +1,5 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- doctor diagnostic codes owned by internal/component/bgp/reactor.
+// Design: docs/architecture/core-design.md -- the default for a shared router-id
 
 package reactor
 
@@ -54,6 +55,7 @@ const (
 	codeDoctorBGPSessionDropped       = "doctor-bgp-session-dropped"
 	codeDoctorBGPRouteCountAnomaly    = "doctor-bgp-route-count-anomaly"
 	codeDoctorBGPSendHoldExpired      = "doctor-bgp-send-hold-expired"
+	codeDoctorBGPRouterIDShared       = "doctor-bgp-router-id-shared"
 
 	// The codes the bgp-runtime check declares (doctor_runtime.go).
 	codeDoctorBGPPeersNotStarted      = configop.CodeDoctorBGPPeersNotStarted
@@ -95,11 +97,25 @@ const (
 	fixRouteNotSent            = exampleShowBGPPeerList
 	fixCachePressure           = "ze show cache"
 	fixMalformedFromPeer       = exampleShowBGPPeerList
+	// fixSharedRouterID is the configuration that says the sharing is intended.
+	fixSharedRouterID = "set bgp session allow-shared-router-id true"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{Code: codeDoctorBGPTombstoneIncomplete, Title: "Forwarded attribute-discard marker lacks local entries", Description: "Ze kept an upstream ATTR_TOMBSTONE while forwarding a route after a local attribute discard. The route carries the upstream discard history. Its marker omits this speaker's discard entries.", Examples: []string{exampleShowErrors}},
+	{
+		Code:  codeDoctorBGPRouterIDShared,
+		Title: "Two BGP neighbors in one AS use the same router-id",
+		Description: "Ze accepted a session whose router-id another neighbor in the same AS already used. " +
+			"This is normal when both sessions reach one router, for example over IPv4 and IPv6. " +
+			"Two different routers must not share a router-id: route reflection can then drop good routes as loops. " +
+			"The warning clears when the session ends. " +
+			"Remedy: when both are one router, run set bgp session allow-shared-router-id true, then commit. " +
+			"When they are two routers, change the router-id of one of them. " +
+			"To refuse such a session, set allow-shared-router-id to false.",
+		Examples: []string{exampleShowWarnings, exampleShowBGPPeerList},
+	},
 	{Code: codeDoctorBGPAddressReadFailed, Title: "BGP interface address read failed", Description: "BGP could not read the interface address table for listener updates or for peer next hops. Each finding clears after that operation reads the table successfully.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPLinkLocalOmitted, Title: "Outgoing next hop lacked a link-local address", Description: "The running neighbor watch could not identify the link-local address of a third-party next hop. Check the named next hop in the shared link’s neighbor table.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPAcceptFailed, Title: "BGP listener accept failed", Description: "The socket could not accept a connection. The listener continues accepting connections. Check the named local socket and its kernel error.", Examples: []string{exampleShowDoctor}},

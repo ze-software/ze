@@ -191,21 +191,39 @@ default path, with no overrides or requested identifier changes.
 
 <!-- source: internal/component/bgp/reactor/config.go — parsePeerSettings, parseRouterID; internal/component/bgp/yang/ze-bgp-conf.yang — session router-id -->
 
-By default Ze enforces AS-wide BGP Identifier uniqueness: the first peer of an AS to
-present a router-id holds it, and a second peer of the same AS presenting the same
-router-id is rejected with a Bad BGP Identifier NOTIFICATION (RFC 6286 Section 2.1
-makes this only a SHOULD). The identifier is claimed while the peer's OPEN is
-validated and released when that connection ends, so which peer wins does not
-depend on which one establishes first. An incumbent and its one admitted incoming
-candidate hold separate claims; closing either cannot release the other's
-identifier. Removing the peer releases all its connection claims. A candidate's
-validated identifier becomes the peer's published identifier only when that
-same Session is selected. Set `bgp { session { allow-shared-router-id true; } }`
-to accept the duplication when it is intentional, for example one anycast speaker
-(AS112) peering over both IPv4 and IPv6 with the same router-id. When enabled, Ze
-performs no AS-wide router-id uniqueness check at all.
+One router uses one router-id on every session, so a neighbor that peers with Ze
+over both IPv4 and IPv6 presents the same router-id twice. Two different routers
+in one AS must not share a router-id, and an OPEN does not say which case it is.
+`bgp { session { allow-shared-router-id } }` gives the answer:
 
-<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang — allow-shared-router-id; internal/component/bgp/reactor/routerid_unique.go — routerIDClaims; internal/component/bgp/reactor/peer.go — validateOpen -->
+| Value | A second peer of the same AS presents a router-id already in use |
+|-------|------------------------------------------------------------------|
+| absent (default) | Ze accepts the session and raises the warning `doctor-bgp-router-id-shared`, which names both peers |
+| `true` | Ze accepts the session with no warning |
+| `false` | Ze refuses the session with a Bad BGP Identifier NOTIFICATION |
+
+For example, this configuration accepts one router over both families in silence:
+
+```ze
+bgp {
+    session { allow-shared-router-id true; }
+}
+```
+
+RFC 6286 Section 2.1 says that a router-id "should be unique within an AS", in
+lowercase, so all three values conform. `ze show warnings` lists the warning. It
+clears when that peer's session ends, or when a reload sets the value to `true`.
+A reload applies a changed value to the next OPEN and leaves running sessions up.
+
+Under every value, a peer claims its router-id while its OPEN is validated and
+gives it up when that connection ends. With `false`, the first peer to present
+the router-id keeps it, whichever session establishes first. An incumbent and
+its one admitted incoming candidate hold separate claims; closing either cannot
+release the other's identifier. Removing the peer releases all its connection
+claims. A candidate's validated identifier becomes the peer's published
+identifier only when that same Session is selected.
+
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang — allow-shared-router-id; internal/component/bgp/reactor/routerid_unique.go — SharedRouterIDPolicy, routerIDClaims, warnRouterIDShared; internal/component/bgp/reactor/peer.go — validateOpen -->
 
 `allow-shared-router-id` does not relax RFC 6286 Section 2.2, which Ze always
 enforces on reception: an OPEN whose BGP Identifier is `0.0.0.0`, or whose BGP

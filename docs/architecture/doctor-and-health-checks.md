@@ -1960,13 +1960,15 @@ reactor spells in `doctor_codes.go` and registers as event codes
 (`sessionEventCodes`): the warnings `doctor-bgp-session-stuck` (naming the FSM
 state the session waits in), `doctor-bgp-session-flap`, `doctor-bgp-eor-timeout`,
 `doctor-bgp-op-queue-full`, `doctor-bgp-prefix-threshold`,
-`doctor-bgp-prefix-hold` and `doctor-bgp-prefix-stale`, and the error events
+`doctor-bgp-prefix-hold`, `doctor-bgp-prefix-stale` and
+`doctor-bgp-router-id-shared`, and the error events
 `doctor-bgp-notification-sent`, `doctor-bgp-notification-received`,
 `doctor-bgp-session-dropped`, `doctor-bgp-route-count-anomaly` and
 `doctor-bgp-send-hold-expired`. The fix for a session event is
 `ze show bgp peer | limit ip <address>`. The other fixes are the `set` of the peer's
 `prefix maximum` for a threshold or a hold, `update bgp peer <address> prefix` for stale limit data,
-and a numeric `set` of `behavior op-queue-size` for a full queue. At the hard
+a numeric `set` of `behavior op-queue-size` for a full queue, and
+`set bgp session allow-shared-router-id true` for a shared router-id. At the hard
 limit, reduce the operation rate and retry after the backlog drains. The event
 `doctor-bgp-departed-paths-kept` names a session Ze closed because a peer of
 another AS connected from a dynamic member's address and the purge of the previous

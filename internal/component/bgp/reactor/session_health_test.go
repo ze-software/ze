@@ -347,6 +347,7 @@ func TestBGPReportCodesAreDoctorCodes(t *testing.T) {
 		codeDoctorBGPSessionDropped:       "doctor-bgp-session-dropped",
 		codeDoctorBGPRouteCountAnomaly:    "doctor-bgp-route-count-anomaly",
 		codeDoctorBGPSendHoldExpired:      "doctor-bgp-send-hold-expired",
+		codeDoctorBGPRouterIDShared:       "doctor-bgp-router-id-shared",
 	}
 	events := diagnostic.EventCodes()
 	for code, spelling := range want {
