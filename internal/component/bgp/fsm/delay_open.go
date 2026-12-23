@@ -103,14 +103,20 @@ func (f *FSM) handleDelayOpen(event Event) bool {
 		//   - resets the KeepaliveTimer and
 		//   - resets the HoldTimer value to zero,
 		// - and changes its state to OpenConfirm."
-		// The session owns the writes.
+		// The session owns the writes: OPEN before this event, KEEPALIVE after it.
 		f.timers.StopConnectRetryTimer()
 		f.timers.StopDelayOpenTimer()
 		f.timers.StopHoldTimer()
 		f.timers.StopKeepaliveTimer()
 		f.timers.StartHoldTimer()
-		f.timers.StartKeepaliveTimer()
 		f.change(StateOpenConfirm)
+		// change ran the state callback, which publishes the negotiation and
+		// takes as long as the plugins do. A KeepaliveTimer armed before it can
+		// expire in it, ahead of the KEEPALIVE that answers the OPEN. The state is
+		// read again because f.mu was free meanwhile, so the session can be over.
+		if f.state == StateOpenConfirm {
+			f.timers.StartKeepaliveTimer()
+		}
 		return true
 	case EventNotifMsgVerErr:
 		if !f.timers.IsDelayOpenTimerRunning() {

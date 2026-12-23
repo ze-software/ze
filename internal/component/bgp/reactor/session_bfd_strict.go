@@ -502,7 +502,21 @@ func (s *Session) advanceAfterOpen(conn net.Conn) error {
 		if err := s.fsm.Event(fsm.EventBGPOpenWithDelayOpenTimer); err != nil {
 			return err
 		}
-		return s.sendKeepalive(conn)
+		// RFC 4271 Section 4.4: "KEEPALIVE messages MUST NOT be sent more
+		// frequently than one per second."
+		//
+		// The event started the KeepaliveTimer. It stands still during this
+		// write and starts again after it, so the next KEEPALIVE is a whole
+		// interval behind this one however long the write took. That is also the
+		// order of RFC 4271 Section 8.2.2, Event 20: "sends a KEEPALIVE message,"
+		// and then "starts the KeepaliveTimer with the initial value and". A
+		// negotiated hold time of zero starts no timer.
+		s.timers.StopKeepaliveTimer()
+		if err := s.sendKeepalive(conn); err != nil {
+			return err
+		}
+		s.timers.StartKeepaliveTimer()
+		return nil
 	}
 
 	if err := s.fsm.Event(fsm.EventBGPOpen); err != nil {

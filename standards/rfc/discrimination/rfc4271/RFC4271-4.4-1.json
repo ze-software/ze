@@ -9,5 +9,27 @@
     "producer": "internal/component/bgp/fsm/timer.go::StartKeepaliveTimer",
     "producer-sha": "a58c0cf48deaf681",
     "break": "line 444: \"t.keepaliveTimer = t.clock.AfterFunc(max(time.Second, jitter(keepaliveInterval, t.random)), timerFunc)\" -\u003e \"t.keepaliveTimer = t.clock.AfterFunc(jitter(keepaliveInterval, t.random), timerFunc)\""
+  },
+  {
+    "rid": "RFC4271-4.4-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4271_keepalive_spacing_test.go::TestRFC4271PeerKeepaliveBurstDrawsNoKeepalive",
+    "unit-sha": "457c6c1b4ff06ff5",
+    "claim-sha": "04e906472bfd682a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_handlers.go::confirmKeepaliveLocked",
+    "producer-sha": "07827f2a6f2a0276",
+    "break": "line 394: \"s.startSendHoldTimer()\" -\u003e \"s.startSendHoldTimer(); _ = s.sendKeepalive(s.Conn())\""
+  },
+  {
+    "rid": "RFC4271-4.4-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_keepalive_spacing_test.go::TestRFC4271SessionKeepalivesAreOneSecondApart",
+    "unit-sha": "f4945cfeb8eb508d",
+    "claim-sha": "1f0eac23a51276d6",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_bfd_strict.go::advanceAfterOpen",
+    "producer-sha": "0c7d15c9ff226e4d",
+    "break": "line 514: \"s.timers.StopKeepaliveTimer()\" -\u003e \"return s.sendKeepalive(conn)\""
   }
 ]

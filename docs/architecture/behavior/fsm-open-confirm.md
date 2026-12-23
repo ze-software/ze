@@ -113,6 +113,13 @@ state: a normal OPEN (`advanceAfterOpen`), an OPEN received while DelayOpen runs
 ("sets a KeepaliveTimer"). It matters most during a BFD `hold-down`: the peer can
 already be Established, and these KEEPALIVEs keep its hold timer from expiring.
 
+On every path the timer counts from the moment Ze's first KEEPALIVE was written,
+because RFC 4271 §4.4 allows at most one KEEPALIVE per second and a hold time of
+3 s makes the interval exactly one second. When DelayOpen runs, the FSM starts the
+timer after its state callback, which publishes the negotiation to the plugins and
+can take longer than that second. `advanceAfterOpen` then stops it for the write
+and starts it again.
+
 The RFC 9687 send-hold timer starts later, in `handleKeepalive`, when the peer's
 KEEPALIVE has arrived and no `hold-down` interval is left:
 
@@ -216,6 +223,11 @@ attaches it to the event rather than to a state transition.
   hold-down; none at hold time zero, and none after the session closes. The
   peer's KEEPALIVE does not delay Ze's next one.
   <!-- source: internal/component/bgp/reactor/openconfirm_keepalive_test.go -->
+- `internal/component/bgp/reactor/rfc4271_keepalive_spacing_test.go` -- at a
+  hold time of 3 s, Ze's KEEPALIVEs are exactly one second apart through
+  OpenConfirm and Established, after an ordinary OPEN, a DelayOpen OPEN and each
+  BFD release. KEEPALIVEs from the peer draw none.
+  <!-- source: internal/component/bgp/reactor/rfc4271_keepalive_spacing_test.go -->
 
 - `internal/component/bgp/reactor/rfc4271_version_error_peer_test.go` -- a
   NOTIFICATION 2/1 received in OpenConfirm releases the session with no
