@@ -416,6 +416,21 @@ rule: it goes in the spec or commit it applies to.
   is committed in the turn it is written, never only in a session directory.
   A handover item that only points at a spec is moved into that spec, and a
   handover is removed once no item of its own remains.
+- A test run is worth its time only when it can find something the change could
+  have broken. An agent once tested for half an hour after a single edit,
+  without asking what that edit could reach: the time was lost, and so was the
+  CPU every other session on the machine was waiting for. What an edit can reach
+  decides what to run. A change inside one function reaches that function's
+  tests; a change to something many packages use reaches those packages too.
+  During development the code is still moving, so a wide run is out of date at
+  the next edit, and only the test of the piece in hand tells the agent
+  anything. Once the edits are finished, one run of everything the whole change
+  reaches is worth its cost, because it finds what the pieces broke together.
+  Each failure is then fixed and proven by its own test, the tests that were
+  modified may be run a last time, and the work is committed. Repeating the
+  wide run after each fix buys very little: CI tests the whole tree after the
+  push, and a bug it catches there is acceptable, because nobody runs `main`
+  yet.
 - Test selectively: run only the tests the change reaches (its packages, its
   tagged units, its named functional tests). Never start a full verification
   run or a full suite on your own initiative, at closure included; while known
