@@ -176,14 +176,16 @@ cmd=background:seq=25:exec=ze start no-policy.conf:name=second:ready=Ze running.
 expect=stderr:pattern=doctor-policy-route-left[^\n]*ze_pr
 expect=stderr:pattern=doctor-policy-route-left[^\n]*10\.0\.0\.1
 
-cmd=foreground:seq=26:exec=nft list tables:exit=0
-reject=stdout:contains=ze_pr
-cmd=foreground:seq=27:exec=ip rule show:exit=0
-expect=stdout:contains=lookup main
-reject=stdout:contains=fwmark
-cmd=foreground:seq=28:exec=ip route show table all:exit=0
-expect=stdout:contains=10.0.0.0/24 dev eth1
-reject=stdout:contains=via 10.0.0.1
+# A reject here would read the later steps too, and later policies put all three back. So a
+# file holds what each step printed.
+cmd=foreground:seq=26:exec=le test fixture runner/run-to-file stdout second.tables run nft list tables:exit=0
+expect=file:path=second.tables:not-contains=ze_pr
+cmd=foreground:seq=27:exec=le test fixture runner/run-to-file stdout second.rules run ip rule show:exit=0
+expect=file:path=second.rules:contains=lookup main
+expect=file:path=second.rules:not-contains=fwmark
+cmd=foreground:seq=28:exec=le test fixture runner/run-to-file stdout second.routes run ip route show table all:exit=0
+expect=file:path=second.routes:contains=10.0.0.0/24 dev eth1
+expect=file:path=second.routes:not-contains=via 10.0.0.1
 cmd=foreground:seq=29:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.9.0.2 80:timeout=15s:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 was refused
 reject=stdout:contains=probe: FAIL
@@ -209,8 +211,8 @@ reject=stdout:contains=probe: FAIL
 
 cmd=background:seq=38:exec=ze start empty.conf:name=fourth:ready=Ze running.
 expect=stderr:pattern=doctor-policy-route-left[^\n]*ze_pr
-cmd=foreground:seq=39:exec=nft list tables:exit=0
-reject=stdout:contains=ze_pr
+cmd=foreground:seq=39:exec=le test fixture runner/run-to-file stdout fourth.tables run nft list tables:exit=0
+expect=file:path=fourth.tables:not-contains=ze_pr
 cmd=foreground:seq=40:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.0.0.2 23:timeout=15s:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:23 was refused
 reject=stdout:contains=probe: FAIL

@@ -127,9 +127,12 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=4:exec=ip route get 203.0.113.9 from 192.0.2.2 iif eth0.100:exit=0
 expect=stdout:contains=via 198.51.100.1 dev eth1
 
-cmd=foreground:seq=5:exec=ip rule show:exit=0
+# A reject here would read the later steps too, and the l3mdev rule is expected there. So
+# the rules before the instance are judged in a file of their own.
+cmd=foreground:seq=5:exec=le test fixture runner/run-to-file stdout before.rules run ip rule show:exit=0
 expect=stdout:pattern=(?m)^0:\s+from all lookup local
-reject=stdout:contains=l3mdev
+expect=file:path=before.rules:contains=from all lookup local
+expect=file:path=before.rules:not-contains=l3mdev
 
 cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload red.conf ze-bgp.conf red.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload red.conf applied

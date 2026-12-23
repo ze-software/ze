@@ -133,9 +133,12 @@ expect=stdout:contains=master blue
 expect=stdout:pattern=\bveth\b
 
 # In red the far address is reached over the link. In blue it is the router's own.
-cmd=foreground:seq=5:exec=ip route get 192.0.2.2 vrf red:exit=0
+# A reject under a step that is not the last one reads the later steps too, and blue
+# prints `local`. So the answer of red is judged in a file of its own.
+cmd=foreground:seq=5:exec=le test fixture runner/run-to-file stdout red.route run ip route get 192.0.2.2 vrf red:exit=0
 expect=stdout:pattern=192\.0\.2\.2 .*dev a\b
-reject=stdout:contains=local
+expect=file:path=red.route:contains=192.0.2.2 dev a
+expect=file:path=red.route:not-contains=local
 cmd=foreground:seq=6:exec=ip route get 192.0.2.2 vrf blue:exit=0
 expect=stdout:contains=local 192.0.2.2
 

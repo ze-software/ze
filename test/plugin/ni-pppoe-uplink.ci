@@ -202,9 +202,12 @@ cmd=foreground:seq=21:exec=ip link show dev wan0:exit=0
 expect=stdout:contains=master red
 cmd=foreground:seq=22:exec=ip route show table 1001:exit=0
 expect=stdout:pattern=(?m)^default .*dev wan0 .*\bmetric 254\b
-cmd=foreground:seq=23:exec=ip route show table main:exit=0
-reject=stdout:contains=default
-reject=stdout:contains=wan0
+# A reject on a step reads the later steps too, which name wan0 and a default route again.
+# So what must not be there is judged in a file that holds one listing.
+cmd=foreground:seq=23:exec=le test fixture runner/run-to-file stdout main.routes run ip route show table main:exit=0
+expect=file:path=main.routes:contains=198.51.100.0/24 dev eth2
+expect=file:path=main.routes:not-contains=default
+expect=file:path=main.routes:not-contains=wan0
 # The way back of the ISP, over the first address of its pool.
 cmd=foreground:seq=24:exec=ip -n zeppi$PORT route add 192.0.2.0/24 via 10.20.0.2:exit=0
 cmd=foreground:seq=25:exec=ip netns exec zepph$PORT ze-containerprobe refused 203.0.113.9 9:exit=0
@@ -213,9 +216,10 @@ cmd=foreground:seq=26:exec=ip netns exec zeppd$PORT ze-containerprobe refused 20
 # The ISP goes, and with it the session. Red has no way out, and another interface changes.
 cmd=stop:seq=30:name=isp:signal=term
 cmd=foreground:seq=31:exec=le test fixture daemon/await-absent 10.20.0.1 "show interface pppoe-client | json compact":exit=0
-cmd=foreground:seq=32:exec=ip route show table 1001:exit=0
-reject=stdout:pattern=(?m)^default .*wan0
+cmd=foreground:seq=32:exec=le test fixture runner/run-to-file stdout gone.routes run ip route show table 1001:exit=0
 expect=stdout:pattern=unreachable default .*metric 4278198272
+expect=file:path=gone.routes:contains=unreachable default
+expect=file:path=gone.routes:not-contains=wan0
 cmd=foreground:seq=33:exec=le test fixture plugin/bus-sighup-reload other.conf ze-bgp.conf other.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload other.conf applied
 cmd=foreground:seq=34:exec=ip address show dev eth2:exit=0

@@ -121,11 +121,12 @@ expect=stdout:contains=dev eth1
 cmd=foreground:seq=5:exec=le test fixture policy/policy-flush-persist BOOT 192.0.2.9 1:timeout=15s:exit=0
 expect=stdout:pattern=BOOT: .*via 192\.0\.2\.9 dev eth0\.100\b
 
-# The kernel drops the route with the link, before `ip` returns.
+# The kernel drops the route with the link, before `ip` returns. A reject here would read
+# the later steps too, and the route is back there, so a file holds what this step printed.
 cmd=foreground:seq=6:exec=ip link set dev eth0.100 down:exit=0
-cmd=foreground:seq=7:exec=ip route show table all:exit=0
-expect=stdout:contains=192.0.2.0/24 dev eth1
-reject=stdout:contains=via 192.0.2.9
+cmd=foreground:seq=7:exec=le test fixture runner/run-to-file stdout down.routes run ip route show table all:exit=0
+expect=file:path=down.routes:contains=192.0.2.0/24 dev eth1
+expect=file:path=down.routes:not-contains=via 192.0.2.9
 
 cmd=foreground:seq=8:exec=ip link set dev eth0.100 up:exit=0
 cmd=foreground:seq=9:exec=le test fixture policy/policy-flush-persist RETURNED 192.0.2.9 1:timeout=15s:exit=0

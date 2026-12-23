@@ -138,9 +138,12 @@ cmd=stop:seq=18:name=learned:signal=term:await=default via fe80
 
 cmd=foreground:seq=20:exec=ip -6 route show table 1001:exit=0
 expect=stdout:pattern=(?m)^default via fe80::\S+ dev eth1 .*\bmetric 254\b
-cmd=foreground:seq=21:exec=ip -6 route show table main:exit=0
-reject=stdout:contains=default
-reject=stdout:contains=dev eth1
+# A reject here would read the later steps too, which print the default route of red. So a
+# file holds what this step printed.
+cmd=foreground:seq=21:exec=le test fixture runner/run-to-file stdout main.routes run ip -6 route show table main:exit=0
+expect=file:path=main.routes:contains=dev eth2
+expect=file:path=main.routes:not-contains=default
+expect=file:path=main.routes:not-contains=dev eth1
 
 # Red reaches the far address by the learned route. The default instance does not.
 cmd=foreground:seq=24:exec=ip netns exec zerah$PORT ze-containerprobe refused 2001:db8:ffff::1 9:exit=0

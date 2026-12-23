@@ -86,11 +86,13 @@ cmd=foreground:seq=29:exec=ip netns exec zesend$PORT le test fixture iface/packe
 cmd=background:seq=30:exec=ze -:stdin=without:name=second:ready=Ze running.
 expect=stderr:contains=doctor-policy-route-left
 expect=stderr:contains=another ze that still runs in this network namespace has lost its policy routing until it is restarted
-cmd=foreground:seq=31:exec=nft list tables:exit=0
-reject=stdout:contains=ze_pr
-cmd=foreground:seq=32:exec=ip rule show:exit=0
-expect=stdout:contains=lookup main
-reject=stdout:contains=fwmark
+# A reject here would read the logs of both stops too, and the first Ze then looks for the
+# table and the rule that it lost. So a file holds what each step printed.
+cmd=foreground:seq=31:exec=le test fixture runner/run-to-file stdout second.tables run nft list tables:exit=0
+expect=file:path=second.tables:not-contains=ze_pr
+cmd=foreground:seq=32:exec=le test fixture runner/run-to-file stdout second.rules run ip rule show:exit=0
+expect=file:path=second.rules:contains=lookup main
+expect=file:path=second.rules:not-contains=fwmark
 cmd=foreground:seq=33:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer uplink:exit=0
 cmd=stop:seq=34:name=second:signal=term
 cmd=stop:seq=35:name=first:signal=term

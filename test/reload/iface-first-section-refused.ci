@@ -146,9 +146,11 @@ expect=stdout:contains=192.0.2.10/24
 cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload-refused refused.conf ze-bgp.conf refused.done:exit=0
 expect=stdout:contains=OK: SIGHUP reload refused.conf failed
 
-cmd=foreground:seq=6:exec=ip -o addr show dev eth0:exit=0
-expect=stdout:contains=192.0.2.10/24
-reject=stdout:contains=198.51.100.1
+# A reject here would read the later steps too, and the accepted section sets the address
+# there. So a file holds what this step printed.
+cmd=foreground:seq=6:exec=le test fixture runner/run-to-file stdout refused.addresses run ip -o addr show dev eth0:exit=0
+expect=file:path=refused.addresses:contains=192.0.2.10/24
+expect=file:path=refused.addresses:not-contains=198.51.100.1
 cmd=foreground:seq=7:exec=ip link show dev made0:exit=1
 
 cmd=foreground:seq=8:exec=le test fixture plugin/bus-sighup-reload accepted.conf ze-bgp.conf accepted.done:exit=0

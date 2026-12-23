@@ -29,6 +29,9 @@ option=timeout:value=120s
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT
+# The operator's host has no known_hosts file, and 192.0.2.1 is not a loopback address, so
+# its client would refuse the host key (hostKeyCallback). The key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
 
 tmpfs=ni-lockout.conf:terminator=EOF_CONF
 system {

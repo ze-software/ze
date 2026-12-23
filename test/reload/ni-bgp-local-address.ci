@@ -211,8 +211,11 @@ expect=stdout:contains=delete network instance red interface eth0
 # The daemon refuses it too, and eth0 stays.
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-sighup-reload-refused refused.conf ze-bgp.conf refused.failed:exit=0
 expect=stdout:contains=OK: SIGHUP reload refused.conf failed
-cmd=foreground:seq=5:exec=ip link show dev eth0:exit=0
-reject=stdout:contains=master
+# A reject on a step reads the later steps too, and an interface has a master there. So a
+# file holds what each such step printed.
+cmd=foreground:seq=5:exec=le test fixture runner/run-to-file stdout refused.eth0 run ip link show dev eth0:exit=0
+expect=file:path=refused.eth0:contains=eth0
+expect=file:path=refused.eth0:not-contains=master
 
 cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload other.conf ze-bgp.conf other.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload other.conf applied
@@ -224,12 +227,14 @@ cmd=foreground:seq=8:exec=le test fixture plugin/bus-sighup-reload both.conf ze-
 expect=stdout:contains=OK: SIGHUP reload both.conf applied
 cmd=foreground:seq=9:exec=ip link show dev eth0:exit=0
 expect=stdout:contains=master red
-cmd=foreground:seq=10:exec=ip link show dev eth1:exit=0
-reject=stdout:contains=master
+cmd=foreground:seq=10:exec=le test fixture runner/run-to-file stdout both.eth1 run ip link show dev eth1:exit=0
+expect=file:path=both.eth1:contains=eth1
+expect=file:path=both.eth1:not-contains=master
 cmd=foreground:seq=11:exec=le test fixture plugin/bus-sighup-reload other.conf ze-bgp.conf back.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload other.conf applied
-cmd=foreground:seq=12:exec=ip link show dev eth0:exit=0
-reject=stdout:contains=master
+cmd=foreground:seq=12:exec=le test fixture runner/run-to-file stdout back.eth0 run ip link show dev eth0:exit=0
+expect=file:path=back.eth0:contains=eth0
+expect=file:path=back.eth0:not-contains=master
 cmd=foreground:seq=13:exec=ip link show dev eth1:exit=0
 expect=stdout:contains=master red
 

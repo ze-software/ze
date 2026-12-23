@@ -267,17 +267,19 @@ expect=stdout:pattern=BACK: .*via 198\.51\.100\.1 dev eth1\b
 cmd=foreground:seq=7:exec=nft list table inet ze_pr:exit=0
 expect=stdout:contains=443
 reject=stdout:contains=chain hold
-cmd=foreground:seq=8:exec=ip link show dev eth0.100:exit=0
-expect=stdout:contains=eth0.100@eth0
-reject=stdout:contains=master
+# A reject on this step or on seq 11 would read the later steps too, and the policy that is
+# accepted there has both. So a file holds what each of the two printed.
+cmd=foreground:seq=8:exec=le test fixture runner/run-to-file stdout refused.link run ip link show dev eth0.100:exit=0
+expect=file:path=refused.link:contains=eth0.100@eth0
+expect=file:path=refused.link:not-contains=master
 cmd=foreground:seq=9:exec=ip address show dev eth0.100:exit=0
 expect=stdout:contains=192.0.2.1/24
 cmd=foreground:seq=10:exec=ip link show:exit=0
 expect=stdout:contains=eth1
 reject=stdout:pattern=\bred:
-cmd=foreground:seq=11:exec=ip route show table all:exit=0
-expect=stdout:contains=via 198.51.100.1
-reject=stdout:contains=via 192.0.2.9
+cmd=foreground:seq=11:exec=le test fixture runner/run-to-file stdout refused.routes run ip route show table all:exit=0
+expect=file:path=refused.routes:contains=via 198.51.100.1
+expect=file:path=refused.routes:not-contains=via 192.0.2.9
 
 cmd=foreground:seq=12:exec=le test fixture plugin/bus-sighup-reload join.conf ze-bgp.conf join.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload join.conf applied

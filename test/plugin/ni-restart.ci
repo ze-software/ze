@@ -173,11 +173,13 @@ cmd=foreground:seq=9:exec=le test fixture runner/run-to-file stdout before.index
 # From here to the second marker nothing of the instance changes. The first marker proves
 # that the watch was listening before the stop: without it the test is red.
 # An `ip monitor` line of a member holds `master red` between its qdisc and its state.
+# These rejects read to the end of the run, the control at seq 60 included. The control
+# prints `[LINK]` before each line, so no pattern that starts a line matches it.
 cmd=background:seq=10:exec=ip monitor link address route:name=watch
 expect=stdout:contains=mark-first
-reject=stdout:pattern=Deleted .*\b(eth0|red)\b
-reject=stdout:pattern=(?m)\beth0(@\S+)?: <[^>]*> mtu \d+ qdisc \S+ state
-reject=stdout:pattern=(?m)\b(eth0|red)(@\S+)?: .* state DOWN
+reject=stdout:pattern=(?m)^Deleted .*\b(eth0|red)\b
+reject=stdout:pattern=(?m)^\d+: eth0(@\S+)?: <[^>]*> mtu \d+ qdisc \S+ state
+reject=stdout:pattern=(?m)^\d+: (eth0|red)(@\S+)?: .* state DOWN
 cmd=foreground:seq=11:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
 cmd=foreground:seq=12:exec=ip link add mark-first type dummy:exit=0
 
@@ -218,17 +220,18 @@ cmd=foreground:seq=42:exec=le test fixture daemon/await-answer l3mdev "show doct
 cmd=foreground:seq=50:exec=ip link add other type vrf table 1002:exit=0
 cmd=foreground:seq=51:exec=le test fixture plugin/bus-sighup-reload-refused foreign.conf ze-bgp.conf foreign.failed:exit=0
 expect=stdout:contains=OK: SIGHUP reload foreign.conf failed
-cmd=foreground:seq=52:exec=ip link show dev eth1:exit=0
-reject=stdout:contains=master
+cmd=foreground:seq=52:exec=le test fixture runner/run-to-file stdout eth1.link run ip link show dev eth1:exit=0
+expect=file:path=eth1.link:contains=eth1
+expect=file:path=eth1.link:not-contains=master
 cmd=foreground:seq=53:exec=ip -d link show dev other:exit=0
 expect=stdout:pattern=\bvrf table 1002\b
 cmd=foreground:seq=54:exec=ip link del other:exit=0
 
-# Control: the same watch sees an instance that does go.
-cmd=background:seq=60:exec=ip monitor link address route:name=control
+# Control: the same watch, with a label on each line, sees an instance that does go.
+cmd=background:seq=60:exec=ip monitor label link address route:name=control
 expect=stdout:contains=mark-third
-expect=stdout:pattern=Deleted .*\bred\b
-expect=stdout:pattern=(?m)\beth0(@\S+)?: <[^>]*> mtu \d+ qdisc \S+ state
+expect=stdout:pattern=(?m)^\[LINK\]Deleted .*\bred\b
+expect=stdout:pattern=(?m)^\[LINK\]\d+: eth0(@\S+)?: <[^>]*> mtu \d+ qdisc \S+ state
 cmd=foreground:seq=61:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
 cmd=foreground:seq=62:exec=ip link add mark-third type dummy:exit=0
 cmd=foreground:seq=63:exec=le test fixture plugin/bus-sighup-reload none.conf ze-bgp.conf none.applied:exit=0

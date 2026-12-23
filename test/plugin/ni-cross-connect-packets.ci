@@ -90,7 +90,7 @@ policy {
 		interface eth0;
 		rule web {
 			when {
-				destination-port 443,444;
+				destination-port 443-444;
 				protocol udp;
 			}
 			then {
@@ -150,23 +150,28 @@ cmd=foreground:seq=27:exec=ip route add 10.1.0.0/24 via 192.0.2.2 dev a table 10
 cmd=foreground:seq=28:exec=ip route add 10.0.0.0/24 via 192.0.2.1 dev b table 1002:exit=0
 cmd=foreground:seq=29:exec=ip route add 203.0.113.0/24 via 10.1.0.2 dev eth1 table 1002:exit=0
 cmd=foreground:seq=30:exec=ip netns exec zered$PORT le test fixture iface/packet-send tcp 10.1.0.2 80 answer blue:exit=0
-cmd=foreground:seq=31:exec=ip netns exec zeblue$PORT le test fixture iface/packet-send tcp 10.0.0.2 80 answer red:exit=0
 
 # Red has no route for this address. Its policy sends port 443 over the pair, and the
 # route of blue takes it from there.
-cmd=foreground:seq=32:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 80 unreachable 10.0.0.1:exit=0
-cmd=foreground:seq=33:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer blue:exit=0
+cmd=foreground:seq=31:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 80 unreachable 10.0.0.1:exit=0
+cmd=foreground:seq=32:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer blue:exit=0
 
 # The router's own address in blue: it arrives, and nothing listens.
-cmd=foreground:seq=34:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.2.0.1 80 unreachable 10.0.0.1:exit=0
-cmd=foreground:seq=35:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.2.0.1 443 no-listener:exit=0
+cmd=foreground:seq=33:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.2.0.1 80 unreachable 10.0.0.1:exit=0
+cmd=foreground:seq=34:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.2.0.1 443 no-listener:exit=0
 
 # The policy at the port of blue takes port 444 to another host.
-cmd=foreground:seq=36:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 444 answer other:exit=0
-cmd=stop:seq=37:name=host-red:signal=term
-cmd=stop:seq=38:name=host-blue:signal=term
-cmd=stop:seq=39:name=host-other:signal=term
-cmd=stop:seq=40:name=daemon:signal=term
-cmd=foreground:seq=41:exec=ip netns delete zered$PORT:exit=0
-cmd=foreground:seq=42:exec=ip netns delete zeblue$PORT:exit=0
-cmd=foreground:seq=43:exec=ip netns delete zeother$PORT:exit=0
+cmd=foreground:seq=35:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 444 answer other:exit=0
+
+# A connection that the host of blue opens. So far it sends from 203.0.113.5, for the
+# answers above, and red has no route back to that. This route makes it send from
+# 10.1.0.2. It comes last, because it would change the source of those answers too.
+cmd=foreground:seq=36:exec=ip -n zeblue$PORT route add 10.0.0.0/24 via 10.1.0.1 src 10.1.0.2:exit=0
+cmd=foreground:seq=37:exec=ip netns exec zeblue$PORT le test fixture iface/packet-send tcp 10.0.0.2 80 answer red:exit=0
+cmd=stop:seq=38:name=host-red:signal=term
+cmd=stop:seq=39:name=host-blue:signal=term
+cmd=stop:seq=40:name=host-other:signal=term
+cmd=stop:seq=41:name=daemon:signal=term
+cmd=foreground:seq=42:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=43:exec=ip netns delete zeblue$PORT:exit=0
+cmd=foreground:seq=44:exec=ip netns delete zeother$PORT:exit=0
