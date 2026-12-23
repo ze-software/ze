@@ -134,6 +134,7 @@ var docsManifest = []docsManifestRow{
 	{Source: "guide/monitoring.md", Category: categoryObserve},
 	{Source: "guide/mrt-analysis.md", Category: categoryObserve},
 	{Source: "guide/netlab.md", Category: categoryObserve},
+	{Source: "guide/network-instances.md", Category: categoryServices},
 	{Source: "guide/policy-routing.md", Category: categoryServices},
 	{Source: "guide/plugins.md", Category: categoryAutomate},
 	{Source: "guide/pppoe.md", Category: categoryServices},

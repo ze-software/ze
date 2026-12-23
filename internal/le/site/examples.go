@@ -300,6 +300,7 @@ var requiredSiteExamples = map[string]int{
 	"guides/monitoring/index.html":                 3,
 	"guides/mpls/index.html":                       2,
 	"guides/mrt-analysis/index.html":               1,
+	"guides/network-instances/index.html":          1,
 	"guides/operator-access-rbac/index.html":       3,
 	"guides/ospf/index.html":                       10,
 	"guides/plugins/index.html":                    12,

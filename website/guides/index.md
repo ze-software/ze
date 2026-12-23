@@ -3,6 +3,7 @@
 Choose a task to set up, operate or troubleshoot Ze. Each overview links to the [feature catalogue](../features/) and its supporting evidence.
 
 New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistant, [install the Ze skill](ai-agent/) with `ze create agent skill`.
+<!-- source: internal/plugins/skills/agent_skill.go -- createAgentSkillLocal -->
 
 ## Try a configuration change
 
@@ -10,6 +11,8 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 2. Adapt the example to your lab. Check the [startup requirements](system-readiness/#offline-ze-doctor) and [review the diff](config-editor/#example-workflow). For a remote edit, use [commit confirmed](config-editor/#commit-confirmed) so a lost connection leaves a way back.
 3. Repeat the same check. If the commit fails, [read the validation error](production-diagnostics/#13-config-commit-failure). If it succeeds and nothing changes, [check whether the feature is active](production-diagnostics/#13a-config-accepted-but-the-feature-does-nothing).
 4. Accept a confirmed change only after verifying the result. To end a trial, remove the test settings or [restore the saved revision](config-editor/#rollback), then compare with the original state.
+<!-- source: internal/component/cli/commit_window.go -- WindowCommit.Run -->
+<!-- source: internal/component/cli/model_commands_commit.go -- Model.cmdRollback -->
 
 ## Start and install
 
@@ -56,6 +59,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [MPLS and LDP](mpls/) <!-- feature-guide -->
 - [SRv6](bgp-peering/#exchange-srv6-routes) <!-- feature-guide -->
 - [Policy routing](policy-routing/) <!-- feature-guide -->
+- [Network instances (VRF)](network-instances/) gives interfaces a routing table of their own on Linux.
 - [RSVP-TE](rsvp-te/) sets up explicit paths through an MPLS network.
 
 ## Run BGP

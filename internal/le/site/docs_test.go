@@ -77,10 +77,38 @@ func TestDocsManifestNamesEachSourceOnce(t *testing.T) {
 	}
 	// 115 recovered rows, plus ai-development.md, the Docker deployment guide,
 	// the AI agent guide, the features-by-data-plane guide, the SSH-forwarded
-	// AI assistant guide and the 11 guides TestEveryGuideIsPublished found left
-	// off the site.
-	if len(docsManifest) != 131 {
-		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md, guide/dataplane-features.md, guide/ssh-ai-assistant.md and 11 more guides", len(docsManifest))
+	// AI assistant guide, the network instances guide and the 11 guides
+	// TestEveryGuideIsPublished found left off the site.
+	if len(docsManifest) != 132 {
+		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md, guide/dataplane-features.md, guide/ssh-ai-assistant.md, guide/network-instances.md and 11 more guides", len(docsManifest))
+	}
+}
+
+// VALIDATES: the website publishes the policy routing guide, which has the one table of routing
+// rule priorities, and the network instances guide, which links to that table and has none of its own.
+// PREVENTS: an operator who reads two tables that disagree, or finds none.
+func TestNetworkInstanceGuidePublished(t *testing.T) {
+	const priorities, instances = "guide/policy-routing.md", "guide/network-instances.md"
+	const table = "| Priority | Owner |"
+	text := map[string]string{}
+	for _, guide := range []string{priorities, instances} {
+		if !slices.ContainsFunc(docsManifest, func(row docsManifestRow) bool { return row.Source == guide }) {
+			t.Errorf("the site does not publish %s", guide)
+		}
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", filepath.FromSlash(guide)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text[guide] = string(raw)
+	}
+	if strings.Count(text[priorities], table) != 1 {
+		t.Errorf("%s has not exactly one table of priorities", priorities)
+	}
+	if strings.Contains(text[instances], table) {
+		t.Errorf("%s has a table of priorities of its own", instances)
+	}
+	if !strings.Contains(text[instances], "(policy-routing.md#routing-rule-priorities)") {
+		t.Errorf("%s does not link to the table of priorities", instances)
 	}
 }
 
@@ -161,10 +189,11 @@ func TestEveryDocsProducerSourceExists(t *testing.T) {
 	// 148 recovered pages, less project/roadmap/, project/ and
 	// reference/feature-status/ (owned by their dedicated producers), plus
 	// legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP
-	// use cases, guides/dataplane-features/, guides/ssh-ai-assistant/ and 11
+	// use cases, guides/dataplane-features/, guides/ssh-ai-assistant/,
+	// guides/network-instances/ and 11
 	// more guides, plus compare/igp/.
-	if len(pages) != 168 {
-		t.Errorf("the docs producer publishes %d pages, want 168 (145 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, compare/igp/ and 11 more guides)", len(pages))
+	if len(pages) != 169 {
+		t.Errorf("the docs producer publishes %d pages, want 169 (145 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, guides/network-instances/, compare/igp/ and 11 more guides)", len(pages))
 	}
 	destinations := map[string]string{}
 	for _, page := range pages {
@@ -272,7 +301,7 @@ func publishedArtifactRoutes(t *testing.T) []string {
 	if len(routes) != 735 {
 		t.Fatalf("the published route fixture holds %d routes, want the 712 at 2fa8fa2ad plus /legal/, /project/ai-development/, /guides/docker/, /guides/netlab/, /guides/ai-agent/, the 5 non-BGP use-case routes, /guides/dataplane-features/, /project/first-release/ and 11 more guides", len(routes))
 	}
-	return append(routes, "/guides/ssh-ai-assistant/", "/compare/igp/")
+	return append(routes, "/guides/ssh-ai-assistant/", "/guides/network-instances/", "/compare/igp/")
 }
 
 // rfcStatusManifestPage answers the published page for the RFC status source,
