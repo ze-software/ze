@@ -346,6 +346,8 @@ func matchSummary(matches []firewall.Match) string {
 				name += "*"
 			}
 			parts = append(parts, "iif "+name)
+		case firewall.MatchInputInterfaceKind:
+			parts = append(parts, "iif kind "+v.Kind)
 		case firewall.MatchOutputInterface:
 			name := v.Name
 			if v.Wildcard {

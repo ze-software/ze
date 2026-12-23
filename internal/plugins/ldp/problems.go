@@ -1,10 +1,12 @@
 // Design: docs/architecture/ldp/mpls-ldp.md -- the problems LDP reports to the operator
 // Related: register.go -- discoverOnInterface, processDiscoveryPacket and runSession report through these
 // Related: discovery.go -- AdjacencyTable carries the per-interface Hello discard record
+// Related: local.go -- allConnectedPrefixes reports a list of addresses it cannot read
 //
-// LDP reports three operating problems: an interface whose Hellos fail to
-// send, malformed Hellos discarded on an interface, and a session that ended
-// without Ze stopping it. Each one is a WARN line carrying its doctor code and
+// LDP reports four operating problems: an interface whose Hellos fail to
+// send, malformed Hellos discarded on an interface, a session that ended
+// without Ze stopping it, and a session that started while the addresses of
+// this router could not be listed. Each one is a WARN line carrying its doctor code and
 // a raise on the daemon's report bus under the same code, through the SDK, so
 // the raise reaches the daemon whether LDP runs in it or forked. Every raise
 // goes through the plugin report queue (internal/component/plugin/issuequeue),
@@ -24,12 +26,14 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 const (
 	codeLDPHelloSendFailed = "doctor-ldp-hello-send-failed"
 	codeLDPHelloDiscarded  = "doctor-ldp-hello-discarded"
 	codeLDPSessionEnded    = "doctor-ldp-session-ended"
+	codeLDPAddressesUnread = "doctor-ldp-addresses-unread"
 )
 
 // showNeighborCommand lists LDP's adjacencies and sessions, which is where an
@@ -89,6 +93,17 @@ var ldpDiagnosticCodes = []diagnostic.CodeMeta{
 			"with ze show ldp neighbor.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ldp-session-ended"},
 	},
+	{
+		Code:  codeLDPAddressesUnread,
+		Title: "LDP could not list the addresses of this router",
+		Description: "When an LDP session starts, Ze reads the subnets of this router's interfaces, to find which address " +
+			"of the neighbor is directly connected. The kernel did not answer that read. For the labels of that session " +
+			"Ze prefers the address the session runs to as the next hop. When that address is not directly connected, a " +
+			"next hop can fail to resolve, and packets for that label are lost. Ze reads the list again when the next " +
+			"session starts. Remedy: run ze show interface, which reads the same interfaces and gives the error if it " +
+			"still occurs.",
+		Examples: []string{"ze show errors", "ze show diagnostic doctor-ldp-addresses-unread"},
+	},
 }
 
 // registerLDPDiagnosticCodes registers LDP's codes and marks each as an event
@@ -108,6 +123,9 @@ func registerLDPDiagnosticCodes() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeLDPSessionEnded}); err != nil {
 		panic("BUG: register LDP session end event: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeLDPAddressesUnread}); err != nil {
+		panic("BUG: register LDP unread addresses event: " + err.Error())
 	}
 }
 
@@ -342,5 +360,25 @@ func reportSessionEnd(log *slog.Logger, sess *Session, err error) {
 	log.LogAttrs(context.Background(), slog.LevelWarn, issue.Problem(),
 		issue.LogAttrs(slog.String("code", codeLDPSessionEnded),
 			slog.String("peer", peer),
+			issuequeue.Outcome(reportErr))...)
+}
+
+// reportAddressesUnread reports that a session starts with no list of the subnets of this
+// router. It WARNs and raises an error event once per session, because runSession reads the
+// list once.
+func reportAddressesUnread(log *slog.Logger, err error) {
+	const subject = "router addresses"
+	issue := opererr.Wrap(err,
+		"LDP cannot list the addresses of this router",
+		"Ze cannot tell which address of the neighbor is directly connected, so the labels of this session can get a "+
+			"next hop that does not resolve; the next session reads the list again",
+		"ze show interface")
+	reportErr := issueQueue.Load().RaiseError(codeLDPAddressesUnread, subject, report.FitMessage(issue.Problem()+": "+err.Error()), issue.Fix(),
+		func(err error) {
+			log.Warn("ldp: a failed read of the router addresses could not be raised on the daemon's report bus, so show errors does not list it",
+				"code", codeLDPAddressesUnread, "error", err, "fix", "ze show interface")
+		})
+	log.LogAttrs(context.Background(), slog.LevelWarn, issue.Problem(),
+		issue.LogAttrs(slog.String("code", codeLDPAddressesUnread),
 			issuequeue.Outcome(reportErr))...)
 }

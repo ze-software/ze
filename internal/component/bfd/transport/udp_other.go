@@ -75,6 +75,10 @@ func applySocketOptions(c syscall.RawConn, device string) error {
 	return innerErr
 }
 
+// setPortSharing refuses: two sockets share a port only when they are bound to
+// different devices (portTable), and no socket is bound to a device here.
+func setPortSharing(_ syscall.RawConn, _ bool) error { return errBindToDeviceUnsupported }
+
 // applySocketOptionsV6 mirrors applySocketOptions on the IPv6 side
 // for non-Linux builds. It rejects device binding for the same
 // reason (SO_BINDTODEVICE is Linux-only) and does not attempt to

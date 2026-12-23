@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -72,6 +73,7 @@ const (
 // hostInterface is the snapshot of one host network interface read by the
 // container network doctor checks.
 type hostInterface struct {
+	index int
 	name  string
 	flags net.Flags
 	addrs []netip.Addr
@@ -80,6 +82,28 @@ type hostInterface struct {
 // listHostInterfaces reads live host interfaces and their assigned addresses.
 // Tests replace it.
 var listHostInterfaces = readHostInterfaces
+
+// listInstanceLinks answers the index of each interface of a named network instance.
+// Tests replace it.
+var listInstanceLinks = vrfnet.InstanceLinks
+
+// listDefaultInstanceInterfaces is listHostInterfaces without the interfaces of the
+// named network instances. A container network is in the default instance, so an address
+// that only a member of another instance holds does not overlap it.
+func listDefaultInstanceInterfaces() ([]hostInterface, error) {
+	ifaces, err := listHostInterfaces()
+	if err != nil {
+		return nil, err
+	}
+	inside, err := listInstanceLinks()
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(ifaces, func(iface hostInterface) bool {
+		_, isInside := inside[iface.index]
+		return isInside
+	}), nil
+}
 
 func readHostInterfaces() ([]hostInterface, error) {
 	ifaces, err := net.Interfaces()
@@ -99,6 +123,7 @@ func readHostInterfaces() ([]hostInterface, error) {
 			}
 		}
 		out = append(out, hostInterface{
+			index: iface.Index,
 			name:  iface.Name,
 			flags: iface.Flags,
 			addrs: addrs,
@@ -417,7 +442,7 @@ func (m *manager) answerAddressOverlapLearned() ([]rpc.DoctorCheckDiagnostic, er
 	if len(networks) == 0 {
 		return nil, nil
 	}
-	ifaces, err := listHostInterfaces()
+	ifaces, err := listDefaultInstanceInterfaces()
 	if err != nil {
 		return []rpc.DoctorCheckDiagnostic{{ //nolint:nilerr // doctor reports probe failure as a finding rather than aborting the check
 			Code:     codeAddressOverlapLearned,

@@ -281,7 +281,7 @@ var ospfDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeOSPFRouterIDMissing,
 		Title:       "OSPF router-id missing",
-		Description: "OSPF is configured but no router-id is set and none can be derived from an interface IPv4 address. The engine cannot originate LSAs or form adjacencies without a router-id; set `ospf { router-id <dotted-quad> }`.",
+		Description: "OSPF is configured but no router-id is set and none can be derived: no interface of the default network instance has a usable IPv4 address, or Ze could not list the interfaces, and then a log line gives the cause. The engine cannot originate LSAs or form adjacencies without a router-id; set `ospf { router-id <dotted-quad> }`.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-router-id-missing"},
 	},
 	{

@@ -369,8 +369,8 @@ module ze-firewall-conf {
         }
         leaf connection-state {
             type connection-state;
-            description "Connection tracking state(s). The kernel backend uses nf_conntrack for all four states; the
-                vpp backend maps established and related to PERMIT_REFLECT and refuses new and invalid.";
+            description "Connection tracking state(s). The kernel backend uses nf_conntrack for all four states. The vpp
+                backend refuses the match, because a VPP access list rule cannot test the state.";
             ze:help "Connection tracking state(s) the rule matches.";
         }
         leaf connection-mark {

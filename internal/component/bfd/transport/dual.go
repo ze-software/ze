@@ -90,6 +90,16 @@ func (d *Dual) Start() error {
 	return nil
 }
 
+// SetIssueReporter installs r on both inner transports.
+func (d *Dual) SetIssueReporter(r IssueReporter) {
+	if d.V4 != nil {
+		d.V4.SetIssueReporter(r)
+	}
+	if d.V6 != nil {
+		d.V6.SetIssueReporter(r)
+	}
+}
+
 // spawnMerge starts a goroutine that copies Inbounds from one
 // inner transport onto the merged channel. Stops when the inner
 // transport closes its RX channel.

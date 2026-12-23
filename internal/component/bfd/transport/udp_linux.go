@@ -105,6 +105,26 @@ func applySocketOptions(c syscall.RawConn, device string) error {
 	return innerErr
 }
 
+// setPortSharing sets or clears SO_REUSEADDR. The kernel reads it only while a
+// socket binds, on the new socket and on each one that holds the port
+// (portTable).
+func setPortSharing(c syscall.RawConn, on bool) error {
+	value := 0
+	if on {
+		value = 1
+	}
+	var setErr error
+	if err := c.Control(func(fd uintptr) {
+		setErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_REUSEADDR, value)
+	}); err != nil {
+		return fmt.Errorf("rawconn Control: %w", err)
+	}
+	if setErr != nil {
+		return fmt.Errorf("setsockopt SO_REUSEADDR=%d: %w", value, setErr)
+	}
+	return nil
+}
+
 // applySocketOptionsV6 is the IPv6 counterpart of applySocketOptions.
 // It enables IPV6_RECVHOPLIMIT so the receiver sees the inbound
 // hop limit as a cmsg, sets IPV6_UNICAST_HOPS=255 so outbound

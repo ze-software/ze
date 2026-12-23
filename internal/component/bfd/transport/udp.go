@@ -4,6 +4,7 @@
 // Related: loopback.go -- in-memory Transport used by engine tests
 // Related: udp_linux.go -- Linux socket options (IP_TTL, IP_RECVTTL, SO_BINDTODEVICE)
 // Related: udp_other.go -- non-Linux stub for socket options
+// Related: udp_port_share.go -- one port, a socket for each network instance
 //
 // Production UDP transport. A single UDP socket (per VRF, per port) reads
 // packets into pool buffers, extracts IP TTL via IP_RECVTTL control
@@ -134,7 +135,15 @@ type UDP struct {
 	rx     chan Inbound
 	stop   chan struct{}
 	closed bool
+	issues IssueReporter // SetIssueReporter
 	wg     sync.WaitGroup
+}
+
+// SetIssueReporter installs the reporter u raises through while it starts. Nil removes it.
+func (u *UDP) SetIssueReporter(r IssueReporter) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.issues = r
 }
 
 // errUDPAlreadyStarted is returned by Start if the transport is already
@@ -197,19 +206,35 @@ func (u *UDP) Start() error {
 		bAddr.Reset().Addr(u.Bind.Addr()).Byte(':').Int(int64(u.Bind.Port()))
 	}
 	addr := bAddr.String()
-	pc, err := lc.ListenPacket(context.Background(), network, addr)
+	conn, err := boundPorts.bind(u, func(share bool) (*net.UDPConn, error) {
+		if share {
+			applyOptions := lc.Control
+			lc.Control = func(network, address string, c syscall.RawConn) error {
+				if err := setPortSharing(c, true); err != nil {
+					ctrlErr = err
+					return err
+				}
+				return applyOptions(network, address, c)
+			}
+		}
+		pc, err := lc.ListenPacket(context.Background(), network, addr)
+		if err != nil {
+			if ctrlErr != nil {
+				return nil, fmt.Errorf("bfd: bind %s (%s): %w", addr, device, ctrlErr)
+			}
+			return nil, fmt.Errorf("bfd: bind %s: %w", addr, err)
+		}
+		conn, ok := pc.(*net.UDPConn)
+		if !ok {
+			if closeErr := pc.Close(); closeErr != nil {
+				return nil, fmt.Errorf("bfd: unexpected PacketConn type %T (close failed: %w)", pc, closeErr)
+			}
+			return nil, fmt.Errorf("bfd: unexpected PacketConn type %T", pc)
+		}
+		return conn, nil
+	})
 	if err != nil {
-		if ctrlErr != nil {
-			return fmt.Errorf("bfd: bind %s (%s): %w", addr, device, ctrlErr)
-		}
-		return fmt.Errorf("bfd: bind %s: %w", addr, err)
-	}
-	conn, ok := pc.(*net.UDPConn)
-	if !ok {
-		if closeErr := pc.Close(); closeErr != nil {
-			return fmt.Errorf("bfd: unexpected PacketConn type %T (close failed: %w)", pc, closeErr)
-		}
-		return fmt.Errorf("bfd: unexpected PacketConn type %T", pc)
+		return err
 	}
 
 	u.conn = conn
@@ -239,6 +264,7 @@ func (u *UDP) Stop() error {
 		close(stop)
 	}
 	if conn != nil {
+		boundPorts.release(u)
 		if err := conn.Close(); err != nil {
 			u.CloseErr = err
 		}

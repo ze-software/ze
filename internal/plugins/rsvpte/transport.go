@@ -63,7 +63,8 @@ type Transport interface {
 	// the protocol destination, sender source and Router Alert in the IP header.
 	SendPath(route PathRoute, msg []byte) error
 	// LocalAddresses returns an owned snapshot of IPv4 addresses assigned in
-	// this transport's network namespace, not configured link prefixes.
+	// this transport's network namespace, not configured link prefixes. It leaves
+	// out the addresses that belong to a named network instance.
 	LocalAddresses() ([]InterfaceAddress, error)
 	// ResolveRoute chooses a native next hop toward an abstract node. The
 	// session destination is preferred when it belongs to that node.

@@ -555,10 +555,13 @@ type routerIDSource interface {
 	Interfaces() ([]iface.InterfaceInfo, error)
 }
 
+// systemRouterIDSource reads the interfaces of the default network instance, the one OSPF
+// runs in: an address that only a member of a named instance holds identifies no router
+// there.
 type systemRouterIDSource struct{}
 
 func (systemRouterIDSource) Interfaces() ([]iface.InterfaceInfo, error) {
-	return iface.ListInterfaces()
+	return iface.ListDefaultInstanceInterfaces()
 }
 
 func defaultOSPFConfig() ospfConfig {
@@ -1663,6 +1666,10 @@ func lifetimeBounds(l lifetimeConfig) (start, end time.Time, ok bool) {
 func deriveRouterID(source routerIDSource) (types.RouterID, bool) {
 	infos, err := source.Interfaces()
 	if err != nil {
+		logger().Warn("ospf: cannot derive a router-id, because the interfaces of this router cannot be listed",
+			"code", codeOSPFRouterIDMissing, "error", err,
+			"effect", "without a router-id OSPF originates no LSA and forms no adjacency",
+			"fix", "set ospf router-id <IPv4 address of this router>")
 		return types.RouterID{}, false
 	}
 	return deriveRouterIDFromInterfaces(infos)

@@ -11,8 +11,8 @@
 // LDP runs in-process (a goroutine sharing the daemon's iface backend), so it
 // resolves the configured interfaces it advertises FECs for through the shared
 // iface resolver (honoring the os-name / mac-match selectors). The all-interfaces
-// reachability scan still reads the OS table directly, as it is a system-wide
-// query rather than a single configured-name resolution.
+// reachability scan reads the address table of the default network instance instead
+// (network.InterfaceAddrs), because it names no interface.
 package ldp
 
 import (
@@ -22,6 +22,7 @@ import (
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // localFECs returns the FECs this LSR originates: the LSR-ID as a host route
@@ -74,11 +75,14 @@ func advertisablePrefix(addr netip.Addr, ones int) (netip.Prefix, bool) {
 	return netip.PrefixFrom(addr, ones).Masked(), true
 }
 
-// allConnectedPrefixes returns the connected prefixes across all interfaces, used
-// to test whether a candidate next hop is directly reachable. Read errors yield nil.
+// allConnectedPrefixes returns the connected prefixes across all interfaces of the
+// default network instance, used to test whether a candidate next hop is directly
+// reachable. A read that fails is reported and yields nil, so no candidate counts as
+// directly reachable (pickNextHop).
 func allConnectedPrefixes() []netip.Prefix {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := network.InterfaceAddrs()
 	if err != nil {
+		reportAddressesUnread(logger(), err)
 		return nil
 	}
 	out := make([]netip.Prefix, 0, len(addrs))

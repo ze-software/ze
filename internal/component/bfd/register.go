@@ -1,15 +1,22 @@
 package bfd
 
 import (
+	"sync/atomic"
+
 	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bfd/engine"
+	"github.com/ze-software/ze/internal/component/bfd/transport"
 	bfdyang "github.com/ze-software/ze/internal/component/bfd/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/pkg/ze"
 )
+
+// eventBus is the bus the daemon hands over before the plugin runs.
+var eventBus atomic.Pointer[ze.EventBus]
 
 // pluginName is the name this plugin registers under, and configRoot is the
 // top-level YANG container it owns. The two hold the same text and name two
@@ -73,6 +80,27 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"ze show bfd | limit address <peer>. The warning clears when a packet of the same kind is sent, " +
 		"when the session is removed, or when no packet of that kind has failed for two minutes.",
 	Examples: []string{"ze show warnings", showBFDCommand, "ze show diagnostic " + engine.SendFailedCode},
+}, {
+	Code:  instanceLoopCode,
+	Title: "BFD sessions of a network instance cannot follow its VRF device",
+	Description: "The sessions of a named network instance run on sockets bound to the Linux VRF device of that " +
+		"instance. Ze logs this code when the device does not exist, when the sockets cannot be opened on it, or " +
+		"when BFD runs in a process of its own, which is not told that the device was made again. In the first " +
+		"two cases the sessions of that instance are down, and Ze tries again when the device appears and then at " +
+		"growing intervals; the other sessions are not affected. In a process of its own BFD does not try again. " +
+		"Ze also logs this code when it cannot close the sockets on the old device. " +
+		"Remedy: run ze show interface and look for the device named after the instance; when the log line says " +
+		"that BFD cannot follow the device, restart ze after a change of that instance. The warning clears when " +
+		"the sessions of the instance are open, or when the configuration no longer has them.",
+	Examples: []string{"ze show interface", showBFDCommand, "ze show diagnostic " + instanceLoopCode},
+}, {
+	Code:  transport.PortSharedCode,
+	Title: "A BFD port stays open to other programs",
+	Description: "The BFD sockets of two network instances use one UDP port, so Ze sets SO_REUSEADDR on them for the " +
+		"time of the bind and then clears it. The kernel refused to clear it on one socket. BFD works, but a second " +
+		"BFD daemon on this host can now open the same port without an error and take packets of Ze. Remedy: run " +
+		"ze request restart, which opens the sockets again, and run one BFD daemon on this host.",
+	Examples: []string{"ze show errors", showBFDCommand, "ze show diagnostic " + transport.PortSharedCode},
 }}
 
 func init() {
@@ -82,14 +110,18 @@ func init() {
 	// A client opting into BFD asks this at commit (api.CheckOptIns), so BFD
 	// cannot be removed or disabled from under a protected client.
 	api.SetEnabledChecker(checkClientsEnabled)
-	// The engine raises engine.AuthFailedCode, engine.SeqUnsavedCode,
-	// engine.SendFailedCode and engine.ClientBehindCode on the report bus. Each is described first,
-	// because RegisterEventCode refuses a code `ze show diagnostic` cannot
-	// describe.
+	// Every code BFD raises on the report bus is described first, because
+	// RegisterEventCode refuses a code `ze show diagnostic` cannot describe.
 	for _, meta := range bfdDiagnosticCodes {
 		if err := diagnostic.Register(meta); err != nil {
 			panic("BUG: register bfd diagnostic code: " + err.Error())
 		}
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: instanceLoopCode}); err != nil {
+		panic("BUG: register bfd instance-loop event code: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: transport.PortSharedCode}); err != nil {
+		panic("BUG: register bfd port-shared event code: " + err.Error())
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: engine.AuthFailedCode}); err != nil {
 		panic("BUG: register bfd auth-failed event code: " + err.Error())
@@ -114,6 +146,7 @@ func init() {
 		YANG:                    bfdyang.ZeBFDConf,
 		InProcessConfigVerifier: verifyBFDConfig,
 		RunEngine:               runBFDPlugin,
+		ConfigureEventBus:       func(bus ze.EventBus) { eventBus.Store(&bus) },
 		ConfigureEngineLogger: func(loggerName string) {
 			useLogger(slogutil.Logger(loggerName))
 		},

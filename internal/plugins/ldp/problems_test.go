@@ -7,12 +7,14 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -440,5 +442,38 @@ func TestLDPHelloSendRetriesARefusedRaiseOncePerWindow(t *testing.T) {
 	}
 	if got := recordAttr(warns[refused], "code"); got != codeLDPHelloSendFailed {
 		t.Errorf("the refused raise's WARN code = %q, want %q", got, codeLDPHelloSendFailed)
+	}
+}
+
+// VALIDATES: `ze show diagnostic` describes the code of an unread address list, and a read that
+// fails is one WARN line and one error event under it, with the cause and the command to run.
+// PREVENTS: labels with a next hop that does not resolve, and no finding that says why.
+// MUTATION: remove the RegisterEventCode call for codeLDPAddressesUnread, or the RaiseError call
+// of reportAddressesUnread.
+func TestLDPUnreadAddressesAreReported(t *testing.T) {
+	if diagnostic.Lookup(codeLDPAddressesUnread) == nil {
+		t.Errorf("%s has no description", codeLDPAddressesUnread)
+	}
+	if !slices.Contains(diagnostic.EventCodes(), codeLDPAddressesUnread) {
+		t.Errorf("%s is no event code", codeLDPAddressesUnread)
+	}
+	publisher, _, _ := useProblemFakes(t)
+	handler := &recordingHandler{}
+
+	reportAddressesUnread(slog.New(handler), errors.New("netlink: no buffer space available"))
+
+	if raised, _ := publisher.counts(); raised != 1 {
+		t.Fatalf("raised %d reports, want 1", raised)
+	}
+	issue := publisher.raised[0]
+	if issue.Severity != rpc.ReportError || issue.Code != codeLDPAddressesUnread || issue.Fix != "ze show interface" {
+		t.Errorf("raised %+v, want an error event under %s with the fix", issue, codeLDPAddressesUnread)
+	}
+	if !strings.Contains(issue.Message, "no buffer space available") {
+		t.Errorf("message = %q, want the cause in it", issue.Message)
+	}
+	warns := handler.levelRecords(slog.LevelWarn)
+	if len(warns) != 1 || recordAttr(warns[0], "code") != codeLDPAddressesUnread {
+		t.Errorf("WARN lines %+v, want one under %s", warns, codeLDPAddressesUnread)
 	}
 }

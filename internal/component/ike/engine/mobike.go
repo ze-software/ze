@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/transport"
 	"github.com/ze-software/ze/internal/component/ike/wire"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // mobikeState belongs to one IKE SA. The owner loop alone changes it after AUTH.
@@ -650,8 +651,10 @@ func mobikeSendPort(sa *SA, tr *transport.UDPTransport) (int, error) {
 	return bound.Port, nil
 }
 
+// mobikeRouteSource keeps the address the SA runs from while the default network instance
+// holds it, and asks the routing table for another one when it does not.
 func mobikeRouteSource(sa *SA, tr *transport.UDPTransport) (*net.UDPAddr, error) {
-	addresses, err := net.InterfaceAddrs()
+	addresses, err := network.InterfaceAddrs()
 	if err != nil {
 		return nil, err
 	}

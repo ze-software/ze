@@ -827,6 +827,40 @@ interface {
 	})
 }
 
+// VALIDATES: each active port of a cross-connect and each VLAN over it is a declared
+// target, and the entry is none.
+// PREVENTS: a VPP feature that accepts the name of the cable, and a false deletion report.
+//
+// MUTATION: drop recordPortTargets from collectDeclaredTargets, and no port is a target.
+func TestCollectDeclaredTargetsOfACrossConnect(t *testing.T) {
+	tree, block := config.NewTree(), config.NewTree()
+	pair, red, unit := config.NewTree(), config.NewTree(), config.NewTree()
+	unit.Set("vlan-id", "100")
+	red.AddListEntry("unit", "u0", unit)
+	pair.AddListEntry("port", "rb-red", red)
+	pair.AddListEntry("port", "rb-blue", config.NewTree())
+	block.AddListEntry("cross-connect", "rb", pair)
+	tree.SetContainer("interface", block)
+
+	got, err := collectDeclaredTargets(tree)
+	if err != nil {
+		t.Fatalf("collectDeclaredTargets: %v", err)
+	}
+	want := map[string]declaredTarget{
+		"rb-red":     {name: "rb-red"},
+		"rb-red.100": {name: "rb-red.100", parent: "rb-red"},
+		"rb-blue":    {name: "rb-blue"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("targets = %v, want %v", got, want)
+	}
+	for name := range want {
+		if got[name] != want[name] {
+			t.Errorf("target %q = %+v, want %+v", name, got[name], want[name])
+		}
+	}
+}
+
 // TestCollectDeclaredTargets checks schema-driven target discovery for veth
 // peers, disabled entries/units, tunnels, and VLAN sub-interface parent links.
 //

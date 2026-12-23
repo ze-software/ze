@@ -24,6 +24,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/core/taskguard"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // rsvpProtocol is the IANA IP protocol number for RSVP (RFC 2205 Section 3.3).
@@ -366,9 +367,15 @@ func (t *rawTransport) LocalAddresses() ([]InterfaceAddress, error) {
 	if err != nil {
 		return nil, fmt.Errorf("rsvp-te: local interfaces: %w", err)
 	}
+	// The addresses of a named network instance are not local to RSVP-TE, which runs in
+	// the default one. The links come from t.routes, whose namespace the calling thread
+	// need not be in.
+	inside := vrfnet.InstanceLinksIn(links)
 	interfaces := make(map[int]*netlink.LinkAttrs, len(links))
 	for _, link := range links {
-		interfaces[link.Attrs().Index] = link.Attrs()
+		if _, isInside := inside[link.Attrs().Index]; !isInside {
+			interfaces[link.Attrs().Index] = link.Attrs()
+		}
 	}
 	addresses := make([]InterfaceAddress, 0, len(assigned))
 	for i := range assigned {

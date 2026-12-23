@@ -23,7 +23,7 @@ const (
 	// agentPlacementRouted: a routed interface holds it, and the router has
 	// more than one routed interface.
 	agentPlacementRouted
-	// agentPlacementAbsent: no interface holds it.
+	// agentPlacementAbsent: no interface of the default network instance holds it.
 	agentPlacementAbsent
 )
 
@@ -55,9 +55,12 @@ type agentLocation struct {
 // operator. validateSFlowCollectors already refused a config whose collectors
 // name a missing or different agent address, so the first collector's address
 // is the agent's. An empty answer means nothing to report.
+//
+// The router here is its default network instance, the one the collectors are reached
+// from: an agent address that only a member of a named instance holds is absent.
 func adviseSFlowCollectors(collectors []flowexport.CollectorConfig) []string {
 	agent := agentAddress(collectors[0])
-	ifs, err := iface.ListInterfaces()
+	ifs, err := iface.ListDefaultInstanceInterfaces()
 	if err != nil {
 		return []string{"sflow agent-address " + agent.String() +
 			" was not checked against the router's interfaces, because the interface list is unavailable (" +
@@ -150,8 +153,8 @@ func agentAddressAdvice(agent netip.Addr, loc agentLocation) []string {
 			", not on a loopback interface. This router has more than one routed interface, so collectors" +
 			" can lose this agent's identity when " + loc.owner + " goes down or is renumbered." + fix}
 	case agentPlacementAbsent:
-		return []string{"sflow agent-address " + address + " is not configured on any interface." +
-			" Collectors identify this router by that address, and the router does not hold it." + fix}
+		return []string{"sflow agent-address " + address + " is not configured on any interface of the default network instance." +
+			" Collectors identify this router by that address, and the router does not hold it where it reaches them from." + fix}
 	case agentPlacementUnspecified:
 	}
 	panic("BUG: sflow agent address classified with no placement")

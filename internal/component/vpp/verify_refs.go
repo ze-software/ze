@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/iface/ifacekind"
 	"github.com/ze-software/ze/internal/core/naming"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -542,14 +543,14 @@ func checkVPPInterfaceInUse(ctx diagnostic.DoctorCheckContext) []diagnostic.Diag
 }
 
 // declaredTarget records one active interface or VLAN sub-interface declared
-// under /interface in a config tree. parent is empty for top-level entries
-// and veth peers, and names the parent interface for <parent>.<vlan-id> units.
+// under /interface in a config tree. parent is empty for top-level entries,
+// peer ends and ports, and names the parent interface for <parent>.<vlan-id> units.
 type declaredTarget struct {
 	name   string
 	parent string
 }
 
-// collectDeclaredTargets returns every active interface, veth peer, and
+// collectDeclaredTargets returns every active interface, peer end, port, and
 // <parent>.<vlan-id> VLAN sub-interface declared under /interface in tree,
 // discovering interface kinds dynamically from the compiled YANG schema.
 // Fails closed with opererr if the schema lookup fails.
@@ -574,14 +575,19 @@ func collectDeclaredTargets(tree *config.Tree) (map[string]declaredTarget, error
 		if len(entries) == 0 {
 			continue
 		}
+		names := ifacekind.Of(kind)
 		for _, name := range sortedTreeKeys(entries) {
 			entry := entries[name]
 			if isInterfaceEntryDisabled(entry) {
 				continue
 			}
+			if names.PortList != "" {
+				recordPortTargets(targets, entry.GetList(names.PortList))
+				continue
+			}
 			targets[name] = declaredTarget{name: name}
-			if kind == "veth" {
-				recordVethPeerTarget(targets, entry)
+			if names.PeerLeaf != "" {
+				recordPeerTarget(targets, entry, names.PeerLeaf)
 			}
 			recordVLANUnitTargets(targets, name, entry)
 		}
@@ -589,11 +595,23 @@ func collectDeclaredTargets(tree *config.Tree) (map[string]declaredTarget, error
 	return targets, nil
 }
 
-func recordVethPeerTarget(targets map[string]declaredTarget, entry *config.Tree) {
-	if entry.IsLeafInactive("peer") {
+// recordPortTargets records the ports of one entry that is no device itself.
+func recordPortTargets(targets map[string]declaredTarget, ports map[string]*config.Tree) {
+	for _, name := range sortedTreeKeys(ports) {
+		if isInterfaceEntryDisabled(ports[name]) {
+			continue
+		}
+		targets[name] = declaredTarget{name: name}
+		recordVLANUnitTargets(targets, name, ports[name])
+	}
+}
+
+// recordPeerTarget records the second device of one entry, which leaf names.
+func recordPeerTarget(targets map[string]declaredTarget, entry *config.Tree, leaf string) {
+	if entry.IsLeafInactive(leaf) {
 		return
 	}
-	peer, ok := entry.Get("peer")
+	peer, ok := entry.Get(leaf)
 	if !ok {
 		return
 	}

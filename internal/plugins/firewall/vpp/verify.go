@@ -183,7 +183,9 @@ func verifyNATTerm(prefix string, term *firewall.Term) error {
 
 func verifyNATSourceMatches(prefix string, term *firewall.Term) error {
 	for _, m := range term.Matches {
-		switch m.(type) {
+		switch v := m.(type) {
+		case firewall.MatchInputInterfaceKind:
+			return fmt.Errorf("%s: match on input-interface kind %q not supported with snat/masquerade by backend vpp (VPP has no Linux device kinds); use backend kernel", prefix, v.Kind)
 		case firewall.MatchSourceAddress:
 			return opererr.New(
 				prefix+": source-address match is not supported with snat/masquerade by backend vpp",
@@ -220,6 +222,8 @@ func verifyNATDestMatches(prefix string, term *firewall.Term) error {
 			}
 		case firewall.MatchDestinationLocal:
 			return fmt.Errorf("%s: destination-local match not supported with dnat by backend vpp (a VPP NAT44 static mapping names a fixed external address and has no lookup of the router's own addresses); use backend kernel, or name the router's address with destination-address", prefix)
+		case firewall.MatchInputInterfaceKind:
+			return fmt.Errorf("%s: match on input-interface kind %q not supported with dnat by backend vpp (VPP has no Linux device kinds); use backend kernel", prefix, v.Kind)
 		case firewall.MatchFIBType:
 			return fmt.Errorf("%s: fib match not supported with dnat by backend vpp (a VPP NAT44 static mapping has no kernel FIB route-type lookup); use backend kernel", prefix)
 		default:
@@ -363,6 +367,8 @@ func verifyMatch(prefix string, m firewall.Match) error {
 		return nil
 	case firewall.MatchInputInterface:
 		return fmt.Errorf("%s: input-interface match not supported by backend vpp (VPP ACL is bound per-interface, not matched per-rule)", prefix)
+	case firewall.MatchInputInterfaceKind:
+		return fmt.Errorf("%s: match on input-interface kind %q not supported by backend vpp (VPP has no Linux device kinds); use backend kernel", prefix, v.Kind)
 	case firewall.MatchUnicast:
 		return fmt.Errorf("%s: link-layer unicast match not supported by backend vpp (VPP ACL has no host packet-type metadata); use backend kernel", prefix)
 	case firewall.MatchDestinationLocal:

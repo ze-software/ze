@@ -18,6 +18,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
+	niyang "github.com/ze-software/ze/internal/plugins/networkinstance/yang"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -38,9 +39,11 @@ func rfc5880KeyConfigText(authType, secret string) string {
 		"}\n"
 }
 
-// rfc5880ParseKeyTree links the generated BFD config module and its import.
+// rfc5880ParseKeyTree links the generated BFD config module and its imports.
 func rfc5880ParseKeyTree(text string) (*config.Tree, error) {
-	linked, err := configyang.Link([]*model.Module{coreyang.ZeExtensions, bfdyang.ZeBFDConf})
+	linked, err := configyang.Link([]*model.Module{
+		coreyang.ZeExtensions, coreyang.ZeTypes, niyang.ZeNetworkInstanceConf, bfdyang.ZeBFDConf,
+	})
 	if err != nil {
 		return nil, err
 	}

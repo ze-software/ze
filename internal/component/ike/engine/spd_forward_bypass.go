@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -48,10 +49,12 @@ const (
 // unit tests.
 var heldAddressesFn = readHeldAddresses
 
-// readHeldAddresses answers every interface address of this host's network namespace,
-// unmapped and without a zone, so it compares with an entry's prefix address.
+// readHeldAddresses answers every interface address of the default network instance,
+// unmapped and without a zone, so it compares with an entry's prefix address. A packet of
+// the default instance to an address that only a named instance holds is forwarded, not
+// delivered here.
 func readHeldAddresses() (map[netip.Addr]bool, error) {
-	addresses, err := net.InterfaceAddrs()
+	addresses, err := network.InterfaceAddrs()
 	if err != nil {
 		return nil, err
 	}

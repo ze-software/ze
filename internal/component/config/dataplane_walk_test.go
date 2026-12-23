@@ -268,6 +268,8 @@ func TestBackendWalkIfaceVppTunnelKinds(t *testing.T) {
 // both vpp and kernel in the engine walk.
 // PREVENTS: mirror or wireguard being rejected by ze:backend under vpp or kernel.
 func TestBackendWalkIfaceVppMirrorAndWireguard(t *testing.T) {
+	// mirror exists on a Linux router alone. This test judges the backend, not the host.
+	t.Cleanup(SetSchemaOSForTest("linux"))
 	t.Cleanup(ResetDeclaredSchemasForTest())
 	isolateRegistry(t)
 	registerTestSelectors(t, []string{"kernel", "vpp"}, nil, nil)

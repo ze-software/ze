@@ -415,10 +415,11 @@ func (s *ikeEngineState) adoptPlan(plan *peerPlan) {
 	s.reconcile(plan)
 }
 
-// hostHoldsAddrFn reports whether an interface of this host carries ip. Swapped in unit
-// tests, which cannot remove an address from the host.
+// hostHoldsAddrFn reports whether an interface of the default network instance carries
+// ip: the IKE sockets are in that instance. Swapped in unit tests, which cannot remove an
+// address from the host.
 var hostHoldsAddrFn = func(ip net.IP) (bool, error) {
-	addresses, err := net.InterfaceAddrs()
+	addresses, err := network.InterfaceAddrs()
 	if err != nil {
 		return false, err
 	}
