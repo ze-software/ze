@@ -21,21 +21,132 @@ partition (with the run's boot ID), both root slots, and the re-targeted first
 440 bytes of MBR boot code (after SHA-256 verification), and never mount, grow,
 or write partition 4. A usable run read from the backup GPT beside a torn
 primary header is repaired first through `gptdisk.RewritePrimaryFromBackup` and
-re-judged before updating. On a disk whose persistent partition cannot be used,
+re-judged before updating. The disk is opened once: the judgment, the repair and
+the image all go through that one descriptor (`diskDecision.disk`), which stays
+open across the prompt and every retry of the download. A disk that takes the
+device name after the judgment is therefore never written with the image. The
+growth steps and the seed mount after a whole-image write open the disk again
+by its name, so each of the two is preceded by a check that the name still
+leads to the written disk (`diskDecision.confirmWritten`). The check compares
+the kernel's disk sequence number (`BLKGETDISKSEQ`), read from the open disk
+at the judgment and from the name after the image. The size and the sector size
+of the disk come from the open disk too, never from the name. Every attached disk gets a new
+number, so a second disk that holds the same image is told apart too, which its
+partition table could not do. On a mismatch, or when the number cannot be read,
+the install stops and says so. The name is resolved once more between the check
+and the step it guards, and a disk replaced in that moment is not seen. The fix
+printed with that stop (`writtenDiskLostFix`) says that the image is on the disk
+that had the name when the install started, that the disk with that name now must
+not be cleared, and that the written disk is found by its model, serial number or
+size. The rest depends on the route. The written disk
+then holds a finished install, which the next run updates in place under every
+answer. The ISO image carries its login, so that is enough there. A network
+install writes the seed after the image and an update never writes it, so the
+operator clears both ends of the written disk first and accepts the erase. A
+failed seed injection, where the name still leads to the written disk, prints
+those network steps for that name (`unfinishedInstallFix`). On a
+disk whose persistent partition cannot be used,
 they say why and reformat only according to `ze.reformat` (`accept`, `refuse`,
 or `ask`, declared once in `internal/core/installarg`; ISO defaults to `ask`
 and prompts `[y/N]` only on an interactive TTY while non-interactive `ask`
 refuses immediately without hanging; PXE and omitted kernel lines default to
-`refuse`). On a blank disk, a lone boot partition left by an uninstall, or an
-accepted reformat, the whole-image writer holds the persistent superblock
+`refuse`). The same answer decides for a disk that holds anything other than a
+Ze install: another system's GPT or MBR partitions, a partition table with no
+partition in it, Ze partitions beside another system's that cannot be updated in
+place, or data outside any partition table. The installer names what it found,
+says that everything on the disk is lost, and prints how to accept. Only a blank
+disk, a lone boot partition an uninstall left with nothing beside it, and an
+interrupted first install are written without an answer. The last two need a
+table that is certainly the disk's own: when it was read from the backup copy,
+or when the raw entries of either copy name a partition it does not hold, the
+disk follows `ze.reformat` as one that holds other data
+(`describeUncertainTable`). One disk is an exception, because a first install
+over a lone boot partition leaves it when it is stopped and nobody may be there
+to answer: it has the mark in the primary and the old boot partition alone in
+the backup. A lone boot partition read from the backup waits for the image, whose
+mark can explain the damaged primary (below).
+
+**A usable Ze install read from the backup is repaired and updated without an
+answer only when the repair loses nothing** (`readDamagedPrimary`,
+`damagedPrimary.repairLosesNothing`). The check reads the array the damaged
+header names and sectors 2 to 33, which the repair writes over. It compares
+type, ID, first sector and last sector. An entry that starts before the first
+usable sector, or that names no place on the disk, is file data. The disk follows
+`ze.reformat`, and the message says that accepting also erases the usable Ze
+install, in two cases: the primary names a partition the backup does not hold, or
+the two copies disagree on where a partition ends. An entry sector that cannot be
+read can name a partition of ONIE's. The disk is then refused under every answer
+(`unreadableEntriesRefusal`) in both of those cases, and also when the primary
+header does not carry the disk ID of the backup. The refusal names the sector and
+says to clear both ends of the disk from another system, except on a switch that
+came with ONIE. One difference in the last sector is Ze's own: the
+persistent partition of the run may end later in the backup, since a growth
+writes the backup first. An in-place update writes no table, so no stopped write
+of Ze asks (`TestStoppedTableWriteOfZeNeedsNoAnswer`).
+
+When either copy lists a partition of ONIE's, the repair also needs the same 128
+bytes in the other one (`checkRepairKeepsONIE`). A stale backup could
+otherwise remove such a partition, bring back its old entry or take its `-DIAG`
+name, which ONIE-NOS-INTERFACE-x-2 forbids. The refusal holds under every answer.
+
+**The mark alone does not allow a write** (`diskDecision.resolveMark`). A first
+install that stopped before the image's sector 0 was written has written nothing
+but its mark and some of sectors 1 to 33, in any order. When the primary table
+cannot be read and the mark of the image is there, the install therefore resumes
+without an answer only when the first and last 16 MiB hold nothing else
+(`leftByFirstInstall`). Zeros, the mark and the image's own sectors 0 to 33 are
+allowed. When a backup table that passed its checks names one boot partition of
+Ze and nothing else, that table, its primary copy (`gptdisk.PrimaryCopy`), the
+range of that partition, and a sector 0 with no record of another system are
+allowed too. Any other disk follows `ze.reformat`, and the MSDOS check for ONIE
+runs first. This rule finds another system that was installed over the stopped
+install, also when its partition tables were cleared since. It also asks when the
+stopped install was over a lone boot partition and either window still holds
+files of the partitions an uninstall removed. The outcome is kept in the
+decision, so a retry of the download does not ask again.
+
+A disk that announces no GPT waits for the image only when its first data is the
+mark, or is the entry sector of a Ze image whose header did not reach the disk
+(`startsLikeStoppedInstall`). Every other disk is judged before the image is
+downloaded.
+
+**A disk whose sectors are not 512 bytes is refused under every answer**, a blank
+one too (`sectorSizeRefusal`). The image's GPT and MBR count in 512-byte sectors,
+so on a disk with 4096-byte sectors the kernel looks for the table in another
+place and finds no partition. Growth, repair and the in-place update refuse such
+a disk as well.
+
+A disk is blank when
+it has no partition table and every byte of its first and last 16 MiB is zero
+(`firstDataByte`). A read that fails there is a
+refusal. The bytes between those two windows are not read, so data that leaves
+no trace in either is not seen. On a blank disk, a lone boot partition, or an
+accepted erase, the whole-image writer holds the persistent superblock
 sector back behind an in-progress mark (`gptdisk.BuildMark`) until EOF, SHA-256
 verification, and a sync. Before every whole-image action, under every answer,
 the ONIE guard checks GPT entry arrays (`gptdisk.ScanGPTEntries`) and MSDOS
 partition volume labels (`ext4fs.Superblock.VolumeName`) and refuses to write
 over `ONIE-BOOT`, `-DIAG`, unreadable non-ext MSDOS partitions, unreadable
-GPTs, or failed sector reads, naming the ONIE installer.
+GPTs, or failed sector reads. The fix says that Ze has no installer for a disk
+that holds ONIE yet. The MSDOS records are
+checked also when the 55 AA signature is missing, because a switch can have lost
+it. They are passed over only when the first bytes of the disk prove that sector
+0 is no MBR: `LUKS\xba\xbe`, `XFSB` or `hsqs` (`wholeDiskSignatures`). Such a
+disk holds data and follows `ze.reformat`.
 <!-- source: internal/install/disk/run.go -- runHTTP, runISO -->
-<!-- source: internal/install/disk/judge.go -- judgeDisk, checkONIEBeforeWholeImage, checkMSDOSRecordsForONIE, writeWholeImageFromStream, updateFromStream -->
+<!-- source: internal/install/disk/judge.go -- defaultJudgeTargetDisk, repairJudgedDisk, diskDecision.writeAndRelease, judgeDisk, checkONIEBeforeWholeImage, checkMSDOSRecordsForONIE, writeWholeImageFromStream, updateFromStream -->
+<!-- source: internal/install/disk/content.go -- firstDataByte, judgeDiskWithoutGPT, startsLikeStoppedInstall, describeUncertainTable, readDamagedPrimary, damagedPrimary.repairLosesNothing, resolveOtherData, acceptFixLine -->
+<!-- source: internal/install/disk/judge.go -- judgeOpenDisk, checkRepairKeepsONIE, unreadableEntriesRefusal, sectorSizeRefusal, wholeDiskSignatures -->
+<!-- source: internal/install/disk/stopped.go -- diskDecision.resolveMark, leftByFirstInstall, isZeBoot -->
+<!-- source: internal/core/gptdisk/grow.go -- PrimaryCopy -->
+<!-- source: internal/install/disk/written.go -- diskDecision.writeWholeImageAndRelease, diskDecision.confirmWritten, unfinishedInstallFix, writtenDiskLostFix -->
+<!-- test: internal/install/disk/stopped_test.go -- TestFirstInstallMarkResumesOnlyOnADiskOfZe, TestStoppedFirstInstallNeedsNoAnswer, TestWholeHeaderWithoutTheBootEntryNeedsAnAnswer, TestDownloadRetryDoesNotAskAgain, TestRecordsWithoutMBRSignature -->
+<!-- test: internal/install/disk/backup_install_test.go -- TestCopiesThatDisagreeOnAnEnd, TestUnreadableEntriesOfAnotherTable, TestFileDataBelowTheFirstUsableSectorIsNoPartition, TestRepairKeepsONIEAsThePrimaryListsIt, TestRepairKeepsTheDiagnosticsNameOfThePrimary -->
+<!-- test: internal/install/disk/written_test.go -- TestFailedSeedNamesTheFixThatWritesIt, TestUnfinishedInstallFixNamesItsRoute, TestUnfinishedNetworkInstallIsWrittenWholeAfterTheFix, TestJudgmentDescribesTheOpenDisk -->
+<!-- source: internal/core/gptdisk/gptdisk.go -- ScanGPTEntries, ScanPrimaryArray -->
+<!-- test: internal/install/disk/backup_install_test.go -- TestOtherSystemInDamagedPrimaryIsErasedOnlyWhenAccepted, TestONIEInDamagedPrimaryIsRefusedUnderAccept, TestDamagedPrimaryWithoutOtherSystemIsRepaired, TestUnreadableSectorDoesNotHideOtherSystem, TestStoppedTableWriteOfZeNeedsNoAnswer -->
+<!-- test: internal/install/disk/written_test.go -- TestInstallStopsWhenAnotherDiskTakesTheName, TestWholeImageNeedsAnIdentifiedDisk -->
+<!-- test: internal/install/disk/content_test.go -- TestInstallErasesOtherDataOnlyWhenAccepted, TestDiskOf4096ByteSectorsIsRefused, TestRunISOErasesOtherDataOnlyWhenAccepted, TestInstallWritesOnlyTheDiskItJudged, TestONIERecordWithoutMBRSignatureIsRefused, TestStoppedEraseOfOtherDataAsksAgain, TestBlankProbeReadErrorIsRefused, TestFirstDataByteCoversBothEnds -->
 <!-- source: internal/install/disk/prompt_linux.go -- sysPromptReformat, parsePromptAnswer -->
 <!-- source: internal/core/installarg/installarg.go -- Param, Mode, Parse, ParseFlag, ToReformatAnswer, FormatCmdline -->
 <!-- source: internal/core/fetch/fetch.go -- Stream, ToDisk, ErrNoRetry -->
@@ -430,6 +541,7 @@ numbers is on `gokrazy-build-pins.md`, "Facts".
 | Growing a mounted ext4 filesystem inside its reserved group-descriptor area needs no conversion of its layout; beyond that area the kernel converts the filesystem to the meta-group layout and goes on growing it. | https://github.com/torvalds/linux v7.3 fs/ext4/resize.c ext4_resize_fs | unverified: recalled, not read; the growth from 256 MiB to 1 GiB above stays inside the area, so it does not reach the second half; reading `ext4_resize_fs` at that tag settles it | 2026-11-16 |
 | On a disk with a mounted partition the kernel refuses a reread of the whole partition table (`BLKRRPART`) with `EBUSY`, and changes the size of one partition in place through `BLKPG_RESIZE_PARTITION`. | https://github.com/torvalds/linux v7.3 block/ioctl.c blkdev_common_ioctl, https://github.com/torvalds/linux v7.3 block/ioctl.c blkpg_do_ioctl | unverified: recalled. On 2026-11-28 `block/ioctl.c` was fetched at that tag and read through an extract, not the whole file: the `BLKRRPART` arm of `blkdev_common_ioctl` calls `disk_scan_partitions` (`block/genhd.c`), and the `BLKPG_RESIZE_PARTITION` arm of `blkpg_do_ioctl` calls `bdev_resize_partition`; neither callee was read, so where `EBUSY` is returned and what the resize does to a mounted partition are not read; `TestGrowLivePartitionWhileMounted` (`internal/core/gptdisk/grow_integration_linux_test.go`) in the QEMU guest settles it | 2026-11-28 |
 | With `CONFIG_BLK_DEV_WRITE_MOUNTED` set, the kernel lets a process write the whole-disk node while a partition of that disk is mounted: the restriction the option lifts binds the mounted partition's own node only. | https://github.com/torvalds/linux v7.3 block/Kconfig BLK_DEV_WRITE_MOUNTED | unverified: recalled, not read; the build host's own 7.2.9-ze kernel config reads `CONFIG_BLK_DEV_WRITE_MOUNTED=y` and the 7.3 runtime config was not read; `TestGrowLivePartitionWhileMounted` in the QEMU guest settles it | 2026-11-16 |
+| The kernel gives each block device instance a sequence number that only increases, when it allocates the disk, because device names can be reused. The `BLKGETDISKSEQ` ioctl answers the number of the whole disk, on the disk and on each of its partitions. | https://github.com/torvalds/linux v6.12 block/genhd.c inc_diskseq, https://github.com/torvalds/linux v6.12 block/ioctl.c blkdev_common_ioctl | verified: at v6.12 only, both files fetched at that tag and read through extracts of the fetched text, not the whole files, which quote the comment above the `diskseq` counter, the `inc_diskseq(disk)` call in `__alloc_disk_node` and `return put_u64(argp, bdev->bd_disk->diskseq)`; the installer kernel's own 7.3 source was not read, and `./le test qemu installer` runs the ioctl on it | 2026-12-22 |
 | A loop device configured with `LO_FLAGS_PARTSCAN` scans its partition table inside `LOOP_CONFIGURE`, and the kernel's GPT reader accepts the gokrazy packer's hybrid MBR, a 0xEE record from sector 1 beside the boot partition's record, naming partition N by entry N. | https://github.com/torvalds/linux v7.3 drivers/block/loop.c loop_configure, https://github.com/torvalds/linux v7.3 block/partitions/efi.c is_pmbr_valid | unverified: recalled, not read; both guest tests of `internal/core/gptdisk/grow_integration_linux_test.go` fail at their first partition read if any part is wrong | 2026-11-16 |
 | A writer holding `CAP_SYS_RESOURCE` is let past every hard quota limit (and expired soft limit) unless the quota format is `QFMT_VFS_OLD` with `DQF_ROOT_SQUASH` set; ext4's hidden quota inodes use `QFMT_VFS_V1`, so `CAP_SYS_RESOURCE` bypasses them. | https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git v7.3 fs/quota/dquot.c ignore_hardlimit | verified: `fs/quota/dquot.c` fetched whole at tag v7.3 (commit `c03c1a14507d`) on 2026-12-21; `ignore_hardlimit` (lines 1239-1246) returns `capable_noaudit(CAP_SYS_RESOURCE)` when `qf_fmt_id` is not `QFMT_VFS_OLD` or `DQF_ROOT_SQUASH` is unset, and `dquot_add_inodes` (lines 1262, 1272) and `dquot_add_space` (lines 1311, 1322) gate `-EDQUOT` on `!ignore_hardlimit(dquot)` | 2026-12-21 |
 | In the read-only compatible feature set of the ext4 superblock, the quota feature is bit 0x0100 and the project feature is bit 0x2000. | https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git v7.3 Documentation/filesystems/ext4/super.rst, standards/linux/full/linux-ext4-disk-layout.txt | verified: `super.rst` read whole at that tag, commit c03c1a14507d, in the unchanged copy `standards/linux/full/linux-ext4-disk-layout.txt` holds; its read-only compatible features table names 0x100 "(RO_COMPAT_QUOTA)" and 0x2000 "Filesystem tracks project quotas. (RO_COMPAT_PROJECT)" (`standards/linux/short/linux-ext4-disk-layout.md`, `LINUX-EXT4-DISK-LAYOUT-Super-15` and `-Super-18`). Until then the row was recalled | 2026-11-29 |

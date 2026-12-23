@@ -439,6 +439,15 @@ func scanHeaderEntries(disk io.ReaderAt, totalSectors uint64, hdr []byte) ([]Ent
 	return scanRawEntriesAt(disk, entriesLBA, int(count))
 }
 
+// ScanPrimaryArray answers the used entries in the sectors of the primary's own
+// entry array, from sector 2, without a checksum and whatever the primary
+// header says. RewritePrimaryFromBackup writes over those sectors from backup,
+// so its caller sees here what they hold. backup MUST be a table that Judge
+// read, whose bounds keep the array inside the disk.
+func ScanPrimaryArray(disk io.ReaderAt, backup Table) ([]Entry, error) {
+	return scanRawEntriesAt(disk, primaryEntriesLBA, int(backup.EntryCount))
+}
+
 func scanRawEntriesAt(disk io.ReaderAt, entriesLBA uint64, count int) ([]Entry, error) {
 	var unused [16]byte
 	sectors := (uint64(count)*entryBytes + SectorBytes - 1) / SectorBytes

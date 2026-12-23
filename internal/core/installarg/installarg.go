@@ -1,7 +1,8 @@
 // Design: docs/architecture/appliance/on-device-installer.md -- shared reformat kernel argument
 //
-// Package installarg declares the single spelling of the installer's
-// persistent-partition reformat parameter (ze.reformat / --reformat /
+// Package installarg declares the single spelling of the operator's answer to
+// "may the installer erase what this disk holds?" (an unusable persistent
+// partition, or data that is not Ze's): the reformat parameter (ze.reformat / --reformat /
 // service image-server reformat) so the ISO builder, image server, on-device
 // installer, and ONIE installer agree on its name, three modes, defaults, and
 // mapping into gptdisk.ReformatAnswer.
@@ -25,11 +26,12 @@ const (
 	// Flag is the CLI flag name accepted by ze appliance iso.
 	Flag = "reformat"
 
-	// ValueAccept authorizes reformatting an unusable persistent partition.
+	// ValueAccept authorizes erasing an unusable persistent partition, or a disk
+	// that holds other data.
 	ValueAccept = "accept"
-	// ValueRefuse refuses to reformat an unusable persistent partition.
+	// ValueRefuse refuses to erase either of them.
 	ValueRefuse = "refuse"
-	// ValueAsk prompts interactively when an unusable partition meets a TTY,
+	// ValueAsk prompts interactively before erasing either when a TTY is attached,
 	// and refuses immediately without hanging when no TTY is attached.
 	ValueAsk = "ask"
 )
@@ -40,12 +42,13 @@ type Mode uint8
 const (
 	// ModeUnspecified is the zero value and is never produced by Parse.
 	ModeUnspecified Mode = iota
-	// ModeAccept authorizes reformatting an unusable persistent partition.
+	// ModeAccept authorizes erasing an unusable persistent partition, or a disk
+	// that holds other data.
 	ModeAccept
-	// ModeRefuse refuses to reformat an unusable persistent partition.
+	// ModeRefuse refuses to erase either of them.
 	ModeRefuse
-	// ModeAsk prompts interactively on an unusable persistent partition when a
-	// TTY is attached, and refuses immediately otherwise.
+	// ModeAsk prompts interactively before erasing either when a TTY is
+	// attached, and refuses immediately otherwise.
 	ModeAsk
 )
 

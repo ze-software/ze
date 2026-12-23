@@ -806,9 +806,10 @@ func (installer *Installer) runHTTPReinstallAndGuardLegs(
 		report.lines = append(report.lines, serial)
 		return errors.New("ONIE leg did not name ONIE-BOOT")
 	}
-	if !strings.Contains(serial, "onie-nos-install") {
+	const onieFix = "Ze has no installer for a disk that holds ONIE yet"
+	if !strings.Contains(serial, onieFix) {
 		report.lines = append(report.lines, serial)
-		return errors.New("ONIE leg did not name onie-nos-install")
+		return fmt.Errorf("ONIE leg did not say %q", onieFix)
 	}
 	onieAfterSHA, err := installSHA256(onieDisk)
 	if err != nil {
@@ -818,6 +819,70 @@ func (installer *Installer) runHTTPReinstallAndGuardLegs(
 		return errors.New("ONIE leg modified target disk")
 	}
 	report.passed("onie-refused", "ONIE BIOS disk refused under ze.reformat=accept with all bytes unchanged")
+	return installer.runOtherSystemLeg(ctx, work, initrd, imagePath, imageSize, port, report)
+}
+
+// runOtherSystemLeg boots the installer against a disk that holds another
+// system's GPT partitions: refused with no byte changed when no answer is
+// given, then erased and installed when ze.reformat=accept is.
+func (installer *Installer) runOtherSystemLeg(
+	ctx context.Context,
+	work, initrd, imagePath string,
+	imageSize int64,
+	port int,
+	report *InstallReport,
+) error {
+	disk := filepath.Join(work, "other-system-target.img")
+	size := imageSize + installDiskExtraBytes
+	if err := truncateInstallFile(disk, size); err != nil {
+		return err
+	}
+	layout := gptfixture.WithForeign([]gptfixture.Partition{
+		{Type: gptfixture.TypeEFISystem, GUID: [16]byte{0x31, 15: 1}, First: 2048, Last: 4095, Name: "EFI"},
+		{Type: gptfixture.TypeLinuxFilesystem, GUID: [16]byte{0x32, 15: 2}, First: 4096, Last: 65535, Name: "debian-root"},
+	}, 0)
+	layout.DiskSectors = uint64(size) / gptdisk.SectorBytes //nolint:gosec // a positive file size
+	// #nosec G304 -- disk is created beneath the installer-owned work directory.
+	file, err := os.OpenFile(disk, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(layout.Write(file), file.Sync(), file.Close()); err != nil {
+		return fmt.Errorf("write the other system's partition table: %w", err)
+	}
+	before, err := installSHA256(disk)
+	if err != nil {
+		return err
+	}
+	serial, err := installer.bootInstallerWithReformat(ctx, installer.Options.Kernel, initrd, disk, port, "", true)
+	if err != nil {
+		return err
+	}
+	for _, want := range []string{"debian-root", "everything on it is lost", "ze.reformat=accept"} {
+		if !strings.Contains(serial, want) {
+			report.lines = append(report.lines, serial)
+			return fmt.Errorf("other-system leg did not print %q when it refused", want)
+		}
+	}
+	after, err := installSHA256(disk)
+	if err != nil {
+		return err
+	}
+	if after != before {
+		return errors.New("other-system leg modified a disk it had no answer to erase")
+	}
+	serial, err = installer.bootInstallerWithReformat(ctx, installer.Options.Kernel, initrd, disk, port, "accept", false)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(serial, InstallMarkDone) {
+		report.lines = append(report.lines, serial)
+		return errors.New("other-system leg did not complete under accept")
+	}
+	if err := assertInstalledGrownDisk(imagePath, disk); err != nil {
+		return fmt.Errorf("other-system leg disk check failed: %w", err)
+	}
+	report.passed("other-system-refused-and-accepted", "another system's disk refused untouched without an answer and installed under accept")
 	return nil
 }
 

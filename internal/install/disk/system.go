@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/ze-software/ze/internal/core/fetch"
+	"github.com/ze-software/ze/internal/core/gptdisk"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -33,6 +34,33 @@ var (
 	linkUp            = func(string) error { return fmt.Errorf("linkUp: not supported on this platform") }
 	dhcpAcquireApply  = func(string) error { return fmt.Errorf("dhcp: not supported on this platform") }
 	flushIface        = func(string) error { return fmt.Errorf("flush: not supported on this platform") }
+)
+
+// openDiskSizeBytes and openDiskSectorBytes answer the size and the logical
+// sector size of an open disk, so the judgment describes the disk it holds and
+// not the one a name leads to. On Linux init() in blockdev_linux.go replaces
+// both.
+var (
+	openDiskSizeBytes = func(gptdisk.Disk) (uint64, error) {
+		return 0, fmt.Errorf("BLKGETSIZE64: not supported on this platform")
+	}
+	openDiskSectorBytes = func(gptdisk.Disk) (uint32, error) {
+		return 0, fmt.Errorf("BLKSSZGET: not supported on this platform")
+	}
+)
+
+// openDiskSequence and deviceSequence answer the kernel's sequence number of an
+// open disk, and of the disk that a device name (a disk or a partition of it)
+// belongs to now. The kernel gives each attached disk a new number, so two disks
+// never share one, even when they hold the same image or had the same name. On
+// Linux init() in blockdev_linux.go replaces both.
+var (
+	openDiskSequence = func(gptdisk.Disk) (uint64, error) {
+		return 0, fmt.Errorf("BLKGETDISKSEQ: not supported on this platform")
+	}
+	deviceSequence = func(string) (uint64, error) {
+		return 0, fmt.Errorf("BLKGETDISKSEQ: not supported on this platform")
+	}
 )
 
 // growPermTable and growPermFS are the two growth steps of an install. On
@@ -63,12 +91,11 @@ var (
 	locateISOMedia      = findInstallerISO
 	promptReformat      = func(string) (bool, bool) { return false, false }
 	judgeTargetDisk     = defaultJudgeTargetDisk
-	repairPrimaryTable  = defaultRepairPrimaryTable
 	openTargetDisk      = defaultOpenTargetDisk
 	writeHTTPWholeImage = defaultWriteHTTPWholeImage
-	updateHTTPImage     = defaultUpdateHTTPImage
 	writeISOWholeImage  = defaultWriteISOWholeImage
-	updateISOImage      = defaultUpdateISOImage
+	updateHTTPInPlace   = defaultUpdateHTTPInPlace
+	updateISOInPlace    = defaultUpdateISOInPlace
 )
 
 // permMount is where the installer mounts the persistent partition of the

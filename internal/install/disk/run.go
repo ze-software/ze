@@ -141,13 +141,13 @@ func runHTTP(cfg installConfig) int {
 		slog.Info(decision.consoleMsg)
 	}
 	if decision.action == actionRepairAndUpdate {
-		if err := repairPrimaryTable(disk, decision.geometry); err != nil {
+		decision, err = repairJudgedDisk(&decision)
+		if err != nil {
 			slog.Error("primary partition table repair failed", "disk", disk, "error", err)
 			return 1
 		}
-		decision = judgeTargetDisk(disk, mode, sourceHTTP)
 		if decision.action != actionUpdate {
-			slog.Error("post-repair judgment did not allow in-place update", "disk", disk, "msg", decision.consoleMsg, "fix", decision.fixLine)
+			slog.Error("post-repair judgment did not allow in-place update", "disk", disk, "msg", decision.consoleMsg, "fix", decision.fixLine, "close-error", decision.release())
 			return 1
 		}
 	}
@@ -175,7 +175,7 @@ func runHTTP(cfg installConfig) int {
 	imageURL := tb.Reset().Str(baseURL).Str("/install/image/").Str(cfg.Image).String()
 	if decision.action == actionUpdate {
 		slog.Info("updating install in place", "url", redact.URL(imageURL), "disk", disk)
-		if err := updateHTTPImage(imageURL, disk, expectedSHA, &decision.judgment); err != nil {
+		if err := updateHTTPInPlace(imageURL, expectedSHA, &decision); err != nil {
 			slog.Error("in-place update failed", "error", err)
 			return 1
 		}
@@ -191,6 +191,12 @@ func runHTTP(cfg installConfig) int {
 		return 1
 	}
 	syncFS()
+	// The steps below open the disk again by its name.
+	unfinishedFix, lostFix := unfinishedInstallFix(disk), writtenDiskLostFix(sourceHTTP, disk)
+	if err := decision.confirmWritten(disk); err != nil {
+		slog.Error(err.Error(), "fix", lostFix)
+		return 1
+	}
 	// The table is extended before the kernel rereads it, so the node of
 	// partition 4 the install waits for below already has the grown size.
 	growInstalledTable(disk)
@@ -202,12 +208,16 @@ func runHTTP(cfg installConfig) int {
 	part4 := partitionPath(disk, gptdisk.PersistentPartition)
 	slog.Info("waiting for partition node", "partition", part4, "timeout", defaultPartPollWait)
 	if err := waitForPartitionNode(part4, defaultPartPollWait); err != nil {
-		slog.Error("partition not found", "partition", part4, "error", err)
+		slog.Error("partition not found", "partition", part4, "error", err, "fix", unfinishedFix)
+		return 1
+	}
+	if err := decision.confirmWritten(part4); err != nil {
+		slog.Error(err.Error(), "fix", lostFix)
 		return 1
 	}
 	slog.Info("injecting database", "partition", part4)
 	if err := mountInjectDB(part4, tb.Reset().Str(baseURL).String(), permMount); err != nil {
-		slog.Error("database injection failed", "error", err)
+		slog.Error("database injection failed", "error", err, "fix", unfinishedFix)
 		return 1
 	}
 
@@ -252,14 +262,14 @@ func runISO(cfg installConfig) int {
 		slog.Info(decision.consoleMsg)
 	}
 	if decision.action == actionRepairAndUpdate {
-		if err := repairPrimaryTable(disk, decision.geometry); err != nil {
+		decision, err = repairJudgedDisk(&decision)
+		if err != nil {
 			slog.Error("primary partition table repair failed", "disk", disk, "error", err)
 			_ = umountFS(isoMount)
 			return 1
 		}
-		decision = judgeTargetDisk(disk, mode, sourceISO)
 		if decision.action != actionUpdate {
-			slog.Error("post-repair judgment did not allow in-place update", "disk", disk, "msg", decision.consoleMsg, "fix", decision.fixLine)
+			slog.Error("post-repair judgment did not allow in-place update", "disk", disk, "msg", decision.consoleMsg, "fix", decision.fixLine, "close-error", decision.release())
 			_ = umountFS(isoMount)
 			return 1
 		}
@@ -270,7 +280,7 @@ func runISO(cfg installConfig) int {
 	checksumPath := tb.Reset().Str(imagePath).Str(".sha256").String()
 
 	if decision.action == actionUpdate {
-		if err := updateISOImage(imagePath, checksumPath, disk, &decision.judgment); err != nil {
+		if err := updateISOInPlace(imagePath, checksumPath, &decision); err != nil {
 			slog.Error("in-place update failed", "error", err)
 			_ = umountFS(isoMount)
 			return 1
@@ -296,6 +306,11 @@ func runISO(cfg installConfig) int {
 	// The image is flushed before the table is extended, and the table is
 	// extended before finishISOWrite asks the kernel to reread it.
 	syncFS()
+	if err := decision.confirmWritten(disk); err != nil {
+		slog.Error(err.Error(), "fix", writtenDiskLostFix(sourceISO, disk))
+		_ = umountFS(isoMount)
+		return 1
+	}
 	growInstalledTable(disk)
 	if err := finishISOWrite(disk); err != nil {
 		slog.Error("ISO image finalization failed", "disk", disk, "error", err)
@@ -304,7 +319,12 @@ func runISO(cfg installConfig) int {
 	}
 	// The ISO install has no seed to write, so this mount of the persistent
 	// partition exists only to grow its filesystem.
-	if err := growISOPerm(disk); err != nil {
+	if err := growISOPerm(disk, &decision); err != nil {
+		if _, lost := errors.AsType[*writtenDiskLostError](err); lost {
+			slog.Error(err.Error(), "fix", writtenDiskLostFix(sourceISO, disk))
+			_ = umountFS(isoMount)
+			return 1
+		}
 		reportStorageNotGrown("filesystem", disk, err)
 	}
 	_ = umountFS(isoMount)
@@ -348,14 +368,18 @@ func growInstalledFS(mountPoint, partition string) {
 
 // growISOPerm mounts the persistent partition of disk, grows its filesystem
 // and unmounts it. It answers the first step that failed; the unmount runs
-// whenever the mount succeeded.
-func growISOPerm(disk string) error {
+// whenever the mount succeeded. A *writtenDiskLostError, before the mount, says
+// that the partition is not on the disk decision was written to.
+func growISOPerm(disk string, decision *diskDecision) error {
 	part4 := partitionPath(disk, gptdisk.PersistentPartition)
 	if err := waitForPartitionNode(part4, defaultPartPollWait); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(permMount, 0o750); err != nil {
 		return fmt.Errorf("mkdir %s: %w", permMount, err)
+	}
+	if err := decision.confirmWritten(part4); err != nil {
+		return err
 	}
 	if err := mountFS(part4, permMount, "ext4", false); err != nil {
 		return fmt.Errorf("mount %s: %w", part4, err)

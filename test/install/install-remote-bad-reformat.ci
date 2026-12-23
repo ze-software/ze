@@ -1,0 +1,17 @@
+# Test: ze install remote -- does the command refuse a --reformat answer it does
+# not know, and tell the operator the three it does?
+#
+# The answer decides whether a machine that boots from this server has its disk
+# erased, so a misspelled one must stop the command and never fall back to a
+# default. A unit test reads the error of the flag parser; only the built command
+# shows that the error reaches stderr.
+#
+# The exit code alone does not prove that the bad answer stopped the command:
+# /dev/null is no image file, so a command that took the answer would exit 1 as
+# well, before it configures an address or starts a server. The two stderr lines
+# are the proof.
+
+cmd=foreground:seq=1:exec=ze install remote --interface lo0 --network 10.0.0.0/24 --image /dev/null --ssh-username admin --ssh-password secret --reformat maybe
+expect=exit:code=1
+expect=stderr:contains=--reformat
+expect=stderr:contains="maybe": expected accept, refuse, or ask

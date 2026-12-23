@@ -268,18 +268,22 @@ func newStubDiskPath(t *testing.T) string {
 
 func stubDiskSeams(t *testing.T, disk *memDisk, diskPath string) {
 	t.Helper()
-	oldSelect, oldJudge, oldRepair := selectTargetDisk, judgeTargetDisk, repairPrimaryTable
-	oldOpen, oldHTTPWhole, oldHTTPUpd := openTargetDisk, writeHTTPWholeImage, updateHTTPImage
-	oldISOWhole, oldISOUpd, oldLocate := writeISOWholeImage, updateISOImage, locateISOMedia
+	oldSelect, oldJudge := selectTargetDisk, judgeTargetDisk
+	oldOpen, oldHTTPWhole, oldHTTPUpd := openTargetDisk, writeHTTPWholeImage, updateHTTPInPlace
+	oldISOWhole, oldISOUpd, oldLocate := writeISOWholeImage, updateISOInPlace, locateISOMedia
 	oldMount, oldUmount, oldSync := mountFS, umountFS, syncFS
 	oldReboot, oldPoweroff, oldReread := rebootFS, poweroffFS, blkRereadPart
 	oldGrowTbl, oldGrowFS, oldPerm, oldPrompt := growPermTable, growPermFS, permMount, promptReformat
 	oldSize, oldSector := blkSizeBytes, blkSectorBytes
+	oldOpenSequence, oldSequence := openDiskSequence, deviceSequence
+	oldOpenSize, oldOpenSector := openDiskSizeBytes, openDiskSectorBytes
 
 	t.Cleanup(func() {
-		selectTargetDisk, judgeTargetDisk, repairPrimaryTable = oldSelect, oldJudge, oldRepair
-		openTargetDisk, writeHTTPWholeImage, updateHTTPImage = oldOpen, oldHTTPWhole, oldHTTPUpd
-		writeISOWholeImage, updateISOImage, locateISOMedia = oldISOWhole, oldISOUpd, oldLocate
+		openDiskSizeBytes, openDiskSectorBytes = oldOpenSize, oldOpenSector
+		openDiskSequence, deviceSequence = oldOpenSequence, oldSequence
+		selectTargetDisk, judgeTargetDisk = oldSelect, oldJudge
+		openTargetDisk, writeHTTPWholeImage, updateHTTPInPlace = oldOpen, oldHTTPWhole, oldHTTPUpd
+		writeISOWholeImage, updateISOInPlace, locateISOMedia = oldISOWhole, oldISOUpd, oldLocate
 		mountFS, umountFS, syncFS = oldMount, oldUmount, oldSync
 		rebootFS, poweroffFS, blkRereadPart = oldReboot, oldPoweroff, oldReread
 		growPermTable, growPermFS, permMount, promptReformat = oldGrowTbl, oldGrowFS, oldPerm, oldPrompt
@@ -290,18 +294,17 @@ func stubDiskSeams(t *testing.T, disk *memDisk, diskPath string) {
 	openTargetDisk = func(string) (gptdisk.Disk, func() error, error) {
 		return disk, func() error { return nil }, nil
 	}
+	openDiskSequence = func(gptdisk.Disk) (uint64, error) { return 1, nil }
+	deviceSequence = func(string) (uint64, error) { return 1, nil }
+	openDiskSizeBytes = func(gptdisk.Disk) (uint64, error) { return uint64(len(disk.data)), nil }
+	openDiskSectorBytes = func(gptdisk.Disk) (uint32, error) { return gptdisk.SectorBytes, nil }
 	blkSizeBytes = func(string) (uint64, error) { return uint64(len(disk.data)), nil }
 	blkSectorBytes = func(string) (uint32, error) { return gptdisk.SectorBytes, nil }
-	judgeTargetDisk = func(p string, mode installarg.Mode, source string) diskDecision {
-		return judgeDisk(disk, p, gptdisk.Geometry{DiskBytes: uint64(len(disk.data)), SectorBytes: gptdisk.SectorBytes}, mode, source)
-	}
-	repairPrimaryTable = func(_ string, geom gptdisk.Geometry) error {
-		return gptdisk.RewritePrimaryFromBackup(disk, geom)
-	}
+	judgeTargetDisk = defaultJudgeTargetDisk
 	writeHTTPWholeImage = defaultWriteHTTPWholeImage
-	updateHTTPImage = defaultUpdateHTTPImage
+	updateHTTPInPlace = defaultUpdateHTTPInPlace
 	writeISOWholeImage = defaultWriteISOWholeImage
-	updateISOImage = defaultUpdateISOImage
+	updateISOInPlace = defaultUpdateISOInPlace
 	locateISOMedia = func(string, string) (*isoMedia, error) {
 		return &isoMedia{sourceDev: "/dev/sr0", sourceDisk: "sr0", mountPoint: isoMount}, nil
 	}
@@ -361,7 +364,7 @@ func TestJudgeTargetDiskMapsEveryPlacementAnswer(t *testing.T) {
 		mark, lba := gptdisk.BuildMark(gptdisk.MarkReformat, layout.DiskGUID, layout.Partitions[3].First)
 		copy(d[lba*gptdisk.SectorBytes:], mark)
 		ref := judgeDisk(newMemDisk(d), "/dev/sda", geom, installarg.ModeRefuse, sourceISO)
-		if ref.action != actionRefuse || !strings.Contains(ref.fixLine, "ze appliance iso --reformat accept") {
+		if ref.action != actionRefuse || !strings.Contains(ref.fixLine, "./bin/ze-host appliance iso --reformat accept") {
 			t.Fatalf("refuse: got action=%v fix=%q", ref.action, ref.fixLine)
 		}
 		acc := judgeDisk(newMemDisk(d), "/dev/sda", geom, installarg.ModeAccept, sourceISO)
@@ -450,7 +453,7 @@ func TestJudgeTargetDiskMapsEveryPlacementAnswer(t *testing.T) {
 		blank4k := make([]byte, 8*4096)
 		g4k := gptdisk.Geometry{DiskBytes: uint64(len(blank4k)), SectorBytes: 4096}
 		dec := judgeDisk(newMemDisk(blank4k), "/dev/sda", g4k, installarg.ModeRefuse, sourceHTTP)
-		if dec.action != actionFirstInstall || !strings.Contains(dec.consoleMsg, "4096-byte sectors") {
+		if dec.action != actionRefuse || !strings.Contains(dec.consoleMsg, "4096-byte sectors") {
 			t.Fatalf("blank 4k: got action=%v msg=%q", dec.action, dec.consoleMsg)
 		}
 		gpt4k := bytes.Clone(blank4k)

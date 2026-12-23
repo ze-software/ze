@@ -8,14 +8,21 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"os"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/core/gptdisk"
 )
 
 func init() {
 	blkRereadPart = sysBlkRereadPart
 	blkSizeBytes = sysBlkSizeBytes
 	blkSectorBytes = sysBlkSectorBytes
+	openDiskSizeBytes = sysOpenDiskSizeBytes
+	openDiskSectorBytes = sysOpenDiskSectorBytes
+	openDiskSequence = sysOpenDiskSequence
+	deviceSequence = sysDeviceSequence
 	promptReformat = sysPromptReformat
 	syncFS = func() { unix.Sync() }
 	rebootFS = func() {
@@ -45,6 +52,60 @@ func sysBlkRereadPart(disk string) error {
 	return nil
 }
 
+// openDeviceFile answers the device file behind an open disk, which call needs.
+func openDeviceFile(disk gptdisk.Disk, call string) (*os.File, error) {
+	file, ok := disk.(*os.File)
+	if !ok {
+		return nil, fmt.Errorf("%s: the open disk is a %T, not a device file", call, disk)
+	}
+	return file, nil
+}
+
+func sysOpenDiskSizeBytes(disk gptdisk.Disk) (uint64, error) {
+	file, err := openDeviceFile(disk, "BLKGETSIZE64")
+	if err != nil {
+		return 0, err
+	}
+	return descriptorSizeBytes(int(file.Fd()), file.Name()) //nolint:gosec // a descriptor number fits an int
+}
+
+func sysOpenDiskSectorBytes(disk gptdisk.Disk) (uint32, error) {
+	file, err := openDeviceFile(disk, "BLKSSZGET")
+	if err != nil {
+		return 0, err
+	}
+	return descriptorSectorBytes(int(file.Fd()), file.Name()) //nolint:gosec // a descriptor number fits an int
+}
+
+func sysOpenDiskSequence(disk gptdisk.Disk) (uint64, error) {
+	file, err := openDeviceFile(disk, "BLKGETDISKSEQ")
+	if err != nil {
+		return 0, err
+	}
+	sequence, err := unix.IoctlGetUint64(int(file.Fd()), unix.BLKGETDISKSEQ) //nolint:gosec // a descriptor number fits an int
+	if err != nil {
+		return 0, fmt.Errorf("BLKGETDISKSEQ %s: %w", file.Name(), err)
+	}
+	return sequence, nil
+}
+
+func sysDeviceSequence(device string) (uint64, error) {
+	fd, err := unix.Open(device, unix.O_RDONLY, 0)
+	if err != nil {
+		return 0, fmt.Errorf("open %s: %w", device, err)
+	}
+	defer func() {
+		if cerr := unix.Close(fd); cerr != nil {
+			slog.Warn("close block device failed", "device", device, "error", cerr)
+		}
+	}()
+	sequence, err := unix.IoctlGetUint64(fd, unix.BLKGETDISKSEQ)
+	if err != nil {
+		return 0, fmt.Errorf("BLKGETDISKSEQ %s: %w", device, err)
+	}
+	return sequence, nil
+}
+
 func sysBlkSizeBytes(device string) (uint64, error) {
 	fd, err := unix.Open(device, unix.O_RDONLY, 0)
 	if err != nil {
@@ -55,6 +116,10 @@ func sysBlkSizeBytes(device string) (uint64, error) {
 			slog.Warn("close block device failed", "device", device, "error", cerr)
 		}
 	}()
+	return descriptorSizeBytes(fd, device)
+}
+
+func descriptorSizeBytes(fd int, device string) (uint64, error) {
 	size, err := unix.IoctlGetUint64(fd, unix.BLKGETSIZE64)
 	if err != nil {
 		return 0, fmt.Errorf("BLKGETSIZE64 %s: %w", device, err)
@@ -72,6 +137,10 @@ func sysBlkSectorBytes(device string) (uint32, error) {
 			slog.Warn("close block device failed", "device", device, "error", cerr)
 		}
 	}()
+	return descriptorSectorBytes(fd, device)
+}
+
+func descriptorSectorBytes(fd int, device string) (uint32, error) {
 	size, err := unix.IoctlGetInt(fd, unix.BLKSSZGET)
 	if err != nil {
 		return 0, fmt.Errorf("BLKSSZGET %s: %w", device, err)

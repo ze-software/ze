@@ -1,4 +1,6 @@
 // Design: docs/architecture/appliance/on-device-installer.md -- pre-write disk judgment, ONIE refusal, and whole-image / in-place update writers
+// Related: content.go -- what a disk with no Ze install holds, and the answer it needs
+// Related: stopped.go -- the mark of a stopped write, read when the primary table cannot be
 
 package disk
 
@@ -12,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/bootcode"
@@ -30,9 +33,9 @@ const (
 	streamBufBytes   = 64 * 1024
 
 	fixTargetCheckDisk = "check or replace the disk, or name another disk with ze.target"
-	fixONIEInstaller   = "install Ze on this switch with the ONIE installer: build it with `ze appliance onie <name>` and give its URL to `onie-nos-install` at the ONIE prompt"
-	fixNon512GPT       = "install on a disk with 512-byte sectors; on a switch, use the ONIE installer (`ze appliance onie <name>`)"
-	fixUnreadableMSDOS = "on a switch, use the ONIE installer (`ze appliance onie <name>`); on another machine, remove that partition first or name another disk with ze.target"
+	fixONIEInstaller   = "install Ze on another machine, or name another disk with ze.target; Ze has no installer for a disk that holds ONIE yet"
+	fixNon512Disk      = "install on a disk with 512-byte sectors: name it with ze.target, or use another machine"
+	fixUnreadableMSDOS = "name another disk with ze.target; or remove that partition from another system first, or clear the first sector of the disk when a filesystem on the whole disk leaves no partition to remove. On a switch that came with ONIE do neither, because the partition can be its diagnostics: Ze has no installer for it yet"
 )
 
 type installAction uint8
@@ -57,11 +60,53 @@ type diskDecision struct {
 	source       string
 	diskPath     string
 	geometry     gptdisk.Geometry
+
+	// otherData completes "<disk> holds ..." for actionInspectHeadForMark, when
+	// the disk is someone else's unless it carries the image's mark. Empty means
+	// that nothing says what the disk holds, and then no answer can erase it.
+	otherData string
+
+	// disk is the open disk the judgment read, and every write of the image
+	// goes through it. The kernel binds an open disk to the device, not to its
+	// name, so a disk that takes diskPath after the judgment is never written.
+	// Both fields are nil on a refusal.
+	disk      gptdisk.Disk
+	closeDisk func() error
+
+	// sequence is the kernel's number of the judged disk, read before the
+	// judgment reads the disk, and confirmWritten compares it. sequenceErr says
+	// why it could not be read, and then no whole image is written.
+	sequence    uint64
+	sequenceErr error
+}
+
+// release closes the judged disk. A second call does nothing.
+func (decision *diskDecision) release() error {
+	if decision.closeDisk == nil {
+		return nil
+	}
+	closeDisk := decision.closeDisk
+	decision.disk, decision.closeDisk = nil, nil
+	if err := closeDisk(); err != nil {
+		return fmt.Errorf("close %s: %w", decision.diskPath, err)
+	}
+	return nil
+}
+
+// writeAndRelease runs write over the judged disk, then closes it. A close
+// that fails is a write that failed.
+func (decision *diskDecision) writeAndRelease(write func(disk gptdisk.Disk) error) error {
+	if decision.disk == nil {
+		return fmt.Errorf("%s is not open from its judgment, so nothing was written to it: %w", decision.diskPath, fetch.ErrNoRetry)
+	}
+	return errors.Join(write(decision.disk), decision.release())
 }
 
 func reformatFixLine(source string) string {
 	if source == sourceISO {
-		return "ze appliance iso --reformat accept <name>"
+		// The host build has the appliance commands. The spelling is the one of
+		// kernelbuilder.HostDriver, which this static binary does not import.
+		return "./bin/ze-host appliance iso --reformat accept <name>"
 	}
 	return "set service image-server reformat accept"
 }
@@ -70,34 +115,16 @@ func defaultOpenTargetDisk(diskPath string) (gptdisk.Disk, func() error, error) 
 	// #nosec G304 -- diskPath is validated by target-disk selection before opening.
 	f, err := os.OpenFile(filepath.Clean(diskPath), os.O_RDWR, 0)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open %s: %w", diskPath, err)
+		return nil, nil, err // it names the call and the path already
 	}
 	return f, f.Close, nil
 }
 
+// defaultJudgeTargetDisk opens the disk, judges it, and hands the open disk
+// over in the decision. The caller MUST end a decision that is not a refusal
+// with writeAndRelease or release.
 func defaultJudgeTargetDisk(diskPath string, mode installarg.Mode, source string) diskDecision {
-	diskBytes, err := blkSizeBytes(diskPath)
-	if err != nil {
-		return diskDecision{
-			action:     actionRefuse,
-			consoleMsg: diskPath + " size could not be read (" + err.Error() + "), so this installer cannot tell what the disk holds. Nothing was written to " + diskPath + ".",
-			fixLine:    fixTargetCheckDisk,
-			diskPath:   diskPath,
-			source:     source,
-		}
-	}
-	sectorBytes, err := blkSectorBytes(diskPath)
-	if err != nil {
-		return diskDecision{
-			action:     actionRefuse,
-			consoleMsg: diskPath + " logical sector size could not be read (" + err.Error() + "), so this installer cannot tell what the disk holds. Nothing was written to " + diskPath + ".",
-			fixLine:    fixTargetCheckDisk,
-			diskPath:   diskPath,
-			source:     source,
-		}
-	}
-	// #nosec G304 -- diskPath is validated by target-disk selection before opening.
-	f, err := os.Open(filepath.Clean(diskPath))
+	disk, closeDisk, err := openTargetDisk(diskPath)
 	if err != nil {
 		return diskDecision{
 			action:     actionRefuse,
@@ -107,70 +134,95 @@ func defaultJudgeTargetDisk(diskPath string, mode installarg.Mode, source string
 			source:     source,
 		}
 	}
-	defer func() {
-		if cerr := f.Close(); cerr != nil {
-			slog.Warn("close target disk after judgment failed", "disk", diskPath, "error", cerr)
+	decision := judgeOpenDisk(disk, diskPath, mode, source)
+	decision.disk, decision.closeDisk = disk, closeDisk
+	if decision.action == actionRefuse {
+		if err := decision.release(); err != nil {
+			slog.Warn("close target disk after judgment failed", "disk", diskPath, "error", err)
 		}
-	}()
-	return judgeDisk(f, diskPath, gptdisk.Geometry{DiskBytes: diskBytes, SectorBytes: sectorBytes}, mode, source)
-}
-
-func defaultRepairPrimaryTable(diskPath string, geom gptdisk.Geometry) (resultErr error) {
-	disk, closeDisk, err := openTargetDisk(diskPath)
-	if err != nil {
-		return err
 	}
-	defer func() {
-		if cerr := closeDisk(); cerr != nil {
-			resultErr = errors.Join(resultErr, fmt.Errorf("close %s: %w", diskPath, cerr))
-		}
-	}()
-	return gptdisk.RewritePrimaryFromBackup(disk, geom)
+	return decision
 }
 
-func defaultWriteHTTPWholeImage(url, diskPath, expectedSHA string, decision *diskDecision) error {
-	return fetch.Stream(url, expectedSHA, func(r io.Reader, verifySHA func() error) error {
-		return withTargetDisk(diskPath, func(disk gptdisk.Disk) error {
+// repairJudgedDisk writes the primary table again from the backup, then judges
+// the disk again, both through the open disk of the first judgment. The answer
+// holds that disk, and the caller MUST end it as defaultJudgeTargetDisk says.
+func repairJudgedDisk(decision *diskDecision) (diskDecision, error) {
+	if decision.disk == nil {
+		return diskDecision{}, fmt.Errorf("%s is not open from its judgment, so nothing was written to it", decision.diskPath)
+	}
+	if err := gptdisk.RewritePrimaryFromBackup(decision.disk, decision.geometry); err != nil {
+		return diskDecision{}, errors.Join(err, decision.release())
+	}
+	again := judgeDisk(decision.disk, decision.diskPath, decision.geometry, decision.reformatMode, decision.source)
+	again.disk, again.closeDisk = decision.disk, decision.closeDisk
+	again.sequence, again.sequenceErr = decision.sequence, decision.sequenceErr
+	return again, nil
+}
+
+// judgeOpenDisk reads the number, the size and the sector size of the disk from
+// its open descriptor: diskPath can lead to another disk by now, and only
+// names the disk in messages.
+func judgeOpenDisk(disk gptdisk.Disk, diskPath string, mode installarg.Mode, source string) diskDecision {
+	sequence, sequenceErr := openDiskSequence(disk)
+	diskBytes, err := openDiskSizeBytes(disk)
+	if err != nil {
+		return diskDecision{
+			action:     actionRefuse,
+			consoleMsg: diskPath + " size could not be read (" + err.Error() + "), so this installer cannot tell what the disk holds. Nothing was written to " + diskPath + ".",
+			fixLine:    fixTargetCheckDisk,
+			diskPath:   diskPath,
+			source:     source,
+		}
+	}
+	sectorBytes, err := openDiskSectorBytes(disk)
+	if err != nil {
+		return diskDecision{
+			action:     actionRefuse,
+			consoleMsg: diskPath + " logical sector size could not be read (" + err.Error() + "), so this installer cannot tell what the disk holds. Nothing was written to " + diskPath + ".",
+			fixLine:    fixTargetCheckDisk,
+			diskPath:   diskPath,
+			source:     source,
+		}
+	}
+	decision := judgeDisk(disk, diskPath, gptdisk.Geometry{DiskBytes: diskBytes, SectorBytes: sectorBytes}, mode, source)
+	decision.sequence, decision.sequenceErr = sequence, sequenceErr
+	return decision
+}
+
+// The four writers below hold the judged disk open across every retry of the
+// download.
+
+func defaultWriteHTTPWholeImage(url, _, expectedSHA string, decision *diskDecision) error {
+	return decision.writeWholeImageAndRelease(func(disk gptdisk.Disk) error {
+		return fetch.Stream(url, expectedSHA, func(r io.Reader, verifySHA func() error) error {
 			return writeWholeImageFromStream(disk, r, verifySHA, decision)
 		})
 	})
 }
 
-func defaultUpdateHTTPImage(url, diskPath, expectedSHA string, j *gptdisk.Judgment) error {
-	return fetch.Stream(url, expectedSHA, func(r io.Reader, verifySHA func() error) error {
-		return withTargetDisk(diskPath, func(disk gptdisk.Disk) error {
-			return updateFromStream(disk, diskPath, r, verifySHA, j)
+func defaultUpdateHTTPInPlace(url, expectedSHA string, decision *diskDecision) error {
+	return decision.writeAndRelease(func(disk gptdisk.Disk) error {
+		return fetch.Stream(url, expectedSHA, func(r io.Reader, verifySHA func() error) error {
+			return updateFromStream(disk, decision.diskPath, r, verifySHA, &decision.judgment)
 		})
 	})
 }
 
-func defaultWriteISOWholeImage(imagePath, checksumPath, diskPath string, decision *diskDecision) error {
-	return streamLocalImage(imagePath, checksumPath, func(r io.Reader, verifySHA func() error) error {
-		return withTargetDisk(diskPath, func(disk gptdisk.Disk) error {
+func defaultUpdateISOInPlace(imagePath, checksumPath string, decision *diskDecision) error {
+	return decision.writeAndRelease(func(disk gptdisk.Disk) error {
+		return streamLocalImage(imagePath, checksumPath, func(r io.Reader, verifySHA func() error) error {
+			return updateFromStream(disk, decision.diskPath, r, verifySHA, &decision.judgment)
+		})
+	})
+}
+
+func defaultWriteISOWholeImage(imagePath, checksumPath, _ string, decision *diskDecision) error {
+	return decision.writeWholeImageAndRelease(func(disk gptdisk.Disk) error {
+		return streamLocalImage(imagePath, checksumPath, func(r io.Reader, verifySHA func() error) error {
 			return writeWholeImageFromStream(disk, r, verifySHA, decision)
 		})
 	})
-}
-
-func defaultUpdateISOImage(imagePath, checksumPath, diskPath string, j *gptdisk.Judgment) error {
-	return streamLocalImage(imagePath, checksumPath, func(r io.Reader, verifySHA func() error) error {
-		return withTargetDisk(diskPath, func(disk gptdisk.Disk) error {
-			return updateFromStream(disk, diskPath, r, verifySHA, j)
-		})
-	})
-}
-
-func withTargetDisk(diskPath string, fn func(disk gptdisk.Disk) error) (resultErr error) {
-	disk, closeDisk, err := openTargetDisk(diskPath)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cerr := closeDisk(); cerr != nil {
-			resultErr = errors.Join(resultErr, fmt.Errorf("close %s: %w", diskPath, cerr))
-		}
-	}()
-	return fn(disk)
 }
 
 func sectorReadRefusal(diskPath string, sector uint64, cause error, source string, mode installarg.Mode, geom gptdisk.Geometry) diskDecision {
@@ -228,19 +280,79 @@ func oniePartitionRefusal(diskPath, name, slotKind string, num int, source strin
 }
 
 func findONIEInEntries(entries []gptdisk.Entry) (name string, entryNum int, found bool) {
-	for _, e := range entries {
-		if e.Type == gptdisk.TypeONIEBoot {
-			label := e.NameString()
-			if label == "" {
-				label = "ONIE-BOOT"
-			}
-			return label, e.Number, true
-		}
-		if label := e.NameString(); strings.HasSuffix(label, "-DIAG") {
-			return label, e.Number, true
+	for i := range entries {
+		if label, isONIE := onieLabel(&entries[i]); isONIE {
+			return label, entries[i].Number, true
 		}
 	}
 	return "", 0, false
+}
+
+// onieLabel answers the name of a partition of ONIE's: ONIE-BOOT itself, or a
+// vendor's diagnostics partition.
+func onieLabel(entry *gptdisk.Entry) (label string, isONIE bool) {
+	label = entry.NameString()
+	if entry.Type == gptdisk.TypeONIEBoot {
+		if label == "" {
+			label = "ONIE-BOOT"
+		}
+		return label, true
+	}
+	return label, strings.HasSuffix(label, "-DIAG")
+}
+
+// checkRepairKeepsONIE refuses to write the primary table again from backup
+// unless each partition of ONIE's that either copy names stands in the other
+// too, the same in every byte of its entry. A stale backup could bring back an
+// old entry, old flags or an old name of a partition that changed since.
+//
+// ONIE-NOS-INTERFACE-x-2: "An ONIE compliant NOS must *not* remove or modify partitions that meet the above requirements."
+func checkRepairKeepsONIE(diskPath string, geom gptdisk.Geometry, backup *gptdisk.Table, primary *damagedPrimary, source string, mode installarg.Mode) (diskDecision, bool) {
+	for i := range backup.Entries {
+		entry := &backup.Entries[i]
+		label, isONIE := onieLabel(entry)
+		if !isONIE {
+			continue
+		}
+		// An Entry holds every byte of the entry on the disk, and its number.
+		if slices.Contains(primary.array, *entry) {
+			continue
+		}
+		reason := " but the damaged first copy no longer lists it"
+		if primary.unreadable != nil {
+			reason = " but the damaged first copy cannot be read whole and does not show it"
+		}
+		if slices.ContainsFunc(primary.array, func(other gptdisk.Entry) bool {
+			return other.Number == entry.Number || other.GUID == entry.GUID
+		}) {
+			reason = " and the two copies of the table disagree on it"
+		}
+		ref := oniePartitionRefusal(diskPath, label, "entry", entry.Number, source, mode, geom)
+		var tb textbuf.Buffer
+		ref.consoleMsg = tb.Str("the backup partition table of ").Str(diskPath).Str(" lists ONIE's partition ").Quoted(label).
+			Str(" (entry ").Int(int64(entry.Number)).Str("),").Str(reason).
+			Str(": repairing the table could remove or change that partition, so nothing was written to ").
+			Str(diskPath).Byte('.').String()
+		return ref, true
+	}
+	for i := range primary.array {
+		entry := &primary.array[i]
+		label, isONIE := onieLabel(entry)
+		if !isONIE {
+			continue
+		}
+		if slices.Contains(backup.Entries, *entry) {
+			continue
+		}
+		ref := oniePartitionRefusal(diskPath, label, "entry", entry.Number, source, mode, geom)
+		var tb textbuf.Buffer
+		ref.consoleMsg = tb.Str("the damaged first partition table of ").Str(diskPath).Str(" lists ONIE's partition ").Quoted(label).
+			Str(" (entry ").Int(int64(entry.Number)).
+			Str("), but the backup table does not list it the same way: repairing the table could remove or change that partition, so nothing was written to ").
+			Str(diskPath).Byte('.').String()
+		return ref, true
+	}
+	return diskDecision{}, false
 }
 
 func checkONIEBeforeWholeImage(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, tableEntries []gptdisk.Entry, source string, mode installarg.Mode) (diskDecision, bool) {
@@ -257,22 +369,46 @@ func checkONIEBeforeWholeImage(disk io.ReaderAt, diskPath string, geom gptdisk.G
 	return diskDecision{}, false
 }
 
-func checkMSDOSRecordsForONIE(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, records [4]gptdisk.MBRRecord, source string, mode installarg.Mode) (diskDecision, bool) {
-	for _, rec := range records {
+// wholeDiskSignatures are the first bytes of the formats that prove sector 0 is
+// no MBR: each is written on a whole disk, starts at byte 0, where an MBR has
+// its boot code, and can hold any bytes in the place of the MBR records.
+var wholeDiskSignatures = [][]byte{
+	[]byte("LUKS\xba\xbe"), // LUKS 1 and 2
+	[]byte("XFSB"),         // XFS
+	[]byte("hsqs"),         // SquashFS
+}
+
+// isWholeDiskFormat reports whether sector 0 of the disk starts with one of
+// wholeDiskSignatures.
+func isWholeDiskFormat(disk io.ReaderAt, geom gptdisk.Geometry) (bool, error) {
+	first := make([]byte, geom.SectorBytes)
+	if _, err := disk.ReadAt(first, 0); err != nil {
+		return false, &gptdisk.SectorReadError{Sector: 0, Cause: err}
+	}
+	return slices.ContainsFunc(wholeDiskSignatures, func(signature []byte) bool {
+		return bytes.HasPrefix(first, signature)
+	}), nil
+}
+
+// checkMSDOSRecordsForONIE refuses a disk whose MBR records name a partition of
+// ONIE's, or one whose filesystem cannot be read. A missing 55 AA signature is
+// not enough to pass the records over, because a switch can have lost it. They
+// are passed over only when sector 0 is proved to be something else.
+func checkMSDOSRecordsForONIE(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, scan *gptdisk.ScanResult, source string, mode installarg.Mode) (diskDecision, bool) {
+	if !scan.HasMBRSig {
+		noMBR, err := isWholeDiskFormat(disk, geom)
+		if err != nil {
+			return errToReadRefusal(diskPath, err, source, mode, geom), true
+		}
+		if noMBR {
+			return diskDecision{}, false
+		}
+	}
+	for _, rec := range scan.MBRRecords {
 		if rec.Type == 0 {
 			continue
 		}
-		partOff := uint64(rec.FirstLBA) * uint64(geom.SectorBytes)
-		if partOff > geom.DiskBytes {
-			return nonExtMSDOSRefusal(diskPath, rec.Number, source, mode, geom), true
-		}
-		if geom.DiskBytes-partOff < 2048 {
-			return nonExtMSDOSRefusal(diskPath, rec.Number, source, mode, geom), true
-		}
-		if partOff > math.MaxInt64 {
-			return nonExtMSDOSRefusal(diskPath, rec.Number, source, mode, geom), true
-		}
-		sb, err := ext4fs.ReadSuperblock(io.NewSectionReader(disk, int64(partOff), 2048))
+		sb, err := readMSDOSSuperblock(disk, rec.FirstLBA, geom)
 		if err != nil {
 			if errors.Is(err, ext4fs.ErrNotExt4) {
 				return nonExtMSDOSRefusal(diskPath, rec.Number, source, mode, geom), true
@@ -280,7 +416,7 @@ func checkMSDOSRecordsForONIE(disk io.ReaderAt, diskPath string, geom gptdisk.Ge
 			if errors.Is(err, ext4fs.ErrInvalidChecksum) {
 				return nonExtMSDOSRefusal(diskPath, rec.Number, source, mode, geom), true
 			}
-			failSector := (partOff + 1024) / uint64(geom.SectorBytes)
+			failSector := uint64(rec.FirstLBA) + 1024/uint64(geom.SectorBytes)
 			return sectorReadRefusal(diskPath, failSector, err, source, mode, geom), true
 		}
 		if sb.VolumeName == "ONIE-BOOT" {
@@ -291,6 +427,22 @@ func checkMSDOSRecordsForONIE(disk io.ReaderAt, diskPath string, geom gptdisk.Ge
 		}
 	}
 	return diskDecision{}, false
+}
+
+// readMSDOSSuperblock reads the superblock of the partition that starts at
+// firstLBA. A partition the disk ends before is ext4fs.ErrNotExt4.
+func readMSDOSSuperblock(disk io.ReaderAt, firstLBA uint32, geom gptdisk.Geometry) (ext4fs.Superblock, error) {
+	start := uint64(firstLBA) * uint64(geom.SectorBytes)
+	if start > geom.DiskBytes {
+		return ext4fs.Superblock{}, fmt.Errorf("the partition starts past the end of the disk: %w", ext4fs.ErrNotExt4)
+	}
+	if geom.DiskBytes-start < 2048 {
+		return ext4fs.Superblock{}, fmt.Errorf("the disk ends inside the superblock: %w", ext4fs.ErrNotExt4)
+	}
+	if start > math.MaxInt64 {
+		return ext4fs.Superblock{}, fmt.Errorf("the partition starts past the largest offset: %w", ext4fs.ErrNotExt4)
+	}
+	return ext4fs.ReadSuperblock(io.NewSectionReader(disk, int64(start), 2048))
 }
 
 func nonExtMSDOSRefusal(diskPath string, recordNum int, source string, mode installarg.Mode, geom gptdisk.Geometry) diskDecision {
@@ -324,13 +476,57 @@ func unreadableGPTRefusal(diskPath string, primaryFault, backupFault error, sour
 		tb.Str("unreadable")
 	}
 	tb.Str("), so it cannot tell what the disk holds. Nothing was written to ").Str(diskPath).Byte('.')
-	var fixTB textbuf.Buffer
-	fix := fixTB.Str("repair the partition table of ").Str(diskPath).
-		Str(", or name another disk with ze.target; on a switch, use the ONIE installer (`ze appliance onie <name>`)").String()
 	return diskDecision{
 		action:       actionRefuse,
 		consoleMsg:   tb.String(),
-		fixLine:      fix,
+		fixLine:      clearTableFix(diskPath),
+		reformatMode: mode,
+		source:       source,
+		diskPath:     diskPath,
+		geometry:     geom,
+	}
+}
+
+// clearTableFix is the fix of a disk whose partition table cannot be read, so
+// that no answer to ze.reformat can stand for what it names.
+func clearTableFix(diskPath string) string {
+	var tb textbuf.Buffer
+	return tb.Str("if nothing on ").Str(diskPath).
+		Str(" is needed, clear its first and last 34 sectors from another system and start the installer again; to keep what it holds, repair its partition table, or name another disk with ze.target. On a switch that came with ONIE do not clear the disk, because that removes ONIE: Ze has no installer for it yet").String()
+}
+
+// unreadableEntriesRefusal refuses a disk whose backup table holds lead while
+// sector, in the entries of the damaged primary table, cannot be read.
+//
+// ONIE-NOS-INTERFACE-x-2: "An ONIE compliant NOS must *not* remove or modify partitions that meet the above requirements."
+func unreadableEntriesRefusal(diskPath, lead string, sector uint64, source string, mode installarg.Mode, geom gptdisk.Geometry) diskDecision {
+	var tb textbuf.Buffer
+	msg := tb.Str(diskPath).Str(" holds ").Str(lead).Str(", but in the damaged first copy of that table sector ").Uint(sector).
+		Str(" could not be read, and it can name another system or a partition of ONIE's. Nothing was written to ").
+		Str(diskPath).Byte('.').String()
+	return diskDecision{
+		action:       actionRefuse,
+		consoleMsg:   msg,
+		fixLine:      clearTableFix(diskPath),
+		reformatMode: mode,
+		source:       source,
+		diskPath:     diskPath,
+		geometry:     geom,
+	}
+}
+
+// sectorSizeRefusal refuses a disk whose sectors are not 512 bytes, a blank one
+// too. The image's table counts in 512-byte sectors, so neither firmware nor
+// kernel would find a partition on the installed disk.
+func sectorSizeRefusal(diskPath string, source string, mode installarg.Mode, geom gptdisk.Geometry) diskDecision {
+	var tb textbuf.Buffer
+	msg := tb.Str(diskPath).Str(" has ").Uint(uint64(geom.SectorBytes)).
+		Str("-byte sectors, and the partition table of a Ze image is laid out for 512-byte sectors, so the installed disk could not start. Nothing was written to ").
+		Str(diskPath).Byte('.').String()
+	return diskDecision{
+		action:       actionRefuse,
+		consoleMsg:   msg,
+		fixLine:      fixNon512Disk,
 		reformatMode: mode,
 		source:       source,
 		diskPath:     diskPath,
@@ -354,8 +550,12 @@ func persistentUnusableReason(p gptdisk.PersistentJudgment) string {
 		}
 		return "its superblock could not be read"
 	case gptdisk.PersistentInterruptedReformat:
-		return "it was being reformatted"
-	case gptdisk.PersistentUnspecified, gptdisk.PersistentUsable, gptdisk.PersistentFirstInstallMark:
+		// The mark names a partition here. Beside another system it can come
+		// from a reformat of Ze's partitions alone.
+		return "the last accepted reformat did not finish"
+	case gptdisk.PersistentFirstInstallMark:
+		return "an install that did not finish"
+	case gptdisk.PersistentUnspecified, gptdisk.PersistentUsable:
 		return p.Kind.String()
 	default:
 		return p.Kind.String()
@@ -370,118 +570,55 @@ func resolveUnusable(
 	interruptedReformat bool,
 	reason string,
 ) diskDecision {
+	// The mark says an accepted whole-disk erase stopped. What the disk held
+	// before it, a Ze install or another system, is no longer known.
 	var tb textbuf.Buffer
+	var problem, question, outcome string
+	if interruptedReformat {
+		problem = tb.Str("the last accepted erase of ").Str(diskPath).Str(" did not finish").String()
+		question = tb.Reset().Str("Erase ").Str(diskPath).Str(" again and write the whole image?").String()
+		outcome = tb.Reset().Str("erasing ").Str(diskPath).Str(" again").String()
+	} else {
+		problem = tb.Str("the persistent partition ").Str(partPath).Str(" cannot be used: ").Str(reason).String()
+		question = tb.Reset().Str("Reformat ").Str(partPath).Str(" and lose its contents?").String()
+		outcome = "reformatting it, and its contents are lost"
+	}
+	decision := diskDecision{
+		judgment:     *j,
+		reformatMode: mode,
+		source:       source,
+		diskPath:     diskPath,
+		geometry:     geom,
+	}
+	accept := func(answer string) diskDecision {
+		decision.action = actionReformat
+		decision.markKind = gptdisk.MarkReformat
+		decision.consoleMsg = tb.Reset().Str(problem).Str(". ").Str(answer).Str(": ").Str(outcome).String()
+		return decision
+	}
 	switch mode {
 	case installarg.ModeAccept:
-		if interruptedReformat {
-			tb.Str("the last reformat of ").Str(partPath).
-				Str(", accepted by the operator, did not finish. ze.reformat=accept was given: reformatting it again")
-		} else {
-			tb.Str("the persistent partition ").Str(partPath).Str(" cannot be used: ").Str(reason).
-				Str(". ze.reformat=accept was given: reformatting it, and its contents are lost")
-		}
-		return diskDecision{
-			action:       actionReformat,
-			judgment:     *j,
-			markKind:     gptdisk.MarkReformat,
-			consoleMsg:   tb.String(),
-			reformatMode: mode,
-			source:       source,
-			diskPath:     diskPath,
-			geometry:     geom,
-		}
+		return accept("ze.reformat=accept was given")
 	case installarg.ModeAsk:
-		var pTB textbuf.Buffer
-		if interruptedReformat {
-			pTB.Str("the persistent partition ").Str(partPath).
-				Str(" was being reformatted and cannot be used. Reformat ").Str(partPath).Str(" and lose its contents? [y/N]:")
-		} else {
-			pTB.Str("the persistent partition ").Str(partPath).Str(" cannot be used: ").Str(reason).
-				Str(". Reformat ").Str(partPath).Str(" and lose its contents? [y/N]:")
-		}
-		accepted, interactive := promptReformat(pTB.String())
+		accepted, interactive := promptReformat(tb.Reset().Str(problem).Str(". ").Str(question).Str(" [y/N]:").String())
 		if accepted {
-			var accTB textbuf.Buffer
-			if interruptedReformat {
-				accTB.Str("the last reformat of ").Str(partPath).
-					Str(" did not finish. Operator accepted reformat: reformatting it again")
-			} else {
-				accTB.Str("the persistent partition ").Str(partPath).Str(" cannot be used: ").Str(reason).
-					Str(". Operator accepted reformat: reformatting it, and its contents are lost")
-			}
-			return diskDecision{
-				action:       actionReformat,
-				judgment:     *j,
-				markKind:     gptdisk.MarkReformat,
-				consoleMsg:   accTB.String(),
-				reformatMode: mode,
-				source:       source,
-				diskPath:     diskPath,
-				geometry:     geom,
-			}
-		}
-		if interruptedReformat {
-			tb.Str("the persistent partition ").Str(partPath).
-				Str(" was being reformatted and cannot be used. Nothing was written to ").Str(diskPath).Byte('.')
-		} else {
-			tb.Str("the persistent partition ").Str(partPath).Str(" cannot be used: ").Str(reason).
-				Str(". Nothing was written to ").Str(diskPath).Byte('.')
+			return accept("Operator accepted reformat")
 		}
 		if !interactive {
 			slog.Info("non-interactive console: refusing reformat under ze.reformat=ask", "disk", diskPath, "partition", partPath)
 		}
-		return diskDecision{
-			action:       actionRefuse,
-			judgment:     *j,
-			consoleMsg:   tb.String(),
-			fixLine:      reformatFixLine(source),
-			reformatMode: mode,
-			source:       source,
-			diskPath:     diskPath,
-			geometry:     geom,
-		}
 	case installarg.ModeRefuse, installarg.ModeUnspecified:
-		if interruptedReformat {
-			tb.Str("the persistent partition ").Str(partPath).
-				Str(" was being reformatted and cannot be used. Nothing was written to ").Str(diskPath).Byte('.')
-		} else {
-			tb.Str("the persistent partition ").Str(partPath).Str(" cannot be used: ").Str(reason).
-				Str(". Nothing was written to ").Str(diskPath).Byte('.')
-		}
-		return diskDecision{
-			action:       actionRefuse,
-			judgment:     *j,
-			consoleMsg:   tb.String(),
-			fixLine:      reformatFixLine(source),
-			reformatMode: mode,
-			source:       source,
-			diskPath:     diskPath,
-			geometry:     geom,
-		}
-	default:
-		if interruptedReformat {
-			tb.Str("the persistent partition ").Str(partPath).
-				Str(" was being reformatted and cannot be used. Nothing was written to ").Str(diskPath).Byte('.')
-		} else {
-			tb.Str("the persistent partition ").Str(partPath).Str(" cannot be used: ").Str(reason).
-				Str(". Nothing was written to ").Str(diskPath).Byte('.')
-		}
-		return diskDecision{
-			action:       actionRefuse,
-			judgment:     *j,
-			consoleMsg:   tb.String(),
-			fixLine:      reformatFixLine(source),
-			reformatMode: mode,
-			source:       source,
-			diskPath:     diskPath,
-			geometry:     geom,
-		}
+		// Refused below, as any answer that accepts nothing is.
 	}
+	decision.action = actionRefuse
+	decision.consoleMsg = tb.Reset().Str(problem).Str(". Nothing was written to ").Str(diskPath).Byte('.').String()
+	decision.fixLine = acceptFixLine(source, diskPath)
+	return decision
 }
 
 func judgeDisk(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, mode installarg.Mode, source string) diskDecision {
 	if geom.SectorBytes != gptdisk.SectorBytes {
-		return judgeNon512Disk(disk, diskPath, geom, mode, source)
+		return sectorSizeRefusal(diskPath, source, mode, geom)
 	}
 
 	j, err := gptdisk.Judge(disk, geom)
@@ -495,19 +632,10 @@ func judgeDisk(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, mode in
 			return errToReadRefusal(diskPath, scanErr, source, mode, geom)
 		}
 		if !scan.AnnouncesGPT {
-			if ref, refused := checkMSDOSRecordsForONIE(disk, diskPath, geom, scan.MBRRecords, source, mode); refused {
+			if ref, refused := checkMSDOSRecordsForONIE(disk, diskPath, geom, &scan, source, mode); refused {
 				return ref
 			}
-			return diskDecision{
-				action:       actionFirstInstall,
-				judgment:     j,
-				markKind:     gptdisk.MarkFirstInstall,
-				consoleMsg:   diskPath + " holds no Ze install: writing the whole image",
-				reformatMode: mode,
-				source:       source,
-				diskPath:     diskPath,
-				geometry:     geom,
-			}
+			return judgeDiskWithoutGPT(disk, diskPath, geom, mode, source, &j, &scan)
 		}
 		if name, num, found := findONIEInEntries(scan.Entries); found {
 			return oniePartitionRefusal(diskPath, name, "entry", num, source, mode, geom)
@@ -529,21 +657,42 @@ func judgeDisk(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, mode in
 		if ref, refused := checkONIEBeforeWholeImage(disk, diskPath, geom, j.Table.Entries, source, mode); refused {
 			return ref
 		}
-		return diskDecision{
-			action:       actionFirstInstall,
-			judgment:     j,
-			markKind:     gptdisk.MarkFirstInstall,
-			consoleMsg:   diskPath + " holds no Ze install: writing the whole image",
-			reformatMode: mode,
-			source:       source,
-			diskPath:     diskPath,
-			geometry:     geom,
-		}
+		return resolveOtherData(diskPath, describeGPTPartitions(j.Table.Entries), mode, source, geom, &j)
 	case gptdisk.LayoutLoneBoot:
 		if ref, refused := checkONIEBeforeWholeImage(disk, diskPath, geom, j.Table.Entries, source, mode); refused {
 			return ref
 		}
+		// Placement calls a boot partition lone when no other Ze partition is
+		// there. Another system's partitions may stand before it.
+		if len(j.Table.Entries) > 1 {
+			return resolveOtherData(diskPath, describeGPTPartitions(j.Table.Entries), mode, source, geom, &j)
+		}
+		uncertain, err := describeUncertainTable(disk, geom, &j, "a boot partition of Ze and no other partition of Ze")
+		if err != nil {
+			return errToReadRefusal(diskPath, err, source, mode, geom)
+		}
+		if uncertain != "" {
+			if j.Copy != gptdisk.TableCopyBackup {
+				return resolveOtherData(diskPath, uncertain, mode, source, geom, &j)
+			}
+			return diskDecision{
+				action:       actionInspectHeadForMark,
+				judgment:     j,
+				otherData:    uncertain,
+				reformatMode: mode,
+				source:       source,
+				diskPath:     diskPath,
+				geometry:     geom,
+			}
+		}
+		scan, err := gptdisk.ScanGPTEntries(disk, geom.DiskBytes, geom.SectorBytes)
+		if err != nil {
+			return errToReadRefusal(diskPath, err, source, mode, geom)
+		}
 		var tb textbuf.Buffer
+		if records := describeMBRPartitions(recordsNotOfZe(&scan, &j.Table)); records != "" {
+			return resolveOtherData(diskPath, tb.Str("a boot partition of Ze beside ").Str(records).String(), mode, source, geom, &j)
+		}
 		msg := tb.Str(diskPath).Str(" holds only the boot partition an uninstall left (entry ").
 			Int(int64(j.Entry)).Str("), and no configuration: writing the whole image").String()
 		return diskDecision{
@@ -563,50 +712,38 @@ func judgeDisk(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, mode in
 	}
 }
 
-func judgeNon512Disk(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, mode installarg.Mode, source string) diskDecision {
-	scan, err := gptdisk.ScanGPTEntries(disk, geom.DiskBytes, geom.SectorBytes)
-	if err != nil {
-		return errToReadRefusal(diskPath, err, source, mode, geom)
-	}
-	if scan.AnnouncesGPT {
-		var tb textbuf.Buffer
-		msg := tb.Str(diskPath).Str(" has ").Uint(uint64(geom.SectorBytes)).
-			Str("-byte sectors and a partition table this installer cannot read, so it cannot tell what the disk holds. Nothing was written to ").
-			Str(diskPath).Byte('.').String()
-		return diskDecision{
-			action:       actionRefuse,
-			consoleMsg:   msg,
-			fixLine:      fixNon512GPT,
-			reformatMode: mode,
-			source:       source,
-			diskPath:     diskPath,
-			geometry:     geom,
-		}
-	}
-	if ref, refused := checkMSDOSRecordsForONIE(disk, diskPath, geom, scan.MBRRecords, source, mode); refused {
-		return ref
-	}
-	var tb textbuf.Buffer
-	msg := tb.Str(diskPath).Str(" has ").Uint(uint64(geom.SectorBytes)).
-		Str("-byte sectors, so it holds no Ze install: writing the whole image").String()
-	return diskDecision{
-		action:       actionFirstInstall,
-		markKind:     gptdisk.MarkFirstInstall,
-		consoleMsg:   msg,
-		reformatMode: mode,
-		source:       source,
-		diskPath:     diskPath,
-		geometry:     geom,
-	}
-}
-
 func judgeRunLayout(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, mode installarg.Mode, source string, j *gptdisk.Judgment) diskDecision {
 	partPath := partitionPath(diskPath, j.Run.PersistentEntry)
 	if j.Persistent.Kind == gptdisk.PersistentUsable {
 		var tb textbuf.Buffer
 		if j.Copy == gptdisk.TableCopyBackup {
-			msg := tb.Str("the primary partition table of ").Str(diskPath).
-				Str(" is damaged and its backup holds the Ze install: writing the primary table again from the backup; keeping the persistent partition ").
+			primary, err := readDamagedPrimary(disk, geom, j)
+			if err != nil {
+				return errToReadRefusal(diskPath, err, source, mode, geom)
+			}
+			// ONIE-NOS-INTERFACE-x-2
+			if ref, refused := checkRepairKeepsONIE(diskPath, geom, &j.Table, &primary, source, mode); refused {
+				return ref
+			}
+			lead := tb.Str("a usable Ze install, read from the backup partition table (its configuration is on ").Str(partPath).Byte(')').String()
+			if !primary.repairLosesNothing() {
+				if ref, refused := checkONIEBeforeWholeImage(&readableSectors{disk: disk}, diskPath, geom, slices.Concat(j.Table.Entries, primary.lost), source, mode); refused {
+					return ref
+				}
+				// A partition of ONIE's can be in the sector that cannot be read, so
+				// no answer erases the disk.
+				if primary.unreadable != nil {
+					return unreadableEntriesRefusal(diskPath, lead, primary.unreadable.Sector, source, mode, geom)
+				}
+				found := tb.Reset().Str(describeBeside(lead, primary.lost, &j.Table)).
+					Str(". Erasing the disk also erases that Ze install and its configuration").String()
+				return resolveOtherData(diskPath, found, mode, source, geom, j)
+			}
+			tb.Reset().Str("the primary partition table of ").Str(diskPath).Str(" is damaged")
+			if primary.unreadable != nil {
+				tb.Str(" (sector ").Uint(primary.unreadable.Sector).Str(" could not be read)")
+			}
+			msg := tb.Str(" and its backup holds the Ze install: writing the primary table again from the backup; keeping the persistent partition ").
 				Str(partPath).Str(": its configuration, keys and identity stay; writing the boot partition and both root slots").String()
 			return diskDecision{
 				action:       actionRepairAndUpdate,
@@ -635,6 +772,29 @@ func judgeRunLayout(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, mo
 	if ref, refused := checkONIEBeforeWholeImage(disk, diskPath, geom, j.Table.Entries, source, mode); refused {
 		return ref
 	}
+	// Ze's whole-image writer leaves four entries and no other, so a run with
+	// entries beside it shares the disk with another system.
+	if len(j.Table.Entries) > len(j.Run.Entries) {
+		var tb textbuf.Buffer
+		found := tb.Str("a Ze install that cannot be kept (").Str(partPath).Str(": ").
+			Str(persistentUnusableReason(j.Persistent)).Str(") beside other partitions: ").
+			Str(describeGPTPartitions(j.Table.Entries)).String()
+		return resolveOtherData(diskPath, found, mode, source, geom, j)
+	}
+	// A stopped erase asks again whatever the table says, in its own words.
+	if j.Persistent.Kind == gptdisk.PersistentInterruptedReformat {
+		return resolveUnusable(diskPath, partPath, source, mode, geom, j, true, "")
+	}
+	var tb textbuf.Buffer
+	lead := tb.Str("a Ze install that cannot be kept (").Str(partPath).Str(": ").
+		Str(persistentUnusableReason(j.Persistent)).Byte(')').String()
+	uncertain, err := describeUncertainTable(disk, geom, j, lead)
+	if err != nil {
+		return errToReadRefusal(diskPath, err, source, mode, geom)
+	}
+	if uncertain != "" {
+		return resolveOtherData(diskPath, uncertain, mode, source, geom, j)
+	}
 	if j.Persistent.Kind == gptdisk.PersistentFirstInstallMark {
 		return diskDecision{
 			action:       actionResumeFirstInstall,
@@ -646,9 +806,6 @@ func judgeRunLayout(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry, mo
 			diskPath:     diskPath,
 			geometry:     geom,
 		}
-	}
-	if j.Persistent.Kind == gptdisk.PersistentInterruptedReformat {
-		return resolveUnusable(diskPath, partPath, source, mode, geom, j, true, "")
 	}
 	return resolveUnusable(diskPath, partPath, source, mode, geom, j, false, persistentUnusableReason(j.Persistent))
 }
@@ -696,8 +853,10 @@ func judgeZeOutsideRun(disk io.ReaderAt, diskPath string, geom gptdisk.Geometry,
 	if ref, refused := checkONIEBeforeWholeImage(disk, diskPath, geom, j.Table.Entries, source, mode); refused {
 		return ref
 	}
-	partPath := partitionPath(diskPath, gptdisk.PersistentPartition)
-	return resolveUnusable(diskPath, partPath, source, mode, geom, j, false, j.FailedCondition)
+	var tb textbuf.Buffer
+	found := tb.Str("Ze partitions that are not one whole install (").Str(j.FailedCondition).Str("): ").
+		Str(describeGPTPartitions(j.Table.Entries)).String()
+	return resolveOtherData(diskPath, found, mode, source, geom, j)
 }
 
 func writeWholeImageFromStream(disk gptdisk.Disk, r io.Reader, verifySHA func() error, decision *diskDecision) error {
@@ -721,40 +880,12 @@ func writeWholeImageFromStream(disk gptdisk.Disk, r io.Reader, verifySHA func() 
 		return fmt.Errorf("image GPT has no persistent partition %d: %w", gptdisk.PersistentPartition, fetch.ErrNoRetry)
 	}
 
-	markKind := decision.markKind
 	if decision.action == actionInspectHeadForMark {
-		firstMark, markLBA := gptdisk.BuildMark(gptdisk.MarkFirstInstall, imgTable.DiskGUID, permEntry.FirstLBA)
-		reformatMark, _ := gptdisk.BuildMark(gptdisk.MarkReformat, imgTable.DiskGUID, permEntry.FirstLBA)
-		if (markLBA+1)*gptdisk.SectorBytes > decision.geometry.DiskBytes {
-			ref := unreadableGPTRefusal(decision.diskPath, decision.judgment.PrimaryFault, decision.judgment.BackupFault, decision.source, decision.reformatMode, decision.geometry)
-			slog.Error(ref.consoleMsg, "fix", ref.fixLine)
-			return fmt.Errorf("%s: %w", ref.consoleMsg, fetch.ErrNoRetry)
-		}
-		existing := make([]byte, gptdisk.SectorBytes)
-		if _, readErr := disk.ReadAt(existing, int64(markLBA*gptdisk.SectorBytes)); readErr != nil { //nolint:gosec // bounded by DiskBytes above
-			ref := sectorReadRefusal(decision.diskPath, markLBA, readErr, decision.source, decision.reformatMode, decision.geometry)
-			slog.Error(ref.consoleMsg, "fix", ref.fixLine)
-			return fmt.Errorf("%s: %w", ref.consoleMsg, fetch.ErrNoRetry)
-		}
-		switch {
-		case bytes.Equal(existing, firstMark):
-			markKind = gptdisk.MarkFirstInstall
-			slog.Info("the last install on " + decision.diskPath + " did not finish: writing the whole image again")
-		case bytes.Equal(existing, reformatMark):
-			partPath := partitionPath(decision.diskPath, gptdisk.PersistentPartition)
-			res := resolveUnusable(decision.diskPath, partPath, decision.source, decision.reformatMode, decision.geometry, &decision.judgment, true, "")
-			if res.action == actionRefuse {
-				slog.Error(res.consoleMsg, "fix", res.fixLine)
-				return fmt.Errorf("%s: %w", res.consoleMsg, fetch.ErrNoRetry)
-			}
-			markKind = gptdisk.MarkReformat
-			slog.Info(res.consoleMsg)
-		default:
-			ref := unreadableGPTRefusal(decision.diskPath, decision.judgment.PrimaryFault, decision.judgment.BackupFault, decision.source, decision.reformatMode, decision.geometry)
-			slog.Error(ref.consoleMsg, "fix", ref.fixLine)
-			return fmt.Errorf("%s: %w", ref.consoleMsg, fetch.ErrNoRetry)
+		if err := decision.resolveMark(disk, head, &imgTable, permEntry.FirstLBA); err != nil {
+			return err
 		}
 	}
+	markKind := decision.markKind
 	if markKind != gptdisk.MarkFirstInstall {
 		if markKind != gptdisk.MarkReformat {
 			markKind = gptdisk.MarkFirstInstall

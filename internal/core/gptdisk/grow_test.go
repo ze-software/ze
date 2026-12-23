@@ -612,6 +612,22 @@ func TestGrowRefusesUnsupportedDisk(t *testing.T) {
 	})
 }
 
+// VALIDATES: PrimaryCopy answers, from the backup table alone, every byte of the
+// primary header and entries it is a copy of.
+// PREVENTS: a stopped install over a disk of Ze being taken for another system
+// because a sector of the old table is not recognized.
+func TestPrimaryCopyIsThePrimaryTable(t *testing.T) {
+	img := gptfixture.Appliance(1024).Image()
+	diskBytes := uint64(len(img))
+	backup, err := parseAt(bytes.NewReader(img), diskBytes, diskBytes/SectorBytes-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := PrimaryCopy(backup); !bytes.Equal(got, img[SectorBytes:34*SectorBytes]) {
+		t.Errorf("PrimaryCopy answers %d bytes that are not sectors 1 to 33 of the disk", len(got))
+	}
+}
+
 // VALIDATES: RewritePrimaryFromBackup repairs a torn primary header using
 // steps 2 to 4 alone (each synced, with no backup or partition sector
 // written), leaves a primary that matches the backup, leaves a valid backup

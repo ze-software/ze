@@ -196,6 +196,16 @@ func RewritePrimaryFromBackup(disk Disk, geometry Geometry) error {
 	return copies.writePrimaryEntries(disk)
 }
 
+// PrimaryCopy answers what a disk whose backup table is backup holds from sector
+// 1 when its primary table is whole: the header, then the entry array, as
+// RewritePrimaryFromBackup writes them. backup MUST be a table that Judge read
+// from the backup copy.
+func PrimaryCopy(backup Table) []byte {
+	copies := copiesOf(backup)
+	copies.backupLBA = backup.DiskSectors - 1
+	return append(copies.header(headerLBA, copies.backupLBA, primaryEntriesLBA), copies.entries...)
+}
+
 // finishRewrite is steps 2 to 4 on a table that Parse marked
 // RewriteInProgress.
 //

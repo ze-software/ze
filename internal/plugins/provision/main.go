@@ -15,13 +15,69 @@ import (
 	"os/signal"
 	"syscall"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/installarg"
 	"github.com/ze-software/ze/internal/core/rescueauth"
 	"github.com/ze-software/ze/internal/core/textbuf"
-
-	"golang.org/x/crypto/bcrypt"
 )
+
+// provisionFlags are the flags of one provisioning run.
+type provisionFlags struct {
+	iface    string
+	network  string
+	image    string
+	sshUser  string
+	sshPass  string
+	address  string
+	kernel   string
+	initrd   string
+	pxeDir   string
+	reformat string
+}
+
+func parseFlags(args []string) (*provisionFlags, error) {
+	flags := &provisionFlags{}
+	fs := flag.NewFlagSet("provision", flag.ContinueOnError)
+
+	fs.StringVar(&flags.iface, "interface", "", "Network interface for provisioning")
+	fs.StringVar(&flags.network, "network", "", "Provisioning network CIDR (e.g. 10.0.0.0/24)")
+	fs.StringVar(&flags.image, "image", "", "Path to gokrazy disk image")
+	fs.StringVar(&flags.sshUser, "ssh-username", "", "Admin username for installed target")
+	fs.StringVar(&flags.sshPass, "ssh-password", "", "Admin password for installed target (bcrypt-hashed before use)")
+	fs.StringVar(&flags.address, "address", "", "Override server IP (default: first IPv4 on interface)")
+	fs.StringVar(&flags.kernel, "kernel", "", "Path to installer kernel (staged to boot directory)")
+	fs.StringVar(&flags.initrd, "initrd", "", "Path to installer initrd (staged to boot directory)")
+	fs.StringVar(&flags.pxeDir, "pxe-dir", defaultPXEDir, "PXE serve root, resolved against the working directory unless absolute: boot files served from <dir>/boot, TFTP from <dir>/tftp")
+	fs.StringVar(&flags.reformat, installarg.Flag, "", "Answer when the target disk holds other data or an unusable persistent partition: accept, refuse, or ask (default: refuse)")
+	fs.Usage = func() { usage() }
+
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	return flags, nil
+}
+
+// params answers what the flags alone decide of the generated configuration.
+// Run adds the server address and the credentials it generates.
+func (flags *provisionFlags) params() (configParams, error) {
+	mode, err := installarg.ParseFlag(flags.reformat, installarg.DefaultPXE)
+	if err != nil {
+		return configParams{}, fmt.Errorf("--%s: %w", installarg.Flag, err)
+	}
+	bootDir, tftpDir := pxeDirs(flags.pxeDir)
+	return configParams{
+		iface:       flags.iface,
+		network:     flags.network,
+		image:       flags.image,
+		sshUsername: flags.sshUser,
+		reformat:    mode,
+		bootDir:     bootDir,
+		tftpDir:     tftpDir,
+	}, nil
+}
 
 func Run(args []string) int {
 	if len(args) > 0 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
@@ -29,52 +85,42 @@ func Run(args []string) int {
 		return 0
 	}
 
-	fs := flag.NewFlagSet("provision", flag.ContinueOnError)
-
-	iface := fs.String("interface", "", "Network interface for provisioning")
-	network := fs.String("network", "", "Provisioning network CIDR (e.g. 10.0.0.0/24)")
-	image := fs.String("image", "", "Path to gokrazy disk image")
-	sshUser := fs.String("ssh-username", "", "Admin username for installed target")
-	sshPass := fs.String("ssh-password", "", "Admin password for installed target (bcrypt-hashed before use)")
-	address := fs.String("address", "", "Override server IP (default: first IPv4 on interface)")
-	kernel := fs.String("kernel", "", "Path to installer kernel (staged to boot directory)")
-	initrd := fs.String("initrd", "", "Path to installer initrd (staged to boot directory)")
-	pxeDir := fs.String("pxe-dir", defaultPXEDir, "PXE serve root, resolved against the working directory unless absolute: boot files served from <dir>/boot, TFTP from <dir>/tftp")
-
-	fs.Usage = func() { usage() }
-
-	if err := fs.Parse(args); err != nil {
+	flags, err := parseFlags(args)
+	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 1
 	}
 
-	if errs := validateFlags(*iface, *network, *image, *sshUser, *sshPass, *pxeDir); len(errs) > 0 {
+	errs := validateFlags(flags.iface, flags.network, flags.image, flags.sshUser, flags.sshPass, flags.pxeDir)
+	params, err := flags.params()
+	if err != nil {
+		errs = append(errs, err)
+	}
+	if len(errs) > 0 {
 		for _, e := range errs {
 			fmt.Fprintf(os.Stderr, "error: %s\n", e)
 		}
 		return 1
 	}
 
-	serverIP, addedCIDR, ipErr := resolveOrConfigureIP(*iface, *address, *network)
+	serverIP, addedCIDR, ipErr := resolveOrConfigureIP(flags.iface, flags.address, flags.network)
 	if addedCIDR != "" {
-		defer cleanupAddress(*iface, addedCIDR)
+		defer cleanupAddress(flags.iface, addedCIDR)
 	}
 	if ipErr != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", ipErr)
 		return 1
 	}
 
-	bootDir, tftpDir := pxeDirs(*pxeDir)
-
 	ipxeDir := locateIPXEDir()
 	sc := stagingConfig{
-		KernelPath: *kernel,
-		InitrdPath: *initrd,
+		KernelPath: flags.kernel,
+		InitrdPath: flags.initrd,
 		IPXEDir:    ipxeDir,
-		BootDir:    bootDir,
-		TFTPDir:    tftpDir,
+		BootDir:    params.bootDir,
+		TFTPDir:    params.tftpDir,
 	}
 	if stageErr := stageArtifacts(sc); stageErr != nil {
 		fmt.Fprintf(os.Stderr, "error: staging: %v\n", stageErr)
@@ -86,7 +132,7 @@ func Run(args []string) int {
 		return 1
 	}
 
-	hash, hashErr := hashPassword(*sshPass)
+	hash, hashErr := hashPassword(flags.sshPass)
 	if hashErr != nil {
 		fmt.Fprintf(os.Stderr, "error: hashing password: %v\n", hashErr)
 		return 1
@@ -104,22 +150,12 @@ func Run(args []string) int {
 	}
 	printRescueToken(os.Stderr, rescueToken)
 
-	bootScriptURL := "http://" + serverIP + "/install/boot/boot.ipxe"
+	params.serverIP = serverIP
+	params.sshPassHash = hash
+	params.rescueAuth = rescueAuthValue
+	params.bootScriptURL = "http://" + serverIP + "/install/boot/boot.ipxe"
 
-	cfg := generateConfig(configParams{
-		iface:         *iface,
-		network:       *network,
-		image:         *image,
-		serverIP:      serverIP,
-		sshUsername:   *sshUser,
-		sshPassHash:   hash,
-		rescueAuth:    rescueAuthValue,
-		bootScriptURL: bootScriptURL,
-		bootDir:       bootDir,
-		tftpDir:       tftpDir,
-	})
-
-	return forkAndServe(cfg)
+	return forkAndServe(generateConfig(params))
 }
 
 type configParams struct {
@@ -130,6 +166,7 @@ type configParams struct {
 	sshUsername   string
 	sshPassHash   string
 	rescueAuth    string
+	reformat      installarg.Mode
 	bootScriptURL string
 	bootDir       string
 	tftpDir       string
@@ -219,6 +256,9 @@ func generateConfig(p configParams) string {
 	b.Str("        rescue-auth \"")
 	b.Str(p.rescueAuth)
 	b.Str("\";\n")
+	b.Str("        reformat ")
+	b.Str(p.reformat.String())
+	b.Str(";\n")
 	b.Str("    }\n")
 
 	b.Str("}\n")
@@ -517,6 +557,7 @@ func usage() {
 				{Name: "--address", Desc: "Override server IP (default: first IPv4 on --interface)"},
 				{Name: "--kernel", Desc: "Path to installer kernel (copied to boot directory)"},
 				{Name: "--initrd", Desc: "Path to installer initrd (copied to boot directory)"},
+				{Name: "--reformat", Desc: "What the installer does when the target disk holds other data or an unusable persistent partition: accept erases it, refuse stops, ask prompts on the target's console (default: refuse)"},
 				{Name: "--pxe-dir", Desc: "PXE serve root, resolved against the working directory unless absolute; boot files under <dir>/boot, TFTP under <dir>/tftp (default: build/pxe, staged by the native appliance builder from the repo root)"},
 			}},
 		},

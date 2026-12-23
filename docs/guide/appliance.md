@@ -832,6 +832,7 @@ artifact:
 ./bin/ze-host appliance iso prod
 
 # Provision the resulting image over the network when needed.
+# A target disk that holds other data is refused; --reformat accept erases it.
 ZE_IMAGE='/absolute/path/from-image-ready/ze-YYYYMMDD-HHMMSS.img'
 sudo ./bin/ze-host install remote \
   --interface eth0 \
@@ -1097,6 +1098,14 @@ missing.
 <!-- source: internal/appliance/doctor_checks.go -- applianceDoctorChecks -->
 
 ### ISO installer media
+
+> **Warning: booting this ISO erases the target disk** unless it already holds a
+> usable Ze install, which is updated in place and keeps `/perm`. If the disk
+> holds another operating system or other data, the installer names it and asks
+> before it writes. Without a console it stops. Build the ISO with
+> `--reformat accept` to erase such a disk unattended. See
+> [What an Appliance Install Erases](ze-install.md#what-an-appliance-install-erases).
+<!-- source: internal/install/disk/content.go -- resolveOtherData -->
 
 Create an installer ISO from an image already produced by `./bin/ze-host appliance
 build`. By default the command selects the latest `ze-*.img` in the appliance

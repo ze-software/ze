@@ -20,7 +20,7 @@ type installConfig struct {
 	MediaID    string // ISO media identifier (32 hex chars)
 	Mac        string // boot NIC MAC for pinning (ze.mac)
 	RescueAuth string // salted argon2id of the rescue token (ze.rescue-auth)
-	Reformat   string // persistent-partition reformat mode (ze.reformat)
+	Reformat   string // whether the installer may erase a disk that holds other data, or an unusable /perm (ze.reformat)
 }
 
 func (c installConfig) reformatMode() (installarg.Mode, error) {

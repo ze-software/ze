@@ -577,6 +577,117 @@ when the standalone launcher is absent.
 
 To check the service status, use `systemctl status ze.service` directly.
 
+## What an Appliance Install Erases
+
+> **Warning: a whole-image install erases the entire target disk.** Every
+> partition, filesystem and operating system on it is lost. Back up what you
+> need and check which disk you name before you boot the installer.
+
+This applies to the ISO and to the network install. Before the first write, the
+installer looks at the target disk and prints what it found:
+
+| The disk holds | What the installer does |
+|----------------|-------------------------|
+| Nothing: no partition table, and zeros in the first and last 16 MiB | Writes the whole image without asking |
+| Only the boot partition that an uninstall of Ze left | Writes the whole image without asking. It checks both partition tables, but not the space they show as free |
+| A first install of Ze that did not finish | Writes the whole image again without asking |
+| A finished Ze install with a usable `/perm` | Updates it in place and keeps `/perm`, whatever the answer (one exception is below) |
+| Another operating system, partitions, a filesystem, LVM or RAID, or a Ze install whose `/perm` cannot be used | Follows `ze.reformat`: `accept` erases the disk, `refuse` stops with nothing written, `ask` prompts on the console |
+| Ze partitions that are not one whole install, with a usable `/perm` among them | Refuses, under every answer, to keep that `/perm`. Copy its configuration to another place, or name another disk with `ze.target` |
+| ONIE, or something the installer cannot read | Refuses, under every answer |
+
+A disk keeps two copies of its partition table, one at each end. An install that
+was stopped can leave them different, and the installer knows the differences
+that a stopped install of Ze leaves:
+
+- A first install that stopped continues without asking, also when the second
+  copy still lists the boot partition of an earlier Ze install. If the first or
+  last 16 MiB also hold data that the stopped install did not write, the
+  installer follows `ze.reformat`. Old files of an uninstalled Ze can count as
+  such data.
+- A disk with only the boot partition of Ze follows `ze.reformat` when a copy
+  names partitions of another system, or when the first copy is damaged in a way
+  that a stopped install does not leave.
+- A finished install with a damaged first copy is repaired from the second copy
+  and then updated.
+
+The installer does not repair the first copy, and follows `ze.reformat`, when
+one of these is true:
+
+- The damaged copy still names partitions of another system.
+- The two copies disagree on where a partition ends. The one exception is a
+  `/perm` that ends later in the second copy, which a stopped growth leaves.
+
+In these cases `accept` erases everything on the disk, the usable Ze install and
+its configuration included. If a sector of the damaged copy also cannot be read,
+the installer refuses instead, under every answer, because that sector can name
+an ONIE partition. It also refuses when a sector cannot be read and the header of
+that copy does not show that both copies are the same table.
+
+On a switch, the installer repairs the first copy only when both copies list the
+ONIE partitions in exactly the same way. Otherwise it refuses, under every
+answer.
+
+If the disk is disconnected after the image is written, and another disk takes
+its name, the installer stops and does not change the other disk. The image is on
+the disk that had the name when the install started. Do not clear the disk that
+has this name now. Check the disk connections, and find the written disk by its
+model, serial number or size. What to do then depends on the install:
+
+- **ISO:** name the written disk with `ze.target`, and start the installer
+  again. It updates the written disk in place. Then run
+  `request system storage grow` on the installed system.
+- **Network:** the written system has no login, unless your image carries one,
+  and another install over it does not add one. Clear the first and the
+  last 34 sectors of the written disk from another system, give the `accept`
+  answer, name that disk with `ze.target`, and start the installer
+  again. The disk is then written whole, and everything on it is lost.
+
+Use the network steps also when the installer prints `database injection failed`,
+because the written system then has no login either.
+
+A disk that ran another system therefore needs your acceptance. Give it in the
+way that matches your install:
+
+| Install | Default | To accept the erase |
+|---------|---------|---------------------|
+| ISO | `ask` | Answer `y` at the prompt, or build the ISO with `./bin/ze-host appliance iso --reformat accept <name>` |
+| `./bin/ze-host install remote` | `refuse` | Start it with `--reformat accept` |
+| Your own `service image-server` | `refuse` | `set service image-server reformat accept` |
+| Your own boot script | `refuse` | Put `ze.reformat=accept` on the installer kernel command line |
+
+`accept` applies to every machine that boots that ISO or that server. The blank
+check does not read the middle of the disk, so do not use it as proof that a
+disk holds nothing you need. Writing the `.img` file yourself with `dd` asks
+nothing and always erases the disk.
+
+A disk with 4096-byte sectors is refused under every answer, also when it is
+blank. The partition table of the Ze image is written for 512-byte sectors, so
+the installed system could not start. Use a disk with 512-byte sectors.
+
+Some other disks are refused even with `accept`, because the installer cannot tell
+that they hold nothing of ONIE or of a switch vendor. To install on one of
+them, boot another system, check that you need nothing on the disk, and prepare
+it:
+
+| The disk | What to do |
+|----------|------------|
+| An MBR disk with an NTFS, FAT, swap, LVM or extended partition | Remove those partitions |
+| A FAT or NTFS filesystem on the whole disk, with no partition table | Clear the first sector of the disk |
+| A disk whose start was cleared and whose backup partition table remains at its end, or whose two partition tables are both damaged | Clear the first and the last 34 sectors of the disk |
+| A disk with a Ze install in its second partition table, and a sector of the damaged first one that cannot be read | Clear the first and the last 34 sectors of the disk. This also gives up that Ze install |
+
+After that, the installer usually still finds old data on the disk, so give the
+`accept` answer too. On a switch, do not prepare the disk this way, because it
+can remove ONIE. Ze has no installer for a switch that boots ONIE yet.
+<!-- source: internal/install/disk/judge.go -- judgeDisk, judgeRunLayout, sectorSizeRefusal, unreadableEntriesRefusal, checkMSDOSRecordsForONIE, unreadableGPTRefusal -->
+<!-- source: internal/install/disk/content.go -- firstDataByte, describeUncertainTable, readDamagedPrimary, damagedPrimary.repairLosesNothing, resolveOtherData -->
+<!-- source: internal/install/disk/judge.go -- judgeZeOutsideRun, checkRepairKeepsONIE -->
+<!-- source: internal/install/disk/stopped.go -- diskDecision.resolveMark, leftByFirstInstall -->
+<!-- source: internal/install/disk/written.go -- diskDecision.confirmWritten, unfinishedInstallFix, writtenDiskLostFix -->
+<!-- source: internal/core/installarg/installarg.go -- DefaultKernel, DefaultPXE, DefaultISO -->
+<!-- source: internal/plugins/provision/main.go -- Run, generateConfig -->
+
 ## Installing on Real Hardware (End to End)
 
 This bare-metal PXE walkthrough follows the same chain as
@@ -680,6 +791,11 @@ See [Remote Provisioning (PXE)](#remote-provisioning-pxe).
 
 ### 4. Net-boot the target
 
+> **Warning: this step erases the target disk** unless it already holds a usable
+> Ze install. If the disk holds other data, the installer stops with nothing
+> written. To erase it, add `--reformat accept` to the command in step 3. See
+> [What an Appliance Install Erases](#what-an-appliance-install-erases).
+
 Set the target firmware to network boot. It then:
 
 1. DHCPs an address and TFTP bootfile, chainloads iPXE.
@@ -722,9 +838,13 @@ commit; the committed config replaces the bootstrap config on the next restart.
 
 ### Troubleshooting
 
-- **Installer drops to a shell** instead of rebooting on a bad `ze.server`, no
-  writable disk, or a download that fails 3 times. Read the serial/VGA console
-  for the `[ze-install] FATAL:` line.
+- **Installer stops** on a bad `ze.server`, no writable disk, or a download that
+  fails 3 times. Read the serial/VGA console for the `[ze-install] FATAL:` line.
+  `./bin/ze-host install remote` prints a rescue token when it starts; type it to
+  open the [recovery menu](#error-handling).
+- **Installer refuses the disk** because it holds other data. The message names
+  what it found and how to accept the erase. See
+  [What an Appliance Install Erases](#what-an-appliance-install-erases).
 - **No disk chosen**: with more than one non-removable disk and no `ze.target`,
   the installer stops and names the candidates rather than picking one. Pass
   `ze.target=/dev/vda` in the cmdline, or detach the extra fixed disks.
@@ -734,6 +854,11 @@ commit; the committed config replaces the bootstrap config on the next restart.
   reports a broken image, kernel, or initrd before hardware is touched.
 
 ## Appliance ISO Install
+
+> **Warning: booting the ISO erases the target disk** unless it already holds a
+> usable Ze install. If the disk holds other data, the installer names it and
+> asks before it writes. See
+> [What an Appliance Install Erases](#what-an-appliance-install-erases).
 
 For appliances built with `./bin/ze-host appliance build`, ISO media is an offline
 install transport for the gokrazy image. The image is gzip-compressed inside the
@@ -808,7 +933,7 @@ its checksum, and metadata. It contains the full provisioned appliance image, so
 handle it like the `.img` artifact.
 
 **USB write method:** the ISO can be written with `dd`, Etcher, or Rufus in DD
-mode. Ventoy is also supported when the installer kernel includes loop device
+mode. This erases the USB drive, so check the device name first. Ventoy is also supported when the installer kernel includes loop device
 and FAT, exFAT, or ext4 filesystem support. The `hardware` kernel profile has
 this, and the kernel ext4 driver also mounts ext2 and ext3. The initrd detects
 the ISO file on the Ventoy data partition, loop-mounts it, and proceeds with
@@ -826,12 +951,17 @@ present.
 `./bin/ze-host install remote` is a one-command provisioning server that PXE-boots
 target machines with a gokrazy image containing ze.
 
+> **Warning: a machine that boots from this server gets its disk overwritten.**
+> A usable Ze install keeps its `/perm`. A disk that holds other data is refused,
+> or erased if you passed `--reformat accept`. See
+> [What an Appliance Install Erases](#what-an-appliance-install-erases).
+
 > **Warning: the provisioning network MUST be isolated.** Run
 > `./bin/ze-host install remote` only on a dedicated segment with no other DHCP server. On a shared
 > network a foreign DHCP server (for example a corporate one) can win the
 > boot-time race and hand the target a lease with no route back to `ze.server`;
 > the installer then probes an unreachable server until `ze.wait` expires and
-> drops to a debug shell, and the disk is never written. The initrd now
+> stops with an error, and the disk is never written. The initrd now
 > re-validates the kernel lease and recovers when a reachable interface exists
 > (see [Kernel Command Line](#kernel-command-line)), but a second DHCP server on
 > the same L2 segment is unsupported and can still break provisioning.
@@ -846,7 +976,8 @@ target machines with a gokrazy image containing ze.
 3. A target machine PXE-boots: DHCP assigns an IP and directs it to the
    TFTP bootloader, which chain-loads the installer kernel and initrd
    via HTTP.
-4. The installer writes the gokrazy image to disk and reboots.
+4. The installer checks what the disk holds, writes the gokrazy image to it and
+   reboots.
 5. The target boots into ze in bootstrap mode: discovers all interfaces,
    enables DHCP client on each ethernet NIC, and starts SSH for operator
    access.
@@ -888,6 +1019,7 @@ Use `--address` to override.
 | `--address` | No | First IPv4 on interface (or from `--network` if none) | Server IP override |
 | `--kernel` | No | | Path to installer kernel (copied to boot directory) |
 | `--initrd` | No | | Path to installer initrd (copied to boot directory) |
+| `--reformat` | No | `refuse` | Answer when the target disk holds other data or an unusable `/perm`: `accept` erases it, `refuse` stops, `ask` prompts on the target's console |
 | `--pxe-dir` | No | `build/pxe` | PXE serve root: boot files under `<dir>/boot`, TFTP under `<dir>/tftp` |
 
 ### DHCP Pool
@@ -1031,8 +1163,8 @@ network) and the install did not complete.
 
 ### Confirming Which Image Is Installed
 
-A failed PXE install never writes the disk, so the target reboots into whatever was on
-it before (for example a previous ISO install) and can look unchanged. To confirm the
+A PXE install that stops before the image download, or that refuses the disk, writes
+nothing, so the target reboots into whatever was on it before (for example a previous ISO install) and can look unchanged. To confirm the
 build actually running, `./bin/ze-host appliance build` bakes a manifest into the image at
 `/perm/ze/build.json`, which `ze version` reports:
 
@@ -1128,16 +1260,28 @@ and the initrd's init script installs ze.
      (never mounts, grows, or writes it) and updates only boot, both root slots,
      and the re-targeted first 440 bytes of MBR boot code. If a power cut tore
      the primary GPT header beside a valid backup, it repairs the primary table
-     from the backup first and then updates in place.
-   - **Unusable `/perm`:** prints why and follows `ze.reformat`: `refuse`
+     from the backup first and then updates in place. It asks before a repair
+     that would lose a partition. See
+     [What an Appliance Install Erases](#what-an-appliance-install-erases).
+   - **Blank disk, only the boot partition an uninstall left, or a first
+     install that did not finish:** writes the whole image without asking. Blank
+     means no partition table and zeros in the first and last 16 MiB. The other
+     two follow `ze.reformat` when the disk also names another system, or when
+     either end of it holds data that a stopped install does not leave.
+   - **Unusable `/perm`, or any other data on the disk:** prints what it found
+     and follows `ze.reformat`: `refuse`
      (default on PXE/kernel lines) writes nothing and prints the fix command;
      `ask` (default on ISO) prompts `[y/N]` only when an interactive TTY is
      attached and refuses immediately without hanging when non-interactive;
-     `accept` announces the reformat and writes the whole image.
+     `accept` announces the erase and writes the whole image.
    - **ONIE or unreadable disk:** refuses under every answer (`accept`
      included) before writing a single byte over `ONIE-BOOT`, `-DIAG`,
-     unreadable non-ext MSDOS partitions, unreadable GPTs, or failed reads,
-     naming the ONIE installer.
+     unreadable non-ext MSDOS partitions, unreadable GPTs, or failed reads.
+     The message says what to do instead.
+
+   The installer writes the image to the disk it judged. It keeps that disk open
+   from the judgment to the last write, so a disk that takes the same device
+   name in between is not written.
 3. In HTTP mode, downloads the gokrazy disk image from
    `http://<server>:<port>/install/image/<name>`
 4. In ISO mode, mounts local ISO media read-only and selects the embedded
@@ -1153,6 +1297,7 @@ and the initrd's init script installs ze.
    the installer media before the next boot (ISO updates also finish through
    sync and partition-table reread).
 <!-- source: internal/install/disk/judge.go -- judgeDisk, writeWholeImageFromStream, updateFromStream -->
+<!-- source: internal/install/disk/content.go -- judgeDiskWithoutGPT, resolveOtherData -->
 <!-- source: internal/install/disk/run.go -- runHTTP, runISO -->
 
 ### Building the Initrd
@@ -1183,16 +1328,18 @@ The bootloader sets these parameters:
 | `ze.target` | No | | Explicit whole-disk target such as `/dev/vda` |
 | `ze.wait` | No | `30` | Max server probe attempts before giving up (0 = skip probe) |
 | `ze.media-id` | ISO only | | Builder-generated 32-hex token that identifies the booted installer ISO |
-| `ze.reformat` | No | `refuse` (PXE/kernel), `ask` (ISO) | Reformat policy when `/perm` cannot be used: `accept`, `refuse`, or `ask` (`ask` prompts `[y/N]` only on an interactive TTY and refuses without hanging otherwise) |
+| `ze.reformat` | No | `refuse` (PXE/kernel), `ask` (ISO) | Whether the installer may erase a disk that holds other data, or a `/perm` that cannot be used: `accept`, `refuse`, or `ask` (`ask` prompts `[y/N]` only on an interactive TTY and refuses without hanging otherwise) |
 | `ip=dhcp` | HTTP only | | Kernel-level network configuration (with userspace fallback) |
 
 Examples (one option with the same spelling on every disk):
 
 ```text
-ze.reformat=refuse   # unattended safe default: keep usable /perm, refuse unusable
-ze.reformat=accept   # keep usable /perm, reformat unusable after announcing it
-ze.reformat=ask      # ISO default: prompt [y/N] on TTY when unusable, refuse if non-TTY
+ze.reformat=refuse   # unattended safe default: write nothing over existing data
+ze.reformat=accept   # erase other data or an unusable /perm, after naming it
+ze.reformat=ask      # ISO default: prompt [y/N] on TTY before erasing, refuse if non-TTY
 ```
+
+Every value keeps a usable `/perm` and installs to a blank disk.
 <!-- source: internal/core/installarg/installarg.go -- Param, Mode, DefaultKernel, DefaultPXE, DefaultISO, Parse -->
 
 `ze.port` exists for install servers that cannot bind the privileged port 80
@@ -1262,12 +1409,12 @@ install it prints the error, waits ~30 seconds, and reboots, so an unattended
 box never hangs waiting for a credential nobody can supply.
 <!-- source: internal/install/disk/rescue_linux.go -- fatalInitrd, rescueOnConsoles -->
 
-`ze plugin provision` mints the rescue token, prints it once, and writes only
+`./bin/ze-host install remote` mints the rescue token, prints it once, and writes only
 its salted argon2id digest into the generated config as `rescue-auth`. The image
 server puts that digest on the installer kernel cmdline as `ze.rescue-auth`, and
 the installer derives the typed token under the same salt to compare. Record the
 token when provisioning: it is not recoverable afterwards, and without it a
-failed network install offers no shell.
+failed network install does not open the recovery menu.
 
 The credential is deliberately a dedicated token rather than the admin password.
 The iPXE script carrying it is served unauthenticated over plain HTTP on the
@@ -1279,8 +1426,8 @@ derivation (measured: 67,120,208 bytes, the configured argon2id arena plus
 scratch). The installer initrd must have that much free at the rescue prompt,
 which is worth knowing because that prompt appears on a machine that has just
 failed to install. A malformed `ze.rescue-auth` is never gated on: the installer
-reboots instead, so a typo in the credential can neither open an unauthenticated
-shell nor strand an unattended box at a prompt nobody can answer.
+reboots instead, so a typo in the credential can neither open the menu without
+authentication nor strand an unattended box at a prompt nobody can answer.
 <!-- source: internal/core/rescueauth/rescueauth.go -- argonMemory, digestOf -->
 <!-- source: internal/install/disk/rescue_linux.go -- selectFatalBranch -->
 <!-- source: internal/core/rescueauth/rescueauth.go -- Value, Check, NewValue -->

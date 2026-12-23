@@ -121,7 +121,7 @@ func runIso(args []string) int {
 	fs.StringVar(&opts.kernelPath, "kernel", "", "Installer kernel path (default: build/kernel/Image)")
 	fs.StringVar(&opts.initrdPath, "initrd", defaultISOInitrd, "Installer initrd path")
 	fs.StringVar(&opts.target, "target", "", "Optional explicit installer target disk, for example /dev/vda")
-	fs.StringVar(&opts.reformat, installarg.Flag, "", "Persistent partition reformat policy: accept, refuse, or ask (default: ask)")
+	fs.StringVar(&opts.reformat, installarg.Flag, "", "Answer when installing would erase a disk that holds other data or an unusable persistent partition: accept, refuse, or ask (default: ask)")
 	fs.StringVar(&opts.builderPath, "builder", "", "GRUB standalone builder binary (default: grub-mkstandalone or grub2-mkstandalone from PATH)")
 	fs.BoolVar(&opts.keepStaging, "keep-staging", false, "Keep temporary ISO staging directory for inspection")
 	fs.BoolVar(&checkOnly, "check", false, "Check prerequisites without building")

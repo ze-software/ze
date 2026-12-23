@@ -2,7 +2,7 @@
 
 `ze appliance iso <name>` wraps an already-built appliance image in a bootable
 ISO. The ISO is a transport envelope, not a new image format: on a first
-install or an accepted reformat, the installer writes the raw image bytes
+install to a blank disk or an accepted erase, the installer writes the raw image bytes
 unchanged (holding the persistent superblock sector behind an in-progress mark
 until verified), then extends the partition table to the disk and grows the
 persistent ext4 filesystem while it is mounted, so gokrazy's A/B partition
@@ -54,8 +54,9 @@ partition-table reread).
   deployment.
 - `--reformat` accepts `accept`, `refuse`, or `ask` (default `ask`, declared in
   `internal/core/installarg`) and embeds `ze.reformat=<mode>` in the ISO's
-  single GRUB menu entry. `ask` prompts `[y/N]` only when `/perm` is unusable
-  and an interactive TTY is attached; otherwise it refuses immediately without
+  single GRUB menu entry. The answer applies when `/perm` is unusable and
+  when the disk holds data other than a Ze install. `ask` then prompts `[y/N]`
+  if an interactive TTY is attached, and otherwise refuses immediately without
   hanging.
   <!-- source: internal/appliance/cmd_iso.go -- runIso, resolveISOInput, writeGrubConfig -->
   <!-- source: internal/core/installarg/installarg.go -- DefaultISO, ParseFlag, FormatCmdline -->

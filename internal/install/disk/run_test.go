@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -96,7 +95,9 @@ func traceInstallSeams(t *testing.T, disk string) *installTrace {
 	oldSelect, oldHTTPWrite, oldISOWrite := selectTargetDisk, writeHTTPImage, writeISOImage
 	oldJudge, oldHTTPWhole, oldISOWhole := judgeTargetDisk, writeHTTPWholeImage, writeISOWholeImage
 	oldLocate, oldTable, oldResize, oldPerm := locateISOMedia, growPermTable, growPermFS, permMount
+	oldSequence := deviceSequence
 	t.Cleanup(func() {
+		deviceSequence = oldSequence
 		mountFS, umountFS, syncFS = oldMount, oldUnmount, oldSync
 		rebootFS, poweroffFS, blkRereadPart = oldReboot, oldPoweroff, oldReread
 		selectTargetDisk, writeHTTPImage, writeISOImage = oldSelect, oldHTTPWrite, oldISOWrite
@@ -129,8 +130,10 @@ func traceInstallSeams(t *testing.T, disk string) *installTrace {
 			reformatMode: mode,
 			source:       source,
 			diskPath:     p,
+			sequence:     1,
 		}
 	}
+	deviceSequence = func(string) (uint64, error) { return 1, nil }
 	writeHTTPImage = func(_, target, _ string) error {
 		trace.add("write " + filepath.Base(target))
 		return nil
@@ -543,10 +546,8 @@ func TestRunISOUpdatesAFinishedInstallInPlace(t *testing.T) {
 	before := bytes.Clone(oldImg)
 	disk := newMemDisk(oldImg)
 	stubDiskSeams(t, disk, "/dev/sda")
-	updateISOImage = func(_, _, diskPath string, j *gptdisk.Judgment) error {
-		return streamLocalImage(imgPath, shaPath, func(r io.Reader, verifySHA func() error) error {
-			return updateFromStream(disk, diskPath, r, verifySHA, j)
-		})
+	updateISOInPlace = func(_, _ string, decision *diskDecision) error {
+		return defaultUpdateISOInPlace(imgPath, shaPath, decision)
 	}
 	mountCalled, growTblCalled, growFSCalled, rereadCalled, poweroffCalled := false, false, false, false, false
 	mountFS = func(_, _, _ string, _ bool) error { mountCalled = true; return nil }
@@ -570,10 +571,8 @@ func TestRunISOUpdatesAFinishedInstallInPlace(t *testing.T) {
 	// A failed reread from finishISOWrite must return 1.
 	disk2 := newMemDisk(oldImg)
 	stubDiskSeams(t, disk2, "/dev/sda")
-	updateISOImage = func(_, _, diskPath string, j *gptdisk.Judgment) error {
-		return streamLocalImage(imgPath, shaPath, func(r io.Reader, verifySHA func() error) error {
-			return updateFromStream(disk2, diskPath, r, verifySHA, j)
-		})
+	updateISOInPlace = func(_, _ string, decision *diskDecision) error {
+		return defaultUpdateISOInPlace(imgPath, shaPath, decision)
 	}
 	blkRereadPart = func(string) error { return errors.New("reread failed") }
 	if code := runISO(cfg); code != 1 {
@@ -587,15 +586,20 @@ func TestInstallRefusesAnUnusablePartitionUnlessAccepted(t *testing.T) {
 	foreignMark, _ := gptdisk.BuildMark(gptdisk.MarkFirstInstall, [16]byte{9, 9, 9}, layout.Partitions[3].First)
 	reformatMark, _ := gptdisk.BuildMark(gptdisk.MarkReformat, layout.DiskGUID, layout.Partitions[3].First)
 
+	// reason is what every message about the disk must say, refused or
+	// accepted. A stopped erase is announced as an erase of the disk, and every
+	// other kind as a reformat of the partition.
 	unusable := []struct {
-		name string
-		sb   []byte
+		name        string
+		sb          []byte
+		reason      string
+		erasesAgain bool
 	}{
-		{name: "no checksum", sb: makeExtSuperblock(t, "perm", false)},
-		{name: "zeros", sb: make([]byte, 1024)},
-		{name: "foreign mark", sb: foreignMark},
-		{name: "interrupted reformat", sb: reformatMark},
-		{name: "other content", sb: bytes.Repeat([]byte{0xEE}, 1024)},
+		{name: "no checksum", sb: makeExtSuperblock(t, "perm", false), reason: "its superblock has no metadata checksum"},
+		{name: "zeros", sb: make([]byte, 1024), reason: "it holds only zeros"},
+		{name: "foreign mark", sb: foreignMark, reason: "it holds another disk's in-progress mark"},
+		{name: "interrupted reformat", sb: reformatMark, reason: "the last accepted erase of ", erasesAgain: true},
+		{name: "other content", sb: bytes.Repeat([]byte{0xEE}, 1024), reason: "it holds unrecognized content"},
 	}
 	refuseModes := []struct {
 		name        string
@@ -629,14 +633,25 @@ func TestInstallRefusesAnUnusablePartitionUnlessAccepted(t *testing.T) {
 					t.Fatalf("expected 0 writes, got %d", len(disk.writes))
 				}
 				assertDiskSliceEqual(t, "disk", disk.data, base)
-				foundFix := false
+				foundFix, refusal := false, ""
 				for _, rec := range capture.snapshot() {
 					if strings.Contains(rec.attrs["fix"], "set service image-server reformat accept") {
 						foundFix = true
+						refusal = rec.msg
+						for _, route := range []string{"--reformat accept", "ze.reformat=accept", "ze.target"} {
+							if !strings.Contains(rec.attrs["fix"], route) {
+								t.Errorf("fix = %q, want it to name %q", rec.attrs["fix"], route)
+							}
+						}
 					}
 				}
 				if !foundFix {
 					t.Fatalf("expected fix line in logs, got %+v", capture.snapshot())
+				}
+				for _, want := range []string{u.reason, "Nothing was written to " + diskPath} {
+					if !strings.Contains(refusal, want) {
+						t.Errorf("refusal = %q, want it to say %q", refusal, want)
+					}
 				}
 			})
 		}
@@ -663,14 +678,21 @@ func TestInstallRefusesAnUnusablePartitionUnlessAccepted(t *testing.T) {
 				if len(disk.writes) == 0 {
 					t.Fatal("expected writes on accepted reformat")
 				}
-				logged := false
+				notice := "reformatting"
+				if u.erasesAgain {
+					notice = "erasing " + diskPath + " again"
+				}
+				logged := ""
 				for _, rec := range capture.snapshot() {
-					if strings.Contains(rec.msg, "reformatting") {
-						logged = true
+					if strings.Contains(rec.msg, notice) {
+						logged = rec.msg
 					}
 				}
-				if !logged {
-					t.Fatalf("expected reformat notice in logs, got %+v", capture.snapshot())
+				if logged == "" {
+					t.Fatalf("expected %q in logs, got %+v", notice, capture.snapshot())
+				}
+				if !strings.Contains(logged, u.reason) {
+					t.Errorf("notice = %q, want it to say %q", logged, u.reason)
 				}
 			})
 		}
@@ -814,9 +836,8 @@ func TestWholeImageWriteHoldsTheSuperblockSectorToTheEnd(t *testing.T) {
 	}
 
 	// Stopped inside head write (unreadable GPT, valid mark at image's perm sector) resumes via actionInspectHeadForMark.
-	tornHead := bytes.Clone(img)
-	tornHead[gptdisk.SectorBytes+16] ^= 0xff
-	tornHead[len(tornHead)-gptdisk.SectorBytes+16] ^= 0xff
+	tornHead := make([]byte, len(img))
+	copy(tornHead[gptdisk.SectorBytes:2*gptdisk.SectorBytes], img[gptdisk.SectorBytes:])
 	copy(tornHead[sbOff:sbOff+gptdisk.SectorBytes], firstMark)
 	diskTorn := newMemDisk(tornHead)
 	inspect := judgeDisk(diskTorn, "/dev/sda", geom, installarg.ModeRefuse, sourceHTTP)
@@ -979,8 +1000,8 @@ func TestInstallWritesNothingWhenTheTableCannotBeRead(t *testing.T) {
 // under accept, refuse, and absent answers, and proves a usable Ze run after
 // ONIE BIOS updates in place without touching ONIE's sectors.
 //
-// RFC requirement: ONIE-NOS-INTERFACE-x-2 positive -- diagnostics (-DIAG) and unreadable non-ext MSDOS partitions are never overwritten by whole-image installs under any reformat answer.
-// RFC requirement: ONIE-NOS-INTERFACE-x-4 positive -- ONIE-BOOT partitions (BIOS, UEFI, MSDOS, torn headers, zeroed MBR, and beside a usable Ze run) are preserved byte for byte under every reformat answer.
+// RFC requirement: ONIE-NOS-INTERFACE-x-2 positive -- an HTTP install under accept, refuse or no answer writes nothing to a disk with a -DIAG partition in its GPT, or to an MBR disk with the 55 AA signature whose record names an ext filesystem labelled -DIAG or a partition that is not ext.
+// RFC requirement: ONIE-NOS-INTERFACE-x-4 positive -- an HTTP install under accept, refuse or no answer writes nothing to a disk that names ONIE-BOOT (BIOS, UEFI, MSDOS, both headers bad, zeroed MBR), and an in-place update of a usable Ze run beside ONIE-BOOT under refuse leaves ONIE's partitions byte for byte.
 func TestInstallRefusesToWriteTheWholeImageOverONIE(t *testing.T) {
 	img, _ := buildFixtureImage(t, fixtureImageOpts{host: 0x11223344})
 
@@ -1069,10 +1090,7 @@ func TestInstallRefusesToWriteTheWholeImageOverONIE(t *testing.T) {
 					disk.failReadErr = errors.New("read error")
 				}
 				stubDiskSeams(t, disk, "/dev/sda")
-				blkSectorBytes = func(string) (uint32, error) { return sec, nil }
-				judgeTargetDisk = func(p string, mode installarg.Mode, source string) diskDecision {
-					return judgeDisk(disk, p, gptdisk.Geometry{DiskBytes: uint64(len(disk.data)), SectorBytes: sec}, mode, source)
-				}
+				openDiskSectorBytes = func(gptdisk.Disk) (uint32, error) { return sec, nil }
 				capture := captureDefaultSlog(t)
 				cfg := installConfig{Source: sourceHTTP, Server: host, Port: port, Image: "ze.img", Wait: "0", Reformat: reformat}
 				if code := runHTTP(cfg); code != 1 {
