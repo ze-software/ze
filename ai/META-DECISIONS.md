@@ -283,11 +283,12 @@ rule: it goes in the spec or commit it applies to.
 - Never change the system (the machine: its files outside the repository, its
   caches, services and settings), `ai/META-DECISIONS.md` or
   `ai/META-DECISIONS-SITUATIONAL.md` without Thomas's authorisation.
-- Before writing or changing any rule, understand the root cause behind it: the
-  problem that made Thomas ask for it, and what he wants to stop happening. The
-  rule is written from that cause, not by copying his words, and it says why it
-  exists, so that a later reader applies it as he meant it. When the cause is
-  not clear, ask him before writing the rule.
+- A rule documents the why, not the what. Rules copied from Thomas's words have
+  missed what he meant, and an agent that sees only the instruction applies it
+  where it does harm. Once the root cause is understood, the behaviour it asks
+  for is obvious. So before writing or changing any rule, find the problem that
+  made him ask for it, and write that problem down as the rule. When the cause
+  is not clear, ask him first.
 - Run the `./le` commands needed for authorized work without asking Thomas
   for permission again.
 - Agent memory is public: it is linked into the repository. Private work
@@ -488,12 +489,10 @@ rule: it goes in the spec or commit it applies to.
   download today. When a command they show changes spelling, the page is
   updated to the current spelling so a reader can run it.
 - A hook checks what a command, path or file is, never how a message is worded.
-- The same change across many files, a rename included (a file, a directory, a
-  path, an identifier), is made with a tool: a script, `sed`, `git grep` piped
-  to a rewrite, or a codemod. The agent does not read the files into its
-  context and does not edit each occurrence by hand. The reason is context:
-  opening every file to change one name in it fills the context with text the
-  work does not need.
+- Reading many files only to make the same change in each fills the context with
+  text the work does not need. A tool makes that change without loading them: a
+  script, `sed`, `git grep` piped to a rewrite, or a codemod. A rename (a file,
+  a directory, a path, an identifier) is the usual case.
 - Shell tools (`sed`, a codemod, a script) may write tracked files outside
   `plan/` and `ai/rules/`: using tools on the codebase matters. The hook that
   refuses a shell write covers those two trees and is not widened to the rest
