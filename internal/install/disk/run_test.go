@@ -1000,7 +1000,7 @@ func TestInstallWritesNothingWhenTheTableCannotBeRead(t *testing.T) {
 // under accept, refuse, and absent answers, and proves a usable Ze run after
 // ONIE BIOS updates in place without touching ONIE's sectors.
 //
-// RFC requirement: ONIE-NOS-INTERFACE-x-2 positive -- an HTTP install under accept, refuse or no answer writes nothing to a disk with a -DIAG partition in its GPT, or to an MBR disk with the 55 AA signature whose record names an ext filesystem labelled -DIAG or a partition that is not ext.
+// RFC requirement: ONIE-NOS-INTERFACE-x-2 positive -- an HTTP install under accept, refuse or no answer writes nothing to a disk with a -DIAG partition in its GPT, or to an MBR disk with the 55 AA signature whose record names an ext filesystem labeled -DIAG or a partition that is not ext.
 // RFC requirement: ONIE-NOS-INTERFACE-x-4 positive -- an HTTP install under accept, refuse or no answer writes nothing to a disk that names ONIE-BOOT (BIOS, UEFI, MSDOS, both headers bad, zeroed MBR), and an in-place update of a usable Ze run beside ONIE-BOOT under refuse leaves ONIE's partitions byte for byte.
 func TestInstallRefusesToWriteTheWholeImageOverONIE(t *testing.T) {
 	img, _ := buildFixtureImage(t, fixtureImageOpts{host: 0x11223344})

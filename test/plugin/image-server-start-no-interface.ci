@@ -1,0 +1,127 @@
+# Test: Does an image server that Ze refuses stay down at start, reported once
+#       with its fix, while Ze keeps running?
+# Question: `ze start` reads a file whose `service image-server` names no
+#           listen-interface, then one whose ssh-password-hash is not a bcrypt
+#           hash. Does Ze run without that server each time, name the problem
+#           and the fix once in the log, and leave the server's port closed?
+# Why a unit test cannot decide it: a refusal from the plugin's own boot
+#           configure stops the whole daemon, so only a started daemon shows
+#           that the refusal comes before the plugin.
+# VALIDATES: an enabled image server names its interfaces, and a mistake in its
+#           block does not stop Ze (docs/architecture/provisioning/image-server.md).
+# PREVENTS: an image server that answers on every address, and a daemon that
+#           exits because of one service.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=img-dir/test.img:terminator=EOF_IMG
+image-payload
+EOF_IMG
+
+tmpfs=no-interface.conf:refused=config-plugin-verify:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+service {
+	image-server {
+		enabled true
+		listen-port $PORT
+		image-directory img-dir
+	}
+}
+EOF_CONF
+
+# The loopback interface is lo on Linux and lo0 on macOS. Both are named, so a
+# start that ignored the bad hash would open the port on either system.
+tmpfs=bad-hash.conf:refused=config-plugin-verify:terminator=EOF_HASH
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+service {
+	image-server {
+		enabled true
+		listen-interface lo
+		listen-interface lo0
+		listen-port $PORT
+		image-directory img-dir
+		ssh-username admin
+		ssh-password-hash "secret"
+	}
+}
+EOF_HASH
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+
+# No interface named.
+cmd=background:seq=2:exec=ze start no-interface.conf:name=no-interface:ready=Ze running.
+expect=stderr:pattern=service image-server is enabled and names no listen-interface[^\n]*code=doctor-service-not-started
+expect=stderr:contains=set service image-server listen-interface <interface>
+expect=stderr:pattern=ze config validate .*no-interface\.conf.*then restart ze
+reject=stderr:pattern=(?s)(names no listen-interface[^\n]*code=doctor-service-not-started.*){2}
+reject=stderr:pattern=panic
+
+# The daemon answers this doctor request over SSH, so it is still running.
+cmd=foreground:seq=3:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started]
+expect=stdout:contains=service image-server is enabled and names no listen-interface
+expect=stdout:contains=set service image-server listen-interface <interface>
+reject=stdout:pattern=(?s)(\[doctor-service-not-started\].*){2}
+reject=stdout:contains=doctor-runtime-not-checked
+
+cmd=foreground:seq=4:exec=le test fixture client/port-closed tcp $PORT:exit=0
+cmd=stop:seq=5:name=no-interface:signal=term
+
+# The start left the file as it was, and validation refuses it once.
+cmd=foreground:seq=6:exec=ze config validate no-interface.conf:exit=1
+expect=stdout:contains=service image-server is enabled and names no listen-interface
+expect=stdout:contains=set service image-server listen-interface <interface>
+reject=stdout:pattern=(?s)(names no listen-interface.*){2}
+
+# A password hash that is not a bcrypt hash.
+cmd=background:seq=7:exec=ze start bad-hash.conf:name=bad-hash:ready=Ze running.
+expect=stderr:pattern=ssh-password-hash is not a valid bcrypt hash[^\n]*code=doctor-service-not-started
+expect=stderr:pattern=ze config validate .*bad-hash\.conf.*then restart ze
+reject=stderr:pattern=(?s)(ssh-password-hash is not a valid bcrypt hash[^\n]*code=doctor-service-not-started.*){2}
+
+cmd=foreground:seq=8:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started]
+expect=stdout:pattern=ze config validate .*bad-hash\.conf.*then restart ze
+reject=stdout:pattern=(?s)(\[doctor-service-not-started\].*){2}
+reject=stdout:contains=doctor-runtime-not-checked
+
+cmd=foreground:seq=9:exec=le test fixture client/port-closed tcp $PORT:exit=0
+cmd=stop:seq=10:name=bad-hash:signal=term
+
+cmd=foreground:seq=11:exec=ze config validate bad-hash.conf:exit=1
+expect=stdout:contains=ssh-password-hash is not a valid bcrypt hash
+reject=stdout:pattern=(?s)(ssh-password-hash is not a valid bcrypt hash.*){2}

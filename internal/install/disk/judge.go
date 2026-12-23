@@ -518,7 +518,7 @@ func unreadableEntriesRefusal(diskPath, lead string, sector uint64, source strin
 // sectorSizeRefusal refuses a disk whose sectors are not 512 bytes, a blank one
 // too. The image's table counts in 512-byte sectors, so neither firmware nor
 // kernel would find a partition on the installed disk.
-func sectorSizeRefusal(diskPath string, source string, mode installarg.Mode, geom gptdisk.Geometry) diskDecision {
+func sectorSizeRefusal(diskPath, source string, mode installarg.Mode, geom gptdisk.Geometry) diskDecision {
 	var tb textbuf.Buffer
 	msg := tb.Str(diskPath).Str(" has ").Uint(uint64(geom.SectorBytes)).
 		Str("-byte sectors, and the partition table of a Ze image is laid out for 512-byte sectors, so the installed disk could not start. Nothing was written to ").
