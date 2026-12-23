@@ -16,7 +16,6 @@ package ifacevpp
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -45,12 +44,15 @@ const allSwIfIndex = interface_types.InterfaceIndex(^uint32(0))
 // nextBridgeDomainID is an auto-incrementing bridge domain ID counter.
 var nextBridgeDomainID atomic.Uint32
 
-// loggerPtr is the package-level logger, disabled by default.
-var loggerPtr atomic.Pointer[slog.Logger]
+// logger returns the package logger. This package is a backend, not a plugin
+// with its own registration, so no ConfigureEngineLogger callback reaches it
+// and it names its own subsystem, as internal/plugins/iface/netlink does.
+// LazyLogger waits for the first log call, so it reads the level the
+// configuration sets.
+var logger = slogutil.LazyLogger("iface.vpp")
 
 func init() {
 	nextBridgeDomainID.Store(1) // BD 0 is reserved
-	loggerPtr.Store(slogutil.DiscardLogger())
 }
 
 // vppBackendImpl implements iface.Backend using GoVPP.
@@ -273,7 +275,7 @@ func (b *vppBackendImpl) DataplaneRestarted() bool {
 func (b *vppBackendImpl) populateOnce() {
 	b.populate.Do(func() {
 		if err := b.populateNameMap(); err != nil {
-			loggerPtr.Load().Warn("ifacevpp: populate name map", "err", err)
+			logger().Warn("ifacevpp: populate name map", "err", err, "code", iface.CodeDoctorIfaceStateUnread)
 		}
 	})
 }

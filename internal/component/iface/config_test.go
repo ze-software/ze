@@ -2631,6 +2631,7 @@ func (b *fakeBackend) DeleteInterface(name string) error {
 	b.ensureMaps()
 	b.deleted[name] = true
 	delete(b.ifaces, name)
+	delete(b.lcpPairs, name)
 	return nil
 }
 
@@ -2954,6 +2955,10 @@ func (b *fakeBackend) seedMirror(srcIface, ingress, egress string) {
 func (b *fakeBackend) SetupLCPPair(vppIface, hostName string) error {
 	if b.lcpPairs == nil {
 		b.lcpPairs = make(map[string]string)
+	}
+	// VPP refuses a second pair on one interface with VALUE_EXIST.
+	if held, exists := b.lcpPairs[vppIface]; exists {
+		return fmt.Errorf("fake backend: %s already has the LCP pair %s", vppIface, held)
 	}
 	b.lcpPairs[vppIface] = hostName
 	return nil

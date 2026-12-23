@@ -55,9 +55,10 @@ func TestVPPMonitorEmitReportsFailuresRateLimitedAndResetsOnRecovery(t *testing.
 	t.Cleanup(report.ResetForTest)
 
 	var logs bytes.Buffer
-	prevLog := loggerPtr.Load()
-	loggerPtr.Store(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
-	t.Cleanup(func() { loggerPtr.Store(prevLog) })
+	prevLog := logger
+	captured := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	logger = func() *slog.Logger { return captured }
+	t.Cleanup(func() { logger = prevLog })
 
 	emitErr := errors.New("vpp event bus closed")
 	bus := &toggleEmitBus{err: emitErr}

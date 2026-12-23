@@ -103,7 +103,7 @@ func (b *vppBackendImpl) raiseStoppedLink(ifaceName string, details *interfaces.
 	if details.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP == 0 {
 		return b.serveRefusedLink(ifaceName, idx, mtu, linkMTU, busy)
 	}
-	loggerPtr.Load().Info("ifacevpp: driver changes the frame size of a stopped port only, setting it down to raise its link MTU",
+	logger().Info("ifacevpp: driver changes the frame size of a stopped port only, setting it down to raise its link MTU",
 		"interface", ifaceName, "mtu", mtu, "link-mtu", details.LinkMtu)
 	if err := b.SetAdminDown(ifaceName); err != nil {
 		return fmt.Errorf("ifacevpp: interface %s: the driver raises its link MTU only on a stopped port, "+

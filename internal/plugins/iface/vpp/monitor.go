@@ -345,8 +345,8 @@ func (m *monitor) drainQueued() {
 func (m *monitor) safeHandleEvent(ev *interfaces.SwInterfaceEvent) {
 	defer func() {
 		if r := recover(); r != nil {
-			loggerPtr.Load().Error("ifacevpp monitor: panic in event handler",
-				"panic", r, "stack", string(debug.Stack()))
+			logger().Error("ifacevpp monitor: panic in event handler",
+				"code", codeDoctorVPPMonitorEmit, "panic", r, "stack", string(debug.Stack()))
 		}
 	}()
 	m.handleEvent(ev)
@@ -498,7 +498,7 @@ func (m *monitor) reportEmitFailed(stage, eventType string, err error) {
 	if already {
 		return
 	}
-	loggerPtr.Load().Warn("ifacevpp monitor: could not publish VPP interface event on the EventBus; downstream subscribers may have missed the state change",
+	logger().Warn("ifacevpp monitor: could not publish VPP interface event on the EventBus; downstream subscribers may have missed the state change",
 		"event", eventType, "stage", stage, "err", err,
 		"fix", fixVPPMonitorEmit, "code", codeDoctorVPPMonitorEmit)
 	report.RaiseErrorFixOnce(reportSourceIface, codeDoctorVPPMonitorEmit, key,
@@ -510,7 +510,7 @@ func (m *monitor) reportEmitFailed(stage, eventType string, err error) {
 // applies the whole interface config again.
 func reportUnidentified(err error) {
 	const fix = "ze show doctor"
-	loggerPtr.Load().Warn("ifacevpp: cannot identify the VPP process, so the next reconnect applies the whole interface config again",
+	logger().Warn("ifacevpp: cannot identify the VPP process, so the next reconnect applies the whole interface config again",
 		"err", err, "code", codeDoctorVPPIdentity, "fix", fix)
 	report.RaiseErrorFixOnce(reportSourceIface, codeDoctorVPPIdentity, "vpp process",
 		report.FitMessage("The VPP process cannot be identified, so the next reconnect applies the whole interface config again: "+err.Error()),

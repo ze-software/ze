@@ -293,6 +293,23 @@ func TestApplyLoopbackLCPPairOnVPP(t *testing.T) {
 			t.Errorf("lcpPairs[loop0] = %q, want loop0", got)
 		}
 	})
+	// PREVENTS: every later commit of a config with a loopback failing, because
+	// VPP refuses a second pair on one interface, and its undo taking the pair away.
+	t.Run("later_apply_keeps_pair", func(t *testing.T) {
+		b := &fakeBackend{}
+		cfg := &ifaceConfig{
+			Backend: vppBackendName,
+			Dummy:   []ifaceEntry{{Name: "loop0"}},
+		}
+		for _, previous := range []*ifaceConfig{nil, cfg} {
+			if errs := applyConfig(cfg, previous, b); len(errs) > 0 {
+				t.Fatalf("applyConfig: %v", errs)
+			}
+		}
+		if got := b.lcpPairs["loop0"]; got != "loop0" {
+			t.Errorf("lcpPairs[loop0] = %q, want loop0", got)
+		}
+	})
 	t.Run("netlink_backend_no_pair", func(t *testing.T) {
 		b := &fakeBackend{}
 		cfg := &ifaceConfig{

@@ -379,7 +379,7 @@ func (b *vppBackendImpl) fillBondInfos(infos []iface.InterfaceInfo) {
 	}
 	bonds, err := b.dumpBonds()
 	if err != nil {
-		loggerPtr.Load().Warn("ifacevpp: could not dump bond interfaces", "err", err, "code", iface.CodeDoctorIfaceStateUnread)
+		logger().Warn("ifacevpp: could not dump bond interfaces", "err", err, "code", iface.CodeDoctorIfaceStateUnread)
 		return
 	}
 	if len(bonds) == 0 {
@@ -395,7 +395,7 @@ func (b *vppBackendImpl) fillBondInfos(infos []iface.InterfaceInfo) {
 	var lacpByIdx map[uint32]lacp.SwInterfaceLacpDetails
 	if needLACP {
 		if lacpRows, lErr := b.dumpLACPDetails(); lErr != nil {
-			loggerPtr.Load().Warn("ifacevpp: could not dump LACP state", "err", lErr, "code", iface.CodeDoctorIfaceStateUnread)
+			logger().Warn("ifacevpp: could not dump LACP state", "err", lErr, "code", iface.CodeDoctorIfaceStateUnread)
 		} else {
 			lacpByIdx = make(map[uint32]lacp.SwInterfaceLacpDetails, len(lacpRows))
 			for i := range lacpRows {
@@ -415,7 +415,7 @@ func (b *vppBackendImpl) fillBondInfos(infos []iface.InterfaceInfo) {
 		}
 		members, mErr := b.dumpBondMembers(bd.SwIfIndex)
 		if mErr != nil {
-			loggerPtr.Load().Warn("ifacevpp: could not dump bond members", "bond", infos[rowIdx].Name, "err", mErr, "code", iface.CodeDoctorIfaceStateUnread)
+			logger().Warn("ifacevpp: could not dump bond members", "bond", infos[rowIdx].Name, "err", mErr, "code", iface.CodeDoctorIfaceStateUnread)
 		} else {
 			for j := range members {
 				m := &members[j]
