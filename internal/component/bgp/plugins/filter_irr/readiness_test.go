@@ -246,7 +246,8 @@ func TestPeerReadyWaitsPastTheMemberCap(t *testing.T) {
 		under := askable(t, twoSets(t), ranges(map[string]map[string]any{"ix": listenRange("")}))
 		nth := func(i int) session {
 			address := netip.AddrFrom4([4]byte{100, 64, byte(i >> 8), byte(i)}).String()
-			return memberAt(address, uint32(100_000+i))
+			// The refused member is AS104097: a 4096 in its reason is the cap, not its number.
+			return memberAt(address, uint32(100_001+i))
 		}
 		for i := range memberMax {
 			under.asks(nth(i), nth(i).asn, filterDefault)
