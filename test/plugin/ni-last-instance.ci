@@ -269,7 +269,7 @@ cmd=background:seq=7:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
 reject=stderr:pattern=panic
 
 # The policy route and the operator rule are there before anything is recorded.
-cmd=foreground:seq=8:exec=le test fixture policy/policy-flush-persist BEFORE 198.51.100.1 1:timeout=15s:exit=0
+cmd=foreground:seq=8:exec=le test fixture policy/policy-flush-persist BEFORE 198.51.100.1 1:exit=0
 cmd=foreground:seq=9:exec=ip rule show:exit=0
 expect=stdout:pattern=(?m)^0:\s+from all lookup local
 expect=stdout:pattern=(?m)^1500:\s+from all fwmark 0x99 lookup 100
@@ -300,7 +300,7 @@ cmd=foreground:seq=23:exec=ip -6 rule show:exit=0
 expect=stdout:pattern=(?m)^1000:\s+from all lookup \[l3mdev-table\]
 reject=stdout:pattern=(?m)^0:
 cmd=foreground:seq=24:exec=cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
-expect=stdout:pattern=^0\n0\n0\s*$
+expect=stdout:pattern=^0\n0\n0\n
 cmd=foreground:seq=25:exec=ip link show dev eth2:exit=0
 expect=stdout:contains=master red
 
@@ -310,9 +310,9 @@ expect=stdout:contains=OK: SIGHUP reload none.conf applied
 cmd=foreground:seq=31:exec=le test fixture runner/run-to-file stdout after.rules4 run ip -4 rule show:exit=0
 cmd=foreground:seq=32:exec=le test fixture runner/run-to-file stdout after.rules6 run ip -6 rule show:exit=0
 cmd=foreground:seq=33:exec=le test fixture runner/run-to-file stdout after.values run cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
-cmd=foreground:seq=34:exec=cmp before.rules4 after.rules4:exit=0
-cmd=foreground:seq=35:exec=cmp before.rules6 after.rules6:exit=0
-cmd=foreground:seq=36:exec=cmp before.values after.values:exit=0
+cmd=foreground:seq=34:exec=diff -u before.rules4 after.rules4:exit=0
+cmd=foreground:seq=35:exec=diff -u before.rules6 after.rules6:exit=0
+cmd=foreground:seq=36:exec=diff -u before.values after.values:exit=0
 cmd=foreground:seq=37:exec=ip link show dev red:exit=1
 cmd=foreground:seq=38:exec=ip address show dev eth2:exit=0
 expect=stdout:contains=inet 203.0.113.1/24

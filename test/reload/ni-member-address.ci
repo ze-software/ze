@@ -28,6 +28,7 @@
 option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=netns-link:name=eth0:peer=host0
 option=storage:value=disk
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=180s
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
@@ -195,7 +196,7 @@ expect=stdout:pattern=(?m)^unicast 10\.93\.0\.0/24 dev dum9 table main
 reject=stdout:pattern=(?m)^\w+ 10\.9[12]\.\S+ dev \S+ table (main|local|default)\b
 reject=stdout:pattern=(?m)^\w+ 2001:db8:91:\S* dev \S+ table (main|local|default)\b
 
-cmd=background:seq=8:exec=le test peer --mode sink --bind 127.0.0.2 --port $PORT:stdin=sink
+cmd=background:seq=8:exec=le test peer --mode sink --bind 127.0.0.2 --port $PORT:stdin=sink:name=peer
 cmd=background:seq=9:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
 reject=stderr:pattern=panic
 cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name edge | json compact" '"state":"established"' '"connections-established":1':exit=0
@@ -229,7 +230,7 @@ cmd=foreground:seq=42:exec=ip link show dev dum1:exit=0
 expect=stdout:contains=master blue
 cmd=foreground:seq=43:exec=ip link show dev eth0.200:exit=0
 expect=stdout:contains=master blue
-cmd=foreground:seq=44:exec=le test fixture daemon/await-absent '"name":"blue"' "show network instance | json compact":timeout=60s:exit=0
+cmd=foreground:seq=44:exec=le test fixture daemon/await-absent '"name":"blue"' "show network instance | json compact":exit=0
 cmd=foreground:seq=45:exec=ip link show dev dum1:exit=1
 cmd=foreground:seq=46:exec=ip link show dev eth0.200:exit=1
 cmd=foreground:seq=47:exec=ip link show dev blue:exit=1
@@ -247,4 +248,6 @@ cmd=stop:seq=60:name=operator
 cmd=foreground:seq=61:exec=ip route add blackhole 198.18.0.99/32:exit=0
 cmd=stop:seq=62:name=watch:signal=term:await=198.18.0.99
 cmd=stop:seq=63:name=daemon:signal=term
-cmd=foreground:seq=64:exec=ip netns delete zema$PORT:exit=0
+# A sink peer never ends by itself, and the runner waits for each peer that has not been stopped.
+cmd=stop:seq=64:name=peer:signal=term
+cmd=foreground:seq=65:exec=ip netns delete zema$PORT:exit=0

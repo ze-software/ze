@@ -25,6 +25,7 @@
 option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=netns-link:name=eth0:peer=host0
 option=storage:value=disk
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=120s
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
@@ -117,7 +118,7 @@ cmd=background:seq=8:exec=ip netns exec zelock$PORT le test fixture plugin/sessi
 cmd=foreground:seq=9:exec=le test fixture daemon/await-answer '"interfaces":["eth0"]' "show network instance red | json compact":exit=0
 
 # Nobody accepts. The rollback takes the instance away.
-cmd=foreground:seq=10:exec=le test fixture daemon/await-absent '"name":"red"' "show network instance | json compact":timeout=60s:exit=0
+cmd=foreground:seq=10:exec=le test fixture daemon/await-absent '"name":"red"' "show network instance | json compact":exit=0
 cmd=foreground:seq=11:exec=ip link show dev eth0:exit=0
 expect=stdout:contains=eth0
 reject=stdout:contains=master

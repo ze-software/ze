@@ -7,12 +7,14 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -150,6 +152,42 @@ func TestPacketStreamSaysWhoAnswers(t *testing.T) {
 	cancel()
 	if err := <-ended; err != nil {
 		t.Errorf("the stream ended with %v", err)
+	}
+}
+
+// TestSRv6TableCoversItsSID: the system RIB programs an SRv6 route only when a route of the
+// main table leads to the SID, and that route must end at a device, not at a gateway.
+//
+// MUTATION: srv6TableSIDCover set to "2001:db8:6::/48" covers another SID.
+func TestSRv6TableCoversItsSID(t *testing.T) {
+	cover := srv6TableCover()
+	if !netip.MustParsePrefix(cover.Prefix).Contains(netip.MustParseAddr(srv6TableSID)) {
+		t.Errorf("%s does not hold the SID %s", cover.Prefix, srv6TableSID)
+	}
+	if cover.TableID != networkinstance.DefaultTableID {
+		t.Errorf("the route is in table %d, want the main table", cover.TableID)
+	}
+	if cover.NextHop != "" || cover.Interface == "" {
+		t.Errorf("the route leads to gateway %q, device %q, want a device alone", cover.NextHop, cover.Interface)
+	}
+}
+
+// TestPolicyMarkRuleLeavesTheBypassOut reads the rules that a guest listed.
+//
+// MUTATION: strings.HasPrefix(fwmarkOf(line), "0x5") in policyMarkRule counts the rule of
+// the MPLS bypass as one of a policy.
+func TestPolicyMarkRuleLeavesTheBypassOut(t *testing.T) {
+	for line, want := range map[string]bool{
+		"0:\tfrom all lookup local": false,
+		"1011:\tfrom all fwmark 0x5a000000/0xffff0000 unreachable proto 250": false,
+		"10000:\tfrom all fwmark 0x50000 lookup 2000":                        true,
+		"10001:\tfrom all fwmark 0x5ffff lookup 2001":                        true,
+		"10002:\tfrom all fwmark 0x60000 lookup 100":                         false,
+		"32766:\tfrom all lookup main":                                       false,
+	} {
+		if got := policyMarkRule(line); got != want {
+			t.Errorf("policyMarkRule(%q) = %t, want %t", line, got, want)
+		}
 	}
 }
 

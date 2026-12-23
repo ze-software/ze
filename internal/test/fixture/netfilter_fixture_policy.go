@@ -11,8 +11,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// policyMarkRule reports whether an `ip rule show` line selects on a mark of policy
+// routing. fib-kernel keeps a rule of its own on the marks of the MPLS bypass, which
+// start with the same digit: `fwmark 0x5a000000/0xffff0000 unreachable`.
+func policyMarkRule(line string) bool {
+	mark, err := strconv.ParseUint(fwmarkOf(line), 0, 32)
+	return err == nil && iprule.PolicyRouteMarks.Matches(uint32(mark), ^uint32(0))
+}
 
 func policyRuleLines(dump string) []string {
 	var rules []string
@@ -263,13 +272,12 @@ func readPolicyKernelState(ctx context.Context, nextHop string, wantRules int) (
 	var marked int
 	var autoMark string
 	for line := range strings.SplitSeq(listing, "\n") {
-		mark := fwmarkOf(line)
-		if !strings.HasPrefix(mark, "0x5") {
+		if !policyMarkRule(line) {
 			continue
 		}
 		marked++
 		if autoTableRule(line) {
-			autoMark = mark
+			autoMark = fwmarkOf(line)
 		}
 	}
 	if marked != wantRules {

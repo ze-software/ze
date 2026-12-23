@@ -176,7 +176,7 @@ table inet ze_test_outer {
 		type filter hook output priority 0; policy accept;
 		oifname "lo" udp dport $PORT3 counter
 	}
-	chain mark {
+	chain set_mark {
 		type filter hook prerouting priority -150; policy accept;
 	}
 }
@@ -238,7 +238,7 @@ expect=stdout:contains=OK: 1 checks of wireguard.checks
 cmd=foreground:seq=50:exec=ip route add blackhole 198.51.100.2/32 table 100:exit=0
 cmd=foreground:seq=51:exec=ip rule add priority 1500 fwmark 0x99 lookup 100:exit=0
 cmd=foreground:seq=52:exec=ip netns exec zetoh$PORT ze-containerprobe refused 10.9.4.2 9:exit=0
-cmd=foreground:seq=53:exec=nft add rule inet ze_test_outer mark ip saddr 192.0.2.2 meta mark set 0x99:exit=0
+cmd=foreground:seq=53:exec=nft add rule inet ze_test_outer set_mark ip saddr 192.0.2.2 meta mark set 0x99:exit=0
 cmd=foreground:seq=54:exec=ip netns exec zetoh$PORT ze-containerprobe refused 10.9.4.2 9:exit=1
 # A GRE tunnel does not: the same marked packet arrives.
 cmd=foreground:seq=55:exec=ip -n zetos$PORT route replace 192.0.2.0/24 via 10.9.1.1:exit=0

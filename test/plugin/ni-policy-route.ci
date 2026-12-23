@@ -25,6 +25,7 @@ option=exclusive:group=policy-route-nftables
 option=netns-link:name=eth0:peer=host0
 # The same prefix in the default instance, on an interface Ze does not manage.
 option=netns-link:name=eth1:address=192.0.2.2/24
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=60s
 
 tmpfs=policy.conf:terminator=EOF_CONF
@@ -118,7 +119,7 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=4:exec=ip route get 192.0.2.9:exit=0
 expect=stdout:contains=dev eth1
 
-cmd=foreground:seq=5:exec=le test fixture policy/policy-flush-persist BOOT 192.0.2.9 1:timeout=15s:exit=0
+cmd=foreground:seq=5:exec=le test fixture policy/policy-flush-persist BOOT 192.0.2.9 1:exit=0
 expect=stdout:pattern=BOOT: .*via 192\.0\.2\.9 dev eth0\.100\b
 
 # The kernel drops the route with the link, before `ip` returns. A reject here would read
@@ -129,7 +130,7 @@ expect=file:path=down.routes:contains=192.0.2.0/24 dev eth1
 expect=file:path=down.routes:not-contains=via 192.0.2.9
 
 cmd=foreground:seq=8:exec=ip link set dev eth0.100 up:exit=0
-cmd=foreground:seq=9:exec=le test fixture policy/policy-flush-persist RETURNED 192.0.2.9 1:timeout=15s:exit=0
+cmd=foreground:seq=9:exec=le test fixture policy/policy-flush-persist RETURNED 192.0.2.9 1:exit=0
 expect=stdout:pattern=RETURNED: .*via 192\.0\.2\.9 dev eth0\.100\b
 
 cmd=stop:seq=10:name=daemon:signal=term

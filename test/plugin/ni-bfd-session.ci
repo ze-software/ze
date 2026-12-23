@@ -26,6 +26,7 @@
 option=needs-linux:caps=net-admin
 option=netns-link:name=eth0:peer=host0
 option=exclusive:group=bfd-ports
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=120s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
@@ -187,8 +188,8 @@ cmd=background:seq=5:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
 reject=stderr:pattern=panic
 
 # Both ends come up: the session in `red`, and the one in the default instance.
-cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"vrf":"red"' '"state":"up"':timeout=30s:exit=0
-cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"vrf":"default"' '"state":"up"':timeout=30s:exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"vrf":"red"' '"state":"up"':exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"vrf":"default"' '"state":"up"':exit=0
 
 # Control: the far end has not been down since it came up.
 cmd=foreground:seq=8:exec=ze cli -c "show bfd | limit address 192.0.2.1 | json compact":exit=0
@@ -200,8 +201,8 @@ cmd=foreground:seq=10:exec=ip -d link show dev red:exit=0
 expect=stdout:pattern=\bvrf table 1002\b
 
 # The case under test: the far end went down and is up again.
-cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"from":"up","to":"down"' '"state":"up"':timeout=30s:exit=0
-cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"vrf":"red"' '"state":"up"':timeout=30s:exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"from":"up","to":"down"' '"state":"up"':exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"vrf":"red"' '"state":"up"':exit=0
 
 # `green` has a device and no instance, with an instance in the config and without.
 cmd=foreground:seq=13:exec=ze config validate green.conf:exit=1
@@ -218,6 +219,6 @@ expect=stdout:contains=OK: SIGHUP reload green.conf failed
 
 cmd=stop:seq=16:name=daemon:signal=term
 
-cmd=foreground:seq=17:exec=ze start green.conf:timeout=20s
+cmd=foreground:seq=17:exec=ze start green.conf
 expect=exit:code=1
 expect=stderr:contains=no network instance is named "green"

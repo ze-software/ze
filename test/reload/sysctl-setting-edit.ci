@@ -96,17 +96,17 @@ reject=stderr:pattern=panic
 
 # Positive control: both settings are in the kernel before the reload.
 cmd=foreground:seq=3:exec=cat /proc/sys/net/core/somaxconn:exit=0
-expect=stdout:pattern=^1024$
+expect=stdout:pattern=^1024\n
 cmd=foreground:seq=4:exec=cat /proc/sys/net/ipv4/tcp_syncookies:exit=0
-expect=stdout:pattern=^0$
+expect=stdout:pattern=^0\n
 
 cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload edited.conf ze-bgp.conf edited.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload edited.conf applied
 
 cmd=foreground:seq=6:exec=cat /proc/sys/net/core/somaxconn:exit=0
-expect=stdout:pattern=^2048$
+expect=stdout:pattern=^2048\n
 cmd=foreground:seq=7:exec=cat /proc/sys/net/ipv4/tcp_syncookies:exit=0
-expect=stdout:pattern=^0$
+expect=stdout:pattern=^0\n
 
 cmd=foreground:seq=8:exec=ze cli -c "show sysctl | json compact":exit=0
 expect=stdout:pattern="key":\s*"net\.core\.somaxconn"[^}]*"source":\s*"config"

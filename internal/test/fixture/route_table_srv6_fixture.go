@@ -17,6 +17,7 @@ import (
 const (
 	srv6TableGateway    = "fc00:77::1"
 	srv6TableSID        = "2001:db8:5::1"
+	srv6TableSIDCover   = "2001:db8:5::/48"
 	srv6TablePlain      = "2001:db8:77::/48"
 	srv6TableMain       = "2001:db8:78::/48"
 	srv6TableInstance   = "2001:db8:79::/48"
@@ -35,6 +36,16 @@ func srv6TableRoute(prefix string, table uint32, sid string) tableRoute {
 	return tableRoute{
 		Protocol: namespaceBGP, AFI: 2, SAFI: 1, Prefix: prefix, TableID: table,
 		NextHop: srv6TableGateway, Interface: routeTableMainLink, SRv6SID: sid,
+	}
+}
+
+// srv6TableCover is the route to the SID, in the main table. The system RIB programs no
+// route whose SID nothing covers there (srv6SIDResolvable, internal/component/sysrib).
+// It names a device and no gateway, because the RIB holds no route to the gateway.
+func srv6TableCover() tableRoute {
+	return tableRoute{
+		Protocol: namespaceBGP, AFI: 2, SAFI: 1, Prefix: srv6TableSIDCover,
+		TableID: networkinstance.DefaultTableID, Interface: routeTableMainLink,
 	}
 }
 
@@ -60,6 +71,13 @@ func srv6TableScenario(ctx context.Context, p routeTablePlugin, want string) err
 		return err
 	}
 	defer cleanup()
+
+	if err := p.install(ctx, srv6TableCover()); err != nil {
+		return err
+	}
+	if err := awaitSRv6Table(ctx, srv6TableSIDCover, networkinstance.DefaultTableID, false); err != nil {
+		return err
+	}
 
 	// The controls: the table takes a plain route, and the main table an SRv6 one. So a
 	// refusal after them is about neither the table alone nor the encapsulation alone.

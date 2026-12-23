@@ -32,6 +32,7 @@ option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=exclusive:group=policy-route-nftables
 option=storage:value=disk
 option=netns-link:name=eth1:peer=host0
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=120s
 
 tmpfs=ze-bgp.conf:terminator=EOF_CONF
@@ -162,9 +163,9 @@ cmd=foreground:seq=14:exec=sysctl -w net.ipv4.ip_forward=1:exit=0
 
 cmd=background:seq=15:exec=ze start ze-bgp.conf:name=first:ready=Ze running.
 reject=stderr:pattern=panic
-cmd=foreground:seq=16:exec=le test fixture policy/policy-flush-persist INSTALLED 10.9.0.9 1:timeout=15s:exit=0
+cmd=foreground:seq=16:exec=le test fixture policy/policy-flush-persist INSTALLED 10.9.0.9 1:exit=0
 expect=stdout:pattern=INSTALLED: .*via 10\.9\.0\.9 dev beyond0\b
-cmd=foreground:seq=17:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.9.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=17:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.9.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 was refused
 reject=stdout:contains=probe: FAIL
 
@@ -177,14 +178,16 @@ cmd=foreground:seq=21:exec=nft list table inet ze_pr:exit=0
 expect=stdout:contains=chain hold {
 cmd=foreground:seq=22:exec=ip link show dev eth1:exit=0
 expect=stdout:contains=master red
+# A mark from 0x50000 to 0x5ffff is of a policy. fib-kernel, which `static` starts, has a rule
+# on the marks of the MPLS bypass (0x5a000000/0xffff0000), and that rule outlives it on purpose.
 cmd=foreground:seq=23:exec=ip rule show:exit=0
-expect=stdout:contains=fwmark
+expect=stdout:pattern=fwmark 0x5[0-9a-f]{4} lookup 2[0-9]{3}\b
 cmd=foreground:seq=24:exec=ip route show table all:exit=0
 expect=stdout:contains=via 10.9.0.9
-cmd=foreground:seq=25:exec=ip netns exec zepgh$PORT ze-containerprobe blocked 10.0.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=25:exec=ip netns exec zepgh$PORT ze-containerprobe blocked 10.0.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:80 got no answer
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=26:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.0.0.2 81:timeout=15s:exit=0
+cmd=foreground:seq=26:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.0.0.2 81:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:81 was refused
 reject=stdout:contains=probe: FAIL
 
@@ -198,17 +201,18 @@ cmd=foreground:seq=28:exec=nft list tables:exit=0
 reject=stdout:contains=ze_pr
 cmd=foreground:seq=29:exec=ip rule show:exit=0
 expect=stdout:contains=lookup main
-reject=stdout:contains=fwmark
+reject=stdout:pattern=fwmark 0x5[0-9a-f]{4}\b
+reject=stdout:pattern=lookup 2[0-9]{3}\b
 cmd=foreground:seq=30:exec=ip route show table all:exit=0
 expect=stdout:contains=10.0.0.0/24 dev eth1
 reject=stdout:contains=via 10.9.0.9
 cmd=foreground:seq=31:exec=ip link show dev eth1:exit=0
 expect=stdout:contains=eth1
 reject=stdout:contains=master
-cmd=foreground:seq=32:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.0.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=32:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.0.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:80 was refused
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=33:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.9.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=33:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.9.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 was refused
 reject=stdout:contains=probe: FAIL
 

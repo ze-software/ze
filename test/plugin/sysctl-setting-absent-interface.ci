@@ -64,13 +64,13 @@ reject=stderr:pattern=panic
 # The card is missing, and the doctor names its key. The interface that Ze made has its value.
 cmd=foreground:seq=2:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-sysctl-not-applied net.ipv4.conf.eth3.arp_announce:exit=0
 cmd=foreground:seq=3:exec=cat /proc/sys/net/ipv4/conf/dum5/arp_announce:exit=0
-expect=stdout:pattern=^2$
+expect=stdout:pattern=^2\n
 
 # The card appears. Nothing is committed.
 cmd=foreground:seq=4:exec=ip link add eth3 type dummy:exit=0
 cmd=foreground:seq=5:exec=le test fixture daemon/await-absent doctor-sysctl-not-applied "show doctor | json":exit=0
 cmd=foreground:seq=6:exec=cat /proc/sys/net/ipv4/conf/eth3/arp_announce:exit=0
-expect=stdout:pattern=^2$
+expect=stdout:pattern=^2\n
 
 # The card is taken out and put back.
 cmd=foreground:seq=7:exec=ip link delete eth3:exit=0
@@ -78,6 +78,6 @@ cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show doctor |
 cmd=foreground:seq=9:exec=ip link add eth3 type dummy:exit=0
 cmd=foreground:seq=10:exec=le test fixture daemon/await-absent doctor-sysctl-not-applied "show doctor | json":exit=0
 cmd=foreground:seq=11:exec=cat /proc/sys/net/ipv4/conf/eth3/arp_announce:exit=0
-expect=stdout:pattern=^2$
+expect=stdout:pattern=^2\n
 
 cmd=stop:seq=12:name=daemon:signal=term

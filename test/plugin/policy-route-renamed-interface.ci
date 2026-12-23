@@ -25,6 +25,7 @@ option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=exclusive:group=policy-route-nftables
 option=storage:value=disk
 option=netns-link:name=eth1:peer=host0:address=10.0.0.2/24
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=60s
 
 tmpfs=renamed.conf:terminator=EOF_CONF
@@ -73,7 +74,7 @@ cmd=foreground:seq=3:exec=ip -n zeprn$PORT address add 10.0.0.5/24 dev host0:exi
 cmd=foreground:seq=4:exec=ip -n zeprn$PORT link set dev host0 up:exit=0
 
 # Positive control: with no policy the packet arrives.
-cmd=foreground:seq=5:exec=ip netns exec zeprn$PORT ze-containerprobe refused 10.0.0.2 23:timeout=15s:exit=0
+cmd=foreground:seq=5:exec=ip netns exec zeprn$PORT ze-containerprobe refused 10.0.0.2 23:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:23 was refused
 reject=stdout:contains=probe: FAIL
 
@@ -82,13 +83,13 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=7:exec=le test fixture netfilter/nft-check ze_pr device.checks:exit=0
 expect=stdout:contains=OK: 2 checks of device.checks
 
-cmd=foreground:seq=8:exec=ip netns exec zeprn$PORT ze-containerprobe blocked 10.0.0.2 23:timeout=15s:exit=0
+cmd=foreground:seq=8:exec=ip netns exec zeprn$PORT ze-containerprobe blocked 10.0.0.2 23:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:23 got no answer
 reject=stdout:contains=probe: FAIL
 cmd=foreground:seq=9:exec=le test fixture netfilter/nft-check ze_pr dropped.checks:exit=0
 expect=stdout:contains=OK: 1 checks of dropped.checks
 # Another port is not dropped.
-cmd=foreground:seq=10:exec=ip netns exec zeprn$PORT ze-containerprobe refused 10.0.0.2 24:timeout=15s:exit=0
+cmd=foreground:seq=10:exec=ip netns exec zeprn$PORT ze-containerprobe refused 10.0.0.2 24:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:24 was refused
 reject=stdout:contains=probe: FAIL
 

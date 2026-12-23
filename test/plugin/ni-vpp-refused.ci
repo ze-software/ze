@@ -19,6 +19,7 @@
 
 option=needs-linux
 option=needs-build-tag:value=ze_vpp:state=present
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=90s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
@@ -149,7 +150,7 @@ reject=stdout:contains="name":"red"
 cmd=stop:seq=8:name=daemon:signal=term
 
 # A start. It does not go on without the instance.
-cmd=foreground:seq=9:exec=ze start instance.conf:timeout=60s
+cmd=foreground:seq=9:exec=ze start instance.conf
 expect=exit:code=1
 expect=stderr:contains=error: load config:
 expect=stderr:contains=network instances need the kernel data plane

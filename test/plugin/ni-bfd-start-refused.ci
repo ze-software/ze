@@ -18,6 +18,7 @@
 option=needs-linux:caps=net-admin
 # The config does not use it. It gives the test a network namespace of its own.
 option=netns-link:name=eth0:peer=host0
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=40s
 
 tmpfs=green-alone.conf:refused=config-yang-reference:terminator=EOF_ALONE
@@ -31,7 +32,7 @@ EOF_ALONE
 cmd=foreground:seq=1:exec=ip link add green type vrf table 1003:exit=0
 cmd=foreground:seq=2:exec=ip link set dev green up:exit=0
 
-cmd=foreground:seq=3:exec=ze start green-alone.conf:timeout=20s
+cmd=foreground:seq=3:exec=ze start green-alone.conf
 expect=exit:code=1
 expect=stderr:contains=192.0.2.7
 expect=stderr:contains=no network instance is named "green"

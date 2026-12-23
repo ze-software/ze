@@ -41,7 +41,7 @@ interface {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=60s
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf
 expect=exit:code=0
 expect=stderr:contains=OK: control: a plain route is in kernel table 1001, and an SRv6 route in table 254
 expect=stderr:contains=OK: the kernel holds the SRv6 route in table 1001

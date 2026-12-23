@@ -27,6 +27,12 @@ const (
 	packetRawProtocol = ":253"
 	packetNoPort      = "-"
 
+	// packetQuestion is what a UDP or raw packet carries. It MUST hold 8 bytes or more:
+	// Linux drops an ICMP error that quotes fewer than 8 bytes after the IP header
+	// (icmp_socket_deliver, icmpv6_notify), so a raw socket would never see the refusal of
+	// a shorter packet. A UDP packet has 8 bytes of header, so its text can be any length.
+	packetQuestion = "who is there"
+
 	packetWait     = time.Second
 	packetRetry    = 100 * time.Millisecond
 	packetInterval = 5 * time.Millisecond
@@ -263,7 +269,7 @@ func sendPacket(ctx context.Context, protocol, address, port string) (string, er
 		return "", fmt.Errorf("bound the wait: %w", err)
 	}
 	if protocol != protocolTCP {
-		if _, err := conn.Write([]byte("who")); err != nil {
+		if _, err := conn.Write([]byte(packetQuestion)); err != nil {
 			return packetFailure(conn, err)
 		}
 	}
@@ -371,7 +377,7 @@ func streamPackets(ctx context.Context, target string, out io.Writer) error {
 		}
 		// The router can drop the packet or refuse it while it changes. The next packet
 		// finds out whether it still does, and the test waits for the answers it needs.
-		if _, err := conn.Write([]byte("who")); err != nil {
+		if _, err := conn.Write([]byte(packetQuestion)); err != nil {
 			continue
 		}
 		size, err := conn.Read(answer)

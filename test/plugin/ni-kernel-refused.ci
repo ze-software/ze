@@ -21,6 +21,7 @@
 # test needs no VRF kernel and makes no device.
 
 option=needs-linux
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=120s
 option=env:var=ze.test.kernelcap.force:value=iface-vrf=absent
 option=env:var=ZE_CONFIG_DIR:value=.
@@ -123,7 +124,7 @@ reject=stdout:contains="red"
 cmd=stop:seq=10:name=daemon:signal=term
 
 # Last, because the exit code of the daemon under test is that of the file.
-cmd=foreground:seq=11:exec=ze start red.conf:timeout=20s
+cmd=foreground:seq=11:exec=ze start red.conf
 expect=exit:code=1
 expect=stderr:contains=error: kernel capability:
 expect=stderr:contains=CONFIG_NET_VRF

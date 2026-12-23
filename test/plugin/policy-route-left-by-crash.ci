@@ -33,6 +33,7 @@ option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=exclusive:group=policy-route-nftables
 option=storage:value=disk
 option=netns-link:name=eth1:peer=host0:address=10.0.0.2/24
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=120s
 
 tmpfs=next-hop.conf:terminator=EOF_NEXTHOP
@@ -146,28 +147,28 @@ cmd=foreground:seq=14:exec=ip -n zeprb$PORT route add default via 10.9.0.1:exit=
 cmd=foreground:seq=15:exec=sysctl -w net.ipv4.ip_forward=1:exit=0
 
 # Positive control: with no policy the host reaches both.
-cmd=foreground:seq=16:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.9.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=16:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.9.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 was refused
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=17:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.0.0.2 23:timeout=15s:exit=0
+cmd=foreground:seq=17:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.0.0.2 23:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:23 was refused
 reject=stdout:contains=probe: FAIL
 
 cmd=background:seq=18:exec=ze start next-hop.conf:name=first:ready=Ze running.
-cmd=foreground:seq=19:exec=le test fixture policy/policy-flush-persist INSTALLED 10.0.0.1 1:timeout=15s:exit=0
-cmd=foreground:seq=20:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.9.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=19:exec=le test fixture policy/policy-flush-persist INSTALLED 10.0.0.1 1:exit=0
+cmd=foreground:seq=20:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.9.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 got no answer
 reject=stdout:contains=probe: FAIL
 # Another port is not steered.
-cmd=foreground:seq=21:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.9.0.2 81:timeout=15s:exit=0
+cmd=foreground:seq=21:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.9.0.2 81:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:81 was refused
 reject=stdout:contains=probe: FAIL
 cmd=stop:seq=22:name=first:signal=kill
 
 # Positive control: the kill left the table, the rule and the route in place.
-cmd=foreground:seq=23:exec=le test fixture policy/policy-flush-persist LEFT 10.0.0.1 1:timeout=15s:exit=0
+cmd=foreground:seq=23:exec=le test fixture policy/policy-flush-persist LEFT 10.0.0.1 1:exit=0
 expect=stdout:pattern=LEFT: ze_pr present, policy ip rules 1, marked packet goes .*via 10\.0\.0\.1
-cmd=foreground:seq=24:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.9.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=24:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.9.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 got no answer
 reject=stdout:contains=probe: FAIL
 
@@ -186,7 +187,7 @@ expect=file:path=second.rules:not-contains=fwmark
 cmd=foreground:seq=28:exec=le test fixture runner/run-to-file stdout second.routes run ip route show table all:exit=0
 expect=file:path=second.routes:contains=10.0.0.0/24 dev eth1
 expect=file:path=second.routes:not-contains=via 10.0.0.1
-cmd=foreground:seq=29:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.9.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=29:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.9.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 was refused
 reject=stdout:contains=probe: FAIL
 cmd=stop:seq=30:name=second:signal=term
@@ -195,17 +196,17 @@ cmd=stop:seq=30:name=second:signal=term
 cmd=background:seq=31:exec=ze start drop.conf:name=third:ready=Ze running.
 cmd=foreground:seq=32:exec=nft list table inet ze_pr:exit=0
 expect=stdout:contains=drop
-cmd=foreground:seq=33:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.0.0.2 23:timeout=15s:exit=0
+cmd=foreground:seq=33:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.0.0.2 23:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:23 got no answer
 reject=stdout:contains=probe: FAIL
 # Another port is not dropped.
-cmd=foreground:seq=34:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.0.0.2 24:timeout=15s:exit=0
+cmd=foreground:seq=34:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.0.0.2 24:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:24 was refused
 reject=stdout:contains=probe: FAIL
 cmd=stop:seq=35:name=third:signal=kill
 cmd=foreground:seq=36:exec=nft list tables:exit=0
 expect=stdout:contains=table inet ze_pr
-cmd=foreground:seq=37:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.0.0.2 23:timeout=15s:exit=0
+cmd=foreground:seq=37:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.0.0.2 23:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:23 got no answer
 reject=stdout:contains=probe: FAIL
 
@@ -213,35 +214,35 @@ cmd=background:seq=38:exec=ze start empty.conf:name=fourth:ready=Ze running.
 expect=stderr:pattern=doctor-policy-route-left[^\n]*ze_pr
 cmd=foreground:seq=39:exec=le test fixture runner/run-to-file stdout fourth.tables run nft list tables:exit=0
 expect=file:path=fourth.tables:not-contains=ze_pr
-cmd=foreground:seq=40:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.0.0.2 23:timeout=15s:exit=0
+cmd=foreground:seq=40:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.0.0.2 23:exit=0
 expect=stdout:contains=probe: the connection to 10.0.0.2:23 was refused
 reject=stdout:contains=probe: FAIL
 cmd=stop:seq=41:name=fourth:signal=term
 
 # A one-shot stop keeps the policy, as the operator asked.
 cmd=background:seq=42:exec=ze start one-shot.conf:name=fifth:ready=Ze running.
-cmd=foreground:seq=43:exec=le test fixture policy/policy-flush-persist INSTALLED 10.0.0.1 1:timeout=15s:exit=0
+cmd=foreground:seq=43:exec=le test fixture policy/policy-flush-persist INSTALLED 10.0.0.1 1:exit=0
 cmd=stop:seq=44:name=fifth:signal=term
-cmd=foreground:seq=45:exec=le test fixture policy/policy-flush-persist KEPT 10.0.0.1 1:timeout=15s:exit=0
+cmd=foreground:seq=45:exec=le test fixture policy/policy-flush-persist KEPT 10.0.0.1 1:exit=0
 expect=stdout:pattern=KEPT: ze_pr present, policy ip rules 1, marked packet goes .*via 10\.0\.0\.1
-cmd=foreground:seq=46:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.9.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=46:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.9.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 got no answer
 reject=stdout:contains=probe: FAIL
 
 # A start with a policy moves from it: one rule, the new next hop, and no old route.
 cmd=background:seq=47:exec=ze start other-hop.conf:name=sixth:ready=Ze running.
-cmd=foreground:seq=48:exec=le test fixture policy/policy-flush-persist MOVED 10.0.0.9 1:timeout=15s:exit=0
+cmd=foreground:seq=48:exec=le test fixture policy/policy-flush-persist MOVED 10.0.0.9 1:exit=0
 expect=stdout:pattern=MOVED: ze_pr present, policy ip rules 1, marked packet goes .*via 10\.0\.0\.9
 cmd=foreground:seq=49:exec=ip route show table all:exit=0
 expect=stdout:contains=via 10.0.0.9
 reject=stdout:contains=via 10.0.0.1
-cmd=foreground:seq=50:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.9.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=50:exec=ip netns exec zeprh$PORT ze-containerprobe blocked 10.9.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 got no answer
 reject=stdout:contains=probe: FAIL
 cmd=stop:seq=51:name=sixth:signal=term
 
 # The policy is gone with an ordinary stop, and the host is back on the ordinary route.
-cmd=foreground:seq=52:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.9.0.2 80:timeout=15s:exit=0
+cmd=foreground:seq=52:exec=ip netns exec zeprh$PORT ze-containerprobe refused 10.9.0.2 80:exit=0
 expect=stdout:contains=probe: the connection to 10.9.0.2:80 was refused
 reject=stdout:contains=probe: FAIL
 cmd=foreground:seq=53:exec=ip netns delete zeprh$PORT:exit=0

@@ -59,6 +59,8 @@ interface {
 }
 EOF_ISP
 
+# eth1 writes its route-priority: without it the kernel owns the learned default, and Ze
+# neither installs it at 254 nor moves it when the link goes.
 tmpfs=ze-bgp.conf:terminator=EOF_CONF
 system {
 	authentication {
@@ -80,7 +82,7 @@ environment {
 interface {
 	backend kernel;
 	ethernet eth0 { unit 0 { ipv6 { address [ 2001:db8:1::1/64 ]; forwarding true; } } }
-	ethernet eth1 { unit 0 { ipv6 { address [ 2001:db8:5a1::2/64 ]; accept-ra 2; forwarding true; } } }
+	ethernet eth1 { unit 0 { route-priority 254; ipv6 { address [ 2001:db8:5a1::2/64 ]; accept-ra 2; forwarding true; } } }
 	ethernet eth2 { unit 0 { ipv6 { address [ 2001:db8:2::1/64 ]; forwarding true; } } }
 }
 network {
@@ -134,7 +136,7 @@ cmd=background:seq=15:exec=ip -6 -d monitor route:name=learned
 cmd=foreground:seq=16:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=17:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
 reject=stderr:pattern=panic
-cmd=stop:seq=18:name=learned:signal=term:await=default via fe80
+cmd=stop:seq=18:name=learned:signal=term:await=metric 254
 
 cmd=foreground:seq=20:exec=ip -6 route show table 1001:exit=0
 expect=stdout:pattern=(?m)^default via fe80::\S+ dev eth1 .*\bmetric 254\b

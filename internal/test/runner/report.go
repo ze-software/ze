@@ -178,7 +178,7 @@ func (r *Report) printTimeoutReport(rec *Record) {
 		r.writeln(c.LineSeparator())
 		r.writeln(c.Yellow("CLIENT OUTPUT:"))
 		r.writeln(c.LineSeparator())
-		r.writeln(truncateOutput(rec.ClientOutput, 200))
+		r.writeln(truncateOutput(rec.ClientOutput, clientOutputLines))
 		if strings.TrimSpace(rec.ClientOutput) == "" {
 			r.writef("%s\n", c.Gray("(no output - likely stuck or missing feature)"))
 		}
@@ -235,7 +235,7 @@ func (r *Report) printMismatchReport(rec *Record) {
 		r.writeln(c.LineSeparator())
 		r.writeln(c.Yellow("CLIENT OUTPUT:"))
 		r.writeln(c.LineSeparator())
-		r.writeln(truncateOutput(rec.ClientOutput, 30))
+		r.writeln(truncateOutput(rec.ClientOutput, clientOutputLines))
 		r.writeln("")
 	}
 
@@ -338,7 +338,7 @@ func (r *Report) printGenericReport(rec *Record) {
 		r.writeln(c.LineSeparator())
 		r.writeln(c.Yellow("CLIENT OUTPUT:"))
 		r.writeln(c.LineSeparator())
-		r.writeln(truncateOutput(rec.ClientOutput, 30))
+		r.writeln(truncateOutput(rec.ClientOutput, clientOutputLines))
 		r.writeln("")
 	}
 }
@@ -525,6 +525,11 @@ func formatHex(h string) string {
 	}
 	return h
 }
+
+// clientOutputLines bounds the output of the steps and daemons in every failure report. The
+// output of the step that failed is in the middle of it: the captures of all steps come
+// first and the daemon's log comes last, so a small bound cuts what the reader needs.
+const clientOutputLines = 200
 
 // truncateOutput keeps the head AND the tail of a long capture, because a
 // failure's diagnosis is usually in neither half alone: startup lines say what

@@ -79,6 +79,47 @@ network {
 }
 EOF_CONF
 
+# One more address on eth1, so the reload has something to apply.
+tmpfs=repair.conf:terminator=EOF_REPAIR
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_REPAIR
+
 # blue takes the table of a VRF device made by hand.
 tmpfs=foreign.conf:terminator=EOF_FOREIGN
 system {
@@ -202,7 +243,7 @@ expect=stderr:contains=and Ze did not make that device
 cmd=foreground:seq=26:exec=le test fixture daemon/await-answer '"state":"active"' "show network instance red | json compact":exit=0
 cmd=foreground:seq=27:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
 cmd=foreground:seq=28:exec=le test fixture runner/run-to-file stdout after.index run ip -o link show dev red:exit=0
-cmd=foreground:seq=29:exec=cmp before.index after.index:exit=0
+cmd=foreground:seq=29:exec=diff -u before.index after.index:exit=0
 cmd=foreground:seq=30:exec=ip address show dev eth0:exit=0
 expect=stdout:contains=inet 192.0.2.1/24
 expect=stdout:contains=inet6 2001:db8:1::1/64
@@ -215,6 +256,11 @@ cmd=stop:seq=32:name=watch:signal=term:await=mark-second
 cmd=foreground:seq=40:exec=le test fixture daemon/await-absent l3mdev "show doctor | json":exit=0
 cmd=foreground:seq=41:exec=ip -4 rule del priority 1000:exit=0
 cmd=foreground:seq=42:exec=le test fixture daemon/await-answer l3mdev "show doctor | json":exit=0
+# The next apply puts the rule back, and the host is answered again.
+cmd=foreground:seq=43:exec=le test fixture plugin/bus-sighup-reload repair.conf ze-bgp.conf repair.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload repair.conf applied
+cmd=foreground:seq=44:exec=le test fixture daemon/await-absent l3mdev "show doctor | json":exit=0
+cmd=foreground:seq=45:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
 
 # AC-2: the table of a device that Ze did not make. The refusal is in the log of `daemon`.
 cmd=foreground:seq=50:exec=ip link add other type vrf table 1002:exit=0
