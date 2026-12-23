@@ -537,7 +537,7 @@ session (`pkg/packet/bgp/validate.go`, `ValidateUpdateMsg`). <!-- doc-links: ign
 ### Packet-filter precedence
 
 <!-- source: internal/core/bgp/nlri/flowspec/compare.go -- Compare -->
-<!-- source: internal/plugins/flowspec-firewall/state.go -- ruleMap.buildTable -->
+<!-- source: internal/plugins/flowspec-firewall/state.go -- tableOf -->
 
 The firewall orders complete FlowSpec rules with the RFC 8955 Section 5.1
 component comparison. More-specific overlapping prefixes precede their covering

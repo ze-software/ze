@@ -241,7 +241,7 @@ explicit `update policy address-group <name>`.
   `HoldsBoot: true`, `OnConfigure` programs all static tables and holds sourced
   tables pending; `OnStarted` binds the read-only state client, lowers sourced
   tables from stored datasets (using interval-level inversion for `invert yes`),
-  and reconciles via `ApplyAll`. On a cold start or after `clear`, any table
+  and applies them through `applyEngineTables`. On a cold start or after `clear`, any table
   naming an unpopulated sourced group is held back whole (matching
   `dropTablesMissingAProvidedSet`) with a WARN, report-bus issue, and
   `doctor-firewall-sourced-group-pending`, and programs automatically once the
@@ -310,13 +310,13 @@ explicit `update policy address-group <name>`.
 <!-- source: internal/component/firewall/yang/ze-firewall-cmd.yang -- applied-destinations and address-group-clear-barrier hidden commands -->
 <!-- source: internal/component/firewall/applied_destinations.go -- read-only applied destination view for container network -->
 <!-- source: internal/component/firewall/config.go -- sourced group parsing -->
-<!-- source: internal/component/firewall/engine.go -- two-step OnConfigure/OnStarted sourced table startup -->
+<!-- source: internal/component/firewall/engine.go -- applyEngineTables, two-step OnConfigure/OnStarted sourced table startup -->
 <!-- source: internal/component/firewall/policy_group.go -- policygroup.SetNames delegation and pointer-passed leaf lowering -->
 <!-- source: internal/component/firewall/producer_verify.go -- RestoreConfigRoots, verifyCandidate delegation for sourced groups -->
 <!-- source: internal/component/firewall/provided_sets.go -- provided set owner registration -->
 <!-- source: internal/component/firewall/register.go -- read-only address-group state grants, RegisterExtraConfigReader registration, and dataset-stored subscription -->
 <!-- source: internal/component/firewall/register_doctor_codes.go -- doctor-firewall-sourced-group-* codes -->
-<!-- source: internal/component/firewall/registry.go -- RegisterTables, ApplyAll, dropTablesMissingAProvidedSet -->
+<!-- source: internal/component/firewall/registry.go -- applyPass, dropTablesMissingAProvidedSet -->
 <!-- source: internal/component/firewall/reservation.go -- MustReserveTableNames, refuseReservedTableNames -->
 <!-- source: internal/component/firewall/sourced_doctor.go -- Stage 1 runtime check for sourced firewall groups -->
 <!-- source: internal/component/firewall/sourced_group.go -- interval-level inversion and mixed live-list lowering -->

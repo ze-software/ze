@@ -205,6 +205,28 @@ the rulesets of other firewall owners continue to reach the kernel.
 
 <!-- source: internal/plugins/flowspec-firewall/translate.go -- protocolMatches -->
 
+The kernel can also refuse a rule that the bridge could translate, for example
+when it lacks a feature. Ze then does not enforce that route, and every other
+rule stays enforced. When the refused rule replaced an older one, the old action
+is removed too. The log line `the firewall refused a selected rule` names the
+route key, the counter has the reason `firewall-refused`, and
+`ze show errors` shows `doctor-flowspec-rule-refused`. Ze tries the route again
+when a peer changes it. `ze show doctor kernel-capabilities` names a missing
+kernel feature.
+
+When several rules wait at once, Ze finds the refused ones by halves. It offers
+all of them, and splits only a group that the kernel refuses. One refused rule
+among 1000 costs about 20 applies. Rules that the kernel already accepted are
+never tried one by one.
+
+A kernel that does not answer has not refused the rule. Ze keeps the rule,
+raises the warning `doctor-flowspec-rules-pending`, and applies the change again
+every 30 seconds until the firewall takes it. Ze does the same when the firewall
+refuses a table of another part of Ze, and during a restore of the firewall
+filters.
+<!-- source: internal/plugins/flowspec-firewall/apply.go -- settle, refuseRule, waitForFirewall, retryRules -->
+<!-- test: internal/plugins/flowspec-firewall/refused_rule_test.go TestRefusedNewRuleLeavesTheOthersEnforced, TestRefusedReplacementRemovesTheOldAction, TestWithdrawalAfterARefusalReachesTheKernel, TestReplayWithARefusedRuleInstallsTheOthers, TestRulesWaitForAKernelThatDoesNotAnswer, TestRefusalOfAnotherOwnersTableRefusesNoRule -->
+
 ### Traffic filtering actions
 
 Ze performs traffic-rate-bytes, traffic-rate-packets, traffic-marking and
@@ -259,7 +281,7 @@ When one route carries several limits in the same unit, the lowest rate wins.
 A route asking for both byte and packet limits is refused because the bridge
 has one limiter per rule and cannot enforce both dimensions together.
 
-<!-- source: internal/plugins/flowspec-firewall/state.go -- buildTable -->
+<!-- source: internal/plugins/flowspec-firewall/state.go -- tableOf -->
 <!-- source: internal/plugins/flowspec-firewall/rule_chains.go -- ruleChains and markingTerms -->
 
 Known rt-redirect, redirect-to-nexthop and copy-to-nexthop actions remain

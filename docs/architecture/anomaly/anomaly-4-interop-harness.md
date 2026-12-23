@@ -38,8 +38,8 @@ outlier `10.0.0.9/32` is armed.
 `shape.SubscribeForTest` is the cross-package composition seam.
 `newDetector` and `newResponder` are package-private, so a test that needs both
 packages needs one exported helper. `SubscribeForTest` builds an armed responder,
-mocks the firewall backend by replacing the `registerTables` and `applyAll`
-package variables with no-ops, subscribes it to the bus, and returns an
+mocks the firewall backend by replacing the `applyTables`, `registerTables` and
+`applyAll` package variables with no-ops, subscribes it to the bus, and returns an
 armed-prefix accessor and a stop function. It follows the `*ForTest` idiom already
 used by `ResetForTest` and `SetUsersForTest`, and it is dead code in production.
 

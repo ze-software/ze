@@ -324,7 +324,7 @@ ranges are the same prefix.
 Every term carries a packet counter (the kernel firewall backend adds one to each rule),
 so `show firewall ruleset | limit name gtsm` shows how many below-floor SYNs each
 `dangerous-...-listen` term dropped.
-<!-- source: internal/plugins/firewall/nft/backend_linux.go -- addChainRules -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- nftBatch.addChainRules -->
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset -->
 
 
