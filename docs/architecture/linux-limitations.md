@@ -228,7 +228,7 @@ For a `library` entry, read the module in the module cache:
   family rule drops the request there; the Backup filter `ze_vrrp_backup` is an
   `inet` table and carries no ARP. (b) an nftables `arp` family rule on the
   output hook that rewrites the sender MAC, `arp saddr ether set <vmac>`; the
-  appliance kernel has `CONFIG_NF_TABLES_ARP=y` and `CONFIG_NFT_PAYLOAD=y`
+  appliance kernel has `CONFIG_NF_TABLES_ARP=y`, and payload rewriting is part of nf_tables
   (`deploy/kernel/runtime/kernel.config`). The test that settles both is a QEMU
   functional test, `test/vrrp/vrrp-proxy-arp-vmac.ci` (not yet written), on <!-- doc-links: ignore (planned test, not an existing fixture) -->
   the pattern of `vrrp-track.ci`: an Active and a Backup router, a host that
