@@ -356,7 +356,7 @@ var sharedListSlots = map[string]string{
 
 const (
 	addPathSlots       = "direction last:mode"
-	interfaceUnitSlots = "vlan-id description disable route-priority vrf sysctl-profile"
+	interfaceUnitSlots = "vlan-id description disable route-priority sysctl-profile"
 )
 
 // TestPositionalListOrderChangesInShippedLists: every shipped keyed list,

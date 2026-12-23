@@ -280,7 +280,7 @@ const (
 		"template-refresh sub-agent-id observation-domain last:agent-address"
 	geoPeerSlots = "latitude longitude retransmission-allowed retention-years ruleset-reference " +
 		"note-well last:non-technical-measures"
-	interfaceUnitSlots   = "vlan-id description disable route-priority vrf sysctl-profile"
+	interfaceUnitSlots   = "vlan-id description disable route-priority sysctl-profile"
 	ospfInterfaceSlots   = "area enabled network-type cost hello-interval dead-interval poll-interval priority"
 	ospfVirtualLinkSlots = "hello-interval dead-interval retransmit-interval last:transmit-delay"
 	staticHopSlots       = "interface weight last:bfd-profile"

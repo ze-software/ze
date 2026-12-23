@@ -63,7 +63,7 @@ func init() {
 			}
 			return nil
 		},
-		Recreate: func(cfg *ifaceConfig, devices map[string]string, name string, b Backend) (bool, error) {
+		Recreate: func(cfg *ifaceConfig, devices map[string]string, name string, _ Backend, creator DeviceCreator) (bool, error) {
 			for i := range cfg.Tunnel {
 				e := &cfg.Tunnel[i]
 				if !e.Disable && e.Name == name {
@@ -71,7 +71,7 @@ func init() {
 					if err != nil {
 						return true, err
 					}
-					return true, b.CreateTunnel(spec)
+					return true, creator.CreateTunnel(spec)
 				}
 			}
 			return false, nil

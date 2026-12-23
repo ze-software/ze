@@ -27,8 +27,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorIfaceRADefaultRoutes,
 		Title: "IPv6 default routes not read, so the Router Lifetime may be wrong",
 		Description: "A LAN that numbers from a delegated prefix advertises Ze as a default router only while the main " +
-			"routing table of Linux holds an IPv6 default route through its WAN (RFC 7084 G-4, G-5). Ze cannot read that " +
-			"table. Until it can, it keeps the routes it last read, so hosts may keep a default route through a WAN that " +
+			"routing table of Linux, or the table of its network instance, holds an IPv6 default route through its " +
+			"WAN (RFC 7084 G-4, G-5). Ze cannot read that table. Until it can, it keeps the routes it last read, so hosts may keep a default route through a WAN that " +
 			"is lost, or get none after the WAN is back. If the table was never read, the Router Lifetime is 0 and hosts " +
 			"use no default route through Ze. Ze tries again by itself, at most 32 seconds apart, and the warning goes " +
 			"once a read succeeds. The warning carries the cause: too many open files is a limit of open files, and " +

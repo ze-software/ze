@@ -423,7 +423,7 @@ func deleteOwnedHostEnd(b Backend, hostEnd string) error {
 		}
 		return err
 	}
-	return b.DeleteInterface(hostEnd)
+	return deleteIfThere(b, hostEnd)
 }
 
 // WithdrawOwnedDevices forgets every bridge and link owner holds and
@@ -548,10 +548,11 @@ func reconcileOwnedBridges(b Backend, journal *sdk.Journal, currentByName map[st
 		desired := bridges[name]
 		cur, exists := currentByName[name]
 		if !exists {
+			// refuse-by-default: guards applyConfigPass -- record captures the create failure and false stops further owned-device mutation
 			if err := applyBackendStep(journal, func() error {
 				return b.CreateOwnedBridge(desired)
 			}, func() error {
-				return b.DeleteInterface(name)
+				return deleteIfThere(b, name)
 			}); err != nil {
 				record("create owned bridge", fmt.Errorf("%s: %w", name, err))
 				return false
@@ -610,10 +611,11 @@ func reconcileOwnedBridgeAddresses(b Backend, journal *sdk.Journal, cur Interfac
 		if current[cidr] {
 			continue
 		}
+		// refuse-by-default: guards applyConfigPass -- record captures the add failure and false stops further owned-device mutation
 		if err := applyBackendStep(journal, func() error {
 			return b.AddAddress(name, cidr)
 		}, func() error {
-			return b.RemoveAddress(name, cidr)
+			return removeAddressIfThere(b, name, cidr)
 		}); err != nil {
 			record("add owned bridge address", fmt.Errorf("%s %s: %w", name, cidr, err))
 			return false
@@ -626,9 +628,16 @@ func reconcileOwnedBridgeAddresses(b Backend, journal *sdk.Journal, cur Interfac
 		if prefix, err := netip.ParsePrefix(cidr); err == nil && prefix.Addr().Is6() && prefix.Addr().IsLinkLocalUnicast() {
 			continue
 		}
+		removed := false
+		// refuse-by-default: guards applyConfigPass -- record captures the remove failure and false stops further owned-device mutation
 		if err := applyBackendStep(journal, func() error {
-			return b.RemoveAddress(name, cidr)
+			var applyErr error
+			removed, applyErr = removeAddress(b, name, cidr)
+			return applyErr
 		}, func() error {
+			if !removed {
+				return nil
+			}
 			return b.AddAddress(name, cidr)
 		}); err != nil {
 			record("remove owned bridge address", fmt.Errorf("%s %s: %w", name, cidr, err))
@@ -660,7 +669,7 @@ func deleteOwnedDevicesOnStop(b Backend) error {
 		if _, ownedKind := ownedKindRegistered(info, nil, nil, nil); !ownedKind {
 			continue
 		}
-		if err := b.DeleteInterface(info.Name); err != nil {
+		if err := deleteIfThere(b, info.Name); err != nil {
 			errs = append(errs, fmt.Errorf("delete owned %s %s: %w", info.Type, info.Name, err))
 		}
 	}

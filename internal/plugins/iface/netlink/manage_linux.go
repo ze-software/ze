@@ -2,6 +2,7 @@
 // Overview: ifacenetlink.go -- package hub
 // Related: addr_primary.go -- IPv4 primary/secondary policy applied before AddrDel
 // Related: addr_primary_linux.go -- the kernel address remover RemoveAddress drives
+// Related: instance_linux.go -- the same devices and routes in a named network instance
 
 //go:build linux
 
@@ -20,6 +21,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/nldump"
 	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
@@ -53,7 +55,13 @@ func validateMTU(mtu int) error {
 	return nil
 }
 
+// CreateDummy makes the device in the default network instance, as every Create method
+// of the backend does. CreatorIn makes one in a named instance.
 func (b *netlinkBackend) CreateDummy(name string) error {
+	return b.createDummy(name, nil)
+}
+
+func (b *netlinkBackend) createDummy(name string, place placement) error {
 	if !qosMapMu.TryLock() {
 		return iface.ErrNativeAccessPending
 	}
@@ -68,13 +76,17 @@ func (b *netlinkBackend) CreateDummy(name string) error {
 	if err := netlink.LinkAdd(link); err != nil {
 		return fmt.Errorf("iface: create dummy %q: %w", name, err)
 	}
-	if err := netlink.LinkSetUp(link); err != nil {
+	if err := place.setUp(link); err != nil {
 		return fmt.Errorf("iface: set up dummy %q: %w", name, b.rollbackNativeCreate(link, name, "dummy", "set up", err))
 	}
 	return nil
 }
 
 func (b *netlinkBackend) CreateVeth(name, peerName string) error {
+	return b.createVeth(name, peerName, nil)
+}
+
+func (b *netlinkBackend) createVeth(name, peerName string, place placement) error {
 	if !qosMapMu.TryLock() {
 		return iface.ErrNativeAccessPending
 	}
@@ -92,20 +104,24 @@ func (b *netlinkBackend) CreateVeth(name, peerName string) error {
 	if err := netlink.LinkAdd(link); err != nil {
 		return fmt.Errorf("iface: create veth %q/%q: %w", name, peerName, err)
 	}
-	if err := netlink.LinkSetUp(link); err != nil {
+	if err := place.setUp(link); err != nil {
 		return fmt.Errorf("iface: set up veth %q: %w", name, b.rollbackNativeCreate(link, name, "veth", "set up", err))
 	}
 	peer, err := netlink.LinkByName(peerName)
 	if err != nil {
 		return fmt.Errorf("iface: lookup veth peer %q: %w", peerName, b.rollbackNativeCreate(link, name, "veth", "lookup peer", err))
 	}
-	if err := netlink.LinkSetUp(peer); err != nil {
+	if err := place.setUp(peer); err != nil {
 		return fmt.Errorf("iface: set up veth peer %q: %w", peerName, b.rollbackNativeCreate(link, name, "veth", "set up peer", err))
 	}
 	return nil
 }
 
 func (b *netlinkBackend) CreateBridge(name string) error {
+	return b.createBridge(name, nil)
+}
+
+func (b *netlinkBackend) createBridge(name string, place placement) error {
 	if !qosMapMu.TryLock() {
 		return iface.ErrNativeAccessPending
 	}
@@ -120,14 +136,14 @@ func (b *netlinkBackend) CreateBridge(name string) error {
 	if err := netlink.LinkAdd(link); err != nil {
 		return fmt.Errorf("iface: create bridge %q: %w", name, err)
 	}
-	if err := netlink.LinkSetUp(link); err != nil {
+	if err := place.setUp(link); err != nil {
 		return fmt.Errorf("iface: set up bridge %q: %w", name, b.rollbackNativeCreate(link, name, "bridge", "set up", err))
 	}
 	return nil
 }
 
 func (b *netlinkBackend) CreateVLAN(spec iface.VLANSpec) error {
-	return b.nativeVLANs.create(spec)
+	return b.nativeVLANs.create(spec, nil)
 }
 
 // validateQoSMap checks every entry of an 802.1p QoS map is within the 3-bit
@@ -363,7 +379,15 @@ func (b *netlinkBackend) ReplaceAddressWithLifetime(ifaceName, cidr string, vali
 	return nil
 }
 
+// AddRoute writes the route in the main table. AddRouteInTable writes one in the table of
+// a network instance.
 func (b *netlinkBackend) AddRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto) error {
+	return b.addRoute(ifaceName, destCIDR, gateway, metric, proto, unix.RT_TABLE_UNSPEC)
+}
+
+// addRoute writes the route in table. RT_TABLE_UNSPEC names none, and the kernel then
+// takes the main table.
+func (b *netlinkBackend) addRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto, table int) error {
 	// rtproto.Any is a match rule, not a producer. Installing with it would put
 	// an unowned route in the kernel, which the matching delete could then only
 	// remove blindly -- the failure this stamp exists to remove.
@@ -391,6 +415,7 @@ func (b *netlinkBackend) AddRoute(ifaceName, destCIDR, gateway string, metric in
 		Gw:        gw,
 		Priority:  metric,
 		Protocol:  netlink.RouteProtocol(proto),
+		Table:     table,
 	}
 	if err := netlink.RouteReplace(route); err != nil {
 		return fmt.Errorf("iface: add route %s via %s on %q (metric %d): %w", destCIDR, gateway, ifaceName, metric, err)
@@ -398,7 +423,14 @@ func (b *netlinkBackend) AddRoute(ifaceName, destCIDR, gateway string, metric in
 	return nil
 }
 
+// RemoveRoute removes the route from the main table. RemoveRouteInTable removes one from
+// the table of a network instance.
 func (b *netlinkBackend) RemoveRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto) error {
+	return b.removeRoute(ifaceName, destCIDR, gateway, metric, proto, unix.RT_TABLE_UNSPEC)
+}
+
+// removeRoute removes the route from table, which means what it does for addRoute.
+func (b *netlinkBackend) removeRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto, table int) error {
 	if err := iface.ValidateIfaceName(ifaceName); err != nil {
 		return fmt.Errorf("iface: remove route on %q: %w", ifaceName, err)
 	}
@@ -424,6 +456,7 @@ func (b *netlinkBackend) RemoveRoute(ifaceName, destCIDR, gateway string, metric
 		Gw:        gw,
 		Priority:  metric,
 		Protocol:  netlink.RouteProtocol(proto),
+		Table:     table,
 	}
 	if err := netlink.RouteDel(route); err != nil {
 		// ESRCH says one thing only: nothing matched. It carries no cause, so
@@ -515,7 +548,14 @@ func routeUnderAnotherProtocol(link netlink.Link, route *netlink.Route) (holder 
 	if table == 0 {
 		table = unix.RT_TABLE_MAIN
 	}
-	routes, err := listRoutesForMiss(link, family)
+	list := listRoutesForMiss
+	if table != unix.RT_TABLE_MAIN {
+		// The library leaves every other table out of an answer it is not asked for.
+		list = func(link netlink.Link, family int) ([]netlink.Route, error) {
+			return listTable(link, family, table)
+		}
+	}
+	routes, err := list(link, family)
 	if err != nil {
 		return 0, false, err
 	}
@@ -546,7 +586,21 @@ func logRemoveRouteMiss(ifaceName, destCIDR, gateway string, metric int, proto r
 		"proto", int(proto), "held-by", protocolName(holder))
 }
 
+// ListRoutes reads the main table. ListRoutesInTable reads that of a network instance.
 func (b *netlinkBackend) ListRoutes(ifaceName, destCIDR string) ([]iface.RouteInfo, error) {
+	return b.listRoutes(ifaceName, destCIDR, unix.RT_TABLE_MAIN)
+}
+
+// listTable reads the routes of one table over link, and asks again when the table
+// changed during the read.
+func listTable(link netlink.Link, family, table int) ([]netlink.Route, error) {
+	filter := &netlink.Route{LinkIndex: link.Attrs().Index, Table: table}
+	return nldump.Complete(func() ([]netlink.Route, error) {
+		return netlink.RouteListFiltered(family, filter, netlink.RT_FILTER_OIF|netlink.RT_FILTER_TABLE)
+	})
+}
+
+func (b *netlinkBackend) listRoutes(ifaceName, destCIDR string, table int) ([]iface.RouteInfo, error) {
 	if err := iface.ValidateIfaceName(ifaceName); err != nil {
 		return nil, fmt.Errorf("iface: list routes on %q: %w", ifaceName, err)
 	}
@@ -562,7 +616,7 @@ func (b *netlinkBackend) ListRoutes(ifaceName, destCIDR string) ([]iface.RouteIn
 	if dst.IP.To4() != nil {
 		family = netlink.FAMILY_V4
 	}
-	routes, err := netlink.RouteList(link, family)
+	routes, err := listTable(link, family, table)
 	if err != nil {
 		return nil, fmt.Errorf("iface: list routes on %q: %w", ifaceName, err)
 	}

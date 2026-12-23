@@ -8,13 +8,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	tx "github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -41,13 +44,13 @@ const (
 )
 
 func init() {
-	if err := tx.RegisterOperationDecomposer(configRootInterface, decomposeIfaceOperations); err != nil {
-		slog.Error("register iface operation decomposer", "error", err)
+	if err := tx.RegisterOperationDecomposer(configRootInterface, decomposeIfaceOperations, networkinstance.ConfigRoot); err != nil {
+		// No event on the report bus: the panic ends the process that holds the bus.
+		slog.Error("register iface operation decomposer", "error", err, "code", diagnostic.CodeDoctorInternalDefect)
 		panic("BUG: register iface operation decomposer failed")
 	}
-	// One rule survives, and it states a fact about two operations over
-	// DIFFERENT resources, which is what no produce and consume pair can
-	// carry: every address this commit removes leaves the host before any
+	// This rule states a fact about two operations over DIFFERENT resources,
+	// which is what no produce and consume pair can carry: every address this commit removes leaves the host before any
 	// address this commit adds arrives. That is phases 3 and 4 of the
 	// requirement, in the order the requirement gives them
 	// (docs/architecture/config/apply-ordering.md).
@@ -121,6 +124,7 @@ func init() {
 	}); err != nil {
 		slog.Error("register iface settlement rule", "error", err)
 	}
+	registerInstanceRules()
 }
 
 func ifaceConfigOperationDecls() []sdk.ConfigOperationDecl {
@@ -133,6 +137,10 @@ func ifaceConfigOperationDecls() []sdk.ConfigOperationDecl {
 			operationAddAddress,
 			operationRemoveAddress,
 			operationConfigureIfaces,
+			operationPlaceInterfaces,
+			operationAddInstanceAddress,
+			operationRemoveInstanceAddress,
+			operationReturnAddress,
 		},
 	}}
 }
@@ -157,6 +165,11 @@ func ifaceConfigOperationDecls() []sdk.ConfigOperationDecl {
 // dropped by misreading what a key means. Where a key DOES disturb an address
 // the address operations say so, and where it does not they are absent, which
 // is the same answer the two cases gave before.
+//
+// The network instances are read from the `network` root, so a commit that
+// changes only that root is decomposed too. place-interfaces is in the answer
+// when the instances or their devices change. A device that changes instance
+// loses every address and gets it again, an address both sides have included.
 func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.ConfigOperation, error) {
 	if req.Root != configRootInterface {
 		return nil, nil
@@ -165,7 +178,8 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 	if err != nil {
 		return nil, fmt.Errorf("iface operation decompose diff: %w", err)
 	}
-	if len(keys) == 0 {
+	network := req.Further[networkinstance.ConfigRoot]
+	if len(keys) == 0 && network.Active == network.Candidate {
 		return nil, nil
 	}
 	active, err := parseIfaceSections([]sdk.ConfigSection{{Root: configRootInterface, Data: req.ActiveRoot}})
@@ -174,6 +188,12 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 	}
 	candidate, err := parseIfaceSections([]sdk.ConfigSection{{Root: configRootInterface, Data: req.CandidateRoot}})
 	if err != nil {
+		return nil, fmt.Errorf("iface operation decompose candidate: %w", err)
+	}
+	if active.Instances, err = readInstanceSide(network.Active); err != nil {
+		return nil, fmt.Errorf("iface operation decompose active: %w", err)
+	}
+	if candidate.Instances, err = readInstanceSide(network.Candidate); err != nil {
 		return nil, fmt.Errorf("iface operation decompose candidate: %w", err)
 	}
 	// Resolve both sides' hardware selectors against the devices present now,
@@ -190,8 +210,34 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 	if err != nil {
 		return nil, err
 	}
-	activeAddrs, activeManaged, _ := active.desiredState(active.bindDevices(infos))
-	candidateAddrs, candidateManaged, _ := candidate.desiredState(candidate.bindDevices(infos))
+	activeDevices, candidateDevices := active.bindDevices(infos), candidate.bindDevices(infos)
+	// An object that the kernel already has gets no operation: the kernel refuses to make it
+	// again, and no event would settle one that made nothing. The configure operation takes it
+	// over, and leaves it when the commit is undone (adopted.go).
+	// A config that comes back leaves what the commits after it took over, so that gets no
+	// operation either (adoption.go).
+	released := adoptions.Load().released(req.Origin, active, candidate)
+	held, err := heldForPlan(infos)
+	if err != nil {
+		return nil, fmt.Errorf("iface operation decompose: %w", err)
+	}
+	released = released.withoutRemoved(held) // The verify read nothing into candidate, which is parsed here.
+	candidate.held = held                    // remadeDevices then answers the names candidate takes.
+	if released != nil {
+		active.held, active.undone = released.held, true
+		candidate.unbindWaiting(active, held, candidateDevices, activeDevices)
+	}
+	// The operations over one resource run on the backend that goes. The configure operation
+	// loads the new one, so with another backend it makes every device and address. What leaves
+	// still has an operation: a program that binds the address has to stop first.
+	switched := active.Backend != candidate.Backend
+	before, after := active.instanceLayout(activeDevices), candidate.instanceLayout(candidateDevices)
+	moved := !before.equal(&after)
+	if len(keys) == 0 && !moved {
+		return nil, nil
+	}
+	activeAddrs, activeManaged, _ := active.desiredState(activeDevices)
+	candidateAddrs, candidateManaged, _ := candidate.desiredState(candidateDevices)
 
 	var ops []tx.ConfigOperation
 
@@ -207,32 +253,63 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 	// no resource could never have (ifaceConfigureOperation).
 	configureCreates := make(map[string]bool)
 	var configureProduces []tx.ResourceRef
+	ops = append(ops, returnAddressOperations(released, held, candidateAddrs)...)
+	// stays reports whether device keeps its instance, and so its addresses.
+	stays := func(device string) bool {
+		return before.places[device] == after.places[device] ||
+			after.inDefault(device) && released.keepsInstance(held, device)
+	}
+	// The configure operation deletes these and makes others of their names, so each address
+	// on one leaves the host and comes back, though the config did not change it.
+	remade := candidate.remadeDevices(active)
 	for _, ifaceName := range sortedManagedNames(candidateManaged) {
-		if activeManaged[ifaceName] {
+		if activeManaged[ifaceName] && !remade[ifaceName] {
 			continue
 		}
 		ifType := candidate.ifaceType(ifaceName)
-		if !ifaceTypeSupportsOperations(ifType) {
+		byConfigure := switched || remade[ifaceName] || !ifaceTypeSupportsOperations(ifType)
+		if byConfigure {
 			configureCreates[ifaceName] = true
 			configureProduces = append(configureProduces, tx.ResourceRef{Kind: tx.ResourceInterface, Name: ifaceName})
 			continue
 		}
-		ops = append(ops, ifaceInterfaceOperation(operationAddInterface, ifaceName, ifType))
+		if held.takesOver(ifaceName, ifType, candidate.vethPeer(ifaceName)) {
+			continue
+		}
+		op := ifaceInterfaceOperation(operationAddInterface, ifaceName, ifType)
+		op.Params.Peer = candidate.vethPeer(ifaceName)
+		ops = append(ops, op)
 	}
 
 	// Additions keep configured order (desiredState), and the solver keeps
 	// the order of operations within one phase (popLowestPhase), so the
 	// first configured address is installed first and becomes the primary.
+	//
+	// arriving holds the addresses that this commit brings to the default
+	// instance, whichever operation adds them.
+	heldPorts := after.heldPorts(active, activeDevices)
+	arriving := make(map[string]bool)
 	for _, ifaceName := range sortedAddressIfaces(candidateAddrs) {
+		byConfigure := switched || configureCreates[ifaceName] || heldPorts[ifaceName]
 		for _, cidr := range candidateAddrs[ifaceName] {
-			if slices.Contains(activeAddrs[ifaceName], cidr) {
+			if slices.Contains(activeAddrs[ifaceName], cidr) && stays(ifaceName) && !remade[ifaceName] {
 				continue
 			}
-			if configureCreates[ifaceName] {
-				configureProduces = append(configureProduces, tx.ResourceRef{Kind: tx.ResourceAddress, Address: cidr})
+			if after.inDefault(ifaceName) {
+				arriving[addressIP(cidr)] = true
+			}
+			if byConfigure {
+				if after.inDefault(ifaceName) {
+					configureProduces = append(configureProduces, tx.ResourceRef{Kind: tx.ResourceAddress, Address: cidr})
+				}
 				continue
 			}
-			ops = append(ops, ifaceAddressOperation(operationAddAddress, ifaceName, cidr))
+			// A device that somebody put in the instance already does not move.
+			inInstance := held.instanceOf(ifaceName) == after.places[ifaceName].Instance && !slices.Contains(activeAddrs[ifaceName], cidr)
+			if held.hasAddress(ifaceName, cidr) && (stays(ifaceName) || inInstance) {
+				continue
+			}
+			ops = append(ops, after.addAddressOperation(ifaceName, cidr))
 		}
 	}
 	// Every address leaving the host is named here, including one leaving on
@@ -242,10 +319,14 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 	// internal/component/config/transaction/operation.go).
 	for _, ifaceName := range sortedAddressIfaces(activeAddrs) {
 		for _, cidr := range activeAddrs[ifaceName] {
-			if slices.Contains(candidateAddrs[ifaceName], cidr) {
+			if slices.Contains(candidateAddrs[ifaceName], cidr) && stays(ifaceName) && !remade[ifaceName] {
 				continue
 			}
-			ops = append(ops, ifaceAddressOperation(operationRemoveAddress, ifaceName, cidr))
+			// A device that changes instance loses its addresses, and gets these again last.
+			if released.sparesAddress(ifaceName, cidr) && stays(ifaceName) {
+				continue
+			}
+			ops = append(ops, before.removeAddressOperation(ifaceName, cidr, arriving))
 		}
 	}
 
@@ -253,14 +334,26 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 		if candidateManaged[ifaceName] {
 			continue
 		}
+		if released.sparesDevice(ifaceName) && !candidate.runsPPPoEClient(ifaceName) {
+			continue
+		}
 		ifType := active.ifaceType(ifaceName)
 		if !ifaceTypeSupportsOperations(ifType) {
 			continue
 		}
-		ops = append(ops, ifaceInterfaceOperation(operationRemoveInterface, ifaceName, ifType))
+		op := ifaceInterfaceOperation(operationRemoveInterface, ifaceName, ifType)
+		op.Params.Peer = active.vethPeer(ifaceName)
+		ops = append(ops, op)
 	}
 
-	return append(ops, ifaceConfigureOperation(configureProduces)), nil
+	if moved && !candidate.placedByConfigure(active) {
+		ops = append(ops, ifacePlaceOperation())
+	}
+	ops = append(ops, ifaceConfigureOperation(configureProduces))
+	for i := range ops {
+		setOrigin(&ops[i], req.Origin)
+	}
+	return ops, nil
 }
 
 // decomposeIfaceListing takes the one interface listing that resolves both
@@ -293,13 +386,15 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 // protects. A backend that cannot list is a state Ze designs for: ifacevpp
 // answers ErrBackendNotReady until the GoVPP handshake completes (backend.go),
 // and refusing every commit for that window is a cost the hazard does not
-// carry.
+// carry. A named network instance needs the listing for every commit, because
+// it says which devices the instance has.
 func decomposeIfaceListing(keys []string, active, candidate *ifaceConfig) ([]InterfaceInfo, error) {
 	boundNames := ethernetNames(active.Ethernet, candidate.Ethernet)
 	if len(boundNames) == 0 {
 		return nil, nil
 	}
-	if !listingDecidesTheAnswer(keys, boundNames) {
+	named := len(active.Instances.Named()) > 0 || len(candidate.Instances.Named()) > 0
+	if !named && !listingDecidesTheAnswer(keys, boundNames) {
 		return nil, nil
 	}
 	b := GetBackend()
@@ -550,21 +645,29 @@ func verifyIfaceOperation(op *sdk.ConfigOperation) error {
 		if ifaceOperationName(op) == "" {
 			return fmt.Errorf("interface operation %s requires name", op.Type)
 		}
-	case operationAddAddress, operationRemoveAddress:
+		if op.Params.Property == TypeVeth && op.Params.Peer == "" {
+			return fmt.Errorf("interface operation %s requires the peer of a veth", op.Type)
+		}
+	case operationAddAddress, operationRemoveAddress, operationAddInstanceAddress, operationRemoveInstanceAddress, operationReturnAddress:
 		if ifaceOperationInterface(op) == "" || ifaceOperationCIDR(op) == "" {
 			return fmt.Errorf("interface operation %s requires interface and cidr", op.Type)
 		}
-	case operationConfigureIfaces:
-		// It names no resource, so there is nothing to require. What it
-		// applies is the config the verify phase already validated, and the
-		// applier refuses it when that config is absent.
+	case operationConfigureIfaces, operationPlaceInterfaces:
+		// They name no resource, so there is nothing to require. What they
+		// apply is the config the verify phase already validated, and the
+		// applier refuses them when that config is absent.
 	default:
 		return fmt.Errorf("interface operation %s not supported", op.Type)
 	}
 	return nil
 }
 
-func applyIfaceOperation(op *sdk.ConfigOperation, b Backend) (*sdk.Journal, error) {
+// applyIfaceOperation applies an operation over one resource. creator makes the
+// interfaces, so that one of a named instance joins it before it is up.
+//
+// Each undo accepts that its result is there already. A rollback undoes the
+// configure operation first, and that applies the previous config whole.
+func applyIfaceOperation(op *sdk.ConfigOperation, b Backend, creator DeviceCreator) (*sdk.Journal, error) {
 	if err := verifyIfaceOperation(op); err != nil {
 		return nil, err
 	}
@@ -574,35 +677,64 @@ func applyIfaceOperation(op *sdk.ConfigOperation, b Backend) (*sdk.Journal, erro
 	case operationAddInterface:
 		name := ifaceOperationName(op)
 		err = j.Record(
-			func() error { return createInterfaceByType(b, name, op.Params.Property) },
-			func() error { return b.DeleteInterface(name) },
+			func() error { return createInterfaceByType(creator, name, op.Params.Property, op.Params.Peer) },
+			func() error { return deleteIfThere(b, name) },
 		)
 	case operationRemoveInterface:
 		name := ifaceOperationName(op)
+		var before removedInterface
+		removed := false
 		err = j.Record(
-			func() error { return b.DeleteInterface(name) },
-			func() error { return createInterfaceByType(b, name, op.Params.Property) },
+			func() error {
+				var applyErr error
+				if before, _, applyErr = readRemoved(b, name); applyErr != nil {
+					return applyErr
+				}
+				removed, applyErr = deleteDevice(b, name)
+				return applyErr
+			},
+			func() error {
+				if !removed {
+					return nil // Somebody else deleted it before the commit.
+				}
+				return unlessUndone(createInterfaceByType(creator, name, op.Params.Property, op.Params.Peer),
+					func() (bool, error) {
+						now, found, err := readRemoved(b, name)
+						return found && now == before, err
+					})
+			},
 		)
-	case operationAddAddress:
+	case operationAddAddress, operationAddInstanceAddress, operationReturnAddress:
 		ifaceName := ifaceOperationInterface(op)
 		cidr := ifaceOperationCIDR(op)
 		err = j.Record(
 			func() error { return b.AddAddress(ifaceName, cidr) },
-			func() error { return b.RemoveAddress(ifaceName, cidr) },
+			func() error { return removeAddressIfThere(b, ifaceName, cidr) },
 		)
-	case operationRemoveAddress:
+	case operationRemoveAddress, operationRemoveInstanceAddress:
 		ifaceName := ifaceOperationInterface(op)
 		cidr := ifaceOperationCIDR(op)
+		removed := false
 		err = j.Record(
-			func() error { return b.RemoveAddress(ifaceName, cidr) },
-			func() error { return b.AddAddress(ifaceName, cidr) },
+			func() error {
+				var applyErr error
+				removed, applyErr = removeAddress(b, ifaceName, cidr)
+				return applyErr
+			},
+			func() error {
+				if !removed {
+					return nil // Somebody else removed it before the commit.
+				}
+				return unlessUndone(b.AddAddress(ifaceName, cidr),
+					func() (bool, error) { return deviceHolds(b, ifaceName, cidr) })
+			},
 		)
-	case operationConfigureIfaces:
-		// The configure operation applies the pending config, which lives in
-		// the plugin closure beside the verify that produced it, so the
-		// callback in register.go applies it and never reaches here. Reaching
+	case operationConfigureIfaces, operationPlaceInterfaces:
+		// These two apply the pending config, which lives in the plugin
+		// closure beside the verify that produced it, so the callback in
+		// register.go applies them and never reaches here. Reaching
 		// here means that dispatch was lost, and a silent success would apply
-		// none of the keys this operation carries (ai/rules/principles.md).
+		// none of what this operation carries (ai/rules/principles.md).
 		return nil, fmt.Errorf("interface operation %s is applied by the pending-config applier", op.Type)
 	default:
 		return nil, fmt.Errorf("interface operation %s not supported", op.Type)
@@ -613,14 +745,41 @@ func applyIfaceOperation(op *sdk.ConfigOperation, b Backend) (*sdk.Journal, erro
 	return j, nil
 }
 
-func createInterfaceByType(b Backend, name, ifType string) error {
+// unlessUndone answers err, the outcome of an undo, or nil when undone reports
+// that the undo had nothing left to do.
+func unlessUndone(err error, undone func() (bool, error)) error {
+	if err == nil {
+		return nil
+	}
+	if done, readErr := undone(); readErr == nil && done {
+		return nil
+	}
+	return err
+}
+
+// deviceHolds reports whether the device has the address cidr.
+func deviceHolds(b Backend, device, cidr string) (bool, error) {
+	prefix, err := netip.ParsePrefix(cidr)
+	if err != nil {
+		return false, err
+	}
+	infos, err := b.ListInterfaces()
+	if err != nil {
+		return false, err
+	}
+	info := findInterface(infos, device)
+	return info != nil && holdsAddress(info, prefix.Addr(), prefix.Bits()), nil
+}
+
+// createInterfaceByType makes an interface. peer is the other end of a veth.
+func createInterfaceByType(creator DeviceCreator, name, ifType, peer string) error {
 	switch ifType {
 	case TypeDummy:
-		return b.CreateDummy(name)
+		return creator.CreateDummy(name)
 	case TypeBridge:
-		return b.CreateBridge(name)
+		return creator.CreateBridge(name)
 	case TypeVeth:
-		return b.CreateVeth(name, name+"-peer")
+		return creator.CreateVeth(name, peer)
 	default:
 		return fmt.Errorf("interface operation: unsupported type %q for %s", ifType, name)
 	}

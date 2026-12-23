@@ -63,6 +63,39 @@ func TestReleaseDepartedStateKeepsTheAutoClient(t *testing.T) {
 	assert.True(t, release(declared).stopped)
 }
 
+// TestReleaseDepartedStateStopsWhatChangesItsInstance covers a client that both configs have,
+// on an interface that moves.
+//
+// VALIDATES: the client of dhcp-auto stops when its card goes to a named instance, and the one
+// of a PPPoE client when the client goes to another instance. Neither stops for another move.
+// PREVENTS: a lease of the default instance that is in a named one until the apply ends.
+//
+// MUTATION: drop the comparison of the instance from releaseDepartedState, and the client of
+// the PPPoE session runs on. Drop takesDevice there, and the one of dhcp-auto does.
+func TestReleaseDepartedStateStopsWhatChangesItsInstance(t *testing.T) {
+	useAsRunning(t, newInstanceKernel(t, instanceLinks()...), nil)
+	stops := func(next *ifaceConfig, key dhcpUnitKey, params dhcpParams) bool {
+		client := &stoppableDHCPClient{}
+		releaseDepartedState(next, map[dhcpUnitKey]dhcpEntry{key: {client: client, params: params}},
+			map[string]bool{}, map[routerKey]routerEntry{}, map[string]int{}, nil, slog.New(slog.DiscardHandler))
+		return client.stopped
+	}
+
+	auto := dhcpUnitKey{ifaceName: "eth0", unit: dhcpAutoUnit}
+	card, other := instancesConfig(t, instance("red", 1001, "eth0")), instancesConfig(t, instance("red", 1001, "dum0"))
+	card.DHCPAuto, other.DHCPAuto = true, true
+	assert.True(t, stops(card, auto, dhcpParams{v4: true}))
+	assert.False(t, stops(other, auto, dhcpParams{v4: true}))
+
+	session := dhcpUnitKey{ifaceName: "wan", unit: pppoeClientDHCPUnit}
+	red := instancesConfig(t, instance("red", 1001, "wan"))
+	red.PPPoEClient = []pppoeClientEntry{{
+		Name: "wan", IPv6: PPPoEClientIPv6{Enabled: true, DHCPv6: dhcpv6UnitConfig{Enabled: true}},
+	}}
+	assert.True(t, stops(red, session, dhcpParams{v6: true}))
+	assert.False(t, stops(red, session, dhcpParams{v6: true, instance: "red"}))
+}
+
 // TestRARDNSSRecordOfAVLANUnitNamesTheVLAN covers the name the servers of a
 // Router Advertisement are recorded under.
 //

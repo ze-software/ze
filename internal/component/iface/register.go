@@ -16,8 +16,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/config/system"
+	tx "github.com/ze-software/ze/internal/component/config/transaction"
 	ifaceyang "github.com/ze-software/ze/internal/component/iface/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
@@ -28,6 +30,7 @@ import (
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/observation"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
@@ -57,6 +60,8 @@ func ifaceSends() []rpc.MessageSendDecl {
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventDown},
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventAddrAdded},
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventAddrRemoved},
+		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventInstanceAddrAdded},
+		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventInstanceAddrRemoved},
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventRouterDiscovered},
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventRouterLost},
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventNDUserOption},
@@ -151,7 +156,7 @@ func GetEventBus() ze.EventBus {
 func init() {
 	registerDoctorCodes()
 	health.Register("iface", checkHealth)
-	statestore.RegisterPluginKeys(componentNameInterface, zefs.KeyIfaceOriginalMAC, zefs.KeyIfaceOriginalMTU)
+	statestore.RegisterPluginKeys(componentNameInterface, zefs.KeyIfaceOriginalMAC, zefs.KeyIfaceOriginalMTU, zefs.KeyIfaceOpenWindow)
 
 	// RFC 2545 Section 3: BGP reads another router's Link-Local from this table,
 	// and hears when to read it again, through internal/core/network, never by
@@ -178,8 +183,16 @@ func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceStateUnread}); err != nil {
 		panic("BUG: iface state-unread event code registration refused: " + err.Error())
 	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceNotGivenBack}); err != nil {
+		panic("BUG: iface not-given-back event code registration refused: " + err.Error())
+	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceAddressAdd}); err != nil {
 		panic("BUG: iface address-add event code registration refused: " + err.Error())
+	}
+	// A restore that failed after a VPP restart is a warning on the report bus,
+	// cleared by the apply that puts the interfaces back (config_apply.go).
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceVPPRestore}); err != nil {
+		panic("BUG: iface vpp-restore event code registration refused: " + err.Error())
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceSysctlEmit}); err != nil {
 		panic("BUG: iface sysctl-emit event code registration refused: " + err.Error())
@@ -190,10 +203,20 @@ func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceStaleRouteCleanup}); err != nil {
 		panic("BUG: iface stale-route-cleanup event code registration refused: " + err.Error())
 	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceDefaultRoute}); err != nil {
+		panic("BUG: iface default-route event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceSysctlProfile}); err != nil {
+		panic("BUG: iface sysctl-profile event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceUndoStep}); err != nil {
+		panic("BUG: iface undo-step event code registration refused: " + err.Error())
+	}
 
 	_ = events.RegisterNamespace(ifaceevents.Namespace,
 		ifaceevents.EventCreated, ifaceevents.EventUp, ifaceevents.EventDown,
 		ifaceevents.EventAddrAdded, ifaceevents.EventAddrRemoved,
+		ifaceevents.EventInstanceAddrAdded, ifaceevents.EventInstanceAddrRemoved,
 		ifaceevents.EventAddressReplayRequest,
 		ifaceevents.EventDHCPAcquired, ifaceevents.EventDHCPRenewed,
 		ifaceevents.EventDHCPExpired, ifaceevents.EventDHCPHeld,
@@ -211,7 +234,7 @@ func init() {
 		Features:             "yang",
 		YANG:                 ifaceyang.ZeIfaceConf,
 		ConfigRoots:          []string{configRootInterface},
-		ConfigReads:          []string{configRootClassOfService, configRootPolicy},
+		ConfigReads:          []string{configRootClassOfService, configRootPolicy, networkinstance.ConfigRoot},
 		BootHoldRoots:        []string{bootHoldRootWireguard},
 		Dependencies:         []string{"sysctl"},
 		OptionalDependencies: []string{vppPlugin},
@@ -240,6 +263,7 @@ func init() {
 		},
 		ConfigureEventBus: func(eb ze.EventBus) {
 			SetEventBus(eb)
+			watchWindowEnd(eb)
 		},
 		// The engine loads the interface backend, the name resolver and the
 		// address registries every other component of the daemon calls.
@@ -254,10 +278,16 @@ func init() {
 
 func verifyIfaceConfig(sections []sdk.ConfigSection) error {
 	if !carriesInterfaceSection(sections) {
-		return nil
+		return verifyWithoutInterfaces(sections)
 	}
-	_, err := parseAndVerifyIfaceSections(sections)
-	return err
+	cfg, err := parseAndVerifyIfaceSections(sections)
+	if err != nil {
+		return err
+	}
+	if err := verifyInstancePairs(cfg); err != nil {
+		return err
+	}
+	return cfg.refuseInstanceBackend(nil)
 }
 
 // carriesInterfaceSection reports whether sections hold the interface root.
@@ -360,6 +390,12 @@ type routerKey struct {
 type routerEntry struct {
 	metric      int // route-priority at install time
 	metricState routeMetricState
+	// table is the table the route was written to, that of the network instance of the
+	// interface. Zero is the main table.
+	table uint32
+	// waits says that the route is in no table, because the interface is not in its network
+	// instance yet (refreshRouterRoutes).
+	waits bool
 }
 
 // nonBlockingNotify sends a coalescing signal on ch without blocking: if a
@@ -447,6 +483,7 @@ func runEngine(conn net.Conn) int {
 	var activeCfg atomic.Pointer[ifaceConfig]
 	var activeJournal *sdk.Journal
 	operationJournals := make(map[string]*sdk.Journal)
+	holds := commitHolds{}
 	var operationMu sync.Mutex
 
 	// busSubOnce and vppReadyOnce guard the one-shot EventBus subscriptions
@@ -473,6 +510,8 @@ func runEngine(conn net.Conn) int {
 	// Used to restore the sysctl on config change or clean shutdown.
 	// Protected by dhcpMu.
 	suppressedRA := make(map[string]bool)
+	// raSeen finds a device of suppressedRA that came back. Protected by dhcpMu.
+	var raSeen raDevices
 
 	// raRoutePriority holds the route-priority the operator wrote for each
 	// interface ze took the IPv6 default routes of. suppressRAForConfig writes
@@ -522,10 +561,30 @@ func runEngine(conn net.Conn) int {
 	registryReconcileCh := make(chan struct{}, 1)
 	registryReconcileStop := make(chan struct{})
 	registryReconcileDone := make(chan struct{})
+	// registryWaits says that a registry change came while a reload was open. The end of the
+	// reload asks for the pass again. operationMu guards it.
+	registryWaits := false
+	// unnumberedWaits and vppWaits say the same of a link or address event, and of a first
+	// connection to VPP.
+	unnumberedWaits, vppWaits := false, false
 	// unnumberedCh coalesces link and address events, and every config apply,
 	// into one pass that withdraws or restores each unnumbered unit's /32 from
 	// its donor's state (unnumbered_donor.go).
 	unnumberedCh := make(chan struct{}, 1)
+	// settleVPPReconnect puts the interfaces back after a VPP reconnect and
+	// then wakes what binds to them. The VPP worker calls it, and so does each
+	// step of a commit before it writes: a commit can be what restarted VPP, and
+	// it must build on the restored interfaces and not on a closed backend. It
+	// reports whether there was a reconnect. The caller MUST hold operationMu.
+	settleVPPReconnect := func() bool {
+		if !vppReconnected.Swap(false) {
+			return false
+		}
+		reconcileOnVPPReady(&activeCfg)
+		nonBlockingNotify(unnumberedCh)
+		notifyDataplaneRestored()
+		return true
+	}
 	unnumberedStop := make(chan struct{})
 	unnumberedDone := make(chan struct{})
 	// delegationQueue carries DHCPv6 delegated-prefix lease events to the
@@ -549,6 +608,34 @@ func runEngine(conn net.Conn) int {
 	rdnssStop := make(chan struct{})
 	rdnssDone := make(chan struct{})
 	tracker := newRateTracker()
+
+	// members puts a member of a named network instance in it when its device comes after
+	// the commit (instance_owed.go). The registry reconcile worker below runs it, so the two
+	// never run at the same time.
+	members := &memberKeeper{
+		operations: &operationMu,
+		running:    &activeCfg,
+		wake:       make(chan struct{}, 1),
+		kernel:     func() (Backend, error) { return RequireActiveBackend("kernel") },
+		now:        time.Now,
+		// What a commit does after its apply, for the services of the new device.
+		follow: func(cfg *ifaceConfig) {
+			nonBlockingNotify(unnumberedCh)
+			if eb := GetEventBus(); eb != nil {
+				countConfigApply()
+				dhcpMu.Lock()
+				reconcileDHCP(cfg, eb, activeDHCP, log)
+				raSeen.suppressForConfig(cfg, suppressedRA, activeRouters, raRoutePriority, eb, log)
+				dhcpMu.Unlock()
+			}
+			raRDNSSProducer.setTargets(cfg)
+			refreshDelegatedRA()
+			delegationQ.wake()
+		},
+	}
+
+	// sessions starts a PPPoE client again whose ended session was not cleaned up at the commit.
+	sessions := newPPPoERetry()
 
 	var (
 		initMu         sync.Mutex
@@ -723,19 +810,59 @@ func runEngine(conn net.Conn) int {
 		activePPPoE, pppoeMu = set.active, set.mu
 
 		go runVPPReconcileWorker(vppReconcileCh, vppReconcileStop, vppReconcileDone, func() {
-			if vppReconnected.Swap(false) {
-				reconcileOnVPPReady(&activeCfg)
+			operationMu.Lock()
+			defer operationMu.Unlock()
+			if settleVPPReconnect() {
+				return
+			}
+			if members.reloads.any() {
+				vppWaits = true
 				return
 			}
 			reconcileOnVPPConnected(&activeCfg)
 		})
+
+		// activeCfg is the config that goes until a reload applied the next one, so a pass between
+		// two operations of a reload would write the old addresses and devices back.
+		reconcileRegistry := func() {
+			operationMu.Lock()
+			defer operationMu.Unlock()
+			if members.reloads.any() {
+				registryWaits = true
+				return
+			}
+			reconcileOnRegistryChange(&activeCfg)
+		}
+		reconcileBorrowed := func() {
+			operationMu.Lock()
+			defer operationMu.Unlock()
+			if members.reloads.any() {
+				unnumberedWaits = true
+				return
+			}
+			reconcileUnnumberedActive(&activeCfg)
+		}
 
 		go func() {
 			defer close(registryReconcileDone)
 			for {
 				select {
 				case <-registryReconcileCh:
-					reconcileOnRegistryChange(&activeCfg)
+					reconcileRegistry()
+				case <-members.wake:
+					members.place()
+				case <-sessions.wake:
+					if !members.hold() {
+						continue // A reload runs. The retry asks again after its wait.
+					}
+					if running := activeCfg.Load(); running != nil {
+						reconcilePPPoEClients(running, activePPPoE, pppoeMu, log, raRDNSSProducer.withdrawPPPoESession)
+					}
+					operationMu.Unlock()
+				case <-windowEnds:
+					dropEndedWindow()
+				case <-routesForLease.wake:
+					routesForLease.retry(GetBackend())
 				case <-registryReconcileStop:
 					// select does not prefer registryReconcileCh over
 					// registryReconcileStop when both are ready, so a signal
@@ -743,7 +870,7 @@ func runEngine(conn net.Conn) int {
 					// dropped. Drain it once, non-blocking, before exiting.
 					select {
 					case <-registryReconcileCh:
-						reconcileOnRegistryChange(&activeCfg)
+						reconcileRegistry()
 					default: // nothing pending to drain
 					}
 					return
@@ -752,9 +879,18 @@ func runEngine(conn net.Conn) int {
 		}()
 		setAddressOwnerReconcileTrigger(func() { nonBlockingNotify(registryReconcileCh) })
 
-		go runUnnumberedWorker(unnumberedCh, unnumberedStop, unnumberedDone, &activeCfg)
+		go runUnnumberedWorker(unnumberedCh, unnumberedStop, unnumberedDone, reconcileBorrowed)
 		setRALearned(&learnedDNS)
-		go runDelegationWorker(delegationQ, delegationStop, delegationDone, &activeCfg, refreshDelegatedRA, log)
+		numberDelegated := func(pass func()) bool {
+			operationMu.Lock()
+			defer operationMu.Unlock()
+			if members.reloads.any() {
+				return false // The end of the reload asks for a pass.
+			}
+			pass()
+			return true
+		}
+		go runDelegationWorker(delegationQ, delegationStop, delegationDone, &activeCfg, numberDelegated, refreshDelegatedRA, log)
 		go runRDNSSWorker(rdnssCh, rdnssStop, rdnssDone, refreshDelegatedRA)
 
 		// The owned-device registry (device_owner.go) shares the SAME reconcile
@@ -765,14 +901,10 @@ func runEngine(conn net.Conn) int {
 
 		linkQueue.start(func(key linkEventKey, value linkEventValue) {
 			// The next sample retries if a config transaction is still writing
-			// the dataplane. Take operationMu before dhcpMu, as config apply does.
-			if key.class == linkEventResync && operationMu.TryLock() {
-				if len(operationJournals) == 0 {
-					if backend, err := RequireActiveBackend("kernel"); err == nil {
-						restoreStaticIPv6(activeCfg.Load(), backend, value.interfaces)
-					}
-				}
-				operationMu.Unlock()
+			// the dataplane. It takes operationMu before dhcpMu, as config apply does.
+			if key.class == linkEventResync {
+				members.tick(value.interfaces)
+				sessions.tick(activePPPoE, pppoeMu)
 			}
 			// TryLock first, purely to observe. A failure means the worker is about
 			// to WAIT for a config commit, which holds dhcpMu across DHCP client
@@ -792,6 +924,9 @@ func runEngine(conn net.Conn) int {
 				linkQueue.setWorkerBlocked(false)
 			}
 			defer dhcpMu.Unlock()
+			if key.class == linkEventResync {
+				raSeen.suppressReturned(value.interfaces, suppressedRA, activeRouters, raRoutePriority, GetEventBus(), log)
+			}
 			applyLinkEvent(key, value, activeDHCP, activeRouters, raRoutePriority, log)
 		})
 
@@ -859,6 +994,10 @@ func runEngine(conn net.Conn) int {
 		}
 
 		if cfg.Backend == "" {
+			if nothingToConfigure(sections, cfg) {
+				log.Debug("interface config: no interface section and no named network instance, nothing to apply")
+				return nil
+			}
 			return errInterfaceNoBackendConfiguredAndNo
 		}
 
@@ -873,7 +1012,7 @@ func runEngine(conn net.Conn) int {
 
 		b := GetBackend()
 
-		if errs := applyAndPublish(cfg, nil, b); len(errs) > 0 {
+		if errs := applyAtStart(cfg, activeCfg.Load(), b); len(errs) > 0 {
 			return joinApplyErrors("interface config", errs)
 		}
 		activeCfg.Store(cfg)
@@ -925,7 +1064,7 @@ func runEngine(conn net.Conn) int {
 		countConfigApply()
 		dhcpMu.Lock()
 		reconcileDHCP(cfg, eb, activeDHCP, log)
-		suppressRAForConfig(cfg, suppressedRA, activeRouters, raRoutePriority, eb, log)
+		raSeen.suppressForConfig(cfg, suppressedRA, activeRouters, raRoutePriority, eb, log)
 		dhcpMu.Unlock()
 		raRDNSSProducer.setTargets(cfg)
 
@@ -959,6 +1098,10 @@ func runEngine(conn net.Conn) int {
 				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPAcquired, events.AsString(func(data string) {
 					delegationQ.pushLease(data, log)
 				})),
+				// A route that somebody else made can need the address of the lease.
+				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPAcquired, func(any) {
+					nonBlockingNotify(routesForLease.wake)
+				}),
 				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPRenewed, events.AsString(func(data string) {
 					delegationQ.pushLease(data, log)
 				})),
@@ -973,8 +1116,11 @@ func runEngine(conn net.Conn) int {
 					var ev struct {
 						Name string `json:"name"`
 					}
-					if err := json.Unmarshal([]byte(data), &ev); err == nil && ev.Name != "" && isRegisteredMacvlanParent(ev.Name) {
-						nonBlockingNotify(registryReconcileCh)
+					if err := json.Unmarshal([]byte(data), &ev); err == nil && ev.Name != "" {
+						if isRegisteredMacvlanParent(ev.Name) {
+							nonBlockingNotify(registryReconcileCh)
+						}
+						members.created(ev.Name)
 					}
 				})),
 			)
@@ -1022,6 +1168,7 @@ func runEngine(conn net.Conn) int {
 				nonBlockingNotify(vppReconcileCh)
 			}
 			unsubscribers = append(unsubscribers, subscribeReconcileOnReady(eb, connected, reconnected)...)
+			unsubscribers = append(unsubscribers, addRestoringEngine())
 		})
 		// The handshake can complete between the apply above and this
 		// subscription, and EventConnected fires once per connection. An
@@ -1037,18 +1184,62 @@ func runEngine(conn net.Conn) int {
 
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
 		pendingCfg = nil
-		if !carriesInterfaceSection(sections) {
-			log.Debug("interface config verify: no interface section delivered, nothing to apply")
+		running := activeCfg.Load()
+		concerned, err := concernsInterfaces(sections, running)
+		if err != nil {
+			return err
+		}
+		if !concerned {
+			log.Debug("interface config verify: no interface section and no named network instance delivered, nothing to apply")
 			return nil
 		}
 		cfg, err := parseAndVerifyIfaceSections(sections)
 		if err != nil {
 			return err
 		}
+		cfg.keepUndeliveredInstances(sections, running)
+		if err := verifyInstancePairs(cfg); err != nil {
+			return err
+		}
+		if err := cfg.refuseInstanceBackend(nil); err != nil {
+			return err // readHeld judges the backend of running.
+		}
+		if err := cfg.readHeld(running); err != nil {
+			return err
+		}
 		pendingCfg = cfg
 		log.Debug("interface config verified", "backend", cfg.Backend)
 		return nil
 	})
+
+	// releaseDeparted releases what next drops, while its device is still there
+	// and its selector still resolves (releaseDepartedState). It ends each PPPoE
+	// session that next has in another network instance. While the device of one
+	// can still be there, pending answers whether that is an error.
+	releaseDeparted := func(next *ifaceConfig, pending func(name string, cause error) error) error {
+		stopErr := stopMovedPPPoEClients(next, activePPPoE, pppoeMu, log, pending)
+		dhcpMu.Lock()
+		defer dhcpMu.Unlock()
+		releaseDepartedState(next, activeDHCP, suppressedRA, activeRouters, raRoutePriority, GetEventBus(), log)
+		return stopErr
+	}
+	// startReleased starts the clients again that releaseDeparted stopped for a
+	// config that does not run. running is the one that does.
+	startReleased := func(running *ifaceConfig) {
+		reconcilePPPoEClients(running, activePPPoE, pppoeMu, log, raRDNSSProducer.withdrawPPPoESession)
+		eb := GetEventBus()
+		if eb == nil {
+			return
+		}
+		countConfigApply()
+		dhcpMu.Lock()
+		defer dhcpMu.Unlock()
+		reconcileDHCP(running, eb, activeDHCP, log)
+		raSeen.suppressForConfig(running, suppressedRA, activeRouters, raRoutePriority, eb, log)
+	}
+	// clientsReleased is true from place-interfaces to the end of its reload:
+	// one that fails before configure-interfaces starts no client again.
+	clientsReleased := false
 
 	// applyPendingConfig applies the config the verify phase accepted and
 	// returns the journal that undoes it. Two callers apply that config, and
@@ -1061,7 +1252,11 @@ func runEngine(conn net.Conn) int {
 	// An apply with no pending config returns an EMPTY journal rather than a
 	// nil one. The caller stores what it gets where its own rollback looks,
 	// and an empty journal undoes nothing, which is what this apply did.
-	applyPendingConfig := func() (*sdk.Journal, error) {
+	//
+	// others are the other operations of the same transaction. The undo of this
+	// apply undoes the placement among them, and forgets the rest (configUndo). hold is the
+	// commit of the pending config, or nil when there is none.
+	applyPendingConfig := func(others otherOperations, hold *commitHold) (*sdk.Journal, error) {
 		cfg := pendingCfg
 		pendingCfg = nil
 		if cfg == nil {
@@ -1072,46 +1267,49 @@ func runEngine(conn net.Conn) int {
 		previousCfg := activeCfg.Load()
 
 		// Detect backend change and switch transactionally.
-		previousBackend := ""
-		if previousCfg != nil {
-			previousBackend = previousCfg.Backend
-		}
-		if cfg.Backend != previousBackend && cfg.Backend != "" {
-			if err := LoadBackend(cfg.Backend); err != nil {
-				return nil, fmt.Errorf("interface backend switch to %q: %w", cfg.Backend, err)
-			}
+		b, switched, err := backendFor(cfg, previousCfg)
+		if switched {
 			backendLoaded.Store(true)
 			initialized.Store(true)
-			log.Info("interface backend switched", "from", previousBackend, "to", cfg.Backend)
+			was := ""
+			if previousCfg != nil {
+				was = previousCfg.Backend
+			}
+			log.Info("interface backend switched", "from", was, "to", cfg.Backend)
+		}
+		if err != nil {
+			return nil, err
 		}
 		ensureInitialized()
 
-		b := GetBackend()
-		if b == nil {
-			return nil, errInterfaceConfigApplyNoBackendLoaded
+		undo, err := newConfigUndo(cfg, previousCfg, b)
+		if err != nil {
+			return nil, leaveBackend(cfg, previousCfg, others, fmt.Errorf("interface reload: %w", err))
 		}
-		// What the new config drops is released while its device is still
-		// there and its selector still resolves (releaseDepartedState).
-		releaseDeparted := func(next *ifaceConfig) {
-			dhcpMu.Lock()
-			defer dhcpMu.Unlock()
-			releaseDepartedState(next, activeDHCP, suppressedRA, activeRouters, raRoutePriority, GetEventBus(), log)
+		if err := releaseDeparted(cfg, hold.onPendingSession(log)); err != nil {
+			err = leaveBackend(cfg, previousCfg, others, err)
+			if previousCfg != nil {
+				startReleased(previousCfg)
+			}
+			return nil, fmt.Errorf("interface reload: %w", err)
 		}
-		releaseDeparted(cfg)
 
 		j := sdk.NewJournal()
-		err := j.Record(
+		var takeBack func()
+		err = j.Record(
 			func() error {
 				// A reload used to apply without republishing, which left every
 				// iface.Resolve consumer and every by-name dispatch op on the
 				// mapping the daemon booted with: an operator who re-pointed a
 				// selector saw it take effect only after a restart.
-				if errs := applyAndPublish(cfg, previousCfg, b); len(errs) > 0 {
+				var errs []error
+				if takeBack, errs = applyFor(hold, b); len(errs) > 0 {
 					return joinApplyErrors("interface reload", errs)
 				}
 				return nil
 			},
 			func() error {
+				takeBack()
 				// Rollback: re-apply previous config. If no previous config,
 				// apply an empty config to undo all interface changes. The
 				// "previous" passed to applyConfig here is cfg (the failed
@@ -1121,9 +1319,14 @@ func runEngine(conn net.Conn) int {
 				if rollbackCfg == nil {
 					rollbackCfg = &ifaceConfig{Backend: defaultBackendName}
 				}
-				releaseDeparted(rollbackCfg)
-				if errs := applyAndPublish(rollbackCfg, cfg, b); len(errs) > 0 {
-					return joinApplyErrors("interface rollback", errs)
+				if err := releaseDeparted(rollbackCfg, refusePendingSession); err != nil {
+					// The device of that session is down. Every other interface goes back.
+					log.Warn("pppoe-client: a session is not gone in the rollback", "error", err,
+						"code", pppoeCleanupDoctorCode, "fix", pppoeCleanupFix)
+				}
+				undo.backend = liveBackend(undo.backend)
+				if err := undo.run(others, rollbackCfg); err != nil {
+					return err
 				}
 				activeCfg.Store(rollbackCfg)
 				nonBlockingNotify(unnumberedCh)
@@ -1135,7 +1338,7 @@ func runEngine(conn net.Conn) int {
 					countConfigApply()
 					dhcpMu.Lock()
 					reconcileDHCP(rollbackCfg, eb, activeDHCP, log)
-					suppressRAForConfig(rollbackCfg, suppressedRA, activeRouters, raRoutePriority, eb, log)
+					raSeen.suppressForConfig(rollbackCfg, suppressedRA, activeRouters, raRoutePriority, eb, log)
 					dhcpMu.Unlock()
 				}
 				raRDNSSProducer.setTargets(rollbackCfg)
@@ -1146,23 +1349,18 @@ func runEngine(conn net.Conn) int {
 				delegationQ.wake()
 				// Emit rollback event so downstream plugins react.
 				emitInterfaceRollback(GetEventBus(), log)
-				return nil
+				return undo.raise()
 			},
 		)
 		if err != nil {
 			j.Rollback()
 			// The failed apply undid its own device changes, and recorded no
-			// undo here. The previous config still runs, so its selectors and
-			// the clients released above come back.
+			// undo here. The previous config still runs, and applyOrRepublish
+			// brought its selectors back, so the clients released above come
+			// back too.
+			err = leaveBackend(cfg, previousCfg, others, err)
 			if previousCfg != nil {
-				setResolverConfig(previousCfg)
-				if eb := GetEventBus(); eb != nil {
-					countConfigApply()
-					dhcpMu.Lock()
-					reconcileDHCP(previousCfg, eb, activeDHCP, log)
-					suppressRAForConfig(previousCfg, suppressedRA, activeRouters, raRoutePriority, eb, log)
-					dhcpMu.Unlock()
-				}
+				startReleased(previousCfg)
 			}
 			return nil, err
 		}
@@ -1191,7 +1389,7 @@ func runEngine(conn net.Conn) int {
 			countConfigApply()
 			dhcpMu.Lock()
 			reconcileDHCP(cfg, eb, activeDHCP, log)
-			suppressRAForConfig(cfg, suppressedRA, activeRouters, raRoutePriority, eb, log)
+			raSeen.suppressForConfig(cfg, suppressedRA, activeRouters, raRoutePriority, eb, log)
 			dhcpMu.Unlock()
 		}
 		raRDNSSProducer.setTargets(cfg)
@@ -1211,7 +1409,12 @@ func runEngine(conn net.Conn) int {
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
 		operationMu.Lock()
 		defer operationMu.Unlock()
-		j, err := applyPendingConfig()
+		members.reloads.open(sectionReload)
+		settleVPPReconnect()
+		activeJournal = nil          // A rollback of this apply must not replay the one before it.
+		delete(holds, sectionReload) // Nothing tells the end of a section apply that another one follows.
+		hold := holds.open(sectionReload, tx.ReloadOrigin{Cause: originUnknown}, pendingCfg, activeCfg.Load())
+		j, err := applyPendingConfig(otherOperations{}, hold)
 		if err != nil {
 			return err
 		}
@@ -1226,6 +1429,7 @@ func runEngine(conn net.Conn) int {
 		operationMu.Lock()
 		defer operationMu.Unlock()
 		pendingCfg = nil
+		settleVPPReconnect()
 		j := activeJournal
 		activeJournal = nil
 		if j == nil {
@@ -1239,26 +1443,45 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigOperationVerify(func(input sdk.ConfigOperationVerifyInput) error {
-		return verifyIfaceOperation(&input.Operation)
+		operationMu.Lock()
+		defer operationMu.Unlock()
+		return verifyPendingOperation(&input.Operation, pendingCfg, activeCfg.Load())
 	})
 
 	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
 		operationMu.Lock()
 		defer operationMu.Unlock()
+		// The lock is free between two operations, so the lock alone does not
+		// keep the members and the lost addresses out of the change.
+		members.reloads.open(input.TransactionID)
+		settleVPPReconnect()
 		b := GetBackend()
 		if b == nil {
 			return nil, errInterfaceConfigApplyNoBackendLoaded
 		}
+		origin, err := originOf(&input.Operation)
+		if err != nil {
+			return nil, err
+		}
+		hold := holds.open(input.TransactionID, origin, pendingCfg, activeCfg.Load())
 		// The configure operation applies the pending config, which is what
 		// this root carries every key the four resource operations have no
 		// primitive for in. It is one operation among the others, ordered
 		// last, and its journal is rolled back the same way theirs is.
 		var j *sdk.Journal
-		var err error
-		if input.Operation.Type == operationConfigureIfaces {
-			j, err = applyPendingConfig()
-		} else {
-			j, err = applyIfaceOperation(&input.Operation, b)
+		switch input.Operation.Type {
+		case operationConfigureIfaces:
+			j, err = applyPendingConfig(otherOperations{journals: operationJournals, txID: input.TransactionID}, hold)
+		case operationPlaceInterfaces:
+			if pendingCfg != nil {
+				clientsReleased = true
+				if err := releaseDeparted(pendingCfg, hold.onPendingSession(log)); err != nil {
+					return nil, err // The end of the reload starts the clients again.
+				}
+			}
+			j, err = applyPlaceInterfaces(origin, pendingCfg, activeCfg.Load(), b)
+		default:
+			j, err = applyResourceOperation(&input.Operation, pendingCfg, activeCfg.Load(), b)
 		}
 		if err != nil {
 			return nil, err
@@ -1270,6 +1493,7 @@ func runEngine(conn net.Conn) int {
 	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
 		operationMu.Lock()
 		defer operationMu.Unlock()
+		settleVPPReconnect()
 		var result error
 		for i := range input.Operations {
 			op := &input.Operations[i]
@@ -1301,6 +1525,48 @@ func runEngine(conn net.Conn) int {
 	p.OnConfigComplete(func(ctx context.Context, input sdk.ConfigCompleteInput) error {
 		operationMu.Lock()
 		defer operationMu.Unlock()
+		// First, whatever the answer below: an undo that never ran stays in
+		// operationJournals, and the reload is over all the same.
+		members.completed(input.TransactionID, input.Accepted)
+		if !members.reloads.any() {
+			// The next reload can apply the same config, and reads the interfaces again.
+			for _, cfg := range []*ifaceConfig{pendingCfg, activeCfg.Load()} {
+				cfg.forgetRemovals()
+			}
+			// Each worker waits for operationMu.
+			if registryWaits {
+				registryWaits = false
+				nonBlockingNotify(registryReconcileCh)
+			}
+			if unnumberedWaits {
+				unnumberedWaits = false
+				nonBlockingNotify(unnumberedCh)
+			}
+			// Always: a device that the reload made again has lost its delegated address.
+			delegationQ.wake()
+			if vppWaits {
+				vppWaits = false
+				nonBlockingNotify(vppReconcileCh)
+			}
+		}
+		if !input.Accepted {
+			// A journal that is still there is an undo that never ran.
+			holds.cutOff(otherOperations{journals: operationJournals, txID: input.TransactionID}, activeJournal != nil)
+		}
+		// The clients start on what this gives back. It can hold operationMu for three seconds,
+		// while the kernel looks for a duplicate of the source address of a route.
+		holds.end(input.TransactionID, input.Accepted, GetBackend())
+		if running := activeCfg.Load(); clientsReleased && !input.Accepted && running != nil {
+			startReleased(running)
+		}
+		clientsReleased = false
+		// Every device is where it stays now. One that joined or left an instance lost its
+		// routes, in a reload that was undone too, and nothing else writes the learned ones.
+		dhcpMu.Lock()
+		refreshRouterRoutes(activeRouters, raRoutePriority, log)
+		refreshDHCPRoutes(activeDHCP, log)
+		dhcpMu.Unlock()
+		recheckPPPoEClients(activePPPoE, pppoeMu)
 		for key, j := range operationJournals {
 			if strings.HasPrefix(key, input.TransactionID+"\x00") {
 				if !input.Accepted {
@@ -1458,6 +1724,10 @@ type dhcpParams struct {
 	// Only that answers whether ze owns this interface's IPv6 default routes;
 	// routePriority alone cannot, because its default is now non-zero.
 	routePrioritySet bool
+	// instance is the named network instance of a pppoe-client. A session that moves to
+	// another one starts again, and its DHCPv6 client with it: the servers of the old lease
+	// leave the resolver of the router, or enter it.
+	instance string
 }
 
 // dhcpEntry tracks a running DHCP client and the params it was created with.
@@ -1571,22 +1841,34 @@ func dhcpDeclared(cfg *ifaceConfig) bool {
 	return declared(cfg.Loopback.Units)
 }
 
-// discoverPrimaryEthernet finds the first ethernet interface on the system.
-// Used by dhcp-auto mode to avoid hardcoding interface names. Returns ""
-// if no suitable interface is found (e.g., backend not loaded, no ethernet).
+// discoverPrimaryEthernet finds the ethernet interface of the default network
+// instance whose name comes first. Used by dhcp-auto mode to avoid hardcoding
+// interface names. Returns "" if no suitable interface is found (e.g., backend not
+// loaded, no ethernet). It never answers a member of a named instance, because Ze runs
+// no DHCP client there, nor a VRF device, which has a MAC address and is no port.
 func discoverPrimaryEthernet(log *slog.Logger) string {
-	ifaces, err := DiscoverInterfaces()
+	infos, err := ListDefaultInstanceInterfaces()
+	// refuse-by-default: guards dhcpAutoUnit -- an empty name starts no client, and the warning says why
 	if err != nil {
-		log.Debug("interface: dhcp-auto discovery failed", "err", err)
+		if !errors.Is(err, ErrBackendNotReady) {
+			log.Warn("interface: dhcp-auto starts no DHCP client, because Ze could not read the interfaces",
+				"err", err, "code", codeDoctorIfaceStateUnread, "fix", "ze show interface")
+		}
 		return ""
 	}
-	for _, iface := range ifaces {
-		if iface.Type == zeTypeEthernet {
-			return iface.Name
+	first := ""
+	for i := range infos {
+		if infoToZeType(&infos[i]) != zeTypeEthernet {
+			continue
+		}
+		if first == "" || infos[i].Name < first {
+			first = infos[i].Name
 		}
 	}
-	log.Debug("interface: dhcp-auto found no ethernet interface")
-	return ""
+	if first == "" {
+		log.Debug("interface: dhcp-auto found no ethernet interface")
+	}
+	return first
 }
 
 // deprioritizedMetric is the route metric applied when a link goes down.
@@ -1771,11 +2053,20 @@ func handleRouterDiscovered(data string, routers map[routerKey]routerEntry, prio
 	if metric <= 0 {
 		return // route-priority not written, kernel keeps its RA default routes
 	}
-	if err := AddRoute(payload.Name, "::/0", payload.RouterIP, metric, rtproto.Iface); err != nil {
-		log.Warn("interface: IPv6 default route install failed", "iface", payload.Name, "router", payload.RouterIP, "metric", metric, "err", err)
+	table, err := addRouterRoute(key, metric)
+	if errors.Is(err, errOutsideInstance) {
+		// No other event comes for this router, so the entry stays and refreshRouterRoutes
+		// writes the route once the interface is in its instance.
+		routers[key] = routerEntry{metric: metric, waits: true}
+		log.Info("interface: IPv6 default route waits, because the interface is not in its network instance yet",
+			"iface", payload.Name, "router", payload.RouterIP)
 		return
 	}
-	routers[key] = routerEntry{metric: metric, metricState: routeMetricBase}
+	if err != nil {
+		reportDefaultRouteFailed(log, key, metric, err)
+		return
+	}
+	routers[key] = routerEntry{metric: metric, metricState: routeMetricBase, table: table}
 	log.Info("interface: IPv6 default route installed", "iface", payload.Name, "router", payload.RouterIP, "metric", metric)
 }
 
@@ -1792,7 +2083,7 @@ func handleRouterLost(data string, routers map[routerKey]routerEntry, log *slog.
 	if !exists {
 		return // not tracking this router
 	}
-	_ = RemoveRoute(payload.Name, "::/0", payload.RouterIP, effectiveMetric(entry.metric, entry.metricState), rtproto.Iface)
+	removeRouterRoute(key, &entry, effectiveMetric(entry.metric, entry.metricState))
 	delete(routers, key)
 	log.Info("interface: IPv6 default route removed (router lost)", "iface", payload.Name, "router", payload.RouterIP)
 }
@@ -1807,12 +2098,10 @@ func handleLinkDownIPv6(ifaceName string, routers map[routerKey]routerEntry, log
 		}
 		newMetric := entry.metric + deprioritizedMetric
 		log.Info("interface: link down, deprioritizing IPv6 route", "iface", ifaceName, "router", key.routerIP, "from", entry.metric, "to", newMetric)
-		_ = RemoveRoute(ifaceName, "::/0", key.routerIP, entry.metric, rtproto.Iface)
-		if err := AddRoute(ifaceName, "::/0", key.routerIP, newMetric, rtproto.Iface); err != nil {
-			// See handleLinkDown: the route is at neither metric now, so the
-			// entry MUST NOT keep claiming one. Without this, recovery waits
-			// for a full router-lost then router-discovered cycle.
-			entry.metricState = routeMetricUnknown
+		if err := moveRouterRoute(key, &entry, entry.metric, newMetric); err != nil {
+			// See handleLinkDown: the route is at neither metric now, and
+			// moveRouterRoute made the entry claim none. Without this, recovery
+			// waits for a full router-lost then router-discovered cycle.
 			routers[key] = entry
 			log.Debug("interface: IPv6 deprioritize failed", "iface", ifaceName, "err", err)
 			continue
@@ -1832,12 +2121,10 @@ func handleLinkUpIPv6(ifaceName string, routers map[routerKey]routerEntry, log *
 		}
 		oldMetric := entry.metric + deprioritizedMetric
 		log.Info("interface: link up, restoring IPv6 route priority", "iface", ifaceName, "router", key.routerIP, "from", oldMetric, "to", entry.metric)
-		_ = RemoveRoute(ifaceName, "::/0", key.routerIP, oldMetric, rtproto.Iface)
-		if err := AddRoute(ifaceName, "::/0", key.routerIP, entry.metric, rtproto.Iface); err != nil {
-			// See handleLinkDown: the route is at neither metric now, so the
-			// entry MUST NOT keep claiming one. The next down event then runs
-			// its full remove-and-add and puts the route back.
-			entry.metricState = routeMetricUnknown
+		if err := moveRouterRoute(key, &entry, oldMetric, entry.metric); err != nil {
+			// See handleLinkDown: the route is at neither metric now, and
+			// moveRouterRoute made the entry claim none. The next down event then
+			// runs its full remove-and-add and puts the route back.
 			routers[key] = entry
 			log.Debug("interface: IPv6 restore priority failed", "iface", ifaceName, "err", err)
 			continue
@@ -1911,18 +2198,32 @@ func writtenRoutePriorities(cfg *ifaceConfig) map[string]int {
 // the sysctl event bus, and cleans up any stale kernel-installed ::/0 routes.
 // Records the interface in suppressedRA for restore on shutdown/config change.
 func suppressAcceptRaDefrtr(ifaceName string, suppressed map[string]bool, eb ze.EventBus, log *slog.Logger) {
-	if suppressed[ifaceName] {
-		return // already suppressed
+	if err := trySuppressAcceptRaDefrtr(ifaceName, suppressed, eb, log); err != nil {
+		reportSysctlEmitFailed(log, ifaceName, acceptRaDefrtrKey(ifaceName), "", sysctlevents.EventSet, err)
 	}
-	sysctlKey := "net.ipv6.conf." + ifaceName + ".accept_ra_defrtr"
+}
+
+// acceptRaDefrtrKey names the kernel setting that lets the kernel install the default route of
+// a router advertisement on an interface.
+func acceptRaDefrtrKey(ifaceName string) string {
+	return "net.ipv6.conf." + ifaceName + ".accept_ra_defrtr"
+}
+
+// trySuppressAcceptRaDefrtr is suppressAcceptRaDefrtr for a caller that tries again: it
+// answers the failure and leaves the warning to that caller.
+func trySuppressAcceptRaDefrtr(ifaceName string, suppressed map[string]bool, eb ze.EventBus, log *slog.Logger) error {
+	if suppressed[ifaceName] {
+		return nil // already suppressed
+	}
+	sysctlKey := acceptRaDefrtrKey(ifaceName)
 	payload := fmt.Sprintf(`{"key":%q,"value":"0","source":"interface"}`, sysctlKey)
 	if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventSet, payload); err != nil {
-		log.Warn("interface: failed to suppress accept_ra_defrtr", "iface", ifaceName, "err", err)
-		return
+		return err
 	}
 	suppressed[ifaceName] = true
 	log.Info("interface: suppressed accept_ra_defrtr", "iface", ifaceName)
 	cleanupStaleIPv6DefaultRoutes(ifaceName, log)
+	return nil
 }
 
 // restoreAcceptRaDefrtr hands the IPv6 default routes of an interface back to
@@ -1960,7 +2261,7 @@ func restoreAcceptRaDefrtr(ifaceName string, suppressed map[string]bool, routers
 	}
 	for _, key := range removeKeys {
 		entry := routers[key]
-		_ = RemoveRoute(ifaceName, "::/0", key.routerIP, effectiveMetric(entry.metric, entry.metricState), rtproto.Iface)
+		removeRouterRoute(key, &entry, effectiveMetric(entry.metric, entry.metricState))
 		delete(routers, key)
 	}
 	delete(suppressed, ifaceName)
@@ -1986,7 +2287,8 @@ func restoreAcceptRaDefrtr(ifaceName string, suppressed map[string]bool, routers
 //
 //   - The suppression failed. suppressAcceptRaDefrtr records nothing, so the
 //     interface is published here and not suppressed, and the kernel keeps its
-//     own RA default route beside the one ze installs.
+//     own RA default route beside the one ze installs. Each resync tries again
+//     (raDevices.retryFailed, instance_route.go).
 //   - The restore failed. restoreAcceptRaDefrtr emits before it removes
 //     anything and keeps the interface in suppressed, so the interface is
 //     suppressed, not published, and still carries the ::/0 ze installed. The
@@ -2024,6 +2326,9 @@ func suppressRAForConfig(cfg *ifaceConfig, suppressed map[string]bool, routers m
 	for _, name := range restoreList {
 		restoreAcceptRaDefrtr(name, suppressed, routers, eb, log)
 	}
+	// The config that was just applied, or put back, can have moved an interface to another
+	// network instance.
+	refreshRouterRoutes(routers, priorities, log)
 }
 
 // emitInterfaceRollback publishes the interface:rollback event after rolling
@@ -2049,9 +2354,14 @@ func emitInterfaceRollback(eb ze.EventBus, log *slog.Logger) {
 //
 // Safe to remove all ::/0 routes because this only runs on first suppression
 // (suppressAcceptRaDefrtr returns early if already suppressed), before ze has
-// installed any routes via handleRouterDiscovered.
+// installed any routes via handleRouterDiscovered. When the device comes back, or when an
+// earlier suppression failed, it runs with such routes there, and the raDevices method that
+// asked for it writes them again (settleRoutersOf, instance_route.go).
+//
+// The kernel puts its route in the table of the instance the device is in now, so that is the
+// table to clean, whatever the config says.
 func cleanupStaleIPv6DefaultRoutes(ifaceName string, log *slog.Logger) {
-	routes, err := ListRoutes(ifaceName, "::/0")
+	routes, table, err := kernelDefaultRoutes(ifaceName)
 	if err != nil {
 		fix := "ip -6 route show default dev " + ifaceName
 		log.Warn("interface: could not list pre-existing IPv6 default routes for stale cleanup; kernel default routes may remain beside Ze routes",
@@ -2062,7 +2372,7 @@ func cleanupStaleIPv6DefaultRoutes(ifaceName string, log *slog.Logger) {
 		return
 	}
 	for _, r := range routes {
-		_ = RemoveRoute(ifaceName, "::/0", r.Gateway, r.Metric, rtproto.Any)
+		removeKernelDefaultRoute(ifaceName, r, table)
 		log.Info("interface: removed stale kernel IPv6 default route", "iface", ifaceName, "gw", r.Gateway, "metric", r.Metric)
 	}
 }

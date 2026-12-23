@@ -27,7 +27,7 @@ func init() {
 		},
 		{
 			Subsystem: "iface-veth", Component: kernelcapComponent, Kernel: "CONFIG_VETH", Modules: []string{linkTypeVeth},
-			ConfigLeaf: "interface veth", InUse: interfaceKindInUse(linkTypeVeth),
+			ConfigLeaf: "interface veth or cross-connect", InUse: vethInUse,
 			CodeAbsent: "doctor-iface-veth-unavailable", CodeUnknown: "doctor-iface-veth-unknown",
 		},
 		{
@@ -70,9 +70,34 @@ func init() {
 			ConfigLeaf: "interface tunnel encapsulation vxlan", InUse: tunnelInUse("vxlan"),
 			CodeAbsent: "doctor-iface-vxlan-unavailable", CodeUnknown: "doctor-iface-vxlan-unknown",
 		},
+		{
+			Subsystem: "iface-vrf", Component: kernelcapComponent, Kernel: "CONFIG_NET_VRF", Modules: []string{"vrf"},
+			ConfigLeaf: "network instance", InUse: networkInstanceInUse,
+			CodeAbsent: "doctor-iface-vrf-unavailable", CodeUnknown: "doctor-iface-vrf-unknown",
+		},
 	} {
 		kernelcap.MustRegisterModule(driver)
 	}
+}
+
+// networkInstanceInUse reports whether tree declares a named network instance
+// on the kernel backend. Each one is a Linux VRF device. A config with no
+// `interface` block has the kernel backend, and an empty `network` block
+// declares no instance.
+func networkInstanceInUse(tree *config.Tree) bool {
+	if tree == nil {
+		return false
+	}
+	if block := tree.GetContainer("interface"); block != nil {
+		if backend, set := block.Get("backend"); set && backend != backendName {
+			return false
+		}
+	}
+	network := tree.GetContainer("network")
+	if network == nil {
+		return false
+	}
+	return len(network.GetList("instance")) > 0
 }
 
 // Each tunnel selects one choice under encapsulation. Two choices can share
@@ -101,6 +126,12 @@ func tunnelInUse(kinds ...string) func(*config.Tree) bool {
 	}
 }
 
+// vethInUse reports whether tree asks for a veth pair: a veth, or the two ports of
+// a cross-connect.
+func vethInUse(tree *config.Tree) bool {
+	return interfaceKindInUse(linkTypeVeth)(tree) || interfaceKindInUse("cross-connect")(tree)
+}
+
 // Unit numbers alone do not create tagged links.
 func vlanInUse(tree *config.Tree) bool {
 	if tree == nil {
@@ -113,18 +144,16 @@ func vlanInUse(tree *config.Tree) bool {
 	if backend, set := block.Get("backend"); set && backend != backendName {
 		return false
 	}
-	for _, kind := range block.ListNames() {
-		for _, entry := range block.GetListOrdered(kind) {
-			if entry.Value == nil {
+	for _, entry := range config.AllInterfaceEntries(block) {
+		if entry.Value == nil {
+			continue
+		}
+		for _, unit := range entry.Value.GetListOrdered("unit") {
+			if unit.Value == nil {
 				continue
 			}
-			for _, unit := range entry.Value.GetListOrdered("unit") {
-				if unit.Value == nil {
-					continue
-				}
-				if id, ok := unit.Value.Get("vlan-id"); ok && id != "" && id != "0" {
-					return true
-				}
+			if id, ok := unit.Value.Get("vlan-id"); ok && id != "" && id != "0" {
+				return true
 			}
 		}
 	}

@@ -68,6 +68,23 @@ func recordOriginalMTUs(tracker *mtuSnapshotTracker, device string, held *Interf
 	return tracker.record(originals)
 }
 
+// keepOriginalMTU makes the record of device name the new kernel index of a device that an undo made
+// again: another index says that somebody else replaced the device, and drops the record.
+func keepOriginalMTU(device string, index int) {
+	tracker := newMTUSnapshotTracker()
+	tracker.load()
+	original, recorded := tracker.devices[device]
+	if !recorded {
+		return
+	}
+	original.Index = index
+	tracker.devices[device] = original
+	if err := tracker.persist(); err != nil && !isDeviceStateUnavailable(err) {
+		loggerPtr.Load().Warn("iface config: could not store the MTU from before Ze changed it, so a later delete of `mtu` leaves the interface as it is",
+			"iface", device, "err", err, "code", codeDoctorIfaceStateUnread, "fix", "ze data check")
+	}
+}
+
 // mtuRestore is one device to put back to target.
 type mtuRestore struct {
 	info   InterfaceInfo

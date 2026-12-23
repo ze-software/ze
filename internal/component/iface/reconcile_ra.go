@@ -52,6 +52,10 @@ type RASenderSpec struct {
 	// is in the CE role: its Router Lifetime follows the WAN default route
 	// and its prefixes (RFC 7084 G-4, L-4). Empty keeps the configured value.
 	WANs []string
+	// Table is the kernel routing table that decides whether a WAN has a default
+	// route: that of the network instance the unit is in, 0 for the main table of
+	// the default instance.
+	Table uint32
 	// Delegated is the /64 the unit holds from each live delegation. The
 	// sender advertises each with the lifetimes that remain at every send.
 	Delegated []DelegatedAdvert
@@ -71,6 +75,7 @@ func (s RASenderSpec) Equal(other RASenderSpec) bool {
 		s.MinimumInterval == other.MinimumInterval &&
 		s.MaximumInterval == other.MaximumInterval &&
 		slices.Equal(s.WANs, other.WANs) &&
+		s.Table == other.Table &&
 		slices.EqualFunc(s.Delegated, other.Delegated, DelegatedAdvert.Equal) &&
 		s.RDNSSExpires.Equal(other.RDNSSExpires) &&
 		raAdvertisementEqual(s.Advertisement, other.Advertisement)
@@ -168,6 +173,7 @@ func reconcileRA(cfg *ifaceConfig, active map[raUnitKey]raEntry, log *slog.Logge
 		for _, dp := range u.IPv6.DelegatedPrefixes {
 			spec.WANs = append(spec.WANs, dp.Source)
 		}
+		spec.Table = cfg.instanceOf(unitOSName(ifaceName, u)).Table
 		spec.Delegated, _ = claimDelegatedAdverts(u, now) // the delegation worker reports refusals
 		self := raSelfAddress(u, spec.Delegated)
 		selection := raSelectRDNSS(u.IPv6.RouterAdvertisement, raUnitDevice(ifaceName, u), self, learned, now)

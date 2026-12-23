@@ -25,6 +25,7 @@ func TestLinkDriverRequirements(t *testing.T) {
 		{"dummy", "", "dummy", "CONFIG_DUMMY"},
 		{"bridge", "", "bridge", "CONFIG_BRIDGE"},
 		{"veth", "", "veth", "CONFIG_VETH"},
+		{"cross-connect", "", "veth", "CONFIG_VETH"},
 		{"tunnel", "gre", "ip_gre", "CONFIG_NET_IPGRE"},
 		{"tunnel", "gretap", "ip_gre", "CONFIG_NET_IPGRE"},
 		{"tunnel", "ip6gre", "ip6_gre", "CONFIG_IPV6_GRE"},
@@ -61,6 +62,26 @@ func TestLinkDriverRequirements(t *testing.T) {
 			require.Empty(t, linkDriverSymbols(tree))
 		})
 	}
+}
+
+// VALIDATES: AC-9, the declaration: a named network instance requires the VRF
+// driver, with an interface block and with none.
+// PREVENTS: a kernel without VRF support that is asked for an instance device,
+// and one that refuses a config with no instance.
+func TestNetworkInstanceNeedsVRFDriver(t *testing.T) {
+	tree := config.NewTree()
+	require.Empty(t, linkDriverSymbols(tree))
+	network := tree.GetOrCreateContainer("network")
+	require.Empty(t, linkDriverSymbols(tree), "an empty network block declares no instance")
+	network.AddListEntry("instance", "red", config.NewTree())
+	vrf := map[string]string{"vrf": "CONFIG_NET_VRF"}
+	require.Equal(t, vrf, linkDriverSymbols(tree))
+	block := tree.GetOrCreateContainer("interface")
+	require.Equal(t, vrf, linkDriverSymbols(tree))
+	block.Set("backend", backendName)
+	require.Equal(t, vrf, linkDriverSymbols(tree))
+	block.Set("backend", "vpp")
+	require.Empty(t, linkDriverSymbols(tree))
 }
 
 func linkDriverSymbols(tree *config.Tree) map[string]string {

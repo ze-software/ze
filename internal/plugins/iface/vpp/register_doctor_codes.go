@@ -10,6 +10,7 @@ const (
 	codeDoctorVPPWireguard   = "doctor-vpp-wireguard" //nolint:gosec // G101: a doctor code name; the credential pattern matched "PW" in VPPWireguard
 	codeDoctorVPPLACP        = "doctor-vpp-lacp"
 	codeDoctorVPPMonitorEmit = "doctor-vpp-monitor-emit"
+	codeDoctorVPPIdentity    = "doctor-vpp-process-unidentified"
 	exampleDoctorJSON        = "ze doctor '|' json"
 
 	// fixShowLCPNetns is the command that prints the long explanation of
@@ -61,6 +62,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The VPP interface monitor failed to marshal or emit a link or address notification on the EventBus. Downstream subscribers (such as connected routes, OSPF, or BGP link tracking) may have missed the VPP interface state change. Inspect interface state with `ze show interface` and VPP readiness with `ze show doctor`.",
 		Examples:    []string{"ze show doctor", "ze show errors", "ze show interface", "ze show diagnostic " + codeDoctorVPPMonitorEmit},
 	},
+	{
+		Code:        codeDoctorVPPIdentity,
+		Title:       "Ze cannot tell which VPP process it is connected to",
+		Description: "Ze connected to VPP and could not identify the process at the other end, so after the next reconnect it cannot tell whether VPP restarted. It then applies the whole interface config again, as after a restart. No interface is lost by it, and the interfaces work now. The event holds the reason. Look at the state of VPP with `ze show doctor`.",
+		Examples:    []string{"ze show doctor", "ze show errors", "ze show diagnostic " + codeDoctorVPPIdentity},
+	},
 }
 
 func init() {
@@ -71,5 +78,8 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorVPPMonitorEmit}); err != nil {
 		panic("BUG: ifacevpp: monitor-emit event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorVPPIdentity}); err != nil {
+		panic("BUG: ifacevpp: process-unidentified event code registration refused: " + err.Error())
 	}
 }

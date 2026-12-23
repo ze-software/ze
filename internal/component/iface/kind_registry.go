@@ -3,12 +3,14 @@
 // Related: register_kind_ethernet.go, register_kind_dummy.go, register_kind_veth.go
 // Related: register_kind_bond.go, register_kind_bridge.go, register_kind_tunnel.go
 // Related: register_kind_wireguard.go, register_kind_xfrm.go, register_kind_pppoe_client.go
+// Related: register_kind_cross_connect.go
 
 package iface
 
 import (
 	"slices"
 
+	"github.com/ze-software/ze/internal/core/iface/ifacekind"
 	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
@@ -47,12 +49,37 @@ type ifaceKind struct {
 	DuplicateNames func(cfg *ifaceConfig, record func(name, kind string) error, checkGranted func(kind, name string) error) error
 	// ValidateVPPQoS checks identity ingress QoS maps for kinds supporting qos-maps.
 	ValidateVPPQoS func(cfg *ifaceConfig, check func(iface string, units []unitEntry) error) error
-	// Recreate rebuilds a deleted device owned by this kind.
-	Recreate func(cfg *ifaceConfig, devices map[string]string, name string, b Backend) (matched bool, err error)
+	// Recreate rebuilds a deleted device owned by this kind. creator makes the device, and b
+	// does the rest.
+	Recreate func(cfg *ifaceConfig, devices map[string]string, name string, b Backend, creator DeviceCreator) (matched bool, err error)
 	// HasName reports whether cfg contains an entry of this kind named name.
 	HasName func(cfg *ifaceConfig, name string) bool
 	// CheckOffload visits offload configs on enabled entries of this kind.
 	CheckOffload func(cfg *ifaceConfig, check func(*offloadConfig))
+	// Names says which devices an entry declares. It is left out for a kind whose entry is
+	// one device with the name of the entry.
+	Names ifacekind.Names
+	// FurtherDevices answers the devices that Ze makes together with another one. It is nil
+	// for a kind that makes one device for each entry.
+	FurtherDevices func(cfg *ifaceConfig) []furtherDevice
+}
+
+// furtherDevice is a device that comes and goes with the device maker. Both have the name
+// that the config gives them.
+type furtherDevice struct {
+	name, maker string
+	disabled    bool
+}
+
+// furtherDevices answers those of every kind.
+func (cfg *ifaceConfig) furtherDevices() []furtherDevice {
+	var further []furtherDevice
+	for i := range registeredKinds {
+		if registeredKinds[i].FurtherDevices != nil {
+			further = append(further, registeredKinds[i].FurtherDevices(cfg)...)
+		}
+	}
+	return further
 }
 
 var (
@@ -70,6 +97,11 @@ func registerKind(k ifaceKind) {
 	}
 	if _, dup := registeredKindsMap[k.Name]; dup {
 		panic("BUG: iface: duplicate interface kind " + k.Name)
+	}
+	if k.Names != (ifacekind.Names{}) {
+		if err := ifacekind.Register(k.Name, k.Names); err != nil {
+			panic("BUG: iface: " + err.Error())
+		}
 	}
 	registeredKinds = append(registeredKinds, k)
 	slices.SortFunc(registeredKinds, func(a, b ifaceKind) int {

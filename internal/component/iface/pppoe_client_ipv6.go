@@ -118,10 +118,10 @@ func pppoeClientSysctlSource(name string) string {
 // device the dialer has just created under name.
 //
 // The device is new on every session, so the kernel holds its own defaults
-// there again, while the sysctl store remembers the value it wrote to the
-// previous device and skips a repeated default (sysctl store setDefault).
-// Clearing this client's source first makes the store write every value to
-// the new device.
+// there again. The sysctl store writes a repeated default when the kernel does
+// not have its value (sysctl store setDefault). Clearing this client's source
+// first withdraws a value that the config no longer has, and makes the store
+// forget what the previous device had before Ze.
 func applyPPPoEClientSysctls(name string, v6 PPPoEClientIPv6) {
 	eb := GetEventBus()
 	if eb == nil {

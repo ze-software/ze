@@ -321,3 +321,11 @@ var KeyIfaceOriginalMTU = MustRegister(KeyEntry{
 	Pattern:     "meta/iface/original-mtu",
 	Description: "Boot-scoped MTU each device had before Ze changed it (JSON)",
 })
+
+// KeyIfaceOpenWindow holds what the commits of an open confirmed-commit window
+// took over from the operating system, scoped to one kernel boot. It has its own
+// declaration for the reason KeyIfaceOriginalMAC has.
+var KeyIfaceOpenWindow = MustRegister(KeyEntry{
+	Pattern:     "meta/iface/open-window",
+	Description: "Boot-scoped state of the interfaces before an open confirmed commit (JSON)",
+})

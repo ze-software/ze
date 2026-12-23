@@ -15,6 +15,10 @@ import (
 )
 
 func (b *netlinkBackend) CreateXFRM(spec iface.XFRMSpec) error {
+	return b.createXFRM(spec, nil)
+}
+
+func (b *netlinkBackend) createXFRM(spec iface.XFRMSpec, place placement) error {
 	if !qosMapMu.TryLock() {
 		return iface.ErrNativeAccessPending
 	}
@@ -36,8 +40,8 @@ func (b *netlinkBackend) CreateXFRM(spec iface.XFRMSpec) error {
 	if err := netlink.LinkAdd(link); err != nil {
 		return fmt.Errorf("xfrm %s: link add: %w", spec.Name, err)
 	}
-	if err := netlink.LinkSetUp(link); err != nil {
-		return fmt.Errorf("xfrm %s: link up: %w", spec.Name, err)
+	if err := place.setUp(link); err != nil {
+		return fmt.Errorf("xfrm %s: %w", spec.Name, b.rollbackNativeCreate(link, spec.Name, "xfrm", "set up", err))
 	}
 	return nil
 }

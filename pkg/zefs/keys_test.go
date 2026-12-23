@@ -213,3 +213,23 @@ func TestIfaceOriginalMTUKeyRegistered(t *testing.T) {
 		t.Fatalf("Lookup(%q).Pattern = %q, want %q", want, looked.Pattern, want)
 	}
 }
+
+func TestIfaceOpenWindowKeyRegistered(t *testing.T) {
+	// VALIDATES: KeyIfaceOpenWindow is registered with pattern
+	// meta/iface/open-window and resolves through Lookup.
+	// PREVENTS: Plugin state grant registration panicking on an unregistered
+	// key, or a rename that leaves the record of an open confirmed commit unread
+	// after a restart of Ze.
+	// MUTATION: change the Pattern of KeyIfaceOpenWindow, or drop MustRegister.
+	const want = "meta/iface/open-window"
+	if KeyIfaceOpenWindow.Pattern != want {
+		t.Fatalf("KeyIfaceOpenWindow.Pattern = %q, want %q", KeyIfaceOpenWindow.Pattern, want)
+	}
+	looked, ok := Lookup(want)
+	if !ok {
+		t.Fatalf("Lookup(%q) returned false", want)
+	}
+	if looked.Pattern != want {
+		t.Fatalf("Lookup(%q).Pattern = %q, want %q", want, looked.Pattern, want)
+	}
+}

@@ -71,10 +71,10 @@ func init() {
 			}
 			return nil
 		},
-		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, b Backend) (bool, error) {
+		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, _ Backend, creator DeviceCreator) (bool, error) {
 			for _, e := range cfg.Bridge {
 				if !e.Disable && e.Name == name {
-					return true, b.CreateBridge(e.Name)
+					return true, creator.CreateBridge(e.Name)
 				}
 			}
 			return false, nil

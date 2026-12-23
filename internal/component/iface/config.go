@@ -21,6 +21,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/cos"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -54,6 +55,7 @@ type ifaceConfig struct {
 	Ethernet        []ifaceEntry
 	Dummy           []ifaceEntry
 	Veth            []vethEntry
+	CrossConnect    []crossConnect
 	Bond            []bondEntry
 	Bridge          []bridgeEntry
 	Tunnel          []tunnelEntry
@@ -61,7 +63,16 @@ type ifaceConfig struct {
 	XFRM            []xfrmEntry
 	PPPoEClient     []pppoeClientEntry
 	Loopback        *loopbackEntry
-	previousManaged map[string]bool // runtime-only: names Ze managed before this apply
+	Instances       *networkinstance.Registry // the named network instances; nil holds none (instance_config.go)
+	PolicyNames     []policyInterface         // the interfaces the policy routes name (running_config.go)
+	previousManaged map[string]bool           // runtime-only: names Ze managed before this apply
+	held            heldInterfaces            // runtime-only: the kernel before the commit of this config (adopted.go)
+	undone          bool                      // runtime-only: the commit of this config is being undone, so what held names stays
+	adopts          *adoption                 // runtime-only: what the commit of this config takes over (adoption.go)
+	returning       *adoption                 // runtime-only: what a start with this config gives back (adoption_store.go)
+	nameRefusal     *nameRefusal              // runtime-only: a refusal that waits for the verify of the operations (freed_names.go)
+	removals        *wholeDevices             // runtime-only: what the interfaces were before the commit deleted the first one (instance_operation.go)
+	backendRefusal  error                     // runtime-only: the same, for a commit that also changes the backend (backend_switch.go)
 }
 
 // osNameMap returns the logical-name -> os-name overrides for every ethernet
@@ -159,7 +170,9 @@ type pppoeClientEntry struct {
 
 // ifaceEntry represents a configured interface (ethernet or dummy).
 type ifaceEntry struct {
-	Name       string
+	Name string
+	// path is the config path of the entry when that is not interface <kind> <name>.
+	path       string
 	OSName     string // os-name selector: kernel device this logical name maps to (empty = name itself)
 	MatchMAC   string // mac/match selector: bind to the kernel device carrying this MAC (empty = no MAC match)
 	MTU        int
@@ -187,6 +200,24 @@ type offloadConfig struct {
 type vethEntry struct {
 	ifaceEntry
 	Peer string
+}
+
+// peerDevice answers the device of the other end, which the config can leave out.
+func (e *vethEntry) peerDevice() string {
+	if e.Peer == "" {
+		return e.Name + "-peer"
+	}
+	return e.Peer
+}
+
+// vethPeer answers the other end of the veth called name, or "" when no veth has that name.
+func (cfg *ifaceConfig) vethPeer(name string) string {
+	for i := range cfg.Veth {
+		if cfg.Veth[i].Name == name {
+			return cfg.Veth[i].peerDevice()
+		}
+	}
+	return ""
 }
 
 // bridgeEntry extends ifaceEntry with bridge-specific config.
@@ -409,6 +440,14 @@ func parseResolvedIfaceSections(sections []sdk.ConfigSection) (*ifaceConfig, err
 		return nil, err
 	}
 	if err := cfg.resolveUnitQoS(set); err != nil {
+		return nil, err
+	}
+	cfg.PolicyNames, err = policyInterfaces(sections)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Instances, _, err = parseInstances(sections)
+	if err != nil {
 		return nil, err
 	}
 	return cfg, nil
@@ -902,6 +941,9 @@ func parseWireguardEntry(name string, m map[string]any, groups policygroup.Looku
 			return entry, fmt.Errorf("fwmark %q: %w", markStr, err)
 		}
 		entry.Spec.FirewallMark = uint32(fw) //nolint:gosec // ParseUint bitSize=32 bounds value
+		if err := checkWireguardMark(name, entry.Spec.FirewallMark); err != nil {
+			return entry, err
+		}
 	}
 
 	if peerMap, ok := m["peer"].(map[string]any); ok {
@@ -1223,6 +1265,9 @@ func parseUnits(m map[string]any, parentCoS, ifacePath string) ([]unitEntry, err
 		um, _ := v.(map[string]any)
 		u := unitEntry{Label: name, RoutePriority: defaultLearnedRouteMetric}
 		if um != nil {
+			if _, set := um[unitVRFLeaf]; set {
+				return nil, unitVRFRefusal(um, ifacePath, name)
+			}
 			if vid, ok := um["vlan-id"].(string); ok {
 				u.VLANID, _ = strconv.Atoi(vid)
 			}

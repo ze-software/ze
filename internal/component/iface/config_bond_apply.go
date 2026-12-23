@@ -324,11 +324,13 @@ func indexInterfaceInfos(infos []InterfaceInfo) map[string]InterfaceInfo {
 // BondAddMember or BridgeAddPort runs, release every member removed from a
 // previous bond or bridge so single-commit bond<->bond and bridge<->bond moves
 // never fail with EBUSY (AC-15). Returns the kernel device names released from
-// previous bonds so MAC restoration can run once bond membership settles.
+// previous bonds so MAC restoration can run once bond membership settles. A port
+// that goes to a network instance (joining) is down before it is free.
 func releaseRemovedAggregatorMembers(
 	cfg, previous *ifaceConfig,
 	targets, prevTargets interfaceTargets,
 	infos []InterfaceInfo,
+	joining map[string]bool,
 	b Backend,
 	journal *sdk.Journal,
 	record func(string, error) ([]error, bool),
@@ -337,10 +339,10 @@ func releaseRemovedAggregatorMembers(
 		return nil, nil, false, false
 	}
 	byName := indexInterfaceInfos(infos)
-	if releasedBondMembers, errs, deferred, stopped = releaseRemovedBondMembers(cfg, previous, targets, prevTargets, byName, b, journal, record); stopped {
+	if releasedBondMembers, errs, deferred, stopped = releaseRemovedBondMembers(cfg, previous, targets, prevTargets, byName, joining, b, journal, record); stopped {
 		return releasedBondMembers, errs, deferred, true
 	}
-	errs, deferred, stopped = releaseRemovedBridgeMembers(cfg, previous, targets, prevTargets, byName, b, journal, record)
+	errs, deferred, stopped = releaseRemovedBridgeMembers(cfg, previous, targets, prevTargets, byName, joining, b, journal, record)
 	return releasedBondMembers, errs, deferred, stopped
 }
 
@@ -348,6 +350,7 @@ func releaseRemovedBondMembers(
 	cfg, previous *ifaceConfig,
 	targets, prevTargets interfaceTargets,
 	byName map[string]InterfaceInfo,
+	joining map[string]bool,
 	b Backend,
 	journal *sdk.Journal,
 	record func(string, error) ([]error, bool),
@@ -384,6 +387,12 @@ func releaseRemovedBondMembers(
 			if keep[port] {
 				continue
 			}
+			if previous.sparesPort(port, prevBond.Name) {
+				continue
+			}
+			if bondInfo.Type == linkTypeVRF {
+				continue // A network instance has the name now (freeNames), and can hold the port.
+			}
 			if bondKnown && bondInfo.Index > 0 {
 				if portInfo, ok := byName[port]; ok && portInfo.MasterIndex != bondInfo.Index {
 					continue
@@ -391,10 +400,26 @@ func releaseRemovedBondMembers(
 			}
 			bondName := prevBond.Name
 			prevSpec := prevBond.Spec
+			if joining[port] {
+				if !bondKnown {
+					continue // Somebody deleted the bond, so it holds no port.
+				}
+				if err := lowerPort(b, journal, bondName, port); err != nil {
+					var tb textbuf.Buffer
+					errs, deferred = record(tb.Str("bond ").Str(bondName).Str(" set member ").Str(port).Str(" down").String(), err)
+					return released, errs, deferred, true
+				}
+			}
+			taken := false
 			if err := applyBackendStep(journal, func() error {
-				return b.BondDelMember(port)
+				var applyErr error
+				taken, applyErr = releasePort(b, port, b.BondDelMember)
+				return applyErr
 			}, func() error {
-				return b.BondAddMember(bondName, port, prevSpec)
+				if !taken {
+					return nil
+				}
+				return cfg.portReturned(b, bondName, b.BondAddMember(bondName, port, prevSpec))
 			}); err != nil {
 				var tb textbuf.Buffer
 				errs, deferred = record(tb.Str("bond ").Str(bondName).Str(" release member ").Str(port).String(), err)
@@ -410,6 +435,7 @@ func releaseRemovedBridgeMembers(
 	cfg, previous *ifaceConfig,
 	targets, prevTargets interfaceTargets,
 	byName map[string]InterfaceInfo,
+	joining map[string]bool,
 	b Backend,
 	journal *sdk.Journal,
 	record func(string, error) ([]error, bool),
@@ -446,16 +472,38 @@ func releaseRemovedBridgeMembers(
 			if keep[port] {
 				continue
 			}
+			if previous.sparesPort(port, prevBridge.Name) {
+				continue
+			}
+			if bridgeInfo.Type == linkTypeVRF {
+				continue // As above.
+			}
 			if bridgeKnown && bridgeInfo.Index > 0 {
 				if portInfo, ok := byName[port]; ok && portInfo.MasterIndex != bridgeInfo.Index {
 					continue
 				}
 			}
 			bridgeName := prevBridge.Name
+			if joining[port] {
+				if !bridgeKnown {
+					continue // The commit has deleted the bridge, and the port is in its instance.
+				}
+				if err := lowerPort(b, journal, bridgeName, port); err != nil {
+					var tb textbuf.Buffer
+					errs, deferred = record(tb.Str("bridge ").Str(bridgeName).Str(" set port ").Str(port).Str(" down").String(), err)
+					return errs, deferred, true
+				}
+			}
+			taken := false
 			if err := applyBackendStep(journal, func() error {
-				return b.BridgeDelPort(port)
+				var applyErr error
+				taken, applyErr = releasePort(b, port, b.BridgeDelPort)
+				return applyErr
 			}, func() error {
-				return b.BridgeAddPort(bridgeName, port)
+				if !taken {
+					return nil
+				}
+				return cfg.portReturned(b, bridgeName, b.BridgeAddPort(bridgeName, port))
 			}); err != nil {
 				var tb textbuf.Buffer
 				errs, deferred = record(tb.Str("bridge ").Str(bridgeName).Str(" release port ").Str(port).String(), err)
@@ -771,10 +819,16 @@ func runBondNoSlavesReload(
 			}
 			port := infos[i].Name
 			prevSpec := prev.Spec
+			taken := false
 			if err := applyBackendStep(journal, func() error {
-				return b.BondDelMember(port)
+				var applyErr error
+				taken, applyErr = releasePort(b, port, b.BondDelMember)
+				return applyErr
 			}, func() error {
 				if !hadPrev {
+					return nil
+				}
+				if !taken {
 					return nil
 				}
 				return b.BondAddMember(bondName, port, prevSpec)
@@ -813,11 +867,12 @@ func runBondNoSlavesReload(
 
 // enslaveBondMembers implements Step 2a of Phase 2a: enslave every enabled
 // bond's resolved members, skipping ports already enslaved to avoid flap, and
-// then apply active-backup primary once members are present.
+// then apply active-backup primary once members are present. The undo sets a
+// port of waiting down before it is free, as it was (portMoves).
 func enslaveBondMembers(
 	cfg *ifaceConfig,
 	targets interfaceTargets,
-	releasedByReload map[string]bool,
+	releasedByReload, waiting map[string]bool,
 	infos []InterfaceInfo,
 	macTracker *macSnapshotTracker,
 	b Backend,
@@ -859,7 +914,13 @@ func enslaveBondMembers(
 			if err := applyBackendStep(journal, func() error {
 				return b.BondAddMember(bondName, port, spec)
 			}, func() error {
-				return b.BondDelMember(port)
+				if waiting[port] {
+					if err := setAdmin(b, port, AdminStateDown, b.SetAdminDown); err != nil {
+						return err
+					}
+				}
+				_, err := releasePort(b, port, b.BondDelMember)
+				return err
 			}); err != nil {
 				var tb textbuf.Buffer
 				errs, deferred = record(tb.Str("bond ").Str(bondName).Str(" add member ").Str(port).String(), err)

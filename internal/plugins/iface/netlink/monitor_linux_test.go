@@ -64,6 +64,7 @@ func (b *collectingEventBus) snapshot() []emittedEvent {
 func newTestMonitor() (*monitor, *collectingEventBus) {
 	bus := &collectingEventBus{}
 	m := newMonitor(bus)
+	m.use = testInstanceUse(false)
 	return m, bus
 }
 

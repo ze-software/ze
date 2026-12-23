@@ -41,6 +41,10 @@ import (
 // removed via LinkDel; failure of the rollback delete is logged so the user
 // has a breadcrumb if a stale netdev is left behind.
 func (b *netlinkBackend) CreateTunnel(spec iface.TunnelSpec) error {
+	return b.createTunnel(spec, nil)
+}
+
+func (b *netlinkBackend) createTunnel(spec iface.TunnelSpec, place placement) error {
 	if !qosMapMu.TryLock() {
 		return iface.ErrNativeAccessPending
 	}
@@ -60,7 +64,7 @@ func (b *netlinkBackend) CreateTunnel(spec iface.TunnelSpec) error {
 	if err := netlink.LinkAdd(link); err != nil {
 		return fmt.Errorf("iface: create tunnel %q (kind %s): %w", spec.Name, spec.Kind, err)
 	}
-	if err := netlink.LinkSetUp(link); err != nil {
+	if err := place.setUp(link); err != nil {
 		return fmt.Errorf("iface: set up tunnel %q: %w", spec.Name, b.rollbackNativeCreate(link, spec.Name, spec.Kind.String(), "set up", err))
 	}
 	return nil

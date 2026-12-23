@@ -566,6 +566,55 @@ func TestPermMACDownInvalidatesBoundDevice(t *testing.T) {
 	}
 }
 
+// VALIDATES: after `ip link set eth0 name lan0` the event has the index and the new name. A
+// mac/match name then resolves to lan0 and its subscriber gets the event, a name with os-name
+// eth0 has no device, and the binding of another device stays cached.
+// PREVENTS: a policy, a route or a socket on the name that the device no longer has.
+// MUTATION: onLinkEvent without its loop over the cache turns this red.
+func TestRenamedDeviceLeavesTheCache(t *testing.T) {
+	const mac = "aa:bb:cc:dd:ee:05"
+	stub := macStub(
+		&InterfaceInfo{Name: "eth0", OsName: "eth0", Index: 5, MTU: 1500, State: "up", PermanentMAC: mac},
+		&InterfaceInfo{Name: "eth1", OsName: "eth1", Index: 6, MTU: 1500, State: "up", PermanentMAC: "aa:bb:cc:dd:ee:06"},
+	)
+	withResolveBackend(t, stub)
+	r := freshResolver()
+	r.setMapping(map[string]string{"alias": "eth0"}, map[string]string{"wan": mac}, nil)
+	bus := newEmitBus()
+	r.bindEvents(bus)
+	for name, device := range map[string]string{"wan": "eth0", "alias": "eth0", "eth1": "eth1"} {
+		if b, err := r.resolve(name); err != nil || b.OsName != device {
+			t.Fatalf("before the rename %s is %q (%v), want %s", name, b.OsName, err, device)
+		}
+	}
+	ch, cancel := r.subscribe("wan")
+	defer cancel()
+
+	delete(stub.ifaces, "eth0")
+	stub.ifaces["lan0"] = &InterfaceInfo{Name: "lan0", OsName: "lan0", Index: 5, MTU: 1500, State: "up", PermanentMAC: mac}
+	if _, err := bus.Emit(ifaceevents.Namespace, ifaceevents.EventUp, `{"name":"lan0","unit":0,"index":5}`); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case ev := <-ch:
+		if ev.Name != "wan" || ev.Kind != LinkUp || ev.Index != 5 {
+			t.Errorf("unexpected event: %+v", ev)
+		}
+	default:
+		t.Error("the subscriber of wan got no event")
+	}
+	if b, err := r.resolve("wan"); err != nil || b.OsName != "lan0" {
+		t.Errorf("wan is %q (%v), want lan0", b.OsName, err)
+	}
+	if b, err := r.resolve("alias"); err == nil {
+		t.Errorf("alias is %q, and no device has the name eth0", b.OsName)
+	}
+	if _, cached := r.cache["eth1"]; !cached {
+		t.Error("the binding of a device that was not renamed is gone")
+	}
+}
+
 // countingBackend records how many times a link event handler reached the
 // backend. Every other method comes from the embedded stub.
 type countingBackend struct {

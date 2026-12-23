@@ -288,3 +288,17 @@ func TestLinkToInfoAdminStateIsNotOperState(t *testing.T) {
 	assert.True(t, linkToInfo(vlan).QoSMapsRead, "a VLAN with no map holds none")
 	assert.False(t, linkToInfo(down).QoSMapsRead, "a bridge has no QoS map to read")
 }
+
+// VALIDATES: a veth reports the index of its other end only when that end is in the same
+// network namespace.
+// PREVENTS: an index of another namespace read as a device of this one, so that the interface
+// section takes over a veth of a container.
+//
+// MUTATION: drop the test of NetNsID from linkToInfo.
+func TestLinkToInfoReportsTheVethPeer(t *testing.T) {
+	veth := &netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "veth0", Index: 7, ParentIndex: 8, NetNsID: -1}}
+	assert.Equal(t, 8, linkToInfo(veth).PeerIndex)
+
+	veth.NetNsID = 0
+	assert.Zero(t, linkToInfo(veth).PeerIndex)
+}

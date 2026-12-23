@@ -236,6 +236,11 @@ func linkToInfo(link netlink.Link) iface.InterfaceInfo {
 	// address owns it (iface.devicesWithMAC). It is read for every link kind,
 	// because every kind can be enslaved.
 	info.MasterIndex = attrs.MasterIndex
+	// IFLA_LINK of a veth is the index of its other end. The kernel adds the namespace of that
+	// end when it is another one, and the index then names no device of this one.
+	if _, ok := link.(*netlink.Veth); ok && attrs.NetNsID < 0 {
+		info.PeerIndex = attrs.ParentIndex
+	}
 	if vlan, ok := link.(*netlink.Vlan); ok {
 		info.VlanID = vlan.VlanId
 		info.ParentIndex = attrs.ParentIndex
@@ -245,6 +250,7 @@ func linkToInfo(link netlink.Link) iface.InterfaceInfo {
 		// (IFLA_VLAN_INGRESS_QOS, IFLA_VLAN_EGRESS_QOS), and an absent
 		// attribute is a VLAN that holds no map.
 		info.QoSMapsRead = true
+		info.LooseBinding = vlan.LooseBinding != nil && *vlan.LooseBinding
 	}
 	// Owned macvlans carry their parent's index; expose it so the reconcile
 	// drift check can detect a re-parented device and operators can see which
@@ -387,7 +393,27 @@ func addrList(link netlink.Link) ([]iface.AddrInfo, error) {
 			Origin:            addrOrigin(isV6, a.Flags),
 			ValidLifetime:     normalizeLifetime(a.ValidLft),
 			PreferredLifetime: normalizeLifetime(a.PreferedLft),
+			Settings:          addrSettings(&a, link.Attrs().Name),
 		})
 	}
 	return result, nil
+}
+
+// addrSettings answers what iface.AddrInfo.Settings has for the address a of device. The kernel
+// decides the scope of an IPv6 address, so only that of an IPv4 one counts.
+func addrSettings(a *netlink.Addr, device string) string {
+	var settings []string
+	if a.Peer != nil && !a.Peer.IP.Equal(a.IP) {
+		settings = append(settings, "peer "+a.Peer.String())
+	}
+	if a.Label != "" && a.Label != device {
+		settings = append(settings, "label "+a.Label)
+	}
+	if a.IP.To4() != nil && a.Scope != unix.RT_SCOPE_UNIVERSE {
+		settings = append(settings, "scope "+strconv.Itoa(a.Scope))
+	}
+	if a.Flags&unix.IFA_F_NOPREFIXROUTE != 0 {
+		settings = append(settings, "noprefixroute")
+	}
+	return strings.Join(settings, " ")
 }

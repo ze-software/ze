@@ -68,11 +68,11 @@ func init() {
 			}
 			return nil
 		},
-		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, b Backend) (bool, error) {
+		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, b Backend, creator DeviceCreator) (bool, error) {
 			for i := range cfg.Wireguard {
 				e := &cfg.Wireguard[i]
 				if !e.Disable && e.Name == name {
-					if err := b.CreateWireguardDevice(e.Name); err != nil {
+					if err := creator.CreateWireguardDevice(e.Name); err != nil {
 						return true, err
 					}
 					return true, b.ConfigureWireguardDevice(e.Spec)

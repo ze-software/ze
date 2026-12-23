@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // errUnitNotConfigured is the answer for an entry whose unit left the config
@@ -127,7 +129,11 @@ func newDelegatedState() *delegatedState {
 // DelegatedPrefixCommand and calls refreshRA, so a unit's advertisement
 // follows its address. The loop runs until stop closes, and the rows are
 // withdrawn then, so no answer outlives the worker that produced it.
-func runDelegationWorker(q *delegationQueue, stop <-chan struct{}, done chan<- struct{}, activeCfg *atomic.Pointer[ifaceConfig], refreshRA func(), log *slog.Logger) {
+//
+// between runs the pass between two reloads. It answers false when one is open: activeCfg is
+// the config that goes, so its addresses MUST NOT be written then. The events stay in the
+// queue, and the caller of the worker wakes it at the end of the reload.
+func runDelegationWorker(q *delegationQueue, stop <-chan struct{}, done chan<- struct{}, activeCfg *atomic.Pointer[ifaceConfig], between func(pass func()) bool, refreshRA func(), log *slog.Logger) {
 	defer close(done)
 	defer globalDelegatedUnits.Store(nil)
 	state := newDelegatedState()
@@ -139,13 +145,17 @@ func runDelegationWorker(q *delegationQueue, stop <-chan struct{}, done chan<- s
 			return
 		case <-q.notify:
 		}
-		recordDelegationEvents(q.take(), log)
-		cfg := activeCfg.Load()
-		now := time.Now()
-		applyDelegatedAddresses(cfg, state, now, log)
-		rows := delegatedUnitRows(cfg, state, now)
-		globalDelegatedUnits.Store(&rows)
-		refreshRA()
+		passed := between(func() {
+			recordDelegationEvents(q.take(), log)
+			cfg := activeCfg.Load()
+			now := time.Now()
+			applyDelegatedAddresses(cfg, state, now, log)
+			rows := delegatedUnitRows(cfg, state, now)
+			globalDelegatedUnits.Store(&rows)
+		})
+		if passed {
+			refreshRA()
+		}
 	}
 }
 
@@ -187,13 +197,23 @@ func applyDelegatedAddresses(cfg *ifaceConfig, state *delegatedState, now time.T
 			continue
 		}
 		removeDelegatedAddress(key, inst, log)
+		clearDelegatedUnread(inst)
 		delete(state.installed, key)
 	}
 
 	for key, advert := range desired {
 		inst, ok := state.installed[key]
 		if ok && inst.advert.Equal(advert) {
-			continue
+			held, err := holdsDelegated(inst)
+			if err != nil {
+				// The address is written again below, and that write reports its own failure.
+				logUnreadStateAs(inst.device, delegatedStateSubject(inst), err)
+			} else {
+				clearDelegatedUnread(inst)
+			}
+			if held {
+				continue
+			}
 		}
 		installed, ok := installDelegatedAddress(cfg, key, advert, now, log)
 		if !ok {
@@ -201,6 +221,28 @@ func applyDelegatedAddresses(cfg *ifaceConfig, state *delegatedState, now time.T
 		}
 		state.installed[key] = installed
 	}
+}
+
+// delegatedStateSubject is the report-bus subject of a delegated address that could not be read
+// back. The device alone is the subject of its link read, which clears separately.
+func delegatedStateSubject(inst delegatedInstall) string {
+	return inst.device + " delegated address " + inst.advert.Address.String()
+}
+
+// clearDelegatedUnread withdraws the warning of an earlier read that failed.
+func clearDelegatedUnread(inst delegatedInstall) {
+	report.ClearWarning(reportSourceIface, codeDoctorIfaceStateUnread, delegatedStateSubject(inst))
+}
+
+// holdsDelegated says whether the device still has the address that the worker wrote. A commit or
+// its undo can make the device again, and no undo writes an address that belongs to a lease. After
+// an error the caller writes the address again, which changes nothing when it is there.
+func holdsDelegated(inst delegatedInstall) (bool, error) {
+	b, err := backendOrErr()
+	if err != nil {
+		return false, err
+	}
+	return deviceHolds(b, inst.device, inst.advert.Address.String())
 }
 
 // reportDelegationTooSmall logs, once per delegation, an entry whose subnet id

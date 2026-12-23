@@ -1,5 +1,6 @@
 // Design: docs/features/interfaces.md -- Kernel interface monitor
 // Overview: ifacenetlink.go -- package hub
+// Detail: monitor_instance_linux.go -- the network instance each address is announced in
 
 //go:build linux
 
@@ -48,15 +49,25 @@ type monitor struct {
 	ready    chan struct{}
 	replay   chan struct{} // Depth one: simultaneous replay requests coalesce.
 	// addresses is owned by run and bounded by the addresses currently held
-	// on observed interfaces. Removals and link deletion reclaim entries.
-	addresses    map[addressKey]addrEventPayload
-	known        sync.Map // map[int]struct{} — known link indices
-	linkNames    sync.Map // map[int]string — index to name, updated by link events
-	knownRouters sync.Map // map[neighKey]struct{} — neighbors seen with NTF_ROUTER
-	// linkByIndex asks the kernel for a link the name cache does not hold yet
-	// (handleAddrUpdate, resolveAddrLink). It is netlink.LinkByIndex outside
-	// tests.
+	// on observed interfaces. Removals and link deletion reclaim entries. Each
+	// entry remembers the table it was announced in (monitor_instance_linux.go).
+	addresses map[addressKey]heldAddress
+	// instances and masters are what the link messages said about the network
+	// instances (recordLinkPlace). seedLinkNames fills them before run starts,
+	// and run owns them after that.
+	instances    map[int]uint32 // instance device index to its route table
+	masters      map[int]int    // link index to its master's index, absent for none
+	use          instanceUse    // whether this router has a network instance
+	watching     linkWatch      // what the monitor told the process about its watch
+	known        sync.Map       // map[int]struct{} — known link indices
+	linkNames    sync.Map       // map[int]string — index to name, updated by link events
+	knownRouters sync.Map       // map[neighKey]struct{} — neighbors seen with NTF_ROUTER
+	// linkByIndex asks the kernel for a link the name cache does not hold yet, and
+	// on a router with a network instance for the link of each added address
+	// (resolveAddrLink, readLinkPlace). It is netlink.LinkByIndex outside tests.
 	linkByIndex func(index int) (netlink.Link, error)
+	// listLinks lists the links that exist at the start. It is listLinks outside tests.
+	listLinks func() ([]netlink.Link, error)
 	// ndSock is the RTNLGRP_ND_USEROPT socket; ndDone closes when its reader
 	// ends (nduseropt_linux.go).
 	ndSock *nl.NetlinkSocket
@@ -89,8 +100,12 @@ func newMonitor(eb ze.EventBus) *monitor {
 		stopCh:      make(chan struct{}),
 		ready:       make(chan struct{}),
 		replay:      make(chan struct{}, 1),
-		addresses:   make(map[addressKey]addrEventPayload),
+		addresses:   make(map[addressKey]heldAddress),
+		instances:   make(map[int]uint32),
+		masters:     make(map[int]int),
+		use:         processInstanceUse(),
 		linkByIndex: netlink.LinkByIndex,
+		listLinks:   listLinks,
 	}
 }
 
@@ -130,6 +145,7 @@ func (m *monitor) start() error {
 
 	if err := netlink.LinkSubscribeWithOptions(linkCh, m.stopCh, netlink.LinkSubscribeOptions{
 		ReceiveBufferSize: monitorReceiveBufferBytes,
+		ErrorCallback:     m.linkMessageLost,
 	}); err != nil {
 		m.started.Store(false)
 		return fmt.Errorf("iface monitor: link subscribe: %w", err)
@@ -204,10 +220,18 @@ func (m *monitor) start() error {
 //
 // `m.known` remains empty so the first update still announces each interface.
 // handleLinkUpdate also emits that update's carrier state.
+//
+// A complete list also lets the process know whether the router has a network instance,
+// with no request to the kernel (vrfnet.Watching): each device in it is marked, and the
+// subscription delivers each later one.
 func (m *monitor) seedLinkNames() {
-	links, err := listLinks()
+	links, err := m.listLinks()
 	if err != nil {
-		logger().Warn("iface monitor: seed link cache failed; address events for pre-existing interfaces will be dropped", "error", err)
+		logger().Warn("iface monitor: could not list the interfaces that exist at the start", "error", err,
+			"effect", "none is lost: the monitor asks the kernel for the interface of each address it does not know",
+			"fix", "none; if a later warning names an address that was not announced, follow the fix it gives",
+			"code", codeDoctorIfaceNetlinkRead)
+		raiseNetlinkRead(readSubjectLinksAtStart, "The interface monitor could not list the interfaces, so it asks the kernel for each one", err)
 		return
 	}
 	for _, l := range links {
@@ -216,7 +240,16 @@ func (m *monitor) seedLinkNames() {
 			continue
 		}
 		m.linkNames.Store(attrs.Index, attrs.Name)
+		m.recordLinkPlace(l)
 	}
+	m.watching.begin(m.use.watch)
+}
+
+// linkMessageLost is told of each error of the link subscription. The kernel can have
+// dropped messages, or one could not be read.
+func (m *monitor) linkMessageLost(err error) {
+	m.watching.lose()
+	logger().Debug("iface monitor: the link subscription reported an error; readers of the network instances ask the kernel from now on", "error", err)
 }
 
 func (m *monitor) stop() {
@@ -233,6 +266,7 @@ func (m *monitor) stop() {
 
 func (m *monitor) run(linkCh <-chan netlink.LinkUpdate, addrCh <-chan netlink.AddrUpdate, neighCh <-chan netlink.NeighUpdate) {
 	defer close(m.done)
+	defer m.watching.lose()
 	unsubscribe := ifaceevents.AddressReplayRequest.Subscribe(m.eventBus, m.requestReplay)
 	defer unsubscribe()
 	close(m.ready)
@@ -248,8 +282,8 @@ func (m *monitor) run(linkCh <-chan netlink.LinkUpdate, addrCh <-chan netlink.Ad
 		case <-m.stopCh:
 			return
 		case <-m.replay:
-			for _, payload := range m.addresses {
-				m.emit(ifaceevents.EventAddrAdded, payload)
+			for _, held := range m.addresses {
+				m.emitAddr(true, held)
 			}
 		case lu, ok := <-linkCh:
 			if !ok {
@@ -285,6 +319,7 @@ func (m *monitor) requestReplay() {
 func (m *monitor) safeHandleLinkUpdate(lu netlink.LinkUpdate) {
 	defer func() {
 		if r := recover(); r != nil {
+			m.watching.lose() // The message can have been the one of an instance.
 			logger().Error("iface monitor: panic in link handler",
 				"panic", r, "stack", string(debug.Stack()))
 		}
@@ -331,19 +366,7 @@ type stateEventPayload struct {
 }
 
 // addrEventPayload is the JSON payload emitted on (interface, addr-added/addr-removed).
-// Matches the addr-handler shape in bgp/reactor/reactor_iface.go.
-type addrEventPayload struct {
-	Name         string `json:"name"`
-	Unit         int    `json:"unit"`
-	Index        int    `json:"index"`
-	Address      string `json:"address"`
-	PrefixLength int    `json:"prefix-length"`
-	Family       string `json:"family"`
-	// Origin classifies the address as static/slaac/temporary/dynamic from the
-	// kernel IFA_F_* flags (AC-6), so a consumer observing the addr event stream
-	// can tell a SLAAC/RA-assigned address from an operator-configured one.
-	Origin string `json:"origin,omitempty"`
-}
+type addrEventPayload = ifaceevents.AddrPayload
 
 func (m *monitor) handleLinkUpdate(lu netlink.LinkUpdate) {
 	attrs := lu.Attrs()
@@ -357,23 +380,11 @@ func (m *monitor) handleLinkUpdate(lu netlink.LinkUpdate) {
 
 	switch lu.Header.Type {
 	case unix.RTM_NEWLINK:
-		parent, unit, _ := resolveVLANUnit(name)
-		for key, payload := range m.addresses {
-			if key.index != idx {
-				continue
-			}
-			identityUnchanged := payload.Name == parent && payload.Unit == unit
-			if identityUnchanged {
-				continue
-			}
-			previous := payload
-			payload.Name = parent
-			payload.Unit = unit
-			m.addresses[key] = payload
-			// A rename changes the consumer's address identity. Withdraw the
-			// old identity before announcing and retaining its replacement.
-			m.emit(ifaceevents.EventAddrRemoved, previous)
-			m.emit(ifaceevents.EventAddrAdded, payload)
+		wasInstance := m.instances[idx]
+		m.recordLinkPlace(lu.Link)
+		m.followLink(idx, name)
+		if m.instances[idx] != wasInstance {
+			m.followMembers(idx)
 		}
 		if _, seen := m.known.LoadOrStore(idx, struct{}{}); !seen {
 			m.emit(ifaceevents.EventCreated, linkEventPayload{
@@ -390,10 +401,12 @@ func (m *monitor) handleLinkUpdate(lu netlink.LinkUpdate) {
 	case unix.RTM_DELLINK:
 		m.known.Delete(idx)
 		m.linkNames.Delete(idx)
-		for key, payload := range m.addresses {
+		delete(m.instances, idx)
+		delete(m.masters, idx)
+		for key, held := range m.addresses {
 			if key.index == idx {
 				delete(m.addresses, key)
-				m.emit(ifaceevents.EventAddrRemoved, payload)
+				m.emitAddr(false, held)
 			}
 		}
 		// Interface deletion maps to (interface, down): there is no
@@ -424,17 +437,30 @@ func (m *monitor) handleAddrUpdate(au netlink.AddrUpdate) {
 	key := addressKey{index: au.LinkIndex, prefix: netip.PrefixFrom(ip, ones)}
 	if !ip.Is4() {
 		if au.Flags&(unix.IFA_F_TENTATIVE|unix.IFA_F_DADFAILED) != 0 {
-			if payload, exists := m.addresses[key]; exists {
+			if held, exists := m.addresses[key]; exists {
 				delete(m.addresses, key)
-				m.emit(ifaceevents.EventAddrRemoved, payload)
+				m.emitAddr(false, held)
 			}
 			return
 		}
 	}
 
-	ifaceName, ok := m.resolveAddrLink(au.LinkIndex, key.prefix)
-	if !ok {
-		return
+	held, wasHeld := m.addresses[key]
+	var ifaceName string
+	var table uint32
+	if wasHeld && !au.NewAddr {
+		// A removal names the table its addition named, whatever instance the
+		// interface is in by now. It asks the kernel nothing, so no failed lookup
+		// can keep an address that is gone.
+		ifaceName, _ = m.cachedLinkName(au.LinkIndex)
+		table = held.table
+	} else {
+		var err error
+		ifaceName, table, err = m.resolveAddrLink(key)
+		if err != nil {
+			dropAddress(key, au.NewAddr, err)
+			return
+		}
 	}
 	parent, unit, _ := resolveVLANUnit(ifaceName)
 	addr := ip.String()
@@ -454,8 +480,7 @@ func (m *monitor) handleAddrUpdate(au netlink.AddrUpdate) {
 			"valid-lft", normalizeLifetime(au.ValidLft), "preferred-lft", normalizeLifetime(au.PreferedLft))
 	}
 
-	eventType := addrUpdateToEventType(au.NewAddr)
-	payload := addrEventPayload{
+	current := heldAddress{table: table, addrEventPayload: addrEventPayload{
 		Name:         parent,
 		Unit:         unit,
 		Index:        au.LinkIndex,
@@ -463,16 +488,23 @@ func (m *monitor) handleAddrUpdate(au netlink.AddrUpdate) {
 		PrefixLength: ones,
 		Family:       fam,
 		Origin:       origin,
-	}
-	if au.NewAddr {
-		m.addresses[key] = payload
-	} else {
+	}}
+	if !au.NewAddr {
 		delete(m.addresses, key)
+		m.emitAddr(false, current)
+		return
 	}
-	m.emit(eventType, payload)
+	m.addresses[key] = current
+	// The interface can have changed its instance before the link message that
+	// says so is read. The address leaves its old table first.
+	if wasHeld && held.table != current.table {
+		m.emitAddr(false, held)
+	}
+	m.emitAddr(true, current)
 }
 
-// resolveAddrLink names the interface an address event belongs to.
+// resolveAddrLink names the interface an address event belongs to, and the route
+// table of the network instance that interface is in, 0 for the default one.
 //
 // Links and addresses arrive on two netlink sockets, each read by its own
 // goroutine (LinkSubscribeWithOptions, AddrSubscribeWithOptions in start), and
@@ -485,32 +517,75 @@ func (m *monitor) handleAddrUpdate(au netlink.AddrUpdate) {
 // it, and the kernel sends no second RTM_NEWADDR. The connected plugin then
 // never offered the prefix (test/plugin/rib-import-central-bogons under load).
 //
-// On a miss the kernel is asked for the link, which is the authority the cache
+// The same race hides an instance: the messages that say the interface joined can
+// still wait when its first address is read. So on a router with an instance the kernel
+// is asked for the link of every address, and the name cache decides only what the
+// interface is called. A router with no instance needs the cache alone (vrfnet.InUse says
+// why no address is misplaced when the first instance comes).
+//
+// On a miss the kernel's answer also names the link; it is the authority the cache
 // copies. The answer is stored, so the RTM_NEWLINK that follows still announces
-// the link (m.known is untouched) and finds the address identity unchanged. A
-// link the kernel no longer holds took its addresses with it: its RTM_DELLINK
-// is still queued, and the address is not announced. Any other lookup failure
-// loses the address, so reportAddressUnattributed logs and raises it.
-func (m *monitor) resolveAddrLink(index int, prefix netip.Prefix) (string, bool) {
-	if nameVal, cached := m.linkNames.Load(index); cached {
-		name, isStr := nameVal.(string)
-		return name, isStr
+// the link (m.known is untouched) and finds the address identity unchanged.
+//
+// A lookup that fails never loses an address whose interface has a name, in the cache or
+// from the kernel: the address goes where it was last known to be (lastTable). A link
+// message still to come moves it, and the queued RTM_DELLINK of a link the kernel no
+// longer holds withdraws it. The error is answered only when nothing names the interface.
+func (m *monitor) resolveAddrLink(key addressKey) (name string, table uint32, err error) {
+	name, cached := m.cachedLinkName(key.index)
+	if cached && !m.use.inUse() {
+		return name, 0, nil
 	}
-	link, err := m.linkByIndex(index)
-	if err != nil {
-		if _, gone := errors.AsType[netlink.LinkNotFoundError](err); gone {
-			logger().Debug("iface monitor: address event for a deleted link", "index", index)
-			return "", false
+	link, table, err := m.readLinkPlace(key.index)
+	if !cached {
+		if link == nil {
+			return "", 0, err
 		}
-		reportAddressUnattributed(index, prefix, err)
+		name = link.Attrs().Name
+		m.linkNames.Store(key.index, name)
+	}
+	if err == nil {
+		return name, table, nil
+	}
+	table = m.lastTable(key)
+	if _, gone := errors.AsType[netlink.LinkNotFoundError](err); !gone {
+		logger().Warn("iface monitor: could not ask the kernel which network instance an address is in; used the last one known",
+			"address", key.prefix, "interface", name, "table", table, "error", err,
+			"effect", "a later link message moves the address if this is wrong",
+			"fix", "none, unless this repeats: then look for kernel messages with: dmesg | grep -i netlink",
+			"code", codeDoctorIfaceNetlinkRead)
+		raiseNetlinkRead(readSubjectAddressInstance, "The kernel did not say which network instance address "+
+			key.prefix.String()+" of "+name+" is in, so Ze used the last one it knew", err)
+	}
+	return name, table, nil
+}
+
+// dropAddress ends the event of an address whose interface has no name, in the cache or
+// from the kernel. A link the kernel no longer holds took its addresses with it. Any other
+// cause loses an added address, and the operator is told. A removal loses nothing: an
+// address this monitor announced is withdrawn without a lookup.
+func dropAddress(key addressKey, added bool, cause error) {
+	if _, gone := errors.AsType[netlink.LinkNotFoundError](cause); gone {
+		logger().Debug("iface monitor: address event for a deleted link", "index", key.index)
+		return
+	}
+	if !added {
+		logger().Warn("iface monitor: did not pass on the removal of an address that was never announced",
+			"address", key.prefix, "index", key.index, "error", cause,
+			"effect", "none, because no reader had the address", "fix", "none", "code", codeDoctorIfaceNetlinkRead)
+		raiseNetlinkRead(readSubjectAddressRemoval, "The kernel did not name the interface of an address that was removed and never announced", cause)
+		return
+	}
+	reportAddressUnattributed(key.index, key.prefix, cause)
+}
+
+func (m *monitor) cachedLinkName(index int) (string, bool) {
+	value, cached := m.linkNames.Load(index)
+	if !cached {
 		return "", false
 	}
-	attrs := link.Attrs()
-	if attrs == nil {
-		return "", false
-	}
-	m.linkNames.Store(index, attrs.Name)
-	return attrs.Name, true
+	name, isStr := value.(string)
+	return name, isStr
 }
 
 // handleNeighUpdate processes neighbor table changes. It emits router

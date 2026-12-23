@@ -139,9 +139,15 @@ func removeStaleMirrors(cfg, previous *ifaceConfig, devices, previousDevices map
 					"iface", osName, "err", err)
 				continue
 			}
+			removed := false
 			if err := applyBackendStep(journal, func() error {
-				return b.RemoveMirror(osName)
+				var applyErr error
+				removed, applyErr = removeMirror(b, osName)
+				return applyErr
 			}, func() error {
+				if !removed {
+					return nil
+				}
 				return setupMirrorSpec(b, osName, prev)
 			}); err != nil {
 				loggerPtr.Load().Warn("iface config: mirror teardown", "iface", osName, "err", err)
@@ -271,9 +277,15 @@ func reconcileMirrors(cfg, previous *ifaceConfig, b Backend, devices, previousDe
 			continue
 		}
 		if installed != (mirrorSpec{}) {
+			removed := false
 			if err := applyBackendStep(journal, func() error {
-				return b.RemoveMirror(osName)
+				var applyErr error
+				removed, applyErr = removeMirror(b, osName)
+				return applyErr
 			}, func() error {
+				if !removed {
+					return nil
+				}
 				return setupMirrorSpec(b, osName, installed)
 			}); err != nil {
 				loggerPtr.Load().Warn("iface config: mirror reconcile teardown", "iface", osName, "err", err)
@@ -298,7 +310,7 @@ func reconcileMirrors(cfg, previous *ifaceConfig, b Backend, devices, previousDe
 		if err := applyBackendStep(journal, func() error {
 			return setupMirrorSpec(b, osName, want)
 		}, func() error {
-			return b.RemoveMirror(osName)
+			return removeMirrorIfThere(b, osName)
 		}); err != nil {
 			loggerPtr.Load().Warn("iface config: mirror reconcile install", "iface", osName, "err", err)
 			errs = append(errs, fmt.Errorf("%s mirror reconcile install: %w", osName, err))
@@ -365,7 +377,7 @@ func applyMirror(b Backend, osName string, u unitEntry, targets interfaceTargets
 	if err := applyBackendStep(journal, func() error {
 		return setupMirrorSpec(b, osName, desired)
 	}, func() error {
-		return b.RemoveMirror(osName)
+		return removeMirrorIfThere(b, osName)
 	}); err != nil {
 		loggerPtr.Load().Warn("iface config: mirror", "iface", osName, "err", err)
 		return []error{fmt.Errorf("%s mirror: %w", osName, err)}

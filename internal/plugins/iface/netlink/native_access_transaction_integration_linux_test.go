@@ -814,7 +814,7 @@ func TestNativeAccessLateEchoAllowsOnlyOriginalAbsenceRetirement(t *testing.T) {
 		go func() {
 			defer close(answer)
 			_, err := backend.nativeVLANs.run(ctx, false, func(turn context.Context) (any, error) {
-				return nil, backend.nativeVLANs.createDirect(turn, iface.VLANSpec{Parent: "lateecho0", VLANID: 319})
+				return nil, backend.nativeVLANs.createDirect(turn, iface.VLANSpec{Parent: "lateecho0", VLANID: 319}, nil)
 			}, nil)
 			answer <- err
 		}()

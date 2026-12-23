@@ -1,5 +1,6 @@
 // Design: docs/features/interfaces.md -- Kernel interface monitor
-// Related: monitor_linux.go -- resolveAddrLink, the producer of this report.
+// Related: monitor_linux.go -- dropAddress and resolveAddrLink, which report here.
+// Related: address_watch_linux.go -- reportEnded, which reports here.
 // Related: register_monitor_linux.go -- the code's registration.
 
 //go:build linux
@@ -27,13 +28,34 @@ const reportCodeIfaceAddressUnattributed = "doctor-iface-address-unattributed"
 var ifaceAddressUnattributedDiagnosticCode = diagnostic.CodeMeta{
 	Code:  reportCodeIfaceAddressUnattributed,
 	Title: "An interface address was not announced: the monitor could not tell which interface holds it",
-	Description: "The kernel reported an address on an interface the netlink monitor had not seen yet, and " +
-		"asking the kernel for that interface failed. Ze did not announce the address, so the connected " +
+	Description: "The kernel reported an address of an interface Ze had no name for, and asking the kernel for that " +
+		"interface failed. Ze did not announce the address, so the connected " +
 		"route for it is missing from the system RIB and from redistribution, and no other consumer " +
 		"(OSPF, the unnumbered donor) knows it, until the address changes. The subject is the address and " +
 		"the interface index; the detail carries the kernel's error. Remedy: find the device with " +
 		"`ip -o addr show to <address>`, then remove and add the address again on it.",
 	Examples: []string{"ze show errors", "ze show diagnostic " + reportCodeIfaceAddressUnattributed},
+}
+
+// The subjects of codeDoctorIfaceNetlinkRead. Each stands for every address, so a kernel that
+// stops answering fills no report bus.
+const (
+	readSubjectAddressTable    = "address table"
+	readSubjectAddressInstance = "instance of an address"
+	readSubjectLinksAtStart    = "interfaces at the start"
+	readSubjectAddressRemoval  = "removal of an address"
+)
+
+const fixNetlinkRead = "dmesg | grep -i netlink"
+
+// raiseNetlinkRead puts a failed read of the kernel's interface state on the report bus, once a
+// minute for each subject. The caller logs it with codeDoctorIfaceNetlinkRead.
+func raiseNetlinkRead(subject, message string, cause error) {
+	if cause != nil {
+		message += ": " + cause.Error()
+	}
+	report.RaiseErrorFixOnce(reportSourceIface, codeDoctorIfaceNetlinkRead, subject,
+		report.FitMessage(message), fixNetlinkRead, monitorEmitReportWindow)
 }
 
 // reportAddressUnattributed records an address lost to a failed link lookup.

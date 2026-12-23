@@ -250,8 +250,8 @@ func TestIfaceLimitValuesJudgedByKind(t *testing.T) {
 // knownInterfaceTypesListed is how a refusal lists the types Ze knows on a host
 // that adds none of its own. It is written out, not derived, so a type that
 // leaves the list is seen here.
-const knownInterfaceTypesListed = "bond, bridge, dummy, ethernet, gre, gretap, ip6gre, ip6gretap, ip6tnl, " +
-	"ipip, loopback, macvlan, ppp, sit, tunnel, veth, vlan, vxlan, wireguard, xfrm"
+const knownInterfaceTypesListed = "bond, bridge, cross-connect, dummy, ethernet, gre, gretap, ip6gre, ip6gretap, " +
+	"ip6tnl, ipip, loopback, macvlan, ppp, sit, tunnel, veth, vlan, vrf, vxlan, wireguard, xfrm"
 
 // TestIfaceInterfaceTypeJudgedWithNoInterfacePresent asks how `| limit type` is
 // judged on a host whose backend lists no interface: a type Ze knows is
@@ -373,7 +373,7 @@ func TestIfaceTypeNoInterfaceHasIsRefused(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status, "%s answered %v", wanted, resp.Data)
 		assert.Equal(t, "unknown interface type "+wanted+
-			"\nRegistered interface types are "+strings.Replace(knownInterfaceTypesListed, "bridge, ", "bridge, device, ", 1)+
+			"\nRegistered interface types are "+strings.Replace(knownInterfaceTypesListed, "dummy, ", "device, dummy, ", 1)+
 			"\nfix: show interface | limit type device", resp.Error)
 		assert.Equal(t, refusedLine(t, "show interface | limit type "+wanted), resp.Error)
 	}

@@ -112,6 +112,32 @@ func TestMirrorInUse(t *testing.T) {
 	}
 }
 
+// VALIDATES: a mirror and a VLAN on a unit of a cross-connect port need the kernel to have
+// them, as on every other interface.
+// PREVENTS: a commit that passes the kernel check and fails in its apply.
+//
+// MUTATION: read the units directly under each entry in interfaceMirrorInUse or vlanInUse.
+func TestCrossConnectPortNeedsTheKernelFeature(t *testing.T) {
+	tree, pair, port, unit := config.NewTree(), config.NewTree(), config.NewTree(), config.NewTree()
+	port.AddListEntry("unit", "100", unit)
+	pair.AddListEntry("port", "rb-red", port)
+	tree.GetOrCreateContainer("interface").AddListEntry("cross-connect", "rb", pair)
+	if interfaceMirrorInUse(tree) {
+		t.Fatal("the port has no mirror")
+	}
+	if vlanInUse(tree) {
+		t.Fatal("the port has no VLAN")
+	}
+	unit.GetOrCreateContainer("mirror").Set("ingress", "dum0")
+	unit.Set("vlan-id", "100")
+	if !interfaceMirrorInUse(tree) {
+		t.Fatal("the unit of the port has a mirror")
+	}
+	if !vlanInUse(tree) {
+		t.Fatal("the unit of the port is a VLAN")
+	}
+}
+
 // TestXFRMInterfaceProbeClassification checks every branch of the xfrm link
 // verdict. Method: feed each rtnetlink answer through the classifier.
 func TestXFRMInterfaceProbeClassification(t *testing.T) {

@@ -203,7 +203,7 @@ func watching(t *testing.T, k *testRoutes, body func(t *testing.T, w *watch)) {
 			changed: make(chan struct{}, 1), answered: make(chan struct{}, 1),
 		}
 		f := &defaultsFollower{
-			lan: "lan0", log: slog.New(slog.NewTextHandler(w.log, nil)), open: k.open, defaults: w.defaults,
+			lan: "lan0", log: slog.New(slog.NewTextHandler(w.log, nil)), open: k.open, table: mainRouteTable, defaults: w.defaults,
 			changed: w.changed, answered: w.answered, done: make(chan struct{}),
 		}
 		ctx, cancel := context.WithCancel(t.Context())

@@ -44,6 +44,9 @@ const (
 	// `pppoe-client` entry included: Ze creates it with the rtnetlink kind
 	// "ppp" (originalPPPUnitRequest, l2tp/ppp/kernel/created_unit_linux.go).
 	linkTypePPP = "ppp"
+	// linkTypeVRF is the link type of the device of a named network instance. The
+	// configuration has no interface list of that name: `network instance` makes it.
+	linkTypeVRF = "vrf"
 )
 
 // SupportedTypes returns the canonical list of Ze interface type names: the
@@ -81,11 +84,11 @@ var kernelTunnelKinds = map[string]bool{
 // KnownInterfaceTypes answers every interface type word Ze knows whatever the
 // host holds, sorted, once each: the types its configuration names
 // (SupportedTypes), and the link types of what it creates under another name:
-// each tunnel encapsulation, a VLAN unit, a PPP session, and the macvlan of a
-// plugin. A word of this list names a type on a host with no interface of it
+// each tunnel encapsulation, a VLAN unit, a PPP session, the device of a network
+// instance, and the macvlan of a plugin. A word of this list names a type on a host with no interface of it
 // too.
 func KnownInterfaceTypes() []string {
-	types := append(SupportedTypes(), zeTypeMacvlan, linkTypeVLAN, linkTypePPP)
+	types := append(SupportedTypes(), zeTypeMacvlan, linkTypeVLAN, linkTypePPP, linkTypeVRF)
 	for kind := range kernelTunnelKinds {
 		types = append(types, kind)
 	}
@@ -153,6 +156,11 @@ func DiscoverInterfaces() ([]DiscoveredInterface, error) {
 		if zeType == "" {
 			continue
 		}
+		if zeType == linkTypeVRF {
+			// ze init claims each device it finds, whatever its kind, and it has no
+			// entry for a VRF device but that of an Ethernet port.
+			zeType = zeTypeEthernet
+		}
 		di := DiscoveredInterface{
 			Name:         infos[i].Name,
 			Type:         zeType,
@@ -205,13 +213,14 @@ func masterName(names map[int]string, index int) string {
 	return b.Str("ifindex ").Int(int64(index)).String()
 }
 
-// CanonicalInterfaceType maps an InterfaceInfo to a Ze/YANG interface type.
+// CanonicalInterfaceType maps an InterfaceInfo to a Ze/YANG interface type, and the
+// device of a network instance, which has no interface list, to "vrf".
 // It returns "" for link types not represented by Ze's interface schema.
 func CanonicalInterfaceType(info *InterfaceInfo) string {
 	return infoToZeType(info)
 }
 
-// infoToZeType maps an InterfaceInfo to a Ze interface type string.
+// infoToZeType maps an InterfaceInfo to a Ze interface type string, or to "vrf".
 // Returns "" for link types not supported by Ze's YANG schema.
 func infoToZeType(info *InterfaceInfo) string {
 	// Non-Linux: show_other.go sets Type="loopback" explicitly.
@@ -224,6 +233,10 @@ func infoToZeType(info *InterfaceInfo) string {
 	}
 	if name, ok := kindNameForKernelLink(info.Type); ok {
 		return name
+	}
+	// A VRF device has a MAC as a port has, and is none.
+	if info.Type == linkTypeVRF {
+		return linkTypeVRF
 	}
 	// Non-Linux fallback: interface with a real MAC is likely ethernet.
 	if info.MAC != "" && info.MAC != "00:00:00:00:00:00" {

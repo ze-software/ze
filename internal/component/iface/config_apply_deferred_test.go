@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // errFakeNotReady is the answer ifacevpp.ensureChannel gives before the GoVPP
@@ -26,6 +28,15 @@ func clearOwedApply(t *testing.T) {
 		owedApply = deferredApply{}
 		applyMu.Unlock()
 	})
+}
+
+// useBootID gives the test a kernel boot ID. A system that is not Linux has none, and an
+// apply then warns that it cannot record the original device values.
+func useBootID(t *testing.T) {
+	t.Helper()
+	previous := readBootIDFunc
+	readBootIDFunc = func() (string, error) { return "test-boot", nil }
+	t.Cleanup(func() { readBootIDFunc = previous })
 }
 
 // logFrom returns every record the package logger was given while fn ran, as
@@ -54,6 +65,7 @@ func logFrom(t *testing.T, fn func()) string {
 // ErrBackendNotReady, applyConfig failed the stage, and the daemon exited
 // (test/plugin vpp-loopback-reapply, vpp-loopback-reload-create).
 func TestDummyCreatedBeforeVPPConnectsWaitsForTheConnection(t *testing.T) {
+	useBootID(t)
 	clearOwedApply(t)
 	fb := setupFakeBackendForTest(t)
 	fb.createDummyErr = map[string]error{"dum0": errFakeNotReady}
@@ -205,7 +217,15 @@ func TestReconcileOnVPPConnectedKeepsTheBackend(t *testing.T) {
 // PREVENTS: the failed owed apply being forgotten, after which the next
 // commit treats a config that never reached the dataplane as applied and
 // skips or prunes on its account.
+//
+// It also VALIDATES that the failure is a warning of codeDoctorIfaceVPPRestore until a commit
+// reaches the dataplane.
+//
+// MUTATION: remove the RaiseWarningFix of the commit made before vpp connected from
+// reconcileOnVPPEvent, or clearRestoreFailure from applyConfig.
 func TestOwedApplyThatFailsStaysOwed(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
 	clearOwedApply(t)
 	fb := setupFakeBackendForTest(t)
 	fb.createDummyErr = map[string]error{"dum0": errFakeNotReady}
@@ -229,6 +249,8 @@ func TestOwedApplyThatFailsStaysOwed(t *testing.T) {
 	require.Contains(t, verdicts[0], "level=WARN")
 	require.Contains(t, verdicts[0], "VNET_API_ERROR_INVALID_VALUE", "the warning must name the error")
 	require.Contains(t, verdicts[0], "fix=", "the warning must name the fix")
+	require.Contains(t, verdicts[0], "code="+codeDoctorIfaceVPPRestore)
+	require.True(t, restoreWarned(), "ze show doctor names the config that did not reach the dataplane")
 	require.NotContains(t, failedLog, "deferred apply performed")
 	require.True(t, applyIsOwed(), "an owed apply that failed never reached the dataplane, so it is still owed")
 
@@ -237,6 +259,7 @@ func TestOwedApplyThatFailsStaysOwed(t *testing.T) {
 	require.Empty(t, applyConfig(second, first, fb))
 	require.True(t, fb.created["dum1"])
 	require.False(t, applyIsOwed(), "the later apply supersedes the owed one")
+	require.False(t, restoreWarned(), "the later apply reached the dataplane")
 	require.Empty(t, second.previousManaged,
 		"the failed owed config owns nothing the later apply may prune")
 }

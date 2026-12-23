@@ -120,6 +120,10 @@ func TestReconcileOnVPPReady_NoOpForNonVPPBackend(t *testing.T) {
 // PREVENTS: activeCfg being ignored after vpp connects.
 func TestReconcileOnVPPReady_RunsReconcile(t *testing.T) {
 	fb := setupFakeBackendForTest(t)
+	// VPP kept running and lost only the connection, so it still holds the orphan.
+	// A VPP that restarted holds nothing and gets the whole config (restored_test.go).
+	require.NoError(t, RegisterBackend("same-process-"+t.Name(), func() (Backend, error) { return &sameProcessBackend{fb}, nil }))
+	require.NoError(t, LoadBackend("same-process-"+t.Name()))
 	// Pre-populate backend state with an orphan interface not in config.
 	fb.ifaces["orphan-dum"] = fakeIface{name: "orphan-dum", linkType: TypeDummy}
 	fb.ifaces["dum0"] = fakeIface{name: "dum0", linkType: TypeDummy}
@@ -2305,12 +2309,15 @@ type fakeIface struct {
 	// that member's hardware address, which is the state a mac/match selector
 	// has to read past.
 	masterIndex int
+	peerIndex   int // for veth: the index of the other end
 	mtu         int
 	state       string
 	// stp is the spanning-tree state the bridge reports. The zero value is
 	// BridgeSTPUnreported, so a bridge seeded or created without it is
 	// written, as one a backend cannot read.
 	stp BridgeSTP
+	// loose is VLAN_FLAG_LOOSE_BINDING of a VLAN.
+	loose bool
 }
 
 func (b *fakeBackend) ensureMaps() {
@@ -2759,7 +2766,7 @@ func (b *fakeBackend) GetLink(name string) (*InterfaceInfo, error) {
 // read like the kernel backend's (a VLAN with none holds none).
 func (b *fakeBackend) linkInfo(f fakeIface) InterfaceInfo {
 	info := InterfaceInfo{Name: f.name, OsName: f.name, Type: f.linkType, MAC: f.mac, PermanentMAC: f.permMAC,
-		Alias: f.alias, ParentIndex: f.parentIndex, MasterIndex: f.masterIndex, MTU: f.mtu, Index: f.index, State: f.state,
+		Alias: f.alias, ParentIndex: f.parentIndex, MasterIndex: f.masterIndex, PeerIndex: f.peerIndex, MTU: f.mtu, Index: f.index, State: f.state,
 		BridgeSTP: f.stp}
 	switch f.state {
 	case LinkStateUp:
@@ -2772,6 +2779,7 @@ func (b *fakeBackend) linkInfo(f fakeIface) InterfaceInfo {
 		info.IngressQoSMap = spec.IngressQoSMap
 		info.EgressQoSMap = spec.EgressQoSMap
 		info.QoSMapsRead = true
+		info.LooseBinding = f.loose
 	}
 	return info
 }

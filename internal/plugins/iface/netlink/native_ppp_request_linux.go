@@ -15,6 +15,7 @@ import (
 	"github.com/vishvananda/netlink/nl"
 	"golang.org/x/sys/unix"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
@@ -167,6 +168,46 @@ func (w *nativePPPWriter) RemoveRoute(ctx context.Context, destination netip.Pre
 	return w.mutate(ctx, feature, func(index int) (*nl.NetlinkRequest, error) {
 		return nativePPPRouteRequest(unix.RTM_DELROUTE, index, destination, gateway, metric, protocol), nil
 	})
+}
+
+var _ iface.NativePPPInstanceWriter = (*nativePPPWriter)(nil)
+
+// AddRouteInTable is AddRoute for the table of a network instance.
+func (w *nativePPPWriter) AddRouteInTable(ctx context.Context, destination netip.Prefix, gateway netip.Addr, metric int, protocol rtproto.Proto, table uint32) error {
+	return w.mutateTableRoute(ctx, unix.RTM_NEWROUTE, destination, gateway, metric, protocol, table)
+}
+
+// RemoveRouteInTable is RemoveRoute for the table of a network instance.
+func (w *nativePPPWriter) RemoveRouteInTable(ctx context.Context, destination netip.Prefix, gateway netip.Addr, metric int, protocol rtproto.Proto, table uint32) error {
+	return w.mutateTableRoute(ctx, unix.RTM_DELROUTE, destination, gateway, metric, protocol, table)
+}
+
+func (w *nativePPPWriter) mutateTableRoute(ctx context.Context, kind int, destination netip.Prefix, gateway netip.Addr, metric int, protocol rtproto.Proto, table uint32) error {
+	if _, err := instanceTable(table); err != nil {
+		return err
+	}
+	feature, err := nativePPPRouteFeature(destination, gateway, metric, protocol)
+	if err != nil {
+		return err
+	}
+	return w.mutate(ctx, feature, func(index int) (*nl.NetlinkRequest, error) {
+		return nativePPPTableRouteRequest(kind, index, destination, gateway, metric, protocol, table), nil
+	})
+}
+
+// nativePPPTableRouteRequest is nativePPPRouteRequest for another table than the main one. A
+// table above 255 does not fit the header, so RTA_TABLE names it. It goes before the owner
+// attribute, which the kernel wants last.
+func nativePPPTableRouteRequest(kind, index int, destination netip.Prefix, gateway netip.Addr, metric int, protocol rtproto.Proto, table uint32) *nl.NetlinkRequest {
+	request := nativePPPRouteRequest(kind, index, destination, gateway, metric, protocol)
+	for _, data := range request.Data {
+		if header, isHeader := data.(*nl.RtMsg); isHeader {
+			header.Table = unix.RT_TABLE_UNSPEC
+		}
+	}
+	owner := len(request.Data) - 1
+	request.Data = append(request.Data[:owner:owner], nl.NewRtAttr(unix.RTA_TABLE, nl.Uint32Attr(table)), request.Data[owner])
+	return request
 }
 
 func nativePPPRouteFeature(destination netip.Prefix, gateway netip.Addr, metric int, protocol rtproto.Proto) (uint32, error) {

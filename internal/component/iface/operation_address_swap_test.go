@@ -93,7 +93,7 @@ func TestIfaceSameSubnetSwapAppliesNewAddress(t *testing.T) {
 		if sorted[i].Type == operationConfigureIfaces {
 			continue
 		}
-		_, err := applyIfaceOperation(&sorted[i], b)
+		_, err := applyIfaceOperation(&sorted[i], b, b)
 		require.NoErrorf(t, err, "apply %s", sorted[i].ID)
 	}
 

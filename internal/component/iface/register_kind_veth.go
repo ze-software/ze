@@ -3,7 +3,11 @@
 
 package iface
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/ze-software/ze/internal/core/iface/ifacekind"
+)
 
 func init() {
 	registerKind(ifaceKind{
@@ -14,6 +18,16 @@ func init() {
 		Manageable:         true,
 		SupportsOperations: true,
 		KernelLinkTypes:    []string{TypeVeth},
+		Names:              ifacekind.Names{PeerLeaf: "peer"},
+		FurtherDevices: func(cfg *ifaceConfig) []furtherDevice {
+			var peers []furtherDevice
+			for i := range cfg.Veth {
+				if e := &cfg.Veth[i]; e.Peer != "" {
+					peers = append(peers, furtherDevice{name: e.Peer, maker: e.Name, disabled: e.Disable})
+				}
+			}
+			return peers
+		},
 		Parse: func(cfg *ifaceConfig, raw map[string]any, _ parseIfaceOptions) error {
 			for name, v := range raw {
 				if err := ValidateIfaceName(name); err != nil {
@@ -70,7 +84,7 @@ func init() {
 			}
 			return nil
 		},
-		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, b Backend) (bool, error) {
+		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, _ Backend, creator DeviceCreator) (bool, error) {
 			for _, e := range cfg.Veth {
 				if e.Disable {
 					continue
@@ -78,11 +92,7 @@ func init() {
 				if e.Name != name {
 					continue
 				}
-				peer := e.Peer
-				if peer == "" {
-					peer = e.Name + "-peer"
-				}
-				return true, b.CreateVeth(e.Name, peer)
+				return true, creator.CreateVeth(e.Name, e.peerDevice())
 			}
 			return false, nil
 		},

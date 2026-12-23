@@ -316,10 +316,14 @@ func (r *resolver) matchByMACFrom(name, want string, list func() ([]InterfaceInf
 			names = append(names, infos[idx].Name)
 		}
 		slices.Sort(names)
-		return nil, fmt.Errorf("iface: MAC %s for logical interface %q is carried by %d devices (%s); a hardware MAC selects at most one device",
-			target, name, len(names), strings.Join(names, ", "))
+		return nil, fmt.Errorf("iface: MAC %s for logical interface %q is carried by %d devices (%s); %w",
+			target, name, len(names), strings.Join(names, ", "), errIfaceSelectorAmbiguous)
 	}
 }
+
+// errIfaceSelectorAmbiguous marks a mac/match selector that several devices
+// carry, so a caller can tell a selector to correct from a failed read.
+var errIfaceSelectorAmbiguous = errors.New("a hardware MAC selects at most one device")
 
 // deviceMatchMAC returns the MAC the resolver matches a device on: its permanent
 // (factory) address when present, else its current address.
@@ -437,10 +441,19 @@ func (r *resolver) subscribe(name string) (<-chan LinkEvent, func()) {
 // channel loses its OLDEST event rather than this one, and COUNTS the loss, so
 // a subscriber that falls behind is late and never stranded. sendLatest says
 // why that direction is the load-bearing one.
+//
+// A rename keeps the index, and its event has the new name alone. A binding of that index
+// under another name is of before the rename, so it goes too. It goes before the names are
+// listed: a mac/match name whose device was renamed then gets the event.
 func (r *resolver) onLinkEvent(kernelName string, kind LinkEventKind, index int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	for logical, binding := range r.cache {
+		if binding.Ifindex == index && binding.OsName != kernelName {
+			delete(r.cache, logical)
+		}
+	}
 	for _, logical := range r.logicalsForLocked(kernelName, kind != LinkDown) {
 		delete(r.cache, logical)
 		ev := LinkEvent{Name: logical, Kind: kind, Index: index}
@@ -708,8 +721,10 @@ func (c *ifaceConfig) selectedUnitMap() map[string]resolverUnit {
 }
 
 // setResolverConfig publishes the iface config's selectors (os-name, mac/match
-// and the VLAN units of the entries that carry one) to the shared resolver. Called from the iface component's config-apply path.
+// and the VLAN units of the entries that carry one) to the shared resolver, and the
+// config itself as runningConfig. Called from the iface component's config-apply path.
 func setResolverConfig(cfg *ifaceConfig) {
+	runningConfig.Store(cfg)
 	globalResolver.setMapping(cfg.osNameMap(), cfg.permMACMap(), cfg.selectedUnitMap())
 }
 

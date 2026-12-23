@@ -52,6 +52,14 @@ func init() {
 			}
 			return nil
 		},
+		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, _ Backend, creator DeviceCreator) (bool, error) {
+			for i := range cfg.XFRM {
+				if !cfg.XFRM[i].Disable && cfg.XFRM[i].Name == name {
+					return true, creator.CreateXFRM(cfg.XFRM[i].Spec)
+				}
+			}
+			return false, nil
+		},
 		HasName: func(cfg *ifaceConfig, name string) bool {
 			for i := range cfg.XFRM {
 				if cfg.XFRM[i].Name == name {

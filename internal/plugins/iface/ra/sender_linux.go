@@ -248,28 +248,20 @@ func (s *Sender) run(ctx context.Context, conn net.PacketConn, pc *ipv6.PacketCo
 	defer unsubscribe()
 
 	// A CE-role unit follows the WAN default route (RFC 7084 G-4). The watch
-	// starts with the first spec that names a WAN and lasts the sender's life.
-	defaults := newWANDefaults()
+	// starts with the first spec that names a WAN and lasts the sender's life. It
+	// goes to another table when the unit moves to another network instance.
+	defaults := newDefaultsWatch(s.spec.Interface, s.log, openDefaultsTable)
+	defer defaults.stop()
 	wans := newWANResolver(s.spec.Interface, s.log)
-	routeChanges := make(chan struct{}, 1)
-	var unwatch func()
-	defer func() {
-		if unwatch != nil {
-			unwatch()
-		}
-	}()
 	watchWAN := func() {
-		if unwatch != nil {
-			return
-		}
 		if len(adv.spec.WANs) == 0 {
 			return
 		}
-		unwatch = s.watchDefaultRoutes(ctx, defaults, routeChanges)
+		defaults.follow(ctx, adv.spec.Table)
 	}
 	watchWAN()
 	build := func() ndp.RAConfig {
-		cfg := adv.build(time.Now(), wans.holdsDefault(adv.spec.WANs, defaults))
+		cfg := adv.build(time.Now(), wans.holdsDefault(adv.spec.WANs, defaults.held))
 		cfg.SourceLinkLayerAddress = sourceMAC
 		return cfg
 	}
@@ -321,7 +313,7 @@ func (s *Sender) run(ctx context.Context, conn net.PacketConn, pc *ipv6.PacketCo
 			return
 		}
 		now := time.Now()
-		if !adv.urgent(now, wans.holdsDefault(adv.spec.WANs, defaults)) {
+		if !adv.urgent(now, wans.holdsDefault(adv.spec.WANs, defaults.held)) {
 			return
 		}
 		at := now.Add(ndp.CeaseWait(state.lastSent, now))
@@ -342,7 +334,7 @@ func (s *Sender) run(ctx context.Context, conn net.PacketConn, pc *ipv6.PacketCo
 			watchWAN()
 			hurry()
 
-		case <-routeChanges:
+		case <-defaults.changed:
 			hurry()
 
 		case ev := <-links:
@@ -542,39 +534,14 @@ func parseMAC(mac string) []byte {
 	return hw
 }
 
-// openDefaultsTable opens the main table for the routes of every protocol: a
-// default route counts whoever installed it, Ze included.
-func openDefaultsTable() (defaultsTable, error) {
-	table, err := routewatch.OpenMainTable(func(int) bool { return true })
+// openDefaultsTable opens the table with this kernel number for the routes of every
+// protocol: a default route counts whoever installed it, Ze included.
+func openDefaultsTable(number uint32) (defaultsTable, error) {
+	table, err := routewatch.OpenTable(number, func(int) bool { return true })
 	if err != nil {
 		return nil, err // Not table, which would make a non-nil interface.
 	}
 	return table, nil
-}
-
-// watchDefaultRoutes keeps defaults true to the main table's IPv6 default routes,
-// signals each change on changed, and returns the function that ends the watch and
-// waits for it. The caller MUST call that function.
-//
-// The call returns once the routes were read, reading them failed, or ctx ended.
-// Without that wait the first advertisement would carry Router Lifetime 0 while the
-// WAN has its default route, and hosts would drop Ze as their default router.
-func (s *Sender) watchDefaultRoutes(ctx context.Context, defaults *wanDefaults, changed chan<- struct{}) func() {
-	ctx, cancel := context.WithCancel(ctx)
-	answered := make(chan struct{}, 1)
-	f := &defaultsFollower{
-		lan: s.spec.Interface, log: s.log, open: openDefaultsTable, defaults: defaults,
-		changed: changed, answered: answered, done: make(chan struct{}),
-	}
-	go f.follow(ctx)
-	select {
-	case <-answered:
-	case <-ctx.Done():
-	}
-	return func() {
-		cancel()
-		<-f.done
-	}
 }
 
 // wanResolver answers whether a default route leaves through the device of a

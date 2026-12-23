@@ -173,7 +173,8 @@ func AddRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Pro
 	if err != nil {
 		return err
 	}
-	return b.AddRoute(osName, destCIDR, gateway, metric, proto)
+	route := deviceRoute{device: osName, destination: destCIDR, gateway: gateway, metric: metric, proto: proto}
+	return route.addMain(b)
 }
 
 func RemoveRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto) error {

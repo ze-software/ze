@@ -71,11 +71,11 @@ func init() {
 			}
 			return nil
 		},
-		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, b Backend) (bool, error) {
+		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, _ Backend, creator DeviceCreator) (bool, error) {
 			for i := range cfg.Bond {
 				e := &cfg.Bond[i]
 				if !e.Disable && e.Name == name {
-					return true, b.CreateBond(e.Spec)
+					return true, creator.CreateBond(e.Spec)
 				}
 			}
 			return false, nil

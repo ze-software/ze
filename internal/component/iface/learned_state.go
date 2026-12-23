@@ -80,14 +80,36 @@ func configuredDHCP(cfg *ifaceConfig) map[dhcpUnitKey]dhcpParams {
 			v6: true, routePriority: e.RoutePriority,
 			pdRequested: e.IPv6.DHCPv6.PDRequested, pdLength: e.IPv6.DHCPv6.PDLength,
 			duid: e.IPv6.DHCPv6.DUID, duidDevice: e.SourceInterface,
+			instance: cfg.instanceOf(e.Name).Instance,
 		}
 	}
 	return desired
 }
 
-// releaseDepartedState stops every DHCP client next no longer asks for, and
+// takesDevice reports whether cfg puts device in a named network instance. It says so too
+// when it cannot read the devices: a client stopped for that starts again after the apply.
+func (cfg *ifaceConfig) takesDevice(device string) bool {
+	if !cfg.hasInstances() {
+		return false
+	}
+	b := GetBackend()
+	if b == nil {
+		return true
+	}
+	infos, err := b.ListInterfaces()
+	// refuse-by-default: guards releaseDepartedState -- a client that is stopped for nothing starts again
+	if err != nil {
+		return true
+	}
+	layout := cfg.instanceLayout(cfg.bindDevices(infos))
+	return !layout.inDefault(device)
+}
+
+// releaseDepartedState stops every DHCP client next no longer asks for, or
+// asks for in another network instance, and
 // hands the IPv6 default routes of every interface next no longer names back to
-// the kernel. It MUST run before next is applied: the apply deletes the VLANs
+// the kernel. It MUST run before next is applied, and before an interface
+// changes its instance: a lease would go with it. The apply deletes the VLANs
 // next dropped and publishes next's hardware selectors. After it, a client has
 // no device to send its DHCPv6 Release from, and no way to find the device that
 // still holds its address and its route.
@@ -100,10 +122,10 @@ func releaseDepartedState(next *ifaceConfig, active map[dhcpUnitKey]dhcpEntry, s
 	// Which interface dhcp-auto runs on is reconcileDHCP's question.
 	auto := next.DHCPAuto && !dhcpDeclared(next)
 	for key, entry := range active {
-		if _, stays := desired[key]; stays {
+		if want, stays := desired[key]; stays && want.instance == entry.params.instance {
 			continue
 		}
-		if auto && key.unit == dhcpAutoUnit {
+		if auto && key.unit == dhcpAutoUnit && !next.takesDevice(key.ifaceName) {
 			continue
 		}
 		log.Info("interface: stopping DHCP client", "iface", key.ifaceName, "unit", key.unit)

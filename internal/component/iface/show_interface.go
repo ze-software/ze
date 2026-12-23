@@ -267,7 +267,7 @@ func (q ShowInterfaceQuery) matchedByName(name string) ([]InterfaceInfo, *operer
 	if err != nil {
 		return nil, opererr.Wrap(err, "show interface: could not read interface "+name, showIfaceWhyBackend, ShowInterfaceCommand)
 	}
-	if len(q.types) == 1 && !HasInterfaceType(info, q.types[0]) {
+	if len(q.types) == 1 && !hasShownType(info, q.types[0]) {
 		var tb textbuf.Buffer
 		tb.Str("interface ").Quoted(name).Str(" has type ").Quoted(info.Type).Str(", not ").Quoted(q.types[0])
 		return nil, opererr.New(
@@ -279,12 +279,25 @@ func (q ShowInterfaceQuery) matchedByName(name string) ([]InterfaceInfo, *operer
 	return []InterfaceInfo{*info}, nil
 }
 
-// filterInterfacesByType keeps the interfaces of the type wanted
-// (HasInterfaceType).
+// hasShownType reports whether info is an interface of the type wanted (HasInterfaceType), or
+// a port of a configured cross-connect when that is the type. The kernel calls such a port a
+// veth, so only the running config tells the two apart.
+func hasShownType(info *InterfaceInfo, wanted string) bool {
+	if HasInterfaceType(info, wanted) {
+		return true
+	}
+	if !strings.EqualFold(zeTypeCrossConnect, wanted) {
+		return false
+	}
+	running := runningConfig.Load()
+	return running != nil && running.ifaceType(info.Name) == zeTypeCrossConnect
+}
+
+// filterInterfacesByType keeps the interfaces of the type wanted (hasShownType).
 func filterInterfacesByType(ifaces []InterfaceInfo, wanted string) []InterfaceInfo {
 	filtered := make([]InterfaceInfo, 0, len(ifaces))
 	for i := range ifaces {
-		if HasInterfaceType(&ifaces[i], wanted) {
+		if hasShownType(&ifaces[i], wanted) {
 			filtered = append(filtered, ifaces[i])
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -65,8 +66,11 @@ func collectConfiguredInterfaces(viewTree *config.Tree) []iface.InterfaceInfo {
 			}
 			continue
 		}
-		for _, entry := range ifaceTree.GetListOrdered(typ) {
-			info := configuredInterfaceInfo(entry.Key, typ, entry.Value)
+		for _, entry := range config.InterfaceEntries(ifaceTree, typ) {
+			info := configuredInterfaceInfo(entry.Name, typ, entry.Value)
+			if entry.Entry != entry.Value { // Both ports have the MTU of their pair.
+				info.MTU = configuredInterfaceInfo(entry.Name, typ, entry.Entry).MTU
+			}
 			infos = append(infos, info)
 			infos = append(infos, configuredVLANInfos(info, entry.Value)...)
 		}
@@ -242,6 +246,11 @@ func mergeConfiguredRuntime(cfg, runtime iface.InterfaceInfo) iface.InterfaceInf
 
 func normalizeInterfaceInfo(info iface.InterfaceInfo) iface.InterfaceInfo {
 	if info.VlanID > 0 || info.Type == interfaceTypeVLAN {
+		return info
+	}
+	// A configured entry already has the name of its kind. A kind such as
+	// cross-connect is the link type of no device, and would become ethernet here.
+	if slices.Contains(iface.SupportedTypes(), info.Type) {
 		return info
 	}
 	if typ := iface.CanonicalInterfaceType(&info); typ != "" {

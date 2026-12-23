@@ -188,11 +188,15 @@ type InterfaceInfo struct {
 	CounterGeneration uint64 `json:"counter-generation,omitempty"`
 	ParentIndex       int    `json:"parent-index,omitempty"`
 	// MasterIndex is the index of the aggregating device this one is a member
-	// of (IFLA_MASTER): the bridge it is a port of, or the bond it is enslaved
-	// to. Zero when the device is a member of none. An aggregator takes its
+	// of (IFLA_MASTER): the bridge it is a port of, the bond it is enslaved to,
+	// or the VRF device of its network instance. Zero when the device is a
+	// member of none. An aggregator takes its
 	// hardware address from a member, so this is what tells a hardware selector
 	// which of the two devices carrying one address owns it (devicesWithMAC).
 	MasterIndex int `json:"master-index,omitempty"`
+	// PeerIndex is the index of the other end of a veth. Zero means that the other end is in
+	// another network namespace, that the link is no veth, or that the backend does not read it.
+	PeerIndex int `json:"-"`
 	// MacvlanMode is the delivery mode ("bridge"/"private") read back for a
 	// macvlan device, so the owned-device reconcile can detect a mode drift
 	// (e.g. a device created by an older binary in the wrong mode). Empty for
@@ -209,6 +213,9 @@ type InterfaceInfo struct {
 	// Where it is false a nil map means nothing, and the apply MUST NOT take
 	// it as an empty installed map.
 	QoSMapsRead bool `json:"-"`
+	// LooseBinding is true for a VLAN that does not follow its parent up and down
+	// (VLAN_FLAG_LOOSE_BINDING). It is false from a backend that does not read it.
+	LooseBinding bool `json:"-"`
 	// AdminState is the administrative state (IFF_UP on Linux, ADMIN_UP on
 	// VPP) the backend read. State is the operational one, and the two
 	// differ: a bridge with no carrier is administratively up and
@@ -297,6 +304,10 @@ type AddrInfo struct {
 	//   "dynamic"   - non-permanent IPv4 (e.g. DHCP)
 	// Empty when unknown (non-Linux, or not captured). Omitted from JSON when empty.
 	Origin string `json:"origin,omitempty"`
+	// Settings are the label, the peer, the scope and noprefixroute of the address in the words of
+	// `ip address add`, each only when it is not the default. A commit that fails warns that it
+	// gives an address back without them. Empty when the backend does not read them.
+	Settings string `json:"-"`
 	// ValidLifetime / PreferredLifetime are the kernel address lifetimes in
 	// seconds an RA/lease carries (SLAAC/DHCP). Zero for a permanent address or
 	// an infinite lifetime, and omitted from JSON. Non-zero values let an

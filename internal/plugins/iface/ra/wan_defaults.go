@@ -1,5 +1,5 @@
 // Design: docs/features/interfaces.md -- the WAN default routes behind the CE Router Lifetime
-// Related: sender_linux.go -- watchDefaultRoutes, which runs the follower
+// Related: sender_linux.go -- the send loop, which owns a defaultsWatch
 // Related: advertiser.go -- the Router Lifetime decided from these routes
 //
 // RFC: standards/rfc/short/rfc7084.md
@@ -7,6 +7,7 @@
 package ifacera
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -26,8 +27,8 @@ const (
 )
 
 const (
-	// mainRouteTable is the kernel's main routing table (RT_TABLE_MAIN), where the
-	// WAN default route lives, whether Router Discovery or the operator put it.
+	// mainRouteTable is the kernel's main routing table (RT_TABLE_MAIN), that of an
+	// interface in no named network instance.
 	mainRouteTable = 254
 	// defaultsReadPause is the least time between two reads of the default routes.
 	defaultsReadPause = 100 * time.Millisecond
@@ -37,7 +38,7 @@ const (
 	// defaultsReadTimeout bounds a read, from its request to the end of its answer,
 	// whatever events arrive meanwhile.
 	defaultsReadTimeout = time.Minute
-	// defaultsReopenMin and defaultsReopenMax bound the wait before the main table
+	// defaultsReopenMin and defaultsReopenMax bound the wait before the table
 	// is opened again. It doubles with each failure, until a read succeeds.
 	defaultsReopenMin = time.Second
 	defaultsReopenMax = 32 * time.Second
@@ -54,9 +55,11 @@ func (s linkSet) addHops(ev routewatch.RouteEvent) {
 	}
 }
 
-// wanDefaults is the devices an IPv6 default route of the main table leaves
-// through. The follower writes it and the send loop reads it. Bounded by the
-// default routes the kernel holds. Safe for concurrent use.
+// wanDefaults is the devices an IPv6 default route of one table leaves through. An
+// unreachable default route, such as the one Ze puts in the table of a network
+// instance, is no default route of a WAN: Linux gives each IPv6 route that refuses
+// packets the device lo (fib6_nh_init). The follower writes it and the send loop
+// reads it. Bounded by the default routes the kernel holds. Safe for concurrent use.
 type wanDefaults struct {
 	mu    sync.Mutex
 	links linkSet
@@ -95,9 +98,9 @@ func (w *wanDefaults) settle(found, removed linkSet, complete bool) bool {
 	return true
 }
 
-// isMainDefault reports whether ev names an IPv6 default route in the main table.
-func isMainDefault(ev routewatch.RouteEvent) bool {
-	if ev.TableID != mainRouteTable {
+// isDefaultIn reports whether ev names an IPv6 default route in table.
+func isDefaultIn(ev routewatch.RouteEvent, table uint32) bool {
+	if ev.TableID != table {
 		return false
 	}
 	if !ev.Prefix.Addr().Is6() {
@@ -115,12 +118,80 @@ type defaultsTable interface {
 	Close()
 }
 
+// defaultsWatch keeps the default routes of one sender: those of the table of the
+// network instance its interface is in. It follows one table at a time, with one
+// goroutine and one socket, and both are gone before another table is opened.
+//
+// NOT safe for concurrent use. The caller MUST call stop.
+type defaultsWatch struct {
+	lan  string
+	log  *slog.Logger
+	open func(table uint32) (defaultsTable, error)
+	// changed is marked when the routes of held changed.
+	changed chan struct{}
+	// table is the table followed, and held its default routes.
+	table uint32
+	held  *wanDefaults
+	// end ends the follower and waits for it. It is nil while there is none.
+	end func()
+}
+
+func newDefaultsWatch(lan string, log *slog.Logger, open func(table uint32) (defaultsTable, error)) *defaultsWatch {
+	return &defaultsWatch{lan: lan, log: log, open: open, changed: make(chan struct{}, 1), held: newWANDefaults()}
+}
+
+// follow makes held follow table until ctx ends, 0 for the main table. It does
+// nothing when it follows that table already. For another one it starts with no
+// route, because a route of one instance says nothing about the next.
+//
+// The call returns once the routes were read, reading them failed, or ctx ended.
+// Without that wait the next advertisement would carry Router Lifetime 0 while the
+// WAN has its default route, and hosts would drop Ze as their default router.
+func (w *defaultsWatch) follow(ctx context.Context, table uint32) {
+	table = cmp.Or(table, mainRouteTable)
+	if w.end != nil {
+		if w.table == table {
+			return
+		}
+		w.stop()
+	}
+	w.table = table
+	w.held = newWANDefaults()
+	ctx, cancel := context.WithCancel(ctx)
+	answered := make(chan struct{}, 1)
+	f := &defaultsFollower{
+		lan: w.lan, log: w.log, table: table, defaults: w.held,
+		open:    func() (defaultsTable, error) { return w.open(table) },
+		changed: w.changed, answered: answered, done: make(chan struct{}),
+	}
+	go f.follow(ctx)
+	w.end = func() {
+		cancel()
+		<-f.done
+	}
+	select {
+	case <-answered:
+	case <-ctx.Done():
+	}
+}
+
+// stop ends the follower and waits for it.
+func (w *defaultsWatch) stop() {
+	if w.end == nil {
+		return
+	}
+	w.end()
+	w.end = nil
+}
+
 // defaultsFollower keeps defaults true to the kernel. Only follow's goroutine uses
 // it. Each channel holds one mark, which serves every signal until it is taken.
 type defaultsFollower struct {
-	lan      string
-	log      *slog.Logger
-	open     func() (defaultsTable, error)
+	lan  string
+	log  *slog.Logger
+	open func() (defaultsTable, error)
+	// table is the kernel number of the table that open opens.
+	table    uint32
 	defaults *wanDefaults
 	// changed is marked when the set changed, answered when a read succeeded or the
 	// follower failed.
@@ -140,7 +211,7 @@ func mark(ch chan<- struct{}) {
 	}
 }
 
-// follow follows the main table until ctx ends, and opens it again whenever it
+// follow follows the table until ctx ends, and opens it again whenever it
 // fails. What was held stays held until a read decides. Routes never read count as
 // no default route: Router Lifetime 0, the answer RFC 7084 G-4 gives.
 func (f *defaultsFollower) follow(ctx context.Context) {
@@ -162,7 +233,7 @@ func (f *defaultsFollower) follow(ctx context.Context) {
 	}
 }
 
-// followOnce opens the main table and follows it until ctx ends or the table
+// followOnce opens the table and follows it until ctx ends or the table
 // fails, and returns that error.
 func (f *defaultsFollower) followOnce(ctx context.Context) error {
 	table, err := f.open()
@@ -227,7 +298,7 @@ func (f *defaultsFollower) settled(found, removed linkSet, complete bool) {
 // comes from reads. An event only owes another one, so a replaced route, whose
 // event does not name what is gone, needs no case of its own.
 //
-// A read is a dump of the whole IPv6 main table, because the kernel filters by
+// A read is a dump of every IPv6 route of the table, because the kernel filters by
 // table and protocol but not by prefix. That is accepted because few things owe
 // one: the start, a change of a default route, lost events, and a link change on a
 // kernel set to hide IPv6 losses. The change of any other route, such as those BGP
@@ -264,7 +335,7 @@ func (r *defaultsReader) advance() (time.Duration, error) {
 	if r.reading {
 		left := time.Until(r.began.Add(defaultsReadTimeout))
 		if left <= 0 {
-			return 0, errors.New("the kernel did not finish a read of the main table in time")
+			return 0, errors.New("the kernel did not finish a read of the routing table in time")
 		}
 		return left, nil
 	}
@@ -301,7 +372,7 @@ func (r *defaultsReader) eventsLost() {
 }
 
 func (r *defaultsReader) RouteChanged(ev routewatch.RouteEvent) {
-	if !isMainDefault(ev) {
+	if !isDefaultIn(ev, r.follower.table) {
 		return
 	}
 	if ev.Action == routewatch.ActionRemove {
@@ -311,7 +382,7 @@ func (r *defaultsReader) RouteChanged(ev routewatch.RouteEvent) {
 }
 
 func (r *defaultsReader) RouteListed(ev routewatch.RouteEvent) {
-	if isMainDefault(ev) {
+	if isDefaultIn(ev, r.follower.table) {
 		r.found.addHops(ev)
 	}
 }

@@ -4,7 +4,10 @@
 
 package iface
 
-import "github.com/ze-software/ze/pkg/ze"
+import (
+	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/pkg/ze"
+)
 
 // BindResolverEventsForConsumerTest subscribes the shared resolver to eb, the
 // binding a config apply makes through bindResolverEvents, for a CONSUMER
@@ -33,6 +36,34 @@ func BindResolverEventsForConsumerTest(eb ze.EventBus) func() {
 func SetResolverMappingForConsumerTest(logicalToOS map[string]string) func() {
 	globalResolver.setMapping(logicalToOS, nil, nil)
 	return func() { globalResolver.setMapping(nil, nil, nil) }
+}
+
+// SetMACSelectorsForConsumerTest publishes logicalToMAC as the shared
+// resolver's mac match selector map, for a CONSUMER package's test that needs a
+// selector no device carries, or several do: only mac match can name several.
+// The test loads the backend whose interface list the selector is matched
+// against. No production code calls it.
+//
+// The returned function restores the empty mapping; a test MUST call it in its
+// cleanup, because the resolver is process-wide.
+func SetMACSelectorsForConsumerTest(logicalToMAC map[string]string) func() {
+	globalResolver.setMapping(nil, logicalToMAC, nil)
+	return func() { globalResolver.setMapping(nil, nil, nil) }
+}
+
+// SetInstanceForConsumerTest makes a running config that has these interfaces in the named
+// network instance, which InDefaultInstance reads, for a CONSUMER package's test. No
+// production code calls it.
+//
+// The returned function puts the running config of before back; a test MUST call it in its
+// cleanup, because the running config is process-wide.
+func SetInstanceForConsumerTest(instance string, table uint32, interfaces ...string) (func(), error) {
+	instances, err := networkinstance.NewRegistry([]networkinstance.Instance{{Name: instance, TableID: table, Interfaces: interfaces}})
+	if err != nil {
+		return nil, err
+	}
+	before := runningConfig.Swap(&ifaceConfig{Instances: instances})
+	return func() { runningConfig.Store(before) }, nil
 }
 
 // bindEventsUndoable is bindEvents plus the function that undoes it, which a

@@ -59,10 +59,10 @@ func init() {
 			}
 			return nil
 		},
-		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, b Backend) (bool, error) {
+		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, b Backend, creator DeviceCreator) (bool, error) {
 			for _, e := range cfg.Dummy {
 				if !e.Disable && e.Name == name {
-					if err := b.CreateDummy(e.Name); err != nil && !errors.Is(err, ErrInterfaceExists) {
+					if err := creator.CreateDummy(e.Name); err != nil && !errors.Is(err, ErrInterfaceExists) {
 						return true, err
 					}
 					if cfg.Backend == vppBackendName {

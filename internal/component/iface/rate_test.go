@@ -210,15 +210,16 @@ func TestIfaceMetrics_BindRegistry(t *testing.T) {
 	bindMetricsRegistry(reg)
 	defer ifaceMetricsPtr.Store(nil)
 
-	if len(registered) != 16 {
-		t.Errorf("registered %d gauges %v, want 16", len(registered), registered)
+	if len(registered) != 17 {
+		t.Errorf("registered %d gauges %v, want 17", len(registered), registered)
 	}
-	// The delegated-prefix and bond gauges are named, not only counted: a count
+	// The delegated-prefix, bond and network instance gauges are named, not only counted: a count
 	// stays right when one gauge replaces another.
 	for _, want := range []string{
 		"ze_iface_delegated_prefixes_held",
 		"ze_interface_bond_members_active",
 		"ze_interface_bond_members_configured",
+		"ze_network_instance_interfaces",
 	} {
 		if !slices.Contains(registered, want) {
 			t.Errorf("%s not registered: %v", want, registered)

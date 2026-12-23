@@ -154,6 +154,17 @@ func TestDoctorRAForwarding(t *testing.T) {
 		})
 	}
 
+	// MUTATION: read each list with GetList in checkRAForwarding, and no port is checked.
+	t.Run("covers a port of a cross-connect", func(t *testing.T) {
+		tree, pair := config.NewTree(), config.NewTree()
+		addRAUnit(t, pair, "port", "rb-red", "0", true)
+		tree.GetOrCreateContainer("interface").AddListEntry("cross-connect", "rb", pair)
+
+		got := runForwardingCheck(t, tree, map[string]bool{"rb-red": false})
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0].Message, "rb-red")
+	})
+
 	t.Run("reads the sysctl of the aliased os device", func(t *testing.T) {
 		// os-name binds a readable logical name to a different kernel device,
 		// and /proc/sys/net/ipv6/conf is keyed by the kernel device. Reading

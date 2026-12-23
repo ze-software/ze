@@ -58,7 +58,7 @@ func reconcileUnnumbered(cfg *ifaceConfig, b Backend) []error {
 			continue
 		}
 		if !live && held {
-			if err := b.RemoveAddress(device, cidr); err != nil {
+			if err := removeAddressIfThere(b, device, cidr); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -111,12 +111,14 @@ func findInterface(infos []InterfaceInfo, name string) *InterfaceInfo {
 // runUnnumberedWorker reconciles the unnumbered /32s each time ch signals,
 // until stop closes; it closes done on return. One long-lived worker: the
 // event handlers only signal ch, so no netlink call runs on the event bus.
-func runUnnumberedWorker(ch, stop <-chan struct{}, done chan<- struct{}, activeCfg *atomic.Pointer[ifaceConfig]) {
+// reconcile MUST NOT write while a reload is open: the config that goes is the
+// active one until then.
+func runUnnumberedWorker(ch, stop <-chan struct{}, done chan<- struct{}, reconcile func()) {
 	defer close(done)
 	for {
 		select {
 		case <-ch:
-			reconcileUnnumberedActive(activeCfg)
+			reconcile()
 		case <-stop:
 			return
 		}
@@ -138,7 +140,9 @@ func reconcileUnnumberedActive(activeCfg *atomic.Pointer[ifaceConfig]) {
 }
 
 // subscribeUnnumberedEvents signals ch on every link and address event: any of
-// them can change whether a donor holds its address on an up device.
+// them can change whether a donor holds its address on an up device. A donor in a
+// network instance announces its addresses under the names of that instance's
+// pair, and still lends them there.
 func subscribeUnnumberedEvents(eb ze.EventBus, ch chan<- struct{}) []func() {
 	signal := events.AsString(func(string) { nonBlockingNotify(ch) })
 	return []func(){
@@ -146,5 +150,7 @@ func subscribeUnnumberedEvents(eb ze.EventBus, ch chan<- struct{}) []func() {
 		eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDown, signal),
 		eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventAddrAdded, signal),
 		eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventAddrRemoved, signal),
+		eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventInstanceAddrAdded, signal),
+		eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventInstanceAddrRemoved, signal),
 	}
 }

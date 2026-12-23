@@ -4,6 +4,7 @@
 // Related: config_apply.go -- reconcileOwnedDevices consumes ownedMacvlans()
 // Related: cmd/owned_devices.go -- the engine operations that check the grant
 // Related: owned_bridge_link.go -- the owned bridges and links the grant names
+// Related: name_takeover.go -- a config that comes back takes the name of an owned macvlan
 
 package iface
 
@@ -85,6 +86,7 @@ func RegisterOwnedMacvlan(owner string, spec MacvlanSpec) error {
 		deviceOwners[owner] = make(map[string]MacvlanSpec)
 	}
 	deviceOwners[owner][spec.Name] = spec
+	delete(yieldedMacvlans, spec.Name)
 	trigger := deviceOwnerTrigger
 	deviceOwnerMu.Unlock()
 
@@ -105,6 +107,9 @@ func UnregisterOwnedMacvlan(owner, name string) {
 	_, existed := devices[name]
 	if ok {
 		delete(devices, name)
+		if existed {
+			delete(yieldedMacvlans, name)
+		}
 		if len(devices) == 0 {
 			delete(deviceOwners, owner)
 		}
@@ -133,11 +138,57 @@ func ownedMacvlans() (specs map[string]MacvlanSpec, owners map[string]string) {
 	owners = make(map[string]string)
 	for owner, devices := range deviceOwners {
 		for name, spec := range devices {
+			if yieldedMacvlans[name] {
+				continue
+			}
 			specs[name] = spec
 			owners[name] = owner
 		}
 	}
 	return specs, owners
+}
+
+// yieldedMacvlans holds the registered names that a config which came back took for a device of
+// its own. The device pass leaves such a name alone until its owner registers or unregisters it,
+// which the owner does when its own config is back. Guarded by deviceOwnerMu.
+var yieldedMacvlans = map[string]bool{}
+
+// yieldOwnedMacvlan takes the name of a registered macvlan out of the device pass, so that no
+// pass makes the device again, or fails for the device that has the name then.
+func yieldOwnedMacvlan(name string) {
+	deviceOwnerMu.Lock()
+	defer deviceOwnerMu.Unlock()
+	for _, devices := range deviceOwners {
+		if _, registered := devices[name]; registered {
+			yieldedMacvlans[name] = true
+		}
+	}
+}
+
+// resumeOwnedMacvlan undoes yieldOwnedMacvlan.
+func resumeOwnedMacvlan(name string) {
+	deviceOwnerMu.Lock()
+	defer deviceOwnerMu.Unlock()
+	delete(yieldedMacvlans, name)
+}
+
+// remakeOwnedMacvlan makes the registered macvlan name again, and asks for the pass that gives
+// it its addresses. A name that nobody registers any more stays free.
+func remakeOwnedMacvlan(name string, b Backend) error {
+	specs, owners := ownedMacvlans()
+	if spec, registered := specs[name]; registered {
+		spec.Alias = ownedDeviceAliasPrefix + owners[name]
+		if err := b.CreateMacvlanDevice(spec); err != nil {
+			return err
+		}
+	}
+	deviceOwnerMu.Lock()
+	trigger := deviceOwnerTrigger
+	deviceOwnerMu.Unlock()
+	if trigger != nil {
+		trigger()
+	}
+	return nil
 }
 
 // isRegisteredMacvlanParent reports whether name is the parent of any

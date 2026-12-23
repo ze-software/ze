@@ -17,7 +17,13 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
+// CreateBond makes the bond and leaves it down: the caller sets it up once it has its
+// members.
 func (b *netlinkBackend) CreateBond(spec iface.BondSpec) error {
+	return b.createBond(spec, nil)
+}
+
+func (b *netlinkBackend) createBond(spec iface.BondSpec, place placement) error {
 	if err := iface.ValidateIfaceName(spec.Name); err != nil {
 		return fmt.Errorf("bond create: %w", err)
 	}
@@ -25,6 +31,12 @@ func (b *netlinkBackend) CreateBond(spec iface.BondSpec) error {
 	if err := netlink.LinkAdd(bond); err != nil {
 		if errors.Is(err, unix.EEXIST) {
 			return fmt.Errorf("iface: bond %q: %w", spec.Name, iface.ErrInterfaceExists)
+		}
+		return fmt.Errorf("iface: create bond %q: %w", spec.Name, err)
+	}
+	if err := place.join(bond); err != nil {
+		if delErr := netlink.LinkDel(bond); delErr != nil {
+			err = errors.Join(err, fmt.Errorf("delete it again: %w", delErr))
 		}
 		return fmt.Errorf("iface: create bond %q: %w", spec.Name, err)
 	}

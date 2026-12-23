@@ -55,6 +55,11 @@ type PPPoEClientConfig struct {
 	// IPv6 is the ipv6 container: IPv6CP, the device's IPv6 sysctls and the
 	// DHCPv6 client (reconcileDHCP) on the session device.
 	IPv6 PPPoEClientIPv6
+	// Instance is the named network instance the session device belongs in, and
+	// InstanceTable its routing table. Both are zero for the default instance.
+	// reconcilePPPoEClients fills them from the config, not from the entry.
+	Instance      string
+	InstanceTable uint32
 }
 
 // PPPoEClientStatus is a snapshot of one client's state, the answer of
@@ -185,6 +190,10 @@ type PPPoEClient struct {
 	// drives the client alone. Set before Start and never written after.
 	sessionEnded func(name string)
 
+	// recheck asks the session to look at its device again after a commit
+	// (recheckPPPoEClients). It holds one signal and is never closed.
+	recheck chan struct{}
+
 	stopCh          chan struct{}
 	done            chan struct{}
 	stopOnce        sync.Once
@@ -206,6 +215,7 @@ func NewPPPoEClient(cfg PPPoEClientConfig, dialer PPPoEDialer, logger *slog.Logg
 		pppUnit:         -1,
 		// The process writer the hub configures, as the DHCP client uses.
 		resolvers: system.ProcessResolvers(),
+		recheck:   make(chan struct{}, 1),
 		stopCh:    make(chan struct{}),
 		done:      make(chan struct{}),
 	}
@@ -404,6 +414,10 @@ func (c *PPPoEClient) runSession() (result error) {
 	// The leases end with the session, on every return path below.
 	defer c.endSessionLeases()
 
+	if err := c.joinInstance(); err != nil {
+		return err
+	}
+
 	// The configured name is diagnostic and selects existing IPv6 sysctls.
 	// Native mutations use only the original writer returned by this Dial.
 	ifname := c.cfg.Name
@@ -484,6 +498,10 @@ func (c *PPPoEClient) runSession() (result error) {
 			return nil
 		case <-sess.Done:
 			return errors.New("pppoe-client: session lost")
+		case <-c.recheck:
+			if err := c.recheckInstance(&routeApplied, linkLocalApplied); err != nil {
+				return err
+			}
 		case next, ok := <-sess.Changes:
 			if !ok {
 				return errors.New("pppoe-client: session change source closed")
@@ -665,10 +683,16 @@ func PPPoEResolverSource(name string) system.ResolverSource {
 // an empty list withdraws it. Static name-servers still win
 // (system.Resolvers). A failed write keeps the session: the operator reads
 // the warning, and the next change retries.
+//
+// The router asks its servers from the default network instance, so the ones of
+// a client in a named instance are kept for the status alone.
 func (c *PPPoEClient) leaseDNS(servers []string) {
 	c.mu.Lock()
 	c.dnsServers = servers
 	c.mu.Unlock()
+	if c.cfg.Instance != "" {
+		return
+	}
 	if err := c.resolvers.SetLease(PPPoEResolverSource(c.cfg.Name), servers, system.UntilWithdrawn); err != nil {
 		c.logger.Warn("pppoe-client: failed to write the learned DNS servers to resolv.conf; name resolution may use stale servers; inspect with ze show interface pppoe-client",
 			"dns-servers", servers, "error", err)
@@ -708,6 +732,31 @@ var pppoeDialerVar PPPoEDialer
 // init() or from the loader that imports the pppoeclient package.
 func SetPPPoEDialer(d PPPoEDialer) { pppoeDialerVar = d }
 
+func snapshotPPPoEClients(active map[string]*PPPoEClient, activeMu *sync.Mutex) map[string]*PPPoEClient {
+	activeMu.Lock()
+	defer activeMu.Unlock()
+	return maps.Clone(active)
+}
+
+// stopPPPoEClient stops client and takes it out of active. While its native cleanup is pending
+// it stays there, and the answer is ErrNativePPPPending. The caller MUST NOT hold activeMu.
+func stopPPPoEClient(name string, client *PPPoEClient, active map[string]*PPPoEClient, activeMu *sync.Mutex, log *slog.Logger) error {
+	err := client.Stop()
+	if err != nil {
+		log.Warn("pppoe-client: original client cleanup failed", "name", name, "error", err,
+			"code", pppoeCleanupDoctorCode, "fix", pppoeCleanupRecovery(err))
+	}
+	if errors.Is(err, ErrNativePPPPending) {
+		return err
+	}
+	activeMu.Lock()
+	defer activeMu.Unlock()
+	if active[name] == client {
+		delete(active, name)
+	}
+	return err
+}
+
 // reconcilePPPoEClients starts clients for new config entries, stops
 // clients whose config was removed or disabled. Each client it starts calls
 // sessionEnded with its name when a session ends (PPPoEClient.sessionEnded);
@@ -726,11 +775,7 @@ func reconcilePPPoEClients(cfg *ifaceConfig, active map[string]*PPPoEClient, act
 		}
 	}
 
-	activeMu.Lock()
-	snapshot := make(map[string]*PPPoEClient, len(active))
-	maps.Copy(snapshot, active)
-	activeMu.Unlock()
-	for name, client := range snapshot {
+	for name, client := range snapshotPPPoEClients(active, activeMu) {
 		entry, wanted := desired[name]
 		client.mu.Lock()
 		running := client.cfg
@@ -740,24 +785,13 @@ func reconcilePPPoEClients(cfg *ifaceConfig, active map[string]*PPPoEClient, act
 			stop = true
 		}
 		if wanted {
-			if pppoeClientConfigChanged(&running, entry) {
+			if pppoeNeedsRestart(&running, cfg.instanceOf(name), entry) {
 				stop = true
 			}
 		}
 		if stop {
-			err := client.Stop()
-			if err != nil {
-				log.Warn("pppoe-client: original client cleanup failed", "name", name, "error", err,
-					"code", pppoeCleanupDoctorCode, "fix", pppoeCleanupRecovery(err))
-			}
-			if errors.Is(err, ErrNativePPPPending) {
-				continue
-			}
-			activeMu.Lock()
-			if active[name] == client {
-				delete(active, name)
-			}
-			activeMu.Unlock()
+			// A client whose cleanup is pending stays in active, and is asked again.
+			_ = stopPPPoEClient(name, client, active, activeMu, log) //nolint:errcheck // it logs the failure
 			continue
 		}
 		if running.Timing != entry.Timing {
@@ -769,7 +803,7 @@ func reconcilePPPoEClients(cfg *ifaceConfig, active map[string]*PPPoEClient, act
 	// Dial takes a fresh synchronized admission check; transient native work
 	// cannot drop a desired config entry or require another config event.
 	for name, entry := range desired {
-		client := NewPPPoEClient(pppoeClientConfigFrom(entry), pppoeDialerVar, log)
+		client := NewPPPoEClient(pppoeConfigIn(cfg.instanceOf(name), entry), pppoeDialerVar, log)
 		client.sessionEnded = sessionEnded
 		client.registry = pppoeRegistryFor(active, activeMu)
 		activeMu.Lock()
@@ -809,7 +843,8 @@ func pppoeClientConfigFrom(entry *pppoeClientEntry) PPPoEClientConfig {
 // running client. It compares every field but Timing, so a field added to
 // PPPoEClientConfig restarts the client on change with no edit here. Timing
 // alone never restarts: reconcilePPPoEClients hands it to setTiming instead.
-// Both inputs MUST be non-nil snapshots; neither is changed or retained.
+// Both inputs MUST be non-nil snapshots; neither is changed or retained. The
+// entry names no network instance: pppoeNeedsRestart compares that one.
 func pppoeClientConfigChanged(running *PPPoEClientConfig, entry *pppoeClientEntry) bool {
 	desired := pppoeClientConfigFrom(entry)
 	desired.Timing = running.Timing

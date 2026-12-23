@@ -29,6 +29,10 @@ import (
 // removed via LinkDel so the operator does not end up with a half-created
 // interface after a transient error; rollback delete failures are logged.
 func (b *netlinkBackend) CreateWireguardDevice(name string) error {
+	return b.createWireguardDevice(name, nil)
+}
+
+func (b *netlinkBackend) createWireguardDevice(name string, place placement) error {
 	if !qosMapMu.TryLock() {
 		return iface.ErrNativeAccessPending
 	}
@@ -45,7 +49,7 @@ func (b *netlinkBackend) CreateWireguardDevice(name string) error {
 	if err := netlink.LinkAdd(link); err != nil {
 		return fmt.Errorf("iface: create wireguard %q: %w", name, err)
 	}
-	if err := netlink.LinkSetUp(link); err != nil {
+	if err := place.setUp(link); err != nil {
 		return fmt.Errorf("iface: set up wireguard %q: %w", name, b.rollbackNativeCreate(link, name, "wireguard", "set up", err))
 	}
 	return nil

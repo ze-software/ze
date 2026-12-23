@@ -137,25 +137,23 @@ func interfaceMirrorInUse(tree *config.Tree) bool {
 	if set && backend != "" && backend != backendName {
 		return false
 	}
-	for _, kind := range block.ListNames() {
-		for _, entry := range block.GetListOrdered(kind) {
-			if entry.Value == nil {
+	for _, entry := range config.AllInterfaceEntries(block) {
+		if entry.Value == nil {
+			continue
+		}
+		for _, unit := range entry.Value.GetListOrdered("unit") {
+			if unit.Value == nil {
 				continue
 			}
-			for _, unit := range entry.Value.GetListOrdered("unit") {
-				if unit.Value == nil {
-					continue
-				}
-				mirror := unit.Value.GetContainer("mirror")
-				if mirror == nil {
-					continue
-				}
-				if ingress, _ := mirror.Get("ingress"); ingress != "" {
-					return true
-				}
-				if egress, _ := mirror.Get("egress"); egress != "" {
-					return true
-				}
+			mirror := unit.Value.GetContainer("mirror")
+			if mirror == nil {
+				continue
+			}
+			if ingress, _ := mirror.Get("ingress"); ingress != "" {
+				return true
+			}
+			if egress, _ := mirror.Get("egress"); egress != "" {
+				return true
 			}
 		}
 	}

@@ -114,6 +114,9 @@ type ifaceMetrics struct {
 	// bondMembersConfigured counts configured members in a bond interface
 	// labeled by interface name and bond mode.
 	bondMembersConfigured metrics.GaugeVec
+	// instanceInterfaces counts the interfaces the kernel has in each named network
+	// instance (instance_metric.go).
+	instanceInterfaces metrics.GaugeVec
 }
 
 var ifaceMetricsPtr atomic.Pointer[ifaceMetrics]
@@ -152,6 +155,8 @@ func bindMetricsRegistry(reg metrics.Registry) {
 			"Active members in a bond interface", []string{metricLabelName, "mode"}),
 		bondMembersConfigured: reg.GaugeVec("ze_interface_bond_members_configured",
 			"Configured members in a bond interface", []string{metricLabelName, "mode"}),
+		instanceInterfaces: reg.GaugeVec("ze_network_instance_interfaces",
+			"Interfaces the kernel has in a named network instance", []string{"instance"}),
 		configApplies: reg.Counter("ze_iface_config_apply_started_total",
 			"Config applies that STARTED the DHCP and RA reconcile, counted as they take the lock link event handling needs. No completion counter exists, so a wedged reconcile reads the same as a healthy one"),
 	}
@@ -291,8 +296,8 @@ func RegisterCollectNotify(fn CollectNotifyFunc) {
 
 // rateTracker computes per-interface rates from kernel counter deltas.
 //
-// Goroutine confinement: prev, prevAt, knownNames, and knownBonds are accessed
-// only by the ticker goroutine (via collect). The mutex protects
+// Goroutine confinement: prev, prevAt, knownNames, knownBonds, and
+// instanceCounts are accessed only by the ticker goroutine (via collect). The mutex protects
 // rates for concurrent reads from snapshot/get.
 type rateTracker struct {
 	mu    sync.RWMutex
@@ -302,7 +307,9 @@ type rateTracker struct {
 	prevAt     time.Time                 // ticker goroutine only
 	knownNames map[string]bool           // ticker goroutine only
 	knownBonds map[bondMetricKey]bool    // ticker goroutine only
-	stopCh     chan struct{}
+	// instanceCounts is what collect published last. Ticker goroutine only.
+	instanceCounts map[string]int
+	stopCh         chan struct{}
 }
 
 func newRateTracker() *rateTracker {
@@ -413,6 +420,10 @@ func (t *rateTracker) collect() {
 	cleanStaleIfaceMetrics(previousNames, newNames)
 	updateBondMetrics(bondSamples)
 	cleanStaleBondMetrics(previousBonds, newBonds)
+
+	counts := instanceInterfaceCounts(ifs)
+	updateInstanceMetrics(t.instanceCounts, counts)
+	t.instanceCounts = counts
 
 	if subs := collectSubsPtr.Load(); len(subs.entries) > 0 {
 		for i := range subs.entries {

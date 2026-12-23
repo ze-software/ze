@@ -506,6 +506,17 @@ func (m *monitor) reportEmitFailed(stage, eventType string, err error) {
 		fixVPPMonitorEmit, vppMonitorEmitWindow)
 }
 
+// reportUnidentified reports a VPP whose process Ze cannot identify, so the next reconnect
+// applies the whole interface config again.
+func reportUnidentified(err error) {
+	const fix = "ze show doctor"
+	loggerPtr.Load().Warn("ifacevpp: cannot identify the VPP process, so the next reconnect applies the whole interface config again",
+		"err", err, "code", codeDoctorVPPIdentity, "fix", fix)
+	report.RaiseErrorFixOnce(reportSourceIface, codeDoctorVPPIdentity, "vpp process",
+		report.FitMessage("The VPP process cannot be identified, so the next reconnect applies the whole interface config again: "+err.Error()),
+		fix, vppMonitorEmitWindow)
+}
+
 func (m *monitor) clearEmitWarned(eventType string) {
 	if !m.hasEmitWarned.Load() {
 		return

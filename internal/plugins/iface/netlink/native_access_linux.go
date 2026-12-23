@@ -67,6 +67,7 @@ type nativeVLANOps struct {
 	resumeOriginal func(context.Context) error
 	transport      *nativeVLANTransport
 	up             func(netlink.Link) error
+	join           func(link netlink.Link, master int) error
 	modify         func(netlink.Link) error
 	remove         func(netlink.Link) error
 	alias          func(netlink.Link, string) error
@@ -130,7 +131,7 @@ func (resources *nativeVLANResources) beginLocked(ctx context.Context) error {
 
 // createDirect MUST run only on the retained original worker under qosMapMu.
 // CREATE identity comes from its exact native echo. Unmarked uncertainty never stamps later.
-func (resources *nativeVLANResources) createDirect(ctx context.Context, spec iface.VLANSpec) error {
+func (resources *nativeVLANResources) createDirect(ctx context.Context, spec iface.VLANSpec, place placement) error {
 	if err := iface.ValidateIfaceName(spec.Parent); err != nil {
 		return err
 	}
@@ -175,7 +176,7 @@ func (resources *nativeVLANResources) createDirect(ctx context.Context, spec ifa
 		if err := resources.beginLocked(ctx); err != nil {
 			return err
 		}
-		if err := resources.ops.up(link); err != nil {
+		if err := resources.startLocked(link, place); err != nil {
 			existing.state = nativeVLANPending{err}
 			return err
 		}
@@ -282,11 +283,61 @@ func (resources *nativeVLANResources) createDirect(ctx context.Context, spec ifa
 		record.state = nativeVLANPending{err}
 		return err
 	}
-	if err := resources.ops.up(installed); err != nil {
+	if err := resources.startLocked(installed, place); err != nil {
 		record.state = nativeVLANPending{err}
 		return err
 	}
 	record.state = nativeVLANReady{}
+	return nil
+}
+
+// startLocked puts a created VLAN in the network instance place gives it, and then sets
+// it up. An earlier start that failed can have left it in another instance, so it leaves
+// that one first. On an error the VLAN stays down. link MUST be read from the kernel after
+// the last change of the VLAN, and the caller MUST call beginLocked before it.
+func (resources *nativeVLANResources) startLocked(link netlink.Link, place placement) error {
+	wanted := 0 // The default instance has no device.
+	if instance := place.instanceOf(link); instance != "" {
+		found, err := resources.ops.byName(instance)
+		if err != nil {
+			return fmt.Errorf("find the device of network instance %q: %w", instance, err)
+		}
+		device, err := asInstanceDevice(instance, found)
+		if err != nil {
+			return err
+		}
+		wanted = device.Attrs().Index
+	}
+	if err := resources.setMasterLocked(link, wanted); err != nil {
+		return err
+	}
+	return resources.ops.up(link)
+}
+
+// setMasterLocked gives the VLAN the master with index wanted, 0 for none. It takes only a
+// VRF device away: a port of a bridge or a bond stays one in the default instance, and is
+// refused for another.
+func (resources *nativeVLANResources) setMasterLocked(link netlink.Link, wanted int) error {
+	name, current := link.Attrs().Name, link.Attrs().MasterIndex
+	if current == wanted {
+		return nil
+	}
+	if current != 0 {
+		master, err := resources.ops.byIndex(current)
+		if err != nil {
+			return fmt.Errorf("read the master of %q: %w", name, err)
+		}
+		if _, isVRF := master.(*netlink.Vrf); !isVRF {
+			if wanted == 0 {
+				return nil
+			}
+			return fmt.Errorf("put %q in a network instance: %q has it as a port already; release it there first",
+				name, master.Attrs().Name)
+		}
+	}
+	if err := resources.ops.join(link, wanted); err != nil {
+		return fmt.Errorf("move %q from the master with index %d to %d: %w", name, current, wanted, err)
+	}
 	return nil
 }
 
@@ -759,10 +810,10 @@ func (record *nativeVLANResource) createdEcho(link netlink.Link) error {
 	return nil
 }
 
-func (resources *nativeVLANResources) create(spec iface.VLANSpec) error {
+func (resources *nativeVLANResources) create(spec iface.VLANSpec, place placement) error {
 	spec.IngressQoSMap = maps.Clone(spec.IngressQoSMap)
 	spec.EgressQoSMap = maps.Clone(spec.EgressQoSMap)
-	_, err := resources.run(context.Background(), false, func(ctx context.Context) (any, error) { return nil, resources.createDirect(ctx, spec) }, nil)
+	_, err := resources.run(context.Background(), false, func(ctx context.Context) (any, error) { return nil, resources.createDirect(ctx, spec, place) }, nil)
 	return err
 }
 

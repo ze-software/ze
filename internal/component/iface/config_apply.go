@@ -1,5 +1,6 @@
 // Design: docs/features/interfaces.md -- Interface reconciliation and application
 // Related: config.go -- parsing, config_sysctl.go -- sysctl/mirror
+// Related: restored.go -- who hears that the interfaces are back after a VPP restart
 
 package iface
 
@@ -281,6 +282,14 @@ func (cfg *ifaceConfig) rememberPreviousManaged(previous *ifaceConfig, previousD
 		return
 	}
 	_, managed, _ := previous.desiredState(previousDevices)
+	for name := range managed {
+		if cfg.runsPPPoEClient(name) {
+			continue // The device that was there was that of its session, which makes a new one.
+		}
+		if previous.sparesDevice(name) {
+			delete(managed, name)
+		}
+	}
 	cfg.previousManaged = managed
 }
 
@@ -766,6 +775,18 @@ func applyAndPublish(cfg, previous *ifaceConfig, b Backend) []error {
 	return applyConfig(cfg, previous, b)
 }
 
+// applyOrRepublish is applyAndPublish for a config that is new. A failed apply undoes its own
+// changes, so running, the config that still runs, is published again. It is nil when none
+// was applied yet, and then no config is published.
+func applyOrRepublish(cfg, previous, running *ifaceConfig, b Backend) []error {
+	errs := applyAndPublish(cfg, previous, b)
+	if len(errs) > 0 {
+		setResolverConfig(running)
+		recordBondConfiguredCounts(running)
+	}
+	return errs
+}
+
 // applyConfig applies the parsed interface config declaratively via the backend.
 // 1. Creates missing Ze-managed interfaces (dummy, veth, tunnel, xfrm, bridge, VLAN)
 // 2. Sets properties (MTU, MAC, sysctl, mirror) on all configured interfaces
@@ -820,7 +841,7 @@ func applyConfig(cfg, previous *ifaceConfig, b Backend) []error {
 	}
 	errs, deferred := applyConfigPass(cfg, previous, b)
 	if deferred {
-		owedApply = deferredApply{cfg: cfg, previous: previous}
+		owedApply = deferredApply{cfg: cfg, previous: previous, restart: owed.restart}
 		// Info, not Debug: the commit reports success while nothing has
 		// reached the dataplane, and this line is what tells the operator so.
 		loggerPtr.Load().Info("iface config: apply deferred, the vpp backend has not connected yet, so the committed interface config is not in the dataplane yet",
@@ -830,6 +851,15 @@ func applyConfig(cfg, previous *ifaceConfig, b Backend) []error {
 	if len(errs) > 0 {
 		// A failed apply changed nothing, so whatever was owed still is.
 		owedApply = owed
+		return errs
+	}
+	if owed.cfg != nil {
+		clearRestoreFailure() // This commit replaced the apply that was owed.
+	}
+	if owed.restart {
+		// This commit put back what a VPP restart lost, so what binds to
+		// those interfaces can follow now.
+		notifyDataplaneRestored()
 	}
 	return errs
 }
@@ -845,10 +875,54 @@ var owedApply deferredApply
 
 // deferredApply names an apply that has not reached the dataplane: cfg is the
 // config to apply, and previous is the config the dataplane was last told,
-// which is what the apply measures its changes against.
+// which is what the apply measures its changes against. restart says that the
+// apply is owed because VPP restarted: the dataplane then holds nothing, and
+// previous is nil.
 type deferredApply struct {
 	cfg      *ifaceConfig
 	previous *ifaceConfig
+	restart  bool
+}
+
+// oweFullApply records that VPP restarted and lost every interface Ze made, so
+// the whole config is owed with no previous state, as at boot. active is the
+// running config. An apply already owed keeps its config, which is newer.
+func oweFullApply(active *ifaceConfig) {
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	if owedApply.cfg == nil {
+		owedApply.cfg = active
+	}
+	owedApply.previous = nil
+	owedApply.restart = true
+}
+
+// restoreIsOwed reports whether the owed apply is one a VPP restart caused.
+func restoreIsOwed() bool {
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	return owedApply.restart
+}
+
+const (
+	restoreSubject = "dataplane"
+	restoreFix     = "correct the interface the error names and commit it again; ze also retries when vpp reconnects"
+)
+
+// liveBackend answers the backend in use now, or b when none is loaded. An undo
+// runs later than the apply it undoes, and a VPP restart in between replaces the
+// backend that apply used and closes it.
+func liveBackend(b Backend) Backend {
+	if live := GetBackend(); live != nil {
+		return live
+	}
+	return b
+}
+
+// clearRestoreFailure withdraws codeDoctorIfaceVPPRestore once an apply that was
+// owed, or a commit in its place, reached the dataplane.
+func clearRestoreFailure() {
+	report.ClearWarning(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject)
 }
 
 // applyOwedConfig performs the apply a not-ready backend deferred, against b.
@@ -881,7 +955,9 @@ func applyOwedConfig(b Backend) (errs []error, owed bool) {
 	}
 	if len(errs) > 0 {
 		owedApply = pending
+		return errs, true
 	}
+	clearRestoreFailure()
 	return errs, true
 }
 
@@ -944,8 +1020,31 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		return rollbackPartial()
 	}
 
+	// A config that comes back first takes the names of its devices back.
+	if err := freeNames(cfg, previous, b, journal); err != nil {
+		return record("interface names", err)
+	}
+	freed := journal.Len()
+
+	// Phase 0: Bring the kernel to the network instances. A later phase makes an
+	// interface that joins its instance before it is up, so each instance has to
+	// be there first.
+	unplaced, placeErr := placeInterfaces(cfg, previous, b, journal)
+	if placeErr != nil {
+		return record("network instances", placeErr)
+	}
+	placed := journal.Len() > freed
+	creator, creatorErr := cfg.instanceCreator(nil, b)
+	if creatorErr != nil {
+		return record("network instances", creatorErr)
+	}
+
 	// Phase 1: Create missing interfaces.
 	//
+	// The cross-connects come first: a pair that goes frees the names of its ports.
+	if err := applyCrossConnects(cfg, previous, b, creator, journal); err != nil {
+		return record("cross-connects", err)
+	}
 	// Order matters: tunnels are created BEFORE bridges so a bridge can
 	// list a gretap tunnel in its `member` block on a fresh start. Bridges
 	// are still created AFTER veths and dummies for the same reason.
@@ -959,7 +1058,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}
 		created := false
 		if err := applyBackendStep(journal, func() error {
-			if err := b.CreateDummy(e.Name); err != nil {
+			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
+			if err := creator.CreateDummy(e.Name); err != nil {
 				// ErrInterfaceExists is the backend saying it kept the
 				// interface an earlier apply made. GetLink cannot
 				// settle that case on every backend: the vpp one names a
@@ -983,7 +1083,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			if !created {
 				return nil
 			}
-			return b.DeleteInterface(e.Name)
+			return deleteIfThere(b, e.Name)
 		}); err != nil {
 			return record("dummy "+e.Name+" create", err)
 		}
@@ -1007,10 +1107,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		if e.Disable {
 			continue
 		}
-		peer := e.Peer
-		if peer == "" {
-			peer = e.Name + "-peer"
-		}
+		peer := e.peerDevice()
 		// Existence is read before the create: a failed create that left
 		// a device behind must still fail the apply, and only a device
 		// this step made is deleted by the undo.
@@ -1020,7 +1117,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}
 		created := false
 		if err := applyBackendStep(journal, func() error {
-			if err := b.CreateVeth(e.Name, peer); err != nil {
+			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
+			if err := creator.CreateVeth(e.Name, peer); err != nil {
 				if !existed {
 					return err
 				}
@@ -1032,7 +1130,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			if !created {
 				return nil
 			}
-			return b.DeleteInterface(e.Name)
+			return deleteIfThere(b, e.Name)
 		}); err != nil {
 			return record("veth "+e.Name+" create", err)
 		}
@@ -1088,7 +1186,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 				if err != nil {
 					return err
 				}
-				return b.CreateTunnel(prevOnDevices)
+				return creator.CreateTunnel(prevOnDevices)
 			}); err != nil {
 				return record("tunnel "+e.Name+" delete before recreate", err)
 			}
@@ -1104,7 +1202,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		held, heldErr := b.GetLink(e.Name)
 		created := false
 		if err := applyBackendStep(journal, func() error {
-			if err := b.CreateTunnel(specOnDevices); err != nil {
+			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
+			if err := creator.CreateTunnel(specOnDevices); err != nil {
 				// What held the name before the create decides. Nothing
 				// held it: the create failed on its own merits, so report
 				// that error even if it left a device behind. A tunnel of
@@ -1146,7 +1245,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			if !created {
 				return nil
 			}
-			return b.DeleteInterface(e.Name)
+			return deleteIfThere(b, e.Name)
 		}); err != nil {
 			return record("tunnel "+e.Name+" create", err)
 		}
@@ -1178,7 +1277,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			present = existed
 			created := false
 			if err := applyBackendStep(journal, func() error {
-				if err := b.CreateWireguardDevice(e.Name); err != nil {
+				// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
+				if err := creator.CreateWireguardDevice(e.Name); err != nil {
 					// CreateWireguardDevice fails on "already exists" when
 					// the previous-state tracker is stale. That is harmless.
 					// A genuine failure (e.g. missing kernel module) means
@@ -1199,7 +1299,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 				if !created {
 					return nil
 				}
-				return b.DeleteInterface(e.Name)
+				return deleteIfThere(b, e.Name)
 			}); err != nil {
 				return record("wireguard "+e.Name+" create", err)
 			}
@@ -1259,7 +1359,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 				if !deleted {
 					return nil
 				}
-				return b.CreateXFRM(prev)
+				return creator.CreateXFRM(prev)
 			}); err != nil {
 				return record("xfrm "+e.Name+" delete before recreate", err)
 			}
@@ -1273,7 +1373,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}
 		created := false
 		if err := applyBackendStep(journal, func() error {
-			if err := b.CreateXFRM(e.Spec); err != nil {
+			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
+			if err := creator.CreateXFRM(e.Spec); err != nil {
 				if !existed {
 					return err
 				}
@@ -1285,7 +1386,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			if !created {
 				return nil
 			}
-			return b.DeleteInterface(e.Name)
+			return deleteIfThere(b, e.Name)
 		}); err != nil {
 			return record("xfrm "+e.Name+" create", err)
 		}
@@ -1312,7 +1413,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		createSpec.Primary = ""
 		created := false
 		if err := applyBackendStep(journal, func() error {
-			if err := b.CreateBond(createSpec); err != nil {
+			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
+			if err := creator.CreateBond(createSpec); err != nil {
 				if existed && errors.Is(err, ErrInterfaceExists) {
 					return nil
 				}
@@ -1324,7 +1426,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			if !created {
 				return nil
 			}
-			return b.DeleteInterface(e.Name)
+			return deleteIfThere(b, e.Name)
 		}); err != nil {
 			return record("bond "+e.Name+" create", err)
 		}
@@ -1352,7 +1454,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}
 		created := false
 		if err := applyBackendStep(journal, func() error {
-			if err := b.CreateBridge(e.Name); err != nil {
+			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
+			if err := creator.CreateBridge(e.Name); err != nil {
 				if !existed {
 					return err
 				}
@@ -1364,7 +1467,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			if !created {
 				return nil
 			}
-			return b.DeleteInterface(e.Name)
+			return deleteIfThere(b, e.Name)
 		}); err != nil {
 			return record("bridge "+e.Name+" create", err)
 		}
@@ -1428,8 +1531,22 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		return record("hardware selector", selectorErr)
 	}
 	devices := cfg.bindDevices(infos)
+	if cameSince(unplaced, devices) {
+		if _, err := placeInterfaces(cfg, previous, b, journal); err != nil {
+			return record("network instances", err)
+		}
+	}
+	if err := tightenVLANs(cfg, infos, devices, b, journal); err != nil {
+		return record("VLAN binding", err)
+	}
 	previousDevices := previous.bindDevices(infos)
 	cfg.rememberPreviousManaged(previous, previousDevices)
+	// The name of a VLAN device holds that of its network card, which only the
+	// listing gives.
+	vlanCreator, creatorErr := cfg.instanceCreator(devices, b)
+	if creatorErr != nil {
+		return record("network instances", creatorErr)
+	}
 
 	// Phase 2a: unified two-step release-before-enslave for bonds and bridges.
 	//
@@ -1449,7 +1566,17 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	mtuTracker.load()
 	targets := newInterfaceTargets(cfg, devices)
 	prevTargets := newInterfaceTargets(previous, previousDevices)
-	releasedBondMembers, stepErrs, deferred, stopped := releaseRemovedAggregatorMembers(cfg, previous, targets, prevTargets, infos, b, journal, record)
+	// At a start only placed tells that an earlier run left an instance.
+	var ports portMoves
+	if placed || cfg.hasInstances() || previous.hasInstances() {
+		ports = newPortMoves(cfg, previous, infos, devices, previousDevices)
+	}
+	if previous == nil {
+		if err := ports.releaseLeft(cfg, infos, devices, b, journal); err != nil {
+			return record("network instances", err)
+		}
+	}
+	releasedBondMembers, stepErrs, deferred, stopped := releaseRemovedAggregatorMembers(cfg, previous, targets, prevTargets, infos, ports.joining, b, journal, record)
 	if stopped {
 		return stepErrs, deferred
 	}
@@ -1457,11 +1584,25 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	if stopped {
 		return stepErrs, deferred
 	}
-	if stepErrs, deferred, stopped := enslaveBondMembers(cfg, targets, releasedByReload, infos, macTracker, b, journal, record); stopped {
+	if stepErrs, deferred, stopped := enslaveBondMembers(cfg, targets, releasedByReload, ports.waiting, infos, macTracker, b, journal, record); stopped {
 		return stepErrs, deferred
 	}
-	if stepErrs, deferred, stopped := enslaveBridgeMembers(cfg, targets, false, b, journal, record); stopped {
+	if stepErrs, deferred, stopped := enslaveBridgeMembers(cfg, targets, false, nil, b, journal, record); stopped {
 		return stepErrs, deferred
+	}
+	// A VLAN that came out of an instance is there already. The loop below sets
+	// up its parent, and the kernel the VLAN with it.
+	if len(ports.waiting) > 0 {
+		if stepErrs, deferred, stopped := enslaveBridgeMembers(cfg, targets, true, ports.waiting, b, journal, record); stopped {
+			return stepErrs, deferred
+		}
+	}
+	// A port that left its bridge or bond above for an instance joins it here,
+	// before the loop below sets it up.
+	if slices.ContainsFunc(unplaced, func(m unplacedMember) bool { return m.Reason == unplacedPort }) {
+		if _, err := placeInterfaces(cfg, previous, b, journal); err != nil {
+			return record("network instances", err)
+		}
 	}
 	bondMembers := bondMemberDevices(cfg, targets)
 	if stepErrs, deferred, stopped := restoreRemovedMACAddresses(cfg, previous, devices, previousDevices, releasedBondMembers, infos, b, journal, macTracker, record); stopped {
@@ -1621,7 +1762,6 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			if u.Disable {
 				continue
 			}
-			osName := device
 			if u.VLANID > 0 {
 				vlanName := unitOSName(device, u)
 				// Existence is read before the create, never after it: a
@@ -1636,7 +1776,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 				}
 				created := false
 				if err := applyBackendStep(journal, func() error {
-					if err := b.CreateVLAN(VLANSpec{
+					// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
+					if err := vlanCreator.CreateVLAN(VLANSpec{
 						Parent:        device,
 						VLANID:        u.VLANID,
 						IngressQoSMap: u.IngressQoSMap,
@@ -1653,7 +1794,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 					if !created {
 						return nil
 					}
-					return b.DeleteInterface(vlanName)
+					return deleteIfThere(b, vlanName)
 				}); err != nil {
 					return record("vlan "+vlanName+" create", err)
 				}
@@ -1695,12 +1836,22 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 						return record(bMtu.Reset().Str(vlanName).Str(" set mtu ").Int(int64(e.MTU)).String(), err)
 					}
 				}
-				osName = vlanName
 			}
-			applySysctl(osName, *u)
-			applySysctlProfiles(osName, u.SysctlProfiles)
 			ipv6Forwarding = ipv6Forwarding || u.forwardsIPv6()
 		}
+	}
+
+	// Every VLAN is there now. One device can have several units, the loopback too, so the
+	// sysctl values are gathered for each device: a value that two of them set is sent once.
+	sysctls, previousSysctls := unitsByDevice(cfg, devices), unitsByDevice(previous, previousDevices)
+	if err := applyBackendStep(journal, func() error {
+		applyUnitSysctls(sysctls, previousSysctls)
+		return nil
+	}, func() error {
+		applyUnitSysctls(previousSysctls, sysctls)
+		return nil
+	}); err != nil {
+		return record("sysctl", err)
 	}
 
 	// Phase 2 mirrors: install each mirror once the loop above has created
@@ -1728,21 +1879,27 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 
 	// Phase 2 bridge members that are VLAN units: the loop above has created
 	// their VLANs, so the device each one names now exists.
-	if stepErrs, deferred, stopped := enslaveBridgeMembers(cfg, targets, true, b, journal, record); stopped {
+	if stepErrs, deferred, stopped := enslaveBridgeMembers(cfg, targets, true, nil, b, journal, record); stopped {
 		return stepErrs, deferred
+	}
+
+	// Every device is there now, and none of the new ones has an address yet.
+	if err := placeMembers(cfg, previous, b, journal); err != nil {
+		return record("network instances", err)
+	}
+	if err := ports.raise(cfg, previous, devices, b, journal); err != nil {
+		return record("network instances", err)
 	}
 
 	applyRFSGlobal(cfg)
 
-	// Phase 2b: Apply sysctl for loopback units.
+	// Phase 2b: Hold the IPv6 forwarding switch for the units that forward.
 	if cfg.Loopback != nil {
 		for i := range cfg.Loopback.Units {
 			u := &cfg.Loopback.Units[i]
 			if u.Disable {
 				continue
 			}
-			applySysctl("lo", *u)
-			applySysctlProfiles("lo", u.SysctlProfiles)
 			ipv6Forwarding = ipv6Forwarding || u.forwardsIPv6()
 		}
 	}
@@ -1963,9 +2120,15 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	// Add missing addresses on configured interfaces, in configured order: the
 	// first address added becomes the interface's primary (desiredState).
 	// Devices go in name order so a pass is the same sequence every time.
+	// A member that is not in its network instance gets none and waits for
+	// memberKeeper: its address would be one of the default instance.
+	stray := cfg.strayMembers(currentInfos)
 	desiredNames := slices.Sorted(maps.Keys(desiredAddrs))
 	for _, osName := range desiredNames {
 		if bondMembers[osName] {
+			continue
+		}
+		if stray[osName] {
 			continue
 		}
 		current := currentAddrs[osName]
@@ -1976,7 +2139,7 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 			if err := applyBackendStep(journal, func() error {
 				return b.AddAddress(osName, addr)
 			}, func() error {
-				return b.RemoveAddress(osName, addr)
+				return removeAddressIfThere(b, osName, addr)
 			}); err != nil {
 				record(osName+" add address "+addr, err)
 				return errs, false
@@ -2000,9 +2163,18 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 			if learnedAddrs[osName][addr] {
 				continue
 			}
+			if previous.sparesAddress(osName, addr) {
+				continue
+			}
+			removed := false
 			if err := applyBackendStep(journal, func() error {
-				return b.RemoveAddress(osName, addr)
+				var applyErr error
+				removed, applyErr = removeAddress(b, osName, addr)
+				return applyErr
 			}, func() error {
+				if !removed {
+					return nil
+				}
 				return b.AddAddress(osName, addr)
 			}); err != nil {
 				record(osName+" remove stale address "+addr, err)
@@ -2033,12 +2205,38 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	// dummy/veth/bridge/tunnel devices just because their link type is manageable.
 	currentIfaces := currentIfaceSet(currentInfos)
 	removedManaged := removedManagedNames(cfg.previousManaged, managedNames)
-	for _, name := range pruneOrder(currentIfaces, removedManaged) {
+	// The far end of a veth is in no list of managed names. A name that it took from an interface
+	// of the previous config is not the old device any more, and its delete takes the pair away.
+	for name := range cfg.madeDevices(devices) {
+		delete(removedManaged, name)
+	}
+	pruned := pruneOrder(currentIfaces, removedManaged)
+	var whole *wholeDevices
+	if len(pruned) > 0 && journal != nil {
+		// The steps above changed the devices, and their undo runs after the one of a delete.
+		infos, err := b.ListInterfaces()
+		if err != nil {
+			record("list the interfaces before a delete", err)
+			return errs, false
+		}
+		whole = wholeDevicesOf(previous, previousDevices, infos, b)
+	}
+	for _, name := range pruned {
 		linkType := currentIfaces[name]
+		removed := false
 		if err := applyBackendStep(journal, func() error {
-			return b.DeleteInterface(name)
+			var applyErr error
+			removed, applyErr = deleteDevice(b, name)
+			return applyErr
 		}, func() error {
-			return recreateManagedInterface(previous, previousDevices, name, b)
+			if !removed {
+				return nil
+			}
+			if previous == nil {
+				return nil // No config says what the device was.
+			}
+			_, err := whole.remake(name) // One whose instance is not back comes with it (remakeDeleted).
+			return err
 		}); err != nil {
 			record("delete "+name+" ("+linkType+")", err)
 			return errs, false
@@ -2046,6 +2244,9 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 
 		log.Info("iface config: deleted interface not in config", "name", name, "type", linkType)
 	}
+
+	// They are gone, so a device that somebody makes later with one of these names is not Ze's.
+	maps.DeleteFunc(cfg.previousManaged, func(name string, _ bool) bool { return removedManaged[name] })
 
 	// Reached only when every add/remove/delete step above succeeded (each
 	// failure path returns early) -- a fully clean pass over desiredAddrs,
@@ -2191,10 +2392,11 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 
 		cur, exists := currentByName[name]
 		if !exists {
+			// refuse-by-default: guards applyConfigPass -- record captures the create failure and false stops further owned-device mutation
 			if err := applyBackendStep(journal, func() error {
 				return b.CreateMacvlanDevice(desired)
 			}, func() error {
-				return b.DeleteInterface(name)
+				return deleteIfThere(b, name)
 			}); err != nil {
 				record("create owned macvlan", fmt.Errorf("%s: %w", name, err))
 				return false
@@ -2221,7 +2423,7 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 		log.Warn("iface owned-device: re-asserting drifted macvlan", "name", name, "owner", owners[name])
 		// refuse-by-default: guards applyConfigPass -- record captures the delete failure and false stops further owned-device mutation
 		if err := applyBackendStep(journal, func() error {
-			return b.DeleteInterface(name)
+			return deleteIfThere(b, name)
 		}, nil); err != nil {
 			record("delete drifted owned macvlan", fmt.Errorf("%s: %w", name, err))
 			return false
@@ -2230,7 +2432,7 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 		if err := applyBackendStep(journal, func() error {
 			return b.CreateMacvlanDevice(desired)
 		}, func() error {
-			return b.DeleteInterface(name)
+			return deleteIfThere(b, name)
 		}); err != nil {
 			record("recreate drifted owned macvlan", fmt.Errorf("%s: %w", name, err))
 			return false
@@ -2266,7 +2468,7 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 		name := info.Name
 		// refuse-by-default: guards applyConfigPass -- record captures the delete failure and false stops further owned-device cleanup
 		if err := applyBackendStep(journal, func() error {
-			return b.DeleteInterface(name)
+			return deleteIfThere(b, name)
 		}, nil); err != nil {
 			record("delete orphan owned "+info.Type, fmt.Errorf("%s: %w", name, err))
 			return false
@@ -2356,8 +2558,10 @@ func interfaceExists(b Backend, name string) (bool, error) {
 // recreateManagedInterface rebuilds the device the prune step deleted, as that
 // step's undo. cfg is the PREVIOUS config, which is the one that made the
 // device, and devices is that config's binding map, so a VLAN is recreated on
-// the kernel parent it was made on rather than on a logical name.
-func recreateManagedInterface(cfg *ifaceConfig, devices map[string]string, name string, b Backend) error {
+// the kernel parent it was made on rather than on a logical name. creator makes
+// the device, so that a member of a network instance is in it before it is up. A
+// name that cfg makes no device for is an error: nothing was made.
+func recreateManagedInterface(cfg *ifaceConfig, devices map[string]string, name string, b Backend, creator DeviceCreator) error {
 	if cfg == nil {
 		return nil
 	}
@@ -2366,7 +2570,7 @@ func recreateManagedInterface(cfg *ifaceConfig, devices map[string]string, name 
 		if kind.Recreate == nil {
 			continue
 		}
-		matched, err := kind.Recreate(cfg, devices, name, b)
+		matched, err := kind.Recreate(cfg, devices, name, b, creator)
 		if matched {
 			return err
 		}
@@ -2379,17 +2583,20 @@ func recreateManagedInterface(cfg *ifaceConfig, devices map[string]string, name 
 		if !bound {
 			continue
 		}
-		if err := recreateManagedVLAN(device, e.Units, name, b); err != nil {
+		matched, err := recreateManagedVLAN(device, e.Units, name, creator)
+		if matched {
 			return err
 		}
 	}
-	return nil
+	return fmt.Errorf("interface %s is not made again: the config before the commit makes no such device", name)
 }
 
 // recreateManagedVLAN recreates the VLAN unit of parent whose device is called
 // name. parent is the KERNEL device, resolved by the caller, because that is
-// what the netdev name was composed from when the VLAN was made.
-func recreateManagedVLAN(parent string, units []unitEntry, name string, b Backend) error {
+// what the netdev name was composed from when the VLAN was made. The kernel
+// deleted the sysctl values of the VLAN with it, so they are written again.
+// matched is false when no unit has that device.
+func recreateManagedVLAN(parent string, units []unitEntry, name string, creator DeviceCreator) (matched bool, err error) {
 	for i := range units {
 		u := &units[i]
 		if u.Disable || u.VLANID <= 0 {
@@ -2398,14 +2605,18 @@ func recreateManagedVLAN(parent string, units []unitEntry, name string, b Backen
 		if unitOSName(parent, u) != name {
 			continue
 		}
-		return b.CreateVLAN(VLANSpec{
+		if err := creator.CreateVLAN(VLANSpec{
 			Parent:        parent,
 			VLANID:        u.VLANID,
 			IngressQoSMap: u.IngressQoSMap,
 			EgressQoSMap:  u.EgressQoSMap,
-		})
+		}); err != nil {
+			return true, err
+		}
+		applyDeviceSysctls(name, []unitEntry{*u}, nil)
+		return true, nil
 	}
-	return nil
+	return false, nil
 }
 
 // addDesiredAddresses adds every configured address without consulting the
@@ -2455,8 +2666,14 @@ func isDeferredAddressAddBenign(err error) bool {
 // reconcileOnVPPReady is invoked from the register.go worker when
 // vppevents.EventReconnected fires. It reloads the VPP backend via
 // LoadBackend to clear stale state (dead GoVPP channel, stale name map, stale
-// bridge domains) from the pre-crash instance, then does what
-// reconcileOnVPPConnected does against the fresh backend.
+// bridge domains) from the pre-crash instance. A VPP that restarted holds no
+// interface Ze made, so the whole config is then applied as at boot
+// (oweFullApply). When the same VPP process answers again, everything is still
+// there, and the pass does what reconcileOnVPPConnected does.
+//
+// A commit drives the same backend, so the caller MUST keep commits out while
+// this runs (operationMu in runEngine), and MUST call notifyDataplaneRestored
+// after it.
 //
 // Exposed at package level so the register-time handler is easy to test
 // without standing up the SDK event loop.
@@ -2482,6 +2699,26 @@ func reconcileOnVPPConnected(activeCfg *atomic.Pointer[ifaceConfig]) {
 	reconcileOnVPPEvent(activeCfg, false)
 }
 
+// dataplaneRestartReporter is implemented by a backend that can tell a VPP that
+// restarted from one that only lost the API connection. DataplaneRestarted
+// reports whether the VPP connected now is another process than the one the
+// backend programmed, and answers true when it cannot tell.
+type dataplaneRestartReporter interface {
+	DataplaneRestarted() bool
+}
+
+// dataplaneRestarted asks the backend that was in use before the reconnect. A
+// backend that cannot answer counts as restarted: to apply everything again
+// repeats work, and to skip it would leave the interfaces lost.
+func dataplaneRestarted(b Backend) bool {
+	reporter, ok := b.(dataplaneRestartReporter)
+	// refuse-by-default: guards oweFullApply -- true is the refusal: an unknown answer applies the whole config again
+	if !ok {
+		return true
+	}
+	return reporter.DataplaneRestarted()
+}
+
 // reconcileOnVPPEvent is the body of reconcileOnVPPReady and
 // reconcileOnVPPConnected. reloadBackend says whether the event means the
 // backend's channel belongs to a vpp instance that is gone.
@@ -2504,6 +2741,10 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	// name map, stale bridge domains) from the pre-crash VPP instance.
 	// LoadBackend creates a fresh vppBackendImpl; the old one is closed.
 	if reloadBackend {
+		// Asked before the reload, which closes the backend that knows.
+		if dataplaneRestarted(GetBackend()) {
+			oweFullApply(cfg)
+		}
 		if err := LoadBackend(vppBackendName); err != nil {
 			log.Warn("iface: reload vpp backend on reconnect", "err", err)
 		}
@@ -2529,14 +2770,35 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 
 	// The owed apply is the whole config, its address reconcile included, so
 	// it replaces the reconcile rather than preceding it.
+	restoring := restoreIsOwed()
 	if errs, owed := applyOwedConfig(b); owed {
+		if len(errs) > 0 && restoring {
+			err := errors.Join(errs...)
+			log.Error("iface config: vpp restarted and the interface config could not be applied again, so the interfaces ze made are missing from the dataplane",
+				"err", err, "code", codeDoctorIfaceVPPRestore, "fix", restoreFix)
+			report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject,
+				report.FitMessage("VPP restarted and the interface config could not be applied again, so the interfaces Ze made are missing: "+err.Error()),
+				restoreFix)
+			return
+		}
 		if len(errs) > 0 {
 			// The commit that asked for this config already reported
 			// success, so this line is the only place the operator learns
 			// the dataplane never received it.
+			err := errors.Join(errs...)
 			log.Warn("iface config: the interface config committed before vpp connected could not be applied, the dataplane still runs the earlier interface config",
-				"err", errors.Join(errs...),
-				"fix", "correct the interface config and commit it again; ze retries this apply when vpp reconnects")
+				"err", err, "code", codeDoctorIfaceVPPRestore, "fix", restoreFix)
+			report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject,
+				report.FitMessage("The interface config committed before VPP connected could not be applied, so the dataplane still runs the earlier one: "+err.Error()),
+				restoreFix)
+			return
+		}
+		if applyIsOwed() {
+			log.Debug("iface config: apply still deferred after vpp event")
+			return
+		}
+		if restoring {
+			log.Info("iface config: vpp restarted; the whole interface config is applied again")
 			return
 		}
 		log.Info("iface config: deferred apply performed, vpp connected; interface config applied")

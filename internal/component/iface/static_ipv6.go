@@ -13,7 +13,9 @@ import (
 
 // restoreStaticIPv6 uses the rate sample to find missing addresses without
 // another dump on a healthy router. Only static addresses in config are
-// eligible. The caller MUST exclude config apply and rollback.
+// eligible. A member of a named network instance that is not in it gets none:
+// they would be addresses of the default instance. The caller MUST exclude
+// config apply and rollback.
 func restoreStaticIPv6(cfg *ifaceConfig, b Backend, ifs []InterfaceInfo) {
 	if cfg == nil {
 		return
@@ -22,6 +24,7 @@ func restoreStaticIPv6(cfg *ifaceConfig, b Backend, ifs []InterfaceInfo) {
 		return
 	}
 	devices := cfg.bindDevices(ifs)
+	stray := cfg.strayMembers(ifs)
 	byName := make(map[string]*InterfaceInfo, len(ifs))
 	for i := range ifs {
 		byName[ifs[i].Name] = &ifs[i]
@@ -39,6 +42,9 @@ func restoreStaticIPv6(cfg *ifaceConfig, b Backend, ifs []InterfaceInfo) {
 		}
 		sample := byName[unitOSName(device, u)]
 		if !canRestoreIPv6(sample) {
+			return
+		}
+		if stray[sample.Name] {
 			return
 		}
 		var missing []netip.Prefix
@@ -80,6 +86,8 @@ func (cfg *ifaceConfig) matchesStaticIPv6Device(name, liveKind string) bool {
 			}
 		}
 		return false
+	case zeTypeCrossConnect:
+		return liveKind == TypeVeth // The kernel calls a port a veth.
 	default:
 		return kind == liveKind
 	}
@@ -130,6 +138,10 @@ func restoreIPv6Prefixes(b Backend, sample *InterfaceInfo, missing []netip.Prefi
 		return
 	}
 	if live.ParentIndex != sample.ParentIndex {
+		return
+	}
+	// It joined or left a network instance since the sample.
+	if live.MasterIndex != sample.MasterIndex {
 		return
 	}
 	if live.VlanID != sample.VlanID {

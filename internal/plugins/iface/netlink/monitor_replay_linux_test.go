@@ -88,6 +88,7 @@ func replayAddr(cidr string, added bool) netlink.AddrUpdate {
 func startReplayOwner(t *testing.T, bus *replayBus) (*monitor, chan netlink.LinkUpdate, chan netlink.AddrUpdate) {
 	t.Helper()
 	m := newMonitor(bus)
+	m.use = testInstanceUse(false)
 	m.linkNames.Store(7, "xe0.100")
 	links := make(chan netlink.LinkUpdate)
 	addresses := make(chan netlink.AddrUpdate)

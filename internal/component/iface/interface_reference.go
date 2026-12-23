@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/iface/ifacekind"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -27,8 +28,9 @@ const ConfiguredInterfaceReference = "configured-interface"
 const configuredInterfaceChoicesMax = 8
 
 // configuredInterfaceReference answers the interface names one config
-// declares: the entry of every supported interface kind, the peer end of a
-// veth, and every VLAN unit as <entry>.<vlan-id>, the name unitOSName gives it.
+// declares: the devices of every entry (the entry itself, the peer end of a
+// veth, the two ports of a cross-connect), and every VLAN unit as
+// <device>.<vlan-id>, the name unitOSName gives it.
 // The loopback container is not a list entry, and it is not offered.
 //
 // The answer reads the config and compiled schema, never the kernel, so
@@ -91,26 +93,15 @@ func configuredInterfaceNames(root map[string]any) ([]string, error) {
 	for _, kind := range kinds {
 		entries, _ := section[kind].(map[string]any) // an absent kind declares no entry
 		for name, value := range entries {
-			names = append(names, name)
-			entry, _ := value.(map[string]any) // an empty entry has no peer and no unit
-			if kind == "veth" {
-				names = appendVethPeerName(names, entry)
+			entry, _ := value.(map[string]any) // an empty entry has no peer, no port and no unit
+			for _, device := range ifacekind.Devices(kind, name, entry) {
+				names = append(names, device.Name)
+				names = appendVLANUnitNames(names, device.Name, device.Fields)
 			}
-			names = appendVLANUnitNames(names, name, entry)
 		}
 	}
 	slices.Sort(names)
 	return slices.Compact(names), nil
-}
-
-// appendVethPeerName appends the peer end of a veth entry, a device ze creates
-// beside the entry's own.
-func appendVethPeerName(names []string, entry map[string]any) []string {
-	peer, _ := entry["peer"].(string) // a veth with no peer leaf names no second device
-	if peer == "" {
-		return names
-	}
-	return append(names, peer)
 }
 
 // appendVLANUnitNames appends the kernel name of every unit of entry that

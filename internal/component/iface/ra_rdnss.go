@@ -262,6 +262,11 @@ func (p *raRDNSS) setTargets(cfg *ifaceConfig) {
 		}
 		targets = append(targets, raTarget{iface: e.Name, unit: pppoeClientDHCPUnit, device: e.Name})
 	}
+	// The router asks its servers from the default network instance, and one learned in a
+	// named instance can be out of reach from there.
+	targets = slices.DeleteFunc(targets, func(t raTarget) bool {
+		return cfg.instanceOf(t.key().iface).Instance != ""
+	})
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.targets = targets

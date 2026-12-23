@@ -198,7 +198,8 @@ func TestDelegationWorkerPublishesRows(t *testing.T) {
 		}
 		passed <- rows
 	}
-	go runDelegationWorker(q, stop, done, &active, refresh, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	between := func(pass func()) bool { pass(); return true }
+	go runDelegationWorker(q, stop, done, &active, between, refresh, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	q.wake()
 	select {
@@ -212,4 +213,46 @@ func TestDelegationWorkerPublishesRows(t *testing.T) {
 	close(stop)
 	<-done
 	assert.Nil(t, globalDelegatedUnits.Load(), "a stopped worker's rows are withdrawn")
+}
+
+// VALIDATES: a delegated prefix that comes while a reload is open numbers no unit and is not
+// lost. The pass after the reload has it.
+// PREVENTS: an address of the config that goes, written between two operations of a reload.
+//
+// MUTATION: take the events before between, and the last pass has none.
+func TestDelegationWaitsForTheEndOfAReload(t *testing.T) {
+	saved := globalDelegatedUnits.Load()
+	t.Cleanup(func() { globalDelegatedUnits.Store(saved) })
+	var active atomic.Pointer[ifaceConfig]
+	active.Store(mustParseIfaceJSON(t, delegatedUnitJSON(`{"pppoe0": {"subnet-id": "1"}}`, `{"pppoe0": {"subnet-id": "2"}}`)))
+	q := newDelegationQueue()
+	q.pending[delegationKey{source: "pppoe0", prefix: netip.MustParsePrefix("2001:db8::/48")}] = DHCPPayload{}
+	pending := func() int {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return len(q.pending)
+	}
+	open := true
+	asked, refreshed := make(chan int, 2), make(chan struct{}, 2)
+	between := func(pass func()) bool {
+		if open {
+			open = false // Only the worker reads and writes it once it runs.
+			asked <- pending()
+			return false
+		}
+		pass()
+		asked <- pending()
+		return true
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go runDelegationWorker(q, stop, done, &active, between, func() { refreshed <- struct{}{} }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	q.wake()
+	require.Equal(t, 1, <-asked, "the event stays while the reload is open")
+	q.wake()
+	require.Equal(t, 0, <-asked, "the next pass took it")
+	<-refreshed
+	close(stop)
+	<-done
+	require.Empty(t, refreshed, "a pass that waited advertises nothing")
 }

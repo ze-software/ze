@@ -173,7 +173,7 @@ func TestApplyIfaceOperationAddInterfaceJournal(t *testing.T) {
 		Params: tx.ConfigOperationParams{Name: "dum1", Property: "dummy"},
 	}
 
-	j, err := applyIfaceOperation(&op, b)
+	j, err := applyIfaceOperation(&op, b, b)
 	require.NoError(t, err)
 	assert.True(t, b.created["dum1"])
 
@@ -274,7 +274,7 @@ func TestApplyIfaceOperationAddressJournal(t *testing.T) {
 		Params: tx.ConfigOperationParams{Interface: "dum0", CIDR: "10.0.0.2/24"},
 	}
 
-	j, err := applyIfaceOperation(&op, b)
+	j, err := applyIfaceOperation(&op, b, b)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"10.0.0.2/24"}, b.addrs["dum0"])
 
@@ -296,7 +296,8 @@ func TestIfaceConfigOperationDecls(t *testing.T) {
 	assert.ElementsMatch(t, []sdk.ConfigOperationType{
 		operationAddInterface, operationRemoveInterface,
 		operationAddAddress, operationRemoveAddress,
-		operationConfigureIfaces,
+		operationConfigureIfaces, operationPlaceInterfaces,
+		operationAddInstanceAddress, operationRemoveInstanceAddress, operationReturnAddress,
 	}, decls[0].Operations)
 }
 

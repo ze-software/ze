@@ -225,6 +225,7 @@ func TestListingFailureIsReportedAtTheLevelOfWhatItCosts(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			useBootID(t)
 			b := selectorBackend()
 			b.listErr = tc.listErr
 			cfg := macMatchConfig(unitEntry{Label: "0", Addresses: []string{"10.0.0.1/24"}})

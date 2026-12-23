@@ -209,6 +209,65 @@ func TestBuildInterfaceTableDataForView_VLANWithMACNotOnEthernetPage(t *testing.
 	}
 }
 
+// crossConnectView answers the config of a cross-connect rb with a VLAN on the port
+// rb-red. The pair has an mtu leaf unless mtu is empty.
+func crossConnectView(mtu string) *config.Tree {
+	unit := config.NewTree()
+	unit.Set("vlan-id", "100")
+	unit.GetOrCreateContainer("ipv4").SetSlice("address", []string{"192.0.2.1/30"})
+	red := config.NewTree()
+	red.AddListEntry("unit", "100", unit)
+	pair := config.NewTree()
+	if mtu != "" {
+		pair.Set("mtu", mtu)
+	}
+	pair.AddListEntry("port", "rb-red", red)
+	pair.AddListEntry("port", "rb-blue", config.NewTree())
+	tree := config.NewTree()
+	tree.GetOrCreateContainer("interface").AddListEntry("cross-connect", "rb", pair)
+	return tree
+}
+
+// VALIDATES: spec-vrf-3-linux-instances AC-15: the interface page has a row for each
+// port of a cross-connect and for the VLAN of a port, each with the MTU of the pair.
+// PREVENTS: a row for the pair, which is no interface, and ports that the page never shows.
+//
+// MUTATION: make collectConfiguredInterfaces read GetListOrdered in place of
+// config.InterfaceEntries, and the only row is rb. Remove the entry.Entry branch, and
+// the MTU of each row is 1500.
+func TestInterfaceTableHasTheCrossConnectPorts(t *testing.T) {
+	for mtu, want := range map[string]string{"9000": "9000", "": "1500"} {
+		data := buildInterfaceTableDataForView(nil, crossConnectView(mtu), "")
+		require.Len(t, data.Rows, 3)
+		for _, port := range []string{"rb-red", "rb-blue"} {
+			row := requireInterfaceRow(t, data, port)
+			assert.Equal(t, "cross-connect", row.Cells[1], port)
+			assert.Equal(t, want, row.Cells[3], port)
+		}
+		vlan := requireInterfaceRow(t, data, "rb-red.100")
+		assert.Equal(t, "vlan", vlan.Cells[1])
+		assert.Equal(t, want, vlan.Cells[3])
+		assert.Equal(t, "192.0.2.1/30", vlan.Cells[5])
+	}
+}
+
+// VALIDATES: spec-vrf-3-linux-instances AC-15: a port that is up keeps the kind of its
+// config entry. The kernel reports each port as a veth device with a MAC address.
+// PREVENTS: a port shown as ethernet, and on the Ethernet page.
+//
+// MUTATION: remove the iface.SupportedTypes check from normalizeInterfaceInfo, and the
+// type is ethernet.
+func TestLiveCrossConnectPortKeepsItsKind(t *testing.T) {
+	live := []iface.InterfaceInfo{{Name: "rb-red", Index: 7, Type: "veth", State: "up", MTU: 9000, MAC: "aa:bb:cc:dd:ee:01"}}
+	view := crossConnectView("9000")
+
+	row := requireInterfaceRow(t, buildInterfaceTableDataForView(live, view, ""), "rb-red")
+	assert.Equal(t, "cross-connect", row.Cells[1])
+	assert.Equal(t, "up", row.Cells[2])
+	assert.Len(t, buildInterfaceTableDataForView(live, view, "cross-connect").Rows, 2)
+	assert.Empty(t, buildInterfaceTableDataForView(live, view, "ethernet").Rows)
+}
+
 // TestConfiguredUnitVLANID_Boundaries verifies VLAN ID parsing edge cases.
 func TestConfiguredUnitVLANID_Boundaries(t *testing.T) {
 	tests := []struct {

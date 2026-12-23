@@ -103,7 +103,7 @@ func newNativeVLANOps() (*nativeVLANOps, error) {
 	transport := &nativeVLANTransport{file: file, pid: local.Pid}
 	return &nativeVLANOps{
 		byName: transport.byName, byIndex: transport.byIndex, list: transport.list,
-		add: transport.add, up: transport.up, modify: transport.modify, remove: transport.remove, alias: transport.alias,
+		add: transport.add, up: transport.up, join: transport.join, modify: transport.modify, remove: transport.remove, alias: transport.alias,
 		bind: transport.bind, bindCreate: transport.bindCreate, resumeOriginal: transport.resumeOriginal,
 		timeout: func(time.Duration) error { return nil }, close: transport.close, transport: transport,
 	}, nil
@@ -576,6 +576,14 @@ func (transport *nativeVLANTransport) up(link netlink.Link) error {
 	message.Flags = unix.IFF_UP
 	message.Change = unix.IFF_UP
 	request.AddData(message)
+	_, err := transport.request(request, nativeVLANReplyACK)
+	return err
+}
+
+// join gives link its master, the device with that index.
+func (transport *nativeVLANTransport) join(link netlink.Link, master int) error {
+	request := nativeVLANLinkRequest(unix.RTM_NEWLINK, unix.NLM_F_ACK, link.Attrs().Index)
+	request.AddData(nl.NewRtAttr(unix.IFLA_MASTER, nl.Uint32Attr(uint32(master)))) //nolint:gosec // a kernel ifindex is a positive int32
 	_, err := transport.request(request, nativeVLANReplyACK)
 	return err
 }

@@ -314,7 +314,7 @@ func TestApplyLoopbackLCPPairOnVPP(t *testing.T) {
 			Backend: vppBackendName,
 			Dummy:   []ifaceEntry{{Name: "loop0"}},
 		}
-		if err := recreateManagedInterface(cfg, nil, "loop0", b); err != nil {
+		if err := recreateManagedInterface(cfg, nil, "loop0", b, b); err != nil {
 			t.Fatalf("recreateManagedInterface: %v", err)
 		}
 		if got := b.lcpPairs["loop0"]; got != "loop0" {

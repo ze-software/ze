@@ -14,14 +14,16 @@ import (
 // false, the members that name a VLAN unit when it is true. applyConfigPass
 // runs the first pass in Phase 2a, before the per-entry loop sets properties,
 // and the second after that loop, because the loop is what creates a VLAN and
-// a unit member names the VLAN's device.
+// a unit member names the VLAN's device. only, when it is not nil, leaves out
+// every device it does not hold: a VLAN that is there already and waits for
+// its bridge has to be in it before that loop sets up its parent.
 //
 // Each member binds through targets: an ethernet entry through its selector,
 // a VLAN unit through its parent's. An unbound member is skipped with a
 // warning, as every unbound setting defers, and a member already in its
 // bridge is skipped with no step (portInBridge). A refused step is answered by
 // record, whose result the caller returns: stopped is true exactly when it ran.
-func enslaveBridgeMembers(cfg *ifaceConfig, targets interfaceTargets, units bool, b Backend,
+func enslaveBridgeMembers(cfg *ifaceConfig, targets interfaceTargets, units bool, only map[string]bool, b Backend,
 	journal *sdk.Journal, record func(string, error) ([]error, bool),
 ) (errs []error, deferred, stopped bool) {
 	log := loggerPtr.Load()
@@ -34,6 +36,9 @@ func enslaveBridgeMembers(cfg *ifaceConfig, targets interfaceTargets, units bool
 				continue
 			}
 			port, bound := targets.device(member)
+			if only != nil && !only[port] {
+				continue
+			}
 			if !bound {
 				log.Warn("iface config: no present device answers this bridge member's hardware selector, enslaving deferred",
 					"bridge", e.Name, "member", member, "code", codeDoctorIfaceSelectorUnmatched)
@@ -50,7 +55,8 @@ func enslaveBridgeMembers(cfg *ifaceConfig, targets interfaceTargets, units bool
 			if err := applyBackendStep(journal, func() error {
 				return b.BridgeAddPort(bridge, port)
 			}, func() error {
-				return b.BridgeDelPort(port)
+				_, err := releasePort(b, port, b.BridgeDelPort)
+				return err
 			}); err != nil {
 				var bPort textbuf.Buffer
 				errs, deferred = record(bPort.Str("bridge ").Str(bridge).Str(" add port ").Str(port).String(), err)

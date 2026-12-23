@@ -29,6 +29,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/component/vpp/incarnation"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -73,7 +74,12 @@ type vppBackendImpl struct {
 	inputMu  sync.Mutex
 	ch       api.Channel
 	chReady  bool // ch acquired (may be nil in tests that inject directly)
+	closed   bool // Close ran; guarded by chMu
 	populate sync.Once
+
+	// process is the VPP process this backend programmed. DataplaneRestarted
+	// compares it with the one connected after a reconnect.
+	process incarnation.Tracker
 
 	names         *nameMap
 	bridgeDomains map[string]uint32 // bridge name -> BD ID (separate from SwIfIndex space)
@@ -188,6 +194,10 @@ func newVPPBackend() (iface.Backend, error) {
 // (ch set before first call) short-circuit the connector lookup.
 func (b *vppBackendImpl) ensureChannel() error {
 	b.chMu.Lock()
+	if b.closed {
+		b.chMu.Unlock()
+		return errBackendClosed
+	}
 	if b.chReady {
 		b.chMu.Unlock()
 		b.populateOnce()
@@ -211,12 +221,25 @@ func (b *vppBackendImpl) ensureChannel() error {
 		return fmt.Errorf("ifacevpp: VPP connector not ready: %w", iface.ErrBackendNotReady)
 	}
 
+	// Recorded before the channel opens: a VPP that restarts in between is then
+	// seen as another process, which costs a full apply and loses nothing.
+	if source, ok := connector.(incarnation.Source); ok {
+		if err := b.process.Record(source); err != nil {
+			reportUnidentified(err)
+		}
+	}
+
 	ch, err := connector.NewChannel()
 	if err != nil {
 		return fmt.Errorf("ifacevpp: GoVPP channel: %w", err)
 	}
 
 	b.chMu.Lock()
+	if b.closed {
+		b.chMu.Unlock()
+		ch.Close()
+		return errors.Join(errBackendClosed, b.process.Close())
+	}
 	// Another goroutine may have won the race while we were dialing.
 	if b.chReady {
 		b.chMu.Unlock()
@@ -229,6 +252,19 @@ func (b *vppBackendImpl) ensureChannel() error {
 
 	b.populateOnce()
 	return nil
+}
+
+// errBackendClosed answers a call on a backend that a VPP reconnect or a backend
+// switch replaced. Its caller held it too long: the live one is
+// iface.GetBackend().
+var errBackendClosed = errors.New("ifacevpp: this backend is closed, a newer one replaced it")
+
+// DataplaneRestarted reports whether the VPP connected now is another process
+// than the one this backend programmed. It answers true when it cannot tell,
+// because the caller then applies everything again.
+func (b *vppBackendImpl) DataplaneRestarted() bool {
+	source, ok := getActiveConnector().(incarnation.Source)
+	return !ok || !b.process.Same(source)
 }
 
 // populateOnce seeds the name map exactly once after the channel is live.
@@ -262,6 +298,12 @@ func (b *vppBackendImpl) resolveIndex(name string) (interface_types.InterfaceInd
 		return interface_types.InterfaceIndex(idx), nil
 	}
 	return 0, fmt.Errorf("ifacevpp: unknown interface %q", name)
+}
+
+// HoldsUnlisted reports whether name is a bridge domain, which no interface read shows.
+func (b *vppBackendImpl) HoldsUnlisted(name string) bool {
+	_, held := b.bridgeDomains[name]
+	return held
 }
 
 // resolveBridgeDomain looks up the VPP bridge domain ID for a bridge name.
@@ -668,11 +710,12 @@ func (b *vppBackendImpl) Close() error {
 	b.chMu.Lock()
 	ch := b.ch
 	b.ch = nil
+	b.closed = true
 	b.chMu.Unlock()
 	if ch != nil {
 		ch.Close()
 	}
-	return nil
+	return b.process.Close()
 }
 
 // --- Helpers ---

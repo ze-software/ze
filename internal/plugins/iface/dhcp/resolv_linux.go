@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/system"
+	"github.com/ze-software/ze/internal/component/iface"
 )
 
 // resolvers answers the resolv.conf writer this client's leases go to.
@@ -19,6 +20,13 @@ func (c *DHCPClient) resolvers() *system.Resolvers {
 	return c.config.Resolvers
 }
 
+// serversOfInstance reports whether servers were learned in a named network
+// instance. The router asks its servers from the default instance, where these
+// can be out of reach. An empty list withdraws, and always goes through.
+func (c *DHCPClient) serversOfInstance(servers []string) bool {
+	return len(servers) > 0 && !iface.InDefaultInstance(c.ifaceName)
+}
+
 // setV4Resolvers records the DNS servers the DHCPv4 lease now carries; an
 // empty list withdraws them, when the lease ends or an ACK carries none.
 //
@@ -26,6 +34,9 @@ func (c *DHCPClient) resolvers() *system.Resolvers {
 // Domain Name System (STD 13, RFC 1035 [8]) name servers available to the
 // client." Each ACK's list replaces the previous one.
 func (c *DHCPClient) setV4Resolvers(servers []string, validity system.LeaseValidity) {
+	if c.serversOfInstance(servers) {
+		return
+	}
 	if err := c.resolvers().SetLease(dhcpv4ResolverOrigin.Source(c.ifaceName, c.unit), servers, validity); err != nil {
 		loggerPtr.Load().Warn("iface dhcp v4: resolv.conf write failed", "iface", c.ifaceName, "err", err)
 	}
@@ -44,6 +55,9 @@ func (c *DHCPClient) setV4Resolvers(servers []string, validity system.LeaseValid
 // SHOULD stop using the previously received configuration information." The
 // lease's list is empty after such a Reply, so the servers leave the file.
 func (c *DHCPClient) setV6Resolvers(servers []string, validity system.LeaseValidity) {
+	if c.serversOfInstance(servers) {
+		return
+	}
 	if err := c.resolvers().SetLease(dhcpv6ResolverOrigin.Source(c.ifaceName, c.unit), servers, validity); err != nil {
 		loggerPtr.Load().Warn("iface dhcp v6: resolv.conf write failed", "iface", c.ifaceName, "err", err)
 	}

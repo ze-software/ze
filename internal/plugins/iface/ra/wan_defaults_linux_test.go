@@ -1,5 +1,6 @@
 // Design: docs/features/interfaces.md -- the WAN default routes behind the CE Router Lifetime
-// Related: sender_linux.go -- watchDefaultRoutes
+// Related: wan_defaults.go -- defaultsWatch, under test
+// Related: sender_linux.go -- openDefaultsTable
 
 //go:build linux
 
@@ -14,7 +15,6 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
-	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/test/userns"
 )
@@ -49,18 +49,16 @@ func TestIntegration_WatchDefaultRoutesFollowsTheKernel(t *testing.T) {
 	}
 	require.NoError(t, h.RouteAdd(route))
 
-	s := &Sender{spec: iface.RASenderSpec{Interface: "lan0"}, log: slogutil.DiscardLogger()}
-	defaults := newWANDefaults()
-	changed := make(chan struct{}, 1)
-	stop := s.watchDefaultRoutes(t.Context(), defaults, changed)
-	defer stop()
-	require.True(t, defaults.holds(wan.Attrs().Index), "the existing default route is not held when the watch returns")
+	defaults := newDefaultsWatch("lan0", slogutil.DiscardLogger(), openDefaultsTable)
+	defer defaults.stop()
+	defaults.follow(t.Context(), 0)
+	require.True(t, defaults.held.holds(wan.Attrs().Index), "the existing default route is not held when the watch returns")
 
 	require.NoError(t, h.RouteDel(route))
 	deadline := time.After(watchTimeout)
-	for defaults.holds(wan.Attrs().Index) {
+	for defaults.held.holds(wan.Attrs().Index) {
 		select {
-		case <-changed:
+		case <-defaults.changed:
 		case <-deadline:
 			t.Fatal("the removed default route is still held")
 		}

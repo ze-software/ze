@@ -18,6 +18,7 @@ package ifacera
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -73,18 +74,18 @@ func checkRAForwarding(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 	var diags []diagnostic.Diagnostic
 	var tb textbuf.Buffer
 	for _, kind := range ifaceBlock.ListNames() {
-		entries := ifaceBlock.GetList(kind)
-		names := ifaceBlock.ListKeys(kind)
-		// A map gives no order, so the reported interfaces are sorted and two
-		// runs of `ze doctor` read the same.
-		slices.Sort(names)
-		for _, name := range names {
-			if !advertises(entries[name]) {
+		entries := config.InterfaceEntries(ifaceBlock, kind)
+		// The reported interfaces are sorted, so two runs of `ze doctor` read the
+		// same.
+		slices.SortFunc(entries, func(a, b config.InterfaceEntry) int { return strings.Compare(a.Name, b.Name) })
+		for _, entry := range entries {
+			name := entry.Name
+			if !advertises(entry.Value) {
 				continue
 			}
 			// The sysctl is keyed by the OS device, which is not the logical
 			// name whenever os-name aliases it.
-			device := osDeviceOf(name, entries[name])
+			device := osDeviceOf(name, entry.Value)
 			// Forwarding is a property of the device, so several advertising
 			// units on one interface share one warning.
 			on, known := ipv6ForwardingReader(device)

@@ -8,6 +8,10 @@ module ze-iface-conf {
 
     description "Network interface configuration for Ze";
 
+    revision 2026-12-22 {
+        description "Add the cross-connect list, a pair of connected ports inside the router.";
+    }
+
     revision 2026-12-14 {
         description "Switch WireGuard peer allowed-ips to policy:address-member for policy address-group references, bare host addresses, and none.";
     }
@@ -526,15 +530,6 @@ Ze sends a priority with no entry as PCP 0.";
                              own the IPv6 default routes of the interface: Ze sets accept_ra_defrtr=0
                              and installs the ::/0 routes itself.";
                 ze:help "Route metric for default routes learned on this unit through DHCP or router advertisement.";
-            }
-
-            leaf vrf {
-                type string;
-                ze:validate "unimplemented-vrf";
-                description "Ze creates no VRF device and enslaves no interface, so a unit cannot use a
-                             routing table other than the main table. The leaf stays in the schema so
-                             that the refusal can say why. It becomes functional when VRF support ships.";
-                ze:help "Not implemented. Ze refuses a config that sets this leaf.";
             }
 
             leaf-list sysctl-profile {
@@ -1203,6 +1198,54 @@ Ze sends a priority with no entry as PCP 0.";
             uses interface-unit;
         }
 
+        list cross-connect {
+            key "name";
+            ze:backend "kernel";
+            description "A cross-connect is a cable inside the router: a packet that enters one port
+                         leaves the other. Ze makes both ports as one Linux veth pair, and deletes
+                         both with the entry. Each port is an interface with units of its own. Put
+                         one port in each of two network instances to join them.";
+            ze:help "Pair of connected ports inside the router, to join two network instances.";
+
+            leaf name {
+                type zt:node-name;
+                description "The name identifies the pair in the config. No device has this name: the
+                             two ports are the devices.";
+                ze:help "Cross-connect name.";
+            }
+
+            leaf mtu {
+                type zt:interface-mtu;
+                description "One value serves both ports, because a pair with two values would lose the
+                             packets that only one port can carry. When the leaf is omitted, the ports
+                             keep the kernel's default, 1500 bytes.";
+                ze:help "Maximum transmission unit of both ports.";
+            }
+
+            list port {
+                key "name";
+                min-elements 2;
+                max-elements 2;
+                description "A cross-connect has exactly two ports. What enters one of them leaves the
+                             other. A port with another name is another pair: Ze deletes the old pair
+                             and makes the new one, so both ports are down for a moment.";
+                ze:help "One end of the cross-connect.";
+
+                leaf name {
+                    type string {
+                        length "1..15";
+                        pattern "[a-zA-Z0-9_][a-zA-Z0-9_.-]*";
+                    }
+                    description "The port is a Linux device of this name, so the name has 1 to 15
+                                 characters. It starts with a letter, a digit or an underscore, and
+                                 holds only those, hyphens and dots.";
+                    ze:help "Interface name of the port.";
+                }
+
+                uses interface-unit;
+            }
+        }
+
         list bridge {
             key "name";
             unique "mac/address";
@@ -1771,7 +1814,8 @@ Ze sends a priority with no entry as PCP 0.";
                              ConfigureDevice. The kernel then sets the mark on each encapsulated UDP
                              packet, and a policy routing rule or an nftables rule can match it. Ze
                              always sends the leaf, so a config that clears the mark clears the kernel
-                             state too.";
+                             state too. Ze refuses the marks it uses for its own routing: 327680 to
+                             393215, and 1509949440 to 1510014975.";
                 ze:help "Firewall mark applied to outgoing encapsulated
                          packets for policy routing. 0 means unset.";
             }
@@ -2057,11 +2101,12 @@ Ze sends a priority with no entry as PCP 0.";
 
             container keepalive {
                 description "Ze sends an LCP Echo-Request on the session every interval and
-                             counts the requests the access concentrator leaves unanswered. Any
-                             Echo-Reply resets the count. The session ends on the unanswered
-                             request that reaches the failure count, and the client then
-                             reconnects. A change to these leaves keeps the running session up:
-                             the next session uses the new values. Detection takes about interval
+                             counts the requests the access concentrator leaves unanswered. An
+                             Echo-Reply that carries the access concentrator's Magic-Number
+                             resets the count. The session ends one interval after the
+                             unanswered request that reaches the failure count, and the client
+                             then reconnects. A change to these leaves keeps the running session
+                             up: the next session uses the new values. Detection takes about interval
                              times failures seconds. A small interval with failures 1 can end
                              a session on a lossy line that is still usable.";
                 ze:help "Dead-peer detection by LCP Echo-Request (RFC 1661 Section 5.8).";
