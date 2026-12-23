@@ -47,7 +47,7 @@ static {
 EOF_BAD_MAIN_LOCAL
 
 # AC-5: priority 30000 (IPsec source guard) must be refused.
-tmpfs=bad-rule-prio.conf:refused=config-plugin-verify:terminator=EOF_BAD_RULE_PRIO
+tmpfs=bad-rule-prio.conf:refused=config-yang-range:terminator=EOF_BAD_RULE_PRIO
 routing {
 	table tproxy {
 		id 100;
@@ -68,7 +68,7 @@ routing {
 		id 100;
 	}
 	rule bad-mark {
-		priority 100;
+		priority 1100;
 		family ipv4;
 		mark 0x50001;
 		table tproxy;
@@ -105,7 +105,7 @@ routing {
 		id 100;
 	}
 	rule vpp-rule {
-		priority 100;
+		priority 1100;
 		family ipv4;
 		mark 0x1;
 		table tproxy;
@@ -161,17 +161,17 @@ routing {
 		}
 	}
 	rule tproxy-v4 {
-		priority 100;
+		priority 1100;
 		family ipv4;
-		mark 0x1;
-		mark-mask 0x1;
+		mark 0x20001;
+		mark-mask 0x20001;
 		table tproxy;
 	}
 	rule tproxy-v6 {
-		priority 100;
+		priority 1100;
 		family ipv6;
-		mark 0x1;
-		mark-mask 0x1;
+		mark 0x20001;
+		mark-mask 0x20001;
 		table tproxy;
 	}
 }
@@ -217,18 +217,18 @@ routing {
 		}
 	}
 	rule tproxy-v4 {
-		priority 110;
+		priority 1110;
 		family ipv4;
-		mark 0x2;
-		mark-mask 0x2;
+		mark 0x20002;
+		mark-mask 0x20002;
 		input-interface lo;
 		table tproxy;
 	}
 	rule tproxy-v6 {
-		priority 100;
+		priority 1100;
 		family ipv6;
-		mark 0x1;
-		mark-mask 0x1;
+		mark 0x20001;
+		mark-mask 0x20001;
 		table tproxy;
 	}
 }
@@ -238,6 +238,8 @@ EOF_CONF2
 cmd=foreground:seq=1:exec=ze config validate bad-main-local.conf:exit=1
 cmd=foreground:seq=2:exec=ze config validate bad-rule-prio.conf:exit=1
 expect=stdout:contains=30000
+expect=stdout:contains=1100 to 9999, or 20000 to 32765 but not 30000
+expect=stdout:contains=bad-prio
 cmd=foreground:seq=3:exec=ze config validate bad-rule-mark.conf:exit=1
 expect=stdout:contains=0x50000-0x5ffff
 cmd=foreground:seq=4:exec=ze config validate bad-vpp-local.conf:exit=1
@@ -273,11 +275,11 @@ expect=stdout:contains="table-id":100
 cmd=foreground:seq=13:exec=ze cli -c "show routing rule | json compact":exit=0
 expect=stdout:contains="name":"tproxy-v4"
 expect=stdout:contains="name":"tproxy-v6"
-expect=stdout:contains="priority":100
+expect=stdout:contains="priority":1100
 expect=stdout:contains="family":"ipv4"
 expect=stdout:contains="family":"ipv6"
-expect=stdout:contains="mark":"0x1"
-expect=stdout:contains="mark-mask":"0x1"
+expect=stdout:contains="mark":"0x20001"
+expect=stdout:contains="mark-mask":"0x20001"
 expect=stdout:contains="input-interface":""
 expect=stdout:contains="table":"tproxy"
 expect=stdout:contains="table-id":100
@@ -295,9 +297,9 @@ cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show rib sta
 expect=stdout:contains=OK:
 cmd=foreground:seq=17:exec=ze cli -c "show routing rule | json compact":exit=0
 expect=stdout:contains="name":"tproxy-v4"
-expect=stdout:contains="priority":110
-expect=stdout:contains="mark":"0x2"
-expect=stdout:contains="mark-mask":"0x2"
+expect=stdout:contains="priority":1110
+expect=stdout:contains="mark":"0x20002"
+expect=stdout:contains="mark-mask":"0x20002"
 expect=stdout:contains="input-interface":"lo"
 expect=stdout:contains="name":"tproxy-v6"
 

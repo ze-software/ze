@@ -30,7 +30,7 @@ import (
 const maxNetlinkInt = uint64(math.MaxInt)
 
 func (n *netlinkBackend) addRichRoute(r RichRoute) error {
-	route, err := buildRichRoute(r)
+	route, err := buildInstallRoute(r, &n.srv6Patch)
 	if err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func (n *netlinkBackend) delRichRoute(prefix netip.Prefix, tableID uint32) (bool
 }
 
 func (n *netlinkBackend) replaceRichRoute(r RichRoute) error {
-	route, err := buildRichRoute(r)
+	route, err := buildInstallRoute(r, &n.srv6Patch)
 	if err != nil {
 		return err
 	}

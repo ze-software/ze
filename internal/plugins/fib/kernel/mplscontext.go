@@ -5,13 +5,18 @@ import (
 	"errors"
 	"net/netip"
 
+	"github.com/ze-software/ze/internal/core/iprule"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 )
 
-// RSVP bypass tunnel IDs occupy the low 16 bits. The owner-level unreachable
-// rule covers this namespace even after its last private route is withdrawn.
-const mplsContextMark = uint32(0x5a000000)
-const mplsContextMask = uint32(0xffff0000)
+// mplsContextMark and mplsContextMask select every mark of iprule.MPLSContextMarks.
+// RSVP bypass tunnel IDs occupy the bits the mask leaves out. The owner-level
+// unreachable rule covers this namespace even after its last private route is
+// withdrawn.
+var (
+	mplsContextMark = iprule.MPLSContextMarks.First
+	mplsContextMask = ^(iprule.MPLSContextMarks.First ^ iprule.MPLSContextMarks.Last)
+)
 
 // errTableZeroPushRefused guards fib-kernel against table-0 OpPush entries:
 // table-0 IP pushes flow through sysrib rather than (mpls-fib, entry).

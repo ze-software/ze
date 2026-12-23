@@ -83,13 +83,13 @@ routing {
 		}
 	}
 	rule tproxy-v4 {
-		priority 100;
+		priority 1100;
 		family ipv4;
 		mark 1;
 		table tproxy;
 	}
 	rule tproxy-v6 {
-		priority 100;
+		priority 1100;
 		family ipv6;
 		mark 1;
 		table tproxy;
@@ -325,7 +325,7 @@ expect=stdout:pattern="count":\s*0
 cmd=foreground:seq=12:exec=ze cli -c "show routing rule | json":exit=0
 expect=stdout:pattern="name":\s*"tproxy-v4"
 expect=stdout:pattern="name":\s*"tproxy-v6"
-expect=stdout:pattern="priority":\s*100
+expect=stdout:pattern="priority":\s*1100
 expect=stdout:pattern="family":\s*"ipv4"
 expect=stdout:pattern="family":\s*"ipv6"
 expect=stdout:pattern="mark":\s*"0x1"
@@ -349,9 +349,9 @@ expect=stdout:pattern=(?m)local (default|0\.0\.0\.0/0) dev lo
 cmd=foreground:seq=15:exec=ip -6 route show table all:exit=0
 expect=stdout:pattern=(?m)local (default|::/0) dev lo table 100([[:space:]]|$)
 cmd=foreground:seq=16:exec=ip -4 rule show:exit=0
-expect=stdout:pattern=(?m)^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)
+expect=stdout:pattern=(?m)^1100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)
 cmd=foreground:seq=17:exec=ip -6 rule show:exit=0
-expect=stdout:pattern=(?m)^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)
+expect=stdout:pattern=(?m)^1100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)
 
 # 8. Verify zero firewall drift before out-of-band external writes.
 cmd=foreground:seq=18:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0

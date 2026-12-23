@@ -263,6 +263,12 @@ type fibKernel struct {
 	// backupsReported is the count the report bus last heard. Zero is both
 	// the initial state and the cleared one: nothing is raised in either.
 	backupsReported int
+	// srv6Refused holds the SRv6 routes in the table of a network instance that
+	// this kernel is not known to forward correctly (srv6_instance.go).
+	srv6Refused map[routeKey]struct{}
+	// srv6RefusedReported is the count the report bus last heard, as
+	// backupsReported is for the backups.
+	srv6RefusedReported int
 	// pending tracks routes that failed FIB programming with their first
 	// failure time. Used for fib-programming-lag detection (AC-14).
 	pending map[routeKey]time.Time
@@ -548,6 +554,7 @@ func (f *fibKernel) programRouteLocked(c *incomingChange, key routeKey, replayID
 		}
 	}
 
+	f.trackSRv6InstanceLocked(key, err)
 	if err != nil {
 		partial, isPartial := errors.AsType[*supersededDeleteError](err)
 		if !isPartial {
@@ -710,6 +717,7 @@ func (f *fibKernel) processEvent(batch *incomingBatch) {
 	}
 	f.checkPendingLagLocked(now)
 	f.reportBackupsLocked()
+	f.reportSRv6InstanceLocked()
 }
 
 // trackPendingLocked records a failed route's first-failure time.
@@ -804,6 +812,7 @@ func (f *fibKernel) flushRoutes() {
 	clear(f.pendingChanges)
 	clear(f.backups)
 	f.reportBackupsLocked()
+	f.reportSRv6InstanceLocked()
 
 	if m := fibMetricsPtr.Load(); m != nil {
 		m.routesInstalled.Set(0)

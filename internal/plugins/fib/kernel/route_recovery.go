@@ -206,6 +206,7 @@ func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
 	if !retryTime.IsZero() {
 		f.checkPendingLagLocked(retryTime)
 		f.reportBackupsLocked()
+		f.reportSRv6InstanceLocked()
 	}
 	if recovered > 0 {
 		logger().Info("fib-kernel: restored missing kernel routes", "restored", recovered)

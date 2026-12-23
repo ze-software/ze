@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	rt "github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -94,6 +95,7 @@ func init() {
 		Features:             "yang",
 		YANG:                 rtyang.ZeRoutingTableConf,
 		ConfigRoots:          []string{rt.ConfigRoot},
+		ConfigReads:          []string{ni.ConfigRoot},
 		OptionalDependencies: []string{staticPluginName},
 		ConfigNeeds: []registry.ConfigNeed{{
 			Path:      []string{rt.ConfigRoot, rt.TableListKey, registry.AnyEntry, staticPluginName},
@@ -151,7 +153,8 @@ func verifyRoutingTableConfig(sections []sdk.ConfigSection) error {
 
 // parseRoutingTableSections reads the single `routing` section of one delivery,
 // parsing `routing { table ... }` and validating every `routing { rule ... }`
-// entry against the candidate table map.
+// entry against the candidate table map and against the network instances of the
+// `network` section, which this plugin reads and does not own.
 func parseRoutingTableSections(sections []sdk.ConfigSection) (routingTableConfig, bool, error) {
 	for _, section := range sections {
 		if section.Root != rt.ConfigRoot {
@@ -163,6 +166,13 @@ func parseRoutingTableSections(sections []sdk.ConfigSection) (routingTableConfig
 		}
 		rules, err := parseRoutingRules(section.Data, tables)
 		if err != nil {
+			return routingTableConfig{}, true, err
+		}
+		instances, err := networkInstances(sections)
+		if err != nil {
+			return routingTableConfig{}, true, err
+		}
+		if err := checkInputInstances(rules, instances); err != nil {
 			return routingTableConfig{}, true, err
 		}
 		return routingTableConfig{
@@ -234,7 +244,7 @@ func runRoutingTablePlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{rt.ConfigRoot},
+		WantsConfig:  []string{rt.ConfigRoot, ni.ConfigRoot},
 		VerifyBudget: 1,
 		ApplyBudget:  2,
 		Commands:     commandDecls(),

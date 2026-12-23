@@ -11,10 +11,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/ze-software/ze/internal/core/opererr"
-
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // replayRouteOperations admits only a fresh identity probe and a noncreating
@@ -26,7 +26,7 @@ type replayRouteOperations interface {
 }
 
 func (n *netlinkBackend) reassertRichRoute(r RichRoute) (bool, error) {
-	route, err := buildRichRoute(r)
+	route, err := buildInstallRoute(r, &n.srv6Patch)
 	if err != nil {
 		return true, err
 	}

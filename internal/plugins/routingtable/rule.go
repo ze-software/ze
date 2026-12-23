@@ -1,4 +1,5 @@
 // Design: docs/architecture/policyroute/policy-routing.md -- standalone routing rule parsing and validation
+// Related: rule_ranges.go -- the priorities, marks and interfaces a rule may use
 // Related: rule_reconcile.go -- kernel iprule.Mark reconciler
 // Related: cmd_show.go -- show routing rule command handler
 
@@ -15,7 +16,6 @@ import (
 	"unicode"
 
 	"github.com/ze-software/ze/internal/core/configvalue"
-	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/opererr"
 	rt "github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -24,18 +24,14 @@ import (
 const (
 	routingRuleConfigPath = rt.ConfigRoot + " " + rt.RuleListKey
 
-	routingRuleNameLenMax     = 63
-	routingRulePriorityMin    = 1
-	routingRulePriorityMax    = 32765
-	routingRuleIfaceLenMax    = 15
-	routingRuleDefaultMask    = math.MaxUint32
-	familyNameIPv4            = "ipv4"
-	familyNameIPv6            = "ipv6"
-	familyNameUnspecified     = "unspecified"
-	routingRulePrefix         = "routing rule "
-	setRoutingRulePrefix      = "set routing rule "
-	routingRulePriorityFix    = " priority <1-29999 or 30001-32765>"
-	routingRuleMarkRangeLabel = "0x50000-0x5ffff"
+	routingRuleNameLenMax  = 63
+	routingRuleIfaceLenMax = 15
+	routingRuleDefaultMask = math.MaxUint32
+	familyNameIPv4         = "ipv4"
+	familyNameIPv6         = "ipv6"
+	familyNameUnspecified  = "unspecified"
+	routingRulePrefix      = "routing rule "
+	setRoutingRulePrefix   = "set routing rule "
 )
 
 // RuleFamily identifies the Linux IP address family of a standalone routing rule.
@@ -157,8 +153,9 @@ func parseRoutingRules(jsonData string, tables map[string]uint32) ([]routingRule
 				Str(" in family ").Str(rule.Family.String())
 			why.Str(routingRulePrefix).Quoted(prev).
 				Str(" already uses priority ").Uint32(rule.Priority).
-				Str(" in family ").Str(rule.Family.String())
-			fix.Str(setRoutingRulePrefix).Str(name).Str(routingRulePriorityFix)
+				Str(" in family ").Str(rule.Family.String()).
+				Str(". Use another number of ").Str(operatorPrioritiesText())
+			fix.Str(setRoutingRulePrefix).Str(name).Str(" priority <number>")
 			return nil, opererr.New(problem.String(), why.String(), fix.String())
 		}
 		seen[key] = name
@@ -190,7 +187,7 @@ func parseOneRoutingRule(name string, raw any, tables map[string]uint32) (routin
 		return routingRule{}, opererr.New(
 			problem.String(),
 			"each routing rule entry must be a block containing priority, family, mark, and table",
-			setRoutingRulePrefix+name+" priority 100",
+			operatorPriorityFix(name, 0),
 		)
 	}
 
@@ -236,7 +233,7 @@ func validateRoutingRuleName(name string) error {
 		return opererr.New(
 			"routing rule entry is missing a name",
 			"every routing rule requires a non-empty name (1 to 63 characters)",
-			"set routing rule <name> priority 100",
+			operatorPriorityFix("<name>", 0),
 		)
 	}
 	if len(name) > routingRuleNameLenMax {
@@ -258,36 +255,12 @@ func parseRoutingRulePriority(name string, raw any) (uint32, error) {
 		problem.Str(routingRulePrefix).Quoted(name).Str(": missing or invalid priority")
 		return 0, opererr.New(
 			problem.String(),
-			"every routing rule requires an integer priority between 1 and 32765",
-			setRoutingRulePrefix+name+" priority 100",
+			"every routing rule requires an integer priority of "+operatorPrioritiesText(),
+			operatorPriorityFix(name, 0),
 		)
 	}
-	if priorityNum < routingRulePriorityMin {
-		var problem textbuf.Buffer
-		problem.Str(routingRulePrefix).Quoted(name).Str(": priority ").Int(priorityNum).Str(" is below minimum 1")
-		return 0, opererr.New(
-			problem.String(),
-			"priority 0 is reserved for the Linux kernel local table rule",
-			setRoutingRulePrefix+name+routingRulePriorityFix,
-		)
-	}
-	if priorityNum > routingRulePriorityMax {
-		var problem textbuf.Buffer
-		problem.Str(routingRulePrefix).Quoted(name).Str(": priority ").Int(priorityNum).Str(" exceeds maximum 32765")
-		return 0, opererr.New(
-			problem.String(),
-			"priorities 32766 and 32767 are reserved for the Linux kernel main and default table rules",
-			setRoutingRulePrefix+name+routingRulePriorityFix,
-		)
-	}
-	if priorityNum == iprule.IPsecSourceGuardPriority {
-		var problem textbuf.Buffer
-		problem.Str(routingRulePrefix).Quoted(name).Str(": priority 30000 is reserved")
-		return 0, opererr.New(
-			problem.String(),
-			"priority 30000 is reserved for the IPsec source-guard rule",
-			setRoutingRulePrefix+name+routingRulePriorityFix,
-		)
+	if err := checkOperatorPriority(name, priorityNum); err != nil {
+		return 0, err
 	}
 	return uint32(priorityNum), nil
 }
@@ -386,33 +359,10 @@ func parseRoutingRuleMarkFields(name string, rawMark, rawMask any) (uint32, uint
 			fix.String(),
 		)
 	}
-	if markOverlapsPolicyRoute(mark) {
-		return 0, 0, policyRouteMarkOverlapError(name, mark)
-	}
-	if markOverlapsPolicyRoute(masked) {
-		return 0, 0, policyRouteMarkOverlapError(name, masked)
+	if err := checkOperatorMark(name, mark, markMask); err != nil {
+		return 0, 0, err
 	}
 	return mark, markMask, nil
-}
-
-func markOverlapsPolicyRoute(mark uint32) bool {
-	if mark < iprule.PolicyRouteMarkFirst {
-		return false
-	}
-	return mark <= iprule.PolicyRouteMarkLast
-}
-
-func policyRouteMarkOverlapError(name string, mark uint32) error {
-	var problem, fix textbuf.Buffer
-	problem.Str(routingRulePrefix).Quoted(name).
-		Str(": mark ").Str(formatHexUint32(mark)).
-		Str(" overlaps reserved policyroute range ").Str(routingRuleMarkRangeLabel)
-	fix.Str(setRoutingRulePrefix).Str(name).Str(" mark 0x1")
-	return opererr.New(
-		problem.String(),
-		"fwmarks "+routingRuleMarkRangeLabel+" are reserved for policy-based routing (policy route)",
-		fix.String(),
-	)
 }
 
 func parseMarkUint32(raw any) (uint32, bool, error) {

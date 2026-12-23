@@ -13,11 +13,9 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
+	"github.com/ze-software/ze/internal/core/iprule"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 )
-
-const mplsContextPriority = 1
-const mplsGuardPriority = 2
 
 type mplsRuleKey struct {
 	tableID uint32
@@ -172,9 +170,9 @@ func mplsMarkRule(family, priority int, mark, mask uint32) *netlink.Rule {
 	return rule
 }
 
-// sameMPLSRule compares the selectors and ownership returned by RuleList. The
-// netlink library does not decode the rule action; deletes also supply the action
-// originally installed, so an action changed by another writer cannot be deleted.
+// sameMPLSRule compares the selectors and the ownership of a listed rule, not its
+// action. Deletes supply the action originally installed, so an action changed by
+// another writer cannot be deleted.
 func sameMPLSRule(current, owned *netlink.Rule) bool {
 	if current.Mask == nil || owned.Mask == nil {
 		return false
@@ -202,19 +200,29 @@ func mplsRuleMatchesMark(rule *netlink.Rule, mark uint32) bool {
 	return matches
 }
 
+// installedRules lists the routing rules of one family, the l3mdev rule included.
+// iprule.List asks in the network namespace of the calling thread, which MUST be
+// the one the backend's handle was opened in.
+func (n *netlinkBackend) installedRules(family int) ([]iprule.Installed, error) {
+	if n.listRules != nil {
+		return n.listRules(family)
+	}
+	return iprule.List(family)
+}
+
 func (n *netlinkBackend) ensureMPLSGuard(family int) error {
-	guard := mplsMarkRule(family, mplsGuardPriority, mplsContextMark, mplsContextMask)
+	guard := mplsMarkRule(family, iprule.MPLSGuardPriority, mplsContextMark, mplsContextMask)
 	guard.Type = unix.FR_ACT_UNREACHABLE
-	rules, err := n.handle.RuleList(family)
+	rules, err := n.installedRules(family)
 	if err != nil {
 		return err
 	}
 	for i := range rules {
-		rule := &rules[i]
+		rule := &rules[i].Rule
 		if sameMPLSRule(rule, guard) {
 			continue
 		}
-		if rule.Priority != mplsGuardPriority {
+		if rule.Priority != iprule.MPLSGuardPriority {
 			continue
 		}
 		mask := uint32(0)
@@ -222,12 +230,12 @@ func (n *netlinkBackend) ensureMPLSGuard(family int) error {
 			mask = *rule.Mask
 		}
 		if rule.Invert || (rule.Mark^mplsContextMark)&mask&mplsContextMask == 0 {
-			return fmt.Errorf("mpls context guard conflicts with existing rule: %w", unix.EEXIST)
+			return fmt.Errorf("mpls context guard conflicts with existing rule at priority %d: %w", rule.Priority, unix.EEXIST)
 		}
 	}
-	// RuleList omits the action. An exclusive add either installs the intended
-	// unreachable action or confirms that exact rule already exists; matching
-	// selectors alone must not turn an old no-op rule into a claimed guard.
+	// sameMPLSRule does not compare the action. An exclusive add either installs
+	// the intended unreachable action or confirms that exact rule already exists;
+	// matching selectors alone must not turn an old no-op rule into a claimed guard.
 	if err := n.handle.RuleAdd(guard); err != nil && !errors.Is(err, unix.EEXIST) {
 		return fmt.Errorf("mpls context guard install: %w", err)
 	}
@@ -238,41 +246,67 @@ func (n *netlinkBackend) ensureMPLSGuard(family int) error {
 	return nil
 }
 
-func (n *netlinkBackend) ensureMPLSSelector(key mplsRuleKey) error {
-	owned := n.contexts.selectors[key]
-	rules, err := n.handle.RuleList(key.family)
-	if err != nil {
-		return err
+// layoutRuleBeforeMPLS reports whether rule is one of the two that may stand in
+// front of the MPLS rules: the l3mdev rule, and the rule of the local table in either
+// of its places, whoever added them. A rule of the local table that has a selector is
+// neither.
+func layoutRuleBeforeMPLS(rule *iprule.Installed) bool {
+	if rule.L3mdev {
+		return rule.Priority == iprule.L3mdevPriority
 	}
-	found := false
+	if (iprule.Local{Family: rule.Family}).Is(rule) {
+		return true
+	}
+	return (iprule.Local{Family: rule.Family, WithInstance: true}).Is(rule)
+}
+
+// checkMPLSSelectorRules refuses the selector of tableID while another rule could
+// take its packets: a rule that leads to the private table, a rule that asks for the
+// mark, and a rule with no mark in front of the guard. owned and guard are the rules
+// this backend installed, nil for none. found says that owned is in rules.
+func checkMPLSSelectorRules(rules []iprule.Installed, tableID uint32, owned, guard *netlink.Rule) (found bool, err error) {
 	for i := range rules {
-		rule := &rules[i]
+		rule := &rules[i].Rule
 		if owned != nil && sameMPLSRule(rule, owned) {
 			found = true
 			continue
 		}
-		if guard := n.contexts.guards[key.family]; guard != nil && sameMPLSRule(rule, guard) {
+		if guard != nil && sameMPLSRule(rule, guard) {
 			continue
 		}
-		// Local delivery remains ahead of private forwarding. Only the kernel's
-		// built-in local-table rule is exempt from the precedence conflict check.
-		if rule.Priority == 0 && rule.Table == unix.RT_TABLE_LOCAL && rule.Protocol == unix.RTPROT_KERNEL {
+		if layoutRuleBeforeMPLS(&rules[i]) {
 			continue
 		}
-		if rule.Table == int(key.tableID) {
-			return fmt.Errorf("mpls context table %d has a foreign selector: %w", key.tableID, unix.EEXIST)
+		if rule.Table == int(tableID) {
+			return false, fmt.Errorf("mpls context table %d has a foreign selector: %w", tableID, unix.EEXIST)
 		}
-		if !mplsRuleMatchesMark(rule, key.tableID) {
+		if !mplsRuleMatchesMark(rule, tableID) {
 			continue
 		}
-		if rule.Priority <= mplsGuardPriority || rule.Mark != 0 {
-			return fmt.Errorf("mpls context mark %#x conflicts with existing rule: %w", key.tableID, unix.EEXIST)
+		// No packet of the bypass reaches a rule behind the guard. One that names
+		// no mark is an ordinary rule there, the kernel's main rule among them.
+		if rule.Mark == 0 && rule.Priority > iprule.MPLSGuardPriority {
+			continue
 		}
+		return false, fmt.Errorf("mpls context mark %#x conflicts with existing rule at priority %d: %w",
+			tableID, rule.Priority, unix.EEXIST)
+	}
+	return found, nil
+}
+
+func (n *netlinkBackend) ensureMPLSSelector(key mplsRuleKey) error {
+	rules, err := n.installedRules(key.family)
+	if err != nil {
+		return err
+	}
+	found, err := checkMPLSSelectorRules(rules, key.tableID, n.contexts.selectors[key], n.contexts.guards[key.family])
+	if err != nil {
+		return err
 	}
 	if found {
 		return nil
 	}
-	rule := mplsMarkRule(key.family, mplsContextPriority, key.tableID, ^uint32(0))
+	rule := mplsMarkRule(key.family, iprule.MPLSSelectorPriority, key.tableID, ^uint32(0))
 	rule.Table = int(key.tableID)
 	rule.Type = unix.FR_ACT_TO_TBL
 	if err := n.handle.RuleAdd(rule); err != nil {

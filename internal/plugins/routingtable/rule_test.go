@@ -53,21 +53,21 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 			"routing": {
 				"rule": {
 					"tproxy-v6": {
-						"priority": "100",
+						"priority": "1100",
 						"family": "ipv6",
 						"mark": "0x1",
 						"table": "tproxy"
 					},
 					"tproxy-v4": {
-						"priority": "100",
+						"priority": "1100",
 						"family": "ipv4",
-						"mark": "0x1",
-						"mark-mask": "0x1",
+						"mark": "0x20001",
+						"mark-mask": "0x20001",
 						"input-interface": "eth0",
 						"table": "tproxy"
 					},
 					"decimal-rule": {
-						"priority": "200",
+						"priority": "1200",
 						"family": "ipv4",
 						"mark": "42",
 						"table": "tproxy"
@@ -82,18 +82,18 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		if len(rules) != 3 {
 			t.Fatalf("got %d rules, want 3", len(rules))
 		}
-		// Sorted by (family, priority, name): ipv4 prio 100, ipv4 prio 200, ipv6 prio 100.
-		if rules[0].Name != "tproxy-v4" || rules[0].Family != RuleFamilyIPv4 || rules[0].Priority != 100 {
-			t.Errorf("rules[0] = %+v, want tproxy-v4 ipv4 prio 100", rules[0])
+		// Sorted by (family, priority, name): ipv4 prio 1100, ipv4 prio 1200, ipv6 prio 1100.
+		if rules[0].Name != "tproxy-v4" || rules[0].Family != RuleFamilyIPv4 || rules[0].Priority != 1100 {
+			t.Errorf("rules[0] = %+v, want tproxy-v4 ipv4 prio 1100", rules[0])
 		}
-		if rules[0].Mark != 0x1 || rules[0].MarkMask != 0x1 || rules[0].InputInterface != "eth0" || rules[0].TableID != 100 {
+		if rules[0].Mark != 0x20001 || rules[0].MarkMask != 0x20001 || rules[0].InputInterface != "eth0" || rules[0].TableID != 100 {
 			t.Errorf("rules[0] fields = %+v", rules[0])
 		}
 		if rules[1].Name != "decimal-rule" || rules[1].Mark != 42 || rules[1].MarkMask != math.MaxUint32 {
 			t.Errorf("rules[1] = %+v, want decimal-rule mark 42 default mask 0xffffffff", rules[1])
 		}
-		if rules[2].Name != "tproxy-v6" || rules[2].Family != RuleFamilyIPv6 || rules[2].Priority != 100 || rules[2].MarkMask != math.MaxUint32 {
-			t.Errorf("rules[2] = %+v, want tproxy-v6 ipv6 prio 100 default mask 0xffffffff", rules[2])
+		if rules[2].Name != "tproxy-v6" || rules[2].Family != RuleFamilyIPv6 || rules[2].Priority != 1100 || rules[2].MarkMask != math.MaxUint32 {
+			t.Errorf("rules[2] = %+v, want tproxy-v6 ipv6 prio 1100 default mask 0xffffffff", rules[2])
 		}
 	})
 
@@ -122,69 +122,69 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 			{
 				name: "duplicate priority in same family",
 				ruleJSON: `{"routing":{"rule":{
-					"a":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"},
-					"b":{"priority":"100","family":"ipv4","mark":"0x2","table":"tproxy"}
+					"a":{"priority":"1100","family":"ipv4","mark":"0x1","table":"tproxy"},
+					"b":{"priority":"1100","family":"ipv4","mark":"0x2","table":"tproxy"}
 				}}}`,
-				wantContain: "duplicate priority 100",
+				wantContain: "duplicate priority 1100",
 			},
 			{
 				name:        "unknown target table",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","table":"missing"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x1","table":"missing"}}}}`,
 				wantContain: `"missing"`,
 			},
 			{
 				name:        "built-in default table refused",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","table":"default"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x1","table":"default"}}}}`,
 				wantContain: "default",
 			},
 			{
 				name:        "mark zero refused",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x0","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x0","table":"tproxy"}}}}`,
 				wantContain: "non-zero",
 			},
 			{
 				name:        "explicit mark-mask zero refused",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","mark-mask":"0","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x1","mark-mask":"0","table":"tproxy"}}}}`,
 				wantContain: "mark-mask must be non-zero",
 			},
 			{
 				name:        "disjoint mark and mark-mask refused",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","mark-mask":"0x2","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x1","mark-mask":"0x2","table":"tproxy"}}}}`,
 				wantContain: "no overlapping bits",
 			},
 			{
 				name:        "policyroute reserved mark lower bound 0x50000",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x50000","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x50000","table":"tproxy"}}}}`,
 				wantContain: "0x50000-0x5ffff",
 			},
 			{
 				name:        "policyroute reserved mark interior 0x50001",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x50001","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x50001","table":"tproxy"}}}}`,
 				wantContain: "0x50000-0x5ffff",
 			},
 			{
 				name:        "policyroute reserved mark upper bound 0x5FFFF",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x5ffff","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x5ffff","table":"tproxy"}}}}`,
 				wantContain: "0x50000-0x5ffff",
 			},
 			{
 				name:        "invalid family",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"inet","mark":"0x1","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"inet","mark":"0x1","table":"tproxy"}}}}`,
 				wantContain: "invalid family",
 			},
 			{
 				name:        "input-interface exceeds 15 chars",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","input-interface":"sixteencharacter","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x1","input-interface":"sixteencharacter","table":"tproxy"}}}}`,
 				wantContain: "15 characters",
 			},
 			{
 				name:        "input-interface contains slash",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","input-interface":"eth0/1","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x1","input-interface":"eth0/1","table":"tproxy"}}}}`,
 				wantContain: "invalid input-interface",
 			},
 			{
 				name:        "input-interface contains whitespace",
-				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","input-interface":"eth 0","table":"tproxy"}}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"1100","family":"ipv4","mark":"0x1","input-interface":"eth 0","table":"tproxy"}}}}`,
 				wantContain: "invalid input-interface",
 			},
 		}
@@ -211,7 +211,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		// 1. Candidate routing section with table missing while rule references it.
 		sections := tableAndRuleSections(
 			`{}`,
-			`{"tproxy-v4":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"}}`,
+			`{"tproxy-v4":{"priority":"1100","family":"ipv4","mark":"0x1","table":"tproxy"}}`,
 		)
 		if err := verifyRoutingTableConfig(sections); err == nil {
 			t.Fatal("verifyRoutingTableConfig accepted rule referencing deleted table")
@@ -226,21 +226,21 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		tx := newRoutingTableConfigTxWithState(state)
 		boot := tableAndRuleSections(
 			`{"tproxy":{"id":"100"}}`,
-			`{"tproxy-v4":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"}}`,
+			`{"tproxy-v4":{"priority":"1100","family":"ipv4","mark":"0x1","table":"tproxy"}}`,
 		)
 		if err := tx.Configure(boot); err != nil {
 			t.Fatalf("Configure() error = %v", err)
 		}
 
 		// Reload deleting table while rule stays present is refused.
-		if err := tx.Verify(tableAndRuleSections("", `{"tproxy-v4":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"}}`)); err == nil {
+		if err := tx.Verify(tableAndRuleSections("", `{"tproxy-v4":{"priority":"1100","family":"ipv4","mark":"0x1","table":"tproxy"}}`)); err == nil {
 			t.Fatal("live reload Verify accepted deleting routing table referenced by routing rule")
 		}
 
 		// Reload editing rule while keeping table updates active rule.
 		ruleEdit := tableAndRuleSections(
 			`{"tproxy":{"id":"100"}}`,
-			`{"tproxy-v4":{"priority":"110","family":"ipv4","mark":"0x2","table":"tproxy"}}`,
+			`{"tproxy-v4":{"priority":"1110","family":"ipv4","mark":"0x2","table":"tproxy"}}`,
 		)
 		if err := tx.Verify(ruleEdit); err != nil {
 			t.Fatalf("live reload editing routing rule failed: %v", err)
@@ -249,14 +249,14 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 			t.Fatalf("live reload Apply failed: %v", err)
 		}
 		active := rec.activeRules()
-		if len(active) != 1 || active[0].Priority != 110 || active[0].Mark != 0x2 || active[0].TableID != 100 {
+		if len(active) != 1 || active[0].Priority != 1110 || active[0].Mark != 0x2 || active[0].TableID != 100 {
 			t.Fatalf("active rules after rule reload = %+v", active)
 		}
 
 		// Reload changing table id updates active rule's TableID automatically.
 		tableIDEdit := tableAndRuleSections(
 			`{"tproxy":{"id":"200"}}`,
-			`{"tproxy-v4":{"priority":"110","family":"ipv4","mark":"0x2","table":"tproxy"}}`,
+			`{"tproxy-v4":{"priority":"1110","family":"ipv4","mark":"0x2","table":"tproxy"}}`,
 		)
 		if err := tx.Verify(tableIDEdit); err != nil {
 			t.Fatalf("live reload changing table id Verify failed: %v", err)
@@ -325,7 +325,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 				},
 				"rule": map[string]any{
 					"tproxy-v4": map[string]any{
-						"priority": "100",
+						"priority": "1100",
 						"family":   "ipv4",
 						"mark":     "0x1",
 						"table":    "tproxy",
@@ -340,7 +340,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 
 	t.Run("reconciler adds new rules first, deletes stale second, and rolls back on add failure", func(t *testing.T) {
 		var ops []string
-		failOnPrio := 200
+		failOnPrio := 1200
 		rec := &routingRuleReconciler{
 			addRule: func(m iprule.Mark) error {
 				ops = append(ops, "add:"+formatHexUint32(m.Mark))
@@ -356,7 +356,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}
 
 		initial := []routingRule{
-			{Name: "r1", Priority: 100, Family: RuleFamilyIPv4, Mark: 0x1, MarkMask: 0x1, Table: "t1", TableID: 100},
+			{Name: "r1", Priority: 1100, Family: RuleFamilyIPv4, Mark: 0x1, MarkMask: 0x1, Table: "t1", TableID: 100},
 		}
 		if err := rec.reconcile(initial); err != nil {
 			t.Fatalf("initial reconcile: %v", err)
@@ -365,8 +365,8 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		// Replace r1 with r2 + r3 where r3 fails: r2 must be rolled back and r1 must NOT be deleted.
 		ops = nil
 		failing := []routingRule{
-			{Name: "r2", Priority: 150, Family: RuleFamilyIPv4, Mark: 0x2, MarkMask: 0x2, Table: "t1", TableID: 100},
-			{Name: "r3", Priority: 200, Family: RuleFamilyIPv4, Mark: 0x3, MarkMask: 0x3, Table: "t1", TableID: 100},
+			{Name: "r2", Priority: 1150, Family: RuleFamilyIPv4, Mark: 0x2, MarkMask: 0x2, Table: "t1", TableID: 100},
+			{Name: "r3", Priority: 1200, Family: RuleFamilyIPv4, Mark: 0x3, MarkMask: 0x3, Table: "t1", TableID: 100},
 		}
 		if err := rec.reconcile(failing); err == nil {
 			t.Fatal("reconcile succeeded on simulated add error, want failure")
@@ -379,7 +379,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 			t.Fatalf("active rules after failed reconcile = %+v, want [r1]", active)
 		}
 
-		// Now allow prio 200: add happens before delete of r1.
+		// Now allow prio 1200: add happens before delete of r1.
 		ops = nil
 		failOnPrio = -1
 		if err := rec.reconcile(failing); err != nil {
@@ -504,9 +504,9 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}
 
 		rules := []routingRule{
-			{Name: "tproxy-v4", Priority: 100, Family: RuleFamilyIPv4, Mark: 0x1, MarkMask: 0x1, InputInterface: "eth0", Table: "tproxy", TableID: 100},
-			{Name: "alt-v4", Priority: 200, Family: RuleFamilyIPv4, Mark: 0x2, MarkMask: math.MaxUint32, Table: "alt", TableID: 200},
-			{Name: "tproxy-v6", Priority: 100, Family: RuleFamilyIPv6, Mark: 0x1, MarkMask: math.MaxUint32, Table: "tproxy", TableID: 100},
+			{Name: "tproxy-v4", Priority: 1100, Family: RuleFamilyIPv4, Mark: 0x1, MarkMask: 0x1, InputInterface: "eth0", Table: "tproxy", TableID: 100},
+			{Name: "alt-v4", Priority: 1200, Family: RuleFamilyIPv4, Mark: 0x2, MarkMask: math.MaxUint32, Table: "alt", TableID: 200},
+			{Name: "tproxy-v6", Priority: 1100, Family: RuleFamilyIPv6, Mark: 0x1, MarkMask: math.MaxUint32, Table: "tproxy", TableID: 100},
 		}
 		if err := rec.reconcile(rules); err != nil {
 			t.Fatalf("reconcile: %v", err)
@@ -595,8 +595,8 @@ func showRuleState(t *testing.T) *routingTableState {
 		removeRule: func(iprule.Mark) error { return nil },
 	})
 	if err := state.reconciler.reconcile([]routingRule{
-		{Name: "web", Priority: 100, Family: RuleFamilyIPv4, Mark: 0x1, MarkMask: 0x1, Table: "tproxy", TableID: 100},
-		{Name: "dns", Priority: 200, Family: RuleFamilyIPv4, Mark: 0x2, MarkMask: 0x2, Table: "tproxy", TableID: 100},
+		{Name: "web", Priority: 1100, Family: RuleFamilyIPv4, Mark: 0x1, MarkMask: 0x1, Table: "tproxy", TableID: 100},
+		{Name: "dns", Priority: 1200, Family: RuleFamilyIPv4, Mark: 0x2, MarkMask: 0x2, Table: "tproxy", TableID: 100},
 	}); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}

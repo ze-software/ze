@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
@@ -33,7 +34,8 @@ const rtprotZE = rtproto.FIBKernel
 // netlinkHandle is the subset of *netlink.Handle used by netlinkBackend.
 // *netlink.Handle satisfies it directly; unit tests substitute a fake to drive
 // kernel errnos (such as EOPNOTSUPP on a kernel without CONFIG_IPV6_SEG6_LWTUNNEL)
-// without privilege.
+// without privilege. The backend lists routing rules through listRules below, not
+// here: the RuleList of the library drops the l3mdev rule.
 type netlinkHandle interface {
 	replayRouteOperations
 	RouteAdd(route *netlink.Route) error
@@ -44,7 +46,6 @@ type netlinkHandle interface {
 	RouteGetWithOptions(destination net.IP, options *netlink.RouteGetOptions) ([]netlink.Route, error)
 	LinkByName(name string) (netlink.Link, error)
 	LinkByIndex(index int) (netlink.Link, error)
-	RuleList(family int) ([]netlink.Rule, error)
 	RuleAdd(rule *netlink.Rule) error
 	RuleDel(rule *netlink.Rule) error
 	Close()
@@ -60,6 +61,11 @@ type netlinkBackend struct {
 	// a path MTU. Guarded by contexts.mu; Unspecified until the first transit
 	// route with a path MTU asks (mplsentry_linux.go, transitRouteMTU).
 	transitMTU kernelcap.State
+	// listRules lists the routing rules of one family. Nil asks iprule.List; a
+	// unit test sets it.
+	listRules func(family int) ([]iprule.Installed, error)
+	// srv6Patch is what this backend knows of patch 0014 (srv6_instance_linux.go).
+	srv6Patch srv6PatchState
 }
 
 func newBackend() routeBackend {

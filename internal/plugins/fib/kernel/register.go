@@ -179,6 +179,16 @@ func init() {
 		panic("BUG: register fib-kernel backup event code: " + err.Error())
 	}
 
+	// The warning about SRv6 routes in the table of a network instance
+	// (srv6_instance.go) is registered the same way. It stays out of the health
+	// row, where fib-sync-failure already counts the same routes.
+	if err := diagnostic.Register(srv6InstanceDiagnosticCode); err != nil {
+		panic("BUG: register fib-kernel SRv6 instance diagnostic code: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorSRv6InstanceRoute}); err != nil {
+		panic("BUG: register fib-kernel SRv6 instance event code: " + err.Error())
+	}
+
 	// The stop-flush error (fibkernel.go, reportFlushLocked) is registered the
 	// same way. It stays out of the health row: run raises it only after its
 	// context ended, as the writer stops, and nothing clears it, so in a row

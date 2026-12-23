@@ -195,6 +195,12 @@ func TestKernelSRv6DistanceChangeRetiresOldPriority(t *testing.T) {
 				oldPriority := []srv6KernelRoute{{priority: srv6RetireDistance, members: members}}
 				newPriority := []srv6KernelRoute{{priority: srv6RetireNewDistance, members: members}}
 
+				// This test is about the priorities the kernel keeps, not about where it
+				// forwards. TestSRv6RouteInInstanceNeedsPatch covers a kernel with no
+				// patch 0014, on which table 1001 would get no SRv6 route.
+				backend.srv6Patch.probe = func() kernelcap.Result {
+					return kernelcap.Result{State: kernelcap.StatePresent}
+				}
 				writer := newFIBKernel(backend)
 				writer.processEvent(payload([]incomingChange{entry}))
 				entry.TableID = srv6RetireVRF

@@ -13,6 +13,10 @@ module ze-routing-table-conf {
          to reference tables by name. The name 'default' is built-in and maps to
          table 0 (kernel RT_TABLE_MAIN 254).";
 
+    revision 2026-12-22 {
+        description "Keep the priorities and the packet marks of Ze's own rules out of a routing rule.";
+    }
+
     revision 2026-12-21 {
         description "Use the shared table identifier range for named routing tables.";
     }
@@ -116,15 +120,20 @@ module ze-routing-table-conf {
 
             leaf priority {
                 type uint32 {
-                    range "1..32765";
+                    range "1100..9999 | 20000..29999 | 30001..32765" {
+                        error-message
+                            "a routing rule takes a priority of 1100 to 9999, or 20000 to 32765 but not 30000: the other numbers belong to Ze or to the Linux kernel";
+                    }
                 }
                 mandatory true;
                 description
-                    "Linux ip rule evaluation priority (lower values run first). Valid values
-                     are 1 to 32765 (after kernel local table 0 and before kernel main table
-                     32766). Priority 30000 is reserved for the IPsec source-guard rule, and
-                     duplicate priorities within the same address family are refused.";
-                ze:help "Kernel rule priority (1-32765; 30000 reserved; unique per family).";
+                    "Place of this rule among the routing rules of the kernel, which reads the
+                     lowest number first. Use 1100 to 9999, or 20000 to 32765 but not 30000.
+                     The other numbers belong to Ze or to the kernel. The choice changes
+                     nothing for a policy route, because no packet matches both. A number
+                     above 30000 puts the rule after the IPsec rule. Ze refuses two rules of
+                     one address family with the same number.";
+                ze:help "Kernel rule priority: 1100 to 9999, or 20000 to 32765 but not 30000; unique per family.";
             }
 
             leaf family {
@@ -142,8 +151,9 @@ module ze-routing-table-conf {
                 mandatory true;
                 description
                     "32-bit packet firewall mark to match, written in hexadecimal (0x1) or
-                     decimal (1). Must be non-zero and outside the 0x50000-0x5FFFF range
-                     reserved for policy-based routing.";
+                     decimal (1). It must be non-zero. Ze refuses a mark that, under
+                     mark-mask, can match a packet Ze marks: 0x50000-0x5FFFF for policy
+                     routing and 0x5A000000-0x5A00FFFF for the MPLS bypass.";
                 ze:help "Packet fwmark value to match (hex 0x... or decimal; non-zero).";
             }
 
@@ -152,7 +162,10 @@ module ze-routing-table-conf {
                 description
                     "Optional 32-bit bitmask applied to the packet mark before comparing with
                      mark, written in hexadecimal (0x1) or decimal. Defaults to 0xffffffff
-                     (exact 32-bit match) when omitted; an explicit zero mask is refused.";
+                     (exact 32-bit match) when omitted; an explicit zero mask is refused.
+                     Ze's own marks can have any low bits, so a mask of low bits alone is
+                     refused. One that also asks for bit 17, 19 to 24, 26, 29 or 31 is
+                     accepted, such as mark 0x20010 with mark-mask 0x200ff.";
                 ze:help "Optional fwmark bitmask (hex 0x... or decimal; default 0xffffffff).";
             }
 
@@ -163,7 +176,9 @@ module ze-routing-table-conf {
                 description
                     "Optional Linux ingress interface name (ip rule iif) restricting this
                      routing rule to packets arriving on that device. Maximum 15 characters
-                     (IFNAMSIZ-1), with no whitespace or slashes.";
+                     (IFNAMSIZ-1), with no whitespace or slashes. It cannot name a network
+                     instance, whose routes end each lookup before this rule is read: use a
+                     policy route that names the interfaces of the instance.";
                 ze:help "Optional ingress interface name (iif, 1-15 characters).";
             }
 

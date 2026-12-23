@@ -36,7 +36,7 @@ func TestRoutingRuleKernelCapabilities(t *testing.T) {
 			rule := config.NewTree()
 			rule.Set("family", tc.family)
 			rule.Set("table", "blue")
-			rule.Set("priority", "50")
+			rule.Set("priority", "1100")
 			rule.Set("mark", "42")
 			routing.AddListEntry("rule", "steer", rule)
 		}

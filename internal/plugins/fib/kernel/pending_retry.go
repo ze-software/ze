@@ -214,6 +214,7 @@ func (f *fibKernel) retryDuePending(now time.Time) {
 	}
 	f.checkPendingLagLocked(now)
 	f.reportBackupsLocked()
+	f.reportSRv6InstanceLocked()
 }
 
 // retryPendingAfterProgressLocked makes one bounded pass over pending installs

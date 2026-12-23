@@ -23,7 +23,7 @@ func TestRoutingTableReferenceSource(t *testing.T) {
 				"":        map[string]any{"id": "2"},
 			},
 			"rule": map[string]any{
-				"tproxy-v4": map[string]any{"priority": "100"},
+				"tproxy-v4": map[string]any{"priority": "1100"},
 			},
 		},
 	}

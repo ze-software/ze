@@ -91,7 +91,7 @@ func TestRoutingRuleNetNS(t *testing.T) {
 		initial := []routingRule{
 			{
 				Name:           "tproxy-v4",
-				Priority:       100,
+				Priority:       1100,
 				Family:         RuleFamilyIPv4,
 				Mark:           0x1,
 				MarkMask:       0x1,
@@ -101,7 +101,7 @@ func TestRoutingRuleNetNS(t *testing.T) {
 			},
 			{
 				Name:     "tproxy-v6",
-				Priority: 100,
+				Priority: 1100,
 				Family:   RuleFamilyIPv6,
 				Mark:     0x2,
 				MarkMask: math.MaxUint32,
@@ -118,7 +118,7 @@ func TestRoutingRuleNetNS(t *testing.T) {
 			t.Fatalf("listMarkRules(AF_INET): %v", err)
 		}
 		assertContainsMark(t, "initial IPv4", v4Marks, iprule.Mark{
-			Priority: 100,
+			Priority: 1100,
 			Mark:     0x1,
 			Mask:     0x1,
 			Table:    100,
@@ -132,7 +132,7 @@ func TestRoutingRuleNetNS(t *testing.T) {
 			t.Fatalf("listMarkRules(AF_INET6): %v", err)
 		}
 		assertContainsMark(t, "initial IPv6", v6Marks, iprule.Mark{
-			Priority: 100,
+			Priority: 1100,
 			Mark:     0x2,
 			Mask:     math.MaxUint32,
 			Table:    100,
@@ -143,7 +143,7 @@ func TestRoutingRuleNetNS(t *testing.T) {
 		reloaded := []routingRule{
 			{
 				Name:           "tproxy-v4",
-				Priority:       110,
+				Priority:       1110,
 				Family:         RuleFamilyIPv4,
 				Mark:           0x3,
 				MarkMask:       0x3,
@@ -153,7 +153,7 @@ func TestRoutingRuleNetNS(t *testing.T) {
 			},
 			{
 				Name:     "extra-v4",
-				Priority: 120,
+				Priority: 1120,
 				Family:   RuleFamilyIPv4,
 				Mark:     0x4,
 				MarkMask: math.MaxUint32,
@@ -170,7 +170,7 @@ func TestRoutingRuleNetNS(t *testing.T) {
 			t.Fatalf("listMarkRules(AF_INET) after reload: %v", err)
 		}
 		assertNotContainsMark(t, "reload old IPv4 removed", v4Marks, iprule.Mark{
-			Priority: 100,
+			Priority: 1100,
 			Mark:     0x1,
 			Mask:     0x1,
 			Table:    100,
@@ -178,7 +178,7 @@ func TestRoutingRuleNetNS(t *testing.T) {
 			IifName:  dumName,
 		})
 		assertContainsMark(t, "reload updated IPv4", v4Marks, iprule.Mark{
-			Priority: 110,
+			Priority: 1110,
 			Mark:     0x3,
 			Mask:     0x3,
 			Table:    100,
@@ -186,7 +186,7 @@ func TestRoutingRuleNetNS(t *testing.T) {
 			IifName:  dumName,
 		})
 		assertContainsMark(t, "reload added IPv4", v4Marks, iprule.Mark{
-			Priority: 120,
+			Priority: 1120,
 			Mark:     0x4,
 			Mask:     math.MaxUint32,
 			Table:    100,

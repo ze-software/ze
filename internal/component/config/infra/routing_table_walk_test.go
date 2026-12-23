@@ -89,7 +89,7 @@ func TestRoutingTableValidEntriesPassTheWalk(t *testing.T) {
 			route 0.0.0.0/0 { local { interface lo; } }
 		}
 	}
-	rule one { priority 100; family ipv4; mark 0x1; table lns; }
+	rule one { priority 1100; family ipv4; mark 0x1; table lns; }
 }
 `
 	tree, err := config.ParseTreeForValidation(src)
