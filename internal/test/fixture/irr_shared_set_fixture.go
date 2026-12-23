@@ -64,7 +64,7 @@ func irrSharedSetCommands(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 
-	if err := irrClearNamesTheFilter(ctx, p, irrTestASSet); err != nil {
+	if err := irrClearNamesTheFilter(ctx, p); err != nil {
 		return err
 	}
 	discovered.status, stated.status = irrPolicyPending, irrPolicyPending

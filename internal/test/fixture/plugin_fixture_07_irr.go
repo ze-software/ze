@@ -299,7 +299,7 @@ func filterIRRFail07(ctx context.Context, p *sdk.Plugin) error {
 		if entry["status"] != "pending" {
 			return fmt.Errorf("show bgp irr reports ASN 65100 %s, want pending: nothing is stored to enforce", text07(entry))
 		}
-		_, err := irrAwaitDataWait(ctx, p, addrLoopback, "AS65100", "did not answer", "fix: ze update irr as")
+		_, err := irrAwaitDataWait(ctx, p, "AS65100", "did not answer", "fix: ze update irr as")
 		return err
 	}
 	return fmt.Errorf("show bgp irr has no row for ASN 65100: %s", text07(result.data))

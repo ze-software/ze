@@ -196,7 +196,7 @@ func irrNamedSet(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 
-	if err := irrClearNamesTheFilter(ctx, p, irrTestASSet); err != nil {
+	if err := irrClearNamesTheFilter(ctx, p); err != nil {
 		return err
 	}
 	if err := irrAwaitPolicies(ctx, p, policies(irrPolicyPending)); err != nil {
@@ -610,11 +610,11 @@ func irrRequireOneFetch(ctx context.Context, p *sdk.Plugin, asSet string) error 
 	return nil
 }
 
-// irrClearNamesTheFilter runs `clear irr as-set` once and requires it to have
+// irrClearNamesTheFilter runs `clear irr as-set AS-TEST` once and requires it to have
 // removed the stored copy and to name the BGP filter among the consumers that
 // still reference the set.
-func irrClearNamesTheFilter(ctx context.Context, p *sdk.Plugin, asSet string) error {
-	command := "clear irr as-set " + asSet
+func irrClearNamesTheFilter(ctx context.Context, p *sdk.Plugin) error {
+	const command = "clear irr as-set " + irrTestASSet
 	result := command07(ctx, p, command)
 	if result.status != statusDone {
 		return fmt.Errorf("%s: status=%s error=%w", command, result.status, result.err)

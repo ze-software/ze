@@ -27,6 +27,9 @@ const (
 	irrSelectedByPeeringDB = "peeringdb"
 	irrSelectedByASNumber  = "as-number"
 
+	// irrMovingPeer is the peer of the reload tests whose policy a commit changes.
+	irrMovingPeer = "moves"
+
 	// irrMemberName is the name the engine gives the member of a listen range
 	// that connected from 127.0.0.1.
 	irrMemberName = "dyn-" + addrLoopback
@@ -57,7 +60,7 @@ const (
 // generation included, to be the ones read before the commit.
 func irrOneSessionChangesSet(ctx context.Context, p *sdk.Plugin) error {
 	stays := irrPolicy{peers: []string{"stays"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
-	moves := irrPolicy{peers: []string{"moves"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
+	moves := irrPolicy{peers: []string{irrMovingPeer}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
 	if err := irrReleaseOnPolicies(ctx, p, []irrPolicy{stays, moves}); err != nil {
 		return err
 	}
@@ -231,7 +234,7 @@ func irrSettledAfterWindow(ctx context.Context, p *sdk.Plugin, commit int, polic
 // prefix the reference before it refused, which reaches Ze again only because
 // the peer answers a ROUTE-REFRESH.
 func irrReferenceChangeReadmits(ctx context.Context, p *sdk.Plugin) error {
-	bare := irrPolicy{peers: []string{"moves"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
+	bare := irrPolicy{peers: []string{irrMovingPeer}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
 	named := irrPolicy{peers: bare.peers, asn: irrPolicyASN, filter: irrFilterNamed, asSet: irrTestASSet, selectedBy: irrSelectedByFilter, status: irrPolicyOK}
 	original, err := os.ReadFile(fileBGPConf)
 	if err != nil {

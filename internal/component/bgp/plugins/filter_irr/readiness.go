@@ -199,10 +199,10 @@ func (plug *irrPlugin) explainMissing(ref datasetRef) (reason, fix string) {
 		return why.Str(": ze has not learned yet which AS-SET this AS number registers").String(), "ze update irr asn " + number
 	}
 	why.Str("no IRR prefix list is stored for ").Str(asSet).Str(": ")
-	if problem != "" {
-		why.Str("the stored copy cannot be used (").Str(problem).Byte(')')
-	} else {
+	if problem == "" {
 		plug.waits.describeFetch(&why, asSet)
+	} else {
+		why.Str("the stored copy cannot be used (").Str(problem).Byte(')')
 	}
 	return why.String(), "ze " + fixFetchAgain(asSet)
 }

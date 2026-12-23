@@ -85,7 +85,7 @@ func addForkedWaiter(t *testing.T, srv *pluginserver.Server, connected bool, ser
 	t.Helper()
 	proc := process.NewProcess(plugin.PluginConfig{Name: forkedWaiter})
 	proc.SetRegistration(&plugin.PluginRegistration{Name: forkedWaiter, Done: true, Filters: []plugin.FilterRegistration{
-		{DeclaredFilter: registry.DeclaredFilter{Name: waitingFilter, Direction: rpc.FilterImport}, PeersWait: true},
+		{Name: waitingFilter, Direction: rpc.FilterImport, PeersWait: true},
 	}})
 	proc.SetStage(plugin.StageRunning)
 	if connected {

@@ -89,8 +89,8 @@ func TestPeerReadyAnswers(t *testing.T) {
 		"missing": testPeer("192.0.2.11", "65001", "AS-GONE", pluginName),
 		"both":    testPeer("192.0.2.12", "65001", "AS-ONE", pluginName, pluginName+":AS-GONE"),
 		"number":  testPeer("192.0.2.13", "65030", "", pluginName),
-		"out":     optedOutPeer("192.0.2.14", "65001", pluginName),
-		"out-set": optedOutPeer("192.0.2.15", "65001", pluginName, pluginName+":AS-GONE"),
+		"out":     optedOutPeer("192.0.2.14", pluginName),
+		"out-set": optedOutPeer("192.0.2.15", pluginName, pluginName+":AS-GONE"),
 	}
 	configured := func(name string) session { return session{name: name} }
 	member := func(group string, asn uint32) session {

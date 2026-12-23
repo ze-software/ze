@@ -23,6 +23,10 @@ const (
 	peeringDBServerHost = uint8(17)
 
 	registryPortFlag = "--port"
+
+	// mockBindEveryAddress makes a mock server in its own container listen on
+	// every address, so Ze reaches it at the address the lab gave the container.
+	mockBindEveryAddress = "0.0.0.0"
 )
 
 // addRegistryServers adds one mock server for each of irr-server and
@@ -54,7 +58,7 @@ func addRegistryServers(peers []interoplab.PeerConfig, scenario, suffix string) 
 		peers = append(peers, interoplab.PeerConfig{
 			Name: server.peer, Container: containerName(server.peer, suffix), Image: "ze", Host: server.host,
 			Arguments: []string{dockerEntrypointFlag, leBinary},
-			Command:   append([]string{leMockWord, server.peer, "--bind", "0.0.0.0"}, arguments...),
+			Command:   append([]string{leMockWord, server.peer, "--bind", mockBindEveryAddress}, arguments...),
 			Ready:     listenerReadyProbe([]string{arguments[flag+1]}),
 		})
 	}

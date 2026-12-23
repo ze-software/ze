@@ -28,8 +28,8 @@ func TestFilterPeersWaitOutlivesTheProcess(t *testing.T) {
 
 	filters := func(waits bool) []plugin.FilterRegistration {
 		return []plugin.FilterRegistration{
-			{DeclaredFilter: registry.DeclaredFilter{Name: "lists", Direction: rpc.FilterImport}, PeersWait: waits},
-			{DeclaredFilter: registry.DeclaredFilter{Name: "plain", Direction: rpc.FilterImport}},
+			{Name: "lists", Direction: rpc.FilterImport, PeersWait: waits},
+			{Name: "plain", Direction: rpc.FilterImport},
 		}
 	}
 	check := func(filter string, wantWait, wantDeclared bool) {

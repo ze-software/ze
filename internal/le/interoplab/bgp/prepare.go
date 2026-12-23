@@ -555,7 +555,7 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 		if err != nil {
 			return nil, err
 		}
-		command := append([]string{leMockWord, peerRPKI, "--bind", "0.0.0.0"}, arguments...)
+		command := append([]string{leMockWord, peerRPKI, "--bind", mockBindEveryAddress}, arguments...)
 		peers = append(peers, interoplab.PeerConfig{Name: peerRPKI, Container: containerName(peerRPKI, suffix), Image: "ze", Host: 7,
 			Arguments: []string{dockerEntrypointFlag, leBinary}, Command: command})
 	}

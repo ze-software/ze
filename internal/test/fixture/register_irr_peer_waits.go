@@ -64,7 +64,7 @@ func init() {
 // hold the listed prefix alone. The peer's script refuses a ROUTE-REFRESH, so the
 // prefix was accepted the one time the peer sent it.
 func irrPeerWaits(ctx context.Context, p *sdk.Plugin) error {
-	row, err := irrAwaitDataWait(ctx, p, addrLoopback, irrTestASSet, "fix: ze update irr as-set "+irrTestASSet)
+	row, err := irrAwaitDataWait(ctx, p, irrTestASSet, "fix: ze update irr as-set "+irrTestASSet)
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func irrPeerWaitsUnreachable(ctx context.Context, p *sdk.Plugin) error {
 	if err := waitPeersEOR08(ctx, p, addrLoopbackSecond); err != nil {
 		return err
 	}
-	if _, err := irrAwaitDataWait(ctx, p, addrLoopback, irrTestASSet, "did not answer", "fix: ze update irr as-set "+irrTestASSet); err != nil {
+	if _, err := irrAwaitDataWait(ctx, p, irrTestASSet, "did not answer", "fix: ze update irr as-set "+irrTestASSet); err != nil {
 		return err
 	}
 	if err := irrAwaitStoredRoutes(ctx, p, map[string][]string{addrLoopbackSecond: {irrV4OnlyPrefix}}); err != nil {
@@ -137,7 +137,7 @@ func irrPeerWaitsUnreachable(ctx context.Context, p *sdk.Plugin) error {
 // ROUTE-REFRESH.
 func irrDynamicWaits(ctx context.Context, p *sdk.Plugin) error {
 	// The first reason names the AS number, a later one the AS-SET it registers.
-	if _, err := irrAwaitDataWait(ctx, p, addrLoopback, "no IRR prefix list is stored for AS", "fix: ze update irr as"); err != nil {
+	if _, err := irrAwaitDataWait(ctx, p, "no IRR prefix list is stored for AS", "fix: ze update irr as"); err != nil {
 		return err
 	}
 	if _, err := os.Stat(irrMemberOpened); !errors.Is(err, os.ErrNotExist) {
@@ -176,7 +176,7 @@ func irrDynamicMemberReadmits(ctx context.Context, p *sdk.Plugin) error {
 	if err := irrAwaitPolicies(ctx, p, []irrPolicy{member}); err != nil {
 		return err
 	}
-	if err := irrClearNamesTheFilter(ctx, p, irrTestASSet); err != nil {
+	if err := irrClearNamesTheFilter(ctx, p); err != nil {
 		return err
 	}
 	cleared := member
@@ -223,7 +223,7 @@ func irrFirstAddReadmits(ctx context.Context, p *sdk.Plugin) error {
 	if err := irrReload(ctx, p, irrReloadOK); err != nil {
 		return err
 	}
-	added := irrPolicy{peers: []string{"moves"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyPending}
+	added := irrPolicy{peers: []string{irrMovingPeer}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyPending}
 	if err := irrAwaitPolicies(ctx, p, []irrPolicy{added}); err != nil {
 		return fmt.Errorf("after the commit that adds the filter: %w", err)
 	}
@@ -272,14 +272,14 @@ func irrRefusedInSession(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
-// irrAwaitDataWait polls the peer until it waits for filter data with a detail
+// irrAwaitDataWait polls the peer at 127.0.0.1 until it waits for filter data with a detail
 // that holds every part. The engine asks the filter again every 10 seconds, so a
 // detail that depends on an outcome can take that long.
-func irrAwaitDataWait(ctx context.Context, p *sdk.Plugin, address string, parts ...string) (map[string]any, error) {
+func irrAwaitDataWait(ctx context.Context, p *sdk.Plugin, parts ...string) (map[string]any, error) {
 	var row map[string]any
 	problem := errors.New("the peer was never read")
 	if Poll(ctx, 150, 200*time.Millisecond, func() bool {
-		row, problem = peerRow07(ctx, p, address)
+		row, problem = peerRow07(ctx, p, addrLoopback)
 		if problem != nil {
 			return false
 		}
@@ -288,7 +288,7 @@ func irrAwaitDataWait(ctx context.Context, p *sdk.Plugin, address string, parts 
 	}) {
 		return row, nil
 	}
-	return nil, fmt.Errorf("peer %s: %w", address, problem)
+	return nil, fmt.Errorf("peer %s: %w", addrLoopback, problem)
 }
 
 // irrMatchDataWait says what row lacks of a peer that waits for filter data.
@@ -353,7 +353,7 @@ func irrClearUnderSession(ctx context.Context, p *sdk.Plugin) error {
 	if err := waitPeersEOR08(ctx, p, addrLoopback); err != nil {
 		return err
 	}
-	if err := irrClearNamesTheFilter(ctx, p, irrTestASSet); err != nil {
+	if err := irrClearNamesTheFilter(ctx, p); err != nil {
 		return err
 	}
 	policy.status = irrPolicyPending
@@ -490,8 +490,9 @@ func irrMemberRoutes(asn uint16) []byte {
 	attributes := []byte{0x40, 1, 1, 0, 0x40, 2, 6, 2, 1}
 	attributes = binary.BigEndian.AppendUint32(attributes, uint32(asn))
 	attributes = append(attributes, 0x40, 3, 4, 1, 1, 1, 1)
-	var nlri []byte
-	for _, prefix := range []string{irrListedPrefix, irrMemberSecondPrefix} {
+	prefixes := []string{irrListedPrefix, irrMemberSecondPrefix}
+	nlri := make([]byte, 0, 4*len(prefixes)) // a length octet and three octets of a /24
+	for _, prefix := range prefixes {
 		address := netip.MustParsePrefix(prefix).Addr().As4()
 		nlri = append(nlri, 24, address[0], address[1], address[2])
 	}

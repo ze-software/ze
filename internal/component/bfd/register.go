@@ -19,6 +19,9 @@ const (
 	configRoot = api.ConfigRoot
 )
 
+// showBFDCommand lists the BFD sessions. The codes below name it as an example.
+const showBFDCommand = "ze show bfd"
+
 // bfdDiagnosticCodes describes the codes the BFD engine raises on the report
 // bus, for `ze show diagnostic`. They are registered here rather than in
 // diagnostic.builtinCodes, so removing the bfd plugin removes its codes, and
@@ -35,7 +38,7 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"secret of that bfd profile match the peer's, on both routers. The warning clears when a " +
 		"packet verifies again, when the session's authentication changes, when the session is removed, " +
 		"or when no packet has failed for two minutes.",
-	Examples: []string{"ze show warnings", "ze show bfd", "ze show diagnostic " + engine.AuthFailedCode},
+	Examples: []string{"ze show warnings", showBFDCommand, "ze show diagnostic " + engine.AuthFailedCode},
 }, {
 	Code:  engine.SeqUnsavedCode,
 	Title: "BFD could not save a session's authentication sequence number",
@@ -55,7 +58,7 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"times in a short time, or when the router is overloaded. Raised at most once a minute per session. Remedy: " +
 		"run ze show bfd | limit address <peer>, find why the session changes state so often, and look at the CPU " +
 		"load of the router.",
-	Examples: []string{"ze show errors", "ze show bfd", "ze show diagnostic " + engine.ClientBehindCode},
+	Examples: []string{"ze show errors", showBFDCommand, "ze show diagnostic " + engine.ClientBehindCode},
 }, {
 	Code:  engine.SendFailedCode,
 	Title: "BFD could not send a session's packets",
@@ -69,7 +72,7 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"| limit name <interface> | extensive and give the interface an address on the peer's subnet; otherwise run " +
 		"ze show bfd | limit address <peer>. The warning clears when a packet of the same kind is sent, " +
 		"when the session is removed, or when no packet of that kind has failed for two minutes.",
-	Examples: []string{"ze show warnings", "ze show bfd", "ze show diagnostic " + engine.SendFailedCode},
+	Examples: []string{"ze show warnings", showBFDCommand, "ze show diagnostic " + engine.SendFailedCode},
 }}
 
 func init() {

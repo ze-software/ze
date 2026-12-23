@@ -87,7 +87,8 @@ func checked(t *testing.T, plug *irrPlugin, peer, prefix string) shownCheck {
 }
 
 // optedOutPeer is testPeer with `session irr enabled false`.
-func optedOutPeer(address, number string, entries ...string) map[string]any {
+func optedOutPeer(address string, entries ...string) map[string]any {
+	const number = "65001"
 	peer := testPeer(address, number, "", entries...)
 	peer["session"] = map[string]any{
 		"asn": map[string]any{"remote": number}, "irr": map[string]any{"enabled": "false"},
@@ -135,7 +136,7 @@ func TestShowRowsPerPolicy(t *testing.T) {
 		"three": testPeer("192.0.2.3", "65001", "AS-ONE", pluginName),
 		"four":  testPeer("192.0.2.4", "65002", "", named),
 		"five":  testPeer("192.0.2.5", "65003", "", named),
-		"six":   optedOutPeer("192.0.2.6", "65001", pluginName),
+		"six":   optedOutPeer("192.0.2.6", pluginName),
 	}})
 	out := shownRow{ASN: 65001, Filter: pluginName, Status: "opted-out", Peers: []string{"six"}}
 	one := shownRow{ASN: 65001, Filter: pluginName, ASSet: "AS-ONE", SelectedBy: "peer", Status: "ok", Peers: []string{"one", "three"}}
@@ -189,7 +190,7 @@ func TestCheckAnswersThePeersPolicy(t *testing.T) {
 		"both":    testPeer("192.0.2.3", "65001", "AS-ONE", pluginName, named),
 		"waiting": testPeer("192.0.2.4", "65001", "AS-ABSENT", pluginName),
 		"broken":  testPeer("192.0.2.5", "65001", "AS-BAD", pluginName),
-		"out":     optedOutPeer("192.0.2.6", "65001", pluginName),
+		"out":     optedOutPeer("192.0.2.6", pluginName),
 	}})
 	answer := func(filter, asSet, by, reason string) shownCheck {
 		return shownCheck{ASN: 65001, Filter: filter, ASSet: asSet, SelectedBy: by, Reason: reason}
