@@ -1,0 +1,69 @@
+# Test: ze answers the OPEN of a listen-range member once the list of its AS is stored
+# QUESTION: a peer of AS 65003 connects to a group that takes any peer of 127.0.0.0/8
+#   and states no AS-SET. Does ze hold its own OPEN until the list of AS 65003 is
+#   stored, on that same connection, and judge the first UPDATE by it? A unit test
+#   cannot decide it: no configuration names the AS, so the answer starts at the OPEN
+#   and goes through PeeringDB, the IRR server, the notice and the session.
+# VALIDATES: spec-bgp-peer-waits-for-filter-data AC-3
+# PREVENTS: a member that comes up with no list, so that ze refuses its first routes
+#
+# `le mock peeringdb` answers AS-TEST for AS 65003, and `le mock irr` lists
+# 10.0.0.0/24 for it and not 203.0.113.0/24.
+#
+# ORDERING: the mock IRR holds its first answer 8 s, and nothing names a list before
+# the member's OPEN, so the hold starts with that OPEN. It is inside the 30 s ze keeps
+# a member waiting and the IRR client's 10 s limit for one query. The observer
+# (internal/test/fixture/register_irr_peer_waits.go) reads the wait during the hold.
+#
+# The member is plugin/irr-member, in the same file, and not `le test peer`. That
+# program reads ze's OPEN before it writes its own, so it and ze would wait for each
+# other.
+#
+# HOW IT GOES RED: irr-member writes member-opened when it reads ze's OPEN, and the
+# observer requires no such file while the peer waits. It dials once, so a connection
+# ze closes fails it. It announces both prefixes in one UPDATE and fails on a
+# ROUTE-REFRESH, so 10.0.0.0/24 is accepted the first time or never.
+
+option=timeout:value=70s
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-dynamic-waits"; }
+		encoding json;
+	}
+}
+system {
+	irr { server 127.0.0.1:$PORT2; refresh-interval 3600; }
+	peeringdb { url http://127.0.0.1:$PORT3; }
+}
+bgp {
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 127.0.0.0/8; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session {
+			asn { local 65000; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2 --delay-first 8s:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le mock peeringdb --port $PORT3:ready=le mock peeringdb: listening on port
+cmd=background:seq=3:exec=le test fixture plugin/irr-member $PORT 65003
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=70s
+expect=exit:code=0
+expect=stderr:contains=OK: ze answered the member's OPEN once the list of its AS was stored
+reject=stderr:contains=ZE-OBSERVER-FAIL

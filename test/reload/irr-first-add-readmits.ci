@@ -1,0 +1,96 @@
+# Test: a filter added to a running session refuses its routes until the list is stored, and never ends the session
+# QUESTION: a commit gives an established session its first IRR filter while no IRR
+#   server answers. Does the session stay up, is the route the peer then sends
+#   refused, and does it come in once the list is stored? A unit test cannot decide
+#   it: the answer spans the commit, the running session, the fetch, the
+#   ROUTE-REFRESH and the peer's answer.
+# VALIDATES: spec-bgp-peer-waits-for-filter-data AC-8
+# PREVENTS: a commit that stops a running session to wait for its list, and a route
+#   lost because it was refused before the list was there
+#
+# ORDERING: the mock IRR starts only when the observer
+# (internal/test/fixture/register_irr_peer_waits.go) writes irr-may-answer, so nothing
+# can be stored before. The peer sends nothing until irr-list-gone, which the observer
+# writes when `show bgp irr` reports the added filter as pending. The End-of-RIB behind
+# the route is counted after the verdict on it.
+#
+# HOW IT GOES RED: one TCP connection is offered, so a session that the commit ends
+# never comes back. The peer sends the route again only in answer to a ROUTE-REFRESH.
+
+option=timeout:value=60s
+
+stdin=moves:terminator=EOF_MOVES
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-list-gone:timeout=45s
+# 10.0.0.0/24, in AS-TEST, refused while no list is stored
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# End-of-RIB
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# ROUTE-REFRESH for ipv4/unicast, once the list is stored
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+# 10.0.0.0/24 again
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+EOF_MOVES
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint observer {
+		external { run "le test fixture reload/irr-first-add-readmits"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	peer moves {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		filter { import { final accept; } export { final deny; } }
+	}
+}
+EOF_CONF
+
+# The committed configuration adds the AS-SET and the filter.
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint observer {
+		external { run "le test fixture reload/irr-first-add-readmits"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	peer moves {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+			irr { as-set AS-TEST; }
+		}
+		filter { import { filters [ bgp-filter-irr ]; final accept; } export { final deny; } }
+	}
+}
+EOF_CONF2
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=moves
+cmd=background:seq=2:exec=le test fixture runner/after-files irr-may-answer run le mock irr --port $PORT2
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: the filter was added to the running session, and the route it refused came in with the list
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=peer restart required

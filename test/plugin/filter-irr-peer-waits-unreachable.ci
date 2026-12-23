@@ -1,0 +1,126 @@
+# Test: a peer whose IRR list no server gives stays down, says why, and can be started unfiltered
+# QUESTION: nothing is stored and the IRR server does not answer. Does the peer's row
+#   name the AS-SET, what the server did and the command that asks again, does a peer
+#   that needs no list run beside it, and does a commit of `session irr enabled false`
+#   start the first one? A unit test cannot decide it: the answer spans the failed
+#   fetch, the reason on the peer row, the commit and the session.
+# VALIDATES: spec-bgp-peer-waits-for-filter-data AC-6
+# PREVENTS: a peer that is down for a reason nobody can read, or that no command starts
+#
+# ORDERING: nothing here waits on time. The fetch fails at once, because no program
+# listens on port 1. The filter reports the failure at the engine's next question, at
+# most 10 seconds later, and the observer
+# (internal/test/fixture/register_irr_peer_waits.go) polls for it. It commits only then.
+#
+# HOW IT GOES RED: 198.51.100.0/24 is not in AS-TEST, and nothing is stored, so the
+# first peer leaves both its prefixes in the Adj-RIB-In only when it is not filtered.
+# One TCP connection is offered to each session, so a reset of the second ends the test.
+
+option=timeout:value=70s
+
+stdin=waits:terminator=EOF_WAITS
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=1
+option=linger:value=true
+# 10.0.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 198.51.100.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118C63364
+# End-of-RIB
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# The End-of-RIB ze sends when the session comes up.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_WAITS
+
+stdin=runs:terminator=EOF_RUNS
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.2
+option=tcp_connections:value=1
+option=linger:value=true
+# 192.0.2.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+# The End-of-RIB ze sends when the session comes up.
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_RUNS
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-peer-waits-unreachable"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:1; refresh-interval 3600; } }
+bgp {
+	peer waits {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+			irr { as-set AS-TEST; }
+		}
+		filter { import { filters [ bgp-filter-irr ]; final accept; } export { final deny; } }
+	}
+	peer runs {
+		connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		filter { import { final accept; } export { final deny; } }
+	}
+}
+EOF_CONF
+
+# The committed configuration: `enabled false` is the only difference.
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-peer-waits-unreachable"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:1; refresh-interval 3600; } }
+bgp {
+	peer waits {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+			irr { as-set AS-TEST; enabled false; }
+		}
+		filter { import { filters [ bgp-filter-irr ]; final accept; } export { final deny; } }
+	}
+	peer runs {
+		connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		filter { import { final accept; } export { final deny; } }
+	}
+}
+EOF_CONF2
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=waits
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=runs
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=70s
+expect=exit:code=0
+expect=stderr:contains=OK: the peer said why it waited, and the opt-out started it unfiltered
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=peer restart required

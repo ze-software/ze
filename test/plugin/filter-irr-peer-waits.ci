@@ -1,0 +1,73 @@
+# Test: a peer filtered by IRR starts only once its prefix list is stored
+# QUESTION: nothing is stored and the IRR server is slow. Does the peer say what it
+#   waits for, then start by itself, with its first UPDATE judged by the list? A
+#   unit test cannot decide it: the answer spans the filter's answer, the reactor's
+#   park, the fetch, the notice on the bus and the first UPDATE.
+# VALIDATES: spec-bgp-peer-waits-for-filter-data AC-1
+# PREVENTS: a session that comes up with no list, so that ze refuses its first
+#   routes and has to ask for them again
+#
+# ORDERING: the mock IRR holds its first answer 8 s, inside the IRR client's 10 s
+# limit for one query. The observer
+# (internal/test/fixture/register_irr_peer_waits.go) reads the wait during that hold.
+# The peer sends its script as soon as it has a session, and the End-of-RIB that ends
+# it is counted after the verdict on both routes.
+#
+# HOW IT GOES RED: a session that started without the list would have 10.0.0.0/24
+# refused and asked for again, and the peer refuses a ROUTE-REFRESH. 198.51.100.0/24
+# is not in AS-TEST, so a session that is not filtered leaves it in the Adj-RIB-In.
+#
+# NOT CHECKED HERE: that ze opens no TCP connection while it waits. The scripted peer
+# cannot tell the observer about a connection, and the reactor's unit tests can.
+
+option=timeout:value=60s
+
+stdin=waits:terminator=EOF_WAITS
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=1
+option=linger:value=true
+# 10.0.0.0/24, in AS-TEST
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 198.51.100.0/24, not in AS-TEST
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118C63364
+# End-of-RIB
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# The End-of-RIB ze sends when the session comes up.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# A ROUTE-REFRESH for ipv4/unicast: length 23, type 5, AFI 1, SAFI 1.
+reject=bgp:conn=1:pattern=00170500010001
+EOF_WAITS
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-peer-waits"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	peer waits {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+			irr { as-set AS-TEST; }
+		}
+		filter { import { filters [ bgp-filter-irr ]; final accept; } export { final deny; } }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2 --delay-first 8s:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=waits
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: the peer waited for AS-TEST and its first UPDATE was accepted
+reject=stderr:contains=ZE-OBSERVER-FAIL
