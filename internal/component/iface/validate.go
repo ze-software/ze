@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/naming"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Interface name length limits (Linux kernel IFNAMSIZ = 16, including
@@ -91,6 +92,19 @@ func validateUnitName(name string) error {
 // that comes too late (yang.PublishExternalModules).
 const reservedIfaceNamesKeeper = "the reserved interface names"
 
+// ifaceNameLengthError is the ValidateIfaceName refusal of a name whose length
+// no device name can have. It is a type so LongListenDevice can tell a name no
+// device can have from a backend that could not read its devices.
+type ifaceNameLengthError struct {
+	name string
+}
+
+func (e *ifaceNameLengthError) Error() string {
+	var tb textbuf.Buffer
+	return tb.Str("iface: name ").Quoted(e.name).Str(" length ").Int(int64(len(e.name))).
+		Str(" not in [").Int(minIfaceNameLen).Str(", ").Int(maxIfaceNameLen).Str("]").String()
+}
+
 // ValidateIfaceName checks that name is a valid interface name for
 // every platform ze targets. The Linux kernel forbids '/' and NUL in
 // interface names (IFNAMSIZ); we also reject whitespace, "?", ".."
@@ -109,8 +123,7 @@ const reservedIfaceNamesKeeper = "the reserved interface names"
 func ValidateIfaceName(name string) error {
 	n := len(name)
 	if n < minIfaceNameLen || n > maxIfaceNameLen {
-		return fmt.Errorf("iface: name %q length %d not in [%d, %d]",
-			name, n, minIfaceNameLen, maxIfaceNameLen)
+		return &ifaceNameLengthError{name: name}
 	}
 	for i := range n {
 		c := name[i]
