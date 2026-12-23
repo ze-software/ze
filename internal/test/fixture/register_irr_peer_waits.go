@@ -260,7 +260,7 @@ func irrFirstMember() irrPolicy {
 // verdict on them. It requires the Adj-RIB-In empty and the session still the
 // first one.
 func irrRefusedInSession(ctx context.Context, p *sdk.Plugin) error {
-	if !waitPeerCounter08(ctx, p, addrLoopback, "eor-received", 1, 40) {
+	if !waitPeerCounter08(ctx, p, addrLoopback, "eor-received", 1) {
 		return errors.New("the End-of-RIB behind the refused routes never arrived")
 	}
 	if err := irrAwaitStoredRoutes(ctx, p, nil); err != nil {
@@ -325,7 +325,7 @@ func irrScriptJudged(ctx context.Context, p *sdk.Plugin, address string) error {
 	if err := waitPeersEOR08(ctx, p, address); err != nil {
 		return err
 	}
-	if !waitPeerCounter08(ctx, p, address, "eor-received", 1, 40) {
+	if !waitPeerCounter08(ctx, p, address, "eor-received", 1) {
 		return fmt.Errorf("the End-of-RIB of %s never arrived", address)
 	}
 	return nil

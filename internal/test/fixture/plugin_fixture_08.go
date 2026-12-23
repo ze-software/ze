@@ -100,8 +100,13 @@ func peerCounter08(ctx context.Context, p *sdk.Plugin, peer, counter string) (fl
 	return number08(rows[0][counter]), true
 }
 
-func waitPeerCounter08(ctx context.Context, p *sdk.Plugin, peer, counter string, minimum float64, attempts int) bool {
-	return Poll(ctx, attempts, 250*time.Millisecond, func() bool {
+// peerCounterReads08 is how many times waitPeerCounter08 reads the counter.
+const peerCounterReads08 = 40
+
+// waitPeerCounter08 reads a counter of one peer until it is at least minimum,
+// and answers false when no read found it there.
+func waitPeerCounter08(ctx context.Context, p *sdk.Plugin, peer, counter string, minimum float64) bool {
+	return Poll(ctx, peerCounterReads08, 250*time.Millisecond, func() bool {
 		value, ok := peerCounter08(ctx, p, peer, counter)
 		return ok && value >= minimum
 	})
@@ -117,7 +122,7 @@ func waitPeerEOR08(ctx context.Context, p *sdk.Plugin) error {
 // the string-literal peer names of each call, so pass them as literals.
 func waitPeersEOR08(ctx context.Context, p *sdk.Plugin, peers ...string) error {
 	for _, peer := range peers {
-		if !waitPeerCounter08(ctx, p, peer, "eor-sent", 1, 40) {
+		if !waitPeerCounter08(ctx, p, peer, "eor-sent", 1) {
 			return fmt.Errorf("%s initial-sync EOR never reached the wire", peer)
 		}
 	}
@@ -255,7 +260,7 @@ func forwardMPReach08(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	for _, peer := range peers {
-		if !waitPeerCounter08(ctx, p, peer, "updates-sent", before[peer]+1, 40) {
+		if !waitPeerCounter08(ctx, p, peer, "updates-sent", before[peer]+1) {
 			return fmt.Errorf("the redistributed 224.1.1.0/24 never reached %s's wire (updates-sent stayed at %.0f)", peer, before[peer])
 		}
 	}
@@ -321,7 +326,7 @@ func forwardDeadline08(ctx context.Context, p *sdk.Plugin) error {
 	if status != statusDone && status != statusError {
 		return fmt.Errorf("unexpected update status=%s", status)
 	}
-	if !waitPeerCounter08(ctx, p, "peer1", "updates-sent", 2, 40) {
+	if !waitPeerCounter08(ctx, p, "peer1", "updates-sent", 2) {
 		return fmt.Errorf("the announced route never reached the peer")
 	}
 	fmt.Fprintln(os.Stderr, "OK: forward path operational with write deadline")

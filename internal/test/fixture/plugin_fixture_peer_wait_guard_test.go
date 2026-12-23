@@ -38,11 +38,11 @@ func Poll(ctx any, attempts int, delay any, predicate func() bool) bool { return
 
 func command(ctx, p any, text string) bool { return true }
 
-func waitPeerCounter08(ctx, p any, peer, counter string, minimum float64, attempts int) bool { return true }
+func waitPeerCounter08(ctx, p any, peer, counter string, minimum float64) bool { return true }
 
 func waitPeersEOR08(ctx, p any, peers ...string) error {
 	for _, peer := range peers {
-		waitPeerCounter08(ctx, p, peer, "eor-sent", 1, 40)
+		waitPeerCounter08(ctx, p, peer, "eor-sent", 1)
 	}
 	return nil
 }
