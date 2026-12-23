@@ -211,29 +211,34 @@ rule: it goes in the spec or commit it applies to.
   and fixes what it reports. It blocks nothing, and it is not a `./le verify`
   command, so any main session may run it. A subagent does not, because it
   runs lint.
-- Day-to-day work is judged only by the tests of the components it changed
-  (BGP, OSPF, IS-IS, a plugin, the tooling), found from the change itself: the
-  packages it reaches, the feature tags those packages build under, and the
-  functional suites that exercise them. A piece of work, its closure, a commit
-  and a push owe that scoped evidence and nothing wider.
-- The full verification (`./le verify current`, `./le verify worktree`) is
-  the release check, which proves no regression across the tree. It is not run day
-  to day, and an agent never runs it. It takes over four hours and starves
-  the machine while agents develop on it, so Thomas does not run it for each
-  spec: closing a spec never waits on a whole-tree check. GitHub CI/CD runs
-  it (the `verify` workflow on a pushed commit), and a spec whose acceptance
-  criteria name one cites that run as the evidence. Thomas may still run it
-  himself when he chooses. The tooling refuses a full verification started
-  without an interactive terminal.
-- No agent runs any `./le verify` command, `./le verify changed` included.
-  Verification is GitHub CI/CD's job on a pushed commit. An agent's evidence
-  is the scoped test runs of what its change reaches (the named tests, the
-  packages, the functional tests), run directly. A rule, skill, hook or tool
-  message that tells an agent to run `./le verify` is wrong and is corrected,
-  never followed. `./le verify changed` stays Thomas's tool: when an agent
-  needs its report, it asks Thomas, who runs it or tells that agent to run it,
-  so several agents never start verifications at once and overload the
-  machine. An agent runs it only on Thomas's explicit order for that run.
+- A test run, or a build, is worth its time only when it can find something the
+  change could have broken. An agent once tested for half an hour after a single
+  edit, without asking what that edit could reach: the time was lost, and so was
+  the CPU every other session on the machine was waiting for. What an edit can
+  reach decides what to run. A change inside one function reaches that
+  function's tests; a change to something many packages use reaches those
+  packages and the functional tests that exercise them; a change to prose
+  reaches no test. While the code is still moving, a wide run is out of date at
+  the next edit, so only the test of the piece in hand tells the agent anything,
+  and compiling just to see whether the code is right tells it less. Once the
+  edits are finished, one run of everything the whole change reaches is worth
+  its cost, because it finds what the pieces broke together. Each failure is
+  then fixed and proven by its own test, the tests that were modified may be run
+  a last time, and the work is committed. Running again what already answered
+  buys nothing, at a commit or anywhere else. A bug that still gets through is
+  caught by CI after the push, which is acceptable because nobody runs `main`
+  yet, and its repair works the same way: fix what CI reported, run that test,
+  and let CI find the rest.
+- Testing the whole tree is CI's job, on a pushed commit. It takes over four
+  hours and more disk and CPU than a machine shared by several sessions has:
+  agents that ran it here overloaded the machine and left stray processes
+  behind. So no agent runs a `./le verify` command, `./le verify changed`
+  included, nor its equivalents (a full lint, a repo-wide compile, a staticcheck
+  matrix piece, `./le test unit all`), and no spec waits for one to close: a
+  criterion that names one cites the CI run. Only Thomas knows when the machine
+  will stay quiet long enough, so he alone starts one or orders one, and the
+  tooling refuses a full verification without an interactive terminal. A rule,
+  skill or message that tells an agent to run one is wrong and is corrected.
 - No agent develops or tests code in a worktree, a `git archive` export or
   any other copy of the tree: features and code are tested in the main
   checkout. When another session's in-progress edit breaks the build there,
@@ -245,21 +250,6 @@ rule: it goes in the spec or commit it applies to.
 - No agent writes "use a worktree" into a brief, a spec or a handover. Such a
   line written by an agent is not Thomas's instruction, even in a brief he
   pastes: the session works in the main checkout and tells him.
-- Only Thomas knows when the machine will stay quiet long enough for a full
-  verification: several agent sessions run at once nearly all the time, and
-  he starts new sessions, agents start agents, and he tests features by hand.
-  A check of what is running at start answers nothing about the next hour, so
-  the tooling holds no idle check; the human-only gate above is the control.
-- A commit that changes only documentation or prose owes no test run, before
-  a commit or before a push: the targeted checks for the files it touched are
-  its evidence.
-- A check that ran is not re-run to reconfirm what its output said.
-- When fixing GitHub CI failures, read the failed job on GitHub, fix its cause
-  here, and run only the local checks for that issue. After the next push,
-  wait for CI to identify the next failures rather than running wider checks
-  locally to discover them.
-- When the user asks for a commit, prepare the script and run it. Do not review
-  again or rerun gates for the commit.
 - Work that changes what an operator sees updates every public page it reaches
   before its spec closes: the feature's own declaration under `features/`
   (written when the feature is new), its user documentation, the website-only
@@ -416,32 +406,6 @@ rule: it goes in the spec or commit it applies to.
   is committed in the turn it is written, never only in a session directory.
   A handover item that only points at a spec is moved into that spec, and a
   handover is removed once no item of its own remains.
-- A test run is worth its time only when it can find something the change could
-  have broken. An agent once tested for half an hour after a single edit,
-  without asking what that edit could reach: the time was lost, and so was the
-  CPU every other session on the machine was waiting for. What an edit can reach
-  decides what to run. A change inside one function reaches that function's
-  tests; a change to something many packages use reaches those packages too.
-  During development the code is still moving, so a wide run is out of date at
-  the next edit, and only the test of the piece in hand tells the agent
-  anything. Once the edits are finished, one run of everything the whole change
-  reaches is worth its cost, because it finds what the pieces broke together.
-  Each failure is then fixed and proven by its own test, the tests that were
-  modified may be run a last time, and the work is committed. Repeating the
-  wide run after each fix buys very little: CI tests the whole tree after the
-  push, and a bug it catches there is acceptable, because nobody runs `main`
-  yet.
-- Test selectively: run only the tests the change reaches (its packages, its
-  tagged units, its named functional tests). Never start a full verification
-  run or a full suite on your own initiative, at closure included; while known
-  reds are open, rerun only the failing tests. A whole-tree check is full
-  testing too: a staticcheck matrix piece, a full lint, a repo-wide compile,
-  `./le test unit all`. The machine has neither the disk nor the capacity for
-  it.
-- Do not compile while developing. Compile only when the result is needed: a
-  test whose answer decides the next step, the evidence a commit owes, or a
-  binary the work must run. Group the edits before that one run, and use an
-  existing build where one serves.
 - Show the observed failure, trace its cause to the producing code, fix that
   code, and rerun the existing failing test without weakening its assertions.
   If the test itself is wrong, explain its exact defect and why its expectation
