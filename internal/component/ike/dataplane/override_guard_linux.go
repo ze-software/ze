@@ -329,7 +329,8 @@ func overrideGuardInstructions(cookie uint64, pidns pidNamespace, tgid uint32, c
 		// namespace, which a container's os.Getpid never equals. A caller in any
 		// other PID namespace gets a non-zero answer and is refused. The struct is
 		// zeroed first, for the reason espFormFastPathLoad states.
-		asm.StoreImm(asm.RFP, pidnsInfoOffset, 0, asm.DWord),
+		asm.StoreImm(asm.RFP, pidnsInfoOffset, 0, asm.Word),
+		asm.StoreImm(asm.RFP, pidnsInfoOffset+pidnsInfoTgidOffset, 0, asm.Word),
 		asm.LoadImm(asm.R1, int64(pidns.dev), asm.DWord),
 		asm.LoadImm(asm.R2, int64(pidns.inode), asm.DWord),
 		asm.Mov.Reg(asm.R3, asm.RFP),
