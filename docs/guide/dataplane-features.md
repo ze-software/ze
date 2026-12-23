@@ -87,6 +87,7 @@ act only on packets punted to Linux, not on packets forwarded by VPP.
 | `gtsm` | `bgp` | `kernel` | no | predicate matches config | GTSM programs Linux kernel host routes and a kernel nftables drop table |
 | `ike` | `vpn ipsec` | `kernel` | no | config root present | IPsec programs kernel XFRM only, and VPP forwards the packets, so the tunnels would carry no traffic |
 | `l2tp` | `environment l2tp server` | `kernel` | no | predicate matches config | L2TP programs Linux PPP interfaces in the kernel only |
+| `network-instance` | `network instance` | `kernel` | no | predicate matches config | network instances need the kernel data plane |
 | `policy-routes` | `policy route` | `kernel` | no | config root present | policy routing programs Linux kernel ip rule entries and nftables marks |
 | `routing-table` | `routing rule` | `kernel` | no | predicate matches config | standalone routing rules program Linux kernel ip rule entries |
 | `sysctl` | `sysctl` | `kernel` | yes | config root present | sysctl sets the Linux kernel's own tunables |
@@ -143,6 +144,15 @@ annotation are not restricted by this walk.
 | `/interface/bridge/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/vrrp` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/mirror` | `interface backend` | `kernel`, `vpp` |
+| `/interface/cross-connect` | `interface backend` | `kernel` |
+| `/interface/cross-connect/port/unit/ipv4/dhcp` | `interface backend` | `kernel` |
+| `/interface/cross-connect/port/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
+| `/interface/cross-connect/port/unit/ipv6/autoconf` | `interface backend` | `kernel` |
+| `/interface/cross-connect/port/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
+| `/interface/cross-connect/port/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/cross-connect/port/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
+| `/interface/cross-connect/port/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
+| `/interface/cross-connect/port/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/interface/dummy/unit/ipv4/dhcp` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv4/vrrp` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
