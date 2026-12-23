@@ -910,11 +910,12 @@ func GetPluginServer() PluginServerAccessor {
 }
 
 // DaemonStopping answers whether the daemon's plugin server has begun to stop.
-// The server stops every plugin at once (process.ProcessManager.Stop closes
-// each connection with no order between them), so a BFD client can see the BFD
-// engine stop before its own plugin is stopped. It asks here before it warns
-// that it now runs without BFD, which is false at daemon stop. The answer is
-// ordered before that close: Server.Stop marks the server stopped before it
+// The server stops the plugins in the reverse of their start order, within one
+// time limit, and all together when it has no such order
+// (process.ProcessManager.StopInOrder). A BFD client can therefore see the BFD
+// engine stop before its own plugin is stopped. It asks here before it warns that
+// it now runs without BFD, which is false at daemon stop. The answer is there
+// before the first of them stops: Server.Stop marks the server stopped before it
 // closes any plugin connection.
 //
 // With no server stored the answer is false, so a client keeps its warning in

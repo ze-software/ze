@@ -776,8 +776,12 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		// Direct withdrawal on a slot currently held by the RIB's selected
 		// route (and no direct route) is held back so the withdrawal cannot
 		// remove the RIB's route from the peer (spec item 15).
+		// The withdrawal that stands in for a refused announcement is held back
+		// too, and not counted: nobody asked to withdraw that route.
 		if !w.sourceBound() && entry != nil && !entry.directHeld && entry.hasSelection() {
-			w.heldForRIB++
+			if item == nil || item.refusedAfter == 0 {
+				w.heldForRIB++
+			}
 			return false, nil
 		}
 		own := item != nil && item.ownRouteWithdrawal
@@ -790,12 +794,27 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		if own && entry.hasSelection() {
 			return false, nil // RIB-selected local output, which a non-stale unowned removal does not name.
 		}
+		if own && item.refusedAfter != 0 && entry.revision > item.refusedAfter {
+			return false, nil // Sent after the refused announcement began (fwdItem.refusedAfter).
+		}
+		if item != nil && entry != nil && item.sparesSlotOf(entry.originSlot()) {
+			return false, nil // Another kind of origin sent this route, and it still stands.
+		}
 		if w.owesWithdrawal(key, entry) {
 			w.owes[key] = w.stageOwe(fam, raw)
 			return false, nil
 		}
 		w.withdrawn[key] = struct{}{}
 		return true, nil
+	}
+	if limited := w.session.sentForward; limited != nil && limited.slots.stops(entry) {
+		if limited.withheld != nil {
+			limited.withheld.add(key, withheldTaken)
+		}
+		return false, nil // Another owner took the slot after the rail had looked at it.
+	}
+	if entry != nil && entry.directHeld && w.reconcilesConfigured() {
+		return false, nil // A policy reload announces nothing new, so the direct route stays.
 	}
 	// One slot is held by its local signature or by its received digest, never
 	// by both: holdsLocal refuses a source-owned slot and holdsReceived a local one.
@@ -812,6 +831,15 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 			held = retained
 		} else if owner.source == nil {
 			held = w.suppressesLocalDuplicate()
+			direct := isDirectOriginWrite(w.session.sentForward)
+			if held && !entry.hasSelection() && (direct || !entry.directHeld) && !w.repeatsOperator(entry) {
+				// Two origins announce one route, and the second writes nothing. It
+				// stands behind the slot from here, so that a refusal or the end of the
+				// first does not take the route back. A participant leaves the slot of
+				// an operator's command to the operator, and a configured route and a
+				// named commit's leave that of a direct route to its owner.
+				w.recordOrigin(entry)
+			}
 		}
 	}
 	if held {
@@ -822,6 +850,18 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 	}
 	w.owners[key] = owner
 	return true, nil
+}
+
+// reconcilesConfigured reports whether the write offers a configured route again
+// after a change of export policy (Peer.reconcileConfiguredRoutes). A direct route
+// that holds the slot had replaced the configured one, and still does: when the
+// policy denies the direct route, its own replay gives the configured one back
+// (denialGivesBack). A slot the RIB selected is not spared. The RIB offers its route
+// again after this pass, and where the policy denies that one, nobody else would
+// send the configured route. Caller MUST hold writeMu.
+func (w *adjOutWrite) reconcilesConfigured() bool {
+	item := w.session.sentForward
+	return item != nil && item.reconcileConfigured
 }
 
 // comparesLocal reports whether this write's local announcements are compared

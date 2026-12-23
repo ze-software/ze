@@ -35,17 +35,6 @@
 // verdict for a reason no test names. So the walk keeps each capability as raw
 // octets, in the order it read them, and only the four codes whose VALUE
 // describes the sender are decoded and rebuilt.
-//
-// # The RFC 9072 gap this file copies on purpose
-//
-// parseOpenParams detects the extended framing the way UnpackOpen
-// (internal/component/bgp/message/open.go) detects it: on the Non-Ext OP Len
-// octet being 255 AND the Non-Ext OP Type octet after it being 255. RFC 9072
-// Section 3 puts the test on the TYPE alone, and UnpackOpen records that as a
-// known gap under RFC9072-2-5, 2-6 and 3-1. The harness copies the gap so it
-// frames exactly what ze frames. Correcting ze's detection therefore has to
-// correct this function in the same change, or the harness misreads the first
-// OPEN ze emits under the corrected rule.
 
 package peer
 
@@ -426,9 +415,18 @@ func (c *Config) validateOwnedCodesStatedOnce() error {
 
 // parseOpenParams decodes the Optional Parameters of an OPEN body.
 //
-// RFC 9072 Section 2: when the Non-Ext OP Len octet is 255 and the Non-Ext OP
-// Type octet after it is 255, the real length is the two octets that follow and
-// every Parameter Length inside is two octets rather than one.
+// When the Non-Ext OP Len octet is non-zero and the Non-Ext OP Type octet after
+// it is 255, the real length is the two octets that follow and every Parameter
+// Length inside is two octets rather than one. UnpackOpen
+// (internal/component/bgp/message/open.go) applies the same rule, so ze-peer
+// frames what ze frames.
+//
+// RFC 9072 Section 2: "In parsing an OPEN message, if the one-octet Optional
+// Parameters Length field (labeled "Non-Ext OP Len." in Figure 1) is non-zero, a
+// BGP speaker MUST use the value of the octet following the one-octet Optional
+// Parameters Length field (labeled "Non-Ext OP Type" in Figure 1) to determine
+// both the encoding of the Optional Parameters length and the size of the
+// Parameter Length field of individual Optional Parameters."
 func parseOpenParams(body []byte) (openParams, error) {
 	if len(body) < openBodyFixedLen+1 {
 		return openParams{}, fmt.Errorf("the OPEN body is %d octets, want at least %d", len(body), openBodyFixedLen+1)
@@ -438,7 +436,7 @@ func parseOpenParams(body []byte) (openParams, error) {
 	total := int(body[openBodyFixedLen])
 	out := openParams{}
 
-	if body[openBodyFixedLen] == message.ExtendedParamMarker && len(body) > at && body[at] == message.ExtendedParamMarker {
+	if total != 0 && len(body) > at && body[at] == message.ExtendedParamMarker {
 		if len(body) < openBodyFixedLen+4 {
 			return openParams{}, fmt.Errorf("the OPEN body is %d octets, want at least %d for the RFC 9072 framing", len(body), openBodyFixedLen+4)
 		}

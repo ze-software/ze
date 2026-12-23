@@ -87,7 +87,7 @@ type peerForwardFacts struct {
 	// exportChainActive records that the export chain must run
 	// (hasActiveFilter): the route-server fast path runs it per destination,
 	// through the one implementation the general rail runs
-	// (runEgressPolicyChain), whoever placed its members.
+	// (runEgressPolicyChainForPeer), whoever placed its members.
 	exportChainActive bool
 
 	clusterID      uint32

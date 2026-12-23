@@ -612,7 +612,7 @@ its OPEN. The two peers then hold the lower of the two proposals. Absent, the va
             type uint16;
             description "The value is 0 to 65535 seconds. A non-zero value MUST be at least 480 and
 more than the receive hold time, or the peer is refused. 0 derives it as the larger of 480
-and twice the receive hold time.";
+and twice the negotiated hold time.";
             ze:help "Send hold time in seconds, 0 for automatic (RFC 9687)";
         }
         leaf connect-retry {

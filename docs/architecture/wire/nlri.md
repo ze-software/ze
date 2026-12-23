@@ -627,6 +627,9 @@ nlri.WriteNLRI(n, buf, 0, ctx)  // Prepends path ID when ctx.AddPath=true
 
 ### NLRI Receive Validation: the Per-Family Syntax Registry
 
+This section covers syntax. A well-formed prefix can still be ignored for its
+meaning: `docs/architecture/route-selection.md`, "Received multicast prefix".
+
 RFC 7606 Section 5.3 judges the framing of the families whose NLRI is a plain
 prefix list (IPv4 and IPv6 unicast and multicast). A typed family whose own
 specification states a syntax rule registers it in `nlrisyntax`

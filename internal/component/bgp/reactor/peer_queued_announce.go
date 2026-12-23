@@ -39,6 +39,8 @@ type queuedAnnounceBatch struct {
 	allowASSet           bool
 	legacyOriginFallback bool
 	directOrigin         bool
+	// origins records the queued routes of a tracked participant.
+	origins queuedOrigins
 }
 
 // queuedAnnounceUnit is one UPDATE a drain sends for queued announcements.
@@ -50,6 +52,9 @@ type queuedAnnounceUnit struct {
 	// included, and routes how many of them it carries.
 	entries int
 	routes  int
+	// refused holds the routes of a unit whose build was refused, which no UPDATE
+	// names: the drain withdraws them (withdrawRefusedRoutes). Nil otherwise.
+	refused []nlri.NLRI
 }
 
 // queueAnnounceBatch appends one announcement per NLRI of b to the opQueue,
@@ -84,8 +89,10 @@ func (p *Peer) queueAnnounceBatch(b *queuedAnnounceBatch) (int, error) {
 			Type: PeerOpAnnounce, Route: rib.NewRouteWithASPath(n, b.nextHop, b.attrs, b.asPath),
 			NextHopPolicy: b.nextHopPolicy, Replay: b.replay, Admission: b.admission, Batch: batch,
 			AllowASSet: b.allowASSet, LegacyOriginFallback: b.legacyOriginFallback, DirectOrigin: b.directOrigin,
+			Slots: b.origins.slots, Participant: b.origins.owner,
 		})
 	}
+	b.origins.record(p, b.nlris[:queued])
 	if queued == len(b.nlris) {
 		p.mu.Unlock()
 		return queued, nil
@@ -190,13 +197,19 @@ func (p *Peer) buildQueuedAnnounceLocked(attrBuf, nlriBuf []byte, start int, nex
 	unit := queuedAnnounceUnit{update: update, entries: 1 + len(more), routes: 1}
 	for i := range more {
 		if more[i].Retired {
-			logRetiredAcceptedDropped(addr, more[i])
+			logRetiredDropped(addr, &more[i])
 			continue
 		}
 		unit.routes++
 	}
 	if err != nil {
 		logRIBRouteRefusal(err, route.NLRI(), unit.routes, nextHop, len(attrBuf), len(nlriBuf))
+		unit.refused = append(make([]nlri.NLRI, 0, unit.routes), route.NLRI())
+		for i := range more {
+			if !more[i].Retired {
+				unit.refused = append(unit.refused, more[i].Route.NLRI())
+			}
+		}
 	}
 	return unit
 }

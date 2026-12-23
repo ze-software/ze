@@ -55,6 +55,20 @@ type adjRIBOut struct {
 	// selected announcement was held back by a directHeld slot, read under mu
 	// by writeSelected while writeMu is still held.
 	heldBackAttempt uint64
+	// giveBacks lists the routes a refusal withdrew under writeMu, whose slot
+	// can owe the peer a route of another origin (Peer.giveBackDisplaced). Nil
+	// until a refusal withdraws one. Every reset of routes clears it.
+	giveBacks []refusedGiveBack
+	// giveBackWake tells the peer's readvertise worker that giveBacks is not
+	// empty. Capacity 1; senders never block. NewPeer sets it once.
+	giveBackWake chan struct{}
+	// operatorSent holds the message IDs that the operator's routes in the tables
+	// of ended sessions were sent under. The RIB's peer-up replay names a route by
+	// that ID, and by nothing that says whose it is (adjOutWrite.recordOrigin). The
+	// value is endedSessions when the table was cleared. Nil when none was held.
+	operatorSent map[uint64]uint64
+	// endedSessions counts the resets of this table, one or more for each session.
+	endedSessions uint64
 	// owed holds the keys whose owner withdrawal this destination did not
 	// emit, because the RIB elects what replaces the route
 	// (adjOutWrite.allow). Every reset of routes clears it: a record is framed
@@ -563,6 +577,40 @@ type adjRIBOutRoute struct {
 	// RIB selected announcements are held back (recording displaced metadata in
 	// adjRIBOut.displaced) rather than overwriting the slot.
 	directHeld bool
+	// origin is the kind of origin whose version of the route the peer holds. It
+	// outlives directHeld: a slot that is being handed back to the RIB still
+	// holds the direct route until the RIB's own is written.
+	origin originSlotKind
+}
+
+// originSlotKind names who, among the origins of a route Ze originates, put it
+// in a slot. A refused or denied announcement withdraws only what its own kind of
+// origin sent (adjOutWrite.allow).
+type originSlotKind uint8
+
+const (
+	// originSlotOther: a named-commit route, a legacy fallback, or a route of
+	// another speaker or of the RIB.
+	originSlotOther originSlotKind = iota
+	// originSlotOperator: a direct route no participant is tracked for.
+	originSlotOperator
+	// originSlotParticipant: a direct route of a tracked bus participant.
+	originSlotParticipant
+	// originSlotStatic: a static route of the peer's configuration.
+	originSlotStatic
+	// originSlotDefault: the default route of `default-originate`.
+	originSlotDefault
+	// originSlotPlugin: a route a plugin registered for the peer's configuration.
+	originSlotPlugin
+)
+
+// configured reports whether the peer's configuration is the origin.
+func (k originSlotKind) configured() bool {
+	return k >= originSlotStatic
+}
+
+func (r *adjRIBOutRoute) originSlot() originSlotKind {
+	return r.origin
 }
 
 // displacedEntry returns the displaced-RIB record for key, if any.
@@ -653,6 +701,7 @@ func (a *adjRIBOut) tombstoned(key adjOutKey) bool {
 // identifier reservations, the owed set, tombstones and released receipts.
 // MUST hold mu.
 func (a *adjRIBOut) clearRoutes() {
+	a.keepOperatorSent()
 	if len(a.routes) != 0 {
 		fwdPathIDs.mu.Lock()
 		for key := range a.routes {
@@ -677,6 +726,7 @@ func (a *adjRIBOut) clearRoutes() {
 	a.displacedPaths = nil
 	a.displaced = nil
 	a.heldBackAttempt = 0
+	a.giveBacks = nil
 	a.routes = nil
 	a.entries.clear()
 	a.tombstones = nil
@@ -850,6 +900,38 @@ func (a *adjRIBOut) reset() {
 
 	a.clearRoutes()
 	a.session = nil
+	a.endedSessions++
+}
+
+// dropReplayedOperators forgets the operator's message IDs of older sessions. It
+// is called at the end of a session that the RIB owed no replay any more: the
+// routes they name were sent again, and are in this table, or are gone. A session
+// cut before that keeps them for the next one, and so does one that wrote nothing.
+func (a *adjRIBOut) dropReplayedOperators() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.session == nil {
+		return
+	}
+	for id, ended := range a.operatorSent {
+		if ended != a.endedSessions {
+			delete(a.operatorSent, id)
+		}
+	}
+}
+
+// keepOperatorSent notes the message IDs of the operator's routes before routes is
+// dropped. MUST hold mu.
+func (a *adjRIBOut) keepOperatorSent() {
+	for _, entry := range a.routes {
+		if entry.originSlot() != originSlotOperator {
+			continue
+		}
+		if a.operatorSent == nil {
+			a.operatorSent = make(map[uint64]uint64)
+		}
+		a.operatorSent[entry.revision] = a.endedSessions
+	}
 }
 
 // suppressedCount is how many routes this peer was not sent because it already

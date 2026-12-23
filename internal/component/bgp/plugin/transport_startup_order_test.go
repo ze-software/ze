@@ -51,3 +51,25 @@ func TestBGPStartupPlannerWaitsForSelectedInterfaces(t *testing.T) {
 		})
 	}
 }
+
+// TestBGPStartupPlannerWaitsForASelectedFirewall drives the actual BGP
+// registration through dependency resolution and the startup tier planner,
+// alone and beside a selected firewall plugin.
+//
+// VALIDATES: a selected firewall plugin completes in an earlier tier than BGP,
+// and BGP alone selects no firewall plugin.
+// PREVENTS: BGP publishing the GTSM filter in its Configure before the firewall
+// plugin has loaded the configured backend, so that the default one gets the
+// rules, and a BGP-only configuration starting a firewall nobody asked for.
+func TestBGPStartupPlannerWaitsForASelectedFirewall(t *testing.T) {
+	require.NotNil(t, registry.Lookup(pluginNameBGP))
+
+	tiers, err := registry.TopologicalTiers([]string{pluginNameBGP, "firewall"}, nil)
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"firewall"}, {pluginNameBGP}}, tiers)
+
+	noNeedHolds := func(string, registry.ConfigNeed) bool { return false }
+	selected, err := registry.ResolveDependencies([]string{pluginNameBGP}, nil, noNeedHolds)
+	require.NoError(t, err)
+	assert.NotContains(t, selected, "firewall", "the order edge loaded the firewall plugin")
+}

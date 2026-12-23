@@ -118,7 +118,12 @@ type Negotiated struct {
 	// peerCodes tracks which capability codes the peer advertised.
 	// Used by CheckRefusedCodes to detect refused capabilities in peer's OPEN,
 	// which won't appear in the negotiated intersection if we don't advertise them.
+	// An instance ze ignores (IsIgnored) adds no entry.
 	peerCodes map[Code]bool
+
+	// localCodes tracks which capability codes ze's own OPEN carried, for a rule
+	// an RFC scopes to what the speaker itself advertised (LocalAdvertised).
+	localCodes map[Code]bool
 
 	// familySlice is the negotiated families in the order the peer's OPEN
 	// listed them (Negotiate), which Families answers.
@@ -135,6 +140,7 @@ type Negotiated struct {
 //     carries with no capability at all (see the comment at the intersection)
 //   - RFC 6793: ASN4 - enabled if both peers advertise
 //   - RFC 7911: ADD-PATH - complex mode negotiation per family
+//   - RFC 8950: Extended Next Hop - use intersection of the tuples of every instance
 //   - RFC 8654: Extended Message - receive from local, send from peer advertisement
 //   - RFC 2918: Route Refresh - enabled if both peers advertise
 //
@@ -162,7 +168,12 @@ func Negotiate(local, remote []Capability, identity PeerIdentity) *Negotiated {
 	var remoteOrder []Family
 	var localAddPath, remoteAddPath *AddPath
 	var localPathsLimit, remotePathsLimit *PathsLimit
-	var localExtNH, remoteExtNH *ExtendedNextHop
+	// Each collects the tuples of every Extended Next Hop instance of one OPEN.
+	// RFC 5492 Section 4: "BGP speakers MAY include more than one instance of a
+	// capability (as identified by the Capability Code) with non-zero Capability
+	// Length field, but with different Capability Value and either the same or
+	// different Capability Length."
+	localExtNH, remoteExtNH := &ExtendedNextHop{}, &ExtendedNextHop{}
 	localASN4 := false
 	remoteASN4 := false
 	localExtMsg := false
@@ -176,7 +187,9 @@ func Negotiate(local, remote []Capability, identity PeerIdentity) *Negotiated {
 	localLLNH := false
 	remoteLLNH := false
 
+	neg.localCodes = make(map[Code]bool)
 	for _, c := range local {
+		neg.localCodes[c.Code()] = true
 		switch cap := c.(type) {
 		case *Multiprotocol:
 			localFamilies[Family{AFI: cap.AFI, SAFI: cap.SAFI}] = true
@@ -195,7 +208,7 @@ func Negotiate(local, remote []Capability, identity PeerIdentity) *Negotiated {
 		case *LinkLocalNextHop:
 			localLLNH = true
 		case *ExtendedNextHop:
-			localExtNH = cap
+			localExtNH.Families = append(localExtNH.Families, cap.Families...)
 		case *PathsLimit:
 			// The draft requires one instance. Tolerate extras without allowing
 			// them to replace the first instance, including an empty one.
@@ -208,6 +221,13 @@ func Negotiate(local, remote []Capability, identity PeerIdentity) *Negotiated {
 	// Track peer's raw capability codes for CheckRefusedCodes.
 	neg.peerCodes = make(map[Code]bool)
 	for _, c := range remote {
+		// RFC 7911 Section 4: "If any other value is received, then the
+		// capability SHOULD be treated as not understood and ignored
+		// [RFC5492]." An ignored instance advertises nothing, so it neither
+		// marks its code nor displaces a valid instance beside it.
+		if IsIgnored(c) {
+			continue
+		}
 		neg.peerCodes[c.Code()] = true
 		switch cap := c.(type) {
 		case *Multiprotocol:
@@ -239,7 +259,7 @@ func Negotiate(local, remote []Capability, identity PeerIdentity) *Negotiated {
 			// and control/format characters before display.
 			neg.PeerFQDN = sanitizeFQDN(cap)
 		case *ExtendedNextHop:
-			remoteExtNH = cap
+			remoteExtNH.Families = append(remoteExtNH.Families, cap.Families...)
 		case *PathsLimit:
 			if remotePathsLimit == nil {
 				remotePathsLimit = cap
@@ -423,21 +443,7 @@ func Negotiate(local, remote []Capability, identity PeerIdentity) *Negotiated {
 
 	// RFC 8950 Section 4: Extended Next Hop Encoding capability negotiation.
 	// A tuple is negotiated only if both peers advertise the same (NLRI AFI, NLRI SAFI, NH AFI).
-	if localExtNH != nil && remoteExtNH != nil {
-		// Build lookup from local capabilities
-		localNHMap := make(map[Family]AFI)
-		for _, f := range localExtNH.Families {
-			localNHMap[Family{AFI: f.NLRIAFI, SAFI: f.NLRISAFI}] = f.NextHopAFI
-		}
-
-		// Find intersection with remote capabilities
-		for _, f := range remoteExtNH.Families {
-			key := Family{AFI: f.NLRIAFI, SAFI: f.NLRISAFI}
-			if localNHMap[key] == f.NextHopAFI {
-				neg.extendedNextHop[key] = f.NextHopAFI
-			}
-		}
-	}
+	neg.negotiateExtendedNextHop(localExtNH, remoteExtNH)
 
 	// draft-abraitis-idr-addpath-paths-limit: PATHS-LIMIT negotiation.
 	// PATHS-LIMIT is only meaningful for families where ADD-PATH is also negotiated.
@@ -448,6 +454,33 @@ func Negotiate(local, remote []Capability, identity PeerIdentity) *Negotiated {
 	neg.buildSubComponents()
 
 	return neg
+}
+
+// negotiateExtendedNextHop records each next-hop AFI both speakers advertised
+// for a family. local and remote hold the tuples of every Extended Next Hop
+// instance of the two OPENs, and a tuple repeated between instances counts once.
+//
+// RFC 8950 Section 4: "A BGP speaker MUST only advertise the IPv4 or VPN-IPv4
+// NLRI with an IPv6 next hop to a BGP peer if the BGP speaker has first
+// ascertained via the BGP Capability Advertisement that the BGP peer supports the
+// Extended Next Hop Encoding capability for the relevant AFI/SAFI pair."
+func (n *Negotiated) negotiateExtendedNextHop(local, remote *ExtendedNextHop) {
+	advertised := make(map[ExtendedNextHopFamily]bool, len(local.Families))
+	for _, tuple := range local.Families {
+		advertised[tuple] = true
+	}
+	for _, tuple := range remote.Families {
+		if !advertised[tuple] {
+			continue
+		}
+		f := Family{AFI: tuple.NLRIAFI, SAFI: tuple.NLRISAFI}
+		// One next-hop AFI is held for each family. A tuple naming the family's
+		// own AFI extends nothing, so it never displaces one that does.
+		if _, held := n.extendedNextHop[f]; held && tuple.NextHopAFI == tuple.NLRIAFI {
+			continue
+		}
+		n.extendedNextHop[f] = tuple.NextHopAFI
+	}
 }
 
 // negotiatePathsLimit processes PATHS-LIMIT capabilities after ADD-PATH negotiation.
@@ -656,7 +689,8 @@ func (n *Negotiated) CheckRequiredCodes(required []Code) []Code {
 	return missing
 }
 
-// PeerAdvertised reports whether the peer's OPEN carried this capability code.
+// PeerAdvertised reports whether the peer's OPEN carried this capability code,
+// in an instance ze did not have to ignore (IsIgnored).
 //
 // This is a different question from the negotiated fields, and an RFC that scopes
 // a rule to "a BGP speaker that has received the capability from a peer" asks this
@@ -668,7 +702,20 @@ func (n *Negotiated) PeerAdvertised(code Code) bool {
 	return n.peerCodes[code]
 }
 
+// LocalAdvertised reports whether ze's own OPEN carried this capability code.
+//
+// It is PeerAdvertised for the other direction. RFC 2918 Section 4 obliges a
+// speaker to answer a ROUTE-REFRESH on what that speaker advertised, and says
+// nothing about what the peer did, so RouteRefresh is too narrow an answer
+// there.
+//
+// Safe for concurrent use: the map is written only while Negotiate builds it.
+func (n *Negotiated) LocalAdvertised(code Code) bool {
+	return n.localCodes[code]
+}
+
 // CheckRefusedCodes returns capability codes that were refused but present in peer's OPEN.
+// A code whose every instance was ignored (IsIgnored) is not present.
 // Unlike CheckRequiredCodes, this checks against the peer's raw advertised capabilities,
 // not the negotiated intersection — because if we refuse and don't advertise, the
 // intersection won't contain it even when the peer has it.

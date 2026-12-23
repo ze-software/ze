@@ -1203,10 +1203,17 @@ func (r *Reactor) CheckSourcePolicyTx(txID string) error {
 // without its settings restore and reported as incomplete, never as rolled
 // back, unless the published policy still rejects: then the denial is kept
 // (rejectNotUndone). An expired hold is reported either way. The receipt also drops the
-// transaction's shared candidate config (operationCandidateSlot).
+// transaction's shared candidate config (operationCandidateSlot), and a
+// rejection publishes the GTSM kernel state of the peers the rollback restored:
+// the undo of an add, remove or modify operation publishes nothing itself
+// (operation.go).
 func (r *Reactor) CompleteSourcePolicyTx(ctx context.Context, txID string, accepted bool) error {
 	// The receipt ends the transaction, so its shared candidate config goes.
 	r.operationCandidate.drop(txID)
+	if !accepted {
+		// RFC 5082 Section 3: before any restored session's input resumes.
+		r.publishGTSMKernelState()
+	}
 	var result error
 	for _, inv := range r.sourcePolicy.transaction(txID) {
 		if inv.aborted {

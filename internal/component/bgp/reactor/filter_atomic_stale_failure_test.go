@@ -22,9 +22,11 @@ import (
 
 // TestAtomicRetirementStaleFailureKeepsRemovals drives the actual stale sender
 // after its accepted subset has excluded A but normalization of kept B fails.
-// A's authorized withdrawal must reach the socket, while foreign and newer
-// exact receipts survive. No failed survivor may manufacture an EOR, and a
-// cleanup write failure must retain both the original and transport causes.
+// A's authorized withdrawal must reach the socket, and so must the withdrawal of
+// the version of B the peer holds under the batch's receipt, which the failed
+// build replaced. Foreign and newer exact receipts survive. No failed survivor
+// may manufacture an EOR, and a cleanup write failure must retain both the
+// original and transport causes.
 func TestAtomicRetirementStaleFailureKeepsRemovals(t *testing.T) {
 	first := []byte{48, 0x20, 1, 0x0d, 0xb8, 0, 1}
 	second := []byte{48, 0x20, 1, 0x0d, 0xb8, 0, 2}
@@ -107,9 +109,25 @@ func TestAtomicRetirementStaleFailureKeepsRemovals(t *testing.T) {
 				return
 			}
 			written := aigpSocketBodies(t, f.conn)[before:]
+			// The build of B's new version failed, so the version the peer holds
+			// under the batch's exact receipt leaves too (RFC 4271 Section 9.1.3).
+			// It is the last body: the policy's own removal of A goes first.
+			if tc.exact {
+				require.NotEmpty(t, written, "the replaced version of B must be withdrawn")
+				last := wireu.NewWireUpdate(written[len(written)-1], f.ctxID)
+				replaced, unreachErr := last.MPUnreach()
+				require.NoError(t, unreachErr)
+				require.NotNil(t, replaced)
+				require.Equal(t, second, replaced.WithdrawnBytes(), "B alone is left to withdraw")
+				reach, reachErr := last.MPReach()
+				require.NoError(t, reachErr)
+				require.Nil(t, reach, "failed B must never be advertised")
+				written = written[:len(written)-1]
+			}
 			if tc.wantRemoval {
 				require.Len(t, written, 1, "the excluded owned source must leave before this failed send returns")
 			} else {
+				before = len(aigpSocketBodies(t, f.conn))
 				require.Empty(t, written, "an unowned or old exact decision must spare the held owner")
 				withdrawal := ownershipRailBody(family.IPv6Unicast, true, first, 0)
 				if tc.received {

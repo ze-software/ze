@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/gtsm"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
@@ -29,5 +30,10 @@ func TestMain(m *testing.M) {
 	); err != nil {
 		panic("BUG: reactor testmain register bgp events: " + err.Error())
 	}
+	// A reactor that starts publishes its GTSM set. Run as root, that would change
+	// the routes and the nftables of the host, so no test reaches the kernel. A
+	// test that reads the set replaces these again and puts them back.
+	setGTSMPeers = func([]gtsm.Peer, []gtsm.Range) error { return nil }
+	setGTSMFilter = func([]gtsm.Peer, []gtsm.Range) error { return nil }
 	os.Exit(m.Run())
 }

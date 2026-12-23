@@ -460,6 +460,74 @@ func buildTestRIBFromDisableGraph(t *testing.T, peers []*Peer, disabledAddrs map
 	return g
 }
 
+// TestRefreshSendsTheConfiguredRouteBehindARefusedOne refreshes a `rib from
+// disable` peer twice, when a script's routes for a static prefix and for the
+// default route have the peer's own address as next hop.
+//
+// VALIDATES: each refresh sends the static route and the `default-originate` route
+// in place of the refused ones, once and before EoRR, with no withdrawal. RFC 7313
+// Section 4: "When a BGP speaker receives an EoRR message from a peer, it MUST
+// immediately remove any routes from the peer that are still marked as stale for
+// that <AFI, SAFI>."
+// PREVENTS: a peer that drops a configured route after a refresh, because the
+// refresh skipped it for a script's route that Ze did not send.
+// Break: drop the refreshGivenBack call in ResendDirectAndConfiguredForPeer, which
+// fails the second refresh, or leave an empty slot out of the routes that
+// settleWithheldRoutes hands to restoreConfigured, which fails the first.
+func TestRefreshSendsTheConfiguredRouteBehindARefusedOne(t *testing.T) {
+	acceptAll, err := filterapi.NewPolicy(nil, policy.FinalAccept)
+	require.NoError(t, err)
+	shared, defaultRoute := netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("0.0.0.0/0")
+	peer, conn := setupRIBFromDisableRefreshPeer(t, "192.0.2.10", true, acceptAll)
+	peer.settings.StaticRoutes = []StaticRoute{{Prefix: shared, NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("192.0.2.1"))}}
+	peer.settings.DefaultOriginate = map[string]bool{"ipv4/unicast": true}
+	peer.settings.GroupUpdates = false
+	peer.staticWire = staticWireSet{session: peer.session} // The initial sync is over.
+	r := New(&Config{LocalAS: 65000})
+	peer.reactor = r
+	r.peers[peer.settings.PeerKey()] = peer
+	r.SetDeliveryGraph(buildTestRIBFromDisableGraph(t, []*Peer{peer}, map[string]bool{peer.addrString: true}))
+
+	lifetime, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender("script-x"), lifetime.Done(), nil)
+	require.NoError(t, err)
+	batch := bgptypes.NLRIBatch{
+		Family:  family.IPv4Unicast,
+		NLRIs:   []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, shared, 0, false), nlri.NewINET(family.IPv4Unicast, defaultRoute, 0, false)},
+		NextHop: bgptypes.NewNextHopExplicit(peer.settings.Address),
+	}
+	for i, build := range captureDirectOriginBuilds(&batch) {
+		r.directOrigins.record(owner, peer, batch.NLRIs[i], build)
+	}
+
+	for _, pass := range []string{"first refresh", "second refresh"} {
+		start := len(conn.written())
+		_, refused, err := r.ResendDirectAndConfiguredForPeer(t.Context(), peer, peer.session, family.IPv4Unicast)
+		require.ErrorIs(t, err, errNextHopPeerOwn, pass)
+		require.Equal(t, 2, refused, pass)
+
+		labels := refreshWireLabels(t, conn.written()[start:])
+		require.NotEmpty(t, labels, pass)
+		require.Equal(t, "eorr", labels[len(labels)-1], "%s: nothing follows EoRR", pass)
+		hops := make(map[netip.Prefix][]byte)
+		for _, body := range updateBodies(t, conn.written()[start:]) {
+			require.Empty(t, updateWithdrawnPrefixes(t, body), pass)
+			for _, prefix := range updatePrefixes(t, body, false) {
+				require.NotContains(t, hops, prefix, "%s: sent once", pass)
+				hop, present := bodyPathAttr(t, body, 3)
+				require.True(t, present, pass)
+				hops[prefix] = hop
+			}
+		}
+		require.Equal(t, map[netip.Prefix][]byte{shared: {192, 0, 2, 1}, defaultRoute: {192, 0, 2, 254}}, hops, pass)
+		kind, _ := peer.heldSlot(peer.session, family.IPv4Unicast, batch.NLRIs[0])
+		require.Equal(t, originSlotStatic, kind, pass)
+		kind, _ = peer.heldSlot(peer.session, family.IPv4Unicast, batch.NLRIs[1])
+		require.Equal(t, originSlotDefault, kind, pass)
+	}
+}
+
 // setupRIBFromDisableRefreshPeer creates an established peer wired to a
 // recordingConn with configurable Enhanced Route Refresh and export policy.
 func setupRIBFromDisableRefreshPeer(t *testing.T, addr string, enhancedRR bool, exportPolicy filterapi.Policy) (*Peer, *recordingConn) {

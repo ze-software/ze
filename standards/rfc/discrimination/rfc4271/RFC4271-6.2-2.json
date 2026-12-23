@@ -4,21 +4,21 @@
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalHoldTimeNotUsedWhenPeerProposesSmaller",
     "unit-sha": "fed91dd1d440fe49",
-    "claim-sha": "edc9e0bb95dee570",
+    "claim-sha": "9239edc5be6a6939",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation",
-    "producer-sha": "2fca262b9841d217",
-    "break": "line 169: \"s.timers.SetHoldTime(negotiatedHold)\" -\u003e \"s.timers.SetHoldTime(localHold) /* MUTATION-APPLIED: install local proposal instead of accepted negotiated Hold Time */\""
+    "producer-sha": "35dbe234a1b15d21",
+    "break": "line 171: \"s.timers.SetHoldTime(negotiatedHold)\" -\u003e \"s.timers.SetHoldTime(localHold)\""
   },
   {
     "rid": "RFC4271-6.2-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NegotiatedHoldTimeDrivesTimers",
     "unit-sha": "c78c7971adba5641",
-    "claim-sha": "ddcb16ead7bd6398",
+    "claim-sha": "20db29ecd9b235d3",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation",
-    "producer-sha": "2fca262b9841d217",
-    "break": "line 169: \"s.timers.SetHoldTime(negotiatedHold)\" -\u003e \"s.timers.SetHoldTime(localHold) /* MUTATION-APPLIED: install local proposal instead of accepted negotiated Hold Time */\""
+    "producer-sha": "35dbe234a1b15d21",
+    "break": "line 171: \"s.timers.SetHoldTime(negotiatedHold)\" -\u003e \"s.timers.SetHoldTime(localHold)\""
   }
 ]

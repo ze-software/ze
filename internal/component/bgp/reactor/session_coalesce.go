@@ -77,14 +77,7 @@ func (s *Session) readAndProcessCoalesced(conn net.Conn, bufReader *bufio.Reader
 	_, err := io.ReadFull(bufReader, buf.Buf[:message.HeaderLen])
 	if err != nil {
 		s.resetCoalesce()
-		if errors.Is(err, io.EOF) || isConnectionReset(err) {
-			s.handleConnectionClose()
-			return ErrConnectionClosed
-		}
-		if s.prefixMetrics != nil {
-			s.prefixMetrics.wireReadErrors.With(s.settings.Address.String()).Inc()
-		}
-		return err
+		return s.headerReadFailed(err)
 	}
 
 	hdr, err := message.ParseHeader(buf.Buf[:message.HeaderLen])

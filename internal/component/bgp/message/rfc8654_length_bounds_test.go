@@ -38,7 +38,7 @@ func rfc8654RequireBadLength(t *testing.T, err error, length uint16, what string
 // RFC requirement: RFC8654-6-1 negative -- Length 0 and 18 for every type in both states,
 // 4097 for every type without the capability, and 4097 or 65535 for OPEN with it, are refused
 // as Bad Message Length carrying the erroneous Length.
-// RFC requirement: RFC8654-5-4 negative -- an over-length UPDATE (4097 without the
+// RFC requirement: RFC8654-5-4 positive -- an over-length UPDATE (4097 without the
 // capability) is refused with the RFC 4271 Section 6.1 NOTIFICATION: Message Header Error,
 // Bad Message Length, Data the erroneous Length field.
 func TestRFC8654LengthBoundsPerTypeAndCapability(t *testing.T) {

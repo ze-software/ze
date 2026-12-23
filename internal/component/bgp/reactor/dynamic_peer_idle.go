@@ -145,6 +145,8 @@ func (r *Reactor) removeIdleDynamicPeer(peer *Peer, fired *dynamicIdleTimer) {
 	r.mu.Unlock()
 	r.completeRemovals(removal)
 	settings := peer.Settings()
+	// RFC 5082 Section 3: the route and the ICMP rules leave with the member.
+	r.publishGTSMForPeer(settings)
 	reactorLogger().Info("dynamic peer removed after idle timeout", "addr", settings.Address, "group", settings.GroupName)
 }
 

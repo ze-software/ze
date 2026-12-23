@@ -28,14 +28,13 @@ import (
 // PREVENTS: introducing an Extended Community comparison step into comparePair
 // that could diverge from RFC 4271 best-path ordering and induce loops.
 //
-// RFC requirement: RFC4360-6-1 positive -- routes carrying different RFC 4360
-// Extended Communities (Route Target, Route Origin, or absent) with equal RFC
-// 4271 criteria select the exact same winner via comparePair (lowest peer IP),
-// proving Extended Communities do not alter the decision process.
-// RFC requirement: RFC4360-6-1 negative -- changing a standard RFC 4271
-// criterion (LOCAL_PREF) flips the winner in comparePair even when Extended
-// Communities are unchanged, proving comparePair actively selects on RFC 4271
-// attributes rather than ignoring candidate differences.
+// RFC requirement: RFC4360-6-1 positive -- with LOCAL_PREF, ORIGIN, AS_PATH and
+// NEXT_HOP equal, ComparePair and SelectBest pick the route of peer 10.0.0.1
+// over that of 10.0.0.2 when the two carry different Route Targets, when those
+// Route Targets are swapped, and when only the winner carries one.
+// RFC requirement: RFC4360-6-1 negative -- with LOCAL_PREF raised from 100 to
+// 200 on the route of 10.0.0.2, ComparePair and SelectBest pick it over the
+// route of 10.0.0.1. Both routes carry the same Route Target.
 func TestRFC4360ExtendedCommunitiesDoNotAlterBestPath(t *testing.T) {
 	t.Parallel()
 

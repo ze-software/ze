@@ -211,9 +211,10 @@ func doctorCheckBGPPeerConfig(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 	if tree == nil || tree.GetContainer("bgp") == nil {
 		return nil
 	}
-	// Peer/group name collisions are isolated per-peer at startup and reported
-	// by bgp-peer-group-name-collision under CodeDoctorBGPPeerGroupNameCollision
-	// (2026-12-01 ruling), so the read-only peer build is run here rather than
+	// A peer/group name collision and a single peer inside a dynamic group's
+	// range are isolated per-peer at startup and reported by checks of their own
+	// (CodeDoctorBGPPeerGroupNameCollision, CodeDoctorBGPPeerInDynamicRange;
+	// 2026-12-01 ruling), so the read-only peer build is run here rather than
 	// the commit-strict validatePeersFromTree gate.
 	_, _, err := peersAndDynamicGroupsCollected(tree.Clone(), nil)
 	if err == nil {

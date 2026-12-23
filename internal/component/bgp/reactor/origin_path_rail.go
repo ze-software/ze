@@ -31,7 +31,7 @@ func (a *reactorAPIAdapter) writePathIDAnnounce(ctx context.Context, rails origi
 		builds = captureDirectOriginBuilds(&part)
 	}
 	var partOutput rpc.UpdateRouteOutput
-	err := a.writeDirectAnnounceNLRIBatchWithFallback(ctx, rails.pathDirect, &part, sender, attrs, userASPath, initialSource, initialGeneration, initialState, &partOutput, directOwner, builds, nil, false)
+	err := a.writeDirectAnnounceNLRIBatchWithFallback(ctx, rails.pathDirect, &part, sender, attrs, userASPath, initialSource, initialGeneration, initialState, &partOutput, directOwner, builds, nil, directResend{})
 	output.Warnings = append(output.Warnings, partOutput.Warnings...)
 	if partOutput.Announced != 0 {
 		output.Announced = pathIDCountMerged(output.Announced, batch, rails.counted)

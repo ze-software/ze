@@ -117,7 +117,7 @@ func startAndStop(t *testing.T, peer *Peer) func() {
 }
 
 // TestConnectRetryCounterAccumulatesAcrossSessions is the wiring test for RFC
-// 4271 Section 8.1.1's ConnectRetryCounter: it proves the value survives the
+// 4271 Section 8's ConnectRetryCounter: it proves the value survives the
 // thing that would obviously destroy it.
 //
 // VALIDATES: A peer that fails its handshake over and over reaches a

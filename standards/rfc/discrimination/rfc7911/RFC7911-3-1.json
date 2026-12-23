@@ -15,11 +15,11 @@
     "polarity": "negative",
     "unit": "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_AddPath",
     "unit-sha": "ea7caa5dc5290530",
-    "claim-sha": "502f69a7d733c998",
+    "claim-sha": "494e3e46eaf91c4b",
     "route": "mutant",
     "producer": "internal/core/bgp/nlri/nlri.go::WriteNLRI",
     "producer-sha": "59aeebd1c2563a1f",
-    "break": "line 202: \"if addPath \u0026\u0026 n.SupportsAddPath() {\" -\u003e \"if (true || addPath) \u0026\u0026 n.SupportsAddPath() {\""
+    "break": "line 205: \"if addPath \u0026\u0026 n.SupportsAddPath() {\" -\u003e \"if (true || addPath) \u0026\u0026 n.SupportsAddPath() {\""
   },
   {
     "rid": "RFC7911-3-1",

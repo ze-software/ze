@@ -137,7 +137,7 @@ contributes no final delivery success across partitions.
 
 A destination whose export chain is active stays on the fast path, which runs
 the chain itself, through
-`runEgressPolicyChain`, the implementation the general rail runs. Who placed a
+`runEgressPolicyChainForPeer`, the implementation the general rail runs. Who placed a
 member does not matter: an operator-named member and one a plugin's declared
 insertion placed (`rpc.FilterInsertion`, such as the RFC 9234 OTC stamp
 `bgp-role` inserts on a role peer) run alike. The fast path shares nothing a
@@ -1149,8 +1149,416 @@ exported before deciding: on the 2.x line (`v2.19.0-4-g02d082a7`)
 and on the BIRD 3 line (`v3.2`) an old route in `export_rejected_map` is
 "Treat old rejected as never seen." `old = NULL;`, then `if (!np && !old)` returns
 as an "idempotent withdraw (filtered on export)". Original withdrawn siblings remain
-received withdrawals and require a matching owner. A filter step that could not
-run is a drop, not a reject, and sends nothing.
+received withdrawals and require a matching owner.
+
+A filter step that could not run is a drop, not a reject. Export policy decides
+about the announced routes only, so the withdrawals that UPDATE carries are
+still sent. The announced routes are neither sent nor withdrawn: the peer keeps
+whatever version of them it holds, and the caller is told of the drop. The
+failure counts the announced routes only. A live forward is not sent again when
+the filter recovers. A stored-route replay is: `bgp-rr` and `bgp-rs` keep the
+failed replay as owed and retry it.
+<!-- source: internal/component/bgp/reactor/filter_ordered.go -- failedFilterUnits -->
+<!-- source: internal/component/bgp/plugins/rr/replay_retry.go -- replayDebt -->
+<!-- test: internal/component/bgp/reactor/forward_refused_election_test.go TestFailedExportFilterCountsAnnouncedOnly -->
+<!-- source: internal/component/bgp/reactor/forward_build.go -- fwdCarried.of -->
+<!-- test: internal/component/bgp/reactor/forward_refused_outcome_test.go TestFailedExportPolicyStillSendsCarriedWithdrawals -->
+
+An UPDATE that passed every gate and then cannot be built for the destination is
+withdrawn the same way, on both rails. That covers an UPDATE too large for the
+peer's maximum message size after splitting (RFC 8654 Section 4: "if the NLRI was
+previously advertised to that peer, it must be withdrawn from service"), a policy
+rebuild that fails, an AS_PATH that cannot be resolved, attributes that cannot be
+normalized, a family that cannot be re-encoded and a source identity that cannot
+be recorded. The refusal keeps its own reason in the counts: only a size error
+counts as an UPDATE that does not fit. The log line's `outcome` says that any
+earlier version the peer holds is withdrawn, because Ze does not know at that
+point whether the peer holds one.
+An AS_PATH that a filter's raw answer leaves malformed is refused on both rails, toward
+an internal peer too (RFC 7606 Section 7.2).
+RFC 8654 Section 4 also asks a speaker to try first to shorten the message, by
+removing the attributes RFC 7606 lets it discard. Ze does not try: it withdraws
+the route at once.
+The withdrawal is converted from the UPDATE before the rebuild, so refused
+destinations share it. If its MP_REACH_NLRI and MP_UNREACH_NLRI name two families,
+the general rail withdraws each field in its own message; the route-server rail
+judges each field again, or hands the destination to the general rail when an
+export chain ran. The pass that judges the UPDATE again counts and logs the
+refusal, so one refusal is reported once. A recovery election that ranks the same
+route again refuses it again, and that second refusal is counted too.
+<!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSectionResult -->
+<!-- source: internal/component/bgp/reactor/filter_ordered.go -- egressStepResult -->
+<!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdateGated -->
+<!-- test: internal/component/bgp/reactor/export_rewrite_unbuilt_test.go TestUnbuiltExportChangeRefusesTheCommand -->
+<!-- test: internal/component/bgp/reactor/forward_policy_aspath_test.go TestForwardPolicyBadASPathWithdrawsTheHeldRoute -->
+<!-- source: internal/component/bgp/reactor/forward_body.go -- fwdBodyResult.reportedLater -->
+<!-- test: internal/component/bgp/reactor/forward_refused_callers_test.go TestForwardUnrecordedPathWithdraws -->
+<!-- test: internal/component/bgp/reactor/forward_held_split_test.go TestForwardRefusalKeepsHeldSplitBuffer -->
+<!-- test: internal/component/bgp/reactor/forward_refused_election_test.go TestForwardTwoFamilyRefusalCountedOnce -->
+
+The general rail reports such an UPDATE to its caller as `errForwardWithdrawn`:
+the route was not announced, and any earlier version is withdrawn. It is no
+policy suppression, and nothing is owed a retry, because the same UPDATE would
+be refused again. If another destination of the same UPDATE was sent nothing at
+all, the caller gets that drop instead, which is owed a retry. A destination that
+received its message makes the forward a success.
+
+| Caller | On `errForwardWithdrawn` |
+|--------|--------------------------|
+| Stored-route relay (`bgp-rr`, `bgp-rs`, `bgp-adj-rib-in`) | Counts the route as settled and answers success, so no replay is owed. The step that refused the route logged the warning |
+| Batch forward | Leaves it out of the errors it returns |
+| Single forward | Returns it |
+| Selected route | Writes the staged withdrawal and answers suppressed |
+| Recovery election | Releases the staged withdrawal and tries the next candidate |
+| PATHS-LIMIT election | Releases the staged withdrawal and plans the election again without that candidate, so a held path it outranked keeps its slot |
+| AIGP re-advertisement | Leaves the claim with the queued withdrawal |
+| Replay plan | Captures the withdrawal and marks the plan denied. A plan that captured nothing answers a drop, or a suppression when policy refused every route, never a success |
+<!-- source: internal/component/bgp/reactor/replay_transition.go -- replayForwardPlan.capture -->
+<!-- test: internal/component/bgp/reactor/forward_refused_callers_test.go TestSelectedRefusedRouteWithdrawsHeldVersion, TestAIGPRefusedReadvertisementKeepsClaim, TestReplayPlanCapturesRefusal -->
+
+When the stored-route relay cannot rebuild a route from its record, it sends
+nothing for the routes of that run, any version the peer holds stays, and the
+caller gets the error. No decision excluded the route from the peer: Ze could not
+read its own record, and a withdrawal built from that record could name another
+route. The live forward of the source's current UPDATE has already announced or
+withdrawn the route.
+<!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- relayRoutesToPeers, buildRelayUpdateWithScratch -->
+
+The sections of a split UPDATE are all sent, whatever one of them reports, and
+the caller gets the answer at the end. An UPDATE is a success when one of its
+sections was announced, even if another one was refused. Where the UPDATE was
+partitioned for AIGP, a section that only withdraws does not count as announced;
+without that partition, a carried withdrawal that was sent makes the UPDATE a
+success. A section that was dropped is still owed its retry. The route-server rail returns no error.
+<!-- source: internal/component/bgp/reactor/forward_result.go -- forwardResult.tallied, finishSections -->
+<!-- source: internal/component/bgp/reactor/session_paths_limit_elect.go -- queuePathsLimitElection -->
+<!-- test: internal/component/bgp/reactor/forward_refused_election_test.go TestForwardRefusedSectionBesideAnnouncedSection, TestPathsLimitRefusedSurvivorKeepsHeldPaths, TestRecoveryRefusedSurvivorYieldsToNext -->
+<!-- source: internal/component/bgp/reactor/forward_result.go -- errForwardWithdrawn, forwardTally.outcome, mergeSection -->
+<!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- relayRoutesToPeers -->
+<!-- test: internal/component/bgp/reactor/forward_refused_outcome_test.go TestForwardTallyOutcome, TestForwardSectionErrorsKeepTheRetry, TestForwardRefusedBesideDroppedDestination, TestRelayCountsRefusedRouteAsSettled -->
+<!-- source: internal/component/bgp/reactor/forward_body.go -- buildFwdBody, fwdBodyResult.refuse, fwdBodyResult.refuseSplit -->
+<!-- test: internal/component/bgp/reactor/rfc8654_refused_update_withdrawn_test.go TestRFC8654RefusedUpdateWithdrawsTheRoute, TestRFC8654RefusedUpdateNeverSentStaysSilent, TestRebuildOverflowWithdrawsTheRoute -->
+<!-- test: internal/component/bgp/reactor/forward_refused_paths_test.go TestForwardRefusedAcrossContexts, TestForwardRefusedTwoFamiliesWithdrawsBoth, TestForwardSplitRefusalNamesItsCause -->
+
+An announcement that needs a Path Identifier needs the original source facts the
+identifier is generated under. Only a family that carries identifiers on that
+session needs them. When they are missing, a forwarded route is withdrawn the
+same way: the final writer finds the identifier it sent from its own record of
+the source path. A refresh, replay, recovery or selected-route write names the
+route by the identifier in its body, so there a missing origin still sends
+nothing.
+<!-- source: internal/component/bgp/reactor/forward_path_origin.go -- fwdBodyPathOrigin, fwdNeedsPathOrigin -->
+<!-- test: internal/component/bgp/reactor/forward_refused_paths_test.go TestForwardMissingPathOriginWithdraws -->
+
+A stale (LLGR) re-advertisement that Ze cannot build, or that does not fit the
+peer's maximum message size, is also a withdrawal of the version the peer holds,
+which would otherwise stay without the LLGR_STALE community. It is fenced by the
+batch's sent receipt, so a newer route stays, and a batch without a receipt sends
+nothing. A failure of the session or a change of the export policy withdraws
+nothing: it says nothing about the route.
+
+A refused route does not stop its batch. The routes behind it are still
+re-advertised, and the caller gets the first refusal and a count of the others.
+Three failures do stop the batch, because the next route would meet them too: a
+session that failed, an export policy that keeps changing until the retries run
+out, and a filter that cannot answer. The caller gets that error too.
+
+A transactional refresh treats a route Ze originates that it cannot build, or
+that does not fit, as a route export policy denied. The offer answers a denied
+plan with the withdrawal as its candidate, the commit writes it, and the refresh
+goes on to the next route, so its EoRR is still sent (RFC 7313 Section 4). A
+pending restore names a route the peer does not hold, so it is denied and writes
+nothing. A stale replay whose next hop is the peer's own address is denied in the
+same way. A filter that cannot answer, a lost session and a cancelled context stay
+errors. The refusal is counted and logged once per offer.
+<!-- source: internal/component/bgp/reactor/replay_transition.go -- handleReplayOffer, settleReplayRefusal, replayRouteRefused, finishRenewPrepare -->
+<!-- test: internal/component/bgp/reactor/origin_refused_test.go TestRefusedTransactionalRefreshWithdrawsAndGoesOn, TestRefusedTransactionalRestoreWritesNothing, TestStaleBatchRefusalsStaySmall -->
+<!-- source: internal/component/bgp/reactor/replay_transition.go -- evaluateOriginatedUpdatePlan -->
+<!-- test: internal/component/bgp/reactor/origin_refused_rails_test.go TestStaleReplayToItsOwnNextHopIsDenied -->
+
+A route Ze originates follows the same rule: a command, a queued command, a
+configured route, a named commit and an item of the forward worker. When its new
+version cannot be built, does not fit, or has no usable next hop, the version the
+peer holds is withdrawn and the refusal is still the caller's answer. A next hop
+that is the peer's own address is refused too (RFC 4271 Section 5.1.3). The
+withdrawal names the route by its NLRI alone, and by its Path Identifier on an
+ADD-PATH session, so attributes that do not fit cannot stop it. A reload that
+meets a configured static route Ze can no longer send withdraws it too.
+
+A command that names no next hop at all, for a family that needs one, is refused
+before any peer is tried. It withdraws nothing: the peer keeps the version it
+holds.
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- writeDirectAnnounceNLRIBatchWithFallback, announceNextHopMissing -->
+<!-- source: internal/component/bgp/reactor/peer_static_wire.go -- reconcileStaticRouteList -->
+
+By default a command goes through the RIB, which selects the route and asks the
+engine to send it. There the final writer retires the version the peer holds,
+goes on with the rest of the batch, and answers outcome `refused` with its cause.
+The RIB does not offer the refused route again on that session. It elects between
+the origins that are left, removes the refused one, and gives the caller the
+refusal. When no caller waits, as at a session start or a refresh, the RIB keeps
+the refused origin, and does not elect it before the next session or a change of
+export policy.
+
+A command that goes to the peer directly withdraws only what its own origin sent:
+
+| Case | What the peer is sent |
+|------|-----------------------|
+| The peer holds no version of the route | Nothing |
+| A received route, one the RIB selected, a configured one, or one of another participant or the operator holds the prefix | Nothing: that route stays |
+| The refused origin had displaced a route of another participant, the RIB or the configuration that still stands | That route again, or the withdrawal when it cannot be sent |
+| One UPDATE split in several messages, some of them sent | A withdrawal of the routes that were not sent, or of all of them when Ze cannot tell. The final writer spares a route recorded after the refused announcement began |
+| The operator repeats the refused command | Nothing: the route is gone. A version that fits is announced again |
+
+The refused version ends the one Ze recorded for that participant, and is not
+recorded itself. No later refresh, session or choice between participants sends
+either one.
+
+Export policy can also deny a new version of a route. The version that the same
+origin sent before is then excluded from the peer's Adj-RIB-Out, and RFC 4271
+Section 9.1.3 has it withdrawn. Ze settles it as it settles a refusal: the same
+held routes are spared, what the denied origin had displaced is given back, and a
+peer that holds no version is sent nothing. The same holds for a part of an
+UPDATE that policy denies, and for a policy that answers "withdraw". Two things
+differ from a refusal. The command succeeds, because policy answered it. The
+denied version stays recorded for its participant, because a later policy can
+accept it. A filter that fails to answer denies nothing: the route is not sent,
+and the version the peer holds stays. A filter that answered, and whose change to an
+originated route cannot be built, is not such a failure: the route is refused, the
+version the peer holds is withdrawn, and a refresh goes on and sends its EoRR. A
+replay command that names no sent receipt
+does not say which version it repeats, so a denial of it withdraws nothing, also
+when the policy answers "withdraw".
+
+One rule says which participant's route may take the prefix after a version was
+denied or refused. The record cannot tell which version the peer holds, because a
+newer one can itself have been denied. So Ze offers the recorded routes in turn,
+the newest first, each older than the one before. The writer writes nothing for a
+route the peer already holds. When no participant's route can be sent, Ze gives the
+RIB's or the configured route back, or withdraws the version the peer holds. Each
+rail follows that rule: a command, the queue drain, the refresh, the session-up
+replay, the policy reload, the withdrawal and the end of a participant, and the
+readvertise worker for a slot it found empty. What becomes of the
+offer of an older version decides what follows:
+
+| Outcome of the offer | What follows |
+|----------------------|--------------|
+| Sent, or the peer holds it already | Nothing: the slot is settled |
+| It waits in the peer's queue, or for the next session | Nothing now: the drain settles it, or the next session replays the record |
+| Another kind of origin, or a newer participant's route, took the slot since | Nothing: that route stays, and the version offered is marked, as below |
+| An older participant's route took the slot since | The version is offered once more, under a limit read then. Another turn follows only when yet another route was sent in between |
+| Denied, refused, or its next hop is the peer | The next older version is offered |
+| A filter did not answer for it | The next older version is offered, because the peer can hold the version that was withheld first |
+
+Each recorded version carries a mark when the peer was not sent it at its last offer,
+or has lost it since. The mark is cleared before an offer and set from its outcome. A
+command that writes directly records its version just before the write, without a mark,
+and settles it from what the write did. A denied version is marked, and a refused one
+leaves the record. A version that was not written, because the session failed or the
+command ran out of time, gives its place back to the one that its participant had
+announced before. A queued version is recorded when it is queued, and the drain clears its
+mark just before it sends it. A
+route that is withdrawn because it was denied or refused under its receipt is marked
+by the final writer, before any other rail can read the record. A newer version
+without the mark holds the slot or is on its way to the peer, so nothing is owed for
+an older one that is withheld. A version for which a filter did not answer is marked
+when the peer holds no route for the prefix. When the final decision of the export
+policy becomes a reject, the peer loses each participant's route, so each recorded
+version is marked, and a later accept offers it again. The record of a kept route stays
+through that reject: nobody withdrew the route.
+
+One gap is known. A version that is recorded before its write counts as on its way. When
+another participant's older version is denied during that write, nothing is owed for it,
+and when the command then runs out of time, nothing settles the older one either. The peer
+can keep the route that the denied version was to replace. The window is one write.
+
+The settlement of a route that the peer cannot be sent does not end with the command
+that announced or withdrew it. It has a time limit of its own, because no later write
+takes back the older version that the peer can hold. The same holds when a participant
+withdraws its route: its record is gone before the withdrawal is written.
+
+Two origins can announce one route with the same bytes. The second announcement writes
+nothing, and the slot is recorded as the second one's when a command sent it, with one
+exception. A participant that repeats the route of an operator's command leaves the slot
+the operator's, so that the end of the participant leaves the route with the peer. The
+participant's version does take that slot when it is offered in the place of an operator's
+new version that was denied or refused. A configured route and a named commit's leave the
+slot of a direct route as it is.
+<!-- source: internal/component/bgp/reactor/origin_announced.go -- recordAnnounced, passOverVersion, restoreUnsent, clearQueuedMarks, repeatsOperator -->
+<!-- source: internal/component/bgp/reactor/origin_behind.go -- directOriginTable.markPeer, noteTaken, settleContext, withPolicyWithdrawal -->
+<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- adjOutWrite.allow -->
+<!-- test: internal/component/bgp/reactor/origin_announced_test.go TestReview4ParticipantLeavesTheOperatorsSlot, TestReview4ParticipantTakesOverADeniedOperatorRoute, TestReview4VersionIsRecordedBeforeItsWrite, TestReview4UnsentVersionGivesTheRecordBack, TestReview4DrainClearsTheMark, TestReview4TakenSlotIsSettledFromTheRecord, TestReview4LastRouteLeavesAfterTheCommand -->
+<!-- test: internal/component/bgp/reactor/withheld_review_test.go TestReview4FinalRejectThenAccept, TestReview4UnansweredAtSessionUp, TestReview4SettlementOutlivesTheCommand, TestReview4IdenticalRouteTakesTheSlot -->
+
+When a policy reload denies the route that a peer holds, the route is withdrawn
+first, and the readvertise worker then gives back what it had displaced. The denied
+route of a participant is marked, as above. The next change of export policy offers it to the
+peer again, and an accepted one takes the slot from the route that was given back.
+The reload also offers each configured route again. It writes nothing to a slot that
+a route sent to the peer directly holds, because that route had replaced the
+configured one. It does take the slot of a route the RIB selected: the RIB offers its
+own route again afterwards, and where the new policy denies that one, the configured
+route is the one that stays.
+When one UPDATE carries a denied route and one that cannot be sent, each is settled
+as what it is.
+<!-- source: internal/component/bgp/reactor/denied_withdrawn.go -- settleDenied, withheldFrom, denialReplaces, denialGivesBack, withdrawDenied, withheldRoutes.refused -->
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- offerWithheldOrigins, directOriginContribution -->
+<!-- source: internal/component/bgp/reactor/origin_behind.go -- offerBehind, offerVersion, directOriginTable.behind, directOriginTable.markHeld -->
+<!-- test: internal/component/bgp/reactor/withheld_walk_test.go TestEachRailSendsTheNextRouteThatMayGo, TestLostRouteIsOfferedBeforeTheWorkerRuns, TestNewerQueuedVersionOwnsTheSlot, TestEndedOfferKeepsTheMarks -->
+<!-- source: internal/component/bgp/reactor/refused_give_back.go -- giveBackParticipant -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- adjOutWrite.reconcilesConfigured -->
+<!-- test: internal/component/bgp/reactor/denied_withdrawn_test.go TestDeniedCommandWithdrawsItsVersion, TestDeniedCommandGivesThePrefixBack, TestDeniedCommandSparesTheNewerParticipant, TestFailedFilterKeepsTheVersion, TestDeniedPartOfAStaticGroup, TestDeniedSendAnnounceWithdrawsItsVersion, TestDeniedQueuedRouteKeepsItsRecord -->
+<!-- test: internal/component/bgp/reactor/withheld_owner_test.go TestPolicyReloadDenialGivesThePrefixBack, TestAcceptingPolicyRestoresTheDeniedRoute, TestDeniedNewestDoesNotShieldAnOldVersion, TestDenialPassesOverEachDeniedParticipant, TestUpdateWithDeniedAndRefusedRoute, TestWithdrawVerdictOnAReplayWithoutReceipt, TestDeniedPathLeavesTheOtherPath -->
+
+When a participant ends, its route is withdrawn, or replaced by the route of another
+participant that the peer may have. A participant's own withdrawal does the same, and
+its answer counts the route as withdrawn when no other participant's could be sent.
+Where an operator's or a configured route has taken the slot since the participant
+announced, its end removes only the record and the peer keeps that route. The
+withdrawal, the route of the other participant and the configured route that is given
+back each carry the rule to the final writer, because the slot can change hands while
+they wait. The rule reads the kind of origin in the slot and not when it was sent: a
+route of the ended participant can itself be written late, and must still go. A slot
+that does not name its origin is withdrawn: a participant's route that was sent in
+place of the RIB's rail is recorded so.
+
+A participant's own withdrawal reads the slot by time and not by kind, while the queue is
+open. When another participant announces the prefix too, its route takes the slot from any
+route that was sent before the withdrawal, also from one that the operator announced after
+the participant. The end of the participant spares that route.
+
+The end of a participant can find the peer's queue closed and full, so that no withdrawal
+and no other route can wait behind what the participant had queued. Its queued
+announcements of the prefix are then retired, and the drain drops them. When the peer
+holds a route of the prefix already, the route of another participant is written at once,
+past the queue, or the held one is withdrawn, under the same rule. A route that the drain
+was writing at that moment is replaced or withdrawn by the drain. The queued announcements
+are also retired when the configured route is given back, because no withdrawal is queued
+then.
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- endDirectOriginOwner, endPastQueue, withdrawDirectOrigin, withdrawDirectWithOwnership, replacedOnWire, replacedParticipant, endedParticipantSlots -->
+<!-- source: internal/component/bgp/reactor/origin_behind.go -- replaceDirectOrigin, replacePastQueue, withdrawReplaced -->
+<!-- source: internal/component/bgp/reactor/queued_refused.go -- retireQueuedVersions, replaceRetired -->
+<!-- test: internal/component/bgp/reactor/origin_announced_test.go TestReview4ExitWithAFullQueue, TestReview4DrainSettlesARouteTakenBack -->
+<!-- test: internal/component/bgp/reactor/withheld_walk_test.go TestSurvivorSparesTheSlotsNewOwner, TestExitDoesNotGiveBackOverAnotherOwner, TestWithdrawalReportsWhatThePeerLost -->
+<!-- source: internal/component/bgp/reactor/origin_refused.go -- sparesSlotOf -->
+<!-- test: internal/component/bgp/reactor/withheld_rails_test.go TestParticipantExitSparesTheSlotsNewOwner, TestParticipantExitWithdrawsAFallbackRoute -->
+
+A command that is queued while the session starts is refused later, in the drain.
+The drain then settles it as the direct rail does: it asks the rule above, gives a
+displaced route back, and removes the refused version from the participant's record.
+A recorded version that was offered again and waited in the queue stays recorded when
+it is refused there, and is marked. A slot that another kind of origin has taken since
+is left alone.
+An operator's queued route that is denied or refused gives way to the participants'
+versions in the same order. Where the peer may have none of those, the operator's older
+route is withdrawn.
+A route of the same command that was already sent keeps its record and its slot.
+<!-- test: internal/component/bgp/reactor/withheld_review_test.go TestReview4QueuedOperatorRouteGivesWay -->
+<!-- source: internal/component/bgp/reactor/queued_refused.go -- sendQueuedUnit, settleQueuedRoutes -->
+<!-- test: internal/component/bgp/reactor/withheld_owner_test.go TestPartlySentQueuedUnitKeepsWhatWasSent -->
+
+A policy can deny most of a full table to a peer. The configured route of a denied
+one is found through an index that is built once for each set of static routes, and
+no withdrawal is built outside the command rail for a slot that holds nothing.
+<!-- source: internal/component/bgp/reactor/static_route_index.go -- staticIndex, staticRouteIndex.find -->
+<!-- test: internal/component/bgp/reactor/withheld_owner_test.go TestStaticIndexFollowsTheConfiguredSet, TestPolicyRewriteIsToldWithoutAllocation -->
+
+A refresh or a new session that cannot send a recorded route, or whose export
+policy denies it, keeps the record, because the next hop can become usable again
+and the policy can change. It takes nothing from another kind of origin that holds
+the prefix, except that a participant's route takes the slot of a configured one.
+When one UPDATE of several routes is refused, the final writer names the routes that
+did not leave. A refresh sends each of those alone, and settles the ones that fail
+again. A group of configured routes does not send them again: it records the routes
+that left, and goes on with the next message. The refresh sends the route of the newest
+participant behind the refused one, then of the next, until one can be sent. When
+none can, it gives the displaced route back as above, or withdraws the prefix.
+Each refresh of a `rib from disable` peer sends the route that stands in for the
+refused or denied one again, whether it is a participant's or a configured one: a peer
+removes what is not sent between BoRR and EoRR (RFC 7313 Section 4).
+
+An export filter that fails during such a refresh decides nothing about its route,
+and the peer still holds that route. Ze then sends no EoRR, because the peer would
+drop the route there. The refresh answers an error that names the filter to repair,
+and the next refresh of the family that the filter answers sends both markers. A
+filter that can never judge a held route holds the EoRR back at each refresh. That is
+accepted, because the marker would make the peer drop a route that nothing denied.
+
+Configured routes of one group share their attributes, so the length of its prefix
+alone decides whether a route fits in a message. A route that does not fit is counted
+and reported, and the other routes of the group are still sent.
+
+A route that export policy gives an AS_PATH which an RFC forbids Ze to send, such as
+one with AS zero (RFC 7607 Section 2), is settled as a denied one.
+<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- ResendDirectAndConfiguredForPeer -->
+<!-- source: internal/component/bgp/reactor/peer_static_wire.go -- errRefreshUnanswered, sendStaticRoutesGroupedWithNextHops -->
+<!-- source: internal/component/bgp/reactor/denied_withdrawn.go -- noteRefused, noteUnanswered, noteForbidden -->
+<!-- test: internal/component/bgp/reactor/withheld_rails_test.go TestUnansweredRefreshStaysOpen, TestRefreshRepeatsOnlyWhatDidNotLeave, TestRefusedPartOfAStaticGroup, TestStaticGroupGoesOnPastARouteThatDoesNotFit, TestRefusedPartOfAUnitSparesAHeldRoute, TestASZeroFromPolicySparesAnotherOrigin, TestDefaultRouteSharesItsSlotWhateverItsIdentifier -->
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- sendDirectOriginEntries, settleWithheldEntries -->
+<!-- source: internal/component/bgp/reactor/refused_give_back.go -- refreshGivenBack -->
+<!-- test: internal/component/bgp/reactor/refused_review_test.go TestRefusedRecordSendsTheParticipantBehind, TestRefreshKeepsEachRefusedParticipant -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestRefreshSendsTheConfiguredRouteBehindARefusedOne -->
+<!-- test: internal/component/bgp/reactor/denied_withdrawn_test.go TestDeniedRefreshKeepsAnotherOwner, TestDeniedRefreshSendsTheOwnerBehind, TestDeniedRefreshSendsTheConfiguredRouteBeforeEoRR, TestRefusedUnitSettlesItsFailedRouteAlone, TestRefreshAsksTheParticipantBehindAConfiguredRoute -->
+
+A route that the operator announced stays the operator's when the RIB replays it on
+a new session, so a later refused command still withdraws it. If the replay does
+not finish in time, a route replayed after that can lose the mark, and a refused
+command then leaves it with the peer.
+<!-- source: internal/component/bgp/reactor/origin_refused.go -- recordOrigin -->
+<!-- source: internal/component/bgp/reactor/adj_rib_out.go -- dropReplayedOperators -->
+<!-- test: internal/component/bgp/reactor/refused_review_test.go TestReplayedOperatorRouteBelongsToTheOperator -->
+
+The forward worker withdraws a refused route while it holds the write lock, so it
+cannot ask the RIB for the displaced one there. It notes the slot and wakes the
+peer's readvertise worker, which gives the displaced route back: the RIB's, then
+that of another participant, then the configured one. The peer is without the
+route between the withdrawal and that send. A slot that holds a route again by
+then is left alone: the writer looks once more under its lock before it writes a
+participant's or a configured route, and holds the RIB's back from a slot that a
+direct route holds. The same path serves the withdrawal of a refused named commit,
+of a static route that is refused or removed, and of a refused route that was
+itself being given back. When the worker offers a participant's route and that is
+refused too, the route stays recorded and is marked, and the next one is offered.
+
+Every route that is given back carries a limit to the writer: it may take only a slot
+whose route was sent before the hand-back was decided. For the end of a participant
+the limit is the kind of origin, as above. A participant's route that is given back
+while the peer's queue is closed keeps the
+limit in the queue, so the drain does not write it over a route sent before it. When a
+change of export policy lets a withheld participant's route be offered again, the offer
+leaves alone each slot whose route was sent after the offer began. The peer keeps that
+newer route, and the withheld one stays recorded.
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- slotLimit, directResend, offerWithheldOrigins, sendDirectOriginEntriesWithin -->
+<!-- source: internal/component/bgp/reactor/peer_queued_announce.go -- queueAnnounceBatch -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- allow -->
+<!-- test: internal/component/bgp/reactor/withheld_rails_test.go TestPolicyOfferLeavesARouteSentSince, TestQueuedHandBackLeavesAFilledSlotAlone -->
+<!-- test: internal/component/bgp/reactor/withheld_owner_test.go TestSlotLimitStops, TestHandBackLimitIsTheItemsOwn -->
+
+Two displaced routes are not known, so nothing sends them again: a route of the
+RIB that a static route or a named commit replaced, and a named commit's route
+that any other route replaced.
+<!-- test: internal/component/bgp/reactor/refused_review_test.go TestStaticRouteGivesTheParticipantBack, TestRefusedSurvivorDoesNotTakeTheStaticLock -->
+<!-- source: internal/component/bgp/reactor/refused_give_back.go -- noteGiveBack, giveBackDisplaced -->
+<!-- source: internal/component/bgp/reactor/reactor_readvertise.go -- readvertiseWorker, waitReadvertiseCooldown -->
+<!-- test: internal/component/bgp/reactor/refused_give_back_test.go TestForwardWorkerRefusalGivesTheRouteBack, TestForwardWorkerRefusalAsksTheRIB, TestQueuedRefusalGivesTheRouteBack, TestRefreshGivesBackForARecordedRoute, TestWithheldRouteTheRIBDoesNotTakeBackIsWithdrawn -->
+<!-- test: internal/component/bgp/reactor/denied_withdrawn_test.go TestHandBackLeavesAFilledSlotAlone -->
+<!-- source: internal/component/bgp/reactor/queued_refused.go -- settleQueuedRefusal, settleWithheldRoutes -->
+<!-- source: internal/component/bgp/reactor/origin_refused.go -- withdrawRefusedUpdate, withdrawRefusedBatch, settleRefusedOrigins, refuseOwnNextHop, withdrawRefusedLocked, refusalWithdrawalOwner, writeSelectedItems, refusedSelection -->
+<!-- source: internal/component/bgp/reactor/selected_origin.go -- selectOrigin -->
+<!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- originRefusal, originIntake -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- adjOutWrite.allow -->
+<!-- source: internal/component/bgp/reactor/origin_behind.go -- offerBehind -->
+<!-- test: internal/component/bgp/reactor/origin_refused_owner_test.go TestRefusedSelectedOriginWithdrawsAndGoesOn, TestRefusedParticipantSparesOtherOrigins, TestRefusedParticipantGivesTheRouteBack, TestRefusedPeerOwnNextHopAnswersTheCaller -->
+<!-- test: internal/component/bgp/reactor/origin_refused_rails_test.go TestRefusedBuildRecordsItsOwnCauseForEachPeer, TestRefusedPeerOwnNextHopHandsPrefixBackToRIB -->
+<!-- test: internal/component/bgp/plugins/rib/rib_origin_refused_test.go TestRIBOriginRefusedAnswersTheCaller, TestSelectedDispatchRefusedRouteIsSettled -->
+<!-- source: internal/component/bgp/reactor/peer_static_wire.go -- withdrawReplacedStatic -->
+<!-- test: internal/component/bgp/reactor/origin_refused_test.go TestRefusedCommandWithdrawsHeldVersion, TestRefusedCommandSparesOtherOwners, TestRefusedSplitUnitWithdrawsTheUnsentRoutes, TestRefusedQueuedRouteWithdrawsHeldVersion, TestRefusedWorkerItemWithdrawsHeldVersion, TestRefusedStaticReplacementWithdrawsHeldVersion, TestRefusedCommandEndsTheRecordedVersion -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- withdrawRefusedStale, applyStaleOutcome -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleReadvertise, sendStaleForwardWithoutOptedRail, refuseStaleRoute -->
+<!-- test: internal/component/bgp/reactor/stale_batch_refused_route_test.go TestStaleBatchContinuesPastRefusedRoute, TestStaleBatchWithoutFilterContinuesPastRefusedRoute, TestStaleBatchStopsOnSharedFailure -->
+<!-- test: internal/component/bgp/reactor/stale_refused_withdrawn_test.go TestRefusedStaleReadvertiseWithdraws -->
+<!-- test: internal/component/bgp/reactor/filter_atomic_stale_failure_test.go TestAtomicRetirementStaleFailureKeepsRemovals -->
 
 The withdrawal is the RFC 9494 LLGR conversion (`buildWithdrawalPayload`). It
 carries the source UPDATE's own Withdrawn Routes and MP_UNREACH_NLRI beside the
@@ -1256,7 +1664,9 @@ output as before. Both paths preserve source and exact-receipt ownership.
 Both received forwarding rails stage the accepted retirement before they resolve
 or encode the surviving output. The first successful output takes that
 same pending slot and its children. If survivor construction fails, the slot
-contains only real source withdrawals and retains the normal source, session
+contains the real source withdrawals and the withdrawal of the survivor itself,
+whose earlier version the peer can hold. The writer drops that one for a peer that
+holds none. The slot retains the normal source, session
 and replay fences. It adds no End-of-RIB, queue, completion or cache retain.
 Cleanup alone does not count as successful forwarding of the failed survivor.
 A native-rail handback relinquishes the staged group to the cached rail.

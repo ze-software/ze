@@ -33,8 +33,7 @@ import (
 // PREVENTS: a peer with `rib from disable` receiving no re-advertisement on
 // ROUTE-REFRESH after bgp-rib skips it.
 //
-// RFC requirement: RFC2918-4-3 positive -- receiving a normal ROUTE-REFRESH for negotiated ipv4/unicast from a `rib from disable` peer re-advertises its configured and direct Adj-RIB-Out routes subject to outbound policy.
-// RFC requirement: RFC2918-4-3 negative -- receiving a ROUTE-REFRESH for an unnegotiated family from the same `rib from disable` peer produces zero wire messages.
+// RFC requirement: RFC2918-4-3 positive -- a normal ROUTE-REFRESH for negotiated ipv4/unicast from a `rib from disable` peer is answered with announcements of its configured route and its direct route, neither sent before, under an export policy that has no rules and accepts everything.
 func TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer(t *testing.T) {
 	acceptAll, err := filterapi.NewPolicy(nil, policy.FinalAccept)
 	require.NoError(t, err)
@@ -93,7 +92,7 @@ func TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer(t *te
 // RFC requirement: RFC7313-4-1 positive -- answering a normal ROUTE-REFRESH on an Enhanced Route Refresh `rib from disable` peer emits a BoRR before the re-advertised routes.
 // RFC requirement: RFC7313-4-2 positive -- answering a normal ROUTE-REFRESH on an Enhanced Route Refresh `rib from disable` peer emits an EoRR after all re-advertised routes complete.
 // RFC requirement: RFC7313-4-13 positive -- locally initiated `clear bgp rib out` via ResendRIBFromDisabledPeers brackets re-advertised routes with BoRR before and EoRR after on an Enhanced Route Refresh peer.
-// RFC requirement: RFC7313-4-13 negative -- locally initiated `clear bgp rib out` via ResendRIBFromDisabledPeers emits routes without BoRR or EoRR on a peer that did not negotiate Enhanced Route Refresh.
+// RFC requirement: RFC7313-4-13 negative -- locally initiated `clear bgp rib out` via ResendRIBFromDisabledPeers emits the route without BoRR or EoRR to a peer that did not send the Enhanced Route Refresh Capability, on a session where ze did not advertise it either.
 func TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer(t *testing.T) {
 	acceptAll, err := filterapi.NewPolicy(nil, policy.FinalAccept)
 	require.NoError(t, err)

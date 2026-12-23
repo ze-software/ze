@@ -415,12 +415,6 @@ func fwdRegenerateRawPathIDs(peerWire *wireu.WireUpdate, ctx *bgpctx.EncodingCon
 	if !ctx.AnyAddPath() {
 		return nil, BufHandle{}, nil
 	}
-	if origin.source.peerOwner == 0 {
-		return nil, BufHandle{}, fmt.Errorf("path identifier rewrite: original peer owner is missing")
-	}
-	if origin.connectionID == 0 {
-		return nil, BufHandle{}, fmt.Errorf("path identifier rewrite: original physical connection is missing")
-	}
 
 	announced, err := peerWire.NLRI()
 	if err != nil {
@@ -446,6 +440,17 @@ func fwdRegenerateRawPathIDs(peerWire *wireu.WireUpdate, ctx *bgpctx.EncodingCon
 
 	if !needV4 && !needReach && !needUnreach {
 		return nil, BufHandle{}, nil
+	}
+	// RFC 7911 Section 2: an announced path gets an identifier of Ze's own, kept
+	// under the source that sent it. A withdrawal only looks one up, so it needs
+	// no origin here (fwdBodyPathOrigin says which caller may send it without).
+	if needReach || (needV4 && len(announced) > 0) {
+		if origin.source.peerOwner == 0 {
+			return nil, BufHandle{}, fmt.Errorf("%w: original peer owner is missing", errFwdPathOriginIncomplete)
+		}
+		if origin.connectionID == 0 {
+			return nil, BufHandle{}, fmt.Errorf("%w: original physical connection is missing", errFwdPathOriginIncomplete)
+		}
 	}
 
 	payload := peerWire.Payload()

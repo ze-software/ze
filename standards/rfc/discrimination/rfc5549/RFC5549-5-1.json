@@ -4,10 +4,10 @@
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop",
     "unit-sha": "bfe300fcf7a308c6",
-    "claim-sha": "b3b42c125aba0a19",
+    "claim-sha": "c74723740667916d",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRS",
-    "producer-sha": "5cf249f1d8106773",
+    "producer-sha": "b3331e618f1b967d",
     "break": "body of reactorForwardRS replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

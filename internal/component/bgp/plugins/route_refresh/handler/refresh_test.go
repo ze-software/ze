@@ -13,6 +13,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/selector"
 )
 
 // familyArgs answers tokens judged against the family leaf ze-refresh-cmd.yang
@@ -136,6 +137,51 @@ func TestHandlerRefreshUnknownFamilyIsAnOperatorError(t *testing.T) {
 			assert.False(t, reactor.sendRefreshCalled)
 			assert.False(t, reactor.sendBoRRCalled)
 			assert.False(t, reactor.sendEoRRCalled)
+		})
+	}
+}
+
+// refusingReactor refuses every refresh, BoRR and EoRR with refusal.
+type refusingReactor struct {
+	*mockReactor
+	refusal error
+}
+
+func (r *refusingReactor) SendRefresh(*selector.Selector, uint16, uint8, plugin.Sender) error {
+	return r.refusal
+}
+
+func (r *refusingReactor) SendBoRR(*selector.Selector, uint16, uint8, plugin.Sender) error {
+	return r.refusal
+}
+
+func (r *refusingReactor) SendEoRR(*selector.Selector, uint16, uint8, plugin.Sender) error {
+	return r.refusal
+}
+
+// TestHandlerRefreshAnswersTheReactorsRefusal verifies a refusal the reactor
+// wrote for the operator is the command's answer.
+//
+// VALIDATES: refresh, borr and eorr answer an error whose text is the operator
+// error the reactor returned, with its fix.
+// PREVENTS: a refresh that sent nothing reading as a success, and a prefix in
+// front of the problem line.
+func TestHandlerRefreshAnswersTheReactorsRefusal(t *testing.T) {
+	family.RegisterTestFamilies()
+	refusal := opererr.New("no route refresh was sent", "the session does not carry the family", "ze show bgp peer")
+	for name, handler := range map[string]func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
+		"refresh": handleRefresh,
+		"borr":    handleBoRR,
+		"eorr":    handleEoRR,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := newTestContext(&refusingReactor{mockReactor: &mockReactor{}, refusal: refusal})
+
+			resp, err := handler(ctx, familyArgs(t, "ipv6/unicast"))
+
+			require.ErrorIs(t, err, refusal)
+			assert.Equal(t, plugin.StatusError, resp.Status)
+			assert.Equal(t, refusal.Error(), resp.Error)
 		})
 	}
 }

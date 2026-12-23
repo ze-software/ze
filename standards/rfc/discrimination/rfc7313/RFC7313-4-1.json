@@ -13,6 +13,17 @@
   {
     "rid": "RFC7313-4-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_test.go::TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR",
+    "unit-sha": "54a73d924a6444f8",
+    "claim-sha": "3c27fd87bed37b43",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh",
+    "producer-sha": "39e32dfac5e5e565",
+    "break": "body of RIBManager.replayLegacyRefresh replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7313-4-1",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer",
     "unit-sha": "7d20662e1c5b197d",
     "claim-sha": "894e7d1060472add",
@@ -20,5 +31,16 @@
     "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer",
     "producer-sha": "52de3cdb6f041a5a",
     "break": "body of Reactor.ResendDirectAndConfiguredForPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7313-4-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc7313_request_without_capability_test.go::TestRFC7313RequestFromPeerWithoutCapabilityGetsNoBoRR",
+    "unit-sha": "4f3c76e85345f69d",
+    "claim-sha": "cdb89fa277973b06",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/selected_refresh.go::Session.sendEngineRefreshMarker",
+    "producer-sha": "006cd24347bca70f",
+    "break": "body of Session.sendEngineRefreshMarker replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

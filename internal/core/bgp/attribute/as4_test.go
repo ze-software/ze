@@ -92,10 +92,10 @@ func TestParseAS4Path(t *testing.T) {
 		wantErr  bool
 	}{
 		{
-			name:     "empty",
-			data:     []byte{},
-			wantLen:  0,
-			wantASNs: nil,
+			// RFC 6793 Section 6: a length below 6 is malformed.
+			name:    "empty",
+			data:    []byte{},
+			wantErr: true,
 		},
 		{
 			name: "single sequence",

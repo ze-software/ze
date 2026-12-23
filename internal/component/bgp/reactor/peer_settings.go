@@ -332,8 +332,8 @@ type PeerSettings struct {
 	ReceiveHoldTime time.Duration
 
 	// SendHoldTime is the send hold timer duration (RFC 9687).
-	// 0 = automatic: max(8 minutes, 2x ReceiveHoldTime).
-	// Explicit value >= 480s overrides the formula.
+	// 0 = automatic: max(8 minutes, 2x the negotiated hold time).
+	// Explicit value >= 480s (Ze's own floor) overrides the formula.
 	SendHoldTime time.Duration
 
 	// KeepaliveTime is the explicit keepalive interval (RFC 4271 Section 10).

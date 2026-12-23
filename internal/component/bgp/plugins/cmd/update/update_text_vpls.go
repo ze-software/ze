@@ -36,7 +36,7 @@ func isVPLSBoundary(token string) bool {
 // parseVPLSSection parses VPLS NLRI section.
 // RFC 4761 Section 3.2.2: VPLS BGP NLRI format.
 // Syntax: mp l2vpn/vpls add rd <rd> ve-id <n> ve-block-offset <n> ve-block-size <n> label-base <n>.
-func parseVPLSSection(args []string, fam family.Family, _ nlriAccum) (nlriParseResult, error) {
+func parseVPLSSection(args []string, fam family.Family, accum nlriAccum) (nlriParseResult, error) {
 	// args[0] = "mp", args[1] = "l2vpn/vpls"
 	consumed := 2
 	i := 2
@@ -158,7 +158,8 @@ func parseVPLSSection(args []string, fam family.Family, _ nlriAccum) (nlriParseR
 		"label-base", strconv.FormatUint(uint64(labelBase), 10),
 	}
 
-	vplsNLRI, err := encodeViaRegistry(fam, encodeArgs, 0, false)
+	// RFC 7911 Section 3: carry the operator's Path Identifier.
+	vplsNLRI, err := encodeViaRegistry(fam, encodeArgs, accum.PathID, accum.HasPathID)
 	if err != nil {
 		return nlriParseResult{}, err
 	}

@@ -1,6 +1,7 @@
 // Design: docs/architecture/wire/attributes.md -- RFC 8097 reactor receive and egress conformance tests
 // Related: session_origin_validation.go -- Session.sanitizeOriginValidationState, originValidationStateSendAllowedHeld
-// Related: session_egress_normalize.go -- normalizeTransmittedUpdateWith, compactWithoutOriginValidationState
+// Related: session_egress_normalize.go -- normalizeTransmittedUpdateWith
+// Related: session_non_transitive.go -- communityBoundary, the filter that removes 0x43/0x00 on egress
 // Related: session_problem_diagnostic.go -- codeDoctorBGPOriginValidationStateBad
 // Related: session_read.go -- processValidatedMessage
 // Related: session_write.go -- writeUpdateBody
@@ -560,6 +561,10 @@ func buildRFC8097EgressUpdateBody(extAttr []byte, trailingAttrs ...[]byte) []byt
 	return egressBody(attrs, egressNLRI)
 }
 
+// rfc8097RailRelay is no relay and no forwarding rail, despite its name: it
+// writes a pre-encoded body with no owner (Session.sendRawUpdateBody), which
+// only tests reach, and which the AS boundary reads as a route Ze originates.
+// The value stays "relay" because RFC claims and subtests name this writer so.
 const rfc8097RailRelay = "relay"
 
 func writeRFC8097OnRail(t *testing.T, settings *PeerSettings, rail string, body []byte) (wireBody, sentEventBody []byte) {
@@ -593,9 +598,10 @@ func writeRFC8097OnRail(t *testing.T, settings *PeerSettings, rail string, body 
 
 // TestRFC8097EgressEBGPStripsOriginValidationByDefault proves RFC 8097 Section 2
 // egress boundary stripping: by default, Ze strips 0x43/0x00 from every UPDATE
-// sent to an EBGP peer while preserving sibling extended communities, header
-// flags (FlagPartial, FlagExtLength), trailing attribute normalization, NLRI,
-// and borrowed input buffers.
+// sent to an EBGP peer while preserving transitive sibling extended communities,
+// header flags (FlagPartial, FlagExtLength), trailing attribute normalization,
+// NLRI, and borrowed input buffers. A non-transitive sibling stays on a route Ze
+// originates, and is removed from a raw injection (RFC 4360 Section 6).
 //
 // VALIDATES: AC-1, AC-2, AC-4 -- NewPeerSettings and PeersFromTree default
 // SendOriginValidationState to false; default EBGP strips sole and mixed
@@ -607,7 +613,11 @@ func writeRFC8097OnRail(t *testing.T, settings *PeerSettings, rail string, body 
 // or mutating shared fan-out buffers.
 func TestRFC8097EgressEBGPStripsOriginValidationByDefault(t *testing.T) {
 	rt := attribute.ExtendedCommunity{0x00, 0x02, 0xfd, 0xe8, 0, 0, 0, 9} // target:65000:9
+	// Non-transitive, and not the origin validation state: kept on a route Ze
+	// originates, removed from a raw injection by RFC 4360 Section 6.
 	otherOpaque := attribute.ExtendedCommunity{0x43, 0x01, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x01}
+	// Differs from 0x43/0x00 in the T bit alone, so it is transitive and kept.
+	transitiveOpaque := attribute.ExtendedCommunity{0x03, 0x00, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x02}
 	ovValid := attribute.ExtendedCommunity{0x43, 0x00, 0, 0, 0, 0, 0, 0}
 	ovInvalidDirty := attribute.ExtendedCommunity{0x43, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 2}
 
@@ -669,16 +679,18 @@ func TestRFC8097EgressEBGPStripsOriginValidationByDefault(t *testing.T) {
 		}
 	})
 
-	// 2. Mixed EXTENDED_COMMUNITIES strips ONLY 0x43/0x00, keeps RT + 0x43/0x01 in order,
-	// preserves FlagPartial (0xE0) and FlagExtLength (both 1-byte and 2-byte headers,
-	// including shrinking from >255 octets below 256 octets while keeping 2-byte header).
+	// 2. Mixed EXTENDED_COMMUNITIES strips 0x43/0x00 on every rail and keeps RT + 0x03/0x00
+	// in order. 0x43/0x01 stays on the rails that write a route Ze originates, which shows
+	// that 0x43/0x00 follows no exemption, and is removed from a raw injection. FlagPartial
+	// (0xE0) and FlagExtLength are preserved (both 1-byte and 2-byte headers, including
+	// shrinking from >255 octets below 256 octets while keeping 2-byte header).
 	t.Run("mixed_strips_only_ov_preserves_siblings_and_flags", func(t *testing.T) {
 		trailingMED := []byte{0x80, byte(attribute.AttrMED), 4, 0, 0, 0, 7}
 
 		// 1-byte length header with Partial bit set (0xEF -> cleared low nibble 0xE0).
 		inShort := buildRFC8097EgressUpdateBody(
 			buildRFC8097ExtCommAttr(0xEF, false, packExtComms([]attribute.ExtendedCommunity{
-				ovValid, rt, ovInvalidDirty, otherOpaque,
+				ovValid, rt, ovInvalidDirty, otherOpaque, transitiveOpaque,
 			})),
 			trailingMED,
 		)
@@ -696,7 +708,11 @@ func TestRFC8097EgressEBGPStripsOriginValidationByDefault(t *testing.T) {
 				require.Equal(t, attribute.AttributeFlags(0xE0), flags, "FlagPartial must be preserved and low nibble zeroed")
 				parsed, parseExtErr := attribute.ParseExtendedCommunities(rawExt)
 				require.NoError(t, parseExtErr)
-				require.Equal(t, attribute.ExtendedCommunities{rt, otherOpaque}, parsed)
+				want := attribute.ExtendedCommunities{rt, otherOpaque, transitiveOpaque}
+				if rail == "raw" {
+					want = attribute.ExtendedCommunities{rt, transitiveOpaque}
+				}
+				require.Equal(t, want, parsed)
 
 				_, _, medVal, foundMED := attribute.AttrFind(attrs, attribute.AttrMED)
 				require.True(t, foundMED)
@@ -745,12 +761,12 @@ func TestRFC8097EgressEBGPStripsOriginValidationByDefault(t *testing.T) {
 		malformedRaw := []byte{0x43, 0x00, 0, 0, 0, 0, 0, 2, 0xAA, 0xBB} // 10 bytes (% 8 != 0)
 		inMalformed := buildRFC8097EgressUpdateBody(buildRFC8097ExtCommAttr(0xC0, false, malformedRaw))
 		bufMalformed := bytes.Clone(inMalformed)
-		n := normalizeTransmittedUpdateWith(bufMalformed, nil, true)
+		n := normalizeTransmittedUpdateWith(bufMalformed, true)
 		require.Equal(t, inMalformed, bufMalformed[:n], "malformed length % 8 != 0 must be left untouched")
 
 		inEmpty := buildRFC8097EgressUpdateBody(buildRFC8097ExtCommAttr(0xC0, false, nil))
 		bufEmpty := bytes.Clone(inEmpty)
-		nEmpty := normalizeTransmittedUpdateWith(bufEmpty, nil, true)
+		nEmpty := normalizeTransmittedUpdateWith(bufEmpty, true)
 		require.Equal(t, inEmpty, bufEmpty[:nEmpty], "empty EXTENDED_COMMUNITIES must be left untouched")
 	})
 
@@ -760,22 +776,22 @@ func TestRFC8097EgressEBGPStripsOriginValidationByDefault(t *testing.T) {
 			buildRFC8097ExtCommAttr(0xC0, false, packExtComms([]attribute.ExtendedCommunity{rt, ovInvalidDirty})),
 		)
 		inClean := buildRFC8097EgressUpdateBody(
-			buildRFC8097ExtCommAttr(0xC0, false, packExtComms([]attribute.ExtendedCommunity{rt, otherOpaque})),
+			buildRFC8097ExtCommAttr(0xC0, false, packExtComms([]attribute.ExtendedCommunity{rt, transitiveOpaque})),
 		)
 		scratchMixed := make([]byte, len(inMixed))
 		scratchClean := make([]byte, len(inClean))
 
 		require.Zero(t, testing.AllocsPerRun(50, func() {
 			copy(scratchMixed, inMixed)
-			normalizeTransmittedUpdateWith(scratchMixed, nil, true)
+			normalizeTransmittedUpdateWith(scratchMixed, true)
 		}), "strip path must allocate zero bytes")
 		require.Zero(t, testing.AllocsPerRun(50, func() {
 			copy(scratchClean, inClean)
-			normalizeTransmittedUpdateWith(scratchClean, nil, true)
-		}), "strip path without 0x43/0x00 must allocate zero bytes")
+			normalizeTransmittedUpdateWith(scratchClean, true)
+		}), "external path with nothing to strip must allocate zero bytes")
 		require.Zero(t, testing.AllocsPerRun(50, func() {
 			copy(scratchMixed, inMixed)
-			normalizeTransmittedUpdateWith(scratchMixed, nil, false)
+			normalizeTransmittedUpdateWith(scratchMixed, false)
 		}), "non-strip Reserved-zeroing path must allocate zero bytes")
 	})
 }
@@ -789,14 +805,16 @@ func TestRFC8097EgressEBGPStripsOriginValidationByDefault(t *testing.T) {
 // VALIDATES: AC-3, AC-4 -- iBGP default, EBGP with send-origin-validation-state
 // true (with accept-origin-validation-state false), and RFC 7705 AS-migration
 // iBGP retain 0x43/0x00 (states 0, 1, 2) with zeroed Reserved octets [2..6] and
-// verbatim non-0x43/0x00 opaque payloads; multi-destination fan-out isolates
-// default EBGP stripping from opted-in EBGP and iBGP recipients.
+// verbatim non-0x43/0x00 opaque payloads; the opt-in opens no other
+// non-transitive community of a raw injection; multi-destination fan-out
+// isolates default EBGP stripping from opted-in EBGP and iBGP recipients.
 // PREVENTS: Over-stripping 0x43/0x00 on iBGP or opted-in EBGP sessions,
 // coupling inbound/outbound override flags, breaking RFC 7705 AS migration
 // iBGP classification, or leaking dirty Reserved octets on allowed sends.
 func TestRFC8097EgressIBGPAndConfiguredEBGPRetainOriginValidation(t *testing.T) {
 	rt := attribute.ExtendedCommunity{0x00, 0x02, 0xfd, 0xe8, 0, 0, 0, 9}
 	otherOpaque := attribute.ExtendedCommunity{0x43, 0x01, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x05}
+	transitiveOpaque := attribute.ExtendedCommunity{0x03, 0x00, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x06}
 
 	// 1. Default iBGP peer retains 0x43/0x00 for all states 0, 1, 2 with Reserved [2..6] zeroed,
 	// while keeping 0x43/0x01 payload verbatim.
@@ -841,22 +859,26 @@ func TestRFC8097EgressIBGPAndConfiguredEBGPRetainOriginValidation(t *testing.T) 
 	t.Run("ebgp_send_opt_in_retains_independent_of_accept", func(t *testing.T) {
 		for _, state := range []uint8{0, 1, 2} {
 			ovDirty := attribute.ExtendedCommunity{0x43, 0x00, 0x12, 0x34, 0x56, 0x78, 0x9a, state}
+			ovSent := attribute.ExtendedCommunity{0x43, 0x00, 0, 0, 0, 0, 0, state}
 			in := buildRFC8097EgressUpdateBody(
-				buildRFC8097ExtCommAttr(0xC0, false, packExtComms([]attribute.ExtendedCommunity{rt, ovDirty, otherOpaque})),
+				buildRFC8097ExtCommAttr(0xC0, false, packExtComms([]attribute.ExtendedCommunity{rt, ovDirty, otherOpaque, transitiveOpaque})),
 			)
-			wireBody, sentBody := writeRFC8097OnRail(t, optInEBGPPeers[0], rfc8097RailRelay, in)
-			require.Equal(t, wireBody, sentBody)
-			sections, parseErr := wire.ParseUpdateSections(wireBody)
-			require.NoError(t, parseErr)
-			_, _, rawExt, found := attribute.AttrFind(sections.Attrs(wireBody), attribute.AttrExtCommunity)
-			require.True(t, found)
-			parsed, parseExtErr := attribute.ParseExtendedCommunities(rawExt)
-			require.NoError(t, parseExtErr)
-			require.Equal(t, attribute.ExtendedCommunities{
-				rt,
-				{0x43, 0x00, 0, 0, 0, 0, 0, state},
-				otherOpaque,
-			}, parsed)
+			for _, rail := range egressRails {
+				wireBody, sentBody := writeRFC8097OnRail(t, optInEBGPPeers[0], rail, in)
+				require.Equal(t, wireBody, sentBody)
+				sections, parseErr := wire.ParseUpdateSections(wireBody)
+				require.NoError(t, parseErr)
+				_, _, rawExt, found := attribute.AttrFind(sections.Attrs(wireBody), attribute.AttrExtCommunity)
+				require.True(t, found)
+				parsed, parseExtErr := attribute.ParseExtendedCommunities(rawExt)
+				require.NoError(t, parseExtErr)
+				want := attribute.ExtendedCommunities{rt, ovSent, otherOpaque, transitiveOpaque}
+				if rail == "raw" {
+					// RFC 4360 Section 6: a raw injection keeps no other non-transitive community.
+					want = attribute.ExtendedCommunities{rt, ovSent, transitiveOpaque}
+				}
+				require.Equal(t, want, parsed, "rail %s", rail)
+			}
 		}
 	})
 

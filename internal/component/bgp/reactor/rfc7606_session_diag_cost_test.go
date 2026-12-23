@@ -1,3 +1,6 @@
+// RFC: standards/rfc/short/rfc7606.md -- the debugging facility (Section 6)
+// RFC naming: untagged -- the allocation count shows that the RFC 7606 Section 6 facility costs nothing when it is off, which no requirement row asks for.
+
 package reactor
 
 import (
@@ -22,9 +25,6 @@ import (
 // handler drops the line whether or not the arguments were built, so it passes on the
 // unguarded implementation too. That was true of the first version of this test, and the
 // audit note for RFC7606-6-1 records the correction.
-//
-// RFC requirement: RFC7606-6-1 negative -- the facility is inert when disabled, so meeting
-// Section 6 does not hand a peer a cost-amplification lever.
 func TestRFC7606DiagnosticsCostsNothingWhenDisabled(t *testing.T) {
 	// A handler that reports Debug disabled, exactly as the default WARN level would.
 	// swapSessionLogger overrides the provider through session.go's atomic.Value, so the

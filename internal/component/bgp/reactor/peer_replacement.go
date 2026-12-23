@@ -83,10 +83,18 @@ func (r *Reactor) endPeerReplacement(key netip.AddrPort) {
 }
 
 // replacementForLocked returns the replacement in progress for the peer at
-// source, or nil. The caller MUST hold r.mu.
+// source, or nil. The key holds the address as it is written, so the interface of
+// a link-local peer that names it in the local address alone is read from the
+// peer that leaves. The caller MUST hold r.mu.
 func (r *Reactor) replacementForLocked(source netip.Addr) *peerReplacement {
 	for _, replacement := range r.replacements {
 		if sameTransportAddress(replacement.address, source) {
+			return replacement
+		}
+		if replacement.leaving == nil {
+			continue
+		}
+		if peerIsAt(replacement.leaving.Settings(), source) {
 			return replacement
 		}
 	}

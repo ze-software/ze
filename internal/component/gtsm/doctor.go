@@ -231,8 +231,13 @@ func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagno
 	}
 
 	for _, r := range ranges {
+		if r.Link != "" {
+			if cause := unnamedLink(onInterface(r.Link)); cause != nil {
+				diags = append(diags, unnamedRangeLinkDiagnostic(r, cause))
+			}
+		}
 		if !termsKnown {
-			break
+			continue
 		}
 		term, owed := rangeTerm(r)
 		if !owed {
@@ -242,11 +247,7 @@ func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagno
 		if len(missing) == 0 {
 			continue
 		}
-		source := r.Prefix.String()
-		if r.Link != "" {
-			source += " on interface " + r.Link
-		}
-		diags = append(diags, missingPiecesDiagnostic(source, missing, []string{noTermEffect}))
+		diags = append(diags, missingPiecesDiagnostic(rangeText(r), missing, []string{noTermEffect}))
 	}
 	return diags
 }
@@ -255,17 +256,34 @@ func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagno
 // has no interface name to put in one (unnamedLink). The operator corrects the
 // interface first, and the next publication then writes the rule.
 func unnamedLinkDiagnostic(p Peer, cause error) diagnostic.Diagnostic {
+	return ruleWithoutLinkDiagnostic(textbuf.StringAddr(p.Addr), "protects this peer", noTermEffect, cause)
+}
+
+// unnamedRangeLinkDiagnostic is unnamedLinkDiagnostic for a range. A range without
+// GTSM is published when a wider one covers it, and its rule keeps that one off its
+// neighbors.
+func unnamedRangeLinkDiagnostic(r Range, cause error) diagnostic.Diagnostic {
+	effect := noTermEffect
+	if r.Floor == 0 {
+		effect = "a neighbor with no TTL security can be blocked"
+	}
+	return ruleWithoutLinkDiagnostic(rangeText(r), "applies to this range", effect, cause)
+}
+
+// ruleWithoutLinkDiagnostic words the finding for source, a peer or a range. lacks
+// says what no rule does for it, and effect what follows from that.
+func ruleWithoutLinkDiagnostic(source, lacks, effect string, cause error) diagnostic.Diagnostic {
 	const look = "ip link show"
 	var tb textbuf.Buffer
-	tb.Str("gtsm: ").Addr(p.Addr).Str(": no ").Str(filterTableName).Str(" rule protects this peer (").Err(cause).
-		Str("), so ").Str(noTermEffect).
+	tb.Str("gtsm: ").Str(source).Str(": no ").Str(filterTableName).Str(" rule ").Str(lacks).Str(" (").Err(cause).
+		Str("), so ").Str(effect).
 		Str("; correct that cause, and Ze tries again at the next commit that changes a BGP peer, or at a restart; list the interfaces with: ").
 		Str(look)
 	return diagnostic.Diagnostic{
 		Code:     CodeDoctorKernelState,
 		Severity: diagnostic.SeverityWarning,
 		Message:  tb.String(),
-		Path:     textbuf.StringAddr(p.Addr),
+		Path:     source,
 		Fix:      look,
 	}
 }

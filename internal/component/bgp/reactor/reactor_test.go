@@ -512,8 +512,8 @@ func TestWriteWithdrawUpdateIPv6(t *testing.T) {
 // VALIDATES: WriteAnnounceUpdate correctly encodes path identifier when ADD-PATH enabled.
 //
 // PREVENTS: ADD-PATH encoding being silently skipped (RFC 7911 violation).
-// RFC requirement: RFC7911-5-4 positive -- with ADD-PATH negotiated, WriteAnnounceUpdate emits the extended NLRI encoding: the message is exactly 4 bytes longer (the 4-octet Path Identifier) than the non-ADD-PATH encoding while the path attributes are unchanged.
-// RFC requirement: RFC7911-5-4 negative -- without ADD-PATH the same route is encoded with no Path Identifier (nNoAddPath), 4 bytes shorter, so the path id is generated into the NLRI only when ADD-PATH is negotiated.
+// RFC requirement: RFC7911-5-4 positive -- with addPath true, the message writeAnnounceUpdate builds for one IPv4 prefix is exactly 4 octets longer than with addPath false, and the Total Path Attribute Length is the same. It does not read the NLRI octets.
+// RFC requirement: RFC7911-5-4 negative -- with addPath false, the message for the same route is exactly 4 octets shorter than with addPath true, and the Total Path Attribute Length is the same. It does not read the NLRI octets.
 func TestWriteAnnounceUpdateWithAddPath(t *testing.T) {
 	route := bgptypes.RouteSpec{
 		Prefix:  netip.MustParsePrefix("10.0.0.0/24"),
@@ -2330,10 +2330,11 @@ func TestMD5PeersForListener(t *testing.T) {
 	assert.Empty(t, md5None)
 }
 
-// TestListenTTLForListener verifies the GTSM listen-socket TTL is the max OutTTL
-// across peers on a port, and that newListenerFactory carries it.
+// TestListenTTLForListener verifies the GTSM listen-socket TTL is 255 when a
+// peer on the port uses GTSM, and unset otherwise, and that newListenerFactory
+// carries it.
 //
-// VALIDATES: listenTTLForListener picks the per-port max OutTTL; 0 when none.
+// VALIDATES: listenTTLForListener answers 255 for a port with a GTSM peer, and 0 for any other.
 // PREVENTS: SYN-ACK on the passive path carrying the default TTL for GTSM peers.
 func TestListenTTLForListener(t *testing.T) {
 	r := New(&Config{Port: 179})
@@ -2353,7 +2354,7 @@ func TestListenTTLForListener(t *testing.T) {
 	s3 := NewPeerSettings(mustParseAddr("10.0.0.3"), 65000, 65003, 0x01010101)
 	require.NoError(t, r.AddPeer(s3))
 
-	// Peer 4: GTSM on custom listen port 1179. LocalPort is what opens a listener of
+	// Peer 4: a lower OutTTL and no GTSM, on custom listen port 1179. LocalPort is what opens a listener of
 	// this peer's own (peerListenPort, reactor_peers.go). Port is the remote endpoint ze
 	// dials and names no socket ze answers on, and it carried both until 2026-09-06.
 	s4 := NewPeerSettings(mustParseAddr("10.0.0.4"), 65000, 65004, 0x01010101)
@@ -2361,10 +2362,18 @@ func TestListenTTLForListener(t *testing.T) {
 	s4.OutTTL = 64
 	require.NoError(t, r.AddPeer(s4))
 
-	// Default port: max(255, 200) = 255.
+	// Default port: the GTSM peer's 255, whatever peer 2 sends with.
 	assert.Equal(t, uint8(255), r.listenTTLForListener(179))
-	// Custom port: only peer 4.
-	assert.Equal(t, uint8(64), r.listenTTLForListener(1179))
+	// Custom port: peer 4 sends with TTL 64, which is not GTSM, so the socket keeps the system default.
+	assert.Equal(t, uint8(0), r.listenTTLForListener(1179))
+
+	// Peer 5: GTSM on the same custom listen port.
+	s5 := NewPeerSettings(mustParseAddr("10.0.0.5"), 65000, 65005, 0x01010101)
+	s5.LocalPort = 1179
+	s5.OutTTL = 255
+	s5.MinTTL = 255
+	require.NoError(t, r.AddPeer(s5))
+	assert.Equal(t, uint8(255), r.listenTTLForListener(1179))
 	// Unrelated port: no GTSM peer.
 	assert.Equal(t, uint8(0), r.listenTTLForListener(2179))
 

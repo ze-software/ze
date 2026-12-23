@@ -26,7 +26,10 @@ type pendingFwd struct {
 	// hand the destination back (recordRSCommunityEdits).
 	edits    rsCommunityEdits
 	withdraw bool
-	cleanup  bool // Accepted removals alone do not claim survivor delivery.
+	// cleanup marks an item that does not claim delivery of the announced routes:
+	// accepted removals alone, or the withdrawals an UPDATE carries beside routes
+	// its export policy could not judge.
+	cleanup bool
 }
 
 // fwdSectionScratch holds per-UPDATE scratch storage pooled across forward

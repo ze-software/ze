@@ -7,7 +7,10 @@ package reactor
 
 import (
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // refreshTarget is one peer a ROUTE-REFRESH command chose, with the session,
@@ -68,4 +71,28 @@ func (a *reactorAPIAdapter) chooseRefreshTargets(sel *selector.Selector, sender 
 		})
 	}
 	return targets, nil
+}
+
+// refreshFamilyRefused is what a refresh of fam answers when it sent nothing
+// because no session it could write to carries fam. peers are those it skipped
+// for that reason, and MUST NOT be empty.
+//
+// ErrFamilyNotNegotiated stays the cause, its text unchanged: a plugin receives
+// the refusal as an RPC error string and recognizes it by that text (filter_irr
+// familyNotNegotiatedText).
+func refreshFamilyRefused(fam family.Family, peers []*Peer) error {
+	var problem, fix textbuf.Buffer
+	problem.Str("no route refresh was sent: ")
+	if len(peers) == 1 {
+		problem.Str("the session with peer ").Str(peers[0].addrString).Str(" does not carry ")
+		fix.Str(peerShowFix(peers[0].addrString))
+	} else {
+		problem.Str("none of the sessions with the ").Int(int64(len(peers))).Str(" peers it could go to carries ")
+		fix.Str(exampleShowBGPPeer)
+	}
+	problem.Str(fam.String())
+	fix.Str(" | recursive")
+	return opererr.Wrap(ErrFamilyNotNegotiated, problem.String(),
+		"a route refresh may only name an address family the peer advertised when the session came up, and capabilities > families in the peer's detail lists those both sides configured",
+		fix.String())
 }

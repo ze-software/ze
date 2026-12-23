@@ -81,13 +81,14 @@ func rfc4271FindAttr(attrs []byte, code attribute.AttributeCode) ([]byte, bool) 
 // PREVENTS: Leaking local preference across an AS boundary, or omitting it inside the AS.
 //
 // RFC requirement: RFC4271-5.1.5-1 positive -- writeAnnounceUpdate writes LOCAL_PREF into
-// every announce built for an internal peer (internal/component/bgp/reactor/reactor_wire.go:536-542).
+// every announce built for an internal peer
+// (internal/component/bgp/reactor/reactor_wire.go, writeAnnounceUpdate).
 // RFC requirement: RFC4271-5.1.5-2 negative -- the same gate is what keeps LOCAL_PREF out
 // of an external peer's UPDATE, so the attribute's presence is conditional on the session
-// being internal rather than unconditional (reactor_wire.go:536).
+// being internal rather than unconditional (reactor_wire.go, writeAnnounceUpdate).
 // RFC requirement: RFC4271-9.1.1-2 positive -- when no explicit LOCAL_PREF is provided on
 // an internal announce, writeAnnounceUpdate carries the default degree of preference 100
-// (internal/component/bgp/reactor/reactor_wire.go:536-542).
+// (internal/component/bgp/reactor/reactor_wire.go, writeAnnounceUpdate).
 func TestRFC4271LocalPrefIncludedForInternalPeers(t *testing.T) {
 	attrs := rfc4271Announce(t, true)
 	value, ok := rfc4271FindAttr(attrs, attribute.AttrLocalPref)
@@ -105,10 +106,10 @@ func TestRFC4271LocalPrefIncludedForInternalPeers(t *testing.T) {
 //
 // RFC requirement: RFC4271-5.1.5-2 positive -- an announce built for an external peer
 // contains no LOCAL_PREF, because the write is gated on isIBGP
-// (internal/component/bgp/reactor/reactor_wire.go:536-542).
+// (internal/component/bgp/reactor/reactor_wire.go, writeAnnounceUpdate).
 // RFC requirement: RFC4271-5.1.5-1 negative -- the SHALL-include obligation is not applied
 // blindly: the same producer omits the attribute when the peer is external, so its
-// presence for internal peers is a real decision (reactor_wire.go:536).
+// presence for internal peers is a real decision (reactor_wire.go, writeAnnounceUpdate).
 func TestRFC4271LocalPrefOmittedForExternalPeers(t *testing.T) {
 	attrs := rfc4271Announce(t, false)
 	_, ok := rfc4271FindAttr(attrs, attribute.AttrLocalPref)
@@ -130,7 +131,7 @@ func TestRFC4271LocalPrefOmittedForExternalPeers(t *testing.T) {
 //
 // RFC requirement: RFC4271-5.1.2-2 positive -- writeAnnounceUpdate leaves the AS_PATH
 // unmodified for an internal peer: the eBGP prepend branch is not taken and the AS number
-// list stays empty (internal/component/bgp/reactor/reactor_wire.go:513-522).
+// list stays empty (internal/component/bgp/reactor/reactor_wire.go, writeAnnounceUpdate).
 func TestRFC4271ASPathUnmodifiedTowardInternalPeer(t *testing.T) {
 	attrs := rfc4271Announce(t, true)
 	value, ok := rfc4271FindAttr(attrs, attribute.AttrASPath)
@@ -147,7 +148,7 @@ func TestRFC4271ASPathUnmodifiedTowardInternalPeer(t *testing.T) {
 //
 // RFC requirement: RFC4271-5.1.2-2 negative -- the same producer does modify the AS_PATH
 // when the peer is external, prepending the local AS, so the internal-peer no-modify rule
-// is a deliberate branch (internal/component/bgp/reactor/reactor_wire.go:513-522).
+// is a deliberate branch (internal/component/bgp/reactor/reactor_wire.go, writeAnnounceUpdate).
 func TestRFC4271ASPathPrependedTowardExternalPeer(t *testing.T) {
 	attrs := rfc4271Announce(t, false)
 	value, ok := rfc4271FindAttr(attrs, attribute.AttrASPath)
@@ -170,7 +171,7 @@ func TestRFC4271ASPathPrependedTowardExternalPeer(t *testing.T) {
 //
 // RFC requirement: RFC4271-6.2-2 positive -- negotiateWith stores the negotiated hold time
 // and installs exactly that value into the session timers
-// (internal/component/bgp/reactor/session_negotiate.go:47-62).
+// (internal/component/bgp/reactor/session_negotiate.go, Session.publishNegotiation).
 func TestRFC4271NegotiatedHoldTimeDrivesTimers(t *testing.T) {
 	s := newNegotiateSession(90*time.Second, 30*time.Second)
 	s.negotiateWith(nil, nil)
@@ -191,7 +192,8 @@ func TestRFC4271NegotiatedHoldTimeDrivesTimers(t *testing.T) {
 //
 // RFC requirement: RFC4271-6.2-2 negative -- the locally configured hold time is discarded
 // when it is not the smaller of the two, and an out-of-range result is floored rather than
-// installed verbatim (internal/component/bgp/reactor/session_negotiate.go:50-62).
+// installed verbatim
+// (internal/component/bgp/reactor/session_negotiate.go, Session.publishNegotiation).
 func TestRFC4271LocalHoldTimeNotUsedWhenPeerProposesSmaller(t *testing.T) {
 	s := newNegotiateSession(90*time.Second, 30*time.Second)
 	s.negotiateWith(nil, nil)
@@ -212,7 +214,7 @@ func TestRFC4271LocalHoldTimeNotUsedWhenPeerProposesSmaller(t *testing.T) {
 //
 // RFC requirement: RFC4271-8.2.1-1 positive -- NewSession constructs a fresh fsm.FSM and
 // a fresh timer set for each peer, so per-peer state is not shared
-// (internal/component/bgp/reactor/session.go:377-413).
+// (internal/component/bgp/reactor/session.go, NewSession).
 func TestRFC4271SeparateFSMPerPeer(t *testing.T) {
 	a := NewSession(NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301))
 	b := NewSession(NewPeerSettings(netip.MustParseAddr("192.0.2.2"), 65001, 65003, 0x01020301))
@@ -236,7 +238,7 @@ func TestRFC4271SeparateFSMPerPeer(t *testing.T) {
 //
 // RFC requirement: RFC4271-8.2.1-1 negative -- the FSMs are not backed by shared state:
 // each session owns its own Timers, so one peer's hold time cannot be read as another's
-// (internal/component/bgp/reactor/session.go:396-417).
+// (internal/component/bgp/reactor/session.go, NewSession).
 func TestRFC4271PerPeerFSMDoesNotShareTimers(t *testing.T) {
 	sa := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301)
 	sa.ReceiveHoldTime = 30 * time.Second
@@ -260,7 +262,8 @@ func TestRFC4271PerPeerFSMDoesNotShareTimers(t *testing.T) {
 //
 // RFC requirement: RFC4271-10-1 positive -- ReceiveHoldTime lives on PeerSettings and is
 // installed into that peer's own timers, so each peer carries its own HoldTimer value
-// (internal/component/bgp/reactor/peer_settings.go:251, session.go:416-417).
+// (internal/component/bgp/reactor/peer_settings.go, PeerSettings.ReceiveHoldTime;
+// session.go, NewSession).
 func TestRFC4271HoldTimeConfigurablePerPeer(t *testing.T) {
 	def := NewPeerSettings(netip.MustParseAddr("192.0.2.9"), 65001, 65002, 0x01020301)
 	assert.Equal(t, DefaultReceiveHoldTime, def.ReceiveHoldTime, "RFC 4271 suggested default")
@@ -284,7 +287,8 @@ func TestRFC4271HoldTimeConfigurablePerPeer(t *testing.T) {
 //
 // RFC requirement: RFC4271-10-1 negative -- the per-peer value is not decorative: a peer
 // configured with a smaller hold time negotiates the smaller value while another peer with
-// a larger configuration does not (internal/component/bgp/reactor/session_negotiate.go:47-54).
+// a larger configuration does not
+// (internal/component/bgp/reactor/session_negotiate.go, Session.publishNegotiation).
 func TestRFC4271PerPeerHoldTimeSurvivesNegotiation(t *testing.T) {
 	short := newNegotiateSession(9*time.Second, 90*time.Second)
 	short.negotiateWith(nil, nil)
@@ -297,15 +301,15 @@ func TestRFC4271PerPeerHoldTimeSurvivesNegotiation(t *testing.T) {
 	assert.Equal(t, uint16(90), long.Negotiated().HoldTime)
 }
 
-// TestRFC4271DefaultBGPPortIs179 verifies the default TCP port used to connect and listen.
+// TestRFC4271DefaultBGPPortIs179 verifies the default TCP port a peer is keyed on.
 //
 // VALIDATES: DefaultBGPPort is 179 and a peer with no explicit port keys on 179.
 //
 // PREVENTS: Peering on a non-standard port by default.
 //
-// RFC requirement: RFC4271-8.2.1-2 positive -- DefaultBGPPort is 179 and is what a peer
-// with no configured port uses for its connect/listen key
-// (internal/component/bgp/reactor/peer_settings.go:33).
+// RFC requirement: RFC4271-8.2.1-2 positive -- a peer with no configured port is keyed on
+// port 179. This test opens no socket
+// (internal/component/bgp/reactor/peer_settings.go, DefaultBGPPort, PeerSettings.PeerKey).
 func TestRFC4271DefaultBGPPortIs179(t *testing.T) {
 	assert.Equal(t, 179, DefaultBGPPort)
 	ps := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301)
@@ -322,7 +326,7 @@ func TestRFC4271DefaultBGPPortIs179(t *testing.T) {
 // RFC requirement: RFC4271-8.2.1-2 negative -- the port is read from the peer's settings,
 // so an explicitly configured non-179 port is used; 179 is the default value of that
 // setting, not an unconditional constant
-// (internal/component/bgp/reactor/peer_settings.go:31-33,232).
+// (internal/component/bgp/reactor/peer_settings.go, PeerSettings.PeerKey).
 func TestRFC4271ExplicitPortOverridesDefault(t *testing.T) {
 	ps := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301)
 	ps.Port = 1179
@@ -340,9 +344,7 @@ func TestRFC4271ExplicitPortOverridesDefault(t *testing.T) {
 //
 // RFC requirement: RFC4271-5.1.3-3 positive -- NextHopSelf makes precomputeNextHop install
 // a rewrite to the local address, which is what disables advertisement of a third-party
-// NEXT_HOP (internal/component/bgp/reactor/peer_forward_facts.go:153-177), and the
-// per-route resolver returns the same local address
-// (internal/component/bgp/reactor/peer.go:670-679).
+// NEXT_HOP (internal/component/bgp/reactor/peer_forward_facts.go, precomputeNextHop).
 func TestRFC4271ThirdPartyNextHopCanBeDisabled(t *testing.T) {
 	s := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301)
 	s.LocalAddress = netip.MustParseAddr("198.51.100.7")
@@ -402,7 +404,7 @@ func TestRFC4271ThirdPartyNextHopDisableFailsClosed(t *testing.T) {
 //
 // RFC requirement: RFC4271-9.2-9 positive -- a reachable destination within the speaker's
 // own AS is advertised by encoding an announce UPDATE whose NLRI field carries the prefix
-// (internal/component/bgp/reactor/reactor_wire.go:230-390).
+// (internal/component/bgp/reactor/reactor_wire.go, writeAnnounceUpdate).
 func TestRFC4271OwnASReachabilityChangeAdvertised(t *testing.T) {
 	buf := make([]byte, 4096)
 	route := bgptypes.RouteSpec{
@@ -431,7 +433,7 @@ func TestRFC4271OwnASReachabilityChangeAdvertised(t *testing.T) {
 // RFC requirement: RFC4271-9.2-9 negative -- the advertisement is a change notification,
 // not an announce-only path: a destination that stops being reachable is encoded into the
 // Withdrawn Routes field rather than announced
-// (internal/component/bgp/reactor/reactor_wire.go:451-475).
+// (internal/component/bgp/reactor/reactor_wire.go, writeWithdrawUpdate).
 func TestRFC4271OwnASUnreachabilityChangeAdvertised(t *testing.T) {
 	buf := make([]byte, 4096)
 	n := writeWithdrawUpdate(buf, 0, netip.MustParsePrefix("10.0.0.0/24"), false)
@@ -454,10 +456,9 @@ func TestRFC4271OwnASUnreachabilityChangeAdvertised(t *testing.T) {
 //
 // PREVENTS: Altering MED after the route has already been used for best-path selection.
 //
-// RFC requirement: RFC4271-5.1.4-3 positive -- the only place ze can alter a received MED
-// is the ingress filter chain, whose modified payload replaces the WireUpdate before the
-// UPDATE is dispatched to the RIB plugin that runs phases 1 and 2
-// (internal/component/bgp/reactor/reactor_notify.go:427-466).
+// RFC requirement: RFC4271-5.1.4-3 positive -- when an ingress filter alters a received MED,
+// the raw bytes and the WireUpdate handed to the message receiver both carry the altered MED,
+// so the alteration comes before the route is dispatched (Reactor.notifyOneMessage).
 func TestRFC4271MEDAlterationHappensAtIngress(t *testing.T) {
 	t.Run("wrapper-return", func(t *testing.T) {
 		original := []byte{
@@ -573,7 +574,8 @@ func rfc4271IBGPPeer(t *testing.T, addr string, routerID uint32, rrClient bool, 
 //
 // RFC requirement: RFC4271-9.2-6 positive -- reactorForwardRS skips an internal
 // destination for an internally learned route unless the source or the destination is a
-// route reflector client (internal/component/bgp/reactor/forward_rs.go:309-313).
+// route reflector client
+// (internal/component/bgp/reactor/forward_rs.go, reactorForwardRSSectionResult).
 func TestRFC4271NoIBGPToIBGPRedistribution(t *testing.T) {
 	t.Run("empty-update", func(t *testing.T) {
 		ctx := bgpctx.EncodingContextForASN4(true)
@@ -720,7 +722,7 @@ func TestRFC4271NoIBGPToIBGPRedistribution(t *testing.T) {
 //
 // RFC requirement: RFC4271-9.2-6 negative -- the prohibition carries the route reflector
 // exception: with a route reflector client on one side the same forward is not skipped
-// (internal/component/bgp/reactor/forward_rs.go:309-313).
+// (internal/component/bgp/reactor/forward_rs.go, reactorForwardRSSectionResult).
 func TestRFC4271IBGPRedistributionAllowedForReflectorClient(t *testing.T) {
 	t.Run("empty-update", func(t *testing.T) {
 		ctx := bgpctx.EncodingContextForASN4(true)
@@ -871,10 +873,10 @@ func TestRFC4271IBGPRedistributionAllowedForReflectorClient(t *testing.T) {
 //
 // RFC requirement: RFC4271-6.3-1 positive -- an UPDATE error is signaled by a NOTIFICATION
 // carrying Error Code UPDATE Message Error
-// (internal/component/bgp/reactor/session_validation.go:198-211).
+// (internal/component/bgp/reactor/session_validation.go, Session.rfc7606ResetNotification).
 // RFC requirement: RFC4271-6.7-1 negative -- Cease is not used for this error: a fatal
 // protocol error exists, so the NOTIFICATION carries Error Code 3 and not Error Code 6
-// (internal/component/bgp/reactor/session_validation.go:205-207).
+// (internal/component/bgp/reactor/session_validation.go, Session.rfc7606ResetNotification).
 func TestRFC4271UpdateErrorReportedAsUpdateMessageError(t *testing.T) {
 	session, client, _, cleanup := setupEstablishedSessionEBGP(t)
 	defer cleanup()
@@ -934,7 +936,7 @@ func TestRFC4271UpdateErrorReportedAsUpdateMessageError(t *testing.T) {
 //
 // RFC requirement: RFC4271-6.3-1 negative -- the code-3 NOTIFICATION is driven by an actual
 // UPDATE error: a conformant UPDATE takes the RFC7606ActionNone path and sends nothing
-// (internal/component/bgp/reactor/session_validation.go:123-125).
+// (internal/component/bgp/reactor/session_validation.go, Session.applyRFC7606).
 func TestRFC4271ConformantUpdateSendsNoUpdateError(t *testing.T) {
 	session, client, _, cleanup := setupEstablishedSessionEBGP(t)
 	defer cleanup()
@@ -976,10 +978,10 @@ func TestRFC4271ConformantUpdateSendsNoUpdateError(t *testing.T) {
 //
 // PREVENTS: An implementation that satisfies the code-2 obligation by rejecting every OPEN.
 //
-// Untagged for RFC4271-6.2-3 (recorded {gap} in rfc/short/rfc4271.md): the code-2
+// Untagged for RFC4271-6.2-3, which rfc4271_open_errors_all_classes_proof_test.go proves: the code-2
 // NOTIFICATION is emitted only when an OPEN error is detected, and a conformant OPEN passes
 // version, hold-time and capability validation with nothing sent
-// (internal/component/bgp/reactor/session_handlers.go:39-116).
+// (internal/component/bgp/reactor/session_handlers.go, Session.validateOpenLocked).
 func TestRFC4271ConformantOpenSendsNoOpenError(t *testing.T) {
 	s, client := newOpenSentSessionWithClient(t)
 

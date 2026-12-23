@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 
@@ -987,7 +988,10 @@ func (s *Session) validateCapabilityModes(conn net.Conn, neg *capability.Negotia
 
 	if len(refused) > 0 && neg != nil {
 		if present := neg.CheckRefusedCodes(refused); len(present) > 0 {
-			capData := buildUnsupportedCapabilityDataCodes(present, peerCaps)
+			// RFC 5492 Section 5: the Data field lists the capabilities that cause
+			// the message. An instance ze ignored caused nothing, so it is not listed.
+			causing := slices.DeleteFunc(slices.Clone(peerCaps), capability.IsIgnored)
+			capData := buildUnsupportedCapabilityDataCodes(present, causing)
 			s.logNotifyErr(conn,
 				message.NotifyOpenMessage,
 				message.NotifyOpenUnsupportedCapability,

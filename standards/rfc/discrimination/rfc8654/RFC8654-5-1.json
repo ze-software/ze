@@ -2,6 +2,28 @@
   {
     "rid": "RFC8654-5-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax",
+    "unit-sha": "97169d4281b126a9",
+    "claim-sha": "97d70d809c9ff732",
+    "route": "revert",
+    "producer": "internal/component/bgp/message/header.go::Header.ValidateLengthWithMax",
+    "producer-sha": "74b3bd33b6da2c9e",
+    "break": "body of Header.ValidateLengthWithMax replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC8654-5-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax",
+    "unit-sha": "97169d4281b126a9",
+    "claim-sha": "1d5480e8161c4f74",
+    "route": "revert",
+    "producer": "internal/component/bgp/message/header.go::Header.ValidateLengthWithMax",
+    "producer-sha": "74b3bd33b6da2c9e",
+    "break": "body of Header.ValidateLengthWithMax replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC8654-5-1",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN",
     "unit-sha": "a262f2c0fdbf879a",
     "claim-sha": "db37753a398c3b61",
@@ -20,29 +42,5 @@
     "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
     "producer-sha": "f5de8d610f57837f",
     "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC8654-5-1",
-    "polarity": "negative",
-    "unit": "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedNeitherRejectFRR",
-    "unit-sha": "c7415ce3c9b6c414",
-    "claim-sha": "120b499e6bba4d51",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")",
-    "citation": "1"
-  },
-  {
-    "rid": "RFC8654-5-1",
-    "polarity": "negative",
-    "unit": "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedRemoteOnlyRejectFRR",
-    "unit-sha": "e2de54148a5ff107",
-    "claim-sha": "1a45b2cb54d4fcfd",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")",
-    "citation": "1"
   }
 ]

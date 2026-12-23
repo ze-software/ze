@@ -548,6 +548,9 @@ type Session struct {
 	// until the Established callback starts it and for a peer with no reactor.
 	recovery    atomic.Pointer[recoveryWorker]
 	sentForward *fwdItem
+	// heldOrigin is the kind of origin of the routes written with no sentForward
+	// (Session.writerOrigin), set for the length of one write hold.
+	heldOrigin originSlotKind
 	// sentConfigStatic, sentNextHopSelf, and sentDirectOrigin are send-scoped
 	// attribution booleans carried into wireu.SentOrigin under writeMu without
 	// allocating a metadata map.
@@ -571,6 +574,10 @@ type Session struct {
 	// cleared before and after every egressRouteFilter call so fail-closed never
 	// synthesizes a withdrawal.
 	gateFailed bool
+	// gateUnbuilt narrows gateFailed: export policy answered, and the change it asks
+	// for cannot be built, so writeUpdateGated refuses the route instead of keeping the
+	// version the peer holds. Guarded by writeMu; cleared as gateFailed is.
+	gateUnbuilt bool
 	// gateExtraBodies holds additional post-policy UPDATE bodies when an export
 	// statement splits an originated multi-prefix UPDATE across distinct attribute
 	// groups. Guarded by writeMu; cleared before and after every egressRouteFilter call.

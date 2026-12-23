@@ -196,7 +196,7 @@ func (s *Session) publishNegotiation(proposal *preparedOpen, open *message.Open,
 // two OPENs that are never sent (peer_settings_negotiation.go).
 //
 // The YANG type already refuses AS 0 at config load (zt:asn is range "1..4294967295" in
-// internal/component/config/yang/modules/ze-types.yang), so an operator cannot reach this
+// internal/component/config/yang/coreyang/ze-types.yang), so an operator cannot reach this
 // through configuration. It is the second half of the pair: a peering whose LocalAS
 // arrived from anywhere else still cannot put AS 0 on the wire.
 func (s *Session) sendOpen(conn net.Conn) error {

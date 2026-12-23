@@ -166,17 +166,19 @@ func decodePathsLimit(name string, data []byte) map[string]any {
 }
 
 func decodeExtendedNextHop(name string, data []byte) map[string]any {
-	if len(data)%6 != 0 {
+	// RFC 8950 Section 4: the NLRI SAFI has 2 octets, so the shared decoder keeps
+	// all of it and a SAFI above 255 is shown as sent.
+	tuples, err := capability.DecodeExtendedNextHopTuples(data)
+	if err != nil {
 		return map[string]any{jsonKeyName: name}
 	}
-	var tb textbuf.Buffer
-	families := make([]string, len(data)/6)
-	for i := range families {
-		off := i * 6
-		nlriAFI := capability.AFI(binary.BigEndian.Uint16(data[off:]))
-		nlriSAFI := capability.SAFI(binary.BigEndian.Uint16(data[off+2:]))
-		nhAFI := capability.AFI(binary.BigEndian.Uint16(data[off+4:]))
-		families[i] = tb.Reset().Str(nlriAFI.String()).Byte('/').Str(nlriSAFI.String()).Str("->").Str(nhAFI.String()).String()
+	var scratch [64]byte
+	families := make([]string, len(tuples))
+	for i, tuple := range tuples {
+		out := tuple.AppendNLRIFamily(scratch[:0])
+		out = append(out, "->"...)
+		out = tuple.NextHopAFI.AppendTo(out)
+		families[i] = string(out)
 	}
 	return map[string]any{jsonKeyName: name, jsonKeyValue: families}
 }

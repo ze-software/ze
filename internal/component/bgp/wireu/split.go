@@ -22,6 +22,8 @@ const updateLengthFieldsSize = 4
 // Each output fits within maxBodySize (excludes 19-byte header).
 // Returns original in single-element slice if no split needed.
 // Returns error if single NLRI > maxSize or baseAttrs alone exceeds maxSize.
+// Every size refusal wraps message.ErrAttributesTooLarge, message.ErrNLRITooLarge
+// or message.ErrMPOverheadTooLarge, so a caller can tell it from a malformed body.
 //
 // The srcCtx provides ADD-PATH state per AFI/SAFI for correct NLRI boundary detection.
 // Pass nil if ADD-PATH is not enabled for any family.
@@ -203,8 +205,8 @@ func buildCombinedUpdates(
 	// Check if baseAttrs alone exceeds available space (would cause infinite loop)
 	minOverhead := updateLengthFieldsSize + len(baseAttrs)
 	if hasAnnounces && minOverhead >= maxSize {
-		return nil, fmt.Errorf("base attributes (%d bytes) too large for max message size (%d)",
-			len(baseAttrs), maxSize)
+		return nil, fmt.Errorf("base attributes (%d bytes) too large for max message size (%d): %w",
+			len(baseAttrs), maxSize, message.ErrAttributesTooLarge)
 	}
 
 	// RFC 4271 Section 4.3: "A BGP speaker SHOULD treat an UPDATE message of
@@ -249,7 +251,7 @@ func buildCombinedUpdates(
 		}
 		available := maxSize - overhead
 		if len(rem) > 0 && available <= 0 {
-			return fmt.Errorf("no space available after overhead (%d bytes)", overhead)
+			return fmt.Errorf("no space available after overhead (%d bytes): %w", overhead, message.ErrAttributesTooLarge)
 		}
 		for len(rem) > 0 {
 			fit, rest, err := split(rem, available, srcCtx)
@@ -356,7 +358,7 @@ func splitMPReach(attr []byte, maxBytes int, srcCtx *bgpctx.EncodingContext) (fi
 	// Available space for NLRIs
 	availableForNLRI := maxBytes - len(fixedPart) - headerLen
 	if availableForNLRI <= 0 {
-		return nil, nil, fmt.Errorf("MP_REACH fixed part (%d) exceeds max (%d)", len(fixedPart)+headerLen, maxBytes)
+		return nil, nil, fmt.Errorf("MP_REACH fixed part (%d) exceeds max (%d): %w", len(fixedPart)+headerLen, maxBytes, message.ErrMPOverheadTooLarge)
 	}
 
 	// Get ADD-PATH state for this specific AFI/SAFI
@@ -411,7 +413,7 @@ func splitMPUnreach(attr []byte, maxBytes int, srcCtx *bgpctx.EncodingContext) (
 
 	availableForNLRI := maxBytes - len(fixedPart) - headerLen
 	if availableForNLRI <= 0 {
-		return nil, nil, fmt.Errorf("MP_UNREACH fixed part (%d) exceeds max (%d)", len(fixedPart)+headerLen, maxBytes)
+		return nil, nil, fmt.Errorf("MP_UNREACH fixed part (%d) exceeds max (%d): %w", len(fixedPart)+headerLen, maxBytes, message.ErrMPOverheadTooLarge)
 	}
 
 	// Get ADD-PATH state for this specific AFI/SAFI

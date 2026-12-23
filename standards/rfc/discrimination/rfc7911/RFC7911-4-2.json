@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC7911-4-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc7911_invalid_mode_session_test.go::TestRFC7911DefinedModesAreNotIgnoredAtTheSession",
+    "unit-sha": "01c089bf074f12df",
+    "claim-sha": "cd7a8719525b12d2",
+    "route": "revert",
+    "producer": "internal/core/bgp/capability/capability.go::IsIgnored",
+    "producer-sha": "b95f5eed8d614e86",
+    "break": "body of IsIgnored replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7911-4-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc7911_invalid_mode_session_test.go::TestRFC7911InvalidModeIgnoresTheCapabilityAtTheSession",
+    "unit-sha": "686dcd2736aeb1d1",
+    "claim-sha": "08fd359d3bd6f795",
+    "route": "revert",
+    "producer": "internal/core/bgp/capability/capability.go::IsIgnored",
+    "producer-sha": "b95f5eed8d614e86",
+    "break": "body of IsIgnored replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

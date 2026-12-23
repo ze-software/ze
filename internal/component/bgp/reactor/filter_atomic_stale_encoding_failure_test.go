@@ -22,8 +22,9 @@ import (
 // TestAtomicRetirementStaleEncodingFailure drives the stale sender after an
 // accepted marked subset excludes A but valid indivisible attributes make B
 // exceed the destination's message size. A must leave independently of B's
-// encoding, on both direct and queued rails. Foreign and newer receipts remain
-// protected, while fitting B and later independent routes remain useful.
+// encoding, and so must the version of B the peer holds, on both direct and
+// queued rails. Foreign and newer receipts remain protected, while fitting B
+// and later independent routes remain useful.
 func TestAtomicRetirementStaleEncodingFailure(t *testing.T) {
 	first, second := []byte{24, 10, 42, 0}, []byte{24, 10, 43, 0}
 	for _, tc := range []struct {
@@ -145,6 +146,13 @@ func TestAtomicRetirementStaleEncodingFailure(t *testing.T) {
 			var kept, removed []byte
 			if tc.wantRemoval {
 				removed = first
+			}
+			// B does not fit, so the version the peer holds under the batch's exact
+			// receipt leaves too (RFC 4271 Section 9.1.3), after A's own removal.
+			if tc.oversized {
+				if tc.exact {
+					removed = append(bytes.Clone(removed), second...)
+				}
 			}
 			if !tc.oversized {
 				kept = second

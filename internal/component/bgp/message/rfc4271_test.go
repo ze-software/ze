@@ -3,11 +3,11 @@ package message
 import (
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-	"github.com/ze-software/ze/internal/core/family"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // TestRFC4271MarkerAllOnesOnSend verifies every message ze encodes carries the
@@ -577,8 +577,7 @@ func TestRFC4271WellKnownAttributeErrorsAreCaught(t *testing.T) {
 // PREVENTS: Dropping the preference an internal peer legitimately signaled.
 //
 // RFC requirement: RFC4271-5.1.5-3 positive -- the ignore rule is scoped to external
-// sessions: on an internal session LOCAL_PREF is kept
-// (internal/component/bgp/message/rfc7606.go:493-510).
+// sessions: on an internal session LOCAL_PREF is kept (validateLocalPrefAttr).
 func TestRFC4271LocalPrefKeptOnInternalSession(t *testing.T) {
 	pathAttrs := []byte{
 		0x40, 0x01, 0x01, 0x00,

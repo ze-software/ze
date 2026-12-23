@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,6 +150,50 @@ func TestBGPOperationRotationPreservesOtherSessions(t *testing.T) {
 			require.ElementsMatch(t, []string{"a", "b"}, removed)
 			require.ElementsMatch(t, []string{"a", "b"}, added)
 			require.Equal(t, []string{"monitor"}, modified)
+		})
+	}
+}
+
+// TestBGPOperationMovesALinkLocalNeighbor moves the neighbor fe80::1 on eth1 from peer b,
+// which takes the interface from its local address, to peer a.
+//
+// VALIDATES: b stops before a starts, whether b leaves the configuration or gets another
+// neighbor, and whether the local address of a changes too. The same holds when a takes
+// the text fe80::1 on another interface, which is the key b has in the reactor.
+// PREVENTS: a valid commit refused because the former owner still runs.
+//
+// MUTATION: look up peer.remote alone in oldOwners: the "interface" rows go red.
+// MUTATION: look up peer.neighbor alone there: the "text" row goes red.
+// MUTATION: append the add to ops for each peer in replace: the "local" and "text" rows
+// go red.
+func TestBGPOperationMovesALinkLocalNeighbor(t *testing.T) {
+	const peer = `"%s":{"connection":{"remote":{"ip":"%s"},"local":{"ip":"%s"}}}`
+	at := func(name, remote, local string) string { return fmt.Sprintf(peer, name, remote, local) }
+	root := func(peers ...string) string { return `{"bgp":{"peer":{` + strings.Join(peers, ",") + `}}}` }
+	b := at("b", "fe80::1", "fe80::2%eth1")
+	for _, tc := range []struct{ name, active, candidate string }{
+		{"interface, b leaves", root(at("a", "fe80::9%eth1", "fe80::2%eth1"), b), root(at("a", "fe80::1%eth1", "fe80::2%eth1"))},
+		{"interface, b moves", root(at("a", "fe80::9%eth1", "fe80::2%eth1"), b), root(at("a", "fe80::1%eth1", "fe80::2%eth1"), at("b", "fe80::8", "fe80::2%eth1"))},
+		{"interface and local, b leaves", root(at("a", "fe80::9%eth2", "fe80::2%eth2"), b), root(at("a", "fe80::1%eth1", "fe80::2%eth1"))},
+		{"text, b leaves", root(at("a", "fe80::9%eth3", "fe80::2%eth3"), b), root(at("a", "fe80::1", "fe80::2%eth2"))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			graph, err := tx.BuildOperationGraph(decomposeImportLayer(t, tc.active, tc.candidate, `{"bgp/peer":{}}`), tx.ConstraintRules())
+			require.NoError(t, err)
+			ordered, err := tx.TopologicalSort(graph)
+			require.NoError(t, err)
+			stopped, started := -1, -1
+			for i, op := range ordered {
+				require.NotEqual(t, configop.ModifyPeer, op.Type, "peer %s takes or leaves a neighbor while it runs", op.Params.Peer)
+				if op.Type == configop.RemovePeer && op.Params.Peer == "b" {
+					stopped = i
+				}
+				if op.Type == configop.AddPeer && op.Params.Peer == "a" {
+					started = i
+				}
+			}
+			require.NotEqual(t, -1, stopped, "b is not stopped")
+			require.Greater(t, started, stopped, "a starts while b still has the neighbor")
 		})
 	}
 }

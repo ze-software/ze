@@ -205,6 +205,9 @@ func TestCollapseAS4FastPathAllocatesNothing(t *testing.T) {
 // travel through unchanged.
 // PREVENTS: AS 23456 being relayed onward as if it were a real AS number,
 // which is D-1 and is permanent once a downstream speaker stores it.
+//
+// RFC requirement: RFC6793-6-4 negative -- a well-formed AS4_PATH received from an OLD
+// speaker is not discarded: its AS numbers become the AS path information.
 func TestCollapseAS4MergesAS4PathIntoASPath(t *testing.T) {
 	attrs := collapseWellKnown()
 	attrs = append(attrs, collapseAttrWire(attribute.FlagTransitive, attribute.AttrASPath,
@@ -521,6 +524,10 @@ func TestCollapseAS4DiscardsMalformedAS4Aggregator(t *testing.T) {
 // returned as a failure, which is what lets the caller log it and keep going.
 // PREVENTS: a peer stopping the processing of an UPDATE, or ze silently
 // dropping an attribute the operator has no way to see was dropped.
+//
+// RFC requirement: RFC6793-6-4 positive -- a malformed AS4_PATH received from an OLD
+// speaker is discarded at ingest, the discard is reported with its reason, and the UPDATE
+// goes on with the received AS_PATH widened to four octets.
 func TestCollapseAS4DiscardsMalformedAS4Path(t *testing.T) {
 	// One segment claiming two AS numbers and carrying one.
 	malformed := []byte{byte(attribute.ASSequence), 2, 0, 0, 0, 1}
@@ -541,6 +548,9 @@ func TestCollapseAS4DiscardsMalformedAS4Path(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, collapsePathValue(4, collapseSeq(collapseMappableAS, collapseASTrans)), asPath,
 		"the received AS_PATH is taken as the AS path information when the AS4_PATH cannot be read")
+
+	_, hasAS4Path := collapseAttrValue(t, out, attribute.AttrAS4Path)
+	assert.False(t, hasAS4Path, "the malformed AS4_PATH does not travel on")
 }
 
 // TestCollapseAS4DiscardsAS4AttributesFromNewSpeaker is the receive obligation

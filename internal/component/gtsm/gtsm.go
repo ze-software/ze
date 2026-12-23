@@ -34,7 +34,8 @@
 // peers, multihop peers and unconfigured sources alike, and RFC 5082 Section 3
 // forbids dropping the last two. So each GTSM peer, and each GTSM dynamic
 // group's range, gets an input rule that names its source and its listen
-// port. A session source inside a wider GTSM range is claimed ahead of the
+// port. The rule of a range also names the local address of its group, when the
+// group has one. A session source inside a wider GTSM range is claimed ahead of the
 // range's rule, so the range never judges a SYN that belongs to another
 // session. The per-connection floor stays as the second check.
 //
@@ -42,6 +43,7 @@
 package gtsm
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -53,6 +55,9 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
+
+// wellKnownPort is the well-known port of BGP, which the name of a rule leaves out.
+const wellKnownPort = 179
 
 const (
 	// filterTableName carries the "ze_" ownership prefix the firewall backend
@@ -119,10 +124,16 @@ type Peer struct {
 // (claimTerm).
 //
 // Link is the interface of a source that is on one link only: a link-local peer,
-// or a group of link-local neighbors that listens on a link-local address. Empty
-// means every interface. A netip.Prefix holds no zone, so it is a field.
+// or a group that listens on a link-local address. Empty means every interface. A
+// netip.Prefix holds no zone, so it is a field.
+//
+// Local is the address that the sessions of a dynamic group come to, an IPv4 or an
+// IPv6 address without a zone. The zero value means every local address. A static
+// peer has the zero value: the listener looks for it by the neighbor's address
+// alone, so no other session gets a packet from that address.
 type Range struct {
 	Prefix netip.Prefix
+	Local  netip.Addr
 	Link   string
 	Port   uint16
 	Floor  uint8
@@ -269,7 +280,7 @@ func nextSet(peers []Peer, ranges []Range) publishedSet {
 		if ranges[i].Link == "" {
 			continue
 		}
-		named, _ := peerOnLink(ranges[i].Prefix.Addr().WithZone(ranges[i].Link))
+		named, _ := peerOnLink(onInterface(ranges[i].Link))
 		ranges[i].Link = named.Zone()
 	}
 	set := publishedSet{peers: sortedPeers(peers), ranges: owedRanges(sortedRanges(ranges))}
@@ -438,6 +449,12 @@ func publishedPeers() ([]Peer, []Range, bool) {
 
 // sortedRanges copies the caller's ranges, drops an invalid prefix, masks each
 // prefix to its network, and sorts them, for the reason sortedPeers gives.
+//
+// It keeps the first range of each source, which is a prefix, an interface, a local
+// address and a port. The caller lists the groups in the order the listener tries them,
+// so the first one has every connection of that source. The caller can write one
+// interface by its name and by its index, and only nextSet finds that the two are one:
+// the floor of the second range would then judge the connections of the first.
 func sortedRanges(ranges []Range) []Range {
 	wanted := make([]Range, 0, len(ranges))
 	for _, r := range ranges {
@@ -445,19 +462,34 @@ func sortedRanges(ranges []Range) []Range {
 			continue
 		}
 		r.Prefix = r.Prefix.Masked()
+		sameSource := func(earlier Range) bool {
+			earlier.Floor = r.Floor
+			return earlier == r
+		}
+		if slices.ContainsFunc(wanted, sameSource) {
+			continue
+		}
 		wanted = append(wanted, r)
 	}
 	slices.SortFunc(wanted, func(a, b Range) int {
 		if c := a.Prefix.Addr().WithZone(a.Link).Compare(b.Prefix.Addr().WithZone(b.Link)); c != 0 {
 			return c
 		}
-		return a.Prefix.Bits() - b.Prefix.Bits()
+		if c := a.Local.Compare(b.Local); c != 0 {
+			return c
+		}
+		if c := a.Prefix.Bits() - b.Prefix.Bits(); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Port, b.Port)
 	})
-	return slices.Compact(wanted)
+	return wanted
 }
 
-// sortedPeers copies the caller's slice and sorts it by address, so the kernel
-// rule order is stable across config applies and two equal sets compare equal.
+// sortedPeers copies the caller's slice and sorts it, so the kernel rule order is stable
+// across config applies and two equal sets compare equal. Two peers can share an address
+// and a listen port, when `create bgp peer` adds the second with another remote port, so
+// the order also reads their TTL values.
 func sortedPeers(peers []Peer) []Peer {
 	wanted := make([]Peer, 0, len(peers))
 	for _, p := range peers {
@@ -466,7 +498,10 @@ func sortedPeers(peers []Peer) []Peer {
 		}
 		wanted = append(wanted, p)
 	}
-	slices.SortFunc(wanted, func(a, b Peer) int { return a.Addr.Compare(b.Addr) })
+	slices.SortFunc(wanted, func(a, b Peer) int {
+		return cmp.Or(a.Addr.Compare(b.Addr), cmp.Compare(a.Port, b.Port),
+			cmp.Compare(a.Floor, b.Floor), cmp.Compare(a.HopLimit, b.HopLimit))
+	})
 	return slices.Compact(wanted)
 }
 
@@ -749,7 +784,7 @@ func peerTerms(p Peer) []firewall.Term {
 	for _, icmpType := range relatedICMPTypes {
 		for _, side := range quotedPortSides {
 			terms = append(terms, firewall.Term{
-				Name: termName(p.Addr, icmpType, side),
+				Name: nameOnPort(termName(p.Addr, icmpType, side), p.Port),
 				Matches: []firewall.Match{
 					firewall.MatchICMPType{Type: icmpType},
 					firewall.MatchICMPErrorQuotedDestination{Addr: p.Addr},
@@ -815,7 +850,7 @@ func listenPortTerm(source netip.Prefix, port uint16, floor uint8) (firewall.Ter
 		belowFloor = firewall.MatchIPv6HopLimitBelow{Floor: floor}
 	}
 	return firewall.Term{
-		Name: listenTermName(source),
+		Name: nameOnPort(listenTermName(source), port),
 		Matches: []firewall.Match{
 			firewall.MatchProtocol{Protocol: "tcp"},
 			firewall.MatchSourceAddress{Prefixes: []netip.Prefix{source}},
@@ -832,9 +867,9 @@ func listenPortTerm(source netip.Prefix, port uint16, floor uint8) (firewall.Ter
 // covers it on that port, which is the common case and owes no term.
 //
 // The BGP listener gives a connection to the static peer at its address, or
-// else to the dynamic group whose range matches it longest
-// (Reactor.findDynamicGroup), so the segment belongs to that session and its
-// floor, never to the wider range's. A session without GTSM is Unknown to
+// else to the dynamic group whose range matches it longest among those that listen
+// on its destination address (Reactor.tryCreateDynamicPeerAt), so the segment
+// belongs to that session and its floor, never to the wider range's. A session without GTSM is Unknown to
 // GTSM, and one with a lower floor is Trusted at that floor.
 //
 // RFC 5082 Section 3: "MUST NOT drop (as part of GTSM processing) packets
@@ -851,15 +886,16 @@ func claimTerm(source Range, ranges []Range) (firewall.Term, bool) {
 	if !coveredByWiderGTSMRange(source, ranges) {
 		return firewall.Term{}, false
 	}
-	return fromLink(firewall.Term{
-		Name: claimTermName(source.Prefix),
+	claim := firewall.Term{
+		Name: nameOnPort(claimTermName(source.Prefix), port),
 		Matches: []firewall.Match{
 			firewall.MatchSourceAddress{Prefixes: []netip.Prefix{source.Prefix}},
 			firewall.MatchProtocol{Protocol: "tcp"},
 			firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: port, Hi: port}}},
 		},
 		Actions: []firewall.Action{firewall.Accept{}},
-	}, source.Link), true
+	}
+	return fromLink(toLocal(claim, source.Local), source.Link), true
 }
 
 // owedRanges keeps the ranges that yield a term: each GTSM range, and each
@@ -881,9 +917,9 @@ func owedRanges(ranges []Range) []Range {
 	return owed
 }
 
-// coveredByWiderGTSMRange reports whether a GTSM range on the port of source,
-// strictly wider than source, contains it. A range on every link is wider than
-// the same prefix on one link. Ranges on two links have no packet in common.
+// coveredByWiderGTSMRange reports whether a GTSM range on the port of source, wider
+// than source (byNarrowness), contains it. Ranges on two links, or to two local
+// addresses, have no packet in common.
 func coveredByWiderGTSMRange(source Range, ranges []Range) bool {
 	for _, r := range ranges {
 		if r.Floor == 0 {
@@ -895,19 +931,41 @@ func coveredByWiderGTSMRange(source Range, ranges []Range) bool {
 		if r.Link != "" && source.Link != "" && r.Link != source.Link {
 			continue
 		}
-		wider := r.Prefix.Bits() < source.Prefix.Bits()
-		if r.Prefix.Bits() == source.Prefix.Bits() {
-			wider = r.Link == "" && source.Link != ""
+		if r.Local.IsValid() && source.Local.IsValid() && r.Local != source.Local {
+			continue
 		}
-		if wider && r.Prefix.Contains(source.Prefix.Addr()) {
+		if byNarrowness(source, r) < 0 && r.Prefix.Contains(source.Prefix.Addr()) {
 			return true
 		}
 	}
 	return false
 }
 
-// narrowestFirst copies ranges sorted IPv4 before IPv6, then by prefix
-// length, longest first, then a range on one link before one on every link, then
+// byNarrowness orders the ranges that can hold one packet as the listener chooses
+// between them. It is negative when a goes first: the longer prefix, then a range
+// on one link before one on every link, then a range to one local address before one
+// to every local address. The link comes first because a static peer has a link and
+// no local address, and the listener gives it a packet before any group.
+func byNarrowness(a, b Range) int {
+	if a.Prefix.Bits() != b.Prefix.Bits() {
+		return b.Prefix.Bits() - a.Prefix.Bits()
+	}
+	if (a.Link == "") != (b.Link == "") {
+		if a.Link != "" {
+			return -1
+		}
+		return 1
+	}
+	if a.Local.IsValid() == b.Local.IsValid() {
+		return 0
+	}
+	if a.Local.IsValid() {
+		return -1
+	}
+	return 1
+}
+
+// narrowestFirst copies ranges sorted IPv4 before IPv6, then by byNarrowness, then
 // in the order sortedRanges gives, so the rule order is stable. Only a prefix of
 // the same family can contain another.
 func narrowestFirst(ranges []Range) []Range {
@@ -919,16 +977,7 @@ func narrowestFirst(ranges []Range) []Range {
 			}
 			return 1
 		}
-		if a.Prefix.Bits() != b.Prefix.Bits() {
-			return b.Prefix.Bits() - a.Prefix.Bits()
-		}
-		if (a.Link == "") == (b.Link == "") {
-			return 0
-		}
-		if a.Link == "" {
-			return 1
-		}
-		return -1
+		return byNarrowness(a, b)
 	})
 	return ordered
 }
@@ -946,9 +995,10 @@ func narrowestFirst(ranges []Range) []Range {
 // protocol stays the first match (listenPortTerm).
 //
 // The link ends the name of the term after an underscore, which no address holds,
-// so the names of two links differ from each other and from any other name. A byte
-// that a name refuses, and an underscore, become an underscore and two hexadecimal
-// digits, so two links never share a name.
+// so the names of two links differ from each other and from any other name. It comes
+// after the local address, when the term has one (toLocal). A byte that a name
+// refuses, and an underscore, become an underscore and two hexadecimal digits, so two
+// links never share a name.
 func fromLink(term firewall.Term, link string) firewall.Term {
 	if link == "" {
 		return term
@@ -970,14 +1020,64 @@ func fromLink(term firewall.Term, link string) firewall.Term {
 	return term
 }
 
-// rangeTerm builds the listen-port term of a range on its link, or false when the
-// range asks for no GTSM.
+// toLocal narrows a term to the packets for one local address. The zero address
+// leaves the term as it is, for a source whose sessions come to every one.
+//
+// RFC 5082 Section 3: "MUST NOT drop (as part of GTSM processing) packets
+// classified as Trusted or Unknown." Two groups can have one range and one port on
+// two local addresses, so without the destination the term judges the packets of
+// both.
+//
+// The match goes behind the first one, so the protocol stays first (listenPortTerm).
+//
+// The address ends the name of the term after "__to-". The suffix of fromLink has
+// two underscores in a row only ahead of two hexadecimal digits, and "to" is not
+// that, so no link gives the same name.
+func toLocal(term firewall.Term, local netip.Addr) firewall.Term {
+	if !local.IsValid() {
+		return term
+	}
+	var tb textbuf.Buffer
+	tb.Str(term.Name).Str("__to-")
+	writeNameSafe(&tb, textbuf.StringAddr(local))
+	term.Name = tb.String()
+	host := []netip.Prefix{netip.PrefixFrom(local, local.BitLen())}
+	term.Matches = slices.Insert(term.Matches, 1, firewall.Match(firewall.MatchDestinationAddress{Prefixes: host}))
+	return term
+}
+
+// rangeTerm builds the listen-port term of a range to its local address and on its
+// link, or false when the range asks for no GTSM.
 func rangeTerm(r Range) (firewall.Term, bool) {
 	term, ok := listenPortTerm(r.Prefix, r.Port, r.Floor)
 	if !ok {
 		return firewall.Term{}, false
 	}
-	return fromLink(term, r.Link), true
+	return fromLink(toLocal(term, r.Local), r.Link), true
+}
+
+// rangeText names a range for an operator, with the local address, the port and the
+// interface that tell it from another range of the same prefix.
+func rangeText(r Range) string {
+	var tb textbuf.Buffer
+	tb.Str(r.Prefix.String())
+	if r.Local.IsValid() {
+		tb.Str(" to ").Addr(r.Local)
+	}
+	if r.Port != wellKnownPort {
+		tb.Str(" on port ").Uint(uint64(r.Port))
+	}
+	if r.Link != "" {
+		tb.Str(" on interface ").Str(r.Link)
+	}
+	return tb.String()
+}
+
+// onInterface answers a link-local address on link, to ask peerOnLink or unnamedLink
+// about the interface of a range. The prefix of the range cannot ask: a group that
+// listens on a link-local address can have any IPv6 range.
+func onInterface(link string) netip.Addr {
+	return netip.AddrFrom16([16]byte{0: 0xfe, 1: 0x80}).WithZone(link)
 }
 
 // linkOf answers the zone of a link-local address, which is the interface the
@@ -1031,11 +1131,25 @@ func unnamedLinks(peers []Peer, ranges []Range) error {
 		if r.Link == "" {
 			continue
 		}
-		if err := unnamedLink(r.Prefix.Addr().WithZone(r.Link)); err != nil {
-			failures = append(failures, fmt.Errorf("gtsm filter: no rule applies to %s on interface %s: %w", r.Prefix, r.Link, err))
+		if err := unnamedLink(onInterface(r.Link)); err != nil {
+			failures = append(failures, fmt.Errorf("gtsm filter: no rule applies to %s: %w", rangeText(r), err))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// nameOnPort ends the name of a rule with its port after a hyphen, so two sessions
+// with one source on two ports have two names. The well-known port adds nothing. No
+// two rules share a name: what comes before is one of the fixed endings of
+// listenTermName, claimTermName and termName, and toLocal and fromLink continue
+// with an underscore.
+func nameOnPort(name string, port uint16) string {
+	if port == wellKnownPort {
+		return name
+	}
+	var tb textbuf.Buffer
+	tb.Str(name).Byte('-').Uint(uint64(port))
+	return tb.String()
 }
 
 // claimTermName names a claim rule after its source, as listenTermName does.

@@ -4,11 +4,11 @@
     "polarity": "positive",
     "unit": "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams",
     "unit-sha": "eda9b634499715e6",
-    "claim-sha": "6a2c050bdafb3814",
+    "claim-sha": "c2372beed8cb4753",
     "route": "revert",
-    "producer": "internal/component/bgp/message/open.go::writeToExtended",
+    "producer": "internal/component/bgp/message/open.go::Open.writeToExtended",
     "producer-sha": "88ac46ccdf758979",
-    "break": "body of writeToExtended replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of Open.writeToExtended replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC9072-3-2",

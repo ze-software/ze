@@ -562,7 +562,7 @@ func addPeerDetailFields(row map[string]any, p *plugin.PeerInfo) {
 		fieldReceived: messageCounters(p.OpensReceived, p.UpdatesReceived, p.NotificationsReceived, p.KeepalivesReceived, p.RefreshReceived, p.EORReceived),
 		fieldSent:     messageCounters(p.OpensSent, p.UpdatesSent, p.NotificationsSent, p.KeepalivesSent, p.RefreshSent, p.EORSent),
 	}
-	// RFC 4271 §8.1.1 mandatory session attribute 2: "the number of
+	// RFC 4271 Section 8 mandatory session attribute 2: "the number of
 	// times a BGP peer has tried to establish a peer session".
 	row["connect-retry-counter"] = p.ConnectRetryCounter
 	// draft-ietf-idr-bgp-bfd-strict-mode Section 11: "Implementations SHOULD

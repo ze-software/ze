@@ -161,8 +161,8 @@ func (f modifyFailure) String() string {
 }
 
 // failed reports whether the modifications could not be applied. A caller that
-// gets true MUST suppress the route for this destination rather than forward it
-// unmodified.
+// gets true MUST NOT announce the route to this destination, and a forward rail
+// also withdraws any earlier version of it (RFC 4271 Section 9.1.3).
 //
 // EVERY reason suppresses, including the three that arise on paths which keep
 // building rather than returning. An independent review found those three still
@@ -209,8 +209,9 @@ func (r *Reactor) recordModifyFailure(f modifyFailure, site, peer string) {
 	}
 }
 
-// recordModifyFailureAddr is recordModifyFailure for the three wire rails, whose
-// peer is already a netip.Addr.
+// recordModifyFailureAddr is recordModifyFailure for the callers that hold the
+// peer as a netip.Addr: the export chain's own steps and the stale readvertise.
+// The forward rails call recordModifyFailureWithdrawn.
 //
 // It exists so those rails do not pay an addr.String() allocation per
 // destination per failing UPDATE (ai/rules/performance.md). slog formats
@@ -225,13 +226,27 @@ func (r *Reactor) recordModifyFailureAddr(f modifyFailure, site string, peer net
 	}
 }
 
+// recordModifyFailureWithdrawn is recordModifyFailureAddr for the two forward
+// rails, which queue the withdrawal of the routes the failed UPDATE announced.
+// The line says so, because a peer that holds an earlier version loses it. The
+// destination's writer drops the withdrawal of a route the peer never had, and a
+// conversion that fails after this line logs its own.
+func (r *Reactor) recordModifyFailureWithdrawn(f modifyFailure, site string, peer netip.Addr) {
+	if emit, suppressed := r.countModifyFailure(f); emit {
+		fwdLogger().Warn(modifyFailurePhrase,
+			"code", codeDoctorBGPForwardSuppressed,
+			"site", site, "peer", peer, "reason", f.String(), "suppressed-since-last", suppressed,
+			"outcome", fwdOutcomeWithdrawn)
+	}
+}
+
 // modifyFailurePhrase is the one leading phrase every modify failure carries, so
 // a log scanner or an alert matches one string rather than five site-specific
 // rewordings (ai/rules/cli.md). The rail is the "site" attribute.
 const modifyFailurePhrase = "modification failed, suppressing route"
 
 // countModifyFailure increments the counter and asks the rate limiter whether
-// this failure may also be logged. It is the shared body of the two
+// this failure may also be logged. It is the shared body of the three
 // recordModifyFailure entry points, so neither the label set nor the bound can
 // drift between them.
 //

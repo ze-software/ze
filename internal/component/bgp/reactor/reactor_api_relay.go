@@ -402,6 +402,11 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			// size-derived refusal cannot fire for a run, because the fill loop
 			// stops at the ceiling rather than overrunning it, and reports too
 			// large only when a SINGLE route cannot be encoded.
+			//
+			// Nothing is withdrawn, unlike a route the forward rails refuse. The
+			// stored record could not be read, so no decision excluded the route
+			// from the peer (RFC 4271 Section 9.1.3), and a withdrawal built from
+			// the same record could name another route.
 			refusalClass := forwardRecoveryFailed
 			if errors.Is(buildErr, errRelayNoSource) {
 				refusalClass = forwardSourceMissing
@@ -470,6 +475,18 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			fwdLogger().Debug("relay-stored-route: suppressed for destination",
 				"source", route.SourcePeer, "destination", destination,
 				"family", route.Family, "routes", consumed)
+		case errors.Is(fwdErr, errForwardWithdrawn):
+			// Settled, not dropped: the same bytes would be refused again, and the
+			// withdrawal that took their place is on its way. Reporting an
+			// incomplete replay would make its owner send the route again forever.
+			// It is no silent success either: the refusal is counted on the peer,
+			// so `show doctor` reports it, and the step that refused it logged a
+			// warning with the cause. A second warning for each chunk would only
+			// repeat that one.
+			relayed += consumed
+			fwdLogger().Debug("relay-stored-route: route not announced, any earlier version is withdrawn",
+				"source", route.SourcePeer, "destination", destination,
+				"family", route.Family, "routes", consumed, "err", fwdErr)
 		case errors.Is(fwdErr, errRelayBufferPool):
 			if !waitedForPool {
 				waitedForPool = true

@@ -85,10 +85,6 @@ func TestRFC7606DiagnosticsListNLRIAndUpdate(t *testing.T) {
 // eagerly, so an unguarded hex encode would run for every malformed UPDATE even with debug
 // logging disabled; a peer sending malformed UPDATEs in a loop would pay ze to hex-encode
 // them. The Enabled() guard is what makes the untruncated dump affordable.
-//
-// RFC requirement: RFC7606-6-1 negative -- with the debugging facility disabled no
-// diagnostic line is emitted, so the requirement is met by a facility rather than by
-// unconditional logging.
 func TestRFC7606DiagnosticsSilentWhenDebugDisabled(t *testing.T) {
 	buf := captureSessionLog(t, slog.LevelWarn)
 	s := rfc7606DiagSession()

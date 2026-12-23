@@ -218,7 +218,15 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 			if len(filtered) > 0 {
 				srcInfo.sender = sender
 				fwdErr := a.forwardUpdateCore(update, id, filtered, srcInfo)
-				if fwdErr != nil {
+				switch {
+				case fwdErr == nil:
+				case errors.Is(fwdErr, errForwardWithdrawn):
+					// Settled (errForwardWithdrawn): the caller owes no retry, so
+					// this is not one of its failures. The refusal itself was
+					// logged at WARN and counted on the peer.
+					fwdLogger().Debug("ForwardUpdatesDirect: route not announced, any earlier version is withdrawn",
+						"id", id, "err", fwdErr)
+				default:
 					if !errors.Is(fwdErr, errAllDestinationsSuppressed) {
 						dispatchErr = errors.Join(dispatchErr, fwdErr)
 					}

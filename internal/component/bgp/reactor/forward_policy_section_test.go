@@ -160,7 +160,8 @@ func TestRawExportMixedBadASPathStillWithdraws(t *testing.T) {
 	attrs = append(attrs, makeAttr(0x40, 2, []byte{1, 5, 0, 0, 0xfd, 0xe9})...)
 	attrs = append(attrs, makeAttr(0x40, 3, []byte{192, 0, 2, 1})...)
 	wantLegacyWithdrawal := []byte{24, 198, 51, 100}
-	override := makeUpdateBody(wantLegacyWithdrawal, attrs, []byte{24, 203, 0, 113})
+	wantRefusedWithdrawal := []byte{24, 203, 0, 113}
+	override := makeUpdateBody(wantLegacyWithdrawal, attrs, wantRefusedWithdrawal)
 	r := h.adapter.r
 	calls := 0
 	r.filterTransportSeam = &answerTransport{reads: []string{rpc.FilterFieldRaw}, answer: func(rpc.FilterUpdateInput) rpc.FilterUpdateOutput {
@@ -178,10 +179,18 @@ func TestRawExportMixedBadASPathStillWithdraws(t *testing.T) {
 	r.fwdPool.Stop()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.sent) != 2 {
-		t.Fatalf("dispatched UPDATEs = %d, want original and withheld-route withdrawals", len(h.sent))
+	// This harness records what the rail queues. The refused announcement is
+	// queued as the withdrawal of its route, because the rail does not know
+	// whether the peer holds an earlier version. The final writer drops it for
+	// a peer that holds none (adjOutWrite.allow).
+	// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a
+	// particular Adj-RIB-Out, the previously advertised route in that
+	// Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE
+	// message (see 9.2)."
+	if len(h.sent) != 3 {
+		t.Fatalf("queued UPDATEs = %d, want the original, the refused-route and the withheld-route withdrawals", len(h.sent))
 	}
-	var legacyWithdrawals, mpWithdrawals int
+	var legacyWithdrawals, refusedWithdrawals, mpWithdrawals int
 	for _, sent := range h.sent {
 		u, err := message.UnpackUpdate(sent.body)
 		if err != nil {
@@ -193,11 +202,14 @@ func TestRawExportMixedBadASPathStillWithdraws(t *testing.T) {
 		if _, _, _, found := attribute.AttrFind(u.PathAttributes, attribute.AttrMPReachNLRI); found {
 			t.Error("link-local announcement escaped")
 		}
-		if len(u.WithdrawnRoutes) != 0 {
+		switch {
+		case len(u.WithdrawnRoutes) == 0:
+		case bytes.Equal(u.WithdrawnRoutes, wantLegacyWithdrawal):
 			legacyWithdrawals++
-			if !bytes.Equal(u.WithdrawnRoutes, wantLegacyWithdrawal) {
-				t.Errorf("legacy withdrawal = %x, want %x", u.WithdrawnRoutes, wantLegacyWithdrawal)
-			}
+		case bytes.Equal(u.WithdrawnRoutes, wantRefusedWithdrawal):
+			refusedWithdrawals++
+		default:
+			t.Errorf("legacy withdrawal = %x, want %x or %x", u.WithdrawnRoutes, wantLegacyWithdrawal, wantRefusedWithdrawal)
 		}
 		if _, _, value, found := attribute.AttrFind(u.PathAttributes, attribute.AttrMPUnreachNLRI); found {
 			mpWithdrawals++
@@ -206,7 +218,7 @@ func TestRawExportMixedBadASPathStillWithdraws(t *testing.T) {
 			}
 		}
 	}
-	if calls != 1 || legacyWithdrawals != 1 || mpWithdrawals != 1 {
-		t.Errorf("policy calls/legacy withdrawals/MP withdrawals = %d/%d/%d, want 1/1/1", calls, legacyWithdrawals, mpWithdrawals)
+	if calls != 1 || legacyWithdrawals != 1 || refusedWithdrawals != 1 || mpWithdrawals != 1 {
+		t.Errorf("policy calls/legacy withdrawals/refused-route withdrawals/MP withdrawals = %d/%d/%d/%d, want 1/1/1/1", calls, legacyWithdrawals, refusedWithdrawals, mpWithdrawals)
 	}
 }

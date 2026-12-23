@@ -92,9 +92,9 @@ MRT decoder) walks the parameters with `WalkOptionalParams` and the OPEN's own
 | 75 | 0x4B | Software Version | draft-abraitis-bgp-version-capability | Variable | Preserved as unknown |
 | 76 | 0x4C | PATHS-LIMIT | draft-abraitis-idr-addpath-paths-limit-04 | 0 or 5 per family | Core parser |
 | 77 | 0x4D | Link-Local Next Hop | draft-ietf-idr-linklocal-capability | 0 | Core parser, llnh plugin declares |
-| 128 | 0x80 | Route Refresh (Cisco) | Vendor | 0 | Preserved as unknown |
-| 131 | 0x83 | Multisession (Cisco) | Vendor | Variable | Preserved as unknown |
-| 185 | 0xB9 | Operational Message (ExaBGP) | Vendor | 0 | Preserved as unknown |
+| 128 | 0x80 | Prestandard Route Refresh (deprecated) | RFC 8810 | 0 | Preserved as unknown |
+| 131 | 0x83 | Prestandard Multisession (deprecated) | RFC 8810 | Variable | Preserved as unknown |
+| 185 | 0xB9 | Prestandard OPERATIONAL message (deprecated) | RFC 8810 | 0 | Preserved as unknown |
 
 The core parser preserves every unrecognized capability as `Unknown`. The BGP
 Role plugin handles code 9 through its capability declaration and OPEN callback.
@@ -115,10 +115,12 @@ reciprocates any of them. Two consequences follow for an ExaBGP peer:
   the ExaBGP one would have dropped. That is a behaviour change the operator has
   to see, which is what the warning is for.
 
-Code 185 is not an IANA assignment. ExaBGP picked it for itself and marks it
+RFC 8810 Section 3 registers code 185 with IANA as "Prestandard OPERATIONAL
+message (deprecated)". ExaBGP picked it for itself and marks it
 "ExaBGP only", because draft-ietf-idr-operational-message-00 Section 9 requests
 a capability code and a BGP message type from IANA and neither was allocated
-before the draft expired. Ze does not put a private codepoint on the wire.
+before the draft expired. RFC 8810 later recorded the capability code as used
+before it was registered. Ze declares no capability under this deprecated code.
 
 Upstream (exa-networks/exabgp):
 `src/exabgp/bgp/message/open/capability/capability.py`, `MULTISESSION` 0x44 and
@@ -188,7 +190,7 @@ No value field. Presence of capability indicates support.
 
 ## 3. Extended Next Hop Encoding (Code 5)
 
-RFC 5549 - Advertise IPv6 next hop for IPv4 NLRI.
+RFC 8950 (obsoletes RFC 5549) - Advertise IPv6 next hop for IPv4 NLRI.
 
 ```
  0                   1                   2                   3
@@ -206,14 +208,23 @@ RFC 5549 - Advertise IPv6 next hop for IPv4 NLRI.
 | NLRI SAFI | 2 | SAFI of NLRI (e.g., 1 for unicast) |
 | Nexthop AFI | 2 | AFI of nexthop (e.g., 2 for IPv6) |
 
-Multiple entries concatenated.
+Multiple entries concatenated. A peer may instead send one instance of the
+capability for each entry, and Ze reads the entries of every instance.
 
-<!-- source: internal/core/bgp/capability/capability.go -- ExtendedNextHop struct, ExtendedNextHopFamily -->
+The NLRI SAFI has two octets here and one octet in MP_REACH_NLRI. An entry with
+a SAFI above 255 names no family, so Ze negotiates nothing from it, still uses
+the entries beside it, and keeps the session. Where Ze shows the received
+capability, the entry has its full number, for example `ipv4/safi-257 ipv6` in
+an OPEN event and `ipv4/safi-257->ipv6` in `show bgp decode`.
+
+<!-- source: internal/core/bgp/capability/capability.go -- ExtendedNextHop struct, ExtendedNextHopFamily, ExtendedNextHopTuple, parseExtendedNextHop -->
+<!-- source: internal/core/bgp/capability/negotiated.go -- negotiateExtendedNextHop -->
 
 An IPv6 next hop for IPv4 or VPN-IPv4 NLRI is sent only when the peer
 negotiated the entry for that exact AFI/SAFI pair (RFC 8950 Section 4). The
 check covers the five families RFC 8950 Section 3 extends: AFI 1 with SAFI 1,
-2, 4, 128 or 129 (`rfc8950Family`). Another AFI 1 family is outside it. SR
+2, 4, 128 or 129 (`rfc8950Family`). Ze implements no family with SAFI 129, so
+it sends no such route. Another AFI 1 family is outside the check. SR
 Policy (SAFI 73) takes an IPv4 or an IPv6 next hop for either AFI, with no
 Extended Next Hop pair (RFC 9830 Section 2.1). The check applies to `next-hop self` and to an explicit
 next hop alike, on every announce rail. A route that fails it is not sent to
@@ -277,7 +288,7 @@ RFC 4724 - Graceful restart support and state preservation.
 
 | Bits | Field | Description |
 |------|-------|-------------|
-| 0 | R (Restart State) | 1 = Speaker is restarting |
+| 0 | R (Restart State) | 1 = Speaker has restarted |
 | 1-3 | Reserved | Must be 0 |
 | 4-15 | Restart Time | Seconds (0-4095) |
 
@@ -287,7 +298,7 @@ RFC 4724 - Graceful restart support and state preservation.
 |-------|-------|-------------|
 | AFI | 2 | Address Family |
 | SAFI | 1 | Sub Address Family |
-| Flags | 1 | Bit 7: Forwarding State preserved |
+| Flags | 1 | Bit 0 (0x80): Forwarding State preserved |
 
 <!-- source: internal/core/bgp/capability/capability.go -- GracefulRestart struct, GracefulRestartFamily -->
 
@@ -341,10 +352,22 @@ Multiple entries concatenated (4 bytes each).
 
 | Value | Meaning |
 |-------|---------|
-| 0 | Disabled |
 | 1 | Can receive ADD-PATH |
 | 2 | Can send ADD-PATH |
 | 3 | Can send and receive |
+| any other | Undefined: the capability is ignored |
+
+RFC 7911 Section 4: "If any other value is received, then the capability SHOULD
+be treated as not understood and ignored [RFC5492]." One such value makes Ze
+ignore the whole capability instance, its valid families included.
+`parseAddPath` keeps the received octets in an `Unknown` that `IsIgnored`
+recognizes. The instance negotiates nothing and does not count as advertised, so
+`require` fails on it and `refuse` does not. The session logs one warning with
+the peer, the octets and the fix. The OPEN event and `show bgp decode` show the
+octets. Another ADD-PATH instance in the same OPEN is judged on its own value.
+
+<!-- source: internal/core/bgp/capability/capability.go -- parseAddPath, Unknown, IsIgnored -->
+<!-- source: internal/component/bgp/reactor/session_ignored_capability.go -- logIgnoredCapabilities -->
 
 When ADD-PATH is enabled, NLRI includes a 4-byte Path ID before each prefix.
 
@@ -622,7 +645,13 @@ reads. `ze bgp decode capability 75 <hex>` is the operator path into it.
    have no family in common.
    The OPEN bytes are unchanged. Ze advertises no Multiprotocol capability for
    such a peer.
-3. **Duplicates:** If same capability appears multiple times, use last one (RFC 5492)
+3. **Duplicates:** RFC 5492 Section 4 requires a speaker to accept repeated
+   identical instances, and leaves instances with different values to the
+   document that defines the capability. `Negotiate` merges every Multiprotocol
+   instance, and every Extended Next Hop instance, on both sides. An entry that
+   several instances repeat counts once. It uses the last ADD-PATH, Graceful
+   Restart and FQDN instance, and the first PATHS-LIMIT instance. An ignored
+   ADD-PATH instance (section 7) is skipped, so it never displaces a valid one.
 4. **Unknown:** Unknown capabilities are ignored (not an error)
 5. **Required:** Session fails if required capability not negotiated
 6. **Refused:** Session fails if refused capability is present in peer's OPEN
@@ -670,6 +699,7 @@ type Negotiated struct {
     addPath         map[Family]AddPathMode
     extendedNextHop map[Family]AFI
     peerCodes       map[Code]bool  // Raw capability codes from peer's OPEN
+    localCodes      map[Code]bool  // Raw capability codes from ze's own OPEN
 }
 ```
 
@@ -730,6 +760,11 @@ The `peerCodes` map tracks capability codes from the peer's raw OPEN, separate f
 - But we need to detect that the **peer** has it and reject the session
 
 Without `peerCodes`, refused capabilities would be invisible after negotiation.
+An ignored instance (`IsIgnored`, section 7) adds no entry.
+
+`localCodes` is the same record of ze's own OPEN, read by `LocalAdvertised`. A
+ROUTE-REFRESH is answered on what ze advertised, whether or not the peer
+advertised the capability too (RFC 2918 Section 4).
 
 ### NOTIFICATION on Rejection
 
@@ -779,7 +814,7 @@ NOTIFICATION hex: `FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF 001B 03 02 07 41 04 0000FDE9
 | `CheckRefusedCodes(codes)` | `capability/negotiated.go` | Returns peer codes that match refused list |
 | `buildUnsupportedCapabilityDataCodes(codes, caps)` | `reactor/session_validation.go` | Selects causing OPEN capability objects and encodes complete tuples |
 | `buildUnsupportedAddPathData(family, caps)` | `reactor/session_validation.go` | Encodes the causing ADD-PATH family and original direction |
-| Enforcement in `processOpen()` | `reactor/session_connection.go` | Pre-parsed OPEN path after collision resolution |
+| Enforcement in `processOpen()` | `reactor/session_connection.go` | Already-parsed OPEN path, reached only from tests |
 | Enforcement in `handleOpen()` | `reactor/session_handlers.go` | Received OPEN body path |
 
 ### Config to Enforcement Data Flow

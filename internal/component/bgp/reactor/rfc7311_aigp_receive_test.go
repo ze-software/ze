@@ -1,9 +1,9 @@
-// The RFC 7311 Section 3.2 transitive-bit rule, driven through the receive path a peer's
-// UPDATE actually takes. See standards/rfc/short/rfc7311.md.
+// The RFC 7311 Section 3.2 transitive-bit and maximum-metric rules, driven through the
+// receive path a peer's UPDATE actually takes. See standards/rfc/short/rfc7311.md.
 //
 // Overview: session_validation.go -- enforceRFC7606 applies the verdict on the receive path
-// Related: ../message/rfc7606.go -- validateAttributeFlags reaches the verdict
-// Related: ../message/rfc7311_aigp_test.go -- the same rule isolated at the validator
+// Related: ../message/rfc7606.go -- validateAttributeFlags and validateAIGPAttr reach the verdict
+// Related: ../message/rfc7311_aigp_test.go -- the same rules isolated at the validator
 //
 // The message-package tests hold the validator. These hold the whole path, because the
 // verdict only matters if enforceRFC7606 acts on it: the walk can answer attribute discard
@@ -23,7 +23,73 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/wire"
 )
+
+// requireRouteWithoutAIGP checks that an UPDATE built by aigpTestBody left the receive
+// path with its route and other attributes in place and its AIGP gone.
+func requireRouteWithoutAIGP(t *testing.T, payload []byte) {
+	t.Helper()
+	_, present := aigpReceivedMetric(t, payload)
+	require.False(t, present, "the AIGP must not reach the RIB or another peer")
+	sections, err := wire.ParseUpdateSections(payload)
+	require.NoError(t, err)
+	require.Equal(t, []byte{24, 10, 20, 0}, sections.NLRI(payload), "the route must stay announced")
+	for _, code := range []attribute.AttributeCode{
+		attribute.AttrOrigin, attribute.AttrASPath, attribute.AttrNextHop, attribute.AttrLocalPref,
+	} {
+		count, _ := countAttrCode(sections.Attrs(payload), uint8(code))
+		require.Equal(t, 1, count, "attribute %d must survive the AIGP discard", code)
+	}
+}
+
+// TestRFC7311AIGPMaximumMetricDiscardedOnReceive drives the maximum metric, and the value
+// one below it, through the receive path of an IBGP session with default settings.
+//
+// VALIDATES: RFC 7311 Section 3.2 -- the maximum costs the UPDATE its AIGP and nothing
+// else, so the route stays usable. One below the maximum is received unchanged.
+// PREVENTS: a verdict the validator reaches and the session ignores, and a refusal that
+// withdraws the route or resets the session.
+//
+// RFC requirement: RFC7311-3.2-2 positive -- an UPDATE received on an AIGP-enabled session
+// with metric 0xffffffffffffffff leaves enforceRFC7606 with the attribute-discard action,
+// no AIGP, no error, and its NLRI, ORIGIN, AS_PATH, NEXT_HOP and LOCAL_PREF present.
+// RFC requirement: RFC7311-3.2-2 negative -- the same UPDATE with metric 0xfffffffffffffffe
+// leaves enforceRFC7606 with no error action and that metric in its AIGP.
+func TestRFC7311AIGPMaximumMetricDiscardedOnReceive(t *testing.T) {
+	const maximum = ^uint64(0)
+	settings := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65001, 0x01020304)
+
+	wu, action, err := NewSession(settings).enforceRFC7606(wireu.NewWireUpdate(aigpTestBody(maximum), 0))
+	require.NoError(t, err)
+	require.Equal(t, message.RFC7606ActionAttributeDiscard, action)
+	requireRouteWithoutAIGP(t, wu.Payload())
+
+	wu, action, err = NewSession(settings).enforceRFC7606(wireu.NewWireUpdate(aigpTestBody(maximum-1), 0))
+	require.NoError(t, err)
+	require.Equal(t, message.RFC7606ActionNone, action)
+	metric, present := aigpReceivedMetric(t, wu.Payload())
+	require.True(t, present, "a metric below the maximum must be received")
+	require.Equal(t, maximum-1, metric)
+}
+
+// TestAIGPMaximumMetricOnDisabledSession checks the session where AIGP is off, so the
+// attribute is discarded whatever its metric (RFC 7311 Section 3.3).
+//
+// VALIDATES: the maximum and an ordinary metric end the same way on an IBGP session that
+// disables AIGP: attribute-discard, no AIGP, and the route kept.
+// PREVENTS: the maximum-metric check changing the outcome of a disabled session.
+func TestAIGPMaximumMetricOnDisabledSession(t *testing.T) {
+	for _, metric := range []uint64{123, ^uint64(0)} {
+		settings := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65001, 0x01020304)
+		settings.AIGPSession = new(false)
+
+		wu, action, err := NewSession(settings).enforceRFC7606(wireu.NewWireUpdate(aigpTestBody(metric), 0))
+		require.NoError(t, err)
+		require.Equal(t, message.RFC7606ActionAttributeDiscard, action)
+		requireRouteWithoutAIGP(t, wu.Payload())
+	}
+}
 
 // rfc7311AIGPAttrs returns the well-known mandatory attributes followed by one AIGP
 // attribute carrying the given flags byte and the type-1 metric TLV for 1234.

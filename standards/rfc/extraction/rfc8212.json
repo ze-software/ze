@@ -72,14 +72,14 @@
       "sites": 0,
       "disposition": "skipped",
       "skip-kind": "appendix-non-normative",
-      "reason": "Appendix A lists implementations, no obligation"
+      "reason": "Transition considerations for implementers; the text says \"This appendix is not normative.\""
     },
     {
       "id": "A.1",
       "sites": 0,
       "disposition": "skipped",
       "skip-kind": "appendix-non-normative",
-      "reason": "Implementation list, no obligation"
+      "reason": "The \"N+1 N+2\" release strategy, part of the non-normative Appendix A, no obligation"
     }
   ],
   "sites": [

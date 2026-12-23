@@ -60,12 +60,15 @@ are ignored, and a relay that copies the received attribute bytes would send
 them on. `writeUpdateBody`, the writer every UPDATE funnels through, clears them
 in the session's private copy of the body, the raw diagnostic write included,
 in the same walk that removes LARGE_COMMUNITY repeats, clears the Prefix-SID
-Label-Index fields, and writes 0x800000 into the Compatibility field of every
+Label-Index fields, clears the Reserved octet of MP_REACH_NLRI (RFC 4760 Section
+3), and writes 0x800000 into the Compatibility field of every
 labeled-unicast and VPN withdrawal in MP_UNREACH_NLRI (RFC 8277 Section 2.4).
-`normalizeTransmittedUpdateWith` also strips RFC 8097 `0x43/0x00` entries on
-default eBGP egress and zeroes Reserved octets `[2..6]` on allowed sends.
+The same walk, `normalizeTransmittedUpdateAt`, removes non-transitive extended
+communities towards an external peer (see
+[attribute 16](#16-extended_community-code-16)) and zeroes the Reserved octets
+`[2..6]` of an RFC 8097 `0x43/0x00` it sends.
 No other flag bit is touched.
-<!-- source: internal/component/bgp/reactor/session_egress_normalize.go -- normalizeTransmittedUpdate, normalizeTransmittedUpdateWith -->
+<!-- source: internal/component/bgp/reactor/session_egress_normalize.go -- normalizeTransmittedUpdate, normalizeTransmittedUpdateAt -->
 
 ### Flag Combinations
 
@@ -89,7 +92,8 @@ belong to its producer. Suppressing an attribute removes it altogether.
 Which shape each attribute owes is declared once, per type code, and ze judges a received
 flags octet against that declaration: a conflicting Optional or Transitive bit is
 treat-as-withdraw (RFC 7606 Section 3.c), unless the attribute's own RFC mandates other
-handling. MP_REACH_NLRI and MP_UNREACH_NLRI carry a session reset and a transitive AIGP an
+handling. MP_REACH_NLRI and MP_UNREACH_NLRI carry a session reset, whose NOTIFICATION is
+3/9 with the whole attribute as Data (RFC 4760 Section 7), and a transitive AIGP an
 attribute discard. An attribute ze does not recognize fixes no values, so its flags are
 never judged.
 
@@ -311,11 +315,13 @@ a session whose own OPEN carries BGP Role RS-client. IBGP sessions never run it.
 
 ### Example
 
-AS_PATH: (65001 65002 65003) [65004 65005]
+AS_PATH: (65001 65002 65003) [65004 65005], with four-octet AS numbers
 ```
-02 03 00FDE9 00FDEA 00FDEB  // SEQUENCE: 65001, 65002, 65003
-01 02 00FDEC 00FDED          // SET: 65004, 65005
+02 03 0000FDE9 0000FDEA 0000FDEB  // SEQUENCE: 65001, 65002, 65003
+01 02 0000FDEC 0000FDED           // SET: 65004, 65005
 ```
+On a session with two-octet AS numbers each AS is two octets: `FDE9`, not
+`0000FDE9`.
 
 ---
 
@@ -332,7 +338,9 @@ RFC 4271 - Next hop IP address (IPv4 only in traditional UPDATE).
 **Length:** 4 bytes (IPv4)
 **Flags:** 0x40 (Well-known Mandatory)
 
-Note: For IPv6 and other families, next hop is in MP_REACH_NLRI.
+Note: For IPv6 and other families, next hop is in MP_REACH_NLRI. A NEXT_HOP in an
+UPDATE whose legacy NLRI field is empty has its length checked and its address
+ignored (`messages.md`, UPDATE).
 <!-- source: internal/core/bgp/attribute/attribute.go -- AttrNextHop -->
 
 ---
@@ -391,13 +399,14 @@ Presence indicates the route is less specific than component routes.
 
 ## 7. AGGREGATOR (Code 7)
 
-RFC 4271 - AS and router ID that performed aggregation.
+RFC 4271 - AS and IP address of the speaker that performed aggregation. The
+address SHOULD be the speaker's BGP Identifier (RFC 4271 Section 5.1.7).
 
 ```
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|          AS Number            |       BGP Identifier          |
+|          AS Number            |    Aggregator IP Address      |
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|     (BGP Identifier cont.)    |
+| (Aggregator IP Address cont.) |
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 ```
 
@@ -502,7 +511,7 @@ RFC 4760 - Multiprotocol reachable NLRI.
 | SAFI | 1 | Sub-Address Family |
 | Next Hop Len | 1 | Length of next hop address |
 | Next Hop | Variable | Next hop address(es) |
-| Reserved | 1 | Must be 0 |
+| Reserved | 1 | Sent as 0, a relayed attribute included; ignored on receipt |
 | NLRI | Variable | Network reachability info |
 
 **Flags:** 0x80 (Optional Non-transitive)
@@ -598,7 +607,7 @@ RFC 4360 - Extended community values.
 | 0x02 | Four-Octet AS Specific |
 | 0x03 | Opaque |
 | 0x06 | EVPN |
-| 0x80 | Flow Spec (redirect) |
+| 0x80 | Generic transitive experimental (RFC 7153); FlowSpec actions use it (RFC 8955) |
 
 ### Common Sub-Types
 
@@ -612,6 +621,18 @@ RFC 4360 - Extended community values.
 | 0x43:0x00 | Origin Validation State (RFC 8097) |
 <!-- source: internal/core/bgp/attribute/community.go -- ExtendedCommunity, ExtendedCommunities -->
 
+**Non-transitive communities do not leave the AS.** The T bit, `0x40` of the
+first octet, marks a community as non-transitive. Towards an external peer
+`communityBoundary.filter` removes every such community from attribute 16 and
+from attribute 25, and omits an attribute left empty (RFC 4360 Section 6, RFC
+5701 Section 2). An internal peer receives them all. A community the operator
+adds for that peer by export policy is still sent, unless the received route
+already carried it. So is one on a route Ze
+originates, from the configuration or the API, and one relayed between two
+route-server clients (RFC 7947 Section 2.2.4). The
+[egress attribute rules](../bgp/egress-attribute-rules.md) give each exception.
+<!-- source: internal/component/bgp/reactor/session_non_transitive.go -- communityBoundary, boundaryExemption, betweenRouteServerClients -->
+
 **RFC 8097 Origin Validation State (`0x43/0x00`) eBGP boundary.** RFC 8097
 Section 2 restricts type `0x43`, sub-type `0x00` to an autonomous system by
 default, with independent operator overrides for trusted eBGP boundaries:
@@ -622,19 +643,20 @@ default, with independent operator overrides for trusted eBGP boundaries:
   dropped eBGP entries. On iBGP or opted-in eBGP sessions, it ignores Reserved
   octets `[2..6]`, discards and logs values above `2`, and keeps the greatest
   valid state (`2 > 1 > 0`).
-- **Outbound:** `Session.writeUpdateBody` runs `normalizeTransmittedUpdateWith`
+- **Outbound:** `Session.writeUpdateBody` runs `normalizeTransmittedUpdateAt`
   on the session's private `writeBuf` copy before ownership tracking, socket
   write, and `DirectionSent` events. When `originValidationStateSendAllowedHeld`
   is `false` (an eBGP peer without `session send-origin-validation-state true`),
-  `compactWithoutOriginValidationState` strips every `0x43/0x00` entry in place
-  with zero allocations. Sibling extended communities and header flags
+  `communityBoundary.filter` strips every `0x43/0x00` entry in place, whatever
+  added it. An UPDATE with no non-transitive community costs this filter no
+  allocation. Transitive communities and header flags
   (`FlagPartial`, `FlagExtLength`) stay intact, and attribute 16 is omitted
-  when `0x43/0x00` was its sole entry. When allowed (iBGP or opted-in eBGP),
+  when nothing is left in it. When allowed (iBGP or opted-in eBGP),
   `ZeroOriginValidationStateReservedBytes` zeroes Reserved octets `[2..6]` in
   place.
 <!-- source: internal/core/bgp/attribute/origin_validation_state.go -- SanitizeOriginValidationStateAttr, ZeroOriginValidationStateReservedBytes -->
 <!-- source: internal/component/bgp/reactor/session_origin_validation.go -- Session.sanitizeOriginValidationState, Session.originValidationStateSendAllowedHeld, originValidationStateSendAllowedTo -->
-<!-- source: internal/component/bgp/reactor/session_egress_normalize.go -- normalizeTransmittedUpdateWith, compactWithoutOriginValidationState -->
+<!-- source: internal/component/bgp/reactor/session_egress_normalize.go -- normalizeTransmittedUpdateAt -->
 
 The separate IPv6 extended-community attribute (code 25, RFC 5701) carries
 20-octet values. RFC 8956 Section 6.1 assigns the complete type `0x000d` to
@@ -658,10 +680,12 @@ Same format as AS_PATH but always uses 4-byte ASNs.
 
 **Flags:** 0xC0 (Optional Transitive)
 
-Used when:
-1. Local speaker has 4-byte ASN
-2. Peer doesn't support ASN4 capability
-3. AS_PATH contains ASNs > 65535
+Sent when both hold:
+1. The session did not negotiate the ASN4 capability
+2. A non-confederation segment of the path holds an ASN > 65535
+
+The local AS itself need not be above 65535.
+<!-- source: internal/core/bgp/attribute/as4.go -- ASPathNeedsAS4 -->
 <!-- source: internal/core/bgp/attribute/attribute.go -- AttrAS4Path -->
 <!-- source: internal/core/bgp/attribute/as4.go -- AS4 path processing -->
 
@@ -726,7 +750,7 @@ peer AS equals the local AS, or it is the configured migration AS, which RFC
 filter answer still apply. The `policy test peer` dry-run reports the same: an
 export dry-run toward an internal peer lists no AS_PATH operation.
 
-<!-- source: internal/component/bgp/reactor/filter_ordered.go -- runEgressPolicyChainASN4 -->
+<!-- source: internal/component/bgp/reactor/filter_ordered.go -- runEgressPolicyChainASN4ForPeer -->
 
 The width comes from the call site, and each one derives it from wherever the
 payload came from. The import chain and the forwarded export chain read the
@@ -770,7 +794,7 @@ RFC 6793 - 4-byte aggregator for non-ASN4 peers.
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |                     4-Byte AS Number                          |
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                      BGP Identifier                           |
+|                   Aggregator IP Address                       |
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 ```
 

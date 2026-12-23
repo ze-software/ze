@@ -1,12 +1,12 @@
 // The RFC 7311 Section 3.2 rule that a duplicate TLV type or an unknown TLV type never
 // makes an AIGP attribute malformed. See standards/rfc/short/rfc7311.md.
 //
-// Related: aigp.go -- ParseAIGP is the one place ze judges an AIGP value malformed
-// Related: aigp_test.go -- the Section 3 length rules the same walk enforces
+// Related: aigp.go -- AIGPMetricOffset judges the TLV framing for ParseAIGP
+// Related: rfc7311_aigp_test.go -- the Section 3 length rules the same walk enforces
 //
-// The receive walk (internal/component/bgp/message/rfc7606.go) holds no validator for
-// attribute code 26, so a test there would pass whatever the codec did. The proof sits at
-// the codec, where the malformed verdict is really reached and really withheld.
+// The receive walk (validateAIGPAttr, internal/component/bgp/message/rfc7606.go) and
+// ParseAIGP share AIGPMetricOffset, so the framing verdict tested here is the one a
+// received UPDATE gets. The receive walk alone also refuses the maximum metric.
 
 package attribute
 

@@ -627,6 +627,18 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 			return nil, false
 		}
 
+		// The ignored prefixes leave before the receive ceiling and the prefix
+		// limits, so neither counts them, and before every consumer.
+		// RFC 4271 Section 6.3
+		var routesLeft bool
+		wireUpdate, routesLeft = s.ignoreMulticastPrefixes(wireUpdate)
+		if !routesLeft {
+			// Consumed like the prefix-limit drop below, HoldTimer restart
+			// included (RFC 4271 Section 8.2.2 Event 27).
+			s.logFSMEvent(fsm.EventUpdateMsg)
+			return nil, false
+		}
+
 		// The receive ceiling runs after error handling and family validation,
 		// so it counts only paths that can install, and before the prefix
 		// limits, so they count the UPDATE without its refused paths.
@@ -868,7 +880,12 @@ func (s *Session) collapseASPathFamily(wireUpdate *wireu.WireUpdate, validation 
 // RFC 6793 Section 6: "The error SHOULD be logged locally for analysis".
 func (s *Session) logAS4Discards(discards []attribute.ASPathDiscard) {
 	for _, discard := range discards {
-		sessionLogger().Warn("discarded a received AS4 attribute",
+		problem := "discarded a received AS4 attribute"
+		if errors.Is(discard.Reason, attribute.ErrAS4PathConfedSegments) {
+			// The rest of this AS4_PATH is still used.
+			problem = "discarded the confederation segments of a received AS4 attribute"
+		}
+		sessionLogger().Warn(problem,
 			"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 			"peer", s.settings.Address, "attribute", discard.Code, "reason", discard.Reason)
 	}

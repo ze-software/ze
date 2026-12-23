@@ -42,6 +42,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/memguard"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -109,6 +110,52 @@ type fwdItem struct {
 	// non-selected local route (adjOutWrite.allow), sparing both received
 	// routes and RIB-selected local outputs.
 	ownRouteWithdrawal bool
+	// givesBack marks a withdrawal that stands in for a refused announcement and
+	// whose rail cannot give a displaced route back itself. The writer notes each
+	// slot it empties for the readvertise worker (adjOutWrite.noteGiveBack).
+	givesBack bool
+	// participantsAsked says that the rail of this refused announcement has already
+	// offered the peer the route of each participant behind the refused one. The
+	// readvertise worker then offers none of them again: its refusal would end a
+	// record that a refresh and a session-up replay keep (settleWithheldEntries).
+	participantsAsked bool
+	// refusedAfter bounds an ownRouteWithdrawal that stands in for a refused
+	// announcement: it is the last message ID allocated before that announcement,
+	// so a route recorded under a later one is spared. That is a part of the same
+	// announcement that was sent, or a newer route. Zero sets no bound.
+	refusedAfter uint64
+	// slotOrigin names the kind of origin of a route that the other fields do not
+	// tell: the default route, a plugin's configured route, a participant's recorded
+	// route, and the route that a withdrawal stands in for. Zero derives it
+	// (itemOriginSlot). A withdrawal under an item that sets it spares the slot of
+	// every other kind (sparesSlotOf).
+	slotOrigin originSlotKind
+	// ownNextHop is set by the writer when it withheld this item because its next
+	// hop is the peer's own address (RFC 4271 Section 5.1.3): the write answers
+	// nil, so this is how the rail that sent the item learns of the refusal.
+	ownNextHop bool
+	// denied is set by the writer when export policy denied this item, or some of
+	// its routes: the write answers nil, as for ownNextHop.
+	denied bool
+	// unanswered is set by the writer when a filter did not answer for this item.
+	// The write answers nil, and the version the peer holds stays.
+	unanswered bool
+	// withheld, where the rail set it, collects the routes of this item that the
+	// peer was not sent, each with its cause. A route it does not name was sent, or
+	// the peer held it already.
+	withheld *withheldRoutes
+	// settlesOwnNextHop says that the rail reads ownNextHop and withdraws the
+	// version the peer holds itself. The writer then withdraws nothing. A rail that
+	// also set withheld settles the routes that export policy denied in the same way.
+	settlesOwnNextHop bool
+	// slots limits which slots an announcement may take, by the message ID and the
+	// origin of the route they hold (adjOutWrite.allow). The limit is the item's own,
+	// so another writer of the same route is not bound by it.
+	slots slotLimit
+	// endsParticipant marks the withdrawal of the route of a participant that ended.
+	// It leaves alone a slot that a named origin of another kind has taken since
+	// (sparesSlotOf).
+	endsParticipant bool
 	// reconcile marks a post-commit export-policy reconciliation write for a
 	// non-selected local route replayed from bgp-rib's ribOut. It stamps
 	// bgptypes.ReconcileMeta on sentMeta so adjOutWrite.allow suppresses
@@ -158,8 +205,19 @@ type fwdItem struct {
 	// section the destination's export chain judged (newForwardPrePolicy).
 	// writeUpdateBody names it on this item's sent events; ownOverflowBodies
 	// detaches it from the read buffer with the bodies. Zero on every other item.
-	prePolicy    forwardPrePolicy
-	supersedeKey uint64 // FNV-1a hash of raw body for route superseding (AC-23); 0 = no superseding
+	prePolicy forwardPrePolicy
+	// judgedInput is the export input recorded at the first send of a route this
+	// item sends again on the announce rail: a stale re-advertisement or a
+	// peer-up replay. The writer compares the output with it to tell what export
+	// policy added (communityBoundary), before any input the originate gate
+	// captured for this write. No sent event names it.
+	judgedInput prePolicyWrite
+	// boundaryJudged marks a transactional replay, from which the writer removes
+	// no non-transitive community. A received route's candidate passed the AS
+	// boundary when it was built (Session.settleReplayBoundary). A route Ze
+	// originates keeps every community.
+	boundaryJudged bool
+	supersedeKey   uint64 // FNV-1a hash of raw body for route superseding (AC-23); 0 = no superseding
 	// initialUpdate marks an item that belongs to the destination's initial
 	// routing update (a peer-up replay), so it passes the destination's replay
 	// fence where a live change waits (Peer.forwardOrderHold).
@@ -513,6 +571,8 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 				failRecoveryWrites(items, session, err)
 				return
 			}
+			// A refused announcement is withdrawn up to here (fwdItem.refusedAfter).
+			newest := currentMsgID()
 			for index, body := range item.rawBodies {
 				pendingBefore := len(session.aigpPending)
 				var err error
@@ -532,6 +592,14 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 							lost += refusalUnits(unsent, session.sendCtxID)
 						}
 						peer.recordOriginRefusal(err, lost, routeWriteFailed)
+						if withdrawErr := session.withdrawRefusedBodies(item, item.rawBodies[index:], newest); withdrawErr != nil {
+							reportForwardWorkerWriteFailure(session, peer, item.originated, withdrawErr)
+							if !isRouteScopedSendError(withdrawErr) {
+								flushAcceptedBatchBeforeError(session, peer, pendingBefore)
+								failRecoveryWrites(items, session, withdrawErr)
+								return
+							}
+						}
 						break
 					}
 					flushAcceptedBatchBeforeError(session, peer, pendingBefore)
@@ -549,10 +617,21 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 					if item.originated && isRouteScopedSendError(err) {
 						discardPendingAIGPSince(session, pendingBefore)
 						var lost int
+						left := make([][]byte, 0, len(item.updates)-index)
 						for _, unsent := range item.updates[index:] {
-							lost += refusalUnits(fwdPackUpdateBody(unsent), session.sendCtxID)
+							unsentBody := fwdPackUpdateBody(unsent)
+							lost += refusalUnits(unsentBody, session.sendCtxID)
+							left = append(left, unsentBody)
 						}
 						peer.recordOriginRefusal(err, lost, routeWriteFailed)
+						if withdrawErr := session.withdrawRefusedBodies(item, left, newest); withdrawErr != nil {
+							reportForwardWorkerWriteFailure(session, peer, item.originated, withdrawErr)
+							if !isRouteScopedSendError(withdrawErr) {
+								flushAcceptedBatchBeforeError(session, peer, pendingBefore)
+								failRecoveryWrites(items, session, withdrawErr)
+								return
+							}
+						}
 						// Refuse this offered item, not later independent items
 						// or the flush of bytes already accepted in the batch.
 						break
@@ -856,6 +935,12 @@ func (pp *peerPool) Return(idx int) {
 			"Ze tried to release the same outgoing peer buffer twice. The pool ignored the second return.")
 		fwdLogger().Error("peer pool double return", "code", diagnostic.CodeDoctorInternalDefect, "idx", idx)
 		return
+	}
+	if memguard.Enabled {
+		// A forwarded body that still borrows the slot reads poison in debug, not
+		// the next edit's bytes. Contract A; docs/architecture/memory/lifetime-contracts.md.
+		off := (idx - 1) * pp.bufSize
+		memguard.Poison(pp.backing[off : off+pp.bufSize])
 	}
 	pp.lent[idx-1] = false
 	pp.free[pp.top] = uint8(idx)

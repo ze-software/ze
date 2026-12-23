@@ -1,12 +1,15 @@
-// Tests for the verdict forwardUpdateCore returns when it dispatches to nobody.
+// Tests for the verdict forwardUpdateCore returns when it announces to nobody.
 //
-// Two answers are possible and they mean opposite things. errAllDestinationsSuppressed
-// says every destination was skipped by a POLICY decision, which is a correct outcome
-// the caller may treat as success. errNoEstablishedPeersToForwardTo says the route was
-// DROPPED, which the stored-route relay's completeness check must be able to see.
+// Three answers are possible. errAllDestinationsSuppressed says every destination was
+// skipped by a POLICY decision, which is a correct outcome the caller may treat as
+// success. errNoEstablishedPeersToForwardTo says the route was DROPPED and nothing was
+// sent, which the stored-route relay's completeness check must be able to see.
+// errForwardWithdrawn says the route could not be sent as it is, so its withdrawal was
+// sent in its place: it was not announced, and sending the same bytes again cannot help.
 //
-// Every branch below is a step that COULD NOT RUN. Each one must therefore reach the
-// second answer, and the tests assert both halves: the drop sentinel is returned AND
+// Every failure below is a step that COULD NOT RUN. Each one must reach the second
+// answer, or the third where a withdrawal could still be built, and the tests assert
+// both halves: that sentinel is returned AND
 // the suppression sentinel is not. Asserting only "an error" would leave a future
 // suppressedCount++ on any of these paths green while it reopened the fail-open.
 //
@@ -16,6 +19,7 @@
 package reactor
 
 import (
+	"bytes"
 	"encoding/binary"
 	"net/netip"
 	"testing"
@@ -25,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/bgp/message"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 )
@@ -38,6 +43,21 @@ type verdictFixture struct {
 	update  *ReceivedUpdate
 	id      uint64
 	dst     *Peer
+	bodies  chan []byte // copies of the UPDATE bodies the pool's worker was handed
+}
+
+// sent returns the UPDATE bodies handed to the destination's worker. The caller
+// MUST stop the forward pool first, so that the worker has finished.
+func (f *verdictFixture) sent() [][]byte {
+	var got [][]byte
+	for {
+		select {
+		case body := <-f.bodies:
+			got = append(got, body)
+		default:
+			return got
+		}
+	}
 }
 
 func newVerdictFixture(t *testing.T, dst *Peer, payload []byte, srcCtxID bgpctx.ContextID) *verdictFixture {
@@ -46,8 +66,15 @@ func newVerdictFixture(t *testing.T, dst *Peer, payload []byte, srcCtxID bgpctx.
 	cache := newRecentUpdateCache(100)
 	update, id := newLeakTestUpdate(t, cache, payload, srcCtxID)
 
-	pool := newFwdPool(func(_ fwdKey, _ []fwdItem) {},
-		fwdPoolConfig{chanSize: 8, idleTimeout: time.Second})
+	bodies := make(chan []byte, 8)
+	pool := newFwdPool(func(_ fwdKey, items []fwdItem) {
+		for i := range items {
+			// The body aliases a pooled buffer that is returned after this call.
+			for _, body := range items[i].rawBodies {
+				bodies <- bytes.Clone(body)
+			}
+		}
+	}, fwdPoolConfig{chanSize: 8, idleTimeout: time.Second})
 	t.Cleanup(pool.Stop)
 	key := fwdKey{peerAddr: dst.Settings().PeerKey()}
 	pool.registerOutgoingPool(key, 4096)
@@ -58,7 +85,7 @@ func newVerdictFixture(t *testing.T, dst *Peer, payload []byte, srcCtxID bgpctx.
 		peers:           map[netip.AddrPort]*Peer{key.peerAddr: dst},
 		fwdPool:         pool,
 	}
-	return &verdictFixture{adapter: &reactorAPIAdapter{r: r}, reactor: r, update: update, id: id, dst: dst}
+	return &verdictFixture{adapter: &reactorAPIAdapter{r: r}, reactor: r, update: update, id: id, dst: dst, bodies: bodies}
 }
 
 func (f *verdictFixture) forward() error {
@@ -90,11 +117,11 @@ func unparseableASPathPayload() []byte {
 }
 
 // TestForwardZeroDispatchFailureIsADropNotASuppression drives one failure branch
-// per producer that can leave forwardUpdateCore with nothing dispatched.
+// per producer that can leave forwardUpdateCore with nothing announced.
 //
 // VALIDATES: spec-fixit-stored-route-relay-hardening AC-10 -- a step that could
-// not run reports errNoEstablishedPeersToForwardTo, never
-// errAllDestinationsSuppressed.
+// not run reports errNoEstablishedPeersToForwardTo, or errForwardWithdrawn when
+// the withdrawal was sent in its place, never errAllDestinationsSuppressed.
 // PREVENTS: the fail-open the sentinel exists to close. The relay reads
 // errAllDestinationsSuppressed as "this route was correctly withheld from every
 // destination" and counts the replay complete, so a rebuild failure, an
@@ -112,11 +139,26 @@ func TestForwardZeroDispatchFailureIsADropNotASuppression(t *testing.T) {
 		// the rebuild fails: modifyFailureNoHandler (forward_modify_failure.go).
 		f.reactor.attrModHandlers = map[uint8]filterapi.AttrModHandler{}
 
+		// The destination may hold an earlier version of the route, so it is sent
+		// the withdrawal (RFC 4271 Section 9.1.3), and the caller is told that the
+		// route itself was not announced. TestRebuildOverflowWithdrawsTheRoute reads
+		// the withdrawal on the wire.
 		got := f.forward()
-		require.ErrorIs(t, got, errNoEstablishedPeersToForwardTo,
-			"a policy that could not be applied is a drop")
+		require.ErrorIs(t, got, errForwardWithdrawn,
+			"a route that could not be announced is reported, not read as delivered")
 		assert.NotErrorIs(t, got, errAllDestinationsSuppressed,
-			"the destination was not skipped by a decision; the rebuild failed")
+			"the rebuild could not run; no policy decided against this peer")
+		assert.NotErrorIs(t, got, errNoEstablishedPeersToForwardTo,
+			"the same bytes would be refused again, so no retry is owed")
+
+		f.reactor.fwdPool.Stop()
+		sent := f.sent()
+		require.Len(t, sent, 1, "one message reaches the destination")
+		update, err := message.UnpackUpdate(sent[0])
+		require.NoError(t, err)
+		assert.Equal(t, []byte{24, 10, 0, 0}, update.WithdrawnRoutes, "the route is withdrawn")
+		assert.Empty(t, update.NLRI, "and nothing is announced")
+		assert.Empty(t, update.PathAttributes)
 	})
 
 	t.Run("the withdrawal conversion fails", func(t *testing.T) {

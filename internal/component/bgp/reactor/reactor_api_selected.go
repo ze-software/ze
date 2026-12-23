@@ -198,7 +198,12 @@ func (a *reactorAPIAdapter) selectRoute(ctx context.Context, peer *Peer, session
 	result := a.stageSelected(update, id, peer, source.info)
 	defer result.settle()
 	if err := result.outcome(); err != nil {
-		if !errors.Is(err, errAllDestinationsSuppressed) {
+		switch {
+		case errors.Is(err, errAllDestinationsSuppressed):
+		case errors.Is(err, errForwardWithdrawn):
+			// The stage holds the withdrawal of the version the peer may hold, and
+			// it is written below. The refusal was logged and counted already.
+		default:
 			return rpc.SelectedRouteResult{}, err
 		}
 	}

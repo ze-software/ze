@@ -84,6 +84,18 @@ func TestRFC9072ExtendedDetectionByNonExtOPType(t *testing.T) {
 	require.False(t, openZero.ExtendedParams)
 	require.Empty(t, openZero.OptionalParams)
 
+	// Negative 1, with trailing octets: the octet after a zero Non-Ext OP Len is
+	// 255 and a complete extended envelope follows, so only the zero length keeps
+	// UnpackOpen from reading that octet as Non-Ext OP Type.
+	// MUTATION: dropping `optLen != 0` from UnpackOpen's detection sets ExtendedParams here.
+	zeroLenTrailing := append([]byte{}, rfc9072OpenFixed...)
+	zeroLenTrailing = append(zeroLenTrailing, 0x00, 0xFF, 0x00, byte(len(extParams)))
+	zeroLenTrailing = append(zeroLenTrailing, extParams...)
+	openZeroTrailing, err := UnpackOpen(zeroLenTrailing)
+	require.NoError(t, err)
+	require.False(t, openZeroTrailing.ExtendedParams, "Non-Ext OP Len 0 must never decode as extended")
+	require.Empty(t, openZeroTrailing.OptionalParams)
+
 	// Negative 2: Non-Ext OP Len != 0 with first type 0x02 uses classic RFC 4271 encoding.
 	classicParams := append([]byte{0x02, byte(len(rfc9072FourOctetAS))}, rfc9072FourOctetAS...)
 	classicBody := append([]byte{}, rfc9072OpenFixed...)

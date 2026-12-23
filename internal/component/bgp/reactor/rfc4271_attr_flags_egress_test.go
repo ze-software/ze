@@ -101,8 +101,10 @@ func egressWrite(t *testing.T, rail string, body []byte, additionalFamilies ...f
 	return packet[message.HeaderLen:]
 }
 
-// egressRails are the session writers every UPDATE funnels through: the raw
-// diagnostic write (Q-3 (a)), the parsed send, a filter override and the relay.
+// egressRails are four ways into Session.writeUpdateBodyWithOptions, the writer
+// every UPDATE funnels through: the raw diagnostic write (Q-3 (a)), the parsed
+// send, a filter override, and "relay", which sends a pre-encoded body with no
+// owner (Session.sendRawUpdateBody). That last one is not a forwarding rail.
 var egressRails = []string{"raw", "parsed", "override", "relay"}
 
 // TestRFC4271WriteClearsLowNibbleEveryAttribute sends an UPDATE whose every

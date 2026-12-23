@@ -48,7 +48,7 @@ func isEVPNBoundary(token string) bool {
 // parseEVPNSection parses EVPN NLRI section.
 // RFC 7432: EVPN route types.
 // Syntax: mp l2vpn/evpn add <route-type> rd <rd> ...
-func parseEVPNSection(args []string, fam family.Family, _ nlriAccum) (nlriParseResult, error) {
+func parseEVPNSection(args []string, fam family.Family, accum nlriAccum) (nlriParseResult, error) {
 	// args[0] = "mp", args[1] = "l2vpn/evpn"
 	consumed := 2
 	i := 2
@@ -291,7 +291,8 @@ func parseEVPNSection(args []string, fam family.Family, _ nlriAccum) (nlriParseR
 	if overlayIndex != "" {
 		encodeArgs = append(encodeArgs, kwOverlayIndex, overlayIndex)
 	}
-	evpnNLRI, err := encodeViaRegistry(fam, encodeArgs, 0, false)
+	// RFC 7911 Section 3: carry the operator's Path Identifier.
+	evpnNLRI, err := encodeViaRegistry(fam, encodeArgs, accum.PathID, accum.HasPathID)
 	if err != nil {
 		return nlriParseResult{}, err
 	}

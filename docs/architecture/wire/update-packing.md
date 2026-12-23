@@ -46,11 +46,11 @@ RFC attribute section):
 +---------------------------+
 | Traditional Withdrawn     |  ← RFC 4271 withdraw section (IPv4 unicast)
 +---------------------------+
-| MP_UNREACH_NLRI (15)      |  ← Withdrawals, first
+| MP_UNREACH_NLRI (15), or  |  ← First path attribute. One UPDATE carries
+| MP_REACH_NLRI (14)        |    one of the two, never both
 +---------------------------+
 | Every other attribute     |  ← ORIGIN, AS_PATH, NEXT_HOP, MED, ...
-|  by type code             |    MP_REACH_NLRI (14) included, between
-|                           |    CLUSTER_LIST (10) and EXT. COMMUNITIES (16)
+|  by type code             |
 +---------------------------+
 | Traditional NLRI          |  ← RFC 4271 NLRI section (IPv4 unicast)
 +---------------------------+
@@ -61,20 +61,25 @@ RFC attribute section):
 
 ### Why This Order
 
-1. **MP_UNREACH first**: Withdrawals logically precede announcements
-2. **Everything else by type code**: one order for every build path, so a static route and the same route sent through `update text` produce the same bytes
-3. **Not RFC 7606 §5.1**: §5.1 requires the MP attribute to be the very first path attribute. MP_REACH_NLRI sorts by type code instead, so an announcement with ORIGIN or AS_PATH does not meet it. This is the `{gap}` on RFC7606-5.1-1, demonstrated by `TestRFC7606Section51MPAttributeEncodedFirst`
+1. **The MP attribute first**: RFC 7606 Section 5.1 says it "SHALL be encoded as the very first path attribute in an UPDATE message"
+2. **MP_UNREACH_NLRI before MP_REACH_NLRI**: a withdrawal comes before an announcement. Section 5.1 forbids the two in one UPDATE, so this only orders a block that has not been split yet
+3. **Everything else by type code**: one order for every build path, so a static route and the same route sent through `update text` produce the same bytes
+
+`docs/architecture/wire/mp-nlri-ordering.md` holds the full analysis, relayed
+UPDATEs included.
+<!-- source: internal/core/bgp/attribute/origin.go -- OrderAttributes -->
 
 ### Benefits
 
-- Attribute caching: Routes with same path share serialized attribute prefix
-- Faster parsing: Regular attrs at known offset, MP attrs at end
-- Zero-copy potential: Can splice cached attrs + fresh MP_REACH
+- Attribute caching: the attributes after the MP attribute are one contiguous block, which routes with the same path share
+- Faster parsing: a receiver finds the MP attribute at the start of the attribute section
+- Zero-copy potential: Can splice a fresh MP_REACH + cached attrs
 
 ### Implementation Note
 
-This is an internal optimization, NOT a protocol change. Receivers parse per RFC.
-Senders MAY order attributes however they want (RFC 4271 Appendix F.3 is SHOULD, not MUST).
+Receivers accept the MP attribute in any position (RFC 7606 Section 5.1). A
+sender has less choice: the position of the MP attribute is a SHALL, and the
+type-code order of the others is a SHOULD (RFC 4271 Section 5).
 
 ## One Writer for Every Origin
 
@@ -88,9 +93,9 @@ Both rails now describe the announce the same way: the caller's attribute block 
 a BASE, and everything the rail adds (the mandatory attributes, the authoritative
 NEXT_HOP or MP_REACH_NLRI, an iBGP LOCAL_PREF, the RFC 6793 AS4_PATH) is an edit
 over it. `announceAttrs` hands both to `attrEmitter`, which is the same
-plan-size-write walk `buildModifiedPayload` runs for a FORWARDED UPDATE. Ascending
-type-code order (RFC 4271 Section 5), the header size class, and the exact output
-size are therefore properties of that one writer.
+plan-size-write walk `buildModifiedPayload` runs for a FORWARDED UPDATE. The attribute order (the MP attribute first, then ascending
+type code), the header size class, and the exact output size are therefore
+properties of that one writer.
 
 <!-- source: internal/component/bgp/reactor/announce_build.go -- announceAttrs, the shared announce writer -->
 <!-- source: internal/component/bgp/reactor/forward_build.go -- attrEmitter, the plan-size-write walk both origins run -->

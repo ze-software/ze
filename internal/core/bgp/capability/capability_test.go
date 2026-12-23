@@ -13,9 +13,6 @@ import (
 // VALIDATES: Capability codes are correct per IANA assignments.
 //
 // PREVENTS: Protocol errors from wrong capability codes.
-//
-// RFC requirement: RFC5549-4-3 positive -- the Extended Next Hop Encoding capability is bound to
-// code 5: this table asserts uint8(CodeExtendedNextHop) == 5 (internal/core/bgp/capability/capability.go:70).
 func TestCapabilityCodeConstants(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -27,7 +24,7 @@ func TestCapabilityCodeConstants(t *testing.T) {
 		{CodeRouteRefresh, 2, "Route Refresh"},
 		{CodeExtendedNextHop, 5, "Extended Next Hop"},
 		// RFC requirement: RFC8654-3-2 positive -- the Extended Message capability is bound to
-		// code 6: this case asserts uint8(CodeExtendedMessage) == 6 (internal/core/bgp/capability/capability.go:71).
+		// code 6: this case asserts uint8(CodeExtendedMessage) == 6 (internal/core/bgp/capability/capability.go, CodeExtendedMessage).
 		{CodeExtendedMessage, 6, "Extended Message"},
 		{CodeGracefulRestart, 64, "Graceful Restart"},
 		{CodeASN4, 65, "4-Byte AS"},
@@ -66,8 +63,8 @@ func TestCodeString(t *testing.T) {
 // RFC requirement: RFC4760-8-1 positive -- a Multiprotocol Extensions capability (Code 1,
 // Length 4, AFI/Reserved/SAFI per RFC 4760 Section 8) parses into AFI=IPv4/SAFI=Unicast; this is
 // the Capability Advertisement wire form a speaker uses to announce an AFI/SAFI it supports
-// (parseMultiprotocol internal/core/bgp/capability/capability.go:310-318, the same layout
-// Multiprotocol.WriteTo emits at internal/core/bgp/capability/capability.go:299-305).
+// (internal/core/bgp/capability/capability.go, parseMultiprotocol, the same layout
+// Multiprotocol.WriteTo emits).
 func TestParseCapabilities(t *testing.T) {
 	t.Parallel()
 	// Two capabilities: Multiprotocol IPv4/Unicast + ASN4
@@ -184,7 +181,7 @@ func TestParseTruncated(t *testing.T) {
 // RFC requirement: RFC5492-3-2 positive -- an unrecognized capability code (254) is
 // preserved as *Unknown with its value bytes and Parse returns no error, so the parser
 // ignores the unknown code rather than rejecting it, per parseCapability's default arm
-// (internal/core/bgp/capability/capability.go:239-242).
+// (internal/core/bgp/capability/capability.go, parseCapability).
 func TestParseUnknownCapability(t *testing.T) {
 	t.Parallel()
 	data := []byte{
@@ -233,7 +230,7 @@ func TestParseOpaqueNamedCapabilities(t *testing.T) {
 // RFC requirement: RFC5492-3-2 negative -- a KNOWN capability (Route Refresh, Extended
 // Message, Enhanced Route Refresh) carrying a non-zero length is rejected with
 // ErrInvalidLength. This proves the "ignore unrecognized code" rule is scoped to unknown
-// codes only: a malformed known capability is not silently ignored (capability.go:245-252
+// codes only: a malformed known capability is not silently ignored (capability.go,
 // parseZeroLengthCapability).
 func TestParseRejectsMalformedKnownCapabilityLength(t *testing.T) {
 	t.Parallel()
@@ -267,7 +264,7 @@ func TestParseRejectsMalformedKnownCapabilityLength(t *testing.T) {
 // RFC requirement: RFC5492-4-2 negative -- a Type-2 Capabilities Optional Parameter whose
 // inner capability TLV is truncated is rejected with ErrShortRead. Acceptance of Type-2
 // parameters is bounded: ParseFromOptionalParams validates each parameter's TLVs rather
-// than blindly accepting them (internal/core/bgp/capability/capability.go:847).
+// than blindly accepting them (optional_params.go, ParseFromOptionalParams).
 func TestOptionalParamRejectsTruncatedCapabilityTLV(t *testing.T) {
 	t.Parallel()
 
@@ -309,7 +306,7 @@ func TestOptionalParamPreservesUnknownCapability(t *testing.T) {
 //
 // RFC requirement: RFC5492-4-1 positive -- two identical Multiprotocol IPv4/Unicast
 // capability TLVs are both returned by Parse with no error. Parse appends every TLV it
-// reads (internal/core/bgp/capability/capability.go:177) with no dedup or reject path, so
+// reads (internal/core/bgp/capability/capability.go, Parse) with no dedup or reject path, so
 // multiple identical instances of the same Capability Code+Length+Value are all accepted.
 func TestParseAcceptsMultipleIdenticalCapabilityInstances(t *testing.T) {
 	t.Parallel()
@@ -341,7 +338,7 @@ func TestParseAcceptsMultipleIdenticalCapabilityInstances(t *testing.T) {
 // RFC requirement: RFC5492-4-2 positive -- two distinct Type-2 optional parameters, one
 // carrying Multiprotocol and one carrying ASN4, both contribute their capabilities.
 // ParseFromOptionalParams loops over every optional parameter and parses each Type-2
-// (internal/core/bgp/capability/capability.go:847), so capabilities split across multiple
+// (optional_params.go, ParseFromOptionalParams), so capabilities split across multiple
 // Capabilities Optional Parameters are all accepted.
 func TestParseFromOptionalParamsMultipleCapabilitiesParameters(t *testing.T) {
 	t.Parallel()
@@ -371,7 +368,6 @@ func TestParseFromOptionalParamsMultipleCapabilitiesParameters(t *testing.T) {
 // VALIDATES: ADD-PATH capability handling for path diversity.
 //
 // PREVENTS: Route selection issues when multiple paths are available.
-// RFC requirement: RFC7911-4-1 negative -- a single-family ADD-PATH parses to exactly one capability instance (len(caps)==1) carrying that one AFI/SAFI, so no extra instance is fabricated when only one family is present.
 func TestAddPathCapability(t *testing.T) {
 	t.Parallel()
 	// ADD-PATH for IPv4 Unicast: send+receive
@@ -400,7 +396,6 @@ func TestAddPathCapability(t *testing.T) {
 // VALIDATES: Multiple AFI/SAFI in single capability.
 //
 // PREVENTS: Only first family being parsed.
-// RFC requirement: RFC7911-4-1 positive -- two AFI/SAFIs (IPv4 and IPv6 unicast) are advertised in a single ADD-PATH capability instance: Parse yields exactly one capability (len(caps)==1) carrying both families.
 func TestAddPathMultipleFamilies(t *testing.T) {
 	t.Parallel()
 	data := []byte{
@@ -475,13 +470,13 @@ func TestGracefulRestartEncodeReservedBits(t *testing.T) {
 	// Layout: [code, len, flags_hi, flags_lo, afi_hi, afi_lo, safi, af_flags].
 	require.Len(t, buf, 8)
 
-	// RFC requirement: RFC4724-3-2 positive -- WriteTo (internal/core/bgp/capability/capability.go:557-561)
+	// RFC requirement: RFC4724-3-2 positive -- WriteTo (capability.go, GracefulRestart.WriteTo)
 	// sets only the R bit (0x8000) and masks Restart Time to 12 bits, so the three reserved bits of the
 	// Restart Flags nibble (mask 0x70 of byte 0) are zero on send.
 	assert.Equal(t, byte(0x00), buf[2]&0x70, "restart-flags reserved bits must be zero on send")
 	assert.Equal(t, byte(0x80), buf[2]&0x80, "R bit set when RestartState is true")
 
-	// RFC requirement: RFC4724-3-3 positive -- WriteTo (capability.go:567-571) sets only the F bit (0x80)
+	// RFC requirement: RFC4724-3-3 positive -- WriteTo (capability.go, GracefulRestart.WriteTo) sets only the F bit (0x80)
 	// per AFI/SAFI, leaving the seven reserved Address Family Flag bits (mask 0x7F) zero on send.
 	assert.Equal(t, byte(0x00), buf[7]&0x7F, "AF-flags reserved bits must be zero on send")
 	assert.Equal(t, byte(0x80), buf[7]&0x80, "F bit set when ForwardingState is true")
@@ -522,7 +517,8 @@ func TestCapabilityRoundTrip(t *testing.T) {
 		{"RouteRefresh", &RouteRefresh{}},
 		// RFC requirement: RFC8654-3-3 positive -- the Extended Message capability carries a
 		// zero-length value: Len() is 2 (header only) and WriteTo emits Cap Len 0
-		// (capability.go:383,385-387); this case round-trips that zero-length value through Parse.
+		// (capability.go, ExtendedMessage.Len and ExtendedMessage.WriteTo); this case
+		// round-trips that zero-length value through Parse.
 		{"ExtendedMessage", &ExtendedMessage{}},
 		{"AddPath", &AddPath{Families: []AddPathFamily{
 			{AFI: AFIIPv4, SAFI: SAFIUnicast, Mode: AddPathBoth},
@@ -557,13 +553,13 @@ func TestCapabilityRoundTrip(t *testing.T) {
 //
 // RFC requirement: RFC8950-4-3 positive -- a capability TLV with code 0x05 parses as an
 // ExtendedNextHop capability; ze binds the Extended Next Hop Encoding capability to code 5
-// (CodeExtendedNextHop = 5, internal/core/bgp/capability/capability.go:70).
+// (CodeExtendedNextHop = 5, internal/core/bgp/capability/capability.go).
 //
 // RFC requirement: RFC5549-4-2 positive -- the capability is carried via the RFC 5492 capability TLV
 // framework: a code-5 TLV parses back into an ExtendedNextHop with its AFI/SAFI/NextHop-AFI tuple
-// (internal/core/bgp/capability/capability.go:667 parseExtendedNextHop).
+// (internal/core/bgp/capability/capability.go, parseExtendedNextHop).
 // RFC requirement: RFC5549-4-3 positive -- the parsed capability's on-wire Capability Code is 5 (0x05),
-// matching CodeExtendedNextHop (internal/core/bgp/capability/capability.go:70).
+// matching CodeExtendedNextHop (internal/core/bgp/capability/capability.go).
 func TestExtendedNextHopCapability(t *testing.T) {
 	t.Parallel()
 	data := []byte{
@@ -588,16 +584,19 @@ func TestExtendedNextHopCapability(t *testing.T) {
 
 // TestExtendedNextHopRoundTrip verifies Extended Next Hop pack/parse.
 //
-// RFC requirement: RFC8950-4-3 positive -- WriteTo emits the capability with code 5
-// (writeCapabilityTo(..., CodeExtendedNextHop, ...) at internal/core/bgp/capability/capability.go:644)
-// and Parse reads it back as an ExtendedNextHop, so the on-wire Capability Code is 5 in both directions.
+// RFC requirement: RFC8950-4-3 positive -- WriteTo emits the capability and Parse reads it back as an
+// ExtendedNextHop, so the writer and the reader use the same Capability Code, CodeExtendedNextHop
+// (ExtendedNextHop.WriteTo, internal/core/bgp/capability/capability.go). The test does not compare the
+// code octet with 5; TestCapabilityCodeConstants pins the constant
 //
-// RFC requirement: RFC5549-4-2 positive -- WriteTo emits and Parse reads back the capability using the
-// RFC 5492 capability TLV procedures, round-tripping the tuple (internal/core/bgp/capability/capability.go:644
-// WriteTo, :667 parseExtendedNextHop).
-// RFC requirement: RFC5549-4-3 positive -- WriteTo emits the capability with Code 5
-// (writeCapabilityTo(..., CodeExtendedNextHop, ...) at internal/core/bgp/capability/capability.go:646) and
-// Parse reads it back, so the Capability Code is 5 in both directions.
+// RFC requirement: RFC5549-4-2 positive -- WriteTo emits and Parse reads back one capability TLV holding
+// two tuples (internal/core/bgp/capability/capability.go, ExtendedNextHop.WriteTo and
+// parseExtendedNextHop). The test compares the NLRI AFI of both tuples, the next-hop AFI of the first and
+// the NLRI SAFI of the second
+// RFC requirement: RFC5549-4-3 positive -- WriteTo emits the capability and Parse reads it back as an
+// ExtendedNextHop, so the writer and the reader use the same Capability Code, CodeExtendedNextHop
+// (ExtendedNextHop.WriteTo, internal/core/bgp/capability/capability.go). The test does not compare the
+// code octet with 5; TestCapabilityCodeConstants pins the constant
 func TestExtendedNextHopRoundTrip(t *testing.T) {
 	t.Parallel()
 	original := &ExtendedNextHop{

@@ -731,7 +731,7 @@ func dynamicGroupsFromTree(bgpTree map[string]any) ([]*reactor.DynamicGroupConfi
 	for _, tmpl := range templates {
 		ps, err := reactor.ParseDynamicGroupTemplate(tmpl.GroupName, tmpl.Template, localAS, routerID)
 		if err != nil {
-			return nil, fmt.Errorf("bgp/group %s: %w", tmpl.GroupName, err)
+			return nil, err // it names the group (groupTemplateError)
 		}
 
 		groups = append(groups, &reactor.DynamicGroupConfig{

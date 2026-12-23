@@ -1,5 +1,5 @@
 // Design: docs/architecture/gtsm.md -- the rules of a link-local peer and the link they are on
-// Overview: gtsm.go -- fromLink, claimTerm and rangeTerm, the code under test
+// Overview: gtsm.go -- fromLink, toLocal, claimTerm and rangeTerm, the code under test
 // Related: filter_link_linux_test.go -- the same rules in a real kernel
 //
 // These tests read the rules as Ze writes them. They do not prove that a kernel
@@ -11,16 +11,17 @@ package gtsm
 import (
 	"net/netip"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/firewall"
 )
 
 // linkTerm is what these tests compare of a term: its name, the interface it
-// matches ("" for every one), and whether it drops.
+// and the local address it matches ("" for every one), and whether it drops.
 type linkTerm struct {
-	name, link string
-	drops      bool
+	name, link, to string
+	drops          bool
 }
 
 func linkTerms(t *testing.T, peers []Peer, ranges []Range) []linkTerm {
@@ -39,6 +40,9 @@ func linkTerms(t *testing.T, peers []Peer, ranges []Range) []linkTerm {
 			for _, match := range term.Matches {
 				if in, ok := match.(firewall.MatchInputInterface); ok {
 					read.link = in.Name
+				}
+				if local, ok := match.(firewall.MatchDestinationAddress); ok {
+					read.to = local.Prefixes[0].Addr().String()
 				}
 			}
 			_, read.drops = term.Actions[0].(firewall.Drop)
@@ -175,6 +179,118 @@ func TestRangesOnTwoLinks(t *testing.T) {
 	})
 }
 
+// TestRangesToTwoLocalAddresses has groups with one range and one port that listen on
+// ordinary local addresses, one of them with GTSM and one without.
+//
+// VALIDATES: the drop matches the local address of its group, and two local addresses
+// owe each other no claim. Against a GTSM range to every local address, the group
+// without GTSM gets its claim ahead of the drop. A longer prefix goes first whatever
+// its local address, and a range on one link goes before one to one local address.
+// PREVENTS: the floor of one group dropping the SYNs of the other. RFC 5082 Section
+// 3: "MUST NOT drop (as part of GTSM processing) packets classified as Trusted or
+// Unknown."
+func TestRangesToTwoLocalAddresses(t *testing.T) {
+	prefix := netip.MustParsePrefix("10.3.0.0/24")
+	first, second := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.9")
+	guarded := Range{Prefix: prefix, Local: first, Port: 179, Floor: 255}
+	drop := linkTerm{name: "dangerous-10-3-0-0-24-listen__to-192-0-2-1", to: "192.0.2.1", drops: true}
+	t.Run("two addresses", func(t *testing.T) {
+		plain := Range{Prefix: prefix, Local: second, Port: 179}
+		assertLinkTerms(t, linkTerms(t, nil, []Range{plain, guarded}), []linkTerm{drop})
+	})
+	t.Run("two floors", func(t *testing.T) {
+		other := Range{Prefix: prefix, Local: second, Port: 179, Floor: 253}
+		assertLinkTerms(t, linkTerms(t, nil, []Range{guarded, other}), []linkTerm{
+			drop,
+			{name: "dangerous-10-3-0-0-24-listen__to-192-0-2-9", to: "192.0.2.9", drops: true},
+		})
+	})
+	t.Run("one address and every address", func(t *testing.T) {
+		everywhere := Range{Prefix: prefix, Port: 179, Floor: 254}
+		plain := Range{Prefix: prefix, Local: second, Port: 179}
+		assertLinkTerms(t, linkTerms(t, nil, []Range{everywhere, plain}), []linkTerm{
+			{name: "claimed-10-3-0-0-24-listen__to-192-0-2-9", to: "192.0.2.9"},
+			{name: "dangerous-10-3-0-0-24-listen", drops: true},
+		})
+	})
+	t.Run("a longer prefix to every address", func(t *testing.T) {
+		longer := Range{Prefix: netip.MustParsePrefix("10.3.0.0/28"), Port: 179}
+		assertLinkTerms(t, linkTerms(t, nil, []Range{longer, guarded}), []linkTerm{
+			{name: "claimed-10-3-0-0-28-listen"},
+			drop,
+		})
+	})
+	t.Run("a static peer on its link", func(t *testing.T) {
+		host := netip.MustParsePrefix("fe80::1/128")
+		plain := Range{Prefix: host, Link: "eth0", Port: 179}
+		group := Range{Prefix: host, Local: netip.MustParseAddr("fe80::a"), Link: "eth0", Port: 179, Floor: 255}
+		everyLink := Range{Prefix: host, Local: netip.MustParseAddr("2001:db8::a"), Port: 179, Floor: 255}
+		assertLinkTerms(t, linkTerms(t, nil, []Range{everyLink, plain}), []linkTerm{
+			{name: "claimed-fe80--1-listen_eth0", link: "eth0"},
+			{name: "dangerous-fe80--1-listen__to-2001-db8--a", to: "2001:db8::a", drops: true},
+		})
+		assertLinkTerms(t, linkTerms(t, nil, []Range{group}), []linkTerm{
+			{name: "dangerous-fe80--1-listen__to-fe80--a_eth0", link: "eth0", to: "fe80::a", drops: true},
+		})
+	})
+}
+
+// TestRangeToALocalAddressOnALink reads every match of the two rules of a range with
+// a local address and a link.
+//
+// VALIDATES: the protocol is the first match of the drop, the link and the local
+// address come next, and the claim has the same two.
+// PREVENTS: a drop that the ESP fast path of the IKE engine does not recognize: it
+// accepts one that opens with the protocol (listenPortTerm).
+func TestRangeToALocalAddressOnALink(t *testing.T) {
+	prefix := netip.MustParsePrefix("2001:db8::/32")
+	r := Range{Prefix: prefix, Local: netip.MustParseAddr("fe80::a"), Link: "eth1", Port: 179, Floor: 255}
+	source := firewall.MatchSourceAddress{Prefixes: []netip.Prefix{prefix}}
+	destination := firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("fe80::a/128")}}
+	link := firewall.MatchInputInterface{Name: "eth1"}
+	tcp := firewall.MatchProtocol{Protocol: "tcp"}
+	port := firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 179, Hi: 179}}}
+
+	drop, owed := rangeTerm(r)
+	want := []firewall.Match{tcp, link, destination, source, port, firewall.MatchIPv6HopLimitBelow{Floor: 255}}
+	if !owed || !reflect.DeepEqual(drop.Matches, want) {
+		t.Errorf("the drop matches %+v, want %+v", drop.Matches, want)
+	}
+	plain, wider := r, r
+	plain.Floor = 0
+	wider.Prefix = netip.MustParsePrefix("::/0")
+	table := FilterTables(nil, []Range{plain, wider})
+	want = []firewall.Match{source, link, destination, tcp, port}
+	if got := table[0].Chains[0].Terms[0].Matches; !reflect.DeepEqual(got, want) {
+		t.Errorf("the claim matches %+v, want %+v", got, want)
+	}
+}
+
+// TestRuleNamesOfLocalAddressesAreUnique has ranges of one prefix whose links hold
+// what the name of a local address uses.
+//
+// VALIDATES: no two of them share a rule name.
+// PREVENTS: a doctor that takes the rule of one group for the rule of another.
+func TestRuleNamesOfLocalAddressesAreUnique(t *testing.T) {
+	seen := map[string]Range{}
+	for _, local := range []string{"", "fe80::a", "fe80::a:1", "2001:db8::a"} {
+		for _, link := range []string{"", "a", "to-fe80--a", "_to-fe80--a", "-to-fe80--a", "a_eth1", "eth1"} {
+			r := Range{Prefix: netip.MustParsePrefix("2001:db8::/32"), Link: link, Port: 179, Floor: 255}
+			if local != "" {
+				r.Local = netip.MustParseAddr(local)
+			}
+			terms := linkTerms(t, nil, []Range{r}) // it checks each name
+			if len(terms) != 1 {
+				t.Fatalf("%+v has %d rules, want 1", r, len(terms))
+			}
+			if earlier, taken := seen[terms[0].name]; taken {
+				t.Errorf("%+v and %+v share the rule name %q", earlier, r, terms[0].name)
+			}
+			seen[terms[0].name] = r
+		}
+	}
+}
+
 // TestRuleNamesOfLinksAreUnique names rules after interfaces whose names hold what
 // a rule name refuses, or what the name itself uses to end an address.
 //
@@ -201,5 +317,76 @@ func TestRuleNamesOfLinksAreUnique(t *testing.T) {
 		if again := linkTerms(t, []Peer{p}, nil); again[0] != terms[0] {
 			t.Errorf("the rule of %s changed from %+v to %+v", addr, terms[0], again[0])
 		}
+	}
+}
+
+// TestRulesOnTwoListenPorts has one source on two listen ports: two ranges, with a
+// narrower one without GTSM on the second port, and two peers.
+//
+// VALIDATES: each session has a rule on its own port, and no two rules share a name.
+// The well-known port is not in the name. The narrower range gets its claim on its own
+// port only, ahead of the drop there. The order of the set does not follow the order
+// of the caller, and the text for an operator names the port.
+// PREVENTS: a doctor that takes the rule of one port for the rule of the other, and an
+// unchanged set that is published again because its order moved.
+//
+// MUTATION: let nameOnPort answer name for each port: two rules share a name.
+// MUTATION: leave the port out of the comparison in sortedRanges: the two orders differ.
+func TestRulesOnTwoListenPorts(t *testing.T) {
+	prefix := netip.MustParsePrefix("10.3.0.0/24")
+	first := Range{Prefix: prefix, Port: 179, Floor: 255}
+	second := Range{Prefix: prefix, Port: 1790, Floor: 253}
+	plain := Range{Prefix: netip.MustParsePrefix("10.3.0.0/28"), Port: 1790}
+
+	ordered := sortedRanges([]Range{first, second, plain})
+	if again := sortedRanges([]Range{plain, second, first}); !reflect.DeepEqual(again, ordered) {
+		t.Errorf("the order of the ranges is %+v, then %+v", ordered, again)
+	}
+	assertLinkTerms(t, linkTerms(t, nil, ordered), []linkTerm{
+		{name: "claimed-10-3-0-0-28-listen-1790"},
+		{name: "dangerous-10-3-0-0-24-listen", drops: true},
+		{name: "dangerous-10-3-0-0-24-listen-1790", drops: true},
+	})
+	for i, port := range []uint16{1790, 179, 1790} {
+		term := FilterTables(nil, ordered)[0].Chains[0].Terms[i]
+		want := firewall.Match(firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: port, Hi: port}}})
+		if !slices.ContainsFunc(term.Matches, func(m firewall.Match) bool { return reflect.DeepEqual(m, want) }) {
+			t.Errorf("rule %q matches %+v, want port %d", term.Name, term.Matches, port)
+		}
+	}
+	if text := rangeText(second); text != "10.3.0.0/24 on port 1790" {
+		t.Errorf("the range is named %q for an operator", text)
+	}
+
+	onLink := second
+	onLink.Prefix, onLink.Local, onLink.Link = netip.MustParsePrefix("fe80::/10"), netip.MustParseAddr("fe80::a"), "eth1"
+	assertLinkTerms(t, linkTerms(t, nil, []Range{onLink}), []linkTerm{
+		{name: "dangerous-fe80---10-listen-1790__to-fe80--a_eth1", link: "eth1", to: "fe80::a", drops: true},
+	})
+
+	peer := floorPeer("192.0.2.1", 255)
+	other := peer
+	other.Port = 1790
+	seen := map[string]bool{}
+	for _, term := range linkTerms(t, []Peer{peer, other}, nil) {
+		if seen[term.name] {
+			t.Errorf("two rules have the name %q", term.name)
+		}
+		seen[term.name] = true
+	}
+}
+
+// TestOrderOfPeersWithOneAddressAndPort sorts two peers that differ in their TTL values
+// alone, as `create bgp peer` with another remote port makes them.
+//
+// VALIDATES: the order does not follow the order of the caller, which reads a map.
+// PREVENTS: an unchanged set that is published again.
+//
+// MUTATION: compare only the address and the port in sortedPeers: the two orders differ.
+func TestOrderOfPeersWithOneAddressAndPort(t *testing.T) {
+	low, high := floorPeer("192.0.2.1", 253), floorPeer("192.0.2.1", 255)
+	one, other := sortedPeers([]Peer{low, high}), sortedPeers([]Peer{high, low})
+	if !slices.Equal(one, other) {
+		t.Errorf("the order of the peers is %+v, then %+v", one, other)
 	}
 }

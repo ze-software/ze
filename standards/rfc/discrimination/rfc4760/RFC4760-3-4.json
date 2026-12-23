@@ -26,21 +26,21 @@
     "polarity": "positive",
     "unit": "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref",
     "unit-sha": "fe26dd86580ae9be",
-    "claim-sha": "57627a6dc6dc843d",
+    "claim-sha": "cd0e7bfd0b240395",
     "route": "revert",
-    "producer": "internal/component/bgp/message/update_build.go::BuildUnicast",
-    "producer-sha": "9a2131cf7338716b",
-    "break": "body of BuildUnicast replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/message/update_build.go::UpdateBuilder.appendLocalPref",
+    "producer-sha": "8e5b116fc20e42c1",
+    "break": "body of UpdateBuilder.appendLocalPref replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC4760-3-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref",
     "unit-sha": "fe26dd86580ae9be",
-    "claim-sha": "ff8ee2e5b9ee736c",
+    "claim-sha": "2dece399f80b818b",
     "route": "revert",
-    "producer": "internal/component/bgp/message/update_build.go::BuildUnicast",
-    "producer-sha": "9a2131cf7338716b",
-    "break": "body of BuildUnicast replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/message/update_build.go::UpdateBuilder.appendLocalPref",
+    "producer-sha": "8e5b116fc20e42c1",
+    "break": "body of UpdateBuilder.appendLocalPref replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

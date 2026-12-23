@@ -16,8 +16,8 @@ import (
 // RFC 2385: TCP MD5 authentication requires this to be set before connect/accept.
 // The addr is the remote peer address to authenticate.
 func setTCPMD5Sig(fd int, addr net.IP, key string) error {
-	if len(key) > 80 {
-		return fmt.Errorf("md5 key too long: %d bytes, max 80", len(key))
+	if len(key) > TCPMD5KeyMaxOctets {
+		return fmt.Errorf("md5 key too long: %d bytes, max %d", len(key), TCPMD5KeyMaxOctets)
 	}
 
 	sig := unix.TCPMD5Sig{

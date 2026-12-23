@@ -33,7 +33,7 @@ func setTCPMD5Sig(fd int, _ net.IP, _ string) error {
 // tcpMD5Supported reports whether a password an operator configures on ze takes
 // effect on this platform. It is false on FreeBSD: setTCPMD5Sig installs no key, so
 // a peering whose SAD entry is missing carries unsigned segments while the config
-// asks for MD5. The two surfaces that read this predicate -- parsePeer
+// asks for MD5. The two surfaces that read this predicate -- parsePeerSettings
 // (internal/component/bgp/reactor/config.go) and doctorCheckBGPMD5
 // (internal/component/bgp/config/doctor_checks.go) -- then warn the operator, which
 // a predicate answering true made unreachable (plan/journal/silent-fall-through.md,

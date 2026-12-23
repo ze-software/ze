@@ -197,8 +197,10 @@ func rfc6793Prepend(t *testing.T, payload []byte, srcASN4, dstASN4 bool) *filter
 //
 // This proves only that ze does not ORIGINATE either attribute toward a NEW peer: the
 // input built below carries neither, so nothing here exercises the forwarding path.
-// RFC6793-4.1-6 also forbids CARRYING a received one, which ze does (see the {gap} on
-// RFC6793-4.1-6 in rfc/short/rfc6793.md), so this test carries no requirement tag.
+// A received AS4_PATH or AS4_AGGREGATOR is removed at ingest (CollapseAS4Family), so no
+// forwarding rail carries one. test/plugin/rfc6793-no-as4path-from-new-speaker.ci and
+// rfc6793-no-as4aggregator-from-new-speaker.ci cover that half of RFC6793-4.1-6, so this
+// test carries no requirement tag.
 func TestRFC6793NoAS4PathBetweenNewSpeakers(t *testing.T) {
 	aggAddr := netip.MustParseAddr("192.0.2.9")
 	attrs := concatAttrs(
@@ -339,10 +341,6 @@ func TestRFC6793ConstructedAS4PathExcludesConfed(t *testing.T) {
 // from an OLD speaker whose AS4_PATH is malformed (odd length). AS4PathForRewrite
 // (aspath_as4.go) is handed a nil parse and derives the outgoing AS4_PATH from
 // the AS_PATH instead, and the UPDATE keeps going.
-//
-// RFC requirement: RFC6793-6-4 positive -- a malformed AS4_PATH received from an OLD speaker
-// is discarded and the UPDATE continues to be processed: the rewrite succeeds, the AS_PATH is
-// prepended, and the malformed octets never reach the emitted AS4_PATH.
 func TestRFC6793MalformedAS4PathDiscarded(t *testing.T) {
 	// Odd-length AS4_PATH value: malformed per RFC 6793 Section 6.
 	malformed := rawAS4PathAttr([]byte{0x02, 0x01, 0x00, 0x00, 0xFD})
@@ -373,10 +371,6 @@ func TestRFC6793MalformedAS4PathDiscarded(t *testing.T) {
 // TestRFC6793WellFormedAS4PathNotDiscarded is the counterpart: a well-formed
 // AS4_PATH from an OLD speaker is kept, and the AS4_PATH sent onward is built
 // from it with the local AS on the front.
-//
-// RFC requirement: RFC6793-6-4 negative -- the discard is scoped to malformed attributes: a
-// well-formed AS4_PATH received from an OLD speaker is NOT discarded, its four-octet AS
-// numbers survive into the AS4_PATH sent onward.
 func TestRFC6793WellFormedAS4PathNotDiscarded(t *testing.T) {
 	received := buildAS4PathAttr([]attribute.ASPathSegment{
 		{Type: attribute.ASSequence, ASNs: []uint32{rfc6793NonMappableB, 65001}},
@@ -402,13 +396,6 @@ func TestRFC6793WellFormedAS4PathNotDiscarded(t *testing.T) {
 // TestRFC6793ReceivedConfedInAS4PathDiscarded feeds the EBGP prepend rail an
 // AS4_PATH from an OLD speaker that illegally carries an AS_CONFED_SEQUENCE
 // segment.
-//
-// RFC requirement: RFC6793-6-3 positive -- AS_CONFED_SEQUENCE / AS_CONFED_SET path segments
-// received in an AS4_PATH are discarded, the attribute length is adjusted to match the
-// remaining segments, and the UPDATE continues to be processed.
-// RFC requirement: RFC6793-6-3 negative -- the discard is scoped to the confederation segment
-// types: the AS_SEQUENCE segment carried alongside them in the same received AS4_PATH is
-// retained rather than dropped with them.
 func TestRFC6793ReceivedConfedInAS4PathDiscarded(t *testing.T) {
 	// Encode the confed-bearing AS4_PATH by hand: the encoder itself drops confed.
 	received := rawAS4PathAttr([]byte{

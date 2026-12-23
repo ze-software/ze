@@ -4,21 +4,21 @@
     "polarity": "positive",
     "unit": "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_ExtendedNextHop",
     "unit-sha": "2e597c1cf5a3bada",
-    "claim-sha": "beb0754f5ab4d535",
+    "claim-sha": "b16b1c19629466b6",
     "route": "revert",
-    "producer": "internal/core/bgp/attribute/mpnlri.go::ParseMPReachNLRI",
-    "producer-sha": "eb4fee58d8bf7cb9",
-    "break": "body of ParseMPReachNLRI replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/core/bgp/attribute/mpnexthop.go::NextHopProfile.DecodeNextHops",
+    "producer-sha": "27a8985909e0d4dd",
+    "break": "body of NextHopProfile.DecodeNextHops replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC5549-3-1",
     "polarity": "negative",
     "unit": "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_InvalidNextHopLength",
     "unit-sha": "34f52f48bda1dc66",
-    "claim-sha": "74f88e7a40af32c4",
+    "claim-sha": "8a4e2fe9ccf5cfed",
     "route": "revert",
-    "producer": "internal/core/bgp/attribute/mpnlri.go::ParseMPReachNLRI",
-    "producer-sha": "eb4fee58d8bf7cb9",
-    "break": "body of ParseMPReachNLRI replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/core/bgp/attribute/mpnexthop.go::NextHopProfile.DecodeNextHops",
+    "producer-sha": "27a8985909e0d4dd",
+    "break": "body of NextHopProfile.DecodeNextHops replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

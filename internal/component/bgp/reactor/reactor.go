@@ -473,6 +473,27 @@ type Reactor struct {
 	// reload, establishment) receives a monotonic sequence number in read order.
 	readLinkTablesMu sync.Mutex
 	linkTableSeq     uint64
+	// gtsmPublishMu orders the GTSM publications (publishGTSMKernelState). It is
+	// held from the read of the peer set until the gtsm component has reconciled
+	// the kernel to it, so an older set never replaces a newer one. It is taken
+	// before mu: a goroutine that holds mu MUST NOT take it.
+	gtsmPublishMu sync.Mutex
+	// gtsmRoutesHeld says that the listeners opened and the peers have not
+	// started: a publication then writes the filter and leaves the host routes
+	// owed (publishGTSMFilter). All access holds gtsmPublishMu.
+	gtsmRoutesHeld bool
+	// gtsmWithdrawn says that the publications of this run are closed
+	// (closeGTSMLocked): the reactor withdrew its state, the daemon stopped, or
+	// another reactor replaced this one. A goroutine that outlived that publishes
+	// nothing. The next start clears it. All access holds gtsmPublishMu.
+	gtsmWithdrawn bool
+	// gtsmOffKernel says that the network of this reactor is simulated, so it
+	// publishes no kernel state (KeepGTSMFromKernel). All access holds
+	// gtsmPublishMu.
+	gtsmOffKernel bool
+	// gtsmJoining is the peers that a command or an undo is about to add
+	// (publishGTSMWithJoining). All access holds gtsmPublishMu.
+	gtsmJoining []*PeerSettings
 	// bindFailures retains the last refusal only while the endpoint is configured.
 	// All access holds r.mu.
 	bindFailures map[listenerSpec]listenerFailure
@@ -985,10 +1006,11 @@ func (r *Reactor) preparePeerStartup(configured map[netip.AddrPort]*Peer) {
 	// either (updateDelayHold.arm).
 	r.updateDelay.arm(r.ctx, r.clock, r.config.UpdateDelay, peerSlice(configured))
 
-	// Before the first session opens, so a GTSM peer's related ICMP messages
-	// are protected from the first packet rather than from the first reload
-	// (gtsm.go).
-	r.publishGTSMKernelState()
+	// Before the first peer dials, and after Ze's static routes: this call
+	// writes the host routes. StartWithContext published the filter before the
+	// listeners opened, so the filter changes here only for a peer added or
+	// changed since, or for what the kernel refused then (gtsm.SetPeers).
+	r.publishGTSMAtPeerStart()
 	// Ask any already-running internal or forked IGP source to replay its SRv6
 	// locator-originator snapshot before peers open (register_locator_origin.go).
 	r.requestLocatorOriginReplay()
@@ -1550,6 +1572,17 @@ func (r *Reactor) Start() error {
 
 // StartWithContext begins the reactor with the given context.
 func (r *Reactor) StartWithContext(ctx context.Context) error {
+	// Before a listener opens, so no connection below a GTSM peer's floor
+	// completes its handshake while the plugins start. The configuration has
+	// already filled the peers and the groups. The selected firewall plugin has
+	// loaded its backend by then (StartAfter, ../plugin/register.go). It is
+	// before the lock because the publication takes it. A failure is logged and
+	// does not stop the start: preparePeerStartup publishes again, with the
+	// host routes.
+	//
+	// RFC 5082 Section 2.2: "For maximal protection, ingress filtering should be applied before the packet goes through the scarce resource."
+	r.publishGTSMFilter()
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -1766,14 +1799,13 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 			}
 		}
 
-		// Arm the startup convergence hold here too. This is the SELF-HOSTING
-		// start (le chaos run, the integration harness), which never reaches
-		// StartPeers, so arming only there left `bgp update-delay` accepted by
-		// the config and silently doing nothing on this path. arm is idempotent
-		// and refuses a second call, so the two sites cannot both arm one
-		// reactor (update_delay.go).
-		r.updateDelay.arm(r.ctx, r.clock, r.config.UpdateDelay, peerSlice(peersToStart))
-		r.requestLocatorOriginReplay()
+		// The preconditions of the first peer start hold here too. This is the
+		// SELF-HOSTING start (le chaos run, the integration harness), which
+		// never reaches StartPeers, so arming the startup convergence hold only
+		// there left `bgp update-delay` accepted by the config and silently
+		// doing nothing on this path. arm is idempotent and refuses a second
+		// call, so the two sites cannot both arm one reactor (update_delay.go).
+		r.preparePeerStartup(peersToStart)
 
 		// Start all peers (passive peers wait for incoming connections). The
 		// start set is taken again as the barrier lifts: a dynamic member
@@ -2377,19 +2409,24 @@ func (r *Reactor) md5PeersForListener(listenPort int) []network.MD5Peer {
 }
 
 // listenTTLForListener returns the outgoing TTL to apply to a listener on the
-// given port: the maximum OutTTL across the peers listenSettingsLocked answers
-// (GTSM peers use 255), or 0 if none of them enables GTSM. A shared listen socket has a
-// single TTL, so the SYN-ACK to every inbound connection on the port carries
-// it; 255 is safe for non-GTSM peers (they do not gate on inbound TTL).
+// given port: 255 when a peer listenSettingsLocked answers sends with TTL 255
+// (GTSM, the test gtsmPeerOf makes), and 0, the system default, otherwise. The
+// listen socket is shared and has one TTL, so the SYN-ACK to every neighbor of
+// the port carries it. 255 is safe for a neighbor without GTSM: it does not
+// gate on the TTL. A lower value is not: with the TTL 2 of one multihop peer,
+// no SYN-ACK reaches a neighbor further away. That peer needs no TTL here. Its
+// own connection gets its OutTTL when the session takes the socket
+// (tuneTCPConnectionForSettings), before the OPEN is sent.
 // Must be called with r.mu held.
+//
+// RFC 5082 Section 3: "The TTL field in all IP packets used for transmission of messages associated with GTSM-enabled protocol sessions MUST be set to 255."
 func (r *Reactor) listenTTLForListener(listenPort int) uint8 {
-	var ttl uint8
 	for _, s := range r.listenSettingsLocked(listenPort) {
-		if s.OutTTL > ttl {
-			ttl = s.OutTTL
+		if s.OutTTL == 255 {
+			return s.OutTTL
 		}
 	}
-	return ttl
+	return 0
 }
 
 // newListenerFactory builds the listener factory for a port, applying MD5 peers

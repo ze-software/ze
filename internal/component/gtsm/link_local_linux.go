@@ -149,6 +149,66 @@ func peerOnLink(addr netip.Addr) (netip.Addr, error) {
 	return named, nil
 }
 
+// leaving answers the addresses whose GTSM routes go when the peer at addr leaves
+// wanted: addr itself, and for a link-local address each route to it, on another
+// interface, that no peer of wanted has. An interface that got another name keeps its
+// routes, and addr has the old name, which now finds no route or that of another
+// interface. The zone of each address added is the name the interface has now.
+//
+// A peer of wanted whose interface is not there can itself have such a route, under
+// the old name. No route is added then: its session can still run over it. The route
+// goes when that peer leaves.
+func (o *ownRoutes) leaving(addr netip.Addr, wanted []Peer) ([]netip.Addr, error) {
+	leaving := []netip.Addr{addr}
+	if !linkScoped(addr) {
+		return leaving, nil
+	}
+	held, err := o.family(addr)
+	if err != nil {
+		return leaving, fmt.Errorf("list routes for %s: %w", addr, err)
+	}
+	bare := addr.WithZone("")
+	kept := make(map[int]bool)
+	for _, p := range wanted {
+		if p.HopLimit == 0 {
+			continue
+		}
+		if p.Addr.WithZone("") != bare {
+			continue
+		}
+		if p.Addr.Zone() == "" {
+			continue // A peer that names no interface never has a route.
+		}
+		key, err := peerKey(p.Addr)
+		if isNoLink(err) {
+			return leaving, nil
+		}
+		if err != nil {
+			return leaving, err
+		}
+		kept[key.link] = true
+	}
+	for key := range held.byKey {
+		if key.addr != bare {
+			continue
+		}
+		if kept[key.link] {
+			continue
+		}
+		renamed, err := onLink(bare, key.link)
+		if isNoLink(err) {
+			continue // The interface went away since the read, and its routes with it.
+		}
+		if err != nil {
+			return leaving, err
+		}
+		if renamed != addr {
+			leaving = append(leaving, renamed)
+		}
+	}
+	return leaving, nil
+}
+
 // resolvePeer asks the kernel for the route to a peer. The question for a
 // link-local peer names its interface: without it the kernel answers with any
 // interface that has link-local addresses.

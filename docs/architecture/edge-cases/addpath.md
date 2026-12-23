@@ -44,7 +44,7 @@ ADD-PATH:   [path-id][prefix]
 
 | Value | Name | Description |
 |-------|------|-------------|
-| 0 | disabled | ADD-PATH not used |
+| 0 | (none) | Not a value RFC 7911 Section 4 defines. A received capability that holds it, or a value above 3, is ignored whole |
 | 1 | receive | Can receive ADD-PATH |
 | 2 | send | Can send ADD-PATH |
 | 3 | send/receive | Both directions |
@@ -89,7 +89,7 @@ def receive(self, afi, safi):
 
 | Value | Meaning |
 |-------|---------|
-| 0x00000000 | A valid Path Identifier, including one assigned by Ze |
+| 0x00000000 | A valid Path Identifier, received or carried by a local or API route |
 | (absent) | No Path Identifier field; ADD-PATH is not used for that family |
 <!-- source: internal/core/bgp/nlri/wire.go -- WireNLRI.PathID, HasAddPath -->
 
@@ -313,113 +313,32 @@ C0 A8 01 01         # Next Hop = 192.168.1.1
 
 ## Ze Implementation Notes
 
-### PathInfo Type
+| Step | Where |
+|------|-------|
+| Capability value, one entry per AFI/SAFI | `capability.AddPath`, `AddPathFamily`, `AddPathMode` |
+| Encode and read the capability | `AddPath.WriteTo`, `parseAddPath` |
+| Per-family, per-direction result | `capability.Negotiate`, read through `Negotiated.AddPathMode` |
+| Path Identifier of an NLRI, and whether it carries one | `NLRI.PathID`, `nlri.HasPathID` |
+| Wire length and encoding | `nlri.LenWithContext`, `nlri.WriteNLRI` |
+<!-- source: internal/core/bgp/capability/capability.go -- AddPath, AddPathFamily, AddPathMode, AddPath.WriteTo, parseAddPath -->
+<!-- source: internal/core/bgp/capability/negotiated.go -- Negotiate, Negotiated.AddPathMode -->
 
-```go
-type PathInfo struct {
-    id       uint32
-    disabled bool
-}
+An NLRI's `Len` and `WriteTo` cover the payload only. `WriteNLRI` adds the Path
+Identifier (RFC 7911 Section 3):
 
-var (
-    NoPath       = PathInfo{id: 0, disabled: false}
-    DisabledPath = PathInfo{id: 0, disabled: true}
-)
+- `addPath` true: it writes `[4-byte path ID][payload]`, with the value of `PathID()`.
+- `addPath` false: it writes `[payload]`.
 
-func NewPathInfo(id uint32) PathInfo {
-    return PathInfo{id: id, disabled: false}
-}
+Zero is a valid identifier, so code asks `nlri.HasPathID` and never compares
+`PathID()` with zero.
 
-func (p PathInfo) Pack() []byte {
-    if p.disabled {
-        return nil
-    }
-    buf := make([]byte, 4)
-    binary.BigEndian.PutUint32(buf, p.id)
-    return buf
-}
-
-func (p PathInfo) String() string {
-    if p.disabled {
-        return ""
-    }
-    // Format as IP-like for readability
-    return fmt.Sprintf("%d.%d.%d.%d",
-        (p.id>>24)&0xFF, (p.id>>16)&0xFF,
-        (p.id>>8)&0xFF, p.id&0xFF)
-}
-```
-
-### AddPath Capability
-
-```go
-type AddPath map[Family]uint8
-
-const (
-    AddPathDisabled = 0
-    AddPathReceive  = 1
-    AddPathSend     = 2
-    AddPathBoth     = 3
-)
-
-func (a AddPath) CanSend(f Family, peer AddPath) bool {
-    local := a[f]
-    remote := peer[f]
-    return (local&AddPathSend != 0) && (remote&AddPathReceive != 0)
-}
-
-func (a AddPath) CanReceive(f Family, peer AddPath) bool {
-    local := a[f]
-    remote := peer[f]
-    return (local&AddPathReceive != 0) && (remote&AddPathSend != 0)
-}
-
-func (a AddPath) Pack() []byte {
-    var buf bytes.Buffer
-    for family, sr := range a {
-        if sr != 0 {
-            buf.Write(family.AFI.Pack())
-            buf.Write(family.SAFI.Pack())
-            buf.WriteByte(sr)
-        }
-    }
-    return buf.Bytes()
-}
-```
-<!-- source: internal/core/bgp/capability/negotiated.go -- ADD-PATH mode negotiation per family -->
-<!-- source: internal/core/bgp/capability/capability.go -- AddPath.WriteTo, parseAddPath -->
-
-### NLRI Encoding (Phase 3+ Simplification)
-
-After ADD-PATH simplification, NLRI types store **payload only** (no path ID in Len/WriteTo).
-Path ID handling is centralized in `WriteNLRI()`:
-
-```go
-// NLRI interface - payload only
-type NLRI interface {
-    Len() int                                    // Payload length (no path ID)
-    WriteTo(buf []byte, off int, ctx) int        // Write payload only
-    PathID() uint32                              // Stored path ID (0 if unset)
-}
-
-// Encoding with ADD-PATH handling
-func encodeNLRI(n nlri.NLRI, ctx *nlri.PackContext) []byte {
-    size := nlri.LenWithContext(n, ctx)  // +4 when ctx.AddPath=true
-    buf := make([]byte, size)
-    nlri.WriteNLRI(n, buf, 0, ctx)       // Prepends path ID when AddPath=true
-    return buf
-}
-```
-
-**WriteNLRI behavior (RFC 7911 Section 3):**
-- `ctx.AddPath=true`: writes `[4-byte pathID][payload]`
-- `ctx.AddPath=false` or `ctx=nil`: writes `[payload]` only
-
-**Path ID value:**
-- Uses `n.PathID()` (stored value, 0 if unset)
-- Value 0 is a valid identifier, not an absent-identifier sentinel
-<!-- source: internal/core/bgp/nlri/nlri.go -- WriteNLRI, LenWithContext -->
-<!-- source: internal/core/bgp/nlri/nlri.go -- NLRI interface, PathID(), WriteTo() -->
+A Go type whose `SupportsAddPath` is false (the typed FlowSpec and BGP-LS values)
+carries no Path Identifier, and `WriteNLRI` writes none for it even when
+`addPath` is true. That is a limit of the Go type: RFC 7911 excludes no family.
+The sender frames the identifier around such a value, with a `WireNLRI` or
+`message.PluginNLRI`.
+<!-- source: internal/core/bgp/nlri/nlri.go -- NLRI, HasPathID, LenWithContext, WriteNLRI -->
+<!-- source: internal/component/bgp/message/update_build_plugin.go -- PluginNLRI -->
 
 ---
 

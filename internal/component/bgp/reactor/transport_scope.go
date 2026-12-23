@@ -10,8 +10,10 @@ import (
 	"net/netip"
 	"strconv"
 
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // transportZoneIndexMax is net's decimal-zone fallback bound (net/parse.go).
@@ -101,6 +103,30 @@ func readTransportInterfacesFrom(read func() ([]net.Interface, error)) ([]net.In
 	return interfaces, nil
 }
 
+// scopedPeerAddress is the address of a peer with the interface it is on, which a
+// link-local peer can take from its local address (bgptypes.NeighborAddress). The peer lookup, the replacement of a peer, the
+// duplicate check and the GTSM rules MUST all read a peer through it, so the
+// listener and the kernel agree on whose packet it is.
+func scopedPeerAddress(s *PeerSettings) netip.Addr {
+	return bgptypes.NeighborAddress(s.Address, s.LocalAddress)
+}
+
+// peerIsAt reports whether addr names the peer with these settings: as the
+// configuration writes the address, which is how a command and a plugin name the
+// peer, or with the interface the peer is on, which is how the kernel names the
+// source of a connection (scopedPeerAddress). The same address on another
+// interface is another neighbor.
+func peerIsAt(s *PeerSettings, addr netip.Addr) bool {
+	if sameTransportAddress(s.Address, addr) {
+		return true
+	}
+	scoped := scopedPeerAddress(s)
+	if scoped == s.Address {
+		return false
+	}
+	return sameTransportAddress(scoped, addr)
+}
+
 // validatePeerTransportsLocked checks physical identity against the current
 // kernel interface table at the binding boundary. Startup ordering covers a
 // selected provider's handshake, not deferred VPP settlement.
@@ -137,7 +163,7 @@ func (r *Reactor) validatePeerTransportsLocked(candidate *PeerSettings) error {
 	}
 	seen := make(map[netip.AddrPort]*PeerSettings, len(settings))
 	for _, peer := range settings {
-		remote := transportAddressKeyOn(peer.Address, interfaces)
+		remote := transportAddressKeyOn(scopedPeerAddress(peer), interfaces)
 		local := transportAddressKeyOn(peer.LocalAddress, interfaces)
 		if remote == local {
 			if !remote.IsLoopback() {
@@ -147,13 +173,49 @@ func (r *Reactor) validatePeerTransportsLocked(candidate *PeerSettings) error {
 		}
 		key := netip.AddrPortFrom(remote, peer.PeerKey().Port())
 		if previous, exists := seen[key]; exists {
-			return opererr.Wrap(ErrPeerExists,
-				fmt.Sprintf("BGP peers %s and %s use the same remote TCP endpoint", previous.PeerKey(), peer.PeerKey()),
-				"Only one configured peer can own a remote address and port on the same physical interface.", transportScopeFix)
+			return sameNeighborRefusal(previous, peer, candidate != nil)
 		}
 		seen[key] = peer
 	}
 	return nil
+}
+
+// sameNeighborRefusal refuses peer, whose neighbor earlier already has. While Ze runs,
+// earlier is a running peer and the fix deletes it. At start neither peer runs, so the
+// fix opens the configuration that holds both.
+func sameNeighborRefusal(earlier, peer *PeerSettings, running bool) error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("BGP peers ")
+	writePeerWithAddress(&problem, earlier)
+	problem.Str(" and ")
+	writePeerWithAddress(&problem, peer)
+	problem.Str(" are one neighbor: ").Str(scopedPeerAddress(peer).String()).
+		Str(", remote port ").Uint(uint64(peer.PeerKey().Port()))
+	why.Str("Only one peer can own a remote address and port on one interface.")
+	for _, s := range []*PeerSettings{earlier, peer} {
+		if scopedPeerAddress(s) == s.Address {
+			continue
+		}
+		why.Str(" The remote ip ").Str(s.Address.String()).Str(" names no interface, so it is on the interface of its local ip ").
+			Str(s.LocalAddress.String()).Byte('.')
+	}
+	if !running {
+		why.Str(" Delete one of them there with `delete bgp peer <name>`.")
+		return opererr.Wrap(ErrPeerExists, problem.String(), why.String(), "ze config edit")
+	}
+	why.Str(" The fix ends the session of the running peer.")
+	fix.Str(`ze cli -c "delete bgp peer `).Str(earlier.Address.String()).Byte('"')
+	return opererr.Wrap(ErrPeerExists, problem.String(), why.String(), fix.String())
+}
+
+// writePeerWithAddress names a peer for an operator: its name, and its address as the
+// configuration writes it.
+func writePeerWithAddress(tb *textbuf.Buffer, s *PeerSettings) {
+	if s.Name == "" {
+		tb.Str(s.Address.String())
+		return
+	}
+	tb.Str(s.Name).Str(" (").Str(s.Address.String()).Byte(')')
 }
 
 // transportAddressKeyOn creates a comparison key, never a configured address.

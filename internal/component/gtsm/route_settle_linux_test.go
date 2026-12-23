@@ -9,6 +9,7 @@ package gtsm
 import (
 	"errors"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -67,14 +68,16 @@ func interfaceAddr(link int, address string) netlink.Addr {
 // VALIDATES: the route is written again when it goes straight to interface 2 and the
 // peer's subnet is on interface 3 alone, and when it has a gateway and the subnet is
 // on any interface. It stays in every other case.
+// An IPv4 link-local peer has one route, as any other IPv4 peer, and the same rule.
 // PREVENTS: a directly connected peer staying on its old link after its subnet
 // moved, or on the default route that it got while its interface was down, and a
 // good route taken away because the addresses say nothing.
 func TestRouteFollowsTheSubnetOfAnUnchangedPeer(t *testing.T) {
-	peer := gtsmPeer() // 192.0.2.1
 	covering, other := "192.0.2.254", "198.51.100.1"
+	const linkLocal, coveringLinkLocal = "169.254.0.1", "169.254.0.254"
 	gateway := net.IPv4(198, 51, 100, 9)
 	for name, test := range map[string]struct {
+		peer    string // 192.0.2.1 when empty
 		gateway net.IP
 		addrs   []netlink.Addr
 		err     error
@@ -89,8 +92,16 @@ func TestRouteFollowsTheSubnetOfAnUnchangedPeer(t *testing.T) {
 		"a gateway to a remote peer": {gateway: gateway, addrs: []netlink.Addr{interfaceAddr(2, other)}},
 		"the read fails":             {err: unix.EBUSY},
 		"a gateway, the read fails":  {gateway: gateway, err: unix.EBUSY},
+
+		"the IPv4 link-local subnet moved":           {peer: linkLocal, addrs: []netlink.Addr{interfaceAddr(2, other), interfaceAddr(3, coveringLinkLocal)}, moved: true},
+		"the IPv4 link-local subnet is where it was": {peer: linkLocal, addrs: []netlink.Addr{interfaceAddr(2, coveringLinkLocal)}},
+		"a gateway to the IPv4 link-local subnet":    {peer: linkLocal, gateway: gateway, addrs: []netlink.Addr{interfaceAddr(3, coveringLinkLocal)}, moved: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			peer := gtsmPeer() // 192.0.2.1
+			if test.peer != "" {
+				peer.Addr = netip.MustParseAddr(test.peer)
+			}
 			keep := false
 			deleted := standInRoutes(t, []netlink.Route{ownRouteThrough(peer, test.gateway)}, &keep)
 			added := recordAdds(acceptEveryWrite)

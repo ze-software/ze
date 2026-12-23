@@ -12,12 +12,14 @@ package gtsm
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
+	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/test/userns"
 )
@@ -140,6 +142,164 @@ func TestGTSMDoctorReportsAPeerWithoutARule(t *testing.T) {
 				t.Errorf("the finding is %+v, want %s with the cause %q", diags[0], addr, cause)
 			}
 		})
+	}
+}
+
+// TestGTSMDoctorReportsARangeWithoutARule has a range on an interface given by an
+// index that no interface has. The addresses of the range are not link-local, as for
+// a group that listens on a link-local address. The kernel holds every rule that Ze
+// published, or its rules cannot be read.
+//
+// VALIDATES: the range has one finding of its own, with its cause, a command, and
+// what follows from a missing drop or a missing claim.
+// PREVENTS: a healthy answer while no packet matches the rule of the range.
+func TestGTSMDoctorReportsARangeWithoutARule(t *testing.T) {
+	for floor, effect := range map[uint8]string{255: noTermEffect, 0: "a neighbor with no TTL security can be blocked"} {
+		t.Run(effect, func(t *testing.T) {
+			standInLinks(t, "eth1", "eth2")
+			publishedInThisProcess(t)
+			currentRanges = []Range{{
+				Prefix: netip.MustParsePrefix("2001:db8::/32"), Local: netip.MustParseAddr("fe80::a"), Link: "9", Port: 179, Floor: floor,
+			}}
+			standInKernel(t, &kernelStandIn{tables: FilterTables(nil, currentRanges)})
+
+			diags := registeredKernelStateCheck(t).Check(diagnostic.DoctorCheckContext{Tree: bgpTree()})
+			if len(diags) != 1 {
+				t.Fatalf("diagnostics = %+v, want one", diags)
+			}
+			const path = "2001:db8::/32 to fe80::a on interface 9"
+			if diags[0].Path != path || diags[0].Fix != "ip link show" {
+				t.Errorf("the finding is %+v, want %s with the command ip link show", diags[0], path)
+			}
+			for _, part := range []string{"no interface 9", effect} {
+				if !strings.Contains(diags[0].Message, part) {
+					t.Errorf("message = %q, want %q in it", diags[0].Message, part)
+				}
+			}
+		})
+	}
+}
+
+// TestIndexOfALinkBecomesItsNameForAnyRange publishes a range of addresses that are
+// not link-local, on an interface given by its index.
+//
+// VALIDATES: the rule names the interface, and the publication gives no error.
+// PREVENTS: a lookup by the prefix of the range, which has no interface unless it is
+// link-local: the rule then compares the name of the interface with its index.
+func TestIndexOfALinkBecomesItsNameForAnyRange(t *testing.T) {
+	captureSeams(t)
+	standInLinks(t, "eth1", "eth2")
+	group := Range{Prefix: netip.MustParsePrefix("2001:db8::/32"), Local: netip.MustParseAddr("fe80::a"), Link: "3", Port: 179, Floor: 255}
+	if err := SetPeers(nil, []Range{group}); err != nil {
+		t.Fatalf("SetPeers: %v", err)
+	}
+	assertLinkTerms(t, linkTerms(t, nil, currentRanges), []linkTerm{
+		{name: "dangerous-2001-db8---32-listen__to-fe80--a_eth2", link: "eth2", to: "fe80::a", drops: true},
+	})
+}
+
+// TestFirstRangeHoldsALinkWrittenTwoWays publishes the ranges of two groups on one
+// interface. One names it, the other gives its index, and their floors differ.
+//
+// VALIDATES: only the range that comes first has a rule, with its own floor. A first
+// range without GTSM leaves no rule at all.
+// PREVENTS: the floor of the second group dropping the SYNs that the listener gives to
+// the first. RFC 5082 Section 3: "MUST NOT drop (as part of GTSM processing) packets
+// classified as Trusted or Unknown."
+//
+// MUTATION: append every range in sortedRanges, without the sameSource test: the
+// publication holds two ranges.
+func TestFirstRangeHoldsALinkWrittenTwoWays(t *testing.T) {
+	captureSeams(t)
+	standInLinks(t, "eth1", "eth2")
+	named := Range{Prefix: netip.MustParsePrefix("fe80::/10"), Local: netip.MustParseAddr("fe80::a"), Link: "eth2", Port: 179, Floor: 253}
+	indexed := named
+	indexed.Prefix, indexed.Link, indexed.Floor = netip.MustParsePrefix("fe80::9/10"), "3", 255
+	plain := named
+	plain.Floor = 0
+	for _, tc := range []struct {
+		name   string
+		ranges []Range
+		floors []uint8
+	}{
+		{"the name first", []Range{named, indexed}, []uint8{253}},
+		{"the index first", []Range{indexed, named}, []uint8{255}},
+		{"no GTSM first", []Range{plain, indexed}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := SetPeers(nil, tc.ranges); err != nil {
+				t.Fatalf("SetPeers: %v", err)
+			}
+			var floors []uint8
+			for _, r := range currentRanges {
+				if r.Link != "eth2" {
+					t.Errorf("the range is on %q, want eth2", r.Link)
+				}
+				floors = append(floors, r.Floor)
+			}
+			if !slices.Equal(floors, tc.floors) {
+				t.Errorf("the published floors are %v, want %v", floors, tc.floors)
+			}
+		})
+	}
+}
+
+// TestKernelJudgesAGroupAtItsLocalAddress has two groups with one range and one port
+// on two local addresses of Ze, in a real kernel. The first has GTSM.
+//
+// VALIDATES: a SYN below the floor is dropped at the address of the first group and
+// answered at the address of the second, also at TTL 1.
+// PREVENTS: the floor of one group that drops the packets of another. RFC 5082
+// Section 3: "MUST NOT drop (as part of GTSM processing) packets classified as
+// Trusted or Unknown."
+func TestKernelJudgesAGroupAtItsLocalAddress(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	bed := newTestbed(t)
+	link, err := netlink.LinkByIndex(bed.zeIndex)
+	if err != nil {
+		t.Fatalf("find the interface of Ze: %v", err)
+	}
+	second := netip.MustParseAddr("192.0.2.9")
+	bed.addAddress(link, second, 24)
+	listenTCP(t, zeV4, bgpPort)
+	listenTCP(t, second, bgpPort)
+	group := netip.MustParsePrefix("192.0.2.0/24")
+	if err := SetPeers(nil, []Range{
+		{Prefix: group, Local: zeV4, Port: bgpPort, Floor: 255},
+		{Prefix: group, Local: second, Port: bgpPort},
+	}); err != nil {
+		t.Fatalf("SetPeers: %v", err)
+	}
+	t.Cleanup(func() {
+		current = nil
+		currentRanges = nil
+		if err := firewall.RegisterTables(filterOwner, nil); err != nil {
+			t.Errorf("withdraw the table registration: %v", err)
+		}
+	})
+	const rule = "dangerous-192-0-2-0-24-listen__to-192-0-2-1"
+
+	bed.injectTCP(peerV4, zeV4, 254, tcpSegment(peerV4, zeV4, 43001, bgpPort, 1000, 0, tcpFlagSYN))
+	if _, answered := bed.synACK(zeV4, peerV4, 43001, noAnswerWait); answered {
+		t.Fatal("the kernel answered a SYN at 254 to the group with the floor 255")
+	}
+	if got := listenTermPackets(t, rule); got != 1 {
+		t.Fatalf("%s matched %d packets, want the one SYN", rule, got)
+	}
+	for i, tc := range []struct {
+		local netip.Addr
+		ttl   uint8
+	}{{zeV4, 255}, {second, 254}, {second, 1}} {
+		sourcePort := uint16(43002 + i) //nolint:gosec // i is 0 to 2
+		bed.injectTCP(peerV4, tc.local, tc.ttl, tcpSegment(peerV4, tc.local, sourcePort, bgpPort, 1000, 0, tcpFlagSYN))
+		if _, answered := bed.synACK(tc.local, peerV4, sourcePort, captureWait); !answered {
+			t.Fatalf("the kernel sent no SYN-ACK to a SYN at %d to %s", tc.ttl, tc.local)
+		}
+	}
+	if got := listenTermPackets(t, rule); got != 1 {
+		t.Fatalf("%s matched %d packets, want only the SYN at 254", rule, got)
 	}
 }
 

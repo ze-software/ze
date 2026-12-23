@@ -21,7 +21,7 @@ func init() {
 
 // handleBgpPeerClearSoft performs a soft clear by sending ROUTE-REFRESH
 // for all negotiated families of the specified peer.
-// RFC 2918 Section 3: soft reset via route refresh.
+// RFC 2918 Section 4: soft reset via route refresh.
 func handleBgpPeerClearSoft(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {

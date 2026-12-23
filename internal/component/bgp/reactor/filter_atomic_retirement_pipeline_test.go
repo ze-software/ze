@@ -366,7 +366,7 @@ func TestAtomicRetirementStaleSender(t *testing.T) {
 
 // TestAtomicRetirementOriginFailureCommitsRemoval refuses unusable B after
 // accepting the subset. Own A must already be withdrawn on the real socket,
-// even when normalization suppresses B or final admission returns an error.
+// even when normalization or final admission refuses B.
 // A received source's A remains protected from this unowned local operation.
 func TestAtomicRetirementOriginFailureCommitsRemoval(t *testing.T) {
 	first, second := []byte{48, 0x20, 1, 0x0d, 0xb8, 0, 1}, []byte{48, 0x20, 1, 0x0d, 0xb8, 0, 2}
@@ -409,7 +409,8 @@ func TestAtomicRetirementOriginFailureCommitsRemoval(t *testing.T) {
 				input := atomicRetirementMPNextHopBody(t, append(bytes.Clone(first), second...), global, 10)
 				err := f.destination.session.SendUpdate(ownershipWriterUpdate(t, input))
 				if normalizerFails {
-					require.NoError(t, err, "normalizer suppression is not a transport failure")
+					require.ErrorIs(t, err, errExportRewriteUnbuilt, "a route whose export change cannot be built is refused")
+					require.True(t, isRouteScopedSendError(err), "the refusal is not a transport failure")
 				} else {
 					require.ErrorIs(t, err, message.ErrUnicastNextHopUnusable)
 				}

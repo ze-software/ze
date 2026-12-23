@@ -8,6 +8,7 @@ package reactor
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/netip"
 
@@ -35,6 +36,121 @@ type fwdBodyResult struct {
 	transcodeBuf BufHandle
 
 	supersedeKey uint64
+
+	// withdraw is read only when buildFwdBody answered ok=false. True means the
+	// refused UPDATE announced routes, so the caller MUST send the destination
+	// their withdrawal instead (refuse).
+	withdraw bool
+
+	// rejudged copies fwdParseCache.rejudged for this destination.
+	rejudged bool
+}
+
+// The two outcomes a refused body reports beside its reason, so the operator
+// reads what the peer was left with and not only that something failed. The rail
+// does not know whether the peer holds an earlier version: the destination's
+// writer decides that later and drops the withdrawal of a route it never sent,
+// so the first text claims no more than that. A conversion that fails logs its
+// own line after it.
+const (
+	fwdOutcomeWithdrawn   = "any earlier version the peer holds is withdrawn"
+	fwdOutcomeNothingSent = "nothing is sent to the peer"
+)
+
+// fwdRetryOutcome is the outcome a rail logs when it refuses an item outside
+// buildFwdBody: a refused announcement is retried as the withdrawal of its
+// routes, and a refused withdrawal is dropped.
+func fwdRetryOutcome(withdrawing bool) string {
+	if withdrawing {
+		return fwdOutcomeNothingSent
+	}
+	return fwdOutcomeWithdrawn
+}
+
+// What an operator can change when a route's attributes do not fit the
+// destination's maximum message size (RFC 8654). A session that already has the
+// largest maximum has no capability left to enable.
+const (
+	fixForwardOversize   = "enable the extended-message capability on both ends of the session, or reduce the attributes the route carries"
+	fixForwardAttributes = "reduce the attributes the route carries"
+)
+
+// fixForwardSize returns the advice that can help a session whose maximum
+// message size is maxMsgSize.
+func fixForwardSize(maxMsgSize int) string {
+	if maxMsgSize >= message.ExtMsgLen {
+		return fixForwardAttributes
+	}
+	return fixForwardOversize
+}
+
+// fwdSizeRefusal reports whether err, returned by either splitter, says that the
+// UPDATE does not fit. Every other split error is a body that could not be read.
+func fwdSizeRefusal(err error) bool {
+	return errors.Is(err, message.ErrAttributesTooLarge) ||
+		errors.Is(err, message.ErrNLRITooLarge) ||
+		errors.Is(err, message.ErrMPOverheadTooLarge)
+}
+
+// refuseSplit counts and logs an UPDATE that could not be divided into messages
+// the peer accepts, under the cause err names.
+//
+// RFC 8654 Section 4: "If the message is still too big, then it must not be sent
+// to the neighbor ([RFC4271], Section 9.2). Additionally, if the NLRI was
+// previously advertised to that peer, it must be withdrawn from service
+// ([RFC4271], Section 9.1.3)."
+func (result *fwdBodyResult) refuseSplit(update *wireu.WireUpdate, maxMsgSize int, peer *Peer, peerAddr netip.Addr, err error) {
+	outcome := result.refuse(update)
+	if result.reportedLater() {
+		return
+	}
+	if !fwdSizeRefusal(err) {
+		peer.recordForwardRefusal(forwardBadAttributes, update)
+		fwdLogger().Warn("dividing update for forward",
+			"code", codeDoctorBGPForwardSuppressed, "fix", peerShowFix(peerAddr.String()),
+			"peer", peerAddr, "outcome", outcome, "err", err)
+		return
+	}
+	peer.recordForwardRefusal(forwardSizeExceeded, update)
+	fwdLogger().Warn("UPDATE does not fit the peer's maximum message size and is not sent",
+		"code", codeDoctorBGPForwardSuppressed, "fix", fixForwardSize(maxMsgSize),
+		"peer", peerAddr, "maximum", maxMsgSize, "outcome", outcome, "err", err)
+}
+
+// refuse records that update cannot be sent as it is, and returns the outcome to
+// log. A refused announcement leaves whatever the peer held before it, so the
+// caller sends the withdrawal of its routes; a refused withdrawal has nothing to
+// convert to, which is also what stops a caller from converting twice.
+//
+// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
+// Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be
+// withdrawn from service by means of an UPDATE message (see 9.2)."
+func (result *fwdBodyResult) refuse(update *wireu.WireUpdate) string {
+	announces, err := sentAnnounces(update)
+	result.withdraw = err == nil && announces
+	if result.withdraw {
+		return fwdOutcomeWithdrawn
+	}
+	return fwdOutcomeNothingSent
+}
+
+// reportedLater reports whether the refusal refuse just recorded is counted and
+// logged by the pass that judges the UPDATE again (fwdParseCache.rejudged). A
+// body that has nothing to withdraw meets no second pass, so it is reported
+// here. MUST be called after refuse.
+func (result *fwdBodyResult) reportedLater() bool {
+	return result.withdraw && result.rejudged
+}
+
+// returnPeerBuf returns the buffer idx names to the destination pool that lent
+// it. A zero index or a nil pool names no loan, so it does nothing.
+func returnPeerBuf(pool *peerPool, idx int) {
+	if pool == nil {
+		return
+	}
+	if idx > 0 {
+		pool.Return(idx)
+	}
 }
 
 // fwdBodyCacheKey identifies output by framing and effective attribute treatment.
@@ -53,6 +169,12 @@ type fwdParseCache struct {
 	wire            *wireu.WireUpdate
 	sanitizedSource *wireu.WireUpdate
 	sanitizedWire   *wireu.WireUpdate
+
+	// rejudged says that the caller judges a refused announcement again, one
+	// NLRI-bearing field at a time or on another rail, and that the refusal is
+	// counted and logged there. buildFwdBody then stays silent, so one refusal
+	// is reported once. The caller MUST set it before each build.
+	rejudged bool
 }
 
 // forwardWire applies destination treatment to shared input on a body-cache miss.
@@ -165,7 +287,10 @@ func forwardOpaquePayload(payload []byte, owned bool) ([]byte, BufHandle, error)
 
 // buildFwdBody builds the rawBodies/updates for a single destination peer.
 // Handles wire-level splitting (RFC 8654), zero-copy forwarding, and re-encode.
-// Returns ok=false if the peer should be skipped (parse/split error).
+// Returns ok=false if this UPDATE cannot be sent to the peer (parse/split error),
+// counted and logged here unless a second pass reports it (cache.rejudged). The
+// caller MUST then send the withdrawal of its routes
+// when result.withdraw says so, because the peer may hold an earlier version.
 // The caller MUST pass effective bytes from forwardWire or buildForwardPayload
 // and key cached results by that treatment, so a cache hit and a fresh build agree.
 func buildFwdBody(
@@ -177,6 +302,7 @@ func buildFwdBody(
 	cache *fwdParseCache,
 	origin fwdPathOrigin,
 ) (result fwdBodyResult, ok bool) {
+	result.rejudged = cache.rejudged
 	updateSize := message.HeaderLen + len(peerWire.Payload())
 	srcCtxID := peerWire.SourceCtxID()
 	sameCtx := srcCtxID != 0 && destCtxID != 0 && srcCtxID == destCtxID
@@ -221,8 +347,18 @@ func buildFwdBody(
 		bodyOut := peerWire.Payload()
 		patched, patchBuf, patchErr := fwdRegenerateRawPathIDs(peerWire, peer.sendContext(), origin)
 		if patchErr != nil {
-			peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
-			reportForwardPathOriginFailure(peerAddr.String(), patchErr)
+			outcome := result.refuse(peerWire)
+			if result.reportedLater() {
+				return result, false
+			}
+			if errors.Is(patchErr, errFwdPathOriginIncomplete) {
+				peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
+				reportForwardPathOriginFailure(peerAddr.String(), patchErr)
+				return result, false
+			}
+			peer.recordForwardRefusal(forwardBadAttributes, peerWire)
+			fwdLogger().Warn("rewriting path identifiers for forward", "code", codeDoctorBGPForwardSuppressed,
+				"fix", peerShowFix(peerAddr.String()), "peer", peerAddr, "outcome", outcome, "err", patchErr)
 			return result, false
 		}
 		if patched != nil {
@@ -253,8 +389,9 @@ func buildFwdBody(
 			}
 			splits, err := wireu.SplitWireUpdate(splitWire, maxBodySize, srcCtx)
 			if err != nil {
-				peer.recordForwardRefusal(forwardSizeExceeded, peerWire)
-				fwdLogger().Warn("forward split failed", "code", codeDoctorBGPForwardSuppressed, "peer", peerAddr, "err", err)
+				// RFC 8654 Section 4: an UPDATE still too big is not sent, and its
+				// routes are withdrawn (refuseSplit carries the quote).
+				result.refuseSplit(peerWire, maxMsgSize, peer, peerAddr, err)
 				return result, false
 			}
 			for _, split := range splits {
@@ -271,8 +408,13 @@ func buildFwdBody(
 			// source's order and the source's verdict.
 			reordered, reorderBuf, reorderErr := fwdReorderMPFirst(bodyOut)
 			if reorderErr != nil {
+				outcome := result.refuse(peerWire)
+				if result.reportedLater() {
+					return result, false
+				}
 				peer.recordForwardRefusal(forwardBadAttributes, peerWire)
-				fwdLogger().Warn("forward MP attribute reorder failed", "code", codeDoctorBGPForwardSuppressed, "peer", peerAddr, "err", reorderErr)
+				fwdLogger().Warn("forward MP attribute reorder failed", "code", codeDoctorBGPForwardSuppressed,
+					"peer", peerAddr, "outcome", outcome, "err", reorderErr)
 				return result, false
 			}
 			returnReadBuffer(ownedBuf)
@@ -286,10 +428,14 @@ func buildFwdBody(
 			var parseErr error
 			cache.update, parseErr = message.UnpackUpdate(peerWire.Payload())
 			if parseErr != nil {
+				outcome := result.refuse(peerWire)
+				if result.reportedLater() {
+					return result, false
+				}
 				peer.recordForwardRefusal(forwardBadAttributes, peerWire)
 				fwdLogger().Warn("parsing update for forward",
 					"code", codeDoctorBGPForwardSuppressed,
-					"peer", peerAddr, "error", parseErr)
+					"peer", peerAddr, "outcome", outcome, "error", parseErr)
 				return result, false
 			}
 			cache.wire = peerWire
@@ -301,10 +447,14 @@ func buildFwdBody(
 		// splitting so every emitted chunk is valid for the recipient.
 		destUpdate, transcodeBuf, encodeErr := fwdUpdateForDestination(cache.update, srcCtxID, destCtxID, origin)
 		if encodeErr != nil {
+			outcome := result.refuse(peerWire)
+			if result.reportedLater() {
+				return result, false
+			}
 			peer.recordForwardRefusal(forwardFamilyFailed, peerWire)
 			fwdLogger().Warn("encoding update for forward",
 				"code", codeDoctorBGPForwardSuppressed,
-				"peer", peerAddr, "error", encodeErr)
+				"peer", peerAddr, "outcome", outcome, "error", encodeErr)
 			return result, false
 		}
 		// destUpdate aliases transcodeBuf zero-copy (see fwdUpdateForDestination).
@@ -320,8 +470,11 @@ func buildFwdBody(
 		case destUpdate.Len(nil) > maxMsgSize || destUpdate.MixesNLRIFields():
 			splitErr := fwdSplitParsedUpdate(destUpdate, maxMsgSize, peer.sendContext(), &result)
 			if splitErr != nil {
-				peer.recordForwardRefusal(forwardSizeExceeded, peerWire)
-				fwdLogger().Warn("forward split failed", "code", codeDoctorBGPForwardSuppressed, "peer", peerAddr, "err", splitErr)
+				// RFC 8654 Section 4, as in the raw branch above. The chunks an earlier
+				// field already produced go with the UPDATE: its routes are withdrawn
+				// whole, so none of them may be announced beside that.
+				result.updates = nil
+				result.refuseSplit(peerWire, maxMsgSize, peer, peerAddr, splitErr)
 				return result, false
 			}
 		case peerWire.MPAttributesTrail():

@@ -938,8 +938,8 @@ func assertTeardownQueued(t *testing.T, peer *Peer) {
 	t.Helper()
 	peer.mu.RLock()
 	defer peer.mu.RUnlock()
-	for _, op := range peer.opQueue {
-		if op.Type == PeerOpTeardown {
+	for i := range peer.opQueue {
+		if peer.opQueue[i].Type == PeerOpTeardown {
 			return
 		}
 	}

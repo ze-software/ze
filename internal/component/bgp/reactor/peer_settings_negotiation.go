@@ -220,10 +220,12 @@ func pluginDeclarationsKept(sent, next map[uint8][]string, peerCaps []capability
 	return true
 }
 
-// peerAdvertised reports whether the peer's OPEN carried capability code.
+// peerAdvertised reports whether the peer's OPEN carried capability code, in an
+// instance the session did not ignore: an ignored one is not in use, as
+// capability.Negotiated.PeerAdvertised answers.
 func peerAdvertised(peerCaps []capability.Capability, code uint8) bool {
 	for _, c := range peerCaps {
-		if uint8(c.Code()) == code {
+		if uint8(c.Code()) == code && !capability.IsIgnored(c) {
 			return true
 		}
 	}

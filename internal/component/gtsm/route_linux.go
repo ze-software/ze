@@ -111,7 +111,9 @@ func (o *ownRoutes) of(addr netip.Addr) ([]netlink.Route, error) {
 	}
 	key, err := peerKey(addr)
 	if isNoLink(err) {
-		return nil, nil // The kernel removed the routes of the interface with it.
+		// The kernel removed the routes of the interface with it. An interface that got
+		// another name keeps them, and the withdrawal finds them (leaving).
+		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list routes for %s: %w", addr, err)
@@ -262,12 +264,14 @@ func (o *ownRoutes) settle(p Peer, unchanged bool) error {
 // peer was resolved, and the kernel answered with a less specific route, such as
 // the default one. It answers true whenever it cannot tell, so no route goes
 // without a reason: a peer that no address covers is behind a gateway or on a link
-// without addresses, and every link has the subnet of a link-local peer.
+// without addresses, and every link has the subnet of an IPv6 link-local peer. An
+// IPv4 link-local address (169.254.0.0/16) is in the subnet of the interfaces that
+// have an address there, and has one route, as any other IPv4 address.
 //
 // A route that is right all the same, such as a host route of the operator that
 // overrides the subnet, is resolved to the same next hop again.
 func (o *ownRoutes) followsItsSubnet(addr netip.Addr) bool {
-	if addr.IsLinkLocalUnicast() {
+	if linkScoped(addr) {
 		return true
 	}
 	own, err := o.of(addr)
@@ -331,6 +335,8 @@ func ownRouteAddr(route *netlink.Route) (netip.Addr, bool) {
 // applyHopLimitRoutes installs a host route for every peer in wanted that asks
 // for an outgoing hop limit, and removes the route of every peer in previous
 // for which wanted asks for none: the peer is gone, or it has no hop limit now.
+// The route to a link-local peer goes also when its interface got another name since
+// (leaving).
 // A route the kernel does not give up is named in a routesLeftError, so the
 // caller can withdraw it again. A peer that got no route is named in a
 // routesMissingError.
@@ -360,9 +366,24 @@ func applyHopLimitRoutes(wanted, previous []Peer) error {
 		if wantsRoute(wanted, p.Addr) {
 			continue
 		}
-		if err := kernel.withdraw(p.Addr); err != nil {
+		addrs, err := kernel.leaving(p.Addr, wanted)
+		if err != nil {
 			leftErrs = append(leftErrs, err)
 			left = append(left, p)
+			continue
+		}
+		for _, addr := range addrs {
+			err := kernel.withdraw(addr)
+			if err == nil {
+				continue
+			}
+			leftErrs = append(leftErrs, err)
+			gone := p
+			gone.Addr = addr
+			// Two peers of previous can name the same route.
+			if !slices.Contains(left, gone) {
+				left = append(left, gone)
+			}
 		}
 	}
 

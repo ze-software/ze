@@ -1,18 +1,347 @@
 // Design: standards/rfc/short/rfc5082.md -- GTSM, the TTL 255 rule for related ICMP messages
-// Overview: gtsm.go -- gtsmPeers and publishGTSMKernelState, the code under test
+// Overview: gtsm.go -- gtsmPeersLocked and publishGTSMKernelState, the code under test
 
 package reactor
 
 import (
 	"net/netip"
+	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/gtsm"
+	"github.com/ze-software/ze/internal/core/network"
 )
+
+// newGTSMGroupReactor is a reactor with one dynamic group, 10.1.0.0/16, whose
+// template has the two TTL values, and no member yet.
+func newGTSMGroupReactor(t *testing.T, outTTL, minTTL uint8) *Reactor {
+	t.Helper()
+	r := New(&Config{Port: 179})
+	endIdleTimesAtCleanup(t, r)
+	template := NewPeerSettings(netip.Addr{}, 65000, 0, 0x01010101)
+	template.OutTTL = outTTL
+	template.MinTTL = minTTL
+	r.SetDynamicGroups([]*DynamicGroupConfig{{
+		GroupName: "ixp",
+		Ranges:    []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16")},
+		Settings:  template,
+	}})
+	return r
+}
+
+// gtsmMember is the kernel state a member of newGTSMGroupReactor's GTSM group
+// owes: a route with hop limit 255, and drop rules below TTL 255.
+func gtsmMember(addr string) gtsm.Peer {
+	return gtsm.Peer{Addr: netip.MustParseAddr(addr), Port: 179, HopLimit: 255, Floor: 255}
+}
+
+// TestDynamicMemberJoinsAndLeavesTheGTSMSet connects two members of a GTSM
+// dynamic group, then removes one when its idle time ends and the other by
+// command. No reload runs.
+//
+// VALIDATES: the published set holds each member once its creation returns, and
+// no longer holds it once its removal returns.
+// PREVENTS: a member with no hop-limit route and no ICMP drop rules until the
+// next reload (RFC 5082 Section 3), and a route kept for a member that left.
+func TestDynamicMemberJoinsAndLeavesTheGTSMSet(t *testing.T) {
+	published := captureGTSMPeers(t)
+	r := newGTSMGroupReactor(t, 255, 255)
+
+	first := r.tryCreateDynamicPeer(netip.MustParseAddr("10.1.0.1"))
+	require.NotNil(t, first)
+	require.Equal(t, []gtsm.Peer{gtsmMember("10.1.0.1")}, *published, "the first member has no kernel state")
+
+	second := r.tryCreateDynamicPeer(netip.MustParseAddr("10.1.0.2"))
+	require.NotNil(t, second)
+	require.ElementsMatch(t, []gtsm.Peer{gtsmMember("10.1.0.1"), gtsmMember("10.1.0.2")}, *published)
+
+	r.removeIdleDynamicPeer(first, idleTimerOf(r, first))
+	require.False(t, memberPresent(r, first), "precondition: the idle time removes the member")
+	require.Equal(t, []gtsm.Peer{gtsmMember("10.1.0.2")}, *published, "the idle member keeps its kernel state")
+
+	require.NoError(t, r.RemovePeer(netip.MustParseAddr("10.1.0.2")))
+	require.Empty(t, *published, "the removed member keeps its kernel state")
+}
+
+// TestDynamicMemberWithoutGTSMPublishesNothing connects and removes a member of
+// a group with a lower TTL that is not GTSM, as eBGP multihop configures it.
+//
+// VALIDATES: neither its creation nor its removal reaches the gtsm component.
+// PREVENTS: every connection to a group without GTSM waiting for the kernel.
+func TestDynamicMemberWithoutGTSMPublishesNothing(t *testing.T) {
+	previous := setGTSMPeers
+	t.Cleanup(func() { setGTSMPeers = previous })
+	publications := 0
+	setGTSMPeers = func([]gtsm.Peer, []gtsm.Range) error {
+		publications++
+		return nil
+	}
+	r := newGTSMGroupReactor(t, 2, 0)
+
+	member := r.tryCreateDynamicPeer(netip.MustParseAddr("10.1.0.1"))
+	require.NotNil(t, member)
+	r.removeIdleDynamicPeer(member, idleTimerOf(r, member))
+	require.False(t, memberPresent(r, member), "precondition: the idle time removes the member")
+	assert.Zero(t, publications)
+}
+
+// TestConcurrentGTSMPublicationsKeepTheNewestSet holds the publication of a
+// first member in the kernel step while a second member connects.
+//
+// VALIDATES: the last set the gtsm component gets holds both members, and one
+// publication runs at a time.
+// PREVENTS: the set read before the second member joined replacing the set that
+// holds it, which leaves the second member with no kernel state.
+func TestConcurrentGTSMPublicationsKeepTheNewestSet(t *testing.T) {
+	previous := setGTSMPeers
+	t.Cleanup(func() { setGTSMPeers = previous })
+
+	var mu sync.Mutex
+	var last []gtsm.Peer
+	calls := 0
+	firstIn, secondIn, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	setGTSMPeers = func(peers []gtsm.Peer, _ []gtsm.Range) error {
+		mu.Lock()
+		calls++
+		call := calls
+		mu.Unlock()
+		if call == 1 {
+			close(firstIn)
+			<-release
+		}
+		mu.Lock()
+		last = peers
+		mu.Unlock()
+		if call == 2 {
+			close(secondIn)
+		}
+		return nil
+	}
+	r := newGTSMGroupReactor(t, 255, 255)
+
+	var members sync.WaitGroup
+	members.Go(func() { r.tryCreateDynamicPeer(netip.MustParseAddr("10.1.0.1")) })
+	<-firstIn
+	members.Go(func() { r.tryCreateDynamicPeer(netip.MustParseAddr("10.1.0.2")) })
+	lowEventually(t, func() bool {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		_, joined := r.findPeerByAddr(netip.MustParseAddr("10.1.0.2"))
+		return joined
+	}, "the second member in the peer map")
+
+	// The second publication MUST wait for the first. The bound decides only how
+	// long a defect has to show: correct code waits it out and stays green.
+	overlapped := false
+	select {
+	case <-secondIn:
+		overlapped = true
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	members.Wait()
+
+	assert.False(t, overlapped, "a second publication ran inside the first")
+	assert.ElementsMatch(t, []gtsm.Peer{gtsmMember("10.1.0.1"), gtsmMember("10.1.0.2")}, last)
+}
+
+// TestListenSocketTakesNoTTLBelow255 opens the listener factory of a port one
+// multihop peer (`ttl { set 2; }`) shares with a plain peer, then adds a GTSM
+// peer to the port.
+//
+// VALIDATES: the TTL of the multihop peer is on no listen socket, and a GTSM
+// peer still puts 255 there.
+// PREVENTS: every SYN-ACK of the port leaving with TTL 2, so that a neighbor
+// more than two hops away never connects.
+func TestListenSocketTakesNoTTLBelow255(t *testing.T) {
+	r := New(&Config{Port: 179})
+	multihop := NewPeerSettings(mustParseAddr("10.0.0.1"), 65000, 65001, 0x01010101)
+	multihop.OutTTL = 2
+	require.NoError(t, r.AddPeer(multihop))
+	require.NoError(t, r.AddPeer(NewPeerSettings(mustParseAddr("10.0.0.2"), 65000, 65002, 0x01010101)))
+
+	factory, ok := r.newListenerFactory(179).(network.RealListenerFactory)
+	require.True(t, ok)
+	assert.Zero(t, factory.ListenTTL, "the listen socket gets the TTL of the multihop peer")
+
+	protected := NewPeerSettings(mustParseAddr("10.0.0.3"), 65000, 65003, 0x01010101)
+	protected.OutTTL = 255
+	protected.MinTTL = 255
+	require.NoError(t, r.AddPeer(protected))
+
+	factory, ok = r.newListenerFactory(179).(network.RealListenerFactory)
+	require.True(t, ok)
+	assert.Equal(t, uint8(255), factory.ListenTTL)
+}
+
+// gtsmStart is one publication of a starting reactor: whether it named the
+// configured peer, and how far the start was.
+type gtsmStart struct {
+	routes           bool // the call asked for the host routes
+	named            bool
+	listenersStarted bool
+	peersStarted     bool
+}
+
+// TestGTSMIsPublishedBeforeTheListenersAndThePeers starts a standalone reactor
+// with one GTSM peer. The stub reads the reactor's own start marks under r.mu,
+// which the caller of a publication does not hold.
+//
+// VALIDATES: the start publishes the filter of the peer before the listeners
+// open, with no host route. It publishes both once they are open and before any
+// peer starts.
+// PREVENTS: a SYN below the peer's floor completing its handshake while the
+// plugins start (RFC 5082 Section 2.2), and a route the kernel refused at the
+// first publication staying absent when the peers dial. Also a host route copied
+// from a default route, because the static routes come between the two.
+func TestGTSMIsPublishedBeforeTheListenersAndThePeers(t *testing.T) {
+	previous, previousFilter := setGTSMPeers, setGTSMFilter
+	t.Cleanup(func() { setGTSMPeers, setGTSMFilter = previous, previousFilter })
+
+	r := New(&Config{ListenAddr: "127.0.0.1:0", Standalone: true})
+	settings := barrierTestPeer("127.0.0.63")
+	settings.OutTTL = 255
+	settings.MinTTL = 255
+	require.NoError(t, r.AddPeer(settings))
+
+	var publications []gtsmStart
+	record := func(routes bool) func([]gtsm.Peer, []gtsm.Range) error {
+		return func(peers []gtsm.Peer, _ []gtsm.Range) error {
+			r.mu.RLock()
+			defer r.mu.RUnlock()
+			publications = append(publications, gtsmStart{
+				routes:           routes,
+				named:            gtsmSetNames(peers, settings.Address),
+				listenersStarted: r.listenersStarted,
+				peersStarted:     r.peersStarted,
+			})
+			return nil
+		}
+	}
+	setGTSMPeers, setGTSMFilter = record(true), record(false)
+
+	require.NoError(t, r.Start())
+	t.Cleanup(func() { stopAndWait(t, r) })
+	require.Equal(t, []gtsmStart{
+		{named: true},
+		{routes: true, named: true, listenersStarted: true},
+	}, publications)
+}
+
+// gtsmSetNames reports whether a published peer set has a peer at addr.
+func gtsmSetNames(peers []gtsm.Peer, addr netip.Addr) bool {
+	return slices.ContainsFunc(peers, func(peer gtsm.Peer) bool { return peer.Addr == addr })
+}
+
+// gtsmJoin is one publication as it concerns one peer: whether the set named
+// it, and whether the reactor had it.
+type gtsmJoin struct {
+	named   bool
+	present bool
+}
+
+// reactorHasPeerAt reports whether the reactor has a peer at addr.
+func reactorHasPeerAt(r *Reactor, addr netip.Addr) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, taken := r.findPeerByAddr(addr)
+	return taken
+}
+
+// recordGTSMJoin redirects the gtsm component's reconcile entry point and
+// records what each publication says of addr, and whether r has it then.
+func recordGTSMJoin(t *testing.T, r *Reactor, addr netip.Addr) *[]gtsmJoin {
+	t.Helper()
+	joins := &[]gtsmJoin{}
+	previous := setGTSMPeers
+	setGTSMPeers = func(peers []gtsm.Peer, _ []gtsm.Range) error {
+		*joins = append(*joins, gtsmJoin{named: gtsmSetNames(peers, addr), present: reactorHasPeerAt(r, addr)})
+		return nil
+	}
+	t.Cleanup(func() { setGTSMPeers = previous })
+	return joins
+}
+
+// gtsmCreatedPeerTree is what a command that creates a GTSM peer states.
+func gtsmCreatedPeerTree() map[string]any {
+	return map[string]any{
+		"connection": map[string]any{"ttl": map[string]any{"max": "1"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
+	}
+}
+
+// TestGTSMIsPublishedBeforeACreatedPeerJoins creates a GTSM peer by command,
+// removes it, then has the undo of a rejected reload create it again. A peer
+// starts in the step that adds it, so the kernel state is due before that step.
+//
+// VALIDATES: both creations publish the peer while the reactor does not have
+// it, and publish it again once it does.
+// PREVENTS: the first packets of a created peer leaving with no hop-limit route
+// and its first SYN passing no drop rule.
+func TestGTSMIsPublishedBeforeACreatedPeerJoins(t *testing.T) {
+	addr := netip.MustParseAddr("192.0.2.7")
+	r, api, _ := newTakeoverReactor(t)
+	joins := recordGTSMJoin(t, r, addr)
+	want := []gtsmJoin{{named: true}, {named: true, present: true}}
+
+	require.NoError(t, r.AddDynamicPeerWithGrant(addr, gtsmCreatedPeerTree(), "", nil))
+	require.Equal(t, want, *joins, "the creation by command")
+
+	created := api.CreatedPeers()
+	before, isTree := cloneTestTree(api.GetConfigTree()).(map[string]any)
+	require.True(t, isTree)
+	require.NoError(t, r.RemovePeer(addr))
+	*joins = nil
+
+	require.NoError(t, api.RestoreCreatedPeers(before, created))
+	require.Equal(t, want, *joins, "the creation by the undo of a reload")
+}
+
+// TestGTSMForgetsACreatedPeerThatWasRefused has the reactor refuse a GTSM peer
+// after the publication that named it: a creation whose address a commit is
+// replacing, and a restore whose name another peer took.
+//
+// VALIDATES: the last publication does not name the refused peer.
+// PREVENTS: an address that no peer has keeping a host route and drop rules.
+func TestGTSMForgetsACreatedPeerThatWasRefused(t *testing.T) {
+	addr := netip.MustParseAddr("192.0.2.7")
+	want := []gtsmJoin{{named: true}, {}}
+
+	t.Run("create", func(t *testing.T) {
+		r, _, _ := newTakeoverReactor(t)
+		joins := recordGTSMJoin(t, r, addr)
+		key := netip.AddrPortFrom(addr, DefaultBGPPort)
+		require.True(t, r.beginPeerReplacement(key))
+		defer r.endPeerReplacement(key)
+
+		require.ErrorIs(t, r.AddDynamicPeerWithGrant(addr, gtsmCreatedPeerTree(), "", nil), ErrPeerExists)
+		require.Equal(t, want, *joins)
+	})
+
+	t.Run("restore", func(t *testing.T) {
+		r, api, _ := newTakeoverReactor(t)
+		joins := recordGTSMJoin(t, r, addr)
+		require.NoError(t, r.AddDynamicPeerWithGrant(addr, gtsmCreatedPeerTree(), "", nil))
+		created := api.CreatedPeers()
+		before, isTree := cloneTestTree(api.GetConfigTree()).(map[string]any)
+		require.True(t, isTree)
+		require.NoError(t, r.RemovePeer(addr))
+		other := NewPeerSettings(netip.MustParseAddr("192.0.2.8"), 65001, 65003, 0x0A000001)
+		other.Name = created[addr]
+		require.NoError(t, r.AddPeer(other))
+		*joins = nil
+
+		require.NoError(t, api.RestoreCreatedPeers(before, created))
+		require.False(t, reactorHasPeerAt(r, addr), "precondition: the name of another peer keeps the restored one out")
+		require.Equal(t, want, *joins)
+	})
+}
 
 // captureGTSMPeers redirects the gtsm component's reconcile entry point into
 // the returned slice pointer, so a test reads the peer set this reactor

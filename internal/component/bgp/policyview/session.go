@@ -214,8 +214,8 @@ func answerConnectionID(s *Session) Value {
 }
 
 // asFact answers an AS number fact. Zero is not an AS a session runs with
-// (RFC 7607 Section 2: "AS 0 MUST NOT be configured"), so a zero answers
-// absent: the reactor fills no AS for that session.
+// (RFC 7607 Section 2: "A router MUST NOT initiate a connection claiming to be
+// AS 0."), so a zero answers absent: the reactor fills no AS for that session.
 func asFact(facts func(s *Session) (*filterapi.PeerFilterInfo, bool), asn func(p *filterapi.PeerFilterInfo) uint32) func(s *Session) Value {
 	return func(s *Session) Value {
 		p, ok := facts(s)

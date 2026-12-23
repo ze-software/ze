@@ -2,6 +2,7 @@ package bgpconfig
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +12,36 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
 )
+
+// TestGroupMD5PasswordTooLongIsRefused loads parityConfig with an 81-octet
+// TCP MD5 password on one of its two groups at a time.
+//
+// VALIDATES: the load refuses the password a static peer inherits from its
+// group, and the one on a dynamic group, with the length and no password.
+// PREVENTS: a password no socket takes passing the configuration because it is
+// written on a group and not on the peer.
+func TestGroupMD5PasswordTooLongIsRefused(t *testing.T) {
+	const written = "password ixp-secret;"
+	require.Equal(t, 2, strings.Count(parityConfig, written), "precondition: one password on each group")
+	long := strings.Repeat("k", 81)
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	// The dynamic group is the first of the two in parityConfig.
+	dynamicGroup := strings.Replace(parityConfig, written, "password "+long+";", 1)
+	first := strings.Index(parityConfig, written) + len(written)
+	staticGroup := parityConfig[:first] + strings.Replace(parityConfig[first:], written, "password "+long+";", 1)
+	for owner, text := range map[string]string{"dynamic group": dynamicGroup, "static group": staticGroup} {
+		t.Run(owner, func(t *testing.T) {
+			tree, err := config.NewParser(schema).Parse(text)
+			require.NoError(t, err)
+			_, _, err = peersAndDynamicGroups(tree)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "81 octets")
+			assert.NotContains(t, err.Error(), long, "the refusal prints the password")
+		})
+	}
+}
 
 // parityConfig declares one static peer and one dynamic group whose blocks state
 // the same thing, under a bgp level that states policy for both.

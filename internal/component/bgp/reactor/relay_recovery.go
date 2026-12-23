@@ -845,11 +845,14 @@ func (a *reactorAPIAdapter) queueRecoveryOutcome(outcome *ribevents.RecoveryOutc
 			return nil
 		}
 		if err != nil {
-			return err
+			if !errors.Is(err, errForwardWithdrawn) {
+				return err
+			}
 		}
 		if !recoveryStagedAnnouncement(admission.items[first:]) {
 			// The destination may not receive this candidate (an export
-			// policy, a well-known community, a next-hop refusal): the rail
+			// policy, a well-known community, a next-hop refusal, an UPDATE that
+			// cannot be sent as it is, errForwardWithdrawn): the rail
 			// staged only its synthesized withdrawal, which is no
 			// replacement. RFC 7947 Section 2.1: "The route server SHOULD
 			// forward UPDATE messages from its Loc-RIB or Loc-RIBs to its

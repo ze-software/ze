@@ -24,7 +24,9 @@ func isFlowSpecBoundary(token string) bool {
 // parseFlowSpecSection parses nlri <flowspec-family> add [rd <value>] <components>+ | del <components>+
 // RFC 8955 Section 4: FlowSpec NLRI = ordered list of match components.
 // For flow-vpn families, rd is required after add/del. For flow families, rd is invalid.
-func parseFlowSpecSection(args []string, fam family.Family) (nlriParseResult, error) {
+// accum carries the path-information written before the section, which applies
+// to every rule the section adds or deletes.
+func parseFlowSpecSection(args []string, fam family.Family, accum nlriAccum) (nlriParseResult, error) {
 	// args[0] = "mp", args[1] = family string
 	consumed := 2
 	i := 2
@@ -64,7 +66,7 @@ func parseFlowSpecSection(args []string, fam family.Family) (nlriParseResult, er
 		}
 
 		// Parse FlowSpec components for this rule
-		fs, extra, err := parseFlowSpecComponents(args[i:], fam)
+		fs, extra, err := parseFlowSpecComponents(args[i:], fam, accum)
 		if err != nil {
 			return nlriParseResult{}, err
 		}
@@ -86,7 +88,7 @@ func parseFlowSpecSection(args []string, fam family.Family) (nlriParseResult, er
 // For flow: rd is invalid.
 // Calls flowspec.EncodeFlowSpecComponents directly (in-process plugin).
 // RFC 8955: Components are ANDed together.
-func parseFlowSpecComponents(args []string, fam family.Family) (nlri.NLRI, int, error) {
+func parseFlowSpecComponents(args []string, fam family.Family, accum nlriAccum) (nlri.NLRI, int, error) {
 	consumed := 0
 	i := 0
 
@@ -139,8 +141,10 @@ func parseFlowSpecComponents(args []string, fam family.Family) (nlri.NLRI, int, 
 	pluginArgs = append(pluginArgs, args[start:i]...)
 
 	// Call encoder via registry (in-process fast path).
-	// FlowSpec doesn't support ADD-PATH per RFC 8955.
-	wire, err := encodeViaRegistry(fam, pluginArgs, 0, false)
+	// RFC 7911 Section 3: the NLRI carries the operator's Path Identifier, as
+	// that of every other family does. The session's negotiation decides whether
+	// it reaches the wire (nlri.WriteNLRI).
+	wire, err := encodeViaRegistry(fam, pluginArgs, accum.PathID, accum.HasPathID)
 	if err != nil {
 		return nil, 0, err
 	}

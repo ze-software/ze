@@ -604,6 +604,10 @@ releasing `p.mu.RUnlock()`, so `holdsConnection` sees no gap between the session
 lookup and transport installation. A connection accepted by the listener before
 `tryCreateDynamicPeerEligible` runs may find an already-removed member, in which
 case `tryCreateDynamicPeerEligible` creates a fresh member of the group for it.
+
+A member of a group with GTSM has kernel state of its own. It is published after
+`r.mu` is released, when the member is created and when it is removed
+([gtsm.md](../gtsm.md), "Entry point and data-plane registration").
 <!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- scheduleDynamicPeerCleanup, restartIdleTime, stopIdleTime, startIdleTimerLocked, removeIdleDynamicPeer, idleTimeEndedLocked, holdsConnection -->
 <!-- source: internal/component/bgp/reactor/dynamic_peer_retained.go -- retainsPaths, reportRetentionUnanswered -->
 <!-- source: internal/core/bgp/ribevents/replay.go -- QueryRetainedCommand, RetainedAnswer -->
@@ -1192,7 +1196,14 @@ defect.
 
 The other settings of a listening socket need no such check. Ze has no TCP-AO.
 The socket's TTL is the one it sends with (`listenTTLForListener`), so it admits
-nobody. The lowest TTL a peer accepts is not on the listening socket: the session
+nobody. Ze chooses it when it opens the socket: 255 when a peer of the port
+sends with TTL 255 (GTSM), and the system default otherwise. A socket that
+another peer keeps open does not get 255 when a GTSM peer is added later, so its
+SYN-ACK to that peer has the default TTL.
+`plan/release/fixes/spec-bgp-add-peer-listener-defects.md` (AC-6) owns that
+defect too. A lower TTL, such as `ttl { set 2; }` of a multihop
+peer, is on that peer's own connection only. On the shared socket it would stop
+the SYN-ACK to every neighbor further away. The lowest TTL a peer accepts is not on the listening socket: the session
 sets it on the connection it takes (`tuneTCPConnectionForSettings`).
 
 A peer whose run loop publishes a session while a connection is on its way to
@@ -1986,7 +1997,7 @@ connection that waited too long for filter data with no NOTIFICATION.
 | `setTCPMD5Sig` writes an IPv4 address as an `AF_INET` socket address whatever the family of the socket it sets the key on, and `md5PeersForListener` gives every listener on a port the key of every peer on that port, whatever the address family of the listener and of the peer | internal/core/network/md5_linux.go ipToSockaddrStorage, internal/core/network/md5_linux.go setTCPMD5Sig, internal/component/bgp/reactor/reactor.go md5PeersForListener | verified: read the three functions | 2026-12-08 |
 | A TCP-MD5 key set with a key length of zero deletes the key the socket holds for that address and prefix length, so a socket holds no entry that means "no key": an address inside a keyed prefix is free of a key only when no entry of the socket covers it | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c tcp_v4_parse_md5_keys, https://github.com/torvalds/linux v6.12 net/ipv6/tcp_ipv6.c tcp_v6_parse_md5_keys | verified: read both functions at the v6.12 tag | 2026-12-08 |
 | The SYN-ACK a listen socket answers a SYN with carries the TTL or hop limit of the listen socket: for IPv4 `tcp_v4_send_synack` hands the listen socket to `ip_build_and_send_pkt`, which takes the TTL with `ip_select_ttl` on that socket, and for IPv6 `tcp_v6_send_synack` hands it to `ip6_xmit`, which takes that socket's `hop_limit` when it is set | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c tcp_v4_send_synack, https://github.com/torvalds/linux v6.12 net/ipv4/ip_output.c ip_build_and_send_pkt, https://github.com/torvalds/linux v6.12 net/ipv6/tcp_ipv6.c tcp_v6_send_synack, https://github.com/torvalds/linux v6.12 net/ipv6/ip6_output.c ip6_xmit | verified: read the four functions at the v6.12 tag | 2026-12-08 |
-| `listenTTLForListener` takes a listener's TTL from the highest `OutTTL` of the peers in `r.peers` on its port and of the configured peers on it that a commit is replacing, and reads no dynamic group, so the `ttl` of a dynamic group is on no listen socket before one of its members exists | internal/component/bgp/reactor/reactor.go listenSettingsLocked, internal/component/bgp/reactor/reactor.go listenTTLForListener, internal/component/bgp/reactor/reactor.go newListenerFactory | verified: read the three functions | 2026-12-18 |
+| `listenTTLForListener` gives a listener TTL 255 when a peer in `r.peers` on its port, or a configured peer on it that a commit is replacing, has `OutTTL` 255, and no TTL otherwise. It reads no dynamic group, so the `ttl` of a dynamic group is on no listen socket before one of its members exists | internal/component/bgp/reactor/reactor.go listenSettingsLocked, internal/component/bgp/reactor/reactor.go listenTTLForListener, internal/component/bgp/reactor/reactor.go newListenerFactory | verified: read the three functions | 2026-12-22 |
 | FRR sets the password of a listen range on the first listen socket of the range's address family that serves the group's BGP instance, whatever address that socket is bound on, as one key for the whole range, and sets no key for a part of a range | https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_network.c bgp_md5_set_prefix, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_group_listen_range_add, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_password_set | verified: read `bgp_md5_set_prefix` and searched `bgpd` at the frr-10.7.1 tag for its callers, which are the listen-range add and delete and the password set and unset | 2026-12-08 |
 | FRR prepares the socket it dials a neighbor with before it connects: `bgp_connect` calls `bgp_set_socket_ttl`, which for a neighbor with `ttl-security hops` sets the outgoing TTL to 255 and the minimum TTL the socket accepts to 256 less the hop count (`sockopt_minttl`), and calls `bgp_md5_set_connect` to set the neighbor's password on that socket. `peer_password_unset` notifies the neighbor of the configuration change, or resets the session, and removes the key | https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_network.c bgp_connect, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_network.c bgp_set_socket_ttl, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_password_unset | verified: read `bgp_set_socket_ttl`, the two calls in `bgp_connect` and the regular-peer arm of `peer_password_unset` at the frr-10.7.1 tag | 2026-12-08 |
 

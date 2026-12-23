@@ -357,8 +357,9 @@ func testAPIOriginateIPv6NextHop(t *testing.T, rail string, postPolicy bool) {
 // rail, not a synthetic fwdItem. Both replacements are accepted into overflow
 // while the worker is parked on the API-generated wake sentinel. Only then does
 // the ordering hold open, so one stable overflow snapshot delivers both real
-// items to the same worker batch, which must skip a refused first announcement
-// and still write and flush its healthy native IPv4 sibling.
+// items to the same worker batch, which must withdraw the version the peer holds
+// in place of a refused first announcement, and still write and flush its healthy
+// native IPv4 sibling.
 func testOriginatedPolicyForwardQueue(t *testing.T) {
 	for _, refuse := range []bool{false, true} {
 		name := "global-control"
@@ -497,11 +498,18 @@ func testOriginatedPolicyForwardQueue(t *testing.T) {
 				t.Fatal("queued replacements never reached the actual batch writer")
 			}
 			want := bytes.Clone(before)
-			added := uint32(1)
-			if !refuse {
+			// Each case writes two UPDATEs: one for the first item, one for the later item.
+			const added = uint32(2)
+			if refuse {
+				// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
+				// Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST
+				// be withdrawn from service by means of an UPDATE message (see 9.2)."
+				// The seed advertised 2001:db8:7::/64, so its refused replacement owes
+				// exactly this MP_UNREACH_NLRI, ahead of the later item.
+				want = append(want, mustHex(t, "ffffffffffffffffffffffffffffffff0026020000000f800f0c0002014020010db800070000")...)
+			} else {
 				want = append(want, mustHex(t, "ffffffffffffffffffffffffffffffff004502")...)
 				want = append(want, override...)
-				added++
 			}
 			want = append(want, mustHex(t, "ffffffffffffffffffffffffffffffff002f02000000144001010040020602010000fde8400304c000026318c63364")...)
 			if got := conn.written(); !bytes.Equal(got, want) {

@@ -88,9 +88,11 @@ type NLRI interface {
 	// Note: Path ID is NOT written. Use WriteNLRI() for ADD-PATH encoding.
 	WriteTo(buf []byte, off int) int
 
-	// SupportsAddPath returns true if this NLRI type supports ADD-PATH encoding.
-	// RFC 7911 Section 3: ADD-PATH capability allows multiple paths per prefix.
-	// Some NLRI types (FlowSpec, BGPLS, etc.) don't support ADD-PATH per their RFCs.
+	// SupportsAddPath reports whether WriteNLRI may prepend a Path Identifier to
+	// this Go value. It is a fact about the Go type, never about the family: RFC
+	// 7911 excludes no AFI/SAFI. A type that answers false (FlowSpec, BGP-LS) holds
+	// the NLRI alone, so on a session that negotiated ADD-PATH for its family the
+	// sender MUST frame the identifier itself, for example with a WireNLRI.
 	SupportsAddPath() bool
 }
 
@@ -169,12 +171,13 @@ func SplitPathID(data []byte, addPath bool) (pathID uint32, rest []byte, err err
 //   - If addPath=false: returns Len() (payload only)
 //   - If addPath=true: returns Len() + 4 (path ID + payload)
 //
-// Note: Some NLRI types (FlowSpec, BGPLS, etc.) don't support ADD-PATH
-// per their respective RFCs and always return Len() regardless of addPath.
+// Note: a type whose SupportsAddPath is false (FlowSpec, BGP-LS) carries no
+// Path Identifier, so this returns Len() for it regardless of addPath. That is a
+// limit of the Go type: RFC 7911 excludes no family.
 func LenWithContext(n NLRI, addPath bool) int {
 	baseLen := n.Len()
 
-	// Types that don't support ADD-PATH
+	// Go types that carry no Path Identifier
 	if !n.SupportsAddPath() {
 		return baseLen
 	}

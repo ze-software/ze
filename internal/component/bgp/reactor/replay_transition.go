@@ -159,6 +159,8 @@ type replayDenialProof struct {
 // forwardUpdateSection during a transactional offer/renew without performing
 // any TCP write, Adj-RIB-Out mutation, or SENT event emission.
 type replayForwardPlan struct {
+	// session is the destination whose AS boundary each captured body passes.
+	session            *Session
 	bodies             [][]byte
 	denied             bool
 	exportGeneration   uint64
@@ -187,9 +189,14 @@ func (p *replayForwardPlan) capture(item *fwdItem) {
 	p.sourcePolicyEpoch = item.sourcePolicyEpoch
 	p.sourceReceipt = item.sourceReceipt
 	p.sourceMessageID = item.sourceMessageID
+	keep := func(body []byte) {
+		// The item's export input borrows the received section, so the AS boundary
+		// is judged here, on the private copy, before the item is released.
+		p.bodies = append(p.bodies, p.session.settleReplayBoundary(bytes.Clone(body), item.receivedPeer, item.prePolicy.input))
+	}
 	for _, body := range item.rawBodies {
 		if len(body) > 0 {
-			p.bodies = append(p.bodies, bytes.Clone(body))
+			keep(body)
 		}
 	}
 	if len(item.updates) > 0 {
@@ -197,7 +204,7 @@ func (p *replayForwardPlan) capture(item *fwdItem) {
 		defer putBuildBuf(handle)
 		for _, upd := range item.updates {
 			if body, ok := updateBody(handle.Buf, upd); ok && len(body) > 0 {
-				p.bodies = append(p.bodies, bytes.Clone(body))
+				keep(body)
 			}
 		}
 	}
@@ -1038,6 +1045,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 	currentCut = cut
 	exportGen = peer.exportGeneration.Load()
 	scopeGen := peer.scopeGeneration.Load()
+	sizeLimit := len(session.writeBuf.Buffer())
 
 	if batch.SentOwnerMessage == 0 {
 		isRestore = true
@@ -1151,6 +1159,8 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		candidate   []byte
 		denied      bool
 		forwardRail bool
+		// forwardPlanned says plan capture already judged the AS boundary.
+		forwardPlanned bool
 	)
 	if batch.PrePolicy.Rail == wireu.PrePolicyRailForward {
 		useForwardPlan := staleLevel == 0
@@ -1174,6 +1184,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		switch {
 		case useForwardPlan:
 			forwardRail = true
+			forwardPlanned = true
 			plan, planErr := a.planForwardReplay(ctx, sel, peer, session, batch, sender, callerOwner, sourceReceipt, sourceOwner, sourceConnID, sourcePolicyEpoch, sourceMessageID, sourcePathID, sourceAddPath)
 			if planErr != nil {
 				return planErr
@@ -1210,13 +1221,18 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 				working.SourcePolicyEpoch = sourcePolicyEpoch
 			}
 			outcome, finalBody, _, evalErr := a.evaluateStaleForwardWholeChain(peer, staleChainSnap, &working, sender, staleLevel, true)
-			if evalErr != nil {
+			if evalErr != nil && outcome != staleBuildFailed {
 				return evalErr
 			}
 			exportGen = staleChainSnap.generation
 			switch outcome {
-			case staleFilterFailed, staleBuildFailed:
+			case staleFilterFailed:
 				return errors.New("stale export policy evaluation failed")
+			case staleBuildFailed:
+				if evalErr == nil {
+					evalErr = errStaleReadvertiseBuildFailed
+				}
+				denied = peer.settleReplayRefusal(fam, &replayRouteRefused{cause: evalErr})
 			case staleWithdraw, staleSuppress:
 				denied = true
 			case staleModify, staleKeep:
@@ -1225,9 +1241,13 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 				return errors.New("stale export policy evaluation failed")
 			}
 		default:
-			var planErr error
-			candidate, denied, exportGen, planErr = a.planOriginatedReplay(peer, session, batch, staleLevel, false, addPath)
-			if planErr != nil {
+			body, policyDenied, generation, planErr := a.planOriginatedReplay(peer, session, batch, staleLevel, false, addPath)
+			switch {
+			case planErr == nil:
+				candidate, denied, exportGen = body, policyDenied, generation
+			case peer.settleReplayRefusal(fam, planErr):
+				denied = true
+			default:
 				return planErr
 			}
 		}
@@ -1242,9 +1262,13 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 			patchSingleKeyPathID(candidate, fam, denied, pathID)
 		}
 	} else {
-		var planErr error
-		candidate, denied, exportGen, planErr = a.planOriginatedReplay(peer, session, batch, staleLevel, isRestore, addPath)
-		if planErr != nil {
+		body, policyDenied, generation, planErr := a.planOriginatedReplay(peer, session, batch, staleLevel, isRestore, addPath)
+		switch {
+		case planErr == nil:
+			candidate, denied, exportGen = body, policyDenied, generation
+		case peer.settleReplayRefusal(fam, planErr):
+			denied = true
+		default:
 			return planErr
 		}
 		if denied && !isRestore && len(candidate) == 0 {
@@ -1256,6 +1280,27 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		}
 		if addPath && len(candidate) > 0 {
 			patchSingleKeyPathID(candidate, fam, denied, pathID)
+		}
+	}
+
+	// RFC 4360 Section 6: judge the AS boundary while the export input is at
+	// hand. A forward plan was judged when it was captured. A route Ze originates
+	// keeps every community its operator wrote, so only a received one is judged.
+	replaysReceived := sourceKind == replaySourceKindReceived || batch.PrePolicy.Rail == wireu.PrePolicyRailForward
+	if replaysReceived && !forwardPlanned {
+		candidate = session.settleReplayBoundary(candidate, receivedPeer, announceExportInput(batch.PrePolicy))
+	}
+	if !denied && replayBodyTooLarge(candidate, sizeLimit) {
+		denied = peer.settleReplayRefusal(fam, &replayRouteRefused{cause: message.ErrAttributesTooLarge})
+		candidate = nil
+		if !isRestore {
+			candidate, err = synthesizeSingleKeyWithdrawal(fam, keyNLRI, addPath)
+			if err != nil {
+				return err
+			}
+			if addPath {
+				patchSingleKeyPathID(candidate, fam, denied, pathID)
+			}
 		}
 	}
 
@@ -1339,7 +1384,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 	if len(candidate) == 0 {
 		return errors.New("replay-action offer produced an empty wire candidate")
 	}
-	if len(candidate)+message.HeaderLen > len(session.writeBuf.Buffer()) {
+	if replayBodyTooLarge(candidate, len(session.writeBuf.Buffer())) {
 		return message.ErrAttributesTooLarge
 	}
 
@@ -1495,6 +1540,9 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 		receivedGeneration: slot.receivedGen,
 		sourcePolicyEpoch:  slot.sourcePolicyEpoch,
 		sourceReceipt:      slot.sourceReceipt,
+		// A received candidate passed the AS boundary before its hash was taken.
+		// An originated one keeps every community.
+		boundaryJudged: true,
 	}
 	switch {
 	case isDenied:
@@ -1502,6 +1550,7 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 		owner.expectedMessage = slot.priorReceipt
 		owner.replayTransition = bgptypes.ReplayTransitionPolicyWithdrawn
 		owner.replayPriorReceipt = slot.priorReceipt
+		owner.givesBack = true
 	case isRestored:
 		owner.replayTransition = bgptypes.ReplayTransitionPolicyRestored
 		owner.replayPriorReceipt = slot.priorReceipt
@@ -1514,6 +1563,7 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 			owner.sourcePeerStr = slot.receivedPeer.addrString
 		} else {
 			owner.originated = true
+			owner.slotOrigin = restoredSlotOrigin(slot.sourceKind, recipe.defaultFamily != "")
 		}
 	default:
 		owner.authority = adjOutExpected
@@ -1694,7 +1744,10 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 		}
 		candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, recipe.update, ctrl.StaleLevel, 0, true, nil)
 		if evalErr != nil {
-			return evalErr
+			if !peer.settleReplayRefusal(fam, evalErr) {
+				return evalErr
+			}
+			denied, evalGen = true, exportGen
 		}
 		return a.finishRenewPrepare(ctx, peer, session, callerKey, callerOwner, ctrl, fam, addPath, pathID, canonKey, keyHash,
 			currentCut, evalGen, scopeGen, existedPrepared, priorPreparedDigest, candidate, denied, replaySourceKindConfigured, 0, 0, 0, 0, 0, 0, false, 0, 0, recipe.epoch,
@@ -1764,7 +1817,7 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 		if err := sourceReceipts.verifyLiveSource(payload.SourceReceipt, srcRoute.SourceOwner, srcRoute.SourceConnectionID, srcRoute.SourcePolicyEpoch, exportOwner); err != nil {
 			return err
 		}
-		var plan replayForwardPlan
+		plan := replayForwardPlan{session: session}
 		relay := relayReplay{metadata: map[string]any{filterapi.MetaKeyRebuilt: true, metaKeyReplay: true}, plan: &plan}
 		bound := replayRetainedBoundRequest(ctx, peer, session, payload.SourceReceipt, srcRoute.SourceOwner, exportOwner)
 		if err := a.relayRoutesToPeers(ctx, sel, []*Peer{peer}, []rpc.StoredRoute{srcRoute}, sender, bound, relay); err != nil {
@@ -1803,7 +1856,10 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 	}
 	candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, upd, ctrl.StaleLevel, 0, true, nil)
 	if evalErr != nil {
-		return evalErr
+		if !peer.settleReplayRefusal(fam, evalErr) {
+			return evalErr
+		}
+		denied, evalGen = true, exportGen
 	}
 	return a.finishRenewPrepare(ctx, peer, session, callerKey, callerOwner, ctrl, fam, addPath, pathID, canonKey, keyHash,
 		currentCut, evalGen, offerScopeGen, existedPrepared, priorPreparedDigest, candidate, denied, replaySourceKindOriginReceipt,
@@ -1881,6 +1937,11 @@ func (a *reactorAPIAdapter) finishRenewPrepare(
 		}
 	}
 	destSession := session.initialReplay.Load()
+	// A renewal restores a route the peer does not hold, so a refused one writes
+	// nothing and stays pending, as a denied one does.
+	if !denied && replayBodyTooLarge(candidate, len(session.writeBuf.Buffer())) {
+		denied = peer.settleReplayRefusal(fam, &replayRouteRefused{cause: message.ErrAttributesTooLarge})
+	}
 	if denied {
 		proof := replayDenialProof{
 			SessionID: destSession, DestinationOwner: peer.sourceOwner,
@@ -1918,7 +1979,7 @@ func (a *reactorAPIAdapter) finishRenewPrepare(
 	if len(candidate) == 0 {
 		return errors.New("replay renew produced an empty wire candidate")
 	}
-	if len(candidate)+message.HeaderLen > len(session.writeBuf.Buffer()) {
+	if replayBodyTooLarge(candidate, len(session.writeBuf.Buffer())) {
 		return message.ErrAttributesTooLarge
 	}
 	slot, err := session.replayRegister.allocSlot(callerKey, callerOwner, ctrl.TxID)
@@ -2017,6 +2078,22 @@ func (a *reactorAPIAdapter) resolveExportOfferOwner(peer *Peer, excludedOwner st
 		return plugin.SelectedOwner{}, fmt.Errorf("current-export-offer: exporting process %q did not declare current-export-offer", ownerName)
 	}
 	return owner, nil
+}
+
+// restoredSlotOrigin returns the origin that the slot of a restored route names,
+// so that a later withdrawal by that origin finds its own route
+// (fwdItem.sparesSlotOf). Zero leaves it to itemOriginSlot.
+func restoredSlotOrigin(sourceKind uint8, defaultOriginate bool) originSlotKind {
+	switch sourceKind {
+	case replaySourceKindConfigured:
+		if defaultOriginate {
+			return originSlotDefault
+		}
+		return originSlotStatic
+	case replaySourceKindDirectOrigin:
+		return originSlotParticipant
+	}
+	return originSlotOther
 }
 
 func (a *reactorAPIAdapter) classifyLocalReplaySource(
@@ -2139,7 +2216,7 @@ func (a *reactorAPIAdapter) planForwardReplay(
 	if err != nil {
 		return replayForwardPlan{}, err
 	}
-	var plan replayForwardPlan
+	plan := replayForwardPlan{session: session}
 	relay := relayReplay{heldReceipt: working.SentOwnerMessage, metadata: metadata, plan: &plan}
 	bound := replayRetainedBoundRequest(ctx, peer, session, receipt, working.ReplaySource.Owner, callerOwner)
 	if err := a.relayRoutesToPeers(ctx, sel, []*Peer{peer}, routes, sender, bound, relay); err != nil {
@@ -2202,7 +2279,7 @@ func (a *reactorAPIAdapter) planOriginatedReplay(
 		var nhErr error
 		nh, nhErr = peer.resolveNextHop(session, working.NextHop, working.Family)
 		if nhErr != nil && working.Family.NeedsNextHop() {
-			return nil, false, 0, nhErr
+			return nil, false, 0, &replayRouteRefused{cause: nhErr}
 		}
 	}
 	facts := announceFactsFor(peer, working.Family, nh, isIBGP, nc)
@@ -2218,10 +2295,10 @@ func (a *reactorAPIAdapter) planOriginatedReplay(
 		peer.recordRefusal(prependSkipped, len(working.NLRIs), refusalDetail{})
 	}
 	if buildErr != nil {
-		return nil, false, 0, buildErr
+		return nil, false, 0, &replayRouteRefused{cause: buildErr}
 	}
 	if upd == nil {
-		return nil, false, 0, errors.New("replay offer: failed to build UPDATE")
+		return nil, false, 0, &replayRouteRefused{cause: errBuildRejected}
 	}
 	return a.evaluateOriginatedUpdatePlan(peer, session, upd, staleLevel, batch.SentOwnerMessage, forceJudgeAll, working.PrePolicyMeta)
 }
@@ -2240,10 +2317,10 @@ func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
 
 	body, ok := updateBody(handle.Buf, update)
 	if !ok {
-		return nil, false, 0, errors.New("replay offer: UPDATE body could not be encoded")
+		return nil, false, 0, &replayRouteRefused{cause: message.ErrAttributesTooLarge}
 	}
 	if len(body) == 0 {
-		return nil, false, 0, errors.New("replay offer: UPDATE body could not be encoded")
+		return nil, false, 0, &replayRouteRefused{cause: errBuildRejected}
 	}
 	body = bytes.Clone(body)
 
@@ -2268,29 +2345,40 @@ func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
 			}
 			res, ran := a.r.runStaleChainWithMeta(chain, facts.filterInfo, body, meta)
 			if ran {
-				if res.failed {
-					return nil, false, 0, errors.New("stale export policy evaluation failed")
-				}
 				if res.outcome.Failed {
 					return nil, false, 0, errors.New("stale export policy evaluation failed")
 				}
 				if res.outcome.Action != policychain.OutcomeAccept {
 					return nil, true, chain.generation, nil
 				}
+				if res.failed {
+					// The filter answered, and the edit it asked for does not build
+					// (decideStaleReadvertiseWithMeta, staleBuildFailed).
+					return nil, false, 0, &replayRouteRefused{cause: errStaleReadvertiseBuildFailed}
+				}
 				if res.modifiedPayload != nil {
 					body = bytes.Clone(res.modifiedPayload)
 				}
 				shaped, err := shapeOriginatedReplayBody(session, body, res.modifiedPayload != nil)
-				return shaped, false, chain.generation, err
+				if err != nil {
+					return nil, false, chain.generation, err
+				}
+				// A nil body is a next hop that is the peer's own address: the peer
+				// is owed no version of the route, as on the ordinary branch below.
+				return shaped, shaped == nil, chain.generation, nil
 			}
 		}
 	}
 
 	facts, pending := peer.exportGateFacts()
 	exportGen := facts.exportGeneration
-	suppress, failed, override, _ := a.r.exportFilterFromFactsDetailed(peer, facts, pending, body)
-	if failed {
+	suppress, failure, override, _ := a.r.exportFilterFromFactsDetailed(peer, facts, pending, body)
+	switch failure {
+	case exportGateUnanswered:
 		return nil, false, 0, errors.New("export policy evaluation failed")
+	case exportGateUnbuilt:
+		return nil, false, 0, &replayRouteRefused{cause: errExportRewriteUnbuilt}
+	case exportGateDecided: // The policy's own answer, below.
 	}
 	if suppress {
 		return nil, true, exportGen, nil
@@ -2313,6 +2401,44 @@ func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
 	return shaped, false, exportGen, nil
 }
 
+// replayRouteRefused marks a replay plan that failed because of its one route:
+// Ze could not build it for this peer, or it does not fit in a message. Every
+// other failure of a plan is an error of the filter, the session or the stored
+// record, and says nothing about whether the peer may keep the route.
+type replayRouteRefused struct {
+	cause error
+}
+
+func (e *replayRouteRefused) Error() string { return e.cause.Error() }
+
+func (e *replayRouteRefused) Unwrap() error { return e.cause }
+
+// settleReplayRefusal counts and logs err when it refused the one route of a
+// replay, and reports whether it did. The caller then goes on as for a route
+// export policy denied: the version the peer holds is withdrawn by the commit,
+// and the refresh reaches the next route and its End-of-RIB marker.
+//
+// RFC 8654 Section 4: "if the NLRI was previously advertised to that peer, it
+// must be withdrawn from service ([RFC4271], Section 9.1.3)."
+// RFC 7313 Section 4: "After the speaker completes the re-advertisement of the
+// entire Adj-RIB-Out to the peer, it MUST send an EoRR message."
+func (p *Peer) settleReplayRefusal(fam family.Family, err error) bool {
+	var refused *replayRouteRefused
+	if !errors.As(err, &refused) {
+		return false
+	}
+	p.recordOriginRefusal(refused.cause, 1, routeBuildFailed)
+	routesLogger().Warn("route not replayed: it could not be built for this peer or does not fit in a message",
+		"code", codeDoctorBGPRouteNotSent, "peer", p.addrString, "family", fam.String(), "error", refused.cause)
+	return true
+}
+
+// replayBodyTooLarge reports whether body does not fit in one message of limit
+// octets, the write buffer the session sized for what it negotiated.
+func replayBodyTooLarge(body []byte, limit int) bool {
+	return len(body)+message.HeaderLen > limit
+}
+
 func shapeOriginatedReplayBody(s *Session, body []byte, overridden bool) ([]byte, error) {
 	nextHop := payloadNextHop(body)
 	profile := attribute.MPNextHopProfile(attribute.AFI(nextHop.mpFamily.AFI), attribute.SAFI(nextHop.mpFamily.SAFI))
@@ -2333,7 +2459,7 @@ func shapeOriginatedReplayBody(s *Session, body []byte, overridden bool) ([]byte
 		}
 	}
 	if err != nil {
-		return nil, err
+		return nil, &replayRouteRefused{cause: err}
 	}
 	if nextHop.has(s.settings.Address) {
 		return nil, nil
@@ -2365,7 +2491,7 @@ func shapeOriginatedReplayBody(s *Session, body []byte, overridden bool) ([]byte
 	defer putBuildBuf(handle)
 	out, ok := updateBody(handle.Buf, &upd)
 	if !ok {
-		return nil, message.ErrAttributesTooLarge
+		return nil, &replayRouteRefused{cause: message.ErrAttributesTooLarge}
 	}
 	return bytes.Clone(out), nil
 }

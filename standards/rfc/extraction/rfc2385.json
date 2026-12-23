@@ -126,7 +126,7 @@
       "quote": "More importantly, the sending of signatures must be under the complete control of the application, not at the mercy of the remote host not understanding the option.",
       "disposition": "mapped",
       "mapped-to": "RFC2385-2.0-5",
-      "reason": "Signing is the application's decision. In ze it is the operator's config: parsePeer reads connection > md5 > password into PeerSettings.MD5Key (internal/component/bgp/reactor/config.go) and only a configured peer gets a key installed. On a platform whose kernel has no TCP_MD5SIG the dial and the listen FAIL (md5_darwin.go, md5_other.go) rather than falling back to an unsigned session, which is the same rule read in the other direction."
+      "reason": "Signing is the application's decision. In ze it is the operator's config: parsePeerSettings reads connection > md5 > password into PeerSettings.MD5Key (internal/component/bgp/reactor/config.go) and only a configured peer gets a key installed. On a platform whose kernel has no TCP_MD5SIG the dial and the listen FAIL (md5_darwin.go, md5_other.go) rather than falling back to an unsigned session, which is the same rule read in the other direction."
     },
     {
       "id": "4.3:1",

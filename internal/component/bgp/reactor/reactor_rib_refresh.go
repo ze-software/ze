@@ -5,6 +5,7 @@
 // Related: origin_direct.go -- directOriginTable snapshot and grouped direct writer.
 // Related: peer_static_wire.go -- refreshStaticRoutesForFamily.
 // Related: peer_initial_sync.go -- refreshDefaultOriginateRoutesForFamily.
+// Related: refused_give_back.go -- refreshGivenBack.
 package reactor
 
 import (
@@ -23,7 +24,11 @@ import (
 // Adj-RIB-Out for a peer whose compiled bus filter sets `rib from disable`
 // (C-14): BoRR (when Enhanced Route Refresh was negotiated), then configured
 // static and default-originate routes (skipping any prefix held by a standing
-// direct route), then standing direct routes from directOriginTable, then EoRR.
+// direct route), then standing direct routes from directOriginTable, then the
+// configured routes that stand in for direct ones Ze could not send or that export
+// policy denied, then EoRR. When the export filter of a route that the peer holds
+// did not answer, that route was not sent again, so the EoRR is withheld and the
+// answer is errRefreshUnanswered (RFC 7313 Section 4).
 //
 // Each route carries its current Adj-RIB-Out slot's stored sent receipt with
 // ReplayRefresh so duplicate suppression does not withhold it, export policy
@@ -91,14 +96,30 @@ func (r *Reactor) ResendDirectAndConfiguredForPeer(ctx context.Context, peer *Pe
 		errs = append(errs, defErr)
 	}
 
+	newest := currentMsgID()
 	directSent, directRefused, directErr := peer.sendDirectOriginEntries(ctx, session, nc, directEntries, true, bgptypes.ReplayRefresh)
 	resent += directSent
 	refused += directRefused
 	if directErr != nil {
 		errs = append(errs, directErr)
 	}
+	// A participant's route that was refused, or that export policy denied, leaves the
+	// prefix to the configured one, and only the slot tells (refreshGivenBack).
+	if len(directEntries) > 0 {
+		givenSent, givenRefused, givenErr := peer.refreshGivenBack(ctx, session, nc, fam, directEntries, newest)
+		resent += givenSent
+		refused += givenRefused
+		if givenErr != nil {
+			errs = append(errs, givenErr)
+		}
+	}
 
-	if borrWritten {
+	// RFC 7313 Section 4: "After the speaker completes the re-advertisement of the
+	// entire Adj-RIB-Out to the peer, it MUST send an EoRR message." The peer drops
+	// at the EoRR each route it was not sent again. A route it holds whose export
+	// filter did not answer is one of those, and nothing denied it. So the
+	// re-advertisement is not complete, and the next refresh of the family closes it.
+	if borrWritten && !errors.Is(errors.Join(errs...), errRefreshUnanswered) {
 		if _, eorrErr := session.sendEngineRefreshMarker(ctx, peer, fam, rpc.SelectedRefreshEnd); eorrErr != nil {
 			errs = append(errs, eorrErr)
 		}

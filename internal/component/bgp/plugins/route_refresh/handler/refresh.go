@@ -35,8 +35,8 @@ func init() {
 }
 
 // handleRefresh sends a normal ROUTE-REFRESH message.
-// RFC 2918 Section 3: "A BGP speaker may send a ROUTE-REFRESH message to
-// its peer only if it has received the Route Refresh Capability from its peer.".
+// RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH message to its peer only if it
+// has received the Route Refresh Capability from its peer.".
 func handleRefresh(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	familyName, _ := validated.Value(leafFamily)
 	r, errResp, err := requireBGPReactor(ctx)
@@ -128,6 +128,10 @@ func handleRefreshMarker(
 		sendErr = send(sel, uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender)
 	}
 	if err := sendErr; err != nil {
+		// The reactor's own refusal already says what, why and the fix.
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return plugin.OperatorErrorResponse(refusal), err
+		}
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("%s failed: %v", cmd, err),

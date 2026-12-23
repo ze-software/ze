@@ -60,10 +60,10 @@ func rfc7313ReadyRIB(t *testing.T) (*RIBManager, *[]string) {
 // ROUTE-REFRESH message encodes subtype 1 and that "request peer <addr> borr" reaches
 // the reactor when an operator types it. Neither entered either producer.
 //
-// RFC requirement: RFC7313-4-1 positive -- the speaker sends a BoRR before it starts
-// the route refresh, on both the JSON and the structured rail.
-// RFC requirement: RFC7313-4-2 positive -- the speaker sends an EoRR after it
-// completes the re-advertisement of the Adj-RIB-Out, on both rails.
+// RFC requirement: RFC7313-4-1 positive -- answering a refresh request dispatches one
+// BoRR and then one EoRR, on the JSON and the structured rail.
+// RFC requirement: RFC7313-4-2 positive -- answering a refresh request dispatches one
+// EoRR after the BoRR, on the JSON and the structured rail.
 func TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR(t *testing.T) {
 	want := []string{
 		"request peer " + rfc7313RefreshPeer + " borr " + family.IPv4Unicast.String(),

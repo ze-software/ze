@@ -188,6 +188,25 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 	}
 }
 
+// CommitConfigOperations is the operation commit of transaction txID, which
+// the BGP plugin receives once, after the last operation of every owner
+// applied. It refuses what CheckSourcePolicyTx refuses. A commit it lets
+// through publishes the GTSM kernel state for the peers the operations left, so
+// a commit that adds, removes or modifies many peers reconciles the kernel
+// once: those operations publish nothing themselves, and a reconcile-peers
+// operation publishes at its end like any other reconcile. A refused commit
+// publishes nothing: its rollback follows, and then its receipt
+// (CompleteSourcePolicyTx). The caller MUST NOT hold r.mu.
+func (r *Reactor) CommitConfigOperations(txID string) error {
+	if err := r.CheckSourcePolicyTx(txID); err != nil {
+		return err
+	}
+	// RFC 5082 Section 3: a peer an operation added, replaced or gave a new TTL
+	// gets its route and its filter rules, and a removed one leaves none.
+	r.publishGTSMKernelState()
+	return nil
+}
+
 // operationBGPTree reads the candidate bgp root a reconcile-peers operation
 // carries.
 func operationBGPTree(op *rpc.ConfigOperation) (map[string]any, error) {

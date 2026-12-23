@@ -259,6 +259,8 @@ func Run(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 	reactor.SetClock(vc)
 	reactor.SetDialer(dialer)
 	reactor.SetListenerFactory(listenerFactory)
+	// The simulated peers are not peers of this host, which can be a router.
+	reactor.KeepGTSMFromKernel()
 
 	// Set ProcessSpawner so plugin startup can spawn internal plugins.
 	// Without this, Server.runPluginPhase fails and WaitForAPIReady

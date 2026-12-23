@@ -23,8 +23,14 @@ import (
 )
 
 // TestAtomicForwardFailureRetiresSource distinguishes an admitted subset from
-// an unencodable surviving route. A failed B must still retire its source's A;
-// the same cleanup cannot remove A when another source owns it.
+// an unencodable surviving route. The destination holds an earlier B from the
+// source. A failed B must still retire its source's A, and the B the
+// destination holds is withdrawn, because the new version cannot be sent. The
+// same cleanup cannot remove A when another source owns it.
+//
+// RFC 8654 Section 4: "Additionally, if the NLRI was previously
+// advertised to that peer, it must be withdrawn from service
+// ([RFC4271], Section 9.1.3)."
 func TestAtomicForwardFailureRetiresSource(t *testing.T) {
 	a, b := []byte{24, 10, 42, 0}, []byte{24, 10, 43, 0}
 	input := rfc4271ProofRelayBody(append(bytes.Clone(a), b...), true, 10)
@@ -62,16 +68,33 @@ func TestAtomicForwardFailureRetiresSource(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, a, removal.WithdrawnRoutes, "admitted policy must owe exactly source A before B encoding fails")
 				require.Empty(t, removal.NLRI)
-				atomicFailureDispatch(t, f, id, rs, true)
-				written := aigpSocketBodies(t, f.conn)[before:]
-				if foreignOwner {
-					require.Empty(t, written, "failed survivor must not remove a foreign route or invent an EOR")
+				if rs {
+					update, present := f.r.recentUpdates.Get(id)
+					require.True(t, present)
+					skipped, dispatched := reactorForwardRS(f.r, update, id, f.source.Settings().Address, f.source)
+					require.Empty(t, skipped)
+					require.Equal(t, 1, dispatched, "the rail decided this destination, so no other rail forwards the UPDATE again")
+					f.source.session.flushFwdDirty()
+					f.drain(t)
 				} else {
-					require.Len(t, written, 1, "accepted source retirement must survive failed B encoding")
-					update, err := message.UnpackUpdate(written[0])
+					sel, err := selector.Parse(f.destination.Settings().Address.String())
 					require.NoError(t, err)
-					require.Equal(t, a, update.WithdrawnRoutes)
-					require.Empty(t, update.NLRI)
+					err = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder"))
+					require.ErrorIs(t, err, errForwardWithdrawn, "the withdrawals cannot report successful survivor forwarding")
+					f.drain(t)
+				}
+				require.Equal(t, uint64(1), refusedPathCount(f.destination, forwardSizeExceeded), "the refused B is counted once")
+				written := aigpSocketBodies(t, f.conn)[before:]
+				want := [][]byte{a, b}
+				if foreignOwner {
+					want = [][]byte{b} // The foreign route A stays.
+				}
+				require.Len(t, written, len(want), "the accepted retirement of A, then the withdrawal of the B the destination holds")
+				for i, routes := range want {
+					update, err := message.UnpackUpdate(written[i])
+					require.NoError(t, err)
+					require.Equal(t, routes, update.WithdrawnRoutes)
+					require.Empty(t, update.NLRI, "the unencodable B must not be announced")
 					require.Empty(t, update.PathAttributes)
 				}
 				f.destination.settings.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)

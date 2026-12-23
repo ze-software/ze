@@ -11,8 +11,7 @@ import (
 
 // CodeDoctorBGPPeerGroupNameCollision identifies a BGP peer and group that
 // share the same name. Commit, reload, and `ze config validate` refuse the
-// collision; at `ze start`, only the colliding peer and colliding dynamic group
-// remain unstarted while Ze stays in service.
+// collision, and `ze start` stops with the same refusal.
 const CodeDoctorBGPPeerGroupNameCollision = "doctor-bgp-peer-group-name-collision"
 
 func init() {
@@ -20,8 +19,8 @@ func init() {
 		Code:  CodeDoctorBGPPeerGroupNameCollision,
 		Title: "BGP peer and group share the same name",
 		Description: "A BGP peer and a BGP group carry the same name. Per-peer plugin indices key both peers and group templates in one lookup namespace, so a peer and group cannot share a name. " +
-			"At daemon start, only the colliding peer and colliding dynamic group remain unstarted while Ze stays in service; commit, reload, and `ze config validate` refuse the collision. " +
-			"Rename either the peer or the group and commit; Ze starts the corrected neighbor without restarting established peers.",
+			"Commit, reload, and `ze config validate` refuse the configuration, and `ze start` stops with the refusal. " +
+			"Rename either the peer or the group, and commit.",
 		Examples: []string{
 			exampleDoctorJSON,
 			"ze config validate",

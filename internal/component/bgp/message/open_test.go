@@ -4,10 +4,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 )
 
 // TestOpenType verifies OPEN message type.
@@ -192,7 +192,7 @@ func TestOpenUnpackExtendedParams(t *testing.T) {
 			},
 			wantOptLen: 0,
 		},
-		// RFC requirement: RFC9072-2-2 negative -- a standard-form OPEN (Non-Ext OP Len 4, first optional-parameter type 0x02) is decoded as classic with 4 optional-parameter octets, so the extended-form acceptance is gated on the 0xFF markers and does not misfire on a standard OPEN.
+		// RFC requirement: RFC9072-2-2 negative -- a standard-form OPEN (Non-Ext OP Len 4, first optional-parameter type 0x02) is decoded without error and yields 4 optional-parameter octets.
 		{
 			name: "standard format - with params",
 			data: []byte{
@@ -326,6 +326,7 @@ func TestOpenUnpackExtendedParams(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Len(t, msg.OptionalParams, tt.wantOptLen)
+			assert.Equal(t, tt.wantExtended, msg.ExtendedParams)
 		})
 	}
 }
@@ -428,7 +429,7 @@ func TestOpenPackExtendedParams(t *testing.T) {
 	// RFC requirement: RFC9072-2-3 positive -- the extended-form Non-Ext OP Len octet is the non-zero 0xFF marker, never 0.
 	assert.Equal(t, byte(0xFF), body[9], "Non-Ext OP Len should be 0xFF")
 	// RFC requirement: RFC9072-2-4 positive -- the extended-form Non-Ext OP Type octet is set to 255 on transmission.
-	// RFC requirement: RFC9072-3-2 positive -- 255 appears only as the extended-length indicator in the Non-Ext OP Type position; the encoder never writes 255 as an optional-parameter type code.
+	// RFC requirement: RFC9072-3-2 positive -- with 300 octets of Optional Parameters, the encoder writes 255 in the Non-Ext OP Type position.
 	assert.Equal(t, byte(0xFF), body[10], "Non-Ext OP Type should be 0xFF")
 
 	// Check extended length

@@ -1364,6 +1364,59 @@ func TestResolveBGPTree_DuplicateRemoteIPGroupAndStandalone(t *testing.T) {
 	assert.Contains(t, err.Error(), "duplicate remote IP")
 }
 
+// TestDuplicateLinkLocalRemoteIP resolves two peers with one link-local address. The
+// first names its interface in the local address alone.
+//
+// VALIDATES: the pair on one interface is refused, whichever peer is read first and also
+// with two remote ports, and the refusal says where the interface comes from. The pair on
+// two interfaces is accepted, unless both write the same text.
+// PREVENTS: a configuration that is accepted here and refused once the peers start, and
+// two peers at one address that the reactor keeps under one key.
+//
+// MUTATION: compare ip alone in checkDuplicateRemoteIPs: the first two are accepted.
+// MUTATION: compare scoped alone there: "one text on two interfaces" is accepted.
+func TestDuplicateLinkLocalRemoteIP(t *testing.T) {
+	const explained = "is on the interface of its local ip"
+	for _, tc := range []struct {
+		name, remote, local, port string
+		wants                     []string
+	}{
+		{"one interface", "fe80::1%eth1", "fe80::2%eth1", "", []string{"duplicate remote IP fe80::1", explained}},
+		{"one interface, two remote ports", "fe80::1%eth1", "auto", "1790", []string{"duplicate remote IP fe80::1", explained}},
+		{"one text on two interfaces", "fe80::1", "fe80::2%eth2", "", []string{"duplicate remote IP fe80::1 in"}},
+		{"two interfaces", "fe80::1%eth2", "fe80::2%eth2", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at := func(remote, local, port string) *config.Tree {
+				peer := newTestPeer(remote, "65001")
+				source := config.NewTree()
+				source.Set("ip", local)
+				connection := peer.GetContainer("connection")
+				connection.SetContainer("local", source)
+				if port != "" {
+					connection.GetContainer("remote").Set("port", port)
+				}
+				return peer
+			}
+			tree, bgp := config.NewTree(), config.NewTree()
+			bgp.AddListEntry("peer", "first", at("fe80::1", "fe80::2%eth1", ""))
+			bgp.AddListEntry("peer", "second", at(tc.remote, tc.local, tc.port))
+			tree.SetContainer("bgp", bgp)
+			for range 20 { // the peers are read from a map
+				_, err := ResolveBGPTree(tree)
+				if tc.wants == nil {
+					require.NoError(t, err)
+					continue
+				}
+				require.Error(t, err)
+				for _, want := range tc.wants {
+					assert.Contains(t, err.Error(), want)
+				}
+			}
+		})
+	}
+}
+
 // TestResolveBGPTree_UniqueRemoteIPsAccepted verifies no error when remote IPs are unique.
 //
 // VALIDATES: Peers with different remote IPs are accepted.

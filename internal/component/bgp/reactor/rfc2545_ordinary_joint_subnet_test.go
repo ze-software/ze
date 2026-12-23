@@ -89,7 +89,7 @@ func TestOrdinaryIPv6NormalizationPreservesAdmission(t *testing.T) {
 				{name: "global-second", global: netip.MustParseAddr("2001:db8:a::1"), linkLocal: netip.MustParseAddr("2001:db8:a::9"), recipient: offLink, wantErr: message.ErrUnicastNextHopUnusable},
 				{name: "unspecified-second", global: netip.MustParseAddr("2001:db8:a::1"), linkLocal: netip.IPv6Unspecified(), recipient: offLink, wantErr: message.ErrUnicastNextHopUnusable},
 				{name: "multicast-second", global: netip.MustParseAddr("2001:db8:a::1"), linkLocal: netip.MustParseAddr("ff02::1"), recipient: offLink, wantErr: message.ErrUnicastNextHopUnusable},
-				{name: "peer-owned-second", global: netip.MustParseAddr("2001:db8:a::1"), linkLocal: netip.MustParseAddr("fe80::9"), recipient: netip.MustParseAddr("fe80::9")},
+				{name: "peer-owned-second", global: netip.MustParseAddr("2001:db8:a::1"), linkLocal: netip.MustParseAddr("fe80::9"), recipient: netip.MustParseAddr("fe80::9"), wantErr: errNextHopPeerOwn},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					r, peer, conn := newOrdinaryJointPeer(t, tc.recipient, ordinaryJointPolicyPair)

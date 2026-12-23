@@ -163,7 +163,7 @@ var builtinCodes = append([]CodeMeta{
 	{
 		Code:        CodeConfigHostBackend,
 		Title:       "This host cannot provide what the config needs",
-		Description: "A plugin verifier refused the configuration for a reason that belongs to the host running the command: a subsystem that names no backend has no default on this operating system (interface, firewall and traffic-control default to kernel on Linux only), a hardware inventory the verifier reads (the CPU list for VPP) is not present here, or the command does not run with a privilege the config needs (an enabled container needs root). The same file validates on a host, or as a user, that has it. Remedy: validate the config on the host it is written for, as the user that runs the daemon there, or name a backend this host provides.",
+		Description: "A plugin verifier refused the configuration for a reason that belongs to the host running the command: a subsystem that names no backend has no default on this operating system (interface, firewall and traffic-control default to kernel on Linux only), a named network instance needs Linux, a hardware inventory the verifier reads (the CPU list for VPP) is not present here, or the command does not run with a privilege the config needs (an enabled container needs root). The same file validates on a host, or as a user, that has it. Remedy: validate the config on the host it is written for, as the user that runs the daemon there, or name a backend this host provides.",
 		Examples:    []string{exampleConfigValidate, "ze show diagnostic config-host-backend"},
 		HostVerdict: true,
 	},
@@ -300,7 +300,7 @@ var builtinCodes = append([]CodeMeta{
 	{
 		Code:        "doctor-config-platform-mismatch",
 		Title:       "Config default mismatches platform",
-		Description: "A configured or default path matches a different runtime platform, such as gokrazy /perm storage on systemd or /etc/resolv.conf on gokrazy.",
+		Description: "A configured path or setting matches a different runtime platform, such as /etc/resolv.conf on gokrazy.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-config-platform-mismatch"},
 	},
 }, pluginInfraCodes...)

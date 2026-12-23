@@ -159,8 +159,10 @@ func TestSelectedOriginWriterResolvesOriginalSessionSelf(t *testing.T) {
 	input := selectedOriginBuildInput()
 	input.nextHop = bgptypes.NewNextHopSelf()
 	route, _ := f.issue(t, input, 2)
-	_, err = f.send(t, t.Context(), route)
-	require.ErrorIs(t, err, ErrNextHopSelfNoLocal)
+	answer, err := f.send(t, t.Context(), route)
+	require.NoError(t, err, "the refusal of one route is an answer, not a failure of the batch")
+	require.Equal(t, rpc.SelectedRefused, answer.Results[0].Outcome)
+	require.Equal(t, rpc.SelectedRefusalNextHop, answer.Results[0].Refusal)
 	require.Len(t, updateBodies(t, f.conn.written()), 1, "missing endpoint must spare the useful existing prefix")
 	endpoint := selectedOriginEndpointConn{Conn: f.conn, local: netip.MustParseAddrPort("192.0.2.253:179")}
 	f.peer.session.conn = endpoint

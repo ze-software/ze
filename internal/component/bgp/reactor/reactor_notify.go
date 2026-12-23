@@ -235,8 +235,8 @@ func (r *Reactor) notifyPeerEstablished(peer *Peer) {
 }
 
 // notifyPeerNegotiated sends negotiated capabilities to subscribed plugins.
-// Called once the OPENs are exchanged, on entry to OpenConfirm
-// (Peer.announceNegotiated), before the session reaches Established.
+// Called once the OPENs are exchanged (Peer.announceNegotiated), before the
+// peer's up is announced.
 func (r *Reactor) notifyPeerNegotiated(peer *Peer, session *Session, neg *capability.Negotiated) {
 	if r.eventDispatcher == nil || neg == nil {
 		return
@@ -1273,7 +1273,9 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	// peer_forward_facts RSClient AS-path-skip reader stays schema-gated only,
 	// which suffices because it is unreachable without the plugin-owned config.
 	if kept && hasPeer && r.rsForwardingEnabled && peer.settings.RSFastPath && msgType == msgtype.TypeUPDATE {
-		// ReactorForwarded is a claim of delivery, and bgp-rs believes it: with
+		// ReactorForwarded claims that this rail decided for a peer and handed it
+		// a message, the withdrawal of a refused route included, and bgp-rs
+		// believes it: with
 		// the flag set and no FastPathSkipped it takes `default: releaseCache`
 		// (rs/server_withdrawal.go) and forwards to nobody. So set it ONLY when
 		// this rail actually dispatched to someone, and say something on every

@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC7311-3.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/message/rfc7311_aigp_test.go::TestRFC7311MaximumFirstMetricIsDiscarded",
+    "unit-sha": "9be34158d712ee79",
+    "claim-sha": "962f6706eb2895d7",
+    "route": "revert",
+    "producer": "internal/component/bgp/message/rfc7606.go::validateAIGPAttr",
+    "producer-sha": "d26f2c129774353c",
+    "break": "body of validateAIGPAttr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7311-3.2-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/message/rfc7311_aigp_test.go::TestRFC7311MetricBelowMaximumIsKept",
+    "unit-sha": "f471602cb5ff282f",
+    "claim-sha": "41478d7375a22063",
+    "route": "revert",
+    "producer": "internal/component/bgp/message/rfc7606.go::validateAIGPAttr",
+    "producer-sha": "d26f2c129774353c",
+    "break": "body of validateAIGPAttr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

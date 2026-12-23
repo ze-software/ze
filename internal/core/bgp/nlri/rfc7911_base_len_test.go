@@ -140,7 +140,7 @@ func TestWriteTo_INET(t *testing.T) {
 //
 // VALIDATES: WriteNLRI prepends path ID when ctx.AddPath=true.
 // PREVENTS: Missing path ID in ADD-PATH enabled sessions.
-// RFC requirement: RFC7911-3-1 negative -- with ADD-PATH disabled the "AddPath disabled" subtest asserts WriteNLRI writes no Path Identifier and returns exactly Len() bytes, so the 4-octet field is prepended only when ADD-PATH is in effect.
+// RFC requirement: RFC7911-3-1 negative -- with addPath false, the "AddPath disabled" subtest asserts that WriteNLRI returns exactly Len(), a length with no room for the 4-octet Path Identifier. It does not read the octets written.
 func TestWriteNLRI_AddPath(t *testing.T) {
 	t.Parallel()
 	prefix := netip.MustParsePrefix("10.0.0.0/24")

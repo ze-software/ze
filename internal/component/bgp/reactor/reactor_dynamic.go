@@ -659,11 +659,28 @@ func (r *Reactor) dynamicPeerAcceptsPort(settings *PeerSettings, port uint16) bo
 	return endpoint.Port() == port
 }
 
-// tryCreateDynamicPeerEligible applies one admission decision to both the
-// locked existing-member recheck and candidate selection before publication.
+// tryCreateDynamicPeerEligible admits a member (admitDynamicPeer). When it
+// created one that asks for GTSM, it publishes the member's kernel state before
+// it returns. The caller hands the connection to the session after that, so the
+// route and the ICMP rules are in place before the session sends its OPEN. The
+// wait for the kernel is on the goroutine of this one connection
+// (Listener.acceptLoop starts one for each), so no other neighbor waits.
 // A nil result means no member is admitted; the socket caller MUST close it.
-// Thread-safe: acquires r.mu internally.
+// Thread-safe: acquires r.mu internally. The caller MUST NOT hold it.
 func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*PeerSettings) bool) *Peer {
+	peer, created := r.admitDynamicPeer(addr, eligible)
+	if created {
+		// RFC 5082 Section 3
+		r.publishGTSMForPeer(peer.Settings())
+	}
+	return peer
+}
+
+// admitDynamicPeer applies one admission decision to both the locked
+// existing-member recheck and candidate selection before publication. It also
+// reports whether it created the peer it returns. A nil peer means no member is
+// admitted. Thread-safe: acquires r.mu internally.
+func (r *Reactor) admitDynamicPeer(addr netip.Addr, eligible func(*PeerSettings) bool) (*Peer, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -672,7 +689,7 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 		settings := peer.Settings()
 		if settings.IsDynamic {
 			if !eligible(settings) {
-				return nil
+				return nil, false
 			}
 			// Re-arm any active idle timer under r.mu so a previously armed
 			// timer that already fired fails peer.idleTimer != fired in
@@ -682,7 +699,7 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 				r.startIdleTimerLocked(peer)
 			}
 		}
-		return peer
+		return peer, false
 	}
 
 	// A stop that has begun must not gain a peer. Reactor.stop closes the
@@ -695,7 +712,7 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 	// RFC 4271 Section 8.2.2 ManualStop miss the stop exists to prevent.
 	// The caller closes the connection (reactor_connection.go).
 	if r.stopping {
-		return nil
+		return nil, false
 	}
 
 	// The address belongs to a configured peer that a commit removed and is
@@ -703,12 +720,12 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 	// the addition, or the rollback that puts the old peer back, would then be
 	// refused with ErrPeerExists. The caller waits for the peer (routeInbound).
 	if r.replacementForLocked(addr) != nil {
-		return nil
+		return nil, false
 	}
 
 	dg := r.findDynamicGroupEligible(addr, eligible)
 	if dg == nil {
-		return nil
+		return nil, false
 	}
 
 	peer, err := r.createDynamicPeer(dg, addr)
@@ -722,11 +739,11 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 			"addr", addr, "group", dg.GroupName, "error", err,
 			"code", CodeDoctorBGPDynamicPeerRefused,
 			"fix", fix)
-		return nil
+		return nil, false
 	}
 
 	reactorLogger().Info("dynamic peer created", "addr", addr, "group", dg.GroupName)
-	return peer
+	return peer, true
 }
 
 // SetDynamicGroups installs the reactor's dynamic group configs at load.

@@ -344,7 +344,7 @@ func (f *FlowSpec) Len() int {
 	return 2 + dataLen
 }
 
-// PathID returns 0 (FlowSpec doesn't use ADD-PATH).
+// PathID returns 0: a FlowSpec holds the NLRI alone, with no Path Identifier.
 func (f *FlowSpec) PathID() uint32 {
 	return 0
 }
@@ -354,7 +354,10 @@ func (f *FlowSpec) HasAddPath() bool {
 	return false
 }
 
-// SupportsAddPath returns false - FlowSpec doesn't support ADD-PATH per RFC 8955.
+// SupportsAddPath returns false: this Go type carries no Path Identifier.
+// RFC 8955 does not mention ADD-PATH and RFC 7911 excludes no family, so on a
+// session that negotiated it for the family the sender MUST frame the
+// identifier around this value, because WriteNLRI writes none for it.
 func (f *FlowSpec) SupportsAddPath() bool {
 	return false
 }

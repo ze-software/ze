@@ -53,7 +53,7 @@ func TestHandlerPeerDetailAllPeers(t *testing.T) {
 }
 
 // TestHandlerPeerDetailReportsConnectRetryCounter verifies the operator can
-// read RFC 4271 Section 8.1.1's ConnectRetryCounter off `show bgp peer`.
+// read RFC 4271 Section 8's ConnectRetryCounter off `show bgp peer`.
 //
 // VALIDATES: The row carries `connect-retry-counter`, and it carries the value
 // the reactor reported rather than a zero placeholder.

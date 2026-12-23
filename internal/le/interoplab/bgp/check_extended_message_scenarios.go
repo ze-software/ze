@@ -55,7 +55,7 @@ func checkExtendedSendDeniedFRR(ctx context.Context, check *interoplab.CheckCont
 	return nil
 }
 
-// RFC requirement: RFC8654-5-1 negative -- with Ze's local capability 6 absent
+// RFC requirement: RFC8654-5-1 positive -- with Ze's local capability 6 absent
 // and the remote capability present, a real FRR >4096 UPDATE elicits exact Bad
 // Message Length and ends the original session. No routing-cleanup claim is made.
 // MUTATION: Use remote advertisement for receive admission; no length error follows.
@@ -73,7 +73,7 @@ func checkExtendedRemoteOnlyRejectFRR(ctx context.Context, check *interoplab.Che
 	return nil
 }
 
-// RFC requirement: RFC8654-5-1 negative -- with both capability advertisements
+// RFC requirement: RFC8654-5-1 positive -- with both capability advertisements
 // absent at Ze, a real FRR >4096 UPDATE elicits exact Bad Message Length and ends
 // the original session. The relay-granted FRR view cannot authorize Ze reception.
 // MUTATION: Permit extended reception unconditionally; the exact error disappears.

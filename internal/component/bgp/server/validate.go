@@ -1,5 +1,6 @@
 // Design: docs/architecture/core-design.md — BGP server events and hooks
 // Overview: event_dispatcher.go — EventDispatcher calls validation functions
+// Related: peer_ready.go — whether a peer may start, where silence always means wait
 
 package server
 

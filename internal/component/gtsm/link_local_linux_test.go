@@ -106,6 +106,76 @@ func TestEachLinkLocalPeerHasTheRouteOfItsOwnLink(t *testing.T) {
 	}
 }
 
+// TestRouteOfARenamedInterfaceGoesWithItsPeer writes the route of a peer on eth1,
+// which has the index 2, gives the interface another name, and changes the peers.
+//
+// VALIDATES: the route goes with the last peer that can have it, also when another
+// interface took the old name. It stays for a peer that is written with the new name
+// of the interface, and for one that still has the old name.
+// PREVENTS: a route that stays for good, because no interface has the name that the
+// withdrawal was given, and a withdrawal that takes the route of a peer that stays.
+func TestRouteOfARenamedInterfaceGoesWithItsPeer(t *testing.T) {
+	old := linkLocalPeer("fe80::1%eth1")
+	moved := linkLocalPeer("fe80::1%eth9")
+	other := linkLocalPeer("fe80::1%eth2")
+	changed := old
+	changed.Floor = 253
+	for _, tc := range []struct {
+		name     string
+		links    []string // from the index 2
+		previous []Peer
+		wanted   []Peer
+		want     []int
+	}{
+		{"the peer goes", []string{"eth9", "eth2"}, []Peer{old}, nil, []int{}},
+		{"the old name is on another interface", []string{"eth9", "eth1"}, []Peer{old}, nil, []int{}},
+		{"the peer gets the new name", []string{"eth9", "eth2"}, []Peer{old}, []Peer{moved}, []int{2}},
+		{"the peer keeps the old name", []string{"eth9", "eth2"}, []Peer{old, other}, []Peer{old}, []int{2}},
+		{"the other peer stays", []string{"eth9", "eth2"}, []Peer{old, other}, []Peer{other}, []int{3}},
+		{"the interface keeps its name", []string{"eth1", "eth2"}, []Peer{old, other}, []Peer{other}, []int{3}},
+		{"only the floor changes", []string{"eth1", "eth2"}, []Peer{old}, []Peer{changed}, []int{2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			table := standInTable(t)
+			standInLinks(t, "eth1", "eth2")
+			if err := applyHopLimitRoutes(tc.previous, nil); err != nil {
+				t.Fatalf("applyHopLimitRoutes before the rename: %v", err)
+			}
+			standInLinks(t, tc.links...)
+			// A peer under a name that no interface has is an error of its own.
+			err := applyHopLimitRoutes(tc.wanted, tc.previous)
+			if _, left := errors.AsType[*routesLeftError](err); left {
+				t.Errorf("applyHopLimitRoutes = %v, want no route left", err)
+			}
+			if got := routeLinks(*table); !slices.Equal(got, tc.want) {
+				t.Errorf("the routes are on the interfaces %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestRouteOfARenamedInterfaceIsNamedWhenItStays has the kernel refuse the delete of
+// the route on the interface that got another name.
+//
+// VALIDATES: the error names the route with the name the interface has now.
+// PREVENTS: a later try, and a command of the doctor, that name an interface which
+// does not exist.
+func TestRouteOfARenamedInterfaceIsNamedWhenItStays(t *testing.T) {
+	standInTable(t)
+	standInLinks(t, "eth1")
+	old := linkLocalPeer("fe80::1%eth1")
+	if err := applyHopLimitRoutes([]Peer{old}, nil); err != nil {
+		t.Fatalf("applyHopLimitRoutes before the rename: %v", err)
+	}
+	standInLinks(t, "eth9")
+	routeDel = func(*netlink.Route) error { return unix.EBUSY }
+
+	left, ok := errors.AsType[*routesLeftError](applyHopLimitRoutes(nil, []Peer{old}))
+	if !ok || len(left.peers) != 1 || left.peers[0].Addr.String() != "fe80::1%eth9" {
+		t.Errorf("the routes left are %+v, want fe80::1%%eth9 alone", left)
+	}
+}
+
 // TestGTSMDoctorTellsTheLinkOfALinkLocalRoute has the route of one of two peers
 // with one address.
 //

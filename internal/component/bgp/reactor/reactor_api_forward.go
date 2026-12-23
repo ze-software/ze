@@ -382,8 +382,8 @@ func logEORWithheldByManualEOR(peer *Peer, fam family.Family) {
 }
 
 // SendRefresh sends a normal ROUTE-REFRESH message to matching peers.
-// RFC 2918 Section 3: "A BGP speaker may send a ROUTE-REFRESH message to
-// its peer only if it has received the Route Refresh Capability from its peer.".
+// RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH message to its peer only if it
+// has received the Route Refresh Capability from its peer.".
 func (a *reactorAPIAdapter) SendRefresh(sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
 	return a.sendRouteRefresh(sel, afi, safi, message.RouteRefreshNormal, sender)
 }
@@ -403,19 +403,21 @@ func (a *reactorAPIAdapter) SendEoRR(sel *selector.Selector, afi uint16, safi ui
 }
 
 // sendRouteRefresh sends a ROUTE-REFRESH message with the specified subtype.
-// RFC 2918 Section 3: "A BGP speaker that is willing to receive the
-// ROUTE-REFRESH message from its peer SHOULD advertise the Route Refresh
-// Capability to the peer using BGP Capabilities advertisement."
-// RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH message to
-// its peer only if it has received the Route Refresh Capability from its peer."
+// RFC 2918 Section 4: "A BGP speaker that is willing to receive the ROUTE-REFRESH message
+// from its peer should advertise the Route Refresh Capability to the
+// peer using BGP Capabilities advertisement [BGP-CAP]."
+// RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH message to its peer only if it
+// has received the Route Refresh Capability from its peer."
 //
 // RFC 7313 Section 3.2 - Message Subtype values:
 //   - 0: Normal Route Refresh (RFC 2918)
 //   - 1: Beginning of Route Refresh (BoRR)
 //   - 2: End of Route Refresh (EoRR)
 //
-// RFC 7313: "If peer did not advertise Enhanced Route Refresh Capability:
-// Do NOT send BoRR or EoRR." Only subtype 0 is allowed without Enhanced RR.
+// RFC 7313 Section 4: "The following procedures are applicable only if a BGP
+// speaker has received the "Enhanced Route Refresh Capability" from a peer."
+// BoRR and EoRR belong to those procedures, so a peer that did not send that
+// capability is sent subtype 0 only.
 //
 // sender is who asked for the message: an attached process, or the operator.
 // It is gated on `send [ refresh ]` and not on `send [ update ]`: a
@@ -467,8 +469,15 @@ func (a *reactorAPIAdapter) SendRefreshBound(ctx context.Context, sel *selector.
 	return a.sendRouteRefreshContext(ctx, sel, afi, safi, message.RouteRefreshNormal, sender)
 }
 
+// sendRouteRefreshContext is the shared body of every operator and process
+// refresh: normal, BoRR, EoRR, bound and unbound. A peer that is not
+// Established, or that lacks the capability the subtype needs, is skipped in
+// silence. A peer whose session does not carry the family is skipped too: with
+// another peer to write to the skip is logged and the command succeeds, and
+// with none the command answers refreshFamilyRefused, because it sent nothing.
 func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *selector.Selector, afi uint16, safi uint8, subtype message.RouteRefreshSubtype, sender plugin.Sender) error {
 	requiresEnhancedRR := subtype == message.RouteRefreshBoRR || subtype == message.RouteRefreshEoRR
+	fam := family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}
 
 	rr := &message.RouteRefresh{
 		AFI:     message.AFI(afi),
@@ -484,6 +493,8 @@ func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *se
 	}
 
 	var errs []error
+	var withoutFamily []*Peer
+	addressed := false // At least one peer passed every test, whatever its write answered.
 	for _, target := range targets {
 		if target.state != PeerStateEstablished {
 			continue
@@ -505,7 +516,15 @@ func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *se
 			}
 		}
 
-		fam := family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}
+		// RFC 2918 Section 4: "The <AFI, SAFI> carried in such a message should be one of the
+		// <AFI, SAFI> that the peer has advertised to the speaker at the session establishment
+		// time via capability advertisement." The negotiated set also leaves out a
+		// family only the peer advertised, whose routes ze could not take.
+		if !neg.Has(fam) {
+			withoutFamily = append(withoutFamily, peer)
+			continue
+		}
+		addressed = true
 
 		owner, _ := sender.Destination()
 		if owner != 0 {
@@ -562,6 +581,13 @@ func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *se
 		}
 	}
 
+	if !addressed && len(withoutFamily) != 0 {
+		return refreshFamilyRefused(fam, withoutFamily)
+	}
+	for _, peer := range withoutFamily {
+		routesLogger().Info("route refresh not sent to this peer: its session does not carry the address family",
+			"peer", peer.addrString, "family", fam)
+	}
 	return errors.Join(errs...)
 }
 
@@ -775,6 +801,21 @@ func (srcInfo *forwardSourceInfo) fenceHeld(item *fwdItem) {
 	item.expectedMessage = srcInfo.heldReceipt
 }
 
+// writerFindsPath reports whether the destination's writer finds the Path
+// Identifier it sent from its own record, so a withdrawal needs none from the
+// source's origin facts. It does so for a forwarded write alone
+// (adjOutWrite.allow, bindSourcePath). A refresh, a replay, a recovery and a
+// selected write name the destination's slot by the identifier the body carries.
+func (srcInfo *forwardSourceInfo) writerFindsPath() bool {
+	if srcInfo.heldReceipt != 0 {
+		return false
+	}
+	if srcInfo.replayPlan != nil {
+		return false
+	}
+	return srcInfo.recovery == nil && srcInfo.selected == nil
+}
+
 // forwardUpdateSection dispatches one received-next-hop section through every
 // existing egress policy. The caller MUST serialize dispatch for the source and
 // keep update's cache entry alive until every worker releases it.
@@ -939,6 +980,9 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 	var withdrawals fwdWithdrawal
 	var sectionBase *wireu.WireUpdate
 	var sectionWires []*wireu.WireUpdate
+	// Counts the messages this section owes against those it dispatched, so a
+	// refused announcement is told apart from a dropped one (forwardTally).
+	var tally forwardTally
 	for _, peer := range matchingPeers {
 		session := peer.currentSession()
 		if result.failed(session) {
@@ -949,6 +993,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 		scopeGen := peer.scopeGeneration.Load()
 		facts := peer.forwardFacts()
 		if facts == nil {
+			tally.owed++
 			continue
 		}
 
@@ -1054,6 +1099,9 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 		if !mods.IsWithdraw() && srcInfo.replayPlan == nil {
 			a.r.emitPrePolicyAdjRIBOut(peer, facts, sourceWire.Payload(), sourceWire.SourceCtxID(), prePolicyNextHopUnknownForFacts(facts))
 		}
+		// Set only when the export policy could not run: the withdrawals the
+		// UPDATE carries, which are all this destination is sent.
+		var stepCarried fwdCarried
 		if len(a.r.orderedEgressSteps) > 0 && !mods.IsWithdraw() {
 			destFilter := facts.filterInfo
 			suppressed := false
@@ -1093,12 +1141,28 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				}
 			}
 			// A step that could not run (filter IPC error or unparseable
-			// response, missing API server, filter panic) drops the route
-			// fail-closed, and is reported as a DROP so the relay's
+			// response, missing API server, filter panic) drops the announced
+			// routes fail-closed, and is reported as a DROP so the relay's
 			// completeness check cannot read a plugin timeout under load as a
 			// complete replay.
+			//
+			// The withdrawals the UPDATE carries are not the policy's to decide
+			// (fwdCarried), so they go out as withdrawals below. An UPDATE that
+			// announces nothing loses nothing, and is no drop.
 			if suppressed && stepFailed {
-				continue
+				stepCarried = withdrawals.carried.of(sourceWire)
+				if stepCarried.err != nil {
+					peer.recordForwardWithdrawalFailure(sourceWire, withdrawMember)
+					fwdLogger().Warn("export policy could not run and the carried withdrawals could not be read",
+						"code", codeDoctorBGPForwardSuppressed,
+						"id", updateID, "peer", facts.addr, "err", stepCarried.err)
+				}
+				if !stepCarried.whole {
+					tally.owed++
+				}
+				if len(stepCarried.wires) == 0 {
+					continue
+				}
 			}
 			// A member answered withdraw: the route is withdrawn toward this
 			// destination whatever it holds.
@@ -1305,20 +1369,28 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			wires := oneWire[:]
 			var splitBufIdx int
 			var splitPool *peerPool
-			if partitioned {
+			// Set when the withdrawals below stand in for an announcement that
+			// could not be sent as it is, rather than for one a gate refused.
+			groupRefused := false
+			if len(stepCarried.wires) != 0 {
+				// The announced routes are left out rather than withdrawn: no
+				// policy refused them, so nothing says the peer must lose them.
+				partitioned, wires = true, stepCarried.wires
+			} else if partitioned {
 				// Materialize policy before partitioning, but not AS_PATH: a bad
 				// announcement path must not consume a sibling's withdrawal.
 				if !withdrawAll && mods.HasModifications() {
 					splitPool = a.r.fwdPool.outgoingPool(fwdKey{peerAddr: facts.peerKey})
 					modified, bufIdx, modFail := buildModifiedPayload(peerBaseWire.Payload(), mods, a.r.attrModHandlers, splitPool, nil)
 					if modFail.failed() {
+						// RFC 4271 Section 9.1.3: every section of the UPDATE below is
+						// withdrawn, because the policy that shapes it could not be applied
+						// and the destination may hold an earlier version of the routes.
 						peer.recordForwardModifyFailure(modFail, refusalUnits(peerBaseWire.Payload(), peerBaseWire.SourceCtxID()))
-					}
-					a.r.recordModifyFailureAddr(modFail, modifySiteEgressForward, facts.addr)
-					if modFail.failed() {
-						continue
-					}
-					if modified != nil {
+						a.r.recordModifyFailureWithdrawn(modFail, modifySiteEgressForward, facts.addr)
+						withdrawAll = true
+						groupRefused = true
+					} else if modified != nil {
 						base := wireu.NewWireUpdate(modified, peerBaseWire.SourceCtxID())
 						base.SetSourceID(peerBaseWire.SourceID())
 						peerBaseWire = base
@@ -1339,6 +1411,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					}
 				}
 				if len(sectionWires) == 0 {
+					tally.owed++
 					peer.recordForwardWithdrawalFailure(peerBaseWire, withdrawMember)
 				}
 				// SplitWireUpdate MUST own the sections before the intermediate
@@ -1354,9 +1427,18 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			}
 
 			// Bounded by the NLRI-bearing fields of the actual judged output.
-			// No continuation invokes policy or recreates a mixed section.
-			for _, peerBaseWire := range wires {
+			// No continuation invokes policy or recreates a mixed section. An
+			// unpartitioned mixed UPDATE that has to be withdrawn one field at a
+			// time restarts the loop once, over its sections.
+			for sectionIdx := 0; sectionIdx < len(wires); sectionIdx++ {
+				tally.owed++
+				peerBaseWire := wires[sectionIdx]
 				modBufIdx, modPoolRef := splitBufIdx, splitPool
+				// The split buffer peerBaseWire aliases, kept until the rebuilt body
+				// can be sent: a body that cannot is replaced by the withdrawal of
+				// peerBaseWire, which reads these bytes.
+				var heldBufIdx int
+				var heldPool *peerPool
 				sectionAIGPCostWithheld := aigpCostWithheld
 				sectionNextHopRefusal := singleNextHopRefusal
 				if partitioned {
@@ -1390,6 +1472,9 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 						sectionAIGPCostWithheld = applyFactsAIGP(facts, srcAIGP, srcAIGPNextHop, peerBaseWire.Payload(), srcAddr, srcAIGPLinkMetric, mods)
 					}
 				}
+				// Every gate has decided by here. A withdrawal still to come means
+				// this section could not be sent as it is, so it counts as refused.
+				refused := groupRefused || !mods.IsWithdraw()
 
 				// The AS-path family is recorded as INTENT, so the exactly-sized one-pass
 				// writer emits it into the destination buffer alongside every other edit.
@@ -1441,20 +1526,39 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					if aspErr != nil {
 						// Fail closed: an EBGP peer receiving an unprepended path is a
 						// routing-loop risk, and a two-octet peer reads a four-octet path as
-						// garbage (ai/rules/evidence.md).
+						// garbage (ai/rules/evidence.md). The route is withdrawn below.
 						peer.recordForwardRefusal(forwardASPathFailed, peerBaseWire)
-						fwdLogger().Warn("AS_PATH resolve failed, suppressing route",
+						fwdLogger().Warn("AS_PATH resolve failed, route not announced",
 							"code", codeDoctorBGPForwardSuppressed,
 							"id", updateID, "peer", facts.addr, "localAS", facts.localAS,
-							"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4, "err", aspErr)
-						if modBufIdx > 0 && modPoolRef != nil {
-							modPoolRef.Return(modBufIdx)
-						}
-						continue
+							"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4,
+							"outcome", fwdOutcomeWithdrawn, "err", aspErr)
+						mods.SetWithdraw()
+					} else {
+						aspathWidthChanged = changed && peerBaseSrcASN4 != facts.sendASN4
 					}
-					aspathWidthChanged = changed && peerBaseSrcASN4 != facts.sendASN4
+				}
+				// RFC 7606 Section 7.2: "An UPDATE message with a malformed AS_PATH attribute
+				// SHALL be handled using the approach of "treat-as-withdraw"." The peer would
+				// drop the route, so it is refused here. Only a filter's raw answer can bring
+				// such a path: the session judged the received one, and the step above reads
+				// the path only where it has to change it.
+				if egressRawOverride && !mods.IsWithdraw() {
+					if payloadASPathMalformed(peerBaseWire.Payload(), peerBaseSrcASN4) {
+						peer.recordForwardRefusal(forwardASPathFailed, peerBaseWire)
+						fwdLogger().Warn("export policy answered a malformed AS_PATH, route not announced",
+							"code", codeDoctorBGPForwardSuppressed,
+							"id", updateID, "peer", facts.addr, "outcome", fwdOutcomeWithdrawn)
+						mods.SetWithdraw()
+					}
 				}
 
+				// An announcement this destination cannot be sent comes back here
+				// once, as a withdrawal: the destination may hold an earlier version
+				// of the route, and nothing later withdraws it. The final writer sends
+				// the withdrawal only where the destination was advertised the route
+				// (adjOutWrite.allow).
+			materialize:
 				// The prepend and the transcode are already recorded as intent above, so no
 				// intermediate rewritten payload is produced here, no read buffer is
 				// borrowed, and nothing is adopted onto the entry.
@@ -1465,16 +1569,51 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 
 				// A destination refused the announcement is sent the withdrawal of the
 				// routes instead: RFC 9494 (the LLGR egress filter, toward an EBGP peer
-				// that did not negotiate LLGR) and every withhold gate above (RFC 7606
-				// Section 2 treat-as-withdraw). The conversion reads only the base
+				// that did not negotiate LLGR), every withhold gate above (RFC 7606
+				// Section 2 treat-as-withdraw), and an UPDATE that could not be built
+				// for this destination (RFC 8654 Section 4 for one too large, RFC 4271
+				// Section 9.1.3). The conversion reads only the base
 				// payload, so it is built once per base and shared (fwdWithdrawal), and
 				// the shared wire lets the body cache below build its body once too.
 				if mods.IsWithdraw() {
-					withdrawal, err := withdrawals.of(update, peerWire)
-					if modBufIdx > 0 && modPoolRef != nil {
-						modPoolRef.Return(modBufIdx)
-						modBufIdx, modPoolRef = 0, nil
+					if !partitioned && withdrawalBySection(peerBaseWire, false) {
+						// Only a failure above reaches here: a gate that withdrew the
+						// whole UPDATE partitioned it before this loop. One withdrawal
+						// cannot carry its two MP families, so each field is withdrawn
+						// in its own message, with no policy run again.
+						if sectionBase != peerBaseWire {
+							var splitErr error
+							sectionWires, splitErr = wireu.SplitWireUpdate(peerBaseWire,
+								len(peerBaseWire.Payload()), bgpctx.Registry.Get(peerBaseWire.SourceCtxID()))
+							sectionBase = peerBaseWire
+							if splitErr != nil {
+								fwdLogger().Warn("withdrawal conversion failed, suppressing route",
+									"code", codeDoctorBGPForwardSuppressed,
+									"id", updateID, "peer", facts.addr, "err", splitErr)
+							}
+						}
+						if len(sectionWires) == 0 {
+							peer.recordForwardWithdrawalFailure(peerBaseWire, withdrawMember)
+							continue
+						}
+						wires, partitioned, withdrawAll = sectionWires, true, true
+						// The sections take over what this pass owed.
+						groupRefused = refused
+						tally.owed--
+						sectionIdx = -1
+						continue
 					}
+					if refused {
+						// Only an announcement is refused. The withdrawal of a section
+						// that announces nothing is that section's own delivery. Asked
+						// here, while the section's bytes are still held.
+						if announces, annErr := sentAnnounces(peerWire); annErr == nil {
+							refused = announces
+						}
+					}
+					withdrawal, err := withdrawals.of(update, peerWire)
+					returnPeerBuf(modPoolRef, modBufIdx)
+					modBufIdx, modPoolRef = 0, nil
 					if err != nil {
 						peer.recordForwardWithdrawalFailure(peerWire, withdrawMember)
 						fwdLogger().Warn("withdrawal conversion failed, suppressing route",
@@ -1517,20 +1656,17 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 						// unbounded line here scaled with fan-out.
 						if modFail.failed() {
 							peer.recordForwardModifyFailure(modFail, refusalUnits(peerBaseWire.Payload(), peerBaseWire.SourceCtxID()))
-						}
-						a.r.recordModifyFailureAddr(modFail, modifySiteEgressForward, facts.addr)
-						if modFail.failed() {
+							a.r.recordModifyFailureWithdrawn(modFail, modifySiteEgressForward, facts.addr)
 							// Fail closed. The policy asked for a change we could not make,
 							// so forwarding this route sends exactly what the policy exists
 							// to prevent (ai/rules/evidence.md). This is a step
 							// that COULD NOT RUN, not a policy decision, so it is not
 							// counted as a policy suppression -- same distinction the
-							// egress chain draws with egressStepResult.failed.
+							// egress chain draws with egressStepResult.failed. The routes
+							// are withdrawn instead (RFC 4271 Section 9.1.3).
 							dedup.abandon(cand)
-							if modBufIdx > 0 && modPoolRef != nil {
-								modPoolRef.Return(modBufIdx)
-							}
-							continue
+							mods.SetWithdraw()
+							goto materialize
 						}
 						if modified != nil {
 							recordMaterialization()
@@ -1539,9 +1675,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					}
 					if modified != nil {
 						opaqueReady = true
-						if modBufIdx > 0 && modPoolRef != nil {
-							modPoolRef.Return(modBufIdx)
-						}
+						heldBufIdx, heldPool = modBufIdx, modPoolRef
 						// An ASN4 transcode folded into the rebuild changed the AS number
 						// width of these bytes, so the wire must carry the DESTINATION's
 						// context. Labeling it with the source context would let buildFwdBody
@@ -1615,33 +1749,72 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 						effectiveWire, attrErr = parseCache.forwardWire(peerWire, preserveOpaque, update)
 						if attrErr != nil {
 							peer.recordForwardRefusal(forwardBadAttributes, peerWire)
-							fwdLogger().Warn("normalizing forwarding attributes", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "error", attrErr)
+							fwdLogger().Warn("normalizing forwarding attributes", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr,
+								"outcome", fwdRetryOutcome(mods.IsWithdraw()), "error", attrErr)
 							dedup.abandon(candidate)
-							a.r.fwdPool.releaseItem(&item)
-							continue
-						}
-					}
-					var pathOrigin fwdPathOrigin
-					if sendCtx := bgpctx.Registry.Get(destCtxID); sendCtx != nil {
-						if sendCtx.AnyAddPath() {
-							var originErr error
-							pathOrigin, originErr = newFwdPathOrigin(update)
-							if originErr != nil {
-								peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
-								reportForwardPathOriginFailure(facts.addrStr, originErr)
-								dedup.abandon(candidate)
+							if mods.IsWithdraw() {
 								a.r.fwdPool.releaseItem(&item)
 								continue
 							}
+							// Nothing was rebuilt, so the item's only buffer is the one
+							// peerBaseWire aliases. The conversion reads it, then returns it.
+							mods.SetWithdraw()
+							goto materialize
 						}
+					}
+					// RFC 7911 Section 2: an announcement needs the origin, and a
+					// withdrawal only where the writer cannot find the identifier it
+					// sent (fwdBodyPathOrigin).
+					pathOrigin, originErr := fwdBodyPathOrigin(update, effectiveWire.Payload(), bgpctx.Registry.Get(destCtxID), !srcInfo.writerFindsPath())
+					if originErr != nil {
+						peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
+						reportForwardPathOriginFailure(facts.addrStr, originErr)
+						dedup.abandon(candidate)
+						if mods.IsWithdraw() {
+							// This is the withdrawal, and it cannot name the route.
+							a.r.fwdPool.releaseItem(&item)
+							returnPeerBuf(heldPool, heldBufIdx)
+							continue
+						}
+						if !srcInfo.writerFindsPath() {
+							// No withdrawal can name the route either.
+							a.r.fwdPool.releaseItem(&item)
+							returnPeerBuf(heldPool, heldBufIdx)
+							continue
+						}
+						// RFC 4271 Section 9.1.3: the destination may hold an earlier
+						// version. The buffers move as for a refused body below.
+						if opaqueReady {
+							a.r.fwdPool.releaseItem(&item)
+							modBufIdx, modPoolRef = heldBufIdx, heldPool
+							heldBufIdx, heldPool = 0, nil
+						}
+						mods.SetWithdraw()
+						goto materialize
 					}
 					body, ok := buildFwdBody(effectiveWire, maxMsgSize, destCtxID, peer, facts.addr, &parseCache, pathOrigin)
 					if !ok {
-						// A failed build MUST release any outgoing-pool buffer acquired by
-						// the rebuild, just as a failed attribute treatment above does.
 						dedup.abandon(candidate)
-						a.r.fwdPool.releaseItem(&item)
-						continue
+						if !body.withdraw {
+							// A failed build MUST release any outgoing-pool buffer
+							// acquired by the rebuild.
+							a.r.fwdPool.releaseItem(&item)
+							returnPeerBuf(heldPool, heldBufIdx)
+							continue
+						}
+						// RFC 8654 Section 4: "Additionally, if the NLRI was previously
+						// advertised to that peer, it must be withdrawn from service
+						// ([RFC4271], Section 9.1.3)."
+						//
+						// A rebuilt body's buffer goes back now. The one peerBaseWire
+						// aliases stays until the conversion has read it.
+						if opaqueReady {
+							a.r.fwdPool.releaseItem(&item)
+							modBufIdx, modPoolRef = heldBufIdx, heldPool
+							heldBufIdx, heldPool = 0, nil
+						}
+						mods.SetWithdraw()
+						goto materialize
 					}
 					// Site 7: body.transcodeBuf backs the cross-context RFC 6793 transcode,
 					// whose sections body.updates aliases zero-copy -- and the body cache
@@ -1666,11 +1839,30 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				if err := prepareFwdPolicy(&item, update, update.WireUpdate, peerWire,
 					mods.IsWithdraw() || sourceWire != update.WireUpdate || exportWireOverride != nil, exportRemovals, facts); err != nil {
 					peer.recordForwardRefusal(forwardRecoveryFailed, peerWire)
-					fwdLogger().Warn("forward provenance failed", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "err", err)
+					fwdLogger().Warn("forward provenance failed", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr,
+						"outcome", fwdRetryOutcome(mods.IsWithdraw()), "err", err)
 					dedup.abandon(candidate)
+					if mods.IsWithdraw() {
+						a.r.fwdPool.releaseItem(&item)
+						returnPeerBuf(heldPool, heldBufIdx)
+						continue
+					}
+					// RFC 4271 Section 9.1.3: the destination may hold an earlier
+					// version. The item's provenance goes back now, and its rebuilt
+					// buffer with it. The buffer peerBaseWire aliases stays until the
+					// conversion has read it.
+					if opaqueReady {
+						modBufIdx, modPoolRef = heldBufIdx, heldPool
+						heldBufIdx, heldPool = 0, nil
+					} else {
+						item.peerBufIdx, item.peerPoolRef = 0, nil
+					}
 					a.r.fwdPool.releaseItem(&item)
-					continue
+					mods.SetWithdraw()
+					goto materialize
 				}
+				// The body no longer reads peerBaseWire: a rebuild copied it.
+				returnPeerBuf(heldPool, heldBufIdx)
 				if srcInfo.recovery != nil {
 					// Every section of a recovery operation carries its own
 					// authority: a withdrawal owns the obsolete sent slot, not the
@@ -1701,6 +1893,16 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					item: item,
 					key:  fwdKey{peerAddr: facts.peerKey},
 				}
+				if len(stepCarried.wires) != 0 {
+					// Sent, but no delivery of the announced routes the policy
+					// could not judge: the drop owed above stays visible.
+					staged.cleanup = !stepCarried.whole
+				}
+				if mods.IsWithdraw() {
+					if refused {
+						tally.refused++
+					}
+				}
 				if retirementIndex >= 0 {
 					staged.item.policyRemovals = pending[retirementIndex].item.policyRemovals
 					staged.item.supersedeKey = 0
@@ -1717,7 +1919,8 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 	}
 
 	if len(pending) > 0 {
-		if srcInfo.replayPlan != nil {
+		switch {
+		case srcInfo.replayPlan != nil:
 			for i := range pending {
 				if !pending[i].cleanup {
 					srcInfo.replayPlan.capture(&pending[i].item)
@@ -1728,9 +1931,9 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					a.r.fwdPool.releaseItem(&pending[i].item)
 				}
 			}
-			return result
-		}
-		if srcInfo.bound != nil {
+			// A plan that staged only withdrawals captured nothing, so the zero
+			// dispatchedCount below answers a drop or a suppression, never success.
+		case srcInfo.bound != nil:
 			// Bound forward callers (forwardUpdates, relayRoutesToPeers) already
 			// hold a cache retain on updateID across stage.flush() and
 			// stage.release(), and stage.flush() synchronously joins every
@@ -1747,7 +1950,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					result.sentTo(pending[i].item.session)
 				}
 			}
-		} else {
+		default: // An ordinary, selected or recovery forward: each item holds the cached UPDATE.
 			a.r.recentUpdates.retainN(updateID, len(pending))
 			releaseUpdate := func() { a.r.recentUpdates.Release(updateID) }
 			for i := range pending {
@@ -1833,6 +2036,10 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 		return result
 	}
 
+	// Something was dispatched. A withdrawal sent because the announcement could
+	// not be is no delivery, and the caller must be able to see that.
+	tally.dispatched = dispatchedCount
+	result.tallied(tally, sourceWire)
 	return result
 }
 

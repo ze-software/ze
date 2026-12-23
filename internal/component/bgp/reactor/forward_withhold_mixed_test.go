@@ -532,12 +532,12 @@ func TestVPNLinkLocalOnlyNextHopWithdrawnFromMultihopPeer(t *testing.T) {
 // The AS_PATH is one AS_SET that declares five four-octet AS numbers and holds
 // one. tryShift takes only a leading AS_SEQUENCE, so ASPathEdit.Record parses
 // the path (recordPrepend) and fails, which is the resolve failure both rails
-// answer by suppressing the route for that destination.
+// answer by withdrawing the route from that destination.
 //
-// VALIDATES: the multihop destination is still written the withdrawal of
-// 2001:db8:7::/64 and announced nothing, and the on-link destination is sent
-// nothing at all. A withdrawal carries no AS_PATH, so the path is never
-// resolved for it.
+// VALIDATES: both destinations are written the withdrawal of 2001:db8:7::/64
+// and announced nothing: the multihop one because a gate refused it, the on-link
+// one because it may hold an earlier version. A withdrawal carries no AS_PATH,
+// so the path is never resolved for the multihop destination.
 // PREVENTS: a rail that resolves the AS_PATH before it asks whether the
 // destination is withdrawn, which drops the withdrawal RFC 7606 Section 2
 // treat-as-withdraw owes the refused destination and leaves its stale route.
@@ -560,7 +560,13 @@ func TestASPathResolveFailureCostsWithheldDestinationNothing(t *testing.T) {
 			unreach = append(unreach, m.unreach...)
 		}
 		assert.Equal(t, mixedUnreachValue(2, 1, mixedV6Prefix), unreach, "%s: the route is withdrawn", rail)
-		assert.Empty(t, got[onLink], "%s: the unresolvable AS_PATH suppresses the route on the link", rail)
+		var onLinkUnreach []byte
+		for _, m := range got[onLink] {
+			assert.False(t, m.hasReach, "%s: the unresolvable AS_PATH is announced to nobody: %x", rail, m.reachNH)
+			onLinkUnreach = append(onLinkUnreach, m.unreach...)
+		}
+		assert.Equal(t, mixedUnreachValue(2, 1, mixedV6Prefix), onLinkUnreach,
+			"%s: the on-link destination is written the withdrawal, since it may hold an earlier version", rail)
 	}
 }
 

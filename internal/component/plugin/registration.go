@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -613,6 +614,9 @@ const (
 	// same peer; each distinct 4-octet value is kept and identical values
 	// deduplicate (Q-E9).
 	capCodeMultiprotocol uint8 = 1
+	// capCodeASN4 is RFC 6793 Four-octet AS Number (code 65). Ze writes it from
+	// the session's local AS, so a plugin declaration of it is refused.
+	capCodeASN4 uint8 = 65
 	// capCodeAddPath is RFC 7911 ADD-PATH (code 69). Multiple endpoints may
 	// declare disjoint (AFI, SAFI) families toward the same peer and merge into
 	// one canonical sorted capability; conflicting send/receive modes for the
@@ -779,9 +783,23 @@ func capabilityAddPathConflictError(
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
+// declaredASN4Error refuses a plugin that declares capability code 65, whatever
+// value it carries. Ze puts one in its OPEN from the session's local AS, and
+// leaves it out when the peer has asn4 disabled. A second one can claim another
+// AS, or AS 0.
+// RFC 7607 Section 2: "A router MUST NOT initiate a connection claiming to be AS 0."
+func declaredASN4Error(pluginName string) error {
+	return opererr.New(
+		"plugin "+strconv.Quote(pluginName)+" declares capability code 65 (four-octet AS number), which ze writes itself",
+		"ze fills this capability from the session's local AS, and a second one in the same OPEN could claim another AS, or AS 0",
+		"remove code 65 from the capabilities the plugin declares; `session asn local` sets the AS ze announces",
+	)
+}
+
 // planLocked decodes caps and checks every code against the store.
 //   - Code 1 (Multiprotocol): distinct (AFI, SAFI) values coexist and identical
 //     values deduplicate (Q-E9).
+//   - Code 65 (Four-octet AS Number): refused, because ze writes it.
 //   - Code 69 (ADD-PATH): disjoint (AFI, SAFI) families merge across endpoints
 //     (and across global/per-peer scopes); conflicting modes for the same family
 //     are refused (Q-E9).
@@ -799,6 +817,10 @@ func (ci *CapabilityInjector) planLocked(caps *PluginCapabilities) ([]InjectedCa
 	pending := make([]InjectedCapability, 0, len(caps.Capabilities))
 
 	for _, cap := range caps.Capabilities {
+		// RFC 7607 Section 2
+		if cap.Code == capCodeASN4 {
+			return nil, declaredASN4Error(caps.PluginName)
+		}
 		value, err := decodeCapabilityPayload(cap)
 		if err != nil {
 			return nil, err

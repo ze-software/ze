@@ -30,7 +30,8 @@ import (
 // from notifyMessageReceiver, bypassing the plugin dispatch chain.
 //
 // Returns the list of destination peers this rail did not decide for, and the
-// number of peers it actually dispatched to. The caller stores the skipped list
+// number of peers it decided for and handed a message, which can be the withdrawal
+// that replaces a route it refused. The caller stores the skipped list
 // on RawMessage.FastPathSkipped so bgp-rs can forward to them via ForwardCached.
 //
 // A peer is skipped when it carries a rejecting final, which this rail leaves
@@ -39,7 +40,7 @@ import (
 // placed its members (exportChainActive), and genuine policy suppression by
 // either is decided here.
 //
-// dispatched exists so the caller can tell "the fast path delivered this UPDATE"
+// dispatched exists so the caller can tell "the fast path settled this UPDATE"
 // from "the fast path matched nobody". Both used to look identical to bgp-rs,
 // which then took its `default: releaseCache` arm and forwarded to nobody
 // either -- a silent drop. See the caller in reactor_notify.go.
@@ -308,7 +309,8 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 	scratch := getFwdSectionScratch()
 	defer putFwdSectionScratch(scratch)
 	pending := scratch.pendingBuf[:0]
-	// delivered counts peers the UPDATE actually REACHED, which is what the caller
+	// delivered counts peers this rail decided for and handed a message, the
+	// withdrawal of a refused route included, which is what the caller
 	// turns into a delivery claim. len(pending) counts items built, and the two
 	// differ whenever a peer leaves Established, a write fails, or no rail accepts.
 	delivered := 0
@@ -675,6 +677,12 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		// alongside every other edit and no intermediate payload is produced.
 		// Policy, override and protocol prepend are resolved as one path.
 		aspathWidthChanged := false
+		// An UPDATE whose MP fields name two families is not withdrawn whole when
+		// a step below refuses it: the redo by section, or the general rail after
+		// a hand-back, judges it again. That pass counts and logs the refusal, so
+		// this one stays silent and one refusal is reported once.
+		rejudged := withdrawalBySection(base.wire, false)
+		parseCache.rejudged = rejudged
 		// A client sent the withdrawal carries no AS_PATH, so the path is not
 		// resolved for it: a resolve failure must not cost it the withdrawal.
 		if facts.isEBGP && !mods.IsWithdraw() {
@@ -706,16 +714,41 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			// same intent.
 			changed, aspErr := aspathEdit.Record(mods, base.wire.Payload(), intent)
 			if aspErr != nil {
-				peer.recordForwardRefusal(forwardASPathFailed, base.wire)
-				fwdLogger().Warn("AS_PATH resolve failed, suppressing route",
-					"code", codeDoctorBGPForwardSuppressed,
-					"peer", facts.addr, "localAS", facts.localAS,
-					"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4, "err", aspErr)
-				continue
+				if !rejudged {
+					peer.recordForwardRefusal(forwardASPathFailed, base.wire)
+					fwdLogger().Warn("AS_PATH resolve failed, route not announced",
+						"code", codeDoctorBGPForwardSuppressed,
+						"peer", facts.addr, "localAS", facts.localAS,
+						"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4,
+						"outcome", fwdOutcomeWithdrawn, "err", aspErr)
+				}
+				mods.SetWithdraw()
+			} else {
+				aspathWidthChanged = changed && srcASN4 != facts.sendASN4
 			}
-			aspathWidthChanged = changed && srcASN4 != facts.sendASN4
+		}
+		// RFC 7606 Section 7.2: "An UPDATE message with a malformed AS_PATH attribute
+		// SHALL be handled using the approach of "treat-as-withdraw"." The client would
+		// drop the route, so it is refused here. Only a filter's raw answer can bring
+		// such a path: the session judged the received one, and the step above reads
+		// the path only where it has to change it.
+		if egressRawOverride && !mods.IsWithdraw() {
+			if payloadASPathMalformed(base.wire.Payload(), srcASN4) {
+				if !rejudged {
+					peer.recordForwardRefusal(forwardASPathFailed, base.wire)
+					fwdLogger().Warn("export policy answered a malformed AS_PATH, route not announced",
+						"code", codeDoctorBGPForwardSuppressed,
+						"id", updateID, "peer", facts.addr, "outcome", fwdOutcomeWithdrawn)
+				}
+				mods.SetWithdraw()
+			}
 		}
 
+		// An announcement this client cannot be sent comes back here once, as a
+		// withdrawal: the client may hold an earlier version of the route, and
+		// nothing later withdraws it. The final writer sends the withdrawal only
+		// where the client was advertised the route (adjOutWrite.allow).
+	materialize:
 		// No intermediate rewritten payload, so no read buffer is borrowed here and
 		// nothing is adopted onto the entry.
 		peerWire := base.wire
@@ -726,12 +759,75 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		var modBufIdx int
 		var modPoolRef *peerPool
 
+		if !mods.IsWithdraw() && mods.HasModifications() {
+			peerKey := fwdKey{peerAddr: facts.peerKey}
+			modPool := r.fwdPool.outgoingPool(peerKey)
+
+			// The same dedup as the general rail, from the same implementation.
+			// This is the rail where it matters most: a route server fans every
+			// route out to every client, and RFC 7947 gives clients with the
+			// same community policy an identical edit set by construction.
+			var modified []byte
+			var bufIdx int
+			shared, cand := dedup.begin(fwdDedupIdentity{base: peerWire, preserveOpaque: preserveOpaque}, mods)
+			if shared != nil {
+				modified, bufIdx = copyMaterialization(shared, modPool)
+			} else {
+				var modFail modifyFailure
+				modified, bufIdx, modFail = buildForwardPayload(peerWire.Payload(), mods, r.attrModHandlers, modPool, preserveOpaque)
+				if modFail.failed() {
+					// Fail closed, as on the general forward rail. On the route
+					// server this is the path that strips control communities
+					// (RFC 7947), so a silent unmodified forward leaks them to
+					// every client. The route is withdrawn below instead.
+					//
+					// Counts AND says it, once per reason per second; see
+					// recordModifyFailure. The route server fans one UPDATE out to every
+					// client, so this is the rail where an unbounded line hurt most.
+					if !rejudged {
+						peer.recordForwardModifyFailure(modFail, refusalUnits(peerWire.Payload(), peerWire.SourceCtxID()))
+						r.recordModifyFailureWithdrawn(modFail, modifySiteRouteServer, facts.addr)
+					}
+					dedup.abandon(cand)
+					modified = nil
+					mods.SetWithdraw()
+				} else {
+					if modified != nil {
+						recordMaterialization()
+					}
+					candidate, materialization = cand, modified
+				}
+			}
+			if modified != nil {
+				opaqueReady = true
+				ctxID := peerWire.SourceCtxID()
+				if aspathWidthChanged {
+					ctxID = fwdContextIDWithASN4(peerWire.SourceCtxID(), facts.sendASN4)
+				}
+				srcID := peerWire.SourceID()
+				peerWire = wireu.NewWireUpdate(modified, ctxID)
+				// Same obligation as the general rail, and it matters most here:
+				// this is the rail a route server takes, and the community strip
+				// RFC 7947 asks for puts every client that carries a policy on
+				// this branch. A rebuilt wire that lost its source would key
+				// every such client's paths under the singleton config source,
+				// so two clients that both chose identifier 1 for different
+				// prefixes reach a destination under ONE identifier and the
+				// second replaces the first (RFC 7911 Section 5).
+				peerWire.SetSourceID(srcID)
+				modBufIdx = bufIdx
+				modPoolRef = modPool
+			}
+		}
+
 		// A destination refused the announcement is sent the withdrawal of the
 		// routes instead: RFC 9494 (the LLGR egress filter, toward an EBGP peer
-		// that did not negotiate LLGR) and every withhold gate above (RFC 7606
-		// Section 2 treat-as-withdraw). The conversion reads only the base
-		// payload, so it is built once per base and shared (fwdWithdrawal), and
-		// the shared wire lets the body cache below build its body once too.
+		// that did not negotiate LLGR), every withhold gate above (RFC 7606
+		// Section 2 treat-as-withdraw), and an UPDATE that could not be built for
+		// this client (RFC 8654 Section 4 for one too large, RFC 4271 Section
+		// 9.1.3). The conversion reads only the base payload, so it is built once
+		// per base and shared (fwdWithdrawal), and the shared wire lets the body
+		// cache below build its body once too.
 		if mods.IsWithdraw() {
 			if withdrawalBySection(peerWire, nextHopWithheld) {
 				// The redo below splits the RECEIVED UPDATE and judges each
@@ -769,62 +865,6 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 				peer.recordForwardRefusal(forwardNextHopFailed, peerWire)
 			}
 			peerWire = withdrawal
-		} else if mods.HasModifications() {
-			peerKey := fwdKey{peerAddr: facts.peerKey}
-			modPool := r.fwdPool.outgoingPool(peerKey)
-
-			// The same dedup as the general rail, from the same implementation.
-			// This is the rail where it matters most: a route server fans every
-			// route out to every client, and RFC 7947 gives clients with the
-			// same community policy an identical edit set by construction.
-			var modified []byte
-			var bufIdx int
-			shared, cand := dedup.begin(fwdDedupIdentity{base: peerWire, preserveOpaque: preserveOpaque}, mods)
-			if shared != nil {
-				modified, bufIdx = copyMaterialization(shared, modPool)
-			} else {
-				var modFail modifyFailure
-				modified, bufIdx, modFail = buildForwardPayload(peerWire.Payload(), mods, r.attrModHandlers, modPool, preserveOpaque)
-				// Counts AND says it, once per reason per second; see
-				// recordModifyFailure. The route server fans one UPDATE out to every
-				// client, so this is the rail where an unbounded line hurt most.
-				if modFail.failed() {
-					peer.recordForwardModifyFailure(modFail, refusalUnits(peerWire.Payload(), peerWire.SourceCtxID()))
-				}
-				r.recordModifyFailureAddr(modFail, modifySiteRouteServer, facts.addr)
-				if modFail.failed() {
-					// Fail closed, as on the general forward rail. On the route
-					// server this is the path that strips control communities
-					// (RFC 7947), so a silent unmodified forward leaks them to
-					// every client.
-					dedup.abandon(cand)
-					continue
-				}
-				if modified != nil {
-					recordMaterialization()
-				}
-				candidate, materialization = cand, modified
-			}
-			if modified != nil {
-				opaqueReady = true
-				ctxID := peerWire.SourceCtxID()
-				if aspathWidthChanged {
-					ctxID = fwdContextIDWithASN4(peerWire.SourceCtxID(), facts.sendASN4)
-				}
-				srcID := peerWire.SourceID()
-				peerWire = wireu.NewWireUpdate(modified, ctxID)
-				// Same obligation as the general rail, and it matters most here:
-				// this is the rail a route server takes, and the community strip
-				// RFC 7947 asks for puts every client that carries a policy on
-				// this branch. A rebuilt wire that lost its source would key
-				// every such client's paths under the singleton config source,
-				// so two clients that both chose identifier 1 for different
-				// prefixes reach a destination under ONE identifier and the
-				// second replaces the first (RFC 7911 Section 5).
-				peerWire.SetSourceID(srcID)
-				modBufIdx = bufIdx
-				modPoolRef = modPool
-			}
 		}
 
 		item := fwdItem{peer: peer, meta: update.Meta, sourcePeerStr: update.SourcePeerStr, sourceMessageID: sourceMessageID, peerBufIdx: modBufIdx, peerPoolRef: modPoolRef}
@@ -868,26 +908,37 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 				var attrErr error
 				effectiveWire, attrErr = parseCache.forwardWire(peerWire, preserveOpaque, update)
 				if attrErr != nil {
-					peer.recordForwardRefusal(forwardBadAttributes, peerWire)
-					fwdLogger().Warn("normalizing forwarding attributes", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "error", attrErr)
+					if !rejudged {
+						peer.recordForwardRefusal(forwardBadAttributes, peerWire)
+						fwdLogger().Warn("normalizing forwarding attributes", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr,
+							"outcome", fwdRetryOutcome(mods.IsWithdraw()), "error", attrErr)
+					}
 					dedup.abandon(candidate)
 					r.fwdPool.releaseItem(&item)
-					continue
-				}
-			}
-			var pathOrigin fwdPathOrigin
-			if sendCtx := bgpctx.Registry.Get(destCtxID); sendCtx != nil {
-				if sendCtx.AnyAddPath() {
-					var originErr error
-					pathOrigin, originErr = newFwdPathOrigin(update)
-					if originErr != nil {
-						peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
-						reportForwardPathOriginFailure(facts.addrStr, originErr)
-						dedup.abandon(candidate)
-						r.fwdPool.releaseItem(&item)
+					if mods.IsWithdraw() {
 						continue
 					}
+					mods.SetWithdraw()
+					goto materialize
 				}
+			}
+			// RFC 7911 Section 2: only an announcement needs the origin here. Every
+			// item of this rail is adjOutForwarded, so its withdrawals reach the
+			// route without one (fwdBodyPathOrigin).
+			pathOrigin, originErr := fwdBodyPathOrigin(update, effectiveWire.Payload(), bgpctx.Registry.Get(destCtxID), false)
+			if originErr != nil {
+				if !rejudged {
+					peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
+					reportForwardPathOriginFailure(facts.addrStr, originErr)
+				}
+				dedup.abandon(candidate)
+				r.fwdPool.releaseItem(&item)
+				if mods.IsWithdraw() {
+					continue
+				}
+				// RFC 4271 Section 9.1.3: the client may hold an earlier version.
+				mods.SetWithdraw()
+				goto materialize
 			}
 			body, ok := buildFwdBody(effectiveWire, maxMsgSize, destCtxID, peer, facts.addr, &parseCache, pathOrigin)
 			if !ok {
@@ -895,7 +946,14 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 				// the rebuild, just as a failed attribute treatment above does.
 				dedup.abandon(candidate)
 				r.fwdPool.releaseItem(&item)
-				continue
+				if !body.withdraw {
+					continue
+				}
+				// RFC 8654 Section 4: "Additionally, if the NLRI was previously
+				// advertised to that peer, it must be withdrawn from service
+				// ([RFC4271], Section 9.1.3)."
+				mods.SetWithdraw()
+				goto materialize
 			}
 			// Site 8: body.transcodeBuf backs the cross-context RFC 6793 transcode,
 			// whose sections body.updates aliases zero-copy -- and the body slots
@@ -920,11 +978,19 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		// RFC 7911 Section 2: preserve ingress identity before final admission.
 		if err := prepareFwdPolicy(&item, update, update.WireUpdate, peerWire,
 			mods.IsWithdraw() || wire != update.WireUpdate || base.wire != wire, policyRemovals, facts); err != nil {
-			peer.recordForwardRefusal(forwardRecoveryFailed, peerWire)
-			fwdLogger().Warn("forward provenance failed", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "err", err)
+			if !rejudged {
+				peer.recordForwardRefusal(forwardRecoveryFailed, peerWire)
+				fwdLogger().Warn("forward provenance failed", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr,
+					"outcome", fwdRetryOutcome(mods.IsWithdraw()), "err", err)
+			}
 			dedup.abandon(candidate)
 			r.fwdPool.releaseItem(&item)
-			continue
+			if mods.IsWithdraw() {
+				continue
+			}
+			// RFC 4271 Section 9.1.3: the client may hold an earlier version.
+			mods.SetWithdraw()
+			goto materialize
 		}
 		// Dedup borrows this item's buffer. Publish only after the body can
 		// dispatch; an earlier failure MUST abandon before returning its slot.

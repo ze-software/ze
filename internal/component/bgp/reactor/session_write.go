@@ -7,6 +7,7 @@
 package reactor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -325,6 +326,11 @@ const notificationDataCutFix = "ze show errors"
 // would exceed 4,096 octets, and it would overrun writeBuf, which
 // publishNegotiation sizes from the same advertisement.
 //
+// A peer that did advertise capability 6 reaches the higher limit: a
+// NOTIFICATION that copies a whole received message is 21 octets longer than it,
+// so the RFC 7313 Section 5 answer to a ROUTE-REFRESH of more than 65,514 octets
+// (routeRefreshNotificationData) would exceed 65,535.
+//
 // Cutting the tail keeps the Error Code, the Error Subcode and the start of the
 // Data, which for an attribute error is its flags, type code and length (RFC
 // 4271 Section 6.3), so the peer still learns which attribute failed.
@@ -357,8 +363,14 @@ func (s *Session) notificationWithinPeerLimit(notif *message.Notification) *mess
 	}
 	cut := *notif
 	cut.Data = notif.Data[:limit-message.HeaderLen-2]
-	sessionLogger().Warn("NOTIFICATION data shortened: the peer did not advertise Extended Message, "+
-		"so RFC 8654 Section 5 limits the NOTIFICATION to 4096 octets; the session is reset for the peer's "+
+	why := "the peer did not advertise Extended Message, so RFC 8654 Section 5 limits the NOTIFICATION to 4096 octets"
+	event := "BGP NOTIFICATION Data shortened to the 4096 octets a peer without Extended Message accepts"
+	if peerExtended {
+		// RFC 8654 Section 2: "BGP Extended Messages have a maximum message size of 65,535 octets."
+		why = "with all its data the NOTIFICATION would exceed 65535 octets, the largest BGP message RFC 8654 Section 2 allows"
+		event = "BGP NOTIFICATION Data shortened to fit 65535 octets, the largest BGP message"
+	}
+	sessionLogger().Warn("NOTIFICATION data shortened: "+why+"; the session is reset for the peer's "+
 		"malformed message anyway, so correct the peer that sent it",
 		"peer", s.settings.Address,
 		"error-code", notif.ErrorCode,
@@ -371,8 +383,7 @@ func (s *Session) notificationWithinPeerLimit(notif *message.Notification) *mess
 	// A bounded report-bus append, as for the AS-zero event: it waits on no
 	// peer or plugin while writeMu is held.
 	report.RaiseErrorFix(reportSourceBGP, diagnostic.CodeDoctorRecentEvents, s.settings.Address.String(),
-		"BGP NOTIFICATION Data shortened to the 4096 octets a peer without Extended Message accepts",
-		notificationDataCutFix, map[string]any{"data-octets": len(notif.Data), "sent-octets": len(cut.Data)})
+		event, notificationDataCutFix, map[string]any{"data-octets": len(notif.Data), "sent-octets": len(cut.Data)})
 	return &cut
 }
 
@@ -623,14 +634,14 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 		return errAdjOutSession
 	}
 	s.writeBuf.Reset()
-	n := update.WriteTo(s.writeBuf.Buffer(), 0, nil) // nil ctx: UPDATE already has wire bytes
-
-	// WriteTo refused to encode this UPDATE, so there is no message. Writing the
-	// buffer would put a truncated header on a live session, and every question
-	// below is about bytes that do not exist. The slice that follows made this
-	// implicit before, by panicking.
-	if n < message.HeaderLen {
-		return nil
+	// RFC 8654 Section 4: "If the message is still too big, then it must not be
+	// sent to the neighbor". The buffer holds one message of the size this peer
+	// accepts, and WriteTo truncates one that is longer. The refusal condemns this
+	// route alone (isRouteScopedSendError), so the caller can withdraw the version
+	// the peer holds and keep the session.
+	n, encodeErr := update.CheckedWriteTo(s.writeBuf.Buffer(), 0, nil) // nil ctx: UPDATE already has wire bytes
+	if encodeErr != nil {
+		return s.noteRefused(s.sentForward, update, message.ErrAttributesTooLarge, 0, nil)
 	}
 
 	// body is the bytes that will reach the peer. An export filter can replace it,
@@ -660,15 +671,17 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 	var extraBodies [][]byte
 	if gate && s.egressRouteFilter != nil && !update.IsEndOfRIBAnyFamily() {
 		s.gateFailed = false
+		s.gateUnbuilt = false
 		s.gateExtraBodies = nil
 		defer func() {
 			s.gateGeneration = 0
 			s.gateScopeGeneration = 0
 			s.gateFailed = false
+			s.gateUnbuilt = false
 			s.gateExtraBodies = nil
 		}() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)
-		failed := s.gateFailed
+		failed, unbuilt := s.gateFailed, s.gateUnbuilt
 		extraBodies = s.gateExtraBodies
 		s.gateExtraBodies = nil
 		if override != nil {
@@ -683,21 +696,26 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 			}
 		}
 		if suppress {
+			if unbuilt {
+				// The policy answered, and its change cannot be built. The route is
+				// refused, and its rail withdraws the version the peer holds. An UPDATE
+				// that announces nothing has no route to refuse.
+				if _, _, announces := refusedAnnouncement(update, 0); announces {
+					return s.noteRefused(s.sentForward, update, errExportRewriteUnbuilt, 0, nil)
+				}
+			}
 			if failed {
-				if s.isConfiguredReconcile() {
-					s.sentForward.reconcileFailed = true
+				if item := s.sentForward; item != nil {
+					return s.noteUnanswered(item, update)
 				}
 				return nil
 			}
-			if s.isHeldReplay() {
-				return s.writeHeldReplayDenialWithdrawal(update)
+			// Only actual withdrawals earn a SendHold restart.
+			denied, err := s.withheldFrom(update, nil)
+			if err != nil {
+				return err
 			}
-			if s.isConfiguredReconcile() {
-				s.sentForward.reconcileDenied = true
-				return s.writeConfiguredReconcileDenialWithdrawal(update)
-			}
-			// Only actual preceding withdrawals earn a SendHold restart.
-			return nil
+			return s.settleDenied(denied)
 		}
 		if s.isConfiguredReconcile() && overridden && !bodyIsReachable(body) {
 			s.sentForward.reconcileDenied = true
@@ -707,15 +725,51 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 	// return, so a nested write never carries this write's input.
 	defer s.installPrePolicy(input)()
 
-	if err := s.writePostPolicyUpdateBody(body, originated, overridden); err != nil {
-		return err
-	}
-	for _, extra := range extraBodies {
-		if err := s.writePostPolicyUpdateBody(extra, originated, true); err != nil {
+	// Policy can also answer for some of the routes: it splits them into groups and
+	// drops a denied one, or turns the announcement into its withdrawal.
+	var denied [][]byte
+	split := len(extraBodies) > 0
+	if gate && (split || (overridden && !announcesSame(update, body))) {
+		var err error
+		if denied, err = s.withheldFrom(update, append([][]byte{body}, extraBodies...)); err != nil {
 			return err
 		}
 	}
-	return nil
+	settled := false // settleDenied stands in for each body that withdraws.
+	if len(denied) > 0 {
+		settled = s.denialReplaces(update)
+		s.denialGivesBack(update)
+	}
+	var writeErr error
+	if !settled || !withdrawsOnly(body) {
+		writeErr = s.writePostPolicyUpdateBody(body, originated, overridden)
+		if !overridden {
+			// Such a body leaves whole or not at all. Its routes are read from update,
+			// because body is in the write buffer, which the write has used.
+			writeErr = s.noteRefused(s.sentForward, update, writeErr, 0, nil)
+		}
+	}
+	for i, extra := range extraBodies {
+		if writeErr != nil {
+			for _, unsent := range extraBodies[i:] { // The body that failed named its own routes.
+				writeErr = s.noteRefusedBody(unsent, writeErr)
+			}
+			break
+		}
+		if settled && withdrawsOnly(extra) {
+			continue
+		}
+		writeErr = s.writePostPolicyUpdateBody(extra, originated, true)
+	}
+	if writeErr != nil && !isRouteScopedSendError(writeErr) {
+		return writeErr
+	}
+	// A route that cannot be sent does not stop the settlement of one that was
+	// denied in the same UPDATE. The caller settles the one that cannot be sent.
+	if err := s.settleDenied(denied); err != nil {
+		return err
+	}
+	return writeErr
 }
 
 // writePostPolicyUpdateBody validates and writes one post-policy UPDATE body
@@ -749,7 +803,7 @@ func (s *Session) writePostPolicyUpdateBody(body []byte, originated, overridden 
 				"code", codeDoctorBGPRouteNotSent, "fix", staticNextHopFix,
 				"peer", s.settings.Address, "nextHop", nextHop.mp,
 				"error", err, "action", "configure a usable next hop and negotiated address form")
-			return err
+			return s.noteRefusedBody(body, err)
 		}
 	}
 
@@ -778,7 +832,17 @@ func (s *Session) writePostPolicyUpdateBody(body []byte, originated, overridden 
 			"peer", s.settings.Address,
 			"rfc", "RFC 4271 Section 5.1.3",
 			"action", "route not advertised to this peer; configure a next hop this peer can reach")
-		return nil
+		// RFC 4271 Section 9.1.3: "the previously advertised route in that
+		// Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message
+		// (see 9.2)." The peer can hold a version with another next hop.
+		return s.refuseOwnNextHop(body)
+	}
+
+	// RFC 7606 Section 7.2: "An UPDATE message with a malformed AS_PATH attribute SHALL be
+	// handled using the approach of "treat-as-withdraw"." The peer would drop the route,
+	// so the route is refused here, and the version the peer holds is withdrawn.
+	if originated && overridden && payloadASPathMalformed(body, s.sendASN4()) {
+		return s.noteRefusedBody(body, errPolicyASPathMalformed)
 	}
 
 	stripAIGP := aigpPresent(body) && (!s.settings.AIGPEnabled() || originated && !s.aigpOriginAllowed(body))
@@ -846,7 +910,7 @@ func (s *Session) writeOrdinaryUpdateBody(body []byte, stripAIGP, overridden boo
 			update.PathAttributes = ordered
 		} else if !stripAIGP && !mixed && fits {
 			// RFC 4271 Section 4.3: a compliant override is written as returned.
-			return s.writeRawUpdateBody(body)
+			return s.noteRefusedBody(body, s.writeRawUpdateBody(body))
 		}
 	}
 	if stripAIGP {
@@ -858,10 +922,8 @@ func (s *Session) writeOrdinaryUpdateBody(body []byte, stripAIGP, overridden boo
 		update.PathAttributes = stripAIGPAttributes(handle.Buf, update.PathAttributes)
 	}
 
-	splitter := message.GetSplitter()
-	defer message.PutSplitter(splitter)
-
 	emitted := false
+	written := 0
 	// RFC 4271 Section 4.3; RFC 8654 Section 4; RFC 7911 Sections 3 and 5:
 	// every final section uses its own family's negotiated send framing.
 	emit := func(chunk *message.Update) error {
@@ -874,19 +936,27 @@ func (s *Session) writeOrdinaryUpdateBody(body []byte, stripAIGP, overridden boo
 			return message.ErrAttributesTooLarge
 		}
 		// RFC 4271 Section 4.3: each final chunk owns its normal writer receipt.
-		return s.writeRawUpdateBody(s.writeBuf.Buffer()[message.HeaderLen:n])
+		if err := s.writeRawUpdateBody(s.writeBuf.Buffer()[message.HeaderLen:n]); err != nil {
+			return err
+		}
+		written++
+		return nil
 	}
-	addPath := bgpctx.Registry.Get(s.sendCtxID).AddPath
-	if mixed {
-		// RFC 7606 Section 5.1: "An UPDATE message MUST NOT contain more than one
-		// of the following: non-empty Withdrawn Routes field, non-empty Network
-		// Layer Reachability Information field, MP_REACH_NLRI attribute, and
-		// MP_UNREACH_NLRI attribute." SplitCompliant also breaks up a mixed
-		// override that fits; Split would emit it whole.
-		err = splitter.SplitCompliant(&update, maxSize, addPath, emit)
-	} else {
-		err = splitter.Split(&update, maxSize, addPath, emit)
+	split := func(each func(*message.Update) error) error {
+		splitter := message.GetSplitter()
+		defer message.PutSplitter(splitter)
+		addPath := bgpctx.Registry.Get(s.sendCtxID).AddPath
+		if mixed {
+			// RFC 7606 Section 5.1: "An UPDATE message MUST NOT contain more than one
+			// of the following: non-empty Withdrawn Routes field, non-empty Network
+			// Layer Reachability Information field, MP_REACH_NLRI attribute, and
+			// MP_UNREACH_NLRI attribute." SplitCompliant also breaks up a mixed
+			// override that fits; Split would emit it whole.
+			return splitter.SplitCompliant(&update, maxSize, addPath, each)
+		}
+		return splitter.Split(&update, maxSize, addPath, each)
 	}
+	err = split(emit)
 	if err == nil && !emitted {
 		// An oversized attribute-only UPDATE cannot become silent suppression.
 		err = message.ErrAttributesTooLarge
@@ -899,6 +969,9 @@ func (s *Session) writeOrdinaryUpdateBody(body []byte, stripAIGP, overridden boo
 			if flushErr := s.flushWrites(); flushErr != nil {
 				return flushErr
 			}
+		}
+		if overridden { // writeUpdateGated names the routes of a body that is not.
+			return s.noteRefused(s.sentForward, &update, err, written, split)
 		}
 	}
 	return err
@@ -944,6 +1017,7 @@ func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, 
 	// with an EBGP peer if no explicit Export Policy has been applied."
 	finalRejects := s.egressFinalAccepts != nil && !s.egressFinalAccepts(s.sentForward.exportKind())
 	if finalRejects {
+		s.noteForbidden(body) // No withdrawal of an announced route is written here in any case.
 		body = policyWithdrawals(body)
 		if body == nil {
 			return false, nil
@@ -952,7 +1026,9 @@ func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, 
 	// RFC 7607 Section 2: "A BGP speaker MUST NOT originate or propagate a
 	// route with an AS number of zero in the AS_PATH, AS4_PATH, AGGREGATOR,
 	// or AS4_AGGREGATOR attributes." Judge the final post-policy bytes on
-	// every rail, including explicit raw injection: this rule has no override.
+	// every rail. A raw UPDATE Ze can parse is judged too, and no option waives
+	// the rule. Raw bytes Ze cannot read as one UPDATE are not judged: they are
+	// sent as given, and the session ends after them (writeUpdateBody).
 	if code, found := s.transmittedASZeroAttribute(body); found {
 		return false, s.writeASZeroAsWithdrawal(body, code, raw)
 	}
@@ -975,7 +1051,7 @@ func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, 
 	if !raw && !bridgeOriginASSet && s.transmittedPathHoldsSet(body) {
 		return false, s.writeUpdateAsWithdrawal(body)
 	}
-	// RFC 7311 Section 3.3: "An AIGP attribute MUST NOT be sent on any BGP
+	// RFC 7311 Section 3.3: "The AIGP attribute MUST NOT be sent on any BGP
 	// session for which AIGP_SESSION is disabled."
 	if !s.settings.AIGPEnabled() && aigpPresent(body) {
 		return s.writeUpdateWithoutAIGP(body, raw)
@@ -1015,9 +1091,15 @@ func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, 
 	body = s.writeBuf.Buffer()[message.HeaderLen : message.HeaderLen+len(body)]
 	// RFC 4271 Section 4.3, RFC 8092 Section 3, RFC 8097 Section 2, RFC 8669
 	// Section 3.1: on every write, the raw diagnostic one included (owner,
-	// Q-3 (a), 2026-10-14). RFC 8277 Section 2.4 as well, in the same walk and
-	// for the same reason.
-	body = body[:normalizeTransmittedUpdateWith(body, ownership.encoding, !s.originValidationStateSendAllowedHeld())]
+	// Q-3 (a), 2026-10-14). RFC 4760 Section 3 and RFC 8277 Section 2.4 as well,
+	// in the same walk and for the same reason.
+	//
+	// RFC 4360 Section 6, not that ruling, is why the walk also removes
+	// non-transitive extended communities, on a raw write too: "before
+	// advertising the route across the Autonomous System boundary the
+	// community SHOULD be removed from the route." RFC 5701 Section 2 marks
+	// those of attribute 25. communityBoundary holds the exemptions.
+	body = body[:normalizeTransmittedUpdateAt(body, ownership.encoding, s.communityBoundaryHeld(ownership, raw))]
 	// RFC 7311 Section 3.4.3: a route withheld because its AIGP increment is
 	// unknown stays owed to this recipient, and a later known distance
 	// re-advertises it. The filter below drops the withdrawal of a key this
@@ -1590,6 +1672,12 @@ func (s *Session) sendUpdateCounted(ctx context.Context, update *message.Update,
 	err := writeUpdate(s, update)
 	if err == nil {
 		err = s.flushWrites()
+	} else if s.writePending && isRouteScopedSendError(err) {
+		// The refusal condemns one part of the UPDATE. The caller counts the parts
+		// written before it as sent, so they do not wait for a later write.
+		if flushErr := s.flushWrites(); flushErr != nil {
+			err = flushErr
+		}
 	}
 	if counts != nil {
 		// Earlier chunks can be accepted even when a later section is refused.
@@ -1795,14 +1883,17 @@ func (s *Session) sendAnnounceStamped(route bgptypes.RouteSpec, linkLocalNextHop
 	var extraBodies [][]byte
 	if s.egressRouteFilter != nil {
 		s.gateFailed = false
+		s.gateUnbuilt = false
 		s.gateExtraBodies = nil
 		defer func() {
 			s.gateGeneration = 0
 			s.gateScopeGeneration = 0
 			s.gateFailed = false
+			s.gateUnbuilt = false
 			s.gateExtraBodies = nil
 		}() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)
+		failed := s.gateFailed
 		extraBodies = s.gateExtraBodies
 		s.gateExtraBodies = nil
 		if override != nil {
@@ -1816,7 +1907,18 @@ func (s *Session) sendAnnounceStamped(route bgptypes.RouteSpec, linkLocalNextHop
 			}
 		}
 		if suppress {
-			return nil
+			if failed {
+				return nil
+			}
+			// A nested write can have reused the buffer, so the one route is laid out
+			// again to name it.
+			s.writeBuf.Reset()
+			n = writeAnnounceUpdate(s.writeBuf.Buffer(), 0, route, linkLocalNextHop, localAS, isIBGP, asn4, addPath)
+			announced := bytes.Clone(s.writeBuf.Buffer()[message.HeaderLen:n])
+			if err := s.settleDenied([][]byte{announced}); err != nil {
+				return err
+			}
+			return s.flushWrites()
 		}
 	}
 	defer s.installPrePolicy(input)()
@@ -1847,7 +1949,8 @@ func (s *Session) writeDirectOriginBody(body []byte) error {
 			"peer", s.settings.Address,
 			"rfc", "RFC 4271 Section 5.1.3",
 			"action", "route not advertised to this peer; configure a next hop this peer can reach")
-		return nil
+		// The version the peer holds is withdrawn, as in writePostPolicyUpdateBody.
+		return s.refuseOwnNextHop(body)
 	}
 
 	if aigpPresent(body) && !s.aigpOriginAllowed(body) {

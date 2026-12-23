@@ -33,10 +33,6 @@ const (
 // exemption for routes originated under a verified `ze exabgp plugin` grant
 // (RFC 9774 Section 3 operator-configured transition exception).
 //
-// RFC requirement: RFC9774-3-1 positive -- under the operator-configured
-// `ze exabgp plugin` bridge exemption, writeUpdateBodyAllowASSet and
-// AnnounceNLRIBatch with AllowASSet true transmit the AS_SET segment intact.
-//
 // VALIDATES: writeUpdateBodyAllowASSet(..., raw=false, allowASSet=true) and
 // AnnounceNLRIBatch with AllowASSet=true emit the UPDATE onto the wire with its
 // AS_SET segment (type 1) intact and leave ze_bgp_as_set_withdrawn_total at 0.

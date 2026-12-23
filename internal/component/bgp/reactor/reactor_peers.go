@@ -38,25 +38,28 @@ func parsePeerAddrToKey(s string) netip.AddrPort {
 }
 
 // findPeerByAddr looks up a peer by address, trying default port first.
-// Falls back to iterating peers by IP for non-standard port peers.
+// Falls back to iterating peers by IP for non-standard port peers, and for a
+// link-local peer whose interface is spelled another way or is that of its local
+// address (peerIsAt).
 // Must be called with r.mu held (RLock or Lock).
 func (r *Reactor) findPeerByAddr(addr netip.Addr) (*Peer, bool) {
 	// Fast path: default port (standard BGP)
 	if peer, ok := r.peers[peerKeyFromAddrPort(addr, DefaultBGPPort)]; ok {
 		return peer, true
 	}
-	// A default-port peer still wins when its interface is spelled as an alias.
+	// A default-port peer still wins when its interface is spelled as an alias, or
+	// comes from its local address.
 	for key, peer := range r.peers {
 		if key.Port() != DefaultBGPPort {
 			continue
 		}
-		if sameTransportAddress(peer.Settings().Address, addr) {
+		if peerIsAt(peer.Settings(), addr) {
 			return peer, true
 		}
 	}
 	// Slow path: search by IP (custom per-peer ports)
 	for _, peer := range r.peers {
-		if sameTransportAddress(peer.Settings().Address, addr) {
+		if peerIsAt(peer.Settings(), addr) {
 			return peer, true
 		}
 	}
@@ -74,12 +77,12 @@ func (r *Reactor) findPeerKeyByAddr(addr netip.Addr) (netip.AddrPort, *Peer, boo
 		if k.Port() != DefaultBGPPort {
 			continue
 		}
-		if sameTransportAddress(peer.Settings().Address, addr) {
+		if peerIsAt(peer.Settings(), addr) {
 			return k, peer, true
 		}
 	}
 	for k, peer := range r.peers {
-		if sameTransportAddress(peer.Settings().Address, addr) {
+		if peerIsAt(peer.Settings(), addr) {
 			return k, peer, true
 		}
 	}
@@ -334,11 +337,23 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 // RemovePeer removes a peer from the reactor.
 // Looks up by address, trying default port first then searching by IP.
 func (r *Reactor) RemovePeer(addr netip.Addr) error {
+	_, err := r.removePeerAt(addr)
+	return err
+}
+
+// removePeerAt is RemovePeer, and answers the address the removed peer is configured
+// with. addr can spell it in another way, with the interface that the peer takes from
+// its local address (peerIsAt). What the reactor keeps by the address of a peer MUST be
+// deleted by the answer, never by addr.
+func (r *Reactor) removePeerAt(addr netip.Addr) (netip.Addr, error) {
 	removal, err := r.doRemovePeer(addr)
 	if err != nil {
-		return err
+		return netip.Addr{}, err
 	}
 	norm := addr.Unmap()
+	if removal.source != nil {
+		norm = removal.source.Settings().Address.Unmap()
+	}
 	r.mu.Lock()
 	delete(r.createdPeerMeta, norm)
 	r.mu.Unlock()
@@ -347,8 +362,12 @@ func (r *Reactor) RemovePeer(addr netip.Addr) error {
 	if removal.removed != nil {
 		r.completeRemovals(removal)
 	}
+	if removal.source != nil {
+		// RFC 5082 Section 3: the route and the ICMP rules leave with the peer.
+		r.publishGTSMForPeer(removal.source.Settings())
+	}
 	r.reconcileRunningDisseminationOwners(nil)
-	return nil
+	return norm, nil
 }
 
 // doRemovePeer performs the locked peer-removal work and returns its complete
@@ -600,6 +619,12 @@ func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, 
 	}
 
 	meta := r.computeCreatedPeerMeta(createdBy, grantedEndpoints)
+
+	// RFC 5082 Section 3: the route and the filter rules are in place before
+	// addPeerLocked starts the peer. The second publication reads the set this
+	// call left, so a refused peer keeps none of them. Every return below
+	// releases r.mu before it runs.
+	defer r.publishGTSMWithJoining([]*PeerSettings{settings})()
 
 	r.mu.Lock()
 	normAddr := settings.Address.Unmap()

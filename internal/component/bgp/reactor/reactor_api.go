@@ -434,7 +434,7 @@ func policySessionOf(peerAS uint32, internal bool) policySession {
 }
 
 // SoftClearPeer sends ROUTE-REFRESH for all negotiated families of matching peers.
-// RFC 2918 Section 3: soft reset via route refresh.
+// RFC 2918 Section 4: soft reset via route refresh.
 //
 // sender is who asks for the clear: an attached process, or the operator. It
 // is gated on `send [ refresh ]` and not on `send [ update ]`: a
@@ -634,6 +634,16 @@ func (a *reactorAPIAdapter) RestoreCreatedPeers(before map[string]any, created m
 	rebuilt, err := a.createdPeersToRebuild(before, created)
 	if err != nil {
 		return err
+	}
+	if len(rebuilt) != 0 {
+		joining := make([]*PeerSettings, 0, len(rebuilt))
+		for _, peer := range rebuilt {
+			joining = append(joining, peer.settings)
+		}
+		// RFC 5082 Section 3: the route and the filter rules are back before
+		// addPeerLocked starts the peer. The second publication reads the set
+		// this call left, because some peers can be back when one fails.
+		defer a.r.publishGTSMWithJoining(joining)()
 	}
 
 	a.r.mu.Lock()
@@ -1555,6 +1565,15 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 		}
 	}
 
+	// A rollback publishes the GTSM kernel state once the previous peers are
+	// back. The dynamic step's undo runs after these and does it (restore,
+	// reconcileDynamicGroupsJournaled). A load that read no groups took no such
+	// step, so the undo of the first static change does it instead.
+	restoring := func(undo func() error) func() error { return undo }
+	if !groups.read {
+		restoring = r.publishGTSMAfterUndo()
+	}
+
 	// Remove peers with journal recording (undo = re-add with old settings). The
 	// undo does not rebuild a dynamic member: its settings hold the AS and the
 	// chains one session learned, and a Peer built from them would read those as
@@ -1652,7 +1671,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 				}
 				return nil
 			},
-			func() error {
+			restoring(func() error {
 				var addErr error
 				if !oldSettings.IsDynamic {
 					addErr = r.AddPeer(oldSettings)
@@ -1661,7 +1680,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 					r.endPeerReplacement(addKey)
 				}
 				return addErr
-			},
+			}),
 		)
 		if err != nil {
 			return fmt.Errorf("remove peer %s: %w", peerKey, err)
@@ -1687,7 +1706,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 				reactorLogger().Debug(label+": added peer", "peer", addSettings.Address)
 				return nil
 			},
-			func() error {
+			restoring(func() error {
 				// The undo of the removal ends it.
 				if vacated[addKey.Addr()] {
 					r.beginPeerReplacement(addKey)
@@ -1714,7 +1733,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 				r.mu.Unlock()
 				r.completeRemovals(removal)
 				return nil
-			},
+			}),
 		)
 		if err != nil {
 			return err
@@ -2146,11 +2165,12 @@ func waitForCondition(ctx context.Context, tick time.Duration, cond func() bool)
 func (a *reactorAPIAdapter) RemovePeer(addr netip.Addr) error {
 	// Read before the removal: afterwards the reactor holds no peer to ask.
 	name, held := a.peerConfigName(addr)
-	if err := a.r.RemovePeer(addr); err != nil {
+	configured, err := a.r.removePeerAt(addr)
+	if err != nil {
 		return err
 	}
 	a.r.mu.Lock()
-	delete(a.r.createdPeers, addr.Unmap())
+	delete(a.r.createdPeers, configured)
 	a.r.mu.Unlock()
 	if held {
 		a.dropPeerConfig(name)

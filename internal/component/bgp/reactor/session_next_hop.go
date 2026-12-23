@@ -49,9 +49,9 @@ const nextHopLogInterval = time.Minute
 // remembers for a peer (oweOffLinkRefresh).
 const offLinkNextHopsMax = 64
 
-// nextHopLog bounds what Ze logs about the next hops one peer sends. The Peer
-// holds it, so a flapping session does not log the same thing again. The zero
-// value is ready. Safe for concurrent use.
+// nextHopLog bounds what Ze logs about the next hops one peer sends, and about the
+// prefixes it ignores from that peer. The Peer holds it, so a flapping session does
+// not log the same thing again. The zero value is ready. Safe for concurrent use.
 type nextHopLog struct {
 	// attachmentUnread says the last lookup of the route to the peer failed and
 	// was logged (lookupAttachment).
@@ -59,6 +59,8 @@ type nextHopLog struct {
 	// ignored and refused are the windows of logIgnoredNextHopRoute and
 	// logOffLinkNextHopRoute.
 	ignored, refused logWindow
+	// ignoredPrefix is the window of logIgnoredPrefix (session_multicast_prefix.go).
+	ignoredPrefix logWindow
 }
 
 func newReceiveNextHopScope(addresses []netip.Prefix, conn net.Conn, settings *PeerSettings) *receiveNextHopScope {

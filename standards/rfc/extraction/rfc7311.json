@@ -28,25 +28,33 @@
       "disposition": "walked",
       "unsourced-ids": [
         "RFC7311-3-1",
-        "RFC7311-3-2"
+        "RFC7311-3-2",
+        "RFC7311-3-5"
       ]
     },
     {
       "id": "3.1",
       "sites": 0,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC7311-3.1-1"
+      ]
     },
     {
       "id": "3.2",
       "sites": 4,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC7311-3.2-2"
+      ]
     },
     {
       "id": "3.3",
       "sites": 5,
       "disposition": "walked",
       "unsourced-ids": [
-        "RFC7311-3.2-2"
+        "RFC7311-3.3-5",
+        "RFC7311-3.3-6"
       ]
     },
     {
@@ -59,18 +67,31 @@
       "sites": 4,
       "disposition": "walked",
       "unsourced-ids": [
-        "RFC7311-3.1-1"
+        "RFC7311-3.4.1-4",
+        "RFC7311-3.4.1-5",
+        "RFC7311-3.4.1-6",
+        "RFC7311-3.4.1-7",
+        "RFC7311-3.4.1-8",
+        "RFC7311-3.4.1-9"
       ]
     },
     {
       "id": "3.4.2",
       "sites": 0,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC7311-3.4.2-1",
+        "RFC7311-3.4.2-2"
+      ]
     },
     {
       "id": "3.4.3",
       "sites": 7,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC7311-3.4.3-8",
+        "RFC7311-3.4.3-9"
+      ]
     },
     {
       "id": "4",

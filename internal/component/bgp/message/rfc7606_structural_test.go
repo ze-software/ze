@@ -271,11 +271,10 @@ func TestRFC7606AttributeLengthConflictTreatAsWithdraw(t *testing.T) {
 // 4-octet COMMUNITY, leaving 4 stray octets to be misparsed as a phantom attribute.
 //
 // Note: Ze has no single general §4 zero-length check; each per-attribute validator
-// rejects zero as part of its own length rule (validateCommunityAttr rfc7606.go:495,
-// validateMEDAttr rfc7606.go:429). The observable action is the one §4 mandates, which is
-// what this pins.
+// rejects zero as part of its own length rule (validateCommunityAttr, validateMEDAttr).
+// The observable action is the one §4 mandates, which is what this pins.
 //
-// RFC requirement: RFC7606-4-2 negative — a zero-length attribute other than AS_PATH or ATOMIC_AGGREGATE is malformed.
+// RFC requirement: RFC7606-4-2 positive — a zero-length COMMUNITY, MULTI_EXIT_DISC or LARGE_COMMUNITY attribute is malformed, and the UPDATE is treat-as-withdraw.
 func TestRFC7606ZeroLengthAttributeMalformed(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -313,8 +312,7 @@ func TestRFC7606ZeroLengthAttributeMalformed(t *testing.T) {
 // PREVENTS: an UPDATE with a serious error being handled by the weakest approach found.
 //
 // AFI/SAFI disable does not appear as a distinct rung: Ze has no such action
-// (RFC7606Action is none < attribute-discard < treat-as-withdraw < session-reset,
-// rfc7606.go:21-30). §7.11 requires one of session reset or AFI/SAFI disable, and §2
+// (RFC7606Action is none < attribute-discard < treat-as-withdraw < session-reset). §7.11 requires one of session reset or AFI/SAFI disable, and §2
 // (captured as RFC7606-2-4 [MAY]) leaves the choice to the implementation; Ze always
 // takes session reset, which is the stronger of the two.
 //
@@ -540,7 +538,7 @@ func TestRFC7606NonRouteSelectionAttributesAreDiscarded(t *testing.T) {
 //	valid first + malformed duplicate  → none               (last-wins would report an error)
 //	malformed first + valid duplicate  → treat-as-withdraw  (last-wins would report none)
 //
-// Producer: rfc7606.go:245 skips an already-seen code before validateAttribute runs, so
+// Producer: ValidateUpdateRFC7606Peer skips an already-seen code before validateAttribute runs, so
 // the surviving copy is the one that gets validated. Both ORIGINs are length 1 and
 // aligned, so no structural cascade can supply the action instead.
 //

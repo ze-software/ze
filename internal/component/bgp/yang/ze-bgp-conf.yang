@@ -176,10 +176,11 @@ module ze-bgp-conf {
                 the same deferral for a speaker that restarts, and requires the configurable upper bound
                 max-delay supplies. The hold applies at startup alone: a reload validates a changed value and
                 Ze keeps the hold it already armed, or none, so a new value takes effect at the next restart.
-                Ze does not enforce a relation between max-delay and the Restart Time it advertises in its
-                graceful-restart capability, so keep max-delay below that number yourself. A neighbor whose own
-                restart timer expires first discards the routes it kept for Ze. Read `show bgp update-delay` to
-                see whether a speaker is holding and what it waits for.";
+                Some neighbors also limit how long they keep stale routes after the session is back (RFC 4724
+                Section 4.2 allows such a limit, RFC 8538 Section 4.1 requires one). Stale routes are the routes
+                a neighbor kept while Ze restarted. Keep max-delay below that limit, or the neighbor removes
+                them before Ze sends them again. Read `show bgp update-delay` to see whether a speaker is
+                holding and what it waits for.";
             ze:help "Hold the first advertisement at startup until the RIB settles.";
 
             leaf max-delay {
@@ -220,8 +221,12 @@ module ze-bgp-conf {
                 ATOMIC_AGGREGATE is inherited from any contributor or attached when brief aggregation omits
                 AS numbers; contributing AGGREGATOR attributes are discarded; and AGGREGATOR, when enabled,
                 carries this speaker's own local AS and BGP Router ID (RFC 4271 Section 5.1.7). Brief
-                aggregation omits AS_SETs per RFC 9774 Section 3, and brief-origin-as truncates the AS_PATH
-                after the right-most instance of the configured origin AS per RFC 9774 Section 5.2.";
+                aggregation omits AS_SETs per RFC 9774 Section 3, and the aggregate is originated from the
+                local AS unless brief-origin-as names another origin (RFC 9774 Section 5.2). On this
+                router the aggregate is a discard route: traffic it covers and no more-specific route covers
+                is dropped (RFC 9774 Section 6.3). Ze does not announce it to a peer whose AS contributed to
+                it, which is every AS in a contributing route's AS_PATH and the AS of the external peer that
+                route came from (RFC 9774 Section 6.2). Internal peers are always sent it.";
             ze:help "Synthesize an aggregate BGP route from more-specific selected routes.";
 
             leaf prefix {
@@ -235,7 +240,9 @@ module ze-bgp-conf {
                 description "Local speaker interface address used as NEXT_HOP when contributing routes carry
                     different NEXT_HOP attributes (RFC 4271 Section 9.2.2.2). Must match an interface address
                     on this BGP speaker; when omitted, Ze selects a local session or interface address for the
-                    family or, for IPv4, the BGP Router ID.";
+                    family. Contributing routes that share one NEXT_HOP keep it and this leaf is not read. When
+                    the address here is not local, or Ze finds none to select, Ze does not create the
+                    aggregate and logs a warning that names the prefix.";
                 ze:help "Local interface next-hop for the aggregate when contributors differ.";
             }
 
@@ -249,10 +256,13 @@ module ze-bgp-conf {
 
             leaf brief-origin-as {
                 type zt:asn;
-                description "Desired origin AS for consistent brief aggregation (RFC 9774 Section 5.2).
-                    When set, Ze truncates the aggregated AS_PATH immediately after the right-most instance
-                    of this AS number so the aggregate announces a consistent origin AS without using AS_SET.";
-                ze:help "Origin AS after whose right-most instance the aggregate AS_PATH is truncated.";
+                description "The AS the aggregate is originated from (RFC 9774 Section 5.2). When the leaf is
+                    absent, the origin is the local AS (bgp session asn local), and the AS_PATH is empty before
+                    Ze adds the local AS for an external peer. Set the leaf to announce another origin. Ze then
+                    keeps the AS_PATH that all contributing routes share, up to the last instance of this AS.
+                    When that AS_PATH does not hold this AS, Ze does not create the aggregate and logs a warning
+                    that names the prefix. The origin stays the same when contributing routes come and go.";
+                ze:help "AS the aggregate is originated from (absent: the local AS).";
             }
         }
 
@@ -772,7 +782,8 @@ module ze-bgp-conf {
                     type string;
                     ze:sensitive;
                     description "The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never
-                        reaches the wire, because RFC 2385 carries a digest in a TCP option.";
+                        reaches the wire, because RFC 2385 carries a digest in a TCP option. Ze refuses a password of
+                        more than 80 octets. A character outside ASCII takes more than one octet.";
                     ze:help "MD5 authentication password";
                 }
             }
@@ -875,10 +886,13 @@ module ze-bgp-conf {
                     type uint32;
                     units milliseconds;
                     default 0;
-                    description "How long the BFD session must stay Up before Ze lets the BGP session establish. Zero, the default,
-                        establishes on the first Up and is the behaviour of a peer that sets no hold-down. A non-zero value damps
-                        a flapping link: a BFD session that goes down again inside the interval never completes it. Set the
-                        negotiated BGP hold time long enough to cover this interval, or the far end times out waiting.";
+                    description "How long the BFD session must stay Up before Ze lets the BGP session establish. It acts only when
+                        both ends use strict mode. Zero, the default, establishes on the first Up. A non-zero value keeps BGP
+                        off a link that goes up and down: when the link fails inside the interval, Ze closes the BGP session and
+                        the next attempt waits again. Keep the value shorter than the negotiated BGP hold time. Ze sends
+                        KEEPALIVEs while it waits, but it leaves an UPDATE from the peer unread, and the KEEPALIVEs behind it
+                        too, so Ze's own hold timer can end the session. Ze refuses a value that is not shorter than
+                        receive-hold-time, unless receive-hold-time is 0.";
                     ze:help "BFD hold-down interval for strict mode (draft-ietf-idr-bgp-bfd-strict-mode Section 10).";
                 }
 
@@ -1387,8 +1401,9 @@ module ze-bgp-conf {
             leaf message {
                 type string;
                 description "The RFC 9003 Shutdown Communication of the Cease a commit sends when it adds the
-                    container to a peer whose session is up. Ze truncates it to the 255 octets the wire
-                    carries.";
+                    container to a peer whose session is up. Ze sends at most 128 octets of it, because it cannot
+                    know that the peer accepts more (RFC 9003 Section 3). Ze cuts a longer text at a character
+                    boundary.";
                 ze:help "Shutdown communication sent with the Cease.";
             }
         }
@@ -1477,10 +1492,12 @@ module ze-bgp-conf {
                     range "0 | 480..65535";
                 }
                 default 0;
-                description "RFC 9687 Section 4.4 requires a non-zero Send Hold Time to be more than the negotiated
+                description "0 is the default, and Ze then uses the larger of 480 seconds and twice the negotiated hold
+                    time. RFC 9687 Section 4.4 requires a non-zero Send Hold Time to be more than the negotiated
                     hold time. Ze therefore refuses a value that is not more than receive-hold-time. Ze also
-                    refuses a non-zero value of less than 480 seconds.";
-                ze:help "Send hold time in seconds (RFC 9687). 0 = auto: max(480, 2x receive-hold-time).";
+                    refuses a non-zero value of less than 480 seconds. That minimum is Ze's own limit, not a
+                    limit of the RFC.";
+                ze:help "Send hold time in seconds (RFC 9687). 0 = auto: max(480, 2x negotiated hold time).";
             }
 
             leaf keepalive {

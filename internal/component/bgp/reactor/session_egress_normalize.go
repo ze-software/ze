@@ -1,9 +1,10 @@
-// Design: docs/architecture/wire/attributes.md -- attribute flags, RFC 8097 egress strip, and LARGE_COMMUNITY on send
+// Design: docs/architecture/wire/attributes.md -- attribute flags, non-transitive extended communities, and LARGE_COMMUNITY on send
 // Overview: session_write.go -- writeUpdateBody, the writer every UPDATE funnels through
 // Related: session_prefix_sid.go -- clearLabelIndexTLVs, the Prefix-SID step
-// Related: session_origin_validation.go -- originValidationStateSendAllowedHeld, the RFC 8097 EBGP boundary check
+// Related: session_non_transitive.go -- communityBoundary, the extended communities that leave on an external session
+// Related: session_origin_validation.go -- originValidationStateSendAllowedTo, the RFC 8097 EBGP boundary check
 // Related: rfc8092_large_community.go -- largeCommunityRedundant, the repeat check
-// RFC: standards/rfc/short/rfc4271.md, standards/rfc/short/rfc8092.md, standards/rfc/short/rfc8097.md, standards/rfc/short/rfc8669.md, standards/rfc/short/rfc8277.md
+// RFC: standards/rfc/short/rfc4271.md, standards/rfc/short/rfc4360.md, standards/rfc/short/rfc4760.md, standards/rfc/short/rfc5701.md, standards/rfc/short/rfc8092.md, standards/rfc/short/rfc8097.md, standards/rfc/short/rfc8669.md, standards/rfc/short/rfc8277.md
 
 package reactor
 
@@ -26,23 +27,31 @@ const (
 	extCommunityOctets = 8
 )
 
-// normalizeTransmittedUpdate applies normalizeTransmittedUpdateWith without
-// stripping RFC 8097 Origin Validation State extended communities (preserving
-// the non-EBGP default for direct callers and tests).
+// normalizeTransmittedUpdate applies normalizeTransmittedUpdateAt as for an
+// internal peer, which keeps every extended community (for direct callers and
+// tests).
 func normalizeTransmittedUpdate(body []byte, encoding *bgpctx.EncodingContext) {
-	normalizeTransmittedUpdateWith(body, encoding, false)
+	normalizeTransmittedUpdateAt(body, encoding, communityBoundary{})
 }
 
-// normalizeTransmittedUpdateWith applies, in one walk over the path attributes,
+// normalizeTransmittedUpdateWith applies normalizeTransmittedUpdateAt to a body
+// with no provenance and no send context, so without ADD-PATH. When external is
+// true the peer is external, with no setting and no exemption, so every
+// non-transitive extended community is removed; when false the peer is internal.
+func normalizeTransmittedUpdateWith(body []byte, external bool) int {
+	return normalizeTransmittedUpdateAt(body, nil, communityBoundary{external: external})
+}
+
+// normalizeTransmittedUpdateAt applies, in one walk over the path attributes,
 // the rules that bind what Ze transmits whatever produced the attribute: a
 // local encoder, a policy edit, a relay of the received bytes, or a plugin's raw
-// body. It returns the body's new length; LARGE_COMMUNITY deduplication and
-// RFC 8097 EBGP stripping of 0x43/0x00 can shorten it. encoding is the session's
-// send context, read for the ADD-PATH framing of a labeled MP_UNREACH_NLRI
-// (setWithdrawalCompatibility). When stripOriginValidationState is true, every
-// RFC 8097 Origin Validation State extended community (0x43/0x00) is removed in
-// place (omitting EXTENDED_COMMUNITIES altogether when it was the sole entry);
-// when false, its Reserved octets [2..6] are zeroed in place.
+// body. It returns the body's new length; LARGE_COMMUNITY deduplication and the
+// removal of non-transitive extended communities can shorten it. encoding is the
+// session's send context, read for the ADD-PATH framing of a labeled
+// MP_UNREACH_NLRI (setWithdrawalCompatibility). boundary decides which entries
+// of EXTENDED_COMMUNITIES and IPV6_EXTENDED_COMMUNITIES leave
+// (communityBoundary.filter); an attribute left with none is omitted. An
+// attribute whose length is not a multiple of its entry length is left as it is.
 //
 // body MUST be the session's private write buffer: received bytes are shared by
 // every destination and the forward cache, and are never edited.
@@ -66,7 +75,7 @@ func normalizeTransmittedUpdate(body []byte, encoding *bgpctx.EncodingContext) {
 //	|  Attr. Flags  |Attr. Type Code| Length (1, or 2 when Extended |
 //	|O|T|P|E|0 0 0 0|               |  Length is set)               |
 //	+---------------+---------------+---------------+---------------+
-func normalizeTransmittedUpdateWith(body []byte, encoding *bgpctx.EncodingContext, stripOriginValidationState bool) int {
+func normalizeTransmittedUpdateAt(body []byte, encoding *bgpctx.EncodingContext, boundary communityBoundary) int {
 	sections, err := wire.ParseUpdateSections(body)
 	if err != nil {
 		return len(body)
@@ -100,48 +109,43 @@ func normalizeTransmittedUpdateWith(body []byte, encoding *bgpctx.EncodingContex
 			// RFC 8669 Section 3.1
 			clearLabelIndexTLVs(attrs, value)
 		}
+		if code == attribute.AttrMPReachNLRI {
+			// RFC 4760 Section 3
+			clearMPReachReserved(value)
+		}
 		if code == attribute.AttrMPUnreachNLRI {
 			// RFC 8277 Section 2.4
 			setWithdrawalCompatibility(value, encoding)
 		}
-		if code == attribute.AttrExtCommunity {
-			if length%extCommunityOctets == 0 {
-				if stripOriginValidationState {
-					// RFC 8097 Section 2: "Similarly, by default, an implementation
-					// SHOULD NOT send the community to EBGP peers."
-					kept := compactWithoutOriginValidationState(value)
-					if kept < length {
-						if kept == 0 {
-							gap := header + length
-							attrEnd := attrStart + valueStart + length
-							copy(body[attrStart+pos:], body[attrEnd:end])
-							end -= gap
-							attrsLen -= gap
-							//nolint:gosec // attrsLen only shrank from a 16-bit length.
-							binary.BigEndian.PutUint16(body[attrStart-2:], uint16(attrsLen))
-							continue
-						}
-						gap := length - kept
-						valueEnd := attrStart + valueStart + length
-						copy(body[valueEnd-gap:], body[valueEnd:end])
-						end -= gap
-						attrsLen -= gap
-						length = kept
-						if header == 4 {
-							//nolint:gosec // kept is at most the received length, which fit in 16 bits.
-							binary.BigEndian.PutUint16(body[attrStart+pos+2:], uint16(kept))
-						} else {
-							//nolint:gosec // kept is at most the received length, which fit in 8 bits.
-							body[attrStart+pos+2] = byte(kept)
-						}
-						//nolint:gosec // attrsLen only shrank from a 16-bit length.
-						binary.BigEndian.PutUint16(body[attrStart-2:], uint16(attrsLen))
-					}
-				} else {
-					// RFC 8097 Section 2: "The Reserved field MUST be set to 0
-					// and ignored upon the receipt of this community."
-					attribute.ZeroOriginValidationStateReservedBytes(value)
+		if octets := extendedCommunityOctets(code); octets != 0 && length%octets == 0 {
+			// RFC 4360 Section 6, RFC 5701 Section 2, RFC 8097 Section 2
+			kept := boundary.filter(body[:end], value, code, octets)
+			if kept < length {
+				if kept == 0 {
+					gap := header + length
+					attrEnd := attrStart + valueStart + length
+					copy(body[attrStart+pos:], body[attrEnd:end])
+					end -= gap
+					attrsLen -= gap
+					//nolint:gosec // attrsLen only shrank from a 16-bit length.
+					binary.BigEndian.PutUint16(body[attrStart-2:], uint16(attrsLen))
+					continue
 				}
+				gap := length - kept
+				valueEnd := attrStart + valueStart + length
+				copy(body[valueEnd-gap:], body[valueEnd:end])
+				end -= gap
+				attrsLen -= gap
+				length = kept
+				if header == 4 {
+					//nolint:gosec // kept is at most the received length, which fit in 16 bits.
+					binary.BigEndian.PutUint16(body[attrStart+pos+2:], uint16(kept))
+				} else {
+					//nolint:gosec // kept is at most the received length, which fit in 8 bits.
+					body[attrStart+pos+2] = byte(kept)
+				}
+				//nolint:gosec // attrsLen only shrank from a 16-bit length.
+				binary.BigEndian.PutUint16(body[attrStart-2:], uint16(attrsLen))
 			}
 		}
 		if code == attribute.AttrLargeCommunity && length%largeCommunityOctets == 0 && largeCommunityRedundant(value) {
@@ -169,24 +173,36 @@ func normalizeTransmittedUpdateWith(body []byte, encoding *bgpctx.EncodingContex
 	return end
 }
 
-// compactWithoutOriginValidationState removes every RFC 8097 Origin Validation
-// State extended community (type 0x43, sub-type 0x00) from value in place,
-// preserving the order of all other 8-octet extended communities, and returns
-// the number of octets kept. It allocates nothing.
-func compactWithoutOriginValidationState(value []byte) int {
-	kept := 0
-	for off := 0; off+extCommunityOctets <= len(value); off += extCommunityOctets {
-		if value[off] == attribute.ExtCommTypeNonTransOpaque {
-			if value[off+1] == attribute.ExtCommSubTypeOriginValidation {
-				continue
-			}
-		}
-		if kept != off {
-			copy(value[kept:kept+extCommunityOctets], value[off:off+extCommunityOctets])
-		}
-		kept += extCommunityOctets
+// clearMPReachReserved zeroes the Reserved octet of an MP_REACH_NLRI value, the
+// one octet between the next hop and the NLRI. Ze's own encoders already write 0
+// there; a relayed attribute carries whatever octet its sender put there.
+//
+// RFC 4760 Section 3: "A 1 octet field that MUST be set to 0, and SHOULD be
+// ignored upon receipt."
+//
+// value MUST lie in the session's private write buffer, as for
+// normalizeTransmittedUpdateWith. A value too short to hold the Length of Next
+// Hop octet, or whose next hop leaves no octet after it, is left as it is:
+// malformed framing is the validator's, never repaired here.
+//
+// MP_REACH_NLRI value (RFC 4760 Section 3), with N the Length of Next Hop:
+//
+//	offset 0    +---------------------------------------------+
+//	            | Address Family Identifier (2 octets)        |
+//	offset 2    | Subsequent Address Family Identifier (1)    |
+//	offset 3    | Length of Next Hop Network Address (1) = N  |
+//	offset 4    | Network Address of Next Hop (N octets)      |
+//	offset 4+N  | Reserved (1 octet)                          | <- set to 0
+//	offset 5+N  | Network Layer Reachability Information      |
+//	            +---------------------------------------------+
+func clearMPReachReserved(value []byte) {
+	if len(value) < 4 {
+		return
 	}
-	return kept
+	reserved := 4 + int(value[3])
+	if reserved < len(value) {
+		value[reserved] = 0
+	}
 }
 
 // compactLargeCommunities keeps the first occurrence of each 12-octet value in

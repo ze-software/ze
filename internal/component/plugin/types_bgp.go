@@ -468,7 +468,7 @@ type PeerInfo struct {
 	ConnectionsDropped     uint32
 	FlapCount              uint32
 
-	// ConnectRetryCounter is RFC 4271 §8.1.1 mandatory session attribute 2,
+	// ConnectRetryCounter is RFC 4271 Section 8 mandatory session attribute 2,
 	// "the number of times a BGP peer has tried to establish a peer session".
 	// Raised by the FSM on every teardown §8.2.2 gives an increment clause,
 	// zeroed only by an operator start or stop.

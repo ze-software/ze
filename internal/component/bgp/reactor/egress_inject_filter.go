@@ -25,6 +25,7 @@ package reactor
 
 import (
 	"encoding/binary"
+	"fmt"
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -37,6 +38,27 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
 )
+
+// exportGateFailure says why the export gate let no announcement out when no filter
+// decided it.
+type exportGateFailure uint8
+
+const (
+	// exportGateDecided: nothing failed. A suppression is the policy's decision.
+	exportGateDecided exportGateFailure = iota
+	// exportGateUnanswered: a filter gave no answer, or its state is not resolved yet.
+	// Nothing denied the route, so the version the peer holds MUST stay.
+	exportGateUnanswered
+	// exportGateUnbuilt: the filters answered, and the change they ask for cannot be
+	// built. The same route gets the same answer again, so it is refused and the
+	// version the peer holds is withdrawn (writeUpdateGated).
+	exportGateUnbuilt
+)
+
+// errExportRewriteUnbuilt refuses an originated route whose export change could not
+// be built. It is scoped to the route, so the rail that sent it goes on. The gate has
+// counted the refusal already (recordOriginRefusal).
+var errExportRewriteUnbuilt = fmt.Errorf("export policy asks for a change that cannot be built: %w", errBuildRejected)
 
 // exportGateFacts answers the facts one run of the egress gate reads, once, and
 // whether they were captured because the session has no forwarding facts yet.
@@ -60,8 +82,9 @@ func (p *Peer) egressGate(session *Session) func(body []byte) (suppress bool, ov
 		facts, pending := p.exportGateFacts()
 		session.gateGeneration = facts.exportGeneration
 		session.gateScopeGeneration = scopeGen
-		suppress, failed, override, extraBodies, follow := p.reactor.exportFilterFromFactsGrouped(p, facts, pending, body)
-		session.gateFailed = failed
+		suppress, failure, override, extraBodies, follow := p.reactor.exportFilterFromFactsGrouped(p, facts, pending, body)
+		session.gateFailed = failure != exportGateDecided
+		session.gateUnbuilt = failure == exportGateUnbuilt
 		session.gateExtraBodies = extraBodies
 		return suppress, override, follow
 	}
@@ -70,7 +93,7 @@ func (p *Peer) egressGate(session *Session) func(body []byte) (suppress bool, ov
 // exportFilterFromFacts runs the destination peer's export filter chain, as facts
 // hold it, on the wire body of an outbound (non-forwarded, non-EOR) route UPDATE, by
 // delegating to the SAME chain body forwardUpdateCore uses
-// (runEgressPolicyChainASN4). It then normalizes the effective ordinary IPv6 next
+// (runEgressPolicyChainASN4ForPeer). It then normalizes the effective ordinary IPv6 next
 // hop, even with no active filters. Returns suppress=true to drop the route for this
 // peer's main body, or override != nil to write a rewritten body instead.
 // follow owns source withdrawals that MUST precede the main body or its
@@ -94,26 +117,28 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 }
 
 // exportFilterFromFactsDetailed evaluates the destination peer's export filter
-// chain and reports failed=true when suppression came from a fail-closed error
-// (transient filter RPC failure, unresolved policy state, or attribute rebuild
-// error) rather than a genuine policy denial. Callers reconciling held routes
-// MUST NOT synthesize withdrawals when failed is true.
-func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress, failed bool, override []byte, follow [][]byte) {
-	suppress, failed, override, _, follow = r.exportFilterFromFactsGrouped(peer, facts, pending, body)
-	return suppress, failed, override, follow
+// chain and says whether suppression came from a failure rather than from a policy
+// denial. Callers MUST NOT withdraw the version the peer holds on
+// exportGateUnanswered, and refuse the route on exportGateUnbuilt.
+func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress bool, failure exportGateFailure, override []byte, follow [][]byte) {
+	suppress, failure, override, _, follow = r.exportFilterFromFactsGrouped(peer, facts, pending, body)
+	return suppress, failure, override, follow
 }
 
 // exportFilterFromFactsGrouped evaluates the destination peer's export filter
 // chain and returns any additional split UPDATE bodies in extraBodies when a
 // multi-prefix UPDATE diverges across statement rules.
-func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress, failed bool, override []byte, extraBodies, follow [][]byte) {
+func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress bool, failure exportGateFailure, override []byte, extraBodies, follow [][]byte) {
 	if pending {
 		if facts.exportPolicy.RequiresIngress() {
-			return true, true, nil, nil, nil
+			return true, exportGateUnanswered, nil, nil, nil
 		}
 		if facts.peerAS == 0 {
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, withdrawals == nil, withdrawals, nil, nil
+			if withdrawals == nil {
+				return true, exportGateUnanswered, nil, nil, nil
+			}
+			return false, exportGateDecided, withdrawals, nil, nil
 		}
 	}
 	// RFC 8671 Section 5.2: emit pre-policy Adj-RIB-Out candidate before export policy runs.
@@ -139,17 +164,26 @@ func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFac
 			&session, &update, facts.sendASN4)
 		if res.withdraw {
 			wSuppress, wFailed, wOverride, wFollow := egressInjectedWithdrawal(peer, body, facts, res.withdrawMember)
-			return wSuppress, wFailed, wOverride, nil, wFollow
+			if wFailed {
+				failure = exportGateUnbuilt
+			}
+			return wSuppress, failure, wOverride, nil, wFollow
 		}
 		if !res.accept {
 			// RFC 8212 Section 3.
 			if !res.failed && !facts.exportPolicy.AcceptsExportAtEnd(facts.isEBGP, filterapi.ExportExplicit) {
 				withdrawals := policyWithdrawals(body)
 				if withdrawals != nil {
-					return false, false, withdrawals, nil, nil
+					return false, exportGateDecided, withdrawals, nil, nil
 				}
 			}
-			return true, res.failed, nil, nil, nil
+			switch {
+			case res.unbuilt:
+				failure = exportGateUnbuilt
+			case res.failed:
+				failure = exportGateUnanswered
+			}
+			return true, failure, nil, nil, nil
 		}
 		egressNH = res.nextHop
 		egressRawOverride = res.rawOverride
@@ -163,7 +197,7 @@ func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFac
 	} else {
 		if !facts.exportPolicy.AcceptsExportAtEnd(facts.isEBGP, filterapi.ExportExplicit) { // RFC 8212 Section 3.
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, false, withdrawals, nil, nil
+			return withdrawals == nil, exportGateDecided, withdrawals, nil, nil
 		}
 		if facts.hasStaticNextHop {
 			egressNH = facts.staticNextHop
@@ -180,7 +214,7 @@ func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFac
 			}
 			egSuppress, egFailed, egOut := r.finalizeOriginatedBody(peer, facts, origBody, egBody, eg.nextHop, egressRawOverride, eg.nextHopAfterRaw, false)
 			if egFailed {
-				return true, true, nil, nil, follow
+				return true, exportGateUnbuilt, nil, nil, follow
 			}
 			if egSuppress {
 				continue
@@ -196,28 +230,29 @@ func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFac
 
 	pSuppress, pFailed, pOverride := r.finalizeOriginatedBody(peer, facts, origBody, body, egressNH, egressRawOverride, egressNextHopAfterRaw, overrideOwned)
 	if pFailed {
-		return true, true, nil, nil, follow
+		return true, exportGateUnbuilt, nil, nil, follow
 	}
 	if pSuppress {
 		if len(extraBodies) > 0 {
 			// Primary group withheld while sibling split groups survived: promote first survivor.
-			return false, false, extraBodies[0], extraBodies[1:], follow
+			return false, exportGateDecided, extraBodies[0], extraBodies[1:], follow
 		}
-		return true, false, nil, nil, follow
+		return true, exportGateDecided, nil, nil, follow
 	}
 	if pOverride != nil {
-		return false, false, pOverride, extraBodies, follow
+		return false, exportGateDecided, pOverride, extraBodies, follow
 	}
 	if override == nil {
-		return false, false, nil, extraBodies, follow
+		return false, exportGateDecided, nil, extraBodies, follow
 	}
 	out := make([]byte, len(override))
 	copy(out, override)
-	return false, false, out, extraBodies, follow
+	return false, exportGateDecided, out, extraBodies, follow
 }
 
 // finalizeOriginatedBody applies originated next-hop rewriting and RFC 2545
-// common-subnet normalization to one post-policy body.
+// common-subnet normalization to one post-policy body. failed means the change could
+// not be built (exportGateUnbuilt).
 func (r *Reactor) finalizeOriginatedBody(peer *Peer, facts *peerForwardFacts, origBody, body []byte, egressNH policychain.NextHopIntent, egressRawOverride, egressNextHopAfterRaw, overrideOwned bool) (suppress, failed bool, override []byte) {
 	if egressRawOverride {
 		rewritten, withheld, fail := r.applyOriginatedRawOverrideNextHop(facts, egressNH, egressNextHopAfterRaw, origBody, body)

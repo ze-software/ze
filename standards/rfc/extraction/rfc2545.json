@@ -31,7 +31,7 @@
       "id": "3",
       "sites": 4,
       "disposition": "walked",
-      "reason": "Constructing the Next Hop field. The only section that binds a BGP speaker. All four sites are mapped, one per requirement, to RFC2545-3-1 through RFC2545-3-4. The section's fifth sentence is the MAY captured as RFC2545-3-5; 'may' is not a derived site under either scan, which is why the site count is four rather than five. RFC2545-3-6 (2026-10-01, rfc/corrections/rfc2545.md) is split from RFC2545-3-3 and quotes the same sentence as site 3:3: it carries the third-party include half as a recorded gap, so it is listed here as unsourced rather than given a second site.",
+      "reason": "Constructing the Next Hop field. The only section that binds a BGP speaker. All four sites are mapped, one per requirement, to RFC2545-3-1 through RFC2545-3-4. The section's fifth sentence is the MAY captured as RFC2545-3-5; 'may' is not a derived site under either scan, which is why the site count is four rather than five. RFC2545-3-6 (2026-10-01, standards/rfc/corrections/rfc2545.md) is split from RFC2545-3-3 and quotes the same sentence as site 3:3: it carries the third-party include half as a partial row, so it is listed here as unsourced rather than given a second site.",
       "unsourced-ids": [
         "RFC2545-3-6"
       ]
@@ -137,7 +137,7 @@
       "quote": "This is a system wide value determined at startup which must be unique in the network and should be derived from an IPv4 address regardless of the network protocol(s) a particular BGP-4 instance is configured to convey at a given moment.",
       "disposition": "mapped",
       "mapped-to": "RFC2545-4-1",
-      "reason": "The 'should be derived from an IPv4 address' clause is captured as RFC2545-4-1 at [SHOULD], which is the clause RFC 2545 adds: it tells an implementation that carrying IPv6 does not change where the BGP Identifier comes from. The sentence's other clause, 'must be unique in the network', restates the [BGP-4] BGP Identifier that the paragraph has just named as the value used in the BGP-4 tie-breaking procedure and exchanged in the OPEN message. That obligation is gated under its own document: RFC 6286 revised the definition to AS-wide uniqueness and rfc/short/rfc6286.md captures it as RFC6286-2.1-2."
+      "reason": "The 'should be derived from an IPv4 address' clause is captured as RFC2545-4-1 at [SHOULD], which is the clause RFC 2545 adds: it tells an implementation that carrying IPv6 does not change where the BGP Identifier comes from. The sentence's other clause, 'must be unique in the network', restates the [BGP-4] BGP Identifier that the paragraph has just named as the value used in the BGP-4 tie-breaking procedure and exchanged in the OPEN message. That obligation is gated under its own document: RFC 6286 revised the definition to AS-wide uniqueness and standards/rfc/short/rfc6286.md captures it as RFC6286-2.1-2."
     },
     {
       "id": "9:1",

@@ -182,6 +182,7 @@ func TestAIGPForwardedMetricsReachFinalWire(t *testing.T) {
 	}{
 		{"unchanged", 100, 30, 0, false, true, false, true, 100},
 		{"interior", 100, 30, 0, true, true, false, true, 130},
+		{"zero-metric", 0, 30, 0, true, true, false, true, 30},
 		{"saturate", ^uint64(0) - 5, 30, 0, true, true, false, true, ^uint64(0)},
 		{"link-policy", 100, 0, 7, true, false, false, true, 107},
 		{"zero-refused", 100, 0, 0, true, true, false, false, 0},

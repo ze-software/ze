@@ -321,13 +321,13 @@ func TestMismatchString(t *testing.T) {
 //
 // PREVENTS: Sending IPv4 NLRI with IPv6 next-hop to peer that doesn't support it.
 //
-// RFC requirement: RFC8950-4-2 positive -- the tuple (NLRI AFI/SAFI, NH AFI) is negotiated only
-// because both local and remote advertise the same IPv4/Unicast -> IPv6 tuple; Negotiate records
-// it in the intersection (internal/core/bgp/capability/negotiated.go:302).
+// RFC requirement: RFC8950-4-2 positive -- when local and remote both advertise the IPv4/Unicast -> IPv6
+// tuple, Negotiate records it and ExtendedNextHopAFI returns IPv6 for IPv4/Unicast
+// (internal/core/bgp/capability/negotiated.go, Negotiate)
 //
-// RFC requirement: RFC5549-4-1 positive -- the IPv4/Unicast -> IPv6 tuple is usable only because both
-// peers advertised it via Capability Advertisement; Negotiate records it in the intersection, so peer
-// support is ascertained before any IPv6-next-hop-for-IPv4 advertisement (internal/core/bgp/capability/negotiated.go:302).
+// RFC requirement: RFC5549-4-1 positive -- when local and remote both advertise the IPv4/Unicast -> IPv6
+// tuple, Negotiate records it and ExtendedNextHopAFI returns IPv6 for IPv4/Unicast
+// (internal/core/bgp/capability/negotiated.go, Negotiate). The test sends no route
 func TestNegotiateExtendedNextHop(t *testing.T) {
 	t.Parallel()
 	// Both peers advertise IPv4/Unicast can use IPv6 next-hop
@@ -360,13 +360,13 @@ func TestNegotiateExtendedNextHop(t *testing.T) {
 //
 // PREVENTS: Assuming ExtNH support when only one peer advertises it.
 //
-// RFC requirement: RFC8950-4-2 negative -- when only the local peer advertises the tuple and the
-// remote does not, the tuple is absent from the negotiated intersection, so it is not usable
-// (internal/core/bgp/capability/negotiated.go:302).
+// RFC requirement: RFC8950-4-2 negative -- when only the local side advertises the IPv4/Unicast -> IPv6
+// tuple, Negotiate does not record it and ExtendedNextHopAFI returns 0 for IPv4/Unicast
+// (internal/core/bgp/capability/negotiated.go, Negotiate)
 //
-// RFC requirement: RFC5549-4-1 negative -- when only the local peer advertises the tuple, it is absent
-// from the negotiated intersection, so the speaker has not ascertained peer support and must not
-// advertise the IPv6 next-hop for IPv4 NLRI (internal/core/bgp/capability/negotiated.go:302).
+// RFC requirement: RFC5549-4-1 negative -- when only the local side advertises the IPv4/Unicast -> IPv6
+// tuple, Negotiate does not record it and ExtendedNextHopAFI returns 0 for IPv4/Unicast
+// (internal/core/bgp/capability/negotiated.go, Negotiate). The test sends no route
 func TestNegotiateExtendedNextHopMismatch(t *testing.T) {
 	t.Parallel()
 	// Only local advertises ExtNH
@@ -956,4 +956,27 @@ func TestNegotiateSilentPeerSatisfiesRequiredIPv4Unicast(t *testing.T) {
 		"a silent peer supports ipv4/unicast, so requiring it must not report it missing")
 	assert.NotEmpty(t, neg.CheckRequired([]Family{{AFI: AFIIPv6, SAFI: SAFIUnicast}}),
 		"the implicit family is ipv4/unicast alone: requiring ipv6/unicast must still fail")
+}
+
+// TestNegotiateRecordsWhatEachSideAdvertised separates the two OPENs from what
+// both sides negotiated.
+//
+// VALIDATES: LocalAdvertised answers for ze's own OPEN and PeerAdvertised for the
+// peer's, when only one of them carried the capability.
+// PREVENTS: a rule scoped to one speaker's advertisement reading the other's.
+func TestNegotiateRecordsWhatEachSideAdvertised(t *testing.T) {
+	t.Parallel()
+
+	refresh := []Capability{&RouteRefresh{}}
+	identity := PeerIdentity{LocalASN: 65001, PeerASN: 65002}
+
+	local := Negotiate(refresh, nil, identity)
+	assert.True(t, local.LocalAdvertised(CodeRouteRefresh))
+	assert.False(t, local.PeerAdvertised(CodeRouteRefresh))
+	assert.False(t, local.RouteRefresh)
+
+	remote := Negotiate(nil, refresh, identity)
+	assert.False(t, remote.LocalAdvertised(CodeRouteRefresh))
+	assert.True(t, remote.PeerAdvertised(CodeRouteRefresh))
+	assert.False(t, remote.RouteRefresh)
 }

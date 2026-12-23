@@ -10,11 +10,14 @@ that no compiler and no type sees.
 
 RFC 7607 Section 2 adds an unconditional final-wire prohibition: no originated
 or propagated route may carry AS zero in AS_PATH, AS4_PATH, AGGREGATOR or
-AS4_AGGREGATOR. `Session.writeUpdateBody` applies it after export transformation
-on ordinary origination, explicit raw injection and both forwarding rails.
+AS4_AGGREGATOR. `Session.writeUpdateBodyWithOptions` applies it after export
+transformation on ordinary origination, both forwarding rails, and explicit raw
+injection of an UPDATE Ze can parse. Raw bytes that Ze cannot read as one UPDATE
+are not judged: Ze sends them as given and then ends the session.
 `transmittedASZeroAttribute` visits every attribute occurrence at the recipient's
 negotiated width, sharing the receive validators' ASN walkers while leaving
-NLRI and internal unknown-AS state untouched.
+NLRI and internal unknown-AS state untouched. A session with no negotiation and no
+send context is read at four octets, the width the route encoders use there.
 
 An offending announcement leaves as a withdrawal through the existing family
 synthesizer; original withdrawals survive too. The ordinary ownership filter
@@ -109,6 +112,31 @@ when an export chain ends with a whole-payload raw override (`wireOverride`):
 <!-- source: internal/component/bgp/policychain/nexthop.go -- NextHopIntent, foldNextHopIntent -->
 <!-- source: internal/component/bgp/reactor/forward_next_hop.go -- applyEgressNextHopScope, egressNextHopWithheld -->
 
+### A refused route of Ze's own
+
+When a next hop or a size rule refuses the new version of a route Ze originates,
+the peer must not keep the version that it replaces, so Ze withdraws that version.
+A version that export policy denies is treated in the same way.
+This holds for configured routes too: a static route, a default route, the routes
+of a plugin and a named commit. A configured static route is withdrawn from its
+NLRI alone, so an attribute that cannot be built cannot stop the withdrawal.
+Each of these origins withdraws only a route of its own kind: a static default
+route and `default-originate` share one prefix, and a refusal of one leaves the
+route of the other. The removal or refusal of a static route also leaves a route
+that a command, a participant or a named commit put in its place since. When the
+static route had itself replaced a participant's route, that route is sent again
+after the withdrawal. When a static default route is refused or removed, the
+default route of `default-originate` takes its place.
+[Structural forwarding](structural-forwarding.md) states which held routes are
+spared.
+<!-- source: internal/component/bgp/reactor/peer_static_wire.go -- withdrawStaticUpTo, staticRouteNLRI -->
+<!-- source: internal/component/bgp/reactor/configured_refused.go -- withdrawRefusedDefault -->
+<!-- source: internal/component/bgp/reactor/origin_refused.go -- itemOriginSlot, fwdItem.sparesSlotOf -->
+<!-- source: internal/component/bgp/reactor/commit_refused.go -- WithdrawUnbuiltRoutes -->
+<!-- source: internal/component/bgp/reactor/peer_static_restore.go -- giveDefaultBackFor -->
+<!-- test: internal/component/bgp/reactor/refused_give_back_test.go TestStaticDefaultGivesDefaultOriginateBack, TestRemovedStaticDefaultSparesACommand -->
+<!-- test: internal/component/bgp/reactor/refused_review_test.go TestRemovedStaticRouteSparesANamedCommit, TestStaticRouteGivesTheParticipantBack -->
+
 ## ATOMIC_AGGREGATE policy admission
 
 RFC 4271 Section 5.1.6 binds the marked received route even if a filter removes
@@ -152,7 +180,7 @@ not withdraw the rejected output's new prefixes. Import publishes source
 removals before the effective replacement. Both forwarding rails use existing
 recipient ownership admission to preserve foreign owners and omit withdrawals
 for paths the recipient never held.
-<!-- source: internal/component/bgp/reactor/filter_ordered.go -- runIngressPolicyChainMeta, runEgressPolicyChainASN4, ingressChainWithdrawal -->
+<!-- source: internal/component/bgp/reactor/filter_ordered.go -- runIngressPolicyChainMeta, runEgressPolicyChainASN4ForPeer, ingressChainWithdrawal -->
 <!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- forwardUpdateSection -->
 <!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSection -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- allow -->
@@ -326,32 +354,80 @@ the clause. They show that placement is the whole question. An implementation
 that can place removal after selection owes the restricted comparison until that
 path is removed, guarded, or proven unreachable.
 
-## RFC 8097 Origin Validation State (`0x43/0x00`) eBGP boundary
+## Non-transitive extended communities at the AS boundary
+
+RFC 4360 Section 6 says a non-transitive extended community SHOULD be removed
+before a route crosses the AS boundary. The T bit, `0x40` of the first octet,
+marks it. RFC 5701 Section 2 gives the same bit the same meaning in the 20-octet
+communities of `IPV6_EXTENDED_COMMUNITIES` (code 25).
+
+Unlike `LOCAL_PREF` and `MULTI_EXIT_DISC`, the rule removes members of an
+attribute, not the attribute. `Session.writeUpdateBody` applies it on every
+egress rail (forwarded, route server fast path, originated, policy-tagged, and
+raw writes), in the walk that also clears the reserved flag bits.
+`normalizeTransmittedUpdateAt` runs once on the session's private `writeBuf`
+copy, before ownership filtering, Adj-RIB-Out recording, and `DirectionSent`
+events, and asks `communityBoundary.filter` about attributes 16 and 25. The
+filter works in place, and an UPDATE with no non-transitive community costs one
+scan of its communities and no allocation. The other communities keep their
+order, the header keeps `FlagPartial` and `FlagExtLength`, and an attribute left
+empty is omitted. A value whose length is not a multiple of its entry length is
+sent as it is.
+
+An internal peer receives every community. Towards an external peer the filter
+removes every one whose T bit is set, except:
+
+| Kept towards an external peer | Why |
+|-------------------------------|-----|
+| A community export policy added for this peer (`set { extended-community-add ... }`, an egress tag of `bgp-filter-community`) | It is the operator's explicit choice. The filter compares the output with the export input Ze recorded for the route, and keeps what the input does not hold. A community the route already carried is removed even when the policy adds it as well. |
+| A community of a route Ze originates: a static route (`extended-community`), or a route announced through the API | The operator wrote it, or a program announced it through the API. Ze treats an API announcement as the operator's own, and does not check where the program got the community. `Session.drainProvenance` says whether Ze originates the route, from the write itself or from the source recorded for the held route. A route refresh and a replay therefore keep what the first announcement carried. |
+| A community on a route received from a route-server client and sent to another route-server client | RFC 7947 Section 2.2.4 names the non-transitive communities of an UPDATE sent to a route server, and says they SHOULD NOT be removed. The filter reads `rs-client` from the source's settings, so the answer is the same after the source's session ends. |
+| `0x43/0x00`, when `send-origin-validation-state` is `true` | RFC 8097, below. No other exemption applies to it. |
+
+A community that a raw injection carries is removed. So is one that import policy
+added to a received route, except between two route-server clients. A
+route-server client's community is removed when the route goes to an ordinary
+external peer, and an ordinary peer's when it goes to a client. A stale
+re-advertisement that names no sent receipt does not say whose route it is, so it
+is judged as a received route.
+
+Ze has no confederation setting. A peer in another member AS is an external peer
+to it, so the filter removes the communities there too. RFC 4360 Section 6 says
+they SHOULD NOT be removed at that boundary.
+
+A received route that Ze sends again is compared with the input recorded at its
+first send, so under the same export policy it leaves with the same communities.
+The replay is built from the attributes sent before. When the policy changed while
+the peer was down, it can still carry a community that the old policy added.
+This matters for a peer-up replay. Export policy then runs over the attributes
+sent before, which already hold what
+the policy added and lack what this boundary removed. The filter therefore reads
+the recorded input (`fwdItem.judgedInput`) before the one captured for the write.
+
+A drain replay restates attributes that already passed this boundary, and a
+transactional replay of a received route is judged when its candidate is built
+(`Session.settleReplayBoundary`), because its settlement register keeps a hash
+and no route bytes. Neither is judged a second time.
+<!-- source: internal/component/bgp/reactor/session_non_transitive.go -- communityBoundary, boundaryExemption, Session.boundaryExemptionHeld, betweenRouteServerClients, Session.settleReplayBoundary -->
+<!-- source: internal/component/bgp/reactor/session_egress_normalize.go -- normalizeTransmittedUpdateAt -->
+<!-- source: internal/component/bgp/reactor/drain.go -- Session.drainProvenance -->
+
+### RFC 8097 Origin Validation State (`0x43/0x00`)
 
 RFC 8097 Section 2 recommends not sending type `0x43`, sub-type `0x00` to eBGP
 peers by default. Operators can still enable it explicitly on trusted eBGP
 boundaries such as IXP route servers or adjacent ASes under common
-administration.
-
-Unlike `LOCAL_PREF` and `MULTI_EXIT_DISC`, RFC 8097 removes only `0x43/0x00`
-members inside `EXTENDED_COMMUNITIES` (code 16) across every egress rail
-(forwarded, route server fast path, originated, policy-tagged, and raw writes).
-`Session.writeUpdateBody` runs `normalizeTransmittedUpdateWith` once on the
-session's private `writeBuf` copy before ownership filtering, Adj-RIB-Out
-recording, and `DirectionSent` events:
+administration. The same filter applies the setting:
 
 - `originValidationStateSendAllowedHeld` returns `true` on iBGP sessions
   (including RFC 7705 Section 4.2 AS-migration iBGP via `PeerSettings.IsEBGP`)
   and on eBGP sessions with `session { send-origin-validation-state true; }`
   (default `false`).
-- When `false`, `compactWithoutOriginValidationState` removes every `0x43/0x00`
-  entry in place with zero heap allocations. Sibling extended communities and
-  header flags (`FlagPartial`, `FlagExtLength`) stay intact, and attribute 16
-  is omitted when `0x43/0x00` was its sole entry.
+- When `false`, the filter removes every `0x43/0x00` entry, whatever added it.
 - When `true`, `ZeroOriginValidationStateReservedBytes` zeroes Reserved octets
   `[2..6]` in place so even raw writes satisfy RFC 8097 Section 2.
 <!-- source: internal/component/bgp/reactor/session_origin_validation.go -- originValidationStateSendAllowedTo, Session.originValidationStateSendAllowedHeld -->
-<!-- source: internal/component/bgp/reactor/session_egress_normalize.go -- normalizeTransmittedUpdateWith, compactWithoutOriginValidationState -->
+<!-- source: internal/component/bgp/reactor/session_non_transitive.go -- communityBoundary -->
 <!-- source: internal/component/bgp/reactor/session_write.go -- Session.writeUpdateBody -->
 
 ## Proof
@@ -362,6 +438,7 @@ recording, and `DirectionSent` events:
 | MULTI_EXIT_DISC, the propagation rule | `forward_med_test.go`, `rfc4271_originated_med_established_test.go` | `test/plugin/med-not-propagated-across-as.ci`, `test/plugin/med-locally-set-reaches-peer.ci` | `test/interop/scenarios/bgp-med-across-as-gobgp/` |
 | MULTI_EXIT_DISC, the configured removal | `forward_med_test.go`, `policychain/rfc4271_statement_modify_test.go` | `test/plugin/med-removal-configured.ci`, `test/plugin/med-removal-before-decision.ci`, `test/plugin/med-removal-export-refused.ci` | `test/interop/scenarios/bgp-med-remove-configured-gobgp/` |
 | MULTI_EXIT_DISC, IBGP post-selection preservation | `forward_med_test.go`, `rfc4271_ordinary_med_readvertisement_test.go` | `test/plugin/med-ibgp-post-selection-removal.ci` (route-server rail), `test/plugin/med-ibgp-ordinary-post-selection-removal.ci` (ordinary `bgp-rib` rail) | `test/interop/scenarios/bgp-med-ibgp-post-selection-removal-gobgp/` (route-server rail), `test/interop/scenarios/bgp-med-ibgp-ordinary-post-selection-removal-gobgp/` (ordinary `bgp-rib` rail) |
+| Non-transitive extended communities, eBGP boundary | `non_transitive_community_test.go`, `non_transitive_replay_test.go` | none yet | none yet |
 | Origin Validation State (`0x43/0x00`), eBGP boundary | `rfc8097_origin_validation_state_test.go` | `test/plugin/rpki-ov-community-ebgp-boundary.ci` | `test/interop/scenarios/bgp-rpki-ov-ebgp-boundary-gobgp/` |
 
 Each functional test carries its confining negative in the same run: one

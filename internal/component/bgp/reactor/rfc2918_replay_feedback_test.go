@@ -66,8 +66,8 @@ func TestRefreshSentFeedbackRetainsReplayOrigin(t *testing.T) {
 // RFC 2918 Section 4: "Otherwise, the BGP speaker shall re-advertise to that
 // peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
 // outbound route filtering policy." The policy is changed after the first send.
-// RFC requirement: RFC2918-4-3 positive -- the replay announce rail re-advertises a stored route when the current outbound policy permits it.
-// RFC requirement: RFC2918-4-3 negative -- the same refresh replay is not transmitted when the current outbound policy now rejects it.
+// RFC requirement: RFC2918-4-3 positive -- an announcement marked as a refresh replay, made directly on the reactor API with no ROUTE-REFRESH received, is judged once by the export filter and written when the filter accepts it.
+// RFC requirement: RFC2918-4-3 negative -- the same announcement, repeated after the filter starts to reject, is judged again and writes nothing.
 func TestRFC2918RefreshRunsCurrentExportPolicy(t *testing.T) {
 	peer, conn := newInitialSyncPeer(t, true, family.IPv4Unicast)
 	peer.runInitialSyncNow()

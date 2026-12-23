@@ -163,13 +163,21 @@ type peerOp struct {
 	Replay        bgptypes.ReplayKind    // Preserve the sent entry's origin when a refresh or drain replay is queued.
 	// Admission is the accepted redistribution ID a PeerOpAnnounce was admitted
 	// under, zero for every other announce. Retired is set under p.mu by the
-	// queued withdrawal of the same ID and route (queueWithdrawBatch), and both
-	// drains drop a retired announce instead of writing it.
+	// queued withdrawal of the same ID and route (queueWithdrawBatch), and when the
+	// participant whose route it is took it back and the queue was full
+	// (retireQueuedVersions). Both drains drop a retired announce instead of
+	// writing it.
 	Admission            uint64 // For PeerOpAnnounce
 	Retired              bool   // For PeerOpAnnounce
 	AllowASSet           bool   // For PeerOpAnnounce: bridge-granted RFC 9774 AS_SET origination
 	LegacyOriginFallback bool   // For PeerOpAnnounce: fallback around non-OriginIntake ordinary owner
 	DirectOrigin         bool   // For PeerOpAnnounce: route tracked in reactor directOriginTable
+	// Slots limits which slots a PeerOpAnnounce may take when a drain writes it: a
+	// hand-back that waited MUST NOT replace a route sent since (fwdItem.slots).
+	Slots slotLimit
+	// Participant is the tracked participant whose route a PeerOpAnnounce carries, and
+	// the zero value for every other announce (retireQueuedVersions).
+	Participant plugin.SelectedOwner
 	// Batch names the command call that queued a PeerOpAnnounce or a
 	// PeerOpWithdraw beside the other NLRIs of its batch, all under one p.mu
 	// hold (queueAnnounceBatch, queueWithdrawBatch), so a drain frames them in
@@ -651,6 +659,9 @@ type Peer struct {
 	// staleChainFor read it together with the chain a decision then runs, and the
 	// writer compares that stamp with it (Session.noteExportWrite).
 	exportGeneration atomic.Uint64
+	// staticIndexed is the index of the configured static routes that was built
+	// last (Peer.staticIndex).
+	staticIndexed atomic.Pointer[staticRouteIndex]
 	// exportPolicyFrom is the lowest message id known to be decided under the
 	// current export policy: a sent route older than it, or naming no receipt, is
 	// re-judged by the whole chain on the stale rail (staleChainFor). It only rises:
@@ -971,6 +982,7 @@ func NewPeer(settings *PeerSettings) *Peer {
 		history:         newFSMHistory(),
 		health:          newSessionHealth(addrStr, clk),
 	}
+	p.adjOut.giveBackWake = make(chan struct{}, 1)
 	p.advanceSourcePolicyEpoch()
 	readinessNotice := make(chan struct{})
 	p.readinessNotice.Store(&readinessNotice)
@@ -1852,6 +1864,9 @@ func (p *Peer) hasAdvertised() bool {
 // re-advertisement the next session is owed.
 func (p *Peer) clearEncodingContexts() {
 	p.fwdFacts.Store(nil)
+	if !p.initialUpdateOwed.Load() {
+		p.adjOut.dropReplayedOperators()
+	}
 	p.adjOut.reset()
 	p.thirdPartyGlobals.reset()
 	p.clearReadvertiseWarning()

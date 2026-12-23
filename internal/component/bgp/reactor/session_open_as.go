@@ -1,9 +1,10 @@
 // Design: docs/architecture/behavior/fsm-established.md — OPEN acceptance
 // Overview: session.go — BGP session struct and lifecycle
 // Related: session_open_validation.go — the RFC 6286 identifier validator on the same rails
-// Related: session_handlers.go — handleOpen, the first rail that calls this
-// Related: session_connection.go — processOpen, the collision-winner rail
+// Related: session_handlers.go — validateOpenLocked, the one caller
+// Related: session_connection.go — processOpen, the already-parsed OPEN path, reached only from tests
 // Related: session_as_migration.go — peerASAccepted, which ASNs this session accepts
+// Related: session_ignored_capability.go — logIgnoredCapabilities, the capabilities negotiation skips
 // RFC: standards/rfc/short/rfc7607.md — AS 0 is reserved and never appears on the wire
 // RFC: standards/rfc/short/rfc4271.md — OPEN Message Error, Bad Peer AS is subcode 2
 // RFC: standards/rfc/short/rfc7705.md — one iBGP session under either of two ASNs
@@ -40,8 +41,12 @@ import (
 // carries an explicit dynamic-peer branch rather than a comparison against 0
 // (peerASAccepted, session_as_migration.go).
 //
-// Both OPEN rails call it. On rejection it sends the NOTIFICATION, logs the FSM error
-// event and closes the connection, so no caller can accept a session ze must abort.
+// validateOpenLocked (session_handlers.go) is the one caller, and every OPEN reaches it.
+// An OPEN read from a connection arrives through admitOpen, which handleOpen calls for the
+// session's own connection and incomingCandidate.admitFrame calls for a second inbound
+// connection, before collision resolution. An already-parsed OPEN arrives through
+// admitParsedOpen. On rejection it sends the NOTIFICATION, logs the FSM error event and
+// closes the connection, so no caller can accept a session ze must abort.
 func (s *Session) validateOpenPeerAS(open *message.Open) ([]capability.Capability, error) {
 	proposal, err := s.openProposal()
 	if err != nil {
@@ -56,6 +61,7 @@ func (s *Session) validateOpenPeerAS(open *message.Open) ([]capability.Capabilit
 		if err != nil {
 			return nil, s.rejectOpenCapabilityError(err)
 		}
+		s.logIgnoredCapabilities(caps)
 		// RFC 6793 Section 4.1
 		advertised = capability.OpenPeerAS(open.MyAS, caps, !settings.DisableASN4)
 	}

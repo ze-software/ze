@@ -191,7 +191,7 @@ func TestRFC7606MalformedAtomicAggregate(t *testing.T) {
 //
 // RFC requirement: RFC7606-3.d-1 positive — all well-known mandatory attributes present, so accepted.
 // RFC requirement: RFC7606-7.3-1 positive — NEXT_HOP length 4 is accepted.
-// RFC requirement: RFC7606-4-2 positive — AS_PATH is one of the two attributes that may be zero-length.
+// RFC requirement: RFC7606-4-2 negative — AS_PATH is one of the two attributes that may be zero-length.
 func TestRFC7606ValidUpdate(t *testing.T) {
 	pathAttrs := []byte{
 		0x40, 0x01, 0x01, 0x00, // ORIGIN = IGP
@@ -1634,7 +1634,7 @@ func TestRFC7606SystematicLengthCorruption(t *testing.T) {
 	// RFC requirement: RFC7606-3.e-1 positive — well-formed ORIGIN, AS_PATH, NEXT_HOP and MED are accepted.
 	// RFC requirement: RFC7606-3.f-1 positive — well-formed ATOMIC_AGGREGATE and AGGREGATOR are not discarded.
 	// RFC requirement: RFC7606-4-1 positive — an attribute set with no length conflict is accepted.
-	// RFC requirement: RFC7606-4-2 positive — ATOMIC_AGGREGATE is one of the two attributes that may be zero-length.
+	// RFC requirement: RFC7606-4-2 negative — ATOMIC_AGGREGATE is one of the two attributes that may be zero-length.
 	// RFC requirement: RFC7606-7.6-1 positive — ATOMIC_AGGREGATE length 0 is accepted.
 	// RFC requirement: RFC7606-7.8-1 positive — COMMUNITY length 4 is a non-zero multiple of 4, so accepted.
 	t.Run("Baseline_EBGP", func(t *testing.T) {

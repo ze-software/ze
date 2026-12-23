@@ -55,7 +55,8 @@ func (a *reactorAPIAdapter) selectOrigin(ctx context.Context, peer *Peer, work *
 		// Families without a forwarding hop permit an explicit absent policy.
 		// The same local batch rail ignores that unused resolution answer.
 		if fam.NeedsNextHop() {
-			return rpc.SelectedRouteResult{}, err
+			work.refused = err
+			return a.writeSelected(ctx, peer, work, nil)
 		}
 	}
 	batch := bgptypes.NLRIBatch{Family: fam, NLRIs: []nlri.NLRI{value.originIdentity}, NextHop: value.nextHop, OriginAS: value.originAS, AllowASSet: value.allowASSet}
@@ -70,11 +71,16 @@ func (a *reactorAPIAdapter) selectOrigin(ctx context.Context, peer *Peer, work *
 	if skippedPrepend {
 		peer.recordRefusal(prependSkipped, len(batch.NLRIs), refusalDetail{})
 	}
-	if err != nil {
-		return rpc.SelectedRouteResult{}, err
+	if err == nil && update == nil {
+		err = errAnnounceTooLarge
 	}
-	if update == nil {
-		return rpc.SelectedRouteResult{}, errAnnounceTooLarge
+	if err != nil {
+		// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a
+		// particular Adj-RIB-Out, the previously advertised route in that
+		// Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message
+		// (see 9.2)." No item is written, so the final writer retires that version.
+		work.refused = err
+		return a.writeSelected(ctx, peer, work, nil)
 	}
 	// The two pool buffers remain owned until writeSelected's actual flush
 	// joins. The local gate applies export policy once, after local building;

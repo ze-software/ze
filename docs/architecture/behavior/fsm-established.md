@@ -115,7 +115,10 @@ contract rather than an accident:
    7606 never judges ze's own rewrite, and BEFORE every consumer that
    reads an AS path: the ingress filters, the forward cache, the RIB and
    both forward rails.
-4. `validateUpdateFamilies`, then `receiveCeiling`, then `checkPrefixLimits`.
+4. `validateUpdateFamilies`, then `ignoreMulticastPrefixes`, then
+   `receiveCeiling`, then `checkPrefixLimits`. A multicast prefix announced as a
+   unicast route is removed first, so neither limit counts it
+   (`docs/architecture/route-selection.md`, "Received multicast prefix").
    The receive ceiling drops each path over the PATHS-LIMIT Ze advertised
    for its prefix, into one copy only when it drops one, so the prefix
    limits count the UPDATE without those paths; when they then drop the
@@ -331,6 +334,7 @@ changes neither that action nor the existing message-driven restart rule.
 | Control-message handlers | `internal/component/bgp/reactor/session_handlers.go` | `handleKeepalive`, `handleNotification`, `handleRouteRefresh`, `handleUnknownType` |
 | UPDATE validation, delivery and FSM event | `internal/component/bgp/reactor/session_read.go` | `processMessage` (calls `enforceRFC7606` before delivery) |
 | RFC 6793 AS-path reconciliation at ingest | `internal/component/bgp/reactor/session_read.go` | `collapseASPathFamily` (calls `wireu.CollapseAS4Family`) |
+| Multicast prefix announced as a unicast route (RFC 4271 Section 6.3) | `internal/component/bgp/reactor/session_multicast_prefix.go` | `ignoreMulticastPrefixes` |
 | PATHS-LIMIT receive ceiling (draft-abraitis-idr-addpath-paths-limit Section 3) | `internal/component/bgp/reactor/session_paths_limit_recv.go` | `receiveCeiling`, `settleReceiveCeiling`, `receiveCeilingWithdrawals` |
 | Prefix-limit enforcement (RFC 4486 / RFC 7607) | `internal/component/bgp/reactor/session_prefix.go` | `checkPrefixLimits` |
 | Hold/keepalive/send-hold timer callbacks | `internal/component/bgp/reactor/session.go` | `NewSession` |
@@ -340,6 +344,7 @@ changes neither that action nor the existing message-driven restart rule.
 <!-- source: internal/component/bgp/fsm/fsm.go — handleEstablished -->
 <!-- source: internal/component/bgp/reactor/session_read.go — readAndProcessMessage, processMessage -->
 <!-- source: internal/component/bgp/reactor/session_handlers.go — handleKeepalive, handleNotification, handleRouteRefresh, handleUnknownType -->
+<!-- source: internal/component/bgp/reactor/session_multicast_prefix.go — ignoreMulticastPrefixes -->
 <!-- source: internal/component/bgp/reactor/session_paths_limit_recv.go — receiveCeiling, settleReceiveCeiling, receiveCeilingWithdrawals -->
 <!-- source: internal/component/bgp/reactor/session_prefix.go — checkPrefixLimits -->
 <!-- source: internal/component/bgp/reactor/session.go — NewSession -->

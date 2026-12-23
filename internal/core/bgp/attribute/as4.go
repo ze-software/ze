@@ -174,9 +174,11 @@ func (p *AS4Path) PathLength() int {
 // attribute in an UPDATE message from an OLD BGP speaker MUST discard the
 // attribute and continue processing the UPDATE message.".
 func ParseAS4Path(data []byte) (*AS4Path, error) {
-	// RFC 6793 Section 6: Empty AS4_PATH is valid (no segments)
+	// RFC 6793 Section 6: "is too small (i.e., less than 6) for the attribute to
+	// carry at least one AS number". A present AS4_PATH of zero length is the
+	// smallest such value. Lengths 1 to 5 fail one of the checks below.
 	if len(data) == 0 {
-		return &AS4Path{}, nil
+		return nil, ErrInvalidLength
 	}
 
 	// RFC 6793 Section 6: "the attribute length is not a multiple of two"
@@ -681,6 +683,21 @@ var errAS4FromNewSpeaker = errors.New("RFC 6793 Section 4.1: the attribute MUST 
 // as the information about the aggregating node is dropped.
 var errAS4AggregatorNotChosen = errors.New("RFC 6793 Section 4.2.3: the AS4_AGGREGATOR was not taken as the aggregating node")
 
+// ErrAS4PathConfedSegments is the reason the confederation segments of a
+// received AS4_PATH are dropped. It is the one ASPathDiscard that names PART of
+// an attribute: the other segments of that AS4_PATH are still used.
+var ErrAS4PathConfedSegments = errors.New("RFC 6793 Section 6: AS_CONFED_SEQUENCE and AS_CONFED_SET MUST NOT be carried in the AS4_PATH")
+
+// carriesConfedSegment reports whether any of segments is a confederation one.
+func carriesConfedSegment(segments []ASPathSegment) bool {
+	for _, seg := range segments {
+		if isConfedSegment(seg.Type) {
+			return true
+		}
+	}
+	return false
+}
+
 // errAS4AggregatorMalformed is the reason an AS4_AGGREGATOR of the wrong length
 // is dropped before the Section 4.2.3 choice can read it.
 var errAS4AggregatorMalformed = errors.New("RFC 6793 Section 6: the AS4_AGGREGATOR value is not 8 octets")
@@ -915,7 +932,9 @@ func canonicalizeASPath(aspathValue, as4pathValue []byte) ([]byte, []ASPathDisca
 	if widened == nil {
 		return nil, nil, fmt.Errorf("%w: %d octets", ErrASPathUnreadable, len(aspathValue))
 	}
-	if len(as4pathValue) == 0 {
+	// Only a nil value is an absent AS4_PATH. A zero-length one was received and
+	// is malformed (ParseAS4Path), so its discard is reported like any other.
+	if as4pathValue == nil {
 		return widened, nil, nil
 	}
 	return reconstructASPath(aspathValue, widened, as4pathValue)
@@ -954,6 +973,12 @@ func reconstructASPath(aspathValue, widened, as4pathValue []byte) ([]byte, []ASP
 	merged := MergeAS4Path(asPath, as4Path)
 	out := make([]byte, merged.LenWithASN4(true))
 	merged.WriteToWithASN4(out, 0, true)
+	if carriesConfedSegment(as4Path.Segments) {
+		// RFC 6793 Section 6, on AS_CONFED_SEQUENCE and AS_CONFED_SET in a received
+		// AS4_PATH: "This case SHOULD be logged locally for analysis." MergeAS4Path
+		// left the segments out (appendAS4Segments).
+		return out, []ASPathDiscard{{Code: AttrAS4Path, Reason: ErrAS4PathConfedSegments}}, nil
+	}
 	return out, nil, nil
 }
 

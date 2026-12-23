@@ -37,7 +37,7 @@
       "id": "4",
       "sites": 1,
       "disposition": "walked",
-      "reason": "Subcode Usage. The only normative section. Its one capitalised MUST is the site below; the remaining ten sentences are SHOULD, RECOMMENDED or MAY and are captured as RFC4486-4-2 through RFC4486-4-11.",
+      "reason": "Subcode Usage. The only normative section. Its one capitalised MUST is the site below; ten of the remaining sentences are SHOULD, RECOMMENDED or MAY and are captured as RFC4486-4-2 through RFC4486-4-11; the last sentence has no keyword, says what reaching the retry bound does, and belongs to RFC4486-4-8.",
       "unsourced-ids": [
         "RFC4486-4-2",
         "RFC4486-4-3",
@@ -83,14 +83,14 @@
       "sites": 0,
       "disposition": "skipped",
       "skip-kind": "references",
-      "reason": "Normative References: RFC 2119, RFC 4271, RFC 4760."
+      "reason": "Normative References: RFC 4271, RFC 2858, RFC 2434, RFC 2119."
     },
     {
       "id": "8.2",
       "sites": 0,
       "disposition": "skipped",
       "skip-kind": "references",
-      "reason": "Informative References: RFC 2434, RFC 4020."
+      "reason": "Informative References: RFC 4020."
     }
   ],
   "sites": [

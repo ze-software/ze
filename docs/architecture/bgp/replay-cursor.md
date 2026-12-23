@@ -139,7 +139,10 @@ feed the peer, so the reactor also drives its refresh and condition-flip paths:
   by standing direct routes), and standing direct routes carrying each held
   slot's stored sent receipt with `ReplayRefresh` (or writing fresh when the
   slot is empty), bracketed with BoRR/EoRR via `sendEngineRefreshMarker` when
-  Enhanced Route Refresh is negotiated.
+  Enhanced Route Refresh is negotiated. A configured route that stands in for a
+  direct one Ze could not send, or that export policy denied, is sent after them
+  (`refreshGivenBack`). EoRR is not sent when the export filter of a held route did
+  not answer: the peer keeps that route, and the next refresh closes the bracket.
 - On a policy or condition flip (`runExplicitReadvertisePass`), the reactor
   rebuilds standing direct rows through `rebuildDirectOriginsForFamily`,
   carrying each slot's stored sent receipt with `ReplayNone` so the final writer

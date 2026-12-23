@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // policyChainStepName is the ordering name of the reactor-bound per-peer policy
@@ -121,6 +122,11 @@ type egressStepResult struct {
 	// timeout, an unparseable filter response, a missing API server, or a filter
 	// panic as "policy said no". See errAllDestinationsSuppressed.
 	failed bool
+	// unbuilt tells the two kinds of failed apart: every filter answered and the
+	// chain accepted, and the change they ask for cannot be built. Asking again
+	// gives the same answer, so the originated rail refuses the route
+	// (exportGateUnbuilt). It is never set without failed.
+	unbuilt bool
 	// withdraw is a member's withdraw verdict (accept is false): the route
 	// MUST be withdrawn toward this destination, never only suppressed, so a
 	// version the destination already holds leaves it.
@@ -264,14 +270,14 @@ func importSession(src *filterapi.PeerFilterInfo, external bool, peerAS uint32) 
 	return policyview.ImportSession(*src)
 }
 
-// runEgressPolicyChain runs the destination peer's configured export policy chain
+// runEgressPolicyChainForPeer runs the destination peer's configured export policy chain
 // (its library chain) as one ordered egress step, for forwardUpdateCore: it
 // runs the chain only when the peer has an ACTIVE export filter, and maps the
 // result to a full wire override (raw or the chain's sets). Reject -> accept == false (suppress this peer).
 // Teardown is import-only and never fires on export. Unlike ingress, this reads the
 // original payload: the forward rail's own edits go into the shared
 // ModAccumulator, so the payload is never rewritten in the egress pass.
-// session MUST NOT be nil, as on runEgressPolicyChainASN4.
+// session MUST NOT be nil, as on runEgressPolicyChainASN4ForPeer.
 func (r *Reactor) runEgressPolicyChainForPeer(owner *Peer, exportPolicy filterapi.Policy, destAddrStr string, destPeerAS, destLocalAS uint32, destInternal bool, session *policyview.Session, wireUpdate *wireu.WireUpdate) egressStepResult {
 	if !hasActiveFilter(exportPolicy, directionExport) {
 		// RFC 8212 Section 3: classify the destination, not the source encoding.
@@ -283,11 +289,11 @@ func (r *Reactor) runEgressPolicyChainForPeer(owner *Peer, exportPolicy filterap
 	return r.runEgressPolicyChainASN4ForPeer(owner, exportPolicy, destAddrStr, destPeerAS, destLocalAS, destInternal, session, wireUpdate, srcCtx != nil && srcCtx.ASN4())
 }
 
-// runEgressPolicyChainASN4 is the shared body of the export policy chain. It is
+// runEgressPolicyChainASN4ForPeer is the shared body of the export policy chain. It is
 // the ONE implementation of "run this peer's export chain and turn the result
 // into a wire override", used by both egress paths:
 //
-//   - forwardUpdateCore (reflected / forwarded routes), via runEgressPolicyChain,
+//   - forwardUpdateCore (reflected / forwarded routes), via runEgressPolicyChainForPeer,
 //     which derives asn4 from the update's SOURCE encoding context.
 //   - Peer.egressGate (originated / injected / redistributed routes, and the
 //     bgp-rs `update text` re-advertisement), which passes the
@@ -324,7 +330,7 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 			if owner != nil {
 				for i, ref := range exportPolicy.Filters() {
 					if !ref.Inactive && exportPolicy.InProcess(i) {
-						owner.recordRefusal(filterMemberFailed, refusalUnits(wireUpdate.Payload(), wireUpdate.SourceCtxID()),
+						owner.recordRefusal(filterMemberFailed, failedFilterUnits(directionExport, wireUpdate.Payload(), wireUpdate.SourceCtxID()),
 							refusalDetail{subject: ref.Name, direction: directionExport, outcome: refusalOutcomeReject, wholeChain: true})
 						break
 					}
@@ -352,7 +358,7 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 			return egressStepResult{failed: res.outcome.Failed} // accept == false: suppress for this peer
 		}
 		if res.failed {
-			return egressStepResult{failed: true} // a guard miss: suppress for this peer
+			return egressStepResult{failed: true, unbuilt: true} // a guard miss: suppress for this peer
 		}
 		var extraGroups []egressGroupResult
 		if len(res.extraGroups) > 0 {
@@ -405,6 +411,29 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 		"code", codeDoctorBGPFilterNotCompiled, "fix", exampleShowDoctor,
 		"peer", destAddrStr)
 	return egressStepResult{failed: true} // accept == false: suppress route for this peer
+}
+
+// failedFilterUnits counts the routes of body that a failed filter chain
+// refused. On import that is every route of the UPDATE. On export the
+// withdrawals are still sent (fwdCarried.of), so only the announced routes are
+// refused, and an UPDATE that only withdraws counts none. A body that cannot be
+// framed is one refusal, as in refusalUnits.
+func failedFilterUnits(direction string, body []byte, contextID bgpctx.ContextID) int {
+	if direction != directionExport {
+		return refusalUnits(body, contextID)
+	}
+	ctx := bgpctx.Registry.Get(contextID)
+	count := 0
+	err := fwdBodySections(body, func(raw []byte, fam family.Family, withdraw, _ bool) error {
+		if !withdraw {
+			count += countPrefixEntries(familyKey(fam), raw, ctx.AddPath(fam), false)
+		}
+		return nil
+	})
+	if err != nil {
+		return max(count, 1)
+	}
+	return count
 }
 
 // ingressChainWithdrawal answers a chain member's withdraw verdict on import:

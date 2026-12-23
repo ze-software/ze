@@ -95,9 +95,12 @@ func capabilityToZeJSON(plugins decodePlugins, c capability.Capability) (map[str
 		return result, nil
 	}
 
-	// Auto-invoke registered plugin for known capability codes.
+	// Auto-invoke registered plugin for known capability codes. An instance the
+	// session would ignore (RFC 7911 Section 4, capability.IsIgnored) is shown as
+	// its received octets instead: the ADD-PATH decoder lists families alone, so
+	// it would print the instance as an ordinary one.
 	pluginName, hasPlugin := capabilityMap()[uint8(c.Code())]
-	if hasPlugin {
+	if hasPlugin && !capability.IsIgnored(c) {
 		result, decoded, err := invokePluginDecode(pluginName, uint8(c.Code()), rawHex)
 		if err != nil {
 			return nil, err

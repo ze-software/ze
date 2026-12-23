@@ -3,7 +3,53 @@
 // Related: aigp_readvertise.go -- the replay's separate dispatch-lock owner.
 package reactor
 
-import "github.com/ze-software/ze/internal/component/bgp/message"
+import (
+	"errors"
+
+	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
+)
+
+// errForwardWithdrawn reports that no destination was announced the UPDATE,
+// because it could not be sent to them as it is, and that the withdrawal of its
+// routes was queued or staged in its place (RFC 4271 Section 9.1.3). The
+// destination's writer sends that withdrawal only where the peer holds an
+// earlier version.
+//
+// It covers the UPDATE as a whole: when the UPDATE is forwarded in sections and
+// one of them is announced to a destination, the forward is a success
+// (finishSections).
+//
+// It is not errAllDestinationsSuppressed: no policy decided it. It is not
+// errNoEstablishedPeersToForwardTo either: the same UPDATE would be refused
+// again, so nothing is owed a retry. A caller that writes what a forward staged
+// MUST write it on this error too, or the peer keeps the earlier version.
+var errForwardWithdrawn = errors.New("route not announced: the update could not be sent as it is, and any earlier version is withdrawn")
+
+// forwardTally counts what one section of a fan-out did with the messages it
+// owed its destinations.
+type forwardTally struct {
+	owed       int // messages the destinations should be sent, dropped ones included
+	dispatched int // messages a worker, a stage or a replay plan took
+	refused    int // staged withdrawals that stand in for a refused announcement
+}
+
+// outcome answers what the section reports when it dispatched something.
+// Anything beyond the refused announcements is a delivery, and partial delivery
+// is success. With none, a message that was dropped outranks the withdrawals,
+// because a retry is owed for it.
+func (t forwardTally) outcome() error {
+	if t.refused == 0 {
+		return nil
+	}
+	if t.dispatched > t.refused {
+		return nil
+	}
+	if t.dispatched < t.owed {
+		return errNoEstablishedPeersToForwardTo
+	}
+	return errForwardWithdrawn
+}
 
 // forwardResult keeps ordinary forwarding outcomes separate from sessions
 // whose accepted source removals could not be prepared. The zero value is an
@@ -14,9 +60,13 @@ type forwardResult struct {
 	err           error
 	dispatched    bool
 	trackDelivery bool
-	sent          [4]*Session
-	extra         map[*Session]struct{}
-	fatal         map[*Session]error
+	// announced says that a section naming reachable routes was delivered, not
+	// only withdrawn in place of a refused announcement. Only a partitioned
+	// fan-out sets it (tallied).
+	announced bool
+	sent      [4]*Session
+	extra     map[*Session]struct{}
+	fatal     map[*Session]error
 }
 
 func (r *forwardResult) fail(session *Session, cause error) {
@@ -37,8 +87,25 @@ func (r forwardResult) failed(session *Session) bool {
 	return failed
 }
 
+// tallied settles what one section did with the messages it owed. section is the
+// UPDATE it forwarded, read only when the fan-out is partitioned (trackDelivery,
+// the AIGP partitions): there a section that only withdraws announces nothing,
+// so it cannot answer for a refused one.
+func (r *forwardResult) tallied(tally forwardTally, section *wireu.WireUpdate) {
+	r.err = tally.outcome()
+	if !r.trackDelivery {
+		return
+	}
+	if tally.dispatched <= tally.refused {
+		return
+	}
+	announces, err := sentAnnounces(section)
+	r.announced = err == nil && announces
+}
+
 func (r *forwardResult) merge(part forwardResult) {
 	r.dispatched = r.dispatched || part.dispatched
+	r.announced = r.announced || part.announced
 	r.trackDelivery = r.trackDelivery || part.trackDelivery
 	if r.fatal == nil {
 		r.fatal = part.fatal
@@ -51,6 +118,49 @@ func (r *forwardResult) merge(part forwardResult) {
 	}
 	for session := range part.extra {
 		r.sentTo(session)
+	}
+}
+
+// mergeSection merges part, the result of one section of the UPDATE, and keeps
+// its error for the end of the fan-out. A section that failed does not stop the
+// later ones: each can carry withdrawals the destinations are owed. The first
+// failure that is owed a retry outranks errForwardWithdrawn, and a policy
+// suppression is no failure.
+func (r *forwardResult) mergeSection(part forwardResult) {
+	r.merge(part)
+	if part.err == nil {
+		return
+	}
+	if errors.Is(part.err, errAllDestinationsSuppressed) {
+		return
+	}
+	if r.err != nil {
+		if !errors.Is(r.err, errForwardWithdrawn) {
+			return
+		}
+	}
+	r.err = part.err
+}
+
+// finishSections settles a result every section was merged into.
+//
+// errForwardWithdrawn says that nothing was announced, so a section that was
+// announced clears it, as a delivery does within one section
+// (forwardTally.outcome). An error that is owed a retry stays.
+func (r *forwardResult) finishSections() {
+	if r.err != nil {
+		if r.announced {
+			if errors.Is(r.err, errForwardWithdrawn) {
+				r.err = nil
+			}
+		}
+		return
+	}
+	if r.delivered() {
+		return
+	}
+	if len(r.fatal) == 0 {
+		r.err = errAllDestinationsSuppressed
 	}
 }
 
@@ -104,9 +214,15 @@ func (r forwardResult) deliveries() int {
 }
 
 // outcome preserves partial-delivery success. A fatal-only result must not
-// claim that any survivor reached a destination.
+// claim that any survivor reached a destination, and a fatal session is not
+// hidden by the withdrawals other destinations were sent.
 func (r forwardResult) outcome() error {
 	if r.err != nil {
+		if len(r.fatal) != 0 {
+			if errors.Is(r.err, errForwardWithdrawn) {
+				return errNoEstablishedPeersToForwardTo
+			}
+		}
 		return r.err
 	}
 	if r.delivered() {

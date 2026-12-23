@@ -410,35 +410,15 @@ func (s *Session) drainSuppressesStdCommunities() bool {
 }
 
 // drainProvenance determines the drainverdict.Provenance of body inside an open
-// beginAdjOut ownership section under writeMu.
+// beginAdjOut ownership section under writeMu. The AS boundary reads it too, to
+// tell a route Ze originates from a received one (writesOriginatedRoute).
 func (s *Session) drainProvenance(ownership *adjOutWrite, body []byte) drainverdict.Provenance {
 	item := s.sentForward
 	if item == nil {
 		return drainverdict.ProvenanceOriginated
 	}
 	if !item.originated {
-		if item.provenance == nil {
-			if item.receivedPeer == nil {
-				return drainverdict.ProvenanceNone
-			}
-			if peerIsIBGPLockFree(item.receivedPeer) {
-				return drainverdict.ProvenanceIBGP
-			}
-			return drainverdict.ProvenanceEBGP
-		}
-		var source *Peer
-		found := false
-		_ = walkAnnouncedNLRI(body, ownership.encoding, func(fam family.Family, raw []byte, multiprotocol bool, occ int) bool {
-			owner, err := item.writePath(fam, raw, false, multiprotocol, occ)
-			if err == nil {
-				source = owner.source
-				found = true
-			}
-			return false
-		})
-		if !found {
-			return drainverdict.ProvenanceNone
-		}
+		source := forwardedSource(ownership, item, body)
 		if source == nil {
 			return drainverdict.ProvenanceNone
 		}
@@ -450,37 +430,17 @@ func (s *Session) drainProvenance(ownership *adjOutWrite, body []byte) drainverd
 
 	switch item.authority {
 	case adjOutExpected:
-		prov := drainverdict.ProvenanceNone
-		_ = walkAnnouncedNLRI(body, ownership.encoding, func(fam family.Family, raw []byte, multiprotocol bool, occ int) bool {
-			key, err := adjOutKeyFor(ownership.encoding, fam, raw, false, ownership.keyScratch[:])
-			if err != nil {
-				return true
-			}
-			ownerPath, err := item.writePath(fam, raw, false, multiprotocol, occ)
-			if err != nil {
-				return true
-			}
-			if ownerPath.revision == 0 {
-				return true
-			}
-			entry := ownership.table.routes[key]
-			if entry == nil {
-				return true
-			}
-			if entry.revision != ownerPath.revision {
-				return true
-			}
-			switch {
-			case entry.owner.source == nil:
-				prov = drainverdict.ProvenanceOriginated
-			case peerIsIBGPLockFree(entry.owner.source):
-				prov = drainverdict.ProvenanceIBGP
-			default:
-				prov = drainverdict.ProvenanceEBGP
-			}
-			return false
-		})
-		return prov
+		entry := heldExpectedRoute(ownership, item, body)
+		if entry == nil {
+			return drainverdict.ProvenanceNone
+		}
+		if entry.owner.source == nil {
+			return drainverdict.ProvenanceOriginated
+		}
+		if peerIsIBGPLockFree(entry.owner.source) {
+			return drainverdict.ProvenanceIBGP
+		}
+		return drainverdict.ProvenanceEBGP
 	case adjOutInitial:
 		if item.initialLocal {
 			return drainverdict.ProvenanceOriginated

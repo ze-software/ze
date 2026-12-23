@@ -61,10 +61,8 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 				}
 				allowed := facts.exportPolicy.CanAcceptExport(facts.isEBGP, work.output.kind)
 				if allowed {
-					for i := range items {
-						if err := s.writeSelectedItem(&items[i]); err != nil {
-							return err
-						}
+					if err := s.writeSelectedItems(work, items); err != nil {
+						return err
 					}
 				}
 			}
@@ -79,6 +77,9 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 		})
 	if err != nil {
 		return rpc.SelectedRouteResult{}, err
+	}
+	if work.refused != nil {
+		return refusedSelection(peer, work), nil //nolint:nilerr // The result carries the refusal, which is settled, so the batch goes on.
 	}
 	outcome := rpc.SelectedSuppressed
 	switch {

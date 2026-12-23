@@ -4,9 +4,10 @@
 //
 // RFC 4760 Section 3 obligations that bind an MP_REACH_NLRI UPDATE to the well-known
 // attributes it must accompany: ORIGIN and AS_PATH always, LOCAL_PREF additionally in IBGP.
-// These drive the mpReachCount>0 code path in ValidateUpdateRFC7606 (rfc7606.go:366-380),
-// distinct from the inline-IPv4-NLRI path, and the IBGP LOCAL_PREF emission in BuildUnicast
-// (update_build.go:262-268 alongside the MP_REACH at :322). Helpers sOrigin/sASPath/sJoin are
+// These drive the mpReachCount>0 code path (rfc7606.go, ValidateUpdateRFC7606Peer),
+// distinct from the inline-IPv4-NLRI path, and the IBGP LOCAL_PREF emission
+// (update_build.go, UpdateBuilder.appendLocalPref) alongside the MP_REACH
+// (update_build.go, UpdateBuilder.BuildUnicast). Helpers sOrigin/sASPath/sJoin are
 // declared in rfc7606_structural_test.go (same package) and reused here.
 
 package message
@@ -76,19 +77,19 @@ func attrCodesInBlob(pathAttrs []byte) map[uint8]bool {
 // PREVENTS: accepting a multiprotocol announcement that omits a mandatory well-known
 // attribute, which would install a route with no origin or no AS path.
 //
-// This drives the mpReachCount>0 branch in ValidateUpdateRFC7606 (rfc7606.go:366-380), reached
+// This drives the mpReachCount>0 branch (rfc7606.go, ValidateUpdateRFC7606Peer), reached
 // solely because MP_REACH_NLRI is present with no inline IPv4 NLRI (hasNLRI=false). That branch
-// is distinct from the inline-IPv4-NLRI branch at rfc7606.go:341-363. Because mpReachCount>0,
-// the §5.2 no-reachable-NLRI escalation at rfc7606.go:387 does not fire, so the action stays
-// treat-as-withdraw rather than escalating to session reset.
+// is distinct from the inline-IPv4-NLRI branch of the same function. Because the MP_REACH_NLRI
+// carries NLRI (hasReachableNLRI), the §5.2 no-reachable-NLRI escalation does not fire, so the
+// action stays treat-as-withdraw rather than escalating to session reset.
 //
 // RFC requirement: RFC4760-3-3 positive -- path attributes ORIGIN + AS_PATH + MP_REACH_NLRI are
 // accepted with RFC7606ActionNone: both mandatory attributes are present, so the mpReachCount>0
-// branch records no missing-attribute error (internal/component/bgp/message/rfc7606.go:366-380).
+// branch records no missing-attribute error (rfc7606.go, ValidateUpdateRFC7606Peer).
 // RFC requirement: RFC4760-3-3 negative -- an MP_REACH_NLRI UPDATE that omits ORIGIN, or
 // separately omits AS_PATH, is treat-as-withdraw with the absent attribute named: the
 // mpReachCount>0 branch records a treat-as-withdraw naming ORIGIN/AS_PATH
-// (internal/component/bgp/message/rfc7606.go:366-380).
+// (rfc7606.go, ValidateUpdateRFC7606Peer).
 func TestRFC4760MPReachRequiresOriginAndASPath(t *testing.T) {
 	t.Parallel()
 	mp := mpReachIPv6Attr()
@@ -141,19 +142,19 @@ func TestRFC4760MPReachRequiresOriginAndASPath(t *testing.T) {
 // receiving IBGP peer without the degree-of-preference RFC 4271 route selection requires.
 //
 // Driven through the UPDATE builder: an IPv6 unicast route always uses MP_REACH_NLRI (code 14)
-// rather than inline NLRI (update_build.go:320-323), and LOCAL_PREF (code 5) is appended for
-// every IBGP build (update_build.go:262-268). The eBGP build of the identical route is the
-// natural negative: the same MP_REACH path with LOCAL_PREF omitted because the session is not
-// IBGP.
+// rather than inline NLRI (update_build.go, UpdateBuilder.BuildUnicast), and LOCAL_PREF (code 5)
+// is appended for every IBGP build (update_build.go, UpdateBuilder.appendLocalPref). The eBGP
+// build of the identical route is the natural negative: the same MP_REACH path with LOCAL_PREF
+// omitted because the session is not IBGP.
 //
 // RFC requirement: RFC4760-3-4 positive -- an IBGP IPv6/MP_REACH UPDATE built by BuildUnicast
 // carries LOCAL_PREF (code 5) alongside MP_REACH_NLRI (code 14): the IBGP branch appends
-// LOCAL_PREF (internal/component/bgp/message/update_build.go:262-268) and the IPv6 route uses
-// MP_REACH (internal/component/bgp/message/update_build.go:320-323).
+// LOCAL_PREF (update_build.go, UpdateBuilder.appendLocalPref) and the IPv6 route uses
+// MP_REACH (update_build.go, UpdateBuilder.BuildUnicast).
 // RFC requirement: RFC4760-3-4 negative -- the same route built for an eBGP session carries
 // MP_REACH_NLRI (code 14) but NOT LOCAL_PREF (code 5): the LOCAL_PREF append is guarded by
 // ub.IsIBGP, so a non-IBGP MP_REACH build has no LOCAL_PREF
-// (internal/component/bgp/message/update_build.go:262-268).
+// (update_build.go, UpdateBuilder.appendLocalPref).
 func TestRFC4760IBGPMPReachCarriesLocalPref(t *testing.T) {
 	t.Parallel()
 	params := &UnicastParams{

@@ -36,7 +36,7 @@
       "id": "3.1",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Enhanced Route Refresh Capability. Value assignment: Capability Code 70, Capability Length zero, and what advertising it conveys. Stated indicatively, so under this document's own section 2 it carries no RFC 2119 level. The obligation to advertise it is the SHOULD in section 4 (RFC7313-4-8); the wire values are carried by the Wire Formats and Constants tables of rfc/short/rfc7313.md."
+      "reason": "Enhanced Route Refresh Capability. Value assignment: Capability Code 70, Capability Length zero, and what advertising it conveys. Stated indicatively, so under this document's own section 2 it carries no RFC 2119 level. The obligation to advertise it is the SHOULD in section 4 (RFC7313-4-8); the wire values are carried by the Wire Formats and Constants tables of standards/rfc/short/rfc7313.md."
     },
     {
       "id": "3.2",
@@ -48,14 +48,16 @@
       "id": "4",
       "sites": 7,
       "disposition": "walked",
-      "reason": "Operation. The document's main normative section: seven capitalised MUST-level sites, all mapped below to RFC7313-4-1 through RFC7313-4-7. Its remaining directives are the SHOULD to advertise the capability, the SHOULD to log an ignored early BoRR, and three MAYs (log purged routes, ignore an unsolicited EoRR, bound stale-route retention); those are captured as the unsourced ids below. Two sentences the site scan cannot see are scoping, not obligations: \"The following procedures are applicable only if a BGP speaker has received the 'Enhanced Route Refresh Capability' from a peer\" conditions RFC7313-4-1 through RFC7313-4-7 rather than adding a requirement, and the \"entire Adj-RIB-Out\" paragraph defines a term used by RFC7313-4-2. Both are indicative, so section 2 gives them no normative meaning.",
+      "reason": "Operation. The document's main normative section: seven capitalised MUST-level sites, all mapped below to RFC7313-4-1 through RFC7313-4-7. Its remaining directives are the SHOULD to advertise the capability, the SHOULD to log an ignored early BoRR, and five MAYs (log purged routes, ignore an unsolicited EoRR, log it, bound stale-route retention, remove stale routes when the bound is reached); those are captured as the unsourced ids below. Two sentences the site scan cannot see are scoping, not obligations: \"The following procedures are applicable only if a BGP speaker has received the 'Enhanced Route Refresh Capability' from a peer\" conditions RFC7313-4-1 through RFC7313-4-7 rather than adding a requirement, and the \"entire Adj-RIB-Out\" paragraph defines a term used by RFC7313-4-2. Both are indicative, so section 2 gives them no normative meaning.",
       "unsourced-ids": [
         "RFC7313-4-8",
         "RFC7313-4-9",
         "RFC7313-4-10",
         "RFC7313-4-11",
         "RFC7313-4-12",
-        "RFC7313-4-13"
+        "RFC7313-4-13",
+        "RFC7313-4-14",
+        "RFC7313-4-15"
       ]
     },
     {
@@ -101,7 +103,7 @@
       "quote": "Before the speaker starts a route refresh that is either initiated locally, or in response to a \"normal route refresh request\" from the peer, the speaker MUST send a BoRR message.",
       "disposition": "mapped",
       "mapped-to": "RFC7313-4-1",
-      "reason": "The sender's BoRR obligation, captured verbatim at [MUST] in two rows split on 2026-09-30: RFC7313-4-1 carries the refresh made in response to the peer's normal route refresh request, and RFC7313-4-13 (unsourced, section 4) carries the locally initiated refresh, a feature ze declined (feature-out-of-scope: RFC 7313 Section 4 says that when a route entry in the Adj-RIB-Out \"changes, only the modified route entry needs to be advertised\", so no locally initiated whole-table refresh is ever required, and ze starts none). Scoped by the section's applicability sentence to a peer that advertised the capability."
+      "reason": "The sender's BoRR obligation, captured verbatim at [MUST] in two rows split on 2026-09-30: RFC7313-4-1 carries the refresh made in response to the peer's normal route refresh request, and RFC7313-4-13 (unsourced, section 4) carries the locally initiated refresh, which ze performs for clear bgp rib out (RIBManager.outboundResend, Reactor.ResendRIBFromDisabledPeers) and request bgp rib refresh-selected. Scoped by the section's applicability sentence to a peer that advertised the capability."
     },
     {
       "id": "4:2",

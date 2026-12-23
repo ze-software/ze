@@ -186,7 +186,13 @@ func init() {
 		// A selected interface provider completes its startup handshake first.
 		// Synchronous kernel apply creates our listener's devices and addresses;
 		// deferred VPP work is not settled by this edge. BGP-only boot is unchanged.
-		StartAfter:         []string{"interface"},
+		//
+		// A selected firewall plugin completes its handshake first too. Configure
+		// publishes the GTSM filter before it opens the listeners, and
+		// firewall.ApplyAll would load the OS default backend while the
+		// configured one is not chosen yet. The same edge makes BGP stop before
+		// the firewall removes Ze's tables, so no publication follows that.
+		StartAfter:         []string{"interface", "firewall"},
 		RoutingDistance:    registry.RoutingDistanceDecl{ResolveKey: resolveBGPDistanceKey},
 		FatalOnConfigError: true,
 		RunEngine:          runBGPEngine,
@@ -390,6 +396,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 				log.Error("bgp reactor cleanup failed", "code", process.CodeDoctorPluginStopCleanupLate, "error", err)
 				result = 1
 			}
+			withdrawStoppedKernelState(bgpReactor)
 		}
 		if attachment != nil {
 			if err := attachedCoord.DetachReactor(attachment); err != nil {
@@ -667,14 +674,9 @@ func runBGPEngine(conn net.Conn) (result int) {
 	})
 
 	p.OnConfigOperationCommit(func(input sdk.ConfigOperationCommitInput) error {
-		captureBGPConfigEvent(bgpReactor, capture.OpCommit, input.TransactionID, nil)
 		pendingTree = nil
-		if bgpReactor != nil {
-			// An import invalidation whose admission budget ran out refuses the
-			// commit, and the transaction rolls this operation back.
-			if err := checkBGPSourcePolicy(input.TransactionID, bgpReactor); err != nil {
-				return fmt.Errorf("bgp operation commit: %w", err)
-			}
+		if err := handleBGPOperationCommit(input.TransactionID, bgpReactor); err != nil {
+			return err
 		}
 		log.Info("bgp config operation journal committed")
 		return nil
@@ -743,6 +745,26 @@ func resolveBGPDistanceKey(tree map[string]any) (string, error) {
 func recordBGPRollbackFailure(handle registry.BGPReactorHandle) {
 	if recorder, ok := handle.(interface{ RecordRollbackFailure() }); ok {
 		recorder.RecordRollbackFailure()
+	}
+}
+
+// withdrawStoppedKernelState takes back what the peers of a stopped reactor hold
+// in the kernel beyond their sockets: the GTSM host routes and rules. Every stop
+// of `bgp` in a daemon that keeps running owes it: a reload that removes it, one
+// that fails before `bgp` runs, and a restart of the plugin. The engine is told
+// of the first alone, so the question goes to the plugin server. A stop of the
+// daemon leaves them to the next start, and closes the publications: the firewall
+// plugin stops after `bgp` and removes the rules, and a command that outlived the
+// stop would write them again.
+func withdrawStoppedKernelState(handle registry.BGPReactorHandle) {
+	if registry.DaemonStopping() {
+		if holder, ok := handle.(interface{ CloseGTSMPublications() }); ok {
+			holder.CloseGTSMPublications()
+		}
+		return
+	}
+	if holder, ok := handle.(interface{ WithdrawGTSMKernelState() }); ok {
+		holder.WithdrawGTSMKernelState()
 	}
 }
 

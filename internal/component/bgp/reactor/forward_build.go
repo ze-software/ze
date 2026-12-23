@@ -1009,6 +1009,51 @@ func withdrawalBySection(base *wireu.WireUpdate, nextHopWithheld bool) bool {
 	return other.afiSAFI != nil
 }
 
+// fwdCarried holds the withdrawals one UPDATE carries beside the routes it
+// announces, split once per fan-out and shared by its destinations. The zero
+// value carries nothing. Not safe for concurrent use: one fan-out owns one.
+type fwdCarried struct {
+	base  *wireu.WireUpdate
+	wires []*wireu.WireUpdate // one message per withdrawing NLRI field
+	whole bool                // base announces nothing, so wires is all of it
+	err   error
+}
+
+// of returns the withdrawals base carries, for a destination whose export
+// policy could not run (forwardUpdateSection). RFC 4271 Section 9.1.3: "This
+// policy MAY exclude a route in the Loc-RIB from being installed in a
+// particular Adj-RIB-Out." It decides about the announced routes, so a
+// withdrawal is owed to the peer whatever the policy would have answered.
+//
+// Nothing here is an announcement: a section that names a reachable route is
+// left out, and so is one that names no route at all, which an End-of-RIB is. A
+// prefix the UPDATE both withdraws and announces is not a carried withdrawal
+// either, because SplitWireUpdate drops it from the withdrawn routes (RFC 4271
+// Section 4.3).
+func (c *fwdCarried) of(base *wireu.WireUpdate) fwdCarried {
+	if c.base == base {
+		return *c
+	}
+	*c = fwdCarried{base: base}
+	sections, err := wireu.SplitWireUpdate(base, len(base.Payload()), bgpctx.Registry.Get(base.SourceCtxID()))
+	if err != nil {
+		c.err = err
+		return *c
+	}
+	for _, section := range sections {
+		_, announced, mp, _, ok := withdrawalLayout(section.Payload())
+		if !ok {
+			continue
+		}
+		if len(announced)+len(mp.reach) != 0 {
+			continue
+		}
+		c.wires = append(c.wires, section)
+	}
+	c.whole = len(c.wires) == len(sections)
+	return *c
+}
+
 // fwdWithdrawal holds the withdrawal one fan-out converted from one base wire,
 // so every destination a gate refuses that same base is handed the SAME
 // *wireu.WireUpdate. The conversion reads nothing but the base payload, so its
@@ -1017,9 +1062,13 @@ func withdrawalBySection(base *wireu.WireUpdate, nextHopWithheld bool) bool {
 // One slot: destinations share the source wire unless a policy chain replaced
 // it, and a replaced base converts on its own. Not safe for concurrent use:
 // one fan-out owns one.
+//
+// carried is the other withdrawal a fan-out shares: not every route of a wire,
+// but the withdrawals the source UPDATE itself carries (fwdCarried).
 type fwdWithdrawal struct {
-	base *wireu.WireUpdate
-	wire *wireu.WireUpdate
+	base    *wireu.WireUpdate
+	wire    *wireu.WireUpdate
+	carried fwdCarried
 }
 
 // of returns the withdrawal of every route base names (buildWithdrawalPayload),

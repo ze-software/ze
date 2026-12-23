@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md — BGP OPEN message validation
 // Overview: session.go — BGP session struct and lifecycle
-// Related: session_handlers.go — the handleOpen rail that calls these validators
-// Related: session_connection.go — the collision-winner processOpen rail
+// Related: session_handlers.go — validateOpenLocked, which calls these validators for every OPEN
+// Related: session_connection.go — processOpen, the already-parsed OPEN path, reached only from tests
 // RFC: standards/rfc/short/rfc6286.md — AS-wide unique BGP Identifier
 
 package reactor
@@ -40,7 +40,7 @@ import (
 // capability value, so a 4-byte-AS peer is judged on its real ASN and not on AS_TRANS; on one
 // configured `asn4 disable` it is My AS, the AS validateOpenPeerAS accepted (RFC 6793 Section 4.1).
 //
-// Both OPEN rails (handleOpen and processOpen) call this; on rejection it sends the NOTIFICATION,
+// validateOpenLocked calls this for every OPEN; on rejection it sends the NOTIFICATION,
 // logs the FSM error event, and closes the connection, so no caller can skip the mandated report.
 func (s *Session) validateOpenIdentifier(open *message.Open) error {
 	proposal, err := s.openProposal()
@@ -86,9 +86,9 @@ func localRouterIDString(id uint32) string {
 // runOpenValidator invokes the peer-level OPEN validator (plugin validation such as RFC 9234 Role,
 // plus the RFC 6286 Section 2.1 AS-wide identifier claim) and enforces its verdict.
 //
-// Shared by both OPEN rails. processOpen -- the rail a connection takes after WINNING collision
-// resolution -- used to skip the validator entirely, so any per-peer OPEN policy could be bypassed
-// by arriving as the second connection.
+// validateOpenLocked calls it for every OPEN, one read from a second inbound connection included
+// (incomingCandidate.admitFrame). A path that skipped it would let a peer bypass its OPEN policy by
+// arriving as the second connection.
 func (s *Session) runOpenValidator(open *message.Open) error {
 	if s.openValidator == nil {
 		return nil

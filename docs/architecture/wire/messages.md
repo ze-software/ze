@@ -225,14 +225,22 @@ NEXT_HOP, MED and LOCAL_PREF with treat-as-withdraw. The receive path delivers
 withdrawals for their NLRI without closing the session. Malformed AGGREGATOR
 and ATOMIC_AGGREGATE use attribute discard.
 
+A NEXT_HOP whose length is not 4 is malformed in every UPDATE (RFC 7606 Section
+7.3). Its address must be a unicast host address only when the legacy NLRI field
+holds routes. With that field empty no route uses the attribute, and RFC 4760
+Section 3 has the receiver ignore it, so 0.0.0.0 beside a valid MP_REACH_NLRI is
+accepted.
+
 An unrecognized well-known attribute still causes NOTIFICATION 3/2, with the
 complete attribute in its Data field. Invalid IPv4 NLRI or Withdrawn Routes
 syntax causes NOTIFICATION 3/10. Section-length overruns retain NOTIFICATION
 3/1, and so do duplicate MP attributes: RFC 7606 Section 3 (g) names Malformed
 Attribute List for them, because the fault is in the list rather than in either
-attribute. An incorrect MP_REACH_NLRI or MP_UNREACH_NLRI sends 3/9 (Optional
+attribute. That holds when one of the repeated attributes is also incorrect. An
+incorrect MP_REACH_NLRI or MP_UNREACH_NLRI that is not repeated sends 3/9 (Optional
 Attribute Error) with the whole MP attribute in the Data field, as RFC 4760
-Section 7 and RFC 4271 Section 6.3 ask: an MP_REACH_NLRI shorter than 5 octets
+Section 7 and RFC 4271 Section 6.3 ask: either attribute with an Optional or
+Transitive bit that conflicts with RFC 4760, an MP_REACH_NLRI shorter than 5 octets
 or an MP_UNREACH_NLRI shorter than 3 (RFC 7606 Section 5.3), an MP_REACH_NLRI
 whose next-hop length its AFI/SAFI does not admit (RFC 7606 Section 7.11) or
 whose next hop overruns the attribute, and NLRI that cannot be parsed. That NLRI
@@ -244,7 +252,7 @@ is treat-as-withdraw (RFC 9830 Section 5). An AS_SET or AS_CONFED_SET segment in
 AS_PATH or AS4_PATH is treat-as-withdraw (RFC 9774 Section 3), and on AS4_PATH it
 outranks the attribute discard AS 0 earns (RFC 7606 Section 3(h)).
 
-<!-- source: internal/component/bgp/message/rfc7606.go -- ValidateUpdateRFC7606Peer, validateNextHopAttr -->
+<!-- source: internal/component/bgp/message/rfc7606.go -- ValidateUpdateRFC7606Peer, validateNextHopAttr, validateNextHopValue, incorrectMPAttributeReset -->
 <!-- source: internal/component/bgp/reactor/session_validation.go -- rfc7606NLRISyntaxAction, rfc7606ResetNotification -->
 
 At the default log level, every RFC 7606 action other than session reset
@@ -325,8 +333,10 @@ in-place attribute discard.
 
 AIGP validation walks every TLV, including those after the first metric. A
 truncated TLV or a metric TLV whose inclusive length is not 11 causes attribute
-discard. Unknown and repeated TLV types remain valid; metric consumers use the
-first metric without copying the attribute.
+discard, and so does a first metric of 0xffffffffffffffff (RFC 7311 Section 3.2).
+Only the receive validator refuses that maximum: `AIGPMetricOffset` accepts it,
+because a sender may cap a sum there. Unknown and repeated TLV types remain
+valid; metric consumers use the first metric without copying the attribute.
 
 <!-- source: internal/core/bgp/attribute/aigp.go -- AIGPMetricOffset -->
 <!-- source: internal/component/bgp/message/rfc7606.go -- validateAIGPAttr -->
@@ -372,12 +382,17 @@ RFC 4271 Section 4.5
 
 | Code | Name | Subcodes |
 |------|------|----------|
-| 1 | Message Header Error | 1=Not Synchronized, 2=Bad Length, 3=Bad Type |
-| 2 | OPEN Message Error | 1=Unsupported Version, 2=Bad Peer AS, 3=Bad BGP ID, 4=Unsupported Param, 6=Unacceptable Hold Time, 7=Unsupported Capability |
-| 3 | UPDATE Message Error | 1=Malformed Attr List, 2=Unrecognized Well-known Attr, 3=Missing Well-known Attr, 4=Attr Flags Error, 5=Attr Length Error, 6=Invalid ORIGIN, 7=AS Routing Loop, 8=Invalid NEXT_HOP, 9=Optional Attr Error, 10=Invalid Network Field, 11=Malformed AS_PATH |
+| 1 | Message Header Error | 0=Unspecific, 1=Not Synchronized, 2=Bad Length, 3=Bad Type |
+| 2 | OPEN Message Error | 0=Unspecific, 1=Unsupported Version, 2=Bad Peer AS, 3=Bad BGP ID, 4=Unsupported Param, 6=Unacceptable Hold Time, 7=Unsupported Capability, 11=Role Mismatch (RFC 9234) |
+| 3 | UPDATE Message Error | 0=Unspecific, 1=Malformed Attr List, 2=Unrecognized Well-known Attr, 3=Missing Well-known Attr, 4=Attr Flags Error, 5=Attr Length Error, 6=Invalid ORIGIN, 7=AS Routing Loop (deprecated), 8=Invalid NEXT_HOP, 9=Optional Attr Error, 10=Invalid Network Field, 11=Malformed AS_PATH |
 | 4 | Hold Timer Expired | 0=Unspecific |
-| 5 | FSM Error | 1=OpenSent, 2=OpenConfirm, 3=Established |
-| 6 | Cease | 1=Max Prefixes, 2=Admin Shutdown, 3=Peer Deconfigured, 4=Admin Reset, 5=Connection Rejected, 6=Config Change, 7=Connection Collision, 8=Out of Resources |
+| 5 | FSM Error (RFC 6608) | 0=Unspecified, 1=OpenSent, 2=OpenConfirm, 3=Established |
+| 6 | Cease | 0=Unspecific, 1=Max Prefixes, 2=Admin Shutdown, 3=Peer Deconfigured, 4=Admin Reset, 5=Connection Rejected, 6=Config Change, 7=Connection Collision, 8=Out of Resources, 9=Hard Reset (RFC 8538), 10=BFD Down (RFC 9384) |
+| 7 | ROUTE-REFRESH Message Error (RFC 7313) | 1=Invalid Message Length |
+| 8 | Send Hold Timer Expired (RFC 9687) | 0=Unspecific |
+
+Ze sends no UPDATE Message Error with subcode 3, 4, 5, 6, 8 or 11: RFC 7606
+replaced the session reset for those errors.
 
 <!-- source: internal/component/bgp/message/notification.go -- NotifyErrorCode, NotifyMessageHeader..NotifyCease -->
 <!-- source: internal/component/bgp/message/notification.go -- NotifyHeader*, NotifyOpen*, NotifyUpdate*, NotifyCease* subcodes -->
@@ -393,6 +408,12 @@ For Cease/Admin Shutdown (6,2) and Cease/Admin Reset (6,4):
 | UTF-8 Message     |  Human-readable shutdown reason
 +-------------------+
 ```
+
+A text Ze encodes is at most 128 octets, because no capability tells Ze that the
+peer accepts more (RFC 9003 Section 3), and Ze accepts up to 255. The `hex` form
+of `request peer <selector> notify` sends the octets the operator typed.
+<!-- source: internal/component/bgp/message/notification.go -- MaxShutdownMessageLen, BuildTeardownData, BuildShutdownData, Notification.ShutdownMessage -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/notify.go -- notifyData -->
 
 ---
 
@@ -436,6 +457,27 @@ speaker did not advertise. The ignored message draws no NOTIFICATION and the
 session stays Established.
 
 <!-- source: internal/component/bgp/reactor/session_handlers.go -- screenRouteRefresh, routeRefreshFamilyUnadvertised -->
+
+### Whose Capability Decides
+
+RFC 2918 Section 4 conditions the answer to a ROUTE-REFRESH on what the speaker
+that receives it advertised. `handleRouteRefresh` therefore reads
+`Negotiated.LocalAdvertised`: a peer that did not advertise the capability itself
+still gets its answer when Ze advertised it, and the message is ignored when Ze
+did not.
+
+Sending is the other direction, and needs the peer's capability. The
+<AFI, SAFI> Ze asks for is one the session negotiated, which leaves out every
+family the peer did not advertise. `sendRouteRefreshContext` skips a peer whose
+session does not carry the family, for a normal refresh, BoRR and EoRR alike. A
+command that finds no other peer to write to answers `ErrFamilyNotNegotiated`
+in an operator error, so a command that sent nothing for that reason does not
+read as a success. A peer without the capability is skipped in silence.
+
+<!-- source: internal/component/bgp/reactor/session_handlers.go -- handleRouteRefresh -->
+<!-- source: internal/core/bgp/capability/negotiated.go -- LocalAdvertised -->
+<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- sendRouteRefreshContext -->
+<!-- source: internal/component/bgp/reactor/refresh_targets.go -- refreshFamilyRefused -->
 
 ### Reserved Field Values (RFC 7313)
 
@@ -481,10 +523,13 @@ handling of its own.
 
 ## Extended Message Support (RFC 8654)
 
-When Extended Message capability is negotiated:
-- Maximum message length increases from 4096 to 65535 bytes
-- Affects UPDATE messages primarily (large attribute sets)
-- Header Length field can contain values > 4096
+The capability raises the maximum length of UPDATE, NOTIFICATION and ROUTE-REFRESH
+from 4096 to 65535 bytes. Each direction depends on one advertisement:
+- Receiving: Ze accepts more than 4096 bytes when Ze advertised the capability
+- Sending: Ze sends more than 4096 bytes only when the peer advertised it
+- OPEN stays limited to 4096 bytes and KEEPALIVE is always 19 bytes
+
+[Extended messages](../edge-cases/extended-message.md) describes both limits.
 
 <!-- source: internal/component/bgp/message/header.go -- ValidateLengthWithMax, MaxMessageLength -->
 

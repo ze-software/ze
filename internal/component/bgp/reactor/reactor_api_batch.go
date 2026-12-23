@@ -197,9 +197,36 @@ type announceTarget struct {
 	// nextHopSelf records whether this target resolved its next hop from
 	// next-hop self intent (explicit NextHopSelf or NextHopDefault selecting self).
 	nextHopSelf bool
+	// givesBack marks a queued withdrawal of a refused route (fwdItem.givesBack).
+	givesBack bool
+	// offer is set where the write offers a recorded version again. The rail then says
+	// there what became of it and settles nothing (withdrawRefusedBatch). Nil for a
+	// command's own announcement.
+	offer *offerOutcome
 	// expectedSkipped accumulates bound adjOutExpected skipped-key counts across
 	// synchronous writes back into writeDirectAnnounceNLRIBatch.
 	expectedSkipped *int
+	// directOwner is the participant whose routes this target is sent, zero for a
+	// batch directOriginTable does not track.
+	directOwner plugin.SelectedOwner
+	// builds holds what is recorded for each NLRI of the batch of directOwner, and
+	// versions the ones recorded for the unit being written (recordAnnounced).
+	builds   []*originBuildValue
+	versions announcedVersions
+	// withheld collects the routes the writer did not send although the write
+	// answered nil (fwdItem.withheld), for the target being written. Nil where the
+	// writer settles a denial itself.
+	withheld *withheldRoutes
+	// slots limits which slots the routes may take (fwdItem.slots).
+	slots slotLimit
+}
+
+// announceTally is what the writes to every target of one command report back.
+// Its address escapes with the targets, so it is one struct: one allocation for
+// each command.
+type announceTally struct {
+	expectedSkipped int
+	withheld        withheldRoutes
 }
 
 // nlriUnitLen is how many NLRIs of one batch a single UPDATE carries toward one
@@ -277,8 +304,8 @@ func (a *reactorAPIAdapter) announceBatchToPeers(ctx context.Context, targets []
 
 		update, skippedPrepend, buildErr := a.buildBatchAnnounceOutcome(attrHandle.Buf, nlriHandle.Buf, unit, facts)
 		if skippedPrepend {
-			for _, target := range targets {
-				target.peer.recordRefusal(prependSkipped, len(unit.NLRIs), refusalDetail{})
+			for i := range targets {
+				targets[i].peer.recordRefusal(prependSkipped, len(unit.NLRIs), refusalDetail{})
 			}
 		}
 		if update == nil {
@@ -286,20 +313,60 @@ func (a *reactorAPIAdapter) announceBatchToPeers(ctx context.Context, targets []
 			// attributes and the same facts, so the refusal repeats: stop here
 			// rather than send part of the batch, and report the builder's own
 			// reason instead of a silent drop.
-			for _, target := range targets {
-				target.peer.recordOriginFailure(buildErr, len(batch.NLRIs)-off)
+			// The peer can hold an older version of each route: it is withdrawn.
+			newest := currentMsgID()
+			answer := buildErr
+			for i := range targets {
+				targets[i].peer.recordOriginFailure(buildErr, len(batch.NLRIs)-off)
+				if err := a.withdrawRefusedBatch(ctx, targets[i], batch, batch.NLRIs[off:], newest, false); err != nil {
+					answer = errors.Join(answer, err)
+				}
 			}
-			return sent, retainAnnounceError(lastErr, buildErr)
+			return sent, retainAnnounceError(lastErr, answer)
 		}
 
-		for _, target := range targets {
+		for i := range targets {
 			if err := ctx.Err(); err != nil {
 				return sent, err
 			}
-			if err := target.sendBatchUpdate(ctx, update, maxMsgSize, facts.addPath, &unit); err != nil {
+			target := targets[i] // A copy, which takes the versions of this unit alone.
+			newest := currentMsgID()
+			target.versions = a.r.directOrigins.recordAnnounced(target, unit.NLRIs, off)
+			err := target.sendBatchUpdate(ctx, update, maxMsgSize, facts.addPath, &unit)
+			withheld := target.withheld.take()
+			target.offer.note(withheld.anyCause()) // An offer is of one route.
+			target.markUnanswered(&unit, &withheld)
+			// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a
+			// particular Adj-RIB-Out, the previously advertised route in that
+			// Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE
+			// message (see 9.2)." The command itself succeeded: policy answered it.
+			if denied := withheld.routes(target.peer, &unit, withheldDenied); len(denied) > 0 {
+				if withdrawErr := a.withdrawRefusedBatch(ctx, target, &unit, denied, newest, true); withdrawErr != nil {
+					lastErr = retainAnnounceError(lastErr, withdrawErr)
+				}
+			}
+			if err != nil {
 				err = a.queueRetiredAnnounce(ctx, target, update, unit, facts, attrs, userASPath, err)
 				if err != nil {
-					target.peer.recordOriginRefusal(err, len(unit.NLRIs), routeWriteFailed)
+					ownNextHop := errors.Is(err, errNextHopPeerOwn)
+					if !ownNextHop { // The writer counted that refusal itself.
+						target.peer.recordOriginRefusal(err, len(unit.NLRIs), routeWriteFailed)
+					}
+					if !ownNextHop && !isRouteScopedSendError(err) {
+						target.restoreUnsent(&a.r.directOrigins, unit.Family, &withheld, newest)
+					}
+					// The end of ctx replaces the writer's own reason in err, and the
+					// writer has still named the routes that it refused.
+					ended := ctx.Err() != nil && (withheld.has(withheldRefused) || withheld.has(withheldNextHop))
+					if ownNextHop || ended || isRouteScopedSendError(err) {
+						routes := withheld.refused(target.peer, &unit)
+						if ownNextHop {
+							routes = withheld.routes(target.peer, &unit, withheldNextHop)
+						}
+						if withdrawErr := a.withdrawRefusedBatch(ctx, target, &unit, routes, newest, false); withdrawErr != nil {
+							err = errors.Join(err, withdrawErr)
+						}
+					}
 					lastErr = retainAnnounceError(lastErr, err)
 					continue
 				}
@@ -337,15 +404,28 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 	if err := target.initBatchOwner(ctx, &owner, batch); err != nil {
 		return err
 	}
+	// Only a command has a caller who can change the next hop. A replay restates a
+	// route the RIB holds, and the writer settles it alone.
+	owner.settlesOwnNextHop = owner.authority == adjOutUnspecified && !batch.Replay.IsReplay()
+	owner.withheld = target.withheld
 	write := (*Session).writeUpdate
 	if row := batch.Report.Row(target.peer.addrString); row != nil {
 		write = countedWrite(row)
 	}
 	err := target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, write)
+	if !owner.settlesOwnNextHop {
+		target.withheld.keepRefused() // The writer has settled the others.
+	}
 	if owner.expectedSkipped != 0 && target.expectedSkipped != nil {
 		*target.expectedSkipped += owner.expectedSkipped
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if owner.settlesOwnNextHop && owner.ownNextHop {
+		return errNextHopPeerOwn
+	}
+	return nil
 }
 
 // countedWrite is writeUpdate that adds to row what the writer accepted. It runs
@@ -367,7 +447,10 @@ func countedWrite(row *bgptypes.PeerCommitResult) func(*Session, *message.Update
 // originated ownership or waive initial-replay admission.
 func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem, batch *bgptypes.NLRIBatch) error {
 	_, retirement := plugin.OriginRetirementFromContext(ctx)
-	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, allowASSet: batch.AllowASSet, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), directOrigin: target.directOrigin, reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, scopeGeneration: target.scopeGeneration, registryRetirement: retirement, legacyOriginFallback: target.legacyOriginFallback, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, allowASSet: batch.AllowASSet, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), directOrigin: target.directOrigin, reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, scopeGeneration: target.scopeGeneration, registryRetirement: retirement, legacyOriginFallback: target.legacyOriginFallback, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession, slots: target.slots, endsParticipant: participantEndFrom(ctx)}
+	// The AS boundary reads it for a received route, even when the originate gate
+	// judges this batch again: that gate sees the attributes sent before.
+	owner.judgedInput = announceExportInput(batch.PrePolicy)
 	if batch.SentOwnerMessage != 0 {
 		owner.authority = adjOutExpected
 		owner.expectedMessage = batch.SentOwnerMessage
@@ -713,7 +796,7 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 		if trackDirect {
 			directBuilds = captureDirectOriginBuilds(&batch)
 		}
-		directErr = a.writeDirectAnnounceNLRIBatchWithFallback(ctx, rails.direct, &batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds, rails.legacyFallback, false)
+		directErr = a.writeDirectAnnounceNLRIBatchWithFallback(ctx, rails.direct, &batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds, rails.legacyFallback, directResend{})
 	}
 	if len(rails.pathDirect) == 0 {
 		return directErr
@@ -738,7 +821,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 	initialState PeerState,
 	output *rpc.UpdateRouteOutput,
 ) error {
-	return a.writeDirectAnnounceNLRIBatchWithFallback(ctx, peers, batch, sender, attrs, userASPath, nil, 0, initialState, output, plugin.SelectedOwner{}, nil, nil, false)
+	return a.writeDirectAnnounceNLRIBatchWithFallback(ctx, peers, batch, sender, attrs, userASPath, nil, 0, initialState, output, plugin.SelectedOwner{}, nil, nil, directResend{})
 }
 
 func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
@@ -755,8 +838,9 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 	directOwner plugin.SelectedOwner,
 	directBuilds []*originBuildValue,
 	legacyFallback map[*Peer]struct{},
-	directOrigin bool,
+	rail directResend,
 ) error {
+	directOrigin := rail.outcome != nil
 	var lastErr error
 	// acceptedCount is what went out: one for each peer whose operations were
 	// queued, and one for each UPDATE written to an established peer. A peer
@@ -764,7 +848,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 	// how many messages the batch becomes for it. Only the zero test at the end
 	// reads it.
 	var acceptedCount int
-	var boundExpectedSkipped int
+	var tally announceTally
 	queuedEVPNChecked := false
 
 	// Group-aware path: when update groups are enabled, collect established
@@ -791,7 +875,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 		// dynamic peer still resolving its ASN (sibling PeerAS read at :886 is guarded too).
 		isIBGP := peer.IsIBGP()
 
-		queued := peer.shouldQueue()
+		queued := peer.shouldQueue() && !pastQueueFrom(ctx)
 		if owner, _ := sender.Destination(); owner != 0 {
 			queued = false
 		}
@@ -817,21 +901,24 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 			if !queuedEVPNChecked && batch.Wire == nil &&
 				batch.Family == (family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}) {
 				if err := validateQueuedEVPNOrigin(batch, attrs); err != nil {
+					rail.outcome.note(withheldRefused)
 					return err
 				}
 				queuedEVPNChecked = true
 			}
 			// Session not established or queue draining: queue to preserve order.
-			_, queueErr := a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, isLegacyFallback, directOrigin || hasDirectOriginBuild(directBuilds))
+			_, queueErr := a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, isLegacyFallback, directOrigin || hasDirectOriginBuild(directBuilds),
+				queuedOrigins{table: &a.r.directOrigins, owner: directOwner, builds: directBuilds, slots: rail.slots})
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			if queueErr == nil {
 				acceptedCount++ // Queued counts as accepted
-				a.recordDirectOrigins(directOwner, peer, batch.NLRIs, directBuilds)
+				rail.outcome.wait()
 				continue
 			}
 			if !errors.Is(queueErr, errQueueGateOpen) {
+				rail.outcome.note(withheldRefused)
 				lastErr = retainAnnounceError(lastErr, queueErr)
 				continue
 			}
@@ -841,7 +928,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 			// the gate once for the whole command), so the whole batch goes out
 			// directly, never split between the queue and the direct write.
 		}
-		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, legacyOriginFallback: isLegacyFallback, directOrigin: directOrigin || hasDirectOriginBuild(directBuilds), expectedSkipped: &boundExpectedSkipped}
+		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, legacyOriginFallback: isLegacyFallback, directOrigin: directOrigin || hasDirectOriginBuild(directBuilds), expectedSkipped: &tally.expectedSkipped, directOwner: directOwner, builds: directBuilds, withheld: &tally.withheld, slots: rail.slots, offer: rail.outcome}
 		target.session = peer.currentSession()
 		if err := destinationCurrent(peer, target.session, sender); err != nil {
 			return err
@@ -862,6 +949,9 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 			if nhErr != nil && peerBatch.Family.NeedsNextHop() {
 				peer.recordRefusal(routeNextHopFailed, len(peerBatch.NLRIs), refusalDetail{fix: staticNextHopFix})
 				routesLogger().Debug("next-hop resolution failed", "peer", peer.Settings().Address, "error", nhErr)
+				if err := a.withdrawRefusedBatch(ctx, target, &peerBatch, peerBatch.NLRIs, currentMsgID(), false); err != nil {
+					nhErr = errors.Join(nhErr, err)
+				}
 				lastErr = retainAnnounceError(lastErr, nhErr)
 				continue
 			}
@@ -932,6 +1022,9 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 					nh, self, nhErr := peer.resolveNextHopIntent(target.session, peerBatch.NextHop, peerBatch.Family)
 					if nhErr != nil && peerBatch.Family.NeedsNextHop() {
 						peer.recordRefusal(routeNextHopFailed, len(peerBatch.NLRIs), refusalDetail{fix: staticNextHopFix})
+						if err := a.withdrawRefusedBatch(ctx, target, &peerBatch, peerBatch.NLRIs, currentMsgID(), false); err != nil {
+							nhErr = errors.Join(nhErr, err)
+						}
 						lastErr = retainAnnounceError(lastErr, nhErr)
 						continue
 					}
@@ -958,9 +1051,6 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 			targets := [1]announceTarget{target}
 			n, sendErr := a.announceBatchToPeers(ctx, targets[:], &peerBatch, facts, attrs, userASPath)
 			acceptedCount += n
-			if n > 0 {
-				a.recordDirectOrigins(directOwner, peer, peerBatch.NLRIs, directBuilds)
-			}
 			if sendErr != nil {
 				lastErr = retainAnnounceError(lastErr, sendErr)
 			}
@@ -973,11 +1063,6 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 	for _, bg := range buildGroups {
 		n, sendErr := a.announceBatchToPeers(ctx, bg.targets, batch, bg.facts, attrs, userASPath)
 		acceptedCount += n
-		if n > 0 {
-			for _, target := range bg.targets {
-				a.recordDirectOrigins(directOwner, target.peer, batch.NLRIs, directBuilds)
-			}
-		}
 		if sendErr != nil {
 			lastErr = retainAnnounceError(lastErr, sendErr)
 		}
@@ -1020,7 +1105,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 		}
 		return route.ErrNoPeersAcceptedFamily
 	}
-	if boundExpectedSkipped != 0 && output != nil {
+	if tally.expectedSkipped != 0 && output != nil {
 		output.Warnings = append(output.Warnings, boundExpectedSkippedWarning)
 	}
 	if lastErr == nil {
@@ -1043,8 +1128,13 @@ func retainAnnounceError(earlier, later error) error {
 
 // isHardAnnounceError names the failures that MUST NOT become a warning about
 // family negotiation. Aggregation and the final answer MUST use this same set;
-// an ordinary not-ready connection keeps its existing soft handling.
+// an ordinary not-ready connection keeps its existing soft handling. A stale
+// route Ze could not build or send (staleUnitRefused) is one of them: the peer
+// did negotiate the family.
 func isHardAnnounceError(err error) bool {
+	if staleUnitRefused(err) {
+		return true
+	}
 	switch {
 	case errors.Is(err, ErrNextHopUnset),
 		errors.Is(err, errAnnounceTooLarge),
@@ -1056,7 +1146,11 @@ func isHardAnnounceError(err error) bool {
 		errors.Is(err, message.ErrNLRITooLarge),
 		errors.Is(err, message.ErrAttributesTooLarge),
 		errors.Is(err, message.ErrMPOverheadTooLarge),
+		errors.Is(err, errBuildRejected),
 		errors.Is(err, ErrNextHopIncompatible),
+		errors.Is(err, ErrNextHopSelfNoLocal),
+		errors.Is(err, ErrNextHopLinkLocalOnly),
+		errors.Is(err, errNextHopPeerOwn),
 		errors.Is(err, errWithdrawTooLarge),
 		errors.Is(err, errStaleReadvertiseWithheld),
 		errors.Is(err, message.ErrEVPNOrigination):
@@ -1268,6 +1362,8 @@ func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEp
 		defer message.PutSplitter(s)
 		return s.Split(update, maxMsgSize, func(family.Family) bool { return addPath }, func(chunk *message.Update) error {
 			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, allowASSet: allowASSet, nextHopSelf: target.nextHopSelf, scopeGeneration: target.scopeGeneration, reconcile: reconcile, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+			item.givesBack = target.givesBack && !retirement
+			item.endsParticipant = participantEndFrom(ctx)
 			if expectedMessage != 0 {
 				item.authority = adjOutExpected
 				item.expectedMessage = expectedMessage
@@ -1379,7 +1475,10 @@ type directWithdrawHandBack struct {
 //     cannot remove the RIB's route (ErrWithdrawHeldForRIB).
 //   - Cases C & E (directHeld && !displacedRIB, or empty/non-selected slot):
 //     keeps the NLRI in immediateWithdraw.
-func partitionDirectWithdrawals(peer *Peer, session *Session, fam family.Family, nlris []nlri.NLRI) (immediate []nlri.NLRI, handBacks []directWithdrawHandBack, held []nlri.NLRI) {
+//
+// slots says which routes the withdrawal may replace. A slot it stops at stays as it
+// is, and its NLRI in immediate, where the final writer spares the route.
+func partitionDirectWithdrawals(peer *Peer, session *Session, fam family.Family, nlris []nlri.NLRI, slots slotLimit) (immediate []nlri.NLRI, handBacks []directWithdrawHandBack, held []nlri.NLRI) {
 	peer.adjOut.mu.Lock()
 	defer peer.adjOut.mu.Unlock()
 	if peer.adjOut.session != session {
@@ -1395,6 +1494,12 @@ func partitionDirectWithdrawals(peer *Peer, session *Session, fam family.Family,
 			continue
 		}
 		entry := peer.adjOut.routes[slotKey]
+		if slots.stops(entry) {
+			if changed {
+				immediate = append(immediate, n)
+			}
+			continue
+		}
 		if entry != nil && entry.directHeld {
 			if d, hasDisplaced := peer.adjOut.displacedEntry(slotKey); hasDisplaced {
 				if !changed {
@@ -1514,10 +1619,12 @@ func (a *reactorAPIAdapter) handBackDisplacedPrefixes(ctx context.Context, peer 
 // because it keeps the queueing gate closed for up to `max-delay`
 // (update_delay.go).
 func (a *reactorAPIAdapter) queueAnnounceForPeer(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP bool) (queued int, err error) {
-	return a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, false, false)
+	return a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, false, false, queuedOrigins{})
 }
 
-func (a *reactorAPIAdapter) queueAnnounceForPeerWithFallback(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP, legacyOriginFallback, directOrigin bool) (queued int, err error) {
+// queueAnnounceForPeerWithFallback is queueAnnounceForPeer that also records the
+// queued routes of a tracked participant as origins says.
+func (a *reactorAPIAdapter) queueAnnounceForPeerWithFallback(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP, legacyOriginFallback, directOrigin bool, origins queuedOrigins) (queued int, err error) {
 	var nextHop netip.Addr
 	if !batch.NextHop.IsSelf() {
 		nextHop = batch.NextHop.Addr
@@ -1533,6 +1640,7 @@ func (a *reactorAPIAdapter) queueAnnounceForPeerWithFallback(ctx context.Context
 		// withdrawal can retire it (Peer.retireQueuedAcceptedLocked).
 		admission:  batch.OriginAdmissionID,
 		allowASSet: batch.AllowASSet, legacyOriginFallback: legacyOriginFallback, directOrigin: directOrigin,
+		origins: origins,
 	})
 }
 
@@ -1548,7 +1656,7 @@ func (a *reactorAPIAdapter) queueWithdrawForPeer(ctx context.Context, peer *Peer
 	// One shape for every NLRI of the command: its attributes frame them all,
 	// and each queue entry names its own NLRI by position (peerOp.Index).
 	_, retirement := plugin.OriginRetirementFromContext(ctx)
-	shape := &queuedWithdrawal{adapter: a, batch: *batch, registryRetirement: retirement}
+	shape := &queuedWithdrawal{adapter: a, batch: *batch, registryRetirement: retirement, endsParticipant: participantEndFrom(ctx)}
 	// The queue outlives this call, and the drain reads the command's NLRIs
 	// from the shape, so the shape owns its slice: the caller's backing array
 	// may be reused once the call returns. The NLRI values are the same ones a
@@ -1699,7 +1807,7 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 		if !queued && batch.SentOwnerMessage == 0 && batch.InitialReplay == 0 && !batch.RecoverySource.IsValid() {
 			if session := peer.currentSession(); session != nil {
 				_, retirement := plugin.OriginRetirementFromContext(ctx)
-				immediate, handBacks, peerHeld := partitionDirectWithdrawals(peer, session, peerBatch.Family, peerBatch.NLRIs)
+				immediate, handBacks, peerHeld := partitionDirectWithdrawals(peer, session, peerBatch.Family, peerBatch.NLRIs, participantEndSlots(ctx))
 				for _, n := range peerHeld {
 					if !retirement {
 						peer.adjOut.recordHeldForRIB(1)
@@ -1731,7 +1839,7 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 		if batch.RestoreConfigured {
 			// A withdrawn NLRI this peer's config also announces gives the
 			// configured route back instead (restoreConfigured).
-			rest := peer.restoreConfigured(peerBatch.NLRIs)
+			rest := peer.restoreConfiguredWhere(peerBatch.NLRIs, participantEndSlots(ctx))
 			if len(rest) != len(peerBatch.NLRIs) {
 				acceptedCount++ // The routes given back count as accepted.
 				row.Skip(len(peerBatch.NLRIs)-len(rest), bgptypes.CommitReasonRouteKept)
@@ -2800,6 +2908,8 @@ type queuedWithdrawal struct {
 	// sends, captured only from the accepted-entry context before queueing.
 	// The shared shape is immutable; each drained NLRI keeps this restriction.
 	registryRetirement bool
+	// endsParticipant is fwdItem.endsParticipant, kept for the drain.
+	endsParticipant bool
 }
 
 // errQueuedWithdrawalNoSession reports a drain that found no negotiated
@@ -3073,6 +3183,76 @@ func (a *reactorAPIAdapter) sendWithdrawals(peer *Peer, withdrawals []nlri.NLRI)
 	return outcome
 }
 
+// staleRouteRefused marks the failure of one stale unit that says nothing about
+// the units behind it: Ze could not build that route or fit it in a message, and
+// the withdrawal owed for it did not fail with the session or the export policy
+// generation. The batch goes on after it (staleUnitRefused). Every other error
+// stops the batch.
+type staleRouteRefused struct {
+	cause error
+}
+
+func (e *staleRouteRefused) Error() string { return e.cause.Error() }
+
+func (e *staleRouteRefused) Unwrap() error { return e.cause }
+
+// staleBatchRefusals keeps what a stale batch reports of the units it did not
+// send, in constant space: a peer that takes one route per UPDATE can be refused
+// every route of a large batch.
+type staleBatchRefusals struct {
+	first   error
+	more    int
+	stopped error
+}
+
+func (r *staleBatchRefusals) add(err error) {
+	if r.first == nil {
+		r.first = err
+		return
+	}
+	r.more++
+}
+
+// err answers nil when every unit was sent. errors.Is finds the first refusal
+// and the error that stopped the batch in it.
+func (r *staleBatchRefusals) err() error {
+	first := r.first
+	if r.more > 0 {
+		first = &staleRouteRefused{cause: fmt.Errorf("%w (and %d more refused)", r.first, r.more)}
+	}
+	return errors.Join(first, r.stopped)
+}
+
+// staleUnitRefused reports whether err refused one stale unit alone.
+func staleUnitRefused(err error) bool {
+	var refused *staleRouteRefused
+	return errors.As(err, &refused)
+}
+
+// refuseStaleRoute returns cause, the refusal of one stale unit, joined with
+// owedErr, the failure of the withdrawal owed for it (nil when none failed). The
+// answer is a staleRouteRefused unless owedErr failed with the session or the
+// export policy generation.
+func refuseStaleRoute(cause, owedErr error) error {
+	if owedErr == nil {
+		return &staleRouteRefused{cause: cause}
+	}
+	joined := errors.Join(cause, owedErr)
+	if staleWithdrawalUnencodable(owedErr) {
+		return &staleRouteRefused{cause: joined}
+	}
+	return joined
+}
+
+// staleWithdrawalUnencodable reports whether err, from sendStaleWithdrawal or
+// sendStalePolicyRemovals, is about the bytes of that withdrawal alone.
+func staleWithdrawalUnencodable(err error) bool {
+	if errors.Is(err, errWithdrawTooLarge) {
+		return true
+	}
+	return isRouteScopedSendError(err)
+}
+
 // sendStaleReadvertise handles one destination peer on a stale (LLGR) announce
 // batch. It frames the batch as the announce rail frames it, and for each unit
 // builds the announce, runs the registered readvertise egress filters (RFC 9494
@@ -3087,12 +3267,13 @@ func (a *reactorAPIAdapter) sendWithdrawals(peer *Peer, withdrawals []nlri.NLRI)
 //
 // Returns (sent, failErr). sent counts the messages accepted for sending, which
 // is one for a peer that groups updates and one per NLRI for a peer carrying
-// `group-updates false`. failErr is non-nil when the re-advertise could not be
-// carried out at all -- a filter that could not run, or modifications that could
-// not be built -- and it wraps errStaleReadvertiseWithheld. The route is
-// withheld either way; failErr exists so the caller does not report a defect in
-// Ze as a peer that declined the family. A policy suppression yields (0, nil):
-// that IS a decision.
+// `group-updates false`. failErr joins the error of every message that could not
+// be carried out. A refusal of one route alone (staleRouteRefused) does not stop
+// the batch, so sent can count messages beside a failErr. Any other failure stops
+// it: the session, the export policy generation, or a filter that could not
+// answer. failErr exists so the caller does not report a defect in Ze as a peer
+// that declined the family. A policy suppression yields (0, nil): that IS a
+// decision.
 func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target announceTarget, batch *bgptypes.NLRIBatch, nextHop netip.Addr, isIBGP bool, nc *NegotiatedCapabilities) (sent int, failErr error) {
 	peer := target.peer
 	facts := announceFactsFor(peer, batch.Family, nextHop, isIBGP, nc)
@@ -3105,14 +3286,18 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 
 	// The framing is the announce rail's, through the same nlriUnitLen: a peer
 	// carrying `group-updates false` is re-advertised one prefix per UPDATE, and
-	// the filter decides once for each of them. The decision reads the
-	// destination and the stale level rather than the prefixes, so every unit of
-	// one batch gets the same answer.
+	// the filter decides once for each of them.
 	unitLen := nlriUnitLen(len(batch.NLRIs), facts.groupUpdates)
 
+	// refused holds the first refusal, a count of the others, and the error that
+	// stopped the batch. A refused route says nothing about the routes behind it,
+	// which the peer still holds without the LLGR_STALE community, so the batch goes
+	// on (staleRouteRefused).
+	var refused staleBatchRefusals
 	for off := 0; ; off += unitLen {
 		if err := ctx.Err(); err != nil {
-			return sent, err
+			refused.stopped = err
+			break
 		}
 		end := min(off+unitLen, len(batch.NLRIs))
 		unit := *batch
@@ -3120,7 +3305,11 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 
 		unitSent, unitErr := a.sendStaleReadvertiseUnit(ctx, target, &unit, facts, maxMsgSize, attrHandle.Buf, nlriHandle.Buf)
 		if unitErr != nil {
-			return sent, unitErr
+			if !staleUnitRefused(unitErr) {
+				refused.stopped = unitErr
+				break
+			}
+			refused.add(unitErr)
 		}
 		if unitSent {
 			sent++
@@ -3130,22 +3319,29 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 			break
 		}
 	}
-	return sent, nil
+	return sent, refused.err()
 }
 
 // sendStaleForwardWithoutOptedRail evaluates a received-rail stale batch on a
 // destination that carries no readvertise-opted plugin filter, running the
 // ordinary full forwarding transformation once over the recorded pre-policy
 // input with the same pre-write exportGeneration check and bounded retry cap.
+// A refused route does not stop the batch, as in sendStaleReadvertise.
 func (a *reactorAPIAdapter) sendStaleForwardWithoutOptedRail(ctx context.Context, target announceTarget, batch *bgptypes.NLRIBatch, nextHop netip.Addr, isIBGP bool, nc *NegotiatedCapabilities) (sent int, failErr error) {
 	peer := target.peer
 	facts := announceFactsFor(peer, batch.Family, nextHop, isIBGP, nc)
 	maxMsgSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, facts.extended))
 	unitLen := nlriUnitLen(len(batch.NLRIs), facts.groupUpdates)
 
+	// refused holds the first refusal, a count of the others, and the error that
+	// stopped the batch. A refused route says nothing about the routes behind it,
+	// which the peer still holds without the LLGR_STALE community, so the batch goes
+	// on (staleRouteRefused).
+	var refused staleBatchRefusals
 	for off := 0; ; off += unitLen {
 		if err := ctx.Err(); err != nil {
-			return sent, err
+			refused.stopped = err
+			break
 		}
 		end := min(off+unitLen, len(batch.NLRIs))
 		unit := *batch
@@ -3153,7 +3349,11 @@ func (a *reactorAPIAdapter) sendStaleForwardWithoutOptedRail(ctx context.Context
 
 		unitSent, unitErr := a.sendStaleForwardUnitWithoutOpted(ctx, target, &unit, facts, maxMsgSize)
 		if unitErr != nil {
-			return sent, unitErr
+			if !staleUnitRefused(unitErr) {
+				refused.stopped = unitErr
+				break
+			}
+			refused.add(unitErr)
 		}
 		if unitSent {
 			sent++
@@ -3162,7 +3362,7 @@ func (a *reactorAPIAdapter) sendStaleForwardWithoutOptedRail(ctx context.Context
 			break
 		}
 	}
-	return sent, nil
+	return sent, refused.err()
 }
 
 // sendStaleForwardUnitWithoutOpted runs one received-rail stale unit through
@@ -3181,6 +3381,12 @@ func (a *reactorAPIAdapter) sendStaleForwardUnitWithoutOpted(ctx context.Context
 		target.checkExportGeneration = true
 		outcome, finalBody, removals, err := a.evaluateStaleForwardWholeChain(peer, chain, batch, target.sender, batch.Stale, false)
 		if err != nil {
+			if outcome == staleBuildFailed {
+				err = a.withdrawRefusedStale(ctx, target, batch, facts, maxMsgSize, chain, err)
+			}
+			if errors.Is(err, errExportGenerationChanged) {
+				continue
+			}
 			return false, err
 		}
 		sent, err := a.applyStaleOutcome(ctx, target, batch, facts, maxMsgSize, chain, outcome, finalBody, removals, false)
@@ -3243,6 +3449,9 @@ func (a *reactorAPIAdapter) sendStaleReadvertiseAttempt(ctx context.Context, tar
 	if chain.judgeAll && batch.PrePolicy.Rail == wireu.PrePolicyRailForward {
 		outcome, finalBody, removals, err := a.evaluateStaleForwardWholeChain(peer, chain, batch, target.sender, batch.Stale, true)
 		if err != nil {
+			if outcome == staleBuildFailed {
+				err = a.withdrawRefusedStale(ctx, target, batch, facts, maxMsgSize, chain, err)
+			}
 			return false, err
 		}
 		return a.applyStaleOutcome(ctx, target, batch, facts, maxMsgSize, chain, outcome, finalBody, removals, false)
@@ -3265,7 +3474,8 @@ func (a *reactorAPIAdapter) sendStaleReadvertiseAttempt(ctx context.Context, tar
 		// The announce itself could not be encoded (already logged). Report the
 		// builder's own cause rather than a family mismatch: the family IS
 		// negotiated, and this rail sits beside one that reports the same reason.
-		return false, buildErr
+		// The version the peer holds goes (RFC 4271 Section 9.1.3).
+		return false, a.withdrawRefusedStale(ctx, target, batch, facts, maxMsgSize, chain, buildErr)
 	}
 
 	// Run the readvertise egress filters. LLGREgressFilter keys off meta["stale"]
@@ -3311,6 +3521,27 @@ func (a *reactorAPIAdapter) sendStaleReadvertiseAttempt(ctx context.Context, tar
 	return a.applyStaleOutcome(ctx, target, batch, facts, maxMsgSize, chain, outcome, body, removals, true)
 }
 
+// withdrawRefusedStale withdraws the routes of a stale batch whose re-advertised
+// form could not be built or does not fit the peer's maximum message size, and
+// returns cause, joined with the withdrawal's own failure (refuseStaleRoute). The
+// version the peer holds is the one the re-advertisement replaces, so it stays
+// there without the LLGR_STALE community unless it is withdrawn.
+//
+// It sends nothing where sendStaleWithdrawal refuses the batch for having no sent
+// receipt, nor for a pending restore, whose route the peer does not hold. An
+// errExportGenerationChanged in the answer makes the caller decide again.
+//
+// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
+// Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be
+// withdrawn from service by means of an UPDATE message (see 9.2)."
+func (a *reactorAPIAdapter) withdrawRefusedStale(ctx context.Context, target announceTarget, batch *bgptypes.NLRIBatch, facts announceFacts, maxMsgSize int, chain staleChain, cause error) error {
+	if chain.pendingRestore {
+		return refuseStaleRoute(cause, nil)
+	}
+	_, err := a.sendStaleWithdrawal(ctx, target, batch, facts, maxMsgSize, chain)
+	return refuseStaleRoute(cause, err)
+}
+
 // applyStaleOutcome realizes one stale readvertise decision through the
 // prefiltered writer, preserving the generation fence, pending-W no-withdrawal
 // rule, and next-hop scope normalization.
@@ -3333,11 +3564,12 @@ func (a *reactorAPIAdapter) applyStaleOutcome(
 		// Withheld fail-closed like a suppression, reported apart from one.
 		return false, errStaleReadvertiseFilterFailed
 	case staleBuildFailed:
-		// The filter DID decide; realizing its decision failed. Withheld for the
-		// same reason and reported under its own cause, because the operator
-		// action differs: a filter that cannot answer is a plugin fault, an
-		// unbuildable body is a payload this speaker could not encode.
-		return false, errStaleReadvertiseBuildFailed
+		// The filter DID decide; realizing its decision failed. The version the
+		// peer holds is therefore replaced and goes (RFC 4271 Section 9.1.3). It is
+		// reported under its own cause, because the operator action differs: a
+		// filter that cannot answer is a plugin fault, an unbuildable body is a
+		// payload this speaker could not encode.
+		return false, a.withdrawRefusedStale(ctx, target, batch, facts, maxMsgSize, chain, errStaleReadvertiseBuildFailed)
 	case staleSuppress:
 		return false, nil // filter suppressed the route for this peer
 	case staleWithdraw:
@@ -3345,7 +3577,11 @@ func (a *reactorAPIAdapter) applyStaleOutcome(
 			// W names an already-absent route; a continued denial emits no withdrawal.
 			return false, nil
 		}
-		return a.sendStaleWithdrawal(ctx, target, batch, facts, maxMsgSize, chain)
+		sent, err := a.sendStaleWithdrawal(ctx, target, batch, facts, maxMsgSize, chain)
+		if staleWithdrawalUnencodable(err) {
+			err = refuseStaleRoute(err, nil)
+		}
+		return sent, err
 	case staleModify, staleKeep:
 		if chain.unowned {
 			// RFC 4271 Section 9.1.3: an unowned stale batch (SentOwnerMessage == 0)
@@ -3376,9 +3612,10 @@ func (a *reactorAPIAdapter) applyStaleOutcome(
 				// RFC 4271 Section 9.1.3: the failed surviving body cannot keep
 				// source keys that the accepted policy result already excluded.
 				if err := target.sendStalePolicyRemovals(ctx, removals, maxMsgSize, facts.addPath, batch); err != nil {
-					return false, errors.Join(errStaleReadvertiseBuildFailed, err)
+					return false, refuseStaleRoute(errStaleReadvertiseBuildFailed, err)
 				}
-				return false, errStaleReadvertiseBuildFailed
+				// Nor can the peer keep the earlier version of the survivors.
+				return false, a.withdrawRefusedStale(ctx, target, batch, facts, maxMsgSize, chain, errStaleReadvertiseBuildFailed)
 			}
 			if normalized != nil {
 				body = normalized
@@ -3388,14 +3625,26 @@ func (a *reactorAPIAdapter) applyStaleOutcome(
 		if parseErr != nil {
 			// RFC 4271 Section 9.1.3.
 			if err := target.sendStalePolicyRemovals(ctx, removals, maxMsgSize, facts.addPath, batch); err != nil {
-				return false, errors.Join(parseErr, err)
+				return false, refuseStaleRoute(parseErr, err)
 			}
-			return false, parseErr
+			// Nor can the peer keep the earlier version of the survivors.
+			return false, a.withdrawRefusedStale(ctx, target, batch, facts, maxMsgSize, chain, parseErr)
 		}
 		upd := message.Update{WithdrawnRoutes: sections.Withdrawn(body),
 			PathAttributes: sections.Attrs(body), NLRI: sections.NLRI(body)}
 		err := target.sendBatchUpdatePreFiltered(ctx, &upd, body, maxMsgSize, facts.addPath, batch, removals)
-		return err == nil, err
+		if err == nil {
+			return true, nil
+		}
+		if !isRouteScopedSendError(err) {
+			// The session or the policy generation failed, not this route.
+			return false, err
+		}
+		// RFC 8654 Section 4: "If the message is still too big, then it must not
+		// be sent to the neighbor ([RFC4271], Section 9.2). Additionally, if the
+		// NLRI was previously advertised to that peer, it must be withdrawn from
+		// service ([RFC4271], Section 9.1.3)."
+		return false, a.withdrawRefusedStale(ctx, target, batch, facts, maxMsgSize, chain, err)
 	default:
 		panic("BUG: invalid stale readvertise outcome")
 	}

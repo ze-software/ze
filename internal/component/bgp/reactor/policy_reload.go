@@ -77,11 +77,15 @@ func (p *Peer) reconcileExportFinalKinds(changed exportFinalKinds) error {
 		// Nothing runs under the lock: acquiring it is the whole barrier.
 		session.writeMu.Lock()
 		session.writeMu.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: the empty critical section is the barrier
+		// Before the withdrawals, so that a reload that accepts again finds each mark. The
+		// participants' routes are in no RIB, so only their record offers them again.
+		r.directOrigins.markPeer(p)
+		withdrawing := withPolicyWithdrawal(ctx)
 		if ordinarySelected {
-			_, err := adapter.withdrawPeerAdvertised(ctx, p, family.Family{}, plugin.OperatorSender(), session)
+			_, err := adapter.withdrawPeerAdvertised(withdrawing, p, family.Family{}, plugin.OperatorSender(), session)
 			return errors.Join(err, p.reconcileSelectedExport(ctx, session, true))
 		}
-		_, err := adapter.withdrawPeerAdvertised(ctx, p, family.Family{}, plugin.OperatorSender(), nil)
+		_, err := adapter.withdrawPeerAdvertised(withdrawing, p, family.Family{}, plugin.OperatorSender(), nil)
 		return err
 	}
 
@@ -98,7 +102,7 @@ func (p *Peer) reconcileExportFinalKinds(changed exportFinalKinds) error {
 		if negotiated := p.negotiated.Load(); negotiated != nil {
 			p.sendDefaultOriginateRoutes(session, negotiated)
 			p.sendPluginRoutesVia(session, func(update *message.Update) error {
-				owner := fwdItem{peer: p, session: session, originated: true, configStatic: true}
+				owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, slotOrigin: originSlotPlugin}
 				return session.sendUpdateCounted(ctx, update, nil, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
 			})
 		}

@@ -458,9 +458,9 @@ func TestRFC6793LeadingASSetIsTakenWhole(t *testing.T) {
 // This is the branch that decides whether one malformed attribute from an OLD
 // speaker costs the route or only costs the reconstruction.
 //
-// RFC requirement: RFC6793-6-1 positive -- a malformed AS4_PATH is discarded and the UPDATE
-// continues to be processed, so the route is stored carrying the AS_PATH it arrived with rather
-// than being rejected.
+// RFC requirement: RFC6793-6-1 positive -- a malformed AS4_PATH is discarded and the discard
+// is reported with its reason, and the reconciliation returns the received AS_PATH widened to
+// four octets with no error.
 func TestRFC6793MalformedAS4PathIsDiscarded(t *testing.T) {
 	got := reconcileSection(t, concatAttrs(wireOriginIGP, wireASPathTwoHops, wireAS4PathMalformed), false)
 

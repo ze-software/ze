@@ -120,11 +120,12 @@ the session confirms the neighbor on the reconstructed path.
 
 ### When Peer Supports ASN4
 
-All AS_PATH and AS4_PATH use 4-byte ASN encoding:
+AS_PATH uses 4-byte ASN encoding, and no AS4_PATH is sent:
 
 ```
 Segment Type (1 byte) | Length (1 byte) | ASN1 (4 bytes) | ASN2 (4 bytes) ...
 ```
+<!-- source: internal/core/bgp/attribute/as4.go -- ASPathNeedsAS4 -->
 
 ### When Peer Does NOT Support ASN4
 
@@ -220,6 +221,11 @@ which is what leaves a confederation segment further along unreached.
 `MergeAS4Path` owns the whole construction. `ReconcileASPathFamily` uses it at
 ingest, and `asPathForFilter` uses it for the policy dry-run display.
 Filters read declared route fields, not this display text.
+
+A malformed AS4_PATH, a zero-length one included, is discarded and logged, and
+the AS_PATH is used. Confederation segments in an AS4_PATH are removed and
+logged, and its other segments are used (RFC 6793 Section 6).
+
 <!-- source: internal/core/bgp/attribute/as4.go -- MergeAS4Path, appendLeadingSegments, countASNs -->
 <!-- source: internal/component/bgp/reactor/filter_format.go -- asPathForFilter -->
 
@@ -311,10 +317,12 @@ speakers.
 
 ## AS4_AGGREGATOR
 
-Similar to AS_PATH, the AGGREGATOR attribute has two forms:
+Similar to AS_PATH, the AGGREGATOR attribute has a 4-byte and a 2-byte form, and
+AS4_AGGREGATOR carries the real AS beside the 2-byte one:
 
 | Attribute | Code | ASN Size | Used When |
 |-----------|------|----------|-----------|
+| AGGREGATOR | 7 | 4 bytes | Peer supports ASN4 |
 | AGGREGATOR | 7 | 2 bytes | Peer doesn't support ASN4 |
 | AS4_AGGREGATOR | 18 | 4 bytes | Peer doesn't support ASN4 + large AS |
 <!-- source: internal/core/bgp/attribute/as4.go -- AS4Path code=17, AS4Aggregator code=18 -->

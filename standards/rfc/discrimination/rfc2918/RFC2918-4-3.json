@@ -48,10 +48,10 @@
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy",
     "unit-sha": "3d5fd674055a8df3",
-    "claim-sha": "e0533dc06e5cb1c2",
+    "claim-sha": "60d783732f3ab45a",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/egress_inject_filter.go::Reactor.exportFilterFromFacts",
-    "producer-sha": "52242319f893f5a7",
+    "producer-sha": "98c30d70b1c50be7",
     "break": "body of Reactor.exportFilterFromFacts replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
@@ -59,10 +59,10 @@
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy",
     "unit-sha": "3d5fd674055a8df3",
-    "claim-sha": "9a5292ee3b9e32eb",
+    "claim-sha": "d5c5e5ac9e6743c2",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/egress_inject_filter.go::Reactor.exportFilterFromFacts",
-    "producer-sha": "52242319f893f5a7",
+    "producer-sha": "98c30d70b1c50be7",
     "break": "body of Reactor.exportFilterFromFacts replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
@@ -81,22 +81,11 @@
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer",
     "unit-sha": "aa7871f52c017570",
-    "claim-sha": "f809bd050ee1b1bd",
+    "claim-sha": "19254e7d9a13cac1",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer",
-    "producer-sha": "52de3cdb6f041a5a",
+    "producer-sha": "dae6e8b336626fd7",
     "break": "body of Reactor.ResendDirectAndConfiguredForPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC2918-4-3",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer",
-    "unit-sha": "aa7871f52c017570",
-    "claim-sha": "b475e347806d2620",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh",
-    "producer-sha": "f82c04f6883d2f5f",
-    "break": "body of Session.handleRouteRefresh replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2918-4-3",

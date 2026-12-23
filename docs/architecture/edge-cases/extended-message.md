@@ -92,7 +92,10 @@ That final split does not rerun export policy. Every resulting message enters
 the same ownership, duplicate and PATHS-LIMIT admission as an unsplit message.
 Explicit raw injection and already-filtered forwarding keep their separate
 write paths. An indivisible attribute set that cannot fit is rejected rather
-than sent oversized.
+than sent oversized. When a forwarded UPDATE does not fit a peer limited to
+4,096 octets, Ze does not send it and withdraws from that peer the routes it
+announced. RFC 8654 Section 4 also asks the speaker to try removing attributes
+first; Ze does not do that.
 
 The shared splitter receives a synchronous per-family ADD-PATH selector.
 Legacy withdrawn routes and trailing NLRI use IPv4 unicast's send mode;
@@ -163,8 +166,8 @@ recent event (`doctor-recent-events`), so `ze show errors` and `ze show doctor`
 list it.
 
 FRR and BIRD never meet this case: each raises its receive limit only when
-both sides advertised capability 6 (`bgp_peer_set_max_packet_size` in FRR,
-`conn->ext_messages` in BIRD's OPEN handling), and neither cuts NOTIFICATION
+both sides advertised capability 6 (`bgp_open_option_parse` in FRR, which sets
+`peer->max_packet_size`, and `conn->ext_messages` in BIRD's OPEN handling), and neither cuts NOTIFICATION
 Data. Ze keeps the receive limit RFC 8654 Section 6 sets, which follows its own
 advertisement alone, so the cut is made at the send.
 
@@ -247,9 +250,14 @@ RFC 4271 Section 6 does not require a socket write to precede an unrelated
 plugin's Adj-RIB-In cleanup. The route server retains compact withdrawal records
 for its departure worker, which sends a departed source's records after the
 DOWN handler has returned, and the forwarding queue retains its own work.
-The tests do not yet establish the exact last-owner release/admission ordering;
-see the [RFC summary's proof boundaries](../../../rfc/short/rfc8654.md#proof-boundaries).
+Two tests pause the recipient's outbound admission and assert that the last
+owner of the failed source's routes is held until that admission completes:
+`TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission` on the route-server
+path and `TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput`
+on the ordinary `bgp-rib` path. See the
+[RFC summary's proof boundaries](../../../standards/rfc/short/rfc8654.md#proof-boundaries).
 
+<!-- source: internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go -- TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission, TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput -->
 <!-- source: internal/core/bgp/capability/rfc8654_extended_message_test.go -->
 <!-- source: internal/component/bgp/reactor/rfc8654_directional_session_test.go -->
 <!-- source: internal/component/bgp/reactor/rfc8654_fatal_length_cleanup_test.go -->

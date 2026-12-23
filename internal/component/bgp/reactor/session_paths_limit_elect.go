@@ -339,10 +339,12 @@ func (p *pathsLimitElectionPlan) withdrawals(staged int) []uint32 {
 // hold, through its source's ordinary rail, so it leaves under the identifier
 // the forward rail minted for that source path (D-6), then the withdrawals,
 // which it moves ahead of the announcements so the peer never holds more than
-// its limit (D-5). A survivor the destination may not receive, whose source
-// has no session to send it from, or whose original import admission is
-// superseded (sourcePolicyCurrent), is skipped. Nothing staged is a decision too:
-// the destination already holds the best paths.
+// its limit (D-5). A survivor the destination may not receive, that cannot be
+// sent as it is, whose source has no session to send it from, or whose original
+// import admission is superseded (sourcePolicyCurrent), takes no part: the
+// election is planned without it, so a held path keeps its slot unless a path
+// the destination can receive takes it. Nothing staged is a decision too: the
+// destination already holds the best paths it can receive.
 //
 // draft-abraitis-idr-addpath-paths-limit Section 1: "This indication allows
 // the sender to optimize the transmission of BGP routes by selectively
@@ -367,7 +369,9 @@ func (a *reactorAPIAdapter) queuePathsLimitElection(outcome *ribevents.RecoveryO
 	plan := planPathsLimitElection(held, survivors, admission.pathsLimit)
 	first := len(admission.items)
 	staged := 0
-	for _, i := range plan.announce {
+	// Bounded by the survivors: each pass stages one or removes one.
+	for staged < len(plan.announce) {
+		i := plan.announce[staged]
 		survivor := &survivors[i]
 		stored := rpc.StoredRoute{SourcePeer: survivor.Source.String(), Family: fam.String(),
 			NLRIHex: hex.EncodeToString(survivor.NLRI), AttrHex: hex.EncodeToString(survivor.Attributes),
@@ -376,15 +380,26 @@ func (a *reactorAPIAdapter) queuePathsLimitElection(outcome *ribevents.RecoveryO
 			NLRIFraming:       rpc.NLRIFramingSourceWire}
 		start := len(admission.items)
 		err := a.queueRecovery(admission.peer, &stored, survivor, admission, admission.sources.receipts, sender)
-		if pathsLimitSurvivorSkipped(err) {
-			continue
+		refused := pathsLimitSurvivorSkipped(err)
+		if err != nil && !refused {
+			if !errors.Is(err, errForwardWithdrawn) {
+				return err
+			}
 		}
-		if err != nil {
-			return err
+		if !refused {
+			// An export policy denies it, or it cannot be sent as it is
+			// (errForwardWithdrawn).
+			refused = !recoveryStagedAnnouncement(admission.items[start:])
 		}
-		if !recoveryStagedAnnouncement(admission.items[start:]) {
-			// An export policy denies it: the slot stays for the next path.
+		if refused {
+			// The peer never holds this survivor, so it fills no slot and
+			// outranks nothing. Planned with it, the election withdrew the path
+			// the peer holds and sent none in its place. The plan fills slots in
+			// election order, so the survivors staged before this one stay the
+			// first of the new plan.
 			a.releaseRecoveryItemsFrom(admission, start)
+			survivors = slices.Delete(slices.Clone(survivors), i, i+1)
+			plan = planPathsLimitElection(held, survivors, admission.pathsLimit)
 			continue
 		}
 		staged++

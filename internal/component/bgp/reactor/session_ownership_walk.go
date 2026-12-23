@@ -89,6 +89,9 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 		return true
 	}
 	if walk.withdraw {
+		if item := w.session.sentForward; item != nil && item.givesBack {
+			w.noteGiveBack(walk.family, raw, key)
+		}
 		w.recordDeletion(key)
 		w.withdrawnRoutes++
 		return true
@@ -169,6 +172,7 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 			w.table.setSelected(key, entry, selectedOutput{})
 		}
 	}
+	w.recordOrigin(entry)
 	if entry.hasSelection() {
 		w.selected = true
 	}

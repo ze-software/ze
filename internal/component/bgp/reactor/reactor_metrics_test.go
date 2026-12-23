@@ -560,7 +560,7 @@ func TestForwardDispatch_RecordForwarded_UpdatesMetrics(t *testing.T) {
 }
 
 // TestUpdatePeriodicMetrics_PublishesConnectRetryCounter verifies the RFC 4271
-// Section 8.1.1 ConnectRetryCounter reaches Prometheus with its real value.
+// Section 8 ConnectRetryCounter reaches Prometheus with its real value.
 //
 // VALIDATES: updatePeriodicMetrics reads Peer.ConnectRetryCounter and writes it
 // to ze_bgp_connect_retry_counter under the peer's label.

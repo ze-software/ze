@@ -163,7 +163,7 @@ func TestRFC6793DecodeTwoOctetWhenNotNegotiated(t *testing.T) {
 // TestRFC6793AS4PathWellFormedAccepted drives ParseAS4Path (as4.go) with the
 // shapes RFC 6793 Section 6 declares well formed.
 //
-// RFC requirement: RFC6793-6-1 positive -- an AS4_PATH whose length is a multiple of two,
+// RFC requirement: RFC6793-6-1 negative -- an AS4_PATH whose length is a multiple of two,
 // at least 6 octets, with non-zero segment lengths consistent with the attribute length and
 // defined segment types, parses into the four-octet AS numbers it carries.
 func TestRFC6793AS4PathWellFormedAccepted(t *testing.T) {
@@ -187,7 +187,7 @@ func TestRFC6793AS4PathWellFormedAccepted(t *testing.T) {
 // TestRFC6793AS4PathMalformedRejected drives every malformed condition listed in
 // RFC 6793 Section 6 through ParseAS4Path.
 //
-// RFC requirement: RFC6793-6-1 negative -- an AS4_PATH whose length is not a multiple of two,
+// RFC requirement: RFC6793-6-1 positive -- an AS4_PATH whose length is not a multiple of two,
 // is too small to carry one AS number, has a zero or inconsistent segment length, or carries
 // an undefined segment type is rejected as malformed rather than parsed.
 func TestRFC6793AS4PathMalformedRejected(t *testing.T) {
@@ -197,6 +197,7 @@ func TestRFC6793AS4PathMalformedRejected(t *testing.T) {
 		data []byte
 		want error
 	}{
+		{"zero length", []byte{}, attribute.ErrInvalidLength},
 		{"odd length", []byte{0x02, 0x01, 0x00, 0x00, 0xFD}, attribute.ErrInvalidLength},
 		{"too small for one AS number", []byte{0x02, 0x01, 0x00, 0x00}, attribute.ErrShortData},
 		{"zero segment length", []byte{0x02, 0x00}, attribute.ErrInvalidLength},
@@ -216,9 +217,9 @@ func TestRFC6793AS4PathMalformedRejected(t *testing.T) {
 // TestRFC6793AS4AggregatorLengthEight drives ParseAS4Aggregator (as4.go) at and
 // away from the single legal length.
 //
-// RFC requirement: RFC6793-6-2 positive -- an AS4_AGGREGATOR of exactly 8 octets is well
+// RFC requirement: RFC6793-6-2 negative -- an AS4_AGGREGATOR of exactly 8 octets is well
 // formed and yields the four-octet AS and the aggregator's IPv4 identifier.
-// RFC requirement: RFC6793-6-2 negative -- an AS4_AGGREGATOR whose length is not 8 (0, 6, 7,
+// RFC requirement: RFC6793-6-2 positive -- an AS4_AGGREGATOR whose length is not 8 (0, 6, 7,
 // 9, 12 octets) is malformed and rejected, including the 6-octet RFC 4271 AGGREGATOR shape.
 func TestRFC6793AS4AggregatorLengthEight(t *testing.T) {
 	t.Parallel()

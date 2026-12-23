@@ -163,8 +163,9 @@ type BestChangeEntry struct {
 	// route and drives admin distance. RouteType says WHAT the FIB does with it.
 	// The two are separate axes, and a value of one never implies the other.
 	//
-	// RFC 7999 Section 2 is the producer today: a BLACKHOLE-tagged prefix a peer
-	// is authorized for, on a session where the operator agreed to honor it.
+	// BGP sets it for two routes: a BLACKHOLE-tagged prefix a peer is authorized
+	// for, on a session where the operator agreed to honor it (RFC 7999
+	// Section 2), and an aggregate this router made (RFC 9774 Section 6.3).
 	RouteType routetype.Type `json:"route-type,omitempty"`
 	Labels    []uint32       `json:"labels,omitempty"`
 	SRv6SID   netip.Addr     `json:"srv6-sid,omitzero"`

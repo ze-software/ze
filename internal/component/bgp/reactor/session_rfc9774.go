@@ -102,6 +102,9 @@ func (s *Session) writeUpdateAsWithdrawal(body []byte) error {
 			"code", codeDoctorBGPASSetWithdrawn, "fix", peerShowFix(s.settings.Address.String()),
 			"peer", s.settings.Address, "routes", routes, "suppressed-since-last", suppressed)
 	}
+	if s.noteForbidden(body) {
+		return nil // The rail withdraws the clean version, or gives back what it displaced.
+	}
 	for _, withdrawal := range message.SynthesizeWithdrawFamilies(body, nil, s.mpAddPathSendWire) {
 		if _, err := s.writeUpdateBody(withdrawal, false); err != nil {
 			return err

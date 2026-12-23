@@ -18,7 +18,7 @@
       "id": "1",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Introduction. States what GTSM protects against, the assumption that most protocol peerings are between adjacent routers, and that GTSM is not a substitute for authentication. It also fixes the term 'TTL' to mean both the IPv4 TTL and the IPv6 Hop Limit, which rfc/short/rfc5082.md carries in its TTL Semantics table. The section closes with the RFC 2119 key-words paragraph, which binds nobody and which the site derivation excludes. No site."
+      "reason": "Introduction. States what GTSM protects against, the assumption that most protocol peerings are between adjacent routers, and that GTSM is not a substitute for authentication. It also fixes the term 'TTL' to mean both the IPv4 TTL and the IPv6 Hop Limit, which standards/rfc/short/rfc5082.md carries in its TTL Semantics table. The section closes with the RFC 2119 key-words paragraph, which binds nobody and which the site derivation excludes. No site."
     },
     {
       "id": "2",
@@ -45,7 +45,7 @@
       "id": "3",
       "sites": 3,
       "disposition": "walked",
-      "reason": "GTSM Procedure. The document's only normative section. Three sites, mapped below to RFC5082-3-1, RFC5082-3-3 and RFC5082-3-4. The sentence that extends the transmit rule to the related ICMP error messages, 'This also applies to the related ICMP error handling messages', carries no RFC 2119 keyword, so the site scan cannot see it; Section 6.1 restates it as 'This specification mandates setting and verifying TTL=255 of those as well as the main protocol packets', and Appendix B lists it as a change since RFC 3682. It is declared unsourced here as RFC5082-3-2. The section's advisory sentences also carry no MUST-level keyword and are the remaining unsourced ids: the SHOULD NOT against enabling GTSM by default when it is added to an existing protocol (RFC5082-3-5), the SHOULD that Dangerous packets not compete for resources with Trusted or Unknown ones (RFC5082-3-6), the MAY to drop Dangerous packets (RFC5082-3-7), and the MAY for a peer to suggest GTSM where the protocol defines a built-in dynamic capability negotiation (RFC5082-3-8). The three trustworthiness categories, Unknown, Trusted and Dangerous, are definitions and rfc/short/rfc5082.md carries them in its TTL Semantics table.",
+      "reason": "GTSM Procedure. The document's only normative section. Three sites, mapped below to RFC5082-3-1, RFC5082-3-3 and RFC5082-3-4. The sentence that extends the transmit rule to the related ICMP error messages, 'This also applies to the related ICMP error handling messages', carries no RFC 2119 keyword, so the site scan cannot see it; Section 6.1 restates it as 'This specification mandates setting and verifying TTL=255 of those as well as the main protocol packets', and Appendix B lists it as a change since RFC 3682. It is declared unsourced here as RFC5082-3-2. The section's advisory sentences also carry no MUST-level keyword and are the remaining unsourced ids: the SHOULD NOT against enabling GTSM by default when it is added to an existing protocol (RFC5082-3-5), the SHOULD that Dangerous packets not compete for resources with Trusted or Unknown ones (RFC5082-3-6), the MAY to drop Dangerous packets (RFC5082-3-7), and the MAY for a peer to suggest GTSM where the protocol defines a built-in dynamic capability negotiation (RFC5082-3-8). The three trustworthiness categories, Unknown, Trusted and Dangerous, are definitions and standards/rfc/short/rfc5082.md carries them in its TTL Semantics table.",
       "unsourced-ids": [
         "RFC5082-3-2",
         "RFC5082-3-5",
@@ -101,7 +101,7 @@
       "id": "5.4",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Fragmentation Considerations. Explains that a non-initial fragment carries no Layer 4 information, so it classifies as Unknown, and that a reassembled packet inherits that. Its one RFC 2119 keyword is the advisory 'it is highly RECOMMENDED for GTSM-protected protocols to avoid fragmentation and reassembly', which is not MUST-level, so the derivation raises no site; the summary records it as RFC5082-5.4-1.",
+      "reason": "Fragmentation Considerations. Explains that a non-initial fragment carries no Layer 4 information, so it would likely be classified Unknown and the reassembled packet with it, and that an implementation that checks the TTL of every fragment classifies the packet as Dangerous when one fails. Its one RFC 2119 keyword is the advisory 'it is highly RECOMMENDED for GTSM-protected protocols to avoid fragmentation and reassembly', which is not MUST-level, so the derivation raises no site; the summary records it as RFC5082-5.4-1.",
       "unsourced-ids": [
         "RFC5082-5.4-1"
       ]
@@ -180,7 +180,7 @@
       "quote": "The TTL of GTSM-enabled sessions MUST NOT be decremented.",
       "disposition": "mapped",
       "mapped-to": "RFC5082-3-3",
-      "reason": "The no-decrement obligation, addressed to an architecture that decrements the TTL of control-plane originated traffic in the forwarding plane. ze runs on Linux, which does not decrement a locally originated packet, and ze adds no forwarding-plane rule that would: no producer under internal/ writes an nftables, traffic-control or XDP rule that touches TTL. The observable proof at the boundary ze owns is that a peer socket carrying IP_MINTTL=255 accepts a connection ze dialed with OutTTL=255, which is only reachable if the packet arrived still at 255."
+      "reason": "The no-decrement obligation, addressed to an architecture that decrements the TTL of control-plane originated traffic in the forwarding plane. ze runs on Linux, which does not decrement a locally originated packet, and ze adds no forwarding-plane rule that would: no producer under internal/ writes an nftables, traffic-control or XDP rule that touches TTL. The proof is a packet capture: TestGTSMConfiguredEgressDoesNotDecrement (internal/core/network/rfc5082_ttl_gtsm_egress_integration_linux_test.go) dials with OutTTL=255 across an IPv4 veth between two network namespaces, and reads TTL 255 in the SYN and the data at the adjacent peer."
     },
     {
       "id": "3:3",

@@ -3546,9 +3546,12 @@ func TestCloseConnGracefulTCP(t *testing.T) {
 	assert.Equal(t, "NOTIFICATION-DATA", string(buf[:n]))
 }
 
-// TestSendHoldDurationAuto verifies the RFC 9687 auto formula: max(8min, 2x ReceiveHoldTime).
+// TestSendHoldDurationAuto verifies the RFC 9687 auto formula: max(8min, 2x hold time).
+// No OPEN is exchanged here, so the timers still hold ReceiveHoldTime, the value
+// NewSession seeds them with; TestSendHoldTimerUsesTheNegotiatedHoldTime covers
+// a negotiated one.
 //
-// VALIDATES: When SendHoldTime=0 (auto), duration is max(8 minutes, 2x ReceiveHoldTime).
+// VALIDATES: When SendHoldTime=0 (auto), duration is max(8 minutes, 2x the timers' hold time).
 // PREVENTS: Wrong formula producing too-short or too-long send hold timer.
 func TestSendHoldDurationAuto(t *testing.T) {
 	tests := []struct {

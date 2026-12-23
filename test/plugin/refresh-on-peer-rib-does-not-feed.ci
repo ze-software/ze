@@ -13,6 +13,9 @@
 #           to ROUTE-REFRESH or `clear bgp rib out`, missing BoRR/EoRR brackets,
 #           or losing configured or direct routes on refresh.
 #
+# RFC requirement: RFC7313-4-1 positive -- after the peer's normal ROUTE-REFRESH for ipv4/unicast, Ze sends a BoRR before the configured route and the direct route.
+# RFC requirement: RFC7313-4-2 positive -- after the configured route and the direct route are sent again in answer to the peer's ROUTE-REFRESH, Ze sends an EoRR.
+#
 # WIRE SEQUENCE on peer1 (iBGP AS 1, Enhanced Route Refresh negotiated):
 #   seq=1: configured static route 192.168.1.0/24 (18C0A801)
 #   seq=2: EOR (00170200000000)

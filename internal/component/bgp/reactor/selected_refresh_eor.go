@@ -57,12 +57,17 @@ func (s *Session) checkRawBoRRAllowedHeld(frame []byte) error {
 	return s.checkBoRRAllowedHeld(fam)
 }
 
-// normalizeReceivedRouteRefresh enforces RFC 7313 Section 4 / RFC 2918 Section 3:
-// "The procedures described in this section are applicable only when a BGP
-// speaker has received the 'Enhanced Route Refresh Capability' from a peer."
-// When the peer did not advertise capability 70, octet 2 of a 4-octet
-// ROUTE-REFRESH body is RFC 2918's Reserved field ("ignored by the receiver"),
-// not an RFC 7313 Message Subtype, so downstream consumers must observe subtype 0.
+// normalizeReceivedRouteRefresh reads octet 2 of a received ROUTE-REFRESH body
+// as a Message Subtype only when the peer sent capability 70.
+//
+// RFC 7313 Section 4: "The following procedures are applicable only if a BGP
+// speaker has received the "Enhanced Route Refresh Capability" from a peer."
+// RFC 2918 Section 3: "Res. - Reserved (8 bit) field. Should be set to 0 by the
+// sender and ignored by the receiver."
+//
+// When the peer did not advertise capability 70, octet 2 of a 4-octet body is
+// RFC 2918's Reserved field, not an RFC 7313 Message Subtype, so downstream
+// consumers must observe subtype 0.
 func (s *Session) normalizeReceivedRouteRefresh(body []byte) []byte {
 	if s == nil {
 		return body

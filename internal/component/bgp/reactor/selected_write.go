@@ -29,6 +29,9 @@ type selectedWrite struct {
 	retirement bool
 	retireKey  adjOutKey
 	route      rpc.SelectedRoute
+	// refused is why this peer cannot be sent the route, nil when it can. The
+	// write then retires the version the peer holds and answers the refusal.
+	refused error
 }
 
 // current runs under the final socket lock, before any ownership mutation.

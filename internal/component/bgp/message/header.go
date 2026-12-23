@@ -154,7 +154,9 @@ func (h Header) ValidateLength() error {
 // RFC 8654 - Extended Message capability changes upper bound for UPDATE, NOTIFICATION, ROUTE-REFRESH.
 //
 // Parameters:
-//   - extendedMessage: true if Extended Message capability was negotiated
+//   - extendedMessage: true if Ze advertised the Extended Message capability to
+//     the peer. The peer's own advertisement does not matter for what Ze receives
+//     (RFC 8654 Section 4).
 //
 // Upper bounds per RFC 4271 + RFC 8654:
 //   - OPEN: always 4096 (RFC 8654 Section 4)
@@ -174,7 +176,7 @@ func (h Header) ValidateLengthWithMax(extendedMessage bool) error {
 		// Always 4096 max for OPEN and KEEPALIVE (RFC 8654 Section 4)
 		maxLen = MaxMsgLen
 	case msgtype.TypeUPDATE, msgtype.TypeNOTIFICATION, msgtype.TypeROUTEREFRESH:
-		// UPDATE, NOTIFICATION, ROUTE-REFRESH: extended if negotiated
+		// UPDATE, NOTIFICATION, ROUTE-REFRESH: extended if Ze advertised the capability
 		if extendedMessage {
 			maxLen = ExtMsgLen
 		}

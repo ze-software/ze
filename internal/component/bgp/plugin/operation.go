@@ -46,9 +46,11 @@ type bgpOperationReactor interface {
 	// whose operations share one candidate resolution with its apply.
 	VerifyConfigOperation(txID string, op *rpc.ConfigOperation) error
 	ApplyConfigOperation(*rpc.ConfigOperation, registry.ConfigJournal) (*rpc.ConfigOperationApplyOutput, error)
-	// CheckSourcePolicyTx refuses an operation commit whose in-place import
-	// invalidations ran out of admission budget, so the transaction rolls back.
-	CheckSourcePolicyTx(txID string) error
+	// CommitConfigOperations is the transaction's operation commit. It refuses
+	// one whose in-place import invalidations ran out of admission budget, so
+	// the transaction rolls back, and otherwise publishes the kernel state the
+	// operations' peers need.
+	CommitConfigOperations(txID string) error
 	// CompleteSourcePolicyTx finalizes (accepted) or settles (rejected) the
 	// transaction's import invalidations and resumes their sessions' input.
 	CompleteSourcePolicyTx(ctx context.Context, txID string, accepted bool) error
@@ -97,12 +99,28 @@ func (j *bgpOperationJournal) SourcePolicyTransaction() (string, time.Time) {
 	return j.txID, j.deadline
 }
 
-func checkBGPSourcePolicy(txID string, handle registry.BGPReactorHandle) error {
+func commitBGPOperations(txID string, handle registry.BGPReactorHandle) error {
 	adapter, err := bgpOperationAdapter(handle)
 	if err != nil {
 		return err
 	}
-	return adapter.CheckSourcePolicyTx(txID)
+	return adapter.CommitConfigOperations(txID)
+}
+
+// handleBGPOperationCommit is the BGP plugin's operation commit callback for
+// txID. It records the commit in the open captures, then hands it to the
+// reactor. An import invalidation whose admission budget ran out refuses the
+// commit there, and the transaction then rolls every operation back. A nil
+// handle is a plugin with no reactor, which holds nothing to commit.
+func handleBGPOperationCommit(txID string, handle registry.BGPReactorHandle) error {
+	captureBGPConfigEvent(handle, capture.OpCommit, txID, nil)
+	if handle == nil {
+		return nil
+	}
+	if err := commitBGPOperations(txID, handle); err != nil {
+		return fmt.Errorf("bgp operation commit: %w", err)
+	}
+	return nil
 }
 
 func completeBGPSourcePolicy(ctx context.Context, txID string, accepted bool, handle registry.BGPReactorHandle) error {
@@ -219,21 +237,37 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 		return nil, nil
 	}
 	// Find endpoints that change owners before moving any session.
+	// The reactor refuses a peer for either reading of its endpoint: the address
+	// as it is written, and the address with the interface the peer is on.
 	oldOwners := make(map[netip.AddrPort]string, len(activePeers))
 	for name, peer := range activePeers {
 		if peer.remote.IsValid() {
 			oldOwners[peer.remote] = name
+			oldOwners[peer.neighbor] = name
 		}
 	}
 	reassigned := make(map[string]bool)
 	for name, peer := range candidatePeers {
-		if owner := oldOwners[peer.remote]; owner != "" && owner != name {
-			reassigned[name] = true
-			reassigned[owner] = true
+		for _, endpoint := range []netip.AddrPort{peer.remote, peer.neighbor} {
+			if owner := oldOwners[endpoint]; owner != "" && owner != name {
+				reassigned[name] = true
+				reassigned[owner] = true
+			}
 		}
 	}
 
-	var ops []configtx.ConfigOperation
+	var ops, replacements []configtx.ConfigOperation
+	// replace stops a peer and starts it again. A peer that takes the endpoint of
+	// another one starts after every stop, so the former owner has left.
+	replace := func(name string, active, candidate *bgpOperationPeer) {
+		ops = append(ops, bgpPeerOperation(configop.RemovePeer, name, active.localAddress, candidate.raw, active.raw, disturbed))
+		add := bgpPeerOperation(configop.AddPeer, name, candidate.localAddress, candidate.raw, nil, disturbed)
+		if reassigned[name] {
+			replacements = append(replacements, add)
+			return
+		}
+		ops = append(ops, add)
+	}
 	var sameAddressChanges []bgpPeerChange
 	for _, name := range sortedBGPPeerNames(activePeers) {
 		activePeer := activePeers[name]
@@ -248,10 +282,7 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 		// byte what it was. The graph derives both edges from the address
 		// this pair declares in Consumes.
 		if peerBindingDisturbed(disturbed, activePeer.localAddress) {
-			ops = append(ops,
-				bgpPeerOperation(configop.RemovePeer, name, activePeer.localAddress, candidatePeer.raw, activePeer.raw, disturbed),
-				bgpPeerOperation(configop.AddPeer, name, candidatePeer.localAddress, candidatePeer.raw, nil, disturbed),
-			)
+			replace(name, &activePeer, &candidatePeer)
 			continue
 		}
 		if string(activePeer.raw) == string(candidatePeer.raw) && activePeer.layers == candidatePeer.layers &&
@@ -260,16 +291,12 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 			continue
 		}
 		if activePeer.localAddress != candidatePeer.localAddress {
-			ops = append(ops,
-				bgpPeerOperation(configop.RemovePeer, name, activePeer.localAddress, candidatePeer.raw, activePeer.raw, disturbed),
-				bgpPeerOperation(configop.AddPeer, name, candidatePeer.localAddress, candidatePeer.raw, nil, disturbed),
-			)
+			replace(name, &activePeer, &candidatePeer)
 			continue
 		}
 		sameAddressChanges = append(sameAddressChanges, bgpPeerChange{name: name, active: activePeer, candidate: candidatePeer})
 	}
 	rotatingIDs := peerRouterIDRotation(sameAddressChanges)
-	var replacements []configtx.ConfigOperation
 	for i := range sameAddressChanges {
 		change := &sameAddressChanges[i]
 		movesEndpoint := reassigned[change.name] && change.active.remote != change.candidate.remote
@@ -552,13 +579,19 @@ func collectBGPImportLayers(root map[string]any) (map[string]bgpOperationPeer, e
 			if overridden {
 				port = portOverride
 			}
-			var remote netip.AddrPort
+			localAddress := bgpPeerLocalAddress(root, group, body)
+			var remote, neighbor netip.AddrPort
 			if addr, err := netip.ParseAddr(bgpPeerLayerString(root, group, body, "connection", "remote", "ip")); err == nil {
 				remote = netip.AddrPortFrom(addr.Unmap(), port)
+				neighbor = remote
+				if local, err := netip.ParseAddr(localAddress); err == nil {
+					neighbor = netip.AddrPortFrom(bgptypes.NeighborAddress(remote.Addr(), local), port)
+				}
 			}
 			peers[name] = bgpOperationPeer{
-				localAddress: bgpPeerLocalAddress(root, group, body),
+				localAddress: localAddress,
 				remote:       remote,
+				neighbor:     neighbor,
 				raw:          data,
 				layers:       string(layers),
 				routerID:     cmp.Or(bgpPeerLayerString(root, group, body, "session", "router-id"), nestedString(root, "router-id")),
@@ -638,7 +671,8 @@ func decomposeBGPOperationInput(ctx context.Context, input sdk.ConfigOperationDe
 
 type bgpOperationPeer struct {
 	localAddress string
-	remote       netip.AddrPort
+	remote       netip.AddrPort // the address as it is written
+	neighbor     netip.AddrPort // the address on its interface (bgptypes.NeighborAddress)
 	layers       string
 	routerID     string
 	raw          json.RawMessage

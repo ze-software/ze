@@ -75,7 +75,7 @@ type PeerStats struct {
 	ConnectionsEstablished uint32
 	ConnectionsDropped     uint32
 
-	// ConnectRetryCounter is RFC 4271 §8.1.1 mandatory session attribute 2,
+	// ConnectRetryCounter is RFC 4271 Section 8 mandatory session attribute 2,
 	// "the number of times a BGP peer has tried to establish a peer session".
 	// The FSM §8.2.2 handlers own it; ClearStats does not touch it, because
 	// only the RFC's own zero clauses (an operator start or stop) may reset it.

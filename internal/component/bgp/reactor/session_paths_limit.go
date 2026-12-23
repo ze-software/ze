@@ -629,7 +629,11 @@ func (c *commitUpdateSender) SendUpdate(update *message.Update) error {
 		return ErrNotConnected
 	}
 	var counts updateSendCounts
+	newest := currentMsgID()
 	err := session.sendUpdateCounted(context.Background(), update, &counts, bgptypes.ReplayNone, nil, (*Session).writeUpdate)
+	if isRouteScopedSendError(err) {
+		err = c.peer.withdrawRefusedCommit(session, update, err, newest)
+	}
 	if err != nil {
 		c.acceptedBeforeError = int(counts.announcedRoutes + counts.withdrawnRoutes) //nolint:gosec // Counts cover only this single submitted UPDATE.
 	}

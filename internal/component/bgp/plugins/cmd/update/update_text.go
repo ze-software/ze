@@ -1009,7 +1009,9 @@ func parseUpdateText(args []string, allowASSet bool) (*bgptypes.UpdateTextResult
 					_, _, extCommunities, _ = attribute.AttrFind(wire.Packed(), attribute.AttrExtCommunity)
 				}
 				for _, announced := range result.Announce {
-					if err := message.ValidateEVPNOrigination(announced.Bytes(), extCommunities, false); err != nil {
+					// RFC 7911 Section 3: Bytes leads with the Path Identifier when
+					// the command wrote one, so the validator is told to step over it.
+					if err := message.ValidateEVPNOrigination(announced.Bytes(), extCommunities, nlriAcc.HasPathID); err != nil {
 						return nil, err
 					}
 				}

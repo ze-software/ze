@@ -5,6 +5,8 @@ package reactor
 import (
 	"errors"
 
+	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/source"
 )
 
@@ -61,6 +63,48 @@ func newFwdPathOrigin(update *ReceivedUpdate) (fwdPathOrigin, error) {
 		return fwdPathOrigin{}, errors.New("path identifier origin: receipt belongs to another source")
 	}
 	return fwdPathOrigin{source: fwdPathSource{sourceID: record.facts.source.srcID, peerOwner: record.facts.peerOwner}, connectionID: record.facts.connectionID, messageID: messageID}, nil
+}
+
+// errFwdPathOriginIncomplete marks a Path Identifier rewrite that met an
+// announcement without the original source facts it generates the identifier
+// under.
+var errFwdPathOriginIncomplete = errors.New("path identifier rewrite: original source facts are incomplete")
+
+// fwdNeedsPathOrigin reports whether body carries NLRI that sendCtx frames with
+// a Path Identifier: announced NLRI, and withdrawn NLRI too when withdrawals is
+// true. A body that does not parse needs one, so the caller refuses it.
+// RFC 7911 Section 4 negotiates ADD-PATH for each family on its own.
+func fwdNeedsPathOrigin(body []byte, sendCtx *bgpctx.EncodingContext, withdrawals bool) bool {
+	needed := false
+	err := fwdBodySections(body, func(_ []byte, fam family.Family, withdraw, _ bool) error {
+		if withdraw && !withdrawals {
+			return nil
+		}
+		needed = needed || sendCtx.AddPath(fam)
+		return nil
+	})
+	return err != nil || needed
+}
+
+// fwdBodyPathOrigin answers the origin body's Path Identifiers belong to at a
+// destination that frames with sendCtx. Origin facts that are missing are an
+// error only where body needs them (fwdNeedsPathOrigin): an announcement
+// generates its identifier under them (RFC 7911 Section 2).
+//
+// withdrawals says that a withdrawal needs them too. The caller MUST pass false
+// only for an item the writer admits as adjOutForwarded. That writer finds the
+// identifier it sent from its own record of the source and of the identifier the
+// source used (bindSourcePath), so such a withdrawal leaves with
+// fwdPathIDUnassigned and still reaches the route.
+func fwdBodyPathOrigin(update *ReceivedUpdate, body []byte, sendCtx *bgpctx.EncodingContext, withdrawals bool) (fwdPathOrigin, error) {
+	if !sendCtx.AnyAddPath() {
+		return fwdPathOrigin{}, nil
+	}
+	origin, err := newFwdPathOrigin(update)
+	if err != nil && !fwdNeedsPathOrigin(body, sendCtx, withdrawals) {
+		return fwdPathOrigin{}, nil
+	}
+	return origin, err
 }
 
 // fwdPathMapping holds one bounded latest original stamp beside the current ID.

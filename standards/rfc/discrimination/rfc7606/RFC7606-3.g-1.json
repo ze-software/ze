@@ -2,6 +2,17 @@
   {
     "rid": "RFC7606-3.g-1",
     "polarity": "negative",
+    "unit": "internal/component/bgp/message/rfc7606_repeated_incorrect_mp_test.go::TestRFC7606RepeatedIncorrectMPAttribute",
+    "unit-sha": "f3d2f5d2c8191edc",
+    "claim-sha": "331a3040c275a1d0",
+    "route": "revert",
+    "producer": "internal/component/bgp/message/rfc7606.go::duplicateMPAttributeReset",
+    "producer-sha": "cf96fb52b195a989",
+    "break": "body of duplicateMPAttributeReset replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7606-3.g-1",
+    "polarity": "negative",
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption",
     "unit-sha": "a5b85689aac05495",
     "claim-sha": "b9da3cf5316bc26d",

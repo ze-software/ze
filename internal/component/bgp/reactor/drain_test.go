@@ -3098,6 +3098,10 @@ func TestBGPDrainGateCounters(t *testing.T) {
 		assert.Equal(t, uint64(2), dst.drainReadvertised.Load(), "moved revision must not increment drainReadvertised")
 		assert.Zero(t, dst.drainWithheld.Load(), "moved revision must not increment drainWithheld")
 
+		// The worker clears its pending count after it wrote the queued replay. A
+		// withdrawal sent before that is queued behind it, not written at once.
+		lowEventually(t, func() bool { return !dst.withdrawBehindForwards() }, "the queued replay is settled")
+
 		// RFC 4271 Section 5.1.3 next-hop withhold (next hop == peer's own address): counted in NEITHER.
 		nhOwnBatch := adjOutBatch("198.51.3.0/24", dst.Settings().Address.String())
 		nhOwnBatch.Replay = bgptypes.ReplayDrain
@@ -3106,11 +3110,20 @@ func TestBGPDrainGateCounters(t *testing.T) {
 		assert.Equal(t, uint64(2), dst.drainReadvertised.Load(), "RFC 4271 §5.1.3 next-hop withhold must not count re-advertised")
 		assert.Zero(t, dst.drainWithheld.Load(), "RFC 4271 §5.1.3 next-hop withhold must not count withheld")
 
+		// The version the peer held leaves it (RFC 4271 Section 9.1.3), so a replay
+		// under its receipt has nothing to repeat. The route is announced again first.
+		bodies := updateBodies(t, f.conn.written())
+		require.NotEmpty(t, bodies)
+		requireBareWithdrawal(t, p3, bodies[len(bodies)-1])
+		require.NoError(t, drainTestWriteWithItem(t, sess, &fwdItem{peer: dst, session: sess, originated: true}, nil,
+			drainTestIPv4Body(nil, drainTestAttrBlock(nil, nil), p3)))
+		assert.Equal(t, uint64(2), dst.drainReadvertised.Load(), "a new announcement is no drain replay")
+
 		// QueueBehindForwards drain replay counts the same 1 NLRI as a direct write.
 		dst.initialUpdateOwed.Store(true)
 		qBatch := adjOutBatch("198.51.3.0/24", drainTestNextHopIPv4)
 		qBatch.Replay = bgptypes.ReplayDrain
-		qBatch.SentOwnerMessage = revMoved
+		qBatch.SentOwnerMessage = revOfPrefix(p3)
 		require.NoError(t, api.AnnounceNLRIBatch(t.Context(), sel, qBatch, plugin.OperatorSender()))
 		dst.initialUpdateOwed.Store(false)
 		dst.wakeForwardOverflow()

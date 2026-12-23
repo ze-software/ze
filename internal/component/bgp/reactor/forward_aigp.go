@@ -5,7 +5,6 @@ package reactor
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -47,21 +46,9 @@ func (a *reactorAPIAdapter) forwardUpdateSelected(update *ReceivedUpdate, update
 		return result
 	}
 	for _, section := range sections {
-		part := a.forwardUpdateSection(update, updateID, matchingPeers, srcInfo, section, result.fatal)
-		result.merge(part)
-		if part.err != nil {
-			if !errors.Is(part.err, errAllDestinationsSuppressed) {
-				result.err = part.err
-				return result
-			}
-		}
+		result.mergeSection(a.forwardUpdateSection(update, updateID, matchingPeers, srcInfo, section, result.fatal))
 	}
-	if result.delivered() {
-		return result
-	}
-	if len(result.fatal) == 0 {
-		result.err = errAllDestinationsSuppressed
-	}
+	result.finishSections()
 	return result
 }
 
@@ -171,7 +158,8 @@ func applyFactsAIGP(f *peerForwardFacts, received []byte, before nextHopValue, b
 		}
 	}
 	if before.legacy == after.legacy && before.mp == after.mp {
-		// Section 3.4.3: "the AIGP attribute MUST be passed along unchanged."
+		// RFC 7311 Section 3.4.3: "If R1 does not change the next hop of the
+		// route, then R1 MUST NOT change the AIGP attribute value of the route."
 		if !bytes.Equal(received, out) {
 			mods.OpCopy(uint8(attribute.AttrAIGP), filterapi.AttrModSet, received)
 		}

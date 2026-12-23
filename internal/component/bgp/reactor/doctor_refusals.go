@@ -65,6 +65,7 @@ const (
 	prependSkipped
 	removePrivateSkipped
 	receivedLinkLocalOffLink
+	receivedMulticastPrefix
 	refusalReasonCount
 )
 
@@ -103,6 +104,7 @@ var refusalReasons = [refusalReasonCount]struct {
 	prependSkipped:            {refusedASPath, "prepend"},
 	removePrivateSkipped:      {refusedASPath, "remove-private-as"},
 	receivedLinkLocalOffLink:  {refusedReceived, "link-local next hop alone, not found on a link Ze shares with the peer"},
+	receivedMulticastPrefix:   {refusedReceived, "multicast prefix announced as a unicast route"},
 }
 
 const (
@@ -270,6 +272,11 @@ func (p *Peer) recordOriginFailure(err error, count int) {
 }
 
 func (p *Peer) recordOriginRefusal(err error, count int, reason refusalReason) {
+	// The export gate counted this refusal, under its own reason, where the change
+	// could not be built (finalizeOriginatedBody, runLibraryChain).
+	if errors.Is(err, errExportRewriteUnbuilt) {
+		return
+	}
 	fix := staticRouteFix
 	switch {
 	case errors.Is(err, errAnnounceTooLarge), errors.Is(err, errWithdrawTooLarge), errors.Is(err, message.ErrNLRITooLarge),

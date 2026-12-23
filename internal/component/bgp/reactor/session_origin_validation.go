@@ -2,7 +2,7 @@
 // RFC: standards/rfc/short/rfc8097.md -- Section 2 (EBGP default drop/strip, overrides, Reserved ignored, greatest-value selection, >2 discard + log)
 // Related: session_read.go -- processValidatedMessage receive pipeline
 // Related: session_write.go -- writeUpdateBody egress pipeline
-// Related: session_egress_normalize.go -- normalizeTransmittedUpdateWith in-place egress strip
+// Related: session_non_transitive.go -- communityBoundary, the in-place egress strip that reads originValidationStateSendAllowedTo
 // Related: session_problem_diagnostic.go -- codeDoctorBGPOriginValidationStateBad
 
 package reactor

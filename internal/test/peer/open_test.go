@@ -405,6 +405,41 @@ func TestPeerOpenReadsExtendedParameterFraming(t *testing.T) {
 	assert.Equal(t, uint32(65001), asn4.ASN)
 }
 
+// TestPeerOpenDetectsExtendedFramingByType checks which octet selects the RFC
+// 9072 framing when ze-peer reads an OPEN.
+//
+// VALIDATES: a Non-Ext OP Len of 1, 4, 254 or 255 followed by Non-Ext OP Type
+// 255 is read with the two-octet lengths, and its one capability comes back
+// octet for octet. A Non-Ext OP Len of 0 followed by the same octets carries no
+// parameters.
+// PREVENTS: requiring Non-Ext OP Len to be 255, which reads an extended OPEN
+// that ze accepts as a classic one, and reading the octet after a zero length as
+// Non-Ext OP Type.
+func TestPeerOpenDetectsExtendedFramingByType(t *testing.T) {
+	want := asn4TLV(65000)
+	params := append([]byte{paramTypeCapability, 0, byte(len(want))}, want...)
+
+	bodyWith := func(nonExtLen byte) []byte {
+		body := zeOpenBody(65000, 0x01020304)
+		body[openBodyFixedLen] = nonExtLen
+		body = append(body, message.ExtendedParamMarker, 0, byte(len(params)))
+		return append(body, params...)
+	}
+
+	for _, nonExtLen := range []byte{1, 4, 254, 255} {
+		read, err := parseOpenParams(bodyWith(nonExtLen))
+		require.NoError(t, err, "Non-Ext OP Len %d", nonExtLen)
+		require.True(t, read.extended, "Non-Ext OP Len %d with type 255 is the extended form", nonExtLen)
+		require.Equal(t, []openParam{{kind: paramTypeCapability, caps: [][]byte{want}}}, read.params,
+			"Non-Ext OP Len %d", nonExtLen)
+	}
+
+	read, err := parseOpenParams(bodyWith(0))
+	require.NoError(t, err)
+	require.False(t, read.extended, "a zero length carries no parameters, whatever octet follows")
+	require.Empty(t, read.params)
+}
+
 // TestPeerOpenEmitsExtendedFramingAbove255 is AC-10.
 //
 // VALIDATES: RFC 9072 Section 2 framing once the reconciled parameters pass 255

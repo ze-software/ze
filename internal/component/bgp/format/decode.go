@@ -134,17 +134,20 @@ func formatCapability(cap capability.Capability) []DecodedCapability {
 		}
 		return results
 	case *capability.ExtendedNextHop:
+		// The tuples the peer sent, a SAFI above 255 included: it names no
+		// family, and "safi-N" shows it as sent.
+		tuples := c.Tuples()
 		// A capability that lists no family is still one the peer sent, so it
 		// is one entry with no value, as PathsLimit's is.
-		if len(c.Families) == 0 {
+		if len(tuples) == 0 {
 			return []DecodedCapability{{Code: code, Name: "extended-nexthop"}}
 		}
-		// Return one entry per family
+		// Return one entry per tuple
 		var results []DecodedCapability
-		for _, f := range c.Families {
-			out := family.Family{AFI: f.NLRIAFI, SAFI: f.NLRISAFI}.AppendTo(sb[:0])
+		for _, tuple := range tuples {
+			out := tuple.AppendNLRIFamily(sb[:0])
 			out = append(out, ' ')
-			out = f.NextHopAFI.AppendTo(out)
+			out = tuple.NextHopAFI.AppendTo(out)
 			results = append(results, DecodedCapability{
 				Code:  code,
 				Name:  "extended-nexthop",

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -174,9 +175,10 @@ func TestPeerHeldDownAfterPrefixTeardown(t *testing.T) {
 // TestHoldDownRefusesInboundAndEndsOnStop drives the hold loop directly.
 //
 // VALIDATES: a held peer refuses the inbound connections a passive peer would
-// otherwise accept, and the loop ends when the peer is stopped. Refusing
-// matters because a remote that keeps retrying would otherwise walk straight
-// back into a session the operator asked to stay down.
+// otherwise accept, with one Cease / Connection Rejected before the close, and
+// the loop ends when the peer is stopped. Refusing matters because a remote
+// that keeps retrying would otherwise walk straight back into a session the
+// operator asked to stay down.
 // PREVENTS: a busy wait (the loop blocks on channels, never on a timer) and a
 // peer goroutine that outlives its context.
 func TestHoldDownRefusesInboundAndEndsOnStop(t *testing.T) {
@@ -200,21 +202,19 @@ func TestHoldDownRefusesInboundAndEndsOnStop(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close() //nolint:errcheck // test cleanup
 
-	// A refused connection is a CLOSED connection: the read below returns an
-	// error once the hold loop has dropped it.
-	// the polled form is REPLACED, not removed, and by a stricter
-	// check -- two hard assertions (an error, and not a deadline) where there was
-	// one polled boolean. Coverage is identical: a held peer must close the
-	// inbound connection.
+	// A refused connection is told why and then CLOSED. io.ReadAll answers nil
+	// only at EOF, so it returns once the hold loop has dropped the connection,
+	// with every octet the loop sent on it. A deadline that expires first is an
+	// error.
 	//
 	// Arm the read deadline BEFORE handing server to the hold loop: Go's
 	// net.Pipe.SetReadDeadline returns io.ErrClosedPipe once the far end closes,
 	// which raced with the hold loop waking and closing server immediately.
 	//
-	// ONE blocking read with a generous deadline. The read IS the wait: net.Pipe
-	// unblocks it with io.EOF the moment the hold loop closes the far end, so it
-	// returns as soon as the behavior happens and burns the deadline only when it
-	// never does.
+	// ONE deadline for the whole read, and a generous one. The read IS the wait:
+	// net.Pipe unblocks it with io.EOF the moment the hold loop closes the far
+	// end, so it returns as soon as the behavior happens and burns the deadline
+	// only when it never does.
 	//
 	// The polled form was flaky at 4/20, and worse the harder the settle: with a
 	// 200ms sleep before it, it failed 12/12 while a direct read on the same
@@ -226,10 +226,14 @@ func TestHoldDownRefusesInboundAndEndsOnStop(t *testing.T) {
 	require.NoError(t, client.SetReadDeadline(time.Now().Add(2*time.Second)),
 		"the test pipe must accept a read deadline")
 	peer.setInboundConnection(server)
-	_, err := client.Read(make([]byte, 1))
-	require.Error(t, err, "a held peer must close the inbound connection")
+	got, err := io.ReadAll(client)
 	require.False(t, isTimeout(err),
 		"the read must end because the peer closed the connection, not because the deadline expired")
+	require.NoError(t, err, "a held peer must close the inbound connection")
+	// RFC 4486 Section 4
+	require.Equal(t, message.PackTo(&message.Notification{
+		ErrorCode: message.NotifyCease, ErrorSubcode: message.NotifyCeaseConnectionRejected,
+	}, nil), got, "a held peer must send exactly one Cease, Connection Rejected, and nothing else")
 
 	cancel()
 	select {

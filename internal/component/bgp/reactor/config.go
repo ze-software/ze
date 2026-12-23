@@ -72,17 +72,23 @@ func peerRefusalf(name, format string, args ...any) error {
 }
 
 // groupTemplateError answers a refusal parsePeerSettings made of a dynamic
-// group's template with the text it had and without the peer it names. The
-// name parsePeerSettings was handed there is the group's, and a reader of
-// infra.BGPPeerRefusal takes Peer for a peer's list key: the config editor
-// would look for a peer of the group's name. parsePeerSettings answers a
-// refusal as it was built, with no layer added, so the one in err is err.
-func groupTemplateError(err error) error {
-	refusal, ofPeer := errors.AsType[*infra.BGPPeerRefusal](err)
-	if !ofPeer {
-		return err
+// group's template as the refusal of that group: `dynamic group <name>:
+// <reason>`, and no peer named. The name parsePeerSettings was handed there is
+// the group's, and a reader of infra.BGPPeerRefusal or IncompletePeerError
+// takes Peer for a peer's list key: the config editor would look for a peer of
+// the group's name. parsePeerSettings answers a refusal as it was built, with
+// no layer added, so the one in err is err. An incomplete template still
+// matches ErrIncompleteConfig.
+func groupTemplateError(name string, err error) error {
+	if refusal, ofPeer := errors.AsType[*infra.BGPPeerRefusal](err); ofPeer {
+		return fmt.Errorf("dynamic group %s: %w", name, refusal.Reason)
 	}
-	return fmt.Errorf("peer %s: %w", refusal.Peer, refusal.Reason)
+	if incomplete, ofPeer := errors.AsType[*IncompletePeerError](err); ofPeer {
+		// The parser words the reason for a peer. A group writes the leaf on itself.
+		reason := strings.Replace(incomplete.Reason, "peer-level", "group-level", 1)
+		return fmt.Errorf("dynamic group %s: %s: %w; fix: %s", name, reason, ErrIncompleteConfig, incomplete.Fix)
+	}
+	return fmt.Errorf("dynamic group %s: %w", name, err)
 }
 
 // SkippedPeer is a configured peer PeersAndSkippedFromTree did not build
@@ -172,7 +178,7 @@ func parsePeerFromTree(name string, tree map[string]any, localAS, routerID uint3
 func ParseDynamicGroupTemplate(groupName string, tree map[string]any, localAS, routerID uint32) (*PeerSettings, error) {
 	ps, err := parsePeerSettings(groupName, tree, netip.Addr{}, 0, localAS, routerID)
 	if err != nil {
-		return nil, groupTemplateError(err)
+		return nil, groupTemplateError(groupName, err)
 	}
 	ps.Name = groupName
 	ps.GroupName = groupName
@@ -524,10 +530,18 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 	if connMap != nil {
 		if md5Map, ok := mapMap(connMap, "md5"); ok {
 			if md5, ok := mapString(md5Map, "password"); ok {
+				// Refused here, because the socket refuses it too, and one
+				// listen socket serves every neighbor of its port. The
+				// message gives the length and MUST NOT give the password.
+				if len(md5) > network.TCPMD5KeyMaxOctets {
+					return nil, peerRefusalf(name, "connection md5 password has %d octets, and a TCP MD5 key has at most %d: set a password of 1..%d octets on the peer, or on the group it comes from, and the same one on the neighbor",
+						len(md5), network.TCPMD5KeyMaxOctets, network.TCPMD5KeyMaxOctets)
+				}
 				if !network.TCPMD5Supported() {
-					reactorLogger().Warn("md5-password configured but TCP MD5 is not supported on this platform; connections will fail",
+					reactorLogger().Warn("Ze cannot give the kernel the TCP MD5 password of this neighbor: on FreeBSD the kernel takes the key from setkey(8) and not from Ze, and on every other platform except Linux the dial and the listen fail",
 						"code", CodeDoctorBGPMD5,
-						"peer", name)
+						"peer", name,
+						"fix", "run this neighbor on a Linux host, or on FreeBSD add the same key with setkey(8)")
 				}
 				ps.MD5Key = md5
 			}

@@ -350,6 +350,13 @@ func (r *Reactor) reconcilePeerExportPolicy(ctx context.Context, p *Peer, sessio
 		return
 	}
 
+	// The routes of participants that were denied or refused before, which no
+	// Adj-RIB-Out holds, so neither (b) nor (d) offers them.
+	p.offerWithheldOrigins(ctx, session)
+	if ctx.Err() != nil {
+		return
+	}
+
 	// (d) Non-selected, non-config-static LocalOrigin routes in bgp-rib ribOut.
 	if err := r.reconcileLocalRIBOutExport(ctx, p, session); err != nil &&
 		ctx.Err() == nil && !errors.Is(err, errRecoveryDestinationClosed) {

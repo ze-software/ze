@@ -201,7 +201,7 @@ func TestRFC7606CoalescedMalformedNLRIBoundaries(t *testing.T) {
 // TestRFC7606DiagnosticWireAndMPNLRI inspects structured diagnostic records from
 // both actual readers, not substrings that a body-only or synthetic dump satisfies.
 // RFC requirement: RFC7606-6-1 positive -- malformed original UPDATEs produce separate records with exact header-inclusive wire hex and explicit legacy and MP NLRI lists, including extended inputs.
-// RFC requirement: RFC7606-6-1 negative -- conforming adjacent UPDATEs produce no diagnostic record, and disabling debug prevents diagnostic allocation.
+// RFC requirement: RFC7606-6-1 negative -- a conforming UPDATE beside malformed ones produces no diagnostic record.
 func TestRFC7606DiagnosticWireAndMPNLRI(t *testing.T) {
 	for _, coalesced := range []bool{false, true} {
 		for _, extended := range []bool{false, true} {

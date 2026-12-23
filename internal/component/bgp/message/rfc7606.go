@@ -470,9 +470,13 @@ func ValidateUpdateRFC7606Peer(
 		// RFC 7606 Section 3.c: Validate attribute flags
 		if flagsResult := validateAttributeFlags(attrCode, flags); flagsResult != nil {
 			// RFC 7606 Section 3.h: session-reset is immediate -- no point collecting
-			// more (a Section 5.3 MP-attribute flag conflict lands here).
+			// more. Only a Section 5.3 MP-attribute flag conflict lands here: the MP
+			// attributes are the only ones declared FlagsConflictSessionReset, and
+			// attribute.FlagsSpec gives a plugin's attribute no way to declare it.
 			if flagsResult.Action == RFC7606ActionSessionReset {
-				return flagsResult
+				// RFC 4760 Section 7: the attribute is incorrect, so the reset names it.
+				flagsResult.Notification = MPAttributeErrorNotification(pathAttrs[attrStart:pos])
+				return incorrectMPAttributeReset(pathAttrs, flagsResult)
 			}
 			recordError(flagsResult)
 			continue // Collect more errors
@@ -499,13 +503,14 @@ func ValidateUpdateRFC7606Peer(
 		// RFC 7606 Section 5.3: an MP attribute too short to hold its fixed header. Judged
 		// here rather than in the attrValidators table because the reset's NOTIFICATION
 		// carries the whole attribute, which the table's signature does not see.
+		// Each reset below yields to RFC 7606 Section 3 (g) when an MP attribute repeats.
 		if r := validateMPAttrLength(attrCode, pathAttrs[attrStart:pos], attrLen); r != nil {
-			return r
+			return incorrectMPAttributeReset(pathAttrs, r)
 		}
 		// RFC 7606 Section 7.11: the next-hop length, judged here for the same reason.
 		if attrCode == attrCodeMPReachNLRI {
 			if r := validateMPReachNextHop(pathAttrs[attrStart:pos], attrData); r != nil {
-				return r
+				return incorrectMPAttributeReset(pathAttrs, r)
 			}
 		}
 
@@ -521,6 +526,18 @@ func ValidateUpdateRFC7606Peer(
 			// Don't return — continue to collect all errors
 		}
 
+		// RFC 4760 Section 3, of a message with no NLRI beside MP_REACH_NLRI's: "If such
+		// a message contains the NEXT_HOP attribute, the BGP speaker that receives the
+		// message SHOULD ignore this attribute." So the address is judged only when the
+		// legacy NLRI field holds routes that use it. The length above is judged always:
+		// RFC 7606 Section 7.3 makes no such exception. Judged here rather than in the
+		// attrValidators table, whose signature does not say whether that field is empty.
+		if attrCode == attrCodeNextHop && hasNLRI {
+			if r := validateNextHopValue(attrData); r != nil {
+				recordError(r)
+			}
+		}
+
 		// RFC 7606 Section 5.3: NLRI syntax inside MP attributes, ADD-PATH aware. Done here
 		// rather than in the attrValidators table because it needs the per-family ADD-PATH
 		// state to skip the RFC 7911 path identifier. The MP attribute has already passed its
@@ -528,7 +545,8 @@ func ValidateUpdateRFC7606Peer(
 		if attrCode == attrCodeMPReachNLRI || attrCode == attrCodeMPUnreachNLRI {
 			if r := validateMPNLRIField(attrCode, pathAttrs[attrStart:pos], attrData, addPathFor); r != nil {
 				if r.Action == RFC7606ActionSessionReset {
-					return r
+					// RFC 7606 Section 3 (g) when an MP attribute repeats.
+					return incorrectMPAttributeReset(pathAttrs, r)
 				}
 				previous := strongest
 				recordError(r)
@@ -589,17 +607,10 @@ func ValidateUpdateRFC7606Peer(
 		// Session.typedNLRIEdit a location describing one attribute and bytes belonging to
 		// another -- the Section 5.4 recognizer for one family applied to another family's
 		// NLRI. Reporting the duplicate when it is seen removes the whole class: no exit
-		// added to this loop later can outrun it.
-		// The duplicate is a fault of the attribute list, not of either attribute, so this
-		// reset keeps Malformed Attribute List rather than RFC 4760 Section 7's Optional
-		// Attribute Error (MPAttributeErrorNotification): RFC 7606 Section 3 (g) names the
-		// subcode and outranks RFC 4760 for this case. Notification stays nil, and the
-		// reactor's default reset sends 3/1 with empty Data.
+		// added to this loop later can outrun it. An exit that resets over an incorrect MP
+		// attribute before the second one is read asks incorrectMPAttributeReset instead.
 		if mpReachCount > 1 || mpUnreachCount > 1 {
-			return &RFC7606ValidationResult{
-				Action:      RFC7606ActionSessionReset,
-				Description: "RFC 7606 Section 3.g: multiple MP_REACH_NLRI or MP_UNREACH_NLRI attributes",
-			}
+			return duplicateMPAttributeReset()
 		}
 	}
 
@@ -746,16 +757,40 @@ func validateAttribute(code uint8, length int, attrData []byte, isIBGP, asn4 boo
 	return nil
 }
 
+// aigpMetricMax is the maximum AIGP metric, 0xffffffffffffffff.
+const aigpMetricMax = ^uint64(0)
+
+// validateAIGPAttr discards a malformed AIGP and leaves the route usable.
+//
 // RFC 7311 Section 3.2: "When receiving a BGP Update message containing a
 // malformed AIGP attribute, the attribute MUST be treated exactly as if it
-// were an unrecognized non-transitive attribute.".
+// were an unrecognized non-transitive attribute."
+//
+// The maximum is refused here and not in attribute.AIGPMetricOffset, because
+// the senders share that function and may send a sum RFC 7311 Section 3.4.3 caps.
 func validateAIGPAttr(code uint8, _ int, data []byte, _, _ bool, _ receivePolicy) *RFC7606ValidationResult {
-	if _, err := attribute.AIGPMetricOffset(data); err != nil {
+	offset, err := attribute.AIGPMetricOffset(data)
+	if err != nil {
 		return &RFC7606ValidationResult{
 			Action:      RFC7606ActionAttributeDiscard,
 			AttrCode:    code,
 			Reason:      DiscardReasonMalformedValue,
 			Description: "RFC 7311 Section 3.2: malformed AIGP TLV sequence",
+		}
+	}
+	// A negative offset is a valid attribute that holds no AIGP TLV.
+	if offset >= 0 {
+		// RFC 7311 Section 3.2: "If an AIGP attribute is received and its first
+		// AIGP TLV contains the maximum value 0xffffffffffffffff, the attribute
+		// SHOULD be considered to be malformed and SHOULD be discarded as
+		// specified in this section."
+		if binary.BigEndian.Uint64(data[offset:]) == aigpMetricMax {
+			return &RFC7606ValidationResult{
+				Action:      RFC7606ActionAttributeDiscard,
+				AttrCode:    code,
+				Reason:      DiscardReasonMalformedValue,
+				Description: "RFC 7311 Section 3.2: the first AIGP TLV holds the maximum metric",
+			}
 		}
 	}
 	return nil
@@ -788,8 +823,9 @@ func validateASPathAttr(_ uint8, _ int, attrData []byte, _, asn4 bool, policy re
 	return validateASPathPolicy(attrData, asn4, policy.acceptASSet)
 }
 
-// RFC 7606 Section 7.3: NEXT_HOP must be length 4.
-func validateNextHopAttr(code uint8, length int, data []byte, _, _ bool, _ receivePolicy) *RFC7606ValidationResult {
+// RFC 7606 Section 7.3: NEXT_HOP must be length 4, whether or not the UPDATE has
+// a route that uses it. The address itself is validateNextHopValue's.
+func validateNextHopAttr(code uint8, length int, _ []byte, _, _ bool, _ receivePolicy) *RFC7606ValidationResult {
 	if length != 4 {
 		var b textbuf.Buffer
 		return &RFC7606ValidationResult{
@@ -798,19 +834,33 @@ func validateNextHopAttr(code uint8, length int, data []byte, _, _ bool, _ recei
 			Description: b.Reset().Str("RFC 7606 Section 7.3: NEXT_HOP length ").Int(int64(length)).Str(" != 4").String(),
 		}
 	}
-	// RFC 4271 Section 6.3: "Syntactic correctness means that the
-	// NEXT_HOP attribute represents a valid IP host address."
-	// RFC 7606 Section 3(e) replaces the reset with treat-as-withdraw.
+	return nil
+}
+
+// validateNextHopValue judges the address in a NEXT_HOP attribute, and answers
+// nil for a unicast host address. A value that is not four octets is
+// validateNextHopAttr's verdict, so it answers nil for that too.
+//
+// RFC 4271 Section 6.3: "Syntactic correctness means that the
+// NEXT_HOP attribute represents a valid IP host address."
+// RFC 7606 Section 3(e) replaces the reset with treat-as-withdraw.
+//
+// The caller asks only for an UPDATE whose legacy NLRI field holds routes: no
+// other route uses the attribute, and RFC 4760 Section 3 has it ignored then.
+func validateNextHopValue(data []byte) *RFC7606ValidationResult {
+	if len(data) != 4 {
+		return nil
+	}
 	// Value offsets 0..3 encode the IPv4 address in network byte order.
 	unicastHost := data[0] != 0 && data[0] != 127 && data[0] < 224
-	if !unicastHost {
-		return &RFC7606ValidationResult{
-			Action:      RFC7606ActionTreatAsWithdraw,
-			AttrCode:    code,
-			Description: "RFC 4271 Section 6.3: NEXT_HOP is not a unicast host address",
-		}
+	if unicastHost {
+		return nil
 	}
-	return nil
+	return &RFC7606ValidationResult{
+		Action:      RFC7606ActionTreatAsWithdraw,
+		AttrCode:    attrCodeNextHop,
+		Description: "RFC 4271 Section 6.3: NEXT_HOP is not a unicast host address",
+	}
 }
 
 // RFC 7606 Section 7.4: MED must be length 4.
@@ -1168,6 +1218,52 @@ func MPAttributeErrorNotification(attr []byte) *Notification {
 		ErrorSubcode: NotifyUpdateOptionalAttr,
 		Data:         attr,
 	}
+}
+
+// duplicateMPAttributeReset is the verdict for an UPDATE that repeats
+// MP_REACH_NLRI or MP_UNREACH_NLRI.
+//
+// RFC 7606 Section 3 (g): "If the MP_REACH_NLRI attribute or the MP_UNREACH_NLRI
+// [RFC4760] attribute appears more than once in the UPDATE message, then a
+// NOTIFICATION message MUST be sent with the Error Subcode "Malformed Attribute
+// List"."
+//
+// The duplicate is a fault of the attribute list, not of either attribute, so this
+// reset keeps Malformed Attribute List rather than RFC 4760 Section 7's Optional
+// Attribute Error (MPAttributeErrorNotification): RFC 7606 Section 3 (g) names the
+// subcode and outranks RFC 4760 for this case. Notification stays nil, and the
+// reactor's default reset sends 3/1 with empty Data.
+func duplicateMPAttributeReset() *RFC7606ValidationResult {
+	return &RFC7606ValidationResult{
+		Action:      RFC7606ActionSessionReset,
+		Description: "RFC 7606 Section 3.g: multiple MP_REACH_NLRI or MP_UNREACH_NLRI attributes",
+	}
+}
+
+// incorrectMPAttributeReset returns the session reset the walk owes when it stops
+// at an incorrect MP_REACH_NLRI or MP_UNREACH_NLRI attribute. That is reset, the
+// verdict on the attribute, unless pathAttrs repeats either attribute: RFC 7606
+// Section 3 (g) then fixes the subcode with a MUST, where the RFC 4760 Section 7
+// subcode that reset carries is a SHOULD. The walk stops at the first incorrect
+// attribute and has not counted the ones after it, so this reads them. It runs
+// only on the way to a reset.
+func incorrectMPAttributeReset(pathAttrs []byte, reset *RFC7606ValidationResult) *RFC7606ValidationResult {
+	var reach, unreach int
+	attrs := attribute.NewAttrIterator(pathAttrs)
+	for code, _, _, ok := attrs.Next(); ok; code, _, _, ok = attrs.Next() {
+		if code == attribute.AttrMPReachNLRI {
+			reach++
+		}
+		if code == attribute.AttrMPUnreachNLRI {
+			unreach++
+		}
+	}
+	repeated := reach > 1 || unreach > 1
+	if repeated {
+		// RFC 7606 Section 3 (g).
+		return duplicateMPAttributeReset()
+	}
+	return reset
 }
 
 // AS_PATH segment type constants (RFC 4271 Section 4.3).

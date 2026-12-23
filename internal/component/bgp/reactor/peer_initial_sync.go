@@ -251,10 +251,10 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 			hasTeardown = true
 
 		case PeerOpAnnounce:
-			// The queued withdrawal of this accepted original marked it under
-			// p.mu, which this drain still holds (Peer.retireQueuedAcceptedLocked).
+			// Whoever took the route back marked it under p.mu, which this drain still
+			// holds (Peer.retireQueuedAcceptedLocked, Peer.retireQueuedVersions).
 			if op.Retired {
-				logRetiredAcceptedDropped(addr, op)
+				logRetiredDropped(addr, &op)
 				processed++
 				continue
 			}
@@ -266,9 +266,16 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 				var err error
 				nextHop, nextHopSelf, err = p.resolveQueuedNextHop(session, op, fam)
 				if err != nil {
-					p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
-					routesLogger().Warn("queued next-hop resolution failed", "code", codeDoctorBGPRouteNotSent, "peer", addr, "error", err)
-					processed++
+					refused, entries := p.refusedQueuedRunLocked(processed, p.addPathFor(fam), addr)
+					p.recordRefusal(routeNextHopFailed, len(refused), refusalDetail{fix: staticNextHopFix})
+					routesLogger().Warn("queued next-hop resolution failed", "code", codeDoctorBGPRouteNotSent, "peer", addr, "routes", len(refused), "error", err)
+					p.mu.Unlock()
+					queueLocked = false
+					owner := fwdItem{peer: p, session: session, originated: true, legacyOriginFallback: op.LegacyOriginFallback, directOrigin: op.DirectOrigin, slots: op.Slots}
+					p.settleQueuedRefusal(session, fam, refused, &owner, currentMsgID())
+					p.mu.Lock()
+					queueLocked = true
+					processed += entries
 					continue
 				}
 			}
@@ -283,8 +290,8 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 			unit := p.buildQueuedAnnounceLocked(attrHandle.Buf, nlriHandle.Buf, processed, nextHop, addPath, addr)
 			p.mu.Unlock()
 			queueLocked = false
-			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet, legacyOriginFallback: op.LegacyOriginFallback, directOrigin: op.DirectOrigin}
-			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), unit.update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
+			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet, legacyOriginFallback: op.LegacyOriginFallback, directOrigin: op.DirectOrigin, slots: op.Slots}
+			sendErr := p.sendQueuedUnit(session, fam, processed, unit, opMaxMsgSize, addPath, op.Replay, &owner)
 			if sendErr != nil {
 				// Charged and named: only the routes the failed send did not write.
 				// The split is re-run with p.mu not held, while unit.update still
@@ -426,6 +433,8 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 		defer session.releaseWrites()
 
 		// Send family-specific routes (config-originated).
+		session.heldOrigin = originSlotPlugin
+		defer func() { session.heldOrigin = originSlotOther }()
 		p.sendPluginRoutesVia(session, session.sendUpdateHeld)
 	}()
 
@@ -585,12 +594,13 @@ func (p *Peer) replayDirectOriginsForSession(session *Session, nc *NegotiatedCap
 	}
 }
 
-// logRetiredAcceptedDropped records that a drain dropped a queued accepted
-// original its own withdrawal had retired. It is the designed outcome, not a
-// failure: the withdrawal behind it in the queue answers for the route, so the
-// line is a debug trace and no operator report.
-func logRetiredAcceptedDropped(addr string, op peerOp) {
-	routesLogger().Debug("queued accepted original dropped: its withdrawal arrived before the drain wrote it",
+// logRetiredDropped records that a drain dropped a retired announcement: an
+// accepted original that its own withdrawal retired, or a participant's route that
+// was taken back while the queue was full. It is the designed outcome, not a
+// failure: whoever retired it answers for the route, so the line is a debug trace
+// and no operator report.
+func logRetiredDropped(addr string, op *peerOp) {
+	routesLogger().Debug("queued announcement dropped: its route was taken back before the drain wrote it",
 		"peer", addr, "nlri", op.Route.NLRI(), "admission", op.Admission)
 }
 
@@ -632,7 +642,7 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 		case PeerOpAnnounce:
 			// Marked under the p.mu this drain holds, as in the main drain.
 			if op.Retired {
-				logRetiredAcceptedDropped(addr, op)
+				logRetiredDropped(addr, &op)
 				finalProcessed++
 				continue
 			}
@@ -643,9 +653,16 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 				var err error
 				nextHop, nextHopSelf, err = p.resolveQueuedNextHop(session, op, fam)
 				if err != nil {
-					p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
-					routesLogger().Warn("queued next-hop resolution failed", "code", codeDoctorBGPRouteNotSent, "peer", addr, "error", err)
-					finalProcessed++
+					refused, entries := p.refusedQueuedRunLocked(finalProcessed, p.addPathFor(fam), addr)
+					p.recordRefusal(routeNextHopFailed, len(refused), refusalDetail{fix: staticNextHopFix})
+					routesLogger().Warn("queued next-hop resolution failed", "code", codeDoctorBGPRouteNotSent, "peer", addr, "routes", len(refused), "error", err)
+					p.mu.Unlock()
+					queueLocked = false
+					owner := fwdItem{peer: p, session: session, originated: true, legacyOriginFallback: op.LegacyOriginFallback, directOrigin: op.DirectOrigin, slots: op.Slots}
+					p.settleQueuedRefusal(session, fam, refused, &owner, currentMsgID())
+					p.mu.Lock()
+					queueLocked = true
+					finalProcessed += entries
 					continue
 				}
 			}
@@ -659,8 +676,8 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			unit := p.buildQueuedAnnounceLocked(attrHandle.Buf, nlriHandle.Buf, finalProcessed, nextHop, addPath, addr)
 			p.mu.Unlock()
 			queueLocked = false
-			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet, legacyOriginFallback: op.LegacyOriginFallback, directOrigin: op.DirectOrigin}
-			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), unit.update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
+			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet, legacyOriginFallback: op.LegacyOriginFallback, directOrigin: op.DirectOrigin, slots: op.Slots}
+			sendErr := p.sendQueuedUnit(session, fam, finalProcessed, unit, opMaxMsgSize, addPath, op.Replay, &owner)
 			if sendErr != nil {
 				// Charged and named: only the routes the failed send did not write.
 				// The split is re-run with p.mu not held, while unit.update still
@@ -1086,7 +1103,18 @@ func pluginRouteGroupKey(r *PluginRoute) string {
 // sendPluginRoutesVia sends generic plugin-registered routes. Routes whose
 // plugin sets Group=true (MVPN) are packed by shared attributes into a single
 // UPDATE (one MP_REACH, multiple NLRIs); all others are sent one per UPDATE.
+//
+// A route that cannot be built is refused and nothing is written for it, which is
+// right for the first send of a session: the peer holds no version of it.
 func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update) error) {
+	p.sendPluginRoutes(session, sendFn, func(family.Family, ...[]byte) {})
+}
+
+// sendPluginRoutes is sendPluginRoutesVia. unbuilt is given the family and the
+// NLRIs, in this peer's wire form, of every route that left no UPDATE for sendFn
+// to send, so a caller whose peer can hold an older version withdraws it
+// (reconcileConfiguredRoutes). sendFn settles the refusal of an UPDATE it gets.
+func (p *Peer) sendPluginRoutes(session *Session, sendFn func(*message.Update) error, unbuilt func(fam family.Family, routes ...[]byte)) {
 	nc := p.negotiated.Load()
 	if nc == nil || len(p.settings.PluginRoutes) == 0 {
 		return
@@ -1127,7 +1155,7 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 	}
 	slices.Sort(groupOrder)
 	for _, key := range groupOrder {
-		p.sendPluginRouteGroup(groups[key], local, maxMsgSize, sendFn, addr)
+		p.sendPluginRouteGroup(groups[key], local, maxMsgSize, sendFn, addr, unbuilt)
 	}
 
 	// Pass 2: non-grouped routes, one per UPDATE, in config order.
@@ -1148,16 +1176,18 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 			continue
 		}
 
+		addPath := p.addPathFor(fam)
+		// RFC 7911 Section 3: the Path Identifier precedes the NLRI on a session
+		// with ADD-PATH send for the family.
+		wireNLRI := message.PluginNLRI(route.NLRI, route.PathID, addPath)
 		params, err := toPluginParamsForPeer(*route, fam, p.prefixSIDAllowed(), p.settings.FlowSpecRedirectNextHop, local)
 		if err != nil {
 			p.recordOriginFailure(err, 1)
 			routesLogger().Warn("skipping plugin route", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", route.Family, "error", err)
+			unbuilt(fam, wireNLRI)
 			continue
 		}
-		addPath := p.addPathFor(fam)
-		// RFC 7911 Section 3: the Path Identifier precedes the NLRI on a session
-		// with ADD-PATH send for the family.
-		params.NLRI = message.PluginNLRI(params.NLRI, route.PathID, addPath)
+		params.NLRI = wireNLRI
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
 		// RFC 8669 Section 8, as for the static routes above: a plugin route's
 		// pre-built attribute bytes can carry type code 40.
@@ -1166,6 +1196,7 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 			message.PutUpdateBuilder(ub)
 			p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 			routesLogger().Warn("skipping plugin route (unusable next hop)", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", route.Family)
+			unbuilt(fam, wireNLRI)
 			continue
 		}
 		// A single plugin route (e.g. an atomic FlowSpec rule) cannot be split;
@@ -1174,6 +1205,7 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 			message.PutUpdateBuilder(ub)
 			p.recordRefusal(routeSizeExceeded, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Debug("skipping plugin route (exceeds max message size)", "peer", addr, "family", route.Family)
+			unbuilt(fam, wireNLRI)
 			continue
 		}
 		if err := sendFn(update); err != nil {
@@ -1206,13 +1238,24 @@ func concatNLRIs(nlris [][]byte) []byte {
 // exceeds maxMsgSize does it fall back to packNLRIs to split across UPDATEs (the
 // rare path; that split does O(n^2) sizing builds, acceptable since oversized
 // same-attribute groups are uncommon and this runs only at session establishment).
-func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMsgSize int, sendFn func(*message.Update) error, addr string) {
+func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMsgSize int, sendFn func(*message.Update) error, addr string, unbuilt func(fam family.Family, routes ...[]byte)) {
 	addPath := p.addPathFor(g.fam)
-	// RFC 8669 Section 8, as in the non-grouped pass (sendPluginRoutesVia).
+	// RFC 7911 Section 3: each NLRI of the group carries the Path Identifier on
+	// a session with ADD-PATH send for the family. The group key holds PathID,
+	// so the representative's is every member's.
+	nlris := g.nlris
+	if addPath {
+		nlris = make([][]byte, len(g.nlris))
+		for i, n := range g.nlris {
+			nlris[i] = message.PluginNLRI(n, g.rep.PathID, addPath)
+		}
+	}
+	// RFC 8669 Section 8, as in the non-grouped pass (sendPluginRoutes).
 	base, err := toPluginParamsForPeer(*g.rep, g.fam, p.prefixSIDAllowed(), p.settings.FlowSpecRedirectNextHop, local)
 	if err != nil {
 		p.recordOriginFailure(err, len(g.nlris))
 		routesLogger().Warn("skipping plugin route group", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", g.rep.Family, "error", err)
+		unbuilt(g.fam, nlris...)
 		return
 	}
 	emit := func(nlri []byte, count int) {
@@ -1224,6 +1267,7 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 			message.PutUpdateBuilder(ub)
 			p.recordRefusal(routeNextHopFailed, count, refusalDetail{fix: staticNextHopFix})
 			routesLogger().Warn("skipping plugin route group (unusable next hop)", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", g.rep.Family)
+			unbuilt(g.fam, nlri)
 			return
 		}
 		if err := sendFn(update); err != nil {
@@ -1237,17 +1281,6 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 		message.PutUpdateBuilder(ub)
 	}
 
-	// RFC 7911 Section 3: each NLRI of the group carries the Path Identifier on
-	// a session with ADD-PATH send for the family. The group key holds PathID,
-	// so the representative's is every member's.
-	nlris := g.nlris
-	if addPath {
-		nlris = make([][]byte, len(g.nlris))
-		for i, n := range g.nlris {
-			nlris[i] = message.PluginNLRI(n, g.rep.PathID, addPath)
-		}
-	}
-
 	// Common case: build the whole group once and send it if it fits.
 	full := concatNLRIs(nlris)
 	ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
@@ -1258,6 +1291,7 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 		message.PutUpdateBuilder(ub)
 		p.recordRefusal(routeNextHopFailed, len(g.nlris), refusalDetail{fix: staticNextHopFix})
 		routesLogger().Warn("skipping plugin route group (unusable next hop)", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", g.rep.Family)
+		unbuilt(g.fam, nlris...)
 		return
 	}
 	fits := pluginUpdateSize(update) <= maxMsgSize
@@ -1295,6 +1329,7 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 	if sizingRefused {
 		p.recordRefusal(routeNextHopFailed, len(g.nlris), refusalDetail{fix: staticNextHopFix})
 		routesLogger().Warn("skipping plugin route group (unusable next hop)", "code", codeDoctorBGPRouteNotSent, "peer", addr, "family", g.rep.Family)
+		unbuilt(g.fam, nlris...)
 		return
 	}
 	for _, batch := range batches {
@@ -1303,15 +1338,17 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 }
 
 // defaultRouteForAFI returns the default prefix and next-hop hint for the AFI.
-// Returns ok=false if the AFI is not IPv4 or IPv6. An absent IPv6 hint remains
-// unset so the caller resolves next-hop self from the actual session.
+// Returns ok=false if the AFI is not IPv4 or IPv6. An absent hint, as with
+// `local ip auto`, remains unset so the caller resolves next-hop self from the
+// actual session.
+//
+// RFC 4271 Section 5.1.3: "By default (if none of the above conditions apply),
+// the BGP speaker SHOULD use the IP address of the interface that the speaker
+// uses to establish the BGP connection to peer X in the NEXT_HOP attribute."
 func defaultRouteForAFI(afi family.AFI, hint netip.Addr) (prefix netip.Prefix, nextHop netip.Addr, ok bool) {
 	if afi == family.AFIIPv4 {
 		prefix = netip.MustParsePrefix("0.0.0.0/0")
 		nextHop = hint
-		if !nextHop.IsValid() {
-			nextHop = netip.MustParseAddr("0.0.0.0")
-		}
 		return prefix, nextHop, true
 	}
 	if afi == family.AFIIPv6 {
@@ -1349,6 +1386,13 @@ func (p *Peer) sendDefaultOriginateRoutesForFamily(ctx context.Context, session 
 // stored sent receipt with ReplayRefresh (keeping owner/revision and allowing
 // export-policy denial to withdraw it), or writes fresh when the slot is empty.
 func (p *Peer) refreshDefaultOriginateRoutesForFamily(ctx context.Context, session *Session, nc *NegotiatedCapabilities, filterFamily family.Family, skipDirectEntries []directOriginSnapshotEntry) (sentCount, refusedCount int, err error) {
+	covered := coveredByDirect(skipDirectEntries)
+	return p.refreshDefaultOriginateRoutesWhere(ctx, session, nc, filterFamily, func(r *StaticRoute) bool { return !covered(r) })
+}
+
+// refreshDefaultOriginateRoutesWhere is refreshDefaultOriginateRoutesForFamily
+// for the default routes that wanted answers true for.
+func (p *Peer) refreshDefaultOriginateRoutesWhere(ctx context.Context, session *Session, nc *NegotiatedCapabilities, filterFamily family.Family, wanted func(*StaticRoute) bool) (sentCount, refusedCount int, err error) {
 	if p == nil {
 		return 0, 0, nil
 	}
@@ -1389,16 +1433,20 @@ func (p *Peer) refreshDefaultOriginateRoutesForFamily(ctx context.Context, sessi
 			continue
 		}
 		defaultStatic := StaticRoute{Prefix: defaultPrefix}
-		if directEntriesCoverStatic(skipDirectEntries, &defaultStatic) {
+		if !wanted(&defaultStatic) {
 			continue
 		}
 		nextHopPolicy := bgptypes.NewNextHopExplicit(nextHop)
 		if !nextHop.IsValid() {
 			nextHopPolicy = bgptypes.NewNextHopSelf()
 		}
+		// The peer can hold the default route of an earlier send, which a refusal
+		// of any kind below leaves Ze no longer standing behind.
+		newest := currentMsgID()
 		resolvedNextHop, nextHopSelf, nhErr := p.resolveNextHopIntent(session, nextHopPolicy, fam)
 		if nhErr != nil {
 			refusedCount++
+			nhErr = p.withdrawRefusedDefault(ctx, session, fam, defaultPrefix, nhErr, newest)
 			p.warnDefaultOriginateRefused(familyKey, defaultPrefix, nextHop, nhErr)
 			lastErr = nhErr
 			continue
@@ -1418,6 +1466,7 @@ func (p *Peer) refreshDefaultOriginateRoutesForFamily(ctx context.Context, sessi
 		if buildErr != nil {
 			message.PutUpdateBuilder(ub)
 			refusedCount++
+			buildErr = p.withdrawRefusedDefault(ctx, session, fam, defaultPrefix, buildErr, newest)
 			p.warnDefaultOriginateRefused(familyKey, defaultPrefix, nextHop, buildErr)
 			lastErr = buildErr
 			continue
@@ -1435,10 +1484,12 @@ func (p *Peer) refreshDefaultOriginateRoutesForFamily(ctx context.Context, sessi
 						session:         session,
 						originated:      true,
 						configStatic:    true,
+						slotOrigin:      originSlotDefault,
 						nextHopSelf:     nextHopSelf,
 						scopeGeneration: scopeGen,
 						authority:       adjOutExpected,
 						expectedMessage: rev,
+						givesBack:       true,
 					}
 					if bindDest {
 						owner.destinationOwner = destOwner
@@ -1451,6 +1502,11 @@ func (p *Peer) refreshDefaultOriginateRoutesForFamily(ctx context.Context, sessi
 							"code", codeDoctorBGPRouteNotSent, "peer", addr, "family", familyKey, "error", wdErr)
 					}
 				}
+				if hasRev && reason != "" {
+					// The filter could not judge the route, so the peer keeps its version.
+					// A family has one default route, so no later one replaces this error.
+					lastErr = errRefreshUnanswered
+				}
 				message.PutUpdateBuilder(ub)
 				continue
 			}
@@ -1460,6 +1516,7 @@ func (p *Peer) refreshDefaultOriginateRoutesForFamily(ctx context.Context, sessi
 			session:         session,
 			originated:      true,
 			configStatic:    true,
+			slotOrigin:      originSlotDefault,
 			nextHopSelf:     nextHopSelf,
 			scopeGeneration: scopeGen,
 		}
@@ -1478,24 +1535,49 @@ func (p *Peer) refreshDefaultOriginateRoutesForFamily(ctx context.Context, sessi
 		message.PutUpdateBuilder(ub)
 		if sendErr != nil {
 			refusedCount++
+			if isRouteScopedSendError(sendErr) {
+				sendErr = p.withdrawRefusedDefault(ctx, session, fam, defaultPrefix, sendErr, newest)
+			}
 			p.warnDefaultOriginateSendFailed(familyKey, defaultPrefix, nextHop, sendErr)
 			lastErr = sendErr
 			continue
+		}
+		if owner.ownNextHop {
+			// The writer withheld the route, withdrew the held version and logged it.
+			refusedCount++
+			lastErr = errNextHopPeerOwn
+			continue
+		}
+		if owner.denied {
+			continue // The writer withdrew the held version.
+		}
+		if owner.unanswered {
+			if hasRev {
+				lastErr = errRefreshUnanswered
+			}
+			continue // The peer keeps what it holds.
 		}
 		sentCount++
 	}
 	return sentCount, refusedCount, lastErr
 }
 
-// sendDefaultOriginateRoutesWithMode evaluates and advertises configured
+// sendDefaultOriginateRoutesWithMode is sendDefaultOriginateRoutesFor for a pass
+// that may take a slot whatever it holds.
+func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *Session, nc *NegotiatedCapabilities, reconcile bool, filterFamily family.Family) {
+	p.sendDefaultOriginateRoutesFor(ctx, session, nc, reconcile, slotLimit{}, filterFamily)
+}
+
+// sendDefaultOriginateRoutesFor evaluates and advertises configured
 // default-originate routes on session, carrying send-scoped configStatic
 // provenance on every write. When filterFamily is non-zero, only that family is
 // evaluated. When reconcile is true, each route is tagged for post-commit export
 // reconciliation so genuine policy denial (or a clean default-originate filter
 // rejection) withdraws a previously advertised local default route, unchanged
 // advertisements are suppressed, and fail-closed filter errors preserve existing
-// advertisements.
-func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *Session, nc *NegotiatedCapabilities, reconcile bool, filterFamily family.Family) {
+// advertisements. A route is written only to a slot that slots allows at the write
+// (fwdItem.slots).
+func (p *Peer) sendDefaultOriginateRoutesFor(ctx context.Context, session *Session, nc *NegotiatedCapabilities, reconcile bool, slots slotLimit, filterFamily family.Family) {
 	addr := p.settings.Address.String()
 	refused := func(familyKey, cause string) {
 		session.recordDefaultOriginate(familyKey, defaultOriginateRefusal(p.settings, familyKey, "", cause))
@@ -1539,10 +1621,15 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 		if !nextHop.IsValid() {
 			nextHopPolicy = bgptypes.NewNextHopSelf()
 		}
+		// The peer can hold the default route of an earlier send, so each refusal
+		// below withdraws it. A default route of the static configuration, which is
+		// sent first, stays (originSlotDefault).
+		newest := currentMsgID()
 		// RFC 8950 Section 4 and draft-ietf-idr-linklocal-capability Section 2:
 		// default routes use the same negotiated permission as static routes.
 		resolvedNextHop, nextHopSelf, err := p.resolveNextHopIntent(session, nextHopPolicy, fam)
 		if err != nil {
+			err = p.withdrawRefusedDefault(ctx, session, fam, defaultPrefix, err, newest)
 			refused(familyKey, err.Error())
 			p.warnDefaultOriginateRefused(familyKey, defaultPrefix, nextHop, err)
 			continue
@@ -1571,6 +1658,7 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 			// mandatory attribute", and BuildUnicast refuses a route it cannot
 			// give one. The configured default route then never reaches this
 			// peer, which the operator must see at the default log level.
+			err = p.withdrawRefusedDefault(ctx, session, fam, defaultPrefix, err, newest)
 			refused(familyKey, err.Error())
 			p.warnDefaultOriginateRefused(familyKey, defaultPrefix, nextHop, err)
 			continue
@@ -1591,10 +1679,12 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 						session:             session,
 						originated:          true,
 						configStatic:        true,
+						slotOrigin:          originSlotDefault,
 						nextHopSelf:         nextHopSelf,
 						scopeGeneration:     scopeGen,
 						ownRouteWithdrawal:  true,
 						reconcileConfigured: true,
+						givesBack:           true,
 					}
 					// refuse-by-default: guards Session.sendUpdateCounted -- a write or teardown failure is handled by session retirement; reconciliation stops if the session closed
 					if wdErr := session.sendUpdateCounted(ctx, update, nil, bgptypes.ReplayNone, &owner, (*Session).writeConfiguredReconcileDenialWithdrawal); wdErr != nil {
@@ -1619,16 +1709,26 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 			session:             session,
 			originated:          true,
 			configStatic:        true,
+			slotOrigin:          originSlotDefault,
 			nextHopSelf:         nextHopSelf,
 			scopeGeneration:     scopeGen,
 			ownRouteWithdrawal:  reconcile,
 			reconcileConfigured: reconcile,
+			slots:               slots,
 		}
 		err = session.sendUpdateCounted(ctx, update, &sent, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
+		if isRouteScopedSendError(err) {
+			err = p.withdrawRefusedDefault(ctx, session, fam, defaultPrefix, err, newest)
+		}
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			refused(familyKey, err.Error())
 			p.warnDefaultOriginateSendFailed(familyKey, defaultPrefix, nextHop, err)
+			continue
+		}
+		if owner.ownNextHop {
+			// The writer withheld the route, withdrew the held version and logged it.
+			refused(familyKey, errNextHopPeerOwn.Error())
 			continue
 		}
 		if sent.announcedRoutes != 0 {

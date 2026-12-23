@@ -45,7 +45,10 @@
       "id": "4",
       "sites": 4,
       "disposition": "walked",
-      "reason": "Use of BGP Capability Advertisement. Four capitalised MUST-level sites: the RFC 5492 procedures (RFC8950-4-2), the lead-in to the field list (excluded as a duplicate below), Capability Code 5 (RFC8950-4-3), and the precondition that a speaker advertises an IPv6 next hop for IPv4 or VPN-IPv4 NLRI only after it has ascertained peer support for the relevant AFI/SAFI pair (RFC8950-4-1). The Capability Value format, its <NLRI AFI, NLRI SAFI, Nexthop AFI> triples and the values this document allows (NLRI AFI 1, NLRI SAFI 1, 2, 4, 128 or 129, Nexthop AFI 2) are value assignment, held by the Wire Formats and Constants tables of rfc/short/rfc8950.md. Three sentences the site scan cannot see are scoping rather than obligations: that this document does not specify the capability for any other combination, that new AFIs/SAFIs are not expected to use it, and that the capability says how a next hop is encoded while the Multiprotocol Extensions capability of RFC 4760 decides whether the AFI/SAFI is allowed at all. Each is indicative, so section 1.1 gives it no normative level."
+      "reason": "Use of BGP Capability Advertisement. Four capitalised MUST-level sites: the RFC 5492 procedures (RFC8950-4-2), the lead-in to the field list (mapped below to RFC8950-4-4), Capability Code 5 (RFC8950-4-3), and the precondition that a speaker advertises an IPv6 next hop for IPv4 or VPN-IPv4 NLRI only after it has ascertained peer support for the relevant AFI/SAFI pair (RFC8950-4-1). The lead-in's MUST binds all three bullets it introduces. A site maps one id, so the third bullet, \"The Capability Value field has the following format:\", is the unsourced id below. The values this document allows in the triples (NLRI AFI 1, NLRI SAFI 1, 2, 4, 128 or 129, Nexthop AFI 2) are value assignment, held by the Wire Formats and Constants tables of standards/rfc/short/rfc8950.md. Three sentences the site scan cannot see are scoping rather than obligations: that this document does not specify the capability for any other combination, that new AFIs/SAFIs are not expected to use it, and that the capability says how a next hop is encoded while the Multiprotocol Extensions capability of RFC 4760 decides whether the AFI/SAFI is allowed at all. Each is indicative, so section 1.1 gives it no normative level.",
+      "unsourced-ids": [
+        "RFC8950-4-5"
+      ]
     },
     {
       "id": "5",
@@ -134,10 +137,9 @@
     {
       "id": "4:2",
       "quote": "The fields in the Capabilities Optional Parameter MUST be set as follows:",
-      "disposition": "excluded",
-      "mapped-to": "RFC8950-4-3",
-      "excluded-kind": "duplicate-of",
-      "reason": "The lead-in to the field list of the Capabilities Optional Parameter. Of the three bullets it introduces, only the Capability Code bullet carries an RFC 2119 keyword, and site 4:3 maps it to RFC8950-4-3; the Capability Length bullet and the Capability Value format bullet are written indicatively. The sentence therefore restates the obligation site 4:3 already carries and adds no separate one."
+      "disposition": "mapped",
+      "mapped-to": "RFC8950-4-4",
+      "reason": "The lead-in to the field list of the Capabilities Optional Parameter. Its MUST binds each bullet it introduces, and each bullet is an obligation of its own. The Capability Code bullet repeats the keyword, and site 4:3 maps it to RFC8950-4-3. The Capability Length and Capability Value bullets are written indicatively, so this sentence is what binds them: RFC8950-4-4 states the length and RFC8950-4-5, unsourced for section 4, the format. Until 2026-12-22 the site was excluded as a duplicate of RFC8950-4-3, which carries neither."
     },
     {
       "id": "4:3",

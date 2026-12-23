@@ -423,7 +423,7 @@ them.
 
 **Direction lives on the config attachment point, never on the filter.** The
 engine supplies the direction string at each chain
-(`(*Reactor).runIngressPolicyChain` and `runEgressPolicyChainASN4`,
+(`(*Reactor).runIngressPolicyChainMeta` and `runEgressPolicyChainASN4ForPeer`,
 `internal/component/bgp/reactor/filter_ordered.go`), so one list attaches to
 import and to export independently.
 

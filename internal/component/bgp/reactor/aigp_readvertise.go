@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"net/netip"
 	"sync"
 
@@ -575,7 +576,12 @@ func (r *Reactor) replayAIGP(ad *aigpAdvertisement, revision uint64) {
 	// refuse-by-default: guards Reactor.readvertiseAIGP -- queued stays false so the deferred claim rollback leaves an undecided live advertisement eligible for another pass
 	if err := result.outcome(); err != nil {
 		fwdLogger().Debug("AIGP metric re-advertisement withheld", "source", src.addr, "error", err)
-		return
+		// A refused re-advertisement was queued as a withdrawal that carries the
+		// claim (errForwardWithdrawn), so the worker releases it. Giving it back
+		// here as well would let a second replay of the record join the batch.
+		if !errors.Is(err, errForwardWithdrawn) {
+			return
+		}
 	}
 	queued = result.delivered()
 }

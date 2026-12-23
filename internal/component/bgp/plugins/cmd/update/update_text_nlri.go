@@ -149,7 +149,7 @@ func parseMPFamilySection(args []string, accum nlriAccum, nextHop bgptypes.Route
 	// FlowSpec families use different parsing (components instead of prefixes)
 	// RFC 8955 Section 4: FlowSpec NLRI = ordered list of match components
 	if fam.SAFI == family.SAFIFlowSpec || fam.SAFI == family.SAFIFlowSpecVPN {
-		return parseFlowSpecSection(args, fam)
+		return parseFlowSpecSection(args, fam, accum)
 	}
 
 	// VPLS families use different parsing (multi-field NLRI)

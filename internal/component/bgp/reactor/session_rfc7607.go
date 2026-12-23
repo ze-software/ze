@@ -30,7 +30,9 @@ func (s *Session) transmittedASZeroAttribute(body []byte) (uint8, bool) {
 		// untrusted offsets cannot identify a route attribute to rewrite.
 		return 0, false
 	}
-	asn4 := false
+	// Before either fact exists the encoders write four octets (Peer.asn4). Read at
+	// two octets, the high half of each AS number below 65536 would pass for AS zero.
+	asn4 := true
 	if s.negotiated != nil {
 		asn4 = s.negotiated.ASN4
 	} else if ctx := bgpctx.Registry.Get(s.sendCtxID); ctx != nil {
@@ -75,6 +77,9 @@ func (s *Session) writeASZeroAsWithdrawal(body []byte, code uint8, raw bool) err
 		report.RaiseErrorFix(reportSourceBGP, codeDoctorBGPASZeroOutbound,
 			s.settings.Address.String(), "BGP route withheld because an AS attribute contains zero; any older advertised version is withdrawn",
 			asZeroOutboundFix, map[string]any{"attribute": code, "suppressed-since-last": suppressed})
+	}
+	if s.noteForbidden(body) {
+		return nil // The rail withdraws the older version, or gives back what it displaced.
 	}
 	ctx := bgpctx.Registry.Get(s.sendCtxID)
 	var projection *fwdProvenance

@@ -24,7 +24,7 @@ import (
 // PREVENTS: an over-length message dropped silently, answered with the wrong
 // code or Data, or answered while the session stays up.
 //
-// RFC requirement: RFC8654-5-4 negative -- an improper (over-length) message is handled per
+// RFC requirement: RFC8654-5-4 positive -- an improper (over-length) message is handled per
 // RFC 4271: the NOTIFICATION is Message Header Error, Bad Message Length, Data the erroneous
 // Length field 4097, and the connection closes after it.
 func TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling(t *testing.T) {

@@ -105,6 +105,10 @@ func (p *Peer) readvertiseStopping() bool {
 // on a cooldown of its own, so neither kind of work waits for the other's cooldown.
 // Each does wait for the other's run: a pass takes at most readvertisePassTimeout,
 // and a recheck takes one route lookup and the ROUTE-REFRESH writes it owes.
+//
+// It also sends what a refused route had displaced (giveBackDisplaced), at once
+// and during the cooldown too: the peer already has the withdrawal. The RIB
+// answers each run of one family within readvertiseBarrierBudget.
 func (p *Peer) readvertiseWorker(ctx context.Context) {
 	defer p.wg.Done()
 	recheck := senderRecheck{peer: p, wake: p.refreshWake}
@@ -120,6 +124,9 @@ func (p *Peer) readvertiseWorker(ctx context.Context) {
 			continue
 		case <-recheck.cooled():
 			recheck.rearm()
+			continue
+		case <-p.adjOut.giveBackWake:
+			p.giveBackDisplaced(ctx)
 			continue
 		case <-p.readvertiseWake:
 		}
@@ -165,6 +172,8 @@ func (p *Peer) waitReadvertiseCooldown(ctx context.Context, recheck *senderReche
 			recheck.run()
 		case <-recheck.cooled():
 			recheck.rearm()
+		case <-p.adjOut.giveBackWake:
+			p.giveBackDisplaced(ctx)
 		case <-p.readvertiseWake:
 			trailing = true
 		case <-timer.C():

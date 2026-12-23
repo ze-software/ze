@@ -50,7 +50,7 @@
       "id": "5",
       "sites": 3,
       "disposition": "walked",
-      "reason": "Operation. The only section carrying more obligations than sites. Three sites are mapped below, and each of the first two fuses two MUSTs into one sentence, so RFC7911-5-2 (receive the peer's capability with Send/Receive 1 or 3) and RFC7911-5-4 (generate the update on (prefix, Path Identifier) and use the extended encodings) are listed unsourced: 'mapped-to' names one id per site. The section's three SHOULDs are advisory and are listed here for the same reason. Its opening paragraph, that the RFC 4271 advertisement rules are otherwise unchanged and that a new advertisement for the same (prefix, Path Identifier) replaces the previous one, is indicative and states no separate obligation.",
+      "reason": "Operation. The only section carrying more obligations than sites. Three sites are mapped below, and each of the first two fuses two MUSTs into one sentence, so RFC7911-5-2 (receive the peer's capability with Send/Receive 1 or 3) and RFC7911-5-4 (generate the update on (prefix, Path Identifier) and use the extended encodings) are listed unsourced: 'mapped-to' names one id per site. The section's three SHOULDs are advisory and are listed here for the same reason. Its opening paragraph, that the RFC 4271 advertisement rules are otherwise unchanged and that a new advertisement for the same (prefix, Path Identifier) replaces the previous one, is indicative and carries no keyword, so the summary records both sentences under State rather than as checklist rows.",
       "unsourced-ids": [
         "RFC7911-5-2",
         "RFC7911-5-4",
@@ -120,7 +120,7 @@
       "quote": "A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route.",
       "disposition": "mapped",
       "mapped-to": "RFC7911-2-2",
-      "reason": "Section 2's second MUST. Captured as RFC7911-2-2 [MUST]: a re-advertising speaker generates its own Path Identifier and does not pass the received one through."
+      "reason": "Section 2's second MUST. Captured as RFC7911-2-2 [MUST]: a re-advertising speaker generates its own Path Identifier and never relays the received one, though the two numbers may coincide."
     },
     {
       "id": "3:1",
@@ -148,7 +148,7 @@
       "quote": "A BGP speaker MUST follow the procedures defined in [RFC4271] when generating an UPDATE message for a particular <AFI, SAFI> to a peer unless the BGP speaker advertises the ADD-PATH Capability to the peer indicating its ability to send multiple paths for the <AFI, SAFI>, and also receives the ADD-PATH Capability from the peer indicating its ability to receive multiple paths for the <AFI, SAFI>, in which case the speaker MUST generate a route update for the <AFI, SAFI> based on the combination of the address prefix and the Path Identifier, and use the extended NLRI encodings specified in this document.",
       "disposition": "mapped",
       "mapped-to": "RFC7911-5-3",
-      "reason": "The encoding-selection sentence, which carries two MUSTs. Its first, follow the RFC 4271 procedures unless ADD-PATH is negotiated in both directions, is RFC7911-5-3 [MUST] and is mapped here. Its second, generate the update on the (prefix, Path Identifier) combination and use the extended encodings, is RFC7911-5-4 [MUST] and is listed in section 5's unsourced-ids for the same reason."
+      "reason": "The encoding-selection sentence, which carries two MUSTs. Its first, follow the RFC 4271 procedures unless the speaker advertised its ability to send and the peer advertised its ability to receive for the <AFI, SAFI>, is RFC7911-5-3 [MUST] and is mapped here. Its second, generate the update on the (prefix, Path Identifier) combination and use the extended encodings, is RFC7911-5-4 [MUST] and is listed in section 5's unsourced-ids for the same reason."
     },
     {
       "id": "5:3",
@@ -158,5 +158,5 @@
       "reason": "The receiving half of the same paragraph. Captured as RFC7911-5-5 [SHALL]. It reads as if it bound only the peer, so it is mapped rather than excluded binds-another-role: ADD-PATH is symmetric and Ze is the peer whenever it decodes, which is what makes the sentence Ze's obligation to parse the Path Identifier on every <AFI, SAFI> it negotiated to receive."
     }
   ],
-  "register-reason": "The source carries capitalised MUST-level keywords outside the section 1.1 key-words paragraph, but the derivation grades a source 'prose' when it derives fewer sites than the summary declares gated rows. rfc/short/rfc7911.md declares nine gated rows and the source derives eight sites. The whole difference is section 5: the sentences at 5:1 and 5:2 each carry two MUSTs in one sentence, so two gated rows have no site of their own and are declared unsourced on section 5. The sign-off claims the derived grade."
+  "register-reason": "The source carries capitalised MUST-level keywords outside the section 1.1 key-words paragraph, but the derivation grades a source 'prose' when it derives fewer sites than the summary declares gated rows. standards/rfc/short/rfc7911.md declares nine gated rows and the source derives eight sites. The whole difference is section 5: the sentences at 5:1 and 5:2 each carry two MUSTs in one sentence, so two gated rows have no site of their own and are declared unsourced on section 5. The sign-off claims the derived grade."
 }

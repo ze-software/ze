@@ -158,6 +158,8 @@ func TestOrdinaryBatchRetainsFinalSplitRefusal(t *testing.T) {
 
 // TestOrdinaryWithdrawalOutputCannotMaskAnnouncementDrop sends a mixed commit
 // whose withdrawal becomes an announcement but whose announcement is suppressed.
+// The peer then holds the route that policy put in the withdrawal's place, so the
+// denial withdraws it.
 // A combined row count cannot decide whether the announcement half fell short.
 func TestOrdinaryWithdrawalOutputCannotMaskAnnouncementDrop(t *testing.T) {
 	r, peer, conn := newOrdinaryJointPeer(t, netip.MustParseAddr("2001:db8:a::2"), ordinaryJointPolicyPair)
@@ -184,11 +186,29 @@ func TestOrdinaryWithdrawalOutputCannotMaskAnnouncementDrop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if frames := ordinaryGrowthWire(t, conn.written(), 4096, wantNLRI, 0); frames != 1 {
-		t.Errorf("wire frames = %d, want 1", frames)
+	stream := conn.written()
+	if len(stream) < 19 {
+		t.Fatalf("wire = %x, want an announcement and its withdrawal", stream)
 	}
-	if result.RoutesAnnounced != 1 || result.RoutesWithdrawn != 0 || result.UpdatesSent != 1 || len(result.Peers) != 1 {
-		t.Fatalf("mixed commit result = %+v, want only withdrawal-produced announcement", result)
+	first := int(binary.BigEndian.Uint16(stream[16:18]))
+	if first > len(stream) {
+		t.Fatalf("first message is %d octets of %d written", first, len(stream))
+	}
+	if frames := ordinaryGrowthWire(t, stream[:first], 4096, wantNLRI, 0); frames != 1 {
+		t.Errorf("announcement frames = %d, want 1", frames)
+	}
+	// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a
+	// particular Adj-RIB-Out, the previously advertised route in that
+	// Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE
+	// message (see 9.2)."
+	// One UPDATE and nothing after it: the withdrawal of 2001:db8::/128 alone.
+	wantWithdrawal := mustHex(t, "ffffffffffffffffffffffffffffffff002e0200000017800f1400020180"+
+		"20010db8000000000000000000000000")
+	if got := stream[first:]; !bytes.Equal(got, wantWithdrawal) {
+		t.Errorf("after the denial = %x, want exactly the withdrawal %x", got, wantWithdrawal)
+	}
+	if result.RoutesAnnounced != 1 || result.RoutesWithdrawn != 1 || result.UpdatesSent != 2 || len(result.Peers) != 1 {
+		t.Fatalf("mixed commit result = %+v, want the withdrawal-produced announcement and its withdrawal", result)
 	}
 	if got := result.Peers[0].Reasons; !slices.Equal(got, []string{bgptypes.CommitReasonRoutesDropped}) {
 		t.Errorf("mixed commit reasons = %v, want routes-dropped", got)

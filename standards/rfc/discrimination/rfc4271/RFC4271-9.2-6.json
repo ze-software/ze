@@ -15,21 +15,21 @@
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271IBGPRedistributionAllowedForReflectorClient",
     "unit-sha": "ebcc53f80e8af144",
-    "claim-sha": "8748a80ed5764936",
+    "claim-sha": "b9b307cad478c0e8",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
-    "producer-sha": "dc16f1bcecb222e8",
-    "break": "line 460: \"!srcIsRRClient \u0026\u0026 !facts.rrClient\" -\u003e \"(!srcIsRRClient || srcIsRRClient) \u0026\u0026 !facts.rrClient /* MUTATION-APPLIED: ignore source-client exception */\""
+    "producer-sha": "cda8f974c86922ef",
+    "break": "line 483: \"!srcIsRRClient \u0026\u0026 !facts.rrClient\" -\u003e \"(!srcIsRRClient || srcIsRRClient) \u0026\u0026 !facts.rrClient\""
   },
   {
     "rid": "RFC4271-9.2-6",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NoIBGPToIBGPRedistribution",
     "unit-sha": "40dc7aa994fbd553",
-    "claim-sha": "2b0797ad1f13fc31",
+    "claim-sha": "c818f8be80cc2ea9",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
-    "producer-sha": "dc16f1bcecb222e8",
-    "break": "line 460: \"!srcIsRRClient \u0026\u0026 !facts.rrClient\" -\u003e \"!srcIsRRClient \u0026\u0026 !facts.rrClient \u0026\u0026 false /* MUTATION-APPLIED: permit ordinary internal redistribution */\""
+    "producer-sha": "cda8f974c86922ef",
+    "break": "line 483: \"!srcIsRRClient \u0026\u0026 !facts.rrClient\" -\u003e \"!srcIsRRClient \u0026\u0026 !facts.rrClient \u0026\u0026 false\""
   }
 ]

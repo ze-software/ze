@@ -37,7 +37,7 @@
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer",
     "unit-sha": "7d20662e1c5b197d",
-    "claim-sha": "29a16d1ed369955d",
+    "claim-sha": "de797d74d1e598de",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendRIBFromDisabledPeers",
     "producer-sha": "d23c49c371b0704a",

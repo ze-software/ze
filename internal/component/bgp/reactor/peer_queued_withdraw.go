@@ -159,7 +159,7 @@ func (p *Peer) sendQueuedWithdrawalRun(session *Session, op *peerOp, runLen int,
 	// Both opQueue drains retain the accepted-entry restriction through every
 	// split and the final socket/table lock. The background drain owns no
 	// caller context; the private shape retains only a restrictive fact.
-	owner := fwdItem{peer: p, session: session, originated: true, registryRetirement: w.registryRetirement}
+	owner := fwdItem{peer: p, session: session, originated: true, registryRetirement: w.registryRetirement, endsParticipant: w.endsParticipant}
 	// A refused build reaches the split as a nil update, which answers
 	// errBuildRejected.
 	err := session.sendUpdateOwnedWithSplit(context.Background(), update, maxMsgSize, facts.addPath, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)

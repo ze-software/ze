@@ -225,11 +225,16 @@ func (session *Session) sendUpdateOwnedWithSplit(ctx context.Context, update *me
 	if session == nil {
 		return ErrNotConnected
 	}
-	s := message.GetSplitter()
-	defer message.PutSplitter(s)
+	split := func(each func(*message.Update) error) error {
+		s := message.GetSplitter()
+		defer message.PutSplitter(s)
+		return s.Split(update, maxSize, func(family.Family) bool { return addPath }, each)
+	}
+	tried := 0
 	completed := 0
 	partial := false
-	if err := s.Split(update, maxSize, func(family.Family) bool { return addPath }, func(chunk *message.Update) error {
+	if err := split(func(chunk *message.Update) error {
+		tried++
 		var counts updateSendCounts
 		if err := session.sendUpdateCounted(ctx, chunk, &counts, replay, owner, writeUpdate); err != nil {
 			partial = counts.updates != 0
@@ -238,6 +243,7 @@ func (session *Session) sendUpdateOwnedWithSplit(ctx context.Context, update *me
 		completed++
 		return nil
 	}); err != nil {
+		session.noteUntried(owner, update, err, tried, split)
 		return &splitUpdateFailure{cause: fmt.Errorf("splitting update: %w", err), completed: completed, partial: partial}
 	}
 	return nil

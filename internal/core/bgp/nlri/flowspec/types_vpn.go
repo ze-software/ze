@@ -89,7 +89,7 @@ func (f *FlowSpecVPN) Len() int {
 	return 2 + payloadLen
 }
 
-// PathID returns 0 (FlowSpecVPN doesn't use ADD-PATH).
+// PathID returns 0: a FlowSpecVPN holds the NLRI alone, with no Path Identifier.
 func (f *FlowSpecVPN) PathID() uint32 {
 	return 0
 }
@@ -99,7 +99,10 @@ func (f *FlowSpecVPN) HasAddPath() bool {
 	return false
 }
 
-// SupportsAddPath returns false - FlowSpec VPN doesn't support ADD-PATH per RFC 8955.
+// SupportsAddPath returns false: this Go type carries no Path Identifier.
+// RFC 8955 does not mention ADD-PATH and RFC 7911 excludes no family, so on a
+// session that negotiated it for the family the sender MUST frame the
+// identifier around this value, because WriteNLRI writes none for it.
 func (f *FlowSpecVPN) SupportsAddPath() bool {
 	return false
 }

@@ -8,13 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/clock"
 )
 
@@ -122,7 +121,7 @@ func TestCollisionEstablished(t *testing.T) {
 // the incoming connection. The real-socket collision tests assert teardown.
 // RFC requirement: RFC4271-6.8-2 positive -- on receipt of the OPEN the local system examines the
 // connection in OpenConfirm state and compares BGP Identifiers
-// (internal/component/bgp/reactor/session.go:610-620).
+// (internal/component/bgp/reactor/session.go, detectCollision).
 func TestCollisionOpenConfirmLocalWins(t *testing.T) {
 	// Local ID is higher than remote
 	localID := uint32(0xC0A80001)  // 192.168.0.1
@@ -169,7 +168,7 @@ func TestCollisionOpenConfirmRemoteWins(t *testing.T) {
 // PREVENTS: Over-aggressive collision detection.
 // RFC requirement: RFC4271-6.8-1 negative -- no connection is closed when there is no collision:
 // a session in OpenSent has no OpenConfirm peer connection to collide with
-// (internal/component/bgp/reactor/session.go:622-629).
+// (internal/component/bgp/reactor/session.go, detectCollision).
 func TestCollisionOpenSentNoCollision(t *testing.T) {
 	localID := uint32(0x01020304)
 	remoteID := uint32(0xFFFFFFFF)
@@ -502,14 +501,13 @@ func collisionCandidateInput(t *testing.T, peer *Peer) (net.Conn, net.Conn, *inc
 // TestCollisionNonCollisionStates verifies states that cannot detect collision.
 // RFC 4271 §6.8: "cannot be detected with connections in Idle, Connect, or Active"
 //
-// VALIDATES: Idle/Connect/Active states accept without collision detection.
+// VALIDATES: Idle accepts without collision detection.
 // PREVENTS: False collision detection in non-applicable states.
-// RFC requirement: RFC4271-6.8-2 negative -- states other than OpenConfirm and Established are
-// not treated as collisions, so the OpenConfirm examination is state-specific rather than applied
-// to every connection (internal/component/bgp/reactor/session.go:598-629).
+// RFC requirement: RFC4271-6.8-2 negative -- a session in Idle is not examined as a collision:
+// detectCollision accepts the new connection and closes nothing
+// (internal/component/bgp/reactor/session.go, detectCollision).
 func TestCollisionNonCollisionStates(t *testing.T) {
-	// For states that cannot have a connection (Idle/Connect/Active),
-	// detectCollision should always return (true, false) - accept new, don't close existing
+	// Idle holds no connection, so detectCollision accepts the new one and closes nothing.
 	tests := []struct {
 		name       string
 		connection ConnectionMode

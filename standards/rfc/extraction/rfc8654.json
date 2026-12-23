@@ -30,7 +30,7 @@
       "id": "2",
       "sites": 0,
       "disposition": "walked",
-      "reason": "BGP Extended Message. Definitions only: a message over 4,096 octets is a BGP Extended Message, extended messages have a maximum size of 65,535 octets, and the smallest message is a 19-octet KEEPALIVE. Stated indicatively, so under section 1.1 it carries no RFC 2119 level. The 65,535 and 19 octet bounds are carried normatively by site 6:1, which maps RFC8654-6-1, and by the Wire Formats and Constants tables of rfc/short/rfc8654.md."
+      "reason": "BGP Extended Message. Definitions only: a message over 4,096 octets is a BGP Extended Message, extended messages have a maximum size of 65,535 octets, and the smallest message is a 19-octet KEEPALIVE. Stated indicatively, so under section 1.1 it carries no RFC 2119 level. The 65,535 and 19 octet bounds are carried normatively by site 6:1, which maps RFC8654-6-1, and by the Wire Formats and Constants tables of standards/rfc/short/rfc8654.md."
     },
     {
       "id": "3",
@@ -46,7 +46,7 @@
       "id": "4",
       "sites": 5,
       "disposition": "walked",
-      "reason": "Operation. Two capitalised MUST-level sites, mapped below to RFC8654-4-1 and RFC8654-4-2. Its three remaining sites carry lowercase modals that section 1.1 gives no normative level, and each is excluded below. The section's other directives are the SHOULD to advertise the capability, the SHOULD to try attribute discard when propagating to a peer that did not advertise it, the MAY that permits sending an extended message only to a peer the capability was received from, and the scoping sentence that the capability applies to all messages except OPEN and KEEPALIVE; the summary declares those as the unsourced ids below. The sentence stating that a listener which has not advertised the capability will generate a NOTIFICATION with Bad Message Length is written in the indicative future and cites RFC 4271 Section 6.1 for the subcode, so the site scan cannot see it; rfc/short/rfc8654.md carries it in its Errors list and in the Error Handling table.",
+      "reason": "Operation. Two capitalised MUST-level sites, mapped below to RFC8654-4-1 and RFC8654-4-2. Its three remaining sites carry lowercase modals that section 1.1 gives no normative level, and each is excluded below. The section's other directives are the SHOULD to advertise the capability, the SHOULD to try attribute discard when propagating to a peer that did not advertise it, the MAY that permits sending an extended message only to a peer the capability was received from, and the scoping sentence that the capability applies to all messages except OPEN and KEEPALIVE; the summary declares those as the unsourced ids below. The sentence stating that a listener which has not advertised the capability will generate a NOTIFICATION with Bad Message Length is written in the indicative future and cites RFC 4271 Section 6.1 for the subcode, so the site scan cannot see it; standards/rfc/short/rfc8654.md carries it in its Errors list and in the Error Handling table.",
       "unsourced-ids": [
         "RFC8654-4-3",
         "RFC8654-4-4",
@@ -204,5 +204,5 @@
       "reason": "Eligibility for attribute discard is defined by RFC 7606, which the sentence cites. This sentence restates that criterion inside a security note about the consequence of discarding, and its modal is lowercase, which section 1.1 gives no RFC 2119 level in this document."
     }
   ],
-  "register-reason": "Standards Track, with the BCP 14 key-words paragraph at section 1.1 and capitalised MUST-level keywords in sections 3 through 6. The derivation grades the source 'prose' rather than 'rfc2119' because the capitalised keyword sites are fewer than the gated rows rfc/short/rfc8654.md declares, so the site inventory is the case-insensitive modal one and carries the lowercase 'must' sentences of sections 4 and 8 as well. The sign-off claims exactly the derived grade."
+  "register-reason": "Standards Track, with the BCP 14 key-words paragraph at section 1.1 and capitalised MUST-level keywords in sections 3 through 6. The derivation grades the source 'prose' rather than 'rfc2119' because the capitalised keyword sites are fewer than the gated rows standards/rfc/short/rfc8654.md declares, so the site inventory is the case-insensitive modal one and carries the lowercase 'must' sentences of sections 4 and 8 as well. The sign-off claims exactly the derived grade."
 }

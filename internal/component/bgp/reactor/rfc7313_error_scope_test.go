@@ -205,6 +205,9 @@ func TestRouteRefreshWellFormedWithoutCapability70DrawsNoNotification(t *testing
 // octets draw Error Code 7, subcode 1.
 // RFC requirement: RFC7313-5-2 positive -- that NOTIFICATION's Data field carries the
 // complete ROUTE-REFRESH message, header included.
+// RFC requirement: RFC7313-5-2 negative -- a malformed Subtype 0 request, and a body
+// too short to hold a subtype, draw a 1/2 NOTIFICATION whose Data is the two-octet
+// Length field, not the complete message.
 // RFC requirement: RFC7313-5-1 negative -- Subtype 0 is outside "Message Subtype 1 and
 // 2", so it draws RFC 4271 Section 6.1 Bad Message Length rather than Error Code 7.
 func TestRouteRefreshBadLengthByMessageSubtype(t *testing.T) {

@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- the in-process BGP chain
-// Related: filter_ordered.go -- runIngressPolicyChain, runEgressPolicyChainASN4
+// Related: filter_ordered.go -- runIngressPolicyChainMeta, runEgressPolicyChainASN4ForPeer
 // Related: forward_build.go -- buildModifiedPayload
 // Related: aspath_edit.go -- prependASPathOps, removePrivateASOps (the AS-path intents)
 // Related: filter_nlri_delta.go -- nlriSectionOf, dropNLRI, recordNLRIRewrite (the NLRI intents)
@@ -297,7 +297,7 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 		failures := run.sets.Failures()
 		if intent.owner != nil {
 			for _, failure := range failures {
-				intent.owner.recordRefusal(filterMemberFailed, refusalUnits(payload, wireUpdate.SourceCtxID()), refusalDetail{subject: failure.Filter, direction: direction,
+				intent.owner.recordRefusal(filterMemberFailed, failedFilterUnits(direction, payload, wireUpdate.SourceCtxID()), refusalDetail{subject: failure.Filter, direction: direction,
 					outcome: failure.OnError.String(), fix: "show policy test"})
 			}
 		}
@@ -405,7 +405,7 @@ func (r *Reactor) materializeGroupedLibraryChain(chain *policychain.Chain, run *
 		failures := run.sets.Failures()
 		if intent.owner != nil {
 			for _, failure := range failures {
-				intent.owner.recordRefusal(filterMemberFailed, refusalUnits(payload, wireUpdate.SourceCtxID()), refusalDetail{subject: failure.Filter, direction: direction,
+				intent.owner.recordRefusal(filterMemberFailed, failedFilterUnits(direction, payload, wireUpdate.SourceCtxID()), refusalDetail{subject: failure.Filter, direction: direction,
 					outcome: failure.OnError.String(), fix: "show policy test"})
 			}
 		}

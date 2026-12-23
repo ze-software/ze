@@ -68,45 +68,19 @@ func (a *reactorAPIAdapter) forwardUpdateValidated(update *ReceivedUpdate, updat
 	srcInfo.trackDelivery = partitions > 1
 	result.trackDelivery = srcInfo.trackDelivery
 	if withdrawn != nil {
-		part := a.forwardUpdateSelected(update, updateID, matchingPeers, srcInfo, withdrawn, result.fatal)
-		result.merge(part)
-		if part.err != nil {
-			if !errors.Is(part.err, errAllDestinationsSuppressed) {
-				result.err = part.err
-				return result
-			}
-		}
+		result.mergeSection(a.forwardUpdateSelected(update, updateID, matchingPeers, srcInfo, withdrawn, result.fatal))
 	}
 	if selected != nil {
-		part := a.forwardUpdateSelected(update, updateID, matchingPeers, srcInfo, selected, result.fatal)
-		result.merge(part)
-		if part.err != nil {
-			if !errors.Is(part.err, errAllDestinationsSuppressed) {
-				result.err = part.err
-				return result
-			}
-		}
+		result.mergeSection(a.forwardUpdateSelected(update, updateID, matchingPeers, srcInfo, selected, result.fatal))
 	}
 	if refused != nil {
 		// draft-simpson-idr-flowspec-redirect-02 Section 3: the rules whose
 		// redirect-to-IP action the RIB refused leave without it.
 		refusedInfo := srcInfo
 		refusedInfo.flowSpecRedirectRefused = true
-		part := a.forwardUpdateSelected(update, updateID, matchingPeers, refusedInfo, refused, result.fatal)
-		result.merge(part)
-		if part.err != nil {
-			if !errors.Is(part.err, errAllDestinationsSuppressed) {
-				result.err = part.err
-				return result
-			}
-		}
+		result.mergeSection(a.forwardUpdateSelected(update, updateID, matchingPeers, refusedInfo, refused, result.fatal))
 	}
-	if result.delivered() {
-		return result
-	}
-	if len(result.fatal) == 0 {
-		result.err = errAllDestinationsSuppressed
-	}
+	result.finishSections()
 	return result
 }
 

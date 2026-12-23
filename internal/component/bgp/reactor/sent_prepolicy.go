@@ -68,7 +68,8 @@ func reportSentInputUnrecorded(peerAddr netip.Addr, rail wireu.PrePolicyRail, er
 // width and the path-attribute section policy read. attributes is owned by the
 // write (capturePrePolicy copies it when a filter could overwrite it), or, on a
 // forward, borrows a received section pinned for as long as the item lives
-// (forwardPrePolicy). It is read only by the sent callback, under writeMu.
+// (forwardPrePolicy). It is read under writeMu only, by the sent callback and by
+// the AS boundary filter (communityBoundary).
 type prePolicyWrite struct {
 	rail       wireu.PrePolicyRail
 	asn4       bool

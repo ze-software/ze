@@ -21,6 +21,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -272,13 +274,32 @@ func parseZeroLengthCapability(code Code, data []byte, cap Capability) (Capabili
 	return cap, nil
 }
 
-// Unknown represents an unrecognized capability.
+// Unknown represents a capability this package does not act on: one it has no
+// decoder for, or one instance of a known code whose RFC says to ignore it
+// (IsIgnored).
 //
 // RFC 5492 Section 3: Unrecognized capabilities are ignored but preserved
 // for debugging/forwarding purposes.
 type Unknown struct {
 	code Code
 	Data []byte
+
+	// ignored marks an instance of a code this package does know. Its octets
+	// are kept for display, and it counts as absent everywhere else.
+	ignored bool
+}
+
+// IsIgnored reports whether c is an instance of a capability this package
+// knows, received with a value its RFC tells the receiver to treat as not
+// understood. Such an instance is not an advertisement of its code. A caller
+// that asks what the peer advertised MUST skip it, and a caller that shows what
+// the peer sent MUST NOT.
+//
+// A code with no decoder in this package answers false: a plugin may own it, so
+// the core cannot say it was not understood.
+func IsIgnored(c Capability) bool {
+	unknown, ok := c.(*Unknown)
+	return ok && unknown.ignored
 }
 
 func (u *Unknown) Code() Code { return u.code }
@@ -513,6 +534,12 @@ func (m AddPathMode) Label() string {
 	}
 }
 
+// defined reports whether m is a value RFC 7911 Section 4 gives a meaning: 1, 2
+// or 3.
+func (m AddPathMode) defined() bool {
+	return m >= AddPathReceive && m <= AddPathBoth
+}
+
 // AddPathFamily describes ADD-PATH support for one AFI/SAFI.
 //
 // RFC 7911 Section 4: Each tuple is 4 octets: AFI (2) + SAFI (1) + Send/Receive (1).
@@ -552,10 +579,20 @@ func (a *AddPath) WriteTo(buf []byte, off int) int {
 // Each tuple is <AFI(2), SAFI(1), Send/Receive(1)> where Send/Receive
 // values are: 1 (Receive), 2 (Send), 3 (Both).
 // RFC 7911 Section 4: "If any other value is received, then the capability
-// SHOULD be treated as not understood and ignored [RFC5492].".
-func parseAddPath(data []byte) (*AddPath, error) {
+// SHOULD be treated as not understood and ignored [RFC5492]."
+//
+// The sentence names the capability and not the tuple, so one bad value makes
+// the whole instance an ignored one (IsIgnored), its valid tuples included. The
+// received octets are kept. Another instance in the same OPEN is judged on its
+// own value.
+func parseAddPath(data []byte) (Capability, error) {
 	if len(data)%4 != 0 {
 		return nil, ErrShortRead
+	}
+	for offset := 3; offset < len(data); offset += 4 {
+		if !AddPathMode(data[offset]).defined() {
+			return &Unknown{code: CodeAddPath, Data: append([]byte{}, data...), ignored: true}, nil
+		}
 	}
 
 	families := make([]AddPathFamily, len(data)/4)
@@ -670,6 +707,58 @@ type ExtendedNextHopFamily struct {
 	NextHopAFI AFI  // AFI of next-hop (typically IPv6 for IPv4 NLRI)
 }
 
+// extendedNextHopTupleLen is the size of one <NLRI AFI, NLRI SAFI, Nexthop AFI>
+// triple: three fields of 2 octets.
+const extendedNextHopTupleLen = 6
+
+// ExtendedNextHopTuple is one triple as the capability carries it. The NLRI SAFI
+// has 2 octets there and 1 octet in every other place BGP names a family, so a
+// received value can be one that no Family holds. Code that shows a received
+// capability reads this type. Code that acts on a family reads
+// ExtendedNextHopFamily.
+type ExtendedNextHopTuple struct {
+	NLRIAFI    AFI
+	NLRISAFI   uint16
+	NextHopAFI AFI
+}
+
+// namesFamily reports whether the NLRI SAFI fits the one octet a Family has for
+// it.
+func (t ExtendedNextHopTuple) namesFamily() bool { return t.NLRISAFI <= math.MaxUint8 }
+
+// AppendNLRIFamily appends the name of the NLRI half to buf. A SAFI above 255 is
+// written in full as "safi-N", the spelling of any SAFI with no registered name,
+// so the tuple is never shown as the family its low octet would name.
+func (t ExtendedNextHopTuple) AppendNLRIFamily(buf []byte) []byte {
+	if t.namesFamily() {
+		return Family{AFI: t.NLRIAFI, SAFI: SAFI(t.NLRISAFI)}.AppendTo(buf) //nolint:gosec // namesFamily bounds it to one octet
+	}
+	buf = t.NLRIAFI.AppendTo(buf)
+	buf = append(buf, "/safi-"...)
+	return strconv.AppendUint(buf, uint64(t.NLRISAFI), 10)
+}
+
+// DecodeExtendedNextHopTuples reads every triple of a Capability Value, in the
+// order received. A Value that ends inside a triple returns ErrShortRead.
+//
+// RFC 8950 Section 4: "The Capability Value field has the following format:"
+// followed by a list of triples of three 2-octet fields.
+func DecodeExtendedNextHopTuples(value []byte) ([]ExtendedNextHopTuple, error) {
+	if len(value)%extendedNextHopTupleLen != 0 {
+		return nil, ErrShortRead
+	}
+	tuples := make([]ExtendedNextHopTuple, len(value)/extendedNextHopTupleLen)
+	for i := range tuples {
+		offset := i * extendedNextHopTupleLen
+		tuples[i] = ExtendedNextHopTuple{
+			NLRIAFI:    AFI(binary.BigEndian.Uint16(value[offset:])),
+			NLRISAFI:   binary.BigEndian.Uint16(value[offset+2:]),
+			NextHopAFI: AFI(binary.BigEndian.Uint16(value[offset+4:])),
+		}
+	}
+	return tuples, nil
+}
+
 // ExtendedNextHop represents Extended Next Hop capability (RFC 8950).
 //
 // RFC 8950 Section 4: Capability Code 5, variable length.
@@ -679,43 +768,97 @@ type ExtendedNextHopFamily struct {
 // Each tuple encodes: NLRI AFI (2) + NLRI SAFI (2) + Next Hop AFI (2) = 6 octets.
 // Note: SAFI is encoded as 16 bits here, unlike RFC 4760 where it is 8 bits.
 type ExtendedNextHop struct {
+	// Families holds every tuple that names a family.
 	Families []ExtendedNextHopFamily
+
+	// received holds every tuple of a parsed capability, in wire order. It is
+	// set only when one of them names no family (SAFI above 255), because
+	// Families then lacks that tuple. Len, WriteTo and Tuples read it first:
+	// RFC 5492 Section 5 returns a peer's capability in a NOTIFICATION as the
+	// peer encoded it.
+	received []ExtendedNextHopTuple
 }
 
 func (e *ExtendedNextHop) Code() Code { return CodeExtendedNextHop }
 
-func (e *ExtendedNextHop) Len() int { return 2 + len(e.Families)*6 }
+// tupleCount is the number of tuples the Capability Value holds.
+func (e *ExtendedNextHop) tupleCount() int {
+	if e.received != nil {
+		return len(e.received)
+	}
+	return len(e.Families)
+}
 
+// tupleAt returns tuple i of the Capability Value, for i below tupleCount.
+func (e *ExtendedNextHop) tupleAt(i int) ExtendedNextHopTuple {
+	if e.received != nil {
+		return e.received[i]
+	}
+	f := e.Families[i]
+	return ExtendedNextHopTuple{NLRIAFI: f.NLRIAFI, NLRISAFI: uint16(f.NLRISAFI), NextHopAFI: f.NextHopAFI}
+}
+
+// Tuples returns every tuple of the capability in wire order, the ones that name
+// no family included. It is for display: a caller that decides what the peer
+// supports reads Families.
+func (e *ExtendedNextHop) Tuples() []ExtendedNextHopTuple {
+	tuples := make([]ExtendedNextHopTuple, e.tupleCount())
+	for i := range tuples {
+		tuples[i] = e.tupleAt(i)
+	}
+	return tuples
+}
+
+func (e *ExtendedNextHop) Len() int { return 2 + e.tupleCount()*extendedNextHopTupleLen }
+
+// WriteTo writes the capability TLV.
+//
+// RFC 8950 Section 4: "The Capability Length field is set to a variable value
+// that is the length of the Capability Value field (which follows)."
 func (e *ExtendedNextHop) WriteTo(buf []byte, off int) int {
-	dataLen := len(e.Families) * 6
+	count := e.tupleCount()
+	dataLen := count * extendedNextHopTupleLen
 	writeCapabilityTo(buf, off, CodeExtendedNextHop, dataLen)
-	for i, f := range e.Families {
-		o := off + 2 + i*6
-		binary.BigEndian.PutUint16(buf[o:], uint16(f.NLRIAFI))
-		binary.BigEndian.PutUint16(buf[o+2:], uint16(f.NLRISAFI))
-		binary.BigEndian.PutUint16(buf[o+4:], uint16(f.NextHopAFI))
+	for i := range count {
+		t := e.tupleAt(i)
+		o := off + 2 + i*extendedNextHopTupleLen
+		binary.BigEndian.PutUint16(buf[o:], uint16(t.NLRIAFI))
+		binary.BigEndian.PutUint16(buf[o+2:], t.NLRISAFI)
+		binary.BigEndian.PutUint16(buf[o+4:], uint16(t.NextHopAFI))
 	}
 	return 2 + dataLen
 }
 
 // parseExtendedNextHop parses an Extended Next Hop capability.
 //
-// RFC 8950 Section 4: Capability value length must be a multiple of 6.
+// RFC 8950 Section 4: "each triple <NLRI AFI, NLRI SAFI, Nexthop AFI> indicates
+// that the NLRI of <NLRI AFI / NLRI SAFI> may be advertised with a next-hop
+// address belonging to the network-layer protocol of Nexthop AFI."
+//
+// A triple whose NLRI SAFI is above 255 names no family MP_REACH_NLRI can carry.
+// It is left out of Families and is not an error, so the triples beside it
+// still count and the session stays up.
 func parseExtendedNextHop(data []byte) (*ExtendedNextHop, error) {
-	if len(data)%6 != 0 {
-		return nil, ErrShortRead
+	tuples, err := DecodeExtendedNextHopTuples(data)
+	if err != nil {
+		return nil, err
 	}
 
-	families := make([]ExtendedNextHopFamily, len(data)/6)
-	for i := range families {
-		offset := i * 6
-		families[i] = ExtendedNextHopFamily{
-			NLRIAFI:    AFI(binary.BigEndian.Uint16(data[offset:])),
-			NLRISAFI:   SAFI(binary.BigEndian.Uint16(data[offset+2:])), //nolint:gosec // RFC 8950: SAFI encoded as 16-bit
-			NextHopAFI: AFI(binary.BigEndian.Uint16(data[offset+4:])),
+	families := make([]ExtendedNextHopFamily, 0, len(tuples))
+	for _, t := range tuples {
+		if !t.namesFamily() {
+			continue
 		}
+		families = append(families, ExtendedNextHopFamily{
+			NLRIAFI:    t.NLRIAFI,
+			NLRISAFI:   SAFI(t.NLRISAFI), //nolint:gosec // namesFamily bounds it to one octet
+			NextHopAFI: t.NextHopAFI,
+		})
 	}
-	return &ExtendedNextHop{Families: families}, nil
+	if len(families) == len(tuples) {
+		return &ExtendedNextHop{Families: families}, nil
+	}
+	return &ExtendedNextHop{Families: families, received: tuples}, nil
 }
 
 // FQDN represents the FQDN capability, code 73.

@@ -149,14 +149,16 @@ func prepareFwdPolicyRemovals(item *fwdItem, owner *ReceivedUpdate, original *wi
 	}
 	// RFC 7911 Section 2: generated withdrawal identifiers belong to the
 	// original received generation, just as the surviving forward body does.
+	// Only a removal of a family that carries identifiers needs it. Such a removal
+	// needs it whatever the item's authority is now, because the caller may still
+	// change it after this preparation (policyRemovalItem).
 	var pathOrigin fwdPathOrigin
-	if sendCtx := bgpctx.Registry.Get(facts.sendCtxID); sendCtx != nil {
-		if sendCtx.AnyAddPath() {
-			var originErr error
-			pathOrigin, originErr = newFwdPathOrigin(owner)
-			if originErr != nil {
-				return originErr
-			}
+	sendCtx := bgpctx.Registry.Get(facts.sendCtxID)
+	for _, body := range removals {
+		var originErr error
+		pathOrigin, originErr = fwdBodyPathOrigin(owner, body, sendCtx, true)
+		if originErr != nil {
+			return originErr
 		}
 	}
 	item.policyRemovals = make([]fwdPolicyRemoval, 0, len(removals))

@@ -36,10 +36,11 @@
       "id": "4",
       "sites": 4,
       "disposition": "walked",
-      "reason": "Use of BGP Capability Advertisement. Four capitalised MUST-level sites: the RFC 5492 procedures (RFC5549-4-2), the lead-in to the field list (excluded as a duplicate below), Capability Code 5 (RFC5549-4-3), and the precondition that a speaker advertises an IPv6 Next Hop for IPv4 or VPN-IPv4 NLRI only after the Capability Advertisement has shown peer support (RFC5549-4-1). The Capability Value format, its <NLRI AFI, NLRI SAFI, Nexthop AFI> triples and the values this document allows (NLRI AFI 1, NLRI SAFI 1, 2, 4 or 128, Nexthop AFI 2) are value assignment, held by the Wire Formats and Constants tables of rfc/short/rfc5549.md. Three sentences the site scan cannot see are scoping rather than obligations: that this document does not propose the capability for any other combination, that new AFI/SAFIs are not expected to use it, and that the capability says how a Next Hop is encoded while the Multiprotocol Extensions capability of RFC 4760 decides whether the AFI/SAFI is allowed at all. Each is indicative, so section 2 gives it no normative level. Two ids the site scan cannot reach are listed below.",
+      "reason": "Use of BGP Capability Advertisement. Four capitalised MUST-level sites: the RFC 5492 procedures (RFC5549-4-2), the lead-in to the field list (mapped below to RFC5549-4-6), Capability Code 5 (RFC5549-4-3), and the precondition that a speaker advertises an IPv6 Next Hop for IPv4 or VPN-IPv4 NLRI only after the Capability Advertisement has shown peer support (RFC5549-4-1). The lead-in's MUST binds all three bullets it introduces. A site maps one id, so the third bullet, 'The Capability Value field has the following format:', is the unsourced id RFC5549-4-7. The values this document allows in the triples (NLRI AFI 1, NLRI SAFI 1, 2, 4 or 128, Nexthop AFI 2) are value assignment, held by the Wire Formats and Constants tables of standards/rfc/short/rfc5549.md. Three sentences the site scan cannot see are scoping rather than obligations: that this document does not propose the capability for any other combination, that new AFI/SAFIs are not expected to use it, and that the capability says how a Next Hop is encoded while the Multiprotocol Extensions capability of RFC 4760 decides whether the AFI/SAFI is allowed at all. Each is indicative, so section 2 gives it no normative level. The other two ids listed below are RFC5549-4-4, which repeats the sentence of RFC5549-4-1, and RFC5549-4-5, the MAY that ends the section.",
       "unsourced-ids": [
         "RFC5549-4-4",
-        "RFC5549-4-5"
+        "RFC5549-4-5",
+        "RFC5549-4-7"
       ]
     },
     {
@@ -68,7 +69,7 @@
       "id": "6.2",
       "sites": 0,
       "disposition": "walked",
-      "reason": "IPv4 VPN over IPv6 Core. The same illustrative shape for SAFI 128: Length of Next Hop Network Address 16 or 32, an IPv6 Next Hop, IPv4-VPN routes as NLRI, and the capability triple <NLRI AFI 1, NLRI SAFI 128, Nexthop AFI 2>. No directive. This is the section Erratum ID 5253 reports, because a VPN-IPv4 Next Hop carries an 8-octet Route Distinguisher and the lengths given here leave no room for one; RFC 8950 Section 2 answers the erratum with 24 or 48. The Errata section of rfc/short/rfc5549.md records both readings, and parseVPNNextHops in internal/core/bgp/attribute/mpnlri.go accepts 16 and 32 as the legacy form beside the 24 and 48 of RFC 8950."
+      "reason": "IPv4 VPN over IPv6 Core. The same illustrative shape for SAFI 128: Length of Next Hop Network Address 16 or 32, an IPv6 Next Hop, IPv4-VPN routes as NLRI, and the capability triple <NLRI AFI 1, NLRI SAFI 128, Nexthop AFI 2>. No directive. This is the section Erratum ID 5253 reports, because a VPN-IPv4 Next Hop carries an 8-octet Route Distinguisher and the lengths given here leave no room for one; RFC 8950 Section 2 answers the erratum with 24 or 48. The Errata section of standards/rfc/short/rfc5549.md records the erratum and how RFC 8950 settles it. NextHopProfile.DecodeNextHops (internal/core/bgp/attribute/mpnexthop.go) still decodes 16 and 32 beside the 24 and 48 of RFC 8950, but a session refuses them: validateMPReachNextHop (internal/component/bgp/message/rfc7606.go) answers a session reset."
     },
     {
       "id": "7",
@@ -130,10 +131,9 @@
     {
       "id": "4:2",
       "quote": "The fields in the Capabilities Optional Parameter MUST be set as follows:",
-      "disposition": "excluded",
-      "mapped-to": "RFC5549-4-3",
-      "excluded-kind": "duplicate-of",
-      "reason": "The lead-in to the field list of the Capabilities Optional Parameter. Of the three bullets it introduces, only the Capability Code bullet carries an RFC 2119 keyword, and site 4:3 maps it to RFC5549-4-3; the Capability Length bullet and the Capability Value format bullet are written indicatively. The sentence therefore restates the obligation site 4:3 already carries and adds no separate one."
+      "disposition": "mapped",
+      "mapped-to": "RFC5549-4-6",
+      "reason": "The lead-in to the field list of the Capabilities Optional Parameter. Its MUST binds each bullet it introduces, and each bullet is an obligation of its own. The Capability Code bullet repeats the keyword, and site 4:3 maps it to RFC5549-4-3. The Capability Length and Capability Value bullets are written indicatively, so this sentence is what binds them: RFC5549-4-6 states the length and RFC5549-4-7, unsourced for section 4, the format. Until 2026-12-22 the site was excluded as a duplicate of RFC5549-4-3, which carries neither."
     },
     {
       "id": "4:3",
@@ -147,7 +147,7 @@
       "quote": "A BGP speaker MUST only advertise to a BGP peer the IPv4 or VPN-IPv4 NLRI with an IPv6 Next Hop if the BGP speaker has first ascertained via BGP Capability Advertisement that the BGP peer supports the Extended Next Hop Encoding capability for the relevant AFI/SAFI pair.",
       "disposition": "mapped",
       "mapped-to": "RFC5549-4-1",
-      "reason": "The sender's precondition: an IPv6 Next Hop for IPv4 or VPN-IPv4 NLRI goes to a peer only after the Capability Advertisement has shown that the peer supports the Extended Next Hop Encoding capability for the relevant AFI/SAFI pair. Captured verbatim as RFC5549-4-1 at [MUST]. rfc/short/rfc5549.md also declares RFC5549-4-4, the same sentence read as a MUST NOT against a peer that never advertised the capability; a site maps one id, so RFC5549-4-4 is listed in the unsourced-ids of section 4."
+      "reason": "The sender's precondition: an IPv6 Next Hop for IPv4 or VPN-IPv4 NLRI goes to a peer only after the Capability Advertisement has shown that the peer supports the Extended Next Hop Encoding capability for the relevant AFI/SAFI pair. Captured verbatim as RFC5549-4-1 at [MUST]. standards/rfc/short/rfc5549.md also declares RFC5549-4-4, which repeats the same sentence at the same level; a site maps one id, so RFC5549-4-4 is listed in the unsourced-ids of section 4."
     },
     {
       "id": "5:1",

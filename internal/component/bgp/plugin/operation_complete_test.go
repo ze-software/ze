@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/capture"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestBGPTransactionRejectionUndoesBeforeReceipt proves the BGP plugin's
@@ -82,6 +84,70 @@ func TestBGPExportReconcileSectionCompletion(t *testing.T) {
 
 	// Nil handle and handles without the optional method must not panic.
 	completeBGPExportReconcileSection(nil, true)
+}
+
+// TestBGPOperationCommitReachesTheReactor hands the operation commit of one
+// transaction to a recording reactor, through commitBGPOperations and through
+// the handler the plugin's SDK callback calls.
+//
+// VALIDATES: the reactor gets the commit once, under its transaction ID, its
+// refusal comes back, and the handler records the commit in the open captures.
+// PREVENTS: a commit the reactor never receives, which leaves the kernel without
+// the GTSM routes and rules of the peers it added, and a refusal read as an
+// accepted commit.
+func TestBGPOperationCommitReachesTheReactor(t *testing.T) {
+	refusal := errors.New("admission budget exhausted before commit")
+	entries := map[string]struct {
+		commit   func(string, registry.BGPReactorHandle) error
+		captured []string
+	}{
+		"commit":  {commit: commitBGPOperations},
+		"handler": {commit: handleBGPOperationCommit, captured: []string{capture.OpCommit + " tx-a"}},
+	}
+	for name, entry := range entries {
+		for _, want := range []error{nil, refusal} {
+			reactor := &commitRecordingReactor{refusal: want}
+			require.ErrorIs(t, entry.commit("tx-a", reactor), want, name)
+			require.Equal(t, []string{"tx-a"}, reactor.committed, name)
+			require.Equal(t, entry.captured, reactor.captured, name)
+		}
+	}
+	require.NoError(t, handleBGPOperationCommit("tx-a", nil), "a plugin with no reactor has nothing to commit")
+}
+
+// commitRecordingReactor is a reactor handle that records each operation commit
+// and each captured config event. It answers refusal to the commit, and fails
+// every other operation callback, which a commit never makes.
+type commitRecordingReactor struct {
+	registry.BGPReactorHandle
+	refusal   error
+	committed []string
+	captured  []string
+}
+
+var errNotACommit = errors.New("the operation commit made another operation callback")
+
+func (r *commitRecordingReactor) VerifyConfigOperation(string, *rpc.ConfigOperation) error {
+	return errNotACommit
+}
+
+func (r *commitRecordingReactor) ApplyConfigOperation(*rpc.ConfigOperation, registry.ConfigJournal) (*rpc.ConfigOperationApplyOutput, error) {
+	return nil, errNotACommit
+}
+
+func (r *commitRecordingReactor) CommitConfigOperations(txID string) error {
+	r.committed = append(r.committed, txID)
+	return r.refusal
+}
+
+func (r *commitRecordingReactor) CompleteSourcePolicyTx(context.Context, string, bool) error {
+	return errNotACommit
+}
+
+func (r *commitRecordingReactor) CapturesOpen() bool { return true }
+
+func (r *commitRecordingReactor) CaptureConfigEvent(op, txID string, _ []byte) {
+	r.captured = append(r.captured, op+" "+txID)
 }
 
 type exportReconcileCall struct {

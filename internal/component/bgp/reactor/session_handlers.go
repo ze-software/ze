@@ -798,10 +798,11 @@ func (s *Session) handleRouteRefresh(body []byte) error {
 	}
 
 	// RFC 2918 Section 2: the capability "conveys to the peer that the speaker is
-	// capable of receiving and properly handling the ROUTE-REFRESH message".
-	// Without it negotiated there is nothing to handle the message with.
-	if !s.negotiated.RouteRefresh {
-		sessionLogger().Debug("ignoring route-refresh from peer without capability",
+	// capable of receiving and properly handling the ROUTE-REFRESH message", so
+	// what ze advertised decides. The peer's own advertisement says what the peer
+	// can receive (RFC 2918 Section 4), and does not limit what it may ask for.
+	if !s.negotiated.LocalAdvertised(capability.CodeRouteRefresh) {
+		sessionLogger().Debug("ignoring route-refresh: ze did not advertise the route refresh capability",
 			"peer", s.settings.Address)
 		return nil
 	}

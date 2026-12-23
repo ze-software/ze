@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -627,8 +628,15 @@ func hasNestedValue(m map[string]any, path []string) bool {
 
 // checkDuplicateRemoteIPs checks that no two peers share the same connection > remote > ip value.
 // Peers without a connection > remote > ip are skipped (they will fail mandatory field validation elsewhere).
+//
+// A link-local address with no interface is on the interface of connection > local > ip,
+// so it is also compared with that interface: `fe80::1` with the local address
+// `fe80::2%eth1` is the neighbor `fe80::1%eth1`. The text stays compared too, because the
+// reactor keeps one peer for each address as it is written. An interface written by its
+// name and by its index is found at the binding boundary only (validatePeerTransportsLocked).
 func checkDuplicateRemoteIPs(peerMap map[string]any) error {
-	seen := make(map[string]string) // remote IP -> first peer name
+	type holder struct{ peer, ip string }
+	seen := make(map[string]holder) // remote IP, as written and on its interface -> first peer
 	for peerName, v := range peerMap {
 		peer, ok := v.(map[string]any)
 		if !ok {
@@ -638,12 +646,52 @@ func checkDuplicateRemoteIPs(peerMap map[string]any) error {
 		if !ok {
 			continue
 		}
-		if firstPeer, exists := seen[ip]; exists {
-			return fmt.Errorf("duplicate remote IP %s in peer %s (already used by peer %s)", ip, peerName, firstPeer)
+		scoped := scopedRemoteIP(peer, ip)
+		for _, address := range []string{ip, scoped} {
+			first, exists := seen[address]
+			if !exists {
+				continue
+			}
+			if first.ip == ip {
+				return fmt.Errorf("duplicate remote IP %s in peer %s (already used by peer %s)", ip, peerName, first.peer)
+			}
+			return fmt.Errorf("duplicate remote IP %s in peer %s (already used by peer %s, which writes it %s): a link-local remote ip that names no interface is on the interface of its local ip",
+				ip, peerName, first.peer, first.ip)
 		}
-		seen[ip] = peerName
+		seen[ip] = holder{peer: peerName, ip: ip}
+		seen[scoped] = seen[ip]
 	}
 	return nil
+}
+
+// scopedRemoteIP answers ip, the connection > remote > ip of the resolved peer, with the
+// interface that a link-local address takes from connection > local > ip. Any other text
+// comes back as it is written.
+func scopedRemoteIP(peer map[string]any, ip string) string {
+	remote, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip // the parse of the peer refuses it
+	}
+	if !remote.IsLinkLocalUnicast() {
+		return ip
+	}
+	connection, ok := peer["connection"].(map[string]any)
+	if !ok {
+		return ip
+	}
+	local, ok := connection["local"].(map[string]any)
+	if !ok {
+		return remote.String()
+	}
+	text, ok := local["ip"].(string)
+	if !ok {
+		return remote.String()
+	}
+	source, err := netip.ParseAddr(text)
+	if err != nil {
+		return remote.String() // "auto" names no interface
+	}
+	return bgptypes.NeighborAddress(remote, source).String()
 }
 
 // Note: validateAndTrackPeerName was removed. Peer name validation is now done

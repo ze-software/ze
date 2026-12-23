@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC5549-4-7",
+    "polarity": "positive",
+    "unit": "internal/core/bgp/capability/rfc8950_capability_encoding_test.go::TestRFC8950CapabilityEncodingOctets",
+    "unit-sha": "a97fcc799fb46f68",
+    "claim-sha": "a6d7f0c2733d8683",
+    "route": "revert",
+    "producer": "internal/core/bgp/capability/capability.go::ExtendedNextHop.WriteTo",
+    "producer-sha": "b0d89bbc1eca9df6",
+    "break": "body of ExtendedNextHop.WriteTo replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC5549-4-7",
+    "polarity": "negative",
+    "unit": "internal/core/bgp/capability/rfc8950_capability_encoding_test.go::TestRFC8950CapabilityValueNotWholeTriples",
+    "unit-sha": "7d0b2f5258aa8980",
+    "claim-sha": "abd9fa7f2a006069",
+    "route": "revert",
+    "producer": "internal/core/bgp/capability/capability.go::DecodeExtendedNextHopTuples",
+    "producer-sha": "2732f1edd30708e8",
+    "break": "body of DecodeExtendedNextHopTuples replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

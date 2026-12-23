@@ -1,7 +1,7 @@
-# Test: a second OPEN on an ESTABLISHED session is refused with NOTIFICATION Cease.
+# Test: a second OPEN on an ESTABLISHED session is refused with NOTIFICATION FSM Error.
 #
 # VALIDATES: spec-fixit-bgp-session-fsm-lifecycle AC-4a -- an established peer
-# that sends another OPEN on the same connection gets a Cease (code 6) and the
+# that sends another OPEN on the same connection gets an FSM Error (5/3) and the
 # connection is closed, and the negotiated capability set is NOT rebuilt.
 #
 # PREVENTS: the defect this closed. handleOpen had no state gate, so an OPEN
@@ -14,15 +14,14 @@
 # (TestSecondOpenOnEstablishedSessionIsRefused,
 # TestSecondOpenInOpenConfirmIsRefused) drive Session directly. This proves the
 # behaviour through the real daemon over a real socket -- that the message
-# actually reaches handleOpen through the production read path
+# actually reaches the state gate through the production read path
 # (session_coalesce.go -> processMessage), which the unit tests bypass by
 # calling ReadAndProcess, a function with no production callers.
 #
-# Code 6 not code 5: RFC 4271 Section 8.2.2 excludes BGPOpen (Event 19) from the
-# FSM-Error branch in both states that can see it -- Established scopes that
-# branch to "Events 9, 12-13, 20-22" and OpenConfirm to "Events 9, 12-13, 20,
-# 27-28" -- and routes Event 19 through collision detection, whose termination
-# action is "sends a NOTIFICATION with a Cease".
+# Code 5 not code 6: RFC 6608 Section 4 has an unexpected message on this same
+# connection answered with a Finite State Machine Error, subcode 3 in Established,
+# whose Data is the message type. A Cease answers an OPEN on another connection,
+# which is collision resolution (RFC 4271 Section 6.8).
 
 stdin=peer:terminator=EOF_PEER
 # The peer has no expectation left once it sends, so without linger it closes
@@ -48,7 +47,7 @@ action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0104FDE8005A010
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001603050301
 EOF_PEER
 
-# Native observer polls the monotonic session-drop counter after the exact Cease
+# Native observer polls the monotonic session-drop counter after the exact FSM Error
 # frame has been observed.
 
 stdin=ze-bgp:terminator=EOF_CONF

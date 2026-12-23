@@ -52,6 +52,12 @@ func (a *reactorAPIAdapter) queueRetiredAnnounce(ctx context.Context, target ann
 			}
 		}
 	}
+	if target.offer != nil {
+		// The version is recorded, and the next session replays the record. A copy in
+		// the queue would name no limit, and could replace a newer version there.
+		target.offer.wait()
+		return nil
+	}
 	var progress *splitUpdateFailure
 	if !errors.As(cause, &progress) {
 		return announceQueueBoundaryFailure(cause)

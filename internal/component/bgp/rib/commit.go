@@ -82,10 +82,111 @@ func (c *CommitService) recordRefusal(err error, count int, sending bool) {
 	}
 }
 
+// commitRefusals is what a commit answers for the groups it could not send. It
+// keeps the first refusal and counts the others, so a commit of many refused
+// groups does not answer with one line for each.
+type commitRefusals struct {
+	first error
+	more  int
+}
+
+func (r *commitRefusals) add(err error) {
+	if r.first == nil {
+		r.first = err
+		return
+	}
+	r.more++
+}
+
+// answer returns the refusals as one error, joined with stopped, the error that
+// ended the commit, when there is one. It is nil when both are absent.
+func (r *commitRefusals) answer(stopped error) error {
+	refused := r.first
+	if refused == nil {
+		return stopped
+	}
+	if r.more > 0 {
+		refused = fmt.Errorf("%w (%d more refused)", refused, r.more)
+	}
+	if stopped == nil {
+		return refused
+	}
+	return fmt.Errorf("%w; commit stopped: %w", refused, stopped)
+}
+
+// endsCommit reports whether err, a failed send, belongs to the session or its
+// context, so no later group can be sent either. The sender knows its session
+// and answers when it can. Otherwise only the refusals of one message that the
+// message package names let the commit go on.
+func (c *CommitService) endsCommit(err error) bool {
+	if owner, ok := c.sender.(interface{ SendErrorEndsCommit(error) bool }); ok {
+		return owner.SendErrorEndsCommit(err)
+	}
+	return !errors.Is(err, message.ErrAttributesTooLarge) &&
+		!errors.Is(err, message.ErrNLRITooLarge) &&
+		!errors.Is(err, message.ErrMPOverheadTooLarge) &&
+		!errors.Is(err, message.ErrUnicastNextHopUnusable)
+}
+
+// withdrawUnbuilt asks the sender to withdraw the version its peer holds of
+// routes, whose new version did not build. A refused send needs no such call:
+// the sender has the UPDATE, and withdraws its routes itself.
+//
+// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
+// Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be
+// withdrawn from service by means of an UPDATE message (see 9.2)."
+func (c *CommitService) withdrawUnbuilt(fam family.Family, routes []*Route) error {
+	owner, ok := c.sender.(interface {
+		WithdrawUnbuiltRoutes(family.Family, []nlri.NLRI) error
+	})
+	// refuse-by-default: guards deliver -- it has already added the build error to the commit's answer, and a sender without this method keeps no record of what its peer holds
+	if !ok {
+		return nil
+	}
+	named := make([]nlri.NLRI, len(routes))
+	for i, route := range routes {
+		named[i] = route.NLRI()
+	}
+	return owner.WithdrawUnbuiltRoutes(fam, named)
+}
+
+// deliver sends update, the built form of routes, or settles buildErr when it
+// did not build. A refusal goes to refused and lets the commit go on. A non-nil
+// stopped ends the commit.
+func (c *CommitService) deliver(refused *commitRefusals, fam family.Family, routes []*Route, update *message.Update, buildErr error) (sent bool, stopped error) {
+	if buildErr != nil {
+		c.recordRefusal(buildErr, len(routes), false)
+		refused.add(fmt.Errorf("build update: %w", buildErr))
+		withdrawErr := c.withdrawUnbuilt(fam, routes)
+		if withdrawErr == nil {
+			return false, nil
+		}
+		withdrawErr = fmt.Errorf("withdraw refused routes: %w", withdrawErr)
+		if c.endsCommit(withdrawErr) {
+			return false, withdrawErr
+		}
+		refused.add(withdrawErr)
+		return false, nil
+	}
+	if err := c.sender.SendUpdate(update); err != nil {
+		c.recordRefusal(err, len(routes), true)
+		if c.endsCommit(err) {
+			return false, err
+		}
+		refused.add(err)
+		return false, nil
+	}
+	return true, nil
+}
+
 // Commit sends the given routes to the peer.
 //
 // If groupUpdates is enabled, routes with identical attributes are combined
 // into fewer UPDATE messages. Otherwise, one UPDATE per route is sent.
+//
+// A group that cannot be built or sent is refused alone: the version the peer
+// holds is withdrawn, the later groups go on, and the refusals are the answer
+// (commitRefusals). An error of the session or its context ends the commit.
 //
 // If SendEOR is true, End-of-RIB markers are sent for each affected family.
 func (c *CommitService) Commit(routes []*Route, opts CommitOptions) (CommitServiceStats, error) {
@@ -101,9 +202,9 @@ func (c *CommitService) Commit(routes []*Route, opts CommitOptions) (CommitServi
 
 	// Track which families have routes
 	familySeen := make(map[family.Family]bool)
-	// A refused next hop condemns its route group, not the connection or later
-	// usable groups. Retain the refusal alongside successful partial accounting.
-	var announceErr error
+	// A refusal condemns its route group, not the connection or later usable
+	// groups. It is retained alongside successful partial accounting.
+	var refused commitRefusals
 
 	if c.groupUpdates {
 		// Two-level grouping: first by attributes, then by AS_PATH
@@ -112,22 +213,13 @@ func (c *CommitService) Commit(routes []*Route, opts CommitOptions) (CommitServi
 
 		for _, attrGroup := range attrGroups {
 			for _, aspGroup := range attrGroup.ByASPath {
-				update, err := c.buildGroupedUpdateTwoLevel(&attrGroup, &aspGroup)
-				if err != nil {
-					c.recordRefusal(err, len(aspGroup.Routes), false)
-					if errors.Is(err, message.ErrUnicastNextHopUnusable) {
-						announceErr = err
-						continue
-					}
-					return stats, fmt.Errorf("build update: %w", err)
+				update, buildErr := c.buildGroupedUpdateTwoLevel(&attrGroup, &aspGroup)
+				sent, stopped := c.deliver(&refused, attrGroup.Family, aspGroup.Routes, update, buildErr)
+				if stopped != nil {
+					return stats, refused.answer(stopped)
 				}
-				if err := c.sender.SendUpdate(update); err != nil {
-					c.recordRefusal(err, len(aspGroup.Routes), true)
-					if errors.Is(err, message.ErrUnicastNextHopUnusable) {
-						announceErr = err
-						continue
-					}
-					return stats, err
+				if !sent {
+					continue
 				}
 				stats.UpdatesSent++
 				stats.RoutesAnnounced += len(aspGroup.Routes)
@@ -136,27 +228,19 @@ func (c *CommitService) Commit(routes []*Route, opts CommitOptions) (CommitServi
 		}
 	} else {
 		// One UPDATE per route
-		for _, route := range routes {
-			update, err := c.buildSingleUpdate(route)
-			if err != nil {
-				c.recordRefusal(err, 1, false)
-				if errors.Is(err, message.ErrUnicastNextHopUnusable) {
-					announceErr = err
-					continue
-				}
-				return stats, fmt.Errorf("build update: %w", err)
+		for i, route := range routes {
+			fam := route.NLRI().Family()
+			update, buildErr := c.buildSingleUpdate(route)
+			sent, stopped := c.deliver(&refused, fam, routes[i:i+1], update, buildErr)
+			if stopped != nil {
+				return stats, refused.answer(stopped)
 			}
-			if err := c.sender.SendUpdate(update); err != nil {
-				c.recordRefusal(err, 1, true)
-				if errors.Is(err, message.ErrUnicastNextHopUnusable) {
-					announceErr = err
-					continue
-				}
-				return stats, err
+			if !sent {
+				continue
 			}
 			stats.UpdatesSent++
 			stats.RoutesAnnounced++
-			familySeen[route.NLRI().Family()] = true
+			familySeen[fam] = true
 		}
 	}
 
@@ -171,13 +255,13 @@ func (c *CommitService) Commit(routes []*Route, opts CommitOptions) (CommitServi
 		for _, fam := range stats.FamiliesAffected {
 			eor := message.BuildEOR(fam)
 			if err := c.sender.SendUpdate(eor); err != nil {
-				return stats, err
+				return stats, refused.answer(err)
 			}
 			stats.EORSent = append(stats.EORSent, fam)
 		}
 	}
 
-	return stats, announceErr
+	return stats, refused.answer(nil)
 }
 
 // buildGroupedUpdateTwoLevel builds an UPDATE message for a two-level group.
