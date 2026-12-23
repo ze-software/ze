@@ -5379,8 +5379,9 @@ protocol behavior.
 
 `bgp-filter-data-wait-frr` and `bgp-filter-data-wait-bird` check that Ze starts
 no session before the peer's IRR list is stored
-([peer lifecycle](../behavior/peer-lifecycle.md)). No run of either scenario is
-recorded yet, so neither is evidence so far.
+([peer lifecycle](../behavior/peer-lifecycle.md)). Both passed on 2026-12-23 at
+`1d37539d19`, on the Linux server, with a fast, a slow and a stopped IRR server.
+No run against a Ze that does not wait is recorded yet.
 
 Each has a configured peer (AS 65001, `AS-V4ONLY`) and a listen-range member
 (AS 65004, the prefixes of the AS itself). FRR uses one container for each. BIRD
