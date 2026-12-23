@@ -7,7 +7,7 @@
 | Subsystem | forwarding |
 | Release reason | Moved to post-release by owner decision on 2026-10-26 ("DNSSEC is not urgent at all"). Until it lands, firewall membership sourced from DNS trusts the upstream resolver's DNSSEC verdict, and no release claim may say Ze validates signatures locally. |
 | Scope | protocol |
-| Depends | `plan/post-release/features/spec-firewall-remote-group.md`, `plan/post-release/features/spec-dns-resolver-dnssec-validation.md` |
+| Depends | `spec-firewall-remote-group` (closed in bb72cee692), `plan/post-release/features/spec-dns-resolver-dnssec-validation.md` |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-12 |

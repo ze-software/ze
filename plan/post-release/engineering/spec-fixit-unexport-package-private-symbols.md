@@ -125,6 +125,14 @@ That symbol is skipped. No edit, no decision.
 **Behavior to change:**
 - Every eligible export in the refreshed whole-tree worklist becomes package-private, subject to the recorded refusal rules. Historical counts do not define the remaining population.
 
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Cross-package wiring check | `internal/le/repo/wiring.go` `checkCrossPackageWiring`, `declaredSymbols` | Names an exported symbol, declared in a changed file, that no non-test file outside its package mentions, after its bounded exemptions | Uses its caller and exemption rules unchanged to classify the worklist; the check itself is not changed |
+| Changed-file population | `internal/le/repo/repository.go` `ChangedFiles` | Lists the working tree's diff and untracked files, so an unchanged file is never judged | Does not apply to the worklist, which needs the whole tree (step 0) |
+| Whole-program reachability check, planned | `plan/post-release/engineering/spec-reachability-from-ze-main.md`, "Existing Mechanisms" | Not built. It will replace the wiring check above and report the functions no shipped program reaches | Does not apply to the renames: it finds code to wire or delete, and this spec only unexports |
+
 ## Data Flow (MANDATORY)
 
 ### Entry Point
@@ -402,7 +410,7 @@ file with `--file`. Read `ai/rules/git-safety.md` first. Never run `git add`,
   linters skip an exported declaration, so a symbol nothing calls reads as clean
   while it is exported and reports the moment it is not. 60-odd symbols were
   renamed, reported by the linter, and renamed back for this reason. They are
-  recorded in `plan/post-release/engineering/spec-unused-code-hidden-behind-exported-symbols.md`, because
+  recorded in `plan/post-release/engineering/spec-reachability-from-ze-main.md`, because
   deleting them is a judgement this rename-only task must not take.
 
 ## Remaining Work
