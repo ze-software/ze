@@ -3,8 +3,8 @@
 #   states no AS-SET. A peer of AS 65003 connects, leaves, and a peer of AS 65004
 #   connects from the same address. Is each judged by the set of its own AS, the
 #   second from its first UPDATE? A unit test cannot decide it: no configuration
-#   names either AS, so the answer starts at the OPEN and goes through the first
-#   refused UPDATE, PeeringDB, the IRR server and the ROUTE-REFRESH.
+#   names either AS, so the answer starts at the OPEN and goes through PeeringDB,
+#   the IRR server and ze's own OPEN, which waits for the list.
 # VALIDATES: spec-irr-policy-per-session AC-22 and AC-32, user story 4
 # PREVENTS: a route server that rejects every route of its members, and a member
 #   judged by the list of the one that held its address before
@@ -13,50 +13,28 @@
 # which is then judged by the prefixes registered to AS65004 itself. `le mock irr`
 # lists 10.0.0.0/24 for AS-TEST alone and 203.0.113.0/24 for AS65004 alone.
 #
-# ORDERING: both members announce both prefixes in ONE UPDATE, their first. No
-# list of their AS exists yet, so it is refused whole and held, and the list is
-# fetched because of it. ze asks again by ROUTE-REFRESH once the list is there.
-# The observer (internal/test/fixture/irr_live_policy_fixture.go) then reads the
-# Adj-RIB-In, `show bgp irr` and the check, by the member's name and its address,
-# tears the first session down, and writes member-left when it is gone. The
-# second member starts only then (runner/after-files).
+# ORDERING: each member is plugin/irr-member
+# (internal/test/fixture/register_irr_peer_waits.go). It announces both prefixes in
+# ONE UPDATE, its first, as soon as the session is up. No list of its AS exists when
+# it connects: ze fetches it because of the OPEN and answers that OPEN once the list
+# is stored. The observer (internal/test/fixture/irr_live_policy_fixture.go) then
+# reads the Adj-RIB-In, `show bgp irr` and the check, by the member's name and its
+# address, tears the first session down, and writes member-left when it is gone. The
+# second member starts only then (runner/after-files). `le test peer` reads ze's OPEN
+# before it writes its own, so it and ze would wait for each other.
 #
-# HOW IT GOES RED: the first member's script ends only on a ROUTE-REFRESH, which
-# ze sends only for a prefix it holds. The second member answers its
-# ROUTE-REFRESH with 203.0.113.0/24 alone: were its first UPDATE judged by the
-# set of AS 65003, 10.0.0.0/24 would be accepted then, never sent again, and still
-# be in the Adj-RIB-In at the end, which must hold 203.0.113.0/24 alone.
+# HOW IT GOES RED: a member sends its UPDATE once and fails on a ROUTE-REFRESH, so its
+# prefix is accepted the first time or never. Were the second member's UPDATE judged
+# by the set of AS 65003, 10.0.0.0/24 would be in the Adj-RIB-In at the end, which
+# must hold 203.0.113.0/24 alone.
+#
+# The member whose route is refused and asked for again is
+# filter-irr-dynamic-member-readmits.ci.
 #
 # NOT CHECKED HERE: AC-32 also drops the first member's record at the next minute
 # sweep. TestDynamicMemberLearnedAndForgotten has it.
 
 option=timeout:value=60s
-
-stdin=first:terminator=EOF_FIRST
-option=asn:value=65003
-option=open:value=router-id:id=127.0.0.1
-option=tcp_connections:value=1
-option=linger:value=true
-# 10.0.0.0/24 and 203.0.113.0/24
-action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDEB40030401010101180A000018CB0071
-expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
-# 203.0.113.0/24, refused by AS-TEST
-action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB4003040101010118CB0071
-# 10.0.0.0/24, accepted
-action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB40030401010102180A0000
-EOF_FIRST
-
-stdin=second:terminator=EOF_SECOND
-option=asn:value=65004
-option=open:value=router-id:id=127.0.0.1
-option=tcp_connections:value=1
-option=linger:value=true
-# 10.0.0.0/24 and 203.0.113.0/24
-action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDEC40030401010101180A000018CB0071
-expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
-# 203.0.113.0/24 alone
-action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC4003040101010118CB0071
-EOF_SECOND
 
 stdin=ze-bgp:terminator=EOF_CONF
 bus {
@@ -94,8 +72,8 @@ EOF_CONF
 
 cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
 cmd=background:seq=2:exec=le mock peeringdb --port $PORT3:ready=le mock peeringdb: listening on port
-cmd=background:seq=3:exec=le test peer --dial 127.0.0.1:$PORT:stdin=first
-cmd=background:seq=4:exec=le test fixture runner/after-files member-left run le test peer --dial 127.0.0.1:$PORT -:stdin=second
+cmd=background:seq=3:exec=le test fixture plugin/irr-member $PORT 65003
+cmd=background:seq=4:exec=le test fixture runner/after-files member-left run le test fixture plugin/irr-member $PORT 65004
 cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=60s
 expect=exit:code=0
 expect=stderr:contains=OK: two members from one address were each judged by the set of their own AS

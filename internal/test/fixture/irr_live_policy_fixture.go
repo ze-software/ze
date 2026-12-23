@@ -280,13 +280,13 @@ func irrReferenceChangeReadmits(ctx context.Context, p *sdk.Plugin) error {
 // is to prove that a member of a listen range is judged by the set of the AS in
 // its own OPEN, and that the next member from that address is too, from its
 // first UPDATE. Method: both members send the prefix of both sets in one UPDATE,
-// before any list of their AS is there. The second answers the ROUTE-REFRESH
-// with its own prefix alone, so the first member's prefix, accepted at any
+// once, over a session that ze opens when the list of their AS is stored. They fail
+// on a ROUTE-REFRESH. The first member's prefix, accepted from the second at any
 // moment, would still be in the Adj-RIB-In at the end.
 func irrDynamicMember(ctx context.Context, p *sdk.Plugin) error {
 	first := irrPolicy{peers: []string{irrMemberName}, asn: irrMemberFirstASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeeringDB, status: irrPolicyOK}
-	// The scripted peer expects ze's wire output, so its session has to be up
-	// before the observer may end.
+	// The member sends its routes once its session is up, so nothing below can hold
+	// before that.
 	if err := waitPeersEOR08(ctx, p, addrLoopback); err != nil {
 		return err
 	}
@@ -319,8 +319,8 @@ func irrDynamicMember(ctx context.Context, p *sdk.Plugin) error {
 // irrMemberIsFiltered waits until the member's one stored route is own, its
 // policy has a row, and the check accepts own and refuses other, asked by the
 // member's name and by its address. The row and the check are polled: the filter
-// follows a member in a worker pass after its first UPDATE, which is also when it
-// stops following the one that held the address before.
+// follows a member in a worker pass, which is also when it stops following the one
+// that held the address before.
 func irrMemberIsFiltered(ctx context.Context, p *sdk.Plugin, policy irrPolicy, own, other string) error {
 	if err := irrAwaitStoredRoutes(ctx, p, map[string][]string{addrLoopback: {own}}); err != nil {
 		return err

@@ -1,0 +1,71 @@
+# Test: a listen-range member gets back the route it was refused while its list was missing
+# QUESTION: the list of a member's AS is removed while its session is up, and the
+#   member then sends a listed route. Is the route refused, does the session stay, and
+#   does ze ask for the route again once the list is stored? A unit test cannot decide
+#   it: no configuration names the AS or the member, so the answer goes from the OPEN
+#   through PeeringDB, `clear irr`, the refused UPDATE, the fetch and the notice to the
+#   ROUTE-REFRESH on that member's session.
+# VALIDATES: spec-bgp-peer-waits-for-filter-data AC-8, for a dynamic peer
+# PREVENTS: a member of a route server that keeps losing the routes it announced while
+#   its list was missing
+#
+# `le mock peeringdb` answers AS-TEST for AS 65003, and `le mock irr` lists
+# 10.0.0.0/24 for it and not 203.0.113.0/24.
+#
+# ORDERING: the observer (internal/test/fixture/register_irr_peer_waits.go) runs
+# `clear irr as-set AS-TEST` once the session is up and the list enforced, and writes
+# irr-list-gone when `show bgp irr` reports the member's policy as pending. The member
+# (plugin/irr-member, same file) sends nothing before that file exists. `clear irr`
+# also stops the fetches of the set, so no list returns before the observer runs
+# `update irr as-set`. The End-of-RIB behind the routes is counted after the verdict on
+# them.
+#
+# HOW IT GOES RED: the Adj-RIB-In must be empty after the first script and hold
+# 10.0.0.0/24 alone after the second. The member sends its script again only in answer
+# to a ROUTE-REFRESH, and writes member-asked then: the observer requires no such file
+# before the list is stored, and the file after. A second ROUTE-REFRESH fails the
+# member. It dials once, so a session that ends never comes back.
+
+option=timeout:value=60s
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-dynamic-member-readmits"; }
+		encoding json;
+	}
+}
+system {
+	irr { server 127.0.0.1:$PORT2; refresh-interval 3600; }
+	peeringdb { url http://127.0.0.1:$PORT3; }
+}
+bgp {
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 127.0.0.0/8; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session {
+			asn { local 65000; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le mock peeringdb --port $PORT3:ready=le mock peeringdb: listening on port
+cmd=background:seq=3:exec=le test fixture plugin/irr-member $PORT 65003 irr-list-gone
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: the member's refused route came in by ROUTE-REFRESH once its list was stored
+reject=stderr:contains=ZE-OBSERVER-FAIL
