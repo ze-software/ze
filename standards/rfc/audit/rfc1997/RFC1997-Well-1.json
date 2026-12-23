@@ -1,5 +1,5 @@
 {
-  "note": "Independent re-judgment on 2026-11-25 against RFC 1997 Well-known Communities ('All routes received carrying a communities attribute containing this value [NO_EXPORT] MUST NOT be advertised outside a BGP confederation boundary (a stand-alone autonomous system that is not part of a confederation should be considered a confederation itself).'). Reviewed all diffs since the prior verdict across rfc1997_forward_wellknown_test.go (wkPeer helper Bus wiring update; tagged unit bodies unchanged), wellknown-no-export-egress.ci, and wellknown-no-export-withdraw-egress.ci (bus/bgp-rib config migration with static 1.1.1.1/32 -> lo, option=needs-linux, external-peer local 127.0.0.13, seq=1 order-independent internal expectations for both 180A0000 and 18C00002, and comment wording in 1f82b2727d). Positive: external peer receives fence 192.0.2.0/24 and rejects 10.0.0.0/24 in both announced and withdrawn scopes, paired with unit tests and checkNoExportBoundary. Negative: internal peer receives both 10.0.0.0/24 (NO_EXPORT) and fence 192.0.2.0/24; wellknown-no-export-withdraw-egress.ci proves the withdrawal half of a mixed UPDATE still reaches the external peer while the NO_EXPORT announcement is rejected. Enforcement is unchanged.",
+  "note": "Independent re-judgment 2026-12-23 against RFC 1997 Well-known Communities ('All routes received carrying a communities attribute containing this value MUST NOT be advertised outside a BGP confederation boundary (a stand-alone autonomous system that is not part of a confederation should be considered a confederation itself).'), over all tagged units. checkNoExportBoundary only lost its requirement for 172.30.0.0/24; its assertions are unchanged. Assertion 7 reads one FRR table that must hold the control 10.11.0.0/24 and must not hold NO_EXPORT 10.10.0.0/24; assertion 6 requires 10.10.0.0/24 at BIRD inside AS 65001. A recorded passing run on 172.30.1.0/24 shows the control at both peers and 10.10.0.0/24 at BIRD. TestForwardNoExportSkipsExternalPeerOnly and the two decision units pair the external refusal with an internal permit; wellknown-no-export-egress.ci rejects any announcement of the tagged route on the external session after a later fence arrives; wellknown-no-export-withdraw-egress.ci and TestForwardNoExportStillWithdrawsFromExternalPeer show that the withdrawal half of a mixed UPDATE is still sent.",
   "requirement_sha": "58d22b491a5fae2c",
   "tests": {
     "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardNoExportSkipsExternalPeerOnly": "3a5d9380438cb774",
@@ -7,8 +7,8 @@
     "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardWithoutNoExportReachesExternalPeer": "3a5d9380438cb774",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportAllowsInternalPeer": "dec76563936c7c9c",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportRefusesExternalPeer": "dec76563936c7c9c",
-    "internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary": "9906c73a6199a1c4",
-    "internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary#2": "9906c73a6199a1c4",
+    "internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary": "d2ce087ca86db220",
+    "internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary#2": "d2ce087ca86db220",
     "test/plugin/wellknown-no-export-egress.ci": "136ade1b11486943",
     "test/plugin/wellknown-no-export-egress.ci#2": "136ade1b11486943",
     "test/plugin/wellknown-no-export-withdraw-egress.ci": "0d3f51aa4d3803ec"
@@ -19,8 +19,8 @@
     "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardWithoutNoExportReachesExternalPeer": "858b88657ee735a1",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportAllowsInternalPeer": "3226720fb2478e07",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportRefusesExternalPeer": "91be597450cbc865",
-    "internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary": "c1db0c94aae6cf16",
-    "internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary#2": "c1db0c94aae6cf16",
+    "internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary": "58926a7b9e6675e5",
+    "internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary#2": "58926a7b9e6675e5",
     "test/plugin/wellknown-no-export-egress.ci": "136ade1b11486943",
     "test/plugin/wellknown-no-export-egress.ci#2": "136ade1b11486943",
     "test/plugin/wellknown-no-export-withdraw-egress.ci": "0d3f51aa4d3803ec"

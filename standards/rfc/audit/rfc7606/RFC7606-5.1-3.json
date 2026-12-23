@@ -2,15 +2,15 @@
   "code": {
     "internal/component/bgp/reactor/session_validation.go::applyRFC7606": "25f5f1eafc4a49b7"
   },
-  "note": "Independent re-audit at HEAD against RFC 7606 Section 5.1: \"Since older BGP speakers may not implement these restrictions, an implementation MUST still be prepared to receive these fields in any position or combination.\" {single-polarity: positive} remains valid. Both test/plugin/rfc7606-receive-combinations.ci and test/plugin/rfc7606-relay-one-field.ci migrated to bus + rs-client true (065e6e2d16) while preserving all nonconforming received UPDATE shapes, distinct receiver expectations, and the Error-NOTIFICATION stderr reject rule. All five Go unit tests, checkRFC7606MixedUpdate (FRR interop), and producer applyRFC7606 continue to verify receive-side acceptance. Verdict remains enforced.",
+  "note": "Independent re-judgment 2026-12-23 against RFC 7606 Section 5.1 ('Since older BGP speakers may not implement these restrictions, an implementation MUST still be prepared to receive these fields in any position or combination.'), over all tagged units. {single-polarity: positive} is right: refusing a shape would break the clause, so no conforming negative exists. checkRFC7606MixedUpdate now takes the injector's address from the selected network; it still requires FRR to install 203.0.113.0/24 from the mixed UPDATE, drop the withdrawn seed, and keep its session, and requires the exact split wire. A recorded passing run on 172.30.1.0/24 exists. rfc7606-receive-combinations.ci drives four other shapes through a daemon and requires each part at the receiver: MP_UNREACH after other attributes, MP_REACH with MP_UNREACH, and each with legacy NLRI. rfc7606-relay-one-field.ci covers Withdrawn Routes with NLRI and rejects an error NOTIFICATION. The five Go units assert the exact no-error action on the MP shapes. Combinations of three or four of the fields in one UPDATE are not tested as such. The checker's claim still says that the existing unit binding proves only 'any position' and that its audit note says so; both are out of date.",
   "requirement_sha": "9a74ae4539a69bb6",
   "tests": {
     "internal/component/bgp/message/rfc7606_section51_receive_test.go::TestRFC7606Section51AcceptsMPReachWithLegacyNLRI": "b2618235905384c1",
     "internal/component/bgp/message/rfc7606_section51_receive_test.go::TestRFC7606Section51AcceptsMPUnreachAfterOtherAttributes": "b2618235905384c1",
     "internal/component/bgp/message/rfc7606_section51_receive_test.go::TestRFC7606Section51AcceptsMPUnreachWithLegacyNLRI": "b2618235905384c1",
     "internal/component/bgp/message/rfc7606_section51_receive_test.go::TestRFC7606Section51AcceptsReachAndUnreachTogether": "b2618235905384c1",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MPReachIPv4NextHopValid": "bc2b72193ea95ce6",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606MixedUpdate": "9906c73a6199a1c4",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MPReachIPv4NextHopValid": "288db44795ebb42e",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606MixedUpdate": "d2ce087ca86db220",
     "test/plugin/rfc7606-receive-combinations.ci": "35104e0b8d6d2a6a",
     "test/plugin/rfc7606-relay-one-field.ci": "6f688975d57f4fc1"
   },

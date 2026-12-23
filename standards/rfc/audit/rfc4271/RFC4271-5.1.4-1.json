@@ -1,5 +1,5 @@
 {
-  "note": "Independent re-judgment 2026-12-22 against RFC 4271 Section 5.1.4 (\"The MULTI_EXIT_DISC attribute received from a neighboring AS MUST NOT be propagated to other neighboring ASes.\"), over committed source after 7c8ac41eea. That commit changed only a comment inside checkMEDAcrossAS; its assertions are unchanged. On 172.30.0.0/24 the new address rebasing in helper.go is an identity, so the plan still announces 10.60.9.0/24 with MED 42 and next hop 172.30.0.2, and a helper with no usable INTEROP_NETWORK announces nothing, which fails the arrival assertions rather than passing. Positive: TestForwardSuppressesReceivedMEDToAnotherAS requires the exact rebuilt payload without attribute 4 for MED 0, 100 and 2^32-1; med-not-propagated-across-as.ci requires the exact 51-octet frame at the plain eBGP receiver; checkMEDAcrossAS requires three relayed routes at GoBGP with AS 65004 and next hop 172.30.0.9 and no Med. Negative: an internal peer and a route-server client keep the metric, and originated MED reaches eBGP peers exactly (Go units, med-locally-set-reaches-peer.ci, 42 at GoBGP), so a blanket strip fails. Limits: (1) the positive claim on checkMEDAcrossAS says the metric reaches neither AS 65002 nor AS 65003, but the body reads MED only at GoBGP (AS 65003); at FRR (AS 65002) it checks session and route arrival alone, so that half of the claim is not proven by this unit. (2) No tagged unit drives the opt-in rs-fast-path rail (reactorForwardRS) toward a plain eBGP peer; the default path is what these tests prove. (3) The comment at assertion 1 is false: renderScenario calls renderInjectedNextHops, which rewrites the injected hex NEXT_HOP. The guard still fails closed, and is still needed because the checker compares against base-network constants.",
+  "note": "Independent re-judgment 2026-12-23 against RFC 4271 Section 5.1.4 ('The MULTI_EXIT_DISC attribute received from a neighboring AS MUST NOT be propagated to other neighboring ASes.'), over all tagged units. checkMEDAcrossAS now takes the Ze and injector addresses from the selected network. Assertion 12 covers each of the three relayed prefixes: GoBGP (AS 65003) holds it with AS 65004 and the injector's next hop and no Med. Assertion 15 requires Ze's own metric 42 on 10.60.9.0/24 there, so a blanket strip fails. A recorded passing run on 172.30.1.0/24 shows both. The exact-payload Go units and the exact frame in med-not-propagated-across-as.ci are the other positives; an internal peer, a route-server client and originated MED are the negatives. Limits of the previous note: (1) is FIXED, the claim now names AS 65003 alone and says AS 65002 is read for session and route arrival only, which is what the body does; (3) is FIXED, the comment now says that renderInjectedNextHops moves the injected NEXT_HOP; (2) STANDS, no tagged unit drives the opt-in rs-fast-path rail toward a plain eBGP peer. That rail does call applyFactsMED (forward_rs.go, reactorForwardRS path), but only by reading, not by a tagged test. No discrimination record existed for checkMEDAcrossAS when this was judged.",
   "requirement_sha": "5d956ce89d316bad",
   "tests": {
     "internal/component/bgp/reactor/forward_med_test.go::TestForwardKeepsFilterSetMED": "e2ddf92a893ba162",
@@ -10,8 +10,8 @@
     "internal/component/bgp/reactor/rfc4271_originated_med_established_test.go::TestRFC4271OriginatedMEDEstablishedBuildUnicast": "8910e613a42218b4",
     "internal/component/bgp/reactor/rfc4271_originated_med_established_test.go::TestRFC4271OriginatedMEDEstablishedPlanBatchAttrs": "8910e613a42218b4",
     "internal/component/bgp/reactor/rfc4271_originated_med_established_test.go::TestRFC4271OriginatedMEDEstablishedWriteAnnounceUpdate": "8910e613a42218b4",
-    "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS": "9906c73a6199a1c4",
-    "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS#2": "9906c73a6199a1c4",
+    "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS": "d2ce087ca86db220",
+    "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS#2": "d2ce087ca86db220",
     "test/plugin/med-locally-set-reaches-peer.ci": "89e9885941ae02a4",
     "test/plugin/med-not-propagated-across-as.ci": "f7a147539468a51a",
     "test/plugin/med-not-propagated-across-as.ci#2": "f7a147539468a51a"
@@ -25,8 +25,8 @@
     "internal/component/bgp/reactor/rfc4271_originated_med_established_test.go::TestRFC4271OriginatedMEDEstablishedBuildUnicast": "a22b1e48b28a2a13",
     "internal/component/bgp/reactor/rfc4271_originated_med_established_test.go::TestRFC4271OriginatedMEDEstablishedPlanBatchAttrs": "49a4a01121d476ce",
     "internal/component/bgp/reactor/rfc4271_originated_med_established_test.go::TestRFC4271OriginatedMEDEstablishedWriteAnnounceUpdate": "f7333f6c83b540a9",
-    "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS": "5a4056a7ef87e5a0",
-    "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS#2": "5a4056a7ef87e5a0",
+    "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS": "b37839b3949dbe57",
+    "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS#2": "b37839b3949dbe57",
     "test/plugin/med-locally-set-reaches-peer.ci": "89e9885941ae02a4",
     "test/plugin/med-not-propagated-across-as.ci": "f7a147539468a51a",
     "test/plugin/med-not-propagated-across-as.ci#2": "f7a147539468a51a"

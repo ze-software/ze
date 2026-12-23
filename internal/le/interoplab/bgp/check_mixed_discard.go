@@ -29,10 +29,11 @@ const (
 func checkMixedUpdateWire(ctx context.Context, check *interoplab.CheckContext) error {
 	const name = "bgp-rfc7606-relay-shape-frr"
 	fail := func(assertion int, err error) error { return checkerFailure(ctx, check.Lab, name, assertion, err) }
-	base := netip.MustParseAddr(baseIPv4Prefix + "0")
-	if !check.Network.IPv4.IsValid() || check.Network.IPv4.Addr() != base {
-		return fail(1, fmt.Errorf("scenario runs on network %s, and the injected NEXT_HOP octets name a peer only on %s", check.Network.IPv4, base))
+	if !check.Network.IPv4.IsValid() {
+		return fail(1, errors.New("mixed UPDATE scenario has no selected IPv4 network"))
 	}
+	// The injector, and the NEXT_HOP its UPDATEs carry (renderInjectedNextHops).
+	injector := netip.MustParseAddr(networkHostAddress(check.Network, 9))
 	neighbor := networkHostAddress(check.Network, 11)
 	session := operation{kind: opFRRSession, argument: neighbor}
 	if err := runOperation(ctx, check.Network, check.Lab, &session); err != nil {
@@ -47,7 +48,7 @@ func checkMixedUpdateWire(ctx context.Context, check *interoplab.CheckContext) e
 		if err := mixedWaitBGP(ctx, check.Lab, prefix, true); err != nil {
 			return fail(4, err)
 		}
-		if err := mixedWaitInstalled(ctx, check.Lab, prefix); err != nil {
+		if err := mixedWaitInstalled(ctx, check.Lab, prefix, injector); err != nil {
 			return fail(5, err)
 		}
 	}
@@ -68,7 +69,7 @@ func checkMixedUpdateWire(ctx context.Context, check *interoplab.CheckContext) e
 		if err := mixedWaitBGP(ctx, check.Lab, prefix, true); err != nil {
 			return fail(8, err)
 		}
-		if err := mixedWaitInstalled(ctx, check.Lab, prefix); err != nil {
+		if err := mixedWaitInstalled(ctx, check.Lab, prefix, injector); err != nil {
 			return fail(9, err)
 		}
 	}
@@ -82,7 +83,7 @@ func checkMixedUpdateWire(ctx context.Context, check *interoplab.CheckContext) e
 			return false, err
 		}
 		lastAnswer = answer
-		if err := requireMixedSplitWire(answer); err != nil {
+		if err := requireMixedSplitWire(answer, injector); err != nil {
 			return false, err
 		}
 		return true, nil
@@ -106,7 +107,7 @@ func mixedWaitBGP(ctx context.Context, lab interoplab.CheckerLab, prefix string,
 	return err
 }
 
-func mixedWaitInstalled(ctx context.Context, lab interoplab.CheckerLab, prefix string) error {
+func mixedWaitInstalled(ctx context.Context, lab interoplab.CheckerLab, prefix string, injector netip.Addr) error {
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 60 * time.Second, Interval: time.Second, Description: "FRR installs " + prefix}, func(probe context.Context) (string, error) {
 		return lab.Query(probe, peerFRR, []string{cmdVtysh, "-c", "show ip route bgp json"}, nil)
 	}, func(answer string) bool {
@@ -121,7 +122,7 @@ func mixedWaitInstalled(ctx context.Context, lab interoplab.CheckerLab, prefix s
 				return false
 			}
 		}
-		return requireRouteInstalledVia(answer, prefix, baseIPv4Prefix+"9", "bgp") == nil
+		return requireRouteInstalledVia(answer, prefix, injector.String(), "bgp") == nil
 	})
 	return err
 }
@@ -129,7 +130,8 @@ func mixedWaitInstalled(ctx context.Context, lab interoplab.CheckerLab, prefix s
 // requireMixedSplitWire inspects a complete, byte-transparent FIFO prefix ending
 // at the source's trailing route. FRR 10.7.1 discards later duplicate attributes
 // in bgp_attr_parse; its installed route alone cannot prove this sender property.
-func requireMixedSplitWire(capture string) error {
+// nextHop is the injected NEXT_HOP, which the route-server rail must not change.
+func requireMixedSplitWire(capture string, nextHop netip.Addr) error {
 	if len(capture) > 34*1024*1024 {
 		return errors.New("mixed capture exceeds bounded frame budget")
 	}
@@ -223,7 +225,7 @@ func requireMixedSplitWire(capture string) error {
 			if attr.code == 1 && (attr.flags != 0x40 || !bytes.Equal(attr.value, []byte{0})) {
 				return errors.New("split announcement changed ORIGIN")
 			}
-			if attr.code == 3 && !bytes.Equal(attr.value, []byte{172, 30, 0, 9}) {
+			if attr.code == 3 && !bytes.Equal(attr.value, nextHop.AsSlice()) {
 				return errors.New("split announcement changed NEXT_HOP")
 			}
 			if attr.code == 2 && !bytes.Equal(attr.value, []byte{2, 1, 0, 0, 0xfd, 0xec}) {

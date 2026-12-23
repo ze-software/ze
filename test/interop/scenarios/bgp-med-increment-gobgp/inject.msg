@@ -16,10 +16,9 @@
 # arithmetic at all. A metric of 0 with an increment of 50 could not separate
 # the first two.
 #
-# The NEXT_HOP is written as hex (AC1E0009), so it does NOT follow the runner's
-# rendered subnet prefix the way a dotted address in a text file does. This
-# scenario therefore needs the default 172.30.0.0/24 lab subnet, as
-# bgp-med-across-as-gobgp and bgp-local-pref-strip-gobgp do.
+# The NEXT_HOP is written as hex (AC1E0009, the injector on the base network).
+# The runner moves those octets onto the /24 it selected, as it does a dotted
+# address (renderInjectedNextHops), so this scenario runs on any lab network.
 option=tcp_connections:value=1
 # Bind all interfaces: the default is loopback only, which Ze cannot dial from
 # another container.

@@ -2115,12 +2115,14 @@ The runner uses `172.30.0.0/24` unless another Docker network holds it, and then
 takes the next free /24. The Ze container receives the selected network in
 `INTEROP_NETWORK`, and the compiled announcement plans move their next hops and
 peer selectors onto it. A process helper that finds no usable value there refuses
-to announce. The checkers that pin the base network still require `172.30.0.0/24`
-and say so in their first failing assertion ("the injected NEXT_HOP octets name a
-peer only on"). To rerun one of them, find what holds that network with
-`docker network ls`.
+to announce. An injected NEXT_HOP written as hex in `inject.msg` moves onto the
+selected network too. A checker must take each lab address it expects from that
+network. To run a scenario on another /24, set `ZE_INTEROP_SUBNET_PREFIX`, for
+example `172.30.1.` with the final dot.
 
 <!-- source: internal/le/interoplab/bgp/helper.go -- labAddresses, newLabAddresses -->
+<!-- source: internal/le/interoplab/bgp/prepare_inject.go -- renderInjectedNextHops -->
+<!-- source: internal/le/interoplab/bgp/prepare.go -- networkHostAddress -->
 <!-- source: internal/le/interoplab/bgp/prepare.go -- subnetCandidates, scenarioPeers -->
 
 A scenario file may carry a link-local placeholder. Each one renders to an
@@ -3263,7 +3265,8 @@ commit like any fixture: it carries environment names only, but an answer can
 still print a secret, and such a recording is never committed. The BGP lab's
 `TestLocalPrefStripReplaysTheLabRecording` replays the recording of
 `bgp-local-pref-strip-gobgp`, and `TestLDPBackoffClearReplaysTheLabRecording`
-that of `ldp-backoff-clear-frr`.
+that of `ldp-backoff-clear-frr`. `TestCheckersPassOnARenumberedLab` replays runs
+taken on `172.30.1.0/24`, kept in `testdata/any-network/<scenario>/`.
 <!-- source: internal/le/interoplab/record.go -- checkerRecorder, recordingPlan, recordChecker, recordingAnswerOctetsMax -->
 <!-- source: internal/le/interoplab/replay.go -- ReplayScenario, ReplayRefusal, replayLab -->
 <!-- source: internal/le/interoplab/lab.go -- CheckerLab, Suite.Recordings, Suite.runScenario -->

@@ -189,6 +189,30 @@
   {
     "rid": "RFC4271-5.1.3-1",
     "polarity": "positive",
+    "unit": "internal/le/interoplab/bgp/check_rfc.go::checkSelfNextHopWithheld",
+    "unit-sha": "af99c71d407ec3f4",
+    "claim-sha": "4ce6c71c1383113a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopIsPeerOwn",
+    "producer-sha": "f55623845f58c5d2",
+    "break": "line 799: \"effectiveNextHop(mods, base).has(f.addr)\" -\u003e \"false\"",
+    "citation": "5"
+  },
+  {
+    "rid": "RFC4271-5.1.3-1",
+    "polarity": "negative",
+    "unit": "internal/le/interoplab/bgp/check_rfc.go::checkSelfNextHopWithheld",
+    "unit-sha": "af99c71d407ec3f4",
+    "claim-sha": "9f4f222d366f52ce",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopIsPeerOwn",
+    "producer-sha": "f55623845f58c5d2",
+    "break": "line 799: \"effectiveNextHop(mods, base).has(f.addr)\" -\u003e \"effectiveNextHop(mods, base).valid()\"",
+    "citation": "3"
+  },
+  {
+    "rid": "RFC4271-5.1.3-1",
+    "polarity": "positive",
     "unit": "test/plugin/originated-nexthop-peer-own.ci",
     "unit-sha": "0ded8ae5544011e8",
     "claim-sha": "2a120a5cc733ee87",

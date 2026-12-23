@@ -100,7 +100,7 @@ func checkLocalPrefStrip(ctx context.Context, check *interoplab.CheckContext) er
 	const (
 		name = "bgp-local-pref-strip-gobgp"
 		// inject.msg announces these three, each carrying one attribute block:
-		// ORIGIN, AS_PATH [65004], NEXT_HOP 172.30.0.9 and LOCAL_PREF 200. The
+		// ORIGIN, AS_PATH [65004], the injector's NEXT_HOP and LOCAL_PREF 200. The
 		// first two travel the initial burst and the third follows the End-of-RIB,
 		// so at least one of them reaches both destinations after the End-of-RIB,
 		// through bgp-rib's live export to sessions already Established, the path
@@ -111,29 +111,23 @@ func checkLocalPrefStrip(ctx context.Context, check *interoplab.CheckContext) er
 		// The injected AS_PATH, read back at GoBGP as proof that the route it holds
 		// is the injected one ze relayed, not a route from some other source.
 		sourceAS = "65004"
-		// The NEXT_HOP GoBGP must hold: Ze's own address. The injector's UPDATEs
-		// carry 172.30.0.9, but bgp-rib exports with next-hop auto, which
-		// intentUsesSelf (reactor/peer_forward_facts.go) resolves to self toward
-		// an eBGP peer that is not a route-server client, as RFC 4271 Section
-		// 5.1.3 permits.
-		relayedNextHop = zeLabAddress
 	)
 	fail := func(assertion int, cause error) error {
 		return checkerFailure(ctx, check.Lab, name, assertion, cause)
 	}
 
-	// Assertion 1. The injected NEXT_HOP is raw hex in inject.msg (AC1E0009), and
-	// renderScenario rewrites text rather than hex, so those octets name the
-	// injector on the base network alone. On any other selected network the
-	// injected routes carry a next hop belonging to nobody, which Ze's connected {}
-	// cannot resolve for selection, and every assertion below would read a
-	// renumbered lab as an egress defect.
-	// Say which it is. The zero Network is not the base network either, so this one
-	// guard also covers it, and every address below is a constant BECAUSE it holds.
-	baseNetwork := netip.MustParseAddr(baseIPv4Prefix + "0")
-	if check.Network.IPv4.Addr() != baseNetwork {
-		return fail(1, fmt.Errorf("scenario runs on network %s, and the injected NEXT_HOP octets name a peer only on %s", check.Network.IPv4, baseNetwork))
+	// Assertion 1. networkHostAddress reads the selected network's octets, and it
+	// panics on the zero Addr rather than answering. The injected NEXT_HOP octets
+	// are moved onto that same network (renderInjectedNextHops), and runOperation
+	// moves the constant lab addresses below.
+	if !check.Network.IPv4.IsValid() {
+		return fail(1, errors.New("LOCAL_PREF strip scenario has no selected IPv4 network"))
 	}
+	// The NEXT_HOP GoBGP must hold: Ze's own address. The injector's UPDATEs carry
+	// the injector's, but bgp-rib exports with next-hop auto, which intentUsesSelf
+	// (reactor/peer_forward_facts.go) resolves to self toward an eBGP peer that is
+	// not a route-server client, as RFC 4271 Section 5.1.3 permits.
+	relayedNextHop := networkHostAddress(check.Network, zeHostNumber)
 
 	// Assertions 2 and 3. Both destination sessions, read from the two daemons
 	// themselves. GoBGP's original connection carries the wire assertion.
@@ -155,7 +149,7 @@ func checkLocalPrefStrip(ctx context.Context, check *interoplab.CheckContext) er
 	// Established (selectedDestination, reactor/reactor_api_selected.go), so a
 	// burst sent before both sessions are up reaches GoBGP, if at all, through
 	// bgp-rib's peer-up replay rather than the live export under test.
-	if err := releaseLocalPrefInjector(ctx, check.Lab, localPrefReleaseTimeout); err != nil {
+	if err := releaseLocalPrefInjector(ctx, check.Network, check.Lab, localPrefReleaseTimeout); err != nil {
 		return fail(16, err)
 	}
 
@@ -193,7 +187,7 @@ func checkLocalPrefStrip(ctx context.Context, check *interoplab.CheckContext) er
 			return fail(index+10, err)
 		}
 	}
-	if err := waitLocalPrefWire(ctx, check.Lab); err != nil {
+	if err := waitLocalPrefWire(ctx, check.Lab, localPrefEndpointsOn(check.Network)); err != nil {
 		return fail(13, err)
 	}
 
@@ -225,8 +219,9 @@ const localPrefReleaseTimeout = 60 * time.Second
 // bgp-rib's selected-route export refuses a destination short of it, so Ze's
 // peer state is the barrier the export obeys (waitZePeerState). Nothing is
 // written when either wait fails, and the injector's own bound then fails it.
-func releaseLocalPrefInjector(ctx context.Context, lab interoplab.CheckerLab, timeout time.Duration) error {
-	for _, destination := range []string{baseIPv4Prefix + "3", baseIPv4Prefix + "10"} {
+func releaseLocalPrefInjector(ctx context.Context, network interoplab.Network, lab interoplab.CheckerLab, timeout time.Duration) error {
+	for _, host := range []uint8{frrHostNumber, 10} {
+		destination := networkHostAddress(network, host)
 		if err := waitZePeerState(ctx, lab, destination, timeout); err != nil {
 			return fmt.Errorf("ze never held destination %s Established, so the injector stays held: %w", destination, err)
 		}
@@ -243,8 +238,8 @@ func releaseLocalPrefInjector(ctx context.Context, lab interoplab.CheckerLab, ti
 
 // RFC requirement: RFC4271-5.1.4-1 positive -- "The MULTI_EXIT_DISC attribute
 // received from a neighboring AS MUST NOT be propagated to other neighboring
-// ASes" (Section 5.1.4). AS 65004's metric reaches neither AS 65002 nor AS
-// 65003.
+// ASes" (Section 5.1.4). AS 65004's metric does not reach AS 65003, judged by
+// that daemon's RIB. AS 65002 is read for session and route arrival alone.
 // RFC requirement: RFC4271-5.1.4-1 negative -- the MUST NOT covers a RECEIVED
 // value and nothing else. Ze's own metric of 42 arrives at AS 65003 intact,
 // judged by that daemon's RIB.
@@ -252,7 +247,7 @@ func checkMEDAcrossAS(ctx context.Context, check *interoplab.CheckContext) error
 	const (
 		name = "bgp-med-across-as-gobgp"
 		// inject.msg announces these three from AS 65004, each carrying ORIGIN,
-		// AS_PATH [65004], NEXT_HOP 172.30.0.9 and MULTI_EXIT_DISC 100. Their metric
+		// AS_PATH [65004], the injector's NEXT_HOP and MULTI_EXIT_DISC 100. Their metric
 		// is the one Section 5.1.4 stops at ze.
 		relayedFirst  = "10.60.0.0/24"
 		relayedSecond = "10.60.1.0/24"
@@ -269,24 +264,21 @@ func checkMEDAcrossAS(ctx context.Context, check *interoplab.CheckContext) error
 		// that the route it holds came from the source this assertion names.
 		sourceAS = "65004"
 		zeAS     = "65001"
-		// The injector, and the NEXT_HOP its UPDATEs carry.
-		injectorAddress = baseIPv4Prefix + "9"
 	)
 	fail := func(assertion int, cause error) error {
 		return checkerFailure(ctx, check.Lab, name, assertion, cause)
 	}
 
-	// Assertion 1. The injected NEXT_HOP is raw hex in inject.msg (AC1E0009) and
-	// renderScenario rewrites text rather than hex, so those octets name the
-	// injector on the base network alone. On any other selected network both
-	// peers refuse the relayed routes as unreachable, and every assertion below
-	// would read a renumbered lab as an egress defect. Say which it is. The zero
-	// Network is not the base network either, so this one guard also covers it,
-	// and every address below is a constant BECAUSE it holds.
-	baseNetwork := netip.MustParseAddr(baseIPv4Prefix + "0")
-	if check.Network.IPv4.Addr() != baseNetwork {
-		return fail(1, fmt.Errorf("scenario runs on network %s, and the injected NEXT_HOP octets name a peer only on %s", check.Network.IPv4, baseNetwork))
+	// Assertion 1. networkHostAddress reads the selected network's octets, and it
+	// panics on the zero Addr rather than answering. The injected NEXT_HOP octets
+	// (renderInjectedNextHops) and the announce rail's next hop (labAddresses,
+	// helper.go) are moved onto that same network.
+	if !check.Network.IPv4.IsValid() {
+		return fail(1, errors.New("MED across AS scenario has no selected IPv4 network"))
 	}
+	zeAddress := networkHostAddress(check.Network, zeHostNumber)
+	// The injector, and the NEXT_HOP its UPDATEs carry.
+	injectorAddress := networkHostAddress(check.Network, 9)
 
 	// Assertions 2 and 3. Both destination sessions. GoBGP carries every attribute
 	// assertion below, and FRR carries the other half of the job: a conforming peer
@@ -318,20 +310,21 @@ func checkMEDAcrossAS(ctx context.Context, check *interoplab.CheckContext) error
 		}
 	}
 
-	// Assertions 12 to 14. The prohibition, read from the daemon that keeps the
-	// RECEIVED attribute list on the path and prints it. AS 65004's metric reaches
-	// neither AS 65002 nor AS 65003, and the injected AS and next hop on the same
-	// line say the route GoBGP holds is the relayed one.
-	for index, prefix := range relayed {
+	// Assertion 12, for each relayed prefix. The prohibition, read from the daemon
+	// that keeps the RECEIVED attribute list on the path and prints it. AS 65004's
+	// metric does not reach AS 65003, and the injected AS and next hop on the same
+	// line say the route GoBGP holds is the relayed one. Its number is written out
+	// so that a discrimination record can cite it, and 13 and 14 stay unused.
+	for _, prefix := range relayed {
 		route, err := check.Lab.Query(ctx, peerGoBGP, []string{cmdGoBGP, gobgpGlobal, gobgpRIB, "-a", gobgpFamilyIPv4, prefix}, nil)
 		if err != nil {
-			return fail(index+12, err)
+			return fail(12, fmt.Errorf("GoBGP route %s: %w", prefix, err))
 		}
 		if err := requireGoBGPSourceBlock(route, prefix, sourceAS, injectorAddress); err != nil {
-			return fail(index+12, err)
+			return fail(12, err)
 		}
 		if err := requireGoBGPAttributeAbsent(route, prefix, gobgpMEDAttribute); err != nil {
-			return fail(index+12, err)
+			return fail(12, err)
 		}
 	}
 
@@ -344,7 +337,7 @@ func checkMEDAcrossAS(ctx context.Context, check *interoplab.CheckContext) error
 	if err != nil {
 		return fail(15, err)
 	}
-	if err := requireGoBGPSourceBlock(route, originated, zeAS, zeLabAddress); err != nil {
+	if err := requireGoBGPSourceBlock(route, originated, zeAS, zeAddress); err != nil {
 		return fail(15, err)
 	}
 	if err := requireGoBGPAttributeValue(route, originated, gobgpMEDAttribute, originatedMetric); err != nil {
@@ -377,7 +370,7 @@ func checkMEDRemovalConfiguration(ctx context.Context, check *interoplab.CheckCo
 		// condition the DROP-MED import policy matches, so only that route loses
 		// its metric.
 		removedPrefix = "10.61.0.0/24"
-		// The in-run positive control. Same session, same route-server rail, same
+		// The in-run positive control. Same session, same path through ze, same
 		// policy chain, outside the match container, so it keeps what FRR set.
 		controlPrefix = "10.61.1.0/24"
 		// What FRR puts on the wire for both. 100 rather than 0: GoBGP renders an
@@ -385,7 +378,7 @@ func checkMEDRemovalConfiguration(ctx context.Context, check *interoplab.CheckCo
 		// removed attribute from one carrying the value zero.
 		sourceMetric = "100"
 		// FRR's AS, read back at GoBGP as proof that the route it holds is the
-		// relayed one. ze is a route server here, so it leaves the path alone.
+		// relayed one. GoBGP is an internal peer, so ze leaves the path alone.
 		sourceAS = "65005"
 	)
 	fail := func(assertion int, cause error) error {
@@ -395,11 +388,10 @@ func checkMEDRemovalConfiguration(ctx context.Context, check *interoplab.CheckCo
 	// Assertion 1. networkHostAddress reads the selected network's octets, and it
 	// panics on the zero Addr rather than answering.
 	//
-	// No base-network guard is owed here, unlike the two scenarios above. FRR is the
-	// source, its address and ze's are both derived from the selected network, and
-	// the prefixes are announced ones rather than lab addresses. The scenario
-	// directory does carry an inject.msg with a raw-hex NEXT_HOP, but ze.conf
-	// declares no peer at 172.30.0.9, so nothing ze relays comes from it.
+	// FRR is the source, and the prefixes are announced ones rather than lab
+	// addresses. The scenario directory does carry an inject.msg, but ze.conf
+	// declares no peer at the injector's address, so nothing ze relays comes from
+	// it.
 	if !check.Network.IPv4.IsValid() {
 		return fail(1, errors.New("configured MED removal scenario has no selected IPv4 network"))
 	}
@@ -809,10 +801,9 @@ func checkRFC7606TypedNLRIDiscard(ctx context.Context, check *interoplab.CheckCo
 	// table cannot separate "ze discarded it" from "the peer discarded it". The
 	// speaker decodes the MP_REACH bytes ze put on the wire.
 	//
-	// No address is read, so no network guard is owed. The injected NEXT_HOP inside
-	// the MP_REACH is raw hex that renderScenario does not rewrite, but ze relays
-	// the EVPN NLRI verbatim as a route server and the speaker's oracle reads route
-	// types, so a renumbered lab changes nothing this body asserts.
+	// No address is read, so no network guard is owed. Ze relays the EVPN NLRI
+	// verbatim as a route server and the speaker's oracle reads route types, so a
+	// renumbered lab changes nothing this body asserts.
 	report, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout:     150 * time.Second,
 		Interval:    3 * time.Second,
@@ -1043,19 +1034,18 @@ func checkRouteServerASPath(ctx context.Context, check *interoplab.CheckContext)
 	return nil
 }
 
-// RFC requirement: RFC4271-5.1.3-1 positive -- FRR, a conforming implementation, never decodes an announcement of 10.11.0.0/24 using NEXT_HOP 172.30.0.3, FRR's own address. A withdrawal of that prefix remains permitted. The assertion is on FRR's own per-UPDATE log rather than on its table, because FRR applies Section 6.3(a) itself and would drop such a route either way.
-// RFC requirement: RFC4271-5.1.3-1 negative -- the same session, one message later, receives 10.12.0.0/24 with the third-party NEXT_HOP 172.30.0.9 and installs it with that address. Section 5.1.3 case 2 permits a third-party next hop, so a relay that withheld everything would be a different violation, and this half is what stops the absence above from passing vacuously.
+// RFC requirement: RFC4271-5.1.3-1 positive -- FRR, a conforming implementation, never decodes an announcement of 10.11.0.0/24 using FRR's own address as NEXT_HOP. A withdrawal of that prefix remains permitted. The assertion is on FRR's own per-UPDATE log rather than on its table, because FRR applies Section 6.3(a) itself and would drop such a route either way.
+// RFC requirement: RFC4271-5.1.3-1 negative -- the same session, one message later, receives 10.12.0.0/24 with the injector's address as third-party NEXT_HOP and installs it with that address. Section 5.1.3 case 2 permits a third-party next hop, so a relay that withheld everything would be a different violation, and this half is what stops the absence above from passing vacuously.
 func checkSelfNextHopWithheld(ctx context.Context, check *interoplab.CheckContext) error {
 	const (
 		name = "bgp-self-nexthop-withheld-frr"
-		// inject.msg (1), NEXT_HOP AC1E0003, which is FRR's own address. Ze must
+		// inject.msg (1), whose NEXT_HOP is FRR's own address. Ze must
 		// withhold it. It is sent FIRST, so by the time FRR decodes the control
 		// route below, this one has already been through the same rail and the
 		// same fan-out.
 		withheldPrefix = "10.11.0.0/24"
-		// inject.msg (2), NEXT_HOP AC1E0009, the injector. Ze must relay it.
-		controlPrefix   = "10.12.0.0/24"
-		injectorAddress = baseIPv4Prefix + "9"
+		// inject.msg (2), whose NEXT_HOP is the injector. Ze must relay it.
+		controlPrefix = "10.12.0.0/24"
 	)
 	fail := func(assertion int, cause error) error {
 		return checkerFailure(ctx, check.Lab, name, assertion, cause)
@@ -1065,7 +1055,11 @@ func checkSelfNextHopWithheld(ctx context.Context, check *interoplab.CheckContex
 	}
 	// FRR names the peer that sent an UPDATE at the head of every decode line, so
 	// the two log assertions below read ze's address on the scenario's own network.
-	zeAddress := networkHostAddress(check.Network, 2)
+	// renderInjectedNextHops moves both injected NEXT_HOPs onto that network, so
+	// they name FRR and the injector there.
+	zeAddress := networkHostAddress(check.Network, zeHostNumber)
+	frrAddress := networkHostAddress(check.Network, frrHostNumber)
+	injectorAddress := networkHostAddress(check.Network, 9)
 
 	// Assertion 1. The session, read from FRR.
 	session := operation{kind: opFRRSession, argument: zeAddress}
@@ -1073,19 +1067,9 @@ func checkSelfNextHopWithheld(ctx context.Context, check *interoplab.CheckContex
 		return fail(1, err)
 	}
 
-	// Assertion 2. Both injected NEXT_HOPs are raw hex in inject.msg, and
-	// renderScenario rewrites text rather than hex, so those octets name FRR and
-	// the injector on the base network alone. On any other selected network they
-	// name a third party, ze relays both routes correctly, and this scenario cannot
-	// assert Section 5.1.3 at all. Say that, rather than read a renumbered lab as a
-	// Ze defect. Every address below is a constant BECAUSE this assertion holds.
-	baseNetwork := netip.MustParseAddr(baseIPv4Prefix + "0")
-	if check.Network.IPv4.Addr() != baseNetwork {
-		return fail(2, fmt.Errorf("scenario runs on network %s, and the injected NEXT_HOP octets name a peer only on %s", check.Network.IPv4, baseNetwork))
-	}
-
-	// Assertion 3. FRR's own decode of the control route. The assertion is on the
-	// log rather than on the table because FRR applies RFC 4271 Section 6.3(a)
+	// Assertion 3. FRR's own decode of the control route. No assertion is numbered
+	// 2, so the others keep the numbers earlier failure reports cite. This one is on
+	// the log rather than on the table because FRR applies RFC 4271 Section 6.3(a)
 	// itself: a route naming FRR's own address would be absent from its table
 	// whether ze withheld it or sent it, and only `debug bgp updates in` says which
 	// prefixes reached the wire.
@@ -1126,7 +1110,7 @@ func checkSelfNextHopWithheld(ctx context.Context, check *interoplab.CheckContex
 	// log text the control announcement was found in. A denied announcement
 	// still reached FRR; a legitimate withdrawal is not advertising the route.
 	if frrDecodedAnnouncement(frrLog, zeAddress, withheldPrefix) {
-		return fail(5, fmt.Errorf("FRR decoded an announcement of %s using NEXT_HOP %s, FRR's own address", withheldPrefix, frrLabAddress))
+		return fail(5, fmt.Errorf("FRR decoded an announcement of %s using NEXT_HOP %s, FRR's own address", withheldPrefix, frrAddress))
 	}
 
 	// Assertion 6. Withholding one route must not disturb the session: Section
@@ -1158,16 +1142,10 @@ func checkNoExportBoundary(ctx context.Context, check *interoplab.CheckContext) 
 		return checkerFailure(ctx, check.Lab, name, assertion, cause)
 	}
 
-	// Assertion 1. The injected NEXT_HOP is raw hex in inject.msg (AC1E0009), and
-	// renderScenario rewrites text rather than hex, so those octets name the
-	// injector on the base network alone. On any other selected network both
-	// observers refuse the relayed routes as unreachable, and every assertion below
-	// would read a renumbered lab as an egress defect. Say which it is. The zero
-	// Network is not the base network either, so this one guard also covers it, and
-	// every address below is a constant BECAUSE it holds.
-	baseNetwork := netip.MustParseAddr(baseIPv4Prefix + "0")
-	if check.Network.IPv4.Addr() != baseNetwork {
-		return fail(1, fmt.Errorf("scenario runs on network %s, and the injected NEXT_HOP octets name a peer only on %s", check.Network.IPv4, baseNetwork))
+	// Assertion 1. A network was selected. runOperation moves the lab address below
+	// onto it, and renderInjectedNextHops moved the injected NEXT_HOP.
+	if !check.Network.IPv4.IsValid() {
+		return fail(1, errors.New("NO_EXPORT boundary scenario has no selected IPv4 network"))
 	}
 
 	// Assertions 2 to 5. Both sessions, then the CONTROL route at both observers.

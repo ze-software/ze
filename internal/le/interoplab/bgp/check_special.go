@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1516,24 +1515,18 @@ func checkAttributeDefaultLocalPref(ctx context.Context, check *interoplab.Check
 		// The injector's AS, read back at GoBGP as proof that the route it holds
 		// is the relayed one rather than something ze rebuilt.
 		sourceAS = "65005"
-		// The injector, and the NEXT_HOP its UPDATEs carry. inject.msg writes
-		// those octets as raw hex, so they name a peer on the base network
-		// alone.
-		injectorAddress = baseIPv4Prefix + "9"
 	)
 	fail := func(assertion int, cause error) error {
 		return checkerFailure(ctx, check.Lab, name, assertion, cause)
 	}
 
-	// Assertion 1. renderScenario rewrites text rather than hex, so on any other
-	// selected network the relayed routes carry a next hop belonging to nobody,
-	// GoBGP refuses them, and every assertion below would read a renumbered lab
-	// as an arithmetic defect. The zero Network is not the base network either,
-	// so this one guard covers it too.
-	baseNetwork := netip.MustParseAddr(baseIPv4Prefix + "0")
-	if check.Network.IPv4.Addr() != baseNetwork {
-		return fail(1, fmt.Errorf("scenario runs on network %s, and the injected NEXT_HOP octets name a peer only on %s", check.Network.IPv4, baseNetwork))
+	// Assertion 1. networkHostAddress reads the selected network's octets, and
+	// it panics on the zero Addr rather than answering.
+	if !check.Network.IPv4.IsValid() {
+		return fail(1, errors.New("configured LOCAL_PREF base scenario has no selected IPv4 network"))
 	}
+	// The injector, and the NEXT_HOP its UPDATEs carry (renderInjectedNextHops).
+	injectorAddress := networkHostAddress(check.Network, 9)
 
 	// Assertion 2. The destination session, read from GoBGP itself. Every
 	// assertion below reads that daemon's RIB, so a session that never came up

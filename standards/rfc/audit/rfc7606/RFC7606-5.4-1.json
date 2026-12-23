@@ -1,5 +1,5 @@
 {
-  "note": "Re-judged 2026-11-28 by an independent auditor (3c4d467c): After adding a valid Prefix-SID attribute and accept-srv6-prefix-sid true so the flanking ISD route satisfies Section 3.3.3, test/plugin/rfc7606-54-discard-unrecognized-mup-nlri.ci has exact wire framing (124B UPDATE, 101B attrs, 54B MP_REACH_NLRI carrying ISD + unknown RT 5 + T2ST, 28B Prefix-SID) and still proves ISD and T2ST arrive adjacent while RT 5 never reaches the peer in any framing and the session survives; TestRecognizeNLRIRejectsUnimplementedTypes and all other tagged EVPN/MVPN/BGP-LS units remain unchanged.",
+  "note": "Independent re-judgment 2026-12-23 against RFC 7606 Section 5.4 ('A BGP speaker advertising support for such a typed address family MUST handle routes with unrecognized NLRI types within that address family by discarding them, unless the relevant specification for that address family specifies otherwise.'), over all tagged units. checkRFC7606TypedNLRIDiscard changed in comments only, and it reads no lab address. Its witness requires one EVPN MP_REACH holding exactly the fixture's type 2 route and no other EVPN NLRI, on an established session with a complete capture; that observer is Ze's own raw speaker, not third-party software. Positives: enforceRFC7606 units require the exact surviving NLRI for EVPN, MCAST-VPN and BGP-MUP, and cover ADD-PATH, synthesized withdrawals, an abandoned attribute walk, a withdrawal-only UPDATE and an unparseable section; the EVPN and MUP .ci files require the two known routes to arrive adjacent and reject the unknown one. Negative: BGP-LS, whose RFC 9552 Section 5.2 overrides this rule, keeps its unknown type unchanged in a unit and in rfc7606-54-bgpls-override-propagates.ci. The reactor units for MCAST-VPN and MUP use a stand-in recognizer; the real ones are tested in their plugin packages.",
   "requirement_sha": "9f4d0f6f62749d2a",
   "tests": {
     "internal/component/bgp/plugins/nlri/mup/rfc7606_test.go::TestRecognizeNLRIRejectsUnimplementedTypes": "882ac72efa44f38b",
@@ -13,7 +13,7 @@
     "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_typed_test.go::TestRFC7606Section54FiltersTreatAsWithdrawSynthesis": "587911a767e20aed",
     "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54FiltersWhenTheAttributeWalkIsAbandoned": "ad0034779c703904",
     "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54ReadsTypedNLRIUnderAddPath": "ad0034779c703904",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606TypedNLRIDiscard": "9906c73a6199a1c4",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606TypedNLRIDiscard": "d2ce087ca86db220",
     "test/plugin/rfc7606-54-bgpls-override-propagates.ci": "e6ca0060490a95d4",
     "test/plugin/rfc7606-54-discard-unrecognized-mup-nlri.ci": "a8ed5c217c2c9672",
     "test/plugin/rfc7606-54-discard-unrecognized-nlri.ci": "098ac67024d1a865"
@@ -30,7 +30,7 @@
     "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_typed_test.go::TestRFC7606Section54FiltersTreatAsWithdrawSynthesis": "3043d4380ec0a385",
     "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54FiltersWhenTheAttributeWalkIsAbandoned": "23850caca330dc1a",
     "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54ReadsTypedNLRIUnderAddPath": "d3d62cdd889ef0c3",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606TypedNLRIDiscard": "5a7803b2d085d18c",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606TypedNLRIDiscard": "dd36c4e712a0a59d",
     "test/plugin/rfc7606-54-bgpls-override-propagates.ci": "e6ca0060490a95d4",
     "test/plugin/rfc7606-54-discard-unrecognized-mup-nlri.ci": "a8ed5c217c2c9672",
     "test/plugin/rfc7606-54-discard-unrecognized-nlri.ci": "098ac67024d1a865"

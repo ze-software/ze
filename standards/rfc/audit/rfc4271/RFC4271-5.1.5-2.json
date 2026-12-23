@@ -1,15 +1,15 @@
 {
-  "note": "Rejudged 2026-12-14 against RFC 4271 Section 5.1.5 ('A BGP speaker MUST NOT include this attribute in UPDATE messages it sends to external peers, except in the case of BGP Confederations [RFC3065].') after two changes to the interop checker internal/le/interoplab/bgp/check_rfc.go::checkLocalPrefStrip. Commit 2df08cf4d1 moved the scenario to bgp-rib relay: assertions 10-12 now expect GoBGP's NEXT_HOP to be Ze's own address (bgp-rib exports next-hop auto, which intentUsesSelf resolves to self toward a non-rs-client eBGP peer), with AS_PATH 65004 still pinning the route as the injected one. The show-bgp-peer work changed only the release barrier (assertion 16): zePeerState (check_special.go) now queries `show bgp peer` and reads its rows through decodeZePeerRows (ze_peer_rows.go), which accepts the bare JSON list handleBgpPeers answers, or the `| limit` envelope through decodeZePipedRows, and refuses any other shape, the retired {\"peers\":[...]} included, so a shape drift fails the barrier instead of reading as a peer that is absent; an absent or not-yet-established peer keeps waitZePeerState polling to its bound and fails assertion 16. The decisive assertion is unchanged: assertion 13 (waitLocalPrefWire, check_local_pref_wire.go) requires no LOCAL_PREF over the whole declared original-connection wire interval toward the external GoBGP destination, assertions 4-9 keep it non-vacuous by requiring every injected prefix at both FRR and GoBGP, and 14-15 require both sessions to survive. The paired negative TestLocalPrefExternalWireViolationRefused and the reactor units (forward strip beating a filter set, localPrefAllowedTo as the only answer, the announce rails, the internal-peer retention control) and test/plugin/local-pref-strip-ebgp.ci are unchanged. The discrimination record (mutant in forward_local_pref.go applyFactsLocalPref keeping LOCAL_PREF toward external peers, red at assertion 13) was taken over the 2df08cf4d1 checker, which is byte-identical to today's unit. Ze has no BGP confederation surface, so the exception cannot apply.",
+  "note": "Independent re-judgment 2026-12-23 against RFC 4271 Section 5.1.5 ('A BGP speaker MUST NOT include this attribute in UPDATE messages it sends to external peers, except in the case of BGP Confederations [RFC3065].'), over all tagged units. checkLocalPrefStrip no longer requires 172.30.0.0/24: it takes the NEXT_HOP, the release barrier peers and the wire endpoints from the selected network, and its assertions are otherwise unchanged. Assertion 13 (waitLocalPrefWire) remains decisive: attribute 5 anywhere in the captured original-connection interval toward the external GoBGP peer fails, with AS_PATH exactly 65001 65004 and NEXT_HOP Ze, so a wrong address fails closed. Assertions 4 to 9 require the three routes at both peers. A recorded passing run on 172.30.1.0/24 holds the wire frames of 10.54.0.0/24, 10.54.1.0/24 and 10.54.2.0/24 with NEXT_HOP 172.30.1.2 and no attribute 5. The Go units cover the forward strip, a filter that sets the attribute, the API announce rails and writeAnnounceUpdate, each with an internal-peer control; local-pref-strip-ebgp.ci requires the exact 54-octet UPDATE at the external peer. TestLocalPrefExternalWireViolationRefused judges the checker over fixtures, as its comment says, not a daemon run. Changes to rfc4271_test.go since the last verdict are comments only for the two units tagged here. Ze has no confederation surface, so the exception cannot apply.",
   "requirement_sha": "82f98f8417a1cee3",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestForwardLocalPrefStripBeatsAFilterSet": "33e3a14230a4a91e",
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestForwardLocalPrefStrippedToExternalPeer": "33e3a14230a4a91e",
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestLocalPrefAllowedToIsTheOnlyAnswer": "33e3a14230a4a91e",
     "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer": "6bfa371dfc4b0d20",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "5fb7fd57e0a480c4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "5fb7fd57e0a480c4",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "9d4701bba220c41f",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "9d4701bba220c41f",
     "internal/le/interoplab/bgp/check_local_pref_negative_test.go::TestLocalPrefExternalWireViolationRefused": "dfe20c37f01b7b9b",
-    "internal/le/interoplab/bgp/check_rfc.go::checkLocalPrefStrip": "9906c73a6199a1c4",
+    "internal/le/interoplab/bgp/check_rfc.go::checkLocalPrefStrip": "d2ce087ca86db220",
     "test/plugin/local-pref-strip-ebgp.ci": "9f58638438933533",
     "test/plugin/local-pref-strip-ebgp.ci#2": "9f58638438933533"
   },
@@ -18,10 +18,10 @@
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestForwardLocalPrefStrippedToExternalPeer": "73e599b61c252e0c",
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestLocalPrefAllowedToIsTheOnlyAnswer": "635195b862c7b4e2",
     "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer": "f1ee5e9d9845292f",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "fefd154d8ba3c8a8",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "4b0a4ab61fcb46ea",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "1179589812a08524",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "cd5d8801e5fda818",
     "internal/le/interoplab/bgp/check_local_pref_negative_test.go::TestLocalPrefExternalWireViolationRefused": "20655c76e7c96853",
-    "internal/le/interoplab/bgp/check_rfc.go::checkLocalPrefStrip": "5a1deafee20aed67",
+    "internal/le/interoplab/bgp/check_rfc.go::checkLocalPrefStrip": "a505fde834533f39",
     "test/plugin/local-pref-strip-ebgp.ci": "9f58638438933533",
     "test/plugin/local-pref-strip-ebgp.ci#2": "9f58638438933533"
   },

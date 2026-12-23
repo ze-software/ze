@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -44,10 +45,38 @@ type relayCaptureInterval struct {
 	Boundary   relayCaptureBoundary
 }
 
-func localPrefRelayIntervals(source, target string) (*relayCaptureInterval, *relayCaptureInterval) {
+// localPrefEndpoints are the lab addresses of the two speakers on the captured
+// connection. Each speaker's router ID is its own address (ze.conf, gobgp.toml),
+// which is what ties an OPEN to its sender.
+type localPrefEndpoints struct {
+	ze    netip.Addr
+	gobgp netip.Addr
+}
+
+// localPrefEndpointsOn MUST be given a valid IPv4 network: networkHostAddress
+// panics on the zero Addr.
+func localPrefEndpointsOn(network interoplab.Network) localPrefEndpoints {
+	return localPrefEndpoints{
+		ze:    netip.MustParseAddr(networkHostAddress(network, zeHostNumber)),
+		gobgp: netip.MustParseAddr(networkHostAddress(network, gobgpHostNumber)),
+	}
+}
+
+// localPrefRelayIntervals reads the speakers' addresses from the relay's own two
+// connections: source is Ze's address and port, target is GoBGP's.
+func localPrefRelayIntervals(source, target string) (outward, reverse *relayCaptureInterval, err error) {
+	ze, err := netip.ParseAddrPort(source)
+	if err != nil {
+		return nil, nil, fmt.Errorf("LOCAL_PREF relay source: %w", err)
+	}
+	gobgp, err := netip.ParseAddrPort(target)
+	if err != nil {
+		return nil, nil, fmt.Errorf("LOCAL_PREF relay target: %w", err)
+	}
+	endpoints := localPrefEndpoints{ze: ze.Addr(), gobgp: gobgp.Addr()}
 	fence := make(chan struct{})
-	outbound := &localPrefWireSequence{source: true}
-	inbound := &localPrefWireSequence{}
+	outbound := &localPrefWireSequence{source: true, endpoints: endpoints}
+	inbound := &localPrefWireSequence{endpoints: endpoints}
 	return &relayCaptureInterval{
 		Boundary: relayCaptureBoundary{Source: source, Target: target, Boundary: localPrefSourceBoundary},
 		Observe: func(frame []byte, _ bool) (bool, error) {
@@ -78,7 +107,7 @@ func localPrefRelayIntervals(source, target string) (*relayCaptureInterval, *rel
 			}
 			return afterFence && frame[18] == bgpKeepalive && inbound.keepalives >= 2, nil
 		},
-	}
+	}, nil
 }
 
 // localPrefWireSequence validates the same fixture sequence in the capture owner
@@ -86,6 +115,7 @@ func localPrefRelayIntervals(source, target string) (*relayCaptureInterval, *rel
 // transport error: the deliberately leaked producer must still reach the fence.
 type localPrefWireSequence struct {
 	source     bool
+	endpoints  localPrefEndpoints
 	opened     bool
 	keepalives int
 	eor        bool
@@ -103,7 +133,7 @@ func (sequence *localPrefWireSequence) observe(frame []byte) error {
 		if sequence.opened {
 			return errors.New("LOCAL_PREF destination session was replaced")
 		}
-		if err := requireLocalPrefOpen(frame, sequence.source); err != nil {
+		if err := requireLocalPrefOpen(frame, sequence.source, sequence.endpoints); err != nil {
 			return err
 		}
 		sequence.opened = true
@@ -188,16 +218,19 @@ func (sequence *localPrefWireSequence) observe(frame []byte) error {
 	}
 }
 
-func requireLocalPrefOpen(frame []byte, source bool) error {
+func requireLocalPrefOpen(frame []byte, source bool, endpoints localPrefEndpoints) error {
 	if len(frame) < 29 || frame[19] != 4 || int(frame[28])+29 != len(frame) {
 		return errors.New("invalid original LOCAL_PREF session OPEN")
 	}
-	asn, router := uint16(65003), []byte{172, 30, 0, 5}
+	asn, router := uint16(65003), endpoints.gobgp
 	if source {
-		asn, router = 65001, []byte{172, 30, 0, 2}
+		asn, router = 65001, endpoints.ze
 	}
-	if binary.BigEndian.Uint16(frame[20:22]) != asn || !bytes.Equal(frame[24:28], router) {
-		return errors.New("LOCAL_PREF capture belongs to the wrong speaker")
+	if binary.BigEndian.Uint16(frame[20:22]) != asn {
+		return fmt.Errorf("LOCAL_PREF capture belongs to the wrong speaker: its OPEN is not from AS %d", asn)
+	}
+	if !bytes.Equal(frame[24:28], router.AsSlice()) {
+		return fmt.Errorf("LOCAL_PREF capture belongs to the wrong speaker: its OPEN does not carry router ID %s", router)
 	}
 	caps, err := capability.ParseFromOptionalParams(frame[29:], false)
 	if err != nil {
@@ -241,7 +274,7 @@ func (sequence *localPrefWireSequence) attributes(attributes []pathAttribute) er
 			if attr.flags&^byte(0x10) != 0x40 {
 				return errors.New("LOCAL_PREF subject NEXT_HOP flags are not well-known transitive")
 			}
-			if !bytes.Equal(attr.value, []byte{172, 30, 0, 2}) {
+			if !bytes.Equal(attr.value, sequence.endpoints.ze.AsSlice()) {
 				return errors.New("LOCAL_PREF subject NEXT_HOP is not Ze's own address (next-hop self)")
 			}
 		case 5:
@@ -264,11 +297,11 @@ type localPrefWireSemanticError string
 
 func (err localPrefWireSemanticError) Error() string { return string(err) }
 
-func requireLocalPrefInterval(text string, source bool) error {
+func requireLocalPrefInterval(text string, source bool, endpoints localPrefEndpoints) error {
 	if len(text) > 34*1024*1024 || !strings.HasSuffix(text, "\n") {
 		return errors.New("missing, oversized or truncated LOCAL_PREF capture")
 	}
-	sequence := localPrefWireSequence{source: source}
+	sequence := localPrefWireSequence{source: source, endpoints: endpoints}
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
 	frames, complete := 0, false
@@ -286,7 +319,9 @@ func requireLocalPrefInterval(text string, source bool) error {
 		}
 		if row.Complete != nil {
 			marker := row.Complete
-			wantSource, wantTarget, boundary := "172.30.0.2:179", "172.30.0.5:179", localPrefSourceBoundary
+			wantSource := netip.AddrPortFrom(endpoints.ze, 179).String()
+			wantTarget := netip.AddrPortFrom(endpoints.gobgp, 179).String()
+			boundary := localPrefSourceBoundary
 			if !source {
 				wantSource, wantTarget, boundary = wantTarget, wantSource, localPrefReverseBoundary
 			}
@@ -327,7 +362,7 @@ func requireLocalPrefInterval(text string, source bool) error {
 	return nil
 }
 
-func waitLocalPrefWire(ctx context.Context, lab interoplab.CheckerLab) error {
+func waitLocalPrefWire(ctx context.Context, lab interoplab.CheckerLab, endpoints localPrefEndpoints) error {
 	var semanticErr error
 	for _, direction := range []struct {
 		suffix string
@@ -352,7 +387,7 @@ func waitLocalPrefWire(ctx context.Context, lab interoplab.CheckerLab) error {
 		if err != nil {
 			return interoplab.WithLastAnswer(err, lastAnswer)
 		}
-		if err := requireLocalPrefInterval(text, direction.source); err != nil {
+		if err := requireLocalPrefInterval(text, direction.source, endpoints); err != nil {
 			if _, semantic := errors.AsType[localPrefWireSemanticError](err); !semantic {
 				return interoplab.WithSearchedOutput(err, text)
 			}

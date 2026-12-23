@@ -960,10 +960,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		if requireRouteInstalledVia("", announced, injector, "bgp") == nil {
 			t.Fatal("an unanswered route query passed as an installed route")
 		}
-		renumbered := checkerGuardFailure(t, checkRFC7606MixedUpdate, renumberedNetwork())
-		if !strings.Contains(renumbered, renumberedNetworkNeedle) {
-			t.Fatalf("a renumbered lab did not reach its network guard: %s", renumbered)
-		}
+		requireNoNetworkRefused(t, checkRFC7606MixedUpdate)
 	})
 
 	t.Run("bgp-self-nexthop-withheld-frr", func(t *testing.T) {
@@ -1021,10 +1018,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		if requireSoleNextHop([]nextHop{{IP: "not-an-address"}}, third) == nil {
 			t.Fatal("an unparsable next hop passed")
 		}
-		renumbered := checkerGuardFailure(t, checkSelfNextHopWithheld, renumberedNetwork())
-		if !strings.Contains(renumbered, renumberedNetworkNeedle) {
-			t.Fatalf("a renumbered lab did not reach its network guard: %s", renumbered)
-		}
+		requireNoNetworkRefused(t, checkSelfNextHopWithheld)
 	})
 
 	t.Run("bgp-rfc7999-blackhole-frr", func(t *testing.T) {
@@ -1172,10 +1166,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		if requireRouteWithheld("", withheld, control) == nil {
 			t.Fatal("an unanswered table query passed as a withheld route")
 		}
-		renumbered := checkerGuardFailure(t, checkNoExportBoundary, renumberedNetwork())
-		if !strings.Contains(renumbered, renumberedNetworkNeedle) {
-			t.Fatalf("a renumbered lab was not named before the first query: %s", renumbered)
-		}
+		requireNoNetworkRefused(t, checkNoExportBoundary)
 	})
 
 	t.Run("bgp-local-pref-strip-gobgp", func(t *testing.T) {
@@ -1236,10 +1227,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		if requireGoBGPSourceBlock(reoriginated, prefix, sourceAS, nextHop) == nil {
 			t.Fatal("a path without the injected AS passed as the relayed source block")
 		}
-		renumbered := checkerGuardFailure(t, checkLocalPrefStrip, renumberedNetwork())
-		if !strings.Contains(renumbered, renumberedNetworkNeedle) {
-			t.Fatalf("a renumbered lab was not named before the first query: %s", renumbered)
-		}
+		requireNoNetworkRefused(t, checkLocalPrefStrip)
 	})
 
 	t.Run("bgp-med-across-as-gobgp", func(t *testing.T) {
@@ -1294,10 +1282,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		if requireGoBGPAttributeValue("", originated, gobgpMEDAttribute, metric) == nil {
 			t.Fatal("an unanswered RIB query passed as ze's own metric")
 		}
-		renumbered := checkerGuardFailure(t, checkMEDAcrossAS, renumberedNetwork())
-		if !strings.Contains(renumbered, renumberedNetworkNeedle) {
-			t.Fatalf("a renumbered lab was not named before the first query: %s", renumbered)
-		}
+		requireNoNetworkRefused(t, checkMEDAcrossAS)
 	})
 
 	t.Run("bgp-med-remove-configured-gobgp", func(t *testing.T) {
@@ -1340,13 +1325,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		if requireGoBGPSourceBlock(foreign, removed, sourceAS, source) == nil {
 			t.Fatal("a route from another AS passed as the source one")
 		}
-		// This body derives every address from the selected network, so it owes the
-		// selected-network guard rather than the base-network one: networkHostAddress
-		// panics on the zero Addr instead of answering.
-		unselected := checkerGuardFailure(t, checkMEDRemovalConfiguration, interoplab.Network{})
-		if !strings.Contains(unselected, "no selected IPv4 network") {
-			t.Fatalf("a lab with no selected network was not named before the first query: %s", unselected)
-		}
+		requireNoNetworkRefused(t, checkMEDRemovalConfiguration)
 	})
 
 	t.Run("bgp-attribute-default-localpref-gobgp", func(t *testing.T) {
@@ -1412,12 +1391,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		if requireGoBGPSourceBlock(gobgpTable(gobgpRouteLine(configured, source, "65001", "[{Origin: i}]")), configured, sourceAS, source) == nil {
 			t.Fatal("a path without the injected AS passed as the relayed source block")
 		}
-		// inject.msg writes the NEXT_HOP as raw hex, so the body owes the
-		// base-network guard rather than the selected-network one.
-		renumbered := checkerGuardFailure(t, checkAttributeDefaultLocalPref, renumberedNetwork())
-		if !strings.Contains(renumbered, renumberedNetworkNeedle) {
-			t.Fatalf("a renumbered lab was not named before the first query: %s", renumbered)
-		}
+		requireNoNetworkRefused(t, checkAttributeDefaultLocalPref)
 	})
 
 	t.Run("bgp-med-increment-gobgp", func(t *testing.T) {
@@ -1655,18 +1629,23 @@ func TestBespokeCheckerBranches(t *testing.T) {
 	})
 }
 
-// The sentence a body prints when the lab is renumbered away from the network its
-// raw-hex injections name. A scenario whose inject.msg carries a hex NEXT_HOP can
-// only run on the base network, and saying so is what stops a renumbered lab from
-// reading as an egress defect.
-const renumberedNetworkNeedle = "the injected NEXT_HOP octets name a peer only on"
-
 // renumberedNetwork is a selected network other than the base one, which is what
 // interoplab.Discover hands a checker when the base subnet is already taken.
 func renumberedNetwork() interoplab.Network {
 	return interoplab.Network{
 		IPv4: netip.MustParsePrefix("172.30.44.0/24"),
 		IPv6: netip.MustParsePrefix("fd00:1e:2c::/64"),
+	}
+}
+
+// requireNoNetworkRefused proves a checker names a lab with no selected network.
+// The body derives its addresses with networkHostAddress, which panics on the
+// zero Addr, so it owes that refusal first.
+func requireNoNetworkRefused(t *testing.T, checker interoplab.Checker) {
+	t.Helper()
+	unselected := checkerGuardFailure(t, checker, interoplab.Network{})
+	if !strings.Contains(unselected, "no selected IPv4 network") {
+		t.Fatalf("a lab with no selected network was not named before the first query: %s", unselected)
 	}
 }
 

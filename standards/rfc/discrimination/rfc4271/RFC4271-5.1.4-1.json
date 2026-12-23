@@ -53,5 +53,29 @@
     "producer": "internal/component/bgp/reactor/reactor_wire.go::writeAnnounceUpdate",
     "producer-sha": "faf3ed4513e2d69c",
     "break": "body of writeAnnounceUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4271-5.1.4-1",
+    "polarity": "positive",
+    "unit": "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS",
+    "unit-sha": "f4ea128d9093f4e1",
+    "claim-sha": "d319fcf617bc3a37",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_med.go::applyFactsMED",
+    "producer-sha": "7a8d013aec5b5395",
+    "break": "line 185: \"mods.Op(uint8(attribute.AttrMED), filterapi.AttrModSuppress, nil)\" -\u003e \"_ = mods\"",
+    "citation": "12"
+  },
+  {
+    "rid": "RFC4271-5.1.4-1",
+    "polarity": "negative",
+    "unit": "internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS",
+    "unit-sha": "f4ea128d9093f4e1",
+    "claim-sha": "ffca217a8b2860da",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::planBatchAttrs",
+    "producer-sha": "31ba94c65a5d4d21",
+    "break": "line 2447: \"localPrefAllowed := localPrefAllowedTo(facts.isIBGP)\" -\u003e \"localPrefAllowed := localPrefAllowedTo(facts.isIBGP); plan.drop(uint8(attribute.AttrMED))\"",
+    "citation": "15"
   }
 ]

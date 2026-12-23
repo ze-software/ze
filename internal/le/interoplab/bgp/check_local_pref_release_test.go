@@ -6,6 +6,7 @@ package bgp
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -126,8 +127,9 @@ func TestReleaseLocalPrefInjectorWaitsForBothDestinations(t *testing.T) {
 		frr   = "172.30.0.3"
 		relay = "172.30.0.10"
 	)
+	network := interoplab.Network{IPv4: netip.MustParsePrefix("172.30.0.0/24")}
 	up := &releaseLab{states: map[string]string{frr: peerStateEstablished, relay: peerStateEstablished}}
-	if err := releaseLocalPrefInjector(t.Context(), up, time.Second); err != nil {
+	if err := releaseLocalPrefInjector(t.Context(), network, up, time.Second); err != nil {
 		t.Fatalf("both destinations established: %v", err)
 	}
 	if len(up.queries) < 2 {
@@ -144,7 +146,7 @@ func TestReleaseLocalPrefInjectorWaitsForBothDestinations(t *testing.T) {
 	for _, down := range []string{frr, relay} {
 		lab := &releaseLab{states: map[string]string{frr: peerStateEstablished, relay: peerStateEstablished}}
 		lab.states[down] = "connecting"
-		err := releaseLocalPrefInjector(t.Context(), lab, 10*time.Millisecond)
+		err := releaseLocalPrefInjector(t.Context(), network, lab, 10*time.Millisecond)
 		if err == nil || !strings.Contains(err.Error(), down) {
 			t.Fatalf("destination %s still connecting: err=%v, want a failure naming it", down, err)
 		}
@@ -154,7 +156,7 @@ func TestReleaseLocalPrefInjectorWaitsForBothDestinations(t *testing.T) {
 	}
 
 	refused := &releaseLab{states: map[string]string{frr: peerStateEstablished, relay: peerStateEstablished}, exitCode: 1}
-	if err := releaseLocalPrefInjector(t.Context(), refused, time.Second); err == nil {
+	if err := releaseLocalPrefInjector(t.Context(), network, refused, time.Second); err == nil {
 		t.Fatal("a release write that exited 1 was read as a release")
 	}
 }

@@ -256,7 +256,10 @@ func runExtendedRelaySession(ctx context.Context, options speakerOptions) (resul
 		if !options.relayTransparent {
 			return errors.New("LOCAL_PREF capture requires transparent relay")
 		}
-		toNative.interval, toZe.interval = localPrefRelayIntervals(ze.RemoteAddr().String(), frr.RemoteAddr().String())
+		toNative.interval, toZe.interval, err = localPrefRelayIntervals(ze.RemoteAddr().String(), frr.RemoteAddr().String())
+		if err != nil {
+			return err
+		}
 	}
 	// RFC 8654 Sections 3 and 4. FRR sees capability 6 regardless of Ze's
 	// original OPEN. This does NOT change the OPEN Ze generated or its state.

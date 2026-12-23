@@ -1,0 +1,19 @@
+{
+  "note": "First recorded judgment, 2026-12-23, against RFC 4271 Section 5.1.4 ('A BGP speaker MUST implement a mechanism (based on local configuration) that allows the MULTI_EXIT_DISC attribute to be removed from a route.'), over all tagged units. Positive: TestStatementMEDRemoveConfigAndExecution compiles the configured MED removal and checks the suppress operation it yields; med-removal-configured.ci requires the exact frame without attribute 4 at a route-server client; checkMEDRemovalConfiguration assertion 6 requires no Med on 10.61.0.0/24 at an INTERNAL GoBGP peer, where Ze's automatic Section 5.1.4 strip does not fire, so the absence comes from the configured policy. Negative: a statement without the removal yields no such operation, and assertion 7 requires 10.61.1.0/24, outside the match but on the same session and policy chain, to keep Med 100. The latest change to the checker is comments only. No 172.30.1.0/24 recording of this scenario was among the evidence. Discrimination records exist for the Go pair and the checker's positive, not for the checker's negative or the .ci.",
+  "requirement_sha": "49394cf746f7c615",
+  "tests": {
+    "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveConfigAndExecution": "55eb459d1d812fbb",
+    "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveConfigAndExecution#2": "55eb459d1d812fbb",
+    "internal/le/interoplab/bgp/check_rfc.go::checkMEDRemovalConfiguration": "d2ce087ca86db220",
+    "internal/le/interoplab/bgp/check_rfc.go::checkMEDRemovalConfiguration#2": "d2ce087ca86db220",
+    "test/plugin/med-removal-configured.ci": "c63ff79affea72fa"
+  },
+  "units": {
+    "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveConfigAndExecution": "fd16f7daa51380d2",
+    "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveConfigAndExecution#2": "fd16f7daa51380d2",
+    "internal/le/interoplab/bgp/check_rfc.go::checkMEDRemovalConfiguration": "02b77365bef908e3",
+    "internal/le/interoplab/bgp/check_rfc.go::checkMEDRemovalConfiguration#2": "02b77365bef908e3",
+    "test/plugin/med-removal-configured.ci": "c63ff79affea72fa"
+  },
+  "verdict": "enforced"
+}
