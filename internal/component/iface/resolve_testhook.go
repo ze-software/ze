@@ -51,6 +51,21 @@ func SetMACSelectorsForConsumerTest(logicalToMAC map[string]string) func() {
 	return func() { globalResolver.setMapping(nil, nil, nil) }
 }
 
+// SetInstanceForConsumerTest makes a running config that has these interfaces in the named
+// network instance, which InDefaultInstance reads, for a CONSUMER package's test. No
+// production code calls it.
+//
+// The returned function puts the running config of before back; a test MUST call it in its
+// cleanup, because the running config is process-wide.
+func SetInstanceForConsumerTest(instance string, table uint32, interfaces ...string) (func(), error) {
+	instances, err := networkinstance.NewRegistry([]networkinstance.Instance{{Name: instance, TableID: table, Interfaces: interfaces}})
+	if err != nil {
+		return nil, err
+	}
+	before := runningConfig.Swap(&ifaceConfig{Instances: instances})
+	return func() { runningConfig.Store(before) }, nil
+}
+
 // bindEventsUndoable is bindEvents plus the function that undoes it, which a
 // config apply never needs: the daemon binds once for its whole life.
 func (r *resolver) bindEventsUndoable(eb ze.EventBus) func() {
