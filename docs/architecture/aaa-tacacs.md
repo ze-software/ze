@@ -50,8 +50,8 @@ because that event says Ze followed the packet code.
 <!-- source: internal/component/radius/attribute_length.go -- attributeLengths, InvalidAttributeLength -->
 <!-- source: internal/component/radius/empty_attribute.go -- refusesAttributeLength -->
 <!-- test: internal/component/radius/rfc2865_attribute_length_test.go TestAttributeOfAWrongLengthRejectsTheLogin -->
-<!-- test: internal/component/radius/empty_attribute_test.go TestEmptyFilterIDRejectsTheLogin -->
-<!-- test: internal/component/radius/empty_attribute_test.go TestEmptyStateRejectsTheEAPLogin -->
+<!-- test: internal/component/radius/rfc2865_empty_attribute_test.go TestEmptyFilterIDRejectsTheLogin -->
+<!-- test: internal/component/radius/rfc2865_empty_attribute_test.go TestEmptyStateRejectsTheEAPLogin -->
 
 The ZeFS super-admin uses the separately assigned reserved recovery profile.
 On web login, only a successful local result carrying that profile can override

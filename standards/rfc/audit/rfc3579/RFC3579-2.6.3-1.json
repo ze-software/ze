@@ -1,12 +1,12 @@
 {
-  "note": "Access-Reject carrying EAP-Success denies (TestRadiusAdminEapDecisionFollowsTheRadiusCode) and Access-Accept carrying EAP-Failure at the identity round grants (TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes); both directions, fixture chosen so an early return on eapErr would go red",
+  "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. TestRadiusAdminEapDecisionFollowsTheRadiusCode completes EAP-MD5, then sends an Access-Reject with EAP-Success, a valid Filter-Id and Service-Type, and requires ErrAuthRejected; a decision taken from EAP would log in, so the no-profile rule does not mask it. TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes sends an Access-Accept with EAP-Failure at the identity round, where the peer returns ErrEAPFailure, and requires a login with profile admin; returning eapErr goes red. The new 'followed' flag in authenticateEAPWith only controls the mismatch warning. The new refusal of a wrong attribute length is the separate duty of RFC 2865 Section 5 and reads no EAP content. Commit 2140d2b7f8 changed comments only in these units.",
   "requirement_sha": "d82d09a6968a78a8",
   "tests": {
-    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes": "910f9b0bba146ee4",
-    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDecisionFollowsTheRadiusCode": "910f9b0bba146ee4"
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes": "8967744347c5fe2f",
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDecisionFollowsTheRadiusCode": "8967744347c5fe2f"
   },
   "units": {
-    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes": "bf9c5d11822f4409",
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes": "80e4af4233e008e0",
     "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDecisionFollowsTheRadiusCode": "2be8f2eb7302b92d"
   },
   "verdict": "enforced"

@@ -1,6 +1,6 @@
 // Design: docs/architecture/aaa-tacacs.md -- an answer with an attribute of a wrong length rejects the login
 // Related: attribute_length.go -- attributeLengths, InvalidAttributeLength
-// Related: empty_attribute_test.go -- challengedLogin, and the empty Filter-Id, State and short Vendor-Specific cases
+// Related: rfc2865_empty_attribute_test.go -- challengedLogin, and the empty Filter-Id, State and short Vendor-Specific cases
 // Related: rfc2869_unoffered_service_attributes_test.go -- declaredAttrConstants
 
 package radius

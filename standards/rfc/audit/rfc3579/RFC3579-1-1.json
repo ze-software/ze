@@ -1,17 +1,17 @@
 {
-  "note": "Independent rejudgment 2026-11-24 against RFC 3579 Section 1 (rfc/full/rfc3579.txt): \"As noted in [RFC2865], a Network Access Server (NAS) that does not implement a given service MUST NOT implement the RADIUS attributes for that service. This implies that a NAS that is unable to offer EAP service MUST NOT implement the RADIUS attributes for EAP.\" Verified the sole change in the tagged units since dcc219072a (585fcdb081): TestRFC3579SubscriberNASRefusesEAPMessage passes t to oneSessionService(t); every assertion is unchanged. TestRFC3579EAPAttributesServeALiveEAPMethod (positive) proves Ze's admin RADIUS NAS offers live EAP-MSCHAPv2 authentication and carries EAP-Message on every Access-Request. TestRFC3579SubscriberNASRefusesEAPMessage (negative) proves the L2TP subscriber NAS, which offers PPP peers no EAP, rejects both CoA-Request and Disconnect-Request carrying EAP-Message with NAK Error-Cause 401 (Unsupported Attribute), zero events, and zero teardowns. Both dict.go boundary tests remain intact. Verdict stands: enforced.",
+  "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. TestRFC3579EAPAttributesServeALiveEAPMethod completes an eap-mschapv2 login with EAP-Message on every request, so keeping the attribute after the service is gone goes red. TestRFC3579SubscriberNASRefusesEAPMessage sends EAP-Message to the subscriber NAS, which offers no EAP, and requires a NAK with Error-Cause 401, no event and no teardown for CoA and Disconnect; adding the attribute to either supported set goes red. Limits: TestRFC2869DictionaryDeclaresNoAttributeForAnUnofferedService lists only ARAP types, so it cannot fail for EAP and is no evidence for this row; TestRFC2869DictionaryCoversTheServicesZeOffers checks a declaration only. Commit 2140d2b7f8 also makes the subscriber login refuse an Accept with an empty EAP-Message; that is the Section 5 length rule of RFC 2865, not EAP service.",
   "requirement_sha": "aad6c53c7b5fd4f1",
   "tests": {
     "internal/component/l2tp/plugins/authradius/rfc5176_proxy_state_opaque_test.go::TestRFC3579SubscriberNASRefusesEAPMessage": "3ce6a8e0a4a9ac7d",
-    "internal/component/radius/rfc2869_unoffered_service_attributes_test.go::TestRFC2869DictionaryCoversTheServicesZeOffers": "5f2ad3bca62785d7",
-    "internal/component/radius/rfc2869_unoffered_service_attributes_test.go::TestRFC2869DictionaryDeclaresNoAttributeForAnUnofferedService": "5f2ad3bca62785d7",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRFC3579EAPAttributesServeALiveEAPMethod": "fb285fbf637a6bb5"
+    "internal/component/radius/rfc2869_unoffered_service_attributes_test.go::TestRFC2869DictionaryCoversTheServicesZeOffers": "772417f19432e679",
+    "internal/component/radius/rfc2869_unoffered_service_attributes_test.go::TestRFC2869DictionaryDeclaresNoAttributeForAnUnofferedService": "772417f19432e679",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRFC3579EAPAttributesServeALiveEAPMethod": "32aa940f2ee0973f"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc5176_proxy_state_opaque_test.go::TestRFC3579SubscriberNASRefusesEAPMessage": "640d311212afd199",
-    "internal/component/radius/rfc2869_unoffered_service_attributes_test.go::TestRFC2869DictionaryCoversTheServicesZeOffers": "987750fa14bb745b",
+    "internal/component/radius/rfc2869_unoffered_service_attributes_test.go::TestRFC2869DictionaryCoversTheServicesZeOffers": "45b42543e090b6be",
     "internal/component/radius/rfc2869_unoffered_service_attributes_test.go::TestRFC2869DictionaryDeclaresNoAttributeForAnUnofferedService": "4e59f2261d508766",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRFC3579EAPAttributesServeALiveEAPMethod": "c8803292d52bcf96"
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRFC3579EAPAttributesServeALiveEAPMethod": "0887884117c5765f"
   },
   "verdict": "enforced"
 }

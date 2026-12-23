@@ -1892,7 +1892,7 @@ MS-CHAP2-Success carries that code and raises no event.
 <!-- source: internal/component/l2tp/plugins/authradius/attribute_length.go -- refuseForAttributeLength -->
 <!-- source: internal/component/l2tp/plugins/authradius/handler.go -- reportAttributeRefusal, raiseLoginRefusal, doRADIUS -->
 <!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestAttributeOfAWrongLengthRefusesTheLogin -->
-<!-- test: internal/component/l2tp/plugins/authradius/empty_attribute_test.go TestEmptyAttributeRefusesTheLogin -->
+<!-- test: internal/component/l2tp/plugins/authradius/rfc2865_empty_attribute_test.go TestEmptyAttributeRefusesTheLogin -->
 
 An answer that is neither an Access-Accept nor an Access-Reject refuses the login
 and raises `doctor-radius-unexpected-answer`, with the same subject and limit. The
@@ -1918,7 +1918,7 @@ length its RFC does not allow raises `doctor-radius-admin-attribute-invalid` fro
 `radius`, the subject the user name, at most once a minute for each user. The
 message names the attribute, and the fix the change on the RADIUS server.
 <!-- source: internal/component/radius/empty_attribute.go -- refusesAttributeLength -->
-<!-- test: internal/component/radius/empty_attribute_test.go TestEmptyFilterIDRejectsTheLogin -->
+<!-- test: internal/component/radius/rfc2865_empty_attribute_test.go TestEmptyFilterIDRejectsTheLogin -->
 
 Shared CLI history publishes failed reads and writes as
 `doctor-cli-history-read` and `doctor-cli-history-write`, from `cli-history` on

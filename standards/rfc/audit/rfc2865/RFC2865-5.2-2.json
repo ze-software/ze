@@ -2,9 +2,9 @@
   "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. Forbidden: a password not null-padded to a multiple of 16, or a String field over 128 octets. TestEncodeUserPassword asserts len%16 == 0 and that the six pad octets decode to 0; TestEncodeUserPasswordEmpty asserts 16; TestEncodeUserPasswordMultiBlock asserts 32 and the chain over the null-padded text. TestRFC2865UserPasswordLimit replaces the clamp test: 128 octets are hidden in 128 and reversed whole, and 129 octets give ErrUserPasswordTooLong and no octets. Its numbers are literals of Section 5.2, so a limit moved either way, an off-by-one comparison, a dropped check or a cut to 128 each goes red. The RFC sets the 128 limit and does not say what to do with a longer password, so the refusal is Ze's choice and the enforced part is that nothing over 128 is produced. The row no longer carries a single-polarity marker and has both polarities.",
   "requirement_sha": "ad3cd6cd6e5d0f77",
   "tests": {
-    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPassword": "9502c948bcd2afcf",
-    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPasswordEmpty": "9502c948bcd2afcf",
-    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPasswordMultiBlock": "9502c948bcd2afcf",
+    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPassword": "016aae5e3c888686",
+    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPasswordEmpty": "016aae5e3c888686",
+    "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPasswordMultiBlock": "016aae5e3c888686",
     "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordLimit": "912a699dfe16f7fc",
     "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordLimit#2": "912a699dfe16f7fc"
   },

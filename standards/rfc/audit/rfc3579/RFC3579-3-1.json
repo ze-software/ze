@@ -2,9 +2,9 @@
   "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor; only the claim comments moved (exchange is now request). RFC 3579 Section 3: either NAS-Identifier, NAS-IP-Address or NAS-IPv6-Address MUST be included. Two positives read every Access-Request of an EAP login off the wire: with a source address both NAS-Identifier and NAS-IP-Address carry the configured values, and without one NAS-Identifier alone does, so dropping NAS-Identifier goes red in both. The negative builds an authenticator with neither: the login fails naming the missing identity and the server receives no request, so removing the refusal in (*radiusAuthenticator).request goes red. An IPv6-only source with no NAS-Identifier is refused as well, because Ze sends no NAS-IPv6-Address; that is stricter than the RFC and breaks nothing.",
   "requirement_sha": "bf24254bbc91edea",
   "tests": {
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesTheNAS": "fb285fbf637a6bb5",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapNamesTheNASWithoutASourceAddress": "fb285fbf637a6bb5",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapWithNoNASIdentityIsNotSent": "fb285fbf637a6bb5"
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesTheNAS": "32aa940f2ee0973f",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapNamesTheNASWithoutASourceAddress": "32aa940f2ee0973f",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapWithNoNASIdentityIsNotSent": "32aa940f2ee0973f"
   },
   "units": {
     "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesTheNAS": "5fa9b0fa58023b1a",

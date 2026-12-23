@@ -1,13 +1,13 @@
 {
-  "note": "Access-Reject returns aaa.ErrAuthRejected with no profiles; the negative carries an EAP-Success inside the Access-Reject and still denies",
+  "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. Both tagged tests are masked by the no-profile rule. The Access-Reject they receive has no Filter-Id (reply is nil, and the mock adds reply attributes only to a concluded code) and no default-profile is set. If result() handled CodeAccessReject like CodeAccessAccept, mapProfiles would return none and the login would still end in ErrAuthRejected, not authenticated, with no profiles: every assertion holds. The same masks a NAS that follows the EAP-Success in the negative test. They do go red if a Reject becomes an infrastructure error or returns success directly. The code complies: the CodeAccessReject branch denies. TestRadiusAdminEapDecisionFollowsTheRadiusCode, tagged 2.6.3 only, sends a Reject with Filter-Id and is not masked. Repair: set DefaultProfiles in both tests, so that a Reject treated as an Accept would log in.",
   "requirement_sha": "9fa69412a76bab90",
   "tests": {
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRejectDeniesAccess": "fb285fbf637a6bb5",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRejectDeniesEvenCarryingEAPSuccess": "fb285fbf637a6bb5"
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRejectDeniesAccess": "32aa940f2ee0973f",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRejectDeniesEvenCarryingEAPSuccess": "32aa940f2ee0973f"
   },
   "units": {
     "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRejectDeniesAccess": "7d9c6511a23b39ec",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRejectDeniesEvenCarryingEAPSuccess": "8d4f659e9da2a941"
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRejectDeniesEvenCarryingEAPSuccess": "a67f8aaaea178717"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

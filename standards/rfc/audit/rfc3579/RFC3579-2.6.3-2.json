@@ -1,12 +1,12 @@
 {
-  "note": "same pair as 2.6.3-1 read from the prohibition side: EAP content contradicting the code in either direction does not change the decision",
+  "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. Same two tests as 2.6.3-1, read as the prohibition. EAP-Failure inside an Access-Accept must still log in with profile admin, and EAP-Success inside an Access-Reject that also carries a usable Filter-Id must still be refused, so EAP content deciding in either direction goes red. The two fixtures contradict the packet code in opposite directions, so they are a real pair. result() switches on resp.Code and never reads the encapsulated packet. The attribute length check added by 2140d2b7f8 refuses an empty EAP-Message by its length, which RFC 2865 Section 5 requires, and does not read the EAP packet.",
   "requirement_sha": "4503a71857456ae5",
   "tests": {
-    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes": "910f9b0bba146ee4",
-    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDecisionFollowsTheRadiusCode": "910f9b0bba146ee4"
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes": "8967744347c5fe2f",
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDecisionFollowsTheRadiusCode": "8967744347c5fe2f"
   },
   "units": {
-    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes": "bf9c5d11822f4409",
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes": "80e4af4233e008e0",
     "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDecisionFollowsTheRadiusCode": "2be8f2eb7302b92d"
   },
   "verdict": "enforced"

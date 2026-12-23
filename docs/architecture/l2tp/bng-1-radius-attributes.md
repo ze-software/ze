@@ -348,7 +348,7 @@ attribute, the length it had and the change to the RADIUS profile.
 <!-- source: internal/component/l2tp/plugins/authradius/handler.go -- doRADIUS, reportAttributeRefusal -->
 <!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestAttributeOfAWrongLengthRefusesTheLogin -->
 <!-- test: internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go TestUnreadAttributeOfAWrongLengthIsAccepted -->
-<!-- test: internal/component/l2tp/plugins/authradius/empty_attribute_test.go TestEmptyAttributeRefusesTheLogin -->
+<!-- test: internal/component/l2tp/plugins/authradius/rfc2865_empty_attribute_test.go TestEmptyAttributeRefusesTheLogin -->
 
 **A PAP password over 128 octets refuses the login before a request exists.** RFC
 2865 Section 5.2 limits User-Password to 128 octets. The handler answers in

@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: returning State modified or not at all. TestRadiusAdminStateIsReturnedUnmodified asserts each round's request carries that round's distinct State byte for byte (red on drop, rewrite or stale echo); TestRadiusAdminStateIsNotManufactured asserts no State when the challenge sent none.",
+  "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. The mock issues a distinct State per challenge {z,e,round,0xa5}. TestRadiusAdminStateIsReturnedUnmodified compares each answering request with the literal value for its round, so a dropped, rewritten, truncated or stale State goes red. TestRadiusAdminStateIsNotManufactured sends challenges with no State and requires none on any request, so an invented State goes red. Producers read: authenticateEAPWith copies resp.FindAttr(AttrState), eapCredential appends it once. The new length check runs before the copy and refuses only an empty State, so it does not alter a valid one. Limit: no case has a challenge with State followed by one without, so the comment's claim about carrying a stale State forward is not proven for that shape.",
   "requirement_sha": "c94af1fe87693f71",
   "tests": {
-    "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsNotManufactured": "4c900c0d404568f5",
-    "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsReturnedUnmodified": "4c900c0d404568f5"
+    "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsNotManufactured": "15e69b066dbbd66f",
+    "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsReturnedUnmodified": "15e69b066dbbd66f"
   },
   "units": {
     "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsNotManufactured": "97cea1c2341acab7",
-    "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsReturnedUnmodified": "093cbf916b0b7104"
+    "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsReturnedUnmodified": "1603e5aa582649b2"
   },
   "verdict": "enforced"
 }

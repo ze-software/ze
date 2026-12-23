@@ -2,12 +2,12 @@
   "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor; only a claim comment moved (exchange is now request). The positive decodes the first Access-Request off the wire and compares User-Name with the Type-Data of the EAP-Response/Identity it carries, octet for octet, so a missing or different User-Name goes red. The negative requires more than one request, checks that each later one carries a method Response and no identity, and that its User-Name is still the first one, so a loop that names the user on the first request alone goes red. Both clauses of the sentence are covered. The peer returns the typed name unchanged here, so a producer that copied the login name instead of the Type-Data would send the same octets and is not told apart.",
   "requirement_sha": "555d0d30082cff3c",
   "tests": {
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameIsThePeerIdentity": "fb285fbf637a6bb5",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameRidesEverySubsequentRequest": "fb285fbf637a6bb5"
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameIsThePeerIdentity": "32aa940f2ee0973f",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameRidesEverySubsequentRequest": "32aa940f2ee0973f"
   },
   "units": {
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameIsThePeerIdentity": "6acb2f74a0370b8e",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameRidesEverySubsequentRequest": "90692ceef8574dc4"
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameIsThePeerIdentity": "6e6d92ed7cbb1a22",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameRidesEverySubsequentRequest": "a446311e4f8bbe8c"
   },
   "verdict": "enforced"
 }

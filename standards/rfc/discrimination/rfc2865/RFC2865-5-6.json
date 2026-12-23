@@ -2,7 +2,7 @@
   {
     "rid": "RFC2865-5-6",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/plugins/authradius/empty_attribute_test.go::TestShortVendorSpecificRefusesTheLogin",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc2865_empty_attribute_test.go::TestShortVendorSpecificRefusesTheLogin",
     "unit-sha": "e8b43209797d943a",
     "claim-sha": "d9abf0e5ac564b8e",
     "route": "revert",
@@ -13,7 +13,7 @@
   {
     "rid": "RFC2865-5-6",
     "polarity": "negative",
-    "unit": "internal/component/l2tp/plugins/authradius/empty_attribute_test.go::TestShortVendorSpecificRefusesTheLogin",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc2865_empty_attribute_test.go::TestShortVendorSpecificRefusesTheLogin",
     "unit-sha": "e8b43209797d943a",
     "claim-sha": "2c9eca90667479f9",
     "route": "revert",
@@ -68,7 +68,7 @@
   {
     "rid": "RFC2865-5-6",
     "polarity": "positive",
-    "unit": "internal/component/radius/empty_attribute_test.go::TestShortVendorSpecificRejectsTheLogin",
+    "unit": "internal/component/radius/rfc2865_empty_attribute_test.go::TestShortVendorSpecificRejectsTheLogin",
     "unit-sha": "0ffb3de11215ff6b",
     "claim-sha": "f480c9ea7ee1041f",
     "route": "revert",
@@ -79,7 +79,7 @@
   {
     "rid": "RFC2865-5-6",
     "polarity": "negative",
-    "unit": "internal/component/radius/empty_attribute_test.go::TestShortVendorSpecificRejectsTheLogin",
+    "unit": "internal/component/radius/rfc2865_empty_attribute_test.go::TestShortVendorSpecificRejectsTheLogin",
     "unit-sha": "0ffb3de11215ff6b",
     "claim-sha": "c22e25c8bb590076",
     "route": "revert",

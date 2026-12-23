@@ -1,5 +1,5 @@
 {
-  "note": "Independent rejudgment after canonical subscriber-ID fixture migration. RFC 2865 Section 4.1: 'An Access-Request MUST NOT contain both a User-Password and a CHAP-Password.' The full row also requires User-Password, CHAP-Password or State and explicitly permits an extension credential instead. All attached tests were read: subscriber PAP and CHAP packets carry their credentials; no-auth and short MS-CHAPv2 inputs put no request on the wire; valid MS-CHAPv2 carries its VSA and neither base credential. The unchanged admin PAP unit excludes CHAP-Password, and the EAP conversation requires EAP-Message without either base credential on every captured request and State after the initial request. Valid credentials and signed mock replies keep transport rejection from masking these assertions. Canonical IDs identify the original subscriber cases without changing methods, credential bytes, no-request checks or captured packet assertions. This retains the existing whole-row judgment, including its extension and exclusivity clauses. Native discrimination refresh remains separate main-thread evidence.",
+  "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. Subscriber PAP and CHAP requests are read off the wire and must carry User-Password or CHAP-Password; MS-CHAPv2 must carry its VSA and neither base credential. AuthMethodNone and a short MS-CHAPv2 response must put no request on the wire. Admin PAP must carry User-Password without CHAP-Password; every EAP request must carry EAP-Message and neither password, plus one State after round 0. A dropped credential goes red. The subscriber PAP and CHAP cases do not assert the other credential absent, but encodeRequest (oneCredentialType) refuses a pair, so no request would arrive and they would go red. Limits: TestNoAuthIsAdmittedWithARADIUSClientConfigured claims the mock records no request but asserts only Handled false; its sibling checks the wire. checkServer sends a User-Password, seen by reading only. Commit 2140d2b7f8 changed comments only in these units.",
   "requirement_sha": "fd9d2856b36e5ca2",
   "tests": {
     "internal/component/l2tp/plugins/authradius/rfc2865_extension_credential_test.go::TestRFC2865MSCHAPv2AccessRequestCarriesTheExtensionCredential": "23c252a71a13b984",
@@ -9,7 +9,7 @@
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#2": "1147f999ce6a8df8",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#3": "1147f999ce6a8df8",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#4": "1147f999ce6a8df8",
-    "internal/component/radius/rfc2865_eap_credential_test.go::TestRFC2865EAPAccessRequestCarriesTheExtensionCredential": "45fda9bc4c11480a",
+    "internal/component/radius/rfc2865_eap_credential_test.go::TestRFC2865EAPAccessRequestCarriesTheExtensionCredential": "dfada5a581fc4cc4",
     "internal/component/radius/rfc2865_walk_test.go::TestAdminAccessRequestCarriesExactlyOneCredential": "1d4ab05a160fc58d"
   },
   "units": {
@@ -20,7 +20,7 @@
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#2": "6e5e0a9fd99834eb",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#3": "6e5e0a9fd99834eb",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#4": "6e5e0a9fd99834eb",
-    "internal/component/radius/rfc2865_eap_credential_test.go::TestRFC2865EAPAccessRequestCarriesTheExtensionCredential": "f33228d2d61a411a",
+    "internal/component/radius/rfc2865_eap_credential_test.go::TestRFC2865EAPAccessRequestCarriesTheExtensionCredential": "6c94c2d917c6ce84",
     "internal/component/radius/rfc2865_walk_test.go::TestAdminAccessRequestCarriesExactlyOneCredential": "57cd0545b0228b2f"
   },
   "verdict": "enforced"
