@@ -829,8 +829,9 @@ func dockerExec(args []string, joined string) {
             fmt.Print("loop2.100 9 up\n")
         }
     case strings.Contains(joined, "show qos egress map"):
+        // Ze deletes the map with the last mapping of the VLAN.
         record(args)
-        if !hasState("qos-vlan") {
+        if !hasState("qos-marked") {
             return
         }
         entries := make([]string, 256)
@@ -844,6 +845,11 @@ func dockerExec(args []string, joined string) {
             entries[5] = "5"
         }
         fmt.Printf(" Map-ID:9\n vlan:[%s]\n", strings.Join(entries, ","))
+    case strings.Contains(joined, "show qos record "):
+        record(args)
+        if hasState("qos-marked") {
+            fmt.Print(" loop2.100:\n  vlan\n")
+        }
     case strings.Contains(joined, "show qos mark "):
         record(args)
         if hasState("qos-marked") {
