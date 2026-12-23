@@ -1,5 +1,7 @@
 // Design: docs/architecture/core-design.md — locally connected subnets, read from the host interface table
 // Overview: network.go — package doc and the injectable dialer/listener abstractions
+// Detail: connected_linux.go — the address read that leaves out the members of network instances
+// Detail: connected_other.go — the address read on other systems
 
 package network
 
@@ -9,7 +11,8 @@ import (
 )
 
 // ConnectedPrefixes returns the masked prefix of every address assigned to a
-// local interface, both families, in the order the host reports them.
+// local interface of the default network instance, both families, in the order the
+// host reports them (InterfacePrefixes says which interfaces those are).
 //
 // The result names the subnets this host is directly attached to, which is what
 // "the BGP speaker shares a common subnet with X" resolves to (RFC 2545 Section
@@ -34,11 +37,16 @@ func ConnectedPrefixes() []netip.Prefix {
 	return prefixes
 }
 
-// InterfacePrefixes returns each local interface address with its prefix length.
+// InterfacePrefixes returns each address of the default network instance with its
+// prefix length. An interface of a named network instance is left out, and so is the
+// instance's own device: their subnets are not connected to the default instance, and
+// their addresses are not local to it. An interface in a VRF device that Ze did not
+// make counts as one of the default instance.
+//
 // The host bits identify the local address; callers MUST preserve them when
 // checking whether a next hop belongs to this host. Read at lifecycle boundaries.
 func InterfacePrefixes() ([]netip.Prefix, error) {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := InterfaceAddrs()
 	if err != nil {
 		return nil, err
 	}

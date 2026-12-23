@@ -70,7 +70,17 @@ func New(ctx context.Context, client Client) *Sink {
 	if ctx == nil {
 		panic("BUG: routeinstall.New: nil context")
 	}
-	return &Sink{ctx: ctx, client: client, tableID: networkinstance.DefaultTableID}
+	return NewForTable(ctx, client, networkinstance.DefaultTableID)
+}
+
+// NewForTable is New for a sink whose entries name table, the route table of a
+// network instance. The engine refuses an entry whose table no route can name
+// (networkinstance.ValidateRouteTable).
+func NewForTable(ctx context.Context, client Client, table uint32) *Sink {
+	if ctx == nil {
+		panic("BUG: routeinstall.NewForTable: nil context")
+	}
+	return &Sink{ctx: ctx, client: client, tableID: table}
 }
 
 // InsertForward buffers one route for the next Flush. The protocol NAME is carried

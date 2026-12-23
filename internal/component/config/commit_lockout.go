@@ -27,23 +27,57 @@ type LockoutMapProvider interface {
 	LockoutConfigMaps() (previous, candidate map[string]any, err error)
 }
 
+// LockoutMap lowers tree for sourceaccess.CheckCommitLockout. It is Tree.ToMap, but each
+// block that a registered commit check reads is without its inactive parts and in
+// Tree.ToPluginMap form, as the owner of the block receives it. ToMap does not say which
+// parts are inactive, so with it a check would take a block that this commit activates for
+// one that was active before. The blocks the source lists are read from stay as ToMap gives
+// them. It does not change tree. Every caller of CheckCommitLockout that holds a tree MUST
+// use it.
+func LockoutMap(tree *Tree, schema *Schema) map[string]any {
+	lowered := tree.ToMap()
+	if tree == nil {
+		return lowered
+	}
+	roots := sourceaccess.CommitCheckRoots()
+	if len(roots) == 0 {
+		return lowered
+	}
+	active := activeBlocks(tree, schema, roots)
+	for _, root := range roots {
+		if block, present := active[root]; present {
+			lowered[root] = block
+		} else {
+			delete(lowered, root)
+		}
+	}
+	return lowered
+}
+
+// activeBlocks lowers the top-level containers roots of tree, without their inactive parts,
+// in Tree.ToPluginMap form. It reads no other block, because every remote commit runs it on
+// two whole configs.
+func activeBlocks(tree *Tree, schema *Schema, roots []string) map[string]any {
+	read := NewTree()
+	for _, root := range roots {
+		if block := tree.GetContainer(root); block != nil {
+			read.SetContainer(root, block.Clone())
+		}
+	}
+	PruneInactive(read, schema)
+	return read.ToPluginMap()
+}
+
 // checkCommitLockoutTrees evaluates the management commit lockout guard against
 // parsed previous and candidate configuration trees.
-func checkCommitLockoutTrees(origin sourceaccess.CommitOrigin, previous, candidate *Tree) error {
+func checkCommitLockoutTrees(origin sourceaccess.CommitOrigin, schema *Schema, previous, candidate *Tree) error {
 	if origin.LocalVerified {
 		return nil
 	}
 	if origin.Confirmed {
 		return nil
 	}
-	var prevMap, candMap map[string]any
-	if previous != nil {
-		prevMap = previous.ToMap()
-	}
-	if candidate != nil {
-		candMap = candidate.ToMap()
-	}
-	return sourceaccess.CheckCommitLockout(origin, prevMap, candMap)
+	return sourceaccess.CheckCommitLockout(origin, LockoutMap(previous, schema), LockoutMap(candidate, schema))
 }
 
 // CheckCommitLockoutContent parses previousContent and candidateContent with
@@ -58,16 +92,20 @@ func CheckCommitLockoutContent(origin sourceaccess.CommitOrigin, schema *Schema,
 	}
 	if !schemaHasLockoutRoots(schema) {
 		loaded, err := YANGSchema()
-		if err == nil && schemaHasLockoutRoots(loaded) {
-			schema = loaded
-		} else if schema == nil {
-			if err != nil {
+		switch {
+		case err != nil:
+			// The parser skips a block that the caller's schema lacks, and a registered
+			// check would then permit what it never saw.
+			if !schemaHasRoots(schema, sourceaccess.CommitCheckRoots()) {
 				return opererr.Wrap(err,
 					"cannot verify management source access before commit",
 					"the YANG schema could not be loaded to inspect management access lists",
 					"run ze doctor to inspect schema load errors",
 				)
 			}
+		case schema == nil:
+			schema = loaded
+		case schemaHasRoots(loaded, sourceListRoots()):
 			schema = loaded
 		}
 	}
@@ -82,19 +120,34 @@ func CheckCommitLockoutContent(origin sourceaccess.CommitOrigin, schema *Schema,
 		}
 		prevTree = nil
 	}
-	return checkCommitLockoutTrees(origin, prevTree, candTree)
+	return checkCommitLockoutTrees(origin, schema, prevTree, candTree)
 }
 
-// schemaHasLockoutRoots reports whether schema defines both the environment
-// and policy roots needed to inspect management source access lists.
+// schemaHasLockoutRoots reports whether schema defines every block the guard
+// reads: environment and policy for the management source access lists, and the
+// blocks of the registered commit checks.
 func schemaHasLockoutRoots(schema *Schema) bool {
+	return schemaHasRoots(schema, append(sourceListRoots(), sourceaccess.CommitCheckRoots()...))
+}
+
+// sourceListRoots returns the blocks that hold the management source access lists.
+func sourceListRoots() []string { return []string{"environment", "policy"} }
+
+// schemaHasRoots reports whether schema defines each of the top-level blocks. A
+// nil schema defines none, so it answers false even for no block.
+func schemaHasRoots(schema *Schema, roots []string) bool {
 	if schema == nil {
 		return false
 	}
 	if schema.root == nil {
 		return false
 	}
-	return schema.root.Has("environment") && schema.root.Has("policy")
+	for _, root := range roots {
+		if !schema.root.Has(root) {
+			return false
+		}
+	}
+	return true
 }
 
 // parseLockoutConfig parses config text for lockout inspection, skipping roots

@@ -377,16 +377,12 @@ func addAddressNodes(g *Graph, tree *Tree) {
 	}
 
 	var tb textbuf.Buffer
-	for _, kind := range iface.ListNames() {
-		for _, entry := range iface.GetListOrdered(kind) {
-			ifName := entry.Key
-			unitList := entry.Value.GetListOrdered("unit")
-			for _, unitEntry := range unitList {
-				for _, cidr := range collectUnitAddresses(unitEntry.Value) {
-					addrID := tb.Reset().Str("address/").Str(ifName).Byte('/').Str(cidr).String()
-					g.addNode(addrID, NodeAddress, tb.Reset().Str(ifName).Byte('/').Str(cidr).String())
-					g.addEdge("section/interface", addrID, EdgeContains)
-				}
+	for _, entry := range AllInterfaceEntries(iface) {
+		for _, unitEntry := range entry.Value.GetListOrdered("unit") {
+			for _, cidr := range collectUnitAddresses(unitEntry.Value) {
+				addrID := tb.Reset().Str("address/").Str(entry.Name).Byte('/').Str(cidr).String()
+				g.addNode(addrID, NodeAddress, tb.Reset().Str(entry.Name).Byte('/').Str(cidr).String())
+				g.addEdge("section/interface", addrID, EdgeContains)
 			}
 		}
 	}

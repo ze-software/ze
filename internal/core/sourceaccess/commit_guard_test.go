@@ -12,8 +12,8 @@ import (
 )
 
 // VALIDATES: AC-19 -- parseRemoteAddr normalizes host:port, [ipv6]:port, bare
-// IPs, IPv4-mapped IPv6 addresses, and zone identifiers, returning invalid for
-// empty or malformed input.
+// IPs and IPv4-mapped IPv6 addresses, keeps the zone that names the interface of a
+// link-local peer, and returns invalid for empty or malformed input.
 // PREVENTS: malformed or empty peer addresses matching or bypassing the guard.
 func TestParseRemoteAddr(t *testing.T) {
 	tests := []struct {
@@ -26,7 +26,7 @@ func TestParseRemoteAddr(t *testing.T) {
 		{name: "bare ipv4", raw: "198.51.100.7", want: "198.51.100.7", ok: true},
 		{name: "ipv6 with port", raw: "[2001:db8::7]:443", want: "2001:db8::7", ok: true},
 		{name: "ipv4-mapped ipv6 with port", raw: "[::ffff:198.51.100.7]:2222", want: "198.51.100.7", ok: true},
-		{name: "ipv6 with zone", raw: "[fe80::1%eth0]:2222", want: "fe80::1", ok: true},
+		{name: "ipv6 with zone", raw: "[fe80::1%eth0]:2222", want: "fe80::1%eth0", ok: true},
 		{name: "empty", raw: "", ok: false},
 		{name: "whitespace", raw: "   ", ok: false},
 		{name: "malformed", raw: "not-an-ip", ok: false},

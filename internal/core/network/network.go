@@ -17,6 +17,8 @@ import (
 	"net"
 	"syscall"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // Dialer abstracts outbound TCP connection creation.
@@ -45,8 +47,18 @@ type MD5Peer struct {
 	Key  string
 }
 
-// TCPMD5Supported reports whether TCP MD5 authentication (RFC 2385) is
-// supported on this platform. Returns false on macOS and unsupported OSes.
+// TCPMD5KeyMaxOctets is the longest TCP MD5 key Ze takes, in octets. It is the
+// room Linux gives the key in its TCP_MD5SIG option (TCP_MD5SIG_MAXKEYLEN). The
+// configuration refuses a longer password on every platform, so a file checked
+// on one host loads on another.
+//
+// RFC 2385 Section 4.5: "It is strongly recommended that an implementation be able to support at minimum a key composed of a string of printable ASCII of 80 bytes or less, as this is current practice."
+const TCPMD5KeyMaxOctets = 80
+
+// TCPMD5Supported reports whether a TCP MD5 password (RFC 2385) that Ze is
+// given takes effect on this platform. It is true on Linux alone. FreeBSD takes
+// the key from setkey(8), and every other platform refuses the dial and the
+// listen (setTCPMD5Sig).
 func TCPMD5Supported() bool { return tcpMD5Supported() }
 
 // RealDialer implements Dialer using net.Dialer.
@@ -73,23 +85,35 @@ type RealDialer struct {
 	// OutTTL is the outgoing IPv4 TTL or IPv6 Hop Limit.
 	// Zero leaves the OS default unchanged.
 	OutTTL uint8
+
+	// Device is the device of the named network instance to connect from. Empty is
+	// the default instance, and binds the socket to no device. A device that does
+	// not exist fails the dial.
+	Device string
 }
 
 // DialContext creates a real TCP connection using net.Dialer.
-// If MD5Key or OutTTL is set, applies socket options via the Control callback
-// before the TCP handshake begins.
+// If MD5Key, OutTTL or Device is set, applies socket options via the Control
+// callback before the TCP handshake begins.
 func (d *RealDialer) DialContext(ctx context.Context, nw, address string) (net.Conn, error) {
 	nd := net.Dialer{Timeout: d.Timeout}
 	if d.LocalAddr != nil {
 		nd.LocalAddr = d.LocalAddr
 	}
-	if d.MD5Key != "" || d.OutTTL != 0 {
+	if d.MD5Key != "" || d.OutTTL != 0 || d.Device != "" {
 		peerIP := d.PeerAddr
 		password := d.MD5Key
 		outTTL := d.OutTTL
+		device := d.Device
 		nd.Control = func(_, controlAddress string, c syscall.RawConn) error {
 			var sysErr error
 			if err := c.Control(func(fd uintptr) {
+				if device != "" {
+					if err := vrfnet.Bind(int(fd), device); err != nil {
+						sysErr = err
+						return
+					}
+				}
 				if password != "" {
 					if err := setTCPMD5Sig(int(fd), peerIP, password); err != nil {
 						sysErr = err
@@ -156,22 +180,35 @@ type RealListenerFactory struct {
 	// socket (GTSM, RFC 5082). Zero leaves the OS default. When any peer on
 	// this listener uses GTSM it is set to 255 so the kernel's SYN-ACK to an
 	// inbound (peer-initiated) connection carries TTL 255 and survives the
-	// peer's receive-side TTL gate. The accepted socket's per-peer TTL is then
-	// applied in connectionEstablished.
+	// peer's receive-side TTL gate. BGP asks for no other value: a lower one
+	// would shorten the reach of the SYN-ACK to every neighbor of the port. The
+	// accepted socket's per-peer TTL is then applied in connectionEstablished.
 	ListenTTL uint8
+
+	// Device is the device of the named network instance to listen in. Empty is the
+	// default instance, and binds the socket to no device. A device that does not
+	// exist fails the listen.
+	Device string
 }
 
 // Listen creates a real TCP listener using net.ListenConfig.
-// If MD5Peers or ListenTTL is configured, applies the matching socket options
+// If MD5Peers, ListenTTL or Device is configured, applies the matching socket options
 // via the Control callback before the socket is bound.
 func (f RealListenerFactory) Listen(ctx context.Context, nw, address string) (net.Listener, error) {
 	lc := net.ListenConfig{}
-	if len(f.MD5Peers) > 0 || f.ListenTTL != 0 {
+	if len(f.MD5Peers) > 0 || f.ListenTTL != 0 || f.Device != "" {
 		peers := f.MD5Peers
 		listenTTL := f.ListenTTL
+		device := f.Device
 		lc.Control = func(_, _ string, c syscall.RawConn) error {
 			var sysErr error
 			if err := c.Control(func(fd uintptr) {
+				if device != "" {
+					if err := vrfnet.Bind(int(fd), device); err != nil {
+						sysErr = err
+						return
+					}
+				}
 				for _, p := range peers {
 					if err := setTCPMD5Sig(int(fd), p.Addr, p.Key); err != nil {
 						sysErr = fmt.Errorf("md5 for peer %s: %w", p.Addr, err)

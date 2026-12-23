@@ -30,3 +30,34 @@ const (
 	// (RTM_NEWNDUSEROPT): RDNSS among them.
 	EventNDUserOption = "nd-user-option"
 )
+
+// Address events of the named network instances. EventAddrAdded and
+// EventAddrRemoved speak for the default instance only, so a consumer that knows
+// no instance never takes the address of a member as the router's own. Their
+// payload is AddrPayload, and that of this pair is InstanceAddrPayload.
+const (
+	EventInstanceAddrAdded   = "instance-addr-added"
+	EventInstanceAddrRemoved = "instance-addr-removed"
+)
+
+// AddrPayload is the JSON payload of EventAddrAdded and EventAddrRemoved.
+type AddrPayload struct {
+	Name         string `json:"name"`
+	Unit         int    `json:"unit"`
+	Index        int    `json:"index"`
+	Address      string `json:"address"`
+	PrefixLength int    `json:"prefix-length"`
+	Family       string `json:"family"`
+	// Origin classifies the address as static, slaac, temporary or dynamic, so a
+	// consumer can tell an address the kernel learned from one an operator wrote.
+	Origin string `json:"origin,omitempty"`
+}
+
+// InstanceAddrPayload is the JSON payload of EventInstanceAddrAdded and
+// EventInstanceAddrRemoved: the fields of AddrPayload, and the kernel route table
+// of the instance the address is announced in. A removal names the table its
+// addition named, also when the interface has left that instance since.
+type InstanceAddrPayload struct {
+	AddrPayload
+	TableID uint32 `json:"table-id"`
+}

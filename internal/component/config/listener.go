@@ -42,6 +42,14 @@ type ListenerEndpoint struct {
 	// IPv4 port free. Without it `::` is a dual-stack socket that owns the
 	// IPv4 port as well (conflicts, dualStackPair).
 	V6Only bool
+	// Path is the config path of the entry's `ip` leaf, as an operator types it.
+	// The entry can leave that leaf out: Address is then a default, and Path says
+	// where to write another. Path is empty when there is no such leaf to write: a
+	// flat list, the endpoint of an empty list and a contributed endpoint.
+	Path string
+	// Zone is the zone the entry's address is written with, eth0 in fe80::1%eth0.
+	// The type of `ip` accepts none today. Conflict detection does not read it.
+	Zone string
 }
 
 // ListenerService describes one ze:listener service the YANG schema declares: its
@@ -531,7 +539,14 @@ func parseListenerEntry(svc ListenerService, protocol, key string, entry *Tree) 
 	if port == "" {
 		port = svc.DefaultPort
 	}
-	return defaultListenerEndpoint(svc.Name, protocol, key, ip, port)
+	address, zone := splitZone(ip)
+	endpoint := defaultListenerEndpoint(svc.Name, protocol, key, address, port)
+	if endpoint == nil {
+		return nil
+	}
+	endpoint.Path = listenerAddressPath(svc, key)
+	endpoint.Zone = zone
+	return endpoint
 }
 
 // ListenerConflict describes a pair of conflicting listener endpoints.

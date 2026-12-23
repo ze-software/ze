@@ -21,11 +21,11 @@ const (
 	testSeq    = 3
 )
 
-// readingTable returns a MainTable that wants DHCP routes and has a read of one
-// family under way. It has no socket, so a test gives it its messages.
+// readingTable returns a MainTable on the main table that wants DHCP routes and has a
+// read of one family under way. It has no socket, so a test gives it its messages.
 func readingTable(ipv6 bool) *MainTable {
 	return &MainTable{
-		portID: testPortID, wanted: onlyDHCP,
+		portID: testPortID, table: unix.RT_TABLE_MAIN, wanted: onlyDHCP,
 		read: tableRead{active: true, seq: testSeq, ipv6: ipv6},
 	}
 }
@@ -106,7 +106,7 @@ func TestDeliverTellsOfAnInterruptedRead(t *testing.T) {
 func TestDeliverTellsOfAReplacementByASkippedProtocol(t *testing.T) {
 	skipped := dhcpRoute(unix.AF_INET)
 	skipped.Protocol = unix.RTPROT_KERNEL
-	table := &MainTable{portID: testPortID, wanted: onlyDHCP}
+	table := &MainTable{portID: testPortID, table: unix.RT_TABLE_MAIN, wanted: onlyDHCP}
 	var got tableRecorder
 
 	tell(t, table, &got, unix.RTM_NEWROUTE, unix.NLM_F_CREATE, routeMessage(skipped))

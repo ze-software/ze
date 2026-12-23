@@ -72,6 +72,11 @@ func SetSchemaOSForTest(goos string) (restore func()) {
 	}
 }
 
+// SchemaOS answers the GOOS the schema is built for. A config check that depends
+// on the operating system asks it and not runtime.GOOS, so that the check and the
+// ze:os nodes of the schema never judge one config for two systems.
+func SchemaOS() string { return schemaOS }
+
 // SchemaOSForTest answers the GOOS the schema is built for now, so a test that
 // keeps a verdict for later knows which schema gave it. Only for use in tests.
 func SchemaOSForTest() string { return schemaOS }

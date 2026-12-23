@@ -1,5 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md -- Management commit lockout guard
 // Related: policy.go -- Policy compilation and source lookup
+// Related: commit_check.go -- the registered checks that run after the source lists
+// Related: commit_local_addr.go -- the address of this router that the session is connected to
 // Related: regions.go -- Canonical winning regions for effective policy comparison
 
 package sourceaccess
@@ -93,8 +95,11 @@ func SurfaceFromAudit(surface string) CommitSurface {
 // verified local console, never from a client header, proxy header, or the
 // editor session's original creator.
 type CommitOrigin struct {
-	Surface         CommitSurface
-	RemoteAddr      netip.Addr
+	Surface    CommitSurface
+	RemoteAddr netip.Addr
+	// LocalAddr is the address of this router that the session is connected to. It is
+	// invalid when the transport cannot tell it.
+	LocalAddr       netip.Addr
 	LocalVerified   bool
 	Confirmed       bool
 	SupportsConfirm bool
@@ -134,31 +139,41 @@ func (o CommitOrigin) WithSupportsConfirm(supports bool) CommitOrigin {
 	return o
 }
 
+// ConfirmFix answers the fix line of a refusal that a confirmed commit gets past: the
+// command to run in this session, or the sessions that have it when this one does not.
+func (o CommitOrigin) ConfirmFix() string {
+	if o.SupportsConfirm {
+		return "run commit confirmed <seconds> to apply with automatic rollback"
+	}
+	return "apply this change with commit confirmed <seconds> from an SSH or web session"
+}
+
 // parseRemoteAddr extracts a normalized IP address from a trusted socket peer
 // string (host:port, [ipv6]:port, or bare IP). IPv4-mapped IPv6 addresses are
-// unmapped and IPv6 zones are cleared. Empty or malformed input returns the
-// invalid zero netip.Addr.
+// unmapped. An IPv6 zone is kept, because it names the interface of a
+// link-local peer; the source lists are judged without it. Empty or malformed
+// input returns the invalid zero netip.Addr.
 func parseRemoteAddr(raw string) netip.Addr {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return netip.Addr{}
 	}
 	if ap, err := netip.ParseAddrPort(raw); err == nil {
-		return ap.Addr().Unmap().WithZone("")
+		return ap.Addr().Unmap()
 	}
 	if host, _, err := net.SplitHostPort(raw); err == nil {
 		addr, parseErr := netip.ParseAddr(host)
 		if parseErr != nil {
 			return netip.Addr{}
 		}
-		return addr.Unmap().WithZone("")
+		return addr.Unmap()
 	}
 	addr, err := netip.ParseAddr(raw)
 	// refuse-by-default: guards CheckCommitLockout -- invalid zero netip.Addr fails closed so missing/malformed identity requires confirmation
 	if err != nil {
 		return netip.Addr{}
 	}
-	return addr.Unmap().WithZone("")
+	return addr.Unmap()
 }
 
 type commitOriginKey struct{}
@@ -208,6 +223,9 @@ func managementSurfaceSpecFor(surface CommitSurface) (managementSurfaceSpec, boo
 // Confirmed commits (automatic rollback) and positively verified local console
 // commits are permitted. Missing or malformed remote identity never bypasses
 // the guard when the candidate changes management source access.
+//
+// A commit that the source lists permit is then judged by each registered
+// CommitCheck.
 func CheckCommitLockout(origin CommitOrigin, previous, candidate map[string]any) error {
 	if origin.LocalVerified {
 		return nil
@@ -215,6 +233,15 @@ func CheckCommitLockout(origin CommitOrigin, previous, candidate map[string]any)
 	if origin.Confirmed {
 		return nil
 	}
+	if err := checkSourceLists(origin, previous, candidate); err != nil {
+		return err
+	}
+	return runCommitChecks(origin, previous, candidate)
+}
+
+// checkSourceLists refuses a candidate whose source lists refuse the committing
+// session, or change its access while its address is unknown.
+func checkSourceLists(origin CommitOrigin, previous, candidate map[string]any) error {
 	spec, knownSurface := managementSurfaceSpecFor(origin.Surface)
 	if knownSurface {
 		if origin.RemoteAddr.IsValid() {
@@ -227,7 +254,7 @@ func CheckCommitLockout(origin CommitOrigin, previous, candidate map[string]any)
 		if !changed {
 			return nil
 		}
-		return missingIdentityRefusal(spec, origin.SupportsConfirm)
+		return missingIdentityRefusal(spec, origin.ConfirmFix())
 	}
 
 	var changedNames []string
@@ -243,7 +270,7 @@ func CheckCommitLockout(origin CommitOrigin, previous, candidate map[string]any)
 	if len(changedNames) == 0 {
 		return nil
 	}
-	return unknownSurfaceRefusal(changedNames, origin.SupportsConfirm)
+	return unknownSurfaceRefusal(changedNames, origin.ConfirmFix())
 }
 
 func checkKnownRemoteSurface(spec managementSurfaceSpec, remote netip.Addr, supportsConfirm bool, candidate map[string]any) error {
@@ -373,7 +400,7 @@ func lockoutRefusal(spec managementSurfaceSpec, src netip.Addr, isDenied, suppor
 	)
 }
 
-func missingIdentityRefusal(spec managementSurfaceSpec, supportsConfirm bool) error {
+func missingIdentityRefusal(spec managementSurfaceSpec, fix string) error {
 	var problem textbuf.Buffer
 	problem.Str("this commit changes ").Str(spec.configPath).
 		Str(" source access without a valid remote address for this ").Str(spec.name).Str(" session")
@@ -381,22 +408,14 @@ func missingIdentityRefusal(spec managementSurfaceSpec, supportsConfirm bool) er
 	var why textbuf.Buffer
 	why.Str("without your session address Ze cannot verify that this ").Str(spec.name).Str(" session can still reconnect")
 
-	fix := "apply this change with commit confirmed <seconds> from an SSH or web session"
-	if supportsConfirm {
-		fix = "run commit confirmed <seconds> to apply with automatic rollback"
-	}
 	return opererr.New(problem.String(), why.String(), fix)
 }
 
-func unknownSurfaceRefusal(changed []string, supportsConfirm bool) error {
+func unknownSurfaceRefusal(changed []string, fix string) error {
 	var problem textbuf.Buffer
 	problem.Str("this commit changes management source access (").Join(changed, ", ").
 		Str(") without a known session surface")
 
-	fix := "apply this change with commit confirmed <seconds> from an SSH or web session"
-	if supportsConfirm {
-		fix = "run commit confirmed <seconds> to apply with automatic rollback"
-	}
 	return opererr.New(
 		problem.String(),
 		"without the committing surface and remote address Ze cannot verify that this session can still reconnect",

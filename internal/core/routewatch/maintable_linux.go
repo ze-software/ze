@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/netip"
 	"os"
 	"syscall"
@@ -32,9 +33,9 @@ const (
 	skipNotifySetting = "ipv6/route/skip_notify_on_dev_down"
 )
 
-// MainTable follows the main routing table on one netlink socket. Route events,
-// link changes and the answers of its own reads all arrive on that socket, so
-// they have one order, and no event waits for a read to end: the kernel sends the
+// MainTable follows one routing table on one netlink socket: the main one, unless
+// OpenTable names another. Route events, link changes and the answers of its own
+// reads all arrive on that socket, so they have one order, and no event waits for a read to end: the kernel sends the
 // next part of an answer only while the queue is at most half full
 // (netlink_recvmsg).
 //
@@ -42,6 +43,8 @@ const (
 type MainTable struct {
 	sock   *nl.NetlinkSocket
 	portID uint32
+	// table is the kernel number of the table followed.
+	table  uint32
 	wanted func(protocol int) bool
 	read   tableRead
 }
@@ -63,12 +66,19 @@ type tableRead struct {
 // OpenMainTable opens a MainTable in the network namespace of the calling thread.
 // It delivers the routes of the protocols that wanted accepts.
 func OpenMainTable(wanted func(protocol int) bool) (*MainTable, error) {
+	return OpenTable(unix.RT_TABLE_MAIN, wanted)
+}
+
+// OpenTable is OpenMainTable for the table with this kernel number, such as that of
+// a network instance. A table the kernel does not have reads as one with no routes,
+// and its routes are followed once it has them.
+func OpenTable(table uint32, wanted func(protocol int) bool) (*MainTable, error) {
 	sock, err := nl.Subscribe(unix.NETLINK_ROUTE, unix.RTNLGRP_IPV4_ROUTE, unix.RTNLGRP_IPV6_ROUTE,
 		unix.RTNLGRP_LINK, unix.RTNLGRP_IPV4_IFADDR, unix.RTNLGRP_IPV6_IFADDR, unix.RTNLGRP_NEXTHOP)
 	if err != nil {
 		return nil, fmt.Errorf("subscribe to netlink route and link changes: %w", err)
 	}
-	t := &MainTable{sock: sock, wanted: wanted}
+	t := &MainTable{sock: sock, table: table, wanted: wanted}
 	if err := t.configure(); err != nil {
 		sock.Close()
 		return nil, err
@@ -135,12 +145,12 @@ func (t *MainTable) AwaitLinkChanges() error {
 	return nil
 }
 
-// ReadRoutes asks for the main-table routes of one address family that have
+// ReadRoutes asks for the routes of the table of one address family that have
 // protocol, or for every wanted one with ProtocolAny. Receive then delivers them,
 // and ends with ReadEnded. The kernel accepts one read at a time, so the caller
 // MUST NOT ask for another before that.
 func (t *MainTable) ReadRoutes(ipv6 bool, protocol int) error {
-	msg := &nl.RtMsg{Family: unix.AF_INET, Table: unix.RT_TABLE_MAIN}
+	msg := &nl.RtMsg{Family: unix.AF_INET, Table: tableOctet(t.table)}
 	if ipv6 {
 		msg.Family = unix.AF_INET6
 	}
@@ -149,6 +159,9 @@ func (t *MainTable) ReadRoutes(ipv6 bool, protocol int) error {
 	}
 	req := nl.NewNetlinkRequest(unix.RTM_GETROUTE, unix.NLM_F_DUMP)
 	req.AddData(msg)
+	if msg.Table == unix.RT_TABLE_COMPAT {
+		req.AddData(nl.NewRtAttr(unix.RTA_TABLE, nl.Uint32Attr(t.table)))
+	}
 	t.read = tableRead{active: true, seq: req.Seq, ipv6: ipv6}
 	if err := t.sock.Send(req); err != nil {
 		t.read = tableRead{}
@@ -285,7 +298,7 @@ func settingIs(name string, value byte) bool {
 // The removal of a route that is not delivered can still make an IPv6 read under
 // way miss another one, so mayMiss is set before any route is dropped.
 func (t *MainTable) deliverChange(m *syscall.NetlinkMessage, h TableHandler) error {
-	header, ok := mainTableRoute(m.Data)
+	header, ok := t.followedRoute(m.Data)
 	// refuse-by-default: guards Receive -- it ends the MainTable on an error, and an event of another table is none
 	if !ok {
 		return nil
@@ -336,7 +349,7 @@ func (t *MainTable) deliverAnswer(m *syscall.NetlinkMessage, h TableHandler) err
 		}
 		h.ReadEnded(read.mayMiss, read.err)
 	case unix.RTM_NEWROUTE:
-		header, ok := mainTableRoute(m.Data)
+		header, ok := t.followedRoute(m.Data)
 		// refuse-by-default: guards Receive -- it ends the MainTable on an error, and Linux before 4.20 lists the routes of every table
 		if !ok {
 			return nil
@@ -361,8 +374,8 @@ func (t *MainTable) deliverAnswer(m *syscall.NetlinkMessage, h TableHandler) err
 }
 
 // answerError returns the error an NLMSG_DONE or NLMSG_ERROR carries, nil for
-// none. The kernel creates the IPv4 main table with its first route, and answers
-// ENOENT until then, which means that it holds no route.
+// none. The kernel creates the IPv4 main table, and each table with a number of its
+// own, with the first route. It answers ENOENT until then: the table has no route.
 func answerError(data []byte) error {
 	if len(data) < 4 {
 		return nil // NLMSG_DONE may have no payload, which is no error.
@@ -378,11 +391,11 @@ func answerError(data []byte) error {
 	return errno
 }
 
-// mainTableRoute returns the header of a route message. It answers false when the
-// message is not about an IPv4 or IPv6 route of the main table, or is about a
-// cached copy of one. For a table whose number needs more than one octet the
-// kernel writes RT_TABLE_COMPAT there, so the header alone decides.
-func mainTableRoute(data []byte) (*nl.RtMsg, bool) {
+// followedRoute returns the header of a route message. It answers false when the
+// message is not about an IPv4 or IPv6 route of the table followed, or is about a
+// cached copy of one. For a table whose number fits in one octet, such as main, the
+// header alone decides.
+func (t *MainTable) followedRoute(data []byte) (*nl.RtMsg, bool) {
 	if len(data) < unix.SizeofRtMsg {
 		return nil, false
 	}
@@ -390,10 +403,56 @@ func mainTableRoute(data []byte) (*nl.RtMsg, bool) {
 	if header.Family != unix.AF_INET && header.Family != unix.AF_INET6 {
 		return nil, false
 	}
-	if header.Table != unix.RT_TABLE_MAIN {
+	if header.Table != tableOctet(t.table) {
 		return nil, false
 	}
+	if header.Table == unix.RT_TABLE_COMPAT {
+		table, named := tableAttr(data[unix.SizeofRtMsg:])
+		if !named {
+			return nil, false
+		}
+		if table != t.table {
+			return nil, false
+		}
+	}
 	return header, header.Flags&unix.RTM_F_CLONED == 0
+}
+
+// tableOctet returns what rtm_table holds for a table. A number that needs more than
+// one octet stands in the attribute RTA_TABLE, and the octet is RT_TABLE_COMPAT.
+func tableOctet(table uint32) uint8 {
+	if table > math.MaxUint8 {
+		return unix.RT_TABLE_COMPAT
+	}
+	return uint8(table)
+}
+
+// tableAttr returns the RTA_TABLE of a route message, whose attributes are attrs. It
+// answers false when there is none. It allocates nothing, because it runs for each
+// change of a route in any table with a high number.
+//
+//	struct rtattr {
+//		unsigned short rta_len;   off 0, this header with the value
+//		unsigned short rta_type;  off 2
+//	};                            the value follows, from off 4, padded to 4 octets
+func tableAttr(attrs []byte) (uint32, bool) {
+	for len(attrs) >= unix.SizeofRtAttr {
+		length := int(binary.NativeEndian.Uint16(attrs))
+		if length < unix.SizeofRtAttr {
+			return 0, false
+		}
+		if length > len(attrs) {
+			return 0, false
+		}
+		if binary.NativeEndian.Uint16(attrs[2:]) == unix.RTA_TABLE {
+			if length < unix.SizeofRtAttr+4 {
+				return 0, false
+			}
+			return binary.NativeEndian.Uint32(attrs[unix.SizeofRtAttr:]), true
+		}
+		attrs = attrs[min((length+3)&^3, len(attrs)):]
+	}
+	return 0, false
 }
 
 // limitedToSource reports whether the route carries only the packets from a source
@@ -421,7 +480,7 @@ func placeOf(flags uint16, ipv6 bool) Placement {
 	return PlacementFirst
 }
 
-// parseRoute converts a route message that mainTableRoute accepted to an add event
+// parseRoute converts a route message that followedRoute accepted to an add event
 // of no placement.
 //
 //	struct rtmsg {
@@ -463,6 +522,10 @@ func parseRoute(data []byte) (RouteEvent, error) {
 				return RouteEvent{}, fmt.Errorf("parse a route message: destination of %d octets", len(attr.Value))
 			}
 			dst = addr
+		case unix.RTA_TABLE:
+			if ev.TableID, err = attrUint32(attr); err != nil {
+				return RouteEvent{}, err
+			}
 		case unix.RTA_GATEWAY:
 			ev.NextHop = addressOf(attr.Value)
 		case unix.RTA_PREFSRC:

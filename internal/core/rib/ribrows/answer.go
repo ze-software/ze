@@ -298,30 +298,36 @@ func Narrow[A any](rows []Row[A], q *Query) []Row[A] {
 }
 
 // keepLongestMatch keeps the rows of the most specific prefix containing addr,
-// that prefix taken over every row the `| limit` keys kept, one per family, as
-// `show ip route <address>` answers on other routers. No row is kept when no
+// that prefix taken over every row the `| limit` keys kept, one per family and
+// route table, as `show ip route <address>` answers on other routers. A lookup
+// happens in one table, so a longer prefix of another table hides nothing. No row is kept when no
 // prefix contains the address.
 func keepLongestMatch[A any](rows []Row[A], addr netip.Addr) []Row[A] {
 	// refuse-by-default: guards Narrow -- a line with no | limit longest-match keeps every row.
 	if !addr.IsValid() {
 		return rows
 	}
-	longest := make(map[family.Family]int)
+	type lookup struct {
+		family family.Family
+		table  uint32
+	}
+	longest := make(map[lookup]int)
 	for i := range rows {
 		prefix := rows[i].Prefix
 		if !prefix.Contains(addr) {
 			continue
 		}
-		if bits, ok := longest[rows[i].Family]; ok {
+		in := lookup{family: rows[i].Family, table: tableIDOf(&rows[i].Core)}
+		if bits, ok := longest[in]; ok {
 			if bits >= prefix.Bits() {
 				continue
 			}
 		}
-		longest[rows[i].Family] = prefix.Bits()
+		longest[in] = prefix.Bits()
 	}
 	kept := rows[:0]
 	for i := range rows {
-		bits, ok := longest[rows[i].Family]
+		bits, ok := longest[lookup{family: rows[i].Family, table: tableIDOf(&rows[i].Core)}]
 		if !ok {
 			continue
 		}

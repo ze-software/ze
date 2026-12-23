@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // CertStore abstracts certificate persistence.
@@ -149,7 +150,13 @@ func WebCertHosts(listenAddr string, extraNames []string) []string {
 		}
 		if ip := net.ParseIP(host); ip != nil && !ip.IsLoopback() {
 			if ip.IsUnspecified() {
-				hosts = append(hosts, interfaceHosts()...)
+				own, err := interfaceHosts()
+				if err != nil {
+					certLogger.Warn("the self-signed certificate does not name the addresses of this machine, because they cannot be listed, so a client that connects to one of them cannot verify it",
+						"error", err,
+						"fix", "check that these answer without an error: ip link show; ip rule show. Until then, connect by a name or an address the certificate holds")
+				}
+				hosts = append(hosts, own...)
 			} else {
 				hosts = append(hosts, ip.String())
 			}
@@ -160,17 +167,26 @@ func WebCertHosts(listenAddr string, extraNames []string) []string {
 }
 
 // interfaceHosts returns every non-loopback unicast IP of this machine's
-// interfaces. It answers for the unspecified listen address, where the
-// certificate has to be valid for whichever local IP the client connects to.
-func interfaceHosts() []string {
+// interfaces in the default network instance. It answers for the unspecified
+// listen address, where the certificate has to be valid for whichever local IP the
+// client connects to. A client in a named instance does not reach that listener, so
+// the addresses of its members are left out.
+func interfaceHosts() ([]string, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return nil
+		return nil, err
+	}
+	inside, err := vrfnet.InstanceLinks()
+	if err != nil {
+		return nil, err
 	}
 
 	var hosts []string
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		if _, isInside := inside[iface.Index]; isInside {
 			continue
 		}
 		addrs, addrErr := iface.Addrs()
@@ -188,7 +204,7 @@ func interfaceHosts() []string {
 			hosts = append(hosts, ipNet.IP.String())
 		}
 	}
-	return hosts
+	return hosts, nil
 }
 
 // DefaultCurvePreferences returns Ze's preferred TLS key-exchange group order:

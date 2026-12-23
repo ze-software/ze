@@ -24,8 +24,8 @@ var (
 // it. MainTable.Receive calls it on the goroutine of its caller. It is told nothing
 // of an IPv6 route limited to a source prefix, which a RouteEvent cannot describe.
 type TableHandler interface {
-	// RouteChanged is given each change of a main-table route of a wanted
-	// protocol, and each add of PlacementReplaces whatever its protocol, because
+	// RouteChanged is given each change of a route of the table followed and of a
+	// wanted protocol, and each add of PlacementReplaces whatever its protocol, because
 	// the route it replaced may have been a wanted one.
 	RouteChanged(ev RouteEvent)
 	// RouteListed is given each route a read finds, as an add of no placement. The

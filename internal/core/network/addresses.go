@@ -22,7 +22,9 @@ import (
 // InterfacePrefixes reads, or answers why it cannot. A started watch sends on
 // the returned channel after each address update the kernel reports: an
 // address that appears, goes away, or changes its flags (an IPv6 address that
-// leaves duplicate address detection). The channel holds ONE pending signal
+// leaves duplicate address detection). It also sends when an interface can have
+// joined or left a network instance, which moves its addresses in or out of the
+// table with no address update. The channel holds ONE pending signal
 // and the watch never blocks on it, so a burst coalesces: a signal says "read
 // the table again", never which address moved.
 //

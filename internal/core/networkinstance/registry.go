@@ -36,7 +36,7 @@ type Instance struct {
 	TableID uint32
 	// Interfaces lists the configured interfaces assigned to the instance,
 	// sorted. It is empty for the default instance, which holds every
-	// interface no named instance lists.
+	// interface no named instance lists: UnassignedInterfaces answers those.
 	Interfaces []string
 }
 

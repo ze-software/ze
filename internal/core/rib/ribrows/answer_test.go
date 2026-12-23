@@ -67,6 +67,22 @@ func TestNarrowViewsAndLongestMatch(t *testing.T) {
 	}
 }
 
+// VALIDATES: `| limit longest-match` takes the longest match of each route table.
+// PREVENTS: a longer prefix of a network instance hiding the route the main table
+// uses for the address.
+func TestLongestMatchOfEachTable(t *testing.T) {
+	member := testRow("10.1.2.0/24", "connected", "")
+	member.Table, member.TableID = "red", 1001
+	wide := testRow("10.0.0.0/8", "connected", "")
+	wide.Table, wide.TableID = "red", 1001
+	rows := []Row[testAttributes]{testRow("10.1.0.0/16", "connected", ""), wide, member}
+	got := prefixesOf(Narrow(rows, queryOf(t, []string{OperationLimit, KeyLongestMatch, "10.1.2.3"})))
+	want := []string{"connected 10.1.0.0/16", "connected 10.1.2.0/24"}
+	if !slices.Equal(got, want) {
+		t.Errorf("kept %v, want %v", got, want)
+	}
+}
+
 // VALIDATES: the routes envelope counts its rows, its distinct prefixes per
 // family and its selected rows after the views (E-5); `| totals` counts them
 // per family and protocol and `| histogram` the distinct prefixes per family

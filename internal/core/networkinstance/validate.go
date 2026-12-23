@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/iface/ifacekind"
 	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/naming"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -23,8 +24,6 @@ const MaxNameLen = 15
 
 const (
 	interfaceRoot   = "interface"
-	interfaceVeth   = "veth"
-	interfacePeer   = "peer"
 	interfaceUnit   = "unit"
 	interfaceVLANID = "vlan-id"
 )
@@ -158,10 +157,28 @@ func ValidateInterfaceCollisions(r *Registry, root map[string]any, kinds []strin
 	return nil
 }
 
+// UnassignedInterfaces returns the configured interfaces no named instance of r
+// lists, sorted: the interfaces of the default instance. root and kinds are
+// what ValidateInterfaceCollisions takes. The loopback is not among them,
+// because no config can assign it. The answer is never nil, and the caller owns
+// it.
+func UnassignedInterfaces(r *Registry, root map[string]any, kinds []string) []string {
+	configured := configuredInterfaces(root, kinds)
+	for _, instance := range r.Named() {
+		for _, name := range instance.Interfaces {
+			delete(configured, name)
+		}
+	}
+	names := slices.AppendSeq(make([]string, 0, len(configured)), maps.Keys(configured))
+	slices.Sort(names)
+	return names
+}
+
 // configuredInterfaces maps each interface name root declares to the config
-// path that declares it: every list entry, the peer end of a veth, and every
-// unit with a vlan-id as <entry>.<vlan-id>. The first path in kind and entry
-// order wins, so one config gives one refusal.
+// path that declares it: the devices of every list entry (the entry itself, the
+// peer end of a veth, the ports of a cross-connect), and every unit with a
+// vlan-id as <device>.<vlan-id>. The first path in kind and entry order wins, so
+// one config gives one refusal.
 func configuredInterfaces(root map[string]any, kinds []string) map[string]string {
 	section, _ := root[interfaceRoot].(map[string]any) // no interface section declares no interface
 	configured := make(map[string]string)
@@ -175,22 +192,18 @@ func configuredInterfaces(root map[string]any, kinds []string) map[string]string
 		for _, name := range slices.Sorted(maps.Keys(entries)) {
 			var b textbuf.Buffer
 			path := b.Str(interfaceRoot).Byte(' ').Str(kind).Byte(' ').Str(name).String()
-			add(name, path)
-			entry, _ := entries[name].(map[string]any) // an empty entry has no peer and no unit
-			if kind == interfaceVeth {
-				addVethPeer(add, path, entry)
+			entry, _ := entries[name].(map[string]any) // an empty entry has no peer, no port and no unit
+			for _, device := range ifacekind.Devices(kind, name, entry) {
+				devicePath := path
+				if device.Path != "" {
+					devicePath += " " + device.Path
+				}
+				add(device.Name, devicePath)
+				addVLANUnits(add, device.Name, devicePath, device.Fields)
 			}
-			addVLANUnits(add, name, path, entry)
 		}
 	}
 	return configured
-}
-
-func addVethPeer(add func(name, path string), path string, entry map[string]any) {
-	peer, _ := entry[interfacePeer].(string) // a veth with no peer leaf names no second device
-	if peer != "" {
-		add(peer, path+" "+interfacePeer)
-	}
 }
 
 func addVLANUnits(add func(name, path string), parent, path string, entry map[string]any) {

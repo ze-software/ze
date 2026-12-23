@@ -156,7 +156,7 @@ func TestSinkStampsItsTable(t *testing.T) {
 			cc := &captureClient{}
 			sink := New(context.Background(), cc)
 			if tc.sinkTable != 0 {
-				sink.tableID = tc.sinkTable
+				sink = NewForTable(context.Background(), cc, tc.sinkTable)
 			}
 			sink.InsertForward(v4u(), prefix, locrib.Path{Source: src, NextHopTableID: tc.nextHopTable})
 			sink.Remove(v4u(), prefix, src, 0)

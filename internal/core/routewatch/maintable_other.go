@@ -10,11 +10,16 @@ import (
 	"time"
 )
 
-// MainTable exists on Linux only. OpenMainTable never returns one here.
+// MainTable exists on Linux only. OpenMainTable and OpenTable never return one here.
 type MainTable struct{}
 
 // OpenMainTable answers an error that is errors.ErrUnsupported.
 func OpenMainTable(func(protocol int) bool) (*MainTable, error) {
+	return nil, errors.ErrUnsupported
+}
+
+// OpenTable answers an error that is errors.ErrUnsupported.
+func OpenTable(uint32, func(protocol int) bool) (*MainTable, error) {
 	return nil, errors.ErrUnsupported
 }
 

@@ -13,9 +13,16 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
 const listPeer = "peer"
+
+// kernelDataPlane is the data plane the kernel FIB writer declares it programs
+// (registry.Registration.DataPlane): the name `interface { backend }` gives the
+// Linux kernel, and the name of its block under `fib`.
+const kernelDataPlane = "kernel"
 
 // labeledFamilies are the BGP family names that mean MPLS forwarding, and
 // therefore that the kernel needs an AF_MPLS table. Package-level so the test
@@ -23,29 +30,88 @@ const listPeer = "peer"
 // enumeration: exempt (these are the families whose routes need an AF_MPLS kernel table, a choice made here; the family registry does not say which families forward labels)
 var labeledFamilies = []string{"ipv4/mpls-label", "ipv6/mpls-label", "ipv4/mpls-vpn", "ipv6/mpls-vpn"}
 
-// hasKernelFIB reports whether tree configures the Linux kernel FIB backend
-// (`fib { kernel { } }`).
-func hasKernelFIB(tree *config.Tree) bool {
+// kernelFIBLoads reports whether the engine loads the kernel FIB writer for
+// tree. The operator can write it (a `fib { kernel { } }` block, or a bus
+// endpoint that runs it). With no FIB writer chosen, the engine adds the writer
+// of the data plane `interface { backend }` selects as soon as one plugin that
+// will run declares registry.Registration.NeedsDataPlane. That second answer is
+// registry.JudgeDataPlaneWriter, the judgement boot and reload make, so no
+// producer is named here.
+//
+// The answer is about tree alone. A plugin given only on the command line
+// (`--plugin`) is not in it.
+func kernelFIBLoads(tree *config.Tree) bool {
 	if tree == nil {
 		return false
 	}
-	fib := tree.GetContainer("fib")
-	if fib == nil {
+	if fib := tree.GetContainer("fib"); fib != nil {
+		if fib.GetContainer(kernelDataPlane) != nil {
+			return true
+		}
+	}
+	kernelWriter, registered := registry.PluginForDataPlane(kernelDataPlane)
+	if !registered {
 		return false
 	}
-	return fib.GetContainer("kernel") != nil
+	willRun, err := pluginsThatWillRun(tree)
+	// refuse-by-default: guards MPLSInUse -- the config loader refuses the same bus block, so no plugin runs for this config
+	if err != nil {
+		return false
+	}
+	if slices.Contains(willRun, kernelWriter) {
+		return true
+	}
+	schema, err := config.YANGSchema()
+	// refuse-by-default: guards MPLSInUse -- no config parses without the schema, so no plugin runs for this config
+	if err != nil {
+		return false
+	}
+	dataPlane, err := config.ResolvePrimaryDataPlane(tree, schema)
+	// refuse-by-default: guards MPLSInUse -- with no data plane to read, the engine finds no writer to add
+	if err != nil {
+		return false
+	}
+	writer, err := registry.JudgeDataPlaneWriter(willRun, willRun, dataPlane)
+	// refuse-by-default: guards MPLSInUse -- the engine refuses to start on this error, and doctor-plugin-no-dataplane-writer reports it
+	if err != nil {
+		return false
+	}
+	return writer == kernelWriter
+}
+
+// pluginsThatWillRun answers the compiled plugins boot counts when it judges
+// the data-plane writer (Server.appendDataPlaneWriterWithReason): the ones the
+// config sections select, then the ones the bus endpoints run. An endpoint that
+// has the name of a compiled plugin replaces it, also when it runs a foreign
+// program, and a foreign program is no compiled plugin.
+func pluginsThatWillRun(tree *config.Tree) ([]string, error) {
+	endpoints, err := config.ExtractPluginsFromTree(tree)
+	if err != nil {
+		return nil, err
+	}
+	written := make(map[string]bool, len(endpoints))
+	var compiled []string
+	for i := range endpoints {
+		written[endpoints[i].Name] = true
+		compiled = append(compiled, plugin.RegistryNames(endpoints[i])...)
+	}
+	selected := registry.PluginsForConfigPaths(config.CollectContainerPaths(tree))
+	selected = slices.DeleteFunc(selected, func(name string) bool { return written[name] })
+	return append(selected, compiled...), nil
 }
 
 // MPLSInUse reports whether the configuration asks the LINUX KERNEL to forward
 // MPLS: a labeled BGP family on a peer or on a group, LDP, RSVP-TE, or a
-// per-interface MPLS enable, on the kernel FIB backend.
+// per-interface MPLS enable, in a config that loads the kernel FIB writer.
 //
-// The backend gate comes FIRST and it is load-bearing. `fib { kernel { } }` is
-// what activates the plugin that programs labels; a VPP or P4 backend does its
-// own MPLS and must never be refused for a kernel table it does not use. A
-// plain BGP-over-kernel config imposes no labels and is not gated either.
+// The writer gate comes FIRST and it is load-bearing. fib-kernel is the plugin
+// that programs labels into the kernel; a VPP or P4 backend does its own MPLS
+// and must never be refused for a kernel table it does not use. LDP and RSVP-TE
+// load fib-kernel themselves under the kernel backend, with no `fib` block. A
+// labeled BGP family does not, so alone it is not gated. A plain
+// BGP-over-kernel config imposes no labels and is not gated either.
 func MPLSInUse(tree *config.Tree) bool {
-	if !hasKernelFIB(tree) {
+	if !kernelFIBLoads(tree) {
 		return false
 	}
 	return mplsConfigured(tree)
@@ -63,15 +129,15 @@ func MPLSTransitMTUInUse(tree *config.Tree) bool {
 }
 
 // SRv6InUse reports whether the configuration can install an SRv6 Service SID
-// route on the Linux kernel FIB: `fib { kernel { } }` plus at least one BGP
-// peer or peer group.
+// route on the Linux kernel FIB: a config that loads the kernel FIB writer
+// (kernelFIBLoads) and holds at least one BGP peer or peer group.
 //
 // IBGP always accepts the SRv6 Prefix-SID attribute (ze-bgp-conf.yang,
 // `accept-srv6-prefix-sid`), so any BGP peer or group on the kernel FIB can
-// install a seg6 encapsulation route. The backend gate comes first so another
+// install a seg6 encapsulation route. The writer gate comes first so another
 // FIB backend (such as VPP) is never probed for the kernel seg6 dataplane.
 func SRv6InUse(tree *config.Tree) bool {
-	if !hasKernelFIB(tree) {
+	if !kernelFIBLoads(tree) {
 		return false
 	}
 	bgp := tree.GetContainer("bgp")
@@ -85,7 +151,7 @@ func SRv6InUse(tree *config.Tree) bool {
 }
 
 // mplsConfigured reports whether any MPLS-forwarding config is present,
-// whatever the FIB backend. MPLSInUse gates it on the kernel backend.
+// whatever the FIB writer. MPLSInUse gates it on the kernel FIB writer.
 func mplsConfigured(tree *config.Tree) bool {
 	if tree.GetContainer("ldp") != nil || tree.GetContainer("rsvp-te") != nil {
 		return true
@@ -116,7 +182,7 @@ func mplsConfigured(tree *config.Tree) bool {
 
 // interfaceMPLSEnabled reports whether any interface unit enables MPLS label
 // input. `interface` is a container of per-kind lists (ethernet, dummy, veth,
-// ...), each entry carries a `unit` list, and the enable lives on the unit
+// ...), each interface carries a `unit` list, and the enable lives on the unit
 // (internal/component/iface/yang/ze-iface-conf.yang, `container mpls`). The
 // kinds are read from the tree, so a new interface kind needs no edit here.
 // `mpls { enabled false; }` asks the kernel for nothing and does not count.
@@ -124,16 +190,14 @@ func interfaceMPLSEnabled(iface *config.Tree) bool {
 	if iface == nil {
 		return false
 	}
-	for _, kind := range iface.ListNames() {
-		for _, entry := range iface.GetListOrdered(kind) {
-			for _, unit := range entry.Value.GetListOrdered("unit") {
-				mpls := unit.Value.GetContainer("mpls")
-				if mpls == nil {
-					continue
-				}
-				if enabled, _ := mpls.Get("enabled"); enabled == "true" {
-					return true
-				}
+	for _, entry := range config.AllInterfaceEntries(iface) {
+		for _, unit := range entry.Value.GetListOrdered("unit") {
+			mpls := unit.Value.GetContainer("mpls")
+			if mpls == nil {
+				continue
+			}
+			if enabled, _ := mpls.Get("enabled"); enabled == "true" {
+				return true
 			}
 		}
 	}
