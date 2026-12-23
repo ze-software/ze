@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -408,6 +409,8 @@ func sessionEditorPendingAfter(buf []byte, needle string) ([]byte, bool) {
 // running daemon through the steps of a script file, so each .ci of the session
 // editor spec states its typing and its assertions on the running daemon in the
 // .ci itself. Arguments: <ssh-port> <config> <script> [user <name>] [no-daemon].
+// The daemon is on 127.0.0.1, unless <ssh-port> is written <address>:<port>
+// (sessionEditorTarget).
 //
 // With no-daemon nothing may answer on the port before the editor opens: the
 // editor starts its own daemon, the script runs against it, and the driver
@@ -542,7 +545,11 @@ func sessionEditorClientEnv(ctx context.Context, port, user string) ([]string, e
 // sessionEditorClientInit writes user's SSH credentials with `ze init` into a
 // client directory of its own, so two users in one .ci stay apart, and reuses
 // them when the same user reconnects. It answers the client's environment.
-func sessionEditorClientInit(ctx context.Context, port, user string) ([]string, error) {
+func sessionEditorClientInit(ctx context.Context, target, user string) ([]string, error) {
+	host, port, err := sessionEditorTarget(target)
+	if err != nil {
+		return nil, err
+	}
 	clientDir, err := filepath.Abs("client-db-" + user)
 	if err != nil {
 		return nil, err
@@ -555,23 +562,41 @@ func sessionEditorClientInit(ctx context.Context, port, user string) ([]string, 
 	env := overrideEnv04(os.Environ(),
 		"ze.config.dir="+clientDir,
 		"ZE_SSH_PASSWORD=testpass",
-		"ZE_SSH_HOST=127.0.0.1",
+		"ZE_SSH_HOST="+host,
 		"ZE_SSH_PORT="+port,
 		"ZE_SSH_USERNAME="+user,
 		"NO_COLOR=1",
 		"TERM=xterm",
 	)
-	if err := sessionEditorStoreInit(ctx, env, clientDir, user, port); err != nil {
+	if err := sessionEditorStoreInit(ctx, env, clientDir, user, target); err != nil {
 		return nil, err
 	}
 	return env, nil
+}
+
+// sessionEditorTarget splits the driver's first argument into the address and the
+// port of the daemon. A bare port is one of 127.0.0.1. A client in another
+// network namespace cannot reach that, so its .ci writes <address>:<port>.
+func sessionEditorTarget(target string) (host, port string, err error) {
+	if !strings.Contains(target, ":") {
+		return "127.0.0.1", target, nil
+	}
+	addr, err := netip.ParseAddrPort(target)
+	if err != nil {
+		return "", "", fmt.Errorf("session-editor: %q is not a port or <address>:<port>: %w", target, err)
+	}
+	return addr.Addr().String(), strconv.Itoa(int(addr.Port())), nil
 }
 
 // sessionEditorStoreInit runs `ze init` for user in dir, with env's other
 // settings, unless dir already holds a store: a later script for the same user
 // in one .ci reconnects over the credentials the first one wrote, and `ze
 // init` refuses a database that already exists.
-func sessionEditorStoreInit(ctx context.Context, env []string, dir, user, port string) error {
+func sessionEditorStoreInit(ctx context.Context, env []string, dir, user, target string) error {
+	host, port, err := sessionEditorTarget(target)
+	if err != nil {
+		return err
+	}
 	_, statErr := os.Stat(filepath.Join(dir, "database"))
 	if statErr == nil {
 		return nil
@@ -579,8 +604,8 @@ func sessionEditorStoreInit(ctx context.Context, env []string, dir, user, port s
 	if !errors.Is(statErr, os.ErrNotExist) {
 		return fmt.Errorf("store of %s in %s: %w", user, dir, statErr)
 	}
-	initInput := user + "\ntestpass\n127.0.0.1\n" + port + "\n\n"
-	_, err := runCommandProcess04(ctx, overrideEnv04(env, "ZE_CONFIG_DIR="+dir), strings.NewReader(initInput), "init")
+	initInput := user + "\ntestpass\n" + host + "\n" + port + "\n\n"
+	_, err = runCommandProcess04(ctx, overrideEnv04(env, "ZE_CONFIG_DIR="+dir), strings.NewReader(initInput), "init")
 	return err
 }
 

@@ -68,6 +68,11 @@ type Editor struct {
 	diffGutter        bool                                 // Whether diff gutter (+/-) markers are shown (default true)
 	draftSaved        bool                                 // True when changes have been persisted to draft (reset on new edits)
 
+	// unknownLines holds the lines of originalContent that tree does not hold,
+	// because this build does not know them (parseEditingLines). A write from
+	// the tree would drop them, so commitContent refuses while there are any.
+	unknownLines []unknownLine
+
 	// All command copies share this editor. Publish the complete refusal,
 	// including any candidate cleanup error, for the next show | errors.
 	lastReloadError atomic.Pointer[string]
@@ -211,12 +216,14 @@ func newEditor(store storage.Storage, identity, content string, checkPending boo
 	if err != nil {
 		return nil, fmt.Errorf("YANG schema: %w", err)
 	}
-	tree, meta, err := parseEditingConfig(content, schema)
+	tree, meta, unknown, err := parseEditingLines(content, schema)
 	if err != nil {
 		return nil, fmt.Errorf("parse configuration %s: %w", identity, err)
 	}
 	_ = meta // metadata used later by SetSession
-	return buildEditor(store, identity, content, schema, tree, true, checkPending), nil
+	ed := buildEditor(store, identity, content, schema, tree, true, checkPending)
+	ed.unknownLines = unknown
+	return ed, nil
 }
 
 // newRawFallbackEditor constructs an Editor that retains raw text with
@@ -234,13 +241,15 @@ func newRawFallbackEditor(store storage.Storage, identity, content string, check
 	if err != nil {
 		return nil, fmt.Errorf("YANG schema: %w", err)
 	}
-	tree, meta, err := parseEditingConfig(content, schema)
+	tree, meta, unknown, err := parseEditingLines(content, schema)
 	if err != nil {
 		tree = config.NewTree()
 		meta = nil
 	}
 	_ = meta // metadata used later by SetSession
-	return buildEditor(store, identity, content, schema, tree, err == nil, checkPending), nil
+	ed := buildEditor(store, identity, content, schema, tree, err == nil, checkPending)
+	ed.unknownLines = unknown
+	return ed, nil
 }
 
 // buildEditor assembles an Editor from a resolved schema and tree.
@@ -1646,14 +1655,17 @@ func (e *Editor) rollback(backupPath string) error {
 	content := string(data)
 	e.originalContent = content
 	e.workingContent = content
+	e.unknownLines = nil
 	e.dirty.Store(false)
 
-	// Re-parse the restored content into the tree
+	// Re-parse the restored content into the tree as an opened file is parsed:
+	// it can be in a set format, and it can hold lines this build does not know.
 	if e.schema != nil {
-		parser := config.NewParser(e.schema)
-		tree, err := parser.Parse(content)
+		tree, meta, unknown, err := parseEditingLines(content, e.schema)
 		if err == nil {
 			e.tree = tree
+			e.meta = meta
+			e.unknownLines = unknown
 			e.treeValid = true
 		} else {
 			e.treeValid = false

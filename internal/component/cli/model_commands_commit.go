@@ -106,7 +106,7 @@ func (m *Model) runValidation() {
 	}
 	result := m.validator.Validate(m.editor.ContentAtPath(nil))
 	m.validationErrors = result.Errors
-	m.validationWarnings = result.Warnings
+	m.validationWarnings = slices.Concat(result.Warnings, m.editor.unknownLineIssues())
 }
 
 // scheduleValidation returns a command to trigger validation after debounce delay.
@@ -211,7 +211,7 @@ func (m *Model) cmdCommitConfirmedNested(seconds int) (commandResult, error) {
 // cmdCommitVerify runs the validation `commit now` runs and applies nothing:
 // the candidate, its pending changes and any window stay as they are (AC-26).
 func (m *Model) cmdCommitVerify() (commandResult, error) {
-	result := m.validator.ValidateTransition(m.editor.OriginalContent(), m.editor.WorkingContent())
+	result := m.validateCommit()
 	if len(result.Errors) == 0 && len(result.Warnings) == 0 {
 		return commandResult{statusMessage: "commit verify: the candidate is valid; nothing was applied"}, nil
 	}
@@ -316,7 +316,7 @@ func appendIssueSummary(b *textbuf.Buffer, issues []ConfigValidationError, opera
 func (m *Model) cmdCommit() (commandResult, error) {
 	// Validate inline - don't rely on m.validationErrors which may be stale
 	// (m is captured by value in the tea.Cmd closure)
-	result := m.validator.ValidateTransition(m.editor.OriginalContent(), m.editor.WorkingContent())
+	result := m.validateCommit()
 	if refusal, blocked := m.commitValidationRefusal(result, false, commitNowForce); blocked {
 		return refusal, nil
 	}
@@ -327,7 +327,7 @@ func (m *Model) cmdCommit() (commandResult, error) {
 		return commandResult{}, err
 	}
 
-	return m.commitSaveAndReload()
+	return m.commitSaveAndReload(false)
 }
 
 func (m *Model) checkFileCommitLockout(confirmed bool) error {
@@ -379,7 +379,7 @@ func (m *Model) tryReload() string {
 // cmdCommitForce saves changes, skipping warnings but still blocking on errors.
 // Used when the operator explicitly overrides warnings (e.g., dangling profile references).
 func (m *Model) cmdCommitForce() (commandResult, error) {
-	result := m.validator.ValidateTransition(m.editor.OriginalContent(), m.editor.WorkingContent())
+	result := m.validateCommit()
 	if refusal, blocked := m.commitValidationRefusal(result, true, commitNowForce); blocked {
 		return refusal, nil
 	}
@@ -390,7 +390,7 @@ func (m *Model) cmdCommitForce() (commandResult, error) {
 		return commandResult{}, err
 	}
 
-	committed, err := m.commitSaveAndReload()
+	committed, err := m.commitSaveAndReload(true)
 	if err != nil {
 		return committed, err
 	}
@@ -410,14 +410,15 @@ func WithSkippedWarnings(forced string, skipped int, status string) string {
 }
 
 // commitSaveAndReload performs the save, archive, and reload steps shared
-// by cmdCommit and cmdCommitForce. Called after validation has passed.
-func (m *Model) commitSaveAndReload() (commandResult, error) {
+// by cmdCommit and cmdCommitForce. Called after validation has passed. force
+// also accepts the loss of the lines this build does not know (Editor.save).
+func (m *Model) commitSaveAndReload(force bool) (commandResult, error) {
 	detail := m.editor.Diff()
 	if m.editor.HasReloadNotifier() {
-		return m.commitCandidateAndReload(detail)
+		return m.commitCandidateAndReload(detail, force)
 	}
 
-	warnings, err := m.editor.Save()
+	warnings, err := m.editor.save(force)
 	if err != nil {
 		return commandResult{}, err
 	}
@@ -459,8 +460,8 @@ func reloadFailure(err error) commandResult {
 	return commandResult{statusMessage: header, refreshConfig: true, revalidate: true}
 }
 
-func (m *Model) commitCandidateAndReload(detail string) (commandResult, error) {
-	content, _, warnings, err := m.editor.StageCandidate(time.Now())
+func (m *Model) commitCandidateAndReload(detail string, force bool) (commandResult, error) {
+	content, _, warnings, err := m.editor.stageCandidate(time.Now(), force)
 	if err != nil {
 		return commandResult{}, err
 	}
@@ -663,7 +664,7 @@ func (m *Model) cmdErrors(_ []string) (commandResult, error) { //nolint:unparam 
 		if m.validator != nil {
 			result := m.validator.ValidateTransition(m.editor.OriginalContent(), m.editor.ContentAtPath(nil))
 			m.validationErrors = result.Errors
-			m.validationWarnings = result.Warnings
+			m.validationWarnings = slices.Concat(result.Warnings, m.editor.unknownLineIssues())
 		}
 	}
 	issues := make([]ConfigValidationError, 0, len(m.validationErrors)+len(m.validationWarnings))

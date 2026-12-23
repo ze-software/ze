@@ -186,6 +186,11 @@ func parseListAddress(listName string, node *ListNode, tokens []string, validate
 		}
 		if leaf, ok := node.Get(leafName).(*LeafNode); ok {
 			if validateLeaves {
+				// An empty key value gets the fix that leaves the key leaf out, which the
+				// pattern of its type does not know.
+				if err := checkListKeyValue(listName, leafName, value); err != nil {
+					return ListAddress{}, err
+				}
 				// The refusal names the list and the address consumed before
 				// this key leaf; its caller adds the path before the list.
 				if err := ValidateLeafValue(leaf, []string{listName, addr.First, leafName}, value); err != nil {

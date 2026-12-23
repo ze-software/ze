@@ -1726,21 +1726,29 @@ func parseConfigWithFormat(content string, schema *config.Schema) (*config.Tree,
 // parseConfigLenient retries parsing with unknown fields skipped.
 // Used when strict parsing fails so the editor can still show a tree view.
 func parseConfigLenient(content string, schema *config.Schema) (*config.Tree, *config.MetaTree, error) {
+	tree, meta, _, err := parseSkippingUnknown(content, schema)
+	return tree, meta, err
+}
+
+// parseSkippingUnknown is parseConfigLenient, also answering each field it
+// skipped. Only the set formats skip one: the hierarchical parser refuses it.
+func parseSkippingUnknown(content string, schema *config.Schema) (*config.Tree, *config.MetaTree, []*config.LineError, error) {
 	format := config.DetectFormat(content)
 
 	switch format {
 	case config.FormatSetMeta:
 		sp := config.NewSetParser(schema)
 		sp.SetPreMigration(true)
-		return sp.ParseWithMeta(content)
+		tree, meta, err := sp.ParseWithMeta(content)
+		return tree, meta, sp.UnknownFields(), err
 	case config.FormatSet:
 		sp := config.NewSetParser(schema)
 		sp.SetPreMigration(true)
 		tree, err := sp.Parse(content)
-		return tree, config.NewMetaTree(), err
+		return tree, config.NewMetaTree(), sp.UnknownFields(), err
 	case config.FormatHierarchical:
 		tree, err := config.NewParser(schema).Parse(content)
-		return tree, config.NewMetaTree(), err
+		return tree, config.NewMetaTree(), nil, err
 	default:
 		panic("BUG: invalid detected config format")
 	}

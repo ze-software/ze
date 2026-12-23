@@ -1403,14 +1403,23 @@ func (e *Editor) resolveListTarget(verb string, tokens []string) (config.ListEnt
 
 // Save commits changes: creates backup of original, writes serialized tree.
 // Returns an error when a session is active -- use CommitSession() instead.
+// Returns an error when the source holds lines this build does not know, which
+// the write would drop: only a forced commit writes without them (save).
 // A versioned stored source MUST have its owning SetCommitWriter callback;
 // Save refuses before backup or writes when the callback is absent.
 //
 // It returns the advisory warnings the commit produced, which today is one line
-// for each weak password it hashed (commitContent). The save SUCCEEDED whenever
+// for each weak password it hashed and one for the unknown lines a forced
+// commit left out (commitContent). The save SUCCEEDED whenever
 // the error is nil, warnings or not, so a caller displays them and MUST NOT
 // treat one as a failure.
 func (e *Editor) Save() ([]string, error) {
+	return e.save(false)
+}
+
+// save is Save. dropUnknown is the operator's acceptance that the write leaves
+// out the lines this build does not know.
+func (e *Editor) save(dropUnknown bool) ([]string, error) {
 	if e.session != nil {
 		return nil, errSaveNotAllowedWithActiveSession
 	}
@@ -1419,7 +1428,7 @@ func (e *Editor) Save() ([]string, error) {
 	// instead of writing a file. Emit even when unchanged so the command stays a
 	// well-formed pipeline stage; no backup, no store write, no reload.
 	if e.stdoutSink != nil {
-		content, warnings, err := e.commitContent()
+		content, warnings, err := e.commitContent(dropUnknown)
 		if err != nil {
 			return nil, err
 		}
@@ -1436,7 +1445,7 @@ func (e *Editor) Save() ([]string, error) {
 		return nil, err
 	}
 
-	content, warnings, err := e.commitContent()
+	content, warnings, err := e.commitContent(dropUnknown)
 	if err != nil {
 		return nil, err
 	}
@@ -1483,11 +1492,18 @@ func (e *Editor) Save() ([]string, error) {
 //
 // The third result carries the same advisory warnings as Save: the candidate is
 // staged whatever they say.
+//
+// Like Save, it refuses while the source holds lines this build does not know.
 func (e *Editor) StageCandidate(stamp time.Time) (string, string, []string, error) {
+	return e.stageCandidate(stamp, false)
+}
+
+// stageCandidate is StageCandidate, with the acceptance save takes.
+func (e *Editor) stageCandidate(stamp time.Time, dropUnknown bool) (string, string, []string, error) {
 	if e.session != nil {
 		return "", "", nil, errSaveNotAllowedWithActiveSession
 	}
-	content, warnings, err := e.commitContent()
+	content, warnings, err := e.commitContent(dropUnknown)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -1507,6 +1523,7 @@ func (e *Editor) MarkCommittedContent(content string) error {
 	cleanupErr := e.cleanupCommittedSession()
 	e.originalContent = content
 	e.workingContent = content
+	e.unknownLines = nil // The committed text was written from the tree.
 	if e.schema != nil {
 		if tree, meta, err := parseConfigWithFormat(content, e.schema); err == nil {
 			e.tree = tree
@@ -1525,10 +1542,21 @@ func (e *Editor) MarkCommittedContent(content string) error {
 // warnings the transform produced. The warnings are the weakness verdicts on the
 // passwords it just hashed: the hash is already in the tree when they are read,
 // so they never stop the content being returned or written.
-func (e *Editor) commitContent() (string, []string, error) {
+//
+// It refuses when the source holds lines this build does not know, unless
+// dropUnknown says the operator accepts to lose them. Every write of a
+// non-session editor takes its content from here.
+func (e *Editor) commitContent(dropUnknown bool) (string, []string, error) {
+	var warnings []string
+	if refusal := e.unknownLinesRefusal(); refusal != nil {
+		if !dropUnknown {
+			return "", nil, refusal
+		}
+		warnings = append(warnings, e.unknownLinesLeftOut())
+	}
+
 	// Hash any plaintext-password siblings of ze:bcrypt leaves before
 	// serialization. Mirrors the commit-time hashing done in CommitSession.
-	var warnings []string
 	if e.treeValid && e.tree != nil && e.schema != nil {
 		if err := config.RejectMaskedSecretLeaves(e.tree, e.schema); err != nil {
 			return "", nil, err
@@ -1537,7 +1565,7 @@ func (e *Editor) commitContent() (string, []string, error) {
 		if err != nil {
 			return "", nil, fmt.Errorf("hash password: %w", err)
 		}
-		warnings = config.PasswordWeaknessWarnings(hashed)
+		warnings = append(warnings, config.PasswordWeaknessWarnings(hashed)...)
 	}
 	return e.stampedWorkingContent(), warnings, nil
 }
@@ -1558,12 +1586,15 @@ func (e *Editor) Discard() error {
 	e.workingContent = e.originalContent
 	e.dirty.Store(false)
 
-	// Re-parse original content into tree and metadata.
+	// Re-parse original content into tree and metadata, as it was opened: a
+	// strict parse refuses a line this build does not know, and the tree would
+	// then keep the edits this discards.
 	if e.schema != nil {
-		tree, meta, err := parseConfigWithFormat(e.originalContent, e.schema)
+		tree, meta, unknown, err := parseEditingLines(e.originalContent, e.schema)
 		if err == nil {
 			e.tree = tree
 			e.meta = meta
+			e.unknownLines = unknown
 			e.treeValid = true
 		}
 	}

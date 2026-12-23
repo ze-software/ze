@@ -64,7 +64,7 @@ func (m *Model) cmdCommitConfirmed(seconds int, force bool) (commandResult, erro
 	// (ConfigValidator.bgpPeerErrors). Validate alone is the debounced,
 	// per-keystroke answer, and using it here let a config the daemon refuses
 	// reach .conf and fail one step later at reload.
-	result := m.validator.ValidateTransition(m.editor.OriginalContent(), m.editor.WorkingContent())
+	result := m.validateCommit()
 	forced := contract.ForcedCommand(contract.CommitRequest{Action: contract.CommitConfirmed, Seconds: seconds})
 	// The refusal is CommitRefusal's, which `commit now` gives too; it is the
 	// command's error, so the issues reach the viewport and the header the
@@ -117,7 +117,7 @@ func (m *Model) cmdCommitConfirmed(seconds int, force bool) (commandResult, erro
 			return commandResult{output: b.String()}, nil
 		}
 	} else {
-		saveWarnings, err := m.editor.Save()
+		saveWarnings, err := m.editor.save(force)
 		if err != nil {
 			m.editor.deleteLive()
 			return commandResult{}, err

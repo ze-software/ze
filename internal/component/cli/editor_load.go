@@ -81,10 +81,18 @@ func (e *Editor) LoadMerge(contextPath []string, loaded *config.Tree) error {
 
 // LoadReplace makes the node at contextPath hold exactly loaded: what
 // LoadMerge applies, plus a delete for every leaf, member, container, list and
-// list entry the node holds and loaded omits.
+// list entry the node holds and loaded omits. At the root the operator supplies
+// the whole configuration, so the lines of the old one this build does not know
+// go with the rest of it, and no commit warns of them.
 // Not safe for concurrent use: the caller holds the editor.
 func (e *Editor) LoadReplace(contextPath []string, loaded *config.Tree) error {
-	return e.load(contextPath, loaded, true)
+	if err := e.load(contextPath, loaded, true); err != nil {
+		return err
+	}
+	if len(contextPath) == 0 {
+		e.unknownLines = nil
+	}
+	return nil
 }
 
 // load applies loaded all or nothing. It snapshots the tree, the metadata and

@@ -513,6 +513,7 @@ func NewModel(ed *Editor, filesystemAuthority FilesystemAuthority) (Model, error
 	// Run initial validation against hierarchical content (matching viewport display)
 	// so line numbers align with what the user sees.
 	result := val.Validate(ed.ContentAtPath(nil))
+	result.Warnings = append(result.Warnings, ed.unknownLineIssues()...)
 
 	welcome := "welcome to ze!"
 	if ed.session != nil && ed.session.User != "" {
@@ -524,7 +525,7 @@ func NewModel(ed *Editor, filesystemAuthority FilesystemAuthority) (Model, error
 		return Model{}, err
 	}
 
-	return Model{
+	m := Model{
 		editor:              ed,
 		dispatch:            newDispatchQueue(),
 		completer:           comp,
@@ -545,7 +546,9 @@ func NewModel(ed *Editor, filesystemAuthority FilesystemAuthority) (Model, error
 		pasteBuffer:         &strings.Builder{},
 		outputBuf:           &outputBuffer{},
 		viewFactories:       make(map[string]any),
-	}, nil
+	}
+	m.showUnknownLines()
+	return m, nil
 }
 
 // NewCommandModel creates a command-only model with no editor and the stated
