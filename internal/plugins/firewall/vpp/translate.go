@@ -71,14 +71,12 @@ func defaultPolicyRule(p firewall.Policy) aclRule {
 		action = acl_types.ACL_ACTION_API_PERMIT
 	}
 	return aclRule{
-		families: familiesBoth,
-		ACLRule: acl_types.ACLRule{
-			IsPermit:               action,
-			SrcportOrIcmptypeFirst: 0,
-			SrcportOrIcmptypeLast:  65535,
-			DstportOrIcmpcodeFirst: 0,
-			DstportOrIcmpcodeLast:  65535,
-		},
+		families:               familiesBoth,
+		IsPermit:               action,
+		SrcportOrIcmptypeFirst: 0,
+		SrcportOrIcmptypeLast:  65535,
+		DstportOrIcmpcodeFirst: 0,
+		DstportOrIcmpcodeLast:  65535,
 	}
 }
 

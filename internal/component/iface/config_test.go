@@ -2956,9 +2956,8 @@ func (b *fakeBackend) SetupLCPPair(vppIface, hostName string) error {
 	if b.lcpPairs == nil {
 		b.lcpPairs = make(map[string]string)
 	}
-	// VPP refuses a second pair on one interface with VALUE_EXIST.
-	if held, exists := b.lcpPairs[vppIface]; exists {
-		return fmt.Errorf("fake backend: %s already has the LCP pair %s", vppIface, held)
+	if _, exists := b.lcpPairs[vppIface]; exists {
+		return fmt.Errorf("fake backend: LCP pair of %s: %w", vppIface, ErrInterfaceExists)
 	}
 	b.lcpPairs[vppIface] = hostName
 	return nil

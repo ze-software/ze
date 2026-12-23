@@ -6,6 +6,7 @@
 package ifacevpp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -347,6 +348,63 @@ func TestRemoveLCPPair(t *testing.T) {
 	if len(ch.requests) != 0 {
 		t.Errorf("second RemoveLCPPair: expected no request, got %d", len(ch.requests))
 	}
+}
+
+// TestSetupLCPPairKeepsThePairItFinds covers a second commit, and a Ze that starts
+// again beside a VPP that kept running.
+//
+// VALIDATES: a pair that is already there is kept and reported as such, and a
+// later delete removes it.
+// PREVENTS: VPP's VALUE_EXIST failing every commit of a config with a loopback,
+// and a pair with another Linux name being taken for the wanted one.
+func TestSetupLCPPairKeepsThePairItFinds(t *testing.T) {
+	withLCPSettings(t, vppcomp.LCPSettings{Enabled: true, Netns: "dataplane"})
+	previous := newLCPQueryStream
+	t.Cleanup(func() { newLCPQueryStream = previous })
+	newLCPQueryStream = func(ctx context.Context) (api.Stream, error) {
+		return &lcpQueryStream{ctx: ctx, messages: []api.Message{validLCPDetails(), validLCPReply()}}, nil
+	}
+
+	t.Run("made by this backend", func(t *testing.T) {
+		ch := &progChannel{}
+		b := newLCPBackend(ch)
+		if err := b.SetupLCPPair("loop0", "loop0"); err != nil {
+			t.Fatalf("first SetupLCPPair: %v", err)
+		}
+		if err := b.SetupLCPPair("loop0", "loop0"); !errors.Is(err, iface.ErrInterfaceExists) {
+			t.Fatalf("second SetupLCPPair = %v, want ErrInterfaceExists", err)
+		}
+		if len(ch.requests) != 1 {
+			t.Fatalf("VPP got %d requests, want 1", len(ch.requests))
+		}
+	})
+	t.Run("kept by VPP", func(t *testing.T) {
+		ch := &progChannel{retval: int32(api.VALUE_EXIST)}
+		b := newLCPBackend(ch)
+		if err := b.SetupLCPPair("loop0", "actualcp"); !errors.Is(err, iface.ErrInterfaceExists) {
+			t.Fatalf("SetupLCPPair = %v, want ErrInterfaceExists", err)
+		}
+		ch.retval, ch.requests = 0, nil
+		if err := b.RemoveLCPPair("loop0"); err != nil {
+			t.Fatalf("RemoveLCPPair: %v", err)
+		}
+		if len(ch.requests) != 1 {
+			t.Fatalf("the delete sent %d requests, want 1", len(ch.requests))
+		}
+	})
+	t.Run("another Linux name", func(t *testing.T) {
+		b := newLCPBackend(&progChannel{retval: int32(api.VALUE_EXIST)})
+		err := b.SetupLCPPair("loop0", "loop0")
+		if err == nil || errors.Is(err, iface.ErrInterfaceExists) {
+			t.Fatalf("SetupLCPPair = %v, want a refusal", err)
+		}
+		if !strings.Contains(err.Error(), "actualcp") {
+			t.Errorf("SetupLCPPair = %v, want the name of the pair VPP holds", err)
+		}
+		if _, held := b.lcpHost("loop0"); held {
+			t.Error("a refused pair stays recorded")
+		}
+	})
 }
 
 // TestDeleteInterfaceRemovesLCPPair verifies deleting a shadowed loopback tears

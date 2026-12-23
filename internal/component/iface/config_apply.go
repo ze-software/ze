@@ -1090,13 +1090,23 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		// On the vpp backend, shadow the loopback into Linux with an LCP pair
 		// so kernel networking (the ze BGP listener) can bind on it.
 		// SetupLCPPair no-ops when LCP is disabled; the kernel backend never
-		// reaches here because this is gated on the vpp backend. A loopback an
-		// earlier apply made has its pair, and VPP refuses a second one.
-		if created && cfg.Backend == vppBackendName {
+		// reaches here because this is gated on the vpp backend. The pair of
+		// a loopback that an earlier apply made is kept, and the undo of this
+		// apply leaves it alone.
+		if cfg.Backend == vppBackendName {
 			name := e.Name
+			paired := false
 			if err := applyBackendStep(journal, func() error {
-				return b.SetupLCPPair(name, name)
+				err := b.SetupLCPPair(name, name)
+				if errors.Is(err, ErrInterfaceExists) {
+					return nil
+				}
+				paired = err == nil
+				return err
 			}, func() error {
+				if !paired {
+					return nil
+				}
 				return b.RemoveLCPPair(name)
 			}); err != nil {
 				var tb textbuf.Buffer

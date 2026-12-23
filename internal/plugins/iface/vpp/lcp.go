@@ -22,11 +22,15 @@
 package ifacevpp
 
 import (
+	"context"
+	"errors"
 	"fmt"
 
+	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/lcp"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 )
 
@@ -43,6 +47,10 @@ var getActiveLCPSettings = vppcomp.GetActiveLCPSettings
 // named VPP interface. It is a no-op when LCP is not enabled, so config-apply
 // can call it unconditionally for vpp-backed interfaces. hostName defaults to
 // the ze interface name; it is validated <= 15 bytes and rejected on collision.
+//
+// It answers iface.ErrInterfaceExists when the interface already has that pair:
+// this backend made it, or VPP kept it from an earlier run of Ze. VPP refuses a
+// second pair on one interface, whatever its host name.
 func (b *vppBackendImpl) SetupLCPPair(vppIface, hostName string) error {
 	if err := b.refuseIfBondMember(vppIface, "LCP pair"); err != nil {
 		return err
@@ -57,6 +65,9 @@ func (b *vppBackendImpl) SetupLCPPair(vppIface, hostName string) error {
 	if len(hostName) > lcpMaxHostName {
 		return fmt.Errorf("ifacevpp: lcp host name %q for %q exceeds %d bytes (Linux IFNAMSIZ); rename the interface or set a shorter host name", hostName, vppIface, lcpMaxHostName)
 	}
+	if held, ok := b.lcpHost(vppIface); ok && held == hostName {
+		return fmt.Errorf("ifacevpp: lcp pair %q: %w", vppIface, iface.ErrInterfaceExists)
+	}
 	if err := b.reserveLCPHost(vppIface, hostName); err != nil {
 		return err
 	}
@@ -65,9 +76,32 @@ func (b *vppBackendImpl) SetupLCPPair(vppIface, hostName string) error {
 		b.takeLCPHost(vppIface) // release the reservation on failure
 		return fmt.Errorf("ifacevpp: lcp pair %q: %w", vppIface, err)
 	}
-	if err := b.lcpItfPair(true, idx, hostName, lcpPairNetns(settings.Netns)); err != nil {
+	err = b.lcpItfPair(true, idx, hostName, lcpPairNetns(settings.Netns))
+	if errors.Is(err, api.VALUE_EXIST) {
+		if err = keptLCPPair(idx, hostName, settings.Netns); err == nil {
+			// The reservation stays, so a later delete removes this pair.
+			return fmt.Errorf("ifacevpp: lcp pair %q: %w", vppIface, iface.ErrInterfaceExists)
+		}
+	}
+	if err != nil {
 		b.takeLCPHost(vppIface)
 		return err
+	}
+	return nil
+}
+
+// keptLCPPair answers nil when the pair VPP holds on idx is the one Ze wants:
+// a TAP called hostName, in the configured namespace.
+func keptLCPPair(idx interface_types.InterfaceIndex, hostName, netns string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), lcpPairReadTimeout)
+	defer cancel()
+	pair, err := readLCPPair(ctx, idx, netns, newLCPQueryStream)
+	if err != nil {
+		return fmt.Errorf("VPP already has a pair on the interface of %q: %w", hostName, err)
+	}
+	if pair.ControlDevice != hostName {
+		return fmt.Errorf("ifacevpp: VPP already has the pair %q on the interface that Ze wants to pair as %q; delete it with `vppctl lcp delete`, or restart VPP",
+			pair.ControlDevice, hostName)
 	}
 	return nil
 }
@@ -102,8 +136,8 @@ func (b *vppBackendImpl) lcpItfPair(add bool, idx interface_types.InterfaceIndex
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
 		return fmt.Errorf("ifacevpp: LcpItfPairAddDel %q: %w", hostName, err)
 	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: LcpItfPairAddDel %q retval=%d", hostName, reply.Retval)
+	if err := api.RetvalToVPPApiError(reply.Retval); err != nil {
+		return fmt.Errorf("ifacevpp: LcpItfPairAddDel %q: %w", hostName, err)
 	}
 	return nil
 }

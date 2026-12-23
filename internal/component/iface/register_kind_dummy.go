@@ -62,15 +62,13 @@ func init() {
 		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, b Backend, creator DeviceCreator) (bool, error) {
 			for _, e := range cfg.Dummy {
 				if !e.Disable && e.Name == name {
-					if err := creator.CreateDummy(e.Name); err != nil {
-						if errors.Is(err, ErrInterfaceExists) {
-							// It was never deleted, so it still has its LCP pair.
-							return true, nil
-						}
+					if err := creator.CreateDummy(e.Name); err != nil && !errors.Is(err, ErrInterfaceExists) {
 						return true, err
 					}
 					if cfg.Backend == vppBackendName {
-						return true, b.SetupLCPPair(e.Name, e.Name)
+						if err := b.SetupLCPPair(e.Name, e.Name); err != nil && !errors.Is(err, ErrInterfaceExists) {
+							return true, err
+						}
 					}
 					return true, nil
 				}

@@ -355,6 +355,8 @@ type Backend interface {
 	// TAP name. This is a VPP-only concept -- the kernel and non-Linux
 	// backends reject it; the vpp backend consumes the configured lcp netns and
 	// no-ops when LCP is disabled. RemoveLCPPair tears the pair down.
+	// SetupLCPPair MUST answer an error that wraps ErrInterfaceExists when the
+	// interface already has that pair, so that a caller keeps it and never undoes it.
 	SetupLCPPair(vppIface, hostName string) error
 	RemoveLCPPair(vppIface string) error
 
