@@ -8,6 +8,12 @@ ZeFS database.
 <!-- source: internal/plugins/imageserver/handler.go -- newMux, serveImage, serveBoot, serveBootIPXE, serveZefs -->
 <!-- source: internal/plugins/imageserver/config.go -- config parsing and verification -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| An enabled image server names the interfaces it listens on, one or several, and Ze refuses the configuration when it names none. Asked whether Ze should refuse to start the image server until an install interface or a list of allowed addresses is configured, Thomas answered: "yes we should force it to be explicit for security, as a rule of thumb setting MUST not allow something to be configured with unknown or unexpected side effects. Not setting the interface(s) - make sure we can setup multiple - explicitely would allow this kind of issues". An allowed-address list does not replace the interface: this is the agent's reading of those words, because the port would still be bound on every address | An enabled image server that binds every address of the host because no interface was named; a configuration that accepts one interface only | ai/META-DECISIONS.md "Code and dependencies" | 2026-12-22 |
+
 ## Decisions
 
 - **Its own HTTP listener, not the web component.** Image transfers are large
