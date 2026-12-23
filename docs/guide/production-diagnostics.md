@@ -1456,6 +1456,10 @@ Detected platforms: **gokrazy**, **systemd**, **container**, **plain-linux**, **
 
 Capability flags: `read-only-root`, `perm-available`, `systemd-available`, `gokrazy-update-socket`, `gokrazy-ui-available`, `reboot-allowed`, `persistent-storage-writable`, `fd-limit-soft-current`, `fd-limit-hard-max`, `fd-limit-raisable`.
 
+`persistent-storage-writable` says whether `/perm` is mounted read-write. The user that runs the command does not change it.
+
+<!-- source: internal/component/host/platform_linux.go -- isMountedReadWrite -->
+
 Platform information is also included in `ze doctor` checks (for example, gokrazy `/perm` writability) and `request support archive` bundles (as the `platform` module).
 
 ## Platform Notes

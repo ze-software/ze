@@ -30,7 +30,7 @@ func (d *Detector) DetectPlatform() (*PlatformInfo, error) {
 	info.GokrazyUpdateSocket = isSocket(tb.Reset().Str(root).Str(gokrazyutil.DefaultSocketPath).String())
 	info.GokrazyUIAvailable = info.GokrazyUpdateSocket
 	info.RebootAllowed = os.Getuid() == 0
-	info.PersistentStorageWritable = isWritableDir(tb.Reset().Str(root).Str("/perm").String())
+	info.PersistentStorageWritable = isMountedReadWrite(tb.Reset().Str(root).Str("/perm").String())
 	probeFDLimits(info)
 
 	info.Type = classifyPlatform(info, root)
@@ -116,16 +116,23 @@ func hasMountinfoContainerHint(path string) bool {
 }
 
 func isReadOnlyRoot(root string) bool {
-	var stat syscall.Statfs_t
 	path := root
 	if path == "" {
 		path = "/"
 	}
+	readOnly, err := isMountedReadOnly(path)
+	return err == nil && readOnly
+}
+
+// isMountedReadOnly reports whether the filesystem that holds path is mounted
+// read-only.
+func isMountedReadOnly(path string) (bool, error) {
+	var stat syscall.Statfs_t
 	if err := syscall.Statfs(path, &stat); err != nil {
-		return false
+		return false, err
 	}
 	const stRdonly = 0x1
-	return stat.Flags&stRdonly != 0
+	return stat.Flags&stRdonly != 0, nil
 }
 
 func isDir(path string) bool {
@@ -138,15 +145,16 @@ func isSocket(path string) bool {
 	return err == nil && fi.Mode().Type() == os.ModeSocket
 }
 
-func isWritableDir(path string) bool {
-	fi, err := os.Stat(path)
-	if err != nil || !fi.IsDir() {
+// isMountedReadWrite reports whether path is a directory on a filesystem that is
+// mounted read-write. A filesystem that cannot be read is not. It does not ask
+// whether this process may write there: the appliance's /perm belongs to root, and
+// Ze and ze doctor can run as another user.
+func isMountedReadWrite(path string) bool {
+	if !isDir(path) {
 		return false
 	}
-	// W_OK (0x2) checks write permission; distinct from O_RDWR which
-	// is a file-open flag that happens to share the same numeric value.
-	const wOK = 0x2
-	return syscall.Access(path, wOK) == nil
+	readOnly, err := isMountedReadOnly(path)
+	return err == nil && !readOnly
 }
 
 func fileExists(path string) bool {
