@@ -10,8 +10,7 @@ import "testing"
 // MUTATION: returning key at the end of Canonical turns the templates red, and removing the
 // `!k.Template` branch "short".
 func TestCanonicalNamesTheKernelValue(t *testing.T) {
-	ResetRegistry()
-	t.Cleanup(ResetRegistry)
+	t.Cleanup(ResetRegistry())
 	MustRegister(KeyDef{Name: "test.all.long", Type: TypeInt})
 	MustRegister(KeyDef{Name: "test.short", Type: TypeInt, SameAs: "test.all.long"})
 	MustRegister(KeyDef{Name: "test.dev.<iface>.time_ms", Type: TypeInt, Template: true})

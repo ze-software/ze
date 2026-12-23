@@ -18,15 +18,15 @@ import (
 
 // VALIDATES: spec-vrf-3-linux-instances AC-3 -- the bypass rules at 1010 and 1011 stay in
 // their places when the first instance comes and when the last one goes. The marked packets
-// take the private route all the time, and the same bypass is taken out afterwards with no
-// rule left.
+// take the private route all the time, and the same bypass is taken out afterwards. Its
+// selector rule goes, and the guard at 1011 stays, as mplsContextState says.
 // Method: the test writes the rules of an instance in the order of the interface component,
 // and after each write it reads the two rules and a marked lookup back from the kernel.
 // PREVENTS: a bypass that is lost with the last instance, and one whose rules nobody can find
 // again because the rules in front of them changed.
 //
 // MUTATION: give the selector rule the priority 1000, and the l3mdev rule is behind it: the
-// check of 1010 is red. Let the withdrawal keep the rules, and the last check is red.
+// check of 1010 is red. Let the withdrawal keep the selector, and the check after it is red.
 func TestMPLSIntegration_BypassStaysWithoutTheLastInstance(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -86,10 +86,11 @@ func TestMPLSIntegration_BypassStaysWithoutTheLastInstance(t *testing.T) {
 		if err := mplsfibevents.Apply(bus, []mplsfibevents.Entry{entry}); err != nil {
 			t.Fatalf("take the bypass out: %v", err)
 		}
-		for _, mark := range []uint32{entry.TableID, 0x5a000000} {
-			if rules := contextRules(t, h, mark); len(rules) != 0 {
-				t.Errorf("after the bypass went, the rules of mark %#x are %+v, want none", mark, rules)
-			}
+		if rules := contextRules(t, h, entry.TableID); len(rules) != 0 {
+			t.Errorf("after the bypass went, its selector rules are %+v, want none", rules)
+		}
+		if rules := contextRules(t, h, 0x5a000000); len(rules) != 1 || rules[0].Priority != 1011 {
+			t.Errorf("after the bypass went, the guard rules are %+v, want the one at 1011", rules)
 		}
 	})
 }

@@ -8,8 +8,7 @@ import (
 func TestKnownKeyRegistration(t *testing.T) {
 	// VALIDATES: AC-15 -- Known keys contributed by plugins at init, retrievable via Lookup/All.
 	// PREVENTS: Keys silently lost after registration.
-	ResetRegistry()
-	t.Cleanup(ResetRegistry)
+	t.Cleanup(ResetRegistry())
 
 	MustRegister(KeyDef{
 		Name:        "net.ipv4.conf.all.forwarding",
@@ -47,8 +46,7 @@ func TestKnownKeyRegistration(t *testing.T) {
 func TestKnownKeyRegistrationMultiple(t *testing.T) {
 	// VALIDATES: Multiple keys from different contributors register correctly.
 	// PREVENTS: Second registration overwriting first.
-	ResetRegistry()
-	t.Cleanup(ResetRegistry)
+	t.Cleanup(ResetRegistry())
 
 	MustRegister(KeyDef{
 		Name:        "net.ipv4.conf.all.forwarding",
@@ -79,8 +77,7 @@ func TestKnownKeyRegistrationMultiple(t *testing.T) {
 func TestDuplicateRegistration(t *testing.T) {
 	// VALIDATES: AC-15 -- Duplicate registration panics (programming bug, not runtime error).
 	// PREVENTS: Silent overwrite of a key definition from another contributor.
-	ResetRegistry()
-	t.Cleanup(ResetRegistry)
+	t.Cleanup(ResetRegistry())
 
 	MustRegister(KeyDef{
 		Name:        "net.ipv4.conf.all.forwarding",
@@ -107,8 +104,7 @@ func TestDuplicateRegistration(t *testing.T) {
 func TestLookupUnknown(t *testing.T) {
 	// VALIDATES: AC-9 -- Unknown keys are simply not in the known registry.
 	// PREVENTS: False positive lookups.
-	ResetRegistry()
-	t.Cleanup(ResetRegistry)
+	t.Cleanup(ResetRegistry())
 
 	if _, ok := Lookup("net.nonexistent.key"); ok {
 		t.Error("expected Lookup to return false for unknown key")
@@ -118,8 +114,7 @@ func TestLookupUnknown(t *testing.T) {
 func TestTemplateKeyRegistration(t *testing.T) {
 	// VALIDATES: Per-interface key templates with <iface> placeholder.
 	// PREVENTS: Template keys not matching concrete interface names.
-	ResetRegistry()
-	t.Cleanup(ResetRegistry)
+	t.Cleanup(ResetRegistry())
 
 	MustRegister(KeyDef{
 		Name:        "net.ipv4.conf.<iface>.forwarding",
@@ -152,8 +147,7 @@ func TestTemplateKeyRegistration(t *testing.T) {
 func TestValidate(t *testing.T) {
 	// VALIDATES: AC-11 -- Known key invalid value rejected.
 	// PREVENTS: Invalid values passing through for known keys.
-	ResetRegistry()
-	t.Cleanup(ResetRegistry)
+	t.Cleanup(ResetRegistry())
 
 	MustRegister(KeyDef{
 		Name:        "net.ipv4.conf.all.rp_filter",
@@ -205,8 +199,7 @@ func TestValidate(t *testing.T) {
 // PREVENTS: a registered Constraint that Validate never calls, so the value
 // it exists to refuse reaches the kernel.
 func TestValidateRunsConstraint(t *testing.T) {
-	ResetRegistry()
-	t.Cleanup(ResetRegistry)
+	t.Cleanup(ResetRegistry())
 
 	errRefused := errors.New("refused by constraint")
 	var judged []string

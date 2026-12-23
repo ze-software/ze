@@ -271,6 +271,7 @@ func (s *store) saveOriginal(e *entry) bool {
 	if errors.Is(err, fs.ErrNotExist) {
 		return false // The write fails too, so there is nothing to give back.
 	}
+	// refuse-by-default: guards hasSaved -- it stays false, so the stop gives nothing back that was never read
 	if err != nil {
 		const fix = "ze show sysctl; ze show doctor"
 		subject := fitUTF8Bound(e.key, rpc.ReportSubjectMax)

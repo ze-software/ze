@@ -264,9 +264,16 @@ func ParseInteger(text string) (int64, error) {
 	return number, nil
 }
 
-// ResetRegistry clears all registrations. Only for use in tests.
-func ResetRegistry() {
+// ResetRegistry clears all registrations and answers what puts them back. Only for use in tests:
+// a test that leaves the registry empty takes the known keys from each test after it.
+func ResetRegistry() (restore func()) {
 	mu.Lock()
 	defer mu.Unlock()
+	held := registry
 	registry = map[string]KeyDef{}
+	return func() {
+		mu.Lock()
+		defer mu.Unlock()
+		registry = held
+	}
 }

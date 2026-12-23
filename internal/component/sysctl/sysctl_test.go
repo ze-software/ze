@@ -252,8 +252,7 @@ func TestOverrideWarnLog(t *testing.T) {
 func TestKnownKeyValidation(t *testing.T) {
 	// VALIDATES: AC-11 -- Known key with invalid value rejected.
 	// PREVENTS: Bad values written to kernel.
-	sysctlreg.ResetRegistry()
-	t.Cleanup(sysctlreg.ResetRegistry)
+	t.Cleanup(sysctlreg.ResetRegistry())
 
 	sysctlreg.MustRegister(sysctlreg.KeyDef{
 		Name:     "net.ipv4.conf.all.rp_filter",
@@ -279,8 +278,7 @@ func TestKnownKeyValidation(t *testing.T) {
 func TestUnknownKeyAccepted(t *testing.T) {
 	// VALIDATES: AC-9 -- Unknown key written without validation.
 	// PREVENTS: Unknown keys rejected when they should pass through.
-	sysctlreg.ResetRegistry()
-	t.Cleanup(sysctlreg.ResetRegistry)
+	t.Cleanup(sysctlreg.ResetRegistry())
 
 	s, fb := newTestStore()
 
@@ -320,8 +318,7 @@ func TestShowResult(t *testing.T) {
 func TestListResult(t *testing.T) {
 	// VALIDATES: AC-6 -- list-result includes all known keys.
 	// PREVENTS: Registered keys missing from list output.
-	sysctlreg.ResetRegistry()
-	t.Cleanup(sysctlreg.ResetRegistry)
+	t.Cleanup(sysctlreg.ResetRegistry())
 
 	sysctlreg.MustRegister(sysctlreg.KeyDef{
 		Name:        "net.ipv4.conf.all.forwarding",
@@ -351,8 +348,7 @@ func TestListResult(t *testing.T) {
 func TestDescribeKnown(t *testing.T) {
 	// VALIDATES: AC-8 -- describe-result returns full metadata for known key.
 	// PREVENTS: Missing type/range/description in describe output.
-	sysctlreg.ResetRegistry()
-	t.Cleanup(sysctlreg.ResetRegistry)
+	t.Cleanup(sysctlreg.ResetRegistry())
 
 	sysctlreg.MustRegister(sysctlreg.KeyDef{
 		Name:        "net.ipv4.conf.all.rp_filter",
@@ -598,8 +594,7 @@ func TestConntrackDualSettingPrevention(t *testing.T) {
 func TestDescribeUnknown(t *testing.T) {
 	// VALIDATES: AC-8 -- describe-result returns current value only for unknown key.
 	// PREVENTS: Crash on unknown key describe.
-	sysctlreg.ResetRegistry()
-	t.Cleanup(sysctlreg.ResetRegistry)
+	t.Cleanup(sysctlreg.ResetRegistry())
 
 	s, fb := newTestStore()
 	fb.values["net.some.key"] = "42"
