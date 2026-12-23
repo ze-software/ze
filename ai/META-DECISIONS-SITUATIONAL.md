@@ -9,8 +9,8 @@ owner rulings live in `ai/META-DECISIONS.md`.
 
 Each section below binds only an agent doing the work its first paragraph
 names. The start hook lists every section, with that paragraph and its line
-range, to an agent that starts without the instruction files; every other
-agent, like a main session, loads all of it.
+range, to an agent that starts without the instruction files. Every other
+agent, like a main session, finds the sections in the table in `AGENTS.md`.
 
 ## Release scope and spec planning
 
@@ -103,16 +103,17 @@ benchmarks and perf/alloc figures.
   another architecture, the checkouts are kept in step with git commands and
   nothing else. A change is made in one checkout and committed, and its
   commits travel to the other machines by git itself: directly from one
-  development machine to another (a fetch or pull over SSH, or a git bundle),
+  development machine to another (a fetch over SSH, or a git bundle),
   or through origin. Moving commits between development machines publishes
   nothing and needs no order from Thomas; a push to origin or to any public
   remote still does. An agent never edits, copies or patches a file in another
   machine's checkout over SSH, tracked or untracked: that machine runs tests,
   labs and builds of what git delivered, and anything a run writes goes to
-  scratch outside the tracked tree. An agent may update another machine's
-  checkout with `git pull --rebase --no-autostash` when its tree is clean; when
-  the tree is dirty the agent stops and reports what it found, and never
-  stashes, discards or overwrites to get past it.
+  scratch outside the tracked tree. An agent updates another machine's shared
+  checkout only when Thomas named that checkout as the place the work is to
+  land, with `git pull --rebase --no-autostash` and only when its tree is
+  clean; when the tree is dirty the agent stops and reports what it found, and
+  never stashes, discards or overwrites to get past it.
 - When Thomas names the machine or checkout where work is to land ("on my
   laptop", "on the server"), the agent finds out which machine it is on before
   its first edit, from `uname -sm` and `hostname`, and its first line says so
@@ -323,11 +324,13 @@ or videos.
   strictly enough for tests to check it, the same can not be said of the
   website's free text. It also says that most of the site's information is
   generated from the code, so the data reflects the software's real state.
-- Building the website renders data; it never runs a check. A proof over
+- Building the website renders data; it never runs a check, with one exception:
+  the refresh of the recorded RFC conformance file, which the next rule
+  describes. A proof over
   the code (the comparison of the built `ze`'s plugin registry with the
   declared list, a coverage or conformance gate) is a check like a unit test: it runs in CI and at
   release, never as a step of `./le site build`. A fact the site publishes
-  from the code is read from its declaration or from a committed data file,
+  from the code is read from its declaration or from a recorded data file,
   so a page edit publishes in minutes.
 - What the website shows about RFC conformance (the gate's verdict, its open
   issues and the figures the RFC pages need) comes from a recorded data file,
@@ -439,12 +442,14 @@ or release-profile RFC list.
   profile lists, required or optional, has a valid summary. A technology
   profile (OSPF, DNS, ...) lists an RFC as optional the same way, when Thomas
   calls it not a priority for the first release. Its rows stay honest gaps and
-  count only in that profile's optional figure, never as declined. A release
-  profile needs every mandatory requirement (MUST, MUST NOT, SHALL, SHALL NOT,
-  REQUIRED) of every declared RFC covered before release, except a requirement
-  the operating system blocks because Linux cannot provide its primitive, and
-  work moves from root RFCs to leaves, except where a leaf updates a root's
-  requirements. A requirement Ze's own code performs counts as covered
+  count only in that profile's optional figure, never as declined. Before the
+  first release, a release profile needs every mandatory requirement (MUST,
+  MUST NOT, SHALL, SHALL NOT, REQUIRED) that binds a capability Ze ships
+  covered, in every declared RFC, except a requirement the operating system
+  blocks because Linux cannot provide its primitive. A mandatory requirement of
+  a feature Ze does not build yet stays a gap, is owed after the release, and
+  does not hold it. Work moves from root RFCs to leaves, except where a leaf
+  updates a root's requirements. A requirement Ze's own code performs counts as covered
   only when a recorded break proved its test goes red. Optional requirements (SHOULD, SHOULD NOT,
   RECOMMENDED, NOT RECOMMENDED, MAY, OPTIONAL) are reported as a second figure
   and improved after mandatory coverage reaches 100%. RFCs no release profile
@@ -493,10 +498,12 @@ or release-profile RFC list.
   in scope before anything calls it; a requirement the library meets counts as
   met only once a shipped path uses it.
 - Every MUST of an implemented RFC is a requirement unless Thomas has named its
-  role or feature as unwanted. An annotation that proves less (declined, not
-  applicable) is written only for a role or feature he named, a lower-layer
-  requirement still owes a test of what Ze installs, and no annotation class is
-  put to him row by row.
+  role or feature as unwanted. Declined is written only for a feature he named.
+  Not applicable is written for a role he named, and for the cases this section
+  describes: a duty of a human operator, of IANA, of the IETF or of the author
+  of a future specification, and a requirement the RFC's own words bind to a
+  role no part of Ze fills. A lower-layer requirement still owes a test of what Ze
+  installs, and no annotation class is put to him row by row.
 - An RFC published before RFC 2119 defined the BCP 14 keywords states its
   obligations in lowercase. In such an RFC, "must" is read as MUST and "must
   not" as MUST NOT, everywhere a keyword is looked for: requirement rows, their

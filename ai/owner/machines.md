@@ -77,8 +77,10 @@ test's output and the `./le job report` read before a test starts are part of
 running the test.
 
 The other machine's shared checkout changes only through its own sessions and
-git. Never edit, copy or patch a file there, never pull into it for your work,
-and never stash, discard or overwrite anything in it.
+git. Never edit, copy or patch a file there, and never stash, discard or
+overwrite anything in it. Pull into it only when Thomas named that checkout as
+the place the work is to land, with `git pull --rebase --no-autostash` and only
+when its tree is clean; a dirty tree is reported to him instead.
 
 Where the commits come from: the Mac reaches the server, so the Mac fetches
 the server's `main` directly over SSH. The server cannot reach the

@@ -39,8 +39,10 @@ rule: it goes in the spec or commit it applies to.
   turn. The hard bans in AGENTS.md are not read this way: they hold as
   written.
 - Every RFC Ze implements gets full, correct coverage; an absent requirement of
-  an implemented RFC is owed work, never a question. The only exception is a
-  basic primitive Linux cannot provide, named with evidence.
+  an implemented RFC is owed work, never a question. There are two exceptions: a
+  basic primitive Linux cannot provide, named with evidence, and a role or
+  feature Thomas said Ze will never implement (`ai/META-DECISIONS-SITUATIONAL.md`,
+  "Protocol and RFC scope").
 - RFC compliance is the line. Breaking an RFC requirement on Ze's default
   path needs a strong reason stated with it, as for route flap damping, which
   was found harmful and is now discouraged. A recorded owner ruling, a spec
@@ -55,7 +57,9 @@ rule: it goes in the spec or commit it applies to.
   feature Ze already implements does not work as advertised. Any other spec
   (a new capability, more doctor checks, process or tooling) is filed under
   `plan/post-release/` in the category it belongs to, and may still be
-  implemented before the release (2026-12-04).
+  implemented before the release. The one exception is rationalising the CLI
+  command tree, which is release work, because Ze then supports the commands
+  the first release ships.
 - Keep existing plugin failure handling. Do not introduce mandatory plugin
   declarations or a management-only recovery mode. Apply interface configuration
   first, then SSH independently of the firewall and BGP, then eligible routing
@@ -73,7 +77,9 @@ rule: it goes in the spec or commit it applies to.
   text under `standards/rfc/full/`, `standards/rfc/drafts/`, or
   `standards/<publisher>/full/` (including any updating or obsoleting RFC in
   `standards/rfc/graph.tsv`, plus FRR and BIRD source where the standard is
-  silent), and reads a ruling for its intent. Where that settles the question,
+  silent, which an agent that writes Ze's code, tests or YANG never opens
+  itself: it asks for a research agent to read it and report the behaviour),
+  and reads a ruling for its intent. Where that settles the question,
   it is not asked. Where a doubt remains, or the rulings, standards, and pages
   are inconsistent, it is asked, saying what was found.
 - An agreed design answers the questions that follow from it.
@@ -203,7 +209,8 @@ rule: it goes in the spec or commit it applies to.
 - Before asking Thomas for a push, the agent runs `./le push check` (CI's
   quick structural gates and lint over what the push publishes, no tests)
   and fixes what it reports. It blocks nothing, and it is not a `./le verify`
-  command, so any agent may run it.
+  command, so any main session may run it. A subagent does not, because it
+  runs lint.
 - Day-to-day work is judged only by the tests of the components it changed
   (BGP, OSPF, IS-IS, a plugin, the tooling), found from the change itself: the
   packages it reaches, the feature tags those packages build under, and the
@@ -330,8 +337,10 @@ rule: it goes in the spec or commit it applies to.
   than waiting for the final report. Say what each defect blocks, distinguish
   a written patch from a verified fix, and give the evidence when it is fixed.
 - An agent's report is written for the agent that commissioned it. Rewrite it
-  for the owner, never forward it. A reply to the owner stays under 15 lines and
-  puts its tables before its prose. Other prose follows `ai/rules/writing.md`.
+  for the owner, never forward it. A routine reply to the owner stays under 15
+  lines and puts its tables before its prose. A design, a review or an
+  explanation he asked for takes the length it needs. Other prose follows
+  `ai/rules/writing.md`.
 - Every message a user sees, on every interface (CLI, web, `ze doctor`, logs,
   `./le`, API and gNMI), says what is wrong in plain words, why, and the exact
   command that fixes it (`ai/rules/user-facing-errors.md`).
@@ -480,7 +489,9 @@ rule: it goes in the spec or commit it applies to.
 - Shell tools (`sed`, a codemod, a script) may write tracked files outside
   `plan/` and `ai/rules/`: using tools on the codebase matters. The hook that
   refuses a shell write covers those two trees and is not widened to the rest
-  of the repository.
+  of the repository. A rename is the one shell write allowed inside them: its
+  command carries `ZE_ADMIT_GOVERNED_WRITE="rename <old> to <new>"`, which the
+  hook accepts, and it changes nothing but the renamed name.
 - An agent never gets past a hook refusal by running the refused command from
   a script file or any other wrapper, even when the refusal is false. It
   reports the refusal, with the command and the hook's message, and a false
@@ -556,7 +567,9 @@ rule: it goes in the spec or commit it applies to.
   the spec is judged. The spec cites them, and the judge checks the spec
   against them.
 - Run a formatter, codemod or rewrite tool only on the files you edited in this
-  task, never on every dirty file, a directory glob or the whole tree.
+  task, never on every dirty file, a directory glob or the whole tree. A rename
+  is the exception: its script runs on every file that names the old name, and
+  on no other.
 - Many sessions share one Docker daemon: never run a host-wide destructive
   Docker command (`prune`, or `rm`/`rmi` of anything your run did not create).
   Remove only what your own run created, by name.
@@ -721,7 +734,8 @@ rule: it goes in the spec or commit it applies to.
   concrete example and the configuration that goes with it: what an operator
   would write, and what then happens, before or beside the general statement. A question to
   him is asked one at a time, with a small example, the choices, and the one
-  recommended.
+  recommended. When several decisions are open, the table lists them all and
+  the message asks only the first.
 - A design question whose answer follows from what Thomas has already said, or
   from how the design fits together, is not put to him as a choice. The main
   session states the answer it believes is right and why, showing how the
