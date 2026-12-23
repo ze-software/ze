@@ -497,12 +497,16 @@ func (run *filterWaitRun) unreachable(ctx context.Context) error {
 	}
 	for _, peer := range run.peers {
 		command := zeCommand("update irr " + peer.irr)
-		// The update cannot succeed. What it leaves behind is judged below.
+		// With the server stopped Ze refuses the update, and Exec answers that
+		// refusal as an error. Any other end of the command fails the phase.
 		result, err := lab.Exec(ctx, "ze", command, queryEnvironment("ze", command))
-		if err != nil {
+		run.evidence["update irr "+peer.irr+" with the server stopped"] = result
+		if err == nil {
+			return fmt.Errorf("ze reports that update irr %s worked with the IRR server stopped", peer.irr)
+		}
+		if _, refused := interoplab.ExecExitCode(err); !refused {
 			return err
 		}
-		run.evidence["update irr "+peer.irr+" with the server stopped"] = result
 	}
 	if err := run.waitReason(ctx, filterWaitConfiguredSet, "did not answer", "update irr as-set "+filterWaitConfiguredSet); err != nil {
 		return err
