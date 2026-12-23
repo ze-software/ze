@@ -15,7 +15,8 @@ and `shared-router-id-default-warns`. Three items remain, and no spec owns them.
 | 3 | The audit verdict of RFC6286-2.1-1 is stale: `GlobalsFromTree` changed in this commit | Re-judge it with the `ze-rfc-audit` skill in an independent agent, then stamp it with `./le rfc audit-stamp` and run `./le rfc update` | the commit of the MD5 password length check in `parsePeerSettings`, which the same verdict covers |
 
 CI run 51225868302 reported two more, also from this session's commits. Neither
-changes behavior.
+changes behavior. The session named `green`, which works on the CI findings, took
+both on 2026-12-23: check `git log` on the two files before touching them.
 
 | # | Finding | Fix |
 |---|---------|-----|
