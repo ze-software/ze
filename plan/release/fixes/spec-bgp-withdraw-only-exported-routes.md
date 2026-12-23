@@ -12,12 +12,12 @@
 | Status | skeleton |
 | Priority | P1 |
 | Subsystem | bgp |
-| Release reason | Egress withdrawal bookkeeping must reflect routes actually advertised to each destination. |
+| Release reason | Egress withdrawal bookkeeping must reflect routes actually advertised to each destination. In three cases a peer keeps, or is still sent, a route that Ze must withdraw. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-23 |
 
 <!-- Scope drives which optional blocks below apply. Say which one this is, so
      an absent section reads as "inapplicable" rather than "skipped".
@@ -65,6 +65,46 @@ route, so a record of what was advertised is what discharges it without excess.
 Goal: the withdrawal a destination receives names exactly the routes that
 destination holds and must lose, on both forward rails, at every withhold gate,
 for the source's own withdrawals as well as for converted announcements.
+
+### Added on 2026-12-23: held routes that must be withdrawn and are not
+
+The behavior above has landed since (see "Disposition"). The same goal has a
+second half: a route that the peer holds and must lose is withdrawn. Three cases
+miss it. Each was read at its producer and none was run. This spec now owns them.
+
+1. **A plugin's withdraw command with a full queue.** A peer's queue is closed
+   while its session starts, for example, and it can be full. The plugin
+   withdraws a route, and no other plugin holds the prefix.
+   `withdrawDirectWithOwnership` removes the plugin's record and
+   `writeWithdrawNLRIBatch` cannot queue the withdrawal, so the command reports
+   `queue-full`. The plugin's own announcement can still wait in that queue.
+   Nothing retires it, so the drain sends the route after the plugin took it
+   back. A version that the peer already holds stays too. The end of the plugin
+   settles both through `endPastQueue` and `replacePastQueue`
+   (`origin_behind.go`).
+2. **An older version denied while a newer command writes.** `recordAnnounced`
+   records a command's version just before its write, and
+   `directOriginTable.behind` then answers that a newer version owns the slot. If
+   export policy denies another plugin's older version at that moment, nothing is
+   settled for it. If the newer command then ends without writing, for its time
+   limit or its session, `restoreUnsent` corrects the record and settles nothing.
+   The peer keeps the route that the denied version was to replace. The window is
+   one write. `docs/architecture/bgp/structural-forwarding.md` records it as a
+   known gap.
+3. **A forwarded route whose export change cannot be built.** Every filter
+   answered and the export chain accepted the route, and the change they ask for
+   cannot be built. `runEgressPolicyChainASN4ForPeer` marks that as `unbuilt`
+   beside `failed`. `forwardUpdateSection`, which `forwardUpdateCore` runs, reads
+   `failed` alone. It drops the announced routes, sends only the withdrawals the
+   UPDATE carried, and counts a retry as owed, although a retry gets the same
+   answer. `reactorForwardRSSection` hands the destination to that rail. The
+   version the peer holds stays. A route that Ze originates is withdrawn in the
+   same case (`errExportRewriteUnbuilt`). A filter that did not answer is a
+   different case: it decides nothing, and the held version stays.
+
+RFC 4271 Section 9.1.3, quoted above, governs the second and the third case. In
+the first one the plugin has withdrawn the route, and the peer must not get it
+or keep it.
 
 ## Required Reading
 
@@ -284,6 +324,9 @@ Draft at skeleton; fixed at design.
 | AC-8 | RFC 7313 refresh with a now-rejecting policy | after EoRR the record matches what was re-sent |
 | AC-9 | both rails, every gate listed in Task | identical answers |
 | AC-10 | full table, many filtered peers | memory per peer within a bound the design states and `./le perf` measures |
+| AC-11 | a plugin withdraws a route that no other plugin holds while the peer's queue is closed and full, and the plugin's announcement of it is still queued | the peer is never sent that route, and a version it already holds is withdrawn |
+| AC-12 | export policy denies one plugin's older version while another plugin's newer command writes, and the newer command ends without writing | the version the peer holds, which the denied one was to replace, is withdrawn |
+| AC-13 | every export filter answers for a forwarded route, and the change they ask for cannot be built, on either rail | the version the peer holds is withdrawn, and no retry is owed. When a filter did not answer, the held version still stays |
 
 ## End-to-End User Stories
 
@@ -413,6 +456,14 @@ Not written at skeleton. Phase 1 is wiring, as the template requires.
 ## Known Limitations
 - None recorded at skeleton.
 
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `guard-added-to-one-half-of-a-pair.md` | 2026-12-23 | `writeWithdrawNLRIBatch`: a plugin's withdrawal with a full queue (AC-11) |
+| `record-written-before-the-operation-succeeds.md` | 2026-12-23 | `recordAnnounced`: an older version denied while a newer command writes (AC-12) |
+| `guard-added-to-one-half-of-a-pair.md` | 2026-12-23 | `forwardUpdateSection`: a forwarded route whose export change cannot be built (AC-13) |
+
 ## RFC Documentation (Scope: protocol)
 
 Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
@@ -433,6 +484,10 @@ function that decides "held".
 | Evidence | `internal/component/bgp/reactor/forward_validation_unadvertised_test.go` `TestValidationHeldPathWithdrawsOnlyAdvertised`: a path never advertised gets no withdrawal, and an advertised one gets exactly one. The commit body records it red before the fix (four withdrawals, zero wanted) and green after |
 | Evidence | `docs/architecture/bgp/structural-forwarding.md`, "Withheld routes are withdrawn": the page now states the per-destination rule and quotes the FRR and BIRD functions |
 | Not verified | No test was run for this disposition: an agent runs none. AC-7 (LLGR), AC-8 (RFC 7313) and AC-10 (a measured memory bound) were not traced to a named test |
+
+The verdict covers AC-1 to AC-10 only. AC-11 to AC-13 were added on 2026-12-23
+for three faults that are open, so the spec is not to be removed before they are
+fixed.
 
 The spec was written on 2026-10-04, when neither forward rail kept a record of
 what a destination had been sent, so every withhold gate withdrew

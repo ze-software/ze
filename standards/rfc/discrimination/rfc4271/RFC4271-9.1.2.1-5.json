@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4271-9.1.2.1-5",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go::TestRFC4271NextHopRecursionIsLoggedOnce",
+    "unit-sha": "9c773c5b1f9b24dc",
+    "claim-sha": "e57da07980e92d43",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_next_hop.go::logNextHopLoops",
+    "producer-sha": "8163f82f496aa38a",
+    "break": "body of logNextHopLoops replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4271-9.1.2.1-5",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go::TestRFC4271UncoveredNextHopIsNotLoggedAsRecursion",
+    "unit-sha": "a7bfa18ffa207967",
+    "claim-sha": "1fc83a28e2d071fb",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_next_hop.go::RIBManager.candidateNextHopResolved",
+    "producer-sha": "bb72433ab9c201ce",
+    "break": "body of RIBManager.candidateNextHopResolved replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

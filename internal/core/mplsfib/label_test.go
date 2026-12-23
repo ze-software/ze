@@ -64,6 +64,27 @@ func TestValidateOutLabels(t *testing.T) {
 	}
 }
 
+// TestValidateOutLabelsRefusesImplicitNull judges stacks that hold a label with
+// a meaning of its own.
+//
+// VALIDATES: a stack that holds Implicit NULL (3) is refused with its own
+// reason at any depth, while Explicit NULL (0 for IPv4, 2 for IPv6) and the
+// values beside 3 pass.
+// PREVENTS: a producer that forgot to drop label 3 reaching the data plane,
+// where the only trace is the kernel's own "invalid argument".
+func TestValidateOutLabelsRefusesImplicitNull(t *testing.T) {
+	for _, labels := range [][]uint32{{3}, {100, 3}, {3, 100}} {
+		if err := ValidateOutLabels(labels); !errors.Is(err, errImplicitNullImposed) {
+			t.Errorf("ValidateOutLabels(%v) = %v, want %v", labels, err, errImplicitNullImposed)
+		}
+	}
+	for _, labels := range [][]uint32{{0}, {2}, {4}, {100, 2}} {
+		if err := ValidateOutLabels(labels); err != nil {
+			t.Errorf("ValidateOutLabels(%v) = %v, want nil", labels, err)
+		}
+	}
+}
+
 // TestMaxLabelIsTwentyBits pins the bound to the RFC 3032 field width.
 func TestMaxLabelIsTwentyBits(t *testing.T) {
 	if MaxLabel != 1048575 {

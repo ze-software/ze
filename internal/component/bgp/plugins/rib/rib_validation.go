@@ -103,6 +103,8 @@ func (r *RIBManager) validationChanged(changes []ribevents.ValidationRoute) {
 	// FlowSpec notifications already came from this RIB's reconciliation.
 	// Unicast validation changes must also reauthorize every dependent rule.
 	revalidate := false
+	pass := r.beginAggregateReselection()
+	defer pass.end()
 	defer func() {
 		if revalidate {
 			r.reconcileFlowSpecs()
@@ -127,7 +129,7 @@ func (r *RIBManager) validationChanged(changes []ribevents.ValidationRoute) {
 		}
 		wire := store.PrefixToNLRIInto(key.Prefix, buf[off:])
 		wire = buf[:off+len(wire)]
-		change, changed := r.checkBestPathChange(key.Family, wire, addPath, nil)
+		change, changed := r.electRoute(key.Family, wire, addPath, false, nil, pass)
 		if changed {
 			r.publishBestChanges([]bestChangeEntry{change}, key.Family)
 		}
@@ -174,6 +176,10 @@ func receivedFamilyAttrs(event *Event, fam family.Family, raw []byte) ([]byte, e
 // the structured path's best-path publication for both adds and withdrawals.
 func (r *RIBManager) reconcileReceived(event *Event) {
 	peer := event.GetPeerAddress()
+	// An aggregate waits for the last election of the UPDATE, as on the
+	// structured path (handleReceivedStructured).
+	pass := r.beginAggregateReselection()
+	defer pass.end()
 	for _, fam := range event.RawWithdrawnFamilies() {
 		if r.selectionDefer.isDeferred(fam) {
 			continue
@@ -184,7 +190,7 @@ func (r *RIBManager) reconcileReceived(event *Event) {
 		if err != nil {
 			continue
 		}
-		r.reconcileReceivedNLRIs(peer, fam, withdrawn, event.AddPath[fam], true)
+		r.reconcileReceivedNLRIs(peer, fam, withdrawn, event.AddPath[fam], true, pass)
 	}
 	for _, fam := range event.RawNLRIFamilies() {
 		if r.selectionDefer.isDeferred(fam) {
@@ -195,7 +201,7 @@ func (r *RIBManager) reconcileReceived(event *Event) {
 		if err != nil {
 			continue
 		}
-		r.reconcileReceivedNLRIs(peer, fam, nlri, event.AddPath[fam], false)
+		r.reconcileReceivedNLRIs(peer, fam, nlri, event.AddPath[fam], false, pass)
 	}
 }
 
@@ -208,7 +214,8 @@ func (r *RIBManager) reconcileReceived(event *Event) {
 //
 // Announcements instead carry a label stack. Registered keys strip those fields
 // for CIDR elections; opaque elections retain their native NLRI and action.
-func (r *RIBManager) reconcileReceivedNLRIs(peer string, fam family.Family, data []byte, addPath, withdraw bool) {
+// pass collects the aggregates the elections reach (electRoute).
+func (r *RIBManager) reconcileReceivedNLRIs(peer string, fam family.Family, data []byte, addPath, withdraw bool, pass *aggregateReselection) {
 	if !nlrisplit.Supported(fam) {
 		return
 	}
@@ -240,7 +247,7 @@ func (r *RIBManager) reconcileReceivedNLRIs(peer string, fam family.Family, data
 			electionAddPath = false
 		}
 		// RFC 8277 Section 2.4: opaque route keys still need withdrawal context.
-		change, changed := r.checkRouteBestChange(fam, wire, electionAddPath, withdraw, nil)
+		change, changed := r.electRoute(fam, wire, electionAddPath, withdraw, nil, pass)
 		if changed {
 			r.publishBestChanges([]bestChangeEntry{change}, fam)
 		}

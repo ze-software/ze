@@ -110,6 +110,7 @@ func (s *Sink) InsertForward(fam family.Family, prefix netip.Prefix, p locrib.Pa
 		AIGP:               p.AIGP,
 		AIGPPresent:        p.AIGPPresent,
 		MetricRecursive:    p.MetricRecursive,
+		LocalAggregate:     p.LocalAggregate,
 		ECMP:               wireNextHops(p.ECMP),
 		BackupNextHop:      addrString(p.BackupNextHop),
 		BackupRepairLabels: p.BackupRepairLabels,

@@ -28,6 +28,30 @@ import (
 // actually appears in the encapsulation."
 const mplsImplicitNullLabel uint32 = 3
 
+// imposedLabels answers the labels a path puts on a packet: the stack its
+// protocol received, without Implicit NULL. A stack that is Implicit NULL alone
+// answers nil, so the FIB forwards the packet as plain IP over the same next
+// hop. Explicit NULL (0 for IPv4, 2 for IPv6) stays, because it does travel.
+//
+// RFC 3032 Section 2.1: "A value of 3 represents the \"Implicit NULL Label\".
+// This is a label that an LSR may assign and distribute, but which never
+// actually appears in the encapsulation."
+//
+// labels is the route's own storage, which `show rib` reads and the members of
+// a group can share, so it is never written.
+func imposedLabels(labels []uint32) []uint32 {
+	if !slices.Contains(labels, mplsImplicitNullLabel) {
+		return labels
+	}
+	var imposed []uint32
+	for _, label := range labels {
+		if label != mplsImplicitNullLabel {
+			imposed = append(imposed, label)
+		}
+	}
+	return imposed
+}
+
 const ldpBindingReloadFix = "ze request reload"
 
 // ldpBinding holds one remote peer's label advertisement for a FEC prefix.

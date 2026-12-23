@@ -48,7 +48,13 @@ const grTimerMargin = 5 * time.Second
 
 // autoExpireStale is called by the safety-net timer when restart-time + margin elapses.
 // It purges all remaining stale routes for the peer and cleans up GR state.
-// RFC 4724 Section 4.2: stale routes MUST NOT persist past restart-time.
+// RFC 4724 Section 4.2: "If the session does not get re-established within the
+// "Restart Time" that the peer advertised previously, the Receiving Speaker MUST
+// delete all the stale routes from the peer that it is retaining."
+// A reconnect does not stop the timer. On a session that is back it is the
+// optional bound of the same section: "To put an upper bound on the amount of
+// time a router retains the stale routes, an implementation MAY support a
+// (configurable) timer that imposes this upper bound."
 //
 // The owner parameter is the peerGRState that created this timer. If a consecutive
 // restart replaced it (new mark-stale created a new state), the callback is stale
@@ -86,6 +92,7 @@ func (r *RIBManager) autoExpireStale(peerOwner uint64, owner *peerGRState) {
 		}
 		r.sourceLeases.reportFailures(context.Background())
 	}()
+	defer r.beginAggregatePurge().end()
 
 	peerRIB := r.bgpPeers[peerOwner]
 	if peerRIB != nil {
@@ -564,13 +571,17 @@ func (r *RIBManager) injectRoute(_ string, args []string) (string, any, error) {
 			resp[rowKeyHidden] = true
 			resp[rowKeyHiddenReason] = reasonNextHopUnresolvable
 			resp[jsonKeyWarning] = warnBuf.String()
-			logger().Warn("injected BGP route has an unresolvable next hop",
-				"code", codeDoctorBGPNextHopUnresolvable,
-				"prefix", prefix,
-				"peer", args[0],
-				"next-hop", suppliedNextHop.String(),
-				"fix", unresolvedNextHopDoctorFix,
-			)
+			// Best-path selection already logged a next hop that resolves
+			// through itself, with the reason (logNextHopLoops).
+			if !r.unresolvedNextHops.tracksLoop(fam, pfx, key, suppliedNextHop) {
+				logger().Warn("injected BGP route has an unresolvable next hop",
+					"code", codeDoctorBGPNextHopUnresolvable,
+					"prefix", prefix,
+					"peer", args[0],
+					"next-hop", suppliedNextHop.String(),
+					"fix", unresolvedNextHopDoctorFix,
+				)
+			}
 		}
 	}
 
@@ -728,6 +739,7 @@ func (r *RIBManager) inboundEmpty(selectorStr string) any {
 	var purgedPeers []uint64
 	var sourceKeys []affectedPrefix
 	defer func() { r.settleSourceLeases(purgedPeers...) }()
+	defer r.beginAggregatePurge().end()
 
 	for peer, peerRIB := range r.bgpPeers {
 		if !r.selectsPeer(sel, peer) {
@@ -1245,6 +1257,7 @@ func (r *RIBManager) retainRoutes(selectorStr string, families []family.Family, 
 		}
 	}
 	defer r.settleSourceLeases(peers...)
+	defer r.beginAggregatePurge().end()
 	r.peerMu.Lock()
 
 	retained := 0
@@ -1287,6 +1300,7 @@ func (r *RIBManager) releaseRoutes(selectorStr string) any {
 	var purgedPeers []uint64
 	var sourceKeys []affectedPrefix
 	defer func() { r.settleSourceLeases(purgedPeers...) }()
+	defer r.beginAggregatePurge().end()
 	var writes []sentLifecycleWrite
 	for peer := range r.retainedPeers {
 		if !r.selectsPeer(sel, peer) {
@@ -1463,6 +1477,8 @@ func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 	}
 	release := r.sourceLeases.holdSourceOutput(receipts, active)
 	defer release()
+	aggregates := r.beginAggregatePurge()
+	defer aggregates.end()
 	// peerMu protects sent inventory and GR state. Received INSERT runs outside
 	// that lock, so selection and deletion share the PeerRIB storage lock.
 	r.peerMu.Lock()
@@ -1514,6 +1530,7 @@ func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 			r.publishBestChanges([]bestChangeEntry{change}, a.fam)
 		}
 	}
+	aggregates.end() // The settlement below can wait for a slow peer.
 	refused = errors.Join(refused, r.settlePurgedSource(active, receipts, release))
 	if refused != nil {
 		return statusError, nil, purgeStaleRefused(peerAddr, refused)
@@ -1741,7 +1758,7 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 			scratch.entry, scratch.labelHandle = path.Entry, path.Labels
 			if requiresResolution {
 				// RFC 4271 Section 9.1.2: forwarding feasibility precedes ranking.
-				if !r.candidateNextHopResolved(fam, pfx, &scratch) {
+				if resolved, looped := r.candidateNextHopResolved(fam, pfx, &scratch); !resolved {
 					if recordSideEffects {
 						unresolved = append(unresolved, unresolvedCandidate{
 							owner:    owner,
@@ -1749,13 +1766,14 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 							pathID:   path.PathID,
 							addPath:  peerAddPath,
 							nextHop:  entryNextHopAddr(fam, path.Entry),
+							looped:   looped,
 						})
 					}
 					path.Release()
 					continue
 				}
 				// RFC 9252 Sections 5 and 6: SRv6 Service SID resolvability precedes ranking.
-				if sid, ok := r.candidateSRv6SIDResolved(fam, pfx, nil, &scratch); !ok {
+				if sid, resolved, looped := r.candidateSRv6SIDResolved(fam, pfx, nil, &scratch); !resolved {
 					if recordSideEffects {
 						r.incSRv6UnresolvableExclusions(fam)
 						unresolvedSRv6 = append(unresolvedSRv6, unresolvedCandidate{
@@ -1764,6 +1782,7 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 							pathID:   path.PathID,
 							addPath:  peerAddPath,
 							nextHop:  sid,
+							looped:   looped,
 						})
 					}
 					path.Release()
@@ -1793,8 +1812,9 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 		}
 	}
 	if recordSideEffects {
-		r.unresolvedNextHops.reconcilePrefixRoute(fam, pfx, unresolved)
-		r.unresolvedSRv6SIDs.reconcilePrefixRoute(fam, pfx, unresolvedSRv6)
+		// RFC 4271 Section 9.1.2.1: log each path that mutual recursion newly excludes.
+		logNextHopLoops(fam, r.unresolvedNextHops.reconcilePrefixRoute(fam, pfx, unresolved))
+		logSRv6SIDLoops(fam, r.unresolvedSRv6SIDs.reconcilePrefixRoute(fam, pfx, unresolvedSRv6))
 		r.selfExcludedNextHops.reconcilePrefixRoute(fam, pfx, selfExcluded)
 	}
 	return candidates
@@ -1881,7 +1901,7 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 			scratch.entry, scratch.labelHandle = path.Entry, path.Labels
 			if requiresResolution {
 				// RFC 4271 Section 9.1.2: forwarding feasibility precedes ranking.
-				if !r.candidateNextHopResolved(fam, netip.Prefix{}, &scratch) {
+				if resolved, looped := r.candidateNextHopResolved(fam, netip.Prefix{}, &scratch); !resolved {
 					if recordSideEffects {
 						unresolved = append(unresolved, unresolvedCandidate{
 							owner:         owner,
@@ -1890,13 +1910,14 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 							addPath:       peerAddPath,
 							displayPrefix: path.Route,
 							nextHop:       entryNextHopAddr(fam, path.Entry),
+							looped:        looped,
 						})
 					}
 					path.Release()
 					continue
 				}
 				// RFC 9252 Sections 5 and 6: SRv6 Service SID resolvability precedes ranking.
-				if sid, ok := r.candidateSRv6SIDResolved(fam, netip.Prefix{}, nlri, &scratch); !ok {
+				if sid, resolved, looped := r.candidateSRv6SIDResolved(fam, netip.Prefix{}, nlri, &scratch); !resolved {
 					if recordSideEffects {
 						r.incSRv6UnresolvableExclusions(fam)
 						unresolvedSRv6 = append(unresolvedSRv6, unresolvedCandidate{
@@ -1906,6 +1927,7 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 							addPath:       peerAddPath,
 							displayPrefix: formatNLRIAsPrefix(fam, nlri, peerAddPath),
 							nextHop:       sid,
+							looped:        looped,
 						})
 					}
 					path.Release()
@@ -1917,8 +1939,9 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 		}
 	}
 	if recordSideEffects {
-		r.unresolvedNextHops.reconcileOpaqueRoute(fam, routeKey, unresolved)
-		r.unresolvedSRv6SIDs.reconcileOpaqueRoute(fam, routeKey, unresolvedSRv6)
+		// RFC 4271 Section 9.1.2.1: log each path that mutual recursion newly excludes.
+		logNextHopLoops(fam, r.unresolvedNextHops.reconcileOpaqueRoute(fam, routeKey, unresolved))
+		logSRv6SIDLoops(fam, r.unresolvedSRv6SIDs.reconcileOpaqueRoute(fam, routeKey, unresolvedSRv6))
 		r.selfExcludedNextHops.reconcileOpaqueRoute(fam, routeKey, selfExcluded)
 	}
 	return candidates

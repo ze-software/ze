@@ -84,7 +84,10 @@
     {
       "id": "4.4",
       "sites": 2,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC4271-4.4-3"
+      ]
     },
     {
       "id": "4.5",
@@ -96,7 +99,10 @@
       "sites": 8,
       "disposition": "walked",
       "unsourced-ids": [
-        "RFC4271-5-7"
+        "RFC4271-5-7",
+        "RFC4271-5-9",
+        "RFC4271-5-10",
+        "RFC4271-5-11"
       ]
     },
     {
@@ -124,12 +130,30 @@
     {
       "id": "5.1.3",
       "sites": 3,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC4271-5.1.3-4",
+        "RFC4271-5.1.3-5",
+        "RFC4271-5.1.3-6",
+        "RFC4271-5.1.3-7",
+        "RFC4271-5.1.3-8",
+        "RFC4271-5.1.3-9",
+        "RFC4271-5.1.3-10",
+        "RFC4271-5.1.3-11",
+        "RFC4271-5.1.3-12",
+        "RFC4271-5.1.3-13",
+        "RFC4271-5.1.3-14"
+      ]
     },
     {
       "id": "5.1.4",
       "sites": 4,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC4271-5.1.4-5",
+        "RFC4271-5.1.4-6",
+        "RFC4271-5.1.4-7"
+      ]
     },
     {
       "id": "5.1.5",
@@ -177,13 +201,17 @@
       "disposition": "walked",
       "unsourced-ids": [
         "RFC4271-6.3-2",
-        "RFC4271-6.3-3"
+        "RFC4271-6.3-3",
+        "RFC4271-6.3-18"
       ]
     },
     {
       "id": "6.4",
       "sites": 0,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC4271-6.4-1"
+      ]
     },
     {
       "id": "6.5",
@@ -201,13 +229,17 @@
       "disposition": "walked",
       "unsourced-ids": [
         "RFC4271-6.7-2",
-        "RFC4271-6.7-3"
+        "RFC4271-6.7-3",
+        "RFC4271-6.7-5"
       ]
     },
     {
       "id": "6.8",
       "sites": 2,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC4271-6.8-3"
+      ]
     },
     {
       "id": "7",
@@ -317,7 +349,28 @@
         "RFC4271-8.2.2-25",
         "RFC4271-8.2.2-26",
         "RFC4271-8.2.2-27",
-        "RFC4271-8.2.2-28"
+        "RFC4271-8.2.2-28",
+        "RFC4271-8.2.2-29",
+        "RFC4271-8.2.2-30",
+        "RFC4271-8.2.2-31",
+        "RFC4271-8.2.2-32",
+        "RFC4271-8.2.2-33",
+        "RFC4271-8.2.2-34",
+        "RFC4271-8.2.2-35",
+        "RFC4271-8.2.2-36",
+        "RFC4271-8.2.2-37",
+        "RFC4271-8.2.2-38",
+        "RFC4271-8.2.2-39",
+        "RFC4271-8.2.2-40",
+        "RFC4271-8.2.2-41",
+        "RFC4271-8.2.2-42",
+        "RFC4271-8.2.2-43",
+        "RFC4271-8.2.2-44",
+        "RFC4271-8.2.2-45",
+        "RFC4271-8.2.2-46",
+        "RFC4271-8.2.2-47",
+        "RFC4271-8.2.2-48",
+        "RFC4271-8.2.2-49"
       ]
     },
     {
@@ -414,7 +467,8 @@
       "sites": 11,
       "disposition": "walked",
       "unsourced-ids": [
-        "RFC4271-9.2.2.2-6"
+        "RFC4271-9.2.2.2-6",
+        "RFC4271-9.2.2.2-8"
       ]
     },
     {
@@ -440,7 +494,8 @@
       "disposition": "walked",
       "unsourced-ids": [
         "RFC4271-10-2",
-        "RFC4271-10-3"
+        "RFC4271-10-3",
+        "RFC4271-10-5"
       ]
     },
     {
@@ -1057,8 +1112,8 @@
       "quote": "This BGP speaker SHALL run its Decision Process because the previously advertised route is no longer available for use.",
       "disposition": "excluded",
       "excluded-kind": "duplicate-of",
-      "reason": "running the Decision Process is the second half of the withdrawal obligation, and the row states both halves",
-      "mapped-to": "RFC4271-9-1"
+      "reason": "a withdrawal is one update of the Adj-RIB-In, and RFC4271-9-3 states that the speaker runs its Decision Process after every such update. RFC4271-9-1 states only the removal",
+      "mapped-to": "RFC4271-9-3"
     },
     {
       "id": "9:3",
@@ -1245,37 +1300,34 @@
     {
       "id": "9.2.2.2:5",
       "quote": "If the routes to be aggregated have different AS_PATH attributes, then the aggregated AS_PATH attribute SHALL satisfy all of the following conditions:",
-      "disposition": "excluded",
-      "excluded-kind": "feature-out-of-scope",
-      "reason": "the obligation is conditional on aggregating, and ze performs no route aggregation (the scope decision recorded in the Support remaining row of rfc/short/rfc4271.md). The RFC makes the choice the speaker's: \"If a BGP speaker chooses to aggregate, then it SHOULD either include\""
+      "disposition": "mapped",
+      "mapped-to": "RFC4271-9.2.2.2-7"
     },
     {
       "id": "9.2.2.2:6",
       "quote": "- all tuples of type AS_SEQUENCE in the aggregated AS_PATH SHALL appear in all of the AS_PATHs in the initial set of routes to be aggregated.",
-      "disposition": "excluded",
-      "excluded-kind": "feature-out-of-scope",
-      "reason": "an AS_SEQUENCE condition on an aggregated AS_PATH ze never builds, because ze performs no route aggregation. The RFC makes the choice the speaker's: \"If a BGP speaker chooses to aggregate, then it SHOULD either include\""
+      "disposition": "mapped",
+      "mapped-to": "RFC4271-9.2.2.2-7"
     },
     {
       "id": "9.2.2.2:7",
       "quote": "- all tuples of type AS_SET in the aggregated AS_PATH SHALL appear in at least one of the AS_PATHs in the initial set (they may appear as either AS_SET or AS_SEQUENCE types).",
       "disposition": "excluded",
       "excluded-kind": "feature-out-of-scope",
-      "reason": "an AS_SET condition on an aggregated AS_PATH ze never builds, because ze performs no route aggregation. The RFC makes the choice the speaker's: \"If a BGP speaker chooses to aggregate, then it SHOULD either include\""
+      "reason": "Ze aggregates routes, and the AS_PATH it builds never holds an AS_SET, so no AS_SET tuple exists to meet this condition (aggregateBriefASPath, internal/component/bgp/plugins/rib/aggregate.go). The RFC lets the speaker leave the AS_SET out: \"If a BGP speaker chooses to aggregate, then it SHOULD either include all ASes used to form the aggregate in an AS_SET, or add the ATOMIC_AGGREGATE attribute to the route.\" RFC 9774 Section 3 then forbids advertising one. The gap of RFC4271-9.2.2.2-9 discloses the absent AS_SET"
     },
     {
       "id": "9.2.2.2:8",
       "quote": "- No tuple of type AS_SET with the same value SHALL appear more than once in the aggregated AS_PATH.",
       "disposition": "excluded",
       "excluded-kind": "feature-out-of-scope",
-      "reason": "a duplicate-AS_SET condition on an aggregated AS_PATH ze never builds, because ze performs no route aggregation. The RFC makes the choice the speaker's: \"If a BGP speaker chooses to aggregate, then it SHOULD either include\""
+      "reason": "Ze aggregates routes, and the AS_PATH it builds never holds an AS_SET, so no AS_SET tuple can be repeated in it (aggregateBriefASPath, internal/component/bgp/plugins/rib/aggregate.go). The RFC lets the speaker leave the AS_SET out: \"If a BGP speaker chooses to aggregate, then it SHOULD either include all ASes used to form the aggregate in an AS_SET, or add the ATOMIC_AGGREGATE attribute to the route.\" RFC 9774 Section 3 then forbids advertising one. The gap of RFC4271-9.2.2.2-9 discloses the absent AS_SET"
     },
     {
       "id": "9.2.2.2:9",
       "quote": "At a minimum, a conformant implementation SHALL be able to perform the following algorithm that meets all of the above conditions:",
-      "disposition": "excluded",
-      "excluded-kind": "feature-out-of-scope",
-      "reason": "the conformance floor is an aggregation algorithm, and ze performs no route aggregation. The RFC makes the choice the speaker's: \"If a BGP speaker chooses to aggregate, then it SHOULD either include\""
+      "disposition": "mapped",
+      "mapped-to": "RFC4271-9.2.2.2-9"
     },
     {
       "id": "9.2.2.2:10",
@@ -1320,7 +1372,7 @@
       "quote": "A BGP implementation MUST support the authentication mechanism specified in RFC 2385 [RFC2385].",
       "disposition": "excluded",
       "excluded-kind": "duplicate-of",
-      "reason": "Appendix F.6 restates the same RFC 2385 authentication obligation as a change from RFC 1771",
+      "reason": "this is the first sentence of the Security Considerations, which the extractor files under Appendix F.6 because that section carries no number. It states the TCP MD5 obligation that RFC4271-Security-1 records from Appendix E",
       "mapped-to": "RFC4271-Security-1"
     }
   ]

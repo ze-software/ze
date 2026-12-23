@@ -88,7 +88,38 @@ const (
 	SelectedStaleRevision
 	SelectedUnchanged
 	SelectedHeldBack
+	SelectedRefused
 )
+
+// SelectedRefusal says why the writer could not announce a route to this peer.
+// It accompanies SelectedRefused and no other outcome. The refusal is of the
+// route itself, so sending the same route again is refused again.
+type SelectedRefusal uint8
+
+const (
+	SelectedRefusalUnspecified SelectedRefusal = iota
+	SelectedRefusalSize
+	SelectedRefusalNextHop
+	SelectedRefusalBuild
+)
+
+// String returns the human-readable cause of r.
+func (r SelectedRefusal) String() string {
+	switch r {
+	case SelectedRefusalUnspecified:
+		return wireUnspecified
+	case SelectedRefusalSize:
+		return "the route does not fit in the largest message this peer accepts"
+	case SelectedRefusalNextHop:
+		return "the route has no next hop this peer can use"
+	case SelectedRefusalBuild:
+		return "the attributes of the route cannot be encoded for this peer"
+	default:
+		// Wire values are open; unknown numeric causes render clearly.
+		var tb textbuf.Buffer
+		return tb.Str("unknown(").Uint(uint64(r)).Byte(')').String()
+	}
+}
 
 // String returns the human-readable name of o.
 func (o SelectedRouteOutcome) String() string {
@@ -107,6 +138,8 @@ func (o SelectedRouteOutcome) String() string {
 		return "unchanged"
 	case SelectedHeldBack:
 		return "held-back"
+	case SelectedRefused:
+		return "refused"
 	default:
 		// Wire values are open; unknown numeric outcomes render clearly.
 		var tb textbuf.Buffer
@@ -118,13 +151,15 @@ func (o SelectedRouteOutcome) String() string {
 // is the final writer's stream frontier, not a sent-event or source message ID.
 // Unchanged confirms that a selected origin or received route remains installed
 // at this revision without another announcement, and with no sent event for it.
-// Suppressed and Absent confirm retirement.
+// Suppressed and Absent confirm retirement. Refused confirms it too, for a route
+// this peer cannot be sent: Refusal says why, and the request MUST NOT be retried.
 type SelectedRouteResult struct {
 	Family          string               `json:"family"`
 	KeyNLRI         []byte               `json:"key-nlri"`
 	Revision        uint64               `json:"revision"`
 	CurrentRevision uint64               `json:"current-revision"`
 	Outcome         SelectedRouteOutcome `json:"outcome"`
+	Refusal         SelectedRefusal      `json:"refusal,omitempty"`
 }
 
 // SelectRoutesOutput contains exactly one ordered final receipt per request,
@@ -180,8 +215,23 @@ func (out *SelectRoutesOutput) Validate(input SelectRoutesInput) error {
 }
 
 func selectedResultRevision(result *SelectedRouteResult, kind SelectedRouteKind, refresh bool) error {
+	if result.Outcome != SelectedRefused {
+		if result.Refusal != SelectedRefusalUnspecified {
+			return errors.New("only a refused route carries a refusal")
+		}
+	}
 	// The result is open plugin/engine wire input; unknown values fail closed.
 	switch result.Outcome {
+	case SelectedRefused:
+		if kind == SelectedRouteAbsent {
+			return errors.New("absence cannot complete as refused")
+		}
+		if result.Refusal == SelectedRefusalUnspecified {
+			return errors.New("a refused route names no cause")
+		}
+		if result.Refusal > SelectedRefusalBuild {
+			return fmt.Errorf("refusal %d is unknown", result.Refusal)
+		}
 	case SelectedWritten:
 		if kind == SelectedRouteAbsent {
 			return errors.New("absence cannot complete as an announcement")
@@ -283,5 +333,5 @@ func SelectRoutesItemSizes(route SelectedRoute) (int, int, error) {
 
 func selectedRouteWidestResult(route SelectedRoute) SelectedRouteResult {
 	return SelectedRouteResult{Family: route.Family, KeyNLRI: route.KeyNLRI,
-		Revision: route.Revision, CurrentRevision: math.MaxUint64, Outcome: SelectedStaleRevision}
+		Revision: route.Revision, CurrentRevision: math.MaxUint64, Outcome: SelectedRefused, Refusal: SelectedRefusalBuild}
 }

@@ -648,6 +648,14 @@ func (s *sysRIB) resolvedFibEntry(key prefixKey, best *protocolRoute) (outgoingC
 		return outgoingChange{}, fibForbidden
 	}
 
+	// A discard sends nothing to its next hop, so the entry stands whether or
+	// not that hop resolves, and no member shares its load. A BGP aggregate
+	// names the NEXT_HOP it advertises here (RFC 9774 Section 6.3): losing the
+	// way to it must not remove the discard while the aggregate is advertised.
+	if best.routeType.Discards() {
+		return s.fibChange(key, best, routePath(best, best.nextHop), nil), fibProved
+	}
+
 	protocols := s.routes[key]
 	r := s.resolvers.Load()
 	if r == nil {

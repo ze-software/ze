@@ -1604,6 +1604,11 @@ type RouteInstallEntry struct {
 	AIGP            uint64 `json:"aigp,omitempty"`
 	AIGPPresent     bool   `json:"aigp-present,omitempty"`
 	MetricRecursive bool   `json:"metric-recursive,omitempty"`
+	// LocalAggregate marks a route the plugin formed itself by aggregating more
+	// specific routes. While it stands, the engine selects none of the other
+	// routes the same protocol installed for the prefix, whatever their
+	// distance or metric. Routes of other protocols keep ranking by distance.
+	LocalAggregate bool `json:"local-aggregate,omitempty"`
 	// ECMP is the route's own equal-cost next-hop set, for a plugin whose one
 	// route names several. Without it a forked plugin's multipath arrives as a
 	// single next-hop.
@@ -1683,11 +1688,14 @@ type RouteMetricsInput struct {
 }
 
 // RouteMetric distinguishes an unresolved hop from a resolved zero-cost path.
+// RecursionLoop is true only with Resolved false: the next hop resolves through
+// itself (RFC 4271 Section 9.1.2.1).
 type RouteMetric struct {
-	Cost        uint64 `json:"cost"`
-	Resolved    bool   `json:"resolved"`
-	Recursive   bool   `json:"recursive"`
-	MissingAIGP bool   `json:"missing-aigp"`
+	Cost          uint64 `json:"cost"`
+	Resolved      bool   `json:"resolved"`
+	Recursive     bool   `json:"recursive"`
+	MissingAIGP   bool   `json:"missing-aigp"`
+	RecursionLoop bool   `json:"recursion-loop"`
 }
 
 // RouteMetricsOutput preserves request order and names the routing revision.

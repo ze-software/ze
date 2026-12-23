@@ -28,7 +28,17 @@ func (r *RIB) PreviewSelected(fam family.Family, prefix netip.Prefix, offered Pa
 	offered.AdminDistance = resolvedDistance(offered)
 	var best Path
 	found := false
+	// The fold below ranks two paths at a time, so the aggregate that stands in
+	// the whole group is found first and its rule applied to every path.
+	var aggregate Path
+	standing := isStandingAggregate(&offered)
+	if standing {
+		aggregate = offered
+	}
 	consider := func(path Path) {
+		if standing && supersedes(&aggregate, &path) {
+			return
+		}
 		pair := [2]Path{best, path}
 		index := selectBest(pair[:])
 		if index >= 0 {
@@ -37,6 +47,18 @@ func (r *RIB) PreviewSelected(fam family.Family, prefix netip.Prefix, offered Pa
 	}
 	replaced := false
 	r.Inspect(fam, prefix, func(group PathGroup) {
+		for i := range group.Paths {
+			if standing {
+				break
+			}
+			path := &group.Paths[i]
+			if path.key() == offered.key() {
+				continue // offered takes its place.
+			}
+			if isStandingAggregate(path) {
+				aggregate, standing = *path, true
+			}
+		}
 		for i := range group.Paths {
 			path := &group.Paths[i]
 			if path.key() == offered.key() {
@@ -51,4 +73,28 @@ func (r *RIB) PreviewSelected(fam family.Family, prefix netip.Prefix, offered Pa
 		consider(offered)
 	}
 	return best, found
+}
+
+// standingAggregate returns the index of the aggregate this router made that
+// stands in paths, or -1. BGP alone makes one, under one instance, so there is
+// never a second.
+func standingAggregate(paths []Path) int {
+	for i := range paths {
+		if isStandingAggregate(&paths[i]) {
+			return i
+		}
+	}
+	return -1
+}
+
+// isStandingAggregate reports whether path is an aggregate that can be selected.
+// One an import chain hides supersedes nothing.
+func isStandingAggregate(path *Path) bool {
+	return path.LocalAggregate && path.Valid() && !path.Hidden
+}
+
+// supersedes reports whether the standing aggregate takes path out of the
+// selection: path is another route of the same source.
+func supersedes(aggregate, path *Path) bool {
+	return path.Source == aggregate.Source && !path.LocalAggregate
 }

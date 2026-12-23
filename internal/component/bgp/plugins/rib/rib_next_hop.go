@@ -25,10 +25,12 @@ const nextHopMetricTimeout = 5 * time.Second
 
 // candidateNextHopResolved excludes paths before the Phase 2 ranking. Families
 // without an address next hop do not acquire a forwarding requirement here.
-func (r *RIBManager) candidateNextHopResolved(fam family.Family, prefix netip.Prefix, c *Candidate) bool {
+// looped says that an unresolved next hop resolves through itself.
+func (r *RIBManager) candidateNextHopResolved(fam family.Family, prefix netip.Prefix, c *Candidate) (resolved, looped bool) {
 	nextHop := entryNextHopAddr(fam, c.entry)
 	isEBGP := r.protocolType(c) == routeaction.ProtocolEBGP
-	return r.nextHopResolved(fam, prefix, nextHop, isEBGP, c.MED, c.AIGP, c.HasAIGP)
+	distance := r.nextHopDistance(fam, prefix, nextHop, isEBGP, c.MED, c.AIGP, c.HasAIGP)
+	return distance.Resolved, distance.RecursionLoop
 }
 
 // candidateSRv6SIDResolved evaluates SRv6 Service SID resolvability before
@@ -41,15 +43,16 @@ func (r *RIBManager) candidateNextHopResolved(fam family.Family, prefix netip.Pr
 // also allows local policy to ignore the resolvability verdict when an
 // alternate steering mechanism reaches the egress PE (srv6-sid-resolvability).
 //
-// Returns (sid, true) when the route carries no valid SRv6 Service SID, when
+// resolved is true when the route carries no valid SRv6 Service SID, when
 // local policy ignores SRv6 SID resolvability for this peer/family, or when the
-// merged SID resolves in the Loc-RIB. Returns (sid, false) when the merged SID
-// is unresolvable and the path MUST be excluded from candidacy.
+// merged SID resolves in the Loc-RIB. It is false when the merged SID is
+// unresolvable and the path MUST be excluded from candidacy; looped then says
+// that the SID resolves through itself.
 //
 // Caller MUST hold peerMu.RLock (for peerGroupName lookup).
-func (r *RIBManager) candidateSRv6SIDResolved(fam family.Family, prefix netip.Prefix, nlri []byte, c *Candidate) (netip.Addr, bool) {
+func (r *RIBManager) candidateSRv6SIDResolved(fam family.Family, prefix netip.Prefix, nlri []byte, c *Candidate) (sid netip.Addr, resolved, looped bool) {
 	if !c.entry.GetBundle().HasOtherAttrs() {
-		return netip.Addr{}, true
+		return netip.Addr{}, true, false
 	}
 	var sp storedPath
 	if prefix.IsValid() {
@@ -57,18 +60,56 @@ func (r *RIBManager) candidateSRv6SIDResolved(fam family.Family, prefix netip.Pr
 	} else {
 		sp = storedPath{nlri: nlri, pathID: c.PathID, addPath: c.AddPath}
 	}
-	sid := entrySRv6SID(fam, sp, c.entry)
+	sid = entrySRv6SID(fam, sp, c.entry)
 	if !sid.IsValid() {
-		return netip.Addr{}, true
+		return netip.Addr{}, true, false
 	}
 	if r.srv6SIDResolvabilityIgnoredLocked(c.storeOwner, c.PeerAddr, fam) {
-		return sid, true
+		return sid, true, false
 	}
 	isEBGP := r.protocolType(c) == routeaction.ProtocolEBGP
-	if !r.nextHopResolved(fam, prefix, sid, isEBGP, c.MED, c.AIGP, c.HasAIGP) {
-		return sid, false
+	distance := r.nextHopDistance(fam, prefix, sid, isEBGP, c.MED, c.AIGP, c.HasAIGP)
+	return sid, distance.Resolved, distance.RecursionLoop
+}
+
+// logNextHopLoops writes one warning for each path that became excluded because
+// its next hop resolves through itself. looped is what
+// unresolvedNextHopTracker.reconcileRoute returned, so a path that stays excluded
+// for this reason is not logged again.
+//
+// RFC 4271 Section 9.1.2.1: "Whenever a BGP speaker identifies a route that fails
+// the resolvability check because of mutual recursion, an error message SHOULD be
+// logged."
+func logNextHopLoops(fam family.Family, looped []unresolvedCandidate) {
+	for i := range looped {
+		logger().Warn("route excluded from best-path: its next hop resolves through itself",
+			"code", codeDoctorBGPNextHopUnresolvable,
+			"peer", looped[i].peerAddr,
+			"prefix", looped[i].displayPrefix,
+			"family", fam.String(),
+			"next-hop", looped[i].nextHop,
+			"rfc", "RFC 4271 Section 9.1.2.1",
+			"why", "the routes that lead to this next hop point back to it, so none of them names an exit",
+			"action", "route not installed; another path to this prefix is used if one exists",
+			"fix", "ze show rib")
 	}
-	return sid, true
+}
+
+// logSRv6SIDLoops is logNextHopLoops for the SRv6 Service SID of a path. RFC 9252
+// Section 5 evaluates that SID by RFC 4271, whose Section 9.1.2.1 asks for the log.
+func logSRv6SIDLoops(fam family.Family, looped []unresolvedCandidate) {
+	for i := range looped {
+		logger().Warn("route excluded from best-path: its SRv6 Service SID resolves through itself",
+			"code", codeDoctorBGPSRv6SIDUnresolvable,
+			"peer", looped[i].peerAddr,
+			"prefix", looped[i].displayPrefix,
+			"family", fam.String(),
+			"srv6-sid", looped[i].nextHop,
+			"rfc", "RFC 9252 Section 5, RFC 4271 Section 9.1.2.1",
+			"why", "the routes that lead to this SID point back to it, so none of them names an exit",
+			"action", "route not installed; another path to this prefix is used if one exists",
+			"fix", "ze show rib")
+	}
 }
 
 // incSRv6UnresolvableExclusions increments the Prometheus exclusion counter for
@@ -81,17 +122,24 @@ func (r *RIBManager) incSRv6UnresolvableExclusions(fam family.Family) {
 	m.srv6SIDUnresolvableExclusions.With(fam.String()).Inc()
 }
 
-// nextHopResolved evaluates RFC 4271 Section 9.1.2 next-hop resolvability
-// (including prospective self-capture for CIDR routes) using the active
-// internal Loc-RIB or forked metric RPC transport.
+// nextHopResolved reports whether nextHopDistance resolves the next hop.
 func (r *RIBManager) nextHopResolved(fam family.Family, prefix netip.Prefix, nextHop netip.Addr, isEBGP bool, med uint32, aigp uint64, hasAIGP bool) bool {
+	return r.nextHopDistance(fam, prefix, nextHop, isEBGP, med, aigp, hasAIGP).Resolved
+}
+
+// nextHopDistance evaluates RFC 4271 Section 9.1.2 next-hop resolvability
+// (including prospective self-capture for CIDR routes) using the active
+// internal Loc-RIB or forked metric RPC transport. A route with no address next
+// hop answers resolved. An unresolved answer says whether the next hop resolves
+// through itself.
+func (r *RIBManager) nextHopDistance(fam family.Family, prefix netip.Prefix, nextHop netip.Addr, isEBGP bool, med uint32, aigp uint64, hasAIGP bool) igpcost.Distance {
 	if !nextHop.IsValid() {
-		return true
+		return igpcost.Distance{Resolved: true}
 	}
 	// A non-CIDR family does not enter the shared prefix-keyed Loc-RIB, so it
 	// cannot change this routing table. Its address next hop still must resolve.
 	if !prefix.IsValid() {
-		return r.igpDistance(nextHop).Resolved
+		return r.igpDistance(nextHop)
 	}
 	locFam, locInst := bgpLocRIBTarget(fam)
 	// These are the policy/rank fields mirrorToLocRIB offers. Labels and the
@@ -107,9 +155,9 @@ func (r *RIBManager) nextHopResolved(fam family.Family, prefix netip.Prefix, nex
 	// the route was installed in the routing table, the BGP route MUST be
 	// excluded from the Phase 2 decision function."
 	if remote := r.forkRIB; remote != nil {
-		return remote.prospectiveDistance(locFam, prefix, path).Resolved
+		return remote.prospectiveDistance(locFam, prefix, path)
 	}
-	return igpcost.ResolveProspective(r.locRIB.Load(), nextHop, locFam, prefix, path).Resolved
+	return igpcost.ResolveProspective(r.locRIB.Load(), nextHop, locFam, prefix, path)
 }
 
 // nextHopResolvedCached evaluates next-hop resolvability from in-memory remote
@@ -277,7 +325,11 @@ func (remote *remoteRIB) prospectiveDistance(fam family.Family, prefix netip.Pre
 	defer cancel()
 	out, err := remote.client.RouteMetricsProspective(ctx, []string{path.NextHop.String()}, []rpc.RouteInstallEntry{{
 		Protocol: protocolNameBGP, AFI: uint16(fam.AFI), SAFI: uint8(fam.SAFI), Prefix: prefix.String(),
-		Instance: path.Instance, TableID: networkinstance.DefaultTableID,
+		// Zero for a learned route. An aggregate's discard sets it, and that
+		// path's Instance tells its cached answers from a learned route's.
+		RouteType:      uint8(path.RouteType),
+		LocalAggregate: path.LocalAggregate,
+		Instance:       path.Instance, TableID: networkinstance.DefaultTableID,
 		NextHop: path.NextHop.String(), IsBGP: true, IsEBGP: path.IsEBGP,
 		Metric: path.Metric, AIGP: path.AIGP, AIGPPresent: path.AIGPPresent,
 	}})
@@ -290,7 +342,7 @@ func (remote *remoteRIB) prospectiveDistance(fam family.Family, prefix netip.Pre
 	}
 	remote.noteMetricFailure(false)
 	d := out.Distances[0]
-	distance := igpcost.Distance{Cost: d.Cost, Resolved: d.Resolved, Recursive: d.Recursive, MissingAIGP: d.MissingAIGP}
+	distance := igpcost.Distance{Cost: d.Cost, Resolved: d.Resolved, Recursive: d.Recursive, MissingAIGP: d.MissingAIGP, RecursionLoop: d.RecursionLoop}
 	if remote.prospective == nil {
 		remote.prospective = make(map[prospectiveMetricKey]igpcost.Distance)
 	}

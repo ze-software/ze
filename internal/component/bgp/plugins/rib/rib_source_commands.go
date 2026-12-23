@@ -143,6 +143,8 @@ func (r *RIBManager) retainPhysicalSourceCommand(_ string, args []string) (strin
 	if err := r.sourceLeases.retainPhysical(ctx, source); err != nil {
 		return statusError, nil, err
 	}
+	aggregates := r.beginAggregatePurge()
+	defer aggregates.end()
 	r.peerMu.Lock()
 	state, err := r.retainPhysicalStateLocked(source, families)
 	if err != nil {
@@ -158,6 +160,7 @@ func (r *RIBManager) retainPhysicalSourceCommand(_ string, args []string) (strin
 	// The explicit on-down handoff leaves nonretained output to the forwarding
 	// DOWN owner; the current keys are still reconciled for ordinary selection.
 	r.reconcileSourceKeys(removed.keys)
+	aggregates.end() // The settlement below can wait for a slow peer.
 	r.settleSourceLeases(source.owner)
 	return retainedSourceAnswer(source, earlier)
 }

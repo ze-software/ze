@@ -57,6 +57,9 @@ func (d *selectedDispatch) sourcePendingLocked(destination *selectedDestination,
 	}
 	for key := range d.current {
 		current := d.currentForLocked(destination, key)
+		if current == nil {
+			continue // Held back behind the aggregate of the prefix.
+		}
 		if selectedReceiptIn(current.wire.SourceReceipt, receipts) {
 			return true
 		}

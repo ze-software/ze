@@ -546,6 +546,11 @@ module ze-plugin-engine {
             ze:help "Whether a non-BGP route recursively resolves its metric";
             description "True follows the route's next hop before counting a terminal interior metric.";
         }
+        leaf local-aggregate {
+            type boolean;
+            ze:help "The producer formed this route by aggregation";
+            description "True for a route its producer formed by aggregating more specific routes. While it stands, the routes the same protocol installed for the prefix are not selected. Routes of other protocols keep ranking by distance.";
+        }
         list ecmp {
             max-elements 16777216;
             ordered-by user;
@@ -2009,6 +2014,12 @@ is not forwarding authority. The peer selector defaults to every peer.";
                     ze:help "Whether a recursive BGP hop omitted AIGP";
                     description "A missing AIGP attribute prevents accumulating it for next-hop-self export.";
                 }
+                leaf recursion-loop {
+                    type boolean;
+                    mandatory true;
+                    ze:help "Whether the next hop resolves through itself.";
+                    description "True when the routes that resolve the next hop resolve each other or themselves. Such a next hop is unresolved.";
+                }
             }
         }
     }
@@ -2532,10 +2543,15 @@ matching namespace and event-type.";
                     ze:help "Final writer selected-stream frontier";
                 }
                 leaf outcome {
-                    type uint8 { range "1..6"; }
+                    type uint8 { range "1..7"; }
                     mandatory true;
-                    description "1 written, 2 suppressed, 3 absent, 4 stale revision, 5 unchanged, 6 held back by a direct route. Unchanged retains an ordinary local origin at the requested revision without another announcement; held back leaves the standing direct route in place until it is withdrawn.";
+                    description "1 written, 2 suppressed, 3 absent, 4 stale revision, 5 unchanged, 6 held back by a direct route, 7 refused. Unchanged retains an ordinary local origin at the requested revision without another announcement; held back leaves the standing direct route in place until it is withdrawn; refused means this peer cannot be sent the route, any earlier version was withdrawn, and the same route is not to be sent again.";
                     ze:help "Final selected-output outcome";
+                }
+                leaf refusal {
+                    type uint8 { range "1..3"; }
+                    description "Why the route was refused. 1: it does not fit in the largest message the peer accepts. 2: it has no next hop the peer can use. 3: its attributes cannot be encoded for the peer. Present only beside outcome 7.";
+                    ze:help "Cause of a refused route.";
                 }
             }
             uses ended-session-cause;

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4632-5.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc4632_cidr_test.go::TestRFC4632EachPrefixLengthIsItsOwnRoute",
+    "unit-sha": "62a4253456d3a7e9",
+    "claim-sha": "03faf9641741d7cb",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.checkBestPathChange",
+    "producer-sha": "98edb34336ab73a7",
+    "break": "body of RIBManager.checkBestPathChange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

@@ -19,11 +19,26 @@ const MaxLabel uint32 = 1<<20 - 1
 // ErrEmptyLabelStack refuses a swap, or a labeled route, that imposes no label.
 var ErrEmptyLabelStack = errors.New("mpls: empty label stack")
 
+// errImplicitNullImposed refuses an outgoing stack that holds Implicit NULL.
+var errImplicitNullImposed = errors.New("mpls: label 3 is Implicit NULL, which never travels in a packet (RFC 3032 Section 2.1): the producer must send the stack without it")
+
 // ValidateOutLabels judges an outgoing label stack: one to MaxLabelStack
-// labels, each within 20 bits. Every label writer (fib-kernel, fib-vpp) calls
-// it, for a swap entry, a labeled push entry and a labeled best change alike,
-// so the rule is declared once. An empty stack is refused: a caller that
-// accepts one (an Implicit NULL push) decides that before it calls.
+// labels, each within 20 bits and none of them Implicit NULL. Every label
+// writer (fib-kernel, fib-vpp) calls it, for a swap entry, a labeled push entry
+// and a labeled best change alike, and so does the system RIB's publication
+// check (sysrib routeViewValidateOutputTarget), for a labeled best change before
+// a writer is sent it, so the rule is declared once. An empty stack is refused:
+// a caller that accepts one (an Implicit NULL push) decides that before it
+// calls.
+//
+// RFC 3032 Section 2.1: "A value of 3 represents the \"Implicit NULL Label\".
+// This is a label that an LSR may assign and distribute, but which never
+// actually appears in the encapsulation."
+//
+// A producer drops label 3 before it reaches a writer (sysrib imposedLabels,
+// rsvpte imposedLabels), so a stack refused for it is a producer defect. A
+// writer refuses the one entry. The publication check refuses the whole batch,
+// which stops the system RIB's plugin (sysrib routeViewWorker.fail).
 func ValidateOutLabels(labels []uint32) error {
 	if len(labels) == 0 {
 		return ErrEmptyLabelStack
@@ -35,6 +50,9 @@ func ValidateOutLabels(labels []uint32) error {
 	for _, label := range labels {
 		if label > MaxLabel {
 			return fmt.Errorf("mpls: label %d exceeds 20-bit maximum %d", label, MaxLabel)
+		}
+		if label == labelImplicitNull {
+			return errImplicitNullImposed
 		}
 	}
 	return nil

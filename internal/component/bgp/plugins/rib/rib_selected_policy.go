@@ -69,5 +69,8 @@ func (r *RIBManager) consumeExportPolicy(peer netip.Addr, up, eligible bool, ses
 	if err := r.selectedDispatch.reofferExportPolicy(peer, session, all); err != nil {
 		r.selectedDispatch.fail(err)
 	}
+	if all {
+		r.offerRefusedAggregates(peer)
+	}
 	return true
 }

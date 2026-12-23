@@ -89,8 +89,10 @@ func (r *RIBManager) reselectAIGPRoutes() {
 		collect(routes)
 	}
 	r.peerMu.RUnlock()
+	pass := r.beginAggregateReselection()
+	defer pass.end()
 	for _, key := range keys {
-		change, changed := r.checkBestPathChange(key.fam, key.nlriBytes, key.addPath, nil)
+		change, changed := r.electRoute(key.fam, key.nlriBytes, key.addPath, false, nil, pass)
 		if changed {
 			publishBestChanges([]bestChangeEntry{change}, key.fam)
 		}

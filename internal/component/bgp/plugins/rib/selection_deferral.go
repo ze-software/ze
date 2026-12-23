@@ -439,8 +439,10 @@ func (r *RIBManager) reselectDeferredFamily(fam family.Family) {
 		return
 	}
 	changes := make([]bestChangeEntry, 0, len(keys))
+	pass := r.beginAggregateReselection()
+	defer pass.end()
 	for _, key := range keys {
-		change, changed := r.checkBestPathChange(key.fam, key.nlriBytes, key.addPath, nil)
+		change, changed := r.electRoute(key.fam, key.nlriBytes, key.addPath, false, nil, pass)
 		if changed {
 			changes = append(changes, change)
 		}

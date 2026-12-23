@@ -57,7 +57,7 @@ func (r *RIBManager) appendManualCandidatesLocked(
 			candidate.origin = candidateOriginManual
 			candidate.PathID, candidate.AddPath = path.PathID, addPath
 			candidate.entry, candidate.labelHandle = path.Entry, path.Labels
-			if !r.candidateNextHopResolved(fam, prefix, candidate) {
+			if resolved, looped := r.candidateNextHopResolved(fam, prefix, candidate); !resolved {
 				if recordSideEffects {
 					unresolved = append(unresolved, unresolvedCandidate{
 						owner:         0,
@@ -66,13 +66,14 @@ func (r *RIBManager) appendManualCandidatesLocked(
 						addPath:       addPath,
 						displayPrefix: prefix.String(),
 						nextHop:       entryNextHopAddr(fam, path.Entry),
+						looped:        looped,
 					})
 				}
 				path.Release()
 				continue
 			}
 			// RFC 9252 Sections 5 and 6: SRv6 Service SID resolvability precedes ranking.
-			if sid, ok := r.candidateSRv6SIDResolved(fam, prefix, nil, candidate); !ok {
+			if sid, resolved, looped := r.candidateSRv6SIDResolved(fam, prefix, nil, candidate); !resolved {
 				if recordSideEffects {
 					r.incSRv6UnresolvableExclusions(fam)
 					unresolvedSRv6 = append(unresolvedSRv6, unresolvedCandidate{
@@ -82,6 +83,7 @@ func (r *RIBManager) appendManualCandidatesLocked(
 						addPath:       addPath,
 						displayPrefix: prefix.String(),
 						nextHop:       sid,
+						looped:        looped,
 					})
 				}
 				path.Release()

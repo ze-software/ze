@@ -38,17 +38,21 @@ Routes that fail validation never enter best-path selection.
 
 | # | Reason | Check | RFC | Location |
 |---|--------|-------|-----|----------|
-| 1 | `nlri-syntax-invalid` | NLRI prefix length exceeds remaining bytes | 7606 | `message/rfc7606.go` |
+| 1 | `nlri-syntax-invalid` | NLRI prefix length is above the family maximum, or the prefix exceeds the remaining bytes | 7606 | `message/rfc7606.go` |
 | 2 | `attr-structure-malformed` | Path attribute header/length out of bounds | 7606 | `message/rfc7606.go` |
 | 3 | `duplicate-mp-reach` | Multiple MP_REACH_NLRI or MP_UNREACH_NLRI | 7606 | `message/rfc7606.go` |
-| 4 | `attr-flags-invalid` | Well-known attribute missing Transitive or has Optional | 7606 | `message/rfc7606.go` |
-| 5 | `attr-value-invalid` | Per-attribute validation (ORIGIN range, AS_PATH structure, NEXT_HOP format, length checks for MED/LOCAL_PREF/AGGREGATOR/COMMUNITY/ORIGINATOR_ID/CLUSTER_LIST/EXT_COMMUNITY/LARGE_COMMUNITY, MP_REACH/MP_UNREACH structure) | 7606 | `message/rfc7606.go` |
+| 4 | `attr-flags-invalid` | The Optional or Transitive bit of an attribute conflicts with the values its specification gives | 7606 | `message/rfc7606.go` |
+| 5 | `attr-value-invalid` | Per-attribute validation (ORIGIN range, AS_PATH structure, NEXT_HOP length, and its address when legacy NLRI is present, length checks for MED/LOCAL_PREF/AGGREGATOR/COMMUNITY/ORIGINATOR_ID/CLUSTER_LIST/EXT_COMMUNITY/LARGE_COMMUNITY, MP_REACH/MP_UNREACH structure) | 7606 | `message/rfc7606.go` |
 | 6 | `mandatory-attr-missing` | ORIGIN, AS_PATH, or NEXT_HOP absent (legacy NLRI requires NEXT_HOP even when MP_REACH is present) | 4271 / 7606 | `message/rfc7606.go` |
-| 7 | `family-not-negotiated` | MP_REACH/MP_UNREACH AFI/SAFI not in OPEN capabilities | 4271 | `reactor/session_validation.go` |
-| 8 | `as-loop` | Local ASN found in AS_PATH (AS_SEQUENCE or AS_SET) | 4271 S9 | Not yet implemented |
-| 9 | `originator-id-loop` | ORIGINATOR_ID matches local Router ID (iBGP only) | 4456 S8 | Not yet implemented |
-| 10 | `cluster-list-loop` | Local Router ID found in CLUSTER_LIST (iBGP only) | 4456 S8 | Not yet implemented |
-| 11 | `rpki-invalid` | Origin AS does not match any covering VRP | 6811 | `plugins/adj_rib_in/rib_validation.go` |
+| 7 | `family-not-negotiated` | MP_REACH/MP_UNREACH AFI/SAFI not in OPEN capabilities | 4760 S7, S8 | `reactor/session_validation.go` |
+| — | AS loop | Local ASN found in AS_PATH (AS_SEQUENCE or AS_SET) | 4271 S9 | `reactor/loopdetect/loop.go` |
+| — | originator loop | ORIGINATOR_ID matches local Router ID (iBGP only) | 4456 S8 | `reactor/loopdetect/loop.go` |
+| — | cluster loop | The configured cluster ID, or the local Router ID when none is set, found in CLUSTER_LIST (iBGP only) | 4456 S8 | `reactor/loopdetect/loop.go` |
+| 8 | `rpki-invalid` | Origin AS does not match any covering VRP | 6811 | `plugins/adj_rib_in/rib_validation.go` |
+
+The import chain makes the three loop checks, so they have no reason code. A
+route that fails one is rejected before it reaches the RIB.
+<!-- source: internal/component/bgp/reactor/loopdetect/loop.go -- LoopIngress -->
 <!-- source: internal/component/bgp/message/rfc7606.go -- RFC 7606 validation checks -->
 <!-- source: internal/component/bgp/reactor/session_validation.go -- family negotiation check (validateUpdateFamilies) -->
 
@@ -67,10 +71,19 @@ Multiple errors in one UPDATE do not produce multiple reasons. The strongest act
 determines the outcome. Attribute-discard marks the specific attribute in-place
 (draft-mangin-idr-attr-tombstone-00) but the route itself continues.
 
+RFC 7606 Section 5.2 raises one case. When an UPDATE has a path attribute other
+than MP_UNREACH_NLRI and no reachable NLRI, a result of `treat-as-withdraw`
+becomes `session-reset`, because Ze cannot be sure that it read all the NLRI. An
+MP_REACH_NLRI with an empty NLRI field has no reachable NLRI.
+<!-- source: internal/component/bgp/message/rfc7606.go -- ValidateUpdateRFC7606Peer -->
+
 ### Received NEXT_HOP
 
-The legacy IPv4 NEXT_HOP must encode a unicast host address. Invalid length
-or address syntax uses RFC 7606 treat-as-withdraw.
+A NEXT_HOP whose length is not 4 uses RFC 7606 treat-as-withdraw in every
+UPDATE. When the legacy NLRI field holds routes, its address must also be a
+unicast host address, or the UPDATE is treated as withdrawn. When that field is
+empty the address is ignored (RFC 4760 Section 3).
+<!-- source: internal/component/bgp/message/rfc7606.go -- validateNextHopAttr, validateNextHopValue -->
 
 RFC 4271 Section 6.3 also rejects any address assigned to the receiving speaker.
 On directly connected eBGP, a third-party next hop must share a subnet with
@@ -93,6 +106,58 @@ IP hops away, so the common-subnet condition does not apply to it either.
 
 <!-- source: internal/component/bgp/reactor/session_next_hop.go -- invalidReceiveNextHop, logIgnoredNextHopRoute, withdrawLegacyAnnouncements -->
 <!-- source: internal/component/bgp/reactor/reactor_iface.go -- refreshPeerLinkScopes -->
+
+### Received multicast prefix
+
+RFC 4271 Section 6.3: "If a prefix in the NLRI field is semantically incorrect
+(e.g., an unexpected multicast IP address), an error SHOULD be logged locally,
+and the prefix SHOULD be ignored."
+
+Ze removes such a prefix from the UPDATE and keeps the rest. The session stays
+up, and no NOTIFICATION is sent. The prefix leaves before the PATHS-LIMIT receive
+ceiling, the prefix limits, the RIB, the plugins and every forwarding path, so
+none of them counts, stores or relays it.
+
+This check is UPDATE error handling, not routing policy, so it comes before the
+Adj-RIB-In. That also holds for a route-server client. RFC 7947 Section 2.1: "A
+route server MUST accept all UPDATE messages received from each of its clients
+for inclusion in its Adj-RIB-In." Ze accepts the UPDATE and its other routes.
+Section 6.3 of RFC 4271 has the prefix itself ignored, so it is not in the
+Adj-RIB-In of any peer.
+
+| Family | Ignored | Accepted |
+|--------|---------|----------|
+| `ipv4/unicast`, in the NLRI field or in MP_REACH_NLRI | A prefix inside 224.0.0.0/4 | The default route, and a shorter prefix that also covers unicast addresses (224.0.0.0/3) |
+| `ipv6/unicast`, in MP_REACH_NLRI | A prefix inside ff00::/8 | `::/0`, and a shorter prefix that also covers unicast addresses (fe00::/7) |
+| Every other family | Nothing | Every prefix: a multicast address is expected in `ipv4/multicast` and `ipv6/multicast` |
+
+RFC 4271 states the rule for the NLRI field only. Ze applies it to the two
+unicast families in MP_REACH_NLRI as well, so the field that carries a route does
+not decide whether Ze accepts it. No other special-purpose range is judged.
+
+224.0.0.0/3 stays valid, although its first address is a multicast address. It
+also covers 240.0.0.0/4, which is not multicast, so the prefix is not a multicast
+prefix. Ze judges the address and the length together. FRR judges only the
+address, so it ignores 224.0.0.0/3.
+
+- Withdrawals are not judged. Ze never held the prefix, so it sends no
+  withdrawal in its place.
+- An UPDATE that names no prefix after the removal is consumed. Delivered, an
+  empty MP_UNREACH_NLRI beside the removed routes would read as End-of-RIB. The
+  UPDATE still restarts the HoldTimer.
+- The session logger writes one WARN record, `prefix ignored: multicast address
+  announced as a unicast route`, with the peer, the family, the first ignored
+  prefix and the number ignored in that family. When one UPDATE holds multicast
+  prefixes of both unicast families, the record names `ipv4/unicast`. One peer
+  produces at most one record per minute, and `suppressed` counts the UPDATEs that
+  wrote none since the record before.
+- The peer's refusal record counts every ignored prefix of both families under
+  `doctor-bgp-received-route-refused`. The UPDATE is well formed, so it is not
+  counted as malformed.
+- An UPDATE with no such prefix is neither copied nor rewritten.
+
+<!-- source: internal/component/bgp/reactor/session_multicast_prefix.go -- ignoreMulticastPrefixes, isMulticastPrefix, logIgnoredPrefix -->
+<!-- source: internal/component/bgp/reactor/doctor_refusals.go -- receivedMulticastPrefix -->
 
 ### Received Link-Local next hop
 
@@ -333,7 +398,9 @@ Excluded routes remain visible to operators rather than disappearing silently:
   retains the route in Adj-RIB-In so later interior reachability selects it
   automatically, returns `"hidden": true` and `"hidden-reason": "next-hop-unresolvable"`
   alongside `"warning"` naming the next hop and remedy, and writes one `WARN` log
-  carrying `doctor-bgp-next-hop-unresolvable`.
+  carrying `doctor-bgp-next-hop-unresolvable`. A next hop that resolves through
+  itself is the exception: it is logged once, not once per inject (next-hop
+  recursion, below), and each answer still carries the `"warning"`.
 - **Runtime doctor checks:** `bgp-rib` tracks unresolved forwarding exclusions
   in bounded per-RIB `unresolvedNextHopTracker` instances
   (`maxTrackedUnresolvedNextHops = 4096`, cleared on resolution, withdrawal, or
@@ -344,11 +411,31 @@ Excluded routes remain visible to operators rather than disappearing silently:
   `bgp-rib-unresolved-srv6-sid` (`doctor-bgp-srv6-sid-unresolvable`, warning),
   and `bgp-rib-next-hop-metrics` (`doctor-bgp-next-hop-metrics`, warning over
   live `metricFailureActive`).
+- **Next-hop recursion:** RFC 4271 Section 9.1.2.1 asks for a log message when
+  a route fails resolvability because of mutual recursion. `igpcost.resolve`
+  keeps the next hops it followed and sets `RecursionLoop` when the next one is
+  among them. A missing route, a discard route and a chain of more than 8 hops
+  leave it false. The set of excluded routes is the same in every case. `bgp-rib`
+  writes one `WARN` when a path becomes excluded for this reason, under
+  `doctor-bgp-next-hop-unresolvable`, or `doctor-bgp-srv6-sid-unresolvable` when
+  the address is an SRv6 Service SID. It writes no second line while the path
+  stays excluded with the same next hop, and the doctor finding says that the
+  next hop resolves through itself. The exclusion tracker is what remembers a
+  logged path, so a path beyond its cap of 4096 is not logged. A path that
+  resolves, or leaves with its peer, and then loops again is logged again. A
+  route injected with `request bgp rib inject` follows the same rule, and the
+  command then writes no `WARN` of its own. Beyond the cap the tracker does not
+  hold the injected route, so the command writes its own `WARN` at each inject,
+  also when the peer itself sent the same prefix and next hop. A forked `bgp-rib` reads the same fact from `recursion-loop` in `route-metrics`.
+  - **Limit:** two BGP routes that need each other are both excluded, so neither
+    enters the Loc-RIB. Each lookup then finds no covering route, and each path
+    reads as "no route" and not as a recursion.
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- inboundSource.Next -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_row.go -- showRow -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_bestfact.go -- markHiddenFacts, entryNextHopResolvedForShow, entrySRv6SIDResolvedForShow -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- candidateAdmissionExclusion, injectRoute -->
-<!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistanceCached, entryNextHopResolvedCached, entrySRv6SIDResolvedCached -->
+<!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistanceCached, entryNextHopResolvedCached, entrySRv6SIDResolvedCached, logNextHopLoops, logSRv6SIDLoops -->
+<!-- source: internal/core/rib/igpcost/igpcost.go -- Distance, resolve -->
 <!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistanceCached -->
 <!-- source: internal/component/bgp/plugins/rib/rib_next_hop_doctor.go -- maxTrackedUnresolvedNextHops, unresolvedNextHopTracker, unresolvedNextHopDoctorDeclaration, unresolvedSRv6SIDDoctorDeclaration, nextHopMetricsDoctorDeclaration, doctorCheck, unresolvedNextHopDoctorCheck, unresolvedSRv6SIDDoctorCheck, nextHopMetricsDoctorCheck -->
 <!-- source: internal/component/bgp/plugins/rib/doctor_codes.go -- codeDoctorBGPSRv6SIDUnresolvable, doctorDiagnosticCodes -->
@@ -388,6 +475,7 @@ later loses too.
 |---|--------|------|-----|-------|
 | 9 | `stale-deprioritized` | Route at or above depreference threshold loses to fresh route | 9494 | GR/LLGR stale-level; threshold = 2. A route received carrying LLGR_STALE from a neighbor Ze sent the LLGR Capability to enters at the threshold (`extractCandidate`) |
 | 10 | `lost-local-pref` | Highest LOCAL_PREF wins | 4271 | Default 100 if absent |
+| — | ACCEPT_OWN | The ACCEPT_OWN preference applies | 7611 | VPN-IP routes only; after LOCAL_PREF, before AIGP (`compareAcceptOwn`) |
 | — | `aigp` | A path carrying AIGP beats one without it; then the lowest received AIGP plus interior distance wins | 7311 | After LOCAL_PREF, before AS_PATH; unsigned sums saturate |
 | 11 | `lost-as-path-length` | Shortest AS_PATH wins | 4271 | AS_SET counts as 1 |
 | 12 | `lost-origin` | Lowest ORIGIN wins (IGP=0 < EGP=1 < INCOMPLETE=2) | 4271 | |
@@ -407,6 +495,16 @@ elects one best per prefix across every peer and every path, and the
 best-change names the winning path by its path id
 (`gatherPrefixCandidatesLocked`, `rib_commands.go`).
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- gatherPrefixCandidatesLocked -->
+
+### A Local Aggregate Beside a Learned Route
+
+The BGP decision process ranks learned routes only. When `bgp aggregate` forms
+an aggregate for a prefix that BGP also learned, BGP still elects the learned
+route, and the Loc-RIB then selects the aggregate over it. The Loc-RIB ranks
+routes of other sources against the aggregate by distance. The learned route is
+selected again when the aggregate goes.
+<!-- source: internal/core/rib/locrib/entry.go -- selectBest -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate.go -- aggregateDiscardPath, publishAggregateRoute -->
 
 ### Candidate Extraction
 
@@ -484,7 +582,10 @@ enum above:
 `session aigp enabled` controls receipt and transmission per peer or group.
 Without an explicit value, iBGP enables AIGP and eBGP disables it.
 Malformed AIGP TLVs and attributes received on a disabled session are discarded
-before the received UPDATE reaches the RIB or a forwarding consumer.
+before the received UPDATE reaches the RIB or a forwarding consumer. An
+attribute whose first AIGP TLV holds the maximum metric, 0xffffffffffffffff, is
+discarded the same way (RFC 7311 Section 3.2). The route stays, without AIGP.
+<!-- source: internal/component/bgp/message/rfc7606.go -- validateAIGPAttr -->
 
 `session aigp originate` defaults to false. `link-metric` supplies a non-zero
 distance for a peer link without an IGP, in units comparable to the domain's IGP.
@@ -648,7 +749,7 @@ it fails.
 | 4 | `attr-flags-invalid` | Validation | 7606 |
 | 5 | `attr-value-invalid` | Validation | 7606 |
 | 6 | `mandatory-attr-missing` | Validation | 4271 |
-| 7 | `family-not-negotiated` | Validation | 4271 |
+| 7 | `family-not-negotiated` | Validation | 4760 |
 | 8 | `rpki-invalid` | Validation | 6811 |
 | 9 | `stale-deprioritized` | Selection | 9494 |
 | 10 | `lost-local-pref` | Selection | 4271 |
@@ -664,7 +765,7 @@ it fails.
 
 ## Implementation Notes
 
-- **Type:** `uint8` -- 19 values (0-18), extensible up to 255.
+- **Type:** `uint8` -- 20 values (0-19), extensible up to 255.
 - **One field, not two:** Biorouting splits this into `HiddenReason` (validation) and
   implicit sort order (selection). Ze uses one field because both give the same
   reason: why the route is not the best.

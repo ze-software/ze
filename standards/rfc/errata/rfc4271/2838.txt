@@ -1,0 +1,18 @@
+Errata ID: 2838
+RFC: 4271
+Status: Verified
+Type: Technical
+Location: Section 8.2.2
+Date Verified: 2011-08-02
+Source: https://www.rfc-editor.org/errata/eid2838
+
+Original Text:
+on page 72, description of the Established state:
+
+If the HoldTimer_Expires event occurs (Event 10), the local system:
+ ...[list of actions to take]...
+
+Corrected Text:
+If the HoldTimer_Expires event occurs (Event 10), the local system:
+ - deletes all routes associated with this connection
+ ...[list of actions in original text]...

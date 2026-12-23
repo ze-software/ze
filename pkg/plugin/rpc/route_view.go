@@ -149,8 +149,8 @@ type RouteViewReadOutput struct {
 
 // RouteViewEntry updates or removes one route in the selected projection.
 // TableID is the route table that holds it, 254 for the main table: one prefix
-// in two tables is two routes. The daemon names it on every entry, and an entry
-// that names none is the main table's. Withdraw carries no Path. An entry never
+// in two tables is two routes. The daemon names it on every entry, and a reader
+// refuses an entry that names none. Withdraw carries no Path. An entry never
 // asks its reader to run selection.
 type RouteViewEntry struct {
 	TableID uint32 `json:"table-id,omitempty"`
@@ -219,8 +219,8 @@ type RouteViewPath struct {
 
 // RouteViewCandidatesInput names a separately pinned candidate snapshot.
 // Empty Snapshot opens a scan. A zero family or invalid Prefix leaves that
-// selector absent. TableID is the one route table the scan reads, and zero is
-// the main table. A candidate snapshot never uses the selected-view cursor.
+// selector absent. TableID is the one route table the scan reads, 254 for the main
+// table, and a request that names none is refused. A candidate snapshot never uses the selected-view cursor.
 type RouteViewCandidatesInput struct {
 	Session  string       `json:"session"`
 	Snapshot string       `json:"snapshot,omitempty"`

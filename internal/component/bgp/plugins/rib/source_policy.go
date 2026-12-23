@@ -193,6 +193,7 @@ func (r *RIBManager) applySourcePolicy(peer netip.Addr, input rpc.SourcePolicyIn
 		r.peerMu.Unlock()
 		return nil
 	}
+	defer r.beginAggregatePurge().end()
 	if peerRIB := r.bgpPeers[owner]; peerRIB != nil {
 		txn.previousBound = peerRIB.SourcePolicyDeniedThrough()
 		peerRIB.DenySourcePolicyThrough(txn.ledger.Source().PolicyEpoch)
@@ -298,6 +299,7 @@ func (r *RIBManager) abortSourcePolicy(peer netip.Addr, input rpc.SourcePolicyIn
 		r.peerMu.Unlock()
 		return err
 	}
+	defer r.beginAggregatePurge().end()
 	bound, target := txn.ledger.Source().PolicyEpoch, input.NextPolicyEpoch
 	applied := txn.ledger.Stage() == sourcepolicy.StageApplied
 	var restored removedReceivedOwners

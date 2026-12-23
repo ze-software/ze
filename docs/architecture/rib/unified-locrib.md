@@ -83,7 +83,10 @@ paths from other protocols at the same distance and metric. Each other path
 contributes its primary target and its complete explicit `Path.ECMP` group,
 with that path's source, labels and Service SID on every target. A path whose
 usable targets exist only in `Path.ECMP` contributes those targets without
-inventing a primary; a path with neither contributes nothing. Primary selection
+inventing a primary; a path with neither contributes nothing. A path whose
+`RouteType` discards is no member and takes none, even when it names a next hop:
+a BGP aggregate names the NEXT_HOP it advertises. The system RIB programs a
+discard whether or not that hop resolves. Primary selection
 keeps its distance, metric and first-seen ordering. Each member retains its
 numeric source until export. On the wire, an optional member `protocol` names a
 different registered owner; omission means the primary's protocol owns that
@@ -91,8 +94,9 @@ member. Both readers resolve ownership before applying FIB permissions.
 Identical targets from different sources remain distinct until that permission
 filter runs, so withholding one source cannot hide another source's permitted
 path. The system RIB then shapes the group it publishes, in this order: it
-resolves each gateway, adds the LDP labels, drops the members that repeat the
-primary, merges the members that share a gateway and device, and bounds the group.
+resolves each gateway, adds the LDP labels, drops Implicit NULL from each label
+stack, drops the members that repeat the primary, merges the members that share a
+gateway and device, and bounds the group.
 
 A member repeats the primary when its gateway, device and final label stack are
 the primary's. When the entry has a Service SID the labels are not compared,
@@ -113,6 +117,7 @@ always releases prior dependencies, including when their owner is now withheld.
 `Change.ECMP` and `ECMPMembers` retain their intra-source contract for protocol
 observers. The selected forwarding view carries the complete group.
 <!-- source: internal/core/rib/locrib/forwarding_members.go -- ForwardingMembers, equalCostPath, equalCostMember -->
+<!-- source: internal/component/sysrib/sysrib.go -- resolvedFibEntry -->
 <!-- source: pkg/plugin/rpc/route_view.go -- RouteViewNextHop -->
 <!-- source: internal/component/sysrib/ecmp.go -- siblingProtocol, ecmpGroup, sortECMP, finishECMP, programmedTarget, selectedTarget, withoutPrimary -->
 <!-- test: internal/component/sysrib/route_tables_test.go -- TestSysRIBPublishesOneNextHopForTwoTables, TestSysRIBRepeatOfThePrimaryNextHop, TestSysRIBComparesTheLabelsLDPAdds, TestSysRIBFullGroupLosesNoNextHopToARepeat, TestShowRIBJoinsMemberByNextHopTable -->
@@ -239,6 +244,21 @@ system RIB calls `TableSet.Reselect`, which does it over every table.
 <!-- source: internal/core/rib/locrib/distance.go -- resolvedDistance, DistanceProtocol, Reselect -->
 <!-- source: internal/component/sysrib/route_view_distances.go -- applyDistances -->
 <!-- source: internal/core/rib/locrib/policy.go -- admit -->
+
+**A local aggregate leaves its own source no other route for its prefix.**
+`bgp-rib` marks the discard path of a `bgp aggregate` with
+`Path.LocalAggregate`. While that path stands, `selectBest` ranks no other path
+of the same source for that prefix, so a route BGP learned for exactly the
+aggregate's prefix is not selected, whatever its distance or metric. Paths of
+other sources still rank against the aggregate by distance, then metric. An
+aggregate that an import chain hides takes nothing out of selection. The learned
+path stays stored, and is selected again when the aggregate goes.
+`PreviewSelected` applies the same rule to a path that is not installed yet.
+<!-- source: internal/core/rib/locrib/entry.go -- selectBest -->
+<!-- source: internal/core/rib/locrib/prospective.go -- PreviewSelected -->
+<!-- source: internal/core/rib/locrib/candidate.go -- Path.LocalAggregate -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate.go -- aggregateDiscardPath -->
+<!-- test: internal/core/rib/locrib/local_aggregate_test.go TestLocalAggregateIsSelectedOverItsSourcesRoutes, TestSupersededRouteIsNoForwardingMember -->
 
 **An import gate judges every path before it is stored, and a rejected path
 is kept hidden.** Every write ends in `(*RIB).insert`, so the gate sits there
@@ -413,14 +433,21 @@ evaluated independently: `sysrib` attaches a peer's non-Implicit-NULL label
 `PeerID`). A route of another table gets no LDP label, and neither does a path
 whose next hop is looked up in another table, because the LDP session and its
 peers' addresses belong to the main table.
-<!-- source: internal/component/sysrib/ldp_binding.go -- decorateLDPPath, ldpLabelForNextHop, applyLabelBindings, handleMPLSFIBEvent, emitBindingReplayRequest -->
+
+A path keeps the labels its protocol received, Implicit NULL (3) included, in the
+Loc-RIB and in `show rib`. `fibChange` drops label 3 from the entry it sends the
+FIB, after the LDP step, so a path whose own protocol received Implicit NULL gets
+no LDP label either (`docs/architecture/mpls/mpls-kernel.md`).
+<!-- test: internal/component/sysrib/implicit_null_test.go -- TestSysRIBImposesNoImplicitNull, TestSysRIBImplicitNullTakesNoLDPLabel -->
+<!-- source: internal/component/sysrib/ldp_binding.go -- imposedLabels, decorateLDPPath, ldpLabelForNextHop, applyLabelBindings, handleMPLSFIBEvent, emitBindingReplayRequest -->
 <!-- source: internal/component/sysrib/fibimport.go -- fibChange -->
 <!-- source: internal/component/sysrib/register.go -- sysRIBSends, sysRIBReceives -->
 
 **Metric recursion is separate from forwarding recursion.** A terminal IGP path
 contributes its SPF metric once. Recursive static paths follow the next hop;
 recursive BGP paths contribute received AIGP, never MED. Missing AIGP and
-unreachable next hops are distinct results. Accumulated cost saturates at the
+unreachable next hops are distinct results, and an unreachable next hop says
+whether it resolves through itself. Accumulated cost saturates at the
 64-bit limit. Selected-path and ECMP changes advance the Loc-RIB revision, which
 lets a forked BGP RIB invalidate its metric cache without another BGP UPDATE.
 <!-- source: internal/core/rib/igpcost/igpcost.go -- Distance, Lookup, Add, Resolve -->
@@ -705,12 +732,26 @@ does. A prefix answers one row per interface address that covers it, the
 address and its interface unit under `attributes`: every row is selected,
 since the prefix's one path is connected's choice, `next-hop` and `distance`
 are null, since a connected path names no next hop and the Loc-RIB ranks it
-at the distance configured for connected, and `table` is `default`. A prefix
+at the distance configured for connected, and `table` is `default`. A prefix of
+a named network instance is inserted in the Loc-RIB of the instance's table and
+withdrawn from that table, so one prefix in two instances is two routes. Its row
+carries the instance's name in `table` and the number in `attributes.table-id`.
+An address event of an instance that names no table of one, or whose table cannot
+be opened, is refused with a warning and changes nothing. The plugin also reports it to
+the daemon as a `doctor-plugin-panic` error, at most once a minute. The events behind it in
+the same batch are applied.
+`table` is null while the process holds no name for that number, as in a forked
+plugin. The rows of the default instance come first, and `| limit longest-match`
+takes the longest match of each table. Redistribution carries the prefixes of
+the default instance only. A prefix
 covered on two or more devices carries their number in `ecmp-paths` on each
 of its rows, because its path carries one member per covering device. The
 provider adds no key and no view. Its hidden command, `show connected rib`,
 is reached through the dispatcher's provider forwarding alone.
 <!-- source: internal/plugins/connected/show_rib_provider.go -- ribProvider, routeObserver.ribRows, routeObserver.executeCommand -->
+<!-- source: internal/plugins/connected/instance.go -- handleInstanceAddr, instanceStores -->
+<!-- test: internal/plugins/connected/instance_test.go TestConnectedKeyedByTable -->
+<!-- test: internal/plugins/connected/instance_bootstrap_test.go TestConnectedRefusedInstanceEventKeepsItsBatch -->
 <!-- source: internal/plugins/connected/register_rpc.go -- forwardShowRIBProvider -->
 <!-- source: internal/plugins/connected/yang/ze-connected-cmd.yang -- the hidden show connected rib command -->
 
@@ -982,7 +1023,15 @@ Scoped BGP origin selection reuses `PreferenceFor` and `Preference.Before` for
 the same override, declared distance and metric ordering. Its own admission
 order breaks exact ties. It compares admitted origins with the single learned
 BGP winner in each authorized Peer scope; it does not insert those origins into
-the system table or apply the system import/FIB gate to ordinary output.
+the system table or apply the system import/FIB gate to ordinary output. One
+origin is not ranked against the learned winner by distance: while a scope holds
+the aggregate `bgp-rib` makes for that prefix, the learned winner leaves the
+election of that scope, as it leaves the Loc-RIB selection. A peer that is not
+sent the aggregate is not offered the learned winner of that prefix either, while
+the aggregate's discard stands. An aggregate the writer refused has neither
+effect.
+<!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- scopeOffersAggregateLocked -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate_standing.go -- learnedHeldBackLocked -->
 <!-- source: internal/core/rib/locrib/preference.go -- PreferenceFor, Preference.Before -->
 <!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- electOriginLocked -->
 <!-- source: test/ospf/show-rib-ospf-provider.ci -- show rib ospf provider and | limit table -->

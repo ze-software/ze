@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC9774-6.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/aggregate_peers_test.go::TestAggregateIsWithheldFromEveryContributingAS",
+    "unit-sha": "b27087a278c68d88",
+    "claim-sha": "fbbf2348d7dfc43c",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/aggregate_peers.go::aggregateWithheldFrom",
+    "producer-sha": "2cecaaafcdd969a5",
+    "break": "body of aggregateWithheldFrom replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9774-6.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/aggregate_peers_test.go::TestAggregateIsWithheldFromEveryContributingAS",
+    "unit-sha": "b27087a278c68d88",
+    "claim-sha": "f2f64cf503b09edc",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/aggregate_peers.go::aggregateWithheldFrom",
+    "producer-sha": "2cecaaafcdd969a5",
+    "break": "body of aggregateWithheldFrom replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

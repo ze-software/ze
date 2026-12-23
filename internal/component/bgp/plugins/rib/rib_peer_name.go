@@ -131,11 +131,24 @@ func (r *RIBManager) recordPeerStateLocked(owner uint64, address netip.Addr, ses
 }
 
 // clearPeerRouteMetadataLocked keeps only configured-owner observation after
-// its unretained routes leave. Caller MUST hold peerMu for writing.
+// its unretained routes leave. An operator can clear the routes of a peer whose
+// session stays up. What the session itself stated is then kept as well: whether
+// it takes routes from this RIB, and its route-refresh identity. No event states
+// them again before the next session. Caller MUST hold peerMu for writing.
 func (r *RIBManager) clearPeerRouteMetadataLocked(owner uint64) {
-	if meta := r.peerMeta[owner]; meta != nil {
-		*meta = peerMetadata{Address: meta.Address, Session: meta.Session, ConnectionID: meta.ConnectionID, processedMsgID: meta.processedMsgID, processingFailed: meta.processingFailed}
+	meta := r.peerMeta[owner]
+	if meta == nil {
+		return
 	}
+	kept := peerMetadata{Address: meta.Address, Session: meta.Session, ConnectionID: meta.ConnectionID, processedMsgID: meta.processedMsgID, processingFailed: meta.processingFailed, sessionASN: meta.sessionASN, sessionInternal: meta.sessionInternal}
+	if r.peerUp[owner] {
+		kept.ribFromDisable = meta.ribFromDisable
+		kept.attachedObserver = meta.attachedObserver
+		kept.refreshOwner = meta.refreshOwner
+		kept.refreshSession = meta.refreshSession
+		kept.refreshOrdinary = meta.refreshOrdinary
+	}
+	*meta = kept
 }
 
 // forgetPeerSourceLocked drops permanently removed source bookkeeping.

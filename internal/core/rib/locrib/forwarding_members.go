@@ -50,9 +50,14 @@ func forwardingMembers(group *PathGroup, best *Path) []ForwardingMember {
 			out = appendForwardingTarget(out, path, NextHop{Addr: path.NextHop, Interface: path.Interface, OnLink: path.OnLink, Weight: path.Weight})
 		}
 	}
+	aggregate := standingAggregate(group.Paths)
 	for i := range group.Paths {
 		path := &group.Paths[i]
 		if path.Source == best.Source {
+			continue
+		}
+		// A route selectBest set aside carries no share of the traffic either.
+		if aggregate >= 0 && supersedes(&group.Paths[aggregate], path) {
 			continue
 		}
 		if !equalCostPath(path, best) {
@@ -108,11 +113,21 @@ func equalCostMember(path, best *Path) bool {
 
 // equalCostPath is the shared path-level policy and rank rule, independent of
 // whether the path supplies a primary target, explicit members, or neither.
+//
+// A path that discards shares no load, whichever side of the comparison it is
+// on. It can still name a next hop, as a BGP aggregate does for the NEXT_HOP it
+// advertises, and that hop taken as a member would forward what it discards.
 func equalCostPath(path, best *Path) bool {
 	if !path.Valid() {
 		return false
 	}
 	if path.Hidden {
+		return false
+	}
+	if path.RouteType.Discards() {
+		return false
+	}
+	if best.RouteType.Discards() {
 		return false
 	}
 	if path.AdminDistance != best.AdminDistance {

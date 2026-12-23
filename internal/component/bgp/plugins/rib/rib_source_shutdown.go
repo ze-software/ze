@@ -32,6 +32,8 @@ func (r *RIBManager) startRIBWorkers(parent context.Context) error {
 	r.backgroundCancel = cancel
 	r.backgroundWG.Go(func() { runCompaction(ctx, pool.AllPools()) })
 	r.backgroundWG.Go(func() { r.runAIGPSelection(ctx) })
+	r.backgroundWG.Go(func() { r.runAggregateReports(ctx) })
+	r.backgroundWG.Go(func() { r.runAggregateRetries(ctx) })
 	if metricsPtr.Load() != nil {
 		r.backgroundWG.Go(func() { r.runMetricsLoop(ctx) })
 	}
@@ -64,7 +66,7 @@ func (r *RIBManager) launchPeerUpReplay(peerOwner uint64, peerAddr string, cameU
 			r.replayRoutesWithCursor(peerAddr, replayGroups, initialReplay)
 		}
 		if replayAggregates {
-			r.replayAggregatesToPeer(peerAddr)
+			r.replayAggregatesToPeer(peerOwner, peerAddr)
 		}
 	}
 	if r.plugin == nil {
@@ -93,7 +95,7 @@ func (r *RIBManager) launchPeerUpReplay(peerOwner uint64, peerAddr string, cameU
 			r.replayRoutesWithCursor(peerAddr, replayGroups, initialReplay)
 		}
 		if replayAggregates {
-			r.replayAggregatesToPeer(peerAddr)
+			r.replayAggregatesToPeer(peerOwner, peerAddr)
 		}
 		return
 	}
@@ -118,7 +120,7 @@ func (r *RIBManager) launchPeerUpReplay(peerOwner uint64, peerAddr string, cameU
 			r.replayRoutesWithCursorContext(peerCtx, peerAddr, replayGroups, initialReplay)
 		}
 		if replayAggregates && peerCtx.Err() == nil {
-			r.replayAggregatesToPeer(peerAddr)
+			r.replayAggregatesToPeer(peerOwner, peerAddr)
 		}
 	})
 	r.peerMu.Unlock()

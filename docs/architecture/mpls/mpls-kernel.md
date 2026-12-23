@@ -33,15 +33,43 @@ relabel then reuse the IP-route plumbing instead of duplicating it.
 
 A push with an empty label stack is an LSP whose downstream label was
 Implicit NULL, which RFC 3032 Section 2.1 says "never actually appears in the
-encapsulation". On table 0, the producer (OSPF SR `ActionPHP`, RSVP-TE Implicit
-NULL, or LDP Implicit NULL via `sysrib`) produces an unlabeled IP route in
-`locrib`/`sysrib`. On a private bypass table (`TableID != 0`),
-`addMPLSEntryLocked` installs it as a plain IP route via the next hop in that
-private table, and a withdraw removes it the same way as a labeled private
-push. A swap still refuses an empty stack, because a transit with nothing to
+encapsulation". On table 0 such a route is a plain IP route, and what drops the
+label depends on who received it:
+
+| Received by | Where label 3 is dropped |
+|-------------|--------------------------|
+| OSPF SR (`ActionPHP`), RSVP-TE | in the producer: its `locrib` path carries no label 3 |
+| LDP | in `sysrib`: a binding of 3 withdraws the peer's label for the prefix |
+| BGP labeled unicast | in `sysrib` `fibChange` (`imposedLabels`): the `locrib` path keeps the received stack |
+
+BGP keeps label 3 in `locrib` because `show rib` answers the label the neighbor
+sent. `fibChange` renders every entry the FIB is sent, for a live change, a
+next-hop cascade, a permission change and a replay, so each FIB backend gets the
+stack without label 3: on the primary, on each equal-cost member and on the
+fast-reroute backup. A stack such as `100 3` is pushed as `100`. Explicit NULL
+(0 for IPv4, 2 for IPv6) does travel, so it is pushed like any other label. A
+stack that still holds 3 after that is a producer defect, and
+`ValidateOutLabels` refuses it with that reason in two places. The system RIB's
+publication check calls it first, for the primary and for each equal-cost and
+backup member. A refusal there refuses the whole batch and stops the system
+RIB's plugin. A FIB writer that receives such a stack refuses that one entry.
+
+The interop scenario `bgp-labeled-implicit-null-frr` receives label 3 from FRR
+and reads `show rib` and the kernel table for it
+(`docs/architecture/testing/interop.md`).
+
+On a private bypass table (`TableID != 0`), `addMPLSEntryLocked` installs a push
+with an empty stack as a plain IP route via the next hop in that private table,
+and a withdraw removes it the same way as a labeled private push. A swap still refuses an empty stack, because a transit with nothing to
 impose programs a pop.
 
 <!-- source: internal/plugins/fib/kernel/mplsentry.go -- addMPLSEntryLocked -->
+<!-- source: internal/component/sysrib/ldp_binding.go -- imposedLabels -->
+<!-- source: internal/component/sysrib/fibimport.go -- fibChange -->
+<!-- source: internal/component/sysrib/route_view_output.go -- routeViewValidateOutputTarget -->
+<!-- source: internal/component/sysrib/route_view_worker.go -- fail -->
+<!-- test: internal/component/bgp/plugins/rib/rfc3032_implicit_null_fib_test.go TestReceivedImplicitNullReachesTheFIBUnlabeled -->
+<!-- test: internal/component/sysrib/implicit_null_test.go TestSysRIBImposesNoImplicitNull, TestSysRIBGroupImposesNoImplicitNull -->
 
 ## Constraint: the pushed label carries the IP TTL
 
@@ -59,7 +87,8 @@ That refusal covers only what Ze writes. Another program (`sysctl -w`, a boot
 script) can still write 0, so fib-kernel registers the `post-config` doctor
 check `mpls-ttl-propagate`, which reads the key back through `sysctl.Read`.
 It asks only when the config makes the kernel FIB push labels
-(`kernelcap.MPLSInUse`, the predicate the MPLS capability rows use), so a box
+(`kernelcap.MPLSInUse`, the predicate the MPLS capability rows use, which is
+true for `ldp { }` with no `fib { }` block on the kernel backend), so a box
 with no MPLS, or one whose labels go to VPP, is never asked. A 0 is
 `doctor-mpls-ttl-propagate-off`, an error that names RFC 3032 Section 2.4.3,
 with the fix `sysctl -w net.mpls.ip_ttl_propagate=1`. A key it cannot read,
@@ -70,6 +99,46 @@ warning that carries the reason: a read that fails is never taken as a pass.
 <!-- source: internal/core/sysctl/known_linux.go -- refuseMPLSTTLNoPropagate -->
 <!-- source: internal/plugins/fib/kernel/doctor_mplsttl_linux.go -- checkMPLSTTLPropagate -->
 <!-- test: internal/plugins/fib/kernel/doctor_mplsttl_linux_test.go TestCheckMPLSTTLPropagateReportsZero -->
+
+## Constraint: strict reverse path filtering drops an egress pop
+
+An egress pop with no next hop is an `AF_MPLS` route out of `lo`, so Linux puts
+the popped IPv4 packet back into IP receive on `lo`. The route to its source is
+never through `lo`, so strict filtering (`rp_filter` 1) drops the packet
+(`__fib_validate_source`, `net/ipv4/fib_frontend.c`). Linux uses the higher of
+`net.ipv4.conf.all.rp_filter` and `net.ipv4.conf.lo.rp_filter`
+([`LL-IPV4-CONF-ALL-WINS`](../linux-limitations.md#ll-ipv4-conf-all-wins)):
+
+| `all` | `lo` | Filter on `lo` | Egress pop |
+|-------|------|----------------|------------|
+| 1 | 0 or 1 | strict | dropped |
+| 0 | 1 | strict | dropped |
+| 1 | 2 | loose | delivered |
+| 2 | any | loose | delivered |
+| 0 | 0 | off | delivered |
+
+Loose filtering still drops a packet whose source has no route at all. A pop
+toward a next hop, a swap and a push do not use `lo` and lose nothing.
+
+The firewall option `source-validation strict` writes 1 to `all`. An interface's
+own `rpf-check strict` writes only that interface's key, and does not reach `lo`.
+
+fib-kernel registers the `post-config` doctor check `mpls-egress-pop-filter`. It
+asks under `kernelcap.MPLSInUse`, reads both keys through `sysctl.Read`, and
+reports strict filtering as `doctor-mpls-egress-pop-filtered`. The severity is a
+warning, because the predicate is also true for a router that only pushes. The
+fix is `sysctl -w net.ipv4.conf.lo.rp_filter=2`: 2 is the highest value, so it
+wins over `all`, and the other interfaces keep their filtering. A 0 on `lo` would
+lose to a 1 on `all`. A key it cannot read, or a value other than 0, 1 or 2, is
+the warning `doctor-mpls-egress-pop-filter-unknown`. Ze does not write the key:
+the filter is the operator's.
+
+<!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- the pop with no next hop, out of lo -->
+<!-- source: internal/plugins/fib/kernel/doctor_egresspop_linux.go -- checkEgressPopFilter -->
+<!-- source: internal/component/firewall/config.go -- sourceValidationKey -->
+<!-- source: internal/component/iface/config_sysctl.go -- applySysctl -->
+<!-- test: internal/plugins/fib/kernel/doctor_egresspop_linux_test.go TestCheckEgressPopFilterFollowsTheHigherValue, TestCheckEgressPopFilterReportsNoAnswer -->
+<!-- test: internal/plugins/fib/kernel/doctor_egresspop_integration_linux_test.go TestMPLSIntegration_EgressPopFilterCheckAgreesWithTheKernel -->
 
 ## Constraint: the push shares the FIB with other writers
 
@@ -168,8 +237,20 @@ would let a sender that already resolved its bypass race route deletion and
 escape through the ordinary FIB. These guards reserve the mark namespace; they
 do not retain any bypass route or exact-mark selector.
 
+The selector is at priority 1010 and the guard at 1011, on every router, in
+[the one table of rule priorities](../policyroute/policy-routing.md#one-table-of-rule-priorities).
+They sit after the l3mdev rule and after both places of the local rule, so
+`ensureMPLSSelector` accepts those with any protocol: a local rule at 0 or at 1001 that has
+no selector (`iprule.Local.Is`), and the l3mdev rule at 1000. It
+refuses the context when any other rule up to 1011 can match the packets of the bypass,
+and the error names the priority of that rule. A rule behind 1011 stops it too when it
+asks for the mark of the bypass or leads to its private table. A guard that an older Ze left at 2 is not
+looked for: it needs a reboot, or the two commands of
+[the guide](../../guide/policy-routing.md#routing-rule-priorities).
+
 <!-- source: internal/core/mplsfib/events.go -- Apply -->
-<!-- source: internal/plugins/fib/kernel/mplscontext_linux.go -- context installation, rollback and cleanup -->
+<!-- source: internal/plugins/fib/kernel/mplscontext_linux.go -- context installation, rollback and cleanup, ensureMPLSSelector, checkMPLSSelectorRules -->
+<!-- test: internal/plugins/fib/kernel/mplsrules_linux_test.go TestMPLSRulesStayInPlace, TestMPLSConflictCheckPassesLayoutRules -->
 
 ## Constraint: a labeled path must be non-comparable
 
@@ -626,5 +707,10 @@ asserts the kernel forwards nothing. The tests write the sysctl themselves,
 because the product writes it through the iface component and the sysctl
 plugin, which the FIB package cannot reach.
 
-<!-- source: internal/plugins/fib/kernel/mplsframe_integration_linux_test.go -- the veth harness and the labeled frame -->
+The testbed also turns reverse path filtering off in its namespace
+(`disableReversePathFilter`). A new namespace takes `rp_filter` from the host, so
+on a host with strict filtering the egress pop test was red while Ze was right.
+The test of the doctor check turns strict filtering on again for itself.
+
+<!-- source: internal/plugins/fib/kernel/mplsframe_integration_linux_test.go -- the veth harness, disableReversePathFilter and the labeled frame -->
 <!-- source: internal/plugins/fib/kernel/mplsentry_integration_linux_test.go -- the swap and pop forwarding proofs -->

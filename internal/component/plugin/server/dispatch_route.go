@@ -312,6 +312,7 @@ func parseRouteInstall(op string, input rpc.RouteInstallInput) ([]installOp, err
 				AIGP:                e.AIGP,
 				AIGPPresent:         e.AIGPPresent,
 				MetricRecursive:     e.MetricRecursive,
+				LocalAggregate:      e.LocalAggregate,
 				ECMP:                ecmp,
 				BackupNextHop:       backup,
 				BackupRepairLabels:  e.BackupRepairLabels,

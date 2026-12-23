@@ -1,0 +1,196 @@
+{
+  "schema-version": 1,
+  "stem": "rfc4632",
+  "register": "rfc2119",
+  "source-path": "standards/rfc/full/rfc4632.txt",
+  "source-sha": "51da37252f4521f5",
+  "signed-off": "2026-12-23",
+  "reviewer": "main session, bgp aggregate work",
+  "sections": [
+    {
+      "id": "front",
+      "sites": 0,
+      "disposition": "skipped",
+      "reason": "Title block, status, copyright notice, abstract and table of contents. They state scope and bind nobody.",
+      "skip-kind": "front-matter"
+    },
+    {
+      "id": "1",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Introduction: what CIDR is for. No obligation."
+    },
+    {
+      "id": "2",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "History of the address exhaustion and routing table growth. No obligation."
+    },
+    {
+      "id": "3",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Defines classless addressing as the solution. Descriptive."
+    },
+    {
+      "id": "3.1",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Defines the prefix/length notation and tabulates the lengths. Descriptive."
+    },
+    {
+      "id": "4",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "How address blocks are assigned to registries and providers. It binds registries and providers, not a router."
+    },
+    {
+      "id": "4.1",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "How aggregation follows address assignment, and which prefixes of a multi-homed or renumbered site are announced. It binds the organizations that announce them."
+    },
+    {
+      "id": "4.2",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Distribution of blocks by the registries. It binds no router."
+    },
+    {
+      "id": "5",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "The lowercase must on routing and forwarding tables binds equipment and is RFC4632-5-1. The sentence that prefix lengths must be carried in routing protocols binds the protocols, and names BGP-4, OSPF and IS-IS as meeting it.",
+      "unsourced-ids": [
+        "RFC4632-5-1"
+      ]
+    },
+    {
+      "id": "5.1",
+      "sites": 1,
+      "disposition": "walked",
+      "reason": "Rule 2 binds a router that generates an aggregate and is RFC4632-5.1-1; it is a lowercase must, so the derivation sees no site. The capitalized MUST is RFC4632-5.1-2. Rule 1 binds the domains that announce a multi-homed network. The two should sentences are RFC4632-5.1-3 and RFC4632-5.1-4.",
+      "unsourced-ids": [
+        "RFC4632-5.1-1"
+      ]
+    },
+    {
+      "id": "5.2",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Explains why the two rules of Section 5.1 work. Its \"must not follow\" sentences restate rule 2, RFC4632-5.1-1, for a child network and for the default route."
+    },
+    {
+      "id": "5.3",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "The lowercase must on filter elements binds an implementation that filters and is RFC4632-5.3-1. The sentence on verifying announcements states the purpose of that filter.",
+      "unsourced-ids": [
+        "RFC4632-5.3-1"
+      ]
+    },
+    {
+      "id": "5.4",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Who is responsible for aggregation, and advice on proxy aggregation and on route flapping. It binds the operator who configures an aggregate."
+    },
+    {
+      "id": "5.5",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Transit networks must use iBGP to carry routes learned from other providers. It binds the design of a network, not an implementation."
+    },
+    {
+      "id": "6",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Heading of the worked example."
+    },
+    {
+      "id": "6.1",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Worked example of address delegation."
+    },
+    {
+      "id": "6.2",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Worked example of the announcements that follow. Its musts apply Section 5.1 rule 1 to the example."
+    },
+    {
+      "id": "7",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Domain name service considerations for delegating reverse zones. It binds zone operators."
+    },
+    {
+      "id": "8",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Transition to a longest-match Internet, as history."
+    },
+    {
+      "id": "9",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Analysis of the effect on global routing state. Descriptive."
+    },
+    {
+      "id": "10",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Conclusions and recommendations on address assignment and announcement policy. It binds registries and providers."
+    },
+    {
+      "id": "11",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Status of the CIDR documents this one updates or makes historic. No obligation."
+    },
+    {
+      "id": "12",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Security considerations. Descriptive, no obligation of an implementation."
+    },
+    {
+      "id": "13",
+      "sites": 0,
+      "disposition": "skipped",
+      "reason": "Acknowledgements. They bind nobody.",
+      "skip-kind": "acknowledgements"
+    },
+    {
+      "id": "14",
+      "sites": 0,
+      "disposition": "skipped",
+      "reason": "Reference list. It binds nobody.",
+      "skip-kind": "references"
+    },
+    {
+      "id": "14.1",
+      "sites": 0,
+      "disposition": "skipped",
+      "reason": "Reference list. It binds nobody.",
+      "skip-kind": "references"
+    },
+    {
+      "id": "14.2",
+      "sites": 0,
+      "disposition": "skipped",
+      "reason": "Reference list. It binds nobody.",
+      "skip-kind": "references"
+    }
+  ],
+  "sites": [
+    {
+      "id": "5.1:1",
+      "quote": "Note that the degenerate route to prefix 0.0.0.0/0 is used as a default route and MUST be accepted by all implementations.",
+      "disposition": "mapped",
+      "mapped-to": "RFC4632-5.1-2"
+    }
+  ],
+  "register-reason": "Best Current Practice with no RFC 2119 key-words section. One capitalized MUST, in Section 5.1. The lowercase obligations of Sections 5, 5.1 and 5.3 are carried as unsourced ids."
+}

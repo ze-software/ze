@@ -1,6 +1,8 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 4271 Section 9.2.2.2 and RFC 9774 Section 5.2 route aggregation
 // RFC: standards/rfc/short/rfc4271.md -- Section 5.1.7 AGGREGATOR and Section 9.2.2.2 route aggregation
 // RFC: standards/rfc/short/rfc9774.md -- Section 5.2 consistent brief BGP aggregation
+// RFC: standards/rfc/short/rfc9774.md -- Section 6.2 peers an aggregate is withheld from, Section 6.3 local discard
+// Related: aggregate_peers.go -- decides which peers hold an aggregate and sends it to them
 // Related: config_tx.go -- parses bgp.aggregate configuration and speaker identity
 // Related: rib_bestchange.go -- triggers aggregate recomputation when contributing CIDR prefixes change
 
@@ -15,6 +17,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
@@ -22,9 +25,19 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rib/routetype"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// aggregateWithdrawBudget is how long the discard of a withdrawn aggregate waits
+// for the peers to be told. No new command starts under the discard after it.
+// The command in progress has its own limit (updateRouteRequest), so the
+// discard always goes.
+const aggregateWithdrawBudget = 10 * time.Second
 
 var (
 	errAggregateDifferentMED     = errors.New("bgp rib: cannot aggregate routes with different MULTI_EXIT_DISC attributes")
@@ -32,6 +45,7 @@ var (
 	errAggregateNoLocalNextHop   = errors.New("bgp rib: no local interface address available for aggregate NEXT_HOP")
 	errAggregateMissingSpeakerID = errors.New("bgp rib: AGGREGATOR requires valid local AS number and IPv4 router-id")
 	errAggregateOriginASMissing  = errors.New("bgp rib: brief-origin-as not present in common leading AS_PATH")
+	errAggregateNoOriginAS       = errors.New("bgp rib: no origin AS for the aggregate, because this router's local AS is not configured: set bgp session asn local, or name the origin with brief-origin-as")
 )
 
 // aggregateSpeaker identifies the local BGP speaker performing route
@@ -70,6 +84,10 @@ type aggregateContributor struct {
 	MED                   uint32
 	HasAtomicAggregate    bool
 	ContributorAggregator [][]byte
+	// ContributingASes holds every AS this route came through: all the ASes of
+	// its AS_PATH, whichever segment names them, and the AS of the external
+	// neighbor it was learned from. ASPath above is only the leading sequence.
+	ContributingASes []uint32
 }
 
 // synthesizedAggregate is the resulting aggregate route produced by
@@ -87,6 +105,10 @@ type synthesizedAggregate struct {
 	AggregatorAS    uint32
 	AggregatorIP    netip.Addr
 	Attributes      []byte
+	// ContributingASes is the sorted set of ASes the aggregate was formed from.
+	// It never reaches the wire: it says which peers the aggregate is withheld
+	// from (RFC 9774 Section 6.2, aggregateWithheldFrom).
+	ContributingASes []uint32
 }
 
 // equal reports whether two synthesized aggregates produce identical forwarding
@@ -136,6 +158,10 @@ func parseAggregateConfig(bgpCfg map[string]any) (aggregateConfig, error) {
 			slices.Sort(keys)
 
 			rules := make([]aggregateRule, 0, len(keys))
+			// Two keys can name one prefix, because the host bits of a key are
+			// dropped. Two rules for one aggregate would replace each other at
+			// every recomputation.
+			keyOf := make(map[netip.Prefix]string, len(keys))
 			for _, key := range keys {
 				entryMap, ok := aggMap[key].(map[string]any)
 				if !ok {
@@ -145,6 +171,14 @@ func parseAggregateConfig(bgpCfg map[string]any) (aggregateConfig, error) {
 				if err != nil {
 					return aggregateConfig{}, err
 				}
+				if err := refuseUnformableAggregate(rule, speaker); err != nil {
+					return aggregateConfig{}, err
+				}
+				if first, taken := keyOf[rule.Prefix]; taken {
+					return aggregateConfig{}, fmt.Errorf("bgp aggregate %s and bgp aggregate %s are both the prefix %s, and one prefix has one aggregate: keep the entry you want and remove the other, with `delete bgp aggregate %s` or `delete bgp aggregate %s`",
+						first, key, rule.Prefix, first, key)
+				}
+				keyOf[rule.Prefix] = key
 				rules = append(rules, rule)
 			}
 			cfg.Speaker = speaker
@@ -152,6 +186,26 @@ func parseAggregateConfig(bgpCfg map[string]any) (aggregateConfig, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// refuseUnformableAggregate refuses a rule that this router can never form a
+// route for, whatever contributes to it, and names what to set. Accepting it
+// would leave the operator with an aggregate that is suppressed for ever.
+//
+// RFC 9774 Section 5.2: "The desired origin AS could be the aggregating AS itself."
+// RFC 4271 Section 5.1.7: "A BGP speaker that performs route aggregation MAY
+// add the AGGREGATOR attribute, which SHALL contain its own AS number and IP
+// address."
+func refuseUnformableAggregate(rule aggregateRule, speaker aggregateSpeaker) error {
+	// RFC 9774 Section 5.2, Section 6.1
+	if _, err := aggregateOriginAS(rule, speaker); err != nil {
+		return fmt.Errorf("bgp aggregate %s: %w", rule.Prefix, err)
+	}
+	// RFC 4271 Section 5.1.7
+	if _, _, _, err := aggregateOwnAggregator(rule, speaker); err != nil {
+		return fmt.Errorf("bgp aggregate %s: %w: set bgp session asn local and bgp router-id, or set aggregator false on this aggregate", rule.Prefix, err)
+	}
+	return nil
 }
 
 func parseAggregateSpeaker(bgpCfg map[string]any) (aggregateSpeaker, error) {
@@ -330,7 +384,7 @@ func synthesizeAggregate(rule aggregateRule, speaker aggregateSpeaker, localAddr
 		return nil, err
 	}
 
-	// RFC 9774 Section 5.2 and RFC 4271 Section 9.2.2.2: compute brief or
+	// RFC 9774 Section 5.2 and RFC 4271 Section 9.2.2.2: compute the
 	// consistent-brief AS_PATH without AS_SET.
 	asPath, asExcluded, err := aggregateBriefASPath(rule, speaker, contributors)
 	if err != nil {
@@ -359,6 +413,8 @@ func synthesizeAggregate(rule aggregateRule, speaker aggregateSpeaker, localAddr
 		HasAggregator:   hasAggregator,
 		AggregatorAS:    aggAS,
 		AggregatorIP:    aggIP,
+
+		ContributingASes: aggregateContributingASes(contributors),
 	}
 	agg.Attributes = encodeAggregateAttributes(agg, contributors)
 	return agg, nil
@@ -459,15 +515,41 @@ func isLocalSpeakerAddress(candidate netip.Addr, localAddrs []netip.Addr) bool {
 	return slices.Contains(localAddrs, candidate.Unmap())
 }
 
+// aggregateOriginAS answers the AS the aggregate is originated from: the one the
+// operator named with brief-origin-as, or this router's own AS. An aggregate
+// always has one. Keeping the contributors' whole common AS_PATH instead would
+// let its origin AS change as contributors come and go (Section 5.1), so a
+// router whose local AS is not known makes no aggregate.
+//
+// RFC 9774 Section 6.1: "When aggregating prefixes, network operators MUST use consistent brief aggregation as described in Section 5.2."
+// RFC 9774 Section 5.2: "The desired origin AS could be the aggregating AS itself."
+func aggregateOriginAS(rule aggregateRule, speaker aggregateSpeaker) (uint32, error) {
+	if rule.HasBriefOriginAS {
+		return rule.BriefOriginAS, nil
+	}
+	if speaker.LocalAS == 0 {
+		return 0, errAggregateNoOriginAS
+	}
+	return speaker.LocalAS, nil
+}
+
 // aggregateBriefASPath computes the longest common leading AS_SEQUENCE across
-// contributors without emitting any AS_SET (RFC 9774 Section 3), and when
-// rule.HasBriefOriginAS is set applies consistent brief truncation.
+// contributors without emitting any AS_SET (RFC 9774 Section 3), and truncates
+// it after the right-most instance of the aggregate's origin AS. A local AS the
+// sequence does not hold gives an empty AS_PATH, which is how this router's own
+// routes look here: the reactor adds the local AS toward an external peer.
 //
 // RFC 9774 Section 5.2: "To ensure a consistent BGP origin AS is announced for
 // aggregate BGP routes for implementations of \"brief\" BGP aggregation, the
 // implementation MUST be configured to truncate the AS_PATH after the
 // right-most instance of the desired origin AS for the aggregate."
 func aggregateBriefASPath(rule aggregateRule, speaker aggregateSpeaker, contributors []aggregateContributor) ([]uint32, bool, error) {
+	// RFC 9774 Section 5.2, Section 6.1
+	originAS, err := aggregateOriginAS(rule, speaker)
+	if err != nil {
+		return nil, false, err
+	}
+
 	common := slices.Clone(contributors[0].ASPath)
 	excluded := contributors[0].HadNonSequenceAS
 	for i := 1; i < len(contributors); i++ {
@@ -486,13 +568,9 @@ func aggregateBriefASPath(rule aggregateRule, speaker aggregateSpeaker, contribu
 		common = common[:match]
 	}
 
-	if !rule.HasBriefOriginAS {
-		return common, excluded, nil
-	}
-
 	rightMost := -1
 	for i, asnVal := range common {
-		if asnVal == rule.BriefOriginAS {
+		if asnVal == originAS {
 			rightMost = i
 		}
 	}
@@ -503,13 +581,14 @@ func aggregateBriefASPath(rule aggregateRule, speaker aggregateSpeaker, contribu
 		return slices.Clone(common[:rightMost+1]), excluded, nil
 	}
 	// RFC 9774 Section 5.2: "The desired origin AS could be the aggregating AS itself."
-	if speaker.LocalAS != 0 && rule.BriefOriginAS == speaker.LocalAS {
+	// originAS is never 0, so an unknown local AS matches nothing here.
+	if originAS == speaker.LocalAS {
 		if len(common) > 0 {
 			excluded = true
 		}
 		return nil, excluded, nil
 	}
-	return nil, false, fmt.Errorf("%w: %d", errAggregateOriginASMissing, rule.BriefOriginAS)
+	return nil, false, fmt.Errorf("%w: %d", errAggregateOriginASMissing, originAS)
 }
 
 // aggregateAtomic enforces RFC 4271 Section 9.2.2.2: "ATOMIC_AGGREGATE: If at
@@ -705,6 +784,7 @@ func parseContributorAttrs(pfx netip.Prefix, attrs []byte, fallbackNH netip.Addr
 			}
 		case attribute.AttrASPath:
 			c.ASPath, c.HadNonSequenceAS = parseASPath4ForAggregate(val)
+			c.ContributingASes = appendASPath4ContributingASes(c.ContributingASes, val)
 		case attribute.AttrNextHop:
 			if len(val) == 4 {
 				c.NextHop = parseNextHopAddr(val)
@@ -764,7 +844,29 @@ func (r *RIBManager) ActiveAggregate(prefix netip.Prefix) (*synthesizedAggregate
 	cp := *agg
 	cp.ASPath = slices.Clone(agg.ASPath)
 	cp.Attributes = slices.Clone(agg.Attributes)
+	cp.ContributingASes = slices.Clone(agg.ContributingASes)
 	return &cp, true
+}
+
+// originIsOwnAggregate reports whether an admitted origin is the aggregate this
+// RIB makes for key. The engine names the process that sent the command, and
+// the aggregate is stored before its command is sent, so a command of this
+// process for the prefix of an active aggregate is that aggregate.
+// Caller MUST NOT hold aggregateMu.
+func (r *RIBManager) originIsOwnAggregate(producer rpc.OriginProducer, key advertiseKey) bool {
+	if producer.Kind != rpc.OriginProducerProcess {
+		return false
+	}
+	if producer.Name != r.plugin.InstanceName() {
+		return false
+	}
+	r.aggregateMu.Lock()
+	defer r.aggregateMu.Unlock()
+	agg := r.activeAggregates[key.prefix]
+	if agg == nil {
+		return false
+	}
+	return agg.Family == key.family
 }
 
 func (r *RIBManager) snapshotActiveAggregates() []*synthesizedAggregate {
@@ -778,6 +880,7 @@ func (r *RIBManager) snapshotActiveAggregates() []*synthesizedAggregate {
 		cp := *agg
 		cp.ASPath = slices.Clone(agg.ASPath)
 		cp.Attributes = slices.Clone(agg.Attributes)
+		cp.ContributingASes = slices.Clone(agg.ContributingASes)
 		out = append(out, &cp)
 	}
 	slices.SortFunc(out, func(a, b *synthesizedAggregate) int {
@@ -797,50 +900,31 @@ func (r *RIBManager) snapshotActiveAggregates() []*synthesizedAggregate {
 // and replayRedistribute.
 func (r *RIBManager) appendActiveAggregateReplayEntries(changesByFamily map[family.Family][]bestChangeEntry) {
 	for _, agg := range r.snapshotActiveAggregates() {
-		entry := bestChangeEntry{
-			Action:       ribevents.BestChangeAdd,
-			Prefix:       agg.Prefix,
-			NextHop:      agg.NextHop,
-			Priority:     200,
-			Metric:       agg.MED,
-			ProtocolType: routeaction.ProtocolIBGP,
-		}
-		setEntryPath(&entry, agg.ASPath, agg.Attributes)
+		entry := aggregateBestChange(agg, ribevents.BestChangeAdd)
 		changesByFamily[agg.Family] = append(changesByFamily[agg.Family], entry)
-	}
-}
-
-// replayAggregatesToPeer advertises all currently active aggregate routes to a
-// peer that has just transitioned to Established.
-func (r *RIBManager) replayAggregatesToPeer(peerAddr string) {
-	if peerAddr == "" {
-		return
-	}
-	aggregates := r.snapshotActiveAggregates()
-	if len(aggregates) == 0 {
-		return
-	}
-	meta := map[string]any{"rib-aggregate": true}
-	for _, agg := range aggregates {
-		cmd := formatAggregateAnnounceCommand(agg)
-		_ = r.updateRouteWithMeta(peerAddr, cmd, meta)
 	}
 }
 
 // recomputeAllAggregates recomputes every configured aggregate rule and
 // withdraws any previously active aggregate whose rule was removed.
 func (r *RIBManager) recomputeAllAggregates() {
-	cfg := r.aggregateCfg.Load()
-	configured := make(map[netip.Prefix]struct{})
-	if cfg != nil {
-		for _, rule := range cfg.Rules {
-			configured[rule.Prefix] = struct{}{}
-			r.recomputeAggregateRule(cfg.Speaker, rule)
+	if cfg := r.aggregateCfg.Load(); cfg != nil {
+		for i := range cfg.Rules {
+			r.recomputeAggregateRule(cfg.Rules[i].Prefix)
 		}
 	}
 
 	r.aggregatePublishMu.Lock()
 	defer r.aggregatePublishMu.Unlock()
+
+	// Read again under the mutex: a reload that ran meanwhile may have added a
+	// rule, and its aggregate must not be withdrawn here.
+	configured := make(map[netip.Prefix]struct{})
+	if cfg := r.aggregateCfg.Load(); cfg != nil {
+		for i := range cfg.Rules {
+			configured[cfg.Rules[i].Prefix] = struct{}{}
+		}
+	}
 
 	r.aggregateMu.Lock()
 	var removed []*synthesizedAggregate
@@ -850,11 +934,63 @@ func (r *RIBManager) recomputeAllAggregates() {
 			removed = append(removed, prev)
 		}
 	}
+	for pfx := range r.aggregateReasons {
+		if _, exists := configured[pfx]; !exists {
+			delete(r.aggregateReasons, pfx)
+			r.wakeAggregateReportsLocked()
+		}
+	}
 	r.aggregateMu.Unlock()
 
 	for _, prev := range removed {
 		r.withdrawAggregateRoute(prev)
 	}
+}
+
+// noteAggregateReason records why the aggregate for prefix is not formed, and
+// logs the reason only when it differs from the recorded one: every election of
+// a contributor recomputes the aggregate. A nil err clears the record, so the
+// same reason is logged again when it comes back. A changed record wakes
+// runAggregateReports, which keeps the warning on the report bus.
+// Caller MUST NOT hold aggregateMu.
+func (r *RIBManager) noteAggregateReason(prefix netip.Prefix, err error) {
+	r.aggregateMu.Lock()
+	if err == nil {
+		if _, recorded := r.aggregateReasons[prefix]; recorded {
+			delete(r.aggregateReasons, prefix)
+			r.wakeAggregateReportsLocked()
+		}
+		r.aggregateMu.Unlock()
+		return
+	}
+	reason := err.Error()
+	if r.aggregateReasons[prefix] == reason {
+		r.aggregateMu.Unlock()
+		return
+	}
+	if r.aggregateReasons == nil {
+		r.aggregateReasons = make(map[netip.Prefix]string)
+	}
+	r.aggregateReasons[prefix] = reason
+	r.wakeAggregateReportsLocked()
+	r.aggregateMu.Unlock()
+
+	logger().Warn("bgp-rib: aggregate route suppressed",
+		"code", codeDoctorBGPAggregateSuppressed,
+		"prefix", prefix,
+		"error", err)
+}
+
+// covers reports whether a route of fam for prefix is more specific than the
+// aggregate, so that it can contribute to it.
+func (rule *aggregateRule) covers(fam family.Family, prefix netip.Prefix) bool {
+	if rule.Family != fam {
+		return false
+	}
+	if !rule.Prefix.Contains(prefix.Addr()) {
+		return false
+	}
+	return prefix.Bits() > rule.Prefix.Bits()
 }
 
 // recomputeAggregatesForPrefix recomputes every configured aggregate rule whose
@@ -864,35 +1000,90 @@ func (r *RIBManager) recomputeAggregatesForPrefix(fam family.Family, changedPfx 
 	if cfg == nil {
 		return
 	}
-	for _, rule := range cfg.Rules {
-		if rule.Family != fam {
-			continue
+	for i := range cfg.Rules {
+		if cfg.Rules[i].covers(fam, changedPfx) {
+			r.recomputeAggregateRule(cfg.Rules[i].Prefix)
 		}
-		if !rule.Prefix.Contains(changedPfx.Addr()) {
-			continue
-		}
-		if changedPfx.Bits() <= rule.Prefix.Bits() {
-			continue
-		}
-		r.recomputeAggregateRule(cfg.Speaker, rule)
 	}
 }
 
-func (r *RIBManager) recomputeAggregateRule(speaker aggregateSpeaker, rule aggregateRule) {
+// aggregateRuleFor answers the rule configured now for prefix and the speaker
+// that goes with it, and false when the configuration has none.
+func (r *RIBManager) aggregateRuleFor(prefix netip.Prefix) (aggregateRule, aggregateSpeaker, bool) {
+	cfg := r.aggregateCfg.Load()
+	if cfg == nil {
+		return aggregateRule{}, aggregateSpeaker{}, false
+	}
+	for i := range cfg.Rules {
+		if cfg.Rules[i].Prefix == prefix {
+			return cfg.Rules[i], cfg.Speaker, true
+		}
+	}
+	return aggregateRule{}, aggregateSpeaker{}, false
+}
+
+// commonNextHop answers the next hop every contributor carries, and false when
+// they differ, when it names no address, or when there is no contributor.
+func commonNextHop(contributors []aggregateContributor) (netip.Addr, bool) {
+	if len(contributors) == 0 {
+		return netip.Addr{}, false
+	}
+	first := contributors[0].NextHop
+	for i := range contributors {
+		if contributors[i].NextHop != first {
+			return netip.Addr{}, false
+		}
+	}
+	return first, first.IsValid()
+}
+
+// formAggregate makes the aggregate of the routes selected now, nil when
+// nothing contributes. The addresses of this router are read only when the
+// contributors have no common next hop, the one case that needs them: reading
+// them asks the kernel.
+func (r *RIBManager) formAggregate(rule aggregateRule, speaker aggregateSpeaker) (*synthesizedAggregate, error) {
+	contributors := r.contributorsBesideDiscard(rule, r.gatherAggregateContributors(rule.Family, rule.Prefix))
+	var localAddrs []netip.Addr
+	if _, common := commonNextHop(contributors); len(contributors) > 0 && !common {
+		localAddrs = r.aggregateLocalAddresses()
+	}
+	// RFC 4271 Section 9.2.2.2, Section 5.1.7; RFC 9774 Section 5.2
+	return synthesizeAggregate(rule, speaker, localAddrs, contributors)
+}
+
+// recomputeAggregateRule brings the aggregate for prefix up to date with the
+// selected routes and the configuration. A rule that is no longer configured is
+// left to recomputeAllAggregates, which withdraws its aggregate.
+//
+// While a purge runs it only marks the prefix, and the end of the purge calls it
+// again (aggregateMarks). A purge that begins while the contributors are read
+// can have taken some of them away, so that result is not used.
+// Caller MUST NOT hold a bestPrev shard lock, peerMu or aggregateMu.
+func (r *RIBManager) recomputeAggregateRule(prefix netip.Prefix) {
 	r.aggregatePublishMu.Lock()
 	defer r.aggregatePublishMu.Unlock()
 
-	contributors := r.gatherAggregateContributors(rule.Family, rule.Prefix)
-	localAddrs := r.aggregateLocalAddresses()
-
-	// RFC 4271 Section 9.2.2.2, Section 5.1.7; RFC 9774 Section 5.2
-	nextAgg, err := synthesizeAggregate(rule, speaker, localAddrs, contributors)
-	if err != nil {
-		logger().Warn("bgp-rib: aggregate route suppressed",
-			"code", codeDoctorBGPSelectedOutput,
-			"prefix", rule.Prefix,
-			"error", err)
-		nextAgg = nil
+	var rule aggregateRule
+	var nextAgg *synthesizedAggregate
+	for {
+		begun, purging := r.aggregateMarks.markIfPurging(prefix)
+		if purging {
+			return
+		}
+		current, speaker, configured := r.aggregateRuleFor(prefix)
+		if !configured {
+			return
+		}
+		formed, err := r.formAggregate(current, speaker)
+		if r.aggregateMarks.purgeBeganSince(begun) {
+			continue
+		}
+		if err != nil {
+			formed = nil
+		}
+		r.noteAggregateReason(prefix, err)
+		rule, nextAgg = current, formed
+		break
 	}
 
 	r.aggregateMu.Lock()
@@ -900,7 +1091,8 @@ func (r *RIBManager) recomputeAggregateRule(speaker aggregateSpeaker, rule aggre
 		r.activeAggregates = make(map[netip.Prefix]*synthesizedAggregate)
 	}
 	prev := r.activeAggregates[rule.Prefix]
-	if prev.equal(nextAgg) {
+	sameRoute := prev.equal(nextAgg)
+	if sameRoute && prev.sameContributingASes(nextAgg) {
 		r.aggregateMu.Unlock()
 		return
 	}
@@ -915,6 +1107,13 @@ func (r *RIBManager) recomputeAggregateRule(speaker aggregateSpeaker, rule aggre
 		r.withdrawAggregateRoute(prev)
 		return
 	}
+	if sameRoute {
+		// Only the set of contributing ASes changed. The route itself did not,
+		// so the Loc-RIB and the best-change consumers have nothing to hear.
+		// RFC 9774 Section 6.2: the peers that hold it may differ now.
+		r.settleAggregatePeers(rule.Prefix, nextAgg, false)
+		return
+	}
 	action := ribevents.BestChangeAdd
 	if prev != nil {
 		action = ribevents.BestChangeUpdate
@@ -925,7 +1124,8 @@ func (r *RIBManager) recomputeAggregateRule(speaker aggregateSpeaker, rule aggre
 // gatherAggregateContributors walks selected CIDR routes strictly more specific
 // than aggPrefix. It calls r.replayPath under each shard's read lock, obeying
 // replayPath's shard-before-peerMu lock contract so peerIdx cannot race with
-// concurrent peer-down removal.
+// concurrent peer-down removal. externalNeighborAS takes peerMu under the same
+// order.
 func (r *RIBManager) gatherAggregateContributors(fam family.Family, aggPrefix netip.Prefix) []aggregateContributor {
 	fs := r.bestPrev.familyShards(fam, false)
 	if fs == nil {
@@ -951,7 +1151,11 @@ func (r *RIBManager) gatherAggregateContributors(fam family.Family, aggPrefix ne
 				if !held {
 					return true
 				}
-				contributors = append(contributors, parseContributorAttrs(pfx, attrs, nextHop))
+				c := parseContributorAttrs(pfx, attrs, nextHop)
+				if neighbor, external := r.externalNeighborAS(owner); external {
+					c.ContributingASes = append(c.ContributingASes, neighbor)
+				}
+				contributors = append(contributors, c)
 				return true
 			})
 		}
@@ -973,6 +1177,10 @@ func (r *RIBManager) gatherAggregateContributors(fam family.Family, aggPrefix ne
 	return contributors
 }
 
+// aggregateLocalAddresses lists this speaker's own addresses, the sessions'
+// local ends first. aggregateNextHop takes the first usable one, so the
+// sessions' addresses are sorted: peerMeta answers in no stable order, and an
+// aggregate whose NEXT_HOP follows it is sent again for no change.
 func (r *RIBManager) aggregateLocalAddresses() []netip.Addr {
 	var out []netip.Addr
 	seen := make(map[netip.Addr]struct{})
@@ -988,13 +1196,18 @@ func (r *RIBManager) aggregateLocalAddresses() []netip.Addr {
 		out = append(out, addr)
 	}
 
+	var sessionAddrs []netip.Addr
 	r.peerMu.RLock()
 	for _, meta := range r.peerMeta {
 		if meta != nil && meta.LocalAddress.IsValid() {
-			add(meta.LocalAddress)
+			sessionAddrs = append(sessionAddrs, meta.LocalAddress)
 		}
 	}
 	r.peerMu.RUnlock()
+	slices.SortFunc(sessionAddrs, netip.Addr.Compare)
+	for _, addr := range sessionAddrs {
+		add(addr)
+	}
 
 	if r.localAddrsFn != nil {
 		for _, addr := range r.localAddrsFn() {
@@ -1005,7 +1218,7 @@ func (r *RIBManager) aggregateLocalAddresses() []netip.Addr {
 	sysAddrs, err := systemLocalInterfaceAddrs()
 	if err != nil {
 		logger().Warn("bgp-rib: reading local interface addresses for aggregate next-hop failed",
-			"code", codeDoctorBGPSelectedOutput,
+			"code", codeDoctorBGPAggregateSuppressed,
 			"error", err)
 		return out
 	}
@@ -1016,7 +1229,7 @@ func (r *RIBManager) aggregateLocalAddresses() []netip.Addr {
 }
 
 func systemLocalInterfaceAddrs() ([]netip.Addr, error) {
-	ifAddrs, err := net.InterfaceAddrs()
+	ifAddrs, err := network.InterfaceAddrs()
 	if err != nil {
 		return nil, err
 	}
@@ -1036,40 +1249,122 @@ func systemLocalInterfaceAddrs() ([]netip.Addr, error) {
 	return out, nil
 }
 
-func (r *RIBManager) dispatchAggregateUpdate(cmd string) {
-	meta := map[string]any{"rib-aggregate": true}
-	if r.updateHook != nil {
-		_ = r.updateRouteWithMeta("*", cmd, meta)
-		return
-	}
-	r.peerMu.RLock()
-	var targets []string
-	for owner, up := range r.peerUp {
-		if !up {
-			continue
-		}
-		if metaInfo := r.peerMeta[owner]; metaInfo != nil && metaInfo.Address.IsValid() {
-			targets = append(targets, metaInfo.Address.String())
-		}
-	}
-	r.peerMu.RUnlock()
+// publishAggregateRoute installs the aggregate locally as a discard route and
+// sends it to the peers that may hold it. The Loc-RIB path and the best-change
+// event keep the aggregate's NEXT_HOP beside the discard: it is what peers are
+// told, and the FIB ignores it on a route type that discards.
+//
+// RFC 9774 Section 6.3: "BGP implementations performing aggregation discard packets that match the aggregate route but do not match any of the more specific routes."
+func (r *RIBManager) publishAggregateRoute(agg *synthesizedAggregate, action routeaction.Action) {
+	r.insertLocRIBInstance(agg.Family, agg.Prefix, aggregateDiscardPath(agg.NextHop, agg.MED), nil)
+	entry := aggregateBestChange(agg, action)
+	publishBestChanges([]bestChangeEntry{entry}, agg.Family)
+	r.settleAggregatePeers(agg.Prefix, agg, true)
+	// After the announcements, so a peer that is sent the aggregate goes from the
+	// learned route to it with no withdrawal between.
+	r.selectedDispatch.setAggregateStanding(advertiseKey{family: agg.Family, prefix: agg.Prefix}, true)
+}
 
-	slices.Sort(targets)
-	for _, peer := range targets {
-		_ = r.updateRouteWithMeta(peer, cmd, meta)
+// bgpLocRIBInstanceAggregate is the Loc-RIB Instance an aggregate is installed
+// under, beside the learned route for the same prefix (bgpLocRIBInstance).
+const bgpLocRIBInstanceAggregate uint32 = bgpLocRIBInstance + 1
+
+// aggregateDiscardPath is the Loc-RIB path of an aggregate, the one construction
+// for the install and for the question whether a contributor survives it.
+func aggregateDiscardPath(nextHop netip.Addr, med uint32) locrib.Path {
+	return locrib.Path{
+		Source:         bgpProtocolID,
+		Instance:       bgpLocRIBInstanceAggregate,
+		NextHop:        nextHop,
+		IsBGP:          true,
+		Metric:         med,
+		RouteType:      routetype.Blackhole,
+		LocalAggregate: true,
 	}
 }
 
-func (r *RIBManager) publishAggregateRoute(agg *synthesizedAggregate, action routeaction.Action) {
-	if loc := r.locRIB.Load(); loc != nil {
-		loc.Insert(agg.Family, agg.Prefix, locrib.Path{
-			Source:   bgpProtocolID,
-			Instance: bgpLocRIBInstance + 1,
-			NextHop:  agg.NextHop,
-			IsBGP:    true,
-			Metric:   agg.MED,
-		})
+// contributorsBesideDiscard keeps the contributors whose next hop still resolves
+// with the aggregate's discard in the routing table. One that resolves only
+// through a less specific route, such as the default, would lose its next hop to
+// the discard, leave the selection and take the aggregate with it, and then come
+// back: the two would replace each other for ever. A next hop that resolves
+// through another such contributor is lost the same way, and the question
+// follows the whole chain, so both are left out.
+//
+// Two contributors of one aggregate carry one MED, so each is asked with its own
+// and the path offered is the path that would be installed.
+//
+// RFC 4271 Section 9.1.2: "If the NEXT_HOP attribute of a BGP route depicts
+// an address that is not resolvable, or if it would become unresolvable if
+// the route was installed in the routing table, the BGP route MUST be
+// excluded from the Phase 2 decision function."
+//
+// Caller MUST NOT hold a bestPrev shard lock or peerMu.
+func (r *RIBManager) contributorsBesideDiscard(rule aggregateRule, contributors []aggregateContributor) []aggregateContributor {
+	loc, remote := r.locRIB.Load(), r.forkRIB
+	if loc == nil && remote == nil {
+		return contributors // No routing table, so no discard to install.
 	}
+	type offer struct {
+		nextHop netip.Addr
+		med     uint32
+	}
+	answers := make(map[offer]bool)
+	kept := contributors[:0]
+	for i := range contributors {
+		ask := offer{nextHop: contributors[i].NextHop, med: contributors[i].MED}
+		survives, asked := answers[ask]
+		if !asked {
+			path := aggregateDiscardPath(ask.nextHop, ask.med)
+			switch {
+			case !ask.nextHop.IsValid():
+				survives = true // The route names no address to resolve.
+			case remote != nil:
+				survives = remote.prospectiveDistance(rule.Family, rule.Prefix, path).Resolved
+			default:
+				survives = igpcost.ResolveProspective(loc, ask.nextHop, rule.Family, rule.Prefix, path).Resolved
+			}
+			answers[ask] = survives
+		}
+		if survives {
+			kept = append(kept, contributors[i])
+		}
+	}
+	return kept
+}
+
+// removeLeftAggregates removes the discard routes that an earlier bgp-rib of this
+// process left in loc when it stopped. The routes it learned stay there as well,
+// so the discard is right to stay while no bgp-rib runs: without it, traffic that
+// no more specific route covers would follow a less specific one. This manager
+// forms its own aggregates again from the routes it learns.
+// Caller MUST NOT hold aggregateMu or peerMu.
+func (r *RIBManager) removeLeftAggregates(loc *locrib.RIB) {
+	for _, fam := range loc.Families() {
+		var left []netip.Prefix
+		loc.Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
+			for i := range group.Paths {
+				if group.Paths[i].Source == bgpProtocolID && group.Paths[i].Instance == bgpLocRIBInstanceAggregate {
+					left = append(left, prefix)
+					break
+				}
+			}
+			return true
+		})
+		for _, prefix := range left {
+			if _, active := r.ActiveAggregate(prefix); !active {
+				loc.Remove(fam, prefix, bgpProtocolID, bgpLocRIBInstanceAggregate)
+			}
+		}
+	}
+}
+
+// aggregateBestChange is the best-change entry of an active aggregate, the one
+// construction for the live publication and for a replay, so a consumer that
+// asks for a replay cannot be handed a forwarding route.
+//
+// RFC 9774 Section 6.3: "BGP implementations performing aggregation discard packets that match the aggregate route but do not match any of the more specific routes."
+func aggregateBestChange(agg *synthesizedAggregate, action routeaction.Action) bestChangeEntry {
 	entry := bestChangeEntry{
 		Action:       action,
 		Prefix:       agg.Prefix,
@@ -1077,25 +1372,53 @@ func (r *RIBManager) publishAggregateRoute(agg *synthesizedAggregate, action rou
 		Priority:     200,
 		Metric:       agg.MED,
 		ProtocolType: routeaction.ProtocolIBGP,
+		RouteType:    routetype.Blackhole,
 	}
 	setEntryPath(&entry, agg.ASPath, agg.Attributes)
-	publishBestChanges([]bestChangeEntry{entry}, agg.Family)
-	r.dispatchAggregateUpdate(formatAggregateAnnounceCommand(agg))
+	return entry
 }
 
+// withdrawAggregateRoute takes the aggregate back from every peer that holds it,
+// and then removes the discard route. While a peer still sends traffic for the
+// aggregate, the discard keeps that traffic off a less specific route, which can
+// lead back to the peer (RFC 9774 Section 6.3).
+//
+// A peer that does not answer cannot keep the discard: once
+// aggregateWithdrawBudget is spent it goes before the next peer is told.
+//
+// Caller MUST hold aggregatePublishMu, and MUST have deleted agg from
+// activeAggregates first. An aggregate that forms again meanwhile waits for the
+// mutex, so its discard and its announcements follow everything done here.
 func (r *RIBManager) withdrawAggregateRoute(agg *synthesizedAggregate) {
 	if agg == nil {
 		return
 	}
-	if loc := r.locRIB.Load(); loc != nil {
-		loc.Remove(agg.Family, agg.Prefix, bgpProtocolID, bgpLocRIBInstance+1)
+	removed := false
+	removeDiscard := func() {
+		if removed {
+			return
+		}
+		removed = true
+		r.removeLocRIBInstance(agg.Family, agg.Prefix, bgpLocRIBInstanceAggregate)
+		entry := bestChangeEntry{
+			Action:       ribevents.BestChangeWithdraw,
+			Prefix:       agg.Prefix,
+			NextHop:      agg.NextHop,
+			ProtocolType: routeaction.ProtocolIBGP,
+		}
+		publishBestChanges([]bestChangeEntry{entry}, agg.Family)
+		// The learned route of the prefix forwards again, so peers may have it.
+		r.selectedDispatch.setAggregateStanding(advertiseKey{family: agg.Family, prefix: agg.Prefix}, false)
 	}
-	entry := bestChangeEntry{
-		Action:       ribevents.BestChangeWithdraw,
-		Prefix:       agg.Prefix,
-		NextHop:      agg.NextHop,
-		ProtocolType: routeaction.ProtocolIBGP,
+	defer removeDiscard()
+
+	clk := r.deferClock()
+	deadline := clk.Now().Add(aggregateWithdrawBudget)
+	_, holders := r.aggregateSends(agg.Prefix, nil, true)
+	for _, target := range holders {
+		if !clk.Now().Before(deadline) {
+			removeDiscard()
+		}
+		r.withdrawAggregateFromPeer(agg.Prefix, target)
 	}
-	publishBestChanges([]bestChangeEntry{entry}, agg.Family)
-	r.dispatchAggregateUpdate(formatAggregateWithdrawCommand(agg))
 }

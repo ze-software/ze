@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC9774-5.2-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/aggregate_origin_test.go::TestAggregateOfRoutesWithNoASPathIsNotAtomic",
+    "unit-sha": "b3d5b8bafa8e79b0",
+    "claim-sha": "3621709e6c8b56f5",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateAtomic",
+    "producer-sha": "0519c45467a000d2",
+    "break": "body of aggregateAtomic replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9774-5.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/aggregate_origin_test.go::TestAggregateOriginIsTheLocalASWhoeverContributes",
+    "unit-sha": "157e6f5b4ae7be76",
+    "claim-sha": "e917afc18dac68ff",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateAtomic",
+    "producer-sha": "0519c45467a000d2",
+    "break": "body of aggregateAtomic replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

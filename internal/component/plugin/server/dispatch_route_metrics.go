@@ -56,7 +56,7 @@ func (s *Server) opRouteMetrics(ctx context.Context, _ *process.Process, params 
 			// RFC 4271 Section 9.1.2: also resolve after the proposed installation.
 			d = igpcost.ResolveProspective(loc, addr, op.fam, op.prefix, op.path)
 		}
-		out.Distances[i] = rpc.RouteMetric{Cost: d.Cost, Resolved: d.Resolved, Recursive: d.Recursive, MissingAIGP: d.MissingAIGP}
+		out.Distances[i] = rpc.RouteMetric{Cost: d.Cost, Resolved: d.Resolved, Recursive: d.Recursive, MissingAIGP: d.MissingAIGP, RecursionLoop: d.RecursionLoop}
 	}
 	return out, nil
 }

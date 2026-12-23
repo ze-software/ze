@@ -42,6 +42,7 @@ func TestBGPPluginCodesRegistered(t *testing.T) {
 		"doctor-bgp-peer-up-replay-incomplete",
 		"doctor-bgp-session-ready-failed",
 		"doctor-bgp-forward-refused",
+		"doctor-bgp-aggregate-suppressed",
 
 		// Route server and route reflector (AC-14..AC-17, AC-20..AC-24).
 		"doctor-bgp-replay-unclaimed",
@@ -156,6 +157,7 @@ func TestBGPPluginCodesRegistered(t *testing.T) {
 		"doctor-bgp-peer-up-replay-incomplete",
 		"doctor-bgp-session-ready-failed",
 		"doctor-bgp-forward-refused",
+		"doctor-bgp-aggregate-suppressed",
 
 		// Route server and route reflector transient codes.
 		"doctor-bgp-rr-replay",

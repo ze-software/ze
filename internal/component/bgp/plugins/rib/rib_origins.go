@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -43,14 +44,19 @@ type originIdentity struct {
 // destinations never hold a copied candidate RIB or a losing-candidate ladder.
 // Zero/nil is not an admitted contribution; newOriginContribution validates it.
 //
-// delivery is the one field that changes after admission. It belongs to the
-// contribution because the answer to the producer outlives the destination: a
+// delivery, with the refusal it can name, is all that changes after admission.
+// It belongs to the contribution because the answer to the producer outlives the destination: a
 // session that ends takes its acknowledgments with it (destinationFinished).
 type originContribution struct {
 	input    rpc.OriginIntakeInput
 	wire     *selectedScopedRoute
 	order    uint64
 	delivery originDelivery
+	// localAggregate marks the aggregate this RIB makes. It is set at admission
+	// and never changed. scopeOffersAggregateLocked reads it.
+	localAggregate bool
+	// refusal is why the writer refused the route, set with originDeliveryRefused.
+	refusal rpc.SelectedRefusal
 }
 
 // originDelivery is what the final writer last answered for one contribution,
@@ -67,6 +73,9 @@ const (
 	// originDeliveryUnknown: a write ended with no usable answer, so the route
 	// may or may not have left.
 	originDeliveryUnknown
+	// originDeliveryRefused: the writer cannot send this route to the peer, and
+	// withdrew the version the peer held.
+	originDeliveryRefused
 )
 
 // noteOriginDeliveriesLocked records what one sender call answered for each
@@ -98,8 +107,24 @@ func (d *selectedDispatch) noteOriginDeliveriesLocked(destination *selectedDesti
 		switch output.Results[i].Outcome {
 		case rpc.SelectedWritten, rpc.SelectedUnchanged:
 			origin.delivery = originDeliveryWritten
+			if origin.localAggregate {
+				d.forgetAggregateUnsentLocked(scope, item.key)
+			}
 		case rpc.SelectedSuppressed, rpc.SelectedAbsent, rpc.SelectedHeldBack:
 			origin.delivery = originDeliveryNone
+		case rpc.SelectedRefused:
+			origin.delivery, origin.refusal = originDeliveryRefused, output.Results[i].Refusal
+			if origin.localAggregate {
+				d.noteAggregateUnsentLocked(scope, item.key, true)
+			}
+			// The refused route leaves the election, so the peer is sent the next
+			// best one, whether or not a caller waits for this answer.
+			if d.stopped {
+				continue
+			}
+			if err := d.reelectOriginLocked(scope, item.key, false); err != nil {
+				d.failLocked(err)
+			}
 		case rpc.SelectedStaleRevision:
 			// The writer left the session as it was.
 		case rpc.SelectedOutcomeUnspecified:
@@ -108,6 +133,31 @@ func (d *selectedDispatch) noteOriginDeliveriesLocked(destination *selectedDesti
 			panic("BUG: validated selected outcome is unknown")
 		}
 	}
+}
+
+// reofferRefusedOriginsLocked makes the origins of scope that the writer refused
+// eligible again. A refusal is about one session: the next one can have another
+// message size, or an address for next-hop self.
+func (d *selectedDispatch) reofferRefusedOriginsLocked(scope originScope) error {
+	for key, identities := range d.origins {
+		refused := false
+		for _, members := range identities {
+			origin := members[scope]
+			if origin == nil {
+				continue
+			}
+			if origin.delivery == originDeliveryRefused {
+				origin.delivery, refused = originDeliveryNone, true
+			}
+		}
+		if !refused {
+			continue
+		}
+		if err := d.reelectOriginLocked(scope, key, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // originByReceiptLocked finds the admission an issued receipt names. The loop is
@@ -170,6 +220,8 @@ func newOriginContribution(input rpc.OriginIntakeInput) (*originContribution, ad
 	return &originContribution{input: owned, wire: wire}, key, id, nil
 }
 
+// currentForLocked answers the route a destination is owed for key, nil when it
+// is owed none. Nil is possible for a key of d.current (learnedHeldBackLocked).
 func (d *selectedDispatch) currentForLocked(destination *selectedDestination, key advertiseKey) *selectedScopedRoute {
 	return d.currentScopeLocked(originScope{peer: destination.peer, owner: destination.owner}, key)
 }
@@ -179,6 +231,9 @@ func (d *selectedDispatch) currentScopeLocked(scope originScope, key advertiseKe
 		if value, found := scoped[key]; found {
 			return value.current
 		}
+	}
+	if d.learnedHeldBackLocked(scope, key) {
+		return nil
 	}
 	return d.current[key]
 }
@@ -194,14 +249,45 @@ func (d *selectedDispatch) originPreferenceLocked(route *selectedScopedRoute) lo
 	})
 }
 
-// electOriginLocked sees exactly one learned BGP winner. It never reads received
-// candidates and never evaluates export. Equal rank preserves admission order.
-func (d *selectedDispatch) electOriginLocked(scope originScope, key advertiseKey) *selectedScopedRoute {
-	best := d.current[key]
+// scopeOffersAggregateLocked reports whether the peer of scope can be sent the
+// aggregate this RIB makes for key. An aggregate the writer refused is not
+// offered, so the peer keeps the learned route behind it.
+func (d *selectedDispatch) scopeOffersAggregateLocked(scope originScope, key advertiseKey) bool {
 	for _, members := range d.origins[key] {
 		origin := members[scope]
 		if origin == nil {
 			continue
+		}
+		if !origin.localAggregate {
+			continue
+		}
+		if origin.delivery != originDeliveryRefused {
+			return true
+		}
+	}
+	return false
+}
+
+// electOriginLocked sees exactly one learned BGP winner. It never reads received
+// candidates and never evaluates export. Equal rank preserves admission order.
+//
+// The learned route leaves the election while the aggregate of this RIB stands
+// for the same prefix, as it leaves the Loc-RIB (locrib selectBest), so the peer
+// is told what this router forwards by, whatever `rib distance static` says.
+//
+// RFC 4632 Section 5.1: "A router that generates an aggregate route for multiple, more-specific routes must discard packets that match the aggregate route, but not any of the more-specific routes."
+func (d *selectedDispatch) electOriginLocked(scope originScope, key advertiseKey) *selectedScopedRoute {
+	best := d.current[key]
+	if d.learnedHeldBackLocked(scope, key) || d.scopeOffersAggregateLocked(scope, key) {
+		best = nil
+	}
+	for _, members := range d.origins[key] {
+		origin := members[scope]
+		if origin == nil {
+			continue
+		}
+		if origin.delivery == originDeliveryRefused {
+			continue // The peer cannot be sent it (reofferRefusedOriginsLocked).
 		}
 		candidate := origin.wire
 		if best == nil {
@@ -365,6 +451,9 @@ func (d *selectedDispatch) originIntake(ctx context.Context, input rpc.OriginInt
 		return nil, err
 	}
 	scope := originScope{peer: peer, owner: input.PeerOwner}
+	if d.ownAggregate != nil {
+		value.localAggregate = d.ownAggregate(input.Producer, key)
+	}
 	d.mu.Lock()
 	if d.fatal != nil {
 		err := d.fatal
@@ -415,6 +504,9 @@ func (d *selectedDispatch) originIntake(ctx context.Context, input rpc.OriginInt
 			if err := d.originBarrier(ctx, scope, key); err != nil {
 				return nil, err
 			}
+			if err := d.originRefusal(scope, key, input.OriginReceipt, input.Destination); err != nil {
+				return nil, err
+			}
 			return d.originResult(scope, key, id, input, false)
 		}
 		value.order = old.order
@@ -444,6 +536,9 @@ func (d *selectedDispatch) originIntake(ctx context.Context, input rpc.OriginInt
 	if err == nil {
 		err = ctx.Err()
 	}
+	if err == nil {
+		err = d.originRefusal(scope, key, input.OriginReceipt, input.Destination)
+	}
 	if err != nil {
 		d.mu.Lock()
 		writes, joinError := d.cancelOriginWritesLocked(scope, input.OriginReceipt)
@@ -462,6 +557,26 @@ func (d *selectedDispatch) originIntake(ctx context.Context, input rpc.OriginInt
 		return nil, errors.Join(err, cleanup, joined)
 	}
 	return d.originResult(scope, key, id, input, true)
+}
+
+// originRefusal answers the refusal of the admission receipt names, nil when the
+// writer did not refuse it. Its caller then removes the admission, so the refused
+// route wins no later election over a route the peer can be sent.
+func (d *selectedDispatch) originRefusal(scope originScope, key advertiseKey, receipt uint64, peer string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	origin := d.originByReceiptLocked(scope, key, receipt)
+	if origin == nil {
+		return nil
+	}
+	if origin.delivery != originDeliveryRefused {
+		return nil
+	}
+	var problem, why, fix textbuf.Buffer
+	return opererr.New(
+		problem.Str("The route was not sent to ").Str(peer).Str(", and any earlier version of it was withdrawn.").String(),
+		why.Str("Ze cannot send it: ").Str(origin.refusal.String()).Byte('.').String(),
+		fix.Str(fixShowBGPPeerPrefix).Str(peer).String())
 }
 
 // originDeliveryUnknownWarning tells the producer why its announcement counts no
@@ -522,7 +637,7 @@ func (d *selectedDispatch) originResult(scope originScope, key advertiseKey, id 
 					installed = true
 				case originDeliveryUnknown:
 					warnings = []string{originDeliveryUnknownWarning(input.Destination)}
-				case originDeliveryNone:
+				case originDeliveryNone, originDeliveryRefused:
 				}
 			}
 			if installed {
@@ -668,6 +783,7 @@ func (d *selectedDispatch) retireOriginOwner(owner uint64) {
 			delete(d.scoped, scope)
 		}
 	}
+	d.retireAggregateUnsentLocked(owner)
 	d.signalLocked()
 }
 

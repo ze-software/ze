@@ -126,8 +126,27 @@ func newAggregateTestRIB(t *testing.T, localAddrs []netip.Addr, igpNextHops ...n
 		cap.commands = append(cap.commands, cmd)
 		cap.mu.Unlock()
 	}
+	// An aggregate is withheld from the ASes that contributed to it (RFC 9774
+	// Section 6.2), so a fixture with contributors alone sends it to nobody.
+	// This peer contributes nothing and is the one that receives it.
+	r.peerMu.Lock()
+	r.peerUp[aggObserverOwner] = true
+	r.peerMeta[aggObserverOwner] = &peerMetadata{
+		Address: aggObserverAddr, PeerASN: aggObserverAS, LocalASN: aggTestLocalAS,
+	}
+	r.peerMu.Unlock()
 	return r, loc, cap
 }
+
+// The peer newAggregateTestRIB registers to receive aggregates. It is internal,
+// so it is in no contributing AS and is sent the MED, which RFC 4271 Section
+// 5.1.4 keeps from an external peer.
+const (
+	aggObserverOwner uint64 = 9001
+	aggObserverAS    uint32 = aggTestLocalAS
+)
+
+var aggObserverAddr = netip.MustParseAddr("192.0.2.244")
 
 func installAggregateTestConfig(t *testing.T, r *RIBManager, bgpCfg map[string]any) {
 	t.Helper()
@@ -396,6 +415,9 @@ func TestRFC4271RouteAggregationNextHopAtomicAndAggregator(t *testing.T) {
 			aggPfx.String(): map[string]any{
 				"prefix":     aggPfx.String(),
 				"aggregator": "false",
+				// Names the contributors' own AS, so no AS number is left out and
+				// ATOMIC_AGGREGATE can only come from a contributor.
+				"brief-origin-as": "65010",
 			},
 		},
 	})
@@ -538,17 +560,49 @@ func TestRFC4271RouteAggregationNextHopAtomicAndAggregator(t *testing.T) {
 	require.NotContains(t, cmd, "65111")
 
 	// Phase 5: RFC4271-5.1.7-1 negative (aggregator=true without speaker identity suppresses instead of forging).
-	installAggregateTestConfig(t, r, map[string]any{
+	raw, err := json.Marshal(map[string]any{"bgp": map[string]any{
 		"aggregate": map[string]any{
 			aggPfx.String(): map[string]any{
 				"prefix":     aggPfx.String(),
 				"next-hop":   localIFv4.String(),
 				"aggregator": "true",
+				// An origin that needs no local AS, so only the missing AGGREGATOR
+				// identity can refuse the configuration.
+				"brief-origin-as": "65010",
 			},
 		},
-	})
+	}})
+	require.NoError(t, err)
+	_, _, err = parseRIBConfig([]sdk.ConfigSection{{Root: "bgp", Data: string(raw)}})
+	require.ErrorIs(t, err, errAggregateMissingSpeakerID)
+	require.ErrorContains(t, err, "router-id")
+	require.ErrorContains(t, err, "aggregator false")
+
+	noSpeaker := aggregateRule{
+		Prefix: aggPfx, Family: family.IPv4Unicast, NextHop: localIFv4,
+		IncludeAggregator: true, BriefOriginAS: 65010, HasBriefOriginAS: true,
+	}
+	forged, err := synthesizeAggregate(noSpeaker, aggregateSpeaker{}, []netip.Addr{localIFv4},
+		[]aggregateContributor{{Prefix: p1, ASPath: []uint32{65010}, NextHop: peer1}})
+	require.ErrorIs(t, err, errAggregateMissingSpeakerID)
+	require.Nil(t, forged)
+
+	// The parser refuses this rule, so it is installed beneath the parser: the
+	// RIB takes phase 4's aggregate back and emits no forged AGGREGATOR.
+	unformable := unconfiguredRIB()
+	unformable.aggregates = aggregateConfig{Rules: []aggregateRule{noSpeaker}}
+	cap.reset()
+	require.NoError(t, r.installConfig(unformable, false))
 	_, active = r.ActiveAggregate(aggPfx)
 	require.False(t, active, "aggregator=true without speaker local-as/router-id must not forge AGGREGATOR")
+	bc, hasBC = cap.lastChangeFor(aggPfx)
+	require.True(t, hasBC)
+	require.Equal(t, ribevents.BestChangeWithdraw, bc.Action)
+	_, announced := cap.lastCommandContaining("nlri add " + aggPfx.String())
+	require.False(t, announced, "a peer was sent an aggregate with no speaker identity")
+	cmd, hasCmd = cap.lastCommandContaining(aggPfx.String())
+	require.True(t, hasCmd)
+	require.Contains(t, cmd, "nlri del "+aggPfx.String())
 
 	// Phase 6: IPv6 aggregate with differing contributor next-hops resolves to localIFv6
 	// and dispatches `nhop 2001:db8:fe::10 mp ipv6/unicast add 2001:db8:100::/48`.
@@ -600,7 +654,7 @@ func TestRFC4271RouteAggregationNextHopAtomicAndAggregator(t *testing.T) {
 // aggregating speaker's own local AS.
 //
 // RFC requirement: RFC9774-5.2-1 positive -- with brief-origin-as=65010 on contributors sharing [65010, 65020, 65010, 65030, ...], wire AS_PATH on BestChange and dispatched peer UPDATE truncates after the right-most 65010 (removing shared trailing 65030) to [65010, 65020, 65010] with ATOMIC_AGGREGATE, stays identical when one contributor withdraws, stops at AS_SET boundaries, and yields empty AS_PATH when brief-origin-as equals local AS 65000.
-// RFC requirement: RFC9774-5.2-1 negative -- when brief-origin-as is absent from the common leading AS_SEQUENCE (65999) or lies behind an AS_SET segment, aggregation is suppressed; without brief-origin-as, ordinary brief aggregation keeps the full shared trailing AS [65010, 65020, 65010, 65030].
+// RFC requirement: RFC9774-5.2-1 negative -- when brief-origin-as is absent from the common leading AS_SEQUENCE (65999) or lies behind an AS_SET segment, aggregation is suppressed; without brief-origin-as, the shared sequence [65010, 65020, 65010, 65030], whose origin AS is a contributor's, is not announced: wire AS_PATH on BestChange is empty with ATOMIC_AGGREGATE, and the dispatched peer UPDATE carries no as-path.
 func TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS(t *testing.T) {
 	localIF := netip.MustParseAddr("198.51.100.10")
 	peer1 := netip.MustParseAddr("192.0.2.1")
@@ -610,9 +664,9 @@ func TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS(t *tes
 	p2 := netip.MustParsePrefix("198.51.100.128/25")
 
 	// Contributors share [65010, 65020, 65010, 65030] and diverge at 65041 vs 65042.
-	// Notice 65030 follows the right-most 65010 in BOTH contributors, so ordinary
-	// brief aggregation produces [65010, 65020, 65010, 65030] while consistent brief
-	// aggregation with brief-origin-as=65010 MUST truncate 65030 and produce [65010, 65020, 65010]!
+	// Notice 65030 follows the right-most 65010 in BOTH contributors, so keeping the
+	// whole shared sequence would give [65010, 65020, 65010, 65030], while
+	// brief-origin-as=65010 MUST truncate 65030 and produce [65010, 65020, 65010]!
 	insertSelectedRoute(t, r, 1, peer1, 65010, family.IPv4Unicast, p1, aggContributorSpec{
 		origin: attribute.OriginIGP, asPath: []uint32{65010, 65020, 65010, 65030, 65041}, nextHop: peer1,
 	})
@@ -620,7 +674,8 @@ func TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS(t *tes
 		origin: attribute.OriginIGP, asPath: []uint32{65010, 65020, 65010, 65030, 65042}, nextHop: peer1,
 	})
 
-	// Negative 1 (without brief-origin-as): ordinary brief keeps shared trailing 65030.
+	// Negative 1 (without brief-origin-as): the origin is the local AS, so none of
+	// the shared sequence is kept.
 	cap.reset()
 	installAggregateTestConfig(t, r, map[string]any{
 		"router-id": "198.51.100.1",
@@ -633,7 +688,13 @@ func TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS(t *tes
 	})
 	bc, hasBC := cap.lastChangeFor(aggPfx)
 	require.True(t, hasBC)
-	require.Equal(t, []uint32{65010, 65020, 65010, 65030}, decodeWireASPath4(t, bc.Attributes))
+	require.Empty(t, decodeWireASPath4(t, bc.Attributes))
+	_, defaultAtomicN := countAttrs(bc.Attributes, attribute.AttrAtomicAggregate)
+	require.Equal(t, 1, defaultAtomicN)
+	defaultCmd, hasDefaultCmd := cap.lastCommandContaining(aggPfx.String())
+	require.True(t, hasDefaultCmd)
+	require.NotContains(t, defaultCmd, "as-path")
+	require.Contains(t, defaultCmd, "atomic-aggregate")
 
 	// Positive 1: brief-origin-as=65010 truncates after the RIGHT-MOST 65010,
 	// dropping shared trailing 65030 -> wire AS_PATH == [65010, 65020, 65010] + ATOMIC_AGGREGATE!

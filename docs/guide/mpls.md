@@ -4,6 +4,21 @@ Ze can act as a Linux MPLS label-switching router (LSR). BGP labeled-unicast
 routes (RFC 8277) received from peers are programmed into the kernel MPLS FIB as
 label-push entries, so Ze forwards labeled traffic without VPP.
 
+A neighbor announces label 3, Implicit NULL, when it wants the packets for a
+prefix with no label, which is usual for its own prefixes. Ze then installs a
+plain route to that neighbor, and `show rib` still lists label 3 as received.
+
+Labeled-unicast routes do not forward correctly yet in three cases:
+
+- **Equal-cost paths with different labels:** when `maximum-paths` is above 1,
+  every path gets the label of the best path.
+- **A next hop several routers away:** Ze sends the packet with the BGP label
+  alone, without the label of a tunnel to that next hop. Use a directly
+  connected next hop.
+- **Ze as the next hop:** this is the default towards an external peer. Ze
+  announces the label that it received and does not install it, so labeled
+  traffic that the peer sends to Ze is lost.
+
 ## Enabling MPLS
 
 MPLS label processing is per-interface. Enable it on each interface that should
@@ -54,10 +69,41 @@ or answered with ICMP (Linux limitation `LL-MPLS-FORWARD-NO-PMTU`,
 start. Details: `docs/architecture/mpls/mpls-kernel.md`, "On a kernel without
 the patch".
 
+Strict reverse path filtering on `lo` stops this router from being the last router
+of a label path. Ze removes the label, Linux receives the IPv4 packet again
+through `lo`, and the filter drops it. Linux uses the higher of
+`net.ipv4.conf.all.rp_filter` and `net.ipv4.conf.lo.rp_filter`, so a 1 on `all`
+is enough. The firewall option `source-validation strict` writes that 1.
+`ze doctor` reports this as the warning `doctor-mpls-egress-pop-filtered`, or
+`doctor-mpls-egress-pop-filter-unknown` when it cannot tell. The fix makes `lo`
+alone loose, and the other interfaces keep their filtering:
+
+```
+sysctl -w net.ipv4.conf.lo.rp_filter=2
+```
+
+To keep the value after a reboot, put it in the Ze configuration:
+
+```ze
+sysctl {
+    setting net.ipv4.conf.lo.rp_filter {
+        value 2
+    }
+}
+```
+
+A router that only adds or swaps labels loses nothing and can ignore the warning.
+<!-- source: internal/plugins/fib/kernel/doctor_egresspop_linux.go -- checkEgressPopFilter -->
+<!-- source: internal/component/firewall/config.go -- sourceValidationKey -->
+
 A VPP or P4 FIB backend is never judged on the kernel's AF_MPLS table. The
 requirement belongs to fib-kernel, the plugin that programs kernel labels.
-LDP and RSVP-TE load it under `interface { backend kernel; }` with no
-`fib { }` block, and a `fib { kernel { } }` block loads it too.
+LDP and RSVP-TE load it under `interface { backend kernel; }`, the default, with
+no `fib { }` block, and a `fib { kernel { } }` block loads it too. In both cases
+Ze refuses to start when the kernel has no MPLS. A labeled BGP family does not
+load it: with no `fib { }` block and no plugin that needs one, Ze installs no
+labeled route in the kernel and does not check it for MPLS.
+<!-- source: internal/component/kernelcap/predicate.go -- MPLSInUse, kernelFIBLoads -->
 
 On `interface { backend vpp; }`, fib-vpp programs the same LDP and RSVP-TE
 swap and pop entries into VPP's MPLS table 0, and `mpls { enabled true; }`
@@ -122,6 +168,11 @@ ldp {
   (default 254). A mapping above it is answered with a Loop Detected
   Notification and not used (RFC 5036 section 3.4.4.1).
 
+LDP runs in the default instance only. Ze refuses an entry of `interfaces` that a named
+[network instance](network-instances.md) lists, and a `transport-address` that only such an
+interface has.
+<!-- source: internal/plugins/ldp/register_interface_use.go -- init -->
+
 `keepalive-time` is the KeepAlive Time ze proposes in the Initialization message
 of each new session (RFC 5036 section 3.5.3). The two LSRs keep the lower of the
 two proposals. Ze then sends a KeepAlive every third of the negotiated value, and
@@ -167,8 +218,13 @@ stopped itself (an expired adjacency, a reload, a KeepAlive it could not send,
 the engine stopping) is logged at info as `ldp: session closed`, with the peer
 and the reason.
 
+When a session starts and Ze cannot list the addresses of this router, it logs a
+WARN and raises an error event under `doctor-ldp-addresses-unread`: the labels of
+that session can get a next hop that does not resolve. The next session reads the
+list again. The fix is `ze show interface`.
+
 <!-- source: internal/plugins/ldp/session.go -- processMessages -->
-<!-- source: internal/plugins/ldp/problems.go -- reportSessionEnd -->
+<!-- source: internal/plugins/ldp/problems.go -- reportSessionEnd, reportAddressesUnread -->
 <!-- source: internal/plugins/ldp/register.go -- runSession -->
 
 Inspect LDP state with `show ldp neighbor` (session state, transport address)

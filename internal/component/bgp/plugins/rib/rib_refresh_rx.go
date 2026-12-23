@@ -120,6 +120,7 @@ func (r *RIBManager) handleEoRRForPeer(peerOwner uint64, peerAddr string, fam fa
 			"peer", peerAddr, "family", fam.String())
 		return
 	}
+	defer r.beginAggregatePurge().end()
 	delete(famActive, fam)
 	if len(famActive) == 0 {
 		delete(r.borrActive, peerOwner)

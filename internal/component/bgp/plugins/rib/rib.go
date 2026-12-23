@@ -299,6 +299,16 @@ type peerMetadata struct {
 	refreshSession  uint64
 	refreshOrdinary bool
 	ribFromDisable  bool
+	// attachedObserver says the RIB was attached to this session while it was
+	// up and only observes it, so it has no authority to send to the peer.
+	// Read by takesAggregates (aggregate_peers.go).
+	attachedObserver bool
+	// sessionASN and sessionInternal are what the last up stated about this
+	// peer's session, and zero before one did. PeerASN and IsIBGP above belong to
+	// the routes: they are written with the first UPDATE and cleared when the
+	// routes leave. Read by remoteAS (aggregate_peers.go).
+	sessionASN      uint32
+	sessionInternal bool
 }
 
 // peerGRState holds per-peer Graceful Restart metadata in the RIB plugin.
@@ -635,11 +645,34 @@ type RIBManager struct {
 	aggregateCfg atomic.Pointer[aggregateConfig]
 	// aggregatePublishMu serializes aggregate recomputation and publication
 	// (Loc-RIB, BestChange, and peer UPDATE dispatch) so concurrent shard
-	// updates cannot publish or withdraw out of order.
+	// updates cannot publish or withdraw out of order. The rule and the speaker
+	// are read from aggregateCfg under it, because a reload can replace them
+	// while a recomputation waits for it.
 	aggregatePublishMu sync.Mutex
-	// aggregateMu guards activeAggregates for concurrent snapshot reads.
+	// aggregateMarks holds the aggregates a running purge makes wait.
+	aggregateMarks aggregateMarks
+	// aggregateMu guards activeAggregates and aggregateHolders for concurrent
+	// snapshot reads. Taken before peerMu where both are held.
 	aggregateMu      sync.Mutex
 	activeAggregates map[netip.Prefix]*synthesizedAggregate
+	// aggregateHolders names, for each aggregate prefix, the peers that were
+	// sent the aggregate and not yet withdrawn from. It outlives a session and
+	// the aggregate itself, as the engine's copy of the announcement does.
+	aggregateHolders map[netip.Prefix]map[uint64]aggregateDelivery
+	// aggregateRetryWake wakes runAggregateRetries after a delivery failed or an
+	// export policy changed. The worker makes it, so it is nil while no worker
+	// runs. It holds one wake, which is enough: the worker reads every holder.
+	// Guarded by aggregateMu.
+	aggregateRetryWake chan struct{}
+	// aggregateReasons holds the reason last logged for each aggregate that
+	// could not be formed, so a recomputation with the same outcome logs
+	// nothing. Guarded by aggregateMu.
+	aggregateReasons map[netip.Prefix]string
+	// aggregateReportWake wakes runAggregateReports after aggregateReasons
+	// changed. The worker makes it, so it is nil while no worker runs. It holds
+	// one wake, which is enough: the worker reads the whole map. Guarded by
+	// aggregateMu.
+	aggregateReportWake chan struct{}
 	// localAddrsFn supplies the speaker's local interface addresses for
 	// RFC 4271 Section 9.2.2.2 NEXT_HOP resolution. Nil defaults to
 	// systemLocalInterfaceAddrs.
@@ -838,6 +871,9 @@ func (r *RIBManager) SetLocRIB(loc *locrib.RIB) {
 		r.forwardTracker = newForwardStateTracker(loc)
 	}
 	r.peerMu.Unlock()
+	if loc != nil {
+		r.removeLeftAggregates(loc)
+	}
 
 	// Never join a consumer under peerMu: its callbacks can re-enter the RIB.
 	if unsubscribe != nil {
@@ -959,6 +995,7 @@ func runRIBPlugin(conn net.Conn) int {
 				"code", codeDoctorBGPSelectedOutput, "fix", "ze request restart")
 			return err
 		}
+		selected.ownAggregate = r.originIsOwnAggregate
 		r.peerMu.Lock()
 		r.selectedDispatch = selected
 		r.peerMu.Unlock()
@@ -1865,9 +1902,14 @@ func (r *RIBManager) removePoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 	return err == nil
 }
 
-// handleRefresh processes a normal route refresh request from a peer.
-// RFC 7313 Section 3: When receiving a route refresh request, the speaker
-// SHOULD send BoRR, re-advertise Adj-RIB-Out, then send EoRR.
+// handleRefresh queues the answer to a normal route refresh request from a
+// peer. The reactor itself answers a peer with `rib from disable`.
+//
+// RFC 7313 Section 4: "Before the speaker starts a route refresh that is either
+// initiated locally, or in response to a "normal route refresh request" from the
+// peer, the speaker MUST send a BoRR message.  After the speaker completes the
+// re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR
+// message."
 func (r *RIBManager) handleRefresh(event *Event) {
 	if event.RIBFromDisable {
 		return
@@ -1928,6 +1970,9 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 	r.peerUp[peerOwner] = isUp
 	r.recordPeerStateLocked(peerOwner, peerAddr, se.DestinationSession, se.ConnectionID, isUp)
 	r.setPeerRIBFromDisableLocked(peerOwner, peerAddr, isUp && se.RIBFromDisable)
+	if isUp {
+		r.recordPeerSessionASLocked(peerOwner, se.PeerAS, se.IsIBGP)
+	}
 	r.recordPeerName(peerOwner, se.PeerName)
 
 	transition := peerTransition{
@@ -1991,6 +2036,9 @@ type peerTransitionEffects struct {
 	retiredStages []retiredStageHandle
 	unmarked      []sentLifecycleWrite
 	source        ribPhysicalSource
+	// aggregates is the purge of a departed peer's routes, nil when the peer did
+	// not depart. settlePeerTransition ends it, so the effects MUST reach it.
+	aggregates *aggregatePurge
 }
 
 // applyPeerTransitionLocked applies a peer's session change to the RIB state
@@ -2013,6 +2061,9 @@ func (r *RIBManager) applyPeerTransitionLocked(t peerTransition) peerTransitionE
 		// A fresh session replaces stale state: clear the retain flag.
 		delete(r.retainedPeers, t.owner)
 		r.retireReplayDestinationExceptSessionLocked(t.owner, t.destinationSession)
+		if meta := r.peerMeta[t.owner]; meta != nil {
+			meta.attachedObserver = t.reason == rpc.ReasonAttached && !t.ordinaryDestination
+		}
 		// Ordinary destinations replay current selection through their captured
 		// worker, including on attach. Legacy attached observers have no replay
 		// receipt or send authority. A peer with `rib from disable` receives no
@@ -2027,6 +2078,9 @@ func (r *RIBManager) applyPeerTransitionLocked(t peerTransition) peerTransitionE
 			}
 		}
 	} else if departed {
+		// RFC 4271 Section 9.2.2.2: the routes leave below and their prefixes are
+		// elected in settlePeerTransition, so no aggregate is computed between.
+		effects.aggregates = r.beginAggregatePurge()
 		r.cancelPeerReplayLocked(t.owner)
 		r.retireReplaySessionLocked(t.owner, t.destinationSession)
 		delete(r.borrActive, t.owner)
@@ -2094,6 +2148,7 @@ func (r *RIBManager) finishRetentionOnDownLocked(state *peerGRState, effects *pe
 // failure records of a peer that is not up, and purges a departed peer.
 // Caller MUST NOT hold peerMu.
 func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransitionEffects) {
+	defer effects.aggregates.end()
 	if len(effects.retiredStages) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -2120,6 +2175,30 @@ func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransiti
 		r.emitPurgedWithdraws(r.purgeBestPrevForOwner(bestPeer{owner: t.owner, address: t.addr.String()}))
 	}
 	r.reconcileSourceKeys(effects.sourceKeys)
+
+	if t.reason == rpc.ReasonPeerRemoved {
+		r.forgetAggregateHolder(t.owner)
+	}
+	// RFC 9774 Section 6.2: a peer that was up before this RIB attached to it
+	// is owed the aggregates too, and no peer-up replay follows for it.
+	if t.attachedDestination() {
+		r.launchPeerUpReplay(t.owner, t.addr.String(), false, nil, 0, true)
+	}
+}
+
+// attachedDestination reports whether the event tells a RIB that has just
+// attached about a peer that was already up and takes its routes from this RIB.
+// An attached observer has no send authority, and a peer with `rib from
+// disable` takes nothing from the RIB. A peer this RIB already knew to be up
+// had its replay then, and launching another would cancel one still running.
+func (t peerTransition) attachedDestination() bool {
+	if !t.becameUp() {
+		return false
+	}
+	if t.reason != rpc.ReasonAttached {
+		return false
+	}
+	return t.ordinaryDestination && !t.ribFromDisable
 }
 
 // handleState processes peer state changes.
@@ -2142,6 +2221,12 @@ func (r *RIBManager) handleState(event *Event) {
 	peerOwner := event.PeerOwner
 	if peerOwner == 0 {
 		return // Zero is unrecorded, never a wildcard source owner.
+	}
+	peerAS, err := event.GetPeerASN()
+	if err != nil {
+		// The state still applies: only the AS is missing, and a peer whose AS
+		// is not known is sent no aggregate (aggregateWithheldFrom).
+		logger().Warn("state event states no readable peer AS", "code", diagnostic.CodeDoctorInternalDefect, "peer", peerAddr, "error", err)
 	}
 	if state == "down" {
 		r.selectionDefer.onPeerDown(peerAddr)
@@ -2172,6 +2257,9 @@ func (r *RIBManager) handleState(event *Event) {
 	r.peerUp[peerOwner] = isUp
 	r.recordPeerStateLocked(peerOwner, peerAddr, event.DestinationSession, event.ConnectionID, isUp)
 	r.setPeerRIBFromDisableLocked(peerOwner, peerAddr, isUp && event.RIBFromDisable)
+	if isUp {
+		r.recordPeerSessionASLocked(peerOwner, peerAS, event.IsIBGP)
+	}
 	r.recordPeerName(peerOwner, event.GetPeerName())
 
 	transition := peerTransition{

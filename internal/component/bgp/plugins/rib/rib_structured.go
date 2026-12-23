@@ -448,6 +448,10 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	var singleChanges []bestChangeEntry
 	var multiFam map[family.Family][]bestChangeEntry
 
+	// The prefixes of the UPDATE are elected one at a time, so an aggregate waits
+	// for the last of them: before that a contributor can look lost.
+	pass := r.beginAggregateReselection()
+	defer pass.end()
 	for _, ap := range affected {
 		// RFC 4724 Section 4.1: "However, it MUST defer route selection for an
 		// address family until it either (a) receives the End-of-RIB marker from
@@ -456,7 +460,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 		if r.selectionDefer.isDeferred(ap.fam) {
 			continue
 		}
-		change, ok := r.checkRouteBestChange(ap.fam, ap.nlriBytes, ap.addPath, ap.withdraw, forward)
+		change, ok := r.electRoute(ap.fam, ap.nlriBytes, ap.addPath, ap.withdraw, forward, pass)
 		if !ok {
 			continue
 		}
@@ -480,6 +484,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 		multiFam[ap.fam] = append(multiFam[ap.fam], change)
 		singleChanges = nil
 	}
+	pass.end()
 
 	if multiFam != nil {
 		for fam, changes := range multiFam {

@@ -141,8 +141,17 @@ type selectedDispatch struct {
 	cut          scopedRevision
 	changed      chan struct{}
 	onSettled    func()
-	stopped      bool
-	fatal        error
+	// ownAggregate reports whether an origin is the aggregate this RIB makes for
+	// key. It is set before the first admission and never changed, takes locks of
+	// its own, and MUST NOT be called with mu held. Nil means no aggregates.
+	ownAggregate func(producer rpc.OriginProducer, key advertiseKey) bool
+	// aggregates holds the prefixes whose aggregate stands in the Loc-RIB as a
+	// discard route, and aggregateUnsent the peers that are owed one and were not
+	// sent it (learnedHeldBackLocked). The value says that the writer refused it.
+	aggregates      map[advertiseKey]struct{}
+	aggregateUnsent map[advertiseKey]map[originScope]bool
+	stopped         bool
+	fatal           error
 }
 
 func newSelectedDispatch(parent context.Context, send rpc.SelectRoutesHandler, ready func(context.Context, string, uint64) error, report func(context.Context, error) error) (*selectedDispatch, error) {
@@ -157,7 +166,8 @@ func newSelectedDispatch(parent context.Context, send rpc.SelectRoutesHandler, r
 		current: make(map[advertiseKey]*selectedScopedRoute),
 		origins: make(map[advertiseKey]map[originIdentity]map[originScope]*originContribution),
 		scoped:  make(map[originScope]map[advertiseKey]originScopedWinner), distances: originDefaultDistances(),
-		destinations: make(map[selectedDestinationID]*selectedDestination), changed: make(chan struct{})}
+		destinations: make(map[selectedDestinationID]*selectedDestination), changed: make(chan struct{}),
+		aggregates: make(map[advertiseKey]struct{}), aggregateUnsent: make(map[advertiseKey]map[originScope]bool)}
 	if report != nil {
 		d.reporter = newSelectedReporter(d, report)
 	}
@@ -378,6 +388,16 @@ func (d *selectedDispatch) destinationOwnerUp(peer netip.Addr, owner, session ui
 		}
 		return nil
 	}
+	scope := originScope{peer: peer, owner: owner}
+	if err := d.reofferRefusedOriginsLocked(scope); err != nil {
+		return err
+	}
+	// Every new session is sent the aggregates (replayAggregatesToPeer).
+	for key := range d.aggregateUnsent {
+		if err := d.dropAggregateUnsentLocked(scope, key); err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithCancel(d.ctx)
 	destination := &selectedDestination{owner: owner, peer: peer, address: address, session: session,
 		envelope: envelope, refreshEnvelope: refreshEnvelope, refreshFamilies: refreshFamilies,
@@ -472,6 +492,10 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 				// Scoped-only origins have no key in the common learned map.
 				// Direct pending insertion forces the same revision through the
 				// new policy without replacing its candidate or source receipt.
+				// The new policy can give a refused origin a usable next hop.
+				if err := d.reofferRefusedOriginsLocked(originScope{peer: destination.peer, owner: destination.owner}); err != nil {
+					d.failLocked(err)
+				}
 				for key := range d.current {
 					destination.pending[key] = struct{}{}
 				}
@@ -488,6 +512,9 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 					// A common learned key may elect a local origin only in
 					// this scope. Policy reoffer MUST preserve that local output.
 					current := d.currentForLocked(destination, key)
+					if current == nil {
+						continue // Held back behind the aggregate of the prefix.
+					}
 					if current.wire.Kind == rpc.SelectedRouteReceived {
 						destination.pending[key] = struct{}{}
 					}
@@ -657,7 +684,10 @@ func (d *selectedDispatch) completeLocked(destination *selectedDestination, item
 			// to record that it is not currently on the wire.
 			destination.acknowledged[item.key] = selectedAcknowledgment{revision: scopedRevision(item.route.Revision),
 				native: item.route.KeyNLRI, source: item.source, possible: true, heldBack: true, family: item.route.Family, absence: item.absence}
-		case rpc.SelectedSuppressed, rpc.SelectedAbsent:
+		case rpc.SelectedSuppressed, rpc.SelectedAbsent, rpc.SelectedRefused:
+			// A refused route is settled at this revision, like a suppressed
+			// one: the writer withdrew what the peer held, and the same route
+			// would be refused again, so it is not retried.
 			if d.currentForLocked(destination, item.key) != nil {
 				destination.acknowledged[item.key] = selectedAcknowledgment{revision: scopedRevision(item.route.Revision),
 					native: item.route.KeyNLRI, source: item.source, family: item.route.Family, absence: item.absence}

@@ -43,21 +43,65 @@ learned relationship; selection publishes its retained OPEN pair before peer-up.
 
 `bgp aggregate <prefix>` makes `bgp-rib` synthesize one IPv4 or IPv6
 aggregate route while selected routes more specific than the prefix exist,
-following RFC 4271 Section 9.2.2.2, install it in the Loc-RIB and announce it.
+following RFC 4271 Section 9.2.2.2, install it in the Loc-RIB as a discard route, and announce
+it to the peers outside the contributing ASes.
 Routes whose MULTI_EXIT_DISC differs are not aggregated: the aggregate is
 suppressed and a warning names the prefix. ORIGIN is the worst of the
 contributors (INCOMPLETE, then EGP, then IGP). When the contributors'
 NEXT_HOPs differ, `next-hop` names the local address to use, and the
 aggregate is suppressed when that address is not local; without it Ze picks a local session or interface address of
-the family. The AS_PATH is the contributors' common leading AS_SEQUENCE and
-never holds an AS_SET, and ATOMIC_AGGREGATE is set when a contributor carries
-it or when AS numbers were left out. The contributors' AGGREGATOR attributes
-are discarded, and Ze attaches its own (local AS and router ID) unless
-`aggregator false`. `brief-origin-as <asn>` truncates the AS_PATH after the
-right-most instance of that AS, the consistent brief aggregation of RFC 9774
-Section 5.2. Unit tests cover the synthesis; no functional test or interop
-scenario configures aggregation yet.
-<!-- source: internal/component/bgp/plugins/rib/aggregate.go -- parseAggregateRule, synthesizeAggregate, aggregateCheckMED, aggregateOrigin, aggregateNextHop, aggregateBriefASPath, aggregateAtomic, aggregateOwnAggregator, recomputeAggregateRule, publishAggregateRoute -->
-<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- list aggregate -->
+the family.
 
-23 address families, 14 capabilities, 15 path attributes. `bgp update-delay max-delay <seconds>` holds the first advertisement of a speaker that has just started until every configured peer has sent its End-of-RIB marker, until an optional `establish-wait` expires, or until `max-delay` expires, so a neighbor receives one settled route set instead of an initial set followed by corrections. `show bgp update-delay` reports whether the speaker is holding and what it waits for. <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold --> With `max-delay` set, `bgp-rib` also defers best-path selection per address family, as RFC 4724 Section 4.1 requires of a restarting speaker: a family is selected once every configured peer has negotiated and each one that advertised Graceful Restart without the Restart State bit has sent its End-of-RIB for that family, or once `max-delay` expires. A peer without the capability, or with the Restart State bit set, is not waited for. <!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral, onPeerNegotiated, evaluateReleasesLocked, parseSelectionDeferralConfig --> The whole BGP subsystem is compile-out-able with the `ze_bgp` build tag. The default feature list includes it, while bare `ze_core` builds drop `internal/component/bgp` entirely -- engine, wire codec, RIB, and every BGP plugin -- plus `flowspec-firewall`, which translates BGP-delivered flowspec routes and is meaningless without it. Both composition roots are gated (the generated `all_ze_bgp.go`, and the `package main` root, which splits into `cmd/ze/dispatch_bgp.go` for the CLI registration under `ze_core && ze_bgp` and `cmd/ze/infra_bgp.go` for the always-on seams under `ze_bgp` alone), and a `bgp {}` config block is rejected as an unknown field rather than silently ignored. A BGP-less daemon still runs OSPF, IS-IS, static routes, the FIB, MRT recording, and flow export: the route-action vocabulary, the BGP message-type codes, and the best-path-change event contract those consumers share live in always-on `internal/core/bgp/*` leaves, and the places always-on code used to call into the engine are inversion-of-control seams the engine fills from its own `init()`: `internal/component/config/infra` carries four of them (`ze config dump/diff/validate` resolution, BGP peer validation, roleless-peer reporting, and the graceful-restart marker), and the MRT RIB dump provider is a fifth. `le chaos run` and `le perf` drive an in-process reactor and force `ze_bgp` on. Within a `ze_bgp` build the BMP monitoring plugin (RFC 7854/8671/9069) is independently compile-out-able with the `ze_bmp` build tag: it is a dependent gate. BMP imports the engine, so `all_ze_bmp.go` is generated with `//go:build ze_bgp && ze_bmp`, and a `ze_bmp`-without-`ze_bgp` build links neither BMP nor the engine. <!-- source: feature-gates.txt -- ze_bgp --> <!-- source: internal/le/repo/featuretags/daemontags.go -- DaemonTags --> <!-- source: internal/component/plugin/all/all_ze_bgp.go -- gated BGP imports --> <!-- source: cmd/ze/dispatch_bgp.go -- gated BGP CLI dispatch root --> <!-- source: cmd/ze/infra_bgp.go -- gated BGP infra-seam link --> <!-- source: internal/component/config/infra/bgp.go -- always-on BGP seams --> <!-- source: feature-gates.txt -- ze_bmp --> <!-- source: internal/component/plugin/all/all_ze_bmp.go -- gated BMP imports -->
+The aggregate is originated from the local AS (`bgp session asn local`)
+whatever contributes to it, the consistent brief aggregation of RFC 9774
+Section 5.2. Its AS_PATH is empty before Ze adds the local AS for an external
+peer, so one ROA for the prefix and that AS covers it. `brief-origin-as <asn>`
+names another origin: the AS_PATH is then the leading AS_SEQUENCE the
+contributors share, cut after the right-most instance of that AS, and the
+aggregate is suppressed with a warning when that sequence does not hold it. A
+configuration with no local AS and no `brief-origin-as` is refused, and so is one
+that leaves `aggregator` true, its default, without a local AS and a `router-id`.
+The AS_PATH never holds an AS_SET, and ATOMIC_AGGREGATE is set
+when a contributor carries it or when AS numbers were left out. The
+contributors' AGGREGATOR attributes are discarded, and Ze attaches its own
+(local AS and router ID) unless `aggregator false`. The aggregate carries none
+of the contributors' standard, extended or large communities. Unit tests cover the
+synthesis, the origin AS, the discard route and the peers it is sent to. The
+interop scenario `bgp-aggregate-withheld-from-contributor-frr` configures an
+aggregate between two FRR routers; it is written and has not been run yet. No
+functional test configures aggregation.
+
+On this router the aggregate is a discard route (RFC 9774 Section 6.3). A packet
+that a more specific route covers is forwarded by that route, and any other
+packet inside the prefix is dropped while the aggregate is the selected route.
+It is selected over every route BGP learned for exactly that prefix. A static,
+connected or IGP route for exactly that prefix wins at the default distances, and
+then forwards. `show rib` marks the discard with `forwarding-action` `blackhole`.
+The NEXT_HOP peers are told is the one above, and the discard is never announced.
+
+A more specific route does not contribute when its next hop is reachable only
+through a route the discard would hide, such as the default route.
+
+Ze does not announce the aggregate to an AS that contributed to it (RFC 9774
+Section 6.2). Those are every AS in the AS_PATH of a contributing route, and the
+AS of the external peer the route came from. A peer whose AS starts contributing
+later has the aggregate withdrawn, and one whose AS stops contributing is sent
+it. An internal peer never counts as a contributing AS. A peer with
+`rib from disable` is not sent the aggregate.
+A peer the aggregate is kept from is not sent a route Ze learned for exactly that
+prefix either, while the aggregate exists. A peer that could not be sent the
+aggregate keeps such a learned route. The aggregate is sent to it again after 30
+seconds when the sending failed, and after a change of its export policy when that
+peer could not take the route. The MED goes to internal peers only.
+Two entries that name one prefix, such as `10.0.0.0/8` and `10.1.0.0/8`, are
+refused. The more specific routes are not
+suppressed for anyone.
+<!-- source: internal/component/bgp/plugins/rib/aggregate.go -- parseAggregateRule, refuseUnformableAggregate, synthesizeAggregate, aggregateCheckMED, aggregateOrigin, aggregateNextHop, aggregateOriginAS, aggregateBriefASPath, aggregateAtomic, aggregateOwnAggregator, encodeAggregateAttributes, formatAggregateAnnounceCommand, contributorsBesideDiscard, recomputeAggregateRule, publishAggregateRoute -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate_peers.go -- aggregateContributingASes, aggregateWithheldFrom, takesAggregates, aggregateAnnounceCommandFor, settleAggregatePeers, replayAggregatesToPeer -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate_standing.go -- learnedHeldBackLocked -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate_retry.go -- retryAggregates, offerRefusedAggregates -->
+<!-- source: internal/core/rib/locrib/entry.go -- selectBest -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- list aggregate -->
+<!-- source: internal/le/interoplab/bgp/check_aggregate_frr.go -- checkAggregateFRR -->
+
+23 address families, 15 capabilities, 15 path attributes. `bgp update-delay max-delay <seconds>` holds the first advertisement of a speaker that has just started until every configured peer has sent its End-of-RIB marker, until an optional `establish-wait` expires, or until `max-delay` expires, so a neighbor receives one settled route set instead of an initial set followed by corrections. `show bgp update-delay` reports whether the speaker is holding and what it waits for. <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold --> With `max-delay` set, `bgp-rib` also defers best-path selection per address family, as RFC 4724 Section 4.1 requires of a restarting speaker: a family is selected once every configured peer has negotiated and each one that advertised Graceful Restart without the Restart State bit has sent its End-of-RIB for that family, or once `max-delay` expires. A peer without the capability, or with the Restart State bit set, is not waited for. <!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral, onPeerNegotiated, evaluateReleasesLocked, parseSelectionDeferralConfig --> The whole BGP subsystem is compile-out-able with the `ze_bgp` build tag. The default feature list includes it, while bare `ze_core` builds drop `internal/component/bgp` entirely -- engine, wire codec, RIB, and every BGP plugin -- plus `flowspec-firewall`, which translates BGP-delivered flowspec routes and is meaningless without it. Both composition roots are gated (the generated `all_ze_bgp.go`, and the `package main` root, which splits into `cmd/ze/dispatch_bgp.go` for the CLI registration under `ze_core && ze_bgp` and `cmd/ze/infra_bgp.go` for the always-on seams under `ze_bgp` alone), and a `bgp {}` config block is rejected as an unknown field rather than silently ignored. A BGP-less daemon still runs OSPF, IS-IS, static routes, the FIB, MRT recording, and flow export: the route-action vocabulary, the BGP message-type codes, and the best-path-change event contract those consumers share live in always-on `internal/core/bgp/*` leaves, and the places always-on code used to call into the engine are inversion-of-control seams the engine fills from its own `init()`: `internal/component/config/infra` carries four of them (`ze config dump/diff/validate` resolution, BGP peer validation, roleless-peer reporting, and the graceful-restart marker), and the MRT RIB dump provider is a fifth. `le chaos run` and `le perf` drive an in-process reactor and force `ze_bgp` on. Within a `ze_bgp` build the BMP monitoring plugin (RFC 7854/8671/9069) is independently compile-out-able with the `ze_bmp` build tag: it is a dependent gate. BMP imports the engine, so `all_ze_bmp.go` is generated with `//go:build ze_bgp && ze_bmp`, and a `ze_bmp`-without-`ze_bgp` build links neither BMP nor the engine. <!-- source: feature-gates.txt -- ze_bgp --> <!-- source: internal/le/repo/featuretags/daemontags.go -- DaemonTags --> <!-- source: internal/component/plugin/all/all_ze_bgp.go -- gated BGP imports --> <!-- source: cmd/ze/dispatch_bgp.go -- gated BGP CLI dispatch root --> <!-- source: cmd/ze/infra_bgp.go -- gated BGP infra-seam link --> <!-- source: internal/component/config/infra/bgp.go -- always-on BGP seams --> <!-- source: feature-gates.txt -- ze_bmp --> <!-- source: internal/component/plugin/all/all_ze_bmp.go -- gated BMP imports -->

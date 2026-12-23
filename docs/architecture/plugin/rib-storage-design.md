@@ -1322,7 +1322,8 @@ policy-denied replacement withdraws the obsolete advertised identity.
 <!-- source: internal/component/plugin/process/delivery.go -- DrainEventsApplied -->
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdBatchHandler, refuseClosedForwardDestination, releaseItem -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- recoveryWorker.run -->
-<!-- source: internal/component/bgp/plugins/rs/server.go -- recoverRouteSel, RunRouteServer -->
+<!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- recoverBound -->
+<!-- source: internal/component/bgp/plugins/rs/server.go -- RunRouteServer -->
 
 ### Declared grammar of the RIB and Adj-RIB-In requests
 
@@ -2651,6 +2652,179 @@ derived from the rule rather than written by the operator. See
 [API architecture](../api/architecture.md), "The Two Bindings Ze Derives".
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- publishBestChanges -->
 <!-- source: internal/component/bgp/redistribute/producer.go -- EmitBestChange -->
+
+### Aggregates
+
+A configured `bgp aggregate` is recomputed after every election of a route more
+specific than its prefix. The result is a route `bgp-rib` makes itself, so it is
+in no Adj-RIB-In and has no best-path record.
+
+A purge, such as the one a lost session starts, takes all of a source's routes
+away and then elects the affected prefixes one at a time. Until it ends, the set
+of contributors is incomplete. The aggregates it reaches are therefore marked and
+each is recomputed once, at the end (`aggregateMarks`), so a prefix that another
+peer still announces keeps its aggregate with no withdrawal between. A pass of
+elections, after a routing change or for the prefixes of one received UPDATE,
+recomputes each aggregate once too, at its end. It makes nobody else wait: UPDATEs
+overlap all the time, and as purges they could postpone every aggregate for as
+long as routes arrive. An election of another peer in the middle of such an
+UPDATE can therefore still see a contributor missing, until the pass ends.
+
+A recomputation reads the configured rule after it has the right to
+publish, so one that waited behind a reload uses the new configuration.
+
+One prefix has one aggregate. The host bits of an entry's prefix are dropped, so
+two entries can name the same one, and that configuration is refused.
+<!-- source: internal/component/bgp/plugins/rib/aggregate_marks.go -- beginAggregatePurge, beginAggregateReselection -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_change_test.go TestAggregateSurvivesWhileAnotherPeerStillContributes, TestAggregateRecomputationReadsTheConfigurationInForce, TestAggregateConfigWithOnePrefixTwiceIsRefused -->
+
+The aggregate has three outputs.
+
+| Output | What it holds |
+|--------|---------------|
+| Loc-RIB path | `RouteType` blackhole, the aggregate's NEXT_HOP, and an instance of its own beside the best path of the same prefix |
+| Best-change event | The same route type and NEXT_HOP, live and in a replay |
+| `update text` command per peer | The NEXT_HOP and attributes, and no trace of the discard |
+
+RFC 9774 Section 6.3 has an aggregating router drop what the aggregate covers and
+no more specific route does. The NEXT_HOP stays beside the discard because it is
+what peers are told. A consumer that forwards MUST read the route type first:
+`locrib` gives a discard no equal-cost member, and `system-rib` programs it
+whether or not its next hop resolves.
+
+An aggregate always has one origin AS, chosen without reading its contributors
+(`aggregateOriginAS`): the AS that `brief-origin-as` names, or the local AS. RFC
+9774 Section 6.1 requires a consistent origin of every operator who aggregates,
+so the absent leaf gives one. With the local AS, the AS_PATH is empty in the RIB,
+and the reactor adds the local AS toward an external peer as it does for any
+route this router originates. A peer whose session replaces the local AS
+(`replace-as`) sees the replacement as the origin. The empty AS_PATH does not
+weaken the withholding below, which reads the contributors' paths and not the
+aggregate's.
+
+A configuration that can never form its aggregate is refused when it is parsed
+(`refuseUnformableAggregate`): one with neither a local AS nor a
+`brief-origin-as`, and one whose `aggregator` is true, the default, without both
+a local AS and a router-id. A reason that depends on the routes, such as two
+different MULTI_EXIT_DISC values, suppresses the aggregate while it lasts and is
+logged once, when it starts or changes (`noteAggregateReason`).
+
+The discard drops traffic only while the aggregate is the selected path of its
+prefix. The path carries `LocalAggregate`, so the Loc-RIB selects no route BGP
+learned for exactly that prefix, whatever its distance or MED (RFC 4632 Section
+5.1 rule 2). A static, connected or IGP route for that prefix is ranked by its
+configured distance, and with the default distances it wins and forwards. A
+forked `bgp-rib` sends the same mark to the engine (`local-aggregate` in the
+`route-install` entry), so both process layouts select alike.
+
+Peers are told the same. An `update text` command returns to `bgp-rib` as an
+admitted origin, which competes with the learned route for each peer
+([Admitted scoped origins](#admitted-scoped-origins)). While the aggregate is
+offered to a peer, the learned route of exactly its prefix is out of that
+election, whatever `rib distance static` says. The learned route returns when
+the aggregate goes, or when the writer refuses it for that peer.
+
+A peer the aggregate is withheld from is not offered the learned route of that
+prefix either, while the discard stands (`learnedHeldBackLocked`). It would be
+the same announcement: a contributing AS would send this router traffic that
+this router drops. A learned route sent earlier is withdrawn. A route the
+operator originates for the prefix is still sent.
+
+A peer that is owed the aggregate and was not sent it keeps the learned route,
+because it is told nothing else (`aggregateUnsent`). The aggregate is offered to
+it again, and the learned route stays until the aggregate is written:
+
+| Why the peer was not sent it | When it is offered again |
+|------------------------------|--------------------------|
+| The announcement failed, for example because the peer did not answer in time | 30 seconds later, and again until it succeeds |
+| The writer cannot send this route to this peer | When the peer's export policy changes, or the aggregate does |
+
+A new session is sent every aggregate, whatever happened in the last one. The
+retries have a worker of their own (`runAggregateRetries`), because an attempt
+waits for the peer.
+<!-- source: internal/component/bgp/plugins/rib/aggregate_retry.go -- announceAggregateToPeer, offerRefusedAggregates, runAggregateRetries -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_retry_test.go TestAggregateThatFailedToReachAPeerIsSentAgain, TestRefusedAggregateIsOfferedAgainAfterAPolicyChange, TestPeerKeepsTheLearnedRouteWhileItsAggregateIsOwed, TestPolicyChangeLeavesTheLearnedRouteOfARefusedAggregate -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate.go -- originIsOwnAggregate -->
+<!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- scopeOffersAggregateLocked, electOriginLocked -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate_standing.go -- learnedHeldBackLocked, setAggregateStanding -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_change_test.go TestStandingAggregateHoldsBackTheLearnedRoute, TestPeerThatCannotTakeTheAggregateKeepsTheLearnedRoute -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_election_test.go TestAggregateIsSentOverTheLearnedRouteAtAnyStaticDistance, TestRefusedAggregateLeavesTheLearnedRouteInTheElection -->
+
+A more specific route contributes only when its next hop still resolves with the
+discard in place (`contributorsBesideDiscard`). Without that rule, a contributor
+whose next hop resolves only through the default route would lose it to the
+discard and leave the selection, the aggregate would go with it, and both would
+come back, for ever. The question is the prospective next-hop read of
+`igpcost`, asked of the engine when `bgp-rib` is forked, and it follows the whole
+chain: when route B resolves through route C, and C through the default, neither
+contributes. A routing change re-elects every stored route, and each election
+recomputes the aggregate, so a contributor that resolves again counts again.
+The question reads the next hop only. It does not read the SRv6 Service SID of a
+contributor, so a SID that resolves only through a less specific route can still
+make the aggregate come and go.
+
+A route left out this way is lost while another contributor keeps the aggregate
+up. Take the aggregate 10.0.0.0/8, a default route, and a route for 10.1.0.0/16
+with the next hop 10.9.9.9 that only the default covers. Alone, 10.1.0.0/16
+stays and there is no aggregate. Once 10.2.0.0/16 contributes with a next hop
+outside 10.0.0.0/8, the discard is installed, 10.9.9.9 no longer resolves, and
+10.1.0.0/16 is not selected. A route for the next hop itself, such as 10.9.9.0/24,
+keeps both.
+<!-- source: internal/component/bgp/plugins/rib/aggregate.go -- contributorsBesideDiscard, aggregateDiscardPath -->
+<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- insertLocRIBInstance, removeLocRIBInstance -->
+<!-- source: internal/core/rib/locrib/entry.go -- selectBest -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_next_hop_test.go TestAggregateLeavesOutAContributorItsDiscardWouldStrand, TestAggregateLeavesOutAChainThatEndsInItsDiscard, TestAggregateStandsOnAnIndependentContributor, TestForkedAggregateInstallsItsDiscardInTheEngine -->
+<!-- test: internal/core/rib/locrib/local_aggregate_test.go TestLocalAggregateIsSelectedOverItsSourcesRoutes -->
+
+RFC 9774 Section 6.2 withholds the aggregate from the contributing ASes. Ze
+counts every AS of every contributor's AS_PATH, in an AS_SEQUENCE or an AS_SET,
+and the AS of the external peer the contributor came from. That is what the
+AS_SET of the aggregate held before RFC 9774 removed it, and Appendix C gives
+the AS_PATH loop that AS_SET caused as the protection to replace. The neighbor is
+counted apart because a route server may leave its own AS out. Internal peers are
+never withheld from. A peer's AS comes from its state event, since a peer that
+sent no route can still be in a contributing AS.
+
+`aggregateHolders` names the peers that were sent each aggregate and not yet
+withdrawn from. A withdrawal goes to exactly those, whether or not their session
+is up: the engine keeps an announcement for its peer and sends it again when the
+peer returns, so a withdrawal that skipped a down peer would leave the old route
+there. The set of contributing ASes can change while the route does not. Then
+the Loc-RIB and the event hear nothing, and only the peers whose answer changed
+are sent a command.
+
+Only internal peers are told the MED of an aggregate. It is the one the
+contributors carry, set by a neighboring AS, and RFC 4271 Section 5.1.4 keeps
+such a MED from other neighboring ASes.
+
+When an aggregate goes, the peers are told first and the discard is removed
+after. In the other order, traffic a peer still sends would follow a less
+specific route. Once 10 seconds have passed, the discard goes before the next
+peer is told. One peer can take 10 seconds itself, so the discard stays at most
+about 20. The learned route of the prefix is offered again when the discard goes,
+so a peer that has one is without a route for the prefix in between. When `bgp-rib` stops, the discard stays
+in the Loc-RIB with the routes it learned, and the next `bgp-rib` of the process
+removes it as it attaches and forms its own (`removeLeftAggregates`).
+<!-- source: internal/component/bgp/plugins/rib/aggregate_peers.go -- aggregateAnnounceCommandFor -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_change_test.go TestAggregateMEDIsSentToInternalPeersAlone, TestAggregateIsWithdrawnFromPeersBeforeItsDiscardGoes, TestSlowPeersCannotKeepTheDiscard, TestDiscardLeftByAnEarlierRIBIsRemovedAtStart -->
+
+Two kinds of peer are never owed an aggregate, neither when it changes nor when
+the peer comes up (`takesAggregates`): one with `rib from disable`, and one whose
+session was up when `bgp-rib` attached to it as an observer only, because
+`bgp-rib` has no authority to send there. One that still holds an aggregate from
+an earlier session is withdrawn from at the next change. `clear bgp rib in` keeps
+both facts, because the session that stated them stays up. Any other peer that was
+already up when `bgp-rib` attached to it is sent the aggregates then. A peer removed from the configuration is dropped from every prefix's
+holders with no withdrawal, because the engine drops its routes with it.
+<!-- test: internal/component/bgp/plugins/rib/aggregate_lifecycle_test.go TestAggregateIsSentToAPeerThatWasUpBeforeTheRIBAttached, TestAggregateForgetsARemovedPeer, TestAggregateConfigThatCanNeverFormIsRefused, TestAggregateLogsAReasonOnce, TestForkedAggregateIsSelectedOverTheLearnedRoute -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate.go -- aggregateOriginAS, aggregateBriefASPath, recomputeAggregateRule, publishAggregateRoute, aggregateBestChange, withdrawAggregateRoute -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- announceASPathASNs -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- secondaryPrependAS -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_origin_test.go TestAggregateOriginIsTheLocalASWhoeverContributes, TestAggregateWithNoKnownOriginASIsNotCreated -->
+<!-- source: internal/component/bgp/plugins/rib/aggregate_peers.go -- aggregateContributingASes, externalNeighborAS, takesAggregates, aggregateSends, replayAggregateToPeer -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_receivers_test.go TestAggregateChangeIsSentOnlyToPeersThatTakeRoutes, TestAggregateChangeWithdrawsFromAPeerThatNoLongerTakesRoutes -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_discard_test.go TestAggregateIsADiscardRouteOnThisRouter -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_peers_test.go TestAggregateIsWithheldFromEveryContributingAS, TestAggregateIsWithdrawnFromAPeerThatIsDown -->
 
 ### Retained selection for ordinary advertisement
 
@@ -4416,6 +4590,11 @@ static class; admitted redistribution keeps its original registered protocol and
 accepted override. A zero override is present and meaningful. The existing
 `rib` read root supplies the declaration to internal and forked RIB config
 transactions. Apply and rollback publish new scoped revisions and join output.
+One origin does not compete with the learned winner by distance: the aggregate
+`bgp-rib` makes, which takes that winner out of the election while its peer can
+be sent it. Intake recognizes the aggregate by the process that sent the command,
+which must be this `bgp-rib` instance, and by an active aggregate for the same
+family and prefix. Other origins still compete with it by distance.
 System-RIB visibility alone never admits an origin or applies FIB import policy.
 
 Dispatch, refresh, completion and CurrentSelection use the same immutable scoped
@@ -4441,6 +4620,19 @@ counts nothing and carries no warning, because no write was attempted.
 <!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- originDelivery, noteOriginDeliveriesLocked, originResult -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- sendBatch -->
 <!-- test: internal/component/bgp/plugins/rib/rib_origin_session_end_test.go TestRIBOriginCountsAWriteWhoseSessionEndedBeforeTheAnswer, TestRIBOriginCountFollowsTheAnswerOfACanceledWrite, TestRIBOriginWithNoSessionCountsNothing -->
+
+The writer can answer that a peer cannot be sent the selected route
+(`rpc.SelectedRefused`), after it withdrew the version the peer held. The RIB
+settles that key as it settles a suppressed one and does not send the route
+again. The refused origin leaves the election at once, so the peer is sent the
+next best route. When a caller waits for the admission, the RIB also removes the
+origin and gives the caller the cause. When no caller waits, as at a session start
+or a refresh, the RIB keeps the origin outside the election, and elects it again
+on the next session of that peer and when the export policy of its own routes
+changes.
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_dispatch.go -- completeLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- noteOriginDeliveriesLocked, reofferRefusedOriginsLocked, originRefusal, originIntake -->
+<!-- test: internal/component/bgp/plugins/rib/rib_origin_refused_test.go TestRIBOriginRefusedWithNoCallerIsNotElected, TestRIBOriginRefusedAnswersTheCaller, TestSelectedDispatchRefusedRouteIsSettled -->
 
 A contribution is one origin per scope, family and prefix, so intake never
 receives an NLRI that carries an explicit Path Identifier (0 included) toward a

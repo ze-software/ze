@@ -203,6 +203,7 @@ func (r *RIBManager) deleteWithCommunityCommand(args []string) (string, any, err
 
 	owners := r.sourceOwnersAtAddressLocked(peerAddr)
 	defer func() { r.settleSourceLeases(owners...) }()
+	defer r.beginAggregatePurge().end()
 
 	type deletedNLRI struct {
 		nlri    []byte

@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4632-5-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc4632_cidr_test.go::TestRFC4632EachPrefixLengthIsItsOwnRoute",
+    "unit-sha": "62a4253456d3a7e9",
+    "claim-sha": "5cb00855e3e6b50e",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.checkBestPathChange",
+    "producer-sha": "98edb34336ab73a7",
+    "break": "body of RIBManager.checkBestPathChange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4632-5-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc4632_cidr_test.go::TestRFC4632EachPrefixLengthIsItsOwnRoute",
+    "unit-sha": "62a4253456d3a7e9",
+    "claim-sha": "8d348a70383b4f81",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/storage/peerrib.go::PeerRIB.Withdraw",
+    "producer-sha": "32c8e7d49bd9a850",
+    "break": "body of PeerRIB.Withdraw replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

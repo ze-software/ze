@@ -1,5 +1,6 @@
 // Design: docs/architecture/rib/unified-locrib.md -- IGP next-hop cost seam
 // RFC: standards/rfc/short/rfc7311.md -- Sections 3.4.3 and 4.2
+// RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2.1 mutual recursion
 
 // Package igpcost carries resolved next-hop distances from the unified RIB to
 // route selection and advertisement without importing either component.
@@ -7,6 +8,7 @@ package igpcost
 
 import (
 	"net/netip"
+	"slices"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/family"
@@ -19,11 +21,15 @@ import (
 // recursive procedure, whose computed increment may legitimately be zero.
 // MissingAIGP means a recursive BGP route omitted AIGP, so RFC 7311 Section 3.4.3
 // forbids carrying the attribute when changing next hop to self.
+// RecursionLoop means the lookup returned to a next hop it had already followed,
+// so the routes resolve each other or themselves. It is set only when Resolved
+// is false. A chain that is too long without a repeat leaves it false.
 type Distance struct {
-	Cost        uint64
-	Resolved    bool
-	Recursive   bool
-	MissingAIGP bool
+	Cost          uint64
+	Resolved      bool
+	Recursive     bool
+	MissingAIGP   bool
+	RecursionLoop bool
 }
 
 // Func resolves the interior distance to addr.
@@ -84,13 +90,17 @@ func Resolve(rib Reader, addr netip.Addr) Distance {
 // resolve keeps one recursive algorithm for ordinary and prospective reads.
 // The concrete overlay pointer never enters an interface, so a per-candidate
 // preview stays on the caller's stack instead of allocating its selected path.
+// The next hops already followed stay in a fixed array for the same reason.
 func resolve(rib Reader, prospective *prospectiveReader, addr netip.Addr) Distance {
 	if !addr.IsValid() {
 		return Distance{}
 	}
+	const maxHops = 8
+	var visited [maxHops]netip.Addr
 	var distance Distance
 	current := addr
-	for range 8 {
+	for hop := range maxHops {
+		visited[hop] = current
 		fam := family.IPv6Unicast
 		if current.Is4() {
 			fam = family.IPv4Unicast
@@ -118,8 +128,13 @@ func resolve(rib Reader, prospective *prospectiveReader, addr netip.Addr) Distan
 				distance.MissingAIGP = true
 			}
 		}
-		if !path.NextHop.IsValid() || path.NextHop == current {
+		if !path.NextHop.IsValid() {
 			return Distance{MissingAIGP: distance.MissingAIGP}
+		}
+		// RFC 4271 Section 9.1.2.1: "Mutually recursive routes (routes resolving each
+		// other or themselves) also fail the resolvability check."
+		if slices.Contains(visited[:hop+1], path.NextHop) {
+			return Distance{MissingAIGP: distance.MissingAIGP, RecursionLoop: true}
 		}
 		current = path.NextHop
 	}

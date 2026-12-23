@@ -124,6 +124,7 @@ func TestBGPPluginRuntimeChecksAnswerBothTransports(t *testing.T) {
 						"doctor-bgp-session-ready-failed",
 					},
 				},
+				{name: "bgp-rib-aggregate-suppressed", codes: []string{"doctor-bgp-aggregate-suppressed"}},
 			},
 		},
 		{

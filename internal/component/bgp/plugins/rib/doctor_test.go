@@ -270,7 +270,7 @@ func TestDoctorNLRIUnsplittable(t *testing.T) {
 	ok = r.removePoolNLRIs(peerRIB, family.IPv4Unicast, truncated, false)
 	assert.False(t, ok)
 
-	r.reconcileReceivedNLRIs(peerAddr, family.IPv4Unicast, truncated, false, false)
+	r.reconcileReceivedNLRIs(peerAddr, family.IPv4Unicast, truncated, false, false, nil)
 
 	// Also exercise the structured receive path with a truncated NLRI section.
 	ctxID, _ := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))

@@ -50,6 +50,9 @@ const (
 	// codeDoctorBGPRecoveryDestinationUntracked fires when ADD-PATH source-DOWN
 	// recovery queries a destination that has no sent-route inventory in bgp-rib.
 	codeDoctorBGPRecoveryDestinationUntracked = "doctor-bgp-recovery-destination-untracked"
+	// codeDoctorBGPAggregateSuppressed is active while a configured
+	// `bgp aggregate` has contributing routes and cannot be formed from them.
+	codeDoctorBGPAggregateSuppressed = "doctor-bgp-aggregate-suppressed"
 
 	exampleShowDoctor     = "ze show doctor"
 	exampleDoctorJSON     = "ze doctor '|' json"
@@ -73,7 +76,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "One or more BGP routes in Adj-RIB-In carry a NEXT_HOP that cannot be resolved in the Loc-RIB " +
 			"(or would become unresolvable if installed). Per RFC 4271 Section 9.1.2, these routes are excluded from " +
 			"Phase 2 best-path selection while remaining retained in Adj-RIB-In so they enter selection automatically " +
-			"once a covering route resolves the next hop. Inspect excluded routes with " +
+			"once a covering route resolves the next hop. When the routes that lead to the next hop point back to it, the finding " +
+			"says that the next hop resolves through itself (RFC 4271 Section 9.1.2.1): correct one of those routes. Inspect excluded routes with " +
 			"ze show rib bgp | match next-hop-unresolvable and check interior reachability with ze show rib.",
 		Examples: []string{
 			unresolvedNextHopDoctorFix,
@@ -201,10 +205,21 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"to bgp-rib for sent updates or reset the destination session to clear stale routes.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPRecoveryDestinationUntracked},
 	},
+	{
+		Code:  codeDoctorBGPAggregateSuppressed,
+		Title: "Configured BGP aggregate is not created",
+		Description: "A prefix configured under `bgp aggregate` has contributing routes, and Ze cannot form the aggregate from them, " +
+			"for example because their MULTI_EXIT_DISC values differ (RFC 4271 Section 9.2.2.2) or no usable next hop is local. " +
+			"Ze announces no route for the prefix and installs no discard route for it. " +
+			"The finding names the prefix and the reason, and it clears when the aggregate is created or its rule is removed.",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPAggregateSuppressed},
+	},
 }
 
-// doctorEventCodes declares the transient report-bus event codes this package raises.
+// doctorEventCodes declares the report-bus codes this package raises: events,
+// and the active warnings that are cleared when their problem ends.
 var doctorEventCodes = []diagnostic.EventCode{
+	{Code: codeDoctorBGPAggregateSuppressed},
 	{Code: codeDoctorBGPNLRIUnsplittable},
 	{Code: codeDoctorBGPRIBEventNotEmitted},
 	{Code: codeDoctorBGPInjectNoSession},

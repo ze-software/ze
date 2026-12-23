@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4632-5.3-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/filter_prefix/match_test.go::TestMatchesPrefix",
+    "unit-sha": "53057f4713f20ce4",
+    "claim-sha": "efa450c8e8ea8ff8",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/filter_prefix/match.go::matchesPrefix",
+    "producer-sha": "793c25e02bf10918",
+    "break": "body of matchesPrefix replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4632-5.3-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/filter_prefix/match_test.go::TestMatchesPrefix",
+    "unit-sha": "53057f4713f20ce4",
+    "claim-sha": "7d4b1bf5c5bfc9ac",
+    "route": "mutant",
+    "producer": "internal/component/policy/match_prefix.go::Matches",
+    "producer-sha": "210099d426a84275",
+    "break": "line 61: \"bits \u003e e.Le\" -\u003e \"bits \u003e 128\""
+  }
+]

@@ -113,7 +113,9 @@ type Path struct {
 
 	// Labels is the MPLS label stack to impose toward NextHop (outermost
 	// first), for label-carrying sources such as BGP labeled-unicast (SAFI 4).
-	// Empty for a plain IP route. The producer builds a fresh slice per
+	// Empty for a plain IP route. A BGP path keeps Implicit NULL (3) as it was
+	// received, and the system RIB drops it from what it sends the FIB (RFC 3032
+	// Section 2.1). The producer builds a fresh slice per
 	// best-path change and does not mutate it afterward, so it is shared (not
 	// copied) into the Loc-RIB and on to the FIB, the same as the event-bus
 	// BestChange path.
@@ -218,9 +220,20 @@ type Path struct {
 	// becomes a discard with an unchanged next-hop is otherwise suppressed as a
 	// no-op, and keeps forwarding.
 	//
-	// RFC 7999 Section 2 is the producer today: a BLACKHOLE-tagged prefix a peer
-	// is authorized for, on a session where the operator agreed to honor it.
+	// BGP sets it for two routes: a BLACKHOLE-tagged prefix a peer is authorized
+	// for, on a session where the operator agreed to honor it (RFC 7999
+	// Section 2), and an aggregate this router made (RFC 9774 Section 6.3).
 	RouteType routetype.Type
+
+	// LocalAggregate marks the route this router made by aggregating more
+	// specific ones. While such a path is valid and not hidden, no other path
+	// of its Source is selected for the prefix, whatever the distances and
+	// metrics say (selectBest). Against another source it ranks as any path.
+	// RouteType cannot say this: a BLACKHOLE route a peer sent discards too.
+	//
+	// Excluded from key(), compared by Equal: selectBest reads it, so a path that
+	// gains or loses the mark can change which path is selected.
+	LocalAggregate bool
 
 	// Tag is the route's administrative tag: an OSPF external route tag, or a
 	// static route's `tag` leaf. It is meaningful only when HasTag is set,
@@ -277,8 +290,8 @@ func (p Path) Valid() bool {
 // Equal reports whether two Paths are identical for change detection: every
 // selection field, the outgoing interface and weight, the MPLS label stack,
 // the path MTU, the next-hop table, the forwarding action, the tag, level and
-// OSPF route type the import chains read, and the hidden flag. The producer's
-// original values are not compared: consumers see only the values in effect. Required because Path
+// OSPF route type the import chains read, the hidden flag, and the mark of an
+// aggregate this router made. The producer's original values are not compared: consumers see only the values in effect. Required because Path
 // has a slice field (Labels) and cannot be compared with ==/!=. Without the
 // label comparison a relabel is missed: same next hop, new label. Without the
 // RouteType comparison a prefix turning into a discard with an unchanged
@@ -311,6 +324,7 @@ func (p Path) Equal(q Path) bool {
 		p.OSPFRouteType == q.OSPFRouteType &&
 		p.Hidden == q.Hidden &&
 		p.HiddenBy == q.HiddenBy &&
+		p.LocalAggregate == q.LocalAggregate &&
 		slices.Equal(p.Labels, q.Labels) &&
 		slices.Equal(p.BackupRepairLabels, q.BackupRepairLabels)
 }

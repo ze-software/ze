@@ -14,6 +14,9 @@ import (
 // VALIDATES: Membership returns true iff any entry contains the route prefix
 // within its [ge, le] bounds and matching address family.
 // PREVENTS: Wrong subnet inclusion logic, off-by-one ge/le, IPv4/IPv6 confusion.
+//
+// RFC requirement: RFC4632-5.3-1 positive -- an entry holds a prefix and its length: 10.0.0.0/8 matches the route 10.0.0.0/8, and with the bounds 16 to 24 it matches 10.1.0.0/20.
+// RFC requirement: RFC4632-5.3-1 negative -- the length is judged: 10.0.0.0/8 without bounds does not match 10.1.0.0/16, and with the bounds 16 to 24 it matches neither a /25 nor a /15.
 func TestMatchesPrefix(t *testing.T) {
 	mk := func(p string, ge, le any) policy.PrefixEntry {
 		t.Helper()

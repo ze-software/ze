@@ -277,6 +277,7 @@ func ribDoctorDeclarations() []rpc.DoctorCheckDecl {
 		nextHopMetricsDoctorDeclaration(),
 		receivedDropDoctorDeclaration(),
 		runtimeHealthDoctorDeclaration(),
+		aggregateSuppressedDoctorDeclaration(),
 	}
 }
 

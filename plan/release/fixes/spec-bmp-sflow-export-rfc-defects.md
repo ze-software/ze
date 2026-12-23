@@ -701,6 +701,7 @@ none
 |------------|------|-----------------|
 | `message-for-a-peer-never-announced.md` | 2026-10-13 | bmp `handleSenderUpdate` (`bmp_events.go`): Route Monitoring streamed for a peer with no Peer Up (fixed by R-3) |
 | `declared-format-contradicts-payload.md` | 2026-08-31 | BMP sender Peer Down for a BGP peer (`bmp_events.go`): already fixed at HEAD (`peerDownFor` writes Data per reason; status cell still opens with `open:` before `FIXED 2026-09-20` and is retired to `fixed:` at closure) |
+| `published-value-drifts-from-the-behavior-it-describes.md` | 2026-12-23 | BGP aggregate, `aggregateBestChange`: the best-change event BMP Loc-RIB reads can differ from the Loc-RIB when a learned route shares the prefix |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

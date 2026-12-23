@@ -285,10 +285,13 @@ func (s *sysRIB) trackNextHopGroup(key prefixKey) {
 // install for the prefix overwrites the action with Update, which is the one
 // thing neither function can see.
 //
-// The order below is the contract. LDP decorates path and every member first, so
-// withoutPrimary compares the labels the FIB is sent, and finishECMP bounds the
-// group last. group MUST be sorted (sortECMP) and the caller's own: its storage
-// is reused.
+// The order below is the contract. LDP decorates path and every member first, and
+// it leaves a path whose own protocol received Implicit NULL alone, because that
+// path is labeled already. Implicit NULL is dropped next (imposedLabels), here
+// and not in the producer, so the Loc-RIB and `show rib` keep the label that was
+// received. withoutPrimary then compares the labels the FIB is sent, and
+// finishECMP bounds the group last. group MUST be sorted (sortECMP) and the
+// caller's own: its storage is reused.
 //
 // REQUIRES: the caller holds s.mu (read or write).
 func (s *sysRIB) fibChange(key prefixKey, route *protocolRoute, path forwardingPath, group []forwardingPath) outgoingChange {
@@ -303,6 +306,11 @@ func (s *sysRIB) fibChange(key prefixKey, route *protocolRoute, path forwardingP
 				}
 			}
 		}
+	}
+	// RFC 3032 Section 2.1: Implicit NULL (3) never appears in the encapsulation.
+	path.Labels = imposedLabels(path.Labels)
+	for i := range group {
+		group[i].Labels = imposedLabels(group[i].Labels)
 	}
 	group = finishECMP(withoutPrimary(key.family, &path, group), programmedTarget)
 	return outgoingChange{

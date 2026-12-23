@@ -1273,15 +1273,28 @@ func (r *RIBManager) checkBestPathChange(fam family.Family, nlriBytes []byte, ad
 // Caller MUST NOT hold peerMu. Election order is shard.mu -> peerMu.RLock;
 // peer writers MUST release peerMu before waiting for any bestPrev shard.
 func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, addPath, withdraw bool, forward locrib.ForwardHandle) (bestChangeEntry, bool) {
+	return r.electRoute(fam, nlriBytes, addPath, withdraw, forward, nil)
+}
+
+// electRoute is checkRouteBestChange for a caller that elects many routes in one
+// pass. The aggregates the elected prefix can contribute to are noted in pass,
+// whose end recomputes each once. A nil pass recomputes them here, or marks them
+// while a purge runs (recomputeAggregateRule).
+func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, withdraw bool, forward locrib.ForwardHandle, pass *aggregateReselection) (bestChangeEntry, bool) {
 	defer r.reportAdvertiseAfterElection()
 	// RFC 4271 Section 9.2.2.2: recompute configured aggregates after releasing
 	// the per-prefix shard lock when a contributing CIDR prefix changes.
 	var aggregatePfx netip.Prefix
 	if r.aggregateCfg.Load() != nil {
 		defer func() {
-			if aggregatePfx.IsValid() {
-				r.recomputeAggregatesForPrefix(fam, aggregatePfx)
+			if !aggregatePfx.IsValid() {
+				return
 			}
+			if pass != nil {
+				pass.reach(fam, aggregatePfx)
+				return
+			}
+			r.recomputeAggregatesForPrefix(fam, aggregatePfx)
 		}()
 	}
 	if ribevents.IsFlowSpec(fam) {

@@ -382,6 +382,7 @@ none
 ## Owned journal rows
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `guard-added-to-one-half-of-a-pair.md` | 2026-12-23 | BGP aggregate, `contributorsBesideDiscard`: the SRv6 Service SID of a contributor is not asked for beside the discard |
 
 ## RFC Documentation (Scope: protocol)
 

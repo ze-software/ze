@@ -51,16 +51,19 @@ type unresolvedEntryKey struct {
 }
 
 // unresolvedEntryValue stores the operator-facing prefix and next hop for one
-// tracked unresolved path.
+// tracked unresolved path. looped records that the next hop resolves through
+// itself, so a route that stays excluded for that reason is reported once.
 type unresolvedEntryValue struct {
 	displayPrefix string
 	nextHop       netip.Addr
+	looped        bool
 }
 
 // unresolvedCandidate carries one forwarding candidate excluded by
 // candidateNextHopResolved into unresolvedNextHopTracker.reconcileRoute.
 // When displayPrefix is empty on a CIDR route, reconcileRoute formats
 // route.prefix lazily only if the entry is stored within the tracker cap.
+// looped means the next hop resolves through itself.
 type unresolvedCandidate struct {
 	owner         uint64
 	peerAddr      string
@@ -68,12 +71,14 @@ type unresolvedCandidate struct {
 	addPath       bool
 	displayPrefix string
 	nextHop       netip.Addr
+	looped        bool
 }
 
 // unresolvedSample is a sortable snapshot entry formatted for doctor output.
 type unresolvedSample struct {
 	displayPrefix string
 	nextHop       netip.Addr
+	looped        bool
 	peerAddr      string
 	owner         uint64
 	pathID        uint32
@@ -107,42 +112,52 @@ func (t *unresolvedNextHopTracker) hasOverflow() bool {
 	return t.overflow.Load() != 0
 }
 
-// reconcilePrefixRoute replaces the tracked unresolved set for a CIDR route.
-func (t *unresolvedNextHopTracker) reconcilePrefixRoute(fam family.Family, prefix netip.Prefix, excluded []unresolvedCandidate) {
+// reconcilePrefixRoute replaces the tracked unresolved set for a CIDR route. It
+// returns the exclusions that reconcileRoute found to be new recursion loops.
+func (t *unresolvedNextHopTracker) reconcilePrefixRoute(fam family.Family, prefix netip.Prefix, excluded []unresolvedCandidate) []unresolvedCandidate {
 	if len(excluded) == 0 {
 		if t.total.Load() == 0 {
-			return
+			return nil
 		}
 	}
-	t.reconcileRoute(unresolvedRouteKey{fam: fam, prefix: prefix}, excluded)
+	return t.reconcileRoute(unresolvedRouteKey{fam: fam, prefix: prefix}, excluded)
 }
 
 // reconcileOpaqueRoute replaces the tracked unresolved set for a non-CIDR route.
-func (t *unresolvedNextHopTracker) reconcileOpaqueRoute(fam family.Family, routeKey []byte, excluded []unresolvedCandidate) {
+// It returns the exclusions that reconcileRoute found to be new recursion loops.
+func (t *unresolvedNextHopTracker) reconcileOpaqueRoute(fam family.Family, routeKey []byte, excluded []unresolvedCandidate) []unresolvedCandidate {
 	if len(excluded) == 0 {
 		if t.total.Load() == 0 {
-			return
+			return nil
 		}
 	}
-	t.reconcileRoute(unresolvedRouteKey{fam: fam, opaque: string(routeKey)}, excluded)
+	return t.reconcileRoute(unresolvedRouteKey{fam: fam, opaque: string(routeKey)}, excluded)
 }
 
-func (t *unresolvedNextHopTracker) reconcileRoute(route unresolvedRouteKey, excluded []unresolvedCandidate) {
+// reconcileRoute replaces the tracked unresolved set of one route. It returns the
+// exclusions whose next hop now resolves through itself and did not at the last
+// call, each with its displayPrefix set, so the caller logs each one once. It
+// allocates for them alone. An exclusion beyond maxTrackedUnresolvedNextHops is
+// not remembered, so it is never returned: it would come back on every
+// best-path run.
+func (t *unresolvedNextHopTracker) reconcileRoute(route unresolvedRouteKey, excluded []unresolvedCandidate) []unresolvedCandidate {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	oldKeys := t.byRoute[route]
 	if len(excluded) == 0 {
 		if len(oldKeys) == 0 {
-			return
+			return nil
 		}
 		for _, k := range oldKeys {
 			delete(t.entries, k)
 		}
 		delete(t.byRoute, route)
 		t.syncTotalLocked()
-		return
+		return nil
 	}
+
+	var newLoops []unresolvedCandidate
 
 	// Remove paths of this route that resolved or were withdrawn before
 	// inserting replacements so a route changing next hop or peer reuses its
@@ -197,8 +212,15 @@ func (t *unresolvedNextHopTracker) reconcileRoute(route unresolvedRouteKey, excl
 			t.entries[k] = unresolvedEntryValue{
 				displayPrefix: displayPrefix,
 				nextHop:       ex.nextHop,
+				looped:        ex.looped,
 			}
 			newKeys = append(newKeys, k)
+			// A new entry has the zero existing value, so it is never known here.
+			known := existing.looped && existing.nextHop == ex.nextHop
+			if ex.looped && !known {
+				ex.displayPrefix = displayPrefix
+				newLoops = append(newLoops, ex)
+			}
 			continue
 		}
 		t.recordOverflowLocked(k)
@@ -212,6 +234,7 @@ func (t *unresolvedNextHopTracker) reconcileRoute(route unresolvedRouteKey, excl
 		t.byRoute[route] = newKeys
 	}
 	t.syncTotalLocked()
+	return newLoops
 }
 
 func (t *unresolvedNextHopTracker) recordOverflowLocked(k unresolvedEntryKey) {
@@ -348,6 +371,29 @@ func (t *unresolvedNextHopTracker) clearOverflow() {
 	t.syncTotalLocked()
 }
 
+// tracksLoop reports whether the injected path of prefix under peerAddr is
+// recorded as excluded because nextHop resolves through itself. reconcileRoute
+// returned such a path once, so its warning is already in the log. Only the
+// manual owner, 0, answers for an injected path: a path the peer itself sent can
+// name the same prefix and next hop, and its warning is not this one.
+func (t *unresolvedNextHopTracker) tracksLoop(fam family.Family, prefix netip.Prefix, peerAddr string, nextHop netip.Addr) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, k := range t.byRoute[unresolvedRouteKey{fam: fam, prefix: prefix}] {
+		if k.owner != 0 {
+			continue
+		}
+		if k.peerAddr != peerAddr {
+			continue
+		}
+		entry := t.entries[k]
+		if entry.looped && entry.nextHop == nextHop {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *unresolvedNextHopTracker) snapshot() ([]unresolvedSample, int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -362,6 +408,7 @@ func (t *unresolvedNextHopTracker) snapshot() ([]unresolvedSample, int) {
 		samples = append(samples, unresolvedSample{
 			displayPrefix: v.displayPrefix,
 			nextHop:       v.nextHop,
+			looped:        v.looped,
 			peerAddr:      k.peerAddr,
 			owner:         k.owner,
 			pathID:        k.pathID,
@@ -682,6 +729,8 @@ func (r *RIBManager) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, erro
 		return r.receivedDropDoctorCheck(), nil
 	case runtimeHealthDoctorName:
 		return r.runtimeHealthDoctorCheck(), nil
+	case aggregateSuppressedDoctorName:
+		return r.aggregateSuppressedDoctorCheck(), nil
 	default:
 		return nil, opererr.New("The BGP RIB has no doctor check named "+strconv.Quote(name),
 			"The requested check is not declared by this BGP RIB.", "ze show doctor")
@@ -698,6 +747,7 @@ func (r *RIBManager) unresolvedNextHopDoctorCheck() []rpc.DoctorCheckDiagnostic 
 		" BGP route is excluded from best-path selection because its next hop is unresolvable",
 		" BGP routes are excluded from best-path selection because their next hops are unresolvable",
 		" via ",
+		" (this next hop resolves through itself)",
 	)
 }
 
@@ -711,10 +761,13 @@ func (r *RIBManager) unresolvedSRv6SIDDoctorCheck() []rpc.DoctorCheckDiagnostic 
 		" BGP route is excluded from best-path selection because its SRv6 Service SID is unresolvable",
 		" BGP routes are excluded from best-path selection because their SRv6 Service SIDs are unresolvable",
 		" via SRv6 SID ",
+		" (this SID resolves through itself)",
 	)
 }
 
-func formatUnresolvedDoctorCheck(tracker *unresolvedNextHopTracker, code, fix, singular, plural, viaLabel string) []rpc.DoctorCheckDiagnostic {
+// formatUnresolvedDoctorCheck writes one finding for tracker. loopLabel follows
+// each sample whose next hop resolves through itself.
+func formatUnresolvedDoctorCheck(tracker *unresolvedNextHopTracker, code, fix, singular, plural, viaLabel, loopLabel string) []rpc.DoctorCheckDiagnostic {
 	samples, overflow := tracker.snapshot()
 	total := len(samples) + overflow
 	if total == 0 {
@@ -741,6 +794,9 @@ func formatUnresolvedDoctorCheck(tracker *unresolvedNextHopTracker, code, fix, s
 				tb.Str(", ")
 			}
 			tb.Str(samples[i].displayPrefix).Str(viaLabel).Str(samples[i].nextHop.String())
+			if samples[i].looped {
+				tb.Str(loopLabel)
+			}
 		}
 		remaining := total - sampleCount
 		if remaining > 0 {

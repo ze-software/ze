@@ -326,6 +326,9 @@ func (d *selectedDispatch) captureRefreshLocked(destination *selectedDestination
 	}
 	for key := range keys {
 		current := d.currentForLocked(destination, key)
+		if current == nil {
+			continue // Held back behind the aggregate of the prefix.
+		}
 		if current.wire.Family != refresh.input.Family {
 			continue
 		}
@@ -800,6 +803,9 @@ func (r *RIBManager) copyRefreshSessionLocked(peer uint64, metadata *peerMetadat
 		metadata.refreshSession = previous.refreshSession
 		metadata.refreshOrdinary = previous.refreshOrdinary
 		metadata.ribFromDisable = previous.ribFromDisable
+		metadata.attachedObserver = previous.attachedObserver
+		metadata.sessionASN = previous.sessionASN
+		metadata.sessionInternal = previous.sessionInternal
 	}
 }
 

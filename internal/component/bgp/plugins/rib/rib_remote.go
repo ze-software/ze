@@ -76,7 +76,7 @@ func (r *RIBManager) igpDistance(addr netip.Addr) igpcost.Distance {
 	}
 	remote.noteMetricFailure(false)
 	d := out.Distances[0]
-	cost := igpcost.Distance{Cost: d.Cost, Resolved: d.Resolved, Recursive: d.Recursive, MissingAIGP: d.MissingAIGP}
+	cost := igpcost.Distance{Cost: d.Cost, Resolved: d.Resolved, Recursive: d.Recursive, MissingAIGP: d.MissingAIGP, RecursionLoop: d.RecursionLoop}
 	if len(remote.costs) >= 4096 {
 		// Non-best candidates can churn next hops without changing the engine
 		// revision. Bound their cache independently of retained route count.
@@ -251,13 +251,19 @@ func bgpLocRIBTarget(fam family.Family) (family.Family, uint32) {
 
 func (r *RIBManager) removeLocRIB(fam family.Family, prefix netip.Prefix) {
 	locFam, locInst := bgpLocRIBTarget(fam)
+	r.removeLocRIBInstance(locFam, prefix, locInst)
+}
+
+// removeLocRIBInstance removes one BGP path from the Loc-RIB, the one in this
+// process or the engine's when bgp-rib is forked. fam is the Loc-RIB family.
+func (r *RIBManager) removeLocRIBInstance(fam family.Family, prefix netip.Prefix, instance uint32) {
 	if loc := r.locRIB.Load(); loc != nil {
-		loc.Remove(locFam, prefix, bgpProtocolID, locInst)
+		loc.Remove(fam, prefix, bgpProtocolID, instance)
 	} else if remote := r.forkRIB; remote != nil {
 		remote.mu.Lock()
 		defer remote.mu.Unlock()
-		delete(remote.installed, remoteRoute{fam: locFam, prefix: prefix, instance: locInst})
-		remote.sink.Remove(locFam, prefix, bgpProtocolID, locInst)
+		delete(remote.installed, remoteRoute{fam: fam, prefix: prefix, instance: instance})
+		remote.sink.Remove(fam, prefix, bgpProtocolID, instance)
 		remote.sink.Flush()
 	}
 }
@@ -265,12 +271,19 @@ func (r *RIBManager) removeLocRIB(fam family.Family, prefix netip.Prefix) {
 func (r *RIBManager) insertLocRIB(fam family.Family, prefix netip.Prefix, path locrib.Path, forward locrib.ForwardHandle) {
 	locFam, locInst := bgpLocRIBTarget(fam)
 	path.Instance = locInst
+	r.insertLocRIBInstance(locFam, prefix, path, forward)
+}
+
+// insertLocRIBInstance installs path under the instance it names, in the
+// Loc-RIB of this process or, when bgp-rib is forked, in the engine's. Every
+// BGP route enters the Loc-RIB here. fam is the Loc-RIB family.
+func (r *RIBManager) insertLocRIBInstance(fam family.Family, prefix netip.Prefix, path locrib.Path, forward locrib.ForwardHandle) {
 	if loc := r.locRIB.Load(); loc != nil {
-		loc.InsertForward(locFam, prefix, path, forward)
+		loc.InsertForward(fam, prefix, path, forward)
 	} else if remote := r.forkRIB; remote != nil {
 		remote.mu.Lock()
 		defer remote.mu.Unlock()
-		key := remoteRoute{fam: locFam, prefix: prefix, instance: path.Instance}
+		key := remoteRoute{fam: fam, prefix: prefix, instance: path.Instance}
 		if sent, ok := remote.installed[key]; ok && remoteUnchanged(&sent, &path) {
 			return
 		}
@@ -278,7 +291,7 @@ func (r *RIBManager) insertLocRIB(fam family.Family, prefix netip.Prefix, path l
 		// route this plugin owns, so recording before the flush cannot leave a
 		// route the engine lacks marked as sent.
 		remote.installed[key] = path
-		remote.sink.InsertForward(locFam, prefix, path)
+		remote.sink.InsertForward(fam, prefix, path)
 		remote.sink.Flush()
 	}
 }

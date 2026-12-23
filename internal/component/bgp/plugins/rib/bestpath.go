@@ -485,7 +485,8 @@ func compareAfterMED(a, b *Candidate) (int, BestStep) {
 	// (no covering route, a discard route, a loop), and RFC 4271 Section 9.1.2
 	// excludes such a route from Phase 2. extractCandidate gives it the maximum
 	// cost so it loses this step; skipping the step instead would let it win on
-	// BGP Identifier. Full exclusion is the recorded gap RFC4271-9.1.2-1.
+	// BGP Identifier. candidateNextHopResolved already excluded such a route
+	// before ranking, so this is a second guard.
 	if a.IGPCost != b.IGPCost {
 		if a.IGPCost < b.IGPCost {
 			return -1, BestStepIGPCost

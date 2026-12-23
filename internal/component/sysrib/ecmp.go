@@ -294,7 +294,8 @@ func backupPaths(route *protocolRoute) []sysribevents.ECMPPath {
 		Interface: route.backupInterface,
 		OnLink:    route.backupOnLink,
 		Weight:    1,
-		Labels:    route.backupLabels,
+		// RFC 3032 Section 2.1: a repair stack imposes no Implicit NULL.
+		Labels: imposedLabels(route.backupLabels),
 	}}
 }
 

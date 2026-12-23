@@ -80,13 +80,24 @@ func (g *PathGroup) best() (Path, bool) {
 // and hidden Paths (an import chain rejected them) are skipped, so a group
 // whose every path is hidden has no best, exactly like an empty one, and its
 // subscribers see ChangeRemove.
+//
+// A path its source's own aggregate supersedes is skipped before the ranking.
+// Ranking it instead has no consistent answer: with the default distances an
+// external BGP route beats OSPF, OSPF beats the aggregate, and the aggregate
+// must beat the external BGP route.
+//
+// RFC 4632 Section 5.1: "A router that generates an aggregate route for multiple, more-specific routes must discard packets that match the aggregate route, but not any of the more-specific routes."
 func selectBest(paths []Path) int {
+	aggregate := standingAggregate(paths)
 	best := -1
 	for i := range paths {
 		if !paths[i].Valid() {
 			continue
 		}
 		if paths[i].Hidden {
+			continue
+		}
+		if aggregate >= 0 && supersedes(&paths[aggregate], &paths[i]) {
 			continue
 		}
 		if best < 0 {

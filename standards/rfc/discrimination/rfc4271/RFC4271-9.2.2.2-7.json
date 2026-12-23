@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4271-9.2.2.2-7",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go::TestRFC4271AggregateASPathDropsUnsharedTuples",
+    "unit-sha": "2f0b6ccb9ae0cf0f",
+    "claim-sha": "b2b44f30fad55d43",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateBriefASPath",
+    "producer-sha": "0ff1f552c73b84db",
+    "break": "body of aggregateBriefASPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4271-9.2.2.2-7",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go::TestRFC4271AggregateASPathKeepsSharedTuples",
+    "unit-sha": "c59b52b3535f7fb9",
+    "claim-sha": "949fc534b1d1f59a",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateBriefASPath",
+    "producer-sha": "0ff1f552c73b84db",
+    "break": "body of aggregateBriefASPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

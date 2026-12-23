@@ -327,6 +327,7 @@ func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *fa
 		release()
 		return 0, nil, err
 	}
+	aggregates := r.beginAggregatePurge() // The returned join ends it.
 	result := r.removePhysicalEntriesLocked(source, func(fam family.Family) bool {
 		if selected == nil {
 			return true
@@ -378,6 +379,7 @@ func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *fa
 	r.peerMu.Unlock()
 	return result.count, func() error {
 		defer release()
+		defer aggregates.end()
 		if len(retiredStages) > 0 {
 			cancelCtx, cancelDone := context.WithTimeout(context.Background(), 10*time.Second)
 			r.cancelAndJoinRetiredStages(cancelCtx, retiredStages, nil)
@@ -387,6 +389,7 @@ func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *fa
 		refused := r.joinPhysicalSourceOutput(output)
 		// Election/publication happens while original output holds still exist.
 		r.reconcileSourceKeys(result.keys)
+		aggregates.end()
 		receipts = append(receipts, r.sourceLeases.receiptsForPhysical(source)...)
 		refused = errors.Join(refused, r.settlePurgedSource(active, receipts, release))
 		if refused != nil {

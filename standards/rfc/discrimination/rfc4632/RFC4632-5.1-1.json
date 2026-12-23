@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4632-5.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/aggregate_discard_test.go::TestAggregateIsADiscardRouteOnThisRouter",
+    "unit-sha": "fd631e635e6a66e2",
+    "claim-sha": "ee6b51fe3db4d24b",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateDiscardPath",
+    "producer-sha": "af2f3d6a5dbbbfc7",
+    "break": "body of aggregateDiscardPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4632-5.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/aggregate_discard_test.go::TestAggregateIsADiscardRouteOnThisRouter",
+    "unit-sha": "fd631e635e6a66e2",
+    "claim-sha": "62c31f2ea8870692",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/aggregate.go::RIBManager.withdrawAggregateRoute",
+    "producer-sha": "c6dcd219dad85152",
+    "break": "body of RIBManager.withdrawAggregateRoute replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

@@ -54,7 +54,7 @@
       "id": "5.2",
       "sites": 1,
       "disposition": "walked",
-      "reason": "Consistent brief aggregation. Its MUST (5.2:1) maps to RFC9774-5.2-1, implemented in internal/component/bgp/plugins/rib/aggregate.go (aggregateBriefASPath, brief-origin-as in ze-bgp-conf.yang)."
+      "reason": "Consistent brief aggregation. Its MUST (5.2:1) maps to RFC9774-5.2-1, implemented in internal/component/bgp/plugins/rib/aggregate.go (aggregateBriefASPath, brief-origin-as in ze-bgp-conf.yang). Its SHOULD on attaching ATOMIC_AGGREGATE is carried as RFC9774-5.2-2."
     },
     {
       "id": "6",
@@ -72,7 +72,7 @@
       "id": "6.2",
       "sites": 0,
       "disposition": "walked",
-      "reason": "SHOULD NOT and SHOULD on announcing an aggregate to contributing ASes; recommendations on operator export policy. No MUST-level site."
+      "reason": "SHOULD NOT and SHOULD on announcing an aggregate to contributing ASes, carried as RFC9774-6.2-1 and RFC9774-6.2-2. No MUST-level site."
     },
     {
       "id": "6.3",
@@ -91,7 +91,7 @@
       "sites": 0,
       "disposition": "skipped",
       "skip-kind": "iana",
-      "reason": "IANA Considerations: marks segment types 1 and 4 deprecated in the registry. A registry action, no speaker obligation."
+      "reason": "IANA Considerations: states that the document has no IANA actions."
     },
     {
       "id": "9",
