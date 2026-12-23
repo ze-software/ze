@@ -11,8 +11,12 @@
 package web
 
 import (
+	"html/template"
+	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -65,6 +69,7 @@ type WorkbenchFormField struct {
 	Type        string // "text", "number", "dropdown", "toggle", "ip", "list", "password"
 	Value       string
 	Options     []string // for dropdown type
+	Default     string   // for dropdown and toggle types: what Ze uses while Value is empty, never submitted
 	Items       []string // for list type
 	Description string
 	Required    bool
@@ -108,8 +113,65 @@ func formFieldName(f WorkbenchFormField) string {
 	return "field:" + f.Name
 }
 
-func formFieldChecked(f WorkbenchFormField) bool {
-	return f.Value == htmxRequestTrue
+// renderConfigForm renders a configuration form, after it read the default of
+// each toggle from the schema. It finds the leaf as the save finds it
+// (resolveConfigFormField), so the page names the default of the very setting
+// the toggle edits. A toggle whose leaf the schema does not hold names none.
+func renderConfigForm(renderer *Renderer, form WorkbenchFormData, schema *config.Schema) template.HTML {
+	if schema != nil {
+		base := splitConfigPath(strings.TrimPrefix(form.SaveURL, "/config/form/"))
+		for i := range form.Fields {
+			field := &form.Fields[i]
+			if field.Type != wbFormToggleType {
+				continue
+			}
+			_, _, leaf, err := resolveConfigFormField(schema, base, strings.TrimPrefix(formFieldName(*field), "field:"))
+			if err != nil {
+				serverLogger.Warn("a settings page has a toggle that edits no setting, so it shows no default and cannot be saved",
+					"code", diagnostic.CodeDoctorInternalDefect, "fix", "run ze request support archive and send it with this line to the Ze project",
+					"form", form.Title, "field", field.Name, "error", err)
+				continue
+			}
+			field.Default = leaf.Default
+		}
+	}
+	return renderer.renderComponent("workbench_form", workbenchForm(form))
+}
+
+// formFieldBlankLabel names the blank choice every dropdown starts with. The
+// blank choice submits an empty value, which the form save reads as "no such
+// setting" (parseConfigFormFields): an unset leaf stays unset and a set one is
+// deleted. Without it a browser selects the first option of an unset leaf, and
+// saving any other field configures a setting the operator never chose.
+func formFieldBlankLabel(f WorkbenchFormField) string {
+	if f.Default == "" {
+		return "not set"
+	}
+	var tb textbuf.Buffer
+	return tb.Str("not set (default ").Str(f.Default).Byte(')').String()
+}
+
+// formFieldOptions answers the choices of a dropdown after the blank one. A
+// configured value the schema no longer offers stays a choice, so the page
+// shows it: left out, the browser would select the blank choice, and saving
+// any other field would delete the setting.
+//
+// A toggle is a dropdown of true and false. It has the three states of the
+// config editor's boolean control (inputBool) and not its markup: that control
+// saves on each click, and this form saves all its fields at once. A checkbox
+// has two states, so it submitted false for a setting nobody configured.
+func formFieldOptions(f WorkbenchFormField) []string {
+	options := f.Options
+	if f.Type == wbFormToggleType {
+		options = []string{boolTrue, boolFalse}
+	}
+	if f.Value == "" {
+		return options
+	}
+	if slices.Contains(options, f.Value) {
+		return options
+	}
+	return slices.Concat([]string{f.Value}, options)
 }
 
 // formFieldID returns a stable DOM id suffix for a config path.

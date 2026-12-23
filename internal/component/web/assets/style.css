@@ -2904,10 +2904,6 @@ body.ui-workbench {
 }
 .wb-form-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .wb-form-input:disabled { opacity: 0.6; cursor: not-allowed; }
-.wb-form-toggle {
-    display: flex; align-items: center; gap: 0.5rem;
-}
-.wb-form-toggle input[type="checkbox"] { width: 1rem; height: 1rem; }
 .wb-form-list { display: flex; flex-direction: column; gap: 0.3rem; }
 .wb-form-list-item {
     display: flex; align-items: center; gap: 0.5rem;

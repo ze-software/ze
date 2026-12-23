@@ -5,29 +5,26 @@
 package web
 
 import (
-	"fmt"
 	"html/template"
-	"strconv"
 
 	"github.com/ze-software/ze/internal/component/config"
 )
 
-// dNSFormData holds the DNS resolver configuration for the form.
+// dNSFormData holds the DNS resolver configuration for the form. A setting the
+// configuration does not hold is empty, never its default: the form submits
+// every field, so a save of any other field would configure the default.
 type dNSFormData struct {
 	Servers        []string
 	ResolvConfPath string
 	Timeout        string
-	CacheSize      uint32
+	CacheSize      string
 	CacheTTL       string
 }
 
 // buildDNSFormData reads DNS resolver configuration from the config tree.
-// Returns sensible defaults when the tree has no DNS section.
+// Every field is empty when the tree has no DNS section.
 func buildDNSFormData(tree *config.Tree) dNSFormData {
-	data := dNSFormData{
-		CacheSize: 10000, // must match system DNS YANG default
-	}
-
+	var data dNSFormData
 	if tree == nil {
 		return data
 	}
@@ -40,11 +37,8 @@ func buildDNSFormData(tree *config.Tree) dNSFormData {
 			if timeout, ok := dnsTree.Get("timeout"); ok {
 				data.Timeout = timeout
 			}
-			if cacheSize, ok := dnsTree.Get("cache-size"); ok && cacheSize != "" {
-				var size uint32
-				if _, err := fmt.Sscanf(cacheSize, "%d", &size); err == nil {
-					data.CacheSize = size
-				}
+			if cacheSize, ok := dnsTree.Get("cache-size"); ok {
+				data.CacheSize = cacheSize
 			}
 			if cacheTTL, ok := dnsTree.Get("cache-ttl"); ok {
 				data.CacheTTL = cacheTTL
@@ -79,7 +73,7 @@ func buildDNSWorkbenchForm(data dNSFormData) WorkbenchFormData {
 			Path:        "system/dns/cache-size",
 			Label:       "Cache Size",
 			Type:        wbFormNumberType,
-			Value:       strconv.Itoa(int(data.CacheSize)),
+			Value:       data.CacheSize,
 			Description: "Maximum number of cached DNS entries (0 disables cache)",
 		},
 		{

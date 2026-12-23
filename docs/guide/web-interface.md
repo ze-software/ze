@@ -649,6 +649,18 @@ Enter arrives as `ze-enter`, a named event a delegated listener in `assets/cli.j
 <!-- source: internal/component/web/assets/cli.js -- initEnterSubmit -->
 <!-- source: internal/component/web/view.go -- fieldInputID, escapeFieldID, fieldSaveSync -->
 
+### Workbench Settings Forms
+
+A Workbench settings page, such as MCP or SSH, saves all its fields with one
+**Save** button. A drop-down whose setting is not configured shows `not set`,
+with the default Ze uses when the schema has one. An on/off setting is a
+drop-down with the choices `true` and `false`. Saving the page leaves that
+setting unconfigured until you choose a value. To remove a configured value,
+choose `not set`, or empty a text field, and save. The change then waits for
+commit like any other.
+<!-- source: internal/component/web/component_workbench_form.templ -- workbenchForm -->
+<!-- source: internal/component/web/editor.go -- ApplyFormEdits -->
+
 ### Conflict Detection
 
 When two users edit the same leaf concurrently, the commit reports which paths conflict, showing both the local and other user's values. The user must resolve conflicts before committing.

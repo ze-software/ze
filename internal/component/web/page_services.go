@@ -90,10 +90,11 @@ var sshLoginModeLeaf = struct {
 }{path: []string{segEnvironment, segSSH}, leaf: "login-mode"}
 
 // sshLoginModeField answers the login mode dropdown: the modes the schema
-// declares, and the configured mode, or the schema's default when none is
-// configured, since that is the mode a plain login opens in. With no schema,
-// or no such leaf, the dropdown has no option, so the form offers nothing to
-// submit rather than a mode the daemon would refuse.
+// declares, the configured mode, and the schema's default, which the blank
+// choice names because it is the mode a plain login opens in while the leaf is
+// unset. The default is never the Value: the form submits the Value, so saving
+// another field would configure it. With no schema, or no such leaf, the
+// dropdown offers no mode rather than one the daemon would refuse.
 func sshLoginModeField(tree *config.Tree, schema *config.Schema) WorkbenchFormField {
 	field := WorkbenchFormField{
 		Name:  sshLoginModeLeaf.leaf,
@@ -110,9 +111,7 @@ func sshLoginModeField(tree *config.Tree, schema *config.Schema) WorkbenchFormFi
 	}
 	field.Options = leaf.Enums
 	field.Description = leaf.ShortHelp
-	if field.Value == "" {
-		field.Value = leaf.Default
-	}
+	field.Default = leaf.Default
 	return field
 }
 
@@ -167,7 +166,7 @@ func buildSSHFormData(tree *config.Tree, schema *config.Schema) WorkbenchFormDat
 // handleSSHPage renders the SSH service configuration form.
 func handleSSHPage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
 	formData := buildSSHFormData(viewTree, schema)
-	return renderer.renderComponent("workbench_form", workbenchForm(formData))
+	return renderConfigForm(renderer, formData, schema)
 }
 
 // --- Services > Web ---
@@ -206,9 +205,9 @@ func buildWebFormData(tree *config.Tree) WorkbenchFormData {
 }
 
 // handleWebServicePage renders the Web service configuration form.
-func handleWebServicePage(renderer *Renderer, viewTree *config.Tree) template.HTML {
+func handleWebServicePage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
 	formData := buildWebFormData(viewTree)
-	return renderer.renderComponent("workbench_form", workbenchForm(formData))
+	return renderConfigForm(renderer, formData, schema)
 }
 
 // --- Services > Telemetry ---
@@ -310,9 +309,9 @@ func buildTelemetryFormData(tree *config.Tree) WorkbenchFormData {
 }
 
 // handleTelemetryPage renders the Telemetry service configuration form.
-func handleTelemetryPage(renderer *Renderer, viewTree *config.Tree) template.HTML {
+func handleTelemetryPage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
 	formData := buildTelemetryFormData(viewTree)
-	return renderer.renderComponent("workbench_form", workbenchForm(formData))
+	return renderConfigForm(renderer, formData, schema)
 }
 
 // --- Services > TACACS ---
@@ -365,9 +364,9 @@ func buildTACACSFormData(tree *config.Tree) WorkbenchFormData {
 }
 
 // handleTACACSPage renders the TACACS+ service configuration form.
-func handleTACACSPage(renderer *Renderer, viewTree *config.Tree) template.HTML {
+func handleTACACSPage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
 	formData := buildTACACSFormData(viewTree)
-	return renderer.renderComponent("workbench_form", workbenchForm(formData))
+	return renderConfigForm(renderer, formData, schema)
 }
 
 // --- Services > MCP ---
@@ -383,7 +382,7 @@ var mcpAuthModeLeaf = struct {
 // mcpAuthModes answers the auth modes the schema declares for the MCP form.
 //
 // It answers nil when the schema is absent or the leaf carries no enumeration.
-// A dropdown with no option offers the operator nothing to submit, which is the
+// A dropdown with no mode leaves the operator only the blank choice, which is the
 // closed answer: an unread schema MUST NOT publish a mode the daemon would then
 // refuse (ai/rules/principles.md).
 func mcpAuthModes(schema *config.Schema) []string {
@@ -484,7 +483,7 @@ func buildMCPFormData(tree *config.Tree, schema *config.Schema) WorkbenchFormDat
 // handleMCPPage renders the MCP service configuration form.
 func handleMCPPage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
 	formData := buildMCPFormData(viewTree, schema)
-	return renderer.renderComponent("workbench_form", workbenchForm(formData))
+	return renderConfigForm(renderer, formData, schema)
 }
 
 // --- Services > Looking Glass ---
@@ -551,7 +550,7 @@ func buildLookingGlassFormData(tree *config.Tree, schema *config.Schema) Workben
 // handleLookingGlassPage renders the Looking Glass service configuration form.
 func handleLookingGlassPage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
 	formData := buildLookingGlassFormData(viewTree, schema)
-	return renderer.renderComponent("workbench_form", workbenchForm(formData))
+	return renderConfigForm(renderer, formData, schema)
 }
 
 // --- Services > API ---
@@ -626,9 +625,9 @@ func buildAPIFormData(tree *config.Tree) WorkbenchFormData {
 }
 
 // handleAPIPage renders the API service configuration form.
-func handleAPIPage(renderer *Renderer, viewTree *config.Tree) template.HTML {
+func handleAPIPage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
 	formData := buildAPIFormData(viewTree)
-	return renderer.renderComponent("workbench_form", workbenchForm(formData))
+	return renderConfigForm(renderer, formData, schema)
 }
 
 // leafAuthMode is the auth-mode leaf of a service block.

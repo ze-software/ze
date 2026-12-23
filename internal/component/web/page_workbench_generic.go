@@ -40,17 +40,17 @@ func renderServicePageContent(renderer *Renderer, segment string, viewTree *conf
 	case segSSH:
 		return handleSSHPage(renderer, viewTree, schema), true
 	case segWeb:
-		return handleWebServicePage(renderer, viewTree), true
+		return handleWebServicePage(renderer, viewTree, schema), true
 	case segTelemetry:
-		return handleTelemetryPage(renderer, viewTree), true
+		return handleTelemetryPage(renderer, viewTree, schema), true
 	case segTACACS:
-		return handleTACACSPage(renderer, viewTree), true
+		return handleTACACSPage(renderer, viewTree, schema), true
 	case segMCP:
 		return handleMCPPage(renderer, viewTree, schema), true
 	case segLG:
 		return handleLookingGlassPage(renderer, viewTree, schema), true
 	case segAPI:
-		return handleAPIPage(renderer, viewTree), true
+		return handleAPIPage(renderer, viewTree, schema), true
 	}
 	return "", false
 }

@@ -289,12 +289,15 @@ func parseConfigFormFields(form map[string][]string, basePath []string, schema *
 		if value == config.SecretDataPlaceholder {
 			continue
 		}
-		if leafNode.Type == config.TypeBool {
-			value = normalizeBoolFormValue(value)
-		}
+		// A blank value unsets the leaf, a boolean one included: it is the
+		// "not set" choice of the form (formFieldBlankLabel), and reading it as
+		// false would configure a setting the operator did not choose.
 		if value == "" {
 			fields = append(fields, configFormField{path: path, leaf: leaf, delete: true})
 			continue
+		}
+		if leafNode.Type == config.TypeBool {
+			value = normalizeBoolFormValue(value)
 		}
 		if valErr := config.ValidateValue(leafNode.Type, value); valErr != nil {
 			// The refusal quotes the value the form posted, and this form posts

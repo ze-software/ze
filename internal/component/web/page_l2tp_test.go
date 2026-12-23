@@ -125,3 +125,18 @@ func TestBuildL2TPHealthTableData_NoService(t *testing.T) {
 	assert.Equal(t, "session", table.Columns[0].Key)
 	assert.Equal(t, "state", table.Columns[3].Key)
 }
+
+// TestL2TPToggleHasThreeStates drives both toggles of the L2TP page.
+//
+// VALIDATES: an unset toggle names the YANG default and stages nothing, and an
+// explicit value is stored and cleared.
+// PREVENTS: saving the page configuring "l2tp enabled false", which stops a
+// subsystem whose default is true.
+func TestL2TPToggleHasThreeStates(t *testing.T) {
+	for _, tc := range []workbenchToggle{
+		{page: segL2TP, name: "enabled", path: "l2tp/enabled", blank: "not set (default true)"},
+		{page: segL2TP, name: "cqm-enabled", path: "l2tp/cqm-enabled", blank: "not set (default false)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkWorkbenchToggle(t, tc) })
+	}
+}

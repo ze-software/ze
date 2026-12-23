@@ -4,7 +4,9 @@ package web
 
 // inputEnum edits a leaf whose YANG type enumerates its values. The blank
 // option carries the schema default in brackets, so an unset leaf still shows
-// what the daemon will use.
+// what the daemon will use. It posts __default__, as inputBool does, which
+// deletes the leaf: the save refuses an empty value, because the enumeration
+// does not hold it.
 // templ writes no whitespace between two turns of a loop. A space expression
 // ends each option, which is where the markup this replaced put a newline.
 templ inputEnum(f FieldMeta) {
@@ -21,7 +23,7 @@ templ inputEnum(f FieldMeta) {
 			aria-describedby={ fieldDescribedBy(f) }
 		}
 	>
-		<option value="">{ enumBlankLabel(f.Default) }</option>
+		<option value="__default__">{ enumBlankLabel(f.Default) }</option>
 		for _, opt := range splitFieldOptions(f.Options) {
 			<option
 				value={ opt }

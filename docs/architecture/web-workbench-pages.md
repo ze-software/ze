@@ -155,6 +155,23 @@ default page, rather than one flat switch in the workbench handler.
   operator one account of a leaf. A page rendered with no schema shows no
   description rather than an invented one. The other service forms still write
   their descriptions as literals.
+- Every dropdown of a form starts with a blank choice, `not set`, which names
+  the schema's default when the page gives one: `not set (default operational)`.
+  An unset leaf has an empty `Value` and its default goes in `Default`, never in
+  `Value`: the form submits every field, so a default or a first option selected
+  for the operator would be configured by a save of any other field. The save
+  reads the blank choice as it reads an emptied text field: it deletes the leaf
+  when it is set and stages nothing when it is not. A configured value outside
+  the schema's options stays selected (`formFieldBlankLabel`,
+  `formFieldOptions`). A text or number field follows the same rule: an unset
+  leaf draws an empty field.
+- A toggle of a form is the same dropdown with the choices `true` and `false`,
+  so it has the three states of the config editor's boolean control: true, false
+  and not set. `renderConfigForm` reads the default of each toggle from the
+  schema, through the lookup the save uses, so a page declares no default.
+  <!-- source: internal/component/web/workbench_form.go -- formFieldBlankLabel, formFieldOptions, renderConfigForm -->
+  <!-- source: internal/component/web/handler_config_form.go -- parseConfigFormFields -->
+  <!-- source: internal/component/web/editor.go -- ApplyFormEdits -->
 - One file per navigation section, not one file per page. These pages are small
   forms and tables with no complex logic.
 - Sensitive fields (shared secrets, tokens, TLS keys) use the password field

@@ -187,7 +187,7 @@ func schemaDescription(schema *config.Schema, path string) string {
 // handleL2TPConfigPage renders the L2TP Configuration form for the workbench.
 func handleL2TPConfigPage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
 	formData := buildL2TPConfigFormData(viewTree, schema)
-	return renderer.renderComponent("workbench_form", workbenchForm(formData))
+	return renderConfigForm(renderer, formData, schema)
 }
 
 // --- L2TP > Health ---

@@ -17,24 +17,7 @@ templ workbenchForm(v WorkbenchFormData) {
 		<form class="wb-form-post" method="post" action={ v.SaveURL } hx-post={ v.SaveURL } hx-swap="none">
 			for _, f := range v.Fields {
 				<div class="wb-form-field">
-					if f.Type == "toggle" {
-						<div class="wb-form-toggle">
-							<input type="hidden" name={ formFieldName(f) } value="false">
-							<input
-								type="checkbox"
-								id={ "field-" + f.Name }
-								name={ formFieldName(f) }
-								value="true"
-								if formFieldChecked(f) {
-									checked
-								}
-								if f.Disabled {
-									disabled
-								}
-							>
-							<label for={ "field-" + f.Name } class={ wbFormLabelClass(f.Required) }>{ f.Label }</label>
-						</div>
-					} else if f.Type == "list" {
+					if f.Type == "list" {
 						// A list is SEVERAL inputs, and a label names exactly
 						// one labelable control. So the group carries the id
 						// field-<name>, which is where every other type puts
@@ -61,7 +44,7 @@ templ workbenchForm(v WorkbenchFormData) {
 					} else {
 						<label for={ "field-" + f.Name } class={ wbFormLabelClass(f.Required) }>{ f.Label }</label>
 						switch f.Type {
-							case "dropdown":
+							case "dropdown", "toggle":
 								<select
 									id={ "field-" + f.Name }
 									name={ formFieldName(f) }
@@ -70,7 +53,8 @@ templ workbenchForm(v WorkbenchFormData) {
 										disabled
 									}
 								>
-									for _, opt := range f.Options {
+									<option value="">{ formFieldBlankLabel(f) }</option>
+									for _, opt := range formFieldOptions(f) {
 										<option
 											value={ opt }
 											if opt == f.Value {

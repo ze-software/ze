@@ -100,9 +100,9 @@ func TestBuildSSHFormData_NilTree(t *testing.T) {
 // login-mode with the choices, default and help the schema declares.
 //
 // VALIDATES: the dropdown offers the leaf's enumeration, shows the configured
-// mode, and shows the YANG default when none is configured.
+// mode, and names the YANG default in its blank choice when none is configured.
 // PREVENTS: the form spelling the modes a second time, and an unset leaf
-// showing a mode other than the one plain logins open in.
+// submitting a mode the operator never chose.
 func TestBuildSSHFormDataLoginMode(t *testing.T) {
 	schema, err := config.YANGSchema()
 	require.NoError(t, err, "the YANG schema must load")
@@ -114,7 +114,8 @@ func TestBuildSSHFormDataLoginMode(t *testing.T) {
 	assert.Equal(t, "login-mode", unset.Name)
 	assert.Equal(t, "dropdown", unset.Type)
 	assert.Equal(t, leaf.Enums, unset.Options)
-	assert.Equal(t, "operational", unset.Value, "an unset leaf shows the YANG default")
+	assert.Empty(t, unset.Value, "an unset leaf submits nothing")
+	assert.Equal(t, "operational", unset.Default, "the blank choice names the YANG default")
 	assert.Equal(t, leaf.ShortHelp, unset.Description)
 
 	tree := config.NewTree()

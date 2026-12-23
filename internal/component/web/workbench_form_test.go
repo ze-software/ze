@@ -104,9 +104,9 @@ func TestRenderWorkbenchForm_FieldTypes(t *testing.T) {
 			contains: `<select`,
 		},
 		{
-			name:     "toggle renders checkbox",
+			name:     "toggle renders a select with a blank choice",
 			field:    WorkbenchFormField{Name: "f4", Label: "Toggle", Type: "toggle", Value: "true"},
-			contains: `type="checkbox"`,
+			contains: `<option value="">not set</option>`,
 		},
 		{
 			name:     "ip renders text input",
