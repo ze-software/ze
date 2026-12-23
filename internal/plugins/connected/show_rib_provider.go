@@ -7,12 +7,14 @@ package connected
 
 import (
 	"cmp"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
@@ -53,10 +55,12 @@ func ribProvider() command.ProtocolProvider {
 type ribRow = ribrows.Row[ribRowAttributes]
 
 // ribRowAttributes holds the covering address of the row: the interface
-// unit it sits on and the address itself.
+// unit it sits on and the address itself. TableID is the route table of a named
+// network instance, omitted for the main table.
 type ribRowAttributes struct {
 	Unit    int        `json:"unit"`
 	Address netip.Addr `json:"address"`
+	TableID uint32     `json:"table-id,omitempty"`
 }
 
 // executeCommand answers the commands this plugin serves: only the hidden
@@ -90,15 +94,16 @@ func parseRIBProviderQuery(pipes []sdk.PipeOperation) (ribrows.Query, error) {
 }
 
 // ribRows builds one row per covering address of each connected prefix the
-// query keeps, IPv4 first, each family in prefix order, a prefix's addresses
+// query keeps, the default instance first and then each named instance by its
+// table number, IPv4 first in each, each family in prefix order, a prefix's addresses
 // by device then address, so a prefix's rows are contiguous.
 //
 // Every row is selected: the prefix's one Loc-RIB path is connected's choice,
 // and which protocol's path the system RIB chose is bare show rib's answer.
 // A connected path names no next hop, and the Loc-RIB ranks it at the
-// distance configured for connected, so next-hop and distance are null. Every
-// connected prefix enters the Loc-RIB, which holds the main table only, so its
-// table is the main table's name. The path carries one member per covering
+// distance configured for connected, so next-hop and distance are null. A
+// prefix enters the Loc-RIB of its own table, so its table is the main table's
+// name, or the name of its network instance beside attributes.table-id. The path carries one member per covering
 // device, so a prefix covered on two or more devices carries that count in
 // ecmp-paths on each of its rows. No row is hidden: connected hides no
 // prefix, and the Loc-RIB import gate's verdict is bare show rib's answer.
@@ -106,15 +111,34 @@ func (o *routeObserver) ribRows(query *ribrows.Query) []ribRow {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	prefixes := make([]netip.Prefix, 0, len(o.prefixes))
-	for prefix := range o.prefixes {
-		prefixes = append(prefixes, prefix)
+	rows := appendTableRows(make([]ribRow, 0, len(o.prefixes)), query, o.prefixes, ribRow{Table: ribrows.Text(routingtable.MainTableName)})
+	names := instanceNames()
+	for _, table := range slices.Sorted(maps.Keys(o.members)) {
+		// A table whose instance has no published name is told by its number.
+		place := ribRow{Table: ribrows.Text(names[table]), TableID: table}
+		place.Attributes.TableID = table
+		rows = appendTableRows(rows, query, o.members[table], place)
 	}
-	slices.SortFunc(prefixes, compareConnectedPrefixes)
+	return rows
+}
 
-	rows := make([]ribRow, 0, len(prefixes))
+// instanceNames answers the name of each named network instance by its route table.
+// It is empty in a forked process, which holds no registry.
+func instanceNames() map[uint32]string {
+	named := networkinstance.GetRegistry().Named()
+	names := make(map[uint32]string, len(named))
+	for i := range named {
+		names[named[i].TableID] = named[i].Name
+	}
+	return names
+}
+
+// appendTableRows appends the rows of one route table that the query keeps. place
+// carries what every row of that table says about it.
+func appendTableRows(rows []ribRow, query *ribrows.Query, set prefixSet, place ribRow) []ribRow {
+	prefixes := slices.SortedFunc(maps.Keys(set), compareConnectedPrefixes)
 	for _, prefix := range prefixes {
-		covering := o.prefixes[prefix]
+		covering := set[prefix]
 		addresses := make([]connectedAddr, 0, len(covering))
 		devices := make([]string, 0, len(covering))
 		for address := range covering {
@@ -125,20 +149,19 @@ func (o *routeObserver) ribRows(query *ribrows.Query) []ribRow {
 		slices.Sort(devices)
 		devices = slices.Compact(devices)
 
-		row := ribRow{
-			Prefix:   prefix,
-			Family:   familyOf(prefix),
-			Protocol: pluginName,
-			Selected: true,
-			Table:    ribrows.Text(routingtable.MainTableName),
-		}
+		row := place
+		row.Prefix = prefix
+		row.Family = familyOf(prefix)
+		row.Protocol = pluginName
+		row.Selected = true
 		if len(devices) >= 2 {
 			row.ECMPPaths = ribrows.MemberCount(len(devices))
 		}
 		for _, address := range addresses {
 			addressRow := row
 			addressRow.Interface = ribrows.Text(address.device())
-			addressRow.Attributes = ribRowAttributes{Unit: address.unit, Address: address.address}
+			addressRow.Attributes.Unit = address.unit
+			addressRow.Attributes.Address = address.address
 			if query.Keeps(&addressRow.Core) {
 				rows = append(rows, addressRow)
 			}

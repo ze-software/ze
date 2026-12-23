@@ -1,8 +1,9 @@
 # Smoke fixture for the connected plugin (`internal/plugins/connected`).
 # Wakes connected's OnConfigure Loc-RIB / route-install sink,
-# followInterfaceAddresses event subscriptions (iface:addr-added,
-# iface:addr-removed, redistribute:replay-request), and initial
-# iface:address-replay-request emission.
+# followInterfaceAddresses event subscriptions (interface:addr-added and
+# interface:addr-removed, interface:instance-addr-added and
+# interface:instance-addr-removed, redistribute:replay-request), and initial
+# interface:address-replay-request emission.
 
 option=needs-linux
 option=timeout:value=30s

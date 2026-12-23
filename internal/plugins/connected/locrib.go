@@ -1,5 +1,6 @@
 // Design: docs/architecture/rib/unified-locrib.md -- connected prefixes in the shared Loc-RIB
 // Design: docs/architecture/forked-route-install.md -- forked route-install sink
+// Related: instance.go -- the store of each named network instance
 // Related: connected.go -- routeObserver, which tracks the addresses covering each prefix inserted here
 // Related: events/events.go -- the OS-installed declaration sysrib reads
 
@@ -10,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -43,7 +45,7 @@ func (o *routeObserver) setLocRIB(loc *locrib.RIB, remote routeSink) {
 // there is never a second connected path for one prefix to tell apart.
 const pathInstance uint32 = 0
 
-// insertPath publishes one connected prefix into the shared Loc-RIB.
+// insertPath publishes one connected prefix into the Loc-RIB of its table.
 //
 // The Path names no gateway and carries the devices its addresses cover. An
 // invalid NextHop is what the recursive resolver treats as the end of a chain
@@ -57,7 +59,7 @@ const pathInstance uint32 = 0
 //
 // The caller MUST hold emitMu until publication finishes, so covering cannot
 // change while the path is built or overtake an earlier address publication.
-func (o *routeObserver) insertPath(prefix netip.Prefix, covering map[connectedAddr]struct{}) {
+func (o *routeObserver) insertPath(table uint32, prefix netip.Prefix, covering map[connectedAddr]struct{}) {
 	path := locrib.Path{
 		Source:   connectedevents.ProtocolID,
 		Instance: pathInstance,
@@ -78,13 +80,14 @@ func (o *routeObserver) insertPath(prefix netip.Prefix, covering map[connectedAd
 		path.ECMP = append(path.ECMP, locrib.NextHop{Interface: device})
 	}
 	fam := familyOf(prefix)
-	if o.loc != nil {
-		o.loc.InsertForward(fam, prefix, path, nil)
+	store := o.storeOf(table)
+	if store.loc != nil {
+		store.loc.InsertForward(fam, prefix, path, nil)
 		return
 	}
-	if o.remote != nil {
-		o.remote.InsertForward(fam, prefix, path)
-		o.remote.Flush()
+	if store.remote != nil {
+		store.remote.InsertForward(fam, prefix, path)
+		store.remote.Flush()
 	}
 }
 
@@ -101,15 +104,16 @@ func (address connectedAddr) device() string {
 // removePath withdraws a connected prefix whose last address is gone. The
 // prefix's next-best path, from any protocol, becomes the winner and Ze programs
 // it, because the kernel has just removed the connected route with the address.
-func (o *routeObserver) removePath(prefix netip.Prefix) {
+func (o *routeObserver) removePath(table uint32, prefix netip.Prefix) {
 	fam := familyOf(prefix)
-	if o.loc != nil {
-		o.loc.Remove(fam, prefix, connectedevents.ProtocolID, pathInstance)
+	store := o.storeOf(table)
+	if store.loc != nil {
+		store.loc.Remove(fam, prefix, connectedevents.ProtocolID, pathInstance)
 		return
 	}
-	if o.remote != nil {
-		o.remote.Remove(fam, prefix, connectedevents.ProtocolID, pathInstance)
-		o.remote.Flush()
+	if store.remote != nil {
+		store.remote.Remove(fam, prefix, connectedevents.ProtocolID, pathInstance)
+		store.remote.Flush()
 	}
 }
 
@@ -122,7 +126,12 @@ func (o *routeObserver) withdrawLocalPaths() {
 		return
 	}
 	for prefix := range o.prefixes {
-		o.removePath(prefix)
+		o.removePath(networkinstance.DefaultTableID, prefix)
+	}
+	for table, prefixes := range o.members {
+		for prefix := range prefixes {
+			o.removePath(table, prefix)
+		}
 	}
 }
 

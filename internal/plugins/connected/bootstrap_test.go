@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/env"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	connectedevents "github.com/ze-software/ze/internal/plugins/connected/events"
@@ -40,6 +41,8 @@ type bootstrapHost struct {
 	ready       rpc.ReadyInput
 	requests    int
 	batches     []redistevents.RouteChangeBatch
+	installs    []rpc.RouteInstallEntry // Every entry of route-install, in order.
+	removes     []rpc.RouteRemoveEntry  // Every entry of route-remove, in order.
 	addresses   map[string]json.RawMessage
 	stopped     chan struct{}
 	beforeEmit  func(*redistevents.RouteChangeBatch) error
@@ -102,6 +105,9 @@ func (h *bootstrapHost) answer(method string, body json.RawMessage) (any, error)
 		if err := json.Unmarshal(body, &in); err != nil {
 			return nil, err
 		}
+		h.mu.Lock()
+		h.installs = append(h.installs, in.Routes...)
+		h.mu.Unlock()
 		for i := range in.Routes {
 			route := &in.Routes[i]
 			if route.Protocol != connectedevents.Namespace {
@@ -114,6 +120,9 @@ func (h *bootstrapHost) answer(method string, body json.RawMessage) (any, error)
 			if route.NextHop != "" {
 				return nil, fmt.Errorf("connected route has gateway %q", route.NextHop)
 			}
+			if route.TableID != networkinstance.DefaultTableID {
+				continue // h.rib is the main table alone.
+			}
 			h.rib.InsertForward(familyOf(prefix), prefix, locrib.Path{Source: connectedevents.ProtocolID, Instance: route.Instance}, nil)
 		}
 		return rpc.RouteInstallOutput{Installed: uint32(len(in.Routes))}, nil
@@ -122,10 +131,16 @@ func (h *bootstrapHost) answer(method string, body json.RawMessage) (any, error)
 		if err := json.Unmarshal(body, &in); err != nil {
 			return nil, err
 		}
+		h.mu.Lock()
+		h.removes = append(h.removes, in.Routes...)
+		h.mu.Unlock()
 		for _, route := range in.Routes {
 			prefix, err := netip.ParsePrefix(route.Prefix)
 			if err != nil {
 				return nil, err
+			}
+			if route.TableID != networkinstance.DefaultTableID {
+				continue
 			}
 			h.rib.Remove(familyOf(prefix), prefix, connectedevents.ProtocolID, route.Instance)
 		}
@@ -293,6 +308,8 @@ func startBootstrapConsumer(t *testing.T, mode string, addresses map[string]json
 	for _, msg := range []string{
 		ifaceevents.Namespace + ":" + ifaceevents.EventAddrAdded,
 		ifaceevents.Namespace + ":" + ifaceevents.EventAddrRemoved,
+		ifaceevents.Namespace + ":" + ifaceevents.EventInstanceAddrAdded,
+		ifaceevents.Namespace + ":" + ifaceevents.EventInstanceAddrRemoved,
 		redistevents.ReplayNamespace + ":" + redistevents.ReplayRequestEventType,
 	} {
 		if !slices.ContainsFunc(h.reg.Receives, func(decl rpc.MessageReceiveDecl) bool { return decl.Message == msg }) {

@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
@@ -44,7 +45,14 @@ type addrPayload struct {
 	PrefixLength int    `json:"prefix-length"`
 	Family       string `json:"family"`
 	Managed      bool   `json:"managed"`
+	// TableID is the route table of the network instance, in the events of the
+	// named instances alone.
+	TableID uint32 `json:"table-id"`
 }
+
+// prefixSet holds, for each connected prefix of one route table, the addresses
+// that cover it.
+type prefixSet = map[netip.Prefix]map[connectedAddr]struct{}
 
 type routeObserver struct {
 	// publish consumes the batch synchronously. It MUST finish encoding or
@@ -54,6 +62,9 @@ type routeObserver struct {
 	// reportReplay reports a complete replay's outcome under emitMu. Nil
 	// disables reporting for an observer with no SDK connection.
 	reportReplay func(error) error
+	// reportRefused reports an address event of a named instance that was
+	// refused, under emitMu. Nil disables reporting, as for reportReplay.
+	reportRefused func(error) error
 
 	mu sync.Mutex
 	// emitMu orders each complete address change, replay and retirement.
@@ -63,19 +74,28 @@ type routeObserver struct {
 	// Address handlers MUST hold it through insertPath/removePath and emit.
 	emitMu  sync.RWMutex
 	retired bool // guarded by emitMu; set only after all stop withdrawals succeed.
-	// prefixes holds, for each connected prefix, the addresses that cover it.
+	// prefixes holds, for each connected prefix of the default instance, the
+	// addresses that cover it. Redistribution reads this set alone, so it never
+	// carries a prefix of a named instance.
 	// It is a SET rather than a count of events, because the kernel announces
 	// one address more than once: the iface monitor's startup dump can overlap
 	// a live RTM_NEWADDR for the same address, and an IPv6 address is
 	// re-announced each time its lifetimes change. Counting those would leave a
 	// prefix in the Loc-RIB after its last address went.
-	prefixes map[netip.Prefix]map[connectedAddr]struct{}
+	prefixes prefixSet
+	// members holds the same for each named network instance, by its route table.
+	// A table with no prefix left has no entry.
+	members map[uint32]prefixSet
 
 	// loc and remote are where a connected prefix is published: the shared
 	// Loc-RIB in-process, or the engine over RPC when connected runs forked.
 	// See locrib.go.
 	loc    *locrib.RIB
 	remote routeSink
+	// instances opens the store of a named instance, and opened keeps each one
+	// opened, by route table. Both are guarded by emitMu once events flow.
+	instances instanceStores
+	opened    map[uint32]routeStore
 }
 
 // connectedAddr names one address on one interface unit, the identity the
@@ -88,7 +108,9 @@ type connectedAddr struct {
 
 func newRouteObserver(bus ze.EventBus) *routeObserver {
 	o := &routeObserver{
-		prefixes: make(map[netip.Prefix]map[connectedAddr]struct{}),
+		prefixes: make(prefixSet),
+		members:  make(map[uint32]prefixSet),
+		opened:   make(map[uint32]routeStore),
 	}
 	if bus != nil {
 		o.publish = func(batch *redistevents.RouteChangeBatch) (int, error) {
@@ -112,27 +134,7 @@ func (o *routeObserver) handleAddrAdded(payload any) {
 	if o.retired {
 		return
 	}
-	o.mu.Lock()
-	covering := o.prefixes[prefix]
-	if covering == nil {
-		covering = make(map[connectedAddr]struct{})
-		o.prefixes[prefix] = covering
-	}
-	_, known := covering[key]
-	if known {
-		o.mu.Unlock()
-		return
-	}
-	newDevice := !coversDevice(covering, key)
-	covering[key] = struct{}{}
-	first := len(covering) == 1
-	o.mu.Unlock()
-	if newDevice {
-		// One prefix path carries every covering device. Another address on
-		// the same device changes neither that path nor redistribution.
-		o.insertPath(prefix, covering)
-	}
-	if first {
+	if first := o.cover(networkinstance.DefaultTableID, prefix, key); first {
 		// The prefix becomes visible to route arbitration and to recursive
 		// next-hop resolution the first time an address covers it, and stays
 		// visible until the last one goes. Redistribution follows that prefix
@@ -155,34 +157,78 @@ func (o *routeObserver) handleAddrRemoved(payload any) {
 	if o.retired {
 		return
 	}
+	if last := o.uncover(networkinstance.DefaultTableID, prefix, key); last {
+		o.emit(redistevents.ActionRemove, prefix)
+	}
+}
+
+// cover records that the address key covers prefix in table, publishes the path
+// when that changes its devices, and reports whether key is the first address of
+// the prefix there. The caller MUST hold emitMu.
+func (o *routeObserver) cover(table uint32, prefix netip.Prefix, key connectedAddr) bool {
 	o.mu.Lock()
-	covering, held := o.prefixes[prefix]
+	prefixes := o.prefixesOf(table)
+	if prefixes == nil {
+		prefixes = make(prefixSet)
+		o.members[table] = prefixes
+	}
+	covering := prefixes[prefix]
+	if covering == nil {
+		covering = make(map[connectedAddr]struct{})
+		prefixes[prefix] = covering
+	}
+	_, known := covering[key]
+	if known {
+		o.mu.Unlock()
+		return false
+	}
+	newDevice := !coversDevice(covering, key)
+	covering[key] = struct{}{}
+	first := len(covering) == 1
+	o.mu.Unlock()
+	if newDevice {
+		// One prefix path carries every covering device. Another address on
+		// the same device changes neither that path nor redistribution.
+		o.insertPath(table, prefix, covering)
+	}
+	return first
+}
+
+// uncover is the reverse of cover: it reports whether key was the last address of
+// the prefix in table, whose path it then withdrew. The caller MUST hold emitMu.
+func (o *routeObserver) uncover(table uint32, prefix netip.Prefix, key connectedAddr) bool {
+	o.mu.Lock()
+	prefixes := o.prefixesOf(table)
+	covering, held := prefixes[prefix]
 	if !held {
 		// A removal for a prefix no address covers withdraws nothing: the
 		// prefix was never inserted, or its last address already went.
 		o.mu.Unlock()
-		return
+		return false
 	}
 	_, known := covering[key]
 	if !known {
 		o.mu.Unlock()
-		return
+		return false
 	}
 	delete(covering, key)
 	last := len(covering) == 0
 	if last {
-		delete(o.prefixes, prefix)
+		delete(prefixes, prefix)
+		if len(prefixes) == 0 {
+			delete(o.members, table)
+		}
 	}
 	deviceRemoved := !coversDevice(covering, key)
 	o.mu.Unlock()
 	if last {
-		o.removePath(prefix)
-		o.emit(redistevents.ActionRemove, prefix)
-		return
+		o.removePath(table, prefix)
+		return true
 	}
 	if deviceRemoved {
-		o.insertPath(prefix, covering)
+		o.insertPath(table, prefix, covering)
 	}
+	return false
 }
 
 // coversDevice reports whether an address still covers the named device.
@@ -352,7 +398,7 @@ func (o *routeObserver) reemitAll(replayID uint64) error {
 func runConnectedPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	return runConnectedPluginWithRIB(ctx, conn, locrib.Default)
+	return runConnectedPluginWithStores(ctx, conn, locrib.Default, locrib.DefaultTables)
 }
 
 // runConnectedPluginWithContext runs the connected plugin bound to ctx and loc.
@@ -367,6 +413,14 @@ func runConnectedPluginWithContext(ctx context.Context, conn net.Conn, loc *locr
 // the target Loc-RIB once on first Stage 2 OnConfigure so Stage 1 aborts never
 // allocate locrib.Default() or touch local paths.
 func runConnectedPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB func() *locrib.RIB) int {
+	return runConnectedPluginWithStores(ctx, conn, resolveLocRIB, nil)
+}
+
+// runConnectedPluginWithStores is runConnectedPluginWithRIB with the set that holds
+// the Loc-RIB of each named network instance. A nil resolveTables, or one that
+// answers nil, leaves an in-process run with the main table alone: it refuses an address
+// of a named instance with a warning.
+func runConnectedPluginWithStores(ctx context.Context, conn net.Conn, resolveLocRIB func() *locrib.RIB, resolveTables func() *locrib.TableSet) int {
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
 
@@ -402,6 +456,11 @@ func runConnectedPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB
 			remote = routeinstall.New(ctx, p)
 		}
 		obs.setLocRIB(loc, remote)
+		if loc == nil {
+			obs.setInstanceStores(forkedInstanceStores(ctx, p))
+		} else if resolveTables != nil {
+			obs.setInstanceStores(localInstanceStores(resolveTables()))
+		}
 		initialized = true
 		return nil
 	})

@@ -30,6 +30,8 @@ func connectedReceives() []rpc.MessageReceiveDecl {
 	return []rpc.MessageReceiveDecl{
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventAddrAdded},
 		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventAddrRemoved},
+		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventInstanceAddrAdded},
+		{Message: ifaceevents.Namespace + ":" + ifaceevents.EventInstanceAddrRemoved},
 		{Message: redistevents.ReplayNamespace + ":" + redistevents.ReplayRequestEventType},
 	}
 }

@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/report"
 	connectedevents "github.com/ze-software/ze/internal/plugins/connected/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -19,6 +21,11 @@ import (
 
 const connectedReplaySubject = "route-change replay"
 const connectedReplayFix = "ze show log recent | limit level warn | limit component connected"
+const connectedRefusedSubject = "network-instance address"
+
+// connectedRefusedWindow is the least time between two reports of a refused address event. A
+// defect can refuse the event of every address, and each one has its log line.
+const connectedRefusedWindow = time.Minute
 
 // followInterfaceAddresses installs the same event path in both transports.
 // Subscriptions are activated from Stage 1 Receives; OnStarted then asks only
@@ -65,6 +72,23 @@ func followInterfaceAddresses(ctx context.Context, p *sdk.Plugin, obs *routeObse
 		warningRaised = true
 		return nil
 	}
+	// The observer serializes these calls under emitMu, which guards lastRefused.
+	var lastRefused time.Time
+	obs.reportRefused = func(cause error) error {
+		if !lastRefused.IsZero() && time.Since(lastRefused) < connectedRefusedWindow {
+			return nil
+		}
+		issue := opererr.Wrap(cause, "Connected refused an address event of a network instance",
+			"The connected routes of that network instance do not have the change", connectedReplayFix)
+		if err := p.RaiseIssue(ctx, sdk.Issue{
+			Severity: rpc.ReportError, Code: diagnostic.CodeDoctorPluginPanic,
+			Subject: connectedRefusedSubject, Message: report.FitMessage(issue.Error()), Fix: issue.Fix(),
+		}); err != nil {
+			return err
+		}
+		lastRefused = time.Now()
+		return nil
+	}
 	p.SetEnvelope(true)
 	p.OnEvent(obs.handleEvent)
 	p.OnBye(func(string) error { return obs.retire() })
@@ -89,6 +113,12 @@ func (o *routeObserver) handleEvent(text string) error {
 			return nil
 		case ifaceevents.EventAddrRemoved:
 			o.handleAddrRemoved([]byte(envelope.Payload))
+			return nil
+		case ifaceevents.EventInstanceAddrAdded:
+			o.handleInstanceAddr([]byte(envelope.Payload), true)
+			return nil
+		case ifaceevents.EventInstanceAddrRemoved:
+			o.handleInstanceAddr([]byte(envelope.Payload), false)
 			return nil
 		}
 	}
