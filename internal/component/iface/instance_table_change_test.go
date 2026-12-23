@@ -19,7 +19,7 @@ import "testing"
 func TestLearnedRouteFollowsTheNewTableOfItsInstance(t *testing.T) {
 	const otherTable = 1003
 	k := newTableKernel(t, instanceLinks()...)
-	k.join("dum0", "red")
+	k.join("red")
 	useRunningConfig(t, instancesConfig(t, instance("red", redTable, "dum0")))
 	routers, priorities, log := map[routerKey]routerEntry{}, map[string]int{"dum0": learnedPriority}, discardLog()
 	handleRouterDiscovered(routerEvent(t, "dum0"), routers, priorities, log)
@@ -27,7 +27,7 @@ func TestLearnedRouteFollowsTheNewTableOfItsInstance(t *testing.T) {
 
 	for _, table := range []uint32{otherTable, redTable} {
 		k.addVRF("red", table, instanceAlias, LinkStateUp) // A device with another index.
-		k.join("dum0", "red")
+		k.join("red")
 		runningConfig.Store(instancesConfig(t, instance("red", table, "dum0")))
 		refreshRouterRoutes(routers, priorities, log)
 		k.wantRoutes("the table of red changed", table, learnedRoute("dum0", learnedPriority))

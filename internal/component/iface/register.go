@@ -740,9 +740,9 @@ func runEngine(conn net.Conn) int {
 
 			// Stop all DHCP clients on shutdown.
 			dhcpMu.Lock()
-			for key, entry := range activeDHCP {
+			for key := range activeDHCP {
 				log.Debug("interface: stopping DHCP client on shutdown", "iface", key.ifaceName, "unit", key.unit)
-				entry.client.Stop()
+				activeDHCP[key].client.Stop()
 			}
 
 			// Restore accept_ra_defrtr on all suppressed interfaces.
@@ -1779,7 +1779,8 @@ func reconcileDHCP(cfg *ifaceConfig, eb ze.EventBus, active map[dhcpUnitKey]dhcp
 	}
 
 	// Stop clients that are no longer desired or whose params changed.
-	for key, entry := range active {
+	for key := range active {
+		entry := active[key]
 		newParams, stillDesired := desired[key]
 		if !stillDesired || newParams != entry.params {
 			if stillDesired {
@@ -1950,7 +1951,8 @@ func handleDHCPLeaseEvent(data string, active map[dhcpUnitKey]dhcpEntry, log *sl
 // already at the deprioritized metric moves nothing (routeMetricState).
 // Caller MUST hold dhcpMu.
 func handleLinkDown(ifaceName string, active map[dhcpUnitKey]dhcpEntry, log *slog.Logger) {
-	for key, entry := range active {
+	for key := range active {
+		entry := active[key]
 		if key.ifaceName != ifaceName || entry.gateway == "" {
 			continue
 		}
@@ -1991,7 +1993,8 @@ func handleLinkDown(ifaceName string, active map[dhcpUnitKey]dhcpEntry, log *slo
 // (routeMetricState).
 // Caller MUST hold dhcpMu.
 func handleLinkUp(ifaceName string, active map[dhcpUnitKey]dhcpEntry, log *slog.Logger) {
-	for key, entry := range active {
+	for key := range active {
+		entry := active[key]
 		if key.ifaceName != ifaceName || entry.gateway == "" {
 			continue
 		}

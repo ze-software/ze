@@ -26,7 +26,7 @@ import (
 // METHOD: one link message after another through the decision the watch takes on each.
 func TestAddressWatchSignalsNewMaster(t *testing.T) {
 	member := func(master int, state netlink.LinkOperState) netlink.Link {
-		return &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "member0", Index: memberIndex, MasterIndex: master, OperState: state}}
+		return &netlink.Dummy{Name: "member0", Index: memberIndex, MasterIndex: master, OperState: state}
 	}
 	w := newAddressWatch()
 	w.use = testInstanceUse(true)
@@ -70,7 +70,7 @@ func TestAddressWatchIgnoresLinksWithoutInstance(t *testing.T) {
 	link := func(index, master int) netlink.LinkUpdate {
 		return netlink.LinkUpdate{
 			Header: unix.NlMsghdr{Type: unix.RTM_NEWLINK},
-			Link:   &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "member0", Index: index, MasterIndex: master}},
+			Link:   &netlink.Dummy{Name: "member0", Index: index, MasterIndex: master},
 		}
 	}
 	w := newAddressWatch()

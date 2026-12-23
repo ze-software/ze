@@ -43,8 +43,9 @@ func newTableKernel(t *testing.T, links ...fakeIface) *tableKernel {
 	return k
 }
 
-func (k *tableKernel) join(member, instance string) {
-	k.setMaster(member, k.ifaces[instance].index)
+// join puts dum0 in instance.
+func (k *tableKernel) join(instance string) {
+	k.setMaster("dum0", k.ifaces[instance].index)
 }
 
 func (k *tableKernel) AddRoute(device, destination, gateway string, metric int, proto rtproto.Proto) error {
@@ -133,7 +134,7 @@ func learnedRoute(device string, metric int) routeCall {
 // from removeRouterRoute, and it is red.
 func TestLearnedRouteTakesUnitTable(t *testing.T) {
 	k := newTableKernel(t, instanceLinks()...)
-	k.join("dum0", "red")
+	k.join("red")
 	useRunningConfig(t, instancesConfig(t, instance("red", redTable, "dum0")))
 	routers, log := map[routerKey]routerEntry{}, discardLog()
 
@@ -155,7 +156,7 @@ func TestLearnedRouteTakesUnitTable(t *testing.T) {
 // MUTATION: answer mainRouteTable from tableNow, and it is red.
 func TestStaleKernelRouteCleanedInInstance(t *testing.T) {
 	k := newTableKernel(t, instanceLinks()...)
-	k.join("dum0", "red")
+	k.join("red")
 	k.routes[redTable] = []routeCall{{"dum0", defaultRouteV6, learnedRouter, 1024, protocolKernel}}
 	suppressAcceptRaDefrtr("dum0", map[string]bool{}, &testEventBus{}, discardLog())
 	k.wantRoutes("suppressed", redTable)
@@ -170,12 +171,12 @@ func TestStaleKernelRouteCleanedInInstance(t *testing.T) {
 // and it is red.
 func TestLearnedRouteFollowsMovedMember(t *testing.T) {
 	k := newTableKernel(t, instanceLinks()...)
-	k.join("dum0", "red")
+	k.join("red")
 	useRunningConfig(t, instancesConfig(t, instance("red", redTable, "dum0"), instance("blue", blueTable)))
 	routers, priorities, log := map[routerKey]routerEntry{}, map[string]int{"dum0": learnedPriority}, discardLog()
 	handleRouterDiscovered(routerEvent(t, "dum0"), routers, priorities, log)
 
-	k.join("dum0", "blue")
+	k.join("blue")
 	runningConfig.Store(instancesConfig(t, instance("red", redTable), instance("blue", blueTable, "dum0")))
 	refreshRouterRoutes(routers, priorities, log)
 	k.wantRoutes("moved to blue", blueTable, learnedRoute("dum0", learnedPriority))
@@ -200,7 +201,7 @@ func TestLearnedRouteWaitsForInstance(t *testing.T) {
 
 	handleRouterDiscovered(routerEvent(t, "dum0"), routers, priorities, log)
 	k.wantRoutes("outside the instance", redTable)
-	k.join("dum0", "red")
+	k.join("red")
 	refreshRouterRoutes(routers, priorities, log)
 	k.wantRoutes("after the join", redTable, learnedRoute("dum0", learnedPriority))
 
@@ -220,7 +221,7 @@ func TestLearnedRouteWaitsForInstance(t *testing.T) {
 // MUTATION: remove the errRouteOfMember guard of addMain, and it is red.
 func TestDHCPRouteRefusedInInstance(t *testing.T) {
 	k := newTableKernel(t, instanceLinks()...)
-	k.join("dum0", "red")
+	k.join("red")
 	useRunningConfig(t, instancesConfig(t, instance("red", redTable, "dum0")))
 	err := AddRoute("dum0", defaultRouteV4, "192.0.2.1", learnedPriority, rtproto.Iface)
 	if !errors.Is(err, errRouteOfMember) {

@@ -229,7 +229,8 @@ func (cfg *ifaceConfig) disturbedDevices(running *ifaceConfig, infos []Interface
 	layout := cfg.instanceLayout(devices)
 	ports, runningPorts := cfg.portDevices(devices), running.portDevices(runningDevices)
 	disturbed := map[string]bool{}
-	for device, held := range cfg.held {
+	for device := range cfg.held {
+		held := cfg.held[device]
 		named, wasNamed := cfg.adopts.changes(device), before.changes(device)
 		if !named && !wasNamed {
 			continue

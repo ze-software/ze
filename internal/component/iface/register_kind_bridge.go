@@ -41,8 +41,8 @@ func init() {
 		},
 		Entries: func(cfg *ifaceConfig) []ifaceEntry {
 			out := make([]ifaceEntry, 0, len(cfg.Bridge))
-			for _, e := range cfg.Bridge {
-				out = append(out, e.ifaceEntry)
+			for i := range cfg.Bridge {
+				out = append(out, cfg.Bridge[i].ifaceEntry)
 			}
 			return out
 		},

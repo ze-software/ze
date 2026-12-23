@@ -322,7 +322,11 @@ func (w *ruleWatch) count(t *testing.T, when string, added bool, data []byte) ui
 // expectPlaces reads the messages since the last call, and fails for each one that has a
 // device up in a place that allowed does not give it. "" is the default instance. A device
 // that allowed does not name is not looked at.
-func (w *linkWatch) expectPlaces(t *testing.T, when string, allowed map[string][]string) {
+//
+// Each device needs a message, but for those of still: the step leaves them where they are.
+// The kernel sends a message for each change of a device, so none proves that nothing
+// happened to it. When there is one, the device is in its place in it, also when it is down.
+func (w *linkWatch) expectPlaces(t *testing.T, when string, allowed map[string][]string, still ...string) {
 	t.Helper()
 	seen := map[string]int{}
 	w.each(t, func(update *netlink.LinkUpdate) {
@@ -339,7 +343,7 @@ func (w *linkWatch) expectPlaces(t *testing.T, when string, allowed map[string][
 			return
 		}
 		seen[attributes.Name]++
-		if attributes.Flags&net.FlagUp == 0 {
+		if attributes.Flags&net.FlagUp == 0 && !slices.Contains(still, attributes.Name) {
 			return
 		}
 		place := ""
@@ -351,10 +355,13 @@ func (w *linkWatch) expectPlaces(t *testing.T, when string, allowed map[string][
 			place = name
 		}
 		if !slices.Contains(places, place) {
-			t.Errorf("%s: %s is up in %q, and may be up in %q only", when, attributes.Name, place, places)
+			t.Errorf("%s: %s is in %q with the flags %v, and may be in %q only", when, attributes.Name, place, attributes.Flags, places)
 		}
 	})
 	for device := range allowed {
+		if slices.Contains(still, device) {
+			continue
+		}
 		if seen[device] == 0 {
 			t.Errorf("%s: no link message about %s, so nothing was proven", when, device)
 		}
@@ -426,7 +433,7 @@ func (c *kernelCommit) apply(op *tx.ConfigOperation) (*sdk.Journal, error) {
 		}
 		journal := sdk.NewJournal()
 		var takeBack func()
-		return journal, journal.Record(
+		err = journal.Record(
 			func() error {
 				var errs []error
 				takeBack, errs = applyFor(hold, GetBackend())
@@ -440,6 +447,7 @@ func (c *kernelCommit) apply(op *tx.ConfigOperation) (*sdk.Journal, error) {
 				return undo.raise()
 			},
 		)
+		return journal, err
 	default:
 		return applyResourceOperation(op, c.candidate, c.running, GetBackend())
 	}
@@ -689,13 +697,17 @@ func TestIntegrationUnreachableDefaultOfTheOperator(t *testing.T) {
 // in one commit are up only where one of the two configs has them, over the whole commit
 // and over its undo: the removal of the addresses, the placement and the apply. After each
 // one both are up in their places with their addresses.
-// Method: read each link message of the kernel. TestIntegrationVLANNeverRunsBetweenInstances
-// has the placement alone, with a VLAN that is down too.
+// Method: read each link message of the kernel. When only the parent moves, Linux 7.3 and
+// later need not send one about the VLAN: the kernel takes the parent down and up in one
+// request, and looks at the VLAN after it (vlan_dev_work). An older kernel sets the VLAN
+// down and up, in its instance. TestIntegrationVLANNeverRunsBetweenInstances has the
+// placement alone, with a VLAN that is down too.
 // PREVENTS: an apply that sets a parent up before its VLAN is in its instance, which a test
 // of the placement does not see.
 //
 // MUTATION: skip the loop over p.moves.lowered in releaseMembers, and "the two change
-// places" has a message with the VLAN up and no master.
+// places" has a message with the VLAN up and no master. Have releaseMembers call LeaveInstance
+// for each VLAN over a device of leaving too, and "the parent leaves" has the VLAN out of blue.
 func TestIntegrationCommitMovesParentAndVLAN(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -707,10 +719,11 @@ func TestIntegrationCommitMovesParentAndVLAN(t *testing.T) {
 		name     string
 		from, to []networkinstance.Instance
 		allowed  map[string][]string
+		still    []string
 	}{
-		{"the parent joins", parentOut, parentIn, map[string][]string{kernelCard: {"", "red"}, kernelVLAN: {"blue"}}},
-		{"the parent leaves", parentIn, parentOut, map[string][]string{kernelCard: {"", "red"}, kernelVLAN: {"blue"}}},
-		{"the two change places", parentIn, swapped, map[string][]string{kernelCard: {"red", "blue"}, kernelVLAN: {"red", "blue"}}},
+		{"the parent joins", parentOut, parentIn, map[string][]string{kernelCard: {"", "red"}, kernelVLAN: {"blue"}}, []string{kernelVLAN}},
+		{"the parent leaves", parentIn, parentOut, map[string][]string{kernelCard: {"", "red"}, kernelVLAN: {"blue"}}, []string{kernelVLAN}},
+		{"the two change places", parentIn, swapped, map[string][]string{kernelCard: {"red", "blue"}, kernelVLAN: {"red", "blue"}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withNetNS(t, func() {
@@ -723,10 +736,10 @@ func TestIntegrationCommitMovesParentAndVLAN(t *testing.T) {
 
 				commit := commitOnKernel(t, tc.from, tc.to)
 				expectOnKernel(t, "the commit", tc.to)
-				links.expectPlaces(t, "the commit", tc.allowed)
+				links.expectPlaces(t, "the commit", tc.allowed, tc.still...)
 				commit.undo(t)
 				expectOnKernel(t, "the undo", tc.from)
-				links.expectPlaces(t, "the undo", tc.allowed)
+				links.expectPlaces(t, "the undo", tc.allowed, tc.still...)
 				rules.expectLocalRule(t, "the commit and its undo")
 			})
 		})

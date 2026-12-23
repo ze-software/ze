@@ -34,7 +34,7 @@ var ifaceAddressUnattributedDiagnosticCode = diagnostic.CodeMeta{
 		"(OSPF, the unnumbered donor) knows it, until the address changes. The subject is the address and " +
 		"the interface index; the detail carries the kernel's error. Remedy: find the device with " +
 		"`ip -o addr show to <address>`, then remove and add the address again on it.",
-	Examples: []string{"ze show errors", "ze show diagnostic " + reportCodeIfaceAddressUnattributed},
+	Examples: []string{exampleShowErrors, "ze show diagnostic " + reportCodeIfaceAddressUnattributed},
 }
 
 // The subjects of codeDoctorIfaceNetlinkRead. Each stands for every address, so a kernel that

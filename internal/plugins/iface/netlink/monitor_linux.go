@@ -480,7 +480,8 @@ func (m *monitor) handleAddrUpdate(au netlink.AddrUpdate) {
 			"valid-lft", normalizeLifetime(au.ValidLft), "preferred-lft", normalizeLifetime(au.PreferedLft))
 	}
 
-	current := heldAddress{table: table, addrEventPayload: addrEventPayload{
+	current := heldAddress{
+		table:        table,
 		Name:         parent,
 		Unit:         unit,
 		Index:        au.LinkIndex,
@@ -488,7 +489,7 @@ func (m *monitor) handleAddrUpdate(au netlink.AddrUpdate) {
 		PrefixLength: ones,
 		Family:       fam,
 		Origin:       origin,
-	}}
+	}
 	if !au.NewAddr {
 		delete(m.addresses, key)
 		m.emitAddr(false, current)

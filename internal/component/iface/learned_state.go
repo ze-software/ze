@@ -121,7 +121,8 @@ func releaseDepartedState(next *ifaceConfig, active map[dhcpUnitKey]dhcpEntry, s
 	desired := configuredDHCP(next)
 	// Which interface dhcp-auto runs on is reconcileDHCP's question.
 	auto := next.DHCPAuto && !dhcpDeclared(next)
-	for key, entry := range active {
+	for key := range active {
+		entry := active[key]
 		if want, stays := desired[key]; stays && want.instance == entry.params.instance {
 			continue
 		}

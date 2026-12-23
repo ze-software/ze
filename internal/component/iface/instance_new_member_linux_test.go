@@ -97,8 +97,12 @@ func announced(t *testing.T, bus *collectingBus, mark string) []string {
 			if payload.Address == mark {
 				return told
 			}
-			if _, isNew := newAddresses[payload.Name]; isNew && !strings.HasPrefix(payload.Address, "fe80:") {
-				told = append(told, event.EventType+" "+payload.Name+" "+payload.Address+" "+strconv.FormatUint(uint64(payload.TableID), 10))
+			device := payload.Name
+			if payload.Unit != 0 { // An event names a VLAN by its parent and its unit.
+				device += "." + strconv.Itoa(payload.Unit)
+			}
+			if _, isNew := newAddresses[device]; isNew && !strings.HasPrefix(payload.Address, "fe80:") {
+				told = append(told, event.EventType+" "+device+" "+payload.Address+" "+strconv.FormatUint(uint64(payload.TableID), 10))
 			}
 		}
 		if time.Now().After(deadline) {
@@ -191,8 +195,10 @@ func TestIntegrationNewMemberIsAnnouncedInItsInstance(t *testing.T) {
 	told := func() []string {
 		t.Helper()
 		marks++
-		mark := "198.51.100." + strconv.Itoa(marks)
-		vrftest.AddAddress(t, last, mark+"/32")
+		// The kernel announces an IPv4 address at once, and an IPv6 one from a queue. So an
+		// IPv6 mark comes after every address of the commit, and an IPv4 one may not.
+		mark := "2001:db8:99::" + strconv.Itoa(marks)
+		vrftest.AddAddress(t, last, mark+"/128")
 		return announced(t, bus, mark)
 	}
 	mainRoutes := watchMainRoutes(t)

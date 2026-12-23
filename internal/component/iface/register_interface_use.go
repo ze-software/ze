@@ -80,7 +80,7 @@ func init() {
 // schema that holds units. A leaf is given as its path from the unit.
 func unitSchemaPaths(leaves ...string) []string {
 	holders := []string{zeTypeLoopback, zeTypeCrossConnect + "/port"}
-	var paths []string
+	paths := make([]string, 0, len(leaves)*(len(holders)+len(unitListKinds)))
 	for _, holder := range append(holders, unitListKinds...) {
 		for _, leaf := range leaves {
 			paths = append(paths, configRootInterface+"/"+holder+"/unit/"+leaf)
@@ -123,8 +123,9 @@ func usedUnits(root map[string]any) []usedUnit {
 // unitsOf answers the units of holder, the interface called name. path is the
 // config path of holder.
 func unitsOf(holder map[string]any, path, name string) []usedUnit {
-	var units []usedUnit
-	for _, unit := range configvalue.ListEntries(holder["unit"]) {
+	entries := configvalue.ListEntries(holder["unit"])
+	units := make([]usedUnit, 0, len(entries))
+	for _, unit := range entries {
 		device := name
 		if vlanID, _ := unit.Fields["vlan-id"].(string); vlanID != "" { // a unit with no vlan-id is the device of its holder
 			device = name + "." + vlanID
@@ -183,8 +184,9 @@ func tunnelEncapsulations() []string {
 // tunnelLocalSchemaPaths answers the schema path of leaf in the `local` block of
 // each encapsulation.
 func tunnelLocalSchemaPaths(leaf string) []string {
-	var paths []string
-	for _, encapsulation := range tunnelEncapsulations() {
+	encapsulations := tunnelEncapsulations()
+	paths := make([]string, 0, len(encapsulations))
+	for _, encapsulation := range encapsulations {
 		paths = append(paths, configRootInterface+"/"+zeTypeTunnel+"/encapsulation/"+encapsulation+"/local/"+leaf)
 	}
 	return paths

@@ -50,8 +50,8 @@ func TestADeviceThatIsMadeAgainIsDisturbed(t *testing.T) {
 	config := func(remote string, mode BondMode) *ifaceConfig {
 		return &ifaceConfig{
 			Backend: "test",
-			Tunnel:  []tunnelEntry{{ifaceEntry: ifaceEntry{Name: "tun0"}, Spec: TunnelSpec{Name: "tun0", Kind: TunnelKindGRE, RemoteAddress: remote}}},
-			Bond:    []bondEntry{{ifaceEntry: ifaceEntry{Name: "bond0"}, Spec: BondSpec{Name: "bond0", Mode: mode}}},
+			Tunnel:  []tunnelEntry{{Name: "tun0", Spec: TunnelSpec{Name: "tun0", Kind: TunnelKindGRE, RemoteAddress: remote}}},
+			Bond:    []bondEntry{{Name: "bond0", Spec: BondSpec{Name: "bond0", Mode: mode}}},
 		}
 	}
 	running := config("198.51.100.1", BondModeActiveBackup)

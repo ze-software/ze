@@ -52,7 +52,7 @@ func restoreTestConfig() *ifaceConfig {
 	cfg.Tunnel[0].MTU = 1400
 	cfg.Ethernet = []ifaceEntry{{Name: "eth0", Units: []unitEntry{{Label: "v100", VLANID: 100}}}}
 	cfg.Dummy = []ifaceEntry{{Name: "dum0", Units: []unitEntry{{Label: "default", Addresses: []string{"10.9.0.1/24"}}}}}
-	cfg.Wireguard = []wireguardEntry{{ifaceEntry: ifaceEntry{Name: "wg0"}, Spec: WireguardSpec{Name: "wg0"}}}
+	cfg.Wireguard = []wireguardEntry{{Name: "wg0", Spec: WireguardSpec{Name: "wg0"}}}
 	return cfg
 }
 

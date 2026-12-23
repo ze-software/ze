@@ -406,8 +406,9 @@ func (p *instancePlacer) beforeWrite(undo func() error) error {
 }
 
 func (p *instancePlacer) undoAll() error {
-	var errs []error
-	for _, err := range p.journal.Rollback() {
+	failed := p.journal.Rollback()
+	errs := make([]error, 0, len(failed))
+	for _, err := range failed {
 		errs = append(errs, fmt.Errorf("undo of the network instances: %w", err))
 	}
 	return errors.Join(errs...)

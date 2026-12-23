@@ -202,7 +202,7 @@ func returnAddressOperations(released *adoption, now heldInterfaces, wanted map[
 				continue
 			}
 			op := ifaceAddressOperation(operationReturnAddress, device, cidr)
-			op.ID = textbuf.Join([]string{componentNameInterface, "return", "address", sanitizeOperationID(device), sanitizeOperationID(cidr)}, "-")
+			op.ID = textbuf.Join([]string{componentNameInterface, "return", operationIDAddress, sanitizeOperationID(device), sanitizeOperationID(cidr)}, "-")
 			if now.instanceOf(device) != "" {
 				op.Produces = nil // As for add-instance-address.
 			}
@@ -327,7 +327,7 @@ func removeWhole(op *sdk.ConfigOperation, cfg, running *ifaceConfig, b Backend, 
 	}
 	name := ifaceOperationName(op)
 	journal := sdk.NewJournal()
-	return journal, journal.Record(func() error { return nil }, func() error {
+	err = journal.Record(func() error { return nil }, func() error {
 		undone := errors.Join(removed.Rollback()...)
 		there, err := interfaceExists(b, name)
 		if err != nil {
@@ -339,6 +339,7 @@ func removeWhole(op *sdk.ConfigOperation, cfg, running *ifaceConfig, b Backend, 
 		_, err = whole.remake(name)
 		return errors.Join(undone, err)
 	})
+	return journal, err
 }
 
 // removeBridge deletes a bridge of running. The kernel frees its ports as they are, so one
@@ -391,7 +392,8 @@ func removeBridge(op *sdk.ConfigOperation, cfg, running *ifaceConfig, b Backend,
 	if err != nil {
 		return nil, errors.Join(err, errors.Join(journal.Rollback()...))
 	}
-	return journal, journal.Record(nothing, func() error { return errors.Join(removed.Rollback()...) })
+	err = journal.Record(nothing, func() error { return errors.Join(removed.Rollback()...) })
+	return journal, err
 }
 
 // raisePorts sets up each of ports that was up.

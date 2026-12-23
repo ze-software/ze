@@ -110,7 +110,7 @@ func deviceRoutes(handle *nl.SocketHandle, index int, family uint8) ([][]byte, e
 	messages, err := nldump.Complete(func() ([][]byte, error) {
 		request := nl.NewNetlinkRequest(unix.RTM_GETROUTE, unix.NLM_F_DUMP)
 		request.Sockets = map[int]*nl.SocketHandle{unix.NETLINK_ROUTE: handle}
-		request.AddData(&nl.RtMsg{RtMsg: unix.RtMsg{Family: family}})
+		request.AddData(&nl.RtMsg{Family: family})
 		request.AddData(nl.NewRtAttr(unix.RTA_OIF, nl.Uint32Attr(uint32(index)))) //nolint:gosec // an interface index is positive
 		return request.Execute(unix.NETLINK_ROUTE, unix.RTM_NEWROUTE)
 	})

@@ -43,6 +43,9 @@ const (
 	operationConfigureIfaces sdk.ConfigOperationType = "configure-interfaces"
 )
 
+// operationIDAddress is the word for an address in the ID of an operation.
+const operationIDAddress = "address"
+
 func init() {
 	if err := tx.RegisterOperationDecomposer(configRootInterface, decomposeIfaceOperations, networkinstance.ConfigRoot); err != nil {
 		// No event on the report bus: the panic ends the process that holds the bus.
@@ -503,7 +506,7 @@ func ifaceAddressOperation(opType tx.ConfigOperationType, ifaceName, cidr string
 		word = "remove"
 	}
 	return tx.ConfigOperation{
-		ID:    textbuf.Join([]string{componentNameInterface, word, "address", sanitizeOperationID(ifaceName), sanitizeOperationID(cidr)}, "-"),
+		ID:    textbuf.Join([]string{componentNameInterface, word, operationIDAddress, sanitizeOperationID(ifaceName), sanitizeOperationID(cidr)}, "-"),
 		Root:  configRootInterface,
 		Owner: componentNameInterface,
 		Type:  opType,

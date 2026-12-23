@@ -49,7 +49,7 @@ func watchLinkMessages(t *testing.T) *linkWatch {
 // because the kernel sends the messages in order.
 func (w *linkWatch) each(t *testing.T, see func(update *netlink.LinkUpdate)) {
 	t.Helper()
-	marker := &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "zelast0"}}
+	marker := &netlink.Dummy{Name: "zelast0"}
 	if err := netlink.LinkAdd(marker); err != nil {
 		t.Fatal(err)
 	}

@@ -34,9 +34,9 @@ func (n *notGivenBack) Unwrap() error { return n.cause }
 var (
 	errDeviceGone      = errors.New("the interface is not there")
 	errDeviceElsewhere = errors.New("the interface is in another network instance")
-	errOtherMaster     = errors.New("Ze puts an interface back in a bridge, a bond and a VRF device only")
+	errOtherMaster     = errors.New("an interface can be put back only in a bridge, a bond or a VRF device")
 	// errBareAddress is the cause for an address that is back without its settings.
-	errBareAddress = errors.New("Ze gives an address back without its label, peer, scope and noprefixroute")
+	errBareAddress = errors.New("an address is given back without its label, peer, scope and noprefixroute")
 )
 
 // bareAddresses answers one error for each address whose settings are not what they were. now is a

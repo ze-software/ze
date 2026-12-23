@@ -383,7 +383,8 @@ func refreshDHCPRoutes(active map[dhcpUnitKey]dhcpEntry, log *slog.Logger) {
 		return
 	}
 	leased := leasedAddressSet()
-	for key, entry := range active {
+	for key := range active {
+		entry := active[key]
 		if entry.gateway == "" {
 			continue
 		}

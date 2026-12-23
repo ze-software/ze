@@ -91,11 +91,11 @@ func TestACommitChangesTheKindOfAName(t *testing.T) {
 			if tc.want["ve0"] == "" {
 				assert.Equal(t, []string{"10.30.0.2/24"}, r.k.addrs["pb"], "%v", r.k.log)
 			}
-			if tc.port != "" {
-				assert.Equal(t, "pb", r.k.nameOf(r.k.ifaces[tc.port].masterIndex))
-			} else {
+			if tc.port == "" {
 				assert.Equal(t, tc.in, r.k.nameOf(r.k.ifaces["pb"].masterIndex))
 				assert.Zero(t, r.k.ifaces["eth1"].masterIndex)
+			} else {
+				assert.Equal(t, "pb", r.k.nameOf(r.k.ifaces[tc.port].masterIndex))
 			}
 		})
 	}

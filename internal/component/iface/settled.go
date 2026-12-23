@@ -89,7 +89,7 @@ func (a *adoption) settled(now heldInterfaces) *adoption {
 // found does not have. An empty found says that nobody read the kernel.
 func (a *adoption) withoutRemoved(found heldInterfaces) *adoption {
 	if a == nil {
-		return a
+		return nil
 	}
 	if len(found) == 0 {
 		return a

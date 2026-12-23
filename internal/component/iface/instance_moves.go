@@ -509,7 +509,7 @@ func (p *instancePlacer) runningOf(device string) (string, error) {
 // quietVLANs sets the VLANs down again that were down before the kernel set them up with
 // their parent. It is its own undo.
 func (p *instancePlacer) quietVLANs() error {
-	var errs []error
+	errs := make([]error, 0, len(p.moves.quiet))
 	for _, device := range p.moves.quiet {
 		errs = append(errs, p.quietVLAN(device))
 	}

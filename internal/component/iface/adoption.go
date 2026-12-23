@@ -221,6 +221,8 @@ func (r *adoptionRecord) released(origin tx.ReloadOrigin, running, next *ifaceCo
 		if origin.Trial != 0 && origin.Trial == r.trial {
 			return r.found().withoutRemoved(next.held)
 		}
+	case tx.ReloadApplies, originUnknown:
+		return nil // A commit and a section apply release nothing.
 	}
 	return nil
 }
@@ -249,6 +251,8 @@ func (r *adoptionRecord) after(origin tx.ReloadOrigin, next *ifaceConfig) *adopt
 		return r.before
 	case tx.ReloadReverts:
 		return &adoptionRecord{before: before}
+	case tx.ReloadApplies, originUnknown:
+		// The record of a commit and of a section apply is made below.
 	}
 	if origin.Cause == originUnknown && r.inWindow() {
 		origin.Trial = r.trial

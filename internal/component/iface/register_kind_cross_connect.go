@@ -50,7 +50,7 @@ func init() {
 		Manageable:     true,
 		Names:          ifacekind.Names{PortList: crossConnectPort},
 		FurtherDevices: func(cfg *ifaceConfig) []furtherDevice {
-			var further []furtherDevice
+			further := make([]furtherDevice, 0, len(cfg.CrossConnect))
 			for i := range cfg.CrossConnect {
 				pair := cfg.CrossConnect[i].pair()
 				further = append(further, furtherDevice{name: pair[1], maker: pair[0]})

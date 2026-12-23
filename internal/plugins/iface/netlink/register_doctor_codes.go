@@ -18,6 +18,7 @@ const (
 	// Ze runs, or a subscription to its changes that ended.
 	codeDoctorIfaceNetlinkRead = "doctor-iface-netlink-read"
 	exampleDoctorJSON          = "ze doctor '|' json"
+	exampleShowErrors          = "ze show errors"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -102,7 +103,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorIfaceNetlinkMonitorEmit,
 		Title:       "Kernel interface monitor could not publish an EventBus notification",
 		Description: "The netlink interface monitor failed to marshal or emit a link, address, or neighbor notification on the EventBus. Downstream subscribers (such as connected routes, OSPF, RSVP-TE, or BGP link tracking) may have missed the kernel interface change. Inspect interface state with `ze show interface` and daemon health with `ze show doctor`.",
-		Examples:    []string{"ze show doctor", "ze show errors", "ze show interface", "ze show diagnostic " + codeDoctorIfaceNetlinkMonitorEmit},
+		Examples:    []string{"ze show doctor", exampleShowErrors, "ze show interface", "ze show diagnostic " + codeDoctorIfaceNetlinkMonitorEmit},
 	},
 	{
 		Code:  codeDoctorIfaceNetlinkRead,
@@ -113,7 +114,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"`removal of an address`: Ze could not ask which interface a removed address was on. It had never announced that address, so nothing is wrong. " +
 			"`instance of an address`: Ze could not ask which network instance an address is in and used the last one it knew. A later link message moves the address when that was wrong. " +
 			"One event needs no action. When it repeats, the kernel drops messages or refuses the requests: look for its messages with the command of the event, and raise net.core.rmem_max when the error is ENOBUFS (no buffer space available).",
-		Examples:     []string{"ze show errors", "dmesg | grep -i netlink", "sysctl net.core.rmem_max", "ze show diagnostic " + codeDoctorIfaceNetlinkRead},
+		Examples:     []string{exampleShowErrors, "dmesg | grep -i netlink", "sysctl net.core.rmem_max", "ze show diagnostic " + codeDoctorIfaceNetlinkRead},
 		RelatedCodes: []string{codeDoctorIfaceNetlinkMonitorEmit},
 	},
 }

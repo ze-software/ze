@@ -77,7 +77,7 @@ func newCEUnit(t *testing.T, router, host, wan string) ceUnit {
 }
 
 // defaultRoute is the IPv6 default route a WAN session installs.
-func (u ceUnit) defaultRoute() *netlink.Route {
+func (u *ceUnit) defaultRoute() *netlink.Route {
 	return &netlink.Route{
 		LinkIndex: u.wan.Attrs().Index,
 		Dst:       &net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 8*net.IPv6len)},
@@ -93,7 +93,7 @@ func (u ceUnit) defaultRoute() *netlink.Route {
 // and leaves for the change: later than MinDelayBetweenRAs allows, and earlier than
 // the periodic one, which is MaxInitialAdvertInterval after the first. Both carry the
 // delegated prefix.
-func (u ceUnit) requireLifetimes(t *testing.T, before, after uint16, change func()) {
+func (u *ceUnit) requireLifetimes(t *testing.T, before, after uint16, change func()) {
 	t.Helper()
 	sender := startSender(t, u.spec)
 	defer sender.Stop()
@@ -114,7 +114,7 @@ func (u ceUnit) requireLifetimes(t *testing.T, before, after uint16, change func
 	require.GreaterOrEqual(t, second.at.Sub(first.at)+readTolerance, ndp.MinDelayBetweenRAs)
 }
 
-func (u ceUnit) requirePrefix(t *testing.T, got capturedRA) {
+func (u *ceUnit) requirePrefix(t *testing.T, got capturedRA) {
 	t.Helper()
 	require.Len(t, got.message.prefixes, 1)
 	require.Equal(t, testSubnet.Masked(), got.message.prefixes[0].prefix)

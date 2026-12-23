@@ -1560,7 +1560,7 @@ func TestInstanceMembersByKernelDevice(t *testing.T) {
 	k := newInstanceKernel(t, fakeIface{name: "lan1", linkType: zeTypeEthernet, index: 2, state: LinkStateUp})
 	cfg := instancesConfig(t, instance("red", 1001, "uplink", "peer0"), instance("blue", 1002, "uplink.7", "veth0"))
 	cfg.Ethernet = []ifaceEntry{{Name: "uplink", OSName: "lan1", Units: []unitEntry{{Label: "7", VLANID: 7}}}}
-	cfg.Veth = []vethEntry{{ifaceEntry: ifaceEntry{Name: "veth0"}, Peer: "peer0"}}
+	cfg.Veth = []vethEntry{{Name: "veth0", Peer: "peer0"}}
 	infos, err := k.ListInterfaces()
 	if err != nil {
 		t.Fatal(err)

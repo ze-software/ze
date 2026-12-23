@@ -192,7 +192,7 @@ func (u *configUndo) clear() error {
 // raise sets the network cards up again that the operator had up. It runs once the previous
 // config is applied, so none of them is in an instance.
 func (u *configUndo) raise() error {
-	var errs []error
+	errs := make([]error, 0, len(u.cards))
 	for _, card := range u.cards {
 		errs = append(errs, setAdmin(u.backend, card, AdminStateUp, u.backend.SetAdminUp))
 	}

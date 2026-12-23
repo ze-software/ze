@@ -27,7 +27,8 @@ func enslaveBridgeMembers(cfg *ifaceConfig, targets interfaceTargets, units bool
 	journal *sdk.Journal, record func(string, error) ([]error, bool),
 ) (errs []error, deferred, stopped bool) {
 	log := loggerPtr.Load()
-	for _, e := range cfg.Bridge {
+	for i := range cfg.Bridge {
+		e := &cfg.Bridge[i]
 		if e.Disable {
 			continue
 		}

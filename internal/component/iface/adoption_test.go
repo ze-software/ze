@@ -7,6 +7,7 @@ package iface
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ const otherAddress = "203.0.113.5/24"
 
 var (
 	errOtherPluginRefuses = errors.New("another plugin refuses")
-	errZeStopped          = errors.New("Ze stopped")
+	errZeStopped          = errors.New("the router stopped")
 )
 
 // windowRouter is a router whose commits go through the confirm code of the daemon, and whose
@@ -76,9 +77,7 @@ func (r *windowRouter) bringBack(rollback []byte) error {
 func newWindowRouter(t *testing.T, addrs map[string][]string, links ...fakeIface) *windowRouter {
 	t.Helper()
 	k := newRuleKernel(t, links...)
-	for device, held := range addrs {
-		k.addrs[device] = held
-	}
+	maps.Copy(k.addrs, addrs)
 	useAsRunning(t, k, nil)
 	record, ended := adoptions.Swap(nil), endedTrial.Swap(0) // The windows of each router count from 1.
 	windowStored.Store(false)
@@ -123,7 +122,8 @@ func (r *windowRouter) verified(candidate string) (*ifaceConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	return next, next.readHeld(r.running)
+	err = next.readHeld(r.running)
+	return next, err
 }
 
 // applySection applies the running config again as OnConfigApply does, which gets no origin. A

@@ -164,6 +164,12 @@ func (k *ruleKernel) makePair(name, instance, peer, peerInstance string) error {
 
 func (k *ruleKernel) CreateVeth(name, peer string) error { return k.makePair(name, "", peer, "") }
 
+// ruleCreator makes each device in the instance of the config.
+type ruleCreator struct {
+	*ruleKernel
+	instanceOf func(string) string
+}
+
 func (c *ruleCreator) CreateVeth(name, peer string) error {
 	return c.makePair(name, c.instanceOf(name), peer, c.instanceOf(peer))
 }
@@ -312,12 +318,6 @@ func (k *ruleKernel) state() map[string]string {
 		}
 	}
 	return held
-}
-
-// ruleCreator makes each device in the instance of the config.
-type ruleCreator struct {
-	*ruleKernel
-	instanceOf func(string) string
 }
 
 func (c *ruleCreator) CreateDummy(name string) error {
@@ -477,7 +477,7 @@ func (r *commitRun) configure(origin tx.ReloadOrigin) (*sdk.Journal, error) {
 	hold := r.open(origin)
 	journal := sdk.NewJournal()
 	var takeBack func()
-	return journal, journal.Record(
+	err = journal.Record(
 		func() error {
 			var errs []error
 			takeBack, errs = applyFor(hold, b)
@@ -494,6 +494,7 @@ func (r *commitRun) configure(origin tx.ReloadOrigin) (*sdk.Journal, error) {
 			return undo.raise()
 		},
 	)
+	return journal, err
 }
 
 // commit applies ops up to the first one that fails, and undoes them all.
@@ -570,7 +571,8 @@ const (
 )
 
 func ruleInstance(name, table string, interfaces ...string) string {
-	return fmt.Sprintf(`{"network":{"instance":{%q:{"table":%q,"interface":["%s"]}}}}`, name, table, strings.Join(interfaces, `","`))
+	quoted := `"` + strings.Join(interfaces, `","`) + `"`
+	return fmt.Sprintf(`{"network":{"instance":{%q:{"table":%q,"interface":[%s]}}}}`, name, table, quoted)
 }
 
 // ruleHandChange is the commit in which cust7, a VLAN over eth0 that somebody put in red by
@@ -970,7 +972,7 @@ func TestFailedApplyRestoresTheBondCounts(t *testing.T) {
 		recordBondConfiguredCounts(nil)
 	})
 	bond := func(members ...string) []bondEntry {
-		return []bondEntry{{ifaceEntry: ifaceEntry{Name: "bond0"}, Members: members}}
+		return []bondEntry{{Name: "bond0", Members: members}}
 	}
 	running := &ifaceConfig{Bond: bond("eth1")}
 	failing := &ifaceConfig{Bond: bond("eth1", "eth2"), Dummy: []ifaceEntry{{Name: "dum0"}}}
