@@ -1,6 +1,6 @@
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -1923,10 +1923,14 @@
+@@ -1924,10 +1924,14 @@ static int __init ppp_init(void)
  		goto out;
  	}
  
@@ -16,7 +16,7 @@
  	}
  
  	err = class_register(&ppp_class);
-@@ -1939,21 +1943,19 @@
+@@ -1940,21 +1944,19 @@ static int __init ppp_init(void)
  		goto out_class;
  	}
  
@@ -42,7 +42,7 @@
  out_net:
  	unregister_pernet_device(&ppp_net_ops);
  out:
-@@ -4276,11 +4278,11 @@
+@@ -4368,11 +4370,11 @@ static void __exit ppp_cleanup(void)
  	if (atomic_read(&ppp_unit_count) || atomic_read(&channel_count))
  		pr_err("PPP: removing module but units remain!\n");
  	rtnl_link_unregister(&ppp_link_ops);
@@ -57,7 +57,7 @@
  
 --- a/include/net/ppp_control.h
 +++ b/include/net/ppp_control.h
-@@ -14,6 +14,9 @@
+@@ -14,6 +14,9 @@ struct sock;
  
  /* Unpublished socket attaches once. Cleanup detaches before freeing sk.
   * The list owns no socket ref; its lock excludes final socket cleanup.

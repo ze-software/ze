@@ -93,7 +93,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-11-18
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** Stock PPP control selects devices, units and peer channels by
   reusable names or numbers. It has no creator-file condition on rtnetlink
   writes, no original-unit-file CONNECT condition and no atomic PPPoX-to-file
@@ -111,13 +111,18 @@ For a `library` entry, read the module in the module cache:
   the unit with `ppp = ppp_find_unit(pn, unit);` and the channel with
   `chan = ppp_find_channel(pn, unit);`; its CONNECT path also selects the
   requested numeric unit. `drivers/net/ppp/pppox.c` `pppox_ioctl` returns
-  `index = ppp_channel_index(&po->chan);`, then performs the userspace handoff.
+  `index = ppp_channel_index(&po->chan);`, a number, and marks the handoff to
+  userspace: it leaves a socket that is already bound as it is, else sets
+  `sk->sk_state |= PPPOX_BOUND;` and drops the packets queued before it through
+  `call_rcu(&po->purge_rcu, pppox_purge_rcv_queue);`. `pppoe_connect` waits for
+  that purge with `pppox_wait_purge(po);`. None of these steps ties the number
+  to a file.
   `drivers/net/ppp/pppoe.c` `pppoe_flush_dev` holds `lock_sock(sk);` and
   calls `pppox_unbind_sock(sk);`; `pppox_unbind_sock` calls
   `ppp_unregister_channel(&pppox_sk(sk)->chan);` before setting the socket
   dead. `net/core/rtnetlink.c` `do_setlink` selects the request device and
   applies its fields without a PPP creator-file predicate. These statements
-  were read at the upstream `v7.3` tag, before Ze's original-resource patches.
+  were read in the upstream 7.4 source, before Ze's original-resource patches.
   `net/ipv4/devinet.c` `inet_rtm_deladdr` uses
   `inet_ifa_match(nla_get_in_addr(tb[IFA_ADDRESS]), ifa)`, a subnet test;
   `__inet_del_ifa` takes `IN_DEV_PROMOTE_SECONDARIES(in_dev)` and deletes
@@ -159,7 +164,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-11-12
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** An XFRM tunnel-mode state writes the outer IPv4 DF bit as a
   copy of the inner bit, or clear with `XFRM_STATE_NOPMTUDISC`; no flag or
   attribute writes it set. It writes the outer DSCP as a copy of the inner one,
@@ -200,7 +205,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-10-30
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** A proxy ARP reply carries the hardware address of the
   device that received the request (`dev->dev_addr`), with no setting that
   names another MAC. A broadcast request that arrives on a macvlan's parent is
@@ -246,7 +251,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-10-30
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** A Neighbor Solicitation the kernel sends carries, in its
   source link-layer address option, the MAC of the device that holds the
   neighbor entry. That is the device the route to the host resolves through.
@@ -270,7 +275,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-10-30
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** On link-up, a device whose `addr_gen_mode` is `eui64` (the
   default) gets a link-local address built from its MAC (Modified EUI-64). A
   macvlan carrying the Virtual Router MAC would get a link-local derived from
@@ -298,7 +303,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-10-30
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** For `rp_filter`, `arp_ignore` and `arp_announce` the
   effective value is the larger of `conf.all` and the device's own, so a
   device cannot go below `all`. `proxy_arp` is the OR of the two, so
@@ -324,7 +329,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** blocks
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-10-30
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** A stock XFRM state holds one selector, and inbound processing
   drops a packet that does not match the selector of the state that
   decrypted it. A transport-mode Child SA therefore carries one selector pair:
@@ -374,7 +379,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-10-30
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** An XFRM state receives one ESP form: UDP-encapsulated or
   bare, as its encapsulation template says. A second state for the other form
   cannot be added, because the state is keyed by destination, SPI and
@@ -419,7 +424,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-12-21
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** After it decapsulates ESP-in-UDP in transport mode, Linux
   tells its own stack not to check the inner TCP or UDP checksum, and leaves
   the checksum field as the peer wrote it. Behind an address-translating NAT
@@ -461,7 +466,7 @@ For a `library` entry, read the module in the module cache:
   is a gap in Ze's own code (see Ze meanwhile).
 - **Evidence:** library, `xfrm_policy_linux.go` `selFromPolicy`:
   `if sel.Dport != 0 {` `sel.DportMask = ^uint16(0)`, and the same for
-  `Sport`. Kernel (Linux 7.3), `net/xfrm/xfrm_user.c`
+  `Sport`. Kernel (Linux 7.4), `net/xfrm/xfrm_user.c`
   `copy_from_user_policy`: `memcpy(&xp->selector, &p->sel, sizeof(xp->selector));`;
   `net/xfrm/xfrm_policy.c` `__xfrm4_selector_match`:
   `!((xfrm_flowi_dport(fl, &fl4->uli) ^ sel->dport) & sel->dport_mask) &&`.
@@ -490,10 +495,13 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-11-10
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** Stock XFRM classifies an IP fragment, initial or not, with port 0,
-  ICMP type 0 and ICMP code 0: the flow dissector reads no transport header
-  from a fragment, and XFRM does not ask it to parse the first one. On the
+  ICMP type 0 and ICMP code 0: for IPv4 it does not ask the flow dissector to
+  parse the first fragment, and for IPv6 it asks and then discards what a
+  fragment yields. An atomic IPv6 fragment, a whole packet with a Fragment
+  header, is no fragment here: since Linux 7.4 it is classified by its own ports
+  and ICMPv6 type. On the
   forward path the policy lookups run before any reassembly of XFRM's own
   (only conntrack's defragmenter, when loaded, reassembles earlier), and XFRM
   keeps no fragment state. A selector of exactly port 0, or of ICMP type 0 with a code
@@ -511,9 +519,15 @@ For a `library` entry, read the module in the module cache:
   `fdret = FLOW_DISSECT_RET_OUT_GOOD;`; after the protocol step
   `if (!(key_control->flags & FLOW_DIS_IS_FRAGMENT))` guards
   `__skb_flow_dissect_ports`. `net/xfrm/xfrm_policy.c`
-  `__xfrm_decode_session`: `memset(&flkeys, 0, sizeof(flkeys));` then
-  `NULL, 0, 0, 0, FLOW_DISSECTOR_F_STOP_AT_ENCAP);` (no first-fragment parse);
-  `decode_session4`: `fl4->fl4_sport = flkeys->ports.src;` and
+  `__xfrm_decode_session`: `memset(&flkeys, 0, sizeof(flkeys));`, then
+  `unsigned int flags = FLOW_DISSECTOR_F_STOP_AT_ENCAP;`, to which only
+  `if (family == AF_INET6)` adds `flags |= FLOW_DISSECTOR_F_PARSE_1ST_FRAG;`,
+  passed as `NULL, 0, 0, 0, flags);`. For IPv6 it clears
+  `FLOW_DIS_IS_FRAGMENT` and reads the ports when `ipv6_find_hdr` finds the
+  fragment atomic (`IP6_FH_F_NON_ATOMIC` not set), and `decode_session6` fills
+  the ports and the ICMPv6 type only under
+  `if (!(flkeys->control.flags & FLOW_DIS_IS_FRAGMENT))`, so a real first
+  fragment keeps port 0. `decode_session4`: `fl4->fl4_sport = flkeys->ports.src;` and
   `fl4->fl4_icmp_type = flkeys->icmp.type;`. `net/ipv4/ip_forward.c`
   `ip_forward`: `if (!xfrm4_policy_check(NULL, XFRM_POLICY_FWD, skb)) {` and
   `if (!xfrm4_route_forward(skb)) {`, with no defragmentation before them;
@@ -565,7 +579,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-10-30
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** An `RTM_NEWLINK` that creates a device ignores
   `IFLA_IFALIAS`. Only a later change to an existing device sets the alias,
   so a device cannot be created already carrying Ze's ownership alias.
@@ -592,7 +606,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-11-20
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** A stock kernel performs the RFC 4301 Section 6.2 processing
   for an ICMP error addressed to the node or generated by it, but for a
   FORWARDED ICMP error only in two narrow cases. Inbound, an error that
@@ -768,7 +782,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-10-30
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** Upstream `mpls_forward` drops a labeled frame too big for
   the outgoing device without reading the inner IP header, so it neither
   fragments a DF-clear IPv4 datagram nor sends ICMP Fragmentation Needed or
@@ -800,7 +814,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-11-22
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** Stock Linux `seg6_build_state` sets
   `LWTUNNEL_STATE_INPUT_REDIRECT` on L3 modes (`encap`, `encap.red`,
   `inline`). Forwarded packets therefore bypass `ip_forward` and
@@ -838,7 +852,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-11-22
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** Even with `LWTUNNEL_STATE_OUTPUT_REDIRECT`
   (`0014-seg6-forward-ttl.patch`), a forwarded DF-clear IPv4 packet larger than
   the seg6 route's effective MTU (egress link or route MTU minus the seg6
@@ -857,8 +871,8 @@ For a `library` entry, read the module in the module cache:
 - **Evidence:** `net/ipv4/ip_forward.c` `ip_exceeds_mtu` returns `false` unless
   `ip_hdr(skb)->frag_off & htons(IP_DF)` (and `ip_forward` skips MTU rejection
   for DF-clear packets), then `ip_forward_finish` invokes
-  `dst_output(net, sk, skb)`. `net/core/lwtunnel.c` `lwtunnel_set_redirect`
-  replaces `dst->output = lwtunnel_output`, so `ip_output` and
+  `dst_output(net, sk, skb)`. `include/net/lwtunnel.h` `lwtunnel_set_redirect`
+  runs `WRITE_ONCE(dst->output, lwtunnel_output);`, so `ip_output` and
   `ip_finish_output` never run. `net/ipv6/seg6_iptunnel.c` `seg6_output_core`
   encapsulates the skb directly without checking `ip_skb_dst_mtu(sk, skb)` or
   calling `ip_do_fragment` and hands the oversized outer IPv6 skb with
@@ -913,7 +927,7 @@ For a `library` entry, read the module in the module cache:
 - **Kind:** kernel
 - **Effect:** constrains design
 - **Status:** verified
-- **Checked:** Linux 7.3, 2026-10-30
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** IPv6 has no per-device reverse-path filter sysctl; IPv4's
   `rp_filter` has no IPv6 counterpart.
 - **Blocks:** a sysctl-only IPv6 reverse-path check (the `rpf-check` leaf
@@ -936,15 +950,15 @@ For a `library` entry, read the module in the module cache:
 
 - **Kind:** kernel
 - **Effect:** constrains design
-- **Status:** unverified
-- **Checked:** Linux 7.3, 2026-12-21
+- **Status:** verified
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** A socket bound to an IPv6 address goes on sending from it
   after the kernel has removed the address, an expired valid lifetime
   included. A new socket can neither bind to the address nor be given it.
 - **Blocks:** meeting RFC4862-5.5.4-7 with the autoconfiguration settings Ze
   writes alone.
-- **Evidence:** observed on Ze's 7.3 kernel; the source was read in Linux 7.3.4, the stable update of the 7.3 Ze
-  ships, and not at 7.3 itself. `net/ipv6/udp.c` `udpv6_sendmsg` copies the
+- **Evidence:** observed on Ze's 7.3 kernel; the source was read at 7.4.
+  `net/ipv6/udp.c` `udpv6_sendmsg` copies the
   bound source with no check that it is still local:
   `if (ipv6_addr_any(&fl6->saddr) && !ipv6_addr_any(&np->saddr))` then
   `fl6->saddr = np->saddr;`. `net/ipv6/ip6_output.c` `ip6_dst_lookup_tail`
@@ -953,8 +967,7 @@ For a `library` entry, read the module in the module cache:
   touches no socket.
 - **Alternatives:** closing the bound sockets when an address goes leaves a
   window between the expiry and the close.
-- **Re-check:** read the three functions at tag `v7.3` to make this entry
-  verified, and at each new version; lifted if a send from a removed address
+- **Re-check:** read the three functions; lifted if a send from a removed address
   is refused.
 - **Ze meanwhile:** carries the gap, owned by
   `plan/post-release/features/spec-iface-ipv6-expired-source-and-p2p-return.md`.
@@ -968,15 +981,15 @@ For a `library` entry, read the module in the module cache:
 
 - **Kind:** kernel
 - **Effect:** constrains design
-- **Status:** unverified
-- **Checked:** Linux 7.3, 2026-12-21
+- **Status:** verified
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** A router forwards a packet that arrived on a point-to-point
   link back onto it when the destination is another address of that link's
   subnet, and sends no Destination Unreachable.
 - **Blocks:** meeting RFC7084-4.1-2 (RFC 4443 Section 3.1) with addresses and
   routes alone, and with it RFC7084-4.1-1, which asks for all of RFC 4443.
-- **Evidence:** observed on Ze's 7.3 kernel; the source was read in Linux 7.3.4, the stable update of the 7.3 Ze
-  ships, and not at 7.3 itself. `net/ipv6/ip6_output.c` `ip6_forward` treats a
+- **Evidence:** observed on Ze's 7.3 kernel; the source was read at 7.4.
+  `net/ipv6/ip6_output.c` `ip6_forward` treats a
   packet that leaves by the device it came in on as a reason to send a
   Redirect, `if (IP6CB(skb)->iif == dev->ifindex &&` then
   `ndisc_send_redirect(skb, target);`, and goes on to forward it. A search for
@@ -984,8 +997,7 @@ For a `library` entry, read the module in the module cache:
   `net/ipv6/route.c` finds no line.
 - **Alternatives:** an unreachable route for the subnet would replace the
   on-link route that carries the link's own traffic.
-- **Re-check:** read `ip6_forward` and repeat the search at tag `v7.3` to make
-  this entry verified, and at each new version; lifted if the packet is
+- **Re-check:** read `ip6_forward` and repeat the search; lifted if the packet is
   refused with code 3.
 - **Ze meanwhile:** carries the gap, owned by
   `plan/post-release/features/spec-iface-ipv6-expired-source-and-p2p-return.md`.
@@ -999,24 +1011,23 @@ For a `library` entry, read the module in the module cache:
 
 - **Kind:** kernel
 - **Effect:** constrains design
-- **Status:** unverified
-- **Checked:** Linux 7.3, 2026-12-21
+- **Status:** verified
+- **Checked:** Linux 7.4, 2026-12-22
 - **Limitation:** A host does not follow a Redirect for a destination whose
   route has an MTU of its own. A Router Advertisement whose MTU option changes
   the link MTU sets one on the router's default route.
 - **Blocks:** meeting RFC4861-8.3-3 on a link whose router advertises an MTU.
-- **Evidence:** the source was read in Linux 7.3.4, the stable update of the 7.3 Ze
-  ships, and not at 7.3 itself; Ze's 7.3 kernel sent to the
+- **Evidence:** the source was read at 7.4; Ze's 7.3 kernel sent to the
   router after such a Redirect. `net/ipv6/ndisc.c` `ndisc_router_discovery` sets the
   route's MTU: `fib6_metric_set(rt, RTAX_MTU, mtu);`. `net/ipv6/route.c`
-  `rt6_do_redirect` builds a route that inherits it, and
+  `rt6_do_redirect` builds a route that inherits it (`ip6_rt_cache_alloc`, then
+  `ip_dst_init_metrics(&rt->dst, from->fib6_metrics)` in `rt6_set_from`), and
   `rt6_insert_exception` refuses that route:
   `if (dst_metric_raw(&nrt->dst, RTAX_MTU) >= fib6_mtu(res)) {` then
   `err = -EINVAL;`.
 - **Alternatives:** `accept_ra_mtu` 0 keeps the MTU off the route and makes the
   host ignore the MTU its router advertises.
-- **Re-check:** read the three functions at tag `v7.3` to make this entry
-  verified, and at each new version; lifted if the check skips a route a
+- **Re-check:** read the three functions; lifted if the check skips a route a
   Redirect made.
 - **Ze meanwhile:** carries the gap, owned by
   `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md`. A patch in
@@ -1124,6 +1135,6 @@ For a `library` entry, read the module in the module cache:
 
 | Candidate | Why it is not an entry |
 |-----------|------------------------|
-| IPv4 fragmentation on an MPLS push route looping on empty fragments | The kernel Ze ships no longer has it. `net/ipv4/ip_output.c` `ip_do_fragment` at Linux 7.3 refuses an MTU below one fragment: `if (mtu < hlen + 8) {` then `err = -EMSGSIZE;`. Older kernels without that check loop in `ip_frag_next`; `mplsfib.PathMTUMinimum` keeps Ze off that path on any host kernel |
+| IPv4 fragmentation on an MPLS push route looping on empty fragments | The kernel Ze ships no longer has it. `net/ipv4/ip_output.c` `ip_do_fragment` at Linux 7.4 refuses an MTU below one fragment: `if (mtu < hlen + 8) {` then `err = -EMSGSIZE;`. Older kernels without that check loop in `ip_frag_next`; `mplsfib.PathMTUMinimum` keeps Ze off that path on any host kernel |
 | Conntrack runs after IP defragmentation, so it never sees a fragment | The defined order of netfilter, and no feature is blocked: the fragment-flood classifier is planned on packet sampling, which sees fragments (`docs/architecture/ddos/cp-survival-5-detect-5-characterization.md`) |
 | Linux has no route tag attribute | No Ze feature needs the tag in the kernel: Ze carries it in its own RIB into redistribution and the OSPF External Route Tag |

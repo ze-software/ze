@@ -82,7 +82,7 @@ func HardwareKMSFirmware() []FirmwareBlob { return slices.Clone(hardwareKMSFirmw
 // the tarball is the kernel source Ze compiles and distributes, so it is the one
 // that was reviewed, never whatever the network served.
 var kernelSourceSHA256 = map[string]string{
-	"7.3": "87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953",
+	"7.4": "59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6",
 }
 
 // SourceDigest returns the tracked SHA-256 of linux-<version>.tar.xz, and false

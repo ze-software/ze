@@ -99,7 +99,7 @@ func TestEmbedFirmwareCompilesInPinnedBlob(t *testing.T) {
 // re-pin updates it.
 func TestWriteProvenanceRecordsFirmware(t *testing.T) {
 	root := t.TempDir()
-	req := Request{Root: root, Version: "7.3", Arch: "amd64", Profile: hardwareKMSProfile, Target: "installer", Modules: "no"}
+	req := Request{Root: root, Version: "7.4", Arch: "amd64", Profile: hardwareKMSProfile, Target: "installer", Modules: "no"}
 	if err := writeProvenance("out", req, "docker"); err != nil {
 		t.Fatal(err)
 	}

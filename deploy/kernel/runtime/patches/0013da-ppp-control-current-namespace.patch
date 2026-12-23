@@ -9,7 +9,7 @@ All frozen predecessors remain unchanged. No native acceptance is claimed.
 
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -1510,6 +1510,10 @@
+@@ -1543,6 +1543,10 @@ static long ppp_control_socket_ioctl(str
  	if (ppp->control_retired || ppp_validate_owner(dev, file) ||
  	    request.unit != pf->index || request.ifindex != dev->ifindex)
  		goto unlock;

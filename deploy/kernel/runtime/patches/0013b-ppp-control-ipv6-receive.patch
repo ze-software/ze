@@ -1,7 +1,7 @@
 From: Ze kernel maintainers
 Subject: [PATCH 13B] ipv6: constrain PPP control receive selection and delivery
 
-PRIVATE SOURCE ONLY. Pinned Linux v7.3 + frozen 0012/0012a/0013a.
+PRIVATE SOURCE ONLY. Pinned Linux v7.4 + frozen 0012/0012a/0013a.
 No constructor dispatch, capability bit 9, Go change, build or native proof.
 Requires coordinated 13C IPv6-only/option/sockmap restrictions and actual
 PMTU/redirect route-writer guards before activation. Unowned sockets retain
@@ -19,7 +19,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  #include <net/aligned_data.h>
  #include <net/ndisc.h>
  #include <net/protocol.h>
-@@ -131,12 +132,15 @@
+@@ -131,12 +132,15 @@ static __always_inline int
  compute_score(struct sock *sk, const struct net *net,
  	      const struct in6_addr *saddr, __be16 sport,
  	      const struct in6_addr *daddr, unsigned short hnum,
@@ -36,7 +36,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	if (!net_eq(sock_net(sk), net) ||
  	    udp_sk(sk)->udp_port_hash != hnum ||
  	    sk->sk_family != PF_INET6)
-@@ -197,7 +201,8 @@
+@@ -197,7 +201,8 @@ static struct sock *udp6_lib_lookup1(con
  				     const struct in6_addr *saddr, __be16 sport,
  				     const struct in6_addr *daddr,
  				     unsigned int hnum, int dif, int sdif,
@@ -46,7 +46,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  {
  	unsigned int slot = udp_hashfn(net, hnum, udptable->mask);
  	struct udp_hslot *hslot = &udptable->hash[slot];
-@@ -206,7 +211,7 @@
+@@ -206,7 +211,7 @@ static struct sock *udp6_lib_lookup1(con
  
  	sk_for_each_rcu(sk, &hslot->head) {
  		score = compute_score(sk, net,
@@ -55,7 +55,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  		if (score > badness) {
  			result = sk;
  			badness = score;
-@@ -221,7 +226,7 @@
+@@ -221,7 +226,7 @@ static struct sock *udp6_lib_lookup2(con
  		const struct in6_addr *saddr, __be16 sport,
  		const struct in6_addr *daddr, unsigned int hnum,
  		int dif, int sdif, struct udp_hslot *hslot2,
@@ -64,7 +64,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  {
  	struct sock *sk, *result;
  	int score, badness;
-@@ -233,7 +238,7 @@
+@@ -233,7 +238,7 @@ static struct sock *udp6_lib_lookup2(con
  		need_rescore = false;
  rescore:
  		score = compute_score(need_rescore ? result : sk, net, saddr,
@@ -73,7 +73,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  		if (score > badness) {
  			badness = score;
  
-@@ -252,6 +257,12 @@
+@@ -252,6 +257,12 @@ rescore:
  				continue;
  			}
  
@@ -86,7 +86,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  			/* Fall back to scoring if group has connections */
  			if (!reuseport_has_conns(sk))
  				return result;
-@@ -278,7 +289,8 @@
+@@ -278,7 +289,8 @@ static struct sock *udp6_lib_lookup4(con
  				     const struct in6_addr *saddr, __be16 sport,
  				     const struct in6_addr *daddr,
  				     unsigned int hnum, int dif, int sdif,
@@ -96,7 +96,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  {
  	return NULL;
  }
-@@ -291,7 +303,8 @@
+@@ -291,7 +303,8 @@ static struct sock *udp6_lib_lookup4(con
  				     const struct in6_addr *saddr, __be16 sport,
  				     const struct in6_addr *daddr,
  				     unsigned int hnum, int dif, int sdif,
@@ -106,7 +106,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  {
  	const __portpair ports = INET_COMBINED_PORTS(sport, hnum);
  	const struct hlist_nulls_node *node;
-@@ -307,7 +320,8 @@
+@@ -307,7 +320,8 @@ static struct sock *udp6_lib_lookup4(con
  begin:
  	udp_lrpa_for_each_entry_rcu(up, node, &hslot4->nulls_head) {
  		sk = (struct sock *)up;
@@ -116,7 +116,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  			return sk;
  	}
  
-@@ -342,10 +356,11 @@
+@@ -342,10 +356,11 @@ static void udp6_hash4(struct sock *sk)
  #endif /* CONFIG_BASE_SMALL */
  
  /* rcu_read_lock() must be held */
@@ -130,7 +130,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  {
  	struct udp_table *udptable = net->ipv4.udp_table;
  	unsigned short hnum = ntohs(dport);
-@@ -358,7 +373,7 @@
+@@ -358,7 +373,7 @@ struct sock *__udp6_lib_lookup(const str
  
  	if (udp_has_hash4(hslot2)) {
  		result = udp6_lib_lookup4(net, saddr, sport, daddr, hnum,
@@ -139,7 +139,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  		if (result) /* udp6_lib_lookup4 return sk or NULL */
  			return result;
  	}
-@@ -366,7 +381,7 @@
+@@ -366,7 +381,7 @@ struct sock *__udp6_lib_lookup(const str
  	/* Lookup connected or non-wildcard sockets */
  	result = udp6_lib_lookup2(net, saddr, sport,
  				  daddr, hnum, dif, sdif,
@@ -148,7 +148,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	if (!IS_ERR_OR_NULL(result) && result->sk_state == TCP_ESTABLISHED)
  		goto done;
  
-@@ -375,7 +390,8 @@
+@@ -375,7 +390,8 @@ struct sock *__udp6_lib_lookup(const str
  		sk = inet6_lookup_run_sk_lookup(net, IPPROTO_UDP, skb, sizeof(struct udphdr),
  						saddr, sport, daddr, hnum, dif,
  						udp6_ehashfn);
@@ -158,7 +158,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  			result = sk;
  			goto done;
  		}
-@@ -391,19 +407,27 @@
+@@ -391,19 +407,27 @@ struct sock *__udp6_lib_lookup(const str
  
  	result = udp6_lib_lookup2(net, saddr, sport,
  				  &in6addr_any, hnum, dif, sdif,
@@ -188,7 +188,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  EXPORT_SYMBOL_GPL(__udp6_lib_lookup);
  
  static struct sock *__udp6_lib_lookup_skb(struct sk_buff *skb,
-@@ -425,8 +449,8 @@
+@@ -425,8 +449,8 @@ struct sock *udp6_lib_lookup_skb(const s
  
  	inet6_get_iif_sdif(skb, &iif, &sdif);
  
@@ -199,7 +199,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  }
  
  /* Must be called under rcu_read_lock().
-@@ -472,6 +496,9 @@
+@@ -472,6 +496,9 @@ int udpv6_recvmsg(struct sock *sk, struc
  	unsigned int ulen, copied;
  	struct sk_buff *skb;
  
@@ -209,7 +209,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	if (flags & MSG_ERRQUEUE)
  		return ipv6_recv_error(sk, msg, len);
  
-@@ -479,11 +506,21 @@
+@@ -479,11 +506,21 @@ int udpv6_recvmsg(struct sock *sk, struc
  		return ipv6_recv_rxpmtu(sk, msg, len);
  
  try_again:
@@ -231,7 +231,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	ulen = udp6_skb_len(skb);
  	copied = len;
  	if (copied > ulen - off)
-@@ -718,8 +755,8 @@
+@@ -719,8 +756,8 @@ static int udpv6_err(struct sk_buff *skb
  
  	daddr = seg6_get_daddr(skb, opt) ? : &hdr->daddr;
  	saddr = &hdr->saddr;
@@ -242,7 +242,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  
  	if (!sk || READ_ONCE(udp_sk(sk)->encap_type)) {
  		/* No socket for error: try tunnels before discarding */
-@@ -740,6 +777,9 @@
+@@ -741,6 +778,9 @@ static int udpv6_err(struct sk_buff *skb
  		tunnel = true;
  	}
  
@@ -252,7 +252,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	harderr = icmpv6_err_convert(type, code, &err);
  	np = inet6_sk(sk);
  
-@@ -786,6 +826,11 @@
+@@ -781,6 +821,11 @@ static int __udpv6_queue_rcv_skb(struct
  {
  	int rc;
  
@@ -264,7 +264,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	if (!ipv6_addr_any(&sk->sk_v6_daddr)) {
  		sock_rps_save_rxhash(sk, skb);
  		sk_mark_napi_id(sk, skb);
-@@ -822,6 +867,11 @@
+@@ -817,6 +862,11 @@ static int udpv6_queue_rcv_one_skb(struc
  	struct udp_sock *up = udp_sk(sk);
  	struct net *net = sock_net(sk);
  
@@ -276,7 +276,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	if (!xfrm6_policy_check(sk, XFRM_POLICY_IN, skb)) {
  		drop_reason = SKB_DROP_REASON_XFRM_POLICY;
  		goto drop;
-@@ -980,6 +1030,8 @@
+@@ -976,6 +1026,8 @@ start_lookup:
  	}
  
  	sk_for_each_entry_offset_rcu(sk, node, &hslot->head, offset) {
@@ -285,7 +285,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  		if (!__udp_v6_is_mcast_sock(net, sk, uh->dest, daddr,
  					    uh->source, saddr, dif, sdif,
  					    hnum))
-@@ -1119,11 +1171,20 @@
+@@ -1115,11 +1167,20 @@ INDIRECT_CALLABLE_SCOPE int udpv6_rcv(st
  	if (udp6_csum_init(skb, uh))
  		goto csum_error;
  
@@ -306,7 +306,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  
  	if (sk) {
  		struct dst_entry *dst = skb_dst(skb);
-@@ -1201,7 +1262,7 @@
+@@ -1197,7 +1258,7 @@ discard:
  static struct sock *__udp6_lib_demux_lookup(struct net *net,
  			__be16 loc_port, const struct in6_addr *loc_addr,
  			__be16 rmt_port, const struct in6_addr *rmt_addr,
@@ -315,7 +315,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  {
  	struct udp_table *udptable = net->ipv4.udp_table;
  	unsigned short hnum = ntohs(loc_port);
-@@ -1215,6 +1276,8 @@
+@@ -1211,6 +1272,8 @@ static struct sock *__udp6_lib_demux_loo
  	ports = INET_COMBINED_PORTS(rmt_port, hnum);
  
  	udp_portaddr_for_each_entry_rcu(sk, &hslot2->head) {
@@ -324,7 +324,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  		if (sk->sk_state == TCP_ESTABLISHED &&
  		    inet6_match(net, sk, rmt_addr, loc_addr, ports, dif, sdif))
  			return sk;
-@@ -1243,7 +1306,7 @@
+@@ -1239,7 +1302,7 @@ void udp_v6_early_demux(struct sk_buff *
  		sk = __udp6_lib_demux_lookup(net, uh->dest,
  					     &ipv6_hdr(skb)->daddr,
  					     uh->source, &ipv6_hdr(skb)->saddr,
@@ -352,7 +352,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  		  const struct in6_addr *loc_addr,
  		  const struct in6_addr *rmt_addr, int dif, int sdif)
  {
-@@ -84,6 +85,14 @@
+@@ -84,6 +85,14 @@ bool raw_v6_match(struct net *net, const
  
  	return false;
  }
@@ -367,7 +367,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  EXPORT_SYMBOL_GPL(raw_v6_match);
  
  /*
-@@ -156,7 +165,8 @@
+@@ -156,7 +165,8 @@ static bool ipv6_raw_deliver(struct sk_b
  	sk_for_each_rcu(sk, hlist) {
  		int filtered;
  
@@ -377,7 +377,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  				  inet6_iif(skb), inet6_sdif(skb)))
  			continue;
  
-@@ -348,7 +358,8 @@
+@@ -349,7 +359,8 @@ void raw6_icmp_error(struct sk_buff *skb
  		/* Note: ipv6_hdr(skb) != skb->data */
  		const struct ipv6hdr *ip6h = (const struct ipv6hdr *)skb->data;
  
@@ -387,7 +387,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  				  inet6_iif(skb), inet6_sdif(skb)))
  			continue;
  		rawv6_err(sk, skb, type, code, inner_offset, info);
-@@ -360,6 +371,11 @@
+@@ -361,6 +372,11 @@ static inline int rawv6_rcv_skb(struct s
  {
  	enum skb_drop_reason reason;
  
@@ -399,7 +399,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	if ((raw6_sk(sk)->checksum || rcu_access_pointer(sk->sk_filter)) &&
  	    skb_checksum_complete(skb)) {
  		sk_drops_inc(sk);
-@@ -390,6 +406,11 @@
+@@ -391,6 +407,11 @@ int rawv6_rcv(struct sock *sk, struct sk
  	struct inet_sock *inet = inet_sk(sk);
  	struct raw6_sock *rp = raw6_sk(sk);
  
@@ -411,7 +411,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	if (!xfrm6_policy_check(sk, XFRM_POLICY_IN, skb)) {
  		sk_drops_inc(sk);
  		sk_skb_reason_drop(sk, skb, SKB_DROP_REASON_XFRM_POLICY);
-@@ -441,6 +462,9 @@
+@@ -442,6 +463,9 @@ static int rawv6_recvmsg(struct sock *sk
  	size_t copied;
  	int err;
  
@@ -421,7 +421,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	if (flags & MSG_OOB)
  		return -EOPNOTSUPP;
  
-@@ -450,9 +474,17 @@
+@@ -451,9 +475,17 @@ static int rawv6_recvmsg(struct sock *sk
  	if (np->rxopt.bits.rxpmtu && READ_ONCE(np->rxpmtu))
  		return ipv6_recv_rxpmtu(sk, msg, len);
  
@@ -449,7 +449,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  #include <net/ndisc.h>
  #include <net/addrconf.h>
  #include <net/transp_v6.h>
-@@ -310,6 +311,9 @@
+@@ -314,6 +315,9 @@ void ipv6_icmp_error(struct sock *sk, st
  	struct icmp6hdr *icmph = icmp6_hdr(skb);
  	struct sock_exterr_skb *serr;
  
@@ -459,7 +459,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	if (!inet6_test_bit(RECVERR6, sk))
  		return;
  
-@@ -338,7 +342,8 @@
+@@ -342,7 +346,8 @@ void ipv6_icmp_error(struct sock *sk, st
  
  	skb_reset_transport_header(skb);
  
@@ -469,7 +469,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  		kfree_skb(skb);
  }
  EXPORT_SYMBOL_GPL(ipv6_icmp_error);
-@@ -356,6 +361,11 @@
+@@ -360,6 +365,11 @@ void ipv6_local_error(struct sock *sk, i
  	if (!skb)
  		return;
  
@@ -481,7 +481,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	skb->protocol = htons(ETH_P_IPV6);
  
  	skb_put(skb, sizeof(struct ipv6hdr));
-@@ -378,7 +388,8 @@
+@@ -382,7 +392,8 @@ void ipv6_local_error(struct sock *sk, i
  	__skb_pull(skb, skb_tail_pointer(skb) - skb->data);
  	skb_reset_transport_header(skb);
  
@@ -491,7 +491,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  		kfree_skb(skb);
  }
  
-@@ -396,6 +407,11 @@
+@@ -400,6 +411,11 @@ void ipv6_local_rxpmtu(struct sock *sk,
  	if (!skb)
  		return;
  
@@ -503,7 +503,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	skb_put(skb, sizeof(struct ipv6hdr));
  	skb_reset_network_header(skb);
  	iph = ipv6_hdr(skb);
-@@ -413,6 +429,10 @@
+@@ -417,6 +433,10 @@ void ipv6_local_rxpmtu(struct sock *sk,
  	__skb_pull(skb, skb_tail_pointer(skb) - skb->data);
  	skb_reset_transport_header(skb);
  
@@ -514,7 +514,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	skb = xchg(&np->rxpmtu, skb);
  	kfree_skb(skb);
  }
-@@ -465,11 +485,24 @@
+@@ -469,11 +489,24 @@ int ipv6_recv_error(struct sock *sk, str
  	int err;
  	int copied;
  
@@ -539,7 +539,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  	copied = skb->len;
  	if (copied > len) {
  		msg->msg_flags |= MSG_TRUNC;
-@@ -554,11 +587,18 @@
+@@ -558,11 +591,18 @@ int ipv6_recv_rxpmtu(struct sock *sk, st
  	int err;
  	int copied;
  
@@ -568,7 +568,7 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
  #include <linux/skbuff.h>
  #include <linux/proc_fs.h>
  #include <linux/seq_file.h>
-@@ -1550,6 +1551,10 @@
+@@ -1579,6 +1580,10 @@ void udp_splice_eof(struct socket *sock)
   * We need to preserve secpath, if present, to eventually process
   * IP_CMSG_PASSSEC at recvmsg() time.
   *
@@ -579,18 +579,19 @@ reset every extension, so recvmsg can check it; such an skb is not stateless.
   * Other extensions can be cleared.
   */
  static bool udp_try_make_stateless(struct sk_buff *skb)
-@@ -1558,8 +1563,8 @@
+@@ -1587,8 +1592,9 @@ static bool udp_try_make_stateless(struc
  		return true;
  
  	if (!secpath_exists(skb)) {
 -		skb_ext_reset(skb);
 -		return true;
-+		ppp_control_scrub(skb);
++		if (!ppp_control_scrub(skb))
++			skb_ext_reset(skb);
 +		return !skb_has_extensions(skb);
  	}
  
  	return false;
-@@ -2018,10 +2023,18 @@
+@@ -2047,10 +2053,18 @@ int udp_read_skb(struct sock *sk, skb_re
  	int err;
  
  try_again:

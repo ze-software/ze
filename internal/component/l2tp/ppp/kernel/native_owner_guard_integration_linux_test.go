@@ -2,7 +2,7 @@
 
 // Design: docs/research/l2tpv2-ze-integration.md -- actual original PPP file guard
 // Related: created_unit_integration_linux_test.go -- existing native receipt roots
-// UAPI: Linux v7.3 plus frozen original-file patches 0007, 0008 and 0009.
+// UAPI: Linux v7.4 plus frozen original-file patches 0007, 0008 and 0009.
 // This is a kernel ABI test. It does not prove production SessionHandle wiring.
 
 package kernel_test
@@ -29,13 +29,13 @@ var nativeOwnerRequired = flag.Bool("ppp-owner-guard-required", false,
 	"fail when the dedicated Ze-kernel proof lacks its PPP device prerequisite")
 
 // These are test-local definitions of the exact frozen 0007 UAPI, not a new
-// production API. linux/if_link.h ends at TAILROOM=69; if_addr.h at MC_USERS=12.
+// production API. linux/if_link.h ends at PACING_OFFLOAD=70; if_addr.h at MC_USERS=12.
 const (
 	nativeOwnerABI      = 1
-	nativeOwnerSetlink  = 1 << 0
+	nativeOwnerSetlink  = 1 << 11
 	nativeOwnerAddr4    = 1 << 1
 	nativeOwnerAddr6    = 1 << 2
-	nativeOwnerLinkAttr = 70
+	nativeOwnerLinkAttr = 71
 	nativeOwnerAddrAttr = 13
 	nativeOwnerIoctl    = 0xc0147433 // _IOWR('t', 51, struct ppp_owner), 20 bytes.
 )
@@ -384,7 +384,7 @@ func nativeOwnerAliasReady(t *testing.T, fixture *nativeOwnerFixture) {
 	if err := nativeOwnerProbe(fixture.fd, &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.features&(1<<5) == 0 {
+	if reply.features&(1<<12) == 0 {
 		t.Fatal("PPP original-file guard ABI lacks distinct ALIAS bit before guarded birth stamping")
 	}
 }

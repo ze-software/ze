@@ -43,41 +43,39 @@ Forward-path consequences:
 CONFIG_IPV6_SEG6_FORWARD_TTL identifies this capability to the runtime
 kernel manifest; it has no alternate datapath or disable switch.
 
-Based on Linux v7.3.
+Based on Linux v7.4.
 
 --- a/net/ipv6/Kconfig
 +++ b/net/ipv6/Kconfig
-@@ -296,6 +296,10 @@
- 	  processing of SRv6 packets based on their active segment.
+@@ -297,6 +297,10 @@ config IPV6_SEG6_LWTUNNEL
  
  	  If unsure, say N.
-+
+ 
 +config IPV6_SEG6_FORWARD_TTL
 +	def_bool y
 +	depends on IPV6_SEG6_LWTUNNEL
- 
++
  config IPV6_SEG6_HMAC
  	bool "IPv6: Segment Routing HMAC support"
+ 	depends on IPV6
 --- a/net/ipv6/seg6_iptunnel.c
 +++ b/net/ipv6/seg6_iptunnel.c
-@@ -165,10 +165,12 @@
+@@ -181,9 +181,11 @@ static int __seg6_do_srh_encap(struct sk
  	skb_mac_header_rebuild(skb);
  	hdr = ipv6_hdr(skb);
  
 -	/* inherit tc, flowlabel and hlim
 -	 * hlim will be decremented in ip6_forward() afterwards and
 -	 * decapsulation will overwrite inner hlim with outer hlim
--	 */
 +	/* Inherit tc, flowlabel and hlim for IPv6 inner packets. Forwarded L3
 +	 * packets reach seg6_output_core() via ip_forward()/ip6_forward(),
 +	 * which already checked and decremented the inner TTL or Hop Limit
 +	 * (RFC 8986 Section 5.1 S05); locally originated packets owe no
 +	 * decrement (RFC 2473 Section 3.1).
-+	 */
+ 	 */
  
  	if (skb->protocol == htons(ETH_P_IPV6)) {
- 		ip6_flow_hdr(hdr, ip6_tclass(ip6_flowinfo(inner_hdr)),
-@@ -843,12 +845,18 @@
+@@ -903,10 +905,16 @@ static int seg6_build_state(struct net *
  	}
  
  	newts->type = LWTUNNEL_ENCAP_SEG6;
@@ -85,7 +83,6 @@ Based on Linux v7.3.
  
 -	if (tuninfo->mode != SEG6_IPTUN_MODE_L2ENCAP &&
 -	    tuninfo->mode != SEG6_IPTUN_MODE_L2ENCAP_RED)
--		newts->flags |= LWTUNNEL_STATE_OUTPUT_REDIRECT;
 +	/* Forwarded L3 packets must traverse ip_forward()/ip6_forward() so
 +	 * the inner TTL or Hop Limit is checked and decremented once before
 +	 * encapsulation (RFC 8986 Section 5.1 S05); L2 modes carry Ethernet
@@ -95,8 +92,6 @@ Based on Linux v7.3.
 +	    tuninfo->mode == SEG6_IPTUN_MODE_L2ENCAP_RED)
 +		newts->flags |= LWTUNNEL_STATE_INPUT_REDIRECT;
 +	else
-+		newts->flags |= LWTUNNEL_STATE_OUTPUT_REDIRECT;
+ 		newts->flags |= LWTUNNEL_STATE_OUTPUT_REDIRECT;
  
  	newts->headroom = seg6_lwt_headroom(tuninfo);
- 
- 	*ts = newts;

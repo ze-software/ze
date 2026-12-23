@@ -1,7 +1,7 @@
 From: Ze kernel maintainers
 Subject: [PATCH 13a] ppp: preserve original control provenance through IPv6 fragments
 
-PRIVATE SOURCE PIECE. Apply after the exact Ze v7.3 series and frozen
+PRIVATE SOURCE PIECE. Apply after the exact Ze v7.4 series and frozen
 0012 + 0012a. No constructor dispatch or capability bit 9 is activated.
 Socket eligibility/copy and TX/multicast enforcement are separate pieces;
 none of them may activate until the complete set is reviewed and proven.
@@ -14,7 +14,8 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 
 --- a/include/net/ppp_control.h
 +++ b/include/net/ppp_control.h
-@@ -48,4 +48,12 @@
+@@ -47,6 +47,14 @@ void ppp_control_owner_put(struct ppp_co
+ void ppp_control_owner_retire(struct ppp_control_owner *owner);
  bool ppp_control_owner_live(const struct ppp_control_owner *owner,
  			    const struct net_device *dev);
 +/* Caller owns a reference. current protects the original dev namespace read
@@ -27,15 +28,21 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 +unsigned int ppp_control_owner_size(const struct ppp_control_owner *owner);
  /* RTNL + live original owner required; returns an owned short net lease,
   * or NULL. The owner itself MUST NOT pin its unit's namespace lifetime.
-@@ -65,2 +74,5 @@
+  */
+@@ -61,6 +69,9 @@ void ppp_control_unbind(struct ppp_contr
+  * set takes a ref; it refuses overwriting any different active authority.
+  */
  const struct ppp_control_receipt *
 +ppp_control_receipt_any(const struct sk_buff *skb);
 +/* any returns only an active, nonempty RX/TX receipt, borrowed from skb. */
 +const struct ppp_control_receipt *
  ppp_control_receipt(const struct sk_buff *skb, enum ppp_control_role role);
+ int ppp_control_receipt_set(struct sk_buff *skb,
+ 			    struct ppp_control_owner *owner,
 --- a/net/core/ppp_control.c
 +++ b/net/core/ppp_control.c
-@@ -129,4 +129,30 @@
+@@ -128,6 +128,32 @@ bool ppp_control_owner_live(const struct
+ }
  EXPORT_SYMBOL_GPL(ppp_control_owner_live);
  
 +bool ppp_control_owner_current(const struct ppp_control_owner *owner)
@@ -66,7 +73,10 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 +
  struct net *ppp_control_owner_net_get(const struct ppp_control_owner *owner)
  {
-@@ -210,13 +236,23 @@
+ 	ASSERT_RTNL();
+@@ -187,17 +213,27 @@ void ppp_control_unbind(struct ppp_contr
+ EXPORT_SYMBOL_GPL(ppp_control_unbind);
+ 
  const struct ppp_control_receipt *
 -ppp_control_receipt(const struct sk_buff *skb, enum ppp_control_role role)
 +ppp_control_receipt_any(const struct sk_buff *skb)
@@ -92,13 +102,19 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 +	return receipt && receipt->role == role ? receipt : NULL;
 +}
  EXPORT_SYMBOL_GPL(ppp_control_receipt);
-@@ -290,5 +290,4 @@
+ 
+ int ppp_control_receipt_set(struct sk_buff *skb,
+@@ -261,7 +297,6 @@ bool ppp_control_rx_candidate(const stru
+ {
  	struct ipv6hdr header, *ip6h;
  	struct udphdr udp, *uh;
 -	struct icmp6hdr icmp, *ih;
  
  	ip6h = skb_header_pointer(skb, 0, sizeof(header), &header);
-@@ -300,4 +300,6 @@
+ 	if (!ip6h || ip6h->version != 6)
+@@ -271,8 +306,10 @@ bool ppp_control_rx_candidate(const stru
+ 		uh = skb_header_pointer(skb, sizeof(header), sizeof(udp), &udp);
+ 		return uh && uh->dest == htons(547);
  	case IPPROTO_ICMPV6:
 -		ih = skb_header_pointer(skb, sizeof(header), sizeof(icmp), &icmp);
 -		return ih && ih->icmp6_type == 133; /* Router Solicitation */
@@ -107,13 +123,20 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 +		 */
 +		return true;
  	case IPPROTO_HOPOPTS:
+ 	case IPPROTO_ROUTING:
+ 	case IPPROTO_FRAGMENT:
 --- a/include/net/inet_frag.h
 +++ b/include/net/inet_frag.h
-@@ -11,2 +11,3 @@
+@@ -9,6 +9,7 @@
+ #include <linux/refcount.h>
+ #include <net/dropreason-core.h>
  #include <net/xfrm_scope.h>
 +#include <net/ppp_control.h>
  
-@@ -65,4 +65,7 @@
+ /* Per netns frag queues directory */
+ struct fqdir {
+@@ -63,6 +64,9 @@ struct frag_v6_compare_key {
+ 	__be32		id;
  	u32		iif;
  	struct xfrm_frag_context xfrm;
 +	/* Retained by the queue; never replaced with a current iif lookup. */
@@ -121,13 +144,20 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 +	u32 ppp_role;
  };
  
+ /**
 --- a/include/net/ipv6_frag.h
 +++ b/include/net/ipv6_frag.h
-@@ -5,2 +5,3 @@
+@@ -3,6 +3,7 @@
+ #define _IPV6_FRAG_H
+ #include <linux/icmpv6.h>
  #include <linux/kernel.h>
 +#include <linux/overflow.h>
  #include <net/addrconf.h>
-@@ -38,2 +38,34 @@
+ #include <net/ipv6.h>
+ #include <net/inet_frag.h>
+@@ -35,6 +36,38 @@ struct frag_queue {
+ };
+ 
  #if IS_ENABLED(CONFIG_IPV6)
 +/* Both native callers zero the entire comparison key first, including its
 + * padding. Do not copy receipt padding into a byte-compared hash key.
@@ -162,7 +192,11 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 +}
 +
  static inline void ip6frag_init(struct inet_frag_queue *q, const void *a)
-@@ -38,2 +73,9 @@
+ {
+ 	struct frag_queue *fq = container_of(q, struct frag_queue, q);
+@@ -42,12 +75,20 @@ static inline void ip6frag_init(struct i
+ 
+ 	q->key.v6 = *key;
  	inet_frag_xfrm_context_get(q, &q->key.v6.xfrm);
 +	if (q->key.v6.ppp_owner) {
 +		ppp_control_owner_get(q->key.v6.ppp_owner);
@@ -172,7 +206,8 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 +			q->extra_mem = UINT_MAX;
 +	}
  	fq->ecn = 0;
-@@ -88,6 +88,7 @@
+ }
+ 
  static inline void ip6frag_free(struct inet_frag_queue *q)
  {
  	inet_frag_xfrm_context_put(&q->key.v6.xfrm);
@@ -182,39 +217,57 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
  static inline u32 ip6frag_key_hashfn(const void *data, u32 len, u32 seed)
 --- a/net/ipv6/reassembly.c
 +++ b/net/ipv6/reassembly.c
-@@ -97,4 +97,6 @@
+@@ -96,6 +96,8 @@ fq_find(struct net *net, __be32 id, cons
+ 	key.iif = iif;
  	if (!inet_frag_xfrm_context_init(&key.xfrm, skb))
  		return NULL;
 +	if (!ip6frag_ppp_key(&key, skb))
 +		return NULL;
  
  	if (!(ipv6_addr_type(&hdr->daddr) & (IPV6_ADDR_MULTICAST |
-@@ -283,4 +283,6 @@
- 	if (!reasm_data)
- 		goto out_oom;
-+	if (!ip6frag_ppp_reassembled(&fq->q, skb))
-+		goto out_fail;
+ 					    IPV6_ADDR_LINKLOCAL)))
+@@ -279,6 +281,12 @@ static int ip6_frag_reasm(struct frag_qu
+ 	if (unlikely(ecn == 0xff))
+ 		goto out_fail;
  
- 	payload_len = -skb_network_offset(skb) -
++	/* The head inherits the first fragment's extensions. Refuse before
++	 * inet_frag_reasm_prepare(), which inet_frag_reasm_finish() must follow.
++	 */
++	if (!ip6frag_ppp_reassembled(&fq->q, skb_rb_first(&fq->q.rb_fragments)))
++		goto out_fail;
++
+ 	/* Check the size on the first fragment, which will become the head:
+ 	 * inet_frag_reasm_finish() must follow inet_frag_reasm_prepare().
+ 	 */
 --- a/net/ipv6/netfilter/nf_conntrack_reasm.c
 +++ b/net/ipv6/netfilter/nf_conntrack_reasm.c
-@@ -162,4 +162,6 @@
+@@ -161,6 +161,8 @@ static struct frag_queue *fq_find(struct
+ 	key.iif = iif;
  	if (!inet_frag_xfrm_context_init(&key.xfrm, skb))
  		return NULL;
 +	if (!ip6frag_ppp_key(&key, skb))
 +		return NULL;
  
  	if (!(ipv6_addr_type(&hdr->daddr) & (IPV6_ADDR_MULTICAST |
-@@ -352,4 +352,6 @@
- 	if (!reasm_data)
+ 					    IPV6_ADDR_LINKLOCAL)))
+@@ -347,6 +349,12 @@ static int nf_ct_frag6_reasm(struct frag
+ 	if (unlikely(ecn == 0xff))
  		goto err;
-+	if (!ip6frag_ppp_reassembled(&fq->q, skb))
-+		goto err;
  
- 	payload_len = -skb_network_offset(skb) -
++	/* The head inherits the first fragment's extensions. Refuse before
++	 * inet_frag_reasm_prepare(), which inet_frag_reasm_finish() must follow.
++	 */
++	if (!ip6frag_ppp_reassembled(&fq->q, skb_rb_first(&fq->q.rb_fragments)))
++		goto err;
++
+ 	/* Check the size on the first fragment, which will become the head:
+ 	 * inet_frag_reasm_finish() must follow inet_frag_reasm_prepare().
+ 	 */
 --- a/net/ipv4/inet_fragment.c
 +++ b/net/ipv4/inet_fragment.c
-@@ -570,20 +570,45 @@
+@@ -569,9 +569,13 @@ int inet_frag_queue_insert(struct inet_f
+ 			   int offset, int end)
+ {
  	struct sk_buff *last = q->fragments_tail;
 -#ifdef CONFIG_XFRM_FRAGMENT_GUARD
 +#if defined(CONFIG_XFRM_FRAGMENT_GUARD) || IS_ENABLED(CONFIG_PPP)
@@ -227,12 +280,7 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
  	/* Inactive allocated slots can still own receipts after shared
  	 * deletion. Charge their retained bytes too, exactly as final put does.
  	 */
- 	if (skb->active_extensions &&
- 	    __skb_ext_exist(skb->extensions, SKB_EXT_XFRM_RAW_ROUTE)) {
- 		struct skb_ext *ext = skb->extensions;
- 		const struct xfrm_raw_route *raw;
- 
- 		raw = (void *)ext + (ext->offset[SKB_EXT_XFRM_RAW_ROUTE] << 3);
+@@ -584,7 +588,28 @@ int inet_frag_queue_insert(struct inet_f
  		if (check_add_overflow(skb_ext_allocation_size(),
  				       xfrm_policy_receipt_size(raw->policy), &charge))
  			return IPFRAG_OVERLAP;
@@ -261,13 +309,21 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
  	if (check_add_overflow(q->extra_mem, charge, &extra_mem))
  		return IPFRAG_OVERLAP;
  #endif
-@@ -651,2 +676,2 @@
+@@ -661,7 +686,7 @@ int inet_frag_queue_insert(struct inet_f
+ 		nf_reset_ct(skb);
+ 
+ 	q->truesize += skb->truesize;
 -#ifdef CONFIG_XFRM_FRAGMENT_GUARD
 +#if defined(CONFIG_XFRM_FRAGMENT_GUARD) || IS_ENABLED(CONFIG_PPP)
  	/* Charge only successful insertion, even when the allocation is shared.
+ 	 * The final RCU destructor MUST release this with other retained bytes.
+ 	 */
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -2404,2 +2404,28 @@
+@@ -3019,6 +3019,32 @@ ppp_receive_error(struct ppp *ppp)
+ 		slhc_toss(ppp->vj);
+ }
+ 
 +/* The existing unit's receive producer owns its identity. Do not install a
 + * second PPP reader or recover authority from a device name/index.
 + */
@@ -296,7 +352,9 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 +
  static void
  ppp_receive_nonmp_frame(struct ppp *ppp, struct sk_buff *skb)
-@@ -3087,4 +3087,10 @@
+ {
+@@ -3151,6 +3177,12 @@ ppp_receive_nonmp_frame(struct ppp *ppp,
+ 			skb_reset_mac_header(skb);
  			skb_scrub_packet(skb, !net_eq(ppp->ppp_net,
  						      dev_net(dev)));
 +			/* This actual new PPP input supersedes outer transport
@@ -307,3 +365,4 @@ GLOBAL-address keys clear iif. Existing Ze XFRM key and memory custody remain.
 +				goto err;
  			netif_rx(skb);
  		}
+ 	}

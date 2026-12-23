@@ -5,12 +5,14 @@ Apply immediately after frozen0011 (e706df56). The legacy ATTCHAN producer
 requires CAP_NET_ADMIN in its target net's user namespace. Preserve that check
 for capture into an unbound file, whose open permission alone is insufficient.
 
-diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -3261,2 +3261,4 @@
+@@ -3350,6 +3350,8 @@ int ppp_channel_attach_file(struct ppp_c
+ 
+ 	if (file->f_op != &ppp_device_fops)
  		return -EBADF;
 +	if (!ns_capable(net->user_ns, CAP_NET_ADMIN))
 +		return -EPERM;
  	pch = ppp_channel_get_original(chan);
-
+ 	if (!pch)
+ 		return err;

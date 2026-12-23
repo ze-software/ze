@@ -16,11 +16,11 @@ import (
 // Literal native declarations distinguish known optional capabilities, reserved
 // bits and each missing role requirement through the actual production probe.
 func TestOriginalSupportDeclaredCapabilities(t *testing.T) {
-	if got := OriginalPPPSupportRequirements(false); got != 320 {
-		t.Fatalf("session requirements %#x, want capture8 plus connect6", got)
+	if got := OriginalPPPSupportRequirements(false); got != 6464 {
+		t.Fatalf("session requirements %#x, want capture8, connect6, setlink11 and alias12", got)
 	}
-	if got := OriginalPPPSupportRequirements(true); got != 448 {
-		t.Fatalf("bridge requirements %#x, want capture8, bridge7 and connect6", got)
+	if got := OriginalPPPSupportRequirements(true); got != 6592 {
+		t.Fatalf("bridge requirements %#x, want capture8, bridge7, connect6, setlink11 and alias12", got)
 	}
 	for _, test := range []struct {
 		name     string
@@ -28,21 +28,26 @@ func TestOriginalSupportDeclaredCapabilities(t *testing.T) {
 		required uint32
 		want     originalAttachmentStatus
 	}{
-		{"full-1535", 1535, 320, originalAttachmentSupported},
-		{"earlier-511", 511, 320, originalAttachmentSupported},
-		{"minimal-320", 320, 320, originalAttachmentSupported},
-		{"optional-exact-pair", 1344, 320, originalAttachmentSupported},
-		{"bridge-minimal-448", 448, 448, originalAttachmentSupported},
-		{"full-missing-connect", 1471, 320, originalAttachmentUnavailable},
-		{"unit-mask-lacks-capture", 1279, 320, originalAttachmentUnavailable},
-		{"full-missing-bridge", 1407, 448, originalAttachmentUnavailable},
-		{"exact-pair-required", 1535, 1024, originalAttachmentSupported},
-		{"exact-pair-missing", 511, 1024, originalAttachmentUnavailable},
-		{"full-2047", 2047, 320, originalAttachmentSupported},
-		{"optional-control-socket", 832, 320, originalAttachmentSupported},
-		{"control-socket-required", 2047, 512, originalAttachmentSupported},
-		{"control-socket-missing", 1535, 512, originalAttachmentUnavailable},
-		{"undeclared-11", 4095, 320, originalAttachmentUnknown},
+		{"no-control-7646", 7646, 6464, originalAttachmentSupported},
+		{"no-control-or-pair-6622", 6622, 6464, originalAttachmentSupported},
+		{"minimal-6464", 6464, 6464, originalAttachmentSupported},
+		{"optional-exact-pair", 7488, 6464, originalAttachmentSupported},
+		{"bridge-minimal-6592", 6592, 6592, originalAttachmentSupported},
+		{"missing-connect", 7582, 6464, originalAttachmentUnavailable},
+		{"unit-mask-lacks-capture", 7390, 6464, originalAttachmentUnavailable},
+		{"missing-bridge", 7518, 6592, originalAttachmentUnavailable},
+		{"exact-pair-required", 7646, 1024, originalAttachmentSupported},
+		{"exact-pair-missing", 6622, 1024, originalAttachmentUnavailable},
+		{"full-8158", 8158, 6464, originalAttachmentSupported},
+		{"optional-control-socket", 6976, 6464, originalAttachmentSupported},
+		{"control-socket-required", 8158, 512, originalAttachmentSupported},
+		{"control-socket-missing", 7646, 512, originalAttachmentUnavailable},
+		// The 7.3 kernel's full declaration guards link attribute 70.
+		{"kernel-7.3-full-2047", 2047, 6464, originalAttachmentUnavailable},
+		{"kernel-7.3-full-2047-bridge", 2047, 6592, originalAttachmentUnavailable},
+		{"full-missing-setlink", 6110, 6464, originalAttachmentUnavailable},
+		{"full-missing-alias", 4062, 6464, originalAttachmentUnavailable},
+		{"undeclared-13", 16350, 6464, originalAttachmentUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			file, err := os.CreateTemp(t.TempDir(), "support-capabilities-")

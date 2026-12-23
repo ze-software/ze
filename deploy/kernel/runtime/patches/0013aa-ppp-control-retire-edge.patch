@@ -14,7 +14,9 @@ retirement-work backlog. No guessed PPP auxiliary footprint is introduced.
 
 --- a/include/net/ppp_control.h
 +++ b/include/net/ppp_control.h
-@@ -37,4 +37,6 @@
+@@ -35,8 +35,10 @@ struct ppp_control_receipt {
+ };
+ 
  /* Caller transfers one logical PPP object ref only on success. release
 - * runs in sleeping context, never under RTNL or a socket/PPP spinlock.
 - * The provider remains pinned until release returns into core code.
@@ -23,27 +25,37 @@ retirement-work backlog. No guessed PPP auxiliary footprint is introduced.
 + * ref and provider pin until release returns; later dead packet/socket refs
 + * retain only the core wrapper, not PPP, a device or a namespace.
   */
-@@ -53,4 +55,5 @@
+ struct ppp_control_owner *
+ ppp_control_owner_create(struct net_device *dev, void *private,
+@@ -48,7 +50,8 @@ void ppp_control_owner_retire(struct ppp
+ bool ppp_control_owner_live(const struct ppp_control_owner *owner,
+ 			    const struct net_device *dev);
  /* Caller owns a reference. current protects the original dev namespace read
 - * with its own RCU section; dev is borrowed and its internals need RCU/RTNL.
 + * with its own RCU section. dev returns NULL after retirement; its ENTIRE
 + * borrow must stay inside RCU/RTNL. A wrapper ref alone is not a dev lease.
   * Neither helper resolves a numeric label or acquires a netdevice reference.
   */
+ bool ppp_control_owner_current(const struct ppp_control_owner *owner);
 --- a/net/core/ppp_control.c
 +++ b/net/core/ppp_control.c
-@@ -23,3 +23,3 @@
+@@ -21,7 +21,7 @@
+ 
+ struct ppp_control_owner {
  	refcount_t refs;
 -	struct net_device *dev;
 +	struct net_device __rcu *dev;
  	struct net *net;
-@@ -31,4 +31,5 @@
+ 	struct module *provider;
+ 	void *private;
+@@ -30,28 +30,42 @@ struct ppp_control_owner {
+ 	struct list_head sockets;
  	bool retired;
  	struct rcu_head rcu;
 +	struct rcu_head retire_rcu;
  	struct work_struct release_work;
  };
-@@ -37,21 +37,34 @@
+ 
  static void ppp_control_release_work(struct work_struct *work)
  {
  	struct ppp_control_owner *owner;
@@ -74,21 +86,26 @@ retirement-work backlog. No guessed PPP auxiliary footprint is introduced.
 +	owner = container_of(rcu, struct ppp_control_owner, retire_rcu);
  	schedule_work(&owner->release_work);
  }
-+
+ 
 +static void ppp_control_free_rcu(struct rcu_head *rcu)
 +{
 +	/* Final reclamation MUST NOT consult provider, PPP, dev or net. */
 +	kfree(container_of(rcu, struct ppp_control_owner, rcu));
 +}
- 
++
  struct ppp_control_owner *
  ppp_control_owner_create(struct net_device *dev, void *private,
-@@ -83,3 +83,3 @@
+ 			 void (*release)(void *), struct module *provider)
+@@ -67,7 +81,7 @@ ppp_control_owner_create(struct net_devi
+ 		return ERR_PTR(-ENOMEM);
+ 	}
  	refcount_set(&owner->refs, 1);
 -	owner->dev = dev;
 +	RCU_INIT_POINTER(owner->dev, dev);
  	/* Comparison only: a base-owner net ref would prevent pernet teardown. */
-@@ -110,7 +110,7 @@
+ 	owner->net = dev_net(dev);
+ 	owner->provider = provider;
+@@ -96,7 +110,7 @@ EXPORT_SYMBOL_GPL(ppp_control_owner_try_
  void ppp_control_owner_put(struct ppp_control_owner *owner)
  {
  	if (owner && refcount_dec_and_test(&owner->refs))
@@ -97,7 +114,8 @@ retirement-work backlog. No guessed PPP auxiliary footprint is introduced.
  }
  EXPORT_SYMBOL_GPL(ppp_control_owner_put);
  
-@@ -121,11 +121,23 @@
+@@ -106,36 +120,58 @@ void ppp_control_owner_retire(struct ppp
+ 
  	if (!owner)
  		return;
 +	ASSERT_RTNL();
@@ -121,33 +139,33 @@ retirement-work backlog. No guessed PPP auxiliary footprint is introduced.
 +	call_rcu(&owner->retire_rcu, ppp_control_retire_rcu);
  }
  EXPORT_SYMBOL_GPL(ppp_control_owner_retire);
-@@ -131,11 +155,19 @@
+ 
+-bool ppp_control_owner_live(const struct ppp_control_owner *owner,
+-			    const struct net_device *dev)
 +static bool ppp_control_dev_live(const struct ppp_control_owner *owner,
 +				 const struct net_device *dev)
-+{
-+	return dev && !READ_ONCE(owner->retired) &&
-+		READ_ONCE(dev->reg_state) == NETREG_REGISTERED &&
-+		net_eq(owner->net, dev_net(dev));
-+}
-+
- bool ppp_control_owner_live(const struct ppp_control_owner *owner,
- 			    const struct net_device *dev)
  {
 -	/* Caller protects dev's namespace read with RCU or RTNL. Its allocation
 -	 * is retained by the owner's logical PPP reference, not netdev_hold.
 -	 */
 -	return owner && dev == owner->dev && !READ_ONCE(owner->retired) &&
--		READ_ONCE(dev->reg_state) == NETREG_REGISTERED &&
--		net_eq(owner->net, dev_net(dev));
++	return dev && !READ_ONCE(owner->retired) &&
+ 		READ_ONCE(dev->reg_state) == NETREG_REGISTERED &&
+ 		net_eq(owner->net, dev_net(dev));
+ }
++
++bool ppp_control_owner_live(const struct ppp_control_owner *owner,
++			    const struct net_device *dev)
++{
 +	struct net_device *original;
 +
 +	if (!owner)
 +		return false;
 +	original = ppp_control_owner_dev(owner);
 +	return dev == original && ppp_control_dev_live(owner, original);
- }
++}
  EXPORT_SYMBOL_GPL(ppp_control_owner_live);
-@@ -165,10 +165,12 @@
+ 
  bool ppp_control_owner_current(const struct ppp_control_owner *owner)
  {
 +	struct net_device *original;
@@ -161,7 +179,9 @@ retirement-work backlog. No guessed PPP auxiliary footprint is introduced.
 +	live = ppp_control_dev_live(owner, original);
  	rcu_read_unlock();
  	return live;
-@@ -181,5 +181,7 @@
+ }
+@@ -144,7 +180,9 @@ EXPORT_SYMBOL_GPL(ppp_control_owner_curr
+ struct net_device *
  ppp_control_owner_dev(const struct ppp_control_owner *owner)
  {
 -	return owner ? owner->dev : NULL;
@@ -170,7 +190,9 @@ retirement-work backlog. No guessed PPP auxiliary footprint is introduced.
 +	return rcu_dereference_check(owner->dev, lockdep_rtnl_is_held());
  }
  EXPORT_SYMBOL_GPL(ppp_control_owner_dev);
-@@ -174,7 +211,10 @@
+ 
+@@ -156,8 +194,11 @@ EXPORT_SYMBOL_GPL(ppp_control_owner_size
+ 
  struct net *ppp_control_owner_net_get(const struct ppp_control_owner *owner)
  {
 +	struct net_device *original;
@@ -182,7 +204,7 @@ retirement-work backlog. No guessed PPP auxiliary footprint is introduced.
  		return NULL;
  	return maybe_get_net(owner->net);
  }
-@@ -218,13 +218,15 @@
+@@ -177,13 +218,15 @@ EXPORT_SYMBOL_GPL(ppp_control_owner_has_
  int ppp_control_bind(struct ppp_control_binding *binding,
  		     struct ppp_control_owner *owner, struct sock *sk)
  {

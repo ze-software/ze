@@ -52,7 +52,9 @@ func TestNativePPPModelLinkRequests(t *testing.T) {
 				t.Fatal("link request changed admin flag mask")
 			}
 			attributes := nativePPPModelAttributes(t, header[unix.SizeofIfInfomsg:])
-			nativePPPModelOwnerLast(t, wire, nativePPPLinkOwnerAttribute)
+			// The number is literal: 71 is what Ze's 7.4 kernel guards, and at
+			// 70 the same descriptor would set IFLA_PACING_OFFLOAD.
+			nativePPPModelOwnerLast(t, wire, 71)
 			if entry.attribute != nil {
 				if !bytes.Equal(attributes[entry.attribute.Type], entry.attribute.Data) {
 					t.Fatal("link mutation lost its actual requested value")

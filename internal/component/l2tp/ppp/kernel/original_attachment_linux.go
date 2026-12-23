@@ -24,11 +24,16 @@ const (
 	pppSupportConnect           uint32 = 1 << 6
 	pppSupportBridge            uint32 = 1 << 7
 	pppSupportCapture           uint32 = 1 << 8
-	pppSupportSession                  = pppSupportCapture | pppSupportConnect
+	pppSupportSession                  = pppSupportCapture | pppSupportConnect | pppSupportSetlink | pppSupportAlias
 	pppSupportIPv6ControlSocket uint32 = 1 << 9
 	pppSupportExactAddressPair  uint32 = 1 << 10
-	// The complete control-socket ABI declares bits 0 through 10.
-	pppSupportKnown uint32 = ((1 << 9) - 1) | pppSupportIPv6ControlSocket | pppSupportExactAddressPair
+	pppSupportSetlink           uint32 = 1 << 11 // Link writes, guarded at attribute 71.
+	pppSupportAlias             uint32 = 1 << 12 // Alias writes, guarded at attribute 71.
+	// The ABI has defined bits 0 through 12. Bits 0 and 5 declared the link and
+	// alias guards at attribute 70, before Linux 7.4 took that number. They stay
+	// known, so an older Ze kernel is answered Unavailable, with the advice to
+	// build the matching kernel, and not Unknown. No role requires them.
+	pppSupportKnown uint32 = ((1 << 9) - 1) | pppSupportIPv6ControlSocket | pppSupportExactAddressPair | pppSupportSetlink | pppSupportAlias
 )
 
 // This is a raw native DTO, never a resource grant. Input is ABI1 and all zero
@@ -231,7 +236,8 @@ func OriginalPPPSupportDoctorCheck(scope func(diagnostic.DoctorCheckContext) (ui
 }
 
 // OriginalPPPSupportRequirements returns only the role's required compiled
-// bits. Bridge adds bit7; neither role requires unfinished IPv6-control bit9.
+// bits: capture8, connect6, setlink11 and alias12. Bridge adds bit7; neither
+// role requires unfinished IPv6-control bit9.
 func OriginalPPPSupportRequirements(bridge bool) uint32 {
 	if bridge {
 		return pppSupportSession | pppSupportBridge

@@ -114,8 +114,8 @@ func (t *MainTable) Close() {
 // The kernel announces a change and drops its routes under one hold of the RTNL
 // lock, and it handles a request before sendto returns. So sending a request that
 // needs that lock is enough, whatever the answer, which Receive drops.
-// RTM_GETSTATS is one, and changes nothing. RTM_GETLINK is not: Linux v7.3
-// answers it without the lock (rtnetlink_rtnl_msg_handlers).
+// RTM_GETSTATS is one, and changes nothing. RTM_GETLINK takes the lock too,
+// unless its filter is RTEXT_FILTER_NAME_ONLY (Linux v7.4, rtnl_getlink).
 func (t *MainTable) AwaitLinkChanges() error {
 	// struct if_stats_msg {
 	//	__u8  family;       off 0

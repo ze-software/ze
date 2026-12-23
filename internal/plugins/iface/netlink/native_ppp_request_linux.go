@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	nativePPPLinkOwnerAttribute    = 70
+	nativePPPLinkOwnerAttribute    = 71
 	nativePPPAddressOwnerAttribute = 13
 	nativePPPRouteOwnerAttribute   = 33
 )

@@ -5,18 +5,22 @@ Apply after 0007, 0008, 0009 and 0010. Pin the transport's actual native
 channel directly, before userspace handoff, without a reusable channel-ID
 lookup. Keep old ioctls unchanged and expose a non-mutating positive probe.
 
-diff --git a/include/uapi/linux/ppp-ioctl.h b/include/uapi/linux/ppp-ioctl.h
+Since Linux v7.4 PPPIOCGCHAN drops the packets queued before the handoff,
+after an RCU grace period. The capture keeps the earlier behavior: it waits
+for the receive paths and hands those packets to generic PPP.
+
 --- a/include/uapi/linux/ppp-ioctl.h
 +++ b/include/uapi/linux/ppp-ioctl.h
-@@ -97,6 +97,7 @@
- #define PPP_OWNER_ALIAS   (1U << 5)
+@@ -102,6 +102,7 @@ struct ppp_owner {
+ #define PPP_OWNER_ALIAS   (1U << 12)
  #define PPP_OWNER_CONNECT (1U << 6)
  #define PPP_OWNER_BRIDGE  (1U << 7)
 +#define PPP_OWNER_CAPTURE (1U << 8)
  
  /* Invoke on a bound /dev/ppp channel; fd names a held peer file, not an ID. */
  struct ppp_fd_peer {
-@@ -122,4 +123,19 @@
+@@ -126,6 +127,21 @@ struct ppp_channel_owner {
+ #define PPPIOCGCHANOWNER _IOWR('t', 46, struct ppp_channel_owner)
  #define PPPIOCGOWNER _IOWR('t', 51, struct ppp_owner)
  
 +/* Query the original live PPPoX transport without performing its handoff.
@@ -36,11 +40,10 @@ diff --git a/include/uapi/linux/ppp-ioctl.h b/include/uapi/linux/ppp-ioctl.h
 +
  /*
   * Ioctl definitions.
-diff --git a/include/linux/ppp_channel.h b/include/linux/ppp_channel.h
+  */
 --- a/include/linux/ppp_channel.h
 +++ b/include/linux/ppp_channel.h
-@@ -22,8 +22,10 @@
- 
+@@ -23,6 +23,8 @@
  struct net_device_path;
  struct net_device_path_ctx;
  struct ppp_channel;
@@ -49,8 +52,7 @@ diff --git a/include/linux/ppp_channel.h b/include/linux/ppp_channel.h
  
  struct ppp_channel_ops {
  	/* Send a packet (or multilink fragment) on this channel.
- 	   Returns 1 if it was accepted, 0 if not. */
-@@ -66,7 +68,17 @@
+@@ -67,6 +69,16 @@ extern int ppp_register_channel(struct p
  /* Detach a channel from its PPP unit (e.g. on hangup). */
  extern void ppp_unregister_channel(struct ppp_channel *);
  
@@ -67,11 +69,9 @@ diff --git a/include/linux/ppp_channel.h b/include/linux/ppp_channel.h
  /* Get the channel number for a channel */
  extern int ppp_channel_index(struct ppp_channel *);
  
- /* Get the unit number associated with a channel, or -1 if none */
-diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -3215,8 +3215,7 @@
+@@ -3306,7 +3306,6 @@ int ppp_register_net_channel(struct net
  
  	pch->chan = chan;
  	pch->chan_net = get_net_track(net, &pch->ns_tracker, GFP_KERNEL);
@@ -79,22 +79,16 @@ diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
  	init_ppp_file(&pch->file, CHANNEL);
  	pch->file.hdrlen = chan->hdrlen;
  #ifdef CONFIG_PPP_MULTILINK
- 	pch->lastseq = -1;
-@@ -3228,15 +3227,115 @@
- 	spin_lock_bh(&pn->all_channels_lock);
- 	pch->file.index = ++pn->last_channel_index;
- 	list_add(&pch->list, &pn->new_channels);
+@@ -3322,10 +3321,110 @@ int ppp_register_net_channel(struct net
  	atomic_inc(&channel_count);
  	spin_unlock_bh(&pn->all_channels_lock);
  
--	return 0;
--}
 +	/* Publish only after the refcount, locks and native identity are ready. */
 +	smp_store_release(&chan->ppp, pch);
-+	return 0;
-+}
-+
-+/*
+ 	return 0;
+ }
+ 
+ /*
 + * Pin the original transport channel without looking up a reusable number.
 + * Final channel destruction is RCU deferred; a zero refcount cannot be revived.
 + */
@@ -191,14 +185,12 @@ diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
 +	return err;
 +}
 +EXPORT_SYMBOL_GPL(ppp_channel_owner_info);
- 
- /*
++
++/*
   * Return the index of a channel.
   */
  int ppp_channel_index(struct ppp_channel *chan)
- {
- 	struct channel *pch = chan->ppp;
-@@ -3303,8 +3402,8 @@
+@@ -3394,7 +3493,7 @@ ppp_unregister_channel(struct ppp_channe
  	spin_lock(&pch->upl);
  	WRITE_ONCE(pch->file.dead, 1);
  	spin_unlock(&pch->upl);
@@ -207,8 +199,6 @@ diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
  
  	/*
  	 * This ensures that we have returned from any calls into
- 	 * the channel's start_xmit or ioctl routine before we proceed.
-diff --git a/drivers/net/ppp/pppox.c b/drivers/net/ppp/pppox.c
 --- a/drivers/net/ppp/pppox.c
 +++ b/drivers/net/ppp/pppox.c
 @@ -27,6 +27,7 @@
@@ -219,58 +209,13 @@ diff --git a/drivers/net/ppp/pppox.c b/drivers/net/ppp/pppox.c
  
  #include <net/sock.h>
  
-@@ -64,56 +65,96 @@
- EXPORT_SYMBOL(unregister_pppox_proto);
- EXPORT_SYMBOL(pppox_unbind_sock);
+@@ -90,12 +91,51 @@ void pppox_wait_purge(struct pppox_sock
+ }
+ EXPORT_SYMBOL(pppox_wait_purge);
  
--int pppox_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg)
--{
--	struct sock *sk = sock->sk;
--	struct pppox_sock *po = pppox_sk(sk);
--	int rc;
--
--	lock_sock(sk);
--
--	switch (cmd) {
--	case PPPIOCGCHAN: {
--		struct sk_buff *skb;
--		int index;
--
--		rc = -ENOTCONN;
--		if (!(sk->sk_state & PPPOX_CONNECTED))
--			break;
--
--		rc = -EINVAL;
--		index = ppp_channel_index(&po->chan);
--		if (put_user(index , (int __user *) arg))
--			break;
--
--		rc = 0;
--		/* PPPIOCGCHAN historically marks the userspace handoff to
--		 * generic PPP; pppd then attaches the returned channel to
--		 * /dev/ppp.
--		 */
--		sk->sk_state |= PPPOX_BOUND;
--		/* Let lockless receive paths finish queueing against the old
--		 * state.
--		 */
--		synchronize_net();
--		/* Drain packets queued before the handoff because a bound
--		 * socket is no longer readable.
--		 */
--		while ((skb = skb_dequeue(&sk->sk_receive_queue))) {
--			skb_orphan(skb);
--			ppp_input(&po->chan, skb);
--		}
--		break;
--	}
--	default:
--		rc = pppox_protos[sk->sk_protocol]->ioctl ?
--			pppox_protos[sk->sk_protocol]->ioctl(sock, cmd, arg) : -ENOTTY;
--	}
--
--	release_sock(sk);
-+/* Both legacy numeric discovery and atomic capture perform the same handoff. */
++/* Atomic capture hands the packets queued before the handoff to generic PPP.
++ * The legacy PPPIOCGCHAN drops them instead (pppox_purge_rcv_queue).
++ */
 +static void pppox_bind_channel(struct sock *sk)
 +{
 +	struct pppox_sock *po = pppox_sk(sk);
@@ -286,15 +231,15 @@ diff --git a/drivers/net/ppp/pppox.c b/drivers/net/ppp/pppox.c
 +	}
 +}
 +
-+int pppox_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg)
-+{
-+	struct sock *sk = sock->sk;
-+	struct pppox_sock *po = pppox_sk(sk);
+ int pppox_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg)
+ {
+ 	struct sock *sk = sock->sk;
+ 	struct pppox_sock *po = pppox_sk(sk);
 +	struct ppp_transport_owner owner;
 +	struct ppp_fd_peer peer;
 +	struct file *file = NULL;
-+	int rc;
-+
+ 	int rc;
+ 
 +	/* Faulting user copies and fput must not run under the socket lock. */
 +	if (cmd == PPPIOCATTCHANOWNER) {
 +		if (copy_from_user(&peer, (void __user *)arg, sizeof(peer)))
@@ -313,26 +258,22 @@ diff --git a/drivers/net/ppp/pppox.c b/drivers/net/ppp/pppox.c
 +			return -EINVAL;
 +	}
 +
-+	lock_sock(sk);
-+
-+	switch (cmd) {
-+	case PPPIOCGCHAN: {
-+		int index;
-+
-+		rc = -ENOTCONN;
-+		if (!(sk->sk_state & PPPOX_CONNECTED))
-+			break;
-+
-+		rc = -EINVAL;
-+		index = ppp_channel_index(&po->chan);
+ 	lock_sock(sk);
+ 
+ 	switch (cmd) {
+@@ -108,7 +148,7 @@ int pppox_ioctl(struct socket *sock, uns
+ 
+ 		rc = -EINVAL;
+ 		index = ppp_channel_index(&po->chan);
+-		if (put_user(index , (int __user *) arg))
 +		if (put_user(index, (int __user *)arg))
-+			break;
-+
-+		rc = 0;
-+		/* Retain the historical userspace handoff before numeric attach. */
-+		pppox_bind_channel(sk);
-+		break;
-+	}
+ 			break;
+ 
+ 		rc = 0;
+@@ -129,12 +169,30 @@ int pppox_ioctl(struct socket *sock, uns
+ 		call_rcu(&po->purge_rcu, pppox_purge_rcv_queue);
+ 		break;
+ 	}
 +	case PPPIOCATTCHANOWNER:
 +		rc = -ENOTCONN;
 +		if (!(sk->sk_state & PPPOX_CONNECTED))
@@ -346,12 +287,12 @@ diff --git a/drivers/net/ppp/pppox.c b/drivers/net/ppp/pppox.c
 +		if (sk->sk_state & PPPOX_CONNECTED)
 +			rc = ppp_channel_owner_info(&po->chan, sock_net(sk), &owner);
 +		break;
-+	default:
-+		rc = pppox_protos[sk->sk_protocol]->ioctl ?
-+			pppox_protos[sk->sk_protocol]->ioctl(sock, cmd, arg) : -ENOTTY;
-+	}
-+
-+	release_sock(sk);
+ 	default:
+ 		rc = pppox_protos[sk->sk_protocol]->ioctl ?
+ 			pppox_protos[sk->sk_protocol]->ioctl(sock, cmd, arg) : -ENOTTY;
+ 	}
+ 
+ 	release_sock(sk);
 +	if (file)
 +		fput(file);
 +	if (!rc && cmd == PPPIOCGTRANSPORTOWNER &&
@@ -360,7 +301,3 @@ diff --git a/drivers/net/ppp/pppox.c b/drivers/net/ppp/pppox.c
  	return rc;
  }
  
- EXPORT_SYMBOL(pppox_ioctl);
- 
- #ifdef CONFIG_COMPAT
-

@@ -1,7 +1,7 @@
 From: Ze kernel maintainers
 Subject: [PATCH 13c] ppp: retain exact owner through IPv6 control transmit
 
-PRIVATE SOURCE ONLY after Ze v7.3 + 0001..0005 + reviewed 0007..0011
+PRIVATE SOURCE ONLY after Ze v7.4 + 0001..0005 + reviewed 0007..0011
 successors + frozen 0012/0012a/0013a/0013aa and 0013b. No ioctl dispatch,
 feature bit, or Go activation. Main owns exact composed application, kernel
 compile and native proof; this source packet is not a runtime verdict.
@@ -16,9 +16,10 @@ retained original object; numeric labels never authorize a replacement.
 
 --- a/include/net/ppp_control.h
 +++ b/include/net/ppp_control.h
-@@ -88,2 +88,18 @@
- void ppp_control_scrub(struct sk_buff *skb);
-+
+@@ -89,4 +89,20 @@ bool ppp_control_rx_candidate(const stru
+  */
+ bool ppp_control_scrub(struct sk_buff *skb);
+ 
 +/* sk MUST have native syscall, queue, or socket-RCU lifetime throughout the
 + * borrow. Binding is immutable until inet6 cleanup; no numeric lookup.
 + */
@@ -34,44 +35,45 @@ retained original object; numeric labels never authorize a replacement.
 + */
 +int ppp_control_tx_prepare(struct sock *sk, struct sk_buff *skb);
 +bool ppp_control_tx_dev(const struct sk_buff *skb, const struct net_device *dev);
- 
++
+ #endif
 --- a/net/core/ppp_control.c
 +++ b/net/core/ppp_control.c
-@@ -18,2 +18,3 @@
+@@ -16,8 +16,10 @@
+ #include <linux/udp.h>
+ #include <linux/workqueue.h>
  #include <net/net_namespace.h>
 +#include <net/dst.h>
  #include <net/ppp_control.h>
-@@ -21,2 +21,3 @@
  #include <net/sock.h>
 +#include <net/ipv6.h>
  
-@@ -155,13 +155,20 @@
- bool ppp_control_owner_live(const struct ppp_control_owner *owner,
+ struct ppp_control_owner {
+ 	refcount_t refs;
+@@ -154,11 +156,18 @@ bool ppp_control_owner_live(const struct
  			    const struct net_device *dev)
  {
  	struct net_device *original;
--
--	if (!owner)
--		return false;
--	original = ppp_control_owner_dev(owner);
--	return dev == original && ppp_control_dev_live(owner, original);
 +	bool live;
-+
-+	if (!owner)
-+		return false;
+ 
+ 	if (!owner)
+ 		return false;
 +	/* Some native callers precede their own output RCU section. Protect
 +	 * the complete original pointer borrow here, including namespace read.
 +	 */
 +	rcu_read_lock();
-+	original = ppp_control_owner_dev(owner);
+ 	original = ppp_control_owner_dev(owner);
+-	return dev == original && ppp_control_dev_live(owner, original);
 +	live = dev == original && ppp_control_dev_live(owner, original);
 +	rcu_read_unlock();
 +	return live;
  }
  EXPORT_SYMBOL_GPL(ppp_control_owner_live);
  
- bool ppp_control_owner_current(const struct ppp_control_owner *owner)
-@@ -213,2 +222,7 @@
+@@ -289,14 +298,21 @@ int ppp_control_receipt_set(struct sk_bu
+ 	if (!owner || (role != PPP_CONTROL_RX && role != PPP_CONTROL_TX))
+ 		return -EINVAL;
+ 	receipt = skb_ext_find(skb, SKB_EXT_PPP_CONTROL);
 -	if (receipt && receipt->owner)
 -		return receipt->owner == owner && receipt->role == role ? 0 : -EPERM;
 +	if (receipt && receipt->owner) {
@@ -81,12 +83,18 @@ retained original object; numeric labels never authorize a replacement.
 +			skb->ppp_control_tx = 1;
 +		return 0;
 +	}
-@@ -220,2 +234,4 @@
+ 	receipt = skb_ext_add(skb, SKB_EXT_PPP_CONTROL);
+ 	if (!receipt)
+ 		return -ENOMEM;
+ 	ppp_control_owner_get(owner);
+ 	receipt->owner = owner;
  	receipt->role = role;
 +	if (role == PPP_CONTROL_TX)
 +		skb->ppp_control_tx = 1;
  	return 0;
-@@ -323,6 +323,7 @@
+ #else
+ 	return -EOPNOTSUPP;
+@@ -307,11 +323,99 @@ EXPORT_SYMBOL_GPL(ppp_control_receipt_se
  void ppp_control_receipt_consume(struct sk_buff *skb)
  {
  #if IS_ENABLED(CONFIG_PPP)
@@ -94,9 +102,8 @@ retained original object; numeric labels never authorize a replacement.
  	skb_ext_del(skb, SKB_EXT_PPP_CONTROL);
  #endif
  }
-@@ -330,2 +330,89 @@
  EXPORT_SYMBOL_GPL(ppp_control_receipt_consume);
-+
+ 
 +struct ppp_control_owner *ppp_control_sock_owner(const struct sock *sk)
 +{
 +#if IS_ENABLED(CONFIG_IPV6)
@@ -183,10 +190,15 @@ retained original object; numeric labels never authorize a replacement.
 +	return 0;
 +}
 +EXPORT_SYMBOL_GPL(ppp_control_tx_prepare);
- 
++
+ bool ppp_control_scrub(struct sk_buff *skb)
+ {
+ #if IS_ENABLED(CONFIG_PPP)
 --- a/include/linux/skbuff.h
 +++ b/include/linux/skbuff.h
-@@ -1034,2 +1034,8 @@
+@@ -1039,6 +1039,12 @@ struct sk_buff {
+ #endif
+ 	__u8			unreadable:1;
  	__u8			tc_depth:2;
 +#if IS_ENABLED(CONFIG_PPP)
 +	/* Copied headers, independent of active_extensions and skb->sk.
@@ -195,13 +207,20 @@ retained original object; numeric labels never authorize a replacement.
 +	__u8			ppp_control_tx:1;
 +#endif
  #if defined(CONFIG_NET_SCHED) || defined(CONFIG_NET_XGRESS)
+ 	__u16			tc_index;	/* traffic control index */
+ #endif
 --- a/net/ipv6/output_core.c
 +++ b/net/ipv6/output_core.c
-@@ -8,2 +8,3 @@
+@@ -6,6 +6,7 @@
+ #include <linux/export.h>
+ #include <net/ip.h>
  #include <net/ipv6.h>
 +#include <net/ppp_control.h>
  #include <net/ip6_fib.h>
-@@ -103,4 +103,10 @@
+ #include <net/addrconf.h>
+ #include <net/secure_seq.h>
+@@ -101,6 +102,12 @@ EXPORT_SYMBOL(ip6_find_1stfragopt);
+ 
  int __ip6_local_out(struct net *net, struct sock *sk, struct sk_buff *skb)
  {
 +	int err = ppp_control_tx_prepare(sk, skb);
@@ -212,20 +231,31 @@ retained original object; numeric labels never authorize a replacement.
 +	}
  	ipv6_set_payload_len(ipv6_hdr(skb), skb->len - sizeof(struct ipv6hdr));
  	IP6CB(skb)->nhoff = offsetof(struct ipv6hdr, nexthdr);
+ 
 --- a/net/ipv6/ip6_output.c
 +++ b/net/ipv6/ip6_output.c
-@@ -46,2 +46,3 @@
+@@ -44,6 +44,7 @@
+ 
+ #include <net/gso.h>
  #include <net/ipv6.h>
 +#include <net/ppp_control.h>
  #include <net/ndisc.h>
-@@ -71,1 +72,6 @@
+ #include <net/protocol.h>
+ #include <net/ip6_route.h>
+@@ -68,6 +69,11 @@ static int ip6_finish_output2(struct net
+ 	struct neighbour *neigh;
+ 	int ret;
+ 
 +	/* POST_ROUTING may have rerouted after ip6_output's first check. */
 +	if (unlikely(!ppp_control_tx_dev(skb, dev))) {
 +		kfree_skb(skb);
 +		return -ESTALE;
 +	}
  	/* Be paranoid, rather than too clever. */
-@@ -245,4 +245,9 @@
+ 	if (unlikely(hh_len > skb_headroom(skb)) && dev->header_ops) {
+ 		/* idev stays alive because we hold rcu_read_lock(). */
+@@ -238,6 +244,11 @@ int ip6_output(struct net *net, struct s
+ 	idev = ip6_dst_idev(dst);
  	skb->dev = dev;
  
 +	if (unlikely(!ppp_control_tx_dev(skb, dev))) {
@@ -235,13 +265,18 @@ retained original object; numeric labels never authorize a replacement.
 +	}
  	if (unlikely(!idev || READ_ONCE(idev->cnf.disable_ipv6))) {
  		IP6_INC_STATS(net, idev, IPSTATS_MIB_OUTDISCARDS);
-@@ -732,2 +732,5 @@
+ 		rcu_read_unlock();
+@@ -722,6 +733,9 @@ static void ip6_copy_metadata(struct sk_
+ #endif
+ 	nf_copy(to, from);
  	skb_ext_copy(to, from);
 +#if IS_ENABLED(CONFIG_PPP)
 +	to->ppp_control_tx = from->ppp_control_tx;
 +#endif
  	skb_copy_secmark(to, from);
-@@ -1271,9 +1271,19 @@
+ }
+ 
+@@ -1269,9 +1283,19 @@ out_err_release:
  static int ip6_dst_lookup_tail(struct net *net, const struct sock *sk,
  			       struct dst_entry **dst, struct flowi6 *fl6)
  {
@@ -262,7 +297,10 @@ retained original object; numeric labels never authorize a replacement.
  }
  
  /* Like ip6_dst_lookup, but the caller supplies captured route authority.
-@@ -1299,1 +1317,6 @@
+@@ -1330,7 +1354,12 @@ struct dst_entry *ip6_dst_lookup_flow(st
+ 	if (final_dst)
+ 		fl6->daddr = *final_dst;
+ 
 -	return xfrm_lookup_route(net, dst, flowi6_to_flowi(fl6), sk, 0);
 +	dst = xfrm_lookup_route(net, dst, flowi6_to_flowi(fl6), sk, 0);
 +	if (!IS_ERR(dst) && unlikely(!ppp_control_sock_dst(sk, dst))) {
@@ -270,25 +308,35 @@ retained original object; numeric labels never authorize a replacement.
 +		return ERR_PTR(-ESTALE);
 +	}
 +	return dst;
-@@ -1372,4 +1372,9 @@
- 	dst = ip6_sk_dst_check(sk, dst, fl6);
--	if (dst)
--		return dst;
-+	if (dst) {
-+		if (unlikely(!ppp_control_sock_dst(sk, dst))) {
-+			dst_release(dst);
-+			return ERR_PTR(-ESTALE);
-+		}
-+		return dst;
-+	}
+ }
+ EXPORT_SYMBOL_GPL(ip6_dst_lookup_flow);
  
+@@ -1361,8 +1390,13 @@ struct dst_entry *ip6_sk_dst_lookup_flow
+ 	if (connected) {
+ 		dst = sk_dst_check(sk, inet6_sk(sk)->dst_cookie);
+ 		dst = ip6_sk_dst_check(sk, dst, fl6);
+-		if (dst)
++		if (dst) {
++			if (unlikely(!ppp_control_sock_dst(sk, dst))) {
++				dst_release(dst);
++				return ERR_PTR(-ESTALE);
++			}
+ 			return dst;
++		}
+ 	}
+ 
+ 	dst = ip6_dst_lookup_flow(sock_net(sk), sk, fl6, final_dst);
 --- a/net/core/dev.c
 +++ b/net/core/dev.c
-@@ -92,2 +92,3 @@
+@@ -90,6 +90,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/if_ether.h>
  #include <linux/netdevice.h>
 +#include <net/ppp_control.h>
  #include <linux/etherdevice.h>
-@@ -3946,6 +3946,11 @@
+ #include <linux/ethtool.h>
+ #include <linux/ethtool_netlink.h>
+@@ -4064,6 +4065,11 @@ static int xmit_one(struct sk_buff *skb,
  	unsigned int len;
  	int rc;
  
@@ -300,7 +348,8 @@ retained original object; numeric labels never authorize a replacement.
  	if (dev_nit_active_rcu(dev))
  		dev_queue_xmit_nit(skb, dev);
  
-@@ -4860,4 +4860,9 @@
+@@ -4999,6 +5005,11 @@ int __dev_queue_xmit(struct sk_buff *skb
+ 	bool again = false;
  	struct Qdisc *q;
  
 +	if (unlikely(!ppp_control_tx_dev(skb, dev))) {
@@ -310,7 +359,10 @@ retained original object; numeric labels never authorize a replacement.
 +	}
  	skb_reset_mac_header(skb);
  	skb_assert_len(skb);
-@@ -5764,2 +5775,9 @@
+ 
+@@ -5910,6 +5921,13 @@ int do_xdp_generic(const struct bpf_prog
+ 		if (act != XDP_PASS) {
+ 			switch (act) {
  			case XDP_REDIRECT:
 +#if IS_ENABLED(CONFIG_PPP)
 +				/* Non-skb redirect destinations cannot preserve required
@@ -320,7 +372,11 @@ retained original object; numeric labels never authorize a replacement.
 +					goto out_redir;
 +#endif
  				err = xdp_do_generic_redirect((*pskb)->dev, *pskb,
-@@ -6098,2 +6116,8 @@
+ 							      &xdp, xdp_prog);
+ 				if (err)
+@@ -6248,6 +6266,12 @@ static int __netif_receive_skb_core(stru
+ 	pt_prev = NULL;
+ 
  another_round:
 +	/* Redirect-to-ingress and RX-handler re-entry MUST NOT turn a lost TX
 +	 * receipt into ordinary traffic before another PPP receive boundary.
@@ -329,13 +385,22 @@ retained original object; numeric labels never authorize a replacement.
 +		goto drop;
 +	}
  	skb->skb_iif = skb->dev->ifindex;
+ 
+ 	__this_cpu_inc(softnet_data.processed);
 --- a/include/linux/netdevice.h
 +++ b/include/linux/netdevice.h
-@@ -231,2 +231,3 @@
+@@ -229,6 +229,7 @@ struct net_device_core_stats {
+ 
+ #include <linux/cache.h>
  #include <linux/skbuff.h>
 +#include <net/ppp_control.h>
  
-@@ -5431,2 +5432,7 @@
+ struct neighbour;
+ struct neigh_parms;
+@@ -5467,6 +5468,11 @@ static inline netdev_tx_t __netdev_start
+ 					      struct sk_buff *skb, struct net_device *dev,
+ 					      bool more)
+ {
 +	if (unlikely(!ppp_control_tx_dev(skb, dev))) {
 +		dev_core_stats_tx_dropped_inc(dev);
 +		kfree_skb(skb);
@@ -343,54 +408,81 @@ retained original object; numeric labels never authorize a replacement.
 +	}
  	netdev_xmit_set_more(more);
  	return ops->ndo_start_xmit(skb, dev);
+ }
 --- a/net/core/sock.c
 +++ b/net/core/sock.c
-@@ -130,2 +130,3 @@
+@@ -128,6 +128,7 @@
+ #include <net/net_namespace.h>
+ #include <net/request_sock.h>
  #include <net/sock.h>
 +#include <net/ppp_control.h>
  #include <net/proto_memory.h>
-@@ -651,1 +652,3 @@
+ #include <net/page_pool/types.h>
+ #include <linux/net_tstamp.h>
+@@ -649,6 +650,8 @@ static int sock_bindtoindex_locked(struc
+ 		goto out;
+ 
+ 	/* Paired with all READ_ONCE() done locklessly. */
 +	if (!ppp_control_sock_index(sk, ifindex))
 +		return -ESTALE;
  	WRITE_ONCE(sk->sk_bound_dev_if, ifindex);
-@@ -1324,2 +1327,6 @@
+ 
+ 	if (sk->sk_prot->rehash)
+@@ -1323,6 +1326,10 @@ int sk_setsockopt(struct sock *sk, int l
+ 		sk->sk_reuse = (valbool ? SK_CAN_REUSE : SK_NO_REUSE);
+ 		break;
  	case SO_REUSEPORT:
 +		if (ppp_control_sock_owner(sk)) {
 +			ret = -EOPNOTSUPP;
 +			break;
 +		}
  		if (valbool && !sk_is_inet(sk))
-@@ -1498,4 +1498,9 @@
+ 			ret = -EOPNOTSUPP;
+ 		else
+@@ -1492,12 +1499,21 @@ set_sndbuf:
  	case SO_ATTACH_REUSEPORT_CBPF: {
  		struct sock_fprog fprog;
-+
+ 
 +		if (ppp_control_sock_owner(sk)) {
 +			ret = -EOPNOTSUPP;
 +			break;
 +		}
- 
++
  		ret = copy_bpf_fprog_from_user(&fprog, optval, optlen);
-@@ -1499,2 +1511,6 @@
+ 		if (!ret)
+ 			ret = sk_reuseport_attach_filter(&fprog, sk);
+ 		break;
+ 	}
  	case SO_ATTACH_REUSEPORT_EBPF:
 +		if (ppp_control_sock_owner(sk)) {
 +			ret = -EOPNOTSUPP;
 +			break;
 +		}
  		ret = -EINVAL;
-@@ -1512,2 +1528,6 @@
+ 		if (optlen == sizeof(u32)) {
+ 			u32 ufd;
+@@ -1511,6 +1527,10 @@ set_sndbuf:
+ 		break;
+ 
  	case SO_DETACH_REUSEPORT_BPF:
 +		if (ppp_control_sock_owner(sk)) {
 +			ret = -EOPNOTSUPP;
 +			break;
 +		}
  		ret = reuseport_detach_prog(sk);
+ 		break;
+ 
 --- a/net/core/sock_map.c
 +++ b/net/core/sock_map.c
-@@ -15,2 +15,3 @@
+@@ -13,6 +13,7 @@
+ #include <linux/jhash.h>
+ #include <linux/sock_diag.h>
  #include <net/udp.h>
 +#include <net/ppp_control.h>
  
-@@ -226,6 +226,11 @@
+ struct bpf_stab {
+ 	struct bpf_map map;
+@@ -229,6 +230,12 @@ static int sock_map_link(struct bpf_map
  	struct sk_psock *psock;
  	int ret;
  
@@ -399,18 +491,24 @@ retained original object; numeric labels never authorize a replacement.
 +	 */
 +	if (ppp_control_sock_owner(sk))
 +		return -EOPNOTSUPP;
- 	stream_verdict = READ_ONCE(progs->stream_verdict);
- 	if (stream_verdict) {
- 		stream_verdict = bpf_prog_inc_not_zero(stream_verdict);
++
+ 	/*
+ 	 * A listener receives no data. With the callbacks of a verdict program
+ 	 * or a parser it would no longer wake accept(), and its children would
 --- a/net/ipv6/ipv6_sockglue.c
 +++ b/net/ipv6/ipv6_sockglue.c
-@@ -39,2 +39,3 @@
+@@ -37,6 +37,7 @@
+ #include <net/sock.h>
+ #include <net/snmp.h>
  #include <net/ipv6.h>
 +#include <net/ppp_control.h>
  #include <net/ndisc.h>
-@@ -395,2 +395,27 @@
+ #include <net/protocol.h>
+ #include <net/transp_v6.h>
+@@ -393,6 +394,31 @@ int do_ipv6_setsockopt(struct sock *sk,
+ 
  	valbool = (val != 0);
-+
+ 
 +	/* Refuse ownership escapes before either lockless option setters or
 +	 * multi-stage multicast helpers can mutate native state.
 +	 */
@@ -435,67 +533,111 @@ retained original object; numeric labels never authorize a replacement.
 +			break;
 +		}
 +	}
++
+ 	if (ip6_mroute_opt(optname))
+ 		return ip6_mroute_setsockopt(sk, optname, optval, optlen);
  
-@@ -529,2 +555,4 @@
+@@ -542,6 +568,8 @@ int do_ipv6_setsockopt(struct sock *sk,
+ 			return -EINVAL;
+ 
  		ifindex = (__force int)ntohl((__force __be32)val);
 +		if (ifindex && !ppp_control_sock_index(sk, ifindex))
 +			return -ESTALE;
  		if (!ifindex) {
-@@ -800,1 +828,6 @@
+ 			WRITE_ONCE(np->ucast_oif, 0);
+ 			return 0;
+@@ -712,6 +740,11 @@ int do_ipv6_setsockopt(struct sock *sk,
+ 		if (!sk_dev_equal_l3scope(sk, pkt.ipi6_ifindex))
+ 			goto e_inval;
+ 
 +		if (pkt.ipi6_ifindex &&
 +		    !ppp_control_sock_index(sk, pkt.ipi6_ifindex)) {
 +			retv = -ESTALE;
 +			break;
 +		}
  		np->sticky_pktinfo.ipi6_ifindex = pkt.ipi6_ifindex;
+ 		np->sticky_pktinfo.ipi6_addr = pkt.ipi6_addr;
+ 		retv = 0;
 --- a/net/ipv6/raw.c
 +++ b/net/ipv6/raw.c
-@@ -39,2 +39,3 @@
+@@ -37,6 +37,7 @@
+ #include <net/snmp.h>
+ 
  #include <net/ipv6.h>
 +#include <net/ppp_control.h>
  #include <net/ppp_control_rx.h>
-@@ -929,2 +930,6 @@
+ #include <net/ndisc.h>
+ #include <net/protocol.h>
+@@ -991,6 +992,10 @@ out:
+ 	txopt_put(opt_to_free);
+ 	return err < 0 ? err : len;
  do_confirm:
 +	if (unlikely(!ppp_control_sock_dst(sk, dst))) {
 +		err = -ESTALE;
 +		goto done;
 +	}
  	if (msg->msg_flags & MSG_PROBE)
-@@ -994,2 +999,4 @@
+ 		dst_confirm_neigh(dst, &fl6.daddr);
+ 	if (!(msg->msg_flags & MSG_PROBE) || len)
+@@ -1056,6 +1061,8 @@ static int do_rawv6_setsockopt(struct so
+ 
+ 	switch (optname) {
  	case IPV6_HDRINCL:
 +		if (ppp_control_sock_owner(sk))
 +			return -EOPNOTSUPP;
  		if (sk->sk_type != SOCK_RAW)
+ 			return -EINVAL;
+ 		inet_assign_bit(HDRINCL, sk, val);
 --- a/net/ipv6/route.c
 +++ b/net/ipv6/route.c
-@@ -48,2 +48,3 @@
+@@ -46,6 +46,7 @@
+ #include <net/net_namespace.h>
+ #include <net/snmp.h>
  #include <net/ipv6.h>
 +#include <net/ppp_control.h>
  #include <net/ip6_fib.h>
-@@ -2951,2 +2952,4 @@
+ #include <net/ip6_route.h>
+ #include <net/ndisc.h>
+@@ -2956,6 +2957,8 @@ static void __ip6_rt_update_pmtu(struct
+ 		saddr = NULL;
+ 	}
+ 
 +	if (unlikely(!ppp_control_sock_dst(sk, dst)))
 +		return;
  	if (confirm_neigh)
  		dst_confirm_neigh(dst, daddr);
-@@ -2997,2 +3000,6 @@
+ 
+@@ -3003,6 +3006,10 @@ static void __ip6_rt_update_pmtu(struct
+ 
+ 		nrt6 = ip6_rt_cache_alloc(&res, daddr, saddr);
  		if (nrt6) {
 +			if (unlikely(!ppp_control_sock_dst(sk, &nrt6->dst))) {
 +				dst_release_immediate(&nrt6->dst);
 +				goto out_unlock;
 +			}
  			rt6_do_update_pmtu(nrt6, mtu);
-@@ -3015,2 +3022,3 @@
+ 			if (rt6_insert_exception(nrt6, &res))
+ 				dst_release_immediate(&nrt6->dst);
+@@ -3020,8 +3027,9 @@ static void ip6_rt_update_pmtu(struct ds
+ 			     confirm_neigh);
+ }
+ 
 -void ip6_update_pmtu(struct sk_buff *skb, struct net *net, __be32 mtu,
 -		     int oif, u32 mark, kuid_t uid)
 +static void ip6_update_pmtu_sk(struct sk_buff *skb, struct net *net, __be32 mtu,
 +			       int oif, u32 mark, kuid_t uid,
 +			       const struct sock *sk)
-@@ -3053,3 +3053,3 @@
+ {
+ 	const struct ipv6hdr *iph = (struct ipv6hdr *) skb->data;
+ 	struct dst_entry *dst;
+@@ -3036,9 +3044,15 @@ void ip6_update_pmtu(struct sk_buff *skb
+ 
+ 	dst = ip6_route_output(net, NULL, &fl6);
  	if (!dst->error)
 -		__ip6_rt_update_pmtu(dst, NULL, iph, ntohl(mtu), true);
 +		__ip6_rt_update_pmtu(dst, sk, iph, ntohl(mtu), true);
  	dst_release(dst);
-@@ -3034,1 +3042,7 @@
+ }
 +/* Protocol-level feedback stays native and carries no socket authority. */
 +void ip6_update_pmtu(struct sk_buff *skb, struct net *net, __be32 mtu,
 +		     int oif, u32 mark, kuid_t uid)
@@ -503,39 +645,68 @@ retained original object; numeric labels never authorize a replacement.
 +	ip6_update_pmtu_sk(skb, net, mtu, oif, mark, uid, NULL);
 +}
  EXPORT_SYMBOL_GPL(ip6_update_pmtu);
-@@ -3044,2 +3058,2 @@
+ 
+ void ip6_sk_update_pmtu(struct sk_buff *skb, struct sock *sk, __be32 mtu)
+@@ -3049,8 +3063,8 @@ void ip6_sk_update_pmtu(struct sk_buff *
+ 	if (!oif && skb->dev)
+ 		oif = l3mdev_master_ifindex(skb->dev);
+ 
 -	ip6_update_pmtu(skb, sock_net(sk), mtu, oif, READ_ONCE(sk->sk_mark),
 -			sk_uid(sk));
 +	ip6_update_pmtu_sk(skb, sock_net(sk), mtu, oif, READ_ONCE(sk->sk_mark),
 +			   sk_uid(sk), sk);
-@@ -3223,2 +3237,2 @@
+ 
+ 	dst = __sk_dst_get(sk);
+ 	if (!dst || !READ_ONCE(dst->obsolete) ||
+@@ -3228,8 +3242,8 @@ static struct dst_entry *ip6_route_redir
+ 				flags, __ip6_route_redirect);
+ }
+ 
 -void ip6_redirect(struct sk_buff *skb, struct net *net, int oif, u32 mark,
 -		  kuid_t uid)
 +static void ip6_redirect_sk(struct sk_buff *skb, struct net *net, int oif,
 +			    u32 mark, kuid_t uid, struct sock *sk)
-@@ -3267,3 +3267,3 @@
+ {
+ 	const struct ipv6hdr *iph = (struct ipv6hdr *) skb->data;
+ 	struct dst_entry *dst;
+@@ -3244,9 +3258,14 @@ void ip6_redirect(struct sk_buff *skb, s
+ 	};
+ 
  	dst = ip6_route_redirect(net, &fl6, skb, &ipv6_hdr(skb)->saddr);
 -	rt6_do_redirect(dst, NULL, skb);
 +	rt6_do_redirect(dst, sk, skb);
  	dst_release(dst);
-@@ -3242,1 +3256,6 @@
+ }
 +void ip6_redirect(struct sk_buff *skb, struct net *net, int oif, u32 mark,
 +		  kuid_t uid)
 +{
 +	ip6_redirect_sk(skb, net, oif, mark, uid, NULL);
 +}
  EXPORT_SYMBOL_GPL(ip6_redirect);
-@@ -3264,2 +3283,2 @@
+ 
+ void ip6_redirect_no_header(struct sk_buff *skb, struct net *net, int oif)
+@@ -3269,8 +3288,8 @@ void ip6_redirect_no_header(struct sk_bu
+ 
+ void ip6_sk_redirect(struct sk_buff *skb, struct sock *sk)
+ {
 -	ip6_redirect(skb, sock_net(sk), skb->dev->ifindex,
 -		     READ_ONCE(sk->sk_mark), sk_uid(sk));
 +	ip6_redirect_sk(skb, sock_net(sk), skb->dev->ifindex,
 +			READ_ONCE(sk->sk_mark), sk_uid(sk), sk);
-@@ -4323,1 +4342,4 @@
+ }
+ 
+ static unsigned int ip6_default_advmss(const struct dst_entry *dst)
+@@ -4371,6 +4390,9 @@ static void rt6_do_redirect(struct dst_e
+ 	 * Look, redirects are sent only in response to data packets,
+ 	 * so that this nexthop apparently is reachable. --ANK
+ 	 */
 +	if (unlikely(!ppp_control_sock_dst(sk, dst) ||
 +		     !ppp_control_sock_dev(sk, skb->dev)))
 +		return;
  	dst_confirm_neigh(&rt->dst, &ipv6_hdr(skb)->saddr);
-@@ -4442,6 +4442,10 @@
+ 
+ 	neigh = ipv6_neigh_lookup(dev, &msg->target);
+@@ -4420,6 +4442,10 @@ static void rt6_do_redirect(struct dst_e
  	nrt = ip6_rt_cache_alloc(&res, &msg->dest, NULL);
  	if (!nrt)
  		goto out;
@@ -548,11 +719,18 @@ retained original object; numeric labels never authorize a replacement.
  	if (on_link)
 --- a/net/ipv6/datagram.c
 +++ b/net/ipv6/datagram.c
-@@ -24,2 +24,3 @@
+@@ -22,6 +22,7 @@
+ #include <linux/icmp.h>
+ 
  #include <net/ipv6.h>
 +#include <net/ppp_control.h>
  #include <net/ppp_control_rx.h>
-@@ -103,2 +104,7 @@
+ #include <net/ndisc.h>
+ #include <net/addrconf.h>
+@@ -101,6 +102,11 @@ int ip6_datagram_dst_update(struct sock
+ 		goto out;
+ 	}
+ 
 +	if (unlikely(!ppp_control_sock_dst(sk, dst))) {
 +		dst_release(dst);
 +		err = -ESTALE;
@@ -560,63 +738,21 @@ retained original object; numeric labels never authorize a replacement.
 +	}
  	if (fix_sk_saddr) {
  		if (ipv6_addr_any(&np->saddr))
+ 			np->saddr = fl6->saddr;
 --- a/net/ipv6/mcast.c
 +++ b/net/ipv6/mcast.c
-@@ -56,2 +56,3 @@
+@@ -54,6 +54,7 @@
+ #include <net/snmp.h>
+ 
  #include <net/ipv6.h>
 +#include <net/ppp_control.h>
  #include <net/protocol.h>
-@@ -198,51 +199,95 @@
--static int __ipv6_sock_mc_join(struct sock *sk, int ifindex,
--			       const struct in6_addr *addr, unsigned int mode)
--{
--	struct ipv6_pinfo *np = inet6_sk(sk);
--	struct ipv6_mc_socklist *mc_lst;
--	struct net *net = sock_net(sk);
--	struct net_device *dev = NULL;
--	int err;
--
--	if (!ipv6_addr_is_multicast(addr))
--		return -EINVAL;
--
--	for_each_pmc_socklock(np, sk, mc_lst) {
--		if ((ifindex == 0 || mc_lst->ifindex == ifindex) &&
--		    ipv6_addr_equal(&mc_lst->addr, addr))
--			return -EADDRINUSE;
--	}
--
--	mc_lst = sock_kmalloc(sk, sizeof(struct ipv6_mc_socklist), GFP_KERNEL);
--	if (!mc_lst)
--		return -ENOMEM;
--
--	mc_lst->next = NULL;
--	mc_lst->addr = *addr;
--
--	dev = ip6_mc_find_dev(net, addr, ifindex);
--	if (!dev) {
--		sock_kfree_s(sk, mc_lst, sizeof(*mc_lst));
--		return -ENODEV;
--	}
--
--	mc_lst->ifindex = dev->ifindex;
--	mc_lst->sfmode = mode;
--	RCU_INIT_POINTER(mc_lst->sflist, NULL);
--
--	/* now add/increase the group membership on the device */
--	err = __ipv6_dev_mc_inc(dev, addr, mode);
--
--	dev_put(dev);
--
--	if (err) {
--		sock_kfree_s(sk, mc_lst, sizeof(*mc_lst));
--		return err;
--	}
--
--	rcu_assign_pointer(mc_lst->next,
--			   sock_dereference(np->ipv6_mc_list, sk));
--	rcu_assign_pointer(np->ipv6_mc_list, mc_lst);
--
--	return 0;
+ #include <net/if_inet6.h>
+ #include <net/ndisc.h>
+@@ -195,6 +196,32 @@ static struct net_device *ip6_mc_find_de
+ /*
+  *	socket join on multicast group
+  */
 +/* Native idev reference only for this bounded multicast operation. The
 + * original dev borrow MUST remain under RCU until in6_dev_get completes.
 + * No numeric lookup is permitted for an owned socket, including close.
@@ -643,33 +779,22 @@ retained original object; numeric labels never authorize a replacement.
 +			      struct ppp_control_owner *owner,
 +			      const struct in6_addr *addr, unsigned int mode);
 +
-+static int __ipv6_sock_mc_join(struct sock *sk, int ifindex,
-+			       const struct in6_addr *addr, unsigned int mode)
-+{
-+	struct ipv6_pinfo *np = inet6_sk(sk);
-+	struct ipv6_mc_socklist *mc_lst;
-+	struct net *net = sock_net(sk);
-+	struct net_device *dev = NULL;
+ static int __ipv6_sock_mc_join(struct sock *sk, int ifindex,
+ 			       const struct in6_addr *addr, unsigned int mode)
+ {
+@@ -202,6 +229,8 @@ static int __ipv6_sock_mc_join(struct so
+ 	struct ipv6_mc_socklist *mc_lst;
+ 	struct net *net = sock_net(sk);
+ 	struct net_device *dev = NULL;
 +	struct inet6_dev *idev;
 +	struct ppp_control_owner *owner = ppp_control_sock_owner(sk);
-+	int err;
-+
-+	if (!ipv6_addr_is_multicast(addr))
-+		return -EINVAL;
-+
-+	for_each_pmc_socklock(np, sk, mc_lst) {
-+		if ((ifindex == 0 || mc_lst->ifindex == ifindex) &&
-+		    ipv6_addr_equal(&mc_lst->addr, addr))
-+			return -EADDRINUSE;
-+	}
-+
-+	mc_lst = sock_kmalloc(sk, sizeof(struct ipv6_mc_socklist), GFP_KERNEL);
-+	if (!mc_lst)
-+		return -ENOMEM;
-+
-+	mc_lst->next = NULL;
-+	mc_lst->addr = *addr;
-+
+ 	int err;
+ 
+ 	if (!ipv6_addr_is_multicast(addr))
+@@ -220,6 +249,19 @@ static int __ipv6_sock_mc_join(struct so
+ 	mc_lst->next = NULL;
+ 	mc_lst->addr = *addr;
+ 
 +	if (owner) {
 +		idev = ppp_control_mc_idev(owner, ifindex);
 +		if (IS_ERR(idev)) {
@@ -683,65 +808,48 @@ retained original object; numeric labels never authorize a replacement.
 +		err = ppp_control_mc_inc(idev, owner, addr, mode);
 +		goto joined;
 +	}
-+	dev = ip6_mc_find_dev(net, addr, ifindex);
-+	if (!dev) {
-+		sock_kfree_s(sk, mc_lst, sizeof(*mc_lst));
-+		return -ENODEV;
-+	}
-+
-+	mc_lst->ifindex = dev->ifindex;
-+	mc_lst->sfmode = mode;
-+	RCU_INIT_POINTER(mc_lst->sflist, NULL);
-+
-+	/* now add/increase the group membership on the device */
-+	err = __ipv6_dev_mc_inc(dev, addr, mode);
-+
-+	dev_put(dev);
-+
+ 	dev = ip6_mc_find_dev(net, addr, ifindex);
+ 	if (!dev) {
+ 		sock_kfree_s(sk, mc_lst, sizeof(*mc_lst));
+@@ -235,16 +277,19 @@ static int __ipv6_sock_mc_join(struct so
+ 
+ 	dev_put(dev);
+ 
+-	if (err) {
+-		sock_kfree_s(sk, mc_lst, sizeof(*mc_lst));
+-		return err;
+-	}
 +joined:
 +	if (err)
 +		goto free_list;
-+
-+	rcu_assign_pointer(mc_lst->next,
-+			   sock_dereference(np->ipv6_mc_list, sk));
-+	rcu_assign_pointer(np->ipv6_mc_list, mc_lst);
-+
-+	return 0;
+ 
+ 	rcu_assign_pointer(mc_lst->next,
+ 			   sock_dereference(np->ipv6_mc_list, sk));
+ 	rcu_assign_pointer(np->ipv6_mc_list, mc_lst);
+ 
+ 	return 0;
 +
 +free_list:
 +	sock_kfree_s(sk, mc_lst, sizeof(*mc_lst));
 +	return err;
  }
-@@ -258,3 +303,5 @@
+ 
+ int ipv6_sock_mc_join(struct sock *sk, int ifindex, const struct in6_addr *addr)
+@@ -256,6 +301,8 @@ EXPORT_SYMBOL(ipv6_sock_mc_join);
+ int ipv6_sock_mc_join_ssm(struct sock *sk, int ifindex,
+ 			  const struct in6_addr *addr, unsigned int mode)
  {
 +	if (ppp_control_sock_owner(sk))
 +		return -EOPNOTSUPP;
  	return __ipv6_sock_mc_join(sk, ifindex, addr, mode);
  }
-@@ -312,25 +312,41 @@
- static void __ipv6_sock_mc_drop(struct sock *sk, struct ipv6_mc_socklist *mc_lst)
+ 
+@@ -266,7 +313,22 @@ static void __ipv6_sock_mc_drop(struct s
  {
  	struct net *net = sock_net(sk);
  	struct net_device *dev;
--
--	dev = dev_get_by_index(net, mc_lst->ifindex);
--	if (dev) {
--		struct inet6_dev *idev = in6_dev_get(dev);
--
--		ip6_mc_leave_src(sk, mc_lst, idev);
--
--		if (idev) {
--			__ipv6_dev_mc_dec(idev, &mc_lst->addr);
--			in6_dev_put(idev);
--		}
--
--		dev_put(dev);
--	} else {
--		ip6_mc_leave_src(sk, mc_lst, NULL);
--	}
--
 +	struct ppp_control_owner *owner = ppp_control_sock_owner(sk);
-+
+ 
 +	if (owner) {
 +		struct inet6_dev *idev;
 +
@@ -756,128 +864,66 @@ retained original object; numeric labels never authorize a replacement.
 +		}
 +		goto free_list;
 +	}
-+	dev = dev_get_by_index(net, mc_lst->ifindex);
-+	if (dev) {
-+		struct inet6_dev *idev = in6_dev_get(dev);
-+
-+		ip6_mc_leave_src(sk, mc_lst, idev);
-+
-+		if (idev) {
-+			__ipv6_dev_mc_dec(idev, &mc_lst->addr);
-+			in6_dev_put(idev);
-+		}
-+
-+		dev_put(dev);
-+	} else {
-+		ip6_mc_leave_src(sk, mc_lst, NULL);
-+	}
-+
+ 	dev = dev_get_by_index(net, mc_lst->ifindex);
+ 	if (dev) {
+ 		struct inet6_dev *idev = in6_dev_get(dev);
+@@ -283,6 +345,7 @@ static void __ipv6_sock_mc_drop(struct s
+ 		ip6_mc_leave_src(sk, mc_lst, NULL);
+ 	}
+ 
 +free_list:
  	atomic_sub(sizeof(*mc_lst), &sk->sk_omem_alloc);
  	kfree_rcu(mc_lst, rcu);
  }
+@@ -366,6 +429,8 @@ int ip6_mc_source(int add, int omode, st
+ 	int i, j;
+ 	int err;
  
-@@ -369,1 +432,3 @@
 +	if (ppp_control_sock_owner(sk))
 +		return -EOPNOTSUPP;
  	source = &((struct sockaddr_in6 *)&pgsr->gsr_source)->sin6_addr;
-@@ -579,4 +579,6 @@
+ 	group = &((struct sockaddr_in6 *)&pgsr->gsr_group)->sin6_addr;
+ 
+@@ -513,6 +578,8 @@ int ip6_mc_msfilter(struct sock *sk, str
+ 	int leavegroup = 0;
  	int i, err;
  
 +	if (ppp_control_sock_owner(sk))
 +		return -EOPNOTSUPP;
  	group = &((struct sockaddr_in6 *)&gsf->gf_group)->sin6_addr;
  
-@@ -952,46 +1019,53 @@
+ 	if (!ipv6_addr_is_multicast(group))
+@@ -955,20 +1022,17 @@ error:
+ /*
+  *	device multicast group inc (add if not found)
+  */
 -static int __ipv6_dev_mc_inc(struct net_device *dev,
 -			     const struct in6_addr *addr, unsigned int mode)
--{
++static int ppp_control_mc_inc(struct inet6_dev *idev,
++			      struct ppp_control_owner *owner,
++			      const struct in6_addr *addr, unsigned int mode)
+ {
 -	struct inet6_dev *idev;
--	struct ifmcaddr6 *mc;
--
++	struct net_device *dev = idev->dev;
+ 	struct ifmcaddr6 *mc;
+ 
 -	/* we need to take a reference on idev */
 -	idev = in6_dev_get(dev);
 -	if (!idev)
 -		return -EINVAL;
 -
--	mutex_lock(&idev->mc_lock);
--
+ 	mutex_lock(&idev->mc_lock);
+ 
 -	if (READ_ONCE(idev->dead)) {
--		mutex_unlock(&idev->mc_lock);
--		in6_dev_put(idev);
--		return -ENODEV;
--	}
--
--	for_each_mc_mclock(idev, mc) {
--		if (ipv6_addr_equal(&mc->mca_addr, addr)) {
--			WRITE_ONCE(mc->mca_users, mc->mca_users + 1);
--			ip6_mc_add_src(idev, &mc->mca_addr, mode, 0, NULL, 0);
--			mutex_unlock(&idev->mc_lock);
--			in6_dev_put(idev);
--			return 0;
--		}
--	}
--
--	mc = mca_alloc(idev, addr, mode);
--	if (!mc) {
--		mutex_unlock(&idev->mc_lock);
--		in6_dev_put(idev);
--		return -ENOMEM;
--	}
--
--	rcu_assign_pointer(mc->next, mc_dereference(idev->mc_list, idev));
--	rcu_assign_pointer(idev->mc_list, mc);
--
--	mld_del_delrec(idev, mc);
--	igmp6_group_added(mc);
--	inet6_ifmcaddr_notify(dev, mc, RTM_NEWMULTICAST);
--	mutex_unlock(&idev->mc_lock);
--
--	return 0;
-+static int ppp_control_mc_inc(struct inet6_dev *idev,
-+			      struct ppp_control_owner *owner,
-+			      const struct in6_addr *addr, unsigned int mode)
-+{
-+	struct net_device *dev = idev->dev;
-+	struct ifmcaddr6 *mc;
-+
-+	mutex_lock(&idev->mc_lock);
-+
 +	if (READ_ONCE(idev->dead) ||
 +	    (owner && !ppp_control_owner_live(owner, dev))) {
-+		mutex_unlock(&idev->mc_lock);
-+		in6_dev_put(idev);
-+		return -ENODEV;
-+	}
-+
-+	for_each_mc_mclock(idev, mc) {
-+		if (ipv6_addr_equal(&mc->mca_addr, addr)) {
-+			WRITE_ONCE(mc->mca_users, mc->mca_users + 1);
-+			ip6_mc_add_src(idev, &mc->mca_addr, mode, 0, NULL, 0);
-+			mutex_unlock(&idev->mc_lock);
-+			in6_dev_put(idev);
-+			return 0;
-+		}
-+	}
-+
-+	mc = mca_alloc(idev, addr, mode);
-+	if (!mc) {
-+		mutex_unlock(&idev->mc_lock);
-+		in6_dev_put(idev);
-+		return -ENOMEM;
-+	}
-+
-+	rcu_assign_pointer(mc->next, mc_dereference(idev->mc_list, idev));
-+	rcu_assign_pointer(idev->mc_list, mc);
-+
-+	mld_del_delrec(idev, mc);
-+	igmp6_group_added(mc);
-+	inet6_ifmcaddr_notify(dev, mc, RTM_NEWMULTICAST);
-+	mutex_unlock(&idev->mc_lock);
-+
-+	return 0;
-+}
-+
+ 		mutex_unlock(&idev->mc_lock);
+ 		in6_dev_put(idev);
+ 		return -ENODEV;
+@@ -1002,6 +1066,16 @@ static int __ipv6_dev_mc_inc(struct net_
+ 	return 0;
+ }
+ 
 +static int __ipv6_dev_mc_inc(struct net_device *dev,
 +			     const struct in6_addr *addr, unsigned int mode)
 +{
@@ -886,14 +932,26 @@ retained original object; numeric labels never authorize a replacement.
 +	if (!idev)
 +		return -EINVAL;
 +	return ppp_control_mc_inc(idev, NULL, addr, mode);
- }
++}
++
+ int ipv6_dev_mc_inc(struct net_device *dev, const struct in6_addr *addr)
+ {
+ 	return __ipv6_dev_mc_inc(dev, addr, MCAST_EXCLUDE);
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -650,1 +650,3 @@
+@@ -1559,6 +1559,8 @@ ppp_control_socket_ioctl(struct file *fi
+ 		err = fd;
+ 		goto release_socket;
+ 	}
 +	/* Match the existing udp6 carrier: IPv4 lookup is never an escape. */
 +	sock->sk->sk_ipv6only = 1;
  	err = sock_bindtoindex(sock->sk, request.ifindex, true);
-@@ -1670,1 +1672,9 @@
+ 	if (err)
+ 		goto put_fd;
+@@ -2196,6 +2198,14 @@ static void __ppp_xmit_process(struct pp
+ 		kfree_skb(skb);
+ 		goto out;
+ 	}
 +	/* Original unit writer lock is held. Consume before compression,
 +	 * queueing or nested transport, never in generic device output.
 +	 */
@@ -903,29 +961,43 @@ retained original object; numeric labels never authorize a replacement.
 +	}
 +	ppp_control_receipt_consume(skb);
  	if (unlikely(ppp_prepare_tx_skb(ppp, &skb)))
+ 		goto out;
+ 	/* Fastpath: No backlog, just send the new skb. */
 --- a/net/ipv6/udp.c
 +++ b/net/ipv6/udp.c
-@@ -1780,2 +1780,6 @@
+@@ -1845,6 +1845,10 @@ out_no_dst:
+ 	return err;
+ 
  do_confirm:
 +	if (unlikely(!ppp_control_sock_dst(sk, dst))) {
 +		err = -ESTALE;
 +		goto out;
 +	}
  	if (msg->msg_flags & MSG_PROBE)
-@@ -1834,3 +1838,6 @@
+ 		dst_confirm_neigh(dst, &fl6->daddr);
+ 	if (!(msg->msg_flags&MSG_PROBE) || len)
+@@ -1899,6 +1903,9 @@ static void udpv6_destroy_sock(struct so
+ static int udpv6_setsockopt(struct sock *sk, int level, int optname,
+ 			    sockptr_t optval, unsigned int optlen)
  {
 +	if (level == SOL_UDP && optname == UDP_ENCAP &&
 +	    ppp_control_sock_owner(sk))
 +		return -EOPNOTSUPP;
  	if (level == SOL_UDP || level == SOL_SOCKET)
  		return udp_lib_setsockopt(sk, level, optname,
+ 					  optval, optlen,
 --- a/include/net/ip6_route.h
 +++ b/include/net/ip6_route.h
-@@ -5,2 +5,3 @@
+@@ -3,6 +3,7 @@
+ #define _NET_IP6_ROUTE_H
+ 
  #include <net/addrconf.h>
 +#include <net/ppp_control.h>
  #include <net/flow.h>
-@@ -255,4 +255,8 @@
+ #include <net/ip6_fib.h>
+ #include <net/sock.h>
+@@ -260,6 +261,10 @@ static inline void ip6_dst_store(struct
+ {
  	struct ipv6_pinfo *np = inet6_sk(sk);
  
 +	if (unlikely(!ppp_control_sock_dst(sk, dst))) {
@@ -934,3 +1006,4 @@ retained original object; numeric labels never authorize a replacement.
 +	}
  	np->dst_cookie = rt6_get_cookie(dst_rt6_info(dst));
  	sk_setup_caps(sk, dst);
+ 	np->daddr_cache = daddr_set;

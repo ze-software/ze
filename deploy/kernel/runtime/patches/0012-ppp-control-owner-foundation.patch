@@ -1,7 +1,7 @@
 From: Ze kernel maintainers
 Subject: [PATCH 12] ppp: retain original logical control and packet ownership
 
-PRIVATE SOURCE FOUNDATION. Apply after Linux v7.3 + Ze 0001..0005,
+PRIVATE SOURCE FOUNDATION. Apply after Linux v7.4 + Ze 0001..0005,
 0007..0011 and 0011a. No application, build or native test is claimed.
 PPPIOCSOCKETOWNER is reserved but NOT dispatched, and capability bit 9 is
 NOT advertised. Phase 13 must complete socket/packet/fragment/multicast
@@ -14,7 +14,8 @@ after an RCU grace period, with the provider module pinned until it returns.
 
 --- a/include/uapi/linux/ppp-ioctl.h
 +++ b/include/uapi/linux/ppp-ioctl.h
-@@ -136,4 +136,20 @@
+@@ -157,6 +157,22 @@ struct ppp_transport_owner {
+ #define PPPIOCATTCHANOWNER _IOW('t', 45, struct ppp_fd_peer)
  #define PPPIOCGTRANSPORTOWNER _IOWR('t', 44, struct ppp_transport_owner)
  
 +/* Input only; successful ioctl return is a new CLOEXEC|NONBLOCK fd, even 0.
@@ -35,9 +36,10 @@ after an RCU grace period, with the provider module pinned until it returns.
 +
  /*
   * Ioctl definitions.
+  */
 --- /dev/null
 +++ b/include/net/ppp_control.h
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,75 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +#ifndef _NET_PPP_CONTROL_H
 +#define _NET_PPP_CONTROL_H
@@ -106,14 +108,16 @@ after an RCU grace period, with the provider module pinned until it returns.
 +bool ppp_control_rx_candidate(const struct sk_buff *skb);
 +
 +/* Allocation-free scrub: delete other active extensions through their native
-+ * deletion paths, retaining the complete PPP receipt and backing ownership.
++ * deletion paths, retaining the complete PPP receipt and backing ownership,
++ * and the PSP state a native scrub keeps. Returns false, with nothing deleted,
++ * when skb carries no receipt: the caller MUST then run the native scrub.
 + */
-+void ppp_control_scrub(struct sk_buff *skb);
++bool ppp_control_scrub(struct sk_buff *skb);
 +
 +#endif
 --- /dev/null
 +++ b/net/core/ppp_control.c
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,290 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/* PPP-specific ownership; no device registry, numeric lookup or fd custody.
 + * Design: Ze docs/architecture/l2tp/bng-5-pppoe.md.
@@ -349,19 +353,27 @@ after an RCU grace period, with the provider module pinned until it returns.
 +}
 +EXPORT_SYMBOL_GPL(ppp_control_receipt_consume);
 +
-+void ppp_control_scrub(struct sk_buff *skb)
++bool ppp_control_scrub(struct sk_buff *skb)
 +{
 +#if IS_ENABLED(CONFIG_PPP)
 +	enum skb_ext_id id;
 +
-+	if (skb_ext_exist(skb, SKB_EXT_PPP_CONTROL)) {
-+		for (id = 0; id < SKB_EXT_NUM; id++)
-+			if (id != SKB_EXT_PPP_CONTROL)
-+				skb_ext_del(skb, id);
-+		return;
-+	}
++	if (!skb_ext_exist(skb, SKB_EXT_PPP_CONTROL))
++		return false;
++	for (id = 0; id < SKB_EXT_NUM; id++) {
++		if (id == SKB_EXT_PPP_CONTROL)
++			continue;
++#if IS_ENABLED(CONFIG_INET_PSP)
++		/* A native scrub keeps the PSP state too. */
++		if (id == SKB_EXT_PSP)
++			continue;
 +#endif
-+	skb_ext_reset(skb);
++		skb_ext_del(skb, id);
++	}
++	return true;
++#else
++	return false;
++#endif
 +}
 +EXPORT_SYMBOL_GPL(ppp_control_scrub);
 +
@@ -398,33 +410,45 @@ after an RCU grace period, with the provider module pinned until it returns.
 +EXPORT_SYMBOL_GPL(ppp_control_rx_candidate);
 --- a/net/core/Makefile
 +++ b/net/core/Makefile
-@@ -8,2 +8,3 @@
+@@ -6,6 +6,7 @@
+ obj-y := sock.o skbuff.o datagram.o stream.o scm.o \
+ 	 gen_stats.o gen_estimator.o net_namespace.o secure_seq.o \
  	 flow_dissector.o
 +obj-y += ppp_control.o
  
+ obj-$(CONFIG_SYSCTL) += sysctl_net_core.o
+ 
 --- a/drivers/net/ppp/Kconfig
 +++ b/drivers/net/ppp/Kconfig
-@@ -5,4 +5,5 @@
+@@ -5,6 +5,7 @@
+ 
  config PPP
  	tristate "PPP (point-to-point protocol) support"
 +	select SKB_EXTENSIONS
  	select SLHC
  	help
+ 	  PPP (Point to Point Protocol) is a newer and better SLIP.  It serves
 --- a/include/linux/ipv6.h
 +++ b/include/linux/ipv6.h
-@@ -6,2 +6,3 @@
+@@ -4,6 +4,7 @@
+ 
+ #include <uapi/linux/ipv6.h>
  #include <linux/cache.h>
 +#include <net/ppp_control.h>
  
-@@ -289,4 +290,5 @@
+ #define ipv6_optlen(p)  (((p)->hdrlen+1) << 3)
+ #define ipv6_authlen(p) (((p)->hdrlen+2) << 2)
+@@ -288,6 +289,7 @@ struct ipv6_pinfo {
+ 
  	struct ipv6_mc_socklist	__rcu *ipv6_mc_list;
  	struct ipv6_ac_socklist	*ipv6_ac_list;
 +	struct ppp_control_binding ppp_control;
  };
  
+ /* We currently use available bits from inet_sk(sk)->inet_flags,
 --- a/net/ipv6/af_inet6.c
 +++ b/net/ipv6/af_inet6.c
-@@ -498,6 +498,8 @@
+@@ -496,6 +496,8 @@ void inet6_cleanup_sock(struct sock *sk)
  		atomic_sub(opt->tot_len, &sk->sk_omem_alloc);
  		txopt_put(opt);
  	}
@@ -435,12 +459,16 @@ after an RCU grace period, with the provider module pinned until it returns.
  /*
 --- a/include/linux/skbuff.h
 +++ b/include/linux/skbuff.h
-@@ -964,3 +964,3 @@
+@@ -968,7 +968,7 @@ struct sk_buff {
+ 				pfmemalloc:1,
+ 				pp_recycle:1; /* page_pool recycle indicator */
  #ifdef CONFIG_SKB_EXTENSIONS
 -	__u8			active_extensions;
 +	__u16			active_extensions;
  #endif
-@@ -5053,6 +5053,9 @@
+ 
+ 	/* Fields enclosed in headers group are copied
+@@ -5065,6 +5065,9 @@ enum skb_ext_id {
  #if IS_ENABLED(CONFIG_CAN)
  	SKB_EXT_CAN,
  #endif
@@ -452,11 +480,15 @@ after an RCU grace period, with the provider module pinned until it returns.
  
 --- a/net/core/skbuff.c
 +++ b/net/core/skbuff.c
-@@ -75,2 +75,3 @@
+@@ -76,6 +76,7 @@
+ #include <net/hotdata.h>
+ #include <net/ip6_checksum.h>
  #include <net/xfrm.h>
 +#include <net/ppp_control.h>
  #include <net/mpls.h>
-@@ -5178,6 +5178,9 @@
+ #include <net/mptcp.h>
+ #include <net/mctp.h>
+@@ -5303,6 +5304,9 @@ static const u8 skb_ext_type_len[] = {
  #if IS_ENABLED(CONFIG_CAN)
  	[SKB_EXT_CAN] = SKB_EXT_CHUNKSIZEOF(struct can_skb_ext),
  #endif
@@ -466,102 +498,104 @@ after an RCU grace period, with the provider module pinned until it returns.
  };
  
  static __always_inline __no_profile unsigned int skb_ext_total_length(void)
-@@ -5189,1 +5189,1 @@
+@@ -5318,7 +5322,7 @@ static __always_inline __no_profile unsi
+ 
+ static noinline void __init __no_profile skb_extensions_init(void)
+ {
 -	BUILD_BUG_ON(SKB_EXT_NUM > 8);
 +	BUILD_BUG_ON(SKB_EXT_NUM > sizeof_field(struct sk_buff, active_extensions) * 8);
-@@ -6305,1 +6305,1 @@
--	skb_ext_reset(skb);
-+	ppp_control_scrub(skb);
-@@ -7166,2 +7166,1 @@
--static struct skb_ext *skb_ext_maybe_cow(struct skb_ext *old,
--					 unsigned int old_active)
-+static struct skb_ext *skb_ext_maybe_cow(struct skb_ext *old)
-@@ -7181,4 +7181,14 @@
- 	memcpy(new, old, old->chunks * SKB_EXT_ALIGN_VALUE);
- 	refcount_set(&new->refcnt, 1);
+ 	BUILD_BUG_ON(skb_ext_total_length() > 255);
+ 
+ 	skbuff_ext_cache = kmem_cache_create("skbuff_ext_cache",
+@@ -6474,7 +6478,8 @@ void skb_scrub_packet(struct sk_buff *sk
+ 	skb->skb_iif = 0;
+ 	skb->ignore_df = 0;
+ 	skb_dst_drop(skb);
+-	skb_ext_scrub(skb);
++	if (!ppp_control_scrub(skb))
++		skb_ext_scrub(skb);
+ 	nf_reset_ct(skb);
+ 	nf_reset_trace(skb);
+ 
+@@ -7400,6 +7405,15 @@ static void skb_ext_put_slot(struct skb_
+ 		return;
+ 
+ 	switch (id) {
 +#if IS_ENABLED(CONFIG_PPP)
-+	/* Allocated inactive slots survive memcpy and final destruction too. */
-+	if (__skb_ext_exist(new, SKB_EXT_PPP_CONTROL)) {
-+		struct ppp_control_receipt *receipt;
++	case SKB_EXT_PPP_CONTROL: {
++		struct ppp_control_receipt *receipt = skb_ext_get_ptr(ext, id);
 +
-+		receipt = skb_ext_get_ptr(new, SKB_EXT_PPP_CONTROL);
-+		if (receipt->owner)
-+			ppp_control_owner_get(receipt->owner);
++		ppp_control_owner_put(receipt->owner);
++		memset(receipt, 0, sizeof(*receipt));
++		break;
 +	}
 +#endif
- 
  #ifdef CONFIG_XFRM_FRAGMENT_GUARD
-@@ -7195,1 +7204,1 @@
--	if (old_active & (1 << SKB_EXT_SEC_PATH)) {
-+	if (__skb_ext_exist(new, SKB_EXT_SEC_PATH)) {
-@@ -7207,1 +7216,1 @@
--	if (old_active & (1 << SKB_EXT_MCTP)) {
-+	if (__skb_ext_exist(new, SKB_EXT_MCTP)) {
-@@ -7263,1 +7272,1 @@
--		new = skb_ext_maybe_cow(old, skb->active_extensions);
-+		new = skb_ext_maybe_cow(old);
-@@ -7267,2 +7276,12 @@
- 		if (__skb_ext_exist(new, id)) {
+ 	case SKB_EXT_XFRM_RAW_ROUTE: {
+ 		struct xfrm_raw_route *raw = skb_ext_get_ptr(ext, id);
+@@ -7449,6 +7463,19 @@ static void skb_ext_copy_refs(struct skb
+ 			continue;
+ 
+ 		switch (id) {
 +#if IS_ENABLED(CONFIG_PPP)
-+			if (id == SKB_EXT_PPP_CONTROL &&
-+			    !(skb->active_extensions & (1 << id))) {
-+				struct ppp_control_receipt *receipt;
++		case SKB_EXT_PPP_CONTROL: {
++			struct ppp_control_receipt *receipt;
 +
-+				receipt = skb_ext_get_ptr(new, id);
-+				ppp_control_owner_put(receipt->owner);
++			/* The active copy MUST own a control owner ref. */
++			receipt = skb_ext_get_ptr(new, id);
++			if (!(old_active & (1 << id)))
 +				memset(receipt, 0, sizeof(*receipt));
-+			}
++			else if (receipt->owner)
++				ppp_control_owner_get(receipt->owner);
++			break;
++		}
 +#endif
  #ifdef CONFIG_XFRM_FRAGMENT_GUARD
-@@ -7291,2 +7309,6 @@
+ 		case SKB_EXT_XFRM_RAW_ROUTE: {
+ 			struct xfrm_raw_route *raw = skb_ext_get_ptr(new, id);
+@@ -7599,6 +7626,10 @@ void *skb_ext_add(struct sk_buff *skb, e
+ 	newlen = newoff + skb_ext_type_len[id];
+ 	new->chunks = newlen;
  	new->offset[id] = newoff;
 +#if IS_ENABLED(CONFIG_PPP)
 +	if (id == SKB_EXT_PPP_CONTROL)
 +		memset(skb_ext_get_ptr(new, id), 0, sizeof(struct ppp_control_receipt));
 +#endif
  #ifdef CONFIG_XFRM_FRAGMENT_GUARD
-@@ -7334,4 +7356,12 @@
- 		skb->extensions = NULL;
- 		__skb_ext_put(ext);
-+#if IS_ENABLED(CONFIG_PPP)
-+	} else if (id == SKB_EXT_PPP_CONTROL && refcount_read(&ext->refcnt) == 1) {
-+		struct ppp_control_receipt *receipt;
-+
-+		receipt = skb_ext_get_ptr(ext, id);
-+		ppp_control_owner_put(receipt->owner);
-+		receipt->owner = NULL;
-+#endif
- #ifdef CONFIG_XFRM_FRAGMENT_GUARD
- 	} else if (id == SKB_EXT_XFRM_RAW_ROUTE &&
-@@ -7367,2 +7397,10 @@
- free_now:
-+#if IS_ENABLED(CONFIG_PPP)
-+	if (__skb_ext_exist(ext, SKB_EXT_PPP_CONTROL)) {
-+		struct ppp_control_receipt *receipt;
-+
-+		receipt = skb_ext_get_ptr(ext, SKB_EXT_PPP_CONTROL);
-+		ppp_control_owner_put(receipt->owner);
-+	}
-+#endif
- #ifdef CONFIG_XFRM_FRAGMENT_GUARD
+ 	if (id == SKB_EXT_XFRM_RAW_ROUTE)
+ 		memset(skb_ext_get_ptr(new, id), 0, sizeof(struct xfrm_raw_route));
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -55,2 +55,4 @@
+@@ -53,6 +53,8 @@
+ 
+ #include <linux/nsproxy.h>
  #include <net/net_namespace.h>
 +#include <net/ppp_control.h>
 +#include <net/ipv6.h>
  #include <net/netns/generic.h>
-@@ -124,2 +126,4 @@
+ 
+ #define PPP_VERSION	"2.4.2"
+@@ -122,6 +124,8 @@ struct ppp_xmit_recursion {
+ struct ppp {
+ 	struct ppp_file	file;		/* stuff for read/write/poll 0 */
  	struct file	*owner;		/* original creator file, non-owning */
 +	struct ppp_control_owner __rcu *control_owner;
 +	bool control_retired;		/* permanent from first namespace departure */
  	struct list_head channels;	/* list of attached channels 4c */
-@@ -260,2 +262,3 @@
+ 	int		n_channels;	/* how many channels are attached 54 */
+ 	spinlock_t	rlock;		/* lock for receive side 58 */
+@@ -260,6 +264,7 @@ struct ppp_net {
+ #define seq_after(a, b)		((s32)((a) - (b)) > 0)
+ 
  /* Prototypes. */
 +static void ppp_control_drop(struct ppp *ppp);
  static long ppp_owner_ioctl(struct file *file, void __user *argp);
-@@ -1126,1 +1126,139 @@
--static void ppp_nl_dellink(struct net_device *dev, struct list_head *head);
+ static long ppp_channel_owner_ioctl(struct file *file, void __user *argp);
+ static long ppp_peer_ioctl(struct file *file, unsigned int cmd, void __user *argp);
+@@ -1460,6 +1465,144 @@ put_file:
+ 	return err;
+ }
+ 
 +/* The core owner consumes this logical ref in sleeping context. */
 +static void ppp_control_release(void *private)
 +{
@@ -700,14 +734,22 @@ after an RCU grace period, with the provider module pinned until it returns.
 +	return err;
 +}
 +
-+static void ppp_nl_dellink(struct net_device *dev, struct list_head *head);
-@@ -1246,2 +1250,4 @@
+ static void ppp_nl_dellink(struct net_device *dev, struct list_head *head);
+ 
+ static __net_init int ppp_init_net(struct net *net)
+@@ -1581,6 +1724,8 @@ static int ppp_dev_configure(struct net
+ 	ppp->ppp_net = src_net;
+ 	ppp->mru = PPP_MRU;
  	ppp->owner = conf->file;
 +	RCU_INIT_POINTER(ppp->control_owner, NULL);
 +	ppp->control_retired = false;
  
-@@ -1401,1 +1407,30 @@
--static int __init ppp_init(void)
+ 	init_ppp_file(&ppp->file, INTERFACE);
+ 	ppp->file.hdrlen = PPP_HDRLEN - 2; /* don't count proto bytes */
+@@ -1738,6 +1883,35 @@ static struct rtnl_link_ops ppp_link_ops
+ 
+ /* Called at boot time if ppp is compiled into the kernel,
+    or at module load time (from init_module) if compiled as a module. */
 +static void ppp_control_drop(struct ppp *ppp)
 +{
 +	struct ppp_control_owner *owner;
@@ -737,8 +779,10 @@ after an RCU grace period, with the provider module pinned until it returns.
 +	.notifier_call = ppp_control_netdev_event,
 +};
 +
-+static int __init ppp_init(void)
-@@ -1429,6 +1481,10 @@
+ static int __init ppp_init(void)
+ {
+ 	int err;
+@@ -1766,11 +1940,17 @@ static int __init ppp_init(void)
  		goto out_class;
  	}
  
@@ -749,12 +793,14 @@ after an RCU grace period, with the provider module pinned until it returns.
  	/* not a big deal if we fail here :-) */
  	device_create(&ppp_class, NULL, MKDEV(PPP_MAJOR, 0), NULL, "ppp");
  
-@@ -1436,1 +1494,3 @@
+ 	return 0;
+ 
 +out_link:
 +	rtnl_link_unregister(&ppp_link_ops);
  out_class:
-@@ -1561,8 +1621,11 @@
- static void ppp_dev_uninit(struct net_device *dev)
+ 	class_unregister(&ppp_class);
+ out_chrdev:
+@@ -1902,6 +2082,9 @@ static void ppp_dev_uninit(struct net_de
  {
  	struct ppp *ppp = netdev_priv(dev);
  	struct ppp_net *pn = ppp_pernet(ppp->ppp_net);
@@ -764,11 +810,7 @@ after an RCU grace period, with the provider module pinned until it returns.
  
  	ppp_lock(ppp);
  	ppp->closing = 1;
- 	ppp_unlock(ppp);
-@@ -3613,12 +3676,13 @@
- static void __exit ppp_cleanup(void)
- {
- 	/* should never happen */
+@@ -4185,6 +4368,7 @@ static void __exit ppp_cleanup(void)
  	if (atomic_read(&ppp_unit_count) || atomic_read(&channel_count))
  		pr_err("PPP: removing module but units remain!\n");
  	rtnl_link_unregister(&ppp_link_ops);
@@ -776,6 +818,3 @@ after an RCU grace period, with the provider module pinned until it returns.
  	unregister_chrdev(PPP_MAJOR, "ppp");
  	device_destroy(&ppp_class, MKDEV(PPP_MAJOR, 0));
  	class_unregister(&ppp_class);
- 	unregister_pernet_device(&ppp_net_ops);
- 	rcu_barrier(); /* wait for RCU callbacks before module unload */
- }

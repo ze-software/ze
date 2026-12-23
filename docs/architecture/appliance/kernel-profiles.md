@@ -170,6 +170,12 @@ work directory, whose digest differs, naming both digests;
 The patch series applies with `patch --fuzz=0`, so a bump the series no longer
 fits fails the build instead of placing a hunk by guesswork; a bump refreshes
 the series against the new release.
+
+The pin follows the point releases of its series. The first release of a series
+(`7.4`) holds none of the fixes that kernel.org publishes after it, so the pin
+moves to `7.4.1` and then to each later point release. Nothing in the
+repository reports that a newer one exists: the person who maintains the pin
+reads kernel.org.
 <!-- source: internal/appliance/kernelbuilder/worker.go -- kernelSourceSHA256, verifyKernelSource, applyPatches -->
 
 The firmware the `hardware-kms` profile compiles in is pinned the same way.
@@ -267,7 +273,7 @@ The `=m` lines name only drivers with a Kconfig prompt. Promptless helpers
 (`LIBIE`, `PHY_PACKAGE`, `SND_PCM`, `DRM_TTM`, `INTEL_GTT`) follow the drivers
 that select them, and an `=m` line cannot demote a symbol a built-in one
 selects. `CONFIG_DRM` and `CONFIG_AGP` stay built in: the EFI console fragment
-asks for `CONFIG_DRM_SIMPLEDRM=y`, which depends on `DRM`, and in Linux 7.3
+asks for `CONFIG_DRM_SIMPLEDRM=y`, which depends on `DRM`, and in Linux 7.4
 `DRM` depends on `AGP || AGP=n`, so a modular `AGP` would make `DRM` and
 simpledrm modular too. Only `CONFIG_DRM_I915` and the AGP chipset drivers are
 loadable.
@@ -290,7 +296,7 @@ kernel has been proven.
 ## PPP original-resource ABI
 
 `LL-PPP-ORIGINAL-RESOURCE` in the [Linux limitations register](../linux-limitations.md#ll-ppp-original-resource)
-records why stock Linux 7.3 requires Ze's carried PPP original-resource patches.
+records why stock Linux 7.4 requires Ze's carried PPP original-resource patches.
 Kernel configuration alone cannot provide this ABI. Admit the reviewed link
 and address guard, route guard, family/alias correction, channel/unit guard and
 atomic PPPoX capture together, in their registered series order; the capture
@@ -311,7 +317,7 @@ Its core mask is SETLINK, ALIAS, CONNECT and BRIDGE. ADDR4/ROUTE4 and
 ADDR6/ROUTE6 are advertised only when the respective address family is built
 in. CAPTURE is declared when PPPoX is compiled, including as a module; that
 does not prove a module is loaded or that a transport exists. A full runtime
-profile carrying both families and PPPoX declares bits0–10 (2047).
+profile carrying both families and PPPoX declares bits 1–4 and 6–12 (8158).
 Bit10 is declared only if a supported address family is built in.
 CONTROL6 bit9 requires built-in IPv6 and the complete original-unit receive,
 fragment, transmit and multicast implementation. This is compiled support;
@@ -322,8 +328,10 @@ The global result is for capability checking only. It never authorizes a
 mutation or replaces the exact live creator, channel or transport probes below.
 Require the bits for each actual configured operation: SETLINK and ALIAS for
 the session's link/metadata writers, CONNECT and CAPTURE for shared native
-setup, BRIDGE and CAPTURE for the relay, and the corresponding ADDR/ROUTE pair
-for each address family used. Pair deletion also requires EXACT_ADDR_PAIR
+setup, and the corresponding ADDR/ROUTE pair for each address family used. The
+relay requires BRIDGE with the four bits of a session, SETLINK, ALIAS, CONNECT
+and CAPTURE. It writes no link itself: its two link bits make it refuse a kernel
+that guards another attribute, as a session does. Pair deletion also requires EXACT_ADDR_PAIR
 bit10 alongside that family's ADDR bit. A missing bit, ENOTTY or invalid ABI means
 unsupported; it never enables an errno-based inference, numeric fallback or
 unguarded write. Module loading and executed native acceptance are separate
@@ -339,21 +347,32 @@ file attached to the same unit is refused; a true duplicate remains useful.
 
 | Bit | Capability | Guarded operation |
 |-----|------------|-------------------|
-| 0 | SETLINK | MTU and IFF_UP through RTM_SETLINK |
 | 1, 2 | ADDR4, ADDR6 | Native IPv4 and IPv6 address changes |
 | 3, 4 | ROUTE4, ROUTE6 | Native IPv4 and IPv6 route add, replace and delete |
-| 5 | ALIAS | Existing IFLA_IFALIAS session metadata writer |
 | 6 | CONNECT | Exact channel/original-unit-file connect and disconnect |
 | 7 | BRIDGE | Exact original channel-file pair bridge and unbridge |
 | 8 | CAPTURE | Atomic original PPPoX channel capture into an unbound file |
 | 9 | CONTROL6 | Native ICMPv6 raw and UDP6 sockets bound to the original PPP unit |
 | 10 | EXACT_ADDR_PAIR | Exact retained LOCAL/ADDRESS/prefix deletion; preserve other IPv4 pairs |
+| 11 | SETLINK | MTU and IFF_UP through RTM_SETLINK, guarded by link attribute 71 |
+| 12 | ALIAS | Existing IFLA_IFALIAS session metadata writer, guarded by link attribute 71 |
+<!-- source: deploy/kernel/runtime/patches/0007-ppp-original-file-link-address-guard.patch -- PPP_OWNER_SETLINK -->
 <!-- source: deploy/kernel/runtime/patches/0011c-ppp-exact-address-pair-delete.patch -- PPP_OWNER_EXACT_ADDR_PAIR, original-resource capability bits -->
 <!-- source: deploy/kernel/runtime/patches/0013d-ppp-control-activation.patch -- PPP_OWNER_CONTROL6 -->
 
+Bits 0 and 5 are retired. They declared SETLINK and ALIAS on Ze's 7.3 kernel,
+which carried the owner descriptor in link attribute 70. Linux 7.4 uses that
+number for `IFLA_PACING_OFFLOAD`, so the guard moved to attribute 71 and its
+two operations took new bits. Ze requires bits 11 and 12, so it refuses a 7.3
+kernel, which would ignore attribute 71 and apply the write unguarded. A Ze
+built for the 7.3 kernel requires bit 0, so it refuses this kernel instead of
+setting pacing offload. There is no fallback to attribute 70.
+<!-- source: internal/plugins/iface/netlink/native_ppp_linux.go -- nativePPPSetlink, nativePPPAlias, nativePPPCheckOwnerReply -->
+<!-- source: internal/component/l2tp/ppp/kernel/original_attachment_linux.go -- pppSupportSession, pppSupportKnown -->
+
 Only built-in address families are advertised. The unit probe advertises bits
-0–7 as implemented, bit9 with built-in IPv6 and bit10 when either family is
-built in (full mask1791);
+1–4, 6, 7, 11 and 12 as implemented, bit9 with built-in IPv6 and bit10 when
+either family is built in (full mask 7902);
 the live channel probe `PPPIOCGCHANOWNER` advertises bits
 6–7.
 <!-- source: deploy/kernel/runtime/patches/0013d-ppp-control-activation.patch -- ppp_owner_ioctl, PPP_OWNER_CONTROL6 -->
@@ -370,8 +389,11 @@ The transport probe does not perform the PPPoX handoff or drain queued packets.
 new unbound /dev/ppp file and may be zero. The kernel pins the socket's actual
 native channel, checks its live state and socket namespace, preserves the
 target namespace's CAP_NET_ADMIN permission, and transfers its held native
-reference into the file before the usual queued-packet handoff. Unregister or
-reconnect cannot rebind that file to a replacement channel.
+reference into the file. It then hands the packets already queued on the socket
+to generic PPP. Plain `PPPIOCGCHAN` no longer does that: since Linux 7.4 it
+drops them. Unregister or reconnect cannot rebind that file to a replacement
+channel.
+<!-- source: deploy/kernel/runtime/patches/0011-pppox-original-channel-capture.patch -- pppox_bind_channel, pppox_ioctl -->
 
 The query can return `EBUSY` before filling its reply if the channel semaphore
 is busy. Capture can return `EBUSY` before changing the file binding if the PPP
@@ -389,7 +411,7 @@ cleaned; a different current relationship is preserved. Cleanup uses its
 retained initial capability receipt and files, rather than requiring a new
 live-only probe after retirement.
 
-Rtnetlink requests carry IFLA_OWNER_FD (70), IFA_OWNER_FD (13) or
+Rtnetlink requests carry IFLA_OWNER_FD (71), IFA_OWNER_FD (13) or
 RTA_OWNER_FD (33), a signed 32-bit original creator descriptor. The native
 writer validates the exact file/device, socket namespace and captured index
 under its actual writer locks. Route replacement retains replacement
@@ -664,7 +686,7 @@ manifest and compiled floor require each one. The transform-to-symbol map is
 fails when a transform's symbol is not `=y` in the fragments or not in
 `runtime.require`, so a cipher added to a table alone fails a test. The AES,
 AUTHENC, ECHAINIV, SEQIV, HMAC and SHA256 templates the transforms also use are
-selected by `INET_ESP` through `XFRM_ESP` in Linux 7.3.
+selected by `INET_ESP` through `XFRM_ESP` in Linux 7.4.
 <!-- source: internal/component/ike/dataplane/kernelcap_linux.go -- xfrmTransformKernel -->
 <!-- source: internal/appliance/kernelreq.go -- runtimeKernelRequirements -->
 
@@ -720,7 +742,7 @@ TCP-MD5 sessions require built-in `CONFIG_TCP_MD5SIG`. The runtime fragment
 requests it and the runtime manifest verifies the emitted value. Ze configures
 the socket through `setTCPMD5Sig`; a kernel without this feature refuses that
 socket option with `ENOPROTOOPT`, before a signed connection can start. Linux
-7.3 selects its built-in `CRYPTO_LIB_MD5` and `CRYPTO_LIB_UTILS` dependencies
+7.4 selects its built-in `CRYPTO_LIB_MD5` and `CRYPTO_LIB_UTILS` dependencies
 from `TCP_MD5SIG`; enabling the separate `CRYPTO_MD5` module is not the fix.
 <!-- source: internal/core/network/md5_linux.go -- setTCPMD5Sig -->
 <!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_TCP_MD5SIG -->
@@ -754,9 +776,9 @@ from the cache entry's emitted `config` and refuses a release that does not end
 with it, because a reinstall removes the trees it replaces. The QEMU guest
 release check accepts the suffixed release. The release and the pin differ for
 a series' first release: kernel.org names that tarball with two components
-(`linux-7.3.tar.xz`), while the kernel's Makefile always prints
-`VERSION.PATCHLEVEL.SUBLEVEL`, so pin `7.3` builds release `7.3.0` and its
-modules tree is `7.3.0-ze`. A pin with three components builds itself.
+(`linux-7.4.tar.xz`), while the kernel's Makefile always prints
+`VERSION.PATCHLEVEL.SUBLEVEL`, so pin `7.4` builds release `7.4.0` and its
+modules tree is `7.4.0-ze`. A pin with three components builds itself.
 <!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_LOCALVERSION -->
 <!-- source: internal/le/test/deployment/gokrazykernel.go -- KernelRelease, versionProblems -->
 <!-- source: internal/le/setup/docker/kernel/dockerkernel.go -- cachedKernelRelease, kernelLocalVersion -->
@@ -923,7 +945,7 @@ interface from the probe that init starts, and the kernel probes synchronously
 unless the driver or the `async_probe` module option asks otherwise, so the
 interface exists when the pass ends. That reading of `do_init_module`
 (`kernel/module/main.c`) and `driver_allows_async_probing`
-(`drivers/base/dd.c`) is not verified against the 7.3 source in this
+(`drivers/base/dd.c`) is not verified against the 7.4 source in this
 repository; the QEMU trial with an `e1000` module settles it. A driver that
 defers its probe, waits for firmware, or sits on a bus that enumerates later
 (USB) can register its interface after `ze start` lists the NICs. The

@@ -53,6 +53,75 @@ func TestNativePPPModelFeatureGuardPrecedesBorrow(t *testing.T) {
 	}
 }
 
+// VALIDATES: a reply is accepted only when it declares the link guard at
+// attribute 71, bit 11.
+// PREVENTS: a kernel that guards attribute 70 passing the probe, ignoring
+// attribute 71 and applying the write without checking the owner.
+func TestNativePPPModelOwnerReplyNeedsCurrentLinkGuard(t *testing.T) {
+	for _, entry := range []struct {
+		name     string
+		features uint32
+		accepted bool
+	}{
+		{"full unit declaration", 7902, true},
+		{"link guard alone", 1 << 11, true},
+		{"full declaration of the 7.3 kernel", 1791, false},
+		{"retired link bit alone", 1 << 0, false},
+		{"retired alias bit alone", 1 << 5, false},
+		{"alias without the link guard", 1 << 12, false},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			reply := nativePPPOwnerReply{abi: 1, features: entry.features, index: 37, unit: 7}
+			err := nativePPPCheckOwnerReply(reply, 37, 7)
+			if entry.accepted {
+				if err != nil {
+					t.Fatalf("features %#x refused: %v", entry.features, err)
+				}
+				return
+			}
+			if !errors.Is(err, iface.ErrNativePPPUnavailable) {
+				t.Fatalf("features %#x: error %v, want ErrNativePPPUnavailable", entry.features, err)
+			}
+		})
+	}
+}
+
+// VALIDATES: a link or alias write needs its own current bit before the writer
+// borrows the owner descriptor.
+// PREVENTS: a write that carries attribute 71 to a kernel that declared only the
+// retired bits 0 and 5.
+func TestNativePPPModelRetiredBitsAuthorizeNoLinkWrite(t *testing.T) {
+	refusal := errors.New("model original file refuses its descriptor")
+	for _, entry := range []struct {
+		name  string
+		bit   uint32
+		write func(*nativePPPWriter) error
+	}{
+		{"mtu", 1 << 11, func(w *nativePPPWriter) error { return w.SetMTU(context.Background(), 1431) }},
+		{"up", 1 << 11, func(w *nativePPPWriter) error { return w.SetAdminUp(context.Background()) }},
+		{"down", 1 << 11, func(w *nativePPPWriter) error { return w.SetAdminDown(context.Background()) }},
+		{"alias", 1 << 12, func(w *nativePPPWriter) error { return w.SetAlias(context.Background(), "ze:original") }},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			owner := &nativePPPModelRefuser{cause: refusal}
+			writer := &nativePPPWriter{parent: &nativePPPResources{}, owner: owner, index: 37, features: 1791}
+			if err := entry.write(writer); !errors.Is(err, iface.ErrNativePPPUnavailable) {
+				t.Fatalf("write on the 7.3 declaration: error %v, want ErrNativePPPUnavailable", err)
+			}
+			if owner.calls != 0 {
+				t.Fatal("a refused write borrowed the original descriptor")
+			}
+			writer.features = entry.bit
+			if err := entry.write(writer); !errors.Is(err, refusal) {
+				t.Fatalf("write with its current bit did not reach the owner: %v", err)
+			}
+			if owner.calls != 1 {
+				t.Fatalf("write with its current bit borrowed %d times, want once", owner.calls)
+			}
+		})
+	}
+}
+
 // TestNativePPPModelUncertainCustody preserves independent original send,
 // native errno, wait and parser causes. Mutation/settlement/Close never asks for
 // another file, and backend Close does not destroy its other original readers.

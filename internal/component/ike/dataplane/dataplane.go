@@ -480,8 +480,8 @@ type SPParams struct {
 	// teardown would blackhole the survivor.
 	//
 	// A per-peer kernel MARK does not fix it. The kernel's packet-matching predicate
-	// is (flowi_mark & pol->mark.m) == pol->mark.v, so a value with no mask matches
-	// nothing at all and a value with a mask matches only packets something else has
+	// is (flowi_mark & pol->mark.m) == pol->mark.v, so Linux 7.4 refuses a value with
+	// bits outside its mask (verify_mark), and the rest match only packets something else has
 	// already marked. Nothing in ze marks them, so a marked policy forwards nothing.
 	// Two identical 0.0.0.0/0 selectors are also ambiguous by construction: even if
 	// they coexisted, the kernel could not tell which tunnel a packet belongs to.

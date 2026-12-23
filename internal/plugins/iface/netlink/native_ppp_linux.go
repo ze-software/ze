@@ -24,15 +24,20 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 )
 
+// Each feature bit names one guarded operation, with the netlink attribute that
+// carries its owner descriptor. Linux 7.4 gave link attribute 70 to
+// IFLA_PACING_OFFLOAD, so the link guard moved to 71 and SETLINK and ALIAS took
+// new bits. Bits 0 and 5 declared the guard at 70. They MUST NOT be accepted: a
+// kernel that declares them ignores attribute 71 and applies the write unguarded.
 const (
 	nativePPPABI              = 1
 	nativePPPOwnerQuery       = 0xc0147433
-	nativePPPSetlink          = 1 << 0
+	nativePPPSetlink          = 1 << 11
 	nativePPPAddr4            = 1 << 1
 	nativePPPAddr6            = 1 << 2
 	nativePPPRoute4           = 1 << 3
 	nativePPPRoute6           = 1 << 4
-	nativePPPAlias            = 1 << 5
+	nativePPPAlias            = 1 << 12
 	nativePPPExactAddressPair = 1 << 10
 	nativePPPWriterLimit      = 1 << 20
 )
@@ -190,22 +195,31 @@ func nativePPPProbe(owner iface.NativePPPUnitOwner, index int, unit int32) (nati
 	if !called {
 		return nativePPPOwnerReply{}, errors.New("PPP original creator probe did not borrow its file")
 	}
-	if reply.abi != nativePPPABI {
-		return nativePPPOwnerReply{}, errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe returned another ABI"))
-	}
-	if reply.index != int32(index) {
-		return nativePPPOwnerReply{}, errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe changed its captured index"))
-	}
-	if reply.unit != unit {
-		return nativePPPOwnerReply{}, errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe changed its captured unit"))
-	}
-	if reply.reserved != 0 {
-		return nativePPPOwnerReply{}, errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe returned nonzero reserved fields"))
-	}
-	if reply.features&nativePPPSetlink == 0 {
-		return nativePPPOwnerReply{}, errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe lacks guarded SETLINK"))
+	if err := nativePPPCheckOwnerReply(reply, index, unit); err != nil {
+		return nativePPPOwnerReply{}, err
 	}
 	return reply, nil
+}
+
+// nativePPPCheckOwnerReply refuses a reply that does not describe the captured
+// unit, or that does not declare the link guard this writer sends.
+func nativePPPCheckOwnerReply(reply nativePPPOwnerReply, index int, unit int32) error {
+	if reply.abi != nativePPPABI {
+		return errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe returned another ABI"))
+	}
+	if reply.index != int32(index) {
+		return errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe changed its captured index"))
+	}
+	if reply.unit != unit {
+		return errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe changed its captured unit"))
+	}
+	if reply.reserved != 0 {
+		return errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe returned nonzero reserved fields"))
+	}
+	if reply.features&nativePPPSetlink == 0 {
+		return errors.Join(iface.ErrNativePPPUnavailable, errors.New("PPP original creator probe lacks guarded SETLINK"))
+	}
+	return nil
 }
 
 // newNativePPPSocket transfers every post-open file to the caller, including

@@ -1967,7 +1967,7 @@ the provider captures its route socket and obtains a positive creator-only
 `PPPIOCGOWNER` receipt on the same retained original unit file, captured index
 and unit. It retains the supported feature mask from that receipt.
 <!-- source: internal/component/iface/native_ppp.go -- NativePPPBackend, NativePPPUnitOwner, NativePPPWriter -->
-<!-- source: internal/plugins/iface/netlink/native_ppp_linux.go -- netlinkBackend.BindNativePPPUnit, nativePPPProbe -->
+<!-- source: internal/plugins/iface/netlink/native_ppp_linux.go -- netlinkBackend.BindNativePPPUnit, nativePPPProbe, nativePPPCheckOwnerReply -->
 
 The writer supports MTU, administrative state, alias, exact point-to-point
 address pairs and simple IPv4/IPv6 routes. It preserves peer masks, including

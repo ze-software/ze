@@ -9,27 +9,27 @@ and mutate a foreign bridge port despite the generic link guard. Keep
 ordinary requests without a guard on their existing dispatch path.
 
 Also admit IFLA_IFALIAS in the guarded RTM_SETLINK form and advertise a
-distinct PPP_OWNER_ALIAS bit. The existing selected-device original-file
-check runs before do_setlink and its netif_set_alias write under RTNL and
-the existing netdev lock. The native PPP birth stamp must require this bit
-and submit through the retained original-file writer; its legacy numeric
-lookup and LinkSetAlias preflight are not an atomic owner guard.
+distinct PPP_OWNER_ALIAS bit, 12. Bit 5 declared the alias guard on Ze's
+Linux 7.3 kernel, with attribute 70, and is never reported. The existing
+selected-device original-file check runs before do_setlink and its
+netif_set_alias write under RTNL and the existing netdev lock. The native PPP
+birth stamp must require this bit and submit through the retained
+original-file writer; its legacy numeric lookup and LinkSetAlias preflight
+are not an atomic owner guard.
 
 --- a/include/uapi/linux/ppp-ioctl.h
 +++ b/include/uapi/linux/ppp-ioctl.h
-@@ -93,7 +93,8 @@
- #define PPP_OWNER_ADDR4   (1U << 1)
+@@ -99,6 +99,7 @@ struct ppp_owner {
  #define PPP_OWNER_ADDR6   (1U << 2)
  #define PPP_OWNER_ROUTE4  (1U << 3)
--#define PPP_OWNER_ROUTE6  (1U << 4)
-+#define PPP_OWNER_ROUTE6  (1U << 4)
-+#define PPP_OWNER_ALIAS   (1U << 5)
+ #define PPP_OWNER_ROUTE6  (1U << 4)
++#define PPP_OWNER_ALIAS   (1U << 12)
  #define PPPIOCGOWNER _IOWR('t', 51, struct ppp_owner)
  
  /*
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -1170,7 +1170,7 @@
+@@ -1171,7 +1171,7 @@ static long ppp_owner_ioctl(struct file
  		err = -ESTALE;
  		goto unlock;
  	}
@@ -40,7 +40,7 @@ lookup and LinkSetAlias preflight are not an atomic owner guard.
  	if (IS_BUILTIN(CONFIG_IPV6))
 --- a/net/core/rtnetlink.c
 +++ b/net/core/rtnetlink.c
-@@ -3666,14 +3666,15 @@
+@@ -3698,14 +3698,15 @@ static int rtnl_setlink(struct sk_buff *
  		goto errout;
  
  	if (tb[IFLA_OWNER_FD]) {
@@ -58,11 +58,10 @@ lookup and LinkSetAlias preflight are not an atomic owner guard.
  				err = -EOPNOTSUPP;
  				goto errout;
  			}
-@@ -7189,7 +7190,24 @@
+@@ -7238,6 +7239,23 @@ static int rtnetlink_rcv_msg(struct sk_b
  	if (kind != RTNL_KIND_GET && !netlink_net_capable(skb, CAP_NET_ADMIN))
  		return -EPERM;
  
--	/* Other route families must not dispatch an ignored creator guard. */
 +	/* Family-specific bridge and other writers must not ignore a guard
 +	 * implemented only by the generic link and IP address writers.
 +	 */
@@ -80,7 +79,6 @@ lookup and LinkSetAlias preflight are not an atomic owner guard.
 +	    nlmsg_find_attr(nlh, sizeof(struct ifaddrmsg), IFA_OWNER_FD))
 +		return -EOPNOTSUPP;
 +
-+	/* Other route families must not dispatch an ignored creator guard. */
+ 	/* Other route families must not dispatch an ignored creator guard. */
  	if ((type == RTM_NEWROUTE - RTM_BASE ||
  	     type == RTM_DELROUTE - RTM_BASE) &&
- 	    family != AF_INET && family != AF_INET6 &&

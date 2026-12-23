@@ -21,7 +21,7 @@ import (
 const (
 	nativePPPGlobalSupportCommand   = 0xc010742a
 	nativePPPGlobalSupportABI       = 1
-	nativePPPGlobalSupportCore      = 1<<0 | 1<<5 | 1<<6 | 1<<7
+	nativePPPGlobalSupportCore      = 1<<6 | 1<<7 | 1<<11 | 1<<12
 	nativePPPGlobalSupportIPv4      = 1<<1 | 1<<3
 	nativePPPGlobalSupportIPv6      = 1<<2 | 1<<4
 	nativePPPGlobalSupportCapture   = 1 << 8

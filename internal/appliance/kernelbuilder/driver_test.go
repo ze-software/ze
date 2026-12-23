@@ -246,7 +246,7 @@ func TestWriteProvenanceBytes(t *testing.T) {
 	// The expected bytes are literal, digest included, so this golden does not
 	// read the pin: deriving the digest from SourceDigest would check
 	// writeProvenance against the map it reads. A pin bump updates it.
-	req := Request{Root: root, Version: "7.3", Arch: "arm64", Profile: "hardware", Target: "runtime", Modules: "yes"}
+	req := Request{Root: root, Version: "7.4", Arch: "arm64", Profile: "hardware", Target: "runtime", Modules: "yes"}
 	if err := writeProvenance("out", req, "qemu"); err != nil {
 		t.Fatal(err)
 	}
@@ -254,9 +254,9 @@ func TestWriteProvenanceBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "version=7.3\ntarget=runtime\nprofile=hardware\narch=arm64\nmodules=yes\nbuilder=qemu\n" +
-		"source-url=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.tar.xz\n" +
-		"source-sha256=87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953\n"
+	want := "version=7.4\ntarget=runtime\nprofile=hardware\narch=arm64\nmodules=yes\nbuilder=qemu\n" +
+		"source-url=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.4.tar.xz\n" +
+		"source-sha256=59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6\n"
 	if string(data) != want {
 		t.Fatalf("provenance = %q, want %q", data, want)
 	}

@@ -337,6 +337,14 @@ retain the addresses, fragment id, protocol, user, interface and zone separation
 the family already supplies. Unchanged-scope migration keeps the same object
 identity, while another SA or a rekey has its own identity.
 
+Linux 7.4 adds a check of its own on top of the key: `inet_frag_queue_insert`
+compares the security paths of a queue's fragments by state pointer
+(`secpath_equal`) and drops the queue when they differ. A migration makes a new
+state, so an inner datagram whose fragments arrive partly before and partly
+after a MOBIKE move is dropped, although both parts share one queue. Ze keeps
+that check: it loses one datagram and accepts nothing it should refuse. No test
+sends such a datagram.
+
 Queue construction holds each scope before publication, including an empty
 queue left by a rejected first fragment. Final queue destruction releases every
 hold, including failed hash insertion and namespace teardown. Each queue is
@@ -921,7 +929,7 @@ SAD data item Ze installs is asserted one item at a time in
 
 **Every SA Ze installs for one direction carries that direction in the kernel.**
 `SAParams.Dir` reaches the kernel as `XFRMA_SA_DIR` (Linux 6.10 and later; Ze's
-kernel is 7.3), so `show vpn ipsec` reports the direction the kernel enforces
+kernel is 7.4), so `show vpn ipsec` reports the direction the kernel enforces
 rather than the engine's belief, and the kernel drops a packet that meets an SA
 of the wrong direction. A state Ze uses in both directions (the RFC 4552 OSPFv3
 wildcard SA) keeps the zero `Dir` and is installed without one, and an older

@@ -121,8 +121,10 @@ func TestCreatedUnitControlSocketNativeOptions(t *testing.T) {
 }
 
 // TestCreatedUnitControlSocketNativeAddressForm proves that the owned UDP6
-// file cannot convert to IPv4. A genuinely connected v4-mapped ordinary UDP6
-// file successfully converts, so an invalid conversion setup cannot pass.
+// file cannot convert to IPv4. Linux v7.4 removed IPV6_ADDRFORM, so a connected
+// v4-mapped ordinary UDP6 file answers ENOPROTOOPT and stays IPv6. The owned
+// file answers EOPNOTSUPP, which only Ze's guard returns: without the guard both
+// files would give the same error.
 func TestCreatedUnitControlSocketNativeAddressForm(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -153,10 +155,8 @@ func TestCreatedUnitControlSocketNativeAddressForm(t *testing.T) {
 		t.Fatalf("connect actual ordinary v4-mapped UDP6 socket: %v", err)
 	}
 	controlSocketOptionsRequire(t, plain, unix.SOL_SOCKET, unix.SO_DOMAIN, unix.AF_INET6)
-	if err := controlSocketOptionsSet(plain, unix.SOL_IPV6, unix.IPV6_ADDRFORM, unix.AF_INET); err != nil {
-		t.Fatalf("actual ordinary IPv4 conversion: %v", err)
-	}
-	controlSocketOptionsRequire(t, plain, unix.SOL_SOCKET, unix.SO_DOMAIN, unix.AF_INET)
+	controlSocketOptionsRefuse(t, plain, unix.SOL_IPV6, unix.IPV6_ADDRFORM, unix.AF_INET, unix.ENOPROTOOPT)
+	controlSocketOptionsRequire(t, plain, unix.SOL_SOCKET, unix.SO_DOMAIN, unix.AF_INET6)
 	controlSocketOptionsAllow(t, owned, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1)
 	controlSocketOptionsRefuse(t, owned, unix.SOL_IPV6, unix.IPV6_ADDRFORM, unix.AF_INET, unix.EOPNOTSUPP)
 	controlSocketOptionsRequire(t, owned, unix.SOL_IPV6, unix.IPV6_V6ONLY, 1)

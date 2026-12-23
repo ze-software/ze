@@ -37,21 +37,21 @@ with no frag_max_size take the fast path directly to seg6_output_encap().
 CONFIG_IPV6_SEG6_FORWARD_FRAG identifies this capability to the runtime
 kernel manifest; it has no alternate datapath or disable switch.
 
-Based on Linux v7.3 (after 0014-seg6-forward-ttl.patch).
+Based on Linux v7.4 (after 0014-seg6-forward-ttl.patch).
 
 --- a/net/ipv6/Kconfig
 +++ b/net/ipv6/Kconfig
-@@ -300,6 +300,10 @@
- config IPV6_SEG6_FORWARD_TTL
+@@ -301,6 +301,10 @@ config IPV6_SEG6_FORWARD_TTL
  	def_bool y
  	depends on IPV6_SEG6_LWTUNNEL
-+
+ 
 +config IPV6_SEG6_FORWARD_FRAG
 +	def_bool y
 +	depends on IPV6_SEG6_LWTUNNEL && IPV6_SEG6_FORWARD_TTL
- 
++
  config IPV6_SEG6_HMAC
  	bool "IPv6: Segment Routing HMAC support"
+ 	depends on IPV6
 --- a/net/ipv6/seg6_iptunnel.c
 +++ b/net/ipv6/seg6_iptunnel.c
 @@ -10,6 +10,8 @@
@@ -63,7 +63,7 @@ Based on Linux v7.3 (after 0014-seg6-forward-ttl.patch).
  #include <net/ip.h>
  #include <net/ip_tunnels.h>
  #include <net/lwtunnel.h>
-@@ -666,8 +668,8 @@
+@@ -699,8 +701,8 @@ static struct dst_entry *seg6_output_dst
  	return dst;
  }
  
@@ -74,11 +74,10 @@ Based on Linux v7.3 (after 0014-seg6-forward-ttl.patch).
  {
  	struct dst_entry *orig_dst = skb_dst(skb);
  	struct dst_entry *dst = NULL;
-@@ -721,6 +723,94 @@
- 	kfree_skb(skb);
+@@ -755,6 +757,94 @@ drop:
  	return err;
  }
-+
+ 
 +static int seg6_output_ipv4_fragment(struct net *net, struct sock *sk,
 +				     struct sk_buff *skb, unsigned int mtu)
 +{
@@ -166,6 +165,7 @@ Based on Linux v7.3 (after 0014-seg6-forward-ttl.patch).
 +
 +	return seg6_output_encap(net, sk, skb);
 +}
- 
- static int seg6_output_nf(struct net *net, struct sock *sk, struct sk_buff *skb)
++
+ static int seg6_output_core_nf(struct net *net, struct sock *sk,
+ 			       struct sk_buff *skb)
  {

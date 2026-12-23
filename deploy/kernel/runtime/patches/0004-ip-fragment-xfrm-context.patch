@@ -1,4 +1,3 @@
-diff --git a/include/net/inet_frag.h b/include/net/inet_frag.h
 --- a/include/net/inet_frag.h
 +++ b/include/net/inet_frag.h
 @@ -8,6 +8,7 @@
@@ -9,7 +8,7 @@ diff --git a/include/net/inet_frag.h b/include/net/inet_frag.h
  
  /* Per netns frag queues directory */
  struct fqdir {
-@@ -52,6 +53,7 @@
+@@ -52,6 +53,7 @@ struct frag_v4_compare_key {
  	u32		vif;
  	__be16		id;
  	u16		protocol;
@@ -17,7 +16,7 @@ diff --git a/include/net/inet_frag.h b/include/net/inet_frag.h
  };
  
  struct frag_v6_compare_key {
-@@ -60,6 +62,7 @@
+@@ -60,6 +62,7 @@ struct frag_v6_compare_key {
  	u32		user;
  	__be32		id;
  	u32		iif;
@@ -25,54 +24,54 @@ diff --git a/include/net/inet_frag.h b/include/net/inet_frag.h
  };
  
  /**
-@@ -80,6 +83,7 @@
-  * @flags: fragment queue flags
+@@ -81,6 +84,7 @@ struct frag_v6_compare_key {
   * @max_size: maximum received fragment size
+  * @truesize: sum of the truesize of queued fragments
   * @fqdir: pointer to struct fqdir
 + * @extra_mem: conservative charge for objects retained by this queue
   * @rcu: rcu head for freeing deferall
   */
  struct inet_frag_queue {
-@@ -101,6 +105,7 @@
- 	__u8			flags;
+@@ -103,6 +107,7 @@ struct inet_frag_queue {
  	u16			max_size;
+ 	unsigned int		truesize;
  	struct fqdir		*fqdir;
 +	unsigned int		extra_mem;
  	struct rcu_head		rcu;
  };
  
-@@ -129,6 +134,13 @@
- void inet_frag_kill(struct inet_frag_queue *q, int *refs);
+@@ -132,6 +137,13 @@ void inet_frag_kill(struct inet_frag_que
  void inet_frag_destroy(struct inet_frag_queue *q);
  struct inet_frag_queue *inet_frag_find(struct fqdir *fqdir, void *key);
-+
+ 
 +bool inet_frag_xfrm_context_init(struct xfrm_frag_context *context,
 +				 const struct sk_buff *skb);
 +/* Queue constructors MUST get each scope; final destructors MUST put it. */
 +void inet_frag_xfrm_context_get(struct inet_frag_queue *q,
 +				const struct xfrm_frag_context *context);
 +void inet_frag_xfrm_context_put(const struct xfrm_frag_context *context);
- 
++
  void inet_frag_queue_flush(struct inet_frag_queue *q,
  			   enum skb_drop_reason reason);
-diff --git a/include/net/ipv6_frag.h b/include/net/ipv6_frag.h
+ 
 --- a/include/net/ipv6_frag.h
 +++ b/include/net/ipv6_frag.h
-@@ -35,7 +35,13 @@
+@@ -35,9 +35,15 @@ static inline void ip6frag_init(struct i
  	const struct frag_v6_compare_key *key = a;
  
  	q->key.v6 = *key;
 +	inet_frag_xfrm_context_get(q, &q->key.v6.xfrm);
  	fq->ecn = 0;
-+}
-+
+ }
+ 
 +static inline void ip6frag_free(struct inet_frag_queue *q)
 +{
 +	inet_frag_xfrm_context_put(&q->key.v6.xfrm);
- }
- 
++}
++
  static inline u32 ip6frag_key_hashfn(const void *data, u32 len, u32 seed)
-diff --git a/include/net/xfrm.h b/include/net/xfrm.h
+ {
+ 	return jhash2(data,
 --- a/include/net/xfrm.h
 +++ b/include/net/xfrm.h
 @@ -26,6 +26,7 @@
@@ -83,7 +82,7 @@ diff --git a/include/net/xfrm.h b/include/net/xfrm.h
  
  #include <linux/interrupt.h>
  
-@@ -610,7 +611,6 @@
+@@ -615,7 +616,6 @@ struct xfrm_tmpl {
  	u32			calgos;
  };
  
@@ -91,8 +90,6 @@ diff --git a/include/net/xfrm.h b/include/net/xfrm.h
  #define XFRM_MAX_OFFLOAD_DEPTH	1
  
  struct xfrm_policy_walk_entry {
-diff --git a/include/net/xfrm_scope.h b/include/net/xfrm_scope.h
-new file mode 100644
 --- /dev/null
 +++ b/include/net/xfrm_scope.h
 @@ -0,0 +1,17 @@
@@ -113,22 +110,20 @@ new file mode 100644
 +};
 +
 +#endif
-diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
 --- a/net/ipv4/inet_fragment.c
 +++ b/net/ipv4/inet_fragment.c
-@@ -17,12 +17,70 @@
+@@ -17,6 +17,7 @@
  #include <linux/rtnetlink.h>
  #include <linux/slab.h>
  #include <linux/rhashtable.h>
 +#include <linux/overflow.h>
+ #include <linux/sizes.h>
  
  #include <net/sock.h>
- #include <net/inet_frag.h>
- #include <net/inet_ecn.h>
- #include <net/ip.h>
+@@ -26,6 +27,62 @@
  #include <net/ipv6.h>
-+#include <net/xfrm.h>
-+
+ #include <net/xfrm.h>
+ 
 +bool inet_frag_xfrm_context_init(struct xfrm_frag_context *context,
 +				 const struct sk_buff *skb)
 +{
@@ -184,10 +179,11 @@ diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
 +#endif
 +}
 +EXPORT_SYMBOL_GPL(inet_frag_xfrm_context_put);
- 
++
  /* Use skb->cb to track consecutive/adjacent fragments coming at
   * the end of the queue. Nodes in the rb-tree queue will
-@@ -299,6 +357,7 @@
+  * contain "runs" of one or more adjacent fragments.
+@@ -301,6 +358,7 @@ static void inet_frag_destroy_rcu(struct
  
  	if (f->destructor)
  		f->destructor(q);
@@ -195,7 +191,7 @@ diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
  	kmem_cache_free(f->frags_cachep, q);
  }
  
-@@ -368,6 +427,7 @@
+@@ -371,6 +429,7 @@ static struct inet_frag_queue *inet_frag
  					       void *arg)
  {
  	struct inet_frag_queue *q;
@@ -203,7 +199,7 @@ diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
  
  	q = kmem_cache_zalloc(f->frags_cachep, GFP_ATOMIC);
  	if (!q)
-@@ -375,7 +435,13 @@
+@@ -378,7 +437,13 @@ static struct inet_frag_queue *inet_frag
  
  	q->fqdir = fqdir;
  	f->constructor(q, arg);
@@ -218,10 +214,9 @@ diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
  
  	timer_setup(&q->timer, f->frag_expire, 0);
  	spin_lock_init(&q->lock);
-diff --git a/net/ipv4/ip_fragment.c b/net/ipv4/ip_fragment.c
 --- a/net/ipv4/ip_fragment.c
 +++ b/net/ipv4/ip_fragment.c
-@@ -88,6 +88,7 @@
+@@ -88,6 +88,7 @@ static void ip4_frag_init(struct inet_fr
  	struct inet_peer *p = NULL;
  
  	q->key.v4 = *key;
@@ -229,7 +224,7 @@ diff --git a/net/ipv4/ip_fragment.c b/net/ipv4/ip_fragment.c
  	qp->ecn = 0;
  	if (q->fqdir->max_dist) {
  		rcu_read_lock();
-@@ -106,6 +107,7 @@
+@@ -106,6 +107,7 @@ static void ip4_frag_free(struct inet_fr
  	qp = container_of(q, struct ipq, q);
  	if (qp->peer)
  		inet_putpeer(qp->peer);
@@ -237,7 +232,7 @@ diff --git a/net/ipv4/ip_fragment.c b/net/ipv4/ip_fragment.c
  }
  
  static bool frag_expire_skip_icmp(u32 user)
-@@ -196,18 +198,22 @@
+@@ -196,19 +198,23 @@ out_rcu_unlock:
  /* Find the correct entry in the "incomplete datagrams" queue for
   * this IP datagram, and create new one, if nothing is found.
   */
@@ -256,7 +251,7 @@ diff --git a/net/ipv4/ip_fragment.c b/net/ipv4/ip_fragment.c
 +	const struct iphdr *iph = ip_hdr(skb);
 +	struct frag_v4_compare_key key;
  	struct inet_frag_queue *q;
-+
+ 
 +	memset(&key, 0, sizeof(key));
 +	key.saddr = iph->saddr;
 +	key.daddr = iph->daddr;
@@ -266,10 +261,11 @@ diff --git a/net/ipv4/ip_fragment.c b/net/ipv4/ip_fragment.c
 +	key.protocol = iph->protocol;
 +	if (!inet_frag_xfrm_context_init(&key.xfrm, skb))
 +		return NULL;
- 
++
  	q = inet_frag_find(net->ipv4.fqdir, &key);
  	if (!q)
-@@ -479,7 +485,7 @@
+ 		return NULL;
+@@ -485,7 +491,7 @@ int ip_defrag(struct net *net, struct sk
  	rcu_read_lock();
  	dev = skb->dev ? : skb_dst_dev_rcu(skb);
  	vif = l3mdev_master_ifindex_rcu(dev);
@@ -278,10 +274,9 @@ diff --git a/net/ipv4/ip_fragment.c b/net/ipv4/ip_fragment.c
  	if (qp) {
  		int ret, refs = 0;
  
-diff --git a/net/ipv6/netfilter/nf_conntrack_reasm.c b/net/ipv6/netfilter/nf_conntrack_reasm.c
 --- a/net/ipv6/netfilter/nf_conntrack_reasm.c
 +++ b/net/ipv6/netfilter/nf_conntrack_reasm.c
-@@ -143,17 +143,21 @@
+@@ -143,18 +143,22 @@ static void nf_ct_frag6_expire(struct ti
  
  /* Creation primitives. */
  static struct frag_queue *fq_find(struct net *net, __be32 id, u32 user,
@@ -299,7 +294,7 @@ diff --git a/net/ipv6/netfilter/nf_conntrack_reasm.c b/net/ipv6/netfilter/nf_con
 +	const struct ipv6hdr *hdr = ipv6_hdr(skb);
 +	struct frag_v6_compare_key key;
  	struct inet_frag_queue *q;
-+
+ 
 +	memset(&key, 0, sizeof(key));
 +	key.id = id;
 +	key.saddr = hdr->saddr;
@@ -308,11 +303,12 @@ diff --git a/net/ipv6/netfilter/nf_conntrack_reasm.c b/net/ipv6/netfilter/nf_con
 +	key.iif = iif;
 +	if (!inet_frag_xfrm_context_init(&key.xfrm, skb))
 +		return NULL;
- 
++
  	if (!(ipv6_addr_type(&hdr->daddr) & (IPV6_ADDR_MULTICAST |
  					    IPV6_ADDR_LINKLOCAL)))
-@@ -479,7 +483,7 @@
- 	fhdr = (struct frag_hdr *)skb_transport_header(skb);
+ 		key.iif = 0;
+@@ -490,7 +494,7 @@ int nf_ct_frag6_gather(struct net *net,
+ 	fhdr = (struct frag_hdr *)(skb->data + fhoff);
  
  	rcu_read_lock();
 -	fq = fq_find(net, fhdr->identification, user, hdr,
@@ -320,7 +316,7 @@ diff --git a/net/ipv6/netfilter/nf_conntrack_reasm.c b/net/ipv6/netfilter/nf_con
  		     skb->dev ? skb->dev->ifindex : 0);
  	if (fq == NULL) {
  		rcu_read_unlock();
-@@ -557,7 +561,7 @@
+@@ -566,7 +570,7 @@ int nf_ct_frag6_init(void)
  	int ret = 0;
  
  	nf_frags.constructor = ip6frag_init;
@@ -329,15 +325,15 @@ diff --git a/net/ipv6/netfilter/nf_conntrack_reasm.c b/net/ipv6/netfilter/nf_con
  	nf_frags.qsize = sizeof(struct frag_queue);
  	nf_frags.frag_expire = nf_ct_frag6_expire;
  	nf_frags.frags_cache_name = nf_frags_cache_name;
-diff --git a/net/ipv6/reassembly.c b/net/ipv6/reassembly.c
 --- a/net/ipv6/reassembly.c
 +++ b/net/ipv6/reassembly.c
-@@ -82,16 +82,20 @@
+@@ -82,17 +82,21 @@ static void ip6_frag_expire(struct timer
  }
  
  static struct frag_queue *
 -fq_find(struct net *net, __be32 id, const struct ipv6hdr *hdr, int iif)
--{
++fq_find(struct net *net, __be32 id, const struct sk_buff *skb, int iif)
+ {
 -	struct frag_v6_compare_key key = {
 -		.id = id,
 -		.saddr = hdr->saddr,
@@ -345,12 +341,10 @@ diff --git a/net/ipv6/reassembly.c b/net/ipv6/reassembly.c
 -		.user = IP6_DEFRAG_LOCAL_DELIVER,
 -		.iif = iif,
 -	};
-+fq_find(struct net *net, __be32 id, const struct sk_buff *skb, int iif)
-+{
 +	const struct ipv6hdr *hdr = ipv6_hdr(skb);
 +	struct frag_v6_compare_key key;
  	struct inet_frag_queue *q;
-+
+ 
 +	memset(&key, 0, sizeof(key));
 +	key.id = id;
 +	key.saddr = hdr->saddr;
@@ -359,10 +353,11 @@ diff --git a/net/ipv6/reassembly.c b/net/ipv6/reassembly.c
 +	key.iif = iif;
 +	if (!inet_frag_xfrm_context_init(&key.xfrm, skb))
 +		return NULL;
- 
++
  	if (!(ipv6_addr_type(&hdr->daddr) & (IPV6_ADDR_MULTICAST |
  					    IPV6_ADDR_LINKLOCAL)))
-@@ -380,7 +384,7 @@
+ 		key.iif = 0;
+@@ -385,7 +389,7 @@ static int ipv6_frag_rcv(struct sk_buff
  
  	iif = skb->dev ? skb->dev->ifindex : 0;
  	rcu_read_lock();
@@ -371,7 +366,7 @@ diff --git a/net/ipv6/reassembly.c b/net/ipv6/reassembly.c
  	if (fq) {
  		u32 prob_offset = 0;
  		int ret, refs = 0;
-@@ -577,7 +581,7 @@
+@@ -582,7 +586,7 @@ int __init ipv6_frag_init(void)
  	int ret;
  
  	ip6_frags.constructor = ip6frag_init;
@@ -380,17 +375,16 @@ diff --git a/net/ipv6/reassembly.c b/net/ipv6/reassembly.c
  	ip6_frags.qsize = sizeof(struct frag_queue);
  	ip6_frags.frag_expire = ip6_frag_expire;
  	ip6_frags.frags_cache_name = ip6_frag_cache_name;
-diff --git a/net/xfrm/xfrm_user.c b/net/xfrm/xfrm_user.c
 --- a/net/xfrm/xfrm_user.c
 +++ b/net/xfrm/xfrm_user.c
-@@ -2716,6 +2716,10 @@
- 		nla_total_size(sizeof(caps));
+@@ -2777,6 +2777,10 @@ static int xfrm_get_default(struct sk_bu
  	u32 portid = NETLINK_CB(skb).portid;
  	u32 seq = nlh->nlmsg_seq;
-+
+ 
 +#if IS_ENABLED(CONFIG_INET) && IS_ENABLED(CONFIG_IPV6)
 +	caps.features |= XFRM_ZE_CAP_FRAGMENT_CONTEXT;
 +#endif
- 
++
  	r_skb = nlmsg_new(len, GFP_ATOMIC);
  	if (!r_skb)
+ 		return -ENOMEM;

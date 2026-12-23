@@ -1,11 +1,10 @@
-Ze Linux 7.3 XFRM fragment guard, after state scope and fragment context.
+Ze Linux 7.4 XFRM fragment guard, after state scope and fragment context.
 Enable CONFIG_XFRM_FRAGMENT_GUARD for port-sensitive gathering and routing.
 The authenticated transport boundary applies independently of that option.
 
-diff --git a/include/linux/skbuff.h b/include/linux/skbuff.h
 --- a/include/linux/skbuff.h
 +++ b/include/linux/skbuff.h
-@@ -5033,6 +5033,9 @@
+@@ -5047,6 +5047,9 @@ enum skb_ext_id {
  #ifdef CONFIG_XFRM
  	SKB_EXT_SEC_PATH,
  #endif
@@ -15,7 +14,7 @@ diff --git a/include/linux/skbuff.h b/include/linux/skbuff.h
  #if IS_ENABLED(CONFIG_NET_TC_SKB_EXT)
  	TC_SKB_EXT,
  #endif
-@@ -5072,6 +5075,7 @@
+@@ -5086,6 +5089,7 @@ struct skb_ext *__skb_ext_alloc(gfp_t fl
  void *__skb_ext_set(struct sk_buff *skb, enum skb_ext_id id,
  		    struct skb_ext *ext);
  void *skb_ext_add(struct sk_buff *skb, enum skb_ext_id id);
@@ -23,10 +22,9 @@ diff --git a/include/linux/skbuff.h b/include/linux/skbuff.h
  void __skb_ext_del(struct sk_buff *skb, enum skb_ext_id id);
  void __skb_ext_put(struct skb_ext *ext);
  
-diff --git a/include/net/inet_frag.h b/include/net/inet_frag.h
 --- a/include/net/inet_frag.h
 +++ b/include/net/inet_frag.h
-@@ -137,7 +137,9 @@
+@@ -139,7 +139,9 @@ struct inet_frag_queue *inet_frag_find(s
  
  bool inet_frag_xfrm_context_init(struct xfrm_frag_context *context,
  				 const struct sk_buff *skb);
@@ -37,10 +35,9 @@ diff --git a/include/net/inet_frag.h b/include/net/inet_frag.h
  void inet_frag_xfrm_context_get(struct inet_frag_queue *q,
  				const struct xfrm_frag_context *context);
  void inet_frag_xfrm_context_put(const struct xfrm_frag_context *context);
-diff --git a/include/net/ip.h b/include/net/ip.h
 --- a/include/net/ip.h
 +++ b/include/net/ip.h
-@@ -762,6 +762,12 @@
+@@ -753,6 +753,12 @@ enum ip_defrag_users {
  	IP_DEFRAG_VS_FWD,
  	IP_DEFRAG_AF_PACKET,
  	IP_DEFRAG_MACVLAN,
@@ -53,10 +50,9 @@ diff --git a/include/net/ip.h b/include/net/ip.h
  };
  
  /* Return true if the value of 'user' is between 'lower_bond'
-diff --git a/include/net/ip6_route.h b/include/net/ip6_route.h
 --- a/include/net/ip6_route.h
 +++ b/include/net/ip6_route.h
-@@ -92,6 +92,8 @@
+@@ -92,6 +92,8 @@ struct dst_entry *ip6_route_input_lookup
  
  struct dst_entry *ip6_route_output_flags(struct net *net, const struct sock *sk,
  					 struct flowi6 *fl6, int flags);
@@ -65,10 +61,9 @@ diff --git a/include/net/ip6_route.h b/include/net/ip6_route.h
  
  static inline struct dst_entry *ip6_route_output(struct net *net,
  						 const struct sock *sk,
-diff --git a/include/net/ipv6.h b/include/net/ipv6.h
 --- a/include/net/ipv6.h
 +++ b/include/net/ipv6.h
-@@ -1059,6 +1059,8 @@
+@@ -1059,6 +1059,8 @@ static inline struct sk_buff *ip6_finish
  
  int ip6_dst_lookup(struct net *net, struct sock *sk, struct dst_entry **dst,
  		   struct flowi6 *fl6);
@@ -77,10 +72,9 @@ diff --git a/include/net/ipv6.h b/include/net/ipv6.h
  #if IS_ENABLED(CONFIG_IPV6)
  struct dst_entry *ip6_dst_lookup_flow(struct net *net, const struct sock *sk, struct flowi6 *fl6,
  				      const struct in6_addr *final_dst);
-diff --git a/include/net/ipv6_frag.h b/include/net/ipv6_frag.h
 --- a/include/net/ipv6_frag.h
 +++ b/include/net/ipv6_frag.h
-@@ -15,6 +15,12 @@
+@@ -15,6 +15,12 @@ enum ip6_defrag_users {
  	__IP6_DEFRAG_CONNTRACK_OUT	= IP6_DEFRAG_CONNTRACK_OUT + USHRT_MAX,
  	IP6_DEFRAG_CONNTRACK_BRIDGE_IN,
  	__IP6_DEFRAG_CONNTRACK_BRIDGE_IN = IP6_DEFRAG_CONNTRACK_BRIDGE_IN + USHRT_MAX,
@@ -93,7 +87,6 @@ diff --git a/include/net/ipv6_frag.h b/include/net/ipv6_frag.h
  };
  
  /*
-diff --git a/include/net/netfilter/ipv4/nf_defrag_ipv4.h b/include/net/netfilter/ipv4/nf_defrag_ipv4.h
 --- a/include/net/netfilter/ipv4/nf_defrag_ipv4.h
 +++ b/include/net/netfilter/ipv4/nf_defrag_ipv4.h
 @@ -2,8 +2,12 @@
@@ -109,7 +102,6 @@ diff --git a/include/net/netfilter/ipv4/nf_defrag_ipv4.h b/include/net/netfilter
 +u32 nf_ct_defrag_user(unsigned int hooknum, struct sk_buff *skb);
  
  #endif /* _NF_DEFRAG_IPV4_H */
-diff --git a/include/net/netfilter/ipv6/nf_defrag_ipv6.h b/include/net/netfilter/ipv6/nf_defrag_ipv6.h
 --- a/include/net/netfilter/ipv6/nf_defrag_ipv6.h
 +++ b/include/net/netfilter/ipv6/nf_defrag_ipv6.h
 @@ -7,6 +7,7 @@
@@ -120,10 +112,9 @@ diff --git a/include/net/netfilter/ipv6/nf_defrag_ipv6.h b/include/net/netfilter
  
  int nf_ct_frag6_init(void);
  void nf_ct_frag6_cleanup(void);
-diff --git a/include/net/xfrm.h b/include/net/xfrm.h
 --- a/include/net/xfrm.h
 +++ b/include/net/xfrm.h
-@@ -214,6 +214,77 @@
+@@ -221,6 +221,77 @@ void xfrm_state_scope_put(struct xfrm_st
  bool xfrm_state_scope_match(const struct xfrm_state *x,
  			    const struct flowi *fl, unsigned short family);
  void xfrm_state_scope_hold_guard(struct xfrm_state *x);
@@ -201,7 +192,7 @@ diff --git a/include/net/xfrm.h b/include/net/xfrm.h
  
  /* Full description of state of transformer. */
  struct xfrm_state {
-@@ -686,6 +757,10 @@
+@@ -691,6 +762,10 @@ struct xfrm_policy {
  	struct xfrm_policy_queue polq;
  	bool                    bydst_reinsert;
  	bool			fragment_guard_held;
@@ -212,7 +203,6 @@ diff --git a/include/net/xfrm.h b/include/net/xfrm.h
  	u8			type;
  	u8			action;
  	u8			flags;
-diff --git a/include/net/xfrm_scope.h b/include/net/xfrm_scope.h
 --- a/include/net/xfrm_scope.h
 +++ b/include/net/xfrm_scope.h
 @@ -3,14 +3,29 @@
@@ -245,10 +235,9 @@ diff --git a/include/net/xfrm_scope.h b/include/net/xfrm_scope.h
  	u32 len;
  };
  
-diff --git a/include/uapi/linux/snmp.h b/include/uapi/linux/snmp.h
 --- a/include/uapi/linux/snmp.h
 +++ b/include/uapi/linux/snmp.h
-@@ -345,6 +345,7 @@
+@@ -345,6 +345,7 @@ enum
  	LINUX_MIB_XFRMINSTATEDIRERROR,		/* XfrmInStateDirError */
  	LINUX_MIB_XFRMINIPTFSERROR,		/* XfrmInIptfsError */
  	LINUX_MIB_XFRMOUTNOQSPACE,		/* XfrmOutNoQueueSpace */
@@ -256,10 +245,9 @@ diff --git a/include/uapi/linux/snmp.h b/include/uapi/linux/snmp.h
  	__LINUX_MIB_XFRMMAX
  };
  
-diff --git a/net/core/skbuff.c b/net/core/skbuff.c
 --- a/net/core/skbuff.c
 +++ b/net/core/skbuff.c
-@@ -5158,6 +5158,9 @@
+@@ -5285,6 +5285,9 @@ static const u8 skb_ext_type_len[] = {
  #ifdef CONFIG_XFRM
  	[SKB_EXT_SEC_PATH] = SKB_EXT_CHUNKSIZEOF(struct sec_path),
  #endif
@@ -269,58 +257,9 @@ diff --git a/net/core/skbuff.c b/net/core/skbuff.c
  #if IS_ENABLED(CONFIG_NET_TC_SKB_EXT)
  	[TC_SKB_EXT] = SKB_EXT_CHUNKSIZEOF(struct tc_skb_ext),
  #endif
-@@ -7178,6 +7181,17 @@
- 	memcpy(new, old, old->chunks * SKB_EXT_ALIGN_VALUE);
- 	refcount_set(&new->refcnt, 1);
- 
-+#ifdef CONFIG_XFRM_FRAGMENT_GUARD
-+	/* memcpy copies allocated inactive slots as well. Final destruction
-+	 * visits offsets, so EACH copied allocated receipt MUST own a ref.
-+	 */
-+	if (__skb_ext_exist(new, SKB_EXT_XFRM_RAW_ROUTE)) {
-+		struct xfrm_raw_route *raw;
-+
-+		raw = skb_ext_get_ptr(new, SKB_EXT_XFRM_RAW_ROUTE);
-+		xfrm_policy_receipt_get(raw->policy);
-+	}
-+#endif
- #ifdef CONFIG_XFRM
- 	if (old_active & (1 << SKB_EXT_SEC_PATH)) {
- 		struct sec_path *sp = skb_ext_get_ptr(old, SKB_EXT_SEC_PATH);
-@@ -7250,8 +7264,18 @@
- 		if (!new)
- 			return NULL;
- 
--		if (__skb_ext_exist(new, id))
-+		if (__skb_ext_exist(new, id)) {
-+#ifdef CONFIG_XFRM_FRAGMENT_GUARD
-+			if (id == SKB_EXT_XFRM_RAW_ROUTE &&
-+			    !(skb->active_extensions & (1 << id))) {
-+				struct xfrm_raw_route *raw = skb_ext_get_ptr(new, id);
-+
-+				xfrm_policy_receipt_put(raw->policy);
-+				memset(raw, 0, sizeof(*raw));
-+			}
-+#endif
- 			goto set_active;
-+		}
- 
- 		newoff = new->chunks;
- 	} else {
-@@ -7265,6 +7289,10 @@
- 	newlen = newoff + skb_ext_type_len[id];
- 	new->chunks = newlen;
- 	new->offset[id] = newoff;
-+#ifdef CONFIG_XFRM_FRAGMENT_GUARD
-+	if (id == SKB_EXT_XFRM_RAW_ROUTE)
-+		memset(skb_ext_get_ptr(new, id), 0, sizeof(struct xfrm_raw_route));
-+#endif
- set_active:
- 	skb->slow_gro = 1;
- 	skb->extensions = new;
-@@ -7273,6 +7301,15 @@
+@@ -7335,6 +7338,15 @@ static void *skb_ext_get_ptr(struct skb_
+ 	return (void *)ext + (ext->offset[id] * SKB_EXT_ALIGN_VALUE);
  }
- EXPORT_SYMBOL(skb_ext_add);
  
 +/* Extensions are separate allocations, outside a socket's skb truesize.
 + * Queues retaining them MUST charge the actual cache allocation separately.
@@ -331,43 +270,59 @@ diff --git a/net/core/skbuff.c b/net/core/skbuff.c
 +}
 +EXPORT_SYMBOL_GPL(skb_ext_allocation_size);
 +
- #ifdef CONFIG_XFRM
- static void skb_ext_put_sp(struct sec_path *sp)
- {
-@@ -7299,6 +7336,14 @@
- 	if (skb->active_extensions == 0) {
- 		skb->extensions = NULL;
- 		__skb_ext_put(ext);
+ /**
+  * __skb_ext_alloc - allocate a new skb extensions storage
+  *
+@@ -7388,6 +7400,16 @@ static void skb_ext_put_slot(struct skb_
+ 		return;
+ 
+ 	switch (id) {
 +#ifdef CONFIG_XFRM_FRAGMENT_GUARD
-+	} else if (id == SKB_EXT_XFRM_RAW_ROUTE &&
-+		   refcount_read(&ext->refcnt) == 1) {
++	case SKB_EXT_XFRM_RAW_ROUTE: {
 +		struct xfrm_raw_route *raw = skb_ext_get_ptr(ext, id);
 +
++		/* A reused or deleted slot MUST NOT keep the released receipt. */
 +		xfrm_policy_receipt_put(raw->policy);
-+		raw->policy = NULL;
-+#endif
- #ifdef CONFIG_XFRM
- 	} else if (id == SKB_EXT_SEC_PATH &&
- 		   refcount_read(&ext->refcnt) == 1) {
-@@ -7322,6 +7367,14 @@
- 	if (!refcount_dec_and_test(&ext->refcnt))
- 		return;
- free_now:
-+#ifdef CONFIG_XFRM_FRAGMENT_GUARD
-+	if (__skb_ext_exist(ext, SKB_EXT_XFRM_RAW_ROUTE)) {
-+		struct xfrm_raw_route *raw;
-+
-+		raw = skb_ext_get_ptr(ext, SKB_EXT_XFRM_RAW_ROUTE);
-+		xfrm_policy_receipt_put(raw->policy);
++		memset(raw, 0, sizeof(*raw));
++		break;
 +	}
 +#endif
  #ifdef CONFIG_XFRM
- 	if (__skb_ext_exist(ext, SKB_EXT_SEC_PATH))
+ 	case SKB_EXT_SEC_PATH:
  		skb_ext_put_sp(skb_ext_get_ptr(ext, SKB_EXT_SEC_PATH));
-diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
+@@ -7427,6 +7449,18 @@ static void skb_ext_copy_refs(struct skb
+ 			continue;
+ 
+ 		switch (id) {
++#ifdef CONFIG_XFRM_FRAGMENT_GUARD
++		case SKB_EXT_XFRM_RAW_ROUTE: {
++			struct xfrm_raw_route *raw = skb_ext_get_ptr(new, id);
++
++			/* The active copy MUST own a receipt ref of its own. */
++			if (old_active & (1 << id))
++				xfrm_policy_receipt_get(raw->policy);
++			else
++				memset(raw, 0, sizeof(*raw));
++			break;
++		}
++#endif
+ #ifdef CONFIG_XFRM
+ 		case SKB_EXT_SEC_PATH: {
+ 			struct sec_path *sp;
+@@ -7565,6 +7599,10 @@ void *skb_ext_add(struct sk_buff *skb, e
+ 	newlen = newoff + skb_ext_type_len[id];
+ 	new->chunks = newlen;
+ 	new->offset[id] = newoff;
++#ifdef CONFIG_XFRM_FRAGMENT_GUARD
++	if (id == SKB_EXT_XFRM_RAW_ROUTE)
++		memset(skb_ext_get_ptr(new, id), 0, sizeof(struct xfrm_raw_route));
++#endif
+ set_active:
+ 	skb->slow_gro = 1;
+ 	skb->extensions = new;
 --- a/net/ipv4/inet_fragment.c
 +++ b/net/ipv4/inet_fragment.c
-@@ -26,6 +26,47 @@
+@@ -27,6 +27,47 @@
  #include <net/ipv6.h>
  #include <net/xfrm.h>
  
@@ -415,7 +370,7 @@ diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
  bool inet_frag_xfrm_context_init(struct xfrm_frag_context *context,
  				 const struct sk_buff *skb)
  {
-@@ -34,6 +75,10 @@
+@@ -35,6 +76,10 @@ bool inet_frag_xfrm_context_init(struct
  	unsigned int i;
  #endif
  	memset(context, 0, sizeof(*context));
@@ -426,18 +381,17 @@ diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
  #ifdef CONFIG_XFRM
  	if (!sp)
  		return true;
-@@ -64,8 +109,21 @@
+@@ -65,9 +110,22 @@ void inet_frag_xfrm_context_get(struct i
  		       sizeof(struct xfrm_selector)) <= UINT_MAX);
  	for (i = 0; i < context->len; i++) {
  		xfrm_state_scope_get(context->scopes[i]);
 -		q->extra_mem += xfrm_state_scope_size(context->scopes[i]);
--	}
 +		if (check_add_overflow(q->extra_mem,
 +				       (unsigned int)xfrm_state_scope_size(context->scopes[i]),
 +				       &q->extra_mem))
 +			q->extra_mem = UINT_MAX;
-+	}
-+#endif
+ 	}
+ #endif
 +#ifdef CONFIG_XFRM_FRAGMENT_GUARD
 +	xfrm_policy_receipt_get(context->raw.policy);
 +	/* Saturation forces inet_frag_alloc's qsize addition to reject before
@@ -447,20 +401,21 @@ diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
 +			       xfrm_policy_receipt_size(context->raw.policy),
 +			       &q->extra_mem))
 +		q->extra_mem = UINT_MAX;
- #endif
++#endif
  }
  EXPORT_SYMBOL_GPL(inet_frag_xfrm_context_get);
-@@ -78,6 +136,9 @@
  
+@@ -80,6 +138,9 @@ void inet_frag_xfrm_context_put(const st
  	for (i = 0; i < context->len; i++)
  		xfrm_state_scope_put(context->scopes[i]);
-+#endif
+ #endif
 +#ifdef CONFIG_XFRM_FRAGMENT_GUARD
 +	xfrm_policy_receipt_put(context->raw.policy);
- #endif
++#endif
  }
  EXPORT_SYMBOL_GPL(inet_frag_xfrm_context_put);
-@@ -506,6 +567,25 @@
+ 
+@@ -508,6 +569,25 @@ int inet_frag_queue_insert(struct inet_f
  			   int offset, int end)
  {
  	struct sk_buff *last = q->fragments_tail;
@@ -484,12 +439,12 @@ diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
 +		return IPFRAG_OVERLAP;
 +#endif
  
- 	/* An IP fragment is never a GSO packet, but an untrusted source
- 	 * (virtio_net_hdr) may have attached GSO metadata to it. Do not let
-@@ -571,6 +651,13 @@
- 	if (offset)
+ 	/* The reassembled skb keeps the first fragment's secpath. */
+ 	if (last && !secpath_equal(last, skb))
+@@ -581,6 +661,13 @@ int inet_frag_queue_insert(struct inet_f
  		nf_reset_ct(skb);
  
+ 	q->truesize += skb->truesize;
 +#ifdef CONFIG_XFRM_FRAGMENT_GUARD
 +	/* Charge only successful insertion, even when the allocation is shared.
 +	 * The final RCU destructor MUST release this with other retained bytes.
@@ -500,10 +455,9 @@ diff --git a/net/ipv4/inet_fragment.c b/net/ipv4/inet_fragment.c
  	return IPFRAG_OK;
  }
  EXPORT_SYMBOL(inet_frag_queue_insert);
-diff --git a/net/ipv4/ip_fragment.c b/net/ipv4/ip_fragment.c
 --- a/net/ipv4/ip_fragment.c
 +++ b/net/ipv4/ip_fragment.c
-@@ -116,7 +116,11 @@
+@@ -116,7 +116,11 @@ static bool frag_expire_skip_icmp(u32 us
  	       ip_defrag_user_in_between(user, IP_DEFRAG_CONNTRACK_IN,
  					 __IP_DEFRAG_CONNTRACK_IN_END) ||
  	       ip_defrag_user_in_between(user, IP_DEFRAG_CONNTRACK_BRIDGE_IN,
@@ -516,10 +470,9 @@ diff --git a/net/ipv4/ip_fragment.c b/net/ipv4/ip_fragment.c
  }
  
  /*
-diff --git a/net/ipv4/netfilter/nf_defrag_ipv4.c b/net/ipv4/netfilter/nf_defrag_ipv4.c
 --- a/net/ipv4/netfilter/nf_defrag_ipv4.c
 +++ b/net/ipv4/netfilter/nf_defrag_ipv4.c
-@@ -38,8 +38,7 @@
+@@ -38,8 +38,7 @@ static int nf_ct_ipv4_gather_frags(struc
  	return err;
  }
  
@@ -529,7 +482,7 @@ diff --git a/net/ipv4/netfilter/nf_defrag_ipv4.c b/net/ipv4/netfilter/nf_defrag_
  {
  	u16 zone_id = NF_CT_DEFAULT_ZONE_ID;
  #if IS_ENABLED(CONFIG_NF_CONNTRACK)
-@@ -58,6 +57,7 @@
+@@ -58,6 +57,7 @@ static enum ip_defrag_users nf_ct_defrag
  	else
  		return IP_DEFRAG_CONNTRACK_OUT + zone_id;
  }
@@ -537,10 +490,9 @@ diff --git a/net/ipv4/netfilter/nf_defrag_ipv4.c b/net/ipv4/netfilter/nf_defrag_
  
  static unsigned int ipv4_conntrack_defrag(void *priv,
  					  struct sk_buff *skb,
-diff --git a/net/ipv4/raw.c b/net/ipv4/raw.c
 --- a/net/ipv4/raw.c
 +++ b/net/ipv4/raw.c
-@@ -333,7 +333,8 @@
+@@ -334,7 +334,8 @@ int raw_rcv(struct sock *sk, struct sk_b
  static int raw_send_hdrinc(struct sock *sk, struct flowi4 *fl4,
  			   struct msghdr *msg, size_t length,
  			   struct rtable **rtp, unsigned int flags,
@@ -550,7 +502,7 @@ diff --git a/net/ipv4/raw.c b/net/ipv4/raw.c
  {
  	struct inet_sock *inet = inet_sk(sk);
  	struct net *net = sock_net(sk);
-@@ -416,6 +417,12 @@
+@@ -417,6 +418,12 @@ static int raw_send_hdrinc(struct sock *
  				skb_transport_header(skb))->type);
  	}
  
@@ -563,7 +515,7 @@ diff --git a/net/ipv4/raw.c b/net/ipv4/raw.c
  	err = NF_HOOK(NFPROTO_IPV4, NF_INET_LOCAL_OUT,
  		      net, sk, skb, NULL, rt->dst.dev,
  		      dst_output);
-@@ -495,6 +502,8 @@
+@@ -496,6 +503,8 @@ static int raw_sendmsg(struct sock *sk,
  	struct ipcm_cookie ipc;
  	struct rtable *rt = NULL;
  	struct flowi4 fl4;
@@ -572,7 +524,7 @@ diff --git a/net/ipv4/raw.c b/net/ipv4/raw.c
  	u8 scope;
  	int free = 0;
  	__be32 daddr;
-@@ -633,7 +642,15 @@
+@@ -634,7 +643,15 @@ static int raw_sendmsg(struct sock *sk,
  	}
  
  	security_sk_classify_flow(sk, flowi4_to_flowi_common(&fl4));
@@ -589,7 +541,7 @@ diff --git a/net/ipv4/raw.c b/net/ipv4/raw.c
  	if (IS_ERR(rt)) {
  		err = PTR_ERR(rt);
  		rt = NULL;
-@@ -650,7 +667,8 @@
+@@ -651,7 +668,8 @@ back_from_confirm:
  
  	if (hdrincl)
  		err = raw_send_hdrinc(sk, &fl4, msg, len,
@@ -599,7 +551,7 @@ diff --git a/net/ipv4/raw.c b/net/ipv4/raw.c
  
  	 else {
  		if (!ipc.addr)
-@@ -674,6 +692,7 @@
+@@ -675,6 +693,7 @@ done:
  	ip_rt_put(rt);
  
  out:
@@ -607,10 +559,9 @@ diff --git a/net/ipv4/raw.c b/net/ipv4/raw.c
  	if (err < 0)
  		return err;
  	return len;
-diff --git a/net/ipv6/ip6_output.c b/net/ipv6/ip6_output.c
 --- a/net/ipv6/ip6_output.c
 +++ b/net/ipv6/ip6_output.c
-@@ -1134,8 +1134,9 @@
+@@ -1147,8 +1147,9 @@ out:
  	return dst;
  }
  
@@ -622,7 +573,7 @@ diff --git a/net/ipv6/ip6_output.c b/net/ipv6/ip6_output.c
  {
  #ifdef CONFIG_IPV6_OPTIMISTIC_DAD
  	struct neighbour *n;
-@@ -1157,13 +1158,13 @@
+@@ -1170,13 +1171,13 @@ static int ip6_dst_lookup_tail(struct ne
  		struct fib6_info *from;
  		struct rt6_info *rt;
  
@@ -638,7 +589,7 @@ diff --git a/net/ipv6/ip6_output.c b/net/ipv6/ip6_output.c
  					  fl6->flowi6_l3mdev,
  					  &fl6->saddr);
  		rcu_read_unlock();
-@@ -1185,7 +1186,7 @@
+@@ -1198,7 +1199,7 @@ static int ip6_dst_lookup_tail(struct ne
  	}
  
  	if (!*dst)
@@ -647,7 +598,7 @@ diff --git a/net/ipv6/ip6_output.c b/net/ipv6/ip6_output.c
  
  	err = (*dst)->error;
  	if (err)
-@@ -1227,7 +1228,8 @@
+@@ -1240,7 +1241,8 @@ static int ip6_dst_lookup_tail(struct ne
  			dst_release(*dst);
  			memcpy(&fl_gw6, fl6, sizeof(struct flowi6));
  			memset(&fl_gw6.daddr, 0, sizeof(struct in6_addr));
@@ -657,11 +608,10 @@ diff --git a/net/ipv6/ip6_output.c b/net/ipv6/ip6_output.c
  			err = (*dst)->error;
  			if (err)
  				goto out_err_release;
-@@ -1250,6 +1252,25 @@
- 		IP6_INC_STATS(net, NULL, IPSTATS_MIB_OUTNOROUTES);
+@@ -1264,6 +1266,25 @@ out_err_release:
  	return err;
  }
-+
+ 
 +static int ip6_dst_lookup_tail(struct net *net, const struct sock *sk,
 +			       struct dst_entry **dst, struct flowi6 *fl6)
 +{
@@ -680,10 +630,10 @@ diff --git a/net/ipv6/ip6_output.c b/net/ipv6/ip6_output.c
 +	return ip6_dst_lookup_tail_params(net, dst, fl6, bound, srcprefs);
 +}
 +EXPORT_SYMBOL_GPL(ip6_dst_lookup_params);
- 
++
  /**
   *	ip6_dst_lookup - perform route lookup on flow
-diff --git a/net/ipv6/netfilter/nf_conntrack_reasm.c b/net/ipv6/netfilter/nf_conntrack_reasm.c
+  *	@net: Network namespace to perform lookup in
 --- a/net/ipv6/netfilter/nf_conntrack_reasm.c
 +++ b/net/ipv6/netfilter/nf_conntrack_reasm.c
 @@ -21,6 +21,9 @@
@@ -696,7 +646,8 @@ diff --git a/net/ipv6/netfilter/nf_conntrack_reasm.c b/net/ipv6/netfilter/nf_con
  
  #include <net/netfilter/ipv6/nf_conntrack_ipv6.h>
  #include <linux/sysctl.h>
-@@ -305,6 +308,15 @@ static int nf_ct_frag6_queue(struct frag_queue *fq, struct sk_buff *skb,
+@@ -304,6 +307,15 @@ static int nf_ct_frag6_queue(struct frag
+ 
  	skb_dst_drop(skb);
  	skb_orphan(skb);
 +#ifdef CONFIG_XFRM_FRAGMENT_GUARD
@@ -711,8 +662,6 @@ diff --git a/net/ipv6/netfilter/nf_conntrack_reasm.c b/net/ipv6/netfilter/nf_con
  	return -EINPROGRESS;
  
  insert_error:
- 	inet_frag_kill(&fq->q, refs);
-diff --git a/net/ipv6/netfilter/nf_defrag_ipv6_hooks.c b/net/ipv6/netfilter/nf_defrag_ipv6_hooks.c
 --- a/net/ipv6/netfilter/nf_defrag_ipv6_hooks.c
 +++ b/net/ipv6/netfilter/nf_defrag_ipv6_hooks.c
 @@ -28,8 +28,7 @@
@@ -725,7 +674,7 @@ diff --git a/net/ipv6/netfilter/nf_defrag_ipv6_hooks.c b/net/ipv6/netfilter/nf_d
  {
  	u16 zone_id = NF_CT_DEFAULT_ZONE_ID;
  #if IS_ENABLED(CONFIG_NF_CONNTRACK)
-@@ -48,6 +47,7 @@
+@@ -48,6 +47,7 @@ static enum ip6_defrag_users nf_ct6_defr
  	else
  		return IP6_DEFRAG_CONNTRACK_OUT + zone_id;
  }
@@ -733,10 +682,9 @@ diff --git a/net/ipv6/netfilter/nf_defrag_ipv6_hooks.c b/net/ipv6/netfilter/nf_d
  
  static unsigned int ipv6_defrag(void *priv,
  				struct sk_buff *skb,
-diff --git a/net/ipv6/raw.c b/net/ipv6/raw.c
 --- a/net/ipv6/raw.c
 +++ b/net/ipv6/raw.c
-@@ -594,7 +594,8 @@
+@@ -595,7 +595,8 @@ out:
  
  static int rawv6_send_hdrinc(struct sock *sk, struct msghdr *msg, int length,
  			struct flowi6 *fl6, struct dst_entry **dstp,
@@ -746,7 +694,7 @@ diff --git a/net/ipv6/raw.c b/net/ipv6/raw.c
  {
  	struct net *net = sock_net(sk);
  	struct ipv6hdr *iph;
-@@ -644,6 +645,13 @@
+@@ -645,6 +646,13 @@ static int rawv6_send_hdrinc(struct sock
  		goto error;
  	}
  
@@ -760,7 +708,7 @@ diff --git a/net/ipv6/raw.c b/net/ipv6/raw.c
  	skb_dst_set(skb, &rt->dst);
  	*dstp = NULL;
  
-@@ -753,6 +761,8 @@
+@@ -757,6 +765,8 @@ static int rawv6_sendmsg(struct sock *sk
  	struct dst_entry *dst = NULL;
  	struct raw6_frag_vec rfv;
  	struct flowi6 fl6;
@@ -769,7 +717,7 @@ diff --git a/net/ipv6/raw.c b/net/ipv6/raw.c
  	struct ipcm6_cookie ipc6;
  	int addr_len = msg->msg_namelen;
  	int hdrincl;
-@@ -892,10 +902,21 @@
+@@ -901,10 +911,21 @@ static int rawv6_sendmsg(struct sock *sk
  
  	fl6.flowlabel = ip6_make_flowinfo(ipc6.tclass, fl6.flowlabel);
  
@@ -795,7 +743,7 @@ diff --git a/net/ipv6/raw.c b/net/ipv6/raw.c
  	}
  	if (ipc6.hlimit < 0)
  		ipc6.hlimit = ip6_sk_dst_hoplimit(np, &fl6, dst);
-@@ -906,7 +927,8 @@
+@@ -915,7 +936,8 @@ static int rawv6_sendmsg(struct sock *sk
  back_from_confirm:
  	if (hdrincl)
  		err = rawv6_send_hdrinc(sk, msg, len, &fl6, &dst,
@@ -805,7 +753,7 @@ diff --git a/net/ipv6/raw.c b/net/ipv6/raw.c
  	else {
  		ipc6.opt = opt;
  		lock_sock(sk);
-@@ -923,6 +945,7 @@
+@@ -932,6 +954,7 @@ back_from_confirm:
  done:
  	dst_release(dst);
  out:
@@ -813,10 +761,9 @@ diff --git a/net/ipv6/raw.c b/net/ipv6/raw.c
  	fl6_sock_release(flowlabel);
  	txopt_put(opt_to_free);
  	return err < 0 ? err : len;
-diff --git a/net/ipv6/route.c b/net/ipv6/route.c
 --- a/net/ipv6/route.c
 +++ b/net/ipv6/route.c
-@@ -2684,9 +2684,9 @@
+@@ -2677,9 +2677,9 @@ INDIRECT_CALLABLE_SCOPE struct rt6_info
  }
  
  static struct dst_entry *ip6_route_output_flags_noref(struct net *net,
@@ -828,7 +775,7 @@ diff --git a/net/ipv6/route.c b/net/ipv6/route.c
  {
  	bool any_src;
  
-@@ -2704,28 +2704,29 @@
+@@ -2697,28 +2697,29 @@ static struct dst_entry *ip6_route_outpu
  
  	flags |= RT6_LOOKUP_F_DST_NOREF;
  	any_src = ipv6_addr_any(&fl6->saddr);
@@ -866,11 +813,10 @@ diff --git a/net/ipv6/route.c b/net/ipv6/route.c
  	rt6 = dst_rt6_info(dst);
  	/* For an uncached dst, refcnt is already taken. */
  	if (!rt6->dst.rt_uncached_list && !dst_hold_safe(dst)) {
-@@ -2735,6 +2736,17 @@
- 	rcu_read_unlock();
+@@ -2729,6 +2730,17 @@ struct dst_entry *ip6_route_output_flags
  
  	return dst;
-+}
+ }
 +EXPORT_SYMBOL_GPL(ip6_route_output_params);
 +
 +struct dst_entry *ip6_route_output_flags(struct net *net,
@@ -881,13 +827,13 @@ diff --git a/net/ipv6/route.c b/net/ipv6/route.c
 +	return ip6_route_output_params(net, fl6, flags,
 +				       sk && READ_ONCE(sk->sk_bound_dev_if),
 +				       sk ? READ_ONCE(inet6_sk(sk)->srcprefs) : 0);
- }
++}
  EXPORT_SYMBOL_GPL(ip6_route_output_flags);
  
-diff --git a/net/ipv6/xfrm6_output.c b/net/ipv6/xfrm6_output.c
+ struct dst_entry *ip6_blackhole_route(struct net *net, struct dst_entry *dst_orig)
 --- a/net/ipv6/xfrm6_output.c
 +++ b/net/ipv6/xfrm6_output.c
-@@ -101,9 +101,23 @@
+@@ -101,9 +101,23 @@ static int __xfrm6_output(struct net *ne
  		return -EMSGSIZE;
  	}
  
@@ -912,14 +858,12 @@ diff --git a/net/ipv6/xfrm6_output.c b/net/ipv6/xfrm6_output.c
  
  skip_frag:
  	return xfrm_output(sk, skb);
-diff --git a/net/xfrm/Kconfig b/net/xfrm/Kconfig
 --- a/net/xfrm/Kconfig
 +++ b/net/xfrm/Kconfig
-@@ -10,6 +10,16 @@
- 
+@@ -11,6 +11,16 @@ config XFRM
  config XFRM_OFFLOAD
  	bool
-+
+ 
 +config XFRM_FRAGMENT_GUARD
 +	bool "XFRM fragment classification before policy lookup"
 +	depends on XFRM && NETFILTER && IPV6=y
@@ -929,13 +873,13 @@ diff --git a/net/xfrm/Kconfig b/net/xfrm/Kconfig
 +	  Gather fragments before XFRM policy classification while scoped
 +	  states or protocol/port-constrained policies exist. This requires
 +	  both IP families and their defragmentation code built in.
- 
++
  config XFRM_ALGO
  	tristate
-diff --git a/net/xfrm/Makefile b/net/xfrm/Makefile
+ 	select XFRM
 --- a/net/xfrm/Makefile
 +++ b/net/xfrm/Makefile
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,7 @@ obj-$(CONFIG_XFRM) := xfrm_policy.o xfrm
  		      xfrm_sysctl.o xfrm_replay.o xfrm_device.o \
  		      xfrm_nat_keepalive.o
  obj-$(CONFIG_XFRM_STATISTICS) += xfrm_proc.o
@@ -943,8 +887,6 @@ diff --git a/net/xfrm/Makefile b/net/xfrm/Makefile
  obj-$(CONFIG_XFRM_ALGO) += xfrm_algo.o
  obj-$(CONFIG_XFRM_USER) += xfrm_user.o
  obj-$(CONFIG_XFRM_USER_COMPAT) += xfrm_compat.o
-diff --git a/net/xfrm/xfrm_fragment.c b/net/xfrm/xfrm_fragment.c
-new file mode 100644
 --- /dev/null
 +++ b/net/xfrm/xfrm_fragment.c
 @@ -0,0 +1,435 @@
@@ -1265,9 +1207,9 @@ new file mode 100644
 +
 +	/* RFC 8200 Section 4.5: "Only those headers in the Offset zero
 +	 * fragment packet are retained in the reassembled packet."
-+	 * Gather moves transport_header beyond the removed Fragment header.
 +	 * Resume the receive walk from the retained first fragment's state,
-+	 * not the completing fragment's cursor or its relocated absolute value.
++	 * derived and checked here rather than taken from the transport_header
++	 * gather leaves, which it only relocates.
 +	 * Hop-by-Hop was already processed by ip6_rcv_core; later extensions
 +	 * MUST remain for ip6_protocol_deliver_rcu to process in order.
 +	 */
@@ -1383,10 +1325,9 @@ new file mode 100644
 +	return err;
 +}
 +late_initcall(xfrm_fragment_init);
-diff --git a/net/xfrm/xfrm_input.c b/net/xfrm/xfrm_input.c
 --- a/net/xfrm/xfrm_input.c
 +++ b/net/xfrm/xfrm_input.c
-@@ -712,6 +712,17 @@
+@@ -712,6 +712,17 @@ resume:
  			goto drop;
  		}
  resume_decapped:
@@ -1404,10 +1345,9 @@ diff --git a/net/xfrm/xfrm_input.c b/net/xfrm/xfrm_input.c
  		if (x->outer_mode.flags & XFRM_MODE_FLAG_TUNNEL) {
  			decaps = 1;
  			break;
-diff --git a/net/xfrm/xfrm_output.c b/net/xfrm/xfrm_output.c
 --- a/net/xfrm/xfrm_output.c
 +++ b/net/xfrm/xfrm_output.c
-@@ -496,6 +496,40 @@
+@@ -499,6 +499,40 @@ int pktgen_xfrm_outer_mode_output(struct
  EXPORT_SYMBOL_GPL(pktgen_xfrm_outer_mode_output);
  #endif
  
@@ -1448,7 +1388,7 @@ diff --git a/net/xfrm/xfrm_output.c b/net/xfrm/xfrm_output.c
  static int xfrm_output_one(struct sk_buff *skb, int err)
  {
  	struct dst_entry *dst = skb_dst(skb);
-@@ -506,6 +540,11 @@
+@@ -509,6 +543,11 @@ static int xfrm_output_one(struct sk_buf
  		goto resume;
  
  	do {
@@ -1460,7 +1400,7 @@ diff --git a/net/xfrm/xfrm_output.c b/net/xfrm/xfrm_output.c
  		err = xfrm_skb_check_space(skb);
  		if (err) {
  			XFRM_INC_STATS(net, LINUX_MIB_XFRMOUTERROR);
-@@ -768,6 +807,11 @@
+@@ -771,6 +810,11 @@ int xfrm_output(struct sock *sk, struct
  	}
  
  	if (x->xso.type == XFRM_DEV_OFFLOAD_PACKET) {
@@ -1472,7 +1412,6 @@ diff --git a/net/xfrm/xfrm_output.c b/net/xfrm/xfrm_output.c
  		if (!xfrm_dev_offload_ok(skb, x)) {
  			XFRM_INC_STATS(net, LINUX_MIB_XFRMOUTERROR);
  			kfree_skb(skb);
-diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
 --- a/net/xfrm/xfrm_policy.c
 +++ b/net/xfrm/xfrm_policy.c
 @@ -16,6 +16,7 @@
@@ -1483,7 +1422,7 @@ diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
  #include <linux/kmod.h>
  #include <linux/list.h>
  #include <linux/spinlock.h>
-@@ -457,12 +458,183 @@
+@@ -457,12 +458,183 @@ struct xfrm_policy *xfrm_policy_alloc(st
  }
  EXPORT_SYMBOL(xfrm_policy_alloc);
  
@@ -1667,7 +1606,7 @@ diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
  	security_xfrm_policy_free(policy->security);
  	kfree(policy);
  }
-@@ -2254,6 +2426,49 @@
+@@ -2259,6 +2431,49 @@ static struct xfrm_policy *xfrm_policy_l
  					 dir, if_id);
  }
  
@@ -1717,24 +1656,25 @@ diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
  static struct xfrm_policy *xfrm_sk_policy_lookup(const struct sock *sk, int dir,
  						 const struct flowi *fl,
  						 u16 family, u32 if_id)
-@@ -2264,35 +2479,18 @@
+@@ -2269,35 +2484,18 @@ static struct xfrm_policy *xfrm_sk_polic
   again:
  	pol = rcu_dereference(sk->sk_policy[dir]);
  	if (pol != NULL) {
 -		bool match;
 -		int err = 0;
--
--		if (pol->family != family) {
 +		int err = xfrm_socket_policy_match(pol, READ_ONCE(sk->sk_mark),
 +						   fl, family, if_id);
-+
+ 
+-		if (pol->family != family) {
 +		if (!err) {
 +			if (!xfrm_pol_hold_rcu(pol))
 +				goto again;
 +		} else if (err == -ESRCH) {
  			pol = NULL;
 -			goto out;
--		}
++		} else {
++			pol = ERR_PTR(err);
+ 		}
 -
 -		match = xfrm_selector_match(&pol->selector, fl, family);
 -		if (match) {
@@ -1755,16 +1695,12 @@ diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
 -			}
 -		} else
 -			pol = NULL;
--	}
+ 	}
 -out:
-+		} else {
-+			pol = ERR_PTR(err);
-+		}
-+	}
  	rcu_read_unlock();
  	return pol;
  }
-@@ -3190,7 +3388,10 @@
+@@ -3195,7 +3393,10 @@ static struct dst_entry *make_blackhole(
  	return ret;
  }
  
@@ -1776,7 +1712,7 @@ diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
   *
   * At the moment we eat a raw IP route. Mostly to speed up lookups
   * on interfaces with disabled IPsec.
-@@ -3198,11 +3399,12 @@
+@@ -3203,11 +3404,12 @@ static struct dst_entry *make_blackhole(
   * xfrm_lookup uses an if_id of 0 by default, and is provided for
   * compatibility
   */
@@ -1791,7 +1727,7 @@ diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
  {
  	struct xfrm_policy *pols[XFRM_POLICY_TYPE_MAX];
  	struct xfrm_dst *xdst;
-@@ -3216,10 +3418,15 @@
+@@ -3221,10 +3423,15 @@ struct dst_entry *xfrm_lookup_with_ifid(
  	route = NULL;
  
  	sk = sk_const_to_full_sk(sk);
@@ -1810,7 +1746,7 @@ diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
  		err = xfrm_expand_policies(fl, family, pols,
  					   &num_pols, &num_xfrms);
  		if (err < 0)
-@@ -3351,7 +3558,32 @@
+@@ -3356,8 +3563,33 @@ dropdst:
  	xfrm_pols_put(pols, drop_pols);
  	return ERR_PTR(err);
  }
@@ -1824,7 +1760,7 @@ diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
 +	return xfrm_lookup_context(net, dst_orig, fl, sk, flags, if_id, NULL);
 +}
  EXPORT_SYMBOL(xfrm_lookup_with_ifid);
-+
+ 
 +#ifdef CONFIG_XFRM_FRAGMENT_GUARD
 +/* RFC 4301 Section 7.4: "All implementations MUST support DISCARDing of
 + * fragments using the normal SPD packet classification mechanisms."
@@ -1840,13 +1776,13 @@ diff --git a/net/xfrm/xfrm_policy.c b/net/xfrm/xfrm_policy.c
 +}
 +EXPORT_SYMBOL_GPL(xfrm_lookup_raw);
 +#endif
- 
++
  /* Main function: finds/creates a bundle for given flow.
   *
-diff --git a/net/xfrm/xfrm_proc.c b/net/xfrm/xfrm_proc.c
+  * At the moment we eat a raw IP route. Mostly to speed up lookups
 --- a/net/xfrm/xfrm_proc.c
 +++ b/net/xfrm/xfrm_proc.c
-@@ -45,6 +45,7 @@ static const struct snmp_mib xfrm_mib_list[] = {
+@@ -45,6 +45,7 @@ static const struct snmp_mib xfrm_mib_li
  	SNMP_MIB_ITEM("XfrmInStateDirError", LINUX_MIB_XFRMINSTATEDIRERROR),
  	SNMP_MIB_ITEM("XfrmInIptfsError", LINUX_MIB_XFRMINIPTFSERROR),
  	SNMP_MIB_ITEM("XfrmOutNoQueueSpace", LINUX_MIB_XFRMOUTNOQSPACE),
@@ -1854,7 +1790,6 @@ diff --git a/net/xfrm/xfrm_proc.c b/net/xfrm/xfrm_proc.c
  };
  
  static int xfrm_statistics_seq_show(struct seq_file *seq, void *v)
-diff --git a/net/xfrm/xfrm_state.c b/net/xfrm/xfrm_state.c
 --- a/net/xfrm/xfrm_state.c
 +++ b/net/xfrm/xfrm_state.c
 @@ -17,6 +17,7 @@
@@ -1865,7 +1800,7 @@ diff --git a/net/xfrm/xfrm_state.c b/net/xfrm/xfrm_state.c
  #include <linux/pfkeyv2.h>
  #include <linux/ipsec.h>
  #include <linux/module.h>
-@@ -763,10 +764,88 @@
+@@ -766,10 +767,88 @@ bool xfrm_state_scope_match(const struct
  }
  EXPORT_SYMBOL_GPL(xfrm_state_scope_match);
  
@@ -1955,7 +1890,7 @@ diff --git a/net/xfrm/xfrm_state.c b/net/xfrm/xfrm_state.c
  		atomic_inc(&xs_net(x)->xfrm.fragment_guard_refs);
  		x->fragment_guard_held = true;
  	}
-@@ -1684,6 +1763,7 @@
+@@ -1724,6 +1803,7 @@ out:
  	}
  
  	if (x && x->km.state == XFRM_STATE_VALID && !cached &&
@@ -1963,10 +1898,9 @@ diff --git a/net/xfrm/xfrm_state.c b/net/xfrm/xfrm_state.c
  	    (!(pol->flags & XFRM_POLICY_CPU_ACQUIRE) || x->pcpu_num == pcpu_id)) {
  		spin_lock_bh(&net->xfrm.xfrm_state_lock);
  		if (hlist_unhashed(&x->state_cache))
-diff --git a/net/xfrm/xfrm_user.c b/net/xfrm/xfrm_user.c
 --- a/net/xfrm/xfrm_user.c
 +++ b/net/xfrm/xfrm_user.c
-@@ -2720,6 +2720,10 @@
+@@ -2780,6 +2780,10 @@ static int xfrm_get_default(struct sk_bu
  #if IS_ENABLED(CONFIG_INET) && IS_ENABLED(CONFIG_IPV6)
  	caps.features |= XFRM_ZE_CAP_FRAGMENT_CONTEXT;
  #endif
@@ -1977,4 +1911,3 @@ diff --git a/net/xfrm/xfrm_user.c b/net/xfrm/xfrm_user.c
  
  	r_skb = nlmsg_new(len, GFP_ATOMIC);
  	if (!r_skb)
-

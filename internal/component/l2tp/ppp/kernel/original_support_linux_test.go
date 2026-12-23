@@ -42,8 +42,8 @@ func TestOriginalSupportProbeExactReply(t *testing.T) {
 		{"supported", pppSupportReply{abi: 1, features: pppSupportKnown}, nil, pppSupportSession, originalAttachmentSupported},
 		{"role-minimal", pppSupportReply{abi: 1, features: pppSupportSession}, nil, pppSupportSession, originalAttachmentSupported},
 		{"bridge", pppSupportReply{abi: 1, features: pppSupportSession | pppSupportBridge}, nil, pppSupportSession | pppSupportBridge, originalAttachmentSupported},
-		{"missing-connect", pppSupportReply{abi: 1, features: pppSupportCapture}, nil, pppSupportSession, originalAttachmentUnavailable},
-		{"missing-capture", pppSupportReply{abi: 1, features: pppSupportConnect}, nil, pppSupportSession, originalAttachmentUnavailable},
+		{"missing-connect", pppSupportReply{abi: 1, features: pppSupportSession &^ pppSupportConnect}, nil, pppSupportSession, originalAttachmentUnavailable},
+		{"missing-capture", pppSupportReply{abi: 1, features: pppSupportSession &^ pppSupportCapture}, nil, pppSupportSession, originalAttachmentUnavailable},
 		{"missing-bridge", pppSupportReply{abi: 1, features: pppSupportSession}, nil, pppSupportSession | pppSupportBridge, originalAttachmentUnavailable},
 		{"unavailable", pppSupportReply{}, unix.ENOTTY, pppSupportSession, originalAttachmentUnavailable},
 		{"permission", pppSupportReply{}, unix.EPERM, pppSupportSession, originalAttachmentUnknown},
@@ -57,7 +57,7 @@ func TestOriginalSupportProbeExactReply(t *testing.T) {
 		{"reserved0", pppSupportReply{abi: 1, features: pppSupportKnown, reserved0: 1}, nil, pppSupportSession, originalAttachmentUnknown},
 		{"reserved1", pppSupportReply{abi: 1, features: pppSupportKnown, reserved1: 1}, nil, pppSupportSession, originalAttachmentUnknown},
 		{"known-ipv6-control", pppSupportReply{abi: 1, features: pppSupportKnown}, nil, pppSupportSession, originalAttachmentSupported},
-		{"undeclared-11", pppSupportReply{abi: 1, features: pppSupportKnown | 1<<11}, nil, pppSupportSession, originalAttachmentUnknown},
+		{"undeclared-13", pppSupportReply{abi: 1, features: pppSupportKnown | 1<<13}, nil, pppSupportSession, originalAttachmentUnknown},
 		{"mixed-error", pppSupportReply{abi: 1, features: pppSupportKnown}, errors.Join(unix.ENOTTY, unix.EPERM), pppSupportSession, originalAttachmentUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {

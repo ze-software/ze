@@ -23,8 +23,8 @@ import (
 
 const nativeExactAddrPairBit = 1 << 10
 const nativeExactAddrControlBit = 1 << 9
-const nativeExactAddrUnitMask = 1791
-const nativeExactAddrGlobalMask = 2047
+const nativeExactAddrUnitMask = 7902
+const nativeExactAddrGlobalMask = 8158
 
 type nativeExactAddrTuple struct {
 	family int

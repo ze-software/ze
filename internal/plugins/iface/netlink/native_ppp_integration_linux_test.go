@@ -386,7 +386,7 @@ func nativePPPProviderFixtureNew(t *testing.T) *nativePPPProviderFixture {
 	if probe.ABI != 1 {
 		t.Fatal("actual query51 changed the ABI")
 	}
-	if probe.Features&1 == 0 {
+	if probe.Features&(1<<11) == 0 {
 		t.Fatal("actual query51 lacks guarded SETLINK")
 	}
 	if probe.Index != int32(link.Attrs().Index) {

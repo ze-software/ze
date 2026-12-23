@@ -6,10 +6,9 @@ accepts only a fresh unbound /dev/ppp file. It declares compiled ABI, not live
 resource authority or executed native acceptance. Owned probes51/46/44 stay
 mandatory. Bit9 is deliberately absent pending complete control enforcement.
 
-diff --git a/include/uapi/linux/ppp-ioctl.h b/include/uapi/linux/ppp-ioctl.h
 --- a/include/uapi/linux/ppp-ioctl.h
 +++ b/include/uapi/linux/ppp-ioctl.h
-@@ -79,7 +79,20 @@
+@@ -79,6 +79,19 @@ struct pppol2tp_ioc_stats {
  	__aligned_u64	rx_errors;
  };
  
@@ -29,11 +28,9 @@ diff --git a/include/uapi/linux/ppp-ioctl.h b/include/uapi/linux/ppp-ioctl.h
  /* Original creator-file validation; all fields have a fixed compat layout. */
  struct ppp_owner {
  	__u32 abi;
- 	__u32 features;
-diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -789,7 +789,45 @@
+@@ -790,6 +790,44 @@ out:
  	return err;
  }
  
@@ -78,8 +75,7 @@ diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
  static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
  {
  	struct ppp_file *pf;
- 	struct ppp *ppp;
-@@ -802,7 +840,10 @@
+@@ -803,6 +841,9 @@ static long ppp_ioctl(struct file *file,
  	void __user *argp = (void __user *)arg;
  	int __user *p = argp;
  
@@ -89,4 +85,3 @@ diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
  	/* This command takes RTNL alone: ppp_mutex -> RTNL already exists. */
  	if (cmd == PPPIOCGOWNER)
  		return ppp_owner_ioctl(file, argp);
- 	if (cmd == PPPIOCGCHANOWNER)

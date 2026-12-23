@@ -9,19 +9,28 @@ No partial foundation, modular IPv6 configuration, or Go fallback is enabled.
 
 --- a/include/uapi/linux/ppp-ioctl.h
 +++ b/include/uapi/linux/ppp-ioctl.h
-@@ -113,3 +113,3 @@
+@@ -116,7 +116,7 @@ struct ppp_owner {
+ #define PPP_OWNER_CONNECT (1U << 6)
+ #define PPP_OWNER_BRIDGE  (1U << 7)
  #define PPP_OWNER_CAPTURE (1U << 8)
 -/* Bit9 is reserved for complete control-socket enforcement. */
 +#define PPP_OWNER_CONTROL6 (1U << 9)
  #define PPP_OWNER_EXACT_ADDR_PAIR (1U << 10)
-@@ -152,3 +152,3 @@
+ 
+ /* Invoke on a bound /dev/ppp channel; fd names a held peer file, not an ID. */
+@@ -158,7 +158,7 @@ struct ppp_transport_owner {
+ #define PPPIOCGTRANSPORTOWNER _IOWR('t', 44, struct ppp_transport_owner)
+ 
  /* Input only; successful ioctl return is a new CLOEXEC|NONBLOCK fd, even 0.
 - * Reserved, NOT dispatched until complete IPv6 producer enforcement lands.
 + * Available only with complete original-unit IPv6 control enforcement.
   */
+ struct ppp_control_socket {
+ 	__u32 abi;
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -817,5 +817,6 @@
+@@ -822,7 +822,8 @@ static long ppp_support_ioctl(struct fil
+ 	if (IS_BUILTIN(CONFIG_INET))
  		support.features |= PPP_OWNER_ADDR4 | PPP_OWNER_ROUTE4;
  	if (IS_BUILTIN(CONFIG_IPV6))
 -		support.features |= PPP_OWNER_ADDR6 | PPP_OWNER_ROUTE6;
@@ -29,7 +38,8 @@ No partial foundation, modular IPv6 configuration, or Go fallback is enabled.
 +				    PPP_OWNER_CONTROL6;
  	/* Compiled availability includes a module; this is not a loaded,
  	 * live transport receipt and does not authorize an operation.
-@@ -831,6 +832,8 @@
+ 	 */
+@@ -835,6 +836,8 @@ unlock:
  	return copy_to_user(argp, &support, sizeof(support)) ? -EFAULT : 0;
  }
  
@@ -38,7 +48,7 @@ No partial foundation, modular IPv6 configuration, or Go fallback is enabled.
  static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
  {
  	struct ppp_file *pf;
-@@ -842,6 +845,9 @@
+@@ -851,6 +854,9 @@ static long ppp_ioctl(struct file *file,
  	if (cmd == PPPIOCGSUPPORT)
  		return ppp_support_ioctl(file, argp);
  
@@ -48,7 +58,8 @@ No partial foundation, modular IPv6 configuration, or Go fallback is enabled.
  	/* This command takes RTNL alone: ppp_mutex -> RTNL already exists. */
  	if (cmd == PPPIOCGOWNER)
  		return ppp_owner_ioctl(file, argp);
-@@ -1311,5 +1317,6 @@
+@@ -1314,7 +1320,8 @@ static long ppp_owner_ioctl(struct file
+ 	if (IS_BUILTIN(CONFIG_INET))
  		owner.features |= PPP_OWNER_ADDR4 | PPP_OWNER_ROUTE4;
  	if (IS_BUILTIN(CONFIG_IPV6))
 -		owner.features |= PPP_OWNER_ADDR6 | PPP_OWNER_ROUTE6;
@@ -56,7 +67,8 @@ No partial foundation, modular IPv6 configuration, or Go fallback is enabled.
 +				  PPP_OWNER_CONTROL6;
  unlock:
  	rtnl_unlock();
-@@ -1445,11 +1452,10 @@
+ 	if (err)
+@@ -1491,11 +1498,10 @@ static struct ppp_control_owner *ppp_con
  	return owner;
  }
  
@@ -70,7 +82,7 @@ No partial foundation, modular IPv6 configuration, or Go fallback is enabled.
  {
  	struct ppp_control_socket request;
  	struct ppp_control_owner *owner;
-@@ -1482,6 +1488,9 @@
+@@ -1525,6 +1531,9 @@ ppp_control_socket_ioctl(struct file *fi
  	default:
  		return -EPROTONOSUPPORT;
  	}

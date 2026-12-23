@@ -4119,11 +4119,15 @@ Known limits:
   `net.ipv6.route.skip_notify_on_dev_down=1`, Linux then drops the routes of the link and
   sends no message at all. They stay announced until another change calls for an IPv6
   read.
-- **IPv6 changes out of order.** Linux v7.3 handles IPv6 route requests without the RTNL
-  lock, and announces a multipath add after it released the lock of the table. When
-  another program deletes the route at that moment, the removal can be announced before
-  the add. The plugin then holds a route or a next hop that is gone, until the next IPv6
-  read. No read is owed for this, because every IPv6 add would have to owe one.
+- **IPv6 changes out of order.** Linux handles IPv6 route requests without the RTNL
+  lock. Linux v7.4 announces the add a program asks for, and the removal of one next hop,
+  while it holds the lock of the table. It announces the removal of a whole multipath
+  route after it released that lock. When another program adds the route again at that
+  moment, the add can be announced before the removal. The plugin then drops a route or a
+  next hop that is there, until the next IPv6 read. Linux v7.3 also announces a multipath
+  add after it released the lock, so on such a host a removal can be announced before the
+  add, and the plugin then holds a route or a next hop that is gone. No read is owed for
+  this, because every IPv6 change would have to owe one.
 - **IPv4 routes held as one.** Two IPv4 routes that differ only in next-hop weight,
   encapsulation, realm, the `onlink` flag or an IPv6 gateway are held as one. The removal
   of one withdraws the prefix until the next full read, which follows a start or lost
