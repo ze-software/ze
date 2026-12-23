@@ -40,6 +40,10 @@ func (b *darwinBackend) read(key string) (string, error) {
 	return strconv.FormatUint(uint64(val), 10), nil
 }
 
+func (b *darwinBackend) instances(template string) ([]string, error) {
+	return nil, fmt.Errorf("sysctl: key %q not available on darwin", template)
+}
+
 func (b *darwinBackend) write(key, value string) error {
 	mib, ok := darwinForwardingKeys[key]
 	if !ok {

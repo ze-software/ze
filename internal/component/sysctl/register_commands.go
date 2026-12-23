@@ -66,7 +66,7 @@ func showSysctlRPC(wireMethod, path string) pluginserver.RPCRegistration {
 			dispatcher := ctx.Dispatcher()
 			if dispatcher == nil {
 				return plugin.OperatorErrorResponse(opererr.New(
-					path+" was not run: the daemon's command dispatcher is not available", whyNoForwarder, "ze show doctor")), nil
+					path+" was not run: the daemon's command dispatcher is not available", whyNoForwarder, showDoctorCommand)), nil
 			}
 			return dispatcher.ForwardToPlugin(ctx, path, nil, ctx.PeerSelector())
 		},
@@ -91,7 +91,7 @@ func forwardSetSysctl(ctx *pluginserver.CommandContext, validated command.Valida
 	dispatcher := ctx.Dispatcher()
 	if dispatcher == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
-			cmdSetSysctl+" was not run: the daemon's command dispatcher is not available", whyNoForwarder, "ze show doctor")), nil
+			cmdSetSysctl+" was not run: the daemon's command dispatcher is not available", whyNoForwarder, showDoctorCommand)), nil
 	}
 	return dispatcher.ForwardToPlugin(ctx, cmdSetSysctl, []string{key, value}, ctx.PeerSelector())
 }

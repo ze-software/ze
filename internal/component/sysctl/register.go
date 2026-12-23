@@ -1,6 +1,7 @@
 package sysctl
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,11 +9,13 @@ import (
 	"log/slog"
 	"maps"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/command"
+	tx "github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -20,6 +23,7 @@ import (
 	sysctlyang "github.com/ze-software/ze/internal/component/sysctl/yang"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	sysctlreg "github.com/ze-software/ze/internal/core/sysctl"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -108,6 +112,12 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: sysctl: registration failed: " + err.Error())
 	}
+	if err := tx.RegisterOperationDecomposer(configRoot, decomposeSysctl, networkinstance.ConfigRoot); err != nil {
+		panic("BUG: sysctl: operation decomposer registration failed: " + err.Error())
+	}
+	if err := registerLastOperationRules(); err != nil {
+		panic("BUG: sysctl: operation order registration failed: " + err.Error())
+	}
 	// The daemon serves this component's commands through builtin proxies
 	// whether or not its plugin has run (register_commands.go), so their answer
 	// shapes are declared here too, from the same commandDecls() Stage 1 sends:
@@ -128,37 +138,49 @@ func init() {
 const configRoot = "sysctl"
 
 func verifySysctlConfig(sections []sdk.ConfigSection) error {
+	return verifySettings(sections, func(string, string) bool { return false })
+}
+
+// verifySettings checks the keys and the values of sections. It accepts a setting that mayWait
+// accepts, whatever its value.
+func verifySettings(sections []sdk.ConfigSection, mayWait func(key, value string) bool) error {
 	for _, sec := range sections {
 		if sec.Root != configRoot {
 			continue
 		}
-		settings := parseSysctlConfig(sec.Data)
-		for key, value := range settings {
-			if err := validateKey(key); err != nil {
-				return err
-			}
-			if err := sysctlreg.CheckManaged(key); err != nil {
-				return err
-			}
-			if err := sysctlreg.Validate(key, value); err != nil {
-				return err
-			}
+		if err := verifySettingList(parseSysctlConfig(sec.Data), mayWait, deleteSettingFix); err != nil {
+			return err
 		}
 		for _, prof := range parseSysctlProfileConfig(sec.Data) {
+			settings := make(map[string]string, len(prof.Settings))
 			for _, setting := range prof.Settings {
-				if err := validateKey(setting.Key); err != nil {
-					return fmt.Errorf("profile %s: %w", prof.Name, err)
-				}
-				if err := sysctlreg.CheckManaged(setting.Key); err != nil {
-					return fmt.Errorf("profile %s: %w", prof.Name, err)
-				}
-				if err := sysctlreg.Validate(setting.Key, setting.Value); err != nil {
-					return fmt.Errorf("profile %s: %w", prof.Name, err)
-				}
+				settings[setting.Key] = setting.Value
+			}
+			fix := func(key string) string { return deleteProfileSettingFix(prof.Name, key) }
+			if err := verifySettingList(settings, func(string, string) bool { return false }, fix); err != nil {
+				return fmt.Errorf("profile %s: %w", prof.Name, err)
 			}
 		}
 	}
 	return nil
+}
+
+// verifySettingList is verifySettings for one list. fix is the command that removes the setting
+// of a key from it.
+func verifySettingList(settings map[string]string, mayWait func(key, value string) bool, fix func(key string) string) error {
+	for _, key := range slices.Sorted(maps.Keys(settings)) {
+		value := settings[key]
+		if mayWait(key, value) {
+			continue
+		}
+		if err := validateKey(key); err != nil {
+			return err
+		}
+		if err := cmp.Or(sysctlreg.CheckManaged(key), sysctlreg.Validate(key, value)); err != nil {
+			return refusedSetting(key, value, err, fix(key))
+		}
+	}
+	return refuseTwoNames(settings, mayWait, fix)
 }
 
 // newSysctlBackend constructs the OS sysctl backend for runSysctlPlugin. Tests
@@ -204,6 +226,17 @@ func runSysctlPlugin(conn net.Conn) int {
 		}
 	}()
 
+	emitApplied := func(applied []string) {
+		if eb == nil {
+			return
+		}
+		for _, payload := range applied {
+			if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, payload); emitErr != nil {
+				reportSysctlEventEmitFailed(log, issuesPtr.Load(), sysctlevents.EventApplied, appliedPayloadKey(payload), emitErr)
+			}
+		}
+	}
+
 	ensureInitialized := func() {
 		if initialized.Load() {
 			return
@@ -223,129 +256,32 @@ func runSysctlPlugin(conn net.Conn) int {
 		s.issues = q
 		s.mu.Unlock()
 		if eb != nil {
-			unsubscribers = subscribeSysctlEvents(eb, s, q, log)
+			unsubscribers = append(subscribeSysctlEvents(eb, s, q, log), watchDevices(eb, s, emitApplied))
 		}
 		initialized.Store(true)
 	}
 
-	// applyFromJSON parses sysctl config JSON and applies settings.
-	applyFromJSON := func(data string) error {
-		settings := parseSysctlConfig(data)
-		if len(settings) == 0 {
-			return nil
-		}
-		applied, errs := s.applyConfig(settings)
-		if len(errs) > 0 {
-			return fmt.Errorf("sysctl config: %w", errs[0])
-		}
-		if eb != nil {
-			for _, payload := range applied {
-				if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, payload); emitErr != nil {
-					reportSysctlEventEmitFailed(log, issuesPtr.Load(), sysctlevents.EventApplied, appliedPayloadKey(payload), emitErr)
-				}
-			}
-		}
-		log.Info("sysctl config applied", "keys", len(settings))
-		return nil
-	}
-
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		ensureInitialized()
-		for _, sec := range sections {
-			if sec.Root != configRoot {
-				continue
-			}
-			// Register user-defined profiles before applying settings.
-			for _, prof := range parseSysctlProfileConfig(sec.Data) {
-				sysctlreg.RegisterProfile(prof)
-				log.Info("sysctl: registered user profile", "name", prof.Name, "keys", len(prof.Settings))
-			}
-			return applyFromJSON(sec.Data)
-		}
-		return nil
-	})
-
-	p.OnConfigVerify(verifySysctlConfig)
-
-	var activeJournal *sdk.Journal
-
-	p.OnConfigApply(func(sections []sdk.ConfigDiffSection) error {
-		ensureInitialized()
-		for _, sec := range sections {
-			if sec.Root != configRoot {
-				continue
-			}
-			// Deregister profiles that were removed from config.
-			for _, prof := range parseSysctlProfileConfig(sec.Removed) {
-				sysctlreg.DeregisterProfile(prof.Name)
-				log.Info("sysctl: deregistered user profile", "name", prof.Name)
-			}
-			// Re-register user-defined profiles from added/changed config.
-			for _, data := range []string{sec.Added, sec.Changed} {
-				for _, prof := range parseSysctlProfileConfig(data) {
-					sysctlreg.RegisterProfile(prof)
-					log.Info("sysctl: registered user profile", "name", prof.Name, "keys", len(prof.Settings))
-				}
-			}
-
-			// Merge Added and Changed into one settings map. Keys absent
-			// from the result cause applyConfig to clear the config layer
-			// (handling Removed implicitly).
-			settings := make(map[string]string)
-			for _, data := range []string{sec.Added, sec.Changed} {
-				maps.Copy(settings, parseSysctlConfig(data))
-			}
-
-			// Snapshot config state before apply for rollback.
-			snap := s.snapshotConfig()
-			j := sdk.NewJournal()
-			err := j.Record(
-				func() error {
-					applied, errs := s.applyConfig(settings)
-					if len(errs) > 0 {
-						return fmt.Errorf("sysctl config: %w", errs[0])
-					}
-					if eb != nil {
-						for _, payload := range applied {
-							if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, payload); emitErr != nil {
-								reportSysctlEventEmitFailed(log, issuesPtr.Load(), sysctlevents.EventApplied, appliedPayloadKey(payload), emitErr)
-							}
-						}
-					}
-					return nil
-				},
-				func() error {
-					s.rollbackConfig(snap)
-					return nil
-				},
-			)
-			if err != nil {
-				j.Rollback()
-				return err
-			}
-			activeJournal = j
-			log.Info("sysctl config reloaded", "keys", len(settings))
-			return nil
-		}
-		return nil
-	})
-
-	p.OnConfigRollback(func(_ string) error {
-		j := activeJournal
-		activeJournal = nil
-		if j == nil {
-			return nil
-		}
-		if errs := j.Rollback(); len(errs) > 0 {
-			return fmt.Errorf("sysctl rollback: %d errors", len(errs))
-		}
-		log.Info("sysctl config rolled back")
-		return nil
-	})
+	config := newConfigApplier(s, ensureInitialized, emitApplied)
+	p.OnConfigure(config.configure)
+	p.OnConfigVerify(config.verifySections)
+	p.OnConfigApply(config.applySections)
+	p.OnConfigRollback(config.rollbackSections)
+	p.OnConfigOperationVerify(config.verifyOperation)
+	p.OnConfigOperationApply(config.applyOperation)
+	p.OnConfigOperationRollback(config.rollbackOperation)
+	p.OnConfigOperationCommit(config.commitOperation)
+	p.OnConfigComplete(config.complete)
 
 	p.OnStarted(func(_ context.Context) error {
 		ensureInitialized()
 		log.Info("sysctl plugin started")
+		return nil
+	})
+
+	// This plugin starts before the interface component, and that one listens for new devices
+	// only after it made those of the config, so no event tells of them.
+	p.OnAllPluginsReady(func() error {
+		emitApplied(s.allStarted())
 		return nil
 	})
 
@@ -392,12 +328,13 @@ func runSysctlPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{configRoot},
-		VerifyBudget: 1,
-		ApplyBudget:  1,
-		Commands:     commandDecls(),
-		Pipes:        pipeDecls(),
-		Sends:        sysctlSends(),
+		WantsConfig:      []string{configRoot},
+		ConfigOperations: sysctlOperationDecls(),
+		VerifyBudget:     1,
+		ApplyBudget:      1,
+		Commands:         commandDecls(),
+		Pipes:            pipeDecls(),
+		Sends:            sysctlSends(),
 	})
 	if err != nil {
 		log.Error("sysctl plugin failed", "error", err)
@@ -419,7 +356,7 @@ func subscribeSysctlEvents(eb ze.EventBus, s *store, issues *issuequeue.Queue, l
 				Source string `json:"source"`
 			}
 			if err := json.Unmarshal([]byte(payload), &ev); err != nil {
-				log.Warn("sysctl: bad default event", "err", err)
+				warnUndecodedEvent(log, issues, sysctlevents.EventDefault, err)
 				return
 			}
 			applied, err := s.setDefault(ev.Key, ev.Value, ev.Source)
@@ -440,7 +377,7 @@ func subscribeSysctlEvents(eb ze.EventBus, s *store, issues *issuequeue.Queue, l
 				Value string `json:"value"`
 			}
 			if err := json.Unmarshal([]byte(payload), &ev); err != nil {
-				log.Warn("sysctl: bad set event", "err", err)
+				warnUndecodedEvent(log, issues, sysctlevents.EventSet, err)
 				return
 			}
 			applied, err := s.setTransient(ev.Key, ev.Value)
@@ -488,23 +425,27 @@ func subscribeSysctlEvents(eb ze.EventBus, s *store, issues *issuequeue.Queue, l
 		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventClearProfileDefaults, events.AsString(func(payload string) {
 			var ev struct {
 				Interface string `json:"interface"`
+				// Next names the keys that the defaults to come give a value.
+				Next []string `json:"next"`
 			}
 			if err := json.Unmarshal([]byte(payload), &ev); err != nil {
-				log.Warn("sysctl: bad clear-profile-defaults event", "err", err)
+				warnUndecodedEvent(log, issues, sysctlevents.EventClearProfileDefaults, err)
 				return
 			}
-			s.clearProfileDefaults(ev.Interface)
+			s.clearProfileDefaults(ev.Interface, ev.Next...)
 		})),
 		// Clear all defaults from a named source (before re-emission on reload).
 		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventClearSourceDefaults, events.AsString(func(payload string) {
 			var ev struct {
 				Source string `json:"source"`
+				// Next names the keys that the defaults to come give a value.
+				Next []string `json:"next"`
 			}
 			if err := json.Unmarshal([]byte(payload), &ev); err != nil {
-				log.Warn("sysctl: bad clear-source-defaults event", "err", err)
+				warnUndecodedEvent(log, issues, sysctlevents.EventClearSourceDefaults, err)
 				return
 			}
-			s.clearSourceDefaults(ev.Source)
+			s.clearSourceDefaults(ev.Source, ev.Next...)
 		})),
 		// Query: describe one key.
 		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventDescribeRequest, events.AsString(func(payload string) {
@@ -528,7 +469,7 @@ func subscribeSysctlEvents(eb ze.EventBus, s *store, issues *issuequeue.Queue, l
 	}
 }
 
-const fixSysctlEmitFailed = "ze show sysctl"
+const fixSysctlEmitFailed = showSysctlCommand
 
 // reportSysctlEventEmitFailed logs a WARN carrying what, why, fix, and the
 // registered doctor code, and queues an error event onto the daemon's report

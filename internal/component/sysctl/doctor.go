@@ -39,8 +39,10 @@ const (
 	// procSysReadOnlyFS means /proc/sys is mounted read-only (EROFS).
 	procSysReadOnlyFS
 	// procSysUnknown means the probe could not establish whether the key is
-	// writable (ENOENT, ENOSYS, EPERM on the probe syscall, or another error).
+	// writable (ENOSYS, EPERM on the probe syscall, or another error).
 	procSysUnknown
+	// procSysAbsent means the kernel does not have the key now (ENOENT).
+	procSysAbsent
 )
 
 // String names the verdict for diagnostics and test output.
@@ -56,6 +58,8 @@ func (v procSysVerdict) String() string {
 		return "read-only-fs"
 	case procSysUnknown:
 		return "unknown"
+	case procSysAbsent:
+		return "absent"
 	}
 	return "invalid"
 }
@@ -63,11 +67,11 @@ func (v procSysVerdict) String() string {
 // sysctlProcfsDoctorCheck is the registration register.go installs.
 //
 // Order 2040 reproduces the sequence the doctor runner printed before the check
-// moved onto the registry. It ran after the disk-space check and before the
-// clock-skew check, and those two are registered at 2020 and 2100
-// (internal/component/doctor/doctor_checks.go). The 700-1000 band that file
-// names is for a check the runner ran at the phase dispatch itself; this one
-// ran later, so it sorts later.
+// moved onto the registry. It ran after the disk-space check, registered at 2020
+// (internal/component/doctor/doctor_checks.go), and before the clock-skew check,
+// registered at 2100 (internal/plugins/ntp/doctor.go). The 700-1000 band that
+// doctor_checks.go names is for a check the runner ran at the phase dispatch
+// itself; this one ran later, so it sorts later.
 func sysctlProcfsDoctorCheck() diagnostic.DoctorCheck {
 	return diagnostic.DoctorCheck{
 		Name:         "sysctl-procfs",
@@ -76,13 +80,14 @@ func sysctlProcfsDoctorCheck() diagnostic.DoctorCheck {
 		Component:    "sysctl",
 		Dependencies: []string{"procfs"},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{doctorSysctlProcfsCode},
+		Codes:        []string{doctorSysctlProcfsCode, codeDoctorSysctlNotApplied},
 		Check:        checkSysctlProcfs,
 	}
 }
 
 // checkSysctlProcfs warns when the config carries sysctl settings that this
-// process cannot write, or whose writability it cannot determine.
+// process cannot write, whose writability it cannot determine, or whose key the
+// kernel does not have now.
 //
 // Probing /proc/sys with access(W_OK) gave false warnings for a non-root
 // daemon holding CAP_NET_ADMIN: /proc/sys itself is mode 0555 outside
@@ -141,6 +146,14 @@ func sysctlKeyDiagnostic(root, key, full string, verdict procSysVerdict, err err
 		}, true
 	case procSysRefused:
 		return sysctlRefusedDiagnostic(key, full, err), true
+	case procSysAbsent:
+		return diagnostic.Diagnostic{
+			Code:     codeDoctorSysctlNotApplied,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "sysctl: " + absentKeyText(key),
+			Path:     full,
+			Fix:      deleteSettingFix(key),
+		}, true
 	case procSysUnknown, procSysUnspecified:
 		tb.Str("sysctl: cannot determine whether ").Str(key).Str(" (").Str(full).Str(") is writable")
 		if err != nil {

@@ -21,3 +21,12 @@ const (
 	EventClearProfileDefaults = "clear-profile-defaults" // iface -> sysctl: clear all profile defaults
 	EventClearSourceDefaults  = "clear-source-defaults"  // any -> sysctl: clear all defaults from a named source
 )
+
+// OperationApplySettings is the label of the config operation that applies the `sysctl`
+// root. A component that reads a value back in the same commit names it in a constraint
+// rule, to run after it.
+const OperationApplySettings = "apply-sysctl-settings"
+
+// OperationApplySettingsLast is the label of the same operation in a commit that takes the
+// last network instance out. It runs after the interface component let go of its own values.
+const OperationApplySettingsLast = "apply-sysctl-settings-last"

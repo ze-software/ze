@@ -4551,7 +4551,12 @@ hands the key to a claim that remains, the lowest-sorting source first, before
 it falls back to the original kernel value. fib-kernel and the interface
 component both declare `net.ipv6.conf.all.forwarding=1`, so the interface
 component withdrawing its claim leaves IPv6 forwarding on while fib-kernel runs.
+Two sources that ask for different values are reported under
+`doctor-sysctl-default-conflict`, unless the config sets the key: a config value
+that replaces a default is normal, so it is logged at Info. A value that Ze cannot
+put back is reported under `doctor-sysctl-write-failed`.
 <!-- source: internal/component/sysctl/sysctl.go -- dropDefaults, setDefault -->
+<!-- source: internal/component/sysctl/problems.go -- warnDefaultConflict, warnWriteFailed -->
 
 Linux has some values under two names: `net.ipv4.ip_forward` is
 `net.ipv4.conf.all.forwarding`, and a neighbor table has `retrans_time`,

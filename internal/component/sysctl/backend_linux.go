@@ -35,6 +35,21 @@ func (b *linuxBackend) read(key string) (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
+func (b *linuxBackend) instances(template string) ([]string, error) {
+	prefix, suffix, _ := strings.Cut(template, "<iface>")
+	entries, err := os.ReadDir(filepath.Join(procSysRoot, strings.ReplaceAll(prefix, ".", "/")))
+	if err != nil {
+		return nil, fmt.Errorf("sysctl list %s: %w", template, err)
+	}
+	keys := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if key := prefix + entry.Name() + suffix; isInstance(key) {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
+}
+
 func (b *linuxBackend) write(key, value string) error {
 	if strings.Contains(key, "..") {
 		return fmt.Errorf("sysctl: invalid key %q (contains ..)", key)

@@ -2,6 +2,7 @@
 // Detail: backend_linux.go -- Linux /proc/sys backend
 // Detail: backend_darwin.go -- Darwin sysctlbyname backend
 // Detail: backend_other.go -- no-op backend
+// Related: device_key.go -- splitDeviceKey, which finds the device name in a key
 
 package sysctl
 
@@ -14,33 +15,20 @@ type backend interface {
 	read(key string) (string, error)
 	// write sets a sysctl key to the given value in the kernel.
 	write(key, value string) error
+	// instances returns the keys that the kernel has for template, one for each network
+	// device, so not those of `all` and `default`.
+	instances(template string) ([]string, error)
 }
 
-// keyToPath converts a dotted sysctl key to a /proc/sys relative path.
-// Per-interface keys (net.ipv4.conf.<iface>.leaf) need special handling
-// because VLAN interface names contain dots (e.g., eth0.100) that must
-// NOT be converted to slashes. The leaf name (last segment after the
-// interface name) never contains dots, so we split on the last dot
-// for keys under net.ipv{4,6}.conf.
-// If future per-interface sysctl prefixes are added (e.g., net.ipv4.neigh.),
-// they must be added to the prefix list here.
+// keyToPath converts a dotted sysctl key to a /proc/sys relative path. Each dot
+// becomes a slash, except those of a device name: eth0.100 is one directory
+// (splitDeviceKey).
 func keyToPath(key string) string {
-	for _, prefix := range []string{"net.ipv4.conf.", "net.ipv6.conf."} {
-		if !strings.HasPrefix(key, prefix) {
-			continue
-		}
-		rest := key[len(prefix):] // e.g., "eth0.100.forwarding"
-		ifaceName, leaf, found := strings.CutLast(rest, ".")
-		if !found {
-			break // malformed, fall through to naive conversion
-		}
-		if ifaceName == "" {
-			break // malformed: empty interface name, fall through
-		}
-		pathPrefix := strings.ReplaceAll(prefix[:len(prefix)-1], ".", "/") // "net/ipv4/conf"
-		return pathPrefix + "/" + ifaceName + "/" + leaf
+	split, found := splitDeviceKey(key)
+	if !found {
+		return strings.ReplaceAll(key, ".", "/")
 	}
-	return strings.ReplaceAll(key, ".", "/")
+	return strings.ReplaceAll(split.prefix, ".", "/") + split.device + "/" + split.leaf
 }
 
 // Read answers the kernel's current value of one sysctl key, trimmed, for a

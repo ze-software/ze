@@ -142,3 +142,28 @@ func TestRestoreAllPutsPerDeviceOriginalsLast(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: a commit that removes the global IPv6 forwarding setting and the one of a device
+// gives both their values from before Ze.
+// PREVENTS: the write of the global key copying its value over the device, when the device was
+// given back first. The device is named aa0, because it then sorts before "all".
+// MUTATION: removing the propagatesWrite comparison in sortForSettle leaves aa0 at 0.
+func TestRemovedForwardingSettingsGiveTheDeviceValueBack(t *testing.T) {
+	const global, device = "net.ipv6.conf.all.forwarding", "net.ipv6.conf.aa0.forwarding"
+	s, pb := newPropagatingStore(map[string]string{global: "0", device: "1"})
+	if _, errs := s.applyConfig(map[string]string{device: "0"}); len(errs) > 0 {
+		t.Fatalf("device setting: %v", errs)
+	}
+	if _, errs := s.applyConfig(map[string]string{device: "0", global: "1"}); len(errs) > 0 {
+		t.Fatalf("global setting: %v", errs)
+	}
+	if _, errs := s.applyConfig(nil); len(errs) > 0 {
+		t.Fatalf("both removed: %v", errs)
+	}
+	if pb.values[global] != "0" {
+		t.Errorf("%s = %s, want 0", global, pb.values[global])
+	}
+	if pb.values[device] != "1" {
+		t.Errorf("%s = %s, want 1", device, pb.values[device])
+	}
+}

@@ -44,6 +44,21 @@ func (f *fakeBackend) write(key, value string) error {
 	return nil
 }
 
+func (f *fakeBackend) instances(template string) ([]string, error) {
+	return instancesIn(f.values, template), nil
+}
+
+// instancesIn returns the keys of values that are template with the name of a device in it.
+func instancesIn(values map[string]string, template string) []string {
+	var keys []string
+	for key := range values {
+		if matchesPattern(key, template) && isInstance(key) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
 func newTestStore() (*store, *fakeBackend) {
 	fb := newFakeBackend()
 	log := slogutil.DiscardLogger()

@@ -167,6 +167,27 @@ func TestCheckSysctlProcfsVerdictsAndRemedies(t *testing.T) {
 		}
 	})
 
+	t.Run("absent", func(t *testing.T) {
+		previous := probeProcSysPath
+		probeProcSysPath = func(string) (procSysVerdict, error) { return procSysAbsent, os.ErrNotExist }
+		t.Cleanup(func() { probeProcSysPath = previous })
+		diags := checkSysctlProcfs(diagnostic.DoctorCheckContext{Tree: sysctlTreeWithKeys("net.ipv4.conf.eth0.100.rp_filter", "net.core.no_such_key")})
+		if len(diags) != 2 {
+			t.Fatalf("diagnostics = %v, want 2", diags)
+		}
+		for i, want := range []string{"interface eth0.100 is not there", "module or option"} {
+			if diags[i].Code != codeDoctorSysctlNotApplied {
+				t.Errorf("code = %q, want %q", diags[i].Code, codeDoctorSysctlNotApplied)
+			}
+			if !strings.Contains(diags[i].Message, want) {
+				t.Errorf("message = %q, want %q", diags[i].Message, want)
+			}
+		}
+		if diags[0].Fix != "delete sysctl setting net.ipv4.conf.eth0.100.rp_filter" {
+			t.Errorf("fix = %q", diags[0].Fix)
+		}
+	})
+
 	t.Run("cannot determine", func(t *testing.T) {
 		previous := probeProcSysPath
 		probeProcSysPath = func(string) (procSysVerdict, error) { return procSysUnknown, os.ErrNotExist }

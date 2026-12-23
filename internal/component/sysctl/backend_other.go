@@ -21,6 +21,10 @@ func (b *otherBackend) read(key string) (string, error) {
 	return "", errSysctlNotSupportedOnThisPlatform
 }
 
+func (b *otherBackend) instances(string) ([]string, error) {
+	return nil, errSysctlNotSupportedOnThisPlatform
+}
+
 func (b *otherBackend) write(key, value string) error {
 	return errSysctlNotSupportedOnThisPlatform
 }

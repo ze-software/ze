@@ -26,7 +26,7 @@ const (
 	inertnessShareRegMethod   = "ze-plugin-callback:share-registry"
 	inertnessDeclareCapMethod = "ze-plugin-engine:declare-capabilities"
 	inertnessReadyMethod      = "ze-plugin-engine:ready"
-	inertnessSysctlSubCount   = 7
+	inertnessSysctlSubCount   = 10 // 7 of its own namespace, 3 of the interfaces
 )
 
 // countingSysctlBus records EventBus subscribe and unsubscribe counts for
@@ -52,13 +52,13 @@ func (b *countingSysctlBus) Subscribe(_, _ string, _ func(any)) func() {
 
 // TestRunSysctlPluginInertOnStage1Abort verifies that runSysctlPlugin attaches
 // zero EventBus subscriptions and launches zero issuequeue goroutines on Stage
-// 1 abort, and attaches all 7 subscriptions once across Stage 2 redelivery and
-// unsubscribes all 7 cleanly on shutdown.
+// 1 abort, and attaches all 10 subscriptions once across Stage 2 redelivery and
+// unsubscribes all 10 cleanly on shutdown.
 //
 // VALIDATES: AC-1, AC-2 -- Stage 1 abort (internal bridged and external pipe)
 // returns 1 with zero EventBus subscriptions and zero leaked goroutines;
-// normal startup attaches all 7 subscriptions once, stays idempotent on
-// post-Stage-5 configure redelivery, and unsubscribes all 7 and stops its
+// normal startup attaches all 10 subscriptions once, stays idempotent on
+// post-Stage-5 configure redelivery, and unsubscribes all 10 and stops its
 // issuequeue on clean shutdown.
 // PREVENTS: Pre-Stage-1 EventBus subscriptions and straight-line unsubscribes
 // leaked when p.Run returns an error.

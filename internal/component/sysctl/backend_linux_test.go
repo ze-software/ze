@@ -13,6 +13,7 @@ package sysctl
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -52,6 +53,23 @@ func TestReadAnswersTheKernelValueOrSaysWhy(t *testing.T) {
 	}
 	if got != "1" {
 		t.Errorf("Read(per-interface key) = %q, want %q: the VLAN dot must not become a slash", got, "1")
+	}
+
+	// The other trees with one directory per device keep the dot too.
+	write("net/mpls/conf/eth0.100/input", "1\n")
+	write("net/ipv6/neigh/eth0.100/gc_stale_time", "60\n")
+	for key, want := range map[string]string{"net.mpls.conf.eth0.100.input": "1", "net.ipv6.neigh.eth0.100.gc_stale_time": "60"} {
+		if got, err := Read(key); err != nil || got != want {
+			t.Errorf("Read(%s) = %q, %v; want %q", key, got, err, want)
+		}
+	}
+
+	// The keys of a template are those of the devices, so not of all and default.
+	write("net/ipv4/conf/all/forwarding", "1\n")
+	write("net/ipv4/conf/default/forwarding", "1\n")
+	keys, err := (&linuxBackend{}).instances("net.ipv4.conf.<iface>.forwarding")
+	if err != nil || !slices.Equal(keys, []string{"net.ipv4.conf.eth0.100.forwarding"}) {
+		t.Errorf("instances = %v, %v; want the key of eth0.100 alone", keys, err)
 	}
 
 	if got, err := Read("net.ipv4.route.mtu_expires"); err == nil {

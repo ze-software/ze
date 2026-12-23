@@ -13,13 +13,13 @@ import (
 
 // TestProbeProcSysAccessRealKernel runs probeProcSysAccess against real paths
 // on Linux to verify faccessat2(AT_EACCESS) classifies an absent path as
-// unknown and /proc/sys/net/ipv4/ip_forward as writable or refused without
+// absent and /proc/sys/net/ipv4/ip_forward as writable or refused without
 // erroring out as unknown.
 func TestProbeProcSysAccessRealKernel(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "does-not-exist")
 	verdict, err := probeProcSysAccess(missing)
-	if verdict != procSysUnknown || err == nil {
-		t.Fatalf("missing path: verdict = %s, err = %v; want unknown with error", verdict, err)
+	if verdict != procSysAbsent || err == nil {
+		t.Fatalf("missing path: verdict = %s, err = %v; want absent with error", verdict, err)
 	}
 
 	const keyPath = "/proc/sys/net/ipv4/ip_forward"

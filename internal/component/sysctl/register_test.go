@@ -193,6 +193,10 @@ func (b *unreadableOriginalBackend) read(_ string) (string, error) {
 	return "", b.readErr
 }
 
+func (b *unreadableOriginalBackend) instances(string) ([]string, error) {
+	return nil, b.readErr
+}
+
 func (b *unreadableOriginalBackend) write(key, value string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()

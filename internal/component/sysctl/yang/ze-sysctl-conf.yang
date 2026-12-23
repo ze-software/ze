@@ -30,8 +30,9 @@ module ze-sysctl-conf {
             leaf name {
                 type string;
                 description "Ze turns each dot of the key into a path separator and writes the
-                             value under /proc/sys. A key under net.ipv4.conf or net.ipv6.conf
-                             keeps the dots of the interface name, so eth0.100 reaches
+                             value under /proc/sys. A key under net.ipv4.conf, net.ipv6.conf,
+                             net.ipv4.neigh, net.ipv6.neigh or net.mpls.conf keeps the dots of
+                             the interface name, so eth0.100 reaches
                              net/ipv4/conf/eth0.100. Ze refuses a key that carries two dots in a
                              row.";
                 ze:help "Kernel-native sysctl key name.";
@@ -43,7 +44,8 @@ module ze-sysctl-conf {
                 description "The leaf is mandatory, so Ze refuses a setting with no value. Ze
                              writes the text into the /proc/sys file of the key. A key Ze knows
                              is checked first: a bool key takes 0 or 1, and a range key takes an
-                             integer inside its own bounds.";
+                             integer inside its own bounds. An integer can be written as 0x1
+                             too, as Linux reads it.";
                 ze:help "Value to set for this key.";
             }
         }

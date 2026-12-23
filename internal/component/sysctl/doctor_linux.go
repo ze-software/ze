@@ -28,8 +28,9 @@ var probeProcSysPath = probeProcSysAccess
 //
 // With AT_EACCESS, do_faccessat keeps current_cred() intact and invokes
 // proc_sys_permission -> net_ctl_permissions, matching what an actual open for
-// write checks. Any answer other than nil, EACCES or EROFS (such as ENOENT for
-// an absent interface or ENOSYS on a kernel without faccessat2) is reported as
+// write checks. ENOENT says that the kernel does not have the key, most often
+// because its interface is not there. Any answer other than nil, ENOENT, EACCES
+// or EROFS (such as ENOSYS on a kernel without faccessat2) is reported as
 // procSysUnknown so the check says it cannot determine writability instead of
 // guessing.
 func probeProcSysAccess(path string) (procSysVerdict, error) {
@@ -42,6 +43,9 @@ func probeProcSysAccess(path string) (procSysVerdict, error) {
 	}
 	if errors.Is(err, unix.EACCES) {
 		return procSysRefused, err
+	}
+	if errors.Is(err, unix.ENOENT) {
+		return procSysAbsent, err
 	}
 	return procSysUnknown, err
 }

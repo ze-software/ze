@@ -173,6 +173,10 @@ func (b kernelBackend) read(key string) (string, error) {
 	return "", errNoSuchKernelKey
 }
 
+func (b kernelBackend) instances(template string) ([]string, error) {
+	return instancesIn(b.values, template), nil
+}
+
 func (b kernelBackend) write(string, string) error { return nil }
 
 // TestShowSysctlKeysRefusesKeyNothingHolds asks whether `show sysctl keys |
