@@ -242,7 +242,7 @@ func (b *vppBackendImpl) ensureChannel() error {
 		b.chMu.Unlock()
 		ch.Close()
 	} else {
-		b.ch = ch
+		b.ch = newChannelSet(ch, connector.NewChannel)
 		b.chReady = true
 		b.chMu.Unlock()
 	}

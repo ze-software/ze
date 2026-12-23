@@ -154,7 +154,8 @@ func (c *Connector) connect(ctx context.Context, maxAttempts int, retryInterval 
 }
 
 // NewChannel creates a new GoVPP API channel for making VPP binary API calls.
-// Each caller should create its own channel. Channels are safe for concurrent use.
+// Each caller should create its own channel. A channel carries one request at a
+// time, so goroutines MUST NOT share one: the replies would mix.
 // Caller MUST call channel.Close() when done.
 func (c *Connector) NewChannel() (api.Channel, error) {
 	c.mu.Lock()
