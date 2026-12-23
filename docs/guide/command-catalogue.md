@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (293)
+- [show](#show) (294)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -716,7 +716,7 @@ Column orders: `peer`, `remote-as`, `message`
 | `local-address` | `union` |  |  | Local address to bind the session to | The value is an IPv4 or IPv6 address of this router. Ze binds the TCP session to it. Absent, the kernel picks the source address. |
 | `router-id` | `string` |  |  | BGP Identifier for this session, overriding the router's | The value is a dotted quad and it MUST NOT be 0.0.0.0. Ze sends it as the BGP Identifier in the OPEN for this session. Absent, the session uses the router's own. |
 | `receive-hold-time` | `uint` |  |  | Hold time in seconds (RFC 4271) | The value is 0 to 65535 seconds and Ze puts it in the Hold Time field of its OPEN. The two peers then hold the lower of the two proposals. Absent, the value is 90. |
-| `send-hold-time` | `uint` |  |  | Send hold time in seconds, 0 for automatic (RFC 9687) | The value is 0 to 65535 seconds. A non-zero value MUST be at least 480 and more than the receive hold time, or the peer is refused. 0 derives it as the larger of 480 and twice the receive hold time. |
+| `send-hold-time` | `uint` |  |  | Send hold time in seconds, 0 for automatic (RFC 9687) | The value is 0 to 65535 seconds. A non-zero value MUST be at least 480 and more than the receive hold time, or the peer is refused. 0 derives it as the larger of 480 and twice the negotiated hold time. |
 | `connect-retry` | `uint` |  |  | ConnectRetry interval in seconds | The value is 0 to 65535 seconds and Ze reads it for a dynamic peer alone. A disconnected dynamic peer is removed after this delay when no connection comes back and Graceful Restart retains none of its routes. A static peer reconnects on its own backoff, which this value does not change. Absent, the value is 120. |
 | `connect` | `enum` |  | `true`, `false` | Dial the peer, default true | The value is true or false and nothing else. With false, the session comes up only when the peer opens the TCP connection and 'accept' lets it in. |
 | `accept` | `enum` |  | `true`, `false` | Accept a connection from the peer, default true | The value is true or false and nothing else. With false, the session comes up only when 'connect' lets Ze dial the peer. |
@@ -4261,6 +4261,7 @@ Usage: `set system file-descriptors <limit|max>`
 | Command | Mode | Description |
 |---------|------|-------------|
 | `show aaa accounting` | read-only | Show AAA accounting counters and any dropped records. |
+| `show aaa servers` | read-only | Show which RADIUS and TACACS+ servers are up or down. |
 | `show agent context` | read-only, offline | Show what an agent session is told about this Ze. |
 | `show agent <claude\|codex\|opencode\|pi> skill` | read-only, offline | Show whether the ze skill is set up for each agent harness. |
 | `show announcements` | read-only | List active on-demand announcements. |
@@ -4436,7 +4437,7 @@ Usage: `set system file-descriptors <limit|max>`
 | `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the data plane. |
 | `show mtu` | read-only | Measure path MTU and size IPsec and non-IPsec tunnels. |
 | `show neighbor` | read-only | Show the ARP and neighbor discovery table. |
-| `show network instance` | read-only | Show the network instances and their kernel tables. |
+| `show network instance` | read-only | Show the network instances with their kernel tables and interfaces. |
 | `show ospf` | read-only | Show the OSPFv2 process summary (RFC 2328). |
 | `show ospf border-routers` | read-only | Show routes to OSPF area-border and AS-boundary routers. |
 | `show ospf database` | read-only | Show the OSPF link-state database. |
@@ -4565,6 +4566,21 @@ Answer shape: `doc`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `show aaa servers`
+
+Lists the RADIUS and TACACS+ servers in use, with the state of each one and the time
+of its last change. A server that did not answer a request is down, and its row
+says why. Ze does not wait for it at a login while another method can decide. It
+checks the server at once, then every 30 seconds, and uses it again when it
+answers.
+
+Mode: read-only | Wire: `ze-aaa:show-servers`
+Usage: `show aaa servers`
+Answer shape: `tab`
+Column orders: `protocol`, `purpose`, `server`, `state`, `cause`, `since`, `next-check`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
 ### `show agent context`
 
 The lines a session-start hook puts in front of the agent: the Ze
@@ -4658,7 +4674,7 @@ actions.
 Mode: read-only | Wire: `ze-anomaly:show-shape`
 Usage: `show anomaly shape`
 Answer shape: `doc`
-Address fields: `armed`
+Address fields: `armed`, `unconfirmed`, `withdrawing`, `refused`
 Column orders: `enabled`, `armed`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -5495,8 +5511,7 @@ Answer shape: `doc`
 
 Parses the config and outputs it after includes, defaults, and group
 inheritance have been applied. It reads the file you name, so it shows what the
-daemon would load from it. The local route also reads stdin when file is -. To
-see what a running daemon applied, use show config running, which takes no file.
+daemon would load from it.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-dump`
 Usage: `show config dump <file> [strip-private]`
@@ -5506,7 +5521,7 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | The configuration file to resolve, on the answering host. Daemon routes confine the path to configured directories, and the local route reads stdin when it is -. To see what a running daemon applied, use show config running. |
 | `strip-private` | `flag` |  |  | Replace sensitive values with a marker. | Replace every sensitive value in the answer with a marker, so the tree can be shared without its secrets. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -6570,14 +6585,14 @@ Command-specific:
 ### `show fib kernel`
 
 Lists the routes fib-kernel programmed into the Linux forwarding table, each
-with its prefix and next hop. The command takes no argument: a word typed after it is
-refused.
+with its prefix, table and next hop. A prefix that is in two tables has two rows. The
+command takes no argument: a word typed after it is refused.
 
 Mode: read-only | Wire: `ze-fib:show-fib-kernel`
 Usage: `show fib kernel`
 Answer shape: `tab`
 Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `next-hop`
+Column orders: `prefix`, `table-id`, `next-hop`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -7683,7 +7698,7 @@ Mode: read-only | Wire: `ze-mpls:show-forwarding`
 Usage: `show mpls forwarding`
 Answer shape: `tab`
 Address fields: `fec`, `next-hop`
-Column orders: `in-label`, `fec`, `operation`, `out-labels`, `next-hop`, `device`
+Column orders: `in-label`, `fec`, `table-id`, `operation`, `out-labels`, `next-hop`, `device`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -7736,15 +7751,16 @@ Command-specific:
 
 ### `show network instance`
 
-Each row gives the name of an instance, its kernel routing table and
-its state. The default instance is always present, in the kernel main
-table. Narrow the answer with '\| limit name \<name\>' or
-'\| limit table \<id\>'.
+Each row gives the name of an instance, its kernel routing table, its
+state and its interfaces. The default instance is always present, in
+the kernel main table, and it lists every configured interface that no
+other instance has. The loopback is not listed. Narrow the answer with
+'\| limit name \<name\>' or '\| limit table \<id\>'.
 
 Mode: read-only | Wire: `ze-networkinstance:show-instance`
 Usage: `show network instance`
 Answer shape: `tab`
-Column orders: `name`, `table-id`, `state`
+Column orders: `name`, `table-id`, `state`, `interfaces`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -8521,7 +8537,7 @@ Command-specific:
 - `ecmp` -- Show the selected rows of the prefixes that forward over equal-cost paths
 - `hidden` -- Show the paths an import chain hid, with the chain that hid each
 - `histogram` -- Count the prefixes by prefix length for each family
-- `limit` `<protocol|family|longest-match|covering|next-hop|exact|longer|prefix|table>` `<value>` -- Narrow the routes by protocol, family, longest match, covering address, next hop, exact prefix, longer prefixes, prefix text, or routing table
+- `limit` `<protocol|family|longest-match|covering|next-hop|exact|longer|prefix|table|table-id>` `<value>` -- Narrow the routes by protocol, family, longest match, covering address, next hop, exact prefix, longer prefixes, prefix text, routing table, or routing table number
 - `totals` -- Count the rows, prefixes and selected rows by protocol and family
 
 Protocol-specific:
@@ -8563,8 +8579,8 @@ keys or views of show rib: a word typed after it is refused.
 Mode: read-only | Wire: `ze-sysrib:show-rib-nexthop`
 Usage: `show rib nexthop`
 Answer shape: `tab`
-Address fields: `next-hop`, `direct-next-hop`, `dependents`
-Column orders: `next-hop`, `resolved`, `direct-next-hop`, `igp-metric`, `dependents`
+Address fields: `next-hop`, `direct-next-hop`
+Column orders: `next-hop`, `table-id`, `resolved`, `direct-next-hop`, `igp-metric`, `dependents`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9896,7 +9912,7 @@ This command runs offline.
 | `update system firmware check` | daemon | Check for a new firmware version right now. |
 | `update system firmware download` | daemon | Download the latest firmware image right now. |
 | `update system firmware restart` | daemon | Reboot into the already-staged firmware. |
-| `update system firmware rollback` | daemon | Print how to return to the previous firmware; changes nothing. |
+| `update system firmware rollback` | daemon | Print how to return to the previous firmware without changing it. |
 
 ### `update bgp config`
 
@@ -10176,9 +10192,10 @@ Usage: `update serve stop`
 
 ### `update system firmware apply`
 
-Runs the complete update cycle in one command on platforms where Ze owns
-the update lifecycle (direct Linux installs and gokrazy). On DEB, RPM, and
-Homebrew installs, package-manager ownership applies: in-place binary mutations
+Runs the complete update cycle in one command where Ze owns the update
+lifecycle (direct Linux installs). A gokrazy appliance refuses the command,
+because gokrazy manages its image updates. On DEB, RPM, and Homebrew
+installs, package-manager ownership applies: in-place binary mutations
 are refused and the host package-manager upgrade command is returned.
 
 Mode: daemon | Wire: `ze-update:system-firmware-apply`
@@ -10189,8 +10206,9 @@ Usage: `update system firmware apply`
 ### `update system firmware check`
 
 Bypasses the scheduled interval timer and contacts the update server
-immediately on direct or gokrazy installs. Package-managed DEB, RPM, and
-Homebrew installs keep package-manager ownership, refuse the check, and return
+immediately on direct installs. A gokrazy appliance refuses the check, because
+gokrazy manages its image updates. Package-managed DEB, RPM, and Homebrew
+installs keep package-manager ownership, refuse the check, and return
 the host package-manager upgrade command. Compare with 'show system update'.
 
 Mode: daemon | Wire: `ze-update:system-firmware-check`
@@ -10212,8 +10230,9 @@ Usage: `update system firmware download`
 
 ### `update system firmware restart`
 
-Activates an already-staged version on direct or appliance installs
-without downloading. Package-managed DEB, RPM, and Homebrew installs keep
+Activates an already-staged version on direct installs without
+downloading. A gokrazy appliance refuses the command, because gokrazy manages
+its image updates. Package-managed DEB, RPM, and Homebrew installs keep
 package-manager ownership, refuse in-place restart mutations, and return the
 host package-manager upgrade command.
 
@@ -10236,7 +10255,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*551 commands total.*
+*552 commands total.*
 
 ## Hidden commands
 
