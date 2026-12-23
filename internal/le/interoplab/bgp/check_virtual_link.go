@@ -126,6 +126,9 @@ func checkOSPFVirtualLink(ctx context.Context, check *interoplab.CheckContext) e
 	return nil
 }
 
+// ospfBackboneAreaID is the backbone's Area ID as Ze and FRR print it.
+const ospfBackboneAreaID = "0.0.0.0"
+
 // virtualLinkOpaqueInject makes Ze originate a Type-10 opaque LSA in the backbone, the area
 // debugInjectOpaque always takes, with Opaque Type 200 and Opaque ID 4242.
 const virtualLinkOpaqueInject = "debug ip ospf inject opaque scope area id 4242 type 200 hex 01020304"
@@ -177,7 +180,7 @@ func virtualLinkOpaqueAtFRR(output string, ze netip.Addr) error {
 	if database.AreaLocalOpaque == nil {
 		return errors.New("FRR's opaque-area database has no areaLocalOpaqueLsa object")
 	}
-	for _, lsa := range database.AreaLocalOpaque.Areas["0.0.0.0"] {
+	for _, lsa := range database.AreaLocalOpaque.Areas[ospfBackboneAreaID] {
 		if lsa.AdvertisingRouter != ze {
 			continue
 		}
@@ -276,7 +279,10 @@ func readVirtualLink(ctx context.Context, lab interoplab.CheckerLab, remote stri
 	}
 	var selected virtualLinkNeighbor
 	for _, neighbor := range neighbors {
-		if neighbor.Area != "0.0.0.0" || neighbor.RouterID != remote {
+		if neighbor.Area != ospfBackboneAreaID {
+			continue
+		}
+		if neighbor.RouterID != remote {
 			continue
 		}
 		if selected.RouterID != "" {
