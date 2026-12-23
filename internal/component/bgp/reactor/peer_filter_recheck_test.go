@@ -39,8 +39,7 @@ func (s *scriptedReadiness) gateNext() (asked <-chan struct{}, release func()) {
 // bringTo opens a connection and drives its session to OpenSent or OpenConfirm.
 func (w *peerWait) bringTo(t *testing.T, state fsm.State) (net.Conn, *Session) {
 	t.Helper()
-	far := w.connect(t)
-	delayOpenReadType(t, far, 1)
+	far := w.connectOpened(t)
 	session := w.peer.currentSession()
 	require.NotNil(t, session)
 	if state == fsm.StateOpenConfirm {
@@ -274,8 +273,7 @@ func TestPeerWaitReportEndsForDepartedMember(t *testing.T) {
 	delayOpenWrite(t, far, delayOpenRemote(peerWaitFirstID))
 	session := w.awaitHeld(t, nil, true)
 	delayOpenAwait(t, func() bool { return w.reportedWait().remoteAS == 65001 })
-	w.clock.Add(filterHoldMax)
-	requireSilentClose(t, far)
+	w.requireSilentCloseAfter(t, far, filterHoldMax)
 	delayOpenAwait(t, func() bool { return w.peer.currentSession() != session })
 	w.clock.Add(filterWaitReportAfter)
 	_, reported := w.peer.filterWaitFinding(w.peer.Settings())

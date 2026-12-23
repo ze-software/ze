@@ -189,7 +189,10 @@ func TestRFC4271DelayOpenHeldConnectionWritesNoOpen(t *testing.T) {
 				from = fsm.StateActive
 			}
 			delayOpenDirectConfirm(t, peer, from)
-			if s.timers.IsDelayOpenTimerRunning() || !s.timers.IsHoldTimerRunning() || !s.timers.IsKeepaliveTimerRunning() {
+			// The KeepaliveTimer starts once Ze's KEEPALIVE is written, which is after
+			// the state changed and can be after the read above.
+			delayOpenAwait(t, s.timers.IsKeepaliveTimerRunning)
+			if s.timers.IsDelayOpenTimerRunning() || !s.timers.IsHoldTimerRunning() {
 				t.Fatal("Event 20 did not replace DelayOpen with negotiated timers")
 			}
 		})

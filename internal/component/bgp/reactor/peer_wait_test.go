@@ -81,6 +81,20 @@ func (w *peerWait) connect(t *testing.T) net.Conn {
 	return far
 }
 
+// connectOpened opens a connection that no filter holds, and reads Ze's OPEN. Ze
+// can write it while it takes the connection, and a pipe holds a write until it is
+// read, so the read does not wait for the accept to end.
+func (w *peerWait) connectOpened(t *testing.T) net.Conn {
+	t.Helper()
+	local, far := net.Pipe()
+	t.Cleanup(func() { closeConnQuietly(far) })
+	accepted := make(chan bool, 1)
+	go func() { accepted <- (&Reactor{clock: clock.RealClock{}}).acceptOrReject(local, w.peer, nil) }()
+	delayOpenReadType(t, far, 1)
+	require.True(t, <-accepted)
+	return far
+}
+
 // ready gives the filter its data and tells the peer.
 func (w *peerWait) ready() {
 	w.source.answer(rpc.PeerReadyStart, false)
@@ -121,10 +135,30 @@ func (w *peerWait) requireAnswered(t *testing.T, far net.Conn, session *Session)
 	assert.NotEqual(t, plugin.PeerStateReasonFilterDataWait, onlyPeerReason(t, peerReasonAdapter(w.peer)).StateReason)
 }
 
-// requireSilentClose reads the end of a connection that carried nothing.
+// requireSilentCloseAfter moves the clock by d and requires that the connection
+// closes with no message. The expiry runs inside the clock's Add and a pipe drops a
+// write that nobody reads, so the read goes on during the Add: read after it, a
+// NOTIFICATION would be missed.
+func (w *peerWait) requireSilentCloseAfter(t *testing.T, far net.Conn, d time.Duration) {
+	t.Helper()
+	moved := make(chan struct{})
+	go func() {
+		defer close(moved)
+		w.clock.Add(d)
+	}()
+	requireSilentClose(t, far)
+	<-moved
+}
+
+// requireSilentClose reads the end of a connection that carried nothing. The caller
+// MUST be here while Ze can still write to it (requireSilentCloseAfter).
 func requireSilentClose(t *testing.T, far net.Conn) {
 	t.Helper()
-	require.NoError(t, far.SetReadDeadline(time.Now().Add(peerWaitBound)))
+	// Ze has often closed its end by now. The pipe then refuses a deadline, and the
+	// read below needs none: it answers at once.
+	if err := far.SetReadDeadline(time.Now().Add(peerWaitBound)); !errors.Is(err, io.ErrClosedPipe) {
+		require.NoError(t, err)
+	}
 	got, err := io.ReadAll(far)
 	require.NoError(t, err)
 	assert.Empty(t, got, "the connection closes with no message")
@@ -278,9 +312,8 @@ func TestPeerWaitExpiryIsAutomaticStop(t *testing.T) {
 		w.clock.Add(bound - time.Millisecond)
 		delayOpenNoBytes(t, far)
 		before := w.peer.connectRetryCounter.Load()
-		w.clock.Add(time.Millisecond)
 		// RFC 4271 Section 8.2.2
-		requireSilentClose(t, far)
+		w.requireSilentCloseAfter(t, far, time.Millisecond)
 		assert.Equal(t, before+1, w.peer.connectRetryCounter.Load())
 		assert.Equal(t, fsm.StateIdle, session.State())
 	}
@@ -349,7 +382,8 @@ func TestPeerWaitTeardown(t *testing.T) {
 			if opened {
 				delayOpenWrite(t, far, delayOpenRemote(peerWaitFirstID))
 			}
-			return w, far, w.awaitHeld(t, nil, opened)
+			session := w.awaitHeld(t, nil, opened)
+			return w, far, session
 		}
 		t.Run(fmt.Sprintf("stop/opened=%t", opened), func(t *testing.T) {
 			w, far, _ := start(t)
@@ -503,8 +537,7 @@ func TestPeerWaitDelayOpenOutlastsWait(t *testing.T) {
 			w.clock.Add(filterHoldMax - time.Millisecond)
 			delayOpenNoBytes(t, far)
 			assert.True(t, session.holdsOpen())
-			w.clock.Add(time.Millisecond)
-			requireSilentClose(t, far)
+			w.requireSilentCloseAfter(t, far, time.Millisecond)
 			assert.Zero(t, fired.Load(), "the DelayOpen timer expired during the wait")
 		})
 	}

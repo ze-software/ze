@@ -64,9 +64,10 @@ func (w *peerWait) awaitHeldSince(t *testing.T) {
 func filterWaitRows(t *testing.T) []diagnostic.Diagnostic {
 	t.Helper()
 	var rows []diagnostic.Diagnostic
-	for _, row := range showDoctorTestFindings(t) {
-		if row.Code == codeDoctorBGPPeerAwaitsFilterData {
-			rows = append(rows, row)
+	findings := showDoctorTestFindings(t)
+	for i := range findings {
+		if findings[i].Code == codeDoctorBGPPeerAwaitsFilterData {
+			rows = append(rows, findings[i])
 		}
 	}
 	return rows
@@ -175,9 +176,13 @@ func TestPeerAwaitsFilterDataFindingSpansConnections(t *testing.T) {
 		// The question about the AS number comes after the bound was armed.
 		require.Eventually(t, func() bool { return len(w.source.questions()) > connection }, peerWaitBound, time.Millisecond)
 		w.awaitHeldSince(t)
-		w.clock.Add(filterHoldMax)
-		requireSilentClose(t, far)
-		delayOpenAwait(t, func() bool { return w.peer.currentSession() == nil })
+		w.requireSilentCloseAfter(t, far, filterHoldMax)
+		// The wait owes no backoff, so the session for the next connection is there
+		// at once.
+		delayOpenAwait(t, func() bool {
+			next := w.peer.currentSession()
+			return next != nil && next != session
+		})
 	}
 	rows := filterWaitRows(t)
 	require.Len(t, rows, 1, "the member waited 90 seconds in all")

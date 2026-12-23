@@ -319,7 +319,7 @@ func TestBFDReleaseKeepsTheUpdateUnreadUntilSetUp(t *testing.T) {
 			require.NoError(t, <-released)
 			run.awaitUpdate(t)
 			run.cancel()
-			ended, notifications := run.end(t)
+			notifications, ended := run.end(t)
 			require.ErrorIs(t, ended, context.Canceled)
 			require.Empty(t, notifications, "the peer broke no rule")
 			require.Empty(t, run.delivered, "the UPDATE is delivered once")
@@ -357,7 +357,7 @@ func TestBFDUpAfterKeepaliveKeepsTheFSMRule(t *testing.T) {
 			require.Equal(t, fsm.StateOpenConfirm, run.session.State())
 
 			run.send(t, tc.wire)
-			ended, notifications := run.end(t)
+			notifications, ended := run.end(t)
 			require.Error(t, ended)
 			require.Equal(t, tc.want, notifications)
 			require.Equal(t, fsm.StateIdle, run.session.State())

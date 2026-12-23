@@ -125,9 +125,9 @@ func (r *holdDownRun) awaitUpdate(t *testing.T) {
 	}
 }
 
-// end waits for the read loop, then answers its error and the payload of every
-// NOTIFICATION Ze sent.
-func (r *holdDownRun) end(t *testing.T) (error, [][]byte) {
+// end waits for the read loop, then answers the payload of every NOTIFICATION
+// Ze sent, and the error of the loop.
+func (r *holdDownRun) end(t *testing.T) ([][]byte, error) {
 	t.Helper()
 	var ended error
 	select {
@@ -146,7 +146,7 @@ func (r *holdDownRun) end(t *testing.T) (error, [][]byte) {
 			notifications = append(notifications, packet[message.HeaderLen:])
 		}
 	}
-	return ended, notifications
+	return notifications, ended
 }
 
 // TestBFDHoldDownKeepsEstablishedPeerMessages sends what a peer that is already
@@ -180,7 +180,7 @@ func TestBFDHoldDownKeepsEstablishedPeerMessages(t *testing.T) {
 			require.Equal(t, fsm.StateEstablished, run.session.State())
 
 			run.cancel()
-			ended, notifications := run.end(t)
+			notifications, ended := run.end(t)
 			require.ErrorIs(t, ended, context.Canceled)
 			require.Empty(t, notifications, "the peer broke no rule")
 			require.Empty(t, run.delivered, "the UPDATE is delivered once")
@@ -224,7 +224,7 @@ func TestBFDUpAfterKeepaliveKeepsTheUpdateUnread(t *testing.T) {
 	require.Equal(t, fsm.StateEstablished, run.session.State())
 
 	run.cancel()
-	ended, notifications := run.end(t)
+	notifications, ended := run.end(t)
 	require.ErrorIs(t, ended, context.Canceled)
 	require.Empty(t, notifications, "the peer broke no rule")
 	require.Empty(t, run.delivered, "the UPDATE is delivered once")
@@ -248,7 +248,7 @@ func TestBFDHoldDownKeepsTheFSMRule(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			run := startHoldDownRun(t)
 			run.send(t, tc.wires...)
-			ended, notifications := run.end(t)
+			notifications, ended := run.end(t)
 			require.Error(t, ended)
 			require.Equal(t, [][]byte{tc.want}, notifications)
 		})
@@ -267,7 +267,7 @@ func TestBFDHoldDownWaitEndsWithTheSession(t *testing.T) {
 		run.send(t, keepalive, emptyUpdate())
 		run.awaitHeldReader(t)
 		require.NoError(t, run.session.handleBFDEvent(fsm.EventBfdDown))
-		ended, notifications := run.end(t)
+		notifications, ended := run.end(t)
 		require.Error(t, ended)
 		require.Len(t, notifications, 1)
 		require.Equal(t, []byte{6, 10}, notifications[0][:2])
@@ -277,7 +277,7 @@ func TestBFDHoldDownWaitEndsWithTheSession(t *testing.T) {
 		run.send(t, keepalive, emptyUpdate())
 		run.awaitHeldReader(t)
 		run.cancel()
-		ended, notifications := run.end(t)
+		notifications, ended := run.end(t)
 		require.ErrorIs(t, ended, context.Canceled)
 		require.Empty(t, notifications)
 	})

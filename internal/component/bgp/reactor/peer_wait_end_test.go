@@ -106,8 +106,7 @@ func TestPeerWaitExpiryOwesNoBackoff(t *testing.T) {
 	// The run loop, the connection, and the connection with its OPEN.
 	require.Eventually(t, func() bool { return len(w.source.questions()) == 3 }, peerWaitBound, time.Millisecond)
 
-	w.clock.Add(filterHoldMax)
-	requireSilentClose(t, far)
+	w.requireSilentCloseAfter(t, far, filterHoldMax)
 	require.Eventually(t, func() bool { return len(w.source.questions()) == 4 }, peerWaitBound, time.Millisecond)
 	awaitPeerState(t, w.peer, PeerStateIdleHold)
 	w.peer.mu.RLock()
@@ -133,8 +132,7 @@ func TestPeerWaitCommitAddsFilter(t *testing.T) {
 					settings.ImportPolicy = compiledPolicy(t)
 					source.answer(answer, false)
 				})
-				far := w.connect(t)
-				delayOpenReadType(t, far, 1)
+				far := w.connectOpened(t)
 				session := w.peer.currentSession()
 				require.NotNil(t, session)
 				if state != fsm.StateOpenSent {
@@ -445,6 +443,6 @@ func TestPeerWaitFilterThatHoldsNobody(t *testing.T) {
 	})
 	awaitPeerState(t, w.peer, PeerStatePassive)
 	w.source.answer(rpc.PeerReadyStart, true)
-	delayOpenReadType(t, w.connect(t), 1)
+	w.connectOpened(t)
 	assert.Len(t, w.source.questions(), 1, "the run loop alone asked")
 }
