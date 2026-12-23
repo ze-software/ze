@@ -273,6 +273,9 @@ rule: it goes in the spec or commit it applies to.
 
 ## Every session
 
+- Never change the system (the machine: its files outside the repository, its
+  caches, services and settings), `ai/META-DECISIONS.md` or
+  `ai/META-DECISIONS-SITUATIONAL.md` without Thomas's authorisation.
 - Run the `./le` commands needed for authorized work without asking Thomas
   for permission again.
 - Agent memory is public: it is linked into the repository. Private work
