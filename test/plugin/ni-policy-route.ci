@@ -1,0 +1,134 @@
+# Test: a policy next hop inside a network instance leaves by the member
+#
+# STATE: not run yet, and expected green: Ze accepts a named instance since piece
+# 6I of spec-vrf-3-linux-instances.
+#
+# QUESTION: a policy on a member of `red` names a next hop that the main table
+# also reaches, by another interface. Which interface does the kernel use, and
+# does the route come back after the link of the member went down and up?
+# WHY NOT A UNIT TEST: the kernel chooses the device of a route from its next
+# hop, and drops the route itself when the link goes down. No fake does either.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-5 (a next hop main holds too), AC-30
+#            (the link goes down and up) and AC-29 (a next hop in no prefix of a
+#            member, at `ze config validate`).
+# PREVENTS:  packets of a customer sent to another customer's gateway of the
+#            same address, and a policy that stops at the first link flap.
+#
+# Not covered here: packets from a host, packets for the router's own addresses,
+# a prefix that `blue` holds too, a changed address, the move to `blue`, a
+# member disabled at the commit, a rule that sends to a table, and the other
+# refusals of AC-29, at the commit and at the start too.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+# The same prefix in the default instance, on an interface Ze does not manage.
+option=netns-link:name=eth1:address=192.0.2.2/24
+option=timeout:value=60s
+
+tmpfs=policy.conf:terminator=EOF_CONF
+firewall {
+	backend kernel;
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+				forwarding true;
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0.100 ];
+	}
+}
+policy {
+	route cust {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 192.0.2.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+# 203.0.113.1 is in no prefix of a member of red.
+tmpfs=outside.conf:refused=config-plugin-verify:terminator=EOF_OUTSIDE
+firewall {
+	backend kernel;
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0.100 ];
+	}
+}
+policy {
+	route cust {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 203.0.113.1;
+			}
+		}
+	}
+}
+EOF_OUTSIDE
+
+# The accepted config first: a validator that refuses every policy on a member
+# would pass the second step alone.
+cmd=foreground:seq=1:exec=ze config validate policy.conf:exit=0
+cmd=foreground:seq=2:exec=ze config validate outside.conf:exit=1
+expect=stdout:contains=policy route cust rule web: next-hop 203.0.113.1 is in no IPv4 prefix of an interface of network instance red
+expect=stdout:contains=fix: use a next-hop inside the IPv4 prefix of an interface of red
+
+cmd=background:seq=3:exec=ze start policy.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Positive control: without the mark of the policy, main sends to that next hop
+# by eth1.
+cmd=foreground:seq=4:exec=ip route get 192.0.2.9:exit=0
+expect=stdout:contains=dev eth1
+
+cmd=foreground:seq=5:exec=le test fixture policy/policy-flush-persist BOOT 192.0.2.9 1:timeout=15s:exit=0
+expect=stdout:pattern=BOOT: .*via 192\.0\.2\.9 dev eth0\.100\b
+
+# The kernel drops the route with the link, before `ip` returns.
+cmd=foreground:seq=6:exec=ip link set dev eth0.100 down:exit=0
+cmd=foreground:seq=7:exec=ip route show table all:exit=0
+expect=stdout:contains=192.0.2.0/24 dev eth1
+reject=stdout:contains=via 192.0.2.9
+
+cmd=foreground:seq=8:exec=ip link set dev eth0.100 up:exit=0
+cmd=foreground:seq=9:exec=le test fixture policy/policy-flush-persist RETURNED 192.0.2.9 1:timeout=15s:exit=0
+expect=stdout:pattern=RETURNED: .*via 192\.0\.2\.9 dev eth0\.100\b
+
+cmd=stop:seq=10:name=daemon:signal=term

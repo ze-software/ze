@@ -1,0 +1,249 @@
+# Test: a tunnel in a network instance, with its outer packets in the default instance
+#
+# STATE: not run yet. This file is what assumption A-4 of the spec waits for: a kind that
+# fails here is a kind that Ze then refuses as a member.
+#
+# QUESTION: for each tunnel kind and for WireGuard, is the inner packet in red and the outer
+# one in the default instance?
+# WHY NOT A UNIT TEST: the kernel looks the outer packet up. Ze only puts the device in red.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-14, and the Known Limitation on a marked packet
+#            that leaves by VXLAN.
+# PREVENTS:  a customer tunnel whose outer packets are lost in the table of the customer.
+#
+# The other end is a namespace `site`, behind eth1 of the default instance. red has a
+# blackhole route to the outer address of the site, so a kind whose outer packet is looked
+# up in red gets no answer.
+#
+# CONTROLS: the SSH server listens in the default instance alone. Through a tunnel its port
+# is refused, so the inner packet arrived in red. At the outer address the same port answers.
+#
+# MUTATION: internal/component/iface/instance_place.go, joinMembers: skip the join. The
+# tunnels stay in the default instance, the SSH server answers through them, and seq 20 goes
+# red.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-tunnel-overlay.ci
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# The two WireGuard interfaces are the two ends of one tunnel over lo. Test keys only.
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 0.0.0.0;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; forwarding true; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } ipv6 { address [ 2001:db8:f::1/64 2001:db8:f::3/64 ]; } } }
+	tunnel tgre {
+		encapsulation { gre { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } } }
+		unit 0 { ipv4 { address [ 10.9.1.1/30 ]; forwarding true; } }
+	}
+	tunnel tgretap {
+		encapsulation { gretap { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } } }
+		unit 0 { ipv4 { address [ 10.9.2.1/30 ]; } }
+	}
+	tunnel tipip {
+		encapsulation { ipip { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } } }
+		unit 0 { ipv4 { address [ 10.9.3.1/30 ]; } }
+	}
+	tunnel tvxlan {
+		encapsulation { vxlan { vni 100; local { ip 198.51.100.1; } remote { ip 198.51.100.2; } } }
+		unit 0 { ipv4 { address [ 10.9.4.1/30 ]; forwarding true; } }
+	}
+	tunnel tip6gre {
+		encapsulation { ip6gre { local { ip 2001:db8:f::1; } remote { ip 2001:db8:f::2; } } }
+		unit 0 { ipv4 { address [ 10.9.5.1/30 ]; } }
+	}
+	tunnel tip6gretap {
+		encapsulation { ip6gretap { local { ip 2001:db8:f::1; } remote { ip 2001:db8:f::2; } } }
+		unit 0 { ipv4 { address [ 10.9.6.1/30 ]; } }
+	}
+	tunnel tipip6 {
+		encapsulation { ipip6 { local { ip 2001:db8:f::3; } remote { ip 2001:db8:f::4; } } }
+		unit 0 { ipv4 { address [ 10.9.7.1/30 ]; } }
+	}
+	tunnel tsit {
+		encapsulation { sit { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } } }
+		unit 0 { ipv6 { address [ 2001:db8:c1::1/64 ]; } }
+	}
+	tunnel tip6tnl {
+		encapsulation { ip6tnl { local { ip 2001:db8:f::1; } remote { ip 2001:db8:f::2; } } }
+		unit 0 { ipv6 { address [ 2001:db8:c2::1/64 ]; } }
+	}
+	wireguard wg0 {
+		listen-port $PORT;
+		private-key "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+		peer far {
+			public-key "Xf7dO2vUf2+ijuFdlp1bsOpTd01Ii9r53xxuASSz7yI=";
+			endpoint { ip 127.0.0.1; port $PORT3; }
+			allowed-ips [ 10.9.9.2/32 ];
+		}
+		unit 0 { ipv4 { address [ 10.9.9.1/30 ]; forwarding true; } }
+	}
+	wireguard wg1 {
+		listen-port $PORT3;
+		private-key "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
+		peer near {
+			public-key "pOCSkrZRwni5dyxWn1+puxPZBrRqtoyd+dwrRAn4ogk=";
+			endpoint { ip 127.0.0.1; port $PORT; }
+			allowed-ips [ 10.9.9.1/32 192.0.2.0/24 ];
+		}
+		unit 0 { ipv4 { address [ 10.9.9.2/30 ]; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 tgre tgretap tipip tvxlan tip6gre tip6gretap tipip6 tsit tip6tnl wg0 ];
+	}
+	instance blue {
+		table 1002;
+		interface [ wg1 ];
+	}
+}
+EOF_CONF
+
+# The site, one device for each kind.
+tmpfs=site.batch:terminator=EOF_SITE
+link set dev lo up
+address add 198.51.100.2/24 dev host1
+address add 2001:db8:f::2/64 dev host1 nodad
+address add 2001:db8:f::4/64 dev host1 nodad
+link set dev host1 up
+link add sgre type gre local 198.51.100.2 remote 198.51.100.1
+link add sgretap type gretap local 198.51.100.2 remote 198.51.100.1
+link add sipip type ipip local 198.51.100.2 remote 198.51.100.1
+link add svxlan type vxlan id 100 local 198.51.100.2 remote 198.51.100.1 dstport 4789
+link add sip6gre type ip6gre local 2001:db8:f::2 remote 2001:db8:f::1
+link add sip6gretap type ip6gretap local 2001:db8:f::2 remote 2001:db8:f::1
+link add sipip6 type ip6tnl mode ipip6 local 2001:db8:f::4 remote 2001:db8:f::3
+link add ssit type sit local 198.51.100.2 remote 198.51.100.1
+link add sip6tnl type ip6tnl mode ip6ip6 local 2001:db8:f::2 remote 2001:db8:f::1
+address add 10.9.1.2/30 dev sgre
+address add 10.9.2.2/30 dev sgretap
+address add 10.9.3.2/30 dev sipip
+address add 10.9.4.2/30 dev svxlan
+address add 10.9.5.2/30 dev sip6gre
+address add 10.9.6.2/30 dev sip6gretap
+address add 10.9.7.2/30 dev sipip6
+address add 2001:db8:c1::2/64 dev ssit nodad
+address add 2001:db8:c2::2/64 dev sip6tnl nodad
+link set dev sgre up
+link set dev sgretap up
+link set dev sipip up
+link set dev svxlan up
+link set dev sip6gre up
+link set dev sip6gretap up
+link set dev sipip6 up
+link set dev ssit up
+link set dev sip6tnl up
+route add 192.0.2.0/24 via 10.9.4.1
+EOF_SITE
+
+tmpfs=test.nft:terminator=EOF_NFT
+table inet ze_test_outer {
+	chain output {
+		type filter hook output priority 0; policy accept;
+		oifname "lo" udp dport $PORT3 counter
+	}
+	chain mark {
+		type filter hook prerouting priority -150; policy accept;
+	}
+}
+EOF_NFT
+
+tmpfs=wireguard.checks:terminator=EOF_WG
+rule oifname "lo" && udp packets nonzero
+EOF_WG
+
+cmd=foreground:seq=1:exec=ip netns add zetoh$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zetos$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev host0 netns zetoh$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev host1 netns zetos$PORT:exit=0
+cmd=foreground:seq=5:exec=ip -n zetoh$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zetoh$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=7:exec=ip -n zetoh$PORT route add default via 192.0.2.1:exit=0
+cmd=foreground:seq=8:exec=ip -n zetos$PORT -batch site.batch:exit=0
+# No check for a second owner of an IPv6 address, so each one answers from the start.
+cmd=foreground:seq=9:exec=sysctl -w net.ipv6.conf.default.accept_dad=0 net.ipv6.conf.all.accept_dad=0 net.ipv6.conf.eth1.accept_dad=0 net.ipv4.ip_forward=1:exit=0
+cmd=foreground:seq=10:exec=nft -f test.nft:exit=0
+
+cmd=foreground:seq=11:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=12:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=13:exec=le test fixture daemon/await-answer '"state":"active"' "show network instance red | json compact":exit=0
+cmd=foreground:seq=14:exec=ip route add blackhole 198.51.100.2/32 table 1001:exit=0
+cmd=foreground:seq=15:exec=ip -6 route add blackhole 2001:db8:f::/64 table 1001:exit=0
+
+# At the outer address the site reaches the SSH server of the default instance.
+cmd=foreground:seq=16:exec=ip netns exec zetos$PORT ze-containerprobe read 198.51.100.1 $PORT2:exit=0
+expect=stdout:contains=SSH-2.0
+
+# Through each tunnel the same port is refused: the packet arrived in red, and the answer
+# went out by the default instance.
+cmd=foreground:seq=20:exec=ip netns exec zetos$PORT ze-containerprobe refused 10.9.1.1 $PORT2:exit=0
+cmd=foreground:seq=21:exec=ip netns exec zetos$PORT ze-containerprobe refused 10.9.2.1 $PORT2:exit=0
+cmd=foreground:seq=22:exec=ip netns exec zetos$PORT ze-containerprobe refused 10.9.3.1 $PORT2:exit=0
+cmd=foreground:seq=23:exec=ip netns exec zetos$PORT ze-containerprobe refused 10.9.4.1 $PORT2:exit=0
+cmd=foreground:seq=24:exec=ip netns exec zetos$PORT ze-containerprobe refused 10.9.5.1 $PORT2:exit=0
+cmd=foreground:seq=25:exec=ip netns exec zetos$PORT ze-containerprobe refused 10.9.6.1 $PORT2:exit=0
+cmd=foreground:seq=26:exec=ip netns exec zetos$PORT ze-containerprobe refused 10.9.7.1 $PORT2:exit=0
+# The SSH server has no IPv6 socket, so for these two the instance is read from the device.
+cmd=foreground:seq=27:exec=ip netns exec zetos$PORT ze-containerprobe refused 2001:db8:c1::1 9:exit=0
+cmd=foreground:seq=28:exec=ip netns exec zetos$PORT ze-containerprobe refused 2001:db8:c2::1 9:exit=0
+cmd=foreground:seq=29:exec=ip link show dev tsit:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=30:exec=ip link show dev tip6tnl:exit=0
+expect=stdout:contains=master red
+
+# WireGuard: from the host in red through wg0, over lo, to wg1 in blue. blue gets its route
+# back by hand.
+cmd=foreground:seq=40:exec=ip route add 192.0.2.0/24 dev wg1 table 1002:exit=0
+cmd=foreground:seq=41:exec=ip netns exec zetoh$PORT ze-containerprobe refused 10.9.9.2 $PORT2:exit=0
+cmd=foreground:seq=42:exec=le test fixture netfilter/nft-check ze_test_outer wireguard.checks:exit=0
+expect=stdout:contains=OK: 1 checks of wireguard.checks
+
+# Known Limitation: the outer packet of a VXLAN takes the table of the mark of the inner
+# one. Table 100 has no way to the site. Without the mark the host gets its answer.
+cmd=foreground:seq=50:exec=ip route add blackhole 198.51.100.2/32 table 100:exit=0
+cmd=foreground:seq=51:exec=ip rule add priority 1500 fwmark 0x99 lookup 100:exit=0
+cmd=foreground:seq=52:exec=ip netns exec zetoh$PORT ze-containerprobe refused 10.9.4.2 9:exit=0
+cmd=foreground:seq=53:exec=nft add rule inet ze_test_outer mark ip saddr 192.0.2.2 meta mark set 0x99:exit=0
+cmd=foreground:seq=54:exec=ip netns exec zetoh$PORT ze-containerprobe refused 10.9.4.2 9:exit=1
+# A GRE tunnel does not: the same marked packet arrives.
+cmd=foreground:seq=55:exec=ip -n zetos$PORT route replace 192.0.2.0/24 via 10.9.1.1:exit=0
+cmd=foreground:seq=56:exec=ip netns exec zetoh$PORT ze-containerprobe refused 10.9.1.2 9:exit=0
+
+cmd=stop:seq=60:name=daemon:signal=term
+cmd=foreground:seq=61:exec=ip netns delete zetoh$PORT:exit=0
+cmd=foreground:seq=62:exec=ip netns delete zetos$PORT:exit=0

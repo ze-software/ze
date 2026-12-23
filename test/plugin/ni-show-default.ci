@@ -6,7 +6,8 @@
 # plugin. Only a live daemon shows that the command is still registered, that
 # its pipe keys are still accepted, and what the CLI prints.
 #
-# VALIDATES: spec-vrf-1-config-delivery AC-4.
+# VALIDATES: spec-vrf-1-config-delivery AC-4, and spec-vrf-3-linux-instances
+#            AC-31 with no `network` block and no interface.
 # PREVENTS:  "plugin not running" on every router with no `network` block, and
 #            a filter value that names no instance answered with an empty table.
 
@@ -46,29 +47,32 @@ reject=stdout:contains="name": "network-instance"
 # Bare: the CLI prints a single row as one line per key, in column order.
 cmd=foreground:seq=3:exec=ze cli -c "show network instance":exit=0
 expect=stdout:pattern=\bname\W+default\W+table-id\W+254\W+state\W+active\b
-reject=stdout:contains=interfaces
+# No interface is configured, so the list is empty and its key is still there.
+expect=stdout:pattern=\bactive\W+interfaces\b
 
 cmd=foreground:seq=4:exec=ze cli -c "show network instance | json":exit=0
 expect=stdout:contains="name": "default"
 expect=stdout:contains="table-id": 254
 expect=stdout:contains="state": "active"
-reject=stdout:contains="interfaces"
+expect=stdout:contains="interfaces": []
 
 # `| table` draws a single row as a box of key and value cells.
 cmd=foreground:seq=5:exec=ze cli -c "show network instance | table":exit=0
 expect=stdout:pattern=\S name +\S default +\S
 expect=stdout:pattern=\S table-id +\S +254 +\S
 expect=stdout:pattern=\S state +\S active +\S
-reject=stdout:contains=interfaces
+expect=stdout:pattern=\S interfaces +\S +\S
 
 # Each filter, then the shorthand, which must answer the bytes of its long form.
 cmd=foreground:seq=6:exec=ze cli -c "show network instance | limit name default | json compact":exit=0
 expect=stdout:contains="name":"default"
 expect=stdout:contains="table-id":254
+expect=stdout:contains="interfaces":[]
 
 cmd=foreground:seq=7:exec=ze cli -c "show network instance | limit table 254 | json compact":exit=0
 expect=stdout:contains="name":"default"
 expect=stdout:contains="table-id":254
+expect=stdout:contains="interfaces":[]
 
 cmd=foreground:seq=8:exec=le test fixture daemon/same-answer '"name":"default"' "show network instance | limit name default | json compact" "show network instance default | json compact":exit=0
 expect=stdout:contains=OK:

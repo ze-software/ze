@@ -1,0 +1,58 @@
+# Test: an SRv6 route in the table of an instance is refused when the kernel does not answer for the patch
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: a plugin installs a route with an SRv6 SID in table 1001, and the kernel does not
+# answer that it has Ze's patch 0014. Is the route left out of the kernel, and do the log and
+# the warnings say why? And does the warning go with the route?
+# WHY NOT A UNIT TEST: TestSRv6RouteInInstanceNeedsPatch gives the answer of the kernel
+# itself. Here the daemon asks, and the route crosses the plugin connection.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-23, the refusal, and SRv6 in the main table.
+# PREVENTS:  an SRv6 route that the kernel resolves in the wrong table, so it loses packets.
+#
+# This daemon has CAP_NET_ADMIN and no CAP_SYS_ADMIN, so its probe cannot open a network
+# namespace and the answer is missing on every kernel, Ze's own too. A kernel without the
+# patch gives the same refusal with another state.
+#
+# CONTROL: a plain route in table 1001 and an SRv6 route in table 254 are installed first.
+# ni-srv6-kernel-installed.ci sends the same route where the kernel answers.
+# MUTATION: `return route, nil` in place of srv6InstanceRefusal in buildInstallRoute
+# (internal/plugins/fib/kernel/srv6_instance_linux.go) installs the route, and the warning
+# never comes.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-srv6-kernel-refusal.ci
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+	endpoint route-table {
+		external {
+			run "le test fixture plugin/fib-srv6-instance-table refused";
+		}
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: control: a plain route is in kernel table 1001, and an SRv6 route in table 254
+expect=stderr:contains=the SRv6 route for 2001:db8:79::/48 in table 1001 is not installed
+expect=stderr:contains=0014-seg6-forward-ttl
+expect=stderr:contains=OK: the SRv6 route in table 1001 is reported, and in no kernel table
+expect=stderr:contains=OK: the warning goes with the route
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=fatal error

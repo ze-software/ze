@@ -1,0 +1,128 @@
+# Test: an SSH session cannot put its own interface in a network instance with a
+#       plain commit, and a confirmed commit that does it rolls back
+#
+# STATE: not run yet, and expected green: Ze accepts a named instance since piece
+# 6I of spec-vrf-3-linux-instances.
+#
+# QUESTION: an operator on another host edits the router over eth0. Is `commit
+# now` refused when it moves eth0 to `red`, and does `commit confirmed` move it,
+# cut the session, and give the router back when nobody accepts?
+# WHY NOT A UNIT TEST: the guard takes the address of the session from a real
+# SSH socket and the interface from a real route lookup. That the session is cut
+# and comes back is made by the kernel.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-21.
+# PREVENTS:  an operator who loses the router with one commit, and a rollback
+#            that leaves eth0 in the instance.
+#
+# The client has a network namespace of its own. With both ends of the cable in
+# one namespace the kernel would answer the client over lo, and the guard would
+# rightly see no move. The reads of the router go over 127.0.0.1, which stays in
+# the default instance.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=ni-lockout.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 0.0.0.0;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=plain.script:terminator=EOF_PLAIN
+send set network instance red table 1001
+send set network instance red interface eth0
+send commit now
+wait this commit would move interface "eth0"
+wait the management services answer in the default
+wait commit confirmed <seconds>
+# Nothing was applied, and the session is alive to read it.
+cli show network instance | json compact
+has "name":"default"
+lacks "name":"red"
+kill
+EOF_PLAIN
+
+# The commit cuts this session, so nothing here says whether it was applied: the
+# router is read below. The wait only keeps the client open.
+tmpfs=confirmed.script:terminator=EOF_CONFIRMED
+send set network instance red table 1001
+send set network instance red interface eth0
+send commit confirmed 20
+wait Confirm within
+kill
+EOF_CONFIRMED
+
+tmpfs=after.script:terminator=EOF_AFTER
+cli show network instance | json compact
+has "name":"default"
+lacks "name":"red"
+send commit accept
+wait no confirmed commit is pending
+kill
+EOF_AFTER
+
+# The operator's host.
+cmd=foreground:seq=1:exec=ip netns add zelock$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zelock$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zelock$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=4:exec=ip -n zelock$PORT link set dev host0 up:exit=0
+
+cmd=background:seq=5:exec=ze start ni-lockout.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=6:exec=ip route get 192.0.2.2:exit=0
+expect=stdout:contains=dev eth0
+
+# The plain commit is refused.
+cmd=foreground:seq=7:exec=ip netns exec zelock$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT ni-lockout.conf plain.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+# The confirmed one moves eth0.
+cmd=background:seq=8:exec=ip netns exec zelock$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT ni-lockout.conf confirmed.script:name=operator
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer '"interfaces":["eth0"]' "show network instance red | json compact":exit=0
+
+# Nobody accepts. The rollback takes the instance away.
+cmd=foreground:seq=10:exec=le test fixture daemon/await-absent '"name":"red"' "show network instance | json compact":timeout=60s:exit=0
+cmd=foreground:seq=11:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=eth0
+reject=stdout:contains=master
+
+# The operator is back, over the same interface.
+cmd=foreground:seq=12:exec=ip netns exec zelock$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT ni-lockout.conf after.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=stop:seq=13:name=operator
+cmd=stop:seq=14:name=daemon:signal=term
+cmd=foreground:seq=15:exec=ip netns delete zelock$PORT:exit=0

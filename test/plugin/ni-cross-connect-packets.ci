@@ -1,0 +1,172 @@
+# Test: packets go from one network instance to another over a cross-connect
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: a cross-connect has a port in `red` and one in `blue`. Do a host of `red` and one
+# of `blue` reach each other over it? And does a packet that a policy of `red` sends over it
+# arrive as a new packet, which follows the routes of `blue`, reaches the router's own
+# address there, and obeys a policy on that port?
+# WHY NOT A UNIT TEST: the mark of a packet stays on it through a veth pair, and only the
+# kernel shows what the second pass does with it. TestPolicyPacketDoesNotCircleNetNS has a
+# route into the device of `blue`, and no pair.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-15 (packets, and the policy of `red` that a policy
+#            at the port follows) and AC-5 (a policy packet over a cross-connect).
+# PREVENTS:  a packet that circles between two instances until its TTL ends.
+#
+# CONTROL: before the routes, the router refuses the same packet in `red`. Port 443 and port
+# 444 take the same way through `red`, and only the policy at `b` sends them apart.
+# MUTATION: without arrivalRule (internal/plugins/policyroute/guard.go) the mark of `red`
+# sends the packet back over the pair: port 443 gets no answer. Without `master` for `b` the
+# packet stays in the default instance, which has no route.
+#
+# daemon=root: `ip netns add` mounts a file.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-cross-connect-packets.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=120s
+
+tmpfs=pair.conf:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.1.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 10.2.0.1/24 ];
+			}
+		}
+	}
+	cross-connect x {
+		port a {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.1/30 ];
+				}
+			}
+		}
+		port b {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 a ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 eth2 b ];
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route over {
+		interface eth0;
+		rule web {
+			when {
+				destination-port 443,444;
+				protocol udp;
+			}
+			then {
+				next-hop 192.0.2.2;
+			}
+		}
+	}
+	route arriving {
+		interface b;
+		rule web {
+			when {
+				destination-port 444;
+				protocol udp;
+			}
+			then {
+				next-hop 10.2.0.2;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zered$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zered$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zered$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=7:exec=ip netns add zeblue$PORT:exit=0
+cmd=foreground:seq=8:exec=ip link set dev host1 netns zeblue$PORT:exit=0
+cmd=foreground:seq=9:exec=ip -n zeblue$PORT link set dev lo up:exit=0
+cmd=foreground:seq=10:exec=ip -n zeblue$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zeblue$PORT address add 10.1.0.2/24 dev host1:exit=0
+cmd=foreground:seq=12:exec=ip -n zeblue$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=13:exec=ip -n zeblue$PORT route add default via 10.1.0.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=14:exec=ip netns add zeother$PORT:exit=0
+cmd=foreground:seq=15:exec=ip link set dev host2 netns zeother$PORT:exit=0
+cmd=foreground:seq=16:exec=ip -n zeother$PORT link set dev lo up:exit=0
+cmd=foreground:seq=17:exec=ip -n zeother$PORT link set dev host2 up:exit=0
+cmd=foreground:seq=18:exec=ip -n zeother$PORT address add 10.2.0.2/24 dev host2:exit=0
+cmd=foreground:seq=19:exec=ip -n zeother$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=20:exec=ip -n zeother$PORT route add default via 10.2.0.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=21:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0:exit=0
+cmd=background:seq=22:exec=ze start pair.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=background:seq=23:exec=ip netns exec zered$PORT le test fixture iface/packet-serve red 80:name=host-red:ready=red: serving
+cmd=background:seq=24:exec=ip netns exec zeblue$PORT le test fixture iface/packet-serve blue 80 443 444:name=host-blue:ready=blue: serving
+reject=stdout:contains=blue: got udp4 444
+cmd=background:seq=25:exec=ip netns exec zeother$PORT le test fixture iface/packet-serve other 80 443 444:name=host-other:ready=other: serving
+reject=stdout:contains=other: got udp4 443
+
+# Control: the pair is there, and red has no route over it.
+cmd=foreground:seq=26:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.1.0.2 80 unreachable 10.0.0.1:exit=0
+
+# One route in each instance joins the two networks, both ways.
+cmd=foreground:seq=27:exec=ip route add 10.1.0.0/24 via 192.0.2.2 dev a table 1001:exit=0
+cmd=foreground:seq=28:exec=ip route add 10.0.0.0/24 via 192.0.2.1 dev b table 1002:exit=0
+cmd=foreground:seq=29:exec=ip route add 203.0.113.0/24 via 10.1.0.2 dev eth1 table 1002:exit=0
+cmd=foreground:seq=30:exec=ip netns exec zered$PORT le test fixture iface/packet-send tcp 10.1.0.2 80 answer blue:exit=0
+cmd=foreground:seq=31:exec=ip netns exec zeblue$PORT le test fixture iface/packet-send tcp 10.0.0.2 80 answer red:exit=0
+
+# Red has no route for this address. Its policy sends port 443 over the pair, and the
+# route of blue takes it from there.
+cmd=foreground:seq=32:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 80 unreachable 10.0.0.1:exit=0
+cmd=foreground:seq=33:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer blue:exit=0
+
+# The router's own address in blue: it arrives, and nothing listens.
+cmd=foreground:seq=34:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.2.0.1 80 unreachable 10.0.0.1:exit=0
+cmd=foreground:seq=35:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.2.0.1 443 no-listener:exit=0
+
+# The policy at the port of blue takes port 444 to another host.
+cmd=foreground:seq=36:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 444 answer other:exit=0
+cmd=stop:seq=37:name=host-red:signal=term
+cmd=stop:seq=38:name=host-blue:signal=term
+cmd=stop:seq=39:name=host-other:signal=term
+cmd=stop:seq=40:name=daemon:signal=term
+cmd=foreground:seq=41:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=42:exec=ip netns delete zeblue$PORT:exit=0
+cmd=foreground:seq=43:exec=ip netns delete zeother$PORT:exit=0

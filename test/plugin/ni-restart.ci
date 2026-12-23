@@ -1,0 +1,240 @@
+# Test: Ze stops, is killed and starts again, and its network instance does not move
+#
+# STATE: not run yet.
+#
+# QUESTION: red holds eth0. Ze stops and starts, then dies and starts. Does the interface
+# stay up in red with its addresses, and does its host get an answer with no Ze running?
+# Does Ze then say so when somebody deletes a rule by hand, and does it refuse an instance
+# whose table a VRF device of somebody else has?
+# WHY NOT A UNIT TEST: the question is what the kernel sent out during a stop and a start.
+# A unit test gives the start a fake kernel, which has no memory of the process before.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-12 (kill and start), AC-2 (a device that Ze did
+#            not make), AC-25 (`ze show doctor` after a change by hand).
+# PREVENTS:  a start that makes the VRF device again: each member leaves and joins, so its
+#            routes and its IPv6 addresses go for a moment.
+#
+# CONTROL: after the second start the last step but one takes the instance away, and the
+# same watch does see eth0 without a master and the device deleted.
+#
+# MUTATION: internal/component/iface/instance_place.go, isInstanceOfZe: return false. The
+# start does not know its device again and is refused, so seq 25 is never ready.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-restart.ci
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet eth1 { }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF
+
+# blue takes the table of a VRF device made by hand.
+tmpfs=foreign.conf:terminator=EOF_FOREIGN
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet eth1 { }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 ];
+	}
+}
+EOF_FOREIGN
+
+tmpfs=none.conf:terminator=EOF_NONE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet eth1 { }
+}
+EOF_NONE
+
+cmd=foreground:seq=1:exec=ip netns add zers$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zers$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zers$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=4:exec=ip -n zers$PORT link set dev host0 up:exit=0
+
+cmd=foreground:seq=5:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=6:exec=ze start ze-bgp.conf:name=first:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer '"state":"active"' "show network instance red | json compact":exit=0
+cmd=foreground:seq=8:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+cmd=foreground:seq=9:exec=le test fixture runner/run-to-file stdout before.index run cat /sys/class/net/red/ifindex:exit=0
+
+# From here to the second marker nothing of the instance changes. The first marker proves
+# that the watch was listening before the stop: without it the test is red.
+# An `ip monitor` line of a member holds `master red` between its qdisc and its state.
+cmd=background:seq=10:exec=ip monitor link address route:name=watch
+expect=stdout:contains=mark-first
+reject=stdout:pattern=Deleted .*\b(eth0|red)\b
+reject=stdout:pattern=(?m)\beth0(@\S+)?: <[^>]*> mtu \d+ qdisc \S+ state
+reject=stdout:pattern=(?m)\b(eth0|red)(@\S+)?: .* state DOWN
+cmd=foreground:seq=11:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+cmd=foreground:seq=12:exec=ip link add mark-first type dummy:exit=0
+
+# A clean stop, and the host is answered with no Ze.
+cmd=stop:seq=13:name=first:signal=term
+cmd=foreground:seq=14:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=15:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+cmd=background:seq=16:exec=ze start ze-bgp.conf:name=second:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=17:exec=le test fixture daemon/await-answer '"state":"active"' "show network instance red | json compact":exit=0
+cmd=foreground:seq=18:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+
+# A crash.
+cmd=stop:seq=20:name=second:signal=kill
+cmd=foreground:seq=21:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+cmd=background:seq=25:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=and Ze did not make that device
+cmd=foreground:seq=26:exec=le test fixture daemon/await-answer '"state":"active"' "show network instance red | json compact":exit=0
+cmd=foreground:seq=27:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+cmd=foreground:seq=28:exec=le test fixture runner/run-to-file stdout after.index run cat /sys/class/net/red/ifindex:exit=0
+cmd=foreground:seq=29:exec=cmp before.index after.index:exit=0
+cmd=foreground:seq=30:exec=ip address show dev eth0:exit=0
+expect=stdout:contains=inet 192.0.2.1/24
+expect=stdout:contains=inet6 2001:db8:1::1/64
+
+# End of the quiet part.
+cmd=foreground:seq=31:exec=ip link add mark-second type dummy:exit=0
+cmd=stop:seq=32:name=watch:signal=term:await=mark-second
+
+# AC-25: a rule that somebody deletes. The doctor names nothing of it before.
+cmd=foreground:seq=40:exec=le test fixture daemon/await-absent l3mdev "show doctor | json":exit=0
+cmd=foreground:seq=41:exec=ip -4 rule del priority 1000:exit=0
+cmd=foreground:seq=42:exec=le test fixture daemon/await-answer l3mdev "show doctor | json":exit=0
+
+# AC-2: the table of a device that Ze did not make. The refusal is in the log of `daemon`.
+cmd=foreground:seq=50:exec=ip link add other type vrf table 1002:exit=0
+cmd=foreground:seq=51:exec=le test fixture plugin/bus-sighup-reload-refused foreign.conf ze-bgp.conf foreign.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload foreign.conf failed
+cmd=foreground:seq=52:exec=ip link show dev eth1:exit=0
+reject=stdout:contains=master
+cmd=foreground:seq=53:exec=ip -d link show dev other:exit=0
+expect=stdout:pattern=\bvrf table 1002\b
+cmd=foreground:seq=54:exec=ip link del other:exit=0
+
+# Control: the same watch sees an instance that does go.
+cmd=background:seq=60:exec=ip monitor link address route:name=control
+expect=stdout:contains=mark-third
+expect=stdout:pattern=Deleted .*\bred\b
+expect=stdout:pattern=(?m)\beth0(@\S+)?: <[^>]*> mtu \d+ qdisc \S+ state
+cmd=foreground:seq=61:exec=ip netns exec zers$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+cmd=foreground:seq=62:exec=ip link add mark-third type dummy:exit=0
+cmd=foreground:seq=63:exec=le test fixture plugin/bus-sighup-reload none.conf ze-bgp.conf none.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload none.conf applied
+cmd=foreground:seq=64:exec=ip link add mark-fourth type dummy:exit=0
+cmd=stop:seq=65:name=control:signal=term:await=mark-fourth
+
+cmd=stop:seq=70:name=daemon:signal=term
+cmd=foreground:seq=71:exec=ip netns delete zers$PORT:exit=0

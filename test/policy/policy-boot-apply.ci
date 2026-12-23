@@ -25,6 +25,9 @@
 # b54540f25 made it a filter chain (translate.go) and the table now loads in QEMU.
 
 option=needs-linux:caps=net-admin
+# For a network namespace of its own: the start of a Ze with no policy removes the
+# policy routing it finds in its namespace. The test does not use the link.
+option=netns-link:name=polns0:address=203.0.113.1/24
 
 stdin=ze-bgp:terminator=EOF_CONF
 firewall {

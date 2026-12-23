@@ -1,0 +1,217 @@
+# Test: a start with no policy ends the hold that a killed Ze left
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: Ze is killed in the middle of a commit, while a policy is held and its interface
+# is already in `red`. It starts again with a config that has neither. Does the host reach the
+# router and pass through it, and is nothing of the hold left?
+# WHY NOT A UNIT TEST: SIGKILL runs no code of Ze, so what is left is in the kernel alone, and
+# two components have to clear it at the start.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-34, the kill while a policy is held. The other
+#            kills are in policy-route-left-by-crash.ci.
+# PREVENTS:  a host whose packets stay dropped after the operator took the policy out.
+#
+# THE MOMENT: endpoint policy-commit-gate (internal/test/fixture/policy_commit_gate_fixture.go)
+# keeps the commit open and writes policy-gate.reached with what the kernel holds then. The
+# kill waits for that file. The gate ends by itself once the daemon is gone.
+#
+# CONTROLS: after the kill the host gets no answer on port 80, which the policy names, and is
+# refused on port 81, which it does not name. So the silence is the hold and not a dead link.
+# The next hop of the first policy is behind beyond0, because a route behind eth1 goes when
+# eth1 moves, and the start would then have no route to clear.
+#
+# MUTATION: internal/plugins/policyroute/left.go, policyState.removeLeftAtStart: leave out the
+# call of s.removeLeft. The table stays, and seq 28 goes red.
+#
+# daemon=root: `ip netns add` mounts a file, and the gate reads nftables.
+#
+# RUN: ./le test qemu ci test test/plugin/policy-route-held-by-crash.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=storage:value=disk
+option=netns-link:name=eth1:peer=host0
+option=timeout:value=120s
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bus {
+	endpoint policy-commit-gate {
+		external { run "le test fixture reload/policy-commit-gate wait 203.0.113.0/24"; }
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.2/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 198.18.0.0/24 {
+			blackhole { }
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route cust {
+		interface eth1;
+		rule web {
+			when {
+				destination-port 80;
+				protocol tcp;
+			}
+			then {
+				next-hop 10.9.0.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=config2.conf:terminator=EOF_CONF
+bus {
+	endpoint policy-commit-gate {
+		external { run "le test fixture reload/policy-commit-gate wait 203.0.113.0/24"; }
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.2/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+	}
+}
+static {
+	table default {
+		route 198.18.0.0/24 {
+			blackhole { }
+		}
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route cust {
+		interface eth1;
+		rule web {
+			when {
+				destination-port 80;
+				protocol tcp;
+			}
+			then {
+				next-hop 10.0.0.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=no-policy.conf:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.2/24 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+# The host.
+cmd=foreground:seq=1:exec=ip netns add zepgh$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zepgh$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zepgh$PORT address add 10.0.0.5/24 dev host0:exit=0
+cmd=foreground:seq=4:exec=ip -n zepgh$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zepgh$PORT route add default via 10.0.0.2:exit=0
+
+# Beyond the router. It has the next hop of the first policy too, so a steered packet arrives.
+cmd=foreground:seq=6:exec=ip netns add zepgb$PORT:exit=0
+cmd=foreground:seq=7:exec=ip link add beyond0 type veth peer name beyond1 netns zepgb$PORT:exit=0
+cmd=foreground:seq=8:exec=ip address add 10.9.0.1/24 dev beyond0:exit=0
+cmd=foreground:seq=9:exec=ip link set dev beyond0 up:exit=0
+cmd=foreground:seq=10:exec=ip -n zepgb$PORT address add 10.9.0.2/24 dev beyond1:exit=0
+cmd=foreground:seq=11:exec=ip -n zepgb$PORT address add 10.9.0.9/24 dev beyond1:exit=0
+cmd=foreground:seq=12:exec=ip -n zepgb$PORT link set dev beyond1 up:exit=0
+cmd=foreground:seq=13:exec=ip -n zepgb$PORT route add default via 10.9.0.1:exit=0
+cmd=foreground:seq=14:exec=sysctl -w net.ipv4.ip_forward=1:exit=0
+
+cmd=background:seq=15:exec=ze start ze-bgp.conf:name=first:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=16:exec=le test fixture policy/policy-flush-persist INSTALLED 10.9.0.9 1:timeout=15s:exit=0
+expect=stdout:pattern=INSTALLED: .*via 10\.9\.0\.9 dev beyond0\b
+cmd=foreground:seq=17:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.9.0.2 80:timeout=15s:exit=0
+expect=stdout:contains=probe: the connection to 10.9.0.2:80 was refused
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=18:exec=le test fixture reload/config-apply-ordering-create-trigger:exit=0
+cmd=foreground:seq=19:exec=le test fixture plugin/bus-wait-file policy-gate.reached:exit=0
+cmd=stop:seq=20:name=first:signal=kill
+
+# What the kill left: the hold, the interface in red, and the rule and route of the policy.
+cmd=foreground:seq=21:exec=nft list table inet ze_pr:exit=0
+expect=stdout:contains=chain hold {
+cmd=foreground:seq=22:exec=ip link show dev eth1:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=23:exec=ip rule show:exit=0
+expect=stdout:contains=fwmark
+cmd=foreground:seq=24:exec=ip route show table all:exit=0
+expect=stdout:contains=via 10.9.0.9
+cmd=foreground:seq=25:exec=ip netns exec zepgh$PORT ze-containerprobe blocked 10.0.0.2 80:timeout=15s:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:80 got no answer
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=26:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.0.0.2 81:timeout=15s:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:81 was refused
+reject=stdout:contains=probe: FAIL
+
+# The case under test.
+cmd=background:seq=27:exec=ze start no-policy.conf:name=second:ready=Ze running.
+expect=stderr:pattern=doctor-policy-route-left[^\n]*ze_pr
+expect=stderr:pattern=doctor-policy-route-left[^\n]*10\.9\.0\.9
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=28:exec=nft list tables:exit=0
+reject=stdout:contains=ze_pr
+cmd=foreground:seq=29:exec=ip rule show:exit=0
+expect=stdout:contains=lookup main
+reject=stdout:contains=fwmark
+cmd=foreground:seq=30:exec=ip route show table all:exit=0
+expect=stdout:contains=10.0.0.0/24 dev eth1
+reject=stdout:contains=via 10.9.0.9
+cmd=foreground:seq=31:exec=ip link show dev eth1:exit=0
+expect=stdout:contains=eth1
+reject=stdout:contains=master
+cmd=foreground:seq=32:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.0.0.2 80:timeout=15s:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:80 was refused
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=33:exec=ip netns exec zepgh$PORT ze-containerprobe refused 10.9.0.2 80:timeout=15s:exit=0
+expect=stdout:contains=probe: the connection to 10.9.0.2:80 was refused
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=34:name=second:signal=term
+cmd=foreground:seq=35:exec=ip netns delete zepgh$PORT:exit=0
+cmd=foreground:seq=36:exec=ip netns delete zepgb$PORT:exit=0

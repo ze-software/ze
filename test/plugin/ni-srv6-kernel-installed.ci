@@ -1,0 +1,51 @@
+# Test: an SRv6 route in the table of an instance is installed on Ze's kernel
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: the kernel has Ze's patch 0014. Does a route with an SRv6 SID reach table 1001?
+# WHY NOT A UNIT TEST: the daemon asks the running kernel, and the kernel accepts or refuses
+# the encapsulation.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-23, Ze's kernel. Needs a guest with that kernel:
+#            on another one this test is red, and it says that the kernel holds no route.
+# PREVENTS:  a refusal that also holds where the kernel can do the work.
+#
+# CONTROL: ni-srv6-kernel-refusal.ci sends the same route and gets the other answer.
+# MUTATION: without the StatePresent arm in buildInstallRoute (internal/plugins/fib/kernel/
+# srv6_instance_linux.go) the route is refused here too.
+#
+# daemon=root: the probe opens a network namespace and /dev/net/tun.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-srv6-kernel-installed.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=timeout:value=90s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+	endpoint route-table {
+		external {
+			run "le test fixture plugin/fib-srv6-instance-table installed";
+		}
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: control: a plain route is in kernel table 1001, and an SRv6 route in table 254
+expect=stderr:contains=OK: the kernel holds the SRv6 route in table 1001
+reject=stderr:contains=in table 1001 is not installed
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=fatal error

@@ -1,0 +1,101 @@
+# Test: a second Ze with no policy takes the policy routing of a running one, and says so
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: a Ze with a policy runs, and another Ze with no policy starts in the same
+# network namespace. Does it remove the policy routing, and does its log say that the
+# first one has lost it?
+# WHY NOT A UNIT TEST: two daemons share one kernel, and only the packets show which of
+# them has its way.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-34, the second Ze. The kills are in
+#            policy-route-left-by-crash.ci.
+# PREVENTS:  policy routing that disappears with no line in a log.
+#
+# CONTROL: the same packet goes to the next hop of the policy before the second start.
+# MUTATION: without the call of removeLeft in removeLeftAtStart (internal/plugins/
+# policyroute/left.go) the packet still goes to `hop` after the second start.
+#
+# daemon=root: `ip netns add` mounts a file.
+#
+# RUN: ./le test qemu ci test test/plugin/policy-route-second-ze.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=120s
+
+stdin=with-policy:terminator=EOF_CONF
+firewall {
+	backend kernel;
+}
+policy {
+	route customer {
+		interface eth0;
+		rule web {
+			when {
+				destination-port 443;
+				protocol udp;
+			}
+			then {
+				next-hop 10.1.0.2;
+			}
+		}
+	}
+}
+EOF_CONF
+
+stdin=without:terminator=EOF_CONF
+interface {
+	backend kernel;
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zesend$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zesend$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zesend$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zesend$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zesend$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zesend$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=7:exec=ip netns add zehop$PORT:exit=0
+cmd=foreground:seq=8:exec=ip link set dev host1 netns zehop$PORT:exit=0
+cmd=foreground:seq=9:exec=ip -n zehop$PORT link set dev lo up:exit=0
+cmd=foreground:seq=10:exec=ip -n zehop$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zehop$PORT address add 10.1.0.2/24 dev host1:exit=0
+cmd=foreground:seq=12:exec=ip -n zehop$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=13:exec=ip -n zehop$PORT route add default via 10.1.0.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=14:exec=ip netns add zeuplink$PORT:exit=0
+cmd=foreground:seq=15:exec=ip link set dev host2 netns zeuplink$PORT:exit=0
+cmd=foreground:seq=16:exec=ip -n zeuplink$PORT link set dev lo up:exit=0
+cmd=foreground:seq=17:exec=ip -n zeuplink$PORT link set dev host2 up:exit=0
+cmd=foreground:seq=18:exec=ip -n zeuplink$PORT address add 10.2.0.2/24 dev host2:exit=0
+cmd=foreground:seq=19:exec=ip -n zeuplink$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=20:exec=ip -n zeuplink$PORT route add default via 10.2.0.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=21:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0:exit=0
+cmd=foreground:seq=22:exec=ip address add 10.0.0.1/24 dev eth0:exit=0
+cmd=foreground:seq=23:exec=ip address add 10.1.0.1/24 dev eth1:exit=0
+cmd=foreground:seq=24:exec=ip address add 10.2.0.1/24 dev eth2:exit=0
+cmd=foreground:seq=25:exec=ip route add default via 10.2.0.2 dev eth2:exit=0
+cmd=background:seq=26:exec=ip netns exec zehop$PORT le test fixture iface/packet-serve hop 443:name=host-hop:ready=hop: serving
+cmd=background:seq=27:exec=ip netns exec zeuplink$PORT le test fixture iface/packet-serve uplink 443:name=host-uplink:ready=uplink: serving
+cmd=background:seq=28:exec=ze -:stdin=with-policy:name=first:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=29:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer hop:exit=0
+cmd=background:seq=30:exec=ze -:stdin=without:name=second:ready=Ze running.
+expect=stderr:contains=doctor-policy-route-left
+expect=stderr:contains=another ze that still runs in this network namespace has lost its policy routing until it is restarted
+cmd=foreground:seq=31:exec=nft list tables:exit=0
+reject=stdout:contains=ze_pr
+cmd=foreground:seq=32:exec=ip rule show:exit=0
+expect=stdout:contains=lookup main
+reject=stdout:contains=fwmark
+cmd=foreground:seq=33:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer uplink:exit=0
+cmd=stop:seq=34:name=second:signal=term
+cmd=stop:seq=35:name=first:signal=term
+cmd=stop:seq=36:name=host-hop:signal=term
+cmd=stop:seq=37:name=host-uplink:signal=term
+cmd=foreground:seq=38:exec=ip netns delete zesend$PORT:exit=0
+cmd=foreground:seq=39:exec=ip netns delete zehop$PORT:exit=0
+cmd=foreground:seq=40:exec=ip netns delete zeuplink$PORT:exit=0

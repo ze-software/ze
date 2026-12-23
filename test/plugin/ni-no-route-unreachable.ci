@@ -1,0 +1,217 @@
+# Test: a packet with no route in its instance does not take the default route of the router
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: `red` has no route for a packet, and the default instance has a default route.
+# Does the sender get an ICMP unreachable, for IPv4 and IPv6, and does no host get the
+# packet? And does a default route of `red` win over the unreachable one?
+# WHY NOT A UNIT TEST: the kernel walks the routing rules. ni-enslave.ci asks it with
+# `ip route get`, and sends no packet.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-8, the packets.
+# PREVENTS:  customer traffic that leaves over the uplink of another network.
+#
+# CONTROL: the same packet reaches `main` before eth0 joins, and `other` once `red` has a
+# default route. Each stage has a port of its own, so a packet that goes the wrong way is
+# named by its receiver.
+# MUTATION: without p.kernel.ReplaceUnreachableDefault in internal/component/iface/
+# instance_place.go the lookup goes on in the main table. `main` gets port 7001, which its
+# reject names, and the sender gets no ICMP error.
+#
+# daemon=root: `ip netns add` mounts a file.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-no-route-unreachable.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.1.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:2::1/64 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 10.2.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:3::1/64 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=red.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.1.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:2::1/64 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 10.2.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:3::1/64 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth2 ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zesend$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zesend$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zesend$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zesend$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zesend$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zesend$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=7:exec=ip -n zesend$PORT address add 2001:db8:1::2/64 dev host0 nodad:exit=0
+cmd=foreground:seq=8:exec=ip -n zesend$PORT -6 route add default via 2001:db8:1::1 dev host0:exit=0
+cmd=foreground:seq=9:exec=ip netns add zemain$PORT:exit=0
+cmd=foreground:seq=10:exec=ip link set dev host1 netns zemain$PORT:exit=0
+cmd=foreground:seq=11:exec=ip -n zemain$PORT link set dev lo up:exit=0
+cmd=foreground:seq=12:exec=ip -n zemain$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=13:exec=ip -n zemain$PORT address add 10.1.0.2/24 dev host1:exit=0
+cmd=foreground:seq=14:exec=ip -n zemain$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=15:exec=ip -n zemain$PORT route add default via 10.1.0.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=16:exec=ip -n zemain$PORT address add 2001:db8:2::2/64 dev host1 nodad:exit=0
+cmd=foreground:seq=17:exec=ip -n zemain$PORT address add 2001:db8:5::5/128 dev lo:exit=0
+cmd=foreground:seq=18:exec=ip -n zemain$PORT -6 route add default via 2001:db8:2::1 dev host1 src 2001:db8:5::5:exit=0
+cmd=foreground:seq=19:exec=ip netns add zeother$PORT:exit=0
+cmd=foreground:seq=20:exec=ip link set dev host2 netns zeother$PORT:exit=0
+cmd=foreground:seq=21:exec=ip -n zeother$PORT link set dev lo up:exit=0
+cmd=foreground:seq=22:exec=ip -n zeother$PORT link set dev host2 up:exit=0
+cmd=foreground:seq=23:exec=ip -n zeother$PORT address add 10.2.0.2/24 dev host2:exit=0
+cmd=foreground:seq=24:exec=ip -n zeother$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=25:exec=ip -n zeother$PORT route add default via 10.2.0.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=26:exec=ip -n zeother$PORT address add 2001:db8:3::2/64 dev host2 nodad:exit=0
+cmd=foreground:seq=27:exec=ip -n zeother$PORT address add 2001:db8:5::5/128 dev lo:exit=0
+cmd=foreground:seq=28:exec=ip -n zeother$PORT -6 route add default via 2001:db8:3::1 dev host2 src 2001:db8:5::5:exit=0
+cmd=foreground:seq=29:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0 net.ipv6.conf.all.forwarding=1:exit=0
+cmd=foreground:seq=30:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=31:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=background:seq=32:exec=ip netns exec zemain$PORT le test fixture iface/packet-serve main 7000 7001 7002:name=host-main:ready=main: serving
+reject=stdout:pattern=main: got (udp|tcp)[46] 700[12]
+cmd=background:seq=33:exec=ip netns exec zeother$PORT le test fixture iface/packet-serve other 7001 7002:name=host-other:ready=other: serving
+reject=stdout:pattern=other: got (udp|tcp)[46] 7001
+
+# Control: the default route of the router, while eth0 is in the default instance.
+cmd=foreground:seq=34:exec=ip route add default via 10.1.0.2 dev eth1:exit=0
+cmd=foreground:seq=35:exec=ip -6 route add default via 2001:db8:2::2 dev eth1:exit=0
+cmd=foreground:seq=36:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 7000 answer main:exit=0
+cmd=foreground:seq=37:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 2001:db8:5::5 7000 answer main:exit=0
+
+# In red the router itself answers, and that default route is still there.
+cmd=foreground:seq=38:exec=le test fixture plugin/bus-sighup-reload red.conf ze-bgp.conf red.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload red.conf applied
+cmd=foreground:seq=39:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 7001 unreachable 10.0.0.1:exit=0
+
+# The router has its IPv6 address again after the join, and can send from it.
+cmd=foreground:seq=40:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 2001:db8:1::1 7001 no-listener:exit=0
+cmd=foreground:seq=41:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 2001:db8:5::5 7001 unreachable 2001:db8:1::1:exit=0
+cmd=foreground:seq=42:exec=ip route show table main:exit=0
+expect=stdout:contains=default via 10.1.0.2 dev eth1
+
+# A default route of red wins over the unreachable one.
+cmd=foreground:seq=43:exec=ip route add default via 10.2.0.2 dev eth2 table 1001 metric 100:exit=0
+cmd=foreground:seq=44:exec=ip -6 route add default via 2001:db8:3::2 dev eth2 table 1001 metric 100:exit=0
+cmd=foreground:seq=45:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 7002 answer other:exit=0
+cmd=foreground:seq=46:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 2001:db8:5::5 7002 answer other:exit=0
+cmd=stop:seq=47:name=host-main:signal=term
+cmd=stop:seq=48:name=host-other:signal=term
+cmd=stop:seq=49:name=daemon:signal=term
+cmd=foreground:seq=50:exec=ip netns delete zesend$PORT:exit=0
+cmd=foreground:seq=51:exec=ip netns delete zemain$PORT:exit=0
+cmd=foreground:seq=52:exec=ip netns delete zeother$PORT:exit=0

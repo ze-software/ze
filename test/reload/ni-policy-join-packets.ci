@@ -1,0 +1,548 @@
+# Test: a host that sends all the time follows its policy through each change of instance
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: eth0.100 has a policy with a next hop, and its host sends without a pause. One
+# commit puts eth0.100 in the first instance of the router, the next one in another
+# instance, one gives that instance another table, and the last one takes eth0.100 back.
+# Does the host reach the next hop of each commit, and does no packet take the default route
+# of the router meanwhile?
+# WHY NOT A UNIT TEST: the interface component moves the interface and `policy-routes`
+# moves the policy, in one commit of the daemon. TestPolicyHoldNetNS sends packets too, and
+# calls the functions of each step itself.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-33: the join of the first instance, a move from
+#            `red` to `blue`, another table for `blue` and a leave, through the daemon.
+#            Not here: a commit that is rolled back (ni-policy-join-refused.ci has the
+#            first join), and an old next hop that gets a packet
+#            while the interface is in `red` already, because that host cannot tell the two
+#            times apart. TestPolicyHoldNetNS has both.
+# PREVENTS:  packets of a customer on the uplink of the router during a commit.
+#
+# CONTROL: port 80 has no policy, and its packet reaches `uplink` by the default route. So
+# that host gets what a policy does not take.
+# MUTATION: let the apply of internal/plugins/policyroute/installer.go withdraw the old
+# policy before it installs the new one, in place of the single replace in switchTo. The
+# stream then reaches `uplink` when eth0.100 leaves.
+#
+# daemon=root: `ip netns add` mounts a file.
+#
+# RUN: ./le test qemu ci test test/reload/ni-policy-join-packets.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=netns-link:name=eth3:peer=host3
+option=netns-link:name=eth4:peer=host4
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.2/24 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.3.1/24 ];
+			}
+		}
+	}
+	ethernet eth4 {
+		unit 0 {
+			ipv4 {
+				address [ 10.9.0.1/24 ];
+			}
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route customer {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol udp;
+			}
+			then {
+				next-hop 198.51.100.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=join.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.2/24 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.3.1/24 ];
+			}
+		}
+	}
+	ethernet eth4 {
+		unit 0 {
+			ipv4 {
+				address [ 10.9.0.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0.100 eth2 ];
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route customer {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol udp;
+			}
+			then {
+				next-hop 192.0.2.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=move.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.2/24 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.3.1/24 ];
+			}
+		}
+	}
+	ethernet eth4 {
+		unit 0 {
+			ipv4 {
+				address [ 10.9.0.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth2 ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth0.100 eth3 ];
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route customer {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol udp;
+			}
+			then {
+				next-hop 192.0.3.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=table.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.2/24 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.3.1/24 ];
+			}
+		}
+	}
+	ethernet eth4 {
+		unit 0 {
+			ipv4 {
+				address [ 10.9.0.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth2 ];
+	}
+	instance blue {
+		table 1003;
+		interface [ eth0.100 eth3 ];
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route customer {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol udp;
+			}
+			then {
+				next-hop 192.0.3.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=leave.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.2/24 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.3.1/24 ];
+			}
+		}
+	}
+	ethernet eth4 {
+		unit 0 {
+			ipv4 {
+				address [ 10.9.0.1/24 ];
+			}
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route customer {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol udp;
+			}
+			then {
+				next-hop 198.51.100.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zesend$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zesend$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zesend$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zesend$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zesend$PORT link add link host0 name host0.100 type vlan id 100:exit=0
+cmd=foreground:seq=6:exec=ip -n zesend$PORT link set dev host0.100 up:exit=0
+cmd=foreground:seq=7:exec=ip -n zesend$PORT address add 10.0.0.2/24 dev host0.100:exit=0
+cmd=foreground:seq=8:exec=ip -n zesend$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=9:exec=ip netns add zeold$PORT:exit=0
+cmd=foreground:seq=10:exec=ip link set dev host1 netns zeold$PORT:exit=0
+cmd=foreground:seq=11:exec=ip -n zeold$PORT link set dev lo up:exit=0
+cmd=foreground:seq=12:exec=ip -n zeold$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=13:exec=ip -n zeold$PORT address add 198.51.100.9/24 dev host1:exit=0
+cmd=foreground:seq=14:exec=ip -n zeold$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=15:exec=ip -n zeold$PORT route add default via 198.51.100.2 src 203.0.113.5:exit=0
+cmd=foreground:seq=16:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=17:exec=ip link set dev host2 netns zered$PORT:exit=0
+cmd=foreground:seq=18:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=19:exec=ip -n zered$PORT link set dev host2 up:exit=0
+cmd=foreground:seq=20:exec=ip -n zered$PORT address add 192.0.2.9/24 dev host2:exit=0
+cmd=foreground:seq=21:exec=ip -n zered$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=22:exec=ip -n zered$PORT route add default via 192.0.2.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=23:exec=ip netns add zeblue$PORT:exit=0
+cmd=foreground:seq=24:exec=ip link set dev host3 netns zeblue$PORT:exit=0
+cmd=foreground:seq=25:exec=ip -n zeblue$PORT link set dev lo up:exit=0
+cmd=foreground:seq=26:exec=ip -n zeblue$PORT link set dev host3 up:exit=0
+cmd=foreground:seq=27:exec=ip -n zeblue$PORT address add 192.0.3.9/24 dev host3:exit=0
+cmd=foreground:seq=28:exec=ip -n zeblue$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=29:exec=ip -n zeblue$PORT route add default via 192.0.3.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=30:exec=ip netns add zeuplink$PORT:exit=0
+cmd=foreground:seq=31:exec=ip link set dev host4 netns zeuplink$PORT:exit=0
+cmd=foreground:seq=32:exec=ip -n zeuplink$PORT link set dev lo up:exit=0
+cmd=foreground:seq=33:exec=ip -n zeuplink$PORT link set dev host4 up:exit=0
+cmd=foreground:seq=34:exec=ip -n zeuplink$PORT address add 10.9.0.2/24 dev host4:exit=0
+cmd=foreground:seq=35:exec=ip -n zeuplink$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=36:exec=ip -n zeuplink$PORT route add default via 10.9.0.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=37:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0 net.ipv4.conf.eth3.rp_filter=0 net.ipv4.conf.eth4.rp_filter=0:exit=0
+cmd=foreground:seq=38:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=39:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=background:seq=40:exec=ip netns exec zeold$PORT le test fixture iface/packet-serve old 443:name=host-old:ready=old: serving
+cmd=background:seq=41:exec=ip netns exec zered$PORT le test fixture iface/packet-serve red 443:name=host-red:ready=red: serving
+cmd=background:seq=42:exec=ip netns exec zeblue$PORT le test fixture iface/packet-serve blue 443:name=host-blue:ready=blue: serving
+cmd=background:seq=43:exec=ip netns exec zeuplink$PORT le test fixture iface/packet-serve uplink 443 80:name=host-uplink:ready=uplink: serving
+expect=stdout:contains=uplink: got udp4 80
+reject=stdout:contains=uplink: got udp4 443
+cmd=foreground:seq=44:exec=ip route add default via 10.9.0.2 dev eth4:exit=0
+
+# Control: what no policy names leaves over the uplink.
+cmd=foreground:seq=45:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 80 answer uplink:exit=0
+cmd=background:seq=46:exec=ip netns exec zesend$PORT le test fixture iface/packet-stream 203.0.113.5 443:name=stream:ready=answer 1 by old
+expect=stdout:pattern=(?s)answer 1 by old.*answer 2 by red.*answer 3 by blue.*answer 4 by old
+
+# The first instance of the router. The host sends all the time.
+cmd=foreground:seq=47:exec=le test fixture plugin/bus-sighup-reload join.conf ze-bgp.conf join.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload join.conf applied
+cmd=foreground:seq=48:exec=ip link show dev eth0.100:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=49:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer red:exit=0
+
+# In red there is no route for the rest.
+cmd=foreground:seq=50:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 80 unreachable 10.0.0.1:exit=0
+cmd=foreground:seq=51:exec=le test fixture plugin/bus-sighup-reload move.conf ze-bgp.conf move.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload move.conf applied
+cmd=foreground:seq=52:exec=ip link show dev eth0.100:exit=0
+expect=stdout:contains=master blue
+cmd=foreground:seq=53:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer blue:exit=0
+
+# Blue gets another table, so its device is made again.
+cmd=foreground:seq=54:exec=le test fixture plugin/bus-sighup-reload table.conf ze-bgp.conf table.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload table.conf applied
+cmd=foreground:seq=55:exec=ip -d link show dev blue:exit=0
+expect=stdout:contains=vrf table 1003
+cmd=foreground:seq=56:exec=ip link show dev eth0.100:exit=0
+expect=stdout:contains=master blue
+cmd=foreground:seq=57:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer blue:exit=0
+cmd=foreground:seq=58:exec=le test fixture plugin/bus-sighup-reload leave.conf ze-bgp.conf leave.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload leave.conf applied
+cmd=foreground:seq=59:exec=ip link show dev eth0.100:exit=0
+reject=stdout:contains=master
+cmd=foreground:seq=60:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer old:exit=0
+cmd=stop:seq=61:name=stream:signal=term:await=answer 4 by old
+cmd=stop:seq=62:name=host-old:signal=term
+cmd=stop:seq=63:name=host-red:signal=term
+cmd=stop:seq=64:name=host-blue:signal=term
+cmd=stop:seq=65:name=host-uplink:signal=term
+cmd=stop:seq=66:name=daemon:signal=term
+cmd=foreground:seq=67:exec=ip netns delete zesend$PORT:exit=0
+cmd=foreground:seq=68:exec=ip netns delete zeold$PORT:exit=0
+cmd=foreground:seq=69:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=70:exec=ip netns delete zeblue$PORT:exit=0
+cmd=foreground:seq=71:exec=ip netns delete zeuplink$PORT:exit=0

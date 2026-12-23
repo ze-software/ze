@@ -1,0 +1,96 @@
+# Test: a policy on an interface with os-name takes the packets of its kernel device
+#
+# STATE: a draft, not run yet. It belongs to
+# plan/post-release/features/spec-vrf-3-linux-instances.md, whose refusal of a policy on
+# the device tells the operator to write the interface.
+#
+# QUESTION: `ethernet wan` has `os-name eth1`, and a policy on `wan` drops telnet. Does the
+# kernel, which has no device called wan, drop a telnet packet that arrives on eth1?
+# WHY NOT A UNIT TEST: a unit test sees the name in the rule Ze asks for. Only the kernel
+# compares that name with the device a packet arrives on, and only a running interface
+# component publishes the selector the policy plugin asks for.
+#
+# VALIDATES: a policy on a renamed interface, from the config to a dropped packet.
+# PREVENTS:  a rule for iifname "wan": the commit is accepted and the policy does nothing.
+#
+# Method: the host is a namespace at the other end of eth1. Nothing listens on the router, so
+# a connection that arrives is refused at once, and one that the policy drops gets no answer.
+#
+# Not here: a card that comes later. TestPolicyFollowsItsInterfaceToAnotherDevice has it
+# (internal/plugins/policyroute). No step of a .ci can wait for the rule without a sleep.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=storage:value=disk
+option=netns-link:name=eth1:peer=host0:address=10.0.0.2/24
+option=timeout:value=60s
+
+tmpfs=renamed.conf:terminator=EOF_CONF
+firewall {
+	backend kernel;
+}
+interface {
+	backend kernel;
+	ethernet wan {
+		os-name eth1;
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.2/24 ];
+			}
+		}
+	}
+}
+policy {
+	route refuse {
+		interface wan;
+		rule telnet {
+			when {
+				destination-port 23;
+				protocol tcp;
+			}
+			then {
+				drop;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=device.checks:terminator=EOF_CHECKS
+rule iifname "eth1" && dport 23 count 1
+table lacks "wan"
+EOF_CHECKS
+
+tmpfs=dropped.checks:terminator=EOF_DROPPED
+rule iifname "eth1" && dport 23 packets nonzero
+EOF_DROPPED
+
+cmd=foreground:seq=1:exec=ip netns add zeprn$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zeprn$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zeprn$PORT address add 10.0.0.5/24 dev host0:exit=0
+cmd=foreground:seq=4:exec=ip -n zeprn$PORT link set dev host0 up:exit=0
+
+# Positive control: with no policy the packet arrives.
+cmd=foreground:seq=5:exec=ip netns exec zeprn$PORT ze-containerprobe refused 10.0.0.2 23:timeout=15s:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:23 was refused
+reject=stdout:contains=probe: FAIL
+
+cmd=background:seq=6:exec=ze start renamed.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=7:exec=le test fixture netfilter/nft-check ze_pr device.checks:exit=0
+expect=stdout:contains=OK: 2 checks of device.checks
+
+cmd=foreground:seq=8:exec=ip netns exec zeprn$PORT ze-containerprobe blocked 10.0.0.2 23:timeout=15s:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:23 got no answer
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=9:exec=le test fixture netfilter/nft-check ze_pr dropped.checks:exit=0
+expect=stdout:contains=OK: 1 checks of dropped.checks
+# Another port is not dropped.
+cmd=foreground:seq=10:exec=ip netns exec zeprn$PORT ze-containerprobe refused 10.0.0.2 24:timeout=15s:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:24 was refused
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=11:name=daemon:signal=term
+cmd=foreground:seq=12:exec=ip netns delete zeprn$PORT:exit=0

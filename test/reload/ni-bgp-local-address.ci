@@ -1,0 +1,236 @@
+# Test: a BGP peer cannot use a local address that a network instance holds
+#
+# STATE: not run yet.
+#
+# QUESTION: a peer has the address of eth0 as its local ip. Is a commit that puts eth0 in
+# red refused, with a text that names the peer, the address, the interface and the
+# instance? Is it accepted when the same commit gives the peer the address of eth1?
+# WHY NOT A UNIT TEST: BGP names the address, the interface component knows its interface,
+# and `network` knows the instance. The refusal needs the three of them in one reload.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-17 for `local ip`, and the two accepted commits
+#            of AC-28.
+# NOT HERE:  AC-28 also says how often a session restarts. This peer has no session.
+#            ni-bgp-one-restart.ci has it.
+# PREVENTS:  a peer that stays down for ever, because its socket is in the default instance
+#            and its address is not.
+#
+# CONTROL: the same instance with eth1, whose address no peer uses, is accepted (seq 6).
+#
+# MUTATION: internal/component/bgp/config/register_interface_use.go: leave out the use of
+# `connection local ip`. The commit is accepted, and seq 4 goes red.
+#
+# RUN: ./le test qemu ci test test/reload/ni-bgp-local-address.ci
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# The peer on the address of eth0, and no instance.
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 192.0.2.1; accept false; } remote { ip 192.0.2.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+EOF_CONF
+
+# eth0 joins red, and the peer keeps its address: refused.
+tmpfs=refused.conf:refused=config-network-instance:terminator=EOF_REFUSED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 192.0.2.1; accept false; } remote { ip 192.0.2.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_REFUSED
+
+# The control, and the way back of AC-28: eth1 in red, the peer on the address of eth0.
+tmpfs=other.conf:terminator=EOF_OTHER
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 192.0.2.1; accept false; } remote { ip 192.0.2.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+	}
+}
+EOF_OTHER
+
+# One commit moves eth0 to red and the peer to the address of eth1.
+tmpfs=both.conf:terminator=EOF_BOTH
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 198.51.100.1; accept false; } remote { ip 198.51.100.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_BOTH
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=address 192.0.2.1 is only on interface
+
+# The text, whole, where an operator reads it. Both quotes and the peer key are the ones
+# that interfaceUseRefusal and the BGP registration write.
+cmd=foreground:seq=3:exec=ze config validate refused.conf:exit=1
+expect=stdout:contains=bgp peer edge connection local ip
+expect=stdout:contains=address 192.0.2.1 is only on interface "eth0", which belongs to network instance red
+expect=stdout:contains=BGP works in the default network instance only
+expect=stdout:contains=delete network instance red interface eth0
+
+# The daemon refuses it too, and eth0 stays.
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-sighup-reload-refused refused.conf ze-bgp.conf refused.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload refused.conf failed
+cmd=foreground:seq=5:exec=ip link show dev eth0:exit=0
+reject=stdout:contains=master
+
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload other.conf ze-bgp.conf other.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload other.conf applied
+cmd=foreground:seq=7:exec=ip link show dev eth1:exit=0
+expect=stdout:contains=master red
+
+# The peer and the interfaces change places in one commit, there and back.
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-sighup-reload both.conf ze-bgp.conf both.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload both.conf applied
+cmd=foreground:seq=9:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=10:exec=ip link show dev eth1:exit=0
+reject=stdout:contains=master
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-sighup-reload other.conf ze-bgp.conf back.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload other.conf applied
+cmd=foreground:seq=12:exec=ip link show dev eth0:exit=0
+reject=stdout:contains=master
+cmd=foreground:seq=13:exec=ip link show dev eth1:exit=0
+expect=stdout:contains=master red
+
+cmd=stop:seq=14:name=daemon:signal=term

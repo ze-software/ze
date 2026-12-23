@@ -1,0 +1,244 @@
+# Test: a PPPoE session in a network instance is the way out of that instance alone
+#
+# STATE: not run yet.
+#
+# QUESTION: the client wan0 is in red. Is its device in red and its default route in table
+# 1001, in a first session and in a second one? Does a host of red reach the ISP, and a host
+# of the default instance not? Can a commit change another interface while the session is
+# down?
+# WHY NOT A UNIT TEST: the kernel makes the device of the session, and the route follows the
+# device. Both ends of the session are real here.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-18 (PPPoE, over two sessions) and AC-32.
+# PREVENTS:  a customer uplink that becomes the way out of the router, and a second session
+#            whose device stays in the default instance.
+#
+# CONTROL: the same packet from a host of the default instance gets no answer (seq 26).
+#
+# MUTATION: internal/component/iface/pppoe_instance.go, joinInstance: return nil at its top.
+# The device stays in the default instance, and seq 21 goes red.
+#
+# The ISP is a second Ze, the access concentrator, in a namespace and with a config
+# directory of its own. No scripted concentrator is needed: nothing here is about the wire.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-pppoe-uplink.ci
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin,net-raw:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=isp1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=isp/isp.conf:terminator=EOF_ISP
+interface {
+	backend kernel;
+	ethernet isp1 { }
+}
+pppoe {
+	enabled true;
+	ac-name ze-test;
+	interface isp1 { }
+}
+l2tp {
+	enabled false;
+	auth {
+		local {
+			user subscriber {
+				password "secret";
+			}
+		}
+	}
+	pool {
+		ipv4 {
+			gateway 10.20.0.1;
+			start 10.20.0.2;
+			end 10.20.0.254;
+		}
+	}
+}
+EOF_ISP
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; forwarding true; } } }
+	ethernet eth1 { }
+	ethernet eth2 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; forwarding true; } } }
+	pppoe-client wan0 {
+		source-interface eth1;
+		authentication {
+			username subscriber;
+			password secret;
+		}
+		reconnect {
+			delay-min 1;
+			delay-max 1;
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 wan0 ];
+	}
+}
+EOF_CONF
+
+# eth2 has one more address. Nothing of the client changes.
+tmpfs=other.conf:terminator=EOF_OTHER
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; forwarding true; } } }
+	ethernet eth1 { }
+	ethernet eth2 { unit 0 { ipv4 { address [ 198.51.100.1/24 198.51.100.7/24 ]; forwarding true; } } }
+	pppoe-client wan0 {
+		source-interface eth1;
+		authentication {
+			username subscriber;
+			password secret;
+		}
+		reconnect {
+			delay-min 1;
+			delay-max 1;
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 wan0 ];
+	}
+}
+EOF_OTHER
+
+tmpfs=red-host.batch:terminator=EOF_RH
+address add 192.0.2.2/24 dev host0
+link set dev host0 up
+route add default via 192.0.2.1
+EOF_RH
+tmpfs=default-host.batch:terminator=EOF_DH
+address add 198.51.100.2/24 dev host2
+link set dev host2 up
+route add default via 198.51.100.1
+EOF_DH
+tmpfs=isp.batch:terminator=EOF_IB
+link set dev lo up
+address add 203.0.113.9/32 dev lo
+link set dev isp1 up
+EOF_IB
+
+cmd=foreground:seq=1:exec=ip netns add zepph$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zeppd$PORT:exit=0
+cmd=foreground:seq=3:exec=ip netns add zeppi$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev host0 netns zepph$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev host2 netns zeppd$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev isp1 netns zeppi$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zepph$PORT -batch red-host.batch:exit=0
+cmd=foreground:seq=8:exec=ip -n zeppd$PORT -batch default-host.batch:exit=0
+cmd=foreground:seq=9:exec=ip -n zeppi$PORT -batch isp.batch:exit=0
+cmd=foreground:seq=10:exec=sysctl -w net.ipv4.ip_forward=1:exit=0
+
+cmd=background:seq=11:exec=ip netns exec zeppi$PORT env ZE_CONFIG_DIR=isp XDG_DATA_HOME=isp XDG_RUNTIME_DIR=isp ze start isp/isp.conf:name=isp:ready=Ze running.
+reject=stderr:pattern=panic
+
+# No route over wan0 is ever in the main table, in either session.
+cmd=background:seq=12:exec=ip -4 -d monitor route:name=never
+expect=stdout:pattern=(?m)^unicast default .*dev wan0 table 1001
+reject=stdout:pattern=(?m)^\w+ .*dev wan0 table main
+
+cmd=foreground:seq=13:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=14:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# The first session.
+cmd=foreground:seq=20:exec=le test fixture daemon/await-answer-all "show interface pppoe-client | json compact" '"ppp-interface":"wan0"' 10.20.0.1:exit=0
+cmd=foreground:seq=21:exec=ip link show dev wan0:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=22:exec=ip route show table 1001:exit=0
+expect=stdout:pattern=(?m)^default .*dev wan0 .*\bmetric 254\b
+cmd=foreground:seq=23:exec=ip route show table main:exit=0
+reject=stdout:contains=default
+reject=stdout:contains=wan0
+# The way back of the ISP, over the first address of its pool.
+cmd=foreground:seq=24:exec=ip -n zeppi$PORT route add 192.0.2.0/24 via 10.20.0.2:exit=0
+cmd=foreground:seq=25:exec=ip netns exec zepph$PORT ze-containerprobe refused 203.0.113.9 9:exit=0
+cmd=foreground:seq=26:exec=ip netns exec zeppd$PORT ze-containerprobe refused 203.0.113.9 9:exit=1
+
+# The ISP goes, and with it the session. Red has no way out, and another interface changes.
+cmd=stop:seq=30:name=isp:signal=term
+cmd=foreground:seq=31:exec=le test fixture daemon/await-absent 10.20.0.1 "show interface pppoe-client | json compact":exit=0
+cmd=foreground:seq=32:exec=ip route show table 1001:exit=0
+reject=stdout:pattern=(?m)^default .*wan0
+expect=stdout:pattern=unreachable default .*metric 4278198272
+cmd=foreground:seq=33:exec=le test fixture plugin/bus-sighup-reload other.conf ze-bgp.conf other.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload other.conf applied
+cmd=foreground:seq=34:exec=ip address show dev eth2:exit=0
+expect=stdout:contains=inet 198.51.100.7/24
+cmd=foreground:seq=35:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master red
+
+# The second session, with a new device.
+cmd=background:seq=40:exec=ip netns exec zeppi$PORT env ZE_CONFIG_DIR=isp XDG_DATA_HOME=isp XDG_RUNTIME_DIR=isp ze start isp/isp.conf:name=isp-again:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=41:exec=le test fixture daemon/await-answer-all "show interface pppoe-client | json compact" '"ppp-interface":"wan0"' 10.20.0.1:exit=0
+cmd=foreground:seq=42:exec=ip link show dev wan0:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=43:exec=ip route show table 1001:exit=0
+expect=stdout:pattern=(?m)^default .*dev wan0 .*\bmetric 254\b
+cmd=foreground:seq=44:exec=ip -n zeppi$PORT route replace 192.0.2.0/24 via 10.20.0.2:exit=0
+cmd=foreground:seq=45:exec=ip netns exec zepph$PORT ze-containerprobe refused 203.0.113.9 9:exit=0
+cmd=foreground:seq=46:exec=ip netns exec zeppd$PORT ze-containerprobe refused 203.0.113.9 9:exit=1
+
+cmd=foreground:seq=50:exec=ip route add blackhole 198.18.0.99/32:exit=0
+cmd=stop:seq=51:name=never:signal=term:await=198.18.0.99
+cmd=stop:seq=52:name=daemon:signal=term
+cmd=stop:seq=53:name=isp-again:signal=term
+cmd=foreground:seq=54:exec=ip netns delete zepph$PORT:exit=0
+cmd=foreground:seq=55:exec=ip netns delete zeppd$PORT:exit=0
+cmd=foreground:seq=56:exec=ip netns delete zeppi$PORT:exit=0

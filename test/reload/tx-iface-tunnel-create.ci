@@ -1,15 +1,12 @@
 # Test: Tunnel interfaces created via SIGHUP-applied transaction
 # Verifies that all 8 supported tunnel encapsulation kinds reach the
-# iface backend through the OnConfigVerify -> OnConfigApply pipeline.
+# iface backend through OnConfigVerify -> configure-interfaces.
 # The daemon must survive applying a config that creates one of each
 # kind. The BGP peer connection confirms the daemon is still live
 # after the reload.
 #
-# Like the existing tx-iface-apply.ci, this validates the wiring
-# (parser, dispatch, backend method invocation). The actual netlink call
-# create call may succeed or fail depending on test runner privileges
-# (CAP_NET_ADMIN); failures are logged at Debug level and do not
-# crash the daemon.
+# A create that the kernel refuses fails the reload, and then neither the log
+# line nor the tunnels below are there.
 
 # ze-peer expectations
 # This test creates interfaces during a config reload, so it needs
@@ -168,16 +165,17 @@ EOF_CONF2
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=background:seq=2:exec=le test fixture reload/tx-iface-tunnel-create-trigger
 cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=20s
-# The asserted OnConfigApply success log is Info level and the default log level
+# The asserted success log is Info level and the default log level
 # is WARN, so the interface subsystem must be raised for it to reach stderr.
 option=env:var=ze.log.interface:value=info
-# The interface section does not exist in the initial config, so the reload
-# STARTS the interface plugin rather than reconfiguring a running one: it takes
-# the OnConfigure path (internal/component/iface/register.go:430, "interface
-# config applied"), not OnConfigApply's "interface config reloaded via
-# transaction" (register.go:623). Because there is no interface section at boot,
-# ANY occurrence of this line is necessarily post-reload, so matching it against
-# accumulated stderr is sound. Confirmed in QEMU: the daemon logs "interface
-# backend loaded" / "interface config applied" / "interface monitor started"
-# between "received SIGHUP" and "sighup reload complete".
-expect=stderr:contains=interface config applied
+# The initial config has no interface section, so the reload starts the interface
+# plugin on the RUNNING config, where it makes nothing and prints "interface config
+# applied". The transaction then takes it to the new config, and only its
+# configure-interfaces operation prints the line below (applyPendingConfig,
+# internal/component/iface/register.go). The plugin does not run before the
+# reload, so the line cannot come from an earlier moment.
+expect=stderr:contains=interface config reloaded via transaction
+# The log says that the apply ended. This says that the kernel has the result. The
+# step runs while the daemon runs, and fails with the names that are missing.
+cmd=foreground:seq=4:exec=le test fixture iface/await-device tgre tgretap tip6gre tip6gretap tipip tsit tip6tnl tipip6:exit=0
+expect=stdout:contains=OK: the kernel has tgre tgretap tip6gre tip6gretap tipip tsit tip6tnl tipip6

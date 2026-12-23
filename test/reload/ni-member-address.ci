@@ -1,0 +1,250 @@
+# Test: a member gets addresses, and one commit makes interfaces with addresses in an instance
+#
+# STATE: not run yet.
+#
+# QUESTION: does an address that a reload adds to a member of red answer in red, in both
+# families, and never exist in the main table? Does one commit that makes a dummy and a
+# VLAN with addresses, and puts them in an instance, do the same? Does its rollback take
+# the interfaces away?
+# WHY NOT A UNIT TEST: the kernel writes a connected route in the table that the interface
+# is in at that moment. Only its own messages show a route that was there for a moment.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-26, AC-27.
+# NOT HERE:  AC-27 also says that the bus announces `instance-addr-added` first and no
+#            `addr-added`. No fixture prints the interface events of the bus.
+# PREVENTS:  an interface that gets its address in the default instance and joins after it.
+#
+# CONTROL: the watch sees a route in the main table when one is written there: the address
+# of dum9, a dummy of the default instance that comes with the same reload.
+#
+# MUTATION: internal/component/iface/config_apply.go, applyConfigPass: move the two calls of
+# placeInterfaces in Phase 2 and Phase 2a behind Phase 3, which writes the addresses. The
+# main table has the routes of dum0 first, and the first `reject` of seq 7 goes red.
+#
+# RUN: ./le test qemu ci test test/reload/ni-member-address.ci
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=storage:value=disk
+option=timeout:value=180s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+stdin=sink:terminator=EOF_SINK
+option=tcp_connections:value=1
+option=timeout:value=180s
+option=asn:value=65001
+option=linger:value=true
+EOF_SINK
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 10.91.0.1/24 ]; } } }
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF
+
+# AC-26: two more addresses on the member.
+tmpfs=more.conf:terminator=EOF_MORE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 10.91.0.1/24 10.91.5.1/24 ]; } ipv6 { address [ 2001:db8:91::1/64 ]; } } }
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_MORE
+
+# AC-27 with red there before, and dum9 in the default instance as the control.
+tmpfs=new.conf:terminator=EOF_NEW
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 { ipv4 { address [ 10.91.0.1/24 10.91.5.1/24 ]; } ipv6 { address [ 2001:db8:91::1/64 ]; } }
+		unit customer { vlan-id 100; ipv4 { address [ 10.92.1.1/24 ]; } }
+	}
+	dummy dum0 { unit 0 { ipv4 { address [ 10.92.0.1/24 ]; } } }
+	dummy dum9 { unit 0 { ipv4 { address [ 10.93.0.1/24 ]; } } }
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth0.100 dum0 ];
+	}
+}
+EOF_NEW
+
+# AC-27 with a new instance, in a commit that nobody accepts.
+tmpfs=confirmed.script:terminator=EOF_CONFIRMED
+send set interface dummy dum1 unit 0 ipv4 address 10.92.2.1/24
+send set interface ethernet eth0 unit second vlan-id 200
+send set interface ethernet eth0 unit second ipv4 address 10.92.3.1/24
+send set network instance blue table 1002
+send set network instance blue interface dum1
+send set network instance blue interface eth0.200
+send commit confirmed 20
+wait Confirm within
+kill
+EOF_CONFIRMED
+
+cmd=foreground:seq=1:exec=ip netns add zema$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zema$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zema$PORT address add 10.91.0.2/24 dev host0:exit=0
+cmd=foreground:seq=4:exec=ip -n zema$PORT address add 10.91.5.2/24 dev host0:exit=0
+cmd=foreground:seq=5:exec=ip -n zema$PORT address add 2001:db8:91::2/64 dev host0 nodad:exit=0
+cmd=foreground:seq=6:exec=ip -n zema$PORT link set dev host0 up:exit=0
+
+# The watch is on from before the start of Ze to the end. `-d` prints the table.
+cmd=background:seq=7:exec=ip -d monitor route:name=watch
+expect=stdout:pattern=(?m)^unicast 10\.91\.0\.0/24 dev eth0 table 1001
+expect=stdout:pattern=(?m)^unicast 10\.92\.0\.0/24 dev dum0 table 1001
+expect=stdout:pattern=(?m)^unicast 10\.92\.1\.0/24 dev eth0\.100 table 1001
+expect=stdout:pattern=(?m)^unicast 10\.92\.2\.0/24 dev dum1 table 1002
+expect=stdout:pattern=(?m)^unicast 10\.92\.3\.0/24 dev eth0\.200 table 1002
+expect=stdout:pattern=(?m)^unicast 10\.93\.0\.0/24 dev dum9 table main
+reject=stdout:pattern=(?m)^\w+ 10\.9[12]\.\S+ dev \S+ table (main|local|default)\b
+reject=stdout:pattern=(?m)^\w+ 2001:db8:91:\S* dev \S+ table (main|local|default)\b
+
+cmd=background:seq=8:exec=le test peer --mode sink --bind 127.0.0.2 --port $PORT:stdin=sink
+cmd=background:seq=9:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name edge | json compact" '"state":"established"' '"connections-established":1':exit=0
+
+# AC-26. Before the reload the new address does not answer.
+cmd=foreground:seq=20:exec=ip netns exec zema$PORT ze-containerprobe refused 10.91.0.1 9:exit=0
+cmd=foreground:seq=21:exec=ip netns exec zema$PORT ze-containerprobe refused 10.91.5.1 9:exit=1
+cmd=foreground:seq=22:exec=le test fixture plugin/bus-sighup-reload more.conf ze-bgp.conf more.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload more.conf applied
+cmd=foreground:seq=23:exec=ip netns exec zema$PORT ze-containerprobe refused 10.91.5.1 9:exit=0
+cmd=foreground:seq=24:exec=le test fixture daemon/await-answer-all "show rib connected | json compact" 10.91.5.0/24 2001:db8:91::/64 '"red"':exit=0
+# The first address still answers. The IPv6 one is asked at seq 50, once the kernel has
+# finished its check for a second owner.
+cmd=foreground:seq=25:exec=ip netns exec zema$PORT ze-containerprobe refused 10.91.0.1 9:exit=0
+
+# AC-27, red there before.
+cmd=foreground:seq=30:exec=le test fixture plugin/bus-sighup-reload new.conf ze-bgp.conf new.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload new.conf applied
+cmd=foreground:seq=31:exec=ip link show dev dum0:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=32:exec=ip link show dev eth0.100:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=33:exec=ip -6 address show dev eth0:exit=0
+expect=stdout:contains=inet6 2001:db8:91::1/64
+reject=stdout:pattern=2001:db8:91::1/64.*dadfailed
+
+# AC-27, blue new, and rolled back.
+cmd=background:seq=40:exec=le test fixture plugin/session-editor $PORT2 ze-bgp.conf confirmed.script:name=operator
+cmd=foreground:seq=41:exec=le test fixture daemon/await-answer '"name":"blue"' "show network instance | json compact":exit=0
+cmd=foreground:seq=42:exec=ip link show dev dum1:exit=0
+expect=stdout:contains=master blue
+cmd=foreground:seq=43:exec=ip link show dev eth0.200:exit=0
+expect=stdout:contains=master blue
+cmd=foreground:seq=44:exec=le test fixture daemon/await-absent '"name":"blue"' "show network instance | json compact":timeout=60s:exit=0
+cmd=foreground:seq=45:exec=ip link show dev dum1:exit=1
+cmd=foreground:seq=46:exec=ip link show dev eth0.200:exit=1
+cmd=foreground:seq=47:exec=ip link show dev blue:exit=1
+
+# By now the IPv6 address is long past its check for a second owner, and seq 33 saw no
+# failed one. It answers in red.
+cmd=foreground:seq=50:exec=ip netns exec zema$PORT ze-containerprobe refused 2001:db8:91::1 9:exit=0
+
+# The session of the default instance is the one from the start.
+cmd=foreground:seq=51:exec=ze cli -c "show bgp peer | limit name edge | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-established":1
+
+cmd=stop:seq=60:name=operator
+cmd=foreground:seq=61:exec=ip route add blackhole 198.18.0.99/32:exit=0
+cmd=stop:seq=62:name=watch:signal=term:await=198.18.0.99
+cmd=stop:seq=63:name=daemon:signal=term
+cmd=foreground:seq=64:exec=ip netns delete zema$PORT:exit=0

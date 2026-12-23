@@ -1,0 +1,162 @@
+# Test: a reload puts an interface that a policy names in a network instance
+#
+# STATE: not run yet, and expected green: Ze accepts a named instance since piece
+# 6I of spec-vrf-3-linux-instances.
+#
+# QUESTION: eth0.100 has a policy with a next hop in the default instance. One
+# reload puts it in `red` and gives the policy a next hop there. Does the policy
+# send to the new next hop afterwards, and is nothing of the old one left?
+# WHY NOT A UNIT TEST: the interface component moves the interface and
+# `policy-routes` moves the policy, inside one commit. A unit test sees one of
+# the two, and no kernel that drops the routes of a moved interface.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-33, the state after a join.
+# PREVENTS:  a policy that still sends the packets of `red` to a next hop of the
+#            default instance after the move.
+#
+# Not covered here: a host that sends during the reload, the move to `blue` and the
+# way back (ni-policy-join-packets.ci), the reload that is rolled back
+# (ni-policy-join-refused.ci), and one that adds the policy too. This file reads only
+# what is left at the end.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:address=198.51.100.2/24
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+policy {
+	route cust {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 198.51.100.1;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=join.conf:terminator=EOF_JOIN
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0.100 ];
+	}
+}
+policy {
+	route cust {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 192.0.2.9;
+			}
+		}
+	}
+}
+EOF_JOIN
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Positive control: the policy works before the reload, and by eth1.
+cmd=foreground:seq=3:exec=le test fixture policy/policy-flush-persist BEFORE 198.51.100.1 1:timeout=15s:exit=0
+expect=stdout:pattern=BEFORE: .*via 198\.51\.100\.1 dev eth1\b
+
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-sighup-reload join.conf ze-bgp.conf join.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload join.conf applied
+
+cmd=foreground:seq=5:exec=ip link show dev eth0.100:exit=0
+expect=stdout:contains=master red
+
+# One rule: the one of the old next hop is gone.
+cmd=foreground:seq=6:exec=le test fixture policy/policy-flush-persist JOINED 192.0.2.9 1:timeout=15s:exit=0
+expect=stdout:pattern=JOINED: .*via 192\.0\.2\.9 dev eth0\.100\b
+
+cmd=foreground:seq=7:exec=ip route show table all:exit=0
+expect=stdout:contains=via 192.0.2.9 dev eth0.100
+reject=stdout:contains=via 198.51.100.1
+
+cmd=stop:seq=8:name=daemon:signal=term

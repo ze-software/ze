@@ -1,0 +1,83 @@
+# Test: a sysctl setting whose interface is not there at the start
+#
+# QUESTION: the config has a setting for dum5, which Ze makes, and one for eth3, a card the
+# machine does not have. Does the router boot, does dum5 have its value, does the doctor name
+# the key of eth3, and is that value written when eth3 comes, and again when it comes back?
+# WHY NOT A UNIT TEST: the start order of the plugins, the interface events and the kernel
+# decide this together. A unit test calls the store at each of those moments itself.
+#
+# VALIDATES: a boot with a config that a commit accepted, and `doctor-sysctl-not-applied`.
+# PREVENTS:  a router that stops before SSH for one missing card.
+#
+# The key is arp_announce with the value 2, because no kernel or distribution starts a device
+# with it.
+
+option=needs-linux:caps=net-admin
+# Not used by the config. It gives the test a network namespace of its own.
+option=netns-link:name=eth1:address=198.51.100.2/24
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+tmpfs=absent.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	dummy dum5 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+sysctl {
+	setting net.ipv4.conf.dum5.arp_announce {
+		value 2;
+	}
+	setting net.ipv4.conf.eth3.arp_announce {
+		value 2;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start absent.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# The card is missing, and the doctor names its key. The interface that Ze made has its value.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-sysctl-not-applied net.ipv4.conf.eth3.arp_announce:exit=0
+cmd=foreground:seq=3:exec=cat /proc/sys/net/ipv4/conf/dum5/arp_announce:exit=0
+expect=stdout:pattern=^2$
+
+# The card appears. Nothing is committed.
+cmd=foreground:seq=4:exec=ip link add eth3 type dummy:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-absent doctor-sysctl-not-applied "show doctor | json":exit=0
+cmd=foreground:seq=6:exec=cat /proc/sys/net/ipv4/conf/eth3/arp_announce:exit=0
+expect=stdout:pattern=^2$
+
+# The card is taken out and put back.
+cmd=foreground:seq=7:exec=ip link delete eth3:exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-sysctl-not-applied net.ipv4.conf.eth3.arp_announce:exit=0
+cmd=foreground:seq=9:exec=ip link add eth3 type dummy:exit=0
+cmd=foreground:seq=10:exec=le test fixture daemon/await-absent doctor-sysctl-not-applied "show doctor | json":exit=0
+cmd=foreground:seq=11:exec=cat /proc/sys/net/ipv4/conf/eth3/arp_announce:exit=0
+expect=stdout:pattern=^2$
+
+cmd=stop:seq=12:name=daemon:signal=term

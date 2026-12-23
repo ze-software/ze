@@ -1,0 +1,103 @@
+# Test: a firewall mark-set may not give a packet a mark of Ze's own ranges.
+# Question: does `ze config validate` refuse each such value with the range and the
+# replacement, and accept the replacement it gives?
+# A unit test cannot establish the registered verifier path of the command, its exit
+# status and the rendered correction for a real config file.
+# VALIDATES: spec-vrf-3-linux-instances AC-6.
+# PREVENTS: a check that runs in the package's tests while the command accepts the config.
+
+stdin=policy:refused=config-plugin-verify:terminator=EOF_POLICY
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain tagging {
+            type filter;
+            hook prerouting;
+            priority 0;
+            policy accept;
+            term tag {
+                when { protocol tcp; }
+                then { mark-set { value 0x50001; } }
+            }
+        }
+    }
+}
+EOF_POLICY
+
+stdin=bypass:refused=config-plugin-verify:terminator=EOF_BYPASS
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain tagging {
+            type filter;
+            hook output;
+            priority 0;
+            policy accept;
+            term tag {
+                when { protocol tcp; }
+                then { mark-set { value 0x5a000001; } }
+            }
+        }
+    }
+}
+EOF_BYPASS
+
+stdin=masked:refused=config-plugin-verify:terminator=EOF_MASKED
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain tagging {
+            type filter;
+            hook prerouting;
+            priority 0;
+            policy accept;
+            term tag {
+                when { protocol tcp; }
+                then { mark-set { value 0x10/0xff; } }
+            }
+        }
+    }
+}
+EOF_MASKED
+
+stdin=replacement:terminator=EOF_REPLACEMENT
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain tagging {
+            type filter;
+            hook prerouting;
+            priority 0;
+            policy accept;
+            term whole {
+                when { protocol tcp; }
+                then { mark-set { value 0x10; } }
+            }
+            term some-bits {
+                when { protocol udp; }
+                then { mark-set { value 0x20010/0x200ff; } }
+            }
+        }
+    }
+}
+EOF_REPLACEMENT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=policy:exit=1
+expect=stdout:contains=can give a packet a mark of 0x50000 to 0x5ffff (policy routing)
+expect=stdout:contains=set firewall table wan chain tagging term tag then mark-set value 0x10
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=bypass:exit=1
+expect=stdout:contains=can give a packet a mark of 0x5a000000 to 0x5a00ffff (MPLS bypass)
+expect=stdout:contains=set firewall table wan chain tagging term tag then mark-set value 0x10
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=masked:exit=1
+expect=stdout:contains=mark-set 0x10/0xff can give a packet a mark of 0x50000 to 0x5ffff (policy routing)
+expect=stdout:contains=set firewall table wan chain tagging term tag then mark-set value 0x20010/0x200ff
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=replacement
+expect=exit:code=0
+expect=stdout:contains=configuration valid

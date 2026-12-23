@@ -1,0 +1,326 @@
+# Test: an interface moves between network instances under traffic, and no packet and no
+#       address of it is seen in a wrong instance
+#
+# STATE: not run yet.
+#
+# QUESTION: eth0 goes from the default instance to red and back, and eth1 from red to blue,
+# while a host on each sends all the time. Does a packet leave by the uplink of an instance
+# that its interface was never in? Does the main table hold a route of eth1 for a moment?
+# WHY NOT A UNIT TEST: the wrong packet exists for the time between two netlink calls. Only
+# a kernel that forwards during these calls can show it.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-11 (red to blue), and the order of a move: Ze
+#            takes the addresses and the link down before an interface changes instance.
+# PREVENTS:  an interface that is up in the default instance for some milliseconds between
+#            red and blue, so the packets of a customer leave by the uplink of the router.
+#
+# Each instance has a dummy uplink with 203.0.113.0/24, so each packet to 203.0.113.9 leaves
+# by the uplink of the instance that its interface is in. An nft table counts by uplink.
+#
+# CONTROLS: every instance that an interface is in has a counter above zero for it, made by
+# one probe after the move and not by the stream. The watch sees the routes of eth0 in the
+# main table, where they belong at the start, so it would see those of eth1 there.
+#
+# MUTATION: internal/component/iface/instance_moves.go, the loop over p.moves.lowered: leave
+# out SetAdminDown. eth1 leaves red while it is up, so the kernel forwards its packets by
+# the main table until it joins blue, and the last check of seq 43 goes red.
+#
+# RUN: ./le test qemu ci test test/reload/ni-member-move.ci
+# LOAD: the window is short, so run it under load too before the promotion.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin,net-raw:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=count.nft:terminator=EOF_NFT
+table inet ze_test_move {
+	chain forward {
+		type filter hook forward priority 0; policy accept;
+		ip saddr 10.88.0.2 oifname "upmain" counter
+		ip saddr 10.88.0.2 oifname "upred" counter
+		ip saddr 10.88.0.2 oifname "upblue" counter
+		ip saddr 10.88.1.2 oifname "upmain" counter
+		ip saddr 10.88.1.2 oifname "upred" counter
+		ip saddr 10.88.1.2 oifname "upblue" counter
+	}
+}
+EOF_NFT
+
+tmpfs=start.checks:terminator=EOF_START
+rule 10.88.0.2 && "upmain" packets nonzero
+rule 10.88.0.2 && "upred" packets zero
+rule 10.88.1.2 && "upred" packets nonzero
+rule 10.88.1.2 && "upblue" packets zero
+rule 10.88.1.2 && "upmain" packets zero
+EOF_START
+
+tmpfs=joined.checks:terminator=EOF_JOINED
+rule 10.88.0.2 && "upred" packets nonzero
+rule 10.88.0.2 && "upmain" packets save main-joined
+rule 10.88.1.2 && "upmain" packets zero
+EOF_JOINED
+
+tmpfs=moved.checks:terminator=EOF_MOVED
+rule 10.88.1.2 && "upblue" packets nonzero
+rule 10.88.1.2 && "upred" packets save red-moved
+rule 10.88.0.2 && "upmain" packets equals main-joined
+rule 10.88.1.2 && "upmain" packets zero
+EOF_MOVED
+
+tmpfs=end.checks:terminator=EOF_END
+rule 10.88.0.2 && "upmain" packets above main-joined
+rule 10.88.1.2 && "upred" packets equals red-moved
+rule 10.88.0.2 && "upblue" packets zero
+rule 10.88.1.2 && "upmain" packets zero
+EOF_END
+
+# eth0 in the default instance, eth1 in red.
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 10.88.0.1/24 ]; forwarding true; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 10.88.1.1/24 ]; forwarding true; } } }
+	dummy upmain { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	dummy upred { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	dummy upblue { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 upred ];
+	}
+	instance blue {
+		table 1002;
+		interface [ upblue ];
+	}
+}
+EOF_CONF
+
+# eth0 joins red.
+tmpfs=joined.conf:terminator=EOF_JOIN
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 10.88.0.1/24 ]; forwarding true; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 10.88.1.1/24 ]; forwarding true; } } }
+	dummy upmain { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	dummy upred { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	dummy upblue { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth1 upred ];
+	}
+	instance blue {
+		table 1002;
+		interface [ upblue ];
+	}
+}
+EOF_JOIN
+
+# eth1 goes from red to blue.
+tmpfs=moved.conf:terminator=EOF_MOVE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 10.88.0.1/24 ]; forwarding true; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 10.88.1.1/24 ]; forwarding true; } } }
+	dummy upmain { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	dummy upred { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	dummy upblue { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 upred ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 upblue ];
+	}
+}
+EOF_MOVE
+
+# eth0 goes from red to the default instance.
+tmpfs=left.conf:terminator=EOF_LEFT
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 10.88.0.1/24 ]; forwarding true; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 10.88.1.1/24 ]; forwarding true; } } }
+	dummy upmain { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	dummy upred { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	dummy upblue { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ upred ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 upblue ];
+	}
+}
+EOF_LEFT
+
+cmd=foreground:seq=1:exec=ip netns add zemv0$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zemv1$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev host0 netns zemv0$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev host1 netns zemv1$PORT:exit=0
+cmd=foreground:seq=5:exec=ip -n zemv0$PORT address add 10.88.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zemv1$PORT address add 10.88.1.2/24 dev host1:exit=0
+cmd=foreground:seq=7:exec=ip -n zemv0$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zemv1$PORT link set dev host1 up:exit=0
+# A link that goes down takes the learned neighbor of the host with it. A fixed one keeps
+# the stream going from the moment the link of the router is up.
+cmd=foreground:seq=9:exec=ip link set dev eth0 address 02:00:00:00:88:00:exit=0
+cmd=foreground:seq=10:exec=ip link set dev eth1 address 02:00:00:00:88:01:exit=0
+cmd=foreground:seq=11:exec=ip -n zemv0$PORT neighbor add 10.88.0.1 lladdr 02:00:00:00:88:00 dev host0:exit=0
+cmd=foreground:seq=12:exec=ip -n zemv1$PORT neighbor add 10.88.1.1 lladdr 02:00:00:00:88:01 dev host1:exit=0
+# onlink: the hosts keep this route while the far end of the cable is down.
+cmd=foreground:seq=13:exec=ip -n zemv0$PORT route add 203.0.113.0/24 via 10.88.0.1 dev host0 onlink:exit=0
+cmd=foreground:seq=14:exec=ip -n zemv1$PORT route add 203.0.113.0/24 via 10.88.1.1 dev host1 onlink:exit=0
+cmd=foreground:seq=15:exec=sysctl -w net.ipv4.ip_forward=1:exit=0
+cmd=foreground:seq=16:exec=nft -f count.nft:exit=0
+
+# The watch covers the start of Ze too: eth1 joins red before it gets its address, so the
+# main table never has a route of it. `-d` prints the table of every route.
+cmd=background:seq=17:exec=ip -4 -d monitor route:name=watch
+expect=stdout:pattern=(?m)^unicast 10\.88\.0\.0/24 dev eth0 table main
+expect=stdout:pattern=(?m)^unicast 10\.88\.1\.0/24 dev eth1 table 1001
+expect=stdout:pattern=(?m)^Deleted unicast 10\.88\.1\.0/24 dev eth1 table 1001
+expect=stdout:pattern=(?m)^unicast 10\.88\.1\.0/24 dev eth1 table 1002
+reject=stdout:pattern=(?m)^\w+ 10\.88\.1\.\S+ dev eth1 table (main|local|default)\b
+reject=stdout:pattern=(?m)^\w+ 10\.88\.0\.\S+ dev eth0 table 1002\b
+
+cmd=foreground:seq=18:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=19:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=20:exec=le test fixture daemon/await-answer '"state":"active"' "show network instance red | json compact":exit=0
+
+# One packet from each host for sure, then the streams. `blocked` sends to 203.0.113.9 and
+# requires silence: a dummy device drops what it gets.
+cmd=foreground:seq=21:exec=ip netns exec zemv0$PORT ze-containerprobe blocked 203.0.113.9 9:exit=0
+cmd=foreground:seq=22:exec=ip netns exec zemv1$PORT ze-containerprobe blocked 203.0.113.9 9:exit=0
+cmd=foreground:seq=23:exec=le test fixture netfilter/nft-check ze_test_move start.checks:exit=0
+expect=stdout:contains=OK: 5 checks of start.checks
+cmd=background:seq=24:exec=ip netns exec zemv0$PORT ping -n -i 0.01 203.0.113.9:name=stream0:ready=PING
+cmd=background:seq=25:exec=ip netns exec zemv1$PORT ping -n -i 0.01 203.0.113.9:name=stream1:ready=PING
+
+# Default to red.
+cmd=foreground:seq=30:exec=le test fixture plugin/bus-sighup-reload joined.conf ze-bgp.conf joined.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload joined.conf applied
+cmd=foreground:seq=31:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=32:exec=ip netns exec zemv0$PORT ze-containerprobe blocked 203.0.113.9 9:exit=0
+cmd=foreground:seq=33:exec=le test fixture netfilter/nft-check ze_test_move joined.checks:exit=0
+expect=stdout:contains=OK: 3 checks of joined.checks
+
+# Red to blue.
+cmd=foreground:seq=40:exec=le test fixture plugin/bus-sighup-reload moved.conf ze-bgp.conf moved.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload moved.conf applied
+cmd=foreground:seq=41:exec=ip link show dev eth1:exit=0
+expect=stdout:contains=master blue
+cmd=foreground:seq=42:exec=ip netns exec zemv1$PORT ze-containerprobe blocked 203.0.113.9 9:exit=0
+cmd=foreground:seq=43:exec=le test fixture netfilter/nft-check ze_test_move moved.checks:exit=0
+expect=stdout:contains=OK: 4 checks of moved.checks
+
+# Red to default.
+cmd=foreground:seq=50:exec=le test fixture plugin/bus-sighup-reload left.conf ze-bgp.conf left.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload left.conf applied
+cmd=foreground:seq=51:exec=ip link show dev eth0:exit=0
+reject=stdout:contains=master
+cmd=foreground:seq=52:exec=ip netns exec zemv0$PORT ze-containerprobe blocked 203.0.113.9 9:exit=0
+cmd=foreground:seq=53:exec=le test fixture netfilter/nft-check ze_test_move end.checks:exit=0
+expect=stdout:contains=OK: 4 checks of end.checks
+cmd=foreground:seq=54:exec=ip -4 route show table 1001:exit=0
+reject=stdout:contains=10.88.
+
+cmd=stop:seq=60:name=stream0:signal=term
+cmd=stop:seq=61:name=stream1:signal=term
+# The kernel sends the messages in order, so this route says that all earlier ones were read.
+cmd=foreground:seq=62:exec=ip route add blackhole 198.18.0.99/32:exit=0
+cmd=stop:seq=63:name=watch:signal=term:await=198.18.0.99
+cmd=stop:seq=64:name=daemon:signal=term
+cmd=foreground:seq=65:exec=ip netns delete zemv0$PORT:exit=0
+cmd=foreground:seq=66:exec=ip netns delete zemv1$PORT:exit=0

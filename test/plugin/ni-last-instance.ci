@@ -1,0 +1,335 @@
+# Test: the last network instance goes, and the kernel is as it was before the first
+#
+# STATE: not run yet.
+#
+# QUESTION: a router with a policy route and an operator rule gets its first instance, and
+# loses it. Are the routing rules, the devices and the three socket values those from
+# before, and did the default instance answer all the time? Does an instance made after
+# that get its rules again?
+# WHY NOT A UNIT TEST: the rules belong to three plugins and to the kernel, and one list
+# holds them all. Only that list shows that one plugin left the rules of another alone.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-3, with a policy route and an operator rule.
+# NOT HERE:  AC-3 also names the MPLS bypass rule (1010) and the IPsec guard rule (30000).
+#            The first needs an RSVP-TE neighbor with a bypass, the second an IKE peer over
+#            an IPv6 tunnel source. No fixture of this suite makes either.
+# PREVENTS:  a router with no instance that keeps the local rule at 1001, or loses it.
+#
+# CONTROL: with the instance, the lists differ from the ones before (seq 22 to 25).
+#
+# MUTATION: internal/component/iface/instance_place.go, closeInstances: return nil at its
+# top. The l3mdev rules and the values stay, and seq 34 goes red.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-last-instance.ci
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:address=198.51.100.2/24
+option=netns-link:name=eth2
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+				forwarding true;
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.1/24 ];
+			}
+		}
+	}
+}
+policy {
+	route cust {
+		interface eth0;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 198.51.100.1;
+			}
+		}
+	}
+}
+routing {
+	table pbr {
+		id 100;
+		static {
+			route 0.0.0.0/0 {
+				next {
+					interface eth1 { }
+				}
+			}
+		}
+	}
+	rule marked {
+		priority 1500;
+		family ipv4;
+		mark 0x99;
+		table pbr;
+	}
+}
+EOF_CONF
+
+tmpfs=none.conf:terminator=EOF_NONE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+				forwarding true;
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.1/24 ];
+			}
+		}
+	}
+}
+policy {
+	route cust {
+		interface eth0;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 198.51.100.1;
+			}
+		}
+	}
+}
+routing {
+	table pbr {
+		id 100;
+		static {
+			route 0.0.0.0/0 {
+				next {
+					interface eth1 { }
+				}
+			}
+		}
+	}
+	rule marked {
+		priority 1500;
+		family ipv4;
+		mark 0x99;
+		table pbr;
+	}
+}
+EOF_NONE
+
+tmpfs=red.conf:terminator=EOF_RED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+				forwarding true;
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.1/24 ];
+			}
+		}
+	}
+}
+policy {
+	route cust {
+		interface eth0;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 198.51.100.1;
+			}
+		}
+	}
+}
+routing {
+	table pbr {
+		id 100;
+		static {
+			route 0.0.0.0/0 {
+				next {
+					interface eth1 { }
+				}
+			}
+		}
+	}
+	rule marked {
+		priority 1500;
+		family ipv4;
+		mark 0x99;
+		table pbr;
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth2 ];
+	}
+}
+EOF_RED
+
+cmd=foreground:seq=1:exec=ip netns add zeli$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zeli$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zeli$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=4:exec=ip -n zeli$PORT link set dev host0 up:exit=0
+# A value of the operator that is not the one of the kernel, so a restore is seen.
+cmd=foreground:seq=5:exec=sysctl -w net.ipv4.tcp_l3mdev_accept=1:exit=0
+
+cmd=foreground:seq=6:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=7:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# The policy route and the operator rule are there before anything is recorded.
+cmd=foreground:seq=8:exec=le test fixture policy/policy-flush-persist BEFORE 198.51.100.1 1:timeout=15s:exit=0
+cmd=foreground:seq=9:exec=ip rule show:exit=0
+expect=stdout:pattern=(?m)^0:\s+from all lookup local
+expect=stdout:pattern=(?m)^1500:\s+from all fwmark 0x99 lookup 100
+expect=stdout:pattern=(?m)^1[0-9]{4}:
+
+cmd=foreground:seq=10:exec=le test fixture runner/run-to-file stdout before.rules4 run ip -4 rule show:exit=0
+cmd=foreground:seq=11:exec=le test fixture runner/run-to-file stdout before.rules6 run ip -6 rule show:exit=0
+cmd=foreground:seq=12:exec=le test fixture runner/run-to-file stdout before.values run cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
+
+# From here to the end, no address of the default instance leaves its interface. The
+# marker proves that the watch was listening before the first reload.
+cmd=background:seq=13:exec=ip monitor address:name=watch
+expect=stdout:contains=192.0.2.77/32
+reject=stdout:pattern=Deleted .*\beth0\b
+cmd=foreground:seq=14:exec=ip netns exec zeli$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+cmd=foreground:seq=15:exec=ip address add 192.0.2.77/32 dev lo:exit=0
+
+# The first instance.
+cmd=foreground:seq=20:exec=le test fixture plugin/bus-sighup-reload red.conf ze-bgp.conf red.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload red.conf applied
+cmd=foreground:seq=21:exec=ip netns exec zeli$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+cmd=foreground:seq=22:exec=ip -4 rule show:exit=0
+expect=stdout:pattern=(?m)^1000:\s+from all lookup \[l3mdev-table\]
+expect=stdout:pattern=(?m)^1001:\s+from all lookup local
+expect=stdout:pattern=(?m)^1500:\s+from all fwmark 0x99 lookup 100
+reject=stdout:pattern=(?m)^0:
+cmd=foreground:seq=23:exec=ip -6 rule show:exit=0
+expect=stdout:pattern=(?m)^1000:\s+from all lookup \[l3mdev-table\]
+reject=stdout:pattern=(?m)^0:
+cmd=foreground:seq=24:exec=cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
+expect=stdout:pattern=^0\n0\n0\s*$
+cmd=foreground:seq=25:exec=ip link show dev eth2:exit=0
+expect=stdout:contains=master red
+
+# The last one goes.
+cmd=foreground:seq=30:exec=le test fixture plugin/bus-sighup-reload none.conf ze-bgp.conf none.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload none.conf applied
+cmd=foreground:seq=31:exec=le test fixture runner/run-to-file stdout after.rules4 run ip -4 rule show:exit=0
+cmd=foreground:seq=32:exec=le test fixture runner/run-to-file stdout after.rules6 run ip -6 rule show:exit=0
+cmd=foreground:seq=33:exec=le test fixture runner/run-to-file stdout after.values run cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
+cmd=foreground:seq=34:exec=cmp before.rules4 after.rules4:exit=0
+cmd=foreground:seq=35:exec=cmp before.rules6 after.rules6:exit=0
+cmd=foreground:seq=36:exec=cmp before.values after.values:exit=0
+cmd=foreground:seq=37:exec=ip link show dev red:exit=1
+cmd=foreground:seq=38:exec=ip address show dev eth2:exit=0
+expect=stdout:contains=inet 203.0.113.1/24
+reject=stdout:contains=master
+cmd=foreground:seq=39:exec=ip netns exec zeli$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+
+# An instance made after that has its rules again.
+cmd=foreground:seq=40:exec=le test fixture plugin/bus-sighup-reload red.conf ze-bgp.conf again.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload red.conf applied
+cmd=foreground:seq=41:exec=ip -4 rule show:exit=0
+expect=stdout:pattern=(?m)^1000:\s+from all lookup \[l3mdev-table\]
+expect=stdout:pattern=(?m)^1001:\s+from all lookup local
+reject=stdout:pattern=(?m)^0:
+cmd=foreground:seq=42:exec=ip netns exec zeli$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+
+# The last marker: the kernel sends the messages in order, so all earlier ones were read.
+cmd=foreground:seq=43:exec=ip address add 192.0.2.78/32 dev lo:exit=0
+cmd=stop:seq=44:name=watch:signal=term:await=192.0.2.78/32
+cmd=stop:seq=45:name=daemon:signal=term
+cmd=foreground:seq=46:exec=ip netns delete zeli$PORT:exit=0

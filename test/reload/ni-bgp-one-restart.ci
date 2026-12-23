@@ -1,0 +1,591 @@
+# Test: a session restarts once in a commit that moves an interface, and only then
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: an interface joins and leaves an instance. How often does each live BGP session
+# restart: one that moves its local address in the same commit, one whose local address is
+# `auto`, and one on another address?
+# WHY NOT A UNIT TEST: TestBGPRestartsAPeerOnceForAnInstance reads the plan. Here the daemon
+# runs it, and a session that comes back needs the addresses to be there again.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-28.
+# PREVENTS:  a session that stays down after the commit, or restarts in a commit that does not
+#            concern it.
+#
+# Method: no peer closes a connection (option=linger), so each new one means that Ze ended the
+# one before. Each peer has one expected prefix for each connection, in this order:
+#
+#   commit    change                        edge            roaming (auto)  kept
+#   (start)                                 1: 192.168.1    1: 10.1         1: 10.3
+#   join      eth0 to red, edge to eth1     2: 192.168.2    2: 10.1
+#   control   MTU of eth1                   -               -
+#   network   eth2 to red, nothing else     -               3: 10.1
+#   leave     both out, edge to eth0        3: 192.168.1    4: 10.1
+#   again     eth0 to red, edge to eth1     4: 192.168.2    5: 10.2
+#
+# One restart too many before the last commit brings the wrong prefix on a later connection:
+# edge would announce 192.168.2 on its third, and roaming 10.1 on its fifth. `kept` may get no
+# NOTIFICATION at all, so the daemon is killed at the end: a stop would send one.
+# Limit: a restart too many in the last commit is not seen here. The unit test has it.
+#
+# MUTATION 1: internal/component/bgp/plugin/operation.go, peerBindingDisturbed: answer false
+# for an empty localAddress. `roaming` keeps its session, and seq 11 goes red.
+# MUTATION 2: the same function answers true for no disturbed address. The control restarts
+# `edge`, whose third connection then has the wrong prefix, and that peer fails.
+# MUTATION 3: it answers true for each configured address. `kept` gets a NOTIFICATION.
+#
+# RUN: ./le test qemu ci test test/reload/ni-bgp-one-restart.ci
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=edge:terminator=EOF_PEER
+option=asn:value=1
+option=tcp_connections:value=4
+option=linger:value=true
+option=established-file:path=edge
+# 192.168.1.0/24
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# 192.168.2.0/24
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A802
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# 192.168.1.0/24
+expect=bgp:conn=3:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
+expect=bgp:conn=3:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# 192.168.2.0/24
+expect=bgp:conn=4:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A802
+expect=bgp:conn=4:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=roaming:terminator=EOF_PEER
+option=asn:value=1
+option=tcp_connections:value=5
+option=linger:value=true
+option=established-file:path=roaming
+# 10.1.0.0/24
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000140050400000064180A0100
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# 10.1.0.0/24
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000140050400000064180A0100
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# 10.1.0.0/24
+expect=bgp:conn=3:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000140050400000064180A0100
+expect=bgp:conn=3:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# 10.1.0.0/24
+expect=bgp:conn=4:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000140050400000064180A0100
+expect=bgp:conn=4:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# 10.2.0.0/24
+expect=bgp:conn=5:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000140050400000064180A0200
+expect=bgp:conn=5:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=kept:terminator=EOF_PEER
+option=asn:value=1
+option=tcp_connections:value=1
+option=linger:value=true
+option=established-file:path=kept
+# 10.3.0.0/24
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000140050400000064180A0300
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# A NOTIFICATION of 21 bytes, which is what a restart sends.
+reject=bgp:conn=1:pattern=001503
+EOF_PEER
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+bgp {
+	peer edge {
+		connection { remote { ip 127.0.0.1; port $PORT; } local { ip 192.0.2.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 192.168.1.0/24; }
+		}
+	}
+	peer roaming {
+		connection { remote { ip 127.0.0.2; port $PORT; } local { ip auto; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.1.0.0/24; }
+		}
+	}
+	peer kept {
+		connection { remote { ip 127.0.0.3; port $PORT; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.3.0.0/24; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=join.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+bgp {
+	peer edge {
+		connection { remote { ip 127.0.0.1; port $PORT; } local { ip 198.51.100.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 192.168.2.0/24; }
+		}
+	}
+	peer roaming {
+		connection { remote { ip 127.0.0.2; port $PORT; } local { ip auto; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.1.0.0/24; }
+		}
+	}
+	peer kept {
+		connection { remote { ip 127.0.0.3; port $PORT; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.3.0.0/24; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=control.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { mtu 1400; unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+bgp {
+	peer edge {
+		connection { remote { ip 127.0.0.1; port $PORT; } local { ip 198.51.100.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 192.168.2.0/24; }
+		}
+	}
+	peer roaming {
+		connection { remote { ip 127.0.0.2; port $PORT; } local { ip auto; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.1.0.0/24; }
+		}
+	}
+	peer kept {
+		connection { remote { ip 127.0.0.3; port $PORT; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.3.0.0/24; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=network.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { mtu 1400; unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth2 ];
+	}
+}
+bgp {
+	peer edge {
+		connection { remote { ip 127.0.0.1; port $PORT; } local { ip 198.51.100.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 192.168.2.0/24; }
+		}
+	}
+	peer roaming {
+		connection { remote { ip 127.0.0.2; port $PORT; } local { ip auto; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.1.0.0/24; }
+		}
+	}
+	peer kept {
+		connection { remote { ip 127.0.0.3; port $PORT; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.3.0.0/24; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=leave.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { mtu 1400; unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+bgp {
+	peer edge {
+		connection { remote { ip 127.0.0.1; port $PORT; } local { ip 192.0.2.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 192.168.1.0/24; }
+		}
+	}
+	peer roaming {
+		connection { remote { ip 127.0.0.2; port $PORT; } local { ip auto; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.1.0.0/24; }
+		}
+	}
+	peer kept {
+		connection { remote { ip 127.0.0.3; port $PORT; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.3.0.0/24; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=again.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { mtu 1400; unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+bgp {
+	peer edge {
+		connection { remote { ip 127.0.0.1; port $PORT; } local { ip 198.51.100.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 192.168.2.0/24; }
+		}
+	}
+	peer roaming {
+		connection { remote { ip 127.0.0.2; port $PORT; } local { ip auto; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.2.0.0/24; }
+		}
+	}
+	peer kept {
+		connection { remote { ip 127.0.0.3; port $PORT; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 10.3.0.0/24; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=edge
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=roaming
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=kept
+cmd=background:seq=5:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file edge:exit=0
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file roaming:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file kept:exit=0
+
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-sighup-reload join.conf ze-bgp.conf join.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload join.conf applied
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file edge-2:exit=0
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file roaming-2:exit=0
+cmd=foreground:seq=12:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master red
+
+cmd=foreground:seq=13:exec=le test fixture plugin/bus-sighup-reload control.conf ze-bgp.conf control.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload control.conf applied
+cmd=foreground:seq=14:exec=ip link show dev eth1:exit=0
+expect=stdout:contains=mtu 1400
+
+cmd=foreground:seq=15:exec=le test fixture plugin/bus-sighup-reload network.conf ze-bgp.conf network.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload network.conf applied
+cmd=foreground:seq=16:exec=le test fixture plugin/bus-wait-file roaming-3:exit=0
+
+cmd=foreground:seq=17:exec=le test fixture plugin/bus-sighup-reload leave.conf ze-bgp.conf leave.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload leave.conf applied
+cmd=foreground:seq=18:exec=le test fixture plugin/bus-wait-file edge-3:exit=0
+cmd=foreground:seq=19:exec=le test fixture plugin/bus-wait-file roaming-4:exit=0
+cmd=foreground:seq=20:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=eth0
+reject=stdout:contains=master
+
+cmd=foreground:seq=21:exec=le test fixture plugin/bus-sighup-reload again.conf ze-bgp.conf again.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload again.conf applied
+cmd=foreground:seq=22:exec=le test fixture plugin/bus-wait-file edge-4:exit=0
+cmd=foreground:seq=23:exec=le test fixture plugin/bus-wait-file roaming-5:exit=0
+
+cmd=stop:seq=24:name=daemon:signal=kill

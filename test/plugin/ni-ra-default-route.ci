@@ -1,0 +1,178 @@
+# Test: the default route of a router advertisement goes to the instance of its interface
+#
+# STATE: not run yet.
+#
+# QUESTION: eth1 is in red and learns a router. Is `::/0` in table 1001 and never in the
+# main table, also when the link goes and comes back and when the router says goodbye? Does
+# a host of red use it, and a host of the default instance not?
+# WHY NOT A UNIT TEST: the advertisement, the link event and the table of the route are the
+# kernel's. A unit test gives Ze the events in an order of its own.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-18, the router advertisement.
+# PREVENTS:  a customer uplink that becomes the way out of the router itself.
+#
+# CONTROL: the same packet from a host of the default instance gets no answer (seq 25).
+#
+# MUTATION: internal/component/iface/instance_route.go, deviceRoute.write: write each route
+# with AddRoute. The route goes to the main table, and the `reject` of seq 14 goes red.
+#
+# The ISP is a second Ze, in a namespace and with a config directory of its own.
+# The waits are on the messages of the kernel: `cmd=stop:await=` ends when the text is there.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-ra-default-route.ci
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin,net-raw:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=isp1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=isp/isp.conf:terminator=EOF_ISP
+interface {
+	backend kernel;
+	ethernet isp1 {
+		unit 0 {
+			ipv6 {
+				address [ 2001:db8:5a1::1/64 ];
+				forwarding true;
+				router-advertisement {
+					enabled true;
+					maximum-interval 4;
+					minimum-interval 3;
+					router-lifetime 1800;
+				}
+			}
+		}
+	}
+}
+EOF_ISP
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv6 { address [ 2001:db8:1::1/64 ]; forwarding true; } } }
+	ethernet eth1 { unit 0 { ipv6 { address [ 2001:db8:5a1::2/64 ]; accept-ra 2; forwarding true; } } }
+	ethernet eth2 { unit 0 { ipv6 { address [ 2001:db8:2::1/64 ]; forwarding true; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth1 ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zerah$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zerad$PORT:exit=0
+cmd=foreground:seq=3:exec=ip netns add zerai$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev host0 netns zerah$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev host2 netns zerad$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev isp1 netns zerai$PORT:exit=0
+tmpfs=red-host.batch:terminator=EOF_RH
+address add 2001:db8:1::2/64 dev host0 nodad
+link set dev host0 up
+route add default via 2001:db8:1::1 dev host0
+EOF_RH
+tmpfs=default-host.batch:terminator=EOF_DH
+address add 2001:db8:2::2/64 dev host2 nodad
+link set dev host2 up
+route add default via 2001:db8:2::1 dev host2
+EOF_DH
+tmpfs=isp.batch:terminator=EOF_IB
+link set dev lo up
+address add 2001:db8:ffff::1/128 dev lo nodad
+link set dev isp1 up
+address add 2001:db8:5a1::9/64 dev isp1 nodad
+route add 2001:db8:1::/64 via 2001:db8:5a1::2 dev isp1
+route add 2001:db8:2::/64 via 2001:db8:5a1::2 dev isp1
+EOF_IB
+cmd=foreground:seq=7:exec=ip -n zerah$PORT -6 -batch red-host.batch:exit=0
+cmd=foreground:seq=8:exec=ip -n zerad$PORT -6 -batch default-host.batch:exit=0
+# The addresses and the routes of the ISP stay when its cable is taken out.
+cmd=foreground:seq=9:exec=ip netns exec zerai$PORT sysctl -w net.ipv6.conf.all.keep_addr_on_down=1 net.ipv6.conf.isp1.keep_addr_on_down=1 net.ipv6.conf.isp1.accept_dad=0:exit=0
+cmd=foreground:seq=10:exec=ip -n zerai$PORT -6 -batch isp.batch:exit=0
+cmd=foreground:seq=11:exec=sysctl -w net.ipv6.conf.all.forwarding=1 net.ipv6.conf.default.accept_dad=0 net.ipv6.conf.all.accept_dad=0 net.ipv6.conf.eth0.accept_dad=0 net.ipv6.conf.eth1.accept_dad=0 net.ipv6.conf.eth2.accept_dad=0:exit=0
+
+cmd=background:seq=12:exec=ip netns exec zerai$PORT env ZE_CONFIG_DIR=isp XDG_DATA_HOME=isp XDG_RUNTIME_DIR=isp ze start isp/isp.conf:name=isp:ready=Ze running.
+reject=stderr:pattern=panic
+
+# This watch lives to the end, and no learned default may be in the main table in it.
+cmd=background:seq=14:exec=ip -6 -d monitor route:name=never
+expect=stdout:pattern=(?m)^unicast default via fe80::\S+ dev eth1 table 1001
+reject=stdout:pattern=(?m)^unicast default via \S+ dev eth1 table main
+
+cmd=background:seq=15:exec=ip -6 -d monitor route:name=learned
+cmd=foreground:seq=16:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=17:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=stop:seq=18:name=learned:signal=term:await=default via fe80
+
+cmd=foreground:seq=20:exec=ip -6 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^default via fe80::\S+ dev eth1 .*\bmetric 254\b
+cmd=foreground:seq=21:exec=ip -6 route show table main:exit=0
+reject=stdout:contains=default
+reject=stdout:contains=dev eth1
+
+# Red reaches the far address by the learned route. The default instance does not.
+cmd=foreground:seq=24:exec=ip netns exec zerah$PORT ze-containerprobe refused 2001:db8:ffff::1 9:exit=0
+cmd=foreground:seq=25:exec=ip netns exec zerad$PORT ze-containerprobe refused 2001:db8:ffff::1 9:exit=1
+
+# The link goes: 254 and 1024. It comes back: 254.
+cmd=background:seq=30:exec=ip -6 -d monitor route:name=lost
+expect=stdout:pattern=(?m)^unicast default via fe80::\S+ dev eth1 table 1001 .*\bmetric 1278\b
+cmd=foreground:seq=31:exec=ip netns exec zerah$PORT ze-containerprobe refused 2001:db8:ffff::1 9:exit=0
+cmd=foreground:seq=32:exec=ip -n zerai$PORT link set dev isp1 down:exit=0
+cmd=stop:seq=33:name=lost:signal=term:await=metric 1278
+cmd=background:seq=34:exec=ip -6 -d monitor route:name=back
+expect=stdout:pattern=(?m)^unicast default via fe80::\S+ dev eth1 table 1001 .*\bmetric 254\b
+cmd=foreground:seq=35:exec=ip -6 route show table 1001:exit=0
+expect=stdout:contains=metric 1278
+cmd=foreground:seq=36:exec=ip -n zerai$PORT link set dev isp1 up:exit=0
+cmd=stop:seq=37:name=back:signal=term:await=metric 254
+cmd=foreground:seq=38:exec=ip netns exec zerah$PORT ze-containerprobe refused 2001:db8:ffff::1 9:exit=0
+
+# The router stops, and its last advertisement has a lifetime of 0.
+cmd=background:seq=40:exec=ip -6 -d monitor route:name=gone
+expect=stdout:pattern=(?m)^Deleted unicast default via fe80::\S+ dev eth1 table 1001
+cmd=foreground:seq=41:exec=ip netns exec zerah$PORT ze-containerprobe refused 2001:db8:ffff::1 9:exit=0
+cmd=stop:seq=42:name=isp:signal=term
+cmd=stop:seq=43:name=gone:signal=term:await=Deleted unicast default
+cmd=foreground:seq=44:exec=ip -6 route show table 1001:exit=0
+reject=stdout:pattern=(?m)^default via
+expect=stdout:pattern=unreachable default .*metric 4278198272
+
+cmd=foreground:seq=50:exec=ip -6 route add blackhole 2001:db8:dead::/64:exit=0
+cmd=stop:seq=51:name=never:signal=term:await=2001:db8:dead
+cmd=stop:seq=52:name=daemon:signal=term
+cmd=foreground:seq=53:exec=ip netns delete zerah$PORT:exit=0
+cmd=foreground:seq=54:exec=ip netns delete zerad$PORT:exit=0
+cmd=foreground:seq=55:exec=ip netns delete zerai$PORT:exit=0

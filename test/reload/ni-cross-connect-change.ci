@@ -1,0 +1,240 @@
+# Test: a cross-connect between two instances is changed, survives a restart and is deleted
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: a commit gives one port of the pair another name. Is there one pair afterwards,
+# with each port in its instance, and does it pass packets? Does the pair stay as it is when
+# Ze starts again? And does a commit that deletes the entry end the link?
+# WHY NOT A UNIT TEST: the kernel cannot rename the other end of a veth, so Ze deletes the
+# pair and makes another one, with its instances, inside a commit.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-15: the change, the restart and the removal.
+# PREVENTS:  a port left behind with the old name, and a restart that cuts the link.
+#
+# CONTROL: the packet goes to the address of the port in `blue`, where nothing listens. The
+# same packet is refused in `red` when the pair is gone.
+# MUTATION: without staleCrossConnects in applyCrossConnects (internal/component/iface/
+# cross_connect_apply.go) the change ends in "a device a is there already". Without the
+# `held.isPair(pair)` arm the restart does. A restart that makes the pair again loses the
+# route over `c`, and the packet gets no answer.
+#
+# daemon=root: `ip netns add` mounts a file.
+#
+# RUN: ./le test qemu ci test test/reload/ni-cross-connect-change.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	cross-connect x {
+		port a {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.1/30 ];
+				}
+			}
+		}
+		port b {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 a ];
+	}
+	instance blue {
+		table 1002;
+		interface [ b ];
+	}
+}
+EOF_CONF
+
+tmpfs=renamed.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	cross-connect x {
+		port a {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.1/30 ];
+				}
+			}
+		}
+		port c {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 a ];
+	}
+	instance blue {
+		table 1002;
+		interface [ c ];
+	}
+}
+EOF_CONF
+
+tmpfs=without.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+	instance blue {
+		table 1002;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zered$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zered$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zered$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=7:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0:exit=0
+cmd=foreground:seq=8:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=9:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# The way back. Red reaches the port of blue with no route of its own.
+cmd=foreground:seq=10:exec=ip route add 10.0.0.0/24 via 192.0.2.1 dev b table 1002:exit=0
+cmd=foreground:seq=11:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 192.0.2.2 80 no-listener:exit=0
+
+# The port b gets the name c. The kernel dropped the route with the old device.
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-sighup-reload renamed.conf ze-bgp.conf renamed.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload renamed.conf applied
+cmd=foreground:seq=13:exec=ip link show:exit=0
+expect=stdout:contains=a@c
+expect=stdout:contains=c@a
+reject=stdout:pattern=\bb@
+cmd=foreground:seq=14:exec=ip link show dev a:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=15:exec=ip link show dev c:exit=0
+expect=stdout:contains=master blue
+cmd=foreground:seq=16:exec=ip route add 10.0.0.0/24 via 192.0.2.1 dev c table 1002:exit=0
+cmd=foreground:seq=17:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 192.0.2.2 80 no-listener:exit=0
+
+# Ze starts again. Nobody adds the route a second time: it is there only when the
+# device c is still the same one.
+cmd=stop:seq=18:name=daemon:signal=term
+cmd=background:seq=19:exec=ze start ze-bgp.conf:name=again:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=20:exec=ip route show table 1002:exit=0
+expect=stdout:contains=10.0.0.0/24 via 192.0.2.1 dev c
+cmd=foreground:seq=21:exec=ip link show dev c:exit=0
+expect=stdout:contains=c@a
+expect=stdout:contains=master blue
+cmd=foreground:seq=22:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 192.0.2.2 80 no-listener:exit=0
+
+# The entry goes. The same packet has no route in red any more.
+cmd=foreground:seq=23:exec=le test fixture plugin/bus-sighup-reload without.conf ze-bgp.conf without.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload without.conf applied
+cmd=foreground:seq=24:exec=ip link show:exit=0
+expect=stdout:pattern=\bred:
+expect=stdout:pattern=\bblue:
+reject=stdout:pattern=\b[ac]@
+cmd=foreground:seq=25:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 192.0.2.2 80 unreachable 10.0.0.1:exit=0
+cmd=stop:seq=26:name=again:signal=term
+cmd=foreground:seq=27:exec=ip netns delete zered$PORT:exit=0

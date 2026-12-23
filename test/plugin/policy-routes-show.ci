@@ -13,6 +13,9 @@
 # execute (ai/rules/qemu-testing.md).
 option=storage:value=disk
 option=needs-linux:caps=net-admin
+# For a network namespace of its own: the start of a Ze with no policy removes the
+# policy routing it finds in its namespace. The test does not use the link.
+option=netns-link:name=polns0:address=203.0.113.1/24
 # The ZE_QEMU exclusion that used to sit here is GONE, and removing it is
 # the point. It was added in d419a059e for tests that "need a real Linux
 # host (… nftables genl)" when QEMU could not do nftables; QEMU can now --

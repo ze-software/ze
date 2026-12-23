@@ -1,0 +1,220 @@
+# Test: `show network instance` lists the interfaces of each network instance
+#
+# STATE: not run yet since ni-show-interfaces-named.ci joined it, and expected
+# green: Ze accepts a named instance since piece 6I of spec-vrf-3-linux-instances.
+#
+# QUESTION: do the two programs that answer the command, the daemon itself and
+# the network-instance plugin, list the interfaces of the running config, and
+# does the list follow a reload? When eth0.100 joins `red`, does it leave the
+# default row for the row of `red`, and do `show interface` and `show rib
+# connected` show the device and the route in its new table?
+# WHY NOT A UNIT TEST: a unit test gives each of the two its config by hand, and
+# the row of `red` a fake kernel. Only a live daemon starts the plugin when a
+# reload adds a `network` block, and only a kernel holds a VRF with a member.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-19, and AC-31, the two configs with
+#            no named instance.
+# PREVENTS:  a list that is empty while one of the two answers, that keeps an
+#            interface the config lost, that names a VLAN unit by its unit name
+#            instead of its device, or that lists the loopback. A member listed in
+#            two instances, a VRF device with no type, and a connected route that
+#            stays in the main table.
+#
+# Not covered here: the refusal of AC-31, a named instance in the running config
+# while the plugin does not run. No command stops the plugin, so a Go test of
+# internal/plugins/networkinstance asks it.
+
+option=needs-linux:caps=net-admin
+# eth0 is the parent of the VLAN unit. The link also gives this test a network
+# namespace of its own, so no device it makes reaches the host.
+option=netns-link:name=eth0:peer=host0
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	dummy svc0 { }
+	loopback {
+		unit 0 { }
+	}
+}
+connected { }
+EOF_CONF
+
+# Adds the `network` block, which starts the plugin, and drops svc0.
+tmpfs=block.conf:terminator=EOF_BLOCK
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	loopback {
+		unit 0 { }
+	}
+}
+connected { }
+network { }
+EOF_BLOCK
+
+# Moves the VLAN unit to `red`.
+tmpfs=red.conf:terminator=EOF_RED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	loopback {
+		unit 0 { }
+	}
+}
+connected { }
+network {
+	instance red {
+		table 1001;
+		interface [ eth0.100 ];
+	}
+}
+EOF_RED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# The daemon answers: the plugin does not run.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json":exit=0
+reject=stdout:pattern="name": ?"network-instance"
+
+# The whole list, so an interface too many fails as one too few does.
+cmd=foreground:seq=4:exec=ze cli -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"default"
+expect=stdout:contains="table-id":254
+expect=stdout:contains="interfaces":["eth0","eth0.100","svc0"]
+
+cmd=foreground:seq=5:exec=ze cli -c "show network instance | limit table 254 | json compact":exit=0
+expect=stdout:contains="interfaces":["eth0","eth0.100","svc0"]
+
+# The plugin answers, from the config the reload brought.
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload block.conf ze-bgp.conf block.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload block.conf applied
+
+cmd=foreground:seq=7:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:pattern="name": ?"network-instance"
+
+cmd=foreground:seq=8:exec=ze cli -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"default"
+expect=stdout:contains="table-id":254
+expect=stdout:contains="interfaces":["eth0","eth0.100"]
+
+cmd=foreground:seq=9:exec=ze cli -c "show network instance | limit name default | json compact":exit=0
+expect=stdout:contains="interfaces":["eth0","eth0.100"]
+
+# Control for seq=17: the route is in the main table before the move. The
+# connected plugin learns an address from an event, so each read is awaited.
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer 192.0.2.0/24 "show rib connected | limit table-id 254 | json compact":exit=0
+
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-sighup-reload red.conf ze-bgp.conf red.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload red.conf applied
+
+cmd=foreground:seq=12:exec=ze cli -c "show network instance red | json compact":exit=0
+expect=stdout:contains="name":"red"
+expect=stdout:contains="table-id":1001
+expect=stdout:contains="state":"active"
+expect=stdout:contains="interfaces":["eth0.100"]
+reject=stdout:contains="default"
+
+cmd=foreground:seq=13:exec=ze cli -c "show network instance | limit table 1001 | json compact":exit=0
+expect=stdout:contains="name":"red"
+expect=stdout:contains="interfaces":["eth0.100"]
+
+# The default instance keeps the parent and loses the member.
+cmd=foreground:seq=14:exec=ze cli -c "show network instance default | json compact":exit=0
+expect=stdout:contains="name":"default"
+expect=stdout:contains="interfaces":["eth0"]
+
+cmd=foreground:seq=15:exec=ze cli -c "show interface | limit type vrf | json compact":exit=0
+expect=stdout:contains="red"
+reject=stdout:contains=eth0.100
+
+cmd=foreground:seq=16:exec=le test fixture daemon/await-answer 192.0.2.0/24 "show rib connected | limit table-id 1001 | json compact":exit=0
+cmd=foreground:seq=17:exec=le test fixture daemon/await-absent 192.0.2.0/24 "show rib connected | limit table-id 254 | json compact":exit=0
+
+cmd=stop:seq=18:name=daemon:signal=term

@@ -1,0 +1,154 @@
+# Test: a cross-connect joins two network instances inside the router
+#
+# STATE: step 7, piece A of plan/post-release/features/spec-vrf-3-linux-instances.md
+# creates the pair. This draft has not run since.
+#
+# QUESTION: does `interface { cross-connect x { port a { } port b { } } }` make
+# one link with an end in each instance, and does the link go with the entry?
+# WHY NOT A UNIT TEST: the two ports are one kernel link, and each instance has
+# a routing table of its own. Only the kernel shows which port answers in which.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-15: the pair, the instance of each
+#            port, and the removal.
+# PREVENTS:  a port left in the default instance, two devices that are no pair,
+#            and a deleted entry that leaves its devices.
+#
+# CONTROL:  in `red` the far address is a neighbor, and in `blue` it is the router's own.
+# MUTATION: without the delete of the stale pairs in applyCrossConnects (internal/
+#           component/iface/cross_connect_apply.go) both ports are there at the end.
+#
+# Packets, a policy, a VLAN, a bridge and a change have files of their own:
+# ni-cross-connect-packets.ci, -vlan.ci, -bridge.ci, and reload/ni-cross-connect-change.ci.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-cross-connect.ci
+
+option=needs-linux:caps=net-admin
+# Not used by the config. It gives the test a network namespace of its own.
+option=netns-link:name=eth1:address=198.51.100.2/24
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	cross-connect x {
+		port a {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.1/30 ];
+				}
+			}
+		}
+		port b {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ a ];
+	}
+	instance blue {
+		table 1002;
+		interface [ b ];
+	}
+}
+EOF_CONF
+
+tmpfs=without.conf:terminator=EOF_WITHOUT
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+}
+network {
+	instance red {
+		table 1001;
+	}
+	instance blue {
+		table 1002;
+	}
+}
+EOF_WITHOUT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# `a@b` is how the kernel names the other end of a pair.
+cmd=foreground:seq=3:exec=ip -d link show dev a:exit=0
+expect=stdout:contains=a@b
+expect=stdout:contains=master red
+expect=stdout:pattern=\bveth\b
+
+cmd=foreground:seq=4:exec=ip -d link show dev b:exit=0
+expect=stdout:contains=b@a
+expect=stdout:contains=master blue
+expect=stdout:pattern=\bveth\b
+
+# In red the far address is reached over the link. In blue it is the router's own.
+cmd=foreground:seq=5:exec=ip route get 192.0.2.2 vrf red:exit=0
+expect=stdout:pattern=192\.0\.2\.2 .*dev a\b
+reject=stdout:contains=local
+cmd=foreground:seq=6:exec=ip route get 192.0.2.2 vrf blue:exit=0
+expect=stdout:contains=local 192.0.2.2
+
+# A port is an interface that the instance lists by its own name.
+cmd=foreground:seq=7:exec=ze cli -c "show network instance blue | json compact":exit=0
+expect=stdout:contains="interfaces":["b"]
+
+# The entry goes, and both ports go with it. The instances stay.
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-sighup-reload without.conf ze-bgp.conf without.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload without.conf applied
+cmd=foreground:seq=9:exec=ip link show:exit=0
+expect=stdout:pattern=\bred:
+expect=stdout:pattern=\bblue:
+reject=stdout:pattern=\b[ab]@
+
+cmd=stop:seq=10:name=daemon:signal=term

@@ -1,0 +1,52 @@
+# Test: a WireGuard fwmark may not be a packet mark of Ze's own ranges.
+# Question: does `ze config validate` refuse a mark of each range with the range, its
+# owner and the command, and accept the mark the command sets?
+# A unit test cannot establish that the command reaches the parser that refuses, its
+# exit status and the rendered correction for a real config file.
+# VALIDATES: spec-vrf-3-linux-instances AC-14, the marks.
+# PREVENTS: a check that runs in the package's tests while the command accepts the config.
+
+stdin=policy:refused=config-plugin-verify:terminator=EOF_POLICY
+interface {
+	backend kernel;
+	wireguard wg0 {
+		listen-port 51820;
+		fwmark 327681;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+	}
+}
+EOF_POLICY
+
+stdin=bypass:refused=config-plugin-verify:terminator=EOF_BYPASS
+interface {
+	backend kernel;
+	wireguard wg0 {
+		listen-port 51820;
+		fwmark 1509949441;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+	}
+}
+EOF_BYPASS
+
+stdin=replacement:terminator=EOF_REPLACEMENT
+interface {
+	backend kernel;
+	wireguard wg0 {
+		listen-port 51820;
+		fwmark 16;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+	}
+}
+EOF_REPLACEMENT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=policy:exit=1
+expect=stdout:contains=interface wireguard wg0: fwmark 327681 (0x50001) is in the range 0x50000 to 0x5ffff of policy routing
+expect=stdout:contains=set interface wireguard wg0 fwmark 16
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=bypass:exit=1
+expect=stdout:contains=interface wireguard wg0: fwmark 1509949441 (0x5a000001) is in the range 0x5a000000 to 0x5a00ffff of the MPLS bypass
+expect=stdout:contains=set interface wireguard wg0 fwmark 16
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=replacement
+expect=exit:code=0
+expect=stdout:contains=configuration valid

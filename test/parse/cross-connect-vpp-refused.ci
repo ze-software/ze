@@ -1,0 +1,37 @@
+# Test: a cross-connect needs the kernel backend, and VPP refuses it with the reason.
+# Question: does `ze config validate` refuse a cross-connect under `backend vpp`, with the
+#           path of the entry and the backend that has it, and accept the same entry
+#           under `backend kernel`?
+#           A unit test cannot prove the walk of the whole config behind the command.
+# VALIDATES: spec-vrf-3-linux-instances AC-15 -- the pair is one Linux veth, which VPP
+#            does not have.
+# PREVENTS: a config that validates and then fails when VPP is asked for the pair.
+stdin=on-kernel:terminator=EOF_KERNEL
+interface {
+	backend kernel;
+	cross-connect rb {
+		mtu 9000;
+		port rb-red { unit 0 { ipv4 { address 192.0.2.1/30; } } }
+		port rb-blue { unit 100 { vlan-id 100; ipv4 { address 198.51.100.1/30; } } }
+	}
+}
+EOF_KERNEL
+
+stdin=on-vpp:refused=config-plugin-verify:terminator=EOF_VPP
+interface {
+	backend vpp;
+	cross-connect rb {
+		mtu 9000;
+		port rb-red { unit 0 { ipv4 { address 192.0.2.1/30; } } }
+		port rb-blue { unit 100 { vlan-id 100; ipv4 { address 198.51.100.1/30; } } }
+	}
+}
+EOF_VPP
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=on-kernel
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=on-vpp
+expect=exit:code=1
+expect=stdout:contains=/interface/cross-connect/rb: feature not supported by backend "vpp" (supported: kernel)

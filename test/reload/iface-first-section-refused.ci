@@ -1,0 +1,163 @@
+# Test: a refused commit leaves the address that the router had before Ze
+#
+# STATE: draft, never run.
+#
+# QUESTION: eth0 has 192.0.2.10/24 from the host, and the running config has no
+# `interface` section. A commit adds one that names that address, and another
+# plugin refuses the commit. Is the address still there, is what Ze made gone, and
+# is the same section accepted once nothing refuses it?
+# WHY NOT A UNIT TEST: the engine starts the interface plugin in the middle of the
+# reload, and only a kernel refuses an address that exists. The unit tests have one
+# half each (internal/component/plugin/server/reload_started_test.go and
+# internal/component/iface/adopted_test.go).
+#
+# VALIDATES: the first `interface` section of a running router, refused and accepted.
+# PREVENTS:  an operator who loses the router to a commit that was refused.
+#
+# DISCRIMINATION: with the first fix (an undo planned from the two configs) seq=6
+# has no 192.0.2.10. With the startup on the candidate and no undo, seq=6 has
+# 198.51.100.1 and seq=7 finds made0.
+#
+# CHECK ON THE FIRST RUN: the BMP bind is refused at the apply. When the log shows
+# that it ran before the operations of `interface`, this file proves less than its
+# question asks, and it needs a plugin that refuses later.
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:address=192.0.2.10/24
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.interface:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+	bmp {
+		enabled true;
+		server old { ip 127.0.0.1; port $PORT; }
+	}
+}
+EOF_CONF
+
+tmpfs=refused.conf:terminator=EOF_REFUSED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+	bmp {
+		enabled true;
+		server old { ip 127.0.0.1; port $PORT; }
+		server blocked { ip 127.0.0.1; port $PORT3; }
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit default {
+			ipv4 {
+				address [ 192.0.2.10/24 198.51.100.1/24 ];
+			}
+		}
+	}
+	dummy made0 {
+	}
+}
+EOF_REFUSED
+
+tmpfs=accepted.conf:terminator=EOF_ACCEPTED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+	bmp {
+		enabled true;
+		server old { ip 127.0.0.1; port $PORT; }
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit default {
+			ipv4 {
+				address [ 192.0.2.10/24 198.51.100.1/24 ];
+			}
+		}
+	}
+	dummy made0 {
+	}
+}
+EOF_ACCEPTED
+
+cmd=background:seq=1:name=holder:exec=le test fixture plugin/bmp-bind-holder $PORT3:ready=BMP-BIND-HELD
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Positive control: the host gave the address, and Ze runs without the section.
+cmd=foreground:seq=4:exec=ip -o addr show dev eth0:exit=0
+expect=stdout:contains=192.0.2.10/24
+
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload-refused refused.conf ze-bgp.conf refused.done:exit=0
+expect=stdout:contains=OK: SIGHUP reload refused.conf failed
+
+cmd=foreground:seq=6:exec=ip -o addr show dev eth0:exit=0
+expect=stdout:contains=192.0.2.10/24
+reject=stdout:contains=198.51.100.1
+cmd=foreground:seq=7:exec=ip link show dev made0:exit=1
+
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-sighup-reload accepted.conf ze-bgp.conf accepted.done:exit=0
+expect=stdout:contains=OK: SIGHUP reload accepted.conf applied
+
+cmd=foreground:seq=9:exec=ip -o addr show dev eth0:exit=0
+expect=stdout:contains=192.0.2.10/24
+expect=stdout:contains=198.51.100.1/24
+cmd=foreground:seq=10:exec=ip link show dev made0:exit=0
+
+cmd=stop:seq=11:name=daemon:signal=term
+cmd=stop:seq=12:name=holder:signal=term

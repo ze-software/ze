@@ -1,0 +1,191 @@
+# Test: a reload that adds a network instance makes a Linux VRF, with its
+#       member, its routes and its rules
+#
+# STATE: not run yet, and expected green: Ze accepts a named instance since piece
+# 6I of spec-vrf-3-linux-instances.
+#
+# QUESTION: does a config with `network { instance red { ... } }` reach the
+# kernel as an instance that is separate from the default one?
+# WHY NOT A UNIT TEST: the separation is made by the kernel, from a device, a
+# master, two routing tables and the order of the routing rules. Only the
+# kernel can say where a packet of the member goes.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-1 (device, member, addresses), AC-7
+#            (the three socket values) and AC-8 (a prefix `red` has no route
+#            for), with the first instance of a running router.
+# PREVENTS:  an instance the config holds and the kernel does not, a member
+#            whose packets take the default route of the main table, and a local
+#            rule in front of the instance.
+#
+# The lookups name eth0.100 as input device, so the kernel answers for a packet
+# that arrives there. The first one runs before the instance exists. It answers
+# with the default route, so the refusal of the same lookup later comes from the
+# instance, and not from a link or a forwarding setting.
+#
+# Not covered here: packets from a host (the ICMP unreachable of AC-8, the
+# sockets of AC-7), and eth0 joining and leaving under eth0.200 (A-8).
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:address=198.51.100.2/24
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+				forwarding true;
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=red.conf:terminator=EOF_RED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+				forwarding true;
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0.100 ];
+	}
+}
+EOF_RED
+
+# The default route of the main table, over an interface Ze does not manage.
+cmd=foreground:seq=1:exec=ip route add default via 198.51.100.1 dev eth1:exit=0
+
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Positive control: with no instance, the packet takes the default route of main.
+cmd=foreground:seq=4:exec=ip route get 203.0.113.9 from 192.0.2.2 iif eth0.100:exit=0
+expect=stdout:contains=via 198.51.100.1 dev eth1
+
+cmd=foreground:seq=5:exec=ip rule show:exit=0
+expect=stdout:pattern=(?m)^0:\s+from all lookup local
+reject=stdout:contains=l3mdev
+
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload red.conf ze-bgp.conf red.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload red.conf applied
+
+cmd=foreground:seq=7:exec=ip -d link show dev red:exit=0
+expect=stdout:pattern=<[^>]*\bUP\b[^>]*>
+expect=stdout:pattern=\bvrf table 1001\b
+
+cmd=foreground:seq=8:exec=ip link show dev eth0.100:exit=0
+expect=stdout:contains=master red
+expect=stdout:pattern=<[^>]*\bUP\b[^>]*>
+
+# Both addresses survive the move, the IPv6 one included.
+cmd=foreground:seq=9:exec=ip address show dev eth0.100:exit=0
+expect=stdout:contains=inet 192.0.2.1/24
+expect=stdout:contains=inet6 2001:db8:1::1/64
+
+cmd=foreground:seq=10:exec=ip route show table 1001:exit=0
+expect=stdout:pattern=192\.0\.2\.0/24 dev eth0\.100\b
+expect=stdout:pattern=unreachable default .*metric 4278198272
+
+cmd=foreground:seq=11:exec=ip -6 route show table 1001:exit=0
+expect=stdout:pattern=2001:db8:1::/64 dev eth0\.100\b
+expect=stdout:pattern=unreachable default .*metric 4278198272
+
+# The default route shows that the listing of main is the one asked for.
+cmd=foreground:seq=12:exec=ip route show table main:exit=0
+expect=stdout:contains=default via 198.51.100.1 dev eth1
+reject=stdout:contains=192.0.2.0/24
+
+# The instance is asked before the local table, for both families.
+cmd=foreground:seq=13:exec=ip rule show:exit=0
+expect=stdout:pattern=(?m)^1000:\s+from all lookup \[l3mdev-table\]
+expect=stdout:pattern=(?m)^1001:\s+from all lookup local
+reject=stdout:pattern=(?m)^0:
+
+cmd=foreground:seq=14:exec=ip -6 rule show:exit=0
+expect=stdout:pattern=(?m)^1000:\s+from all lookup \[l3mdev-table\]
+expect=stdout:pattern=(?m)^1001:\s+from all lookup local
+reject=stdout:pattern=(?m)^0:
+
+# The case under test: the same packet as in the control ends in the instance.
+cmd=foreground:seq=15:exec=ip route get 203.0.113.9 from 192.0.2.2 iif eth0.100:exit=2
+expect=stderr:contains=No route to host
+
+# An address of the member is the router's own, in its instance.
+cmd=foreground:seq=16:exec=ip route get 192.0.2.1 from 192.0.2.2 iif eth0.100:exit=0
+expect=stdout:pattern=local 192\.0\.2\.1 .*table 1001
+
+# raw_l3mdev_accept is 1 in a new network namespace, so a 0 is Ze's.
+cmd=foreground:seq=17:exec=cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
+expect=stdout:pattern=^0\n0\n0\s*$
+
+cmd=foreground:seq=18:exec=ze cli -c "show network instance red | json compact":exit=0
+expect=stdout:contains="table-id":1001
+expect=stdout:contains="state":"active"
+expect=stdout:contains="interfaces":["eth0.100"]
+
+cmd=stop:seq=19:name=daemon:signal=term

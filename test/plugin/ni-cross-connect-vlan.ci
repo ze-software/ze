@@ -1,0 +1,106 @@
+# Test: a VLAN over a cross-connect joins two network instances
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: the ports `a` and `b` have a unit with `vlan-id 100` each, `a.100` is in `red`
+# and `b.100` in `blue`. Does a packet go from one instance to the other over the VLAN?
+# WHY NOT A UNIT TEST: the VLAN devices are made over a pair that is in no instance, and
+# only the kernel shows that a tagged frame arrives in the right one.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-15, with VLAN units on the ports.
+# PREVENTS:  a VLAN of a port that is made in the default instance, or not at all.
+#
+# CONTROL: before the routes, the router refuses the same packet in `red`.
+# MUTATION: when parseCrossConnect (internal/component/iface/register_kind_cross_connect.go)
+# drops the units of a port, `a.100` is not there and the start has no such member.
+#
+# daemon=root: `ip netns add` mounts a file.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-cross-connect-vlan.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=120s
+
+tmpfs=vlan.conf:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.1.0.1/24 ];
+			}
+		}
+	}
+	cross-connect x {
+		port a {
+			unit 100 {
+				vlan-id 100;
+				ipv4 {
+					address [ 192.0.2.1/30 ];
+				}
+			}
+		}
+		port b {
+			unit 100 {
+				vlan-id 100;
+				ipv4 {
+					address [ 192.0.2.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 a.100 ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 b.100 ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zered$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zered$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zered$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=7:exec=ip netns add zeblue$PORT:exit=0
+cmd=foreground:seq=8:exec=ip link set dev host1 netns zeblue$PORT:exit=0
+cmd=foreground:seq=9:exec=ip -n zeblue$PORT link set dev lo up:exit=0
+cmd=foreground:seq=10:exec=ip -n zeblue$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zeblue$PORT address add 10.1.0.2/24 dev host1:exit=0
+cmd=foreground:seq=12:exec=ip -n zeblue$PORT route add default via 10.1.0.1:exit=0
+cmd=foreground:seq=13:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0:exit=0
+cmd=background:seq=14:exec=ze start vlan.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=background:seq=15:exec=ip netns exec zeblue$PORT le test fixture iface/packet-serve blue 80:name=host-blue:ready=blue: serving
+cmd=foreground:seq=16:exec=ip -d link show dev a.100:exit=0
+expect=stdout:contains=master red
+expect=stdout:pattern=vlan .*id 100\b
+cmd=foreground:seq=17:exec=ip -d link show dev b.100:exit=0
+expect=stdout:contains=master blue
+expect=stdout:pattern=vlan .*id 100\b
+cmd=foreground:seq=18:exec=ip link show dev a:exit=0
+expect=stdout:contains=a@b
+reject=stdout:contains=master
+cmd=foreground:seq=19:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.1.0.2 80 unreachable 10.0.0.1:exit=0
+cmd=foreground:seq=20:exec=ip route add 10.1.0.0/24 via 192.0.2.2 dev a.100 table 1001:exit=0
+cmd=foreground:seq=21:exec=ip route add 10.0.0.0/24 via 192.0.2.1 dev b.100 table 1002:exit=0
+cmd=foreground:seq=22:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.1.0.2 80 answer blue:exit=0
+cmd=stop:seq=23:name=host-blue:signal=term
+cmd=stop:seq=24:name=daemon:signal=term
+cmd=foreground:seq=25:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=26:exec=ip netns delete zeblue$PORT:exit=0

@@ -1,0 +1,38 @@
+# Test: a start refuses a BFD session in an instance the config does not have
+#
+# STATE: not run yet, and expected green.
+#
+# QUESTION: a VRF device named `green` exists, made by hand, and the config has no
+# `network` block, so the network-instance plugin does not run. Does the start
+# still refuse `vrf green` and say how to configure the instance?
+# WHY NOT A UNIT TEST: the plugin that owns the block is not started by this
+# config. Only the binary shows that the name is checked without it.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-22, the refused start.
+# PREVENTS:  a session bound to a device that Ze did not make, in a table that Ze
+#            knows nothing about.
+#
+# A file of its own: a file has one exit code for a daemon in the foreground, and
+# ni-bfd-session.ci ends with the start of a config that has another instance.
+
+option=needs-linux:caps=net-admin
+# The config does not use it. It gives the test a network namespace of its own.
+option=netns-link:name=eth0:peer=host0
+option=timeout:value=40s
+
+tmpfs=green-alone.conf:refused=config-yang-reference:terminator=EOF_ALONE
+bfd {
+	single-hop-session 192.0.2.7 {
+		vrf green;
+	}
+}
+EOF_ALONE
+
+cmd=foreground:seq=1:exec=ip link add green type vrf table 1003:exit=0
+cmd=foreground:seq=2:exec=ip link set dev green up:exit=0
+
+cmd=foreground:seq=3:exec=ze start green-alone.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=192.0.2.7
+expect=stderr:contains=no network instance is named "green"
+expect=stderr:contains=instance green { table

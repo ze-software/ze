@@ -1,0 +1,115 @@
+# Test: a reload that edits one sysctl setting writes it and keeps the other one
+#
+# STATE: draft, never run.
+#
+# QUESTION: two settings are configured and a reload changes one. Does the kernel
+# get the new value, and does the config still own both keys?
+# WHY NOT A UNIT TEST: the engine makes the diff of the commit and delivers the
+# whole section to the verify only. internal/component/sysctl/config_apply_test.go
+# builds both by hand, so it cannot show what a real reload delivers, or that the
+# value reaches /proc/sys.
+#
+# VALIDATES: a reload applies the whole `sysctl` section of the new config.
+# PREVENTS:  a reload that answers "applied", writes nothing, and takes every
+#            setting out of the config layer, so `set sysctl` can change a key that
+#            the config sets.
+#
+# DISCRIMINATION: with the parser reading the diff, seq=6 still prints 1024 and
+# seq=8 lists neither key with the source `config`.
+#
+# net.core.somaxconn and net.ipv4.tcp_syncookies belong to the network namespace,
+# and neither value here is the kernel's default (4096 and 1), so the boot checks
+# can fail too.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+sysctl {
+	setting net.core.somaxconn {
+		value 1024;
+	}
+	setting net.ipv4.tcp_syncookies {
+		value 0;
+	}
+}
+EOF_CONF
+
+tmpfs=edited.conf:terminator=EOF_EDITED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+sysctl {
+	setting net.core.somaxconn {
+		value 2048;
+	}
+	setting net.ipv4.tcp_syncookies {
+		value 0;
+	}
+}
+EOF_EDITED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Positive control: both settings are in the kernel before the reload.
+cmd=foreground:seq=3:exec=cat /proc/sys/net/core/somaxconn:exit=0
+expect=stdout:pattern=^1024$
+cmd=foreground:seq=4:exec=cat /proc/sys/net/ipv4/tcp_syncookies:exit=0
+expect=stdout:pattern=^0$
+
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload edited.conf ze-bgp.conf edited.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload edited.conf applied
+
+cmd=foreground:seq=6:exec=cat /proc/sys/net/core/somaxconn:exit=0
+expect=stdout:pattern=^2048$
+cmd=foreground:seq=7:exec=cat /proc/sys/net/ipv4/tcp_syncookies:exit=0
+expect=stdout:pattern=^0$
+
+cmd=foreground:seq=8:exec=ze cli -c "show sysctl | json compact":exit=0
+expect=stdout:pattern="key":\s*"net\.core\.somaxconn"[^}]*"source":\s*"config"
+expect=stdout:pattern="key":\s*"net\.ipv4\.tcp_syncookies"[^}]*"source":\s*"config"
+
+cmd=stop:seq=9:name=daemon:signal=term

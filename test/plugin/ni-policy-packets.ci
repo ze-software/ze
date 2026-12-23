@@ -1,0 +1,157 @@
+# Test: a policy sends the packets of a member out of its own instance's interface
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: a policy on eth0 of `red` names the next hop 192.0.2.9. The networks of eth1
+# (`red`), eth2 (default) and eth3 (`blue`) all have that prefix, each with a host of that
+# address. Which host gets the packet, and which one when only `red` has the prefix?
+# WHY NOT A UNIT TEST: the kernel resolves the next hop. TestPolicyNextHopRouteNetNSOfMember
+# reads the route in this case, and sends no packet.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-5: a next hop, with the prefix in the other
+#            instances and without it, and a packet for the router itself.
+#            Elsewhere: a policy to a table, broadcast, anycast and neighbor discovery are
+#            TestPolicyGuardNetNS; a policy packet over a cross-connect is
+#            ni-cross-connect-packets.ci.
+# PREVENTS:  the packets of a customer that leave in the network of another one.
+#
+# CONTROL: the same packet to a port that no policy names is refused by the router, because
+# `red` has no route for it. The three hosts give three answers.
+# MUTATION: without the Member of autoRouteSpec (internal/plugins/policyroute/translate.go)
+# the kernel resolves 192.0.2.9 by the main table: `main` gets a packet, which its reject
+# names, and the sender gets no answer. Without the guard
+# (guard.go) the packet for 10.0.0.1 goes to the next hop, and nothing listens for it there.
+#
+# daemon=root: `ip netns add` mounts a file.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-policy-packets.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=netns-link:name=eth3:peer=host3
+option=timeout:value=120s
+
+tmpfs=policy.conf:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+		}
+	}
+	ethernet eth3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.3/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth1 ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth3 ];
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route customer {
+		interface eth0;
+		rule web {
+			when {
+				destination-port 443;
+				protocol udp;
+			}
+			then {
+				next-hop 192.0.2.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zesend$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zesend$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zesend$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zesend$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zesend$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zesend$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=7:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=8:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=9:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=10:exec=ip -n zered$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zered$PORT address add 192.0.2.9/24 dev host1:exit=0
+cmd=foreground:seq=12:exec=ip -n zered$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=13:exec=ip -n zered$PORT route add default via 192.0.2.1 src 203.0.113.5:exit=0
+cmd=foreground:seq=14:exec=ip netns add zemain$PORT:exit=0
+cmd=foreground:seq=15:exec=ip link set dev host2 netns zemain$PORT:exit=0
+cmd=foreground:seq=16:exec=ip -n zemain$PORT link set dev lo up:exit=0
+cmd=foreground:seq=17:exec=ip -n zemain$PORT link set dev host2 up:exit=0
+cmd=foreground:seq=18:exec=ip -n zemain$PORT address add 192.0.2.9/24 dev host2:exit=0
+cmd=foreground:seq=19:exec=ip -n zemain$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=20:exec=ip -n zemain$PORT route add default via 192.0.2.2 src 203.0.113.5:exit=0
+cmd=foreground:seq=21:exec=ip netns add zeblue$PORT:exit=0
+cmd=foreground:seq=22:exec=ip link set dev host3 netns zeblue$PORT:exit=0
+cmd=foreground:seq=23:exec=ip -n zeblue$PORT link set dev lo up:exit=0
+cmd=foreground:seq=24:exec=ip -n zeblue$PORT link set dev host3 up:exit=0
+cmd=foreground:seq=25:exec=ip -n zeblue$PORT address add 192.0.2.9/24 dev host3:exit=0
+cmd=foreground:seq=26:exec=ip -n zeblue$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=27:exec=ip -n zeblue$PORT route add default via 192.0.2.3 src 203.0.113.5:exit=0
+cmd=foreground:seq=28:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0 net.ipv4.conf.eth3.rp_filter=0:exit=0
+cmd=background:seq=29:exec=ze start policy.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=background:seq=30:exec=ip netns exec zered$PORT le test fixture iface/packet-serve red 443 80:name=host-red:ready=red: serving
+reject=stdout:contains=red: got udp4 80
+cmd=background:seq=31:exec=ip netns exec zemain$PORT le test fixture iface/packet-serve main 443 80:name=host-main:ready=main: serving
+reject=stdout:contains=main: got
+cmd=background:seq=32:exec=ip netns exec zeblue$PORT le test fixture iface/packet-serve blue 443 80:name=host-blue:ready=blue: serving
+reject=stdout:contains=blue: got
+
+# Control: no policy names port 80, and red has no route.
+cmd=foreground:seq=33:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 80 unreachable 10.0.0.1:exit=0
+cmd=foreground:seq=34:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer red:exit=0
+
+# The policy matches these too, and they are for the router, which has no listener.
+# A packet that goes to the next hop instead gets no answer at all.
+cmd=foreground:seq=35:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 10.0.0.1 443 no-listener:exit=0
+cmd=foreground:seq=36:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 192.0.2.1 443 no-listener:exit=0
+
+# The prefix is in red alone now.
+cmd=foreground:seq=37:exec=ip link set dev eth2 down:exit=0
+cmd=foreground:seq=38:exec=ip link set dev eth3 down:exit=0
+cmd=foreground:seq=39:exec=ip route show table main:exit=0
+reject=stdout:contains=192.0.2.0/24
+cmd=foreground:seq=40:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer red:exit=0
+cmd=stop:seq=41:name=host-red:signal=term
+cmd=stop:seq=42:name=host-main:signal=term
+cmd=stop:seq=43:name=host-blue:signal=term
+cmd=stop:seq=44:name=daemon:signal=term
+cmd=foreground:seq=45:exec=ip netns delete zesend$PORT:exit=0
+cmd=foreground:seq=46:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=47:exec=ip netns delete zemain$PORT:exit=0
+cmd=foreground:seq=48:exec=ip netns delete zeblue$PORT:exit=0

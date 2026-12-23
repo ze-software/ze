@@ -1,0 +1,168 @@
+# Test: a port of a cross-connect can be a bridge port, and then the bridge is the member
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: port `a` of a cross-connect is a port of the bridge `br0`, `br0` is in `red` and
+# the other port in `blue`. Does a packet go from one instance to the other? And is `a`
+# refused as a member of `red` itself?
+# WHY NOT A UNIT TEST: the kernel gives a device one master, so the port, the bridge and
+# the instance have to be put together in the right order.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-15, "with ports in a bridge". The bridge is the
+#            member, because an interface has one master (refuseInstancePorts).
+# PREVENTS:  a port that a bridge and an instance both take, and a bridge with no port.
+#
+# CONTROL: before the routes, the router refuses the same packet in `red`. The refused
+# config differs from the accepted one in the member alone.
+# MUTATION: without refuseInstancePorts (internal/component/iface/instance_pairs.go) the
+# second config is valid.
+#
+# daemon=root: `ip netns add` mounts a file.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-cross-connect-bridge.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=120s
+
+tmpfs=bridge.conf:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.1.0.1/24 ];
+			}
+		}
+	}
+	cross-connect x {
+		port a {
+		}
+		port b {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.2/30 ];
+				}
+			}
+		}
+	}
+	bridge br0 {
+		mac {
+			address 02:00:00:00:00:01;
+		}
+		member [ a ];
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/30 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 br0 ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 b ];
+	}
+}
+EOF_CONF
+
+tmpfs=port-in-both.conf:refused=config-plugin-verify:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.1.0.1/24 ];
+			}
+		}
+	}
+	cross-connect x {
+		port a {
+		}
+		port b {
+			unit 0 {
+				ipv4 {
+					address [ 192.0.2.2/30 ];
+				}
+			}
+		}
+	}
+	bridge br0 {
+		mac {
+			address 02:00:00:00:00:01;
+		}
+		member [ a ];
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/30 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 a ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 b ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zered$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zered$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zered$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=7:exec=ip netns add zeblue$PORT:exit=0
+cmd=foreground:seq=8:exec=ip link set dev host1 netns zeblue$PORT:exit=0
+cmd=foreground:seq=9:exec=ip -n zeblue$PORT link set dev lo up:exit=0
+cmd=foreground:seq=10:exec=ip -n zeblue$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zeblue$PORT address add 10.1.0.2/24 dev host1:exit=0
+cmd=foreground:seq=12:exec=ip -n zeblue$PORT route add default via 10.1.0.1:exit=0
+cmd=foreground:seq=13:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0:exit=0
+cmd=foreground:seq=14:exec=ze config validate bridge.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=15:exec=ze config validate port-in-both.conf:exit=1
+expect=stdout:contains=network instance red interface a: interface "a" is a port of
+expect=stdout:contains=an interface is a port or a member of a network instance, never both
+cmd=background:seq=16:exec=ze start bridge.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=background:seq=17:exec=ip netns exec zeblue$PORT le test fixture iface/packet-serve blue 80:name=host-blue:ready=blue: serving
+cmd=foreground:seq=18:exec=ip link show dev a:exit=0
+expect=stdout:contains=a@b
+expect=stdout:contains=master br0
+cmd=foreground:seq=19:exec=ip link show dev br0:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=20:exec=ip link show dev b:exit=0
+expect=stdout:contains=master blue
+cmd=foreground:seq=21:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.1.0.2 80 unreachable 10.0.0.1:exit=0
+cmd=foreground:seq=22:exec=ip route add 10.1.0.0/24 via 192.0.2.2 dev br0 table 1001:exit=0
+cmd=foreground:seq=23:exec=ip route add 10.0.0.0/24 via 192.0.2.1 dev b table 1002:exit=0
+cmd=foreground:seq=24:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.1.0.2 80 answer blue:exit=0
+cmd=stop:seq=25:name=host-blue:signal=term
+cmd=stop:seq=26:name=daemon:signal=term
+cmd=foreground:seq=27:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=28:exec=ip netns delete zeblue$PORT:exit=0

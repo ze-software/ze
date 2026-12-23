@@ -1,0 +1,149 @@
+# Test: one address on three interfaces, in the default instance, in red and in blue
+#
+# STATE: not run yet.
+#
+# QUESTION: three customers use 10.0.0.0/24, and the router is 10.0.0.1 on each segment.
+# Does the host of each segment reach the router address of its own segment, and does the
+# answer leave by that segment?
+# WHY NOT A UNIT TEST: the kernel chooses the table, the socket and the interface of the
+# answer. No code of Ze sees the packet.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-4.
+# PREVENTS:  two customers with one subnet who share a table, so the answers of the second
+#            go to the first.
+#
+# CONTROLS: before Ze starts, the same two addresses in one table: the second host gets no
+# answer. With Ze, an address and a port that only one instance has: the host of that
+# instance gets one answer, and the others get the other answer.
+#
+# MUTATION: internal/component/iface/instance_place.go, joinMembers: skip the join of a
+# member. eth1 and eth2 stay in the main table, and seq 32 goes red (then 40 and 41).
+#
+# RUN: ./le test qemu ci test test/plugin/ni-overlapping-addresses.ci
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 0.0.0.0;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 10.0.7.1/24 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth2 ];
+	}
+}
+EOF_CONF
+
+# One host on each segment, all three with the same address and gateway.
+cmd=foreground:seq=1:exec=ip netns add zeoa0$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zeoa1$PORT:exit=0
+cmd=foreground:seq=3:exec=ip netns add zeoa2$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev host0 netns zeoa0$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev host1 netns zeoa1$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host2 netns zeoa2$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zeoa0$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=8:exec=ip -n zeoa1$PORT address add 10.0.0.2/24 dev host1:exit=0
+cmd=foreground:seq=9:exec=ip -n zeoa2$PORT address add 10.0.0.2/24 dev host2:exit=0
+cmd=foreground:seq=10:exec=ip -n zeoa0$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zeoa1$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=12:exec=ip -n zeoa2$PORT link set dev host2 up:exit=0
+cmd=foreground:seq=13:exec=ip -n zeoa0$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=14:exec=ip -n zeoa1$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=15:exec=ip -n zeoa2$PORT route add default via 10.0.0.1:exit=0
+
+# Control: both addresses in one table. The answer to the second host leaves by eth0.
+cmd=foreground:seq=16:exec=ip link set dev eth0 up:exit=0
+cmd=foreground:seq=17:exec=ip link set dev eth1 up:exit=0
+cmd=foreground:seq=18:exec=ip address add 10.0.0.1/24 dev eth0:exit=0
+cmd=foreground:seq=19:exec=ip address add 10.0.0.1/24 dev eth1:exit=0
+cmd=foreground:seq=20:exec=ip netns exec zeoa0$PORT ze-containerprobe refused 10.0.0.1 9:exit=0
+cmd=foreground:seq=21:exec=ip netns exec zeoa1$PORT ze-containerprobe refused 10.0.0.1 9:exit=1
+cmd=foreground:seq=22:exec=ip address flush dev eth0:exit=0
+cmd=foreground:seq=23:exec=ip address flush dev eth1:exit=0
+
+cmd=foreground:seq=24:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=25:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=26:exec=le test fixture daemon/await-answer '"interfaces":["eth1"]' "show network instance red | json compact":exit=0
+cmd=foreground:seq=27:exec=le test fixture daemon/await-answer '"interfaces":["eth2"]' "show network instance blue | json compact":exit=0
+
+# Nobody listens on port 9, so a reset is the answer of the router to that host.
+cmd=foreground:seq=31:exec=ip netns exec zeoa0$PORT ze-containerprobe refused 10.0.0.1 9:exit=0
+cmd=foreground:seq=32:exec=ip netns exec zeoa1$PORT ze-containerprobe refused 10.0.0.1 9:exit=0
+cmd=foreground:seq=33:exec=ip netns exec zeoa2$PORT ze-containerprobe refused 10.0.0.1 9:exit=0
+
+# The same address and port is another router for each host: the SSH server is in the
+# default instance, so it answers there, and red and blue refuse.
+cmd=foreground:seq=39:exec=ip netns exec zeoa0$PORT ze-containerprobe read 10.0.0.1 $PORT2:exit=0
+expect=stdout:contains=SSH-2.0
+cmd=foreground:seq=40:exec=ip netns exec zeoa1$PORT ze-containerprobe refused 10.0.0.1 $PORT2:exit=0
+cmd=foreground:seq=41:exec=ip netns exec zeoa2$PORT ze-containerprobe refused 10.0.0.1 $PORT2:exit=0
+
+# An address that red alone has.
+cmd=foreground:seq=42:exec=ip netns exec zeoa1$PORT ze-containerprobe refused 10.0.7.1 9:exit=0
+cmd=foreground:seq=43:exec=ip netns exec zeoa0$PORT ze-containerprobe refused 10.0.7.1 9:exit=1
+cmd=foreground:seq=44:exec=ip netns exec zeoa2$PORT ze-containerprobe refused 10.0.7.1 9:exit=1
+
+cmd=stop:seq=50:name=daemon:signal=term
+cmd=foreground:seq=51:exec=ip netns delete zeoa0$PORT:exit=0
+cmd=foreground:seq=52:exec=ip netns delete zeoa1$PORT:exit=0
+cmd=foreground:seq=53:exec=ip netns delete zeoa2$PORT:exit=0

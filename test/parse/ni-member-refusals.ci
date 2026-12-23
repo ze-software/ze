@@ -1,0 +1,214 @@
+# Test: `ze config validate` keeps a feature of the default network instance
+# off the interfaces of a named one, and says which setting and how to fix it
+#
+# STATE: not run yet since piece 6I of spec-vrf-3-linux-instances, and expected
+# green.
+#
+# The last command (seq=6) is a correct config with an instance, so it is accepted
+# on Linux only, and only when the kernel has VRF. The answer of the kernel is
+# forced to present: this file makes no device.
+#
+# QUESTION: does the command an operator runs print the path of the setting, the
+# member, the instance and the fix, for each way a setting names an interface,
+# and accept a setting that works on a member?
+# WHY NOT A UNIT TEST: TestMemberUseRefused (internal/component/config/infra)
+# judges every registration with the check alone. Only the command shows that no
+# other validator answers first, and that the four parts reach the operator.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-17.
+# PREVENTS:  a commit that takes a feature which then does nothing, because its
+#            sockets and routes are in another routing table.
+
+option=needs-linux
+option=env:var=ze.test.kernelcap.force:value=iface-vrf=present
+
+# The interface itself.
+stdin=interface:refused=config-network-instance:terminator=EOF_INTERFACE
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+static {
+	table default {
+		route 10.0.0.0/8 {
+			next {
+				interface eth0 {
+				}
+			}
+		}
+	}
+}
+EOF_INTERFACE
+
+# An address that only the member holds.
+stdin=address:refused=config-network-instance:terminator=EOF_ADDRESS
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+system {
+	irr {
+		source-address 192.0.2.1;
+	}
+}
+EOF_ADDRESS
+
+# The zone of a server address.
+stdin=zone:refused=config-network-instance:terminator=EOF_ZONE
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+environment {
+	ntp {
+		enabled true;
+		server clock {
+			address fe80::1%eth0;
+		}
+	}
+}
+EOF_ZONE
+
+# The zone of a gateway.
+stdin=gateway:refused=config-network-instance:terminator=EOF_GATEWAY
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+static {
+	table default {
+		route 2001:db8::/32 {
+			next {
+				hop fe80::1%eth0 {
+				}
+			}
+		}
+	}
+}
+EOF_GATEWAY
+
+# The listen address of a service, which no feature registers.
+stdin=listen:refused=config-network-instance:terminator=EOF_LISTEN
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 192.0.2.1;
+			port 2222;
+		}
+	}
+}
+EOF_LISTEN
+
+# A policy route joins the instance of its interface.
+stdin=works:terminator=EOF_WORKS
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+policy {
+	route web {
+		interface eth0;
+		rule one {
+			when {
+				protocol tcp;
+				destination-port 80;
+			}
+			then {
+				accept;
+			}
+		}
+	}
+}
+EOF_WORKS
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=interface
+expect=exit:code=1
+expect=stdout:contains=static table default route 10.0.0.0/8 next interface eth0: interface "eth0" belongs to network instance red
+expect=stdout:contains=a static route works in the default network instance only
+expect=stdout:contains=fix: delete network instance red interface eth0
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=address
+expect=exit:code=1
+expect=stdout:contains=system irr source-address: address 192.0.2.1 is only on interface "eth0", which belongs to network instance red
+expect=stdout:contains=the IRR client works in the default network instance only
+expect=stdout:contains=fix: delete network instance red interface eth0
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=zone
+expect=exit:code=1
+expect=stdout:contains=environment ntp server clock address: interface "eth0" belongs to network instance red
+expect=stdout:contains=a link-local connection to an NTP server works in the default network instance only
+expect=stdout:contains=fix: delete network instance red interface eth0
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=gateway
+expect=exit:code=1
+expect=stdout:contains=static table default route 2001:db8::/32 next hop fe80::1%eth0: interface "eth0" belongs to network instance red
+expect=stdout:contains=a link-local next hop of a static route works in the default network instance only
+expect=stdout:contains=fix: delete network instance red interface eth0
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=listen
+expect=exit:code=1
+expect=stdout:contains=environment ssh server main ip: address 192.0.2.1 is only on interface "eth0", which belongs to network instance red
+expect=stdout:contains=a listen address works in the default network instance only
+expect=stdout:contains=fix: delete network instance red interface eth0
+
+# The control: a member as such is no reason to refuse.
+cmd=foreground:seq=6:exec=ze config validate -:stdin=works
+expect=exit:code=0
+expect=stdout:contains=configuration valid

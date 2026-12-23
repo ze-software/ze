@@ -18,6 +18,9 @@
 #           `ip rule` entries, or fwmarks that do not match between nftables and ip rule.
 
 option=needs-linux:caps=net-admin
+# For a network namespace of its own: the start of a Ze with no policy removes the
+# policy routing it finds in its namespace. The test does not use the link.
+option=netns-link:name=polns0:address=203.0.113.1/24
 option=exclusive:group=policy-route-nftables
 option=timeout:value=90s
 option=env:var=ZE_CONFIG_DIR:value=.

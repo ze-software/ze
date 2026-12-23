@@ -1,0 +1,159 @@
+# Test: a router on VPP refuses a named network instance
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: does `interface backend vpp` with a network instance fail `ze config validate`, a
+# commit of a running Ze and a start, each with the reason and the fix?
+# WHY NOT A UNIT TEST: each of the three reaches the check on its own way, and only a start
+# could leave the instance out and run without it.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-10.
+# PREVENTS:  a Ze that starts with the interfaces of `red` in the default instance.
+#
+# CONTROL: the same instance on `backend kernel` is valid, and so is VPP with no instance,
+# which also starts.
+# MUTATION: without DataPlaneFeatures in internal/plugins/networkinstance/register.go the
+# reason is missing. Without BootHoldRoots there, the start leaves the instance out and runs.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-vpp-refused.ci
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend vpp;
+}
+EOF_CONF
+
+tmpfs=kernel.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF
+
+tmpfs=instance.conf:refused=config-plugin-verify:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend vpp;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+
+# The two controls.
+cmd=foreground:seq=2:exec=ze config validate kernel.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=3:exec=ze config validate ze-bgp.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=4:exec=ze config validate instance.conf:exit=1
+expect=stdout:contains=network instances need the kernel data plane
+expect=stdout:contains=set interface backend kernel
+expect=stdout:contains=delete network instance red
+
+# A commit. The running Ze keeps its config.
+cmd=background:seq=5:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=network instances need the kernel data plane
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload-refused instance.conf ze-bgp.conf instance.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload instance.conf failed
+cmd=foreground:seq=7:exec=ze cli -c "show network instance | json compact":exit=0
+reject=stdout:contains="name":"red"
+cmd=stop:seq=8:name=daemon:signal=term
+
+# A start. It does not go on without the instance.
+cmd=foreground:seq=9:exec=ze start instance.conf:timeout=60s
+expect=exit:code=1
+expect=stderr:contains=error: load config:
+expect=stderr:contains=network instances need the kernel data plane
+expect=stderr:contains=set interface backend kernel
+expect=stderr:contains=delete network instance red
+reject=stderr:contains=that feature is left off
+reject=stderr:contains=Ze running

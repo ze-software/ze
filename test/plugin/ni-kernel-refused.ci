@@ -1,0 +1,129 @@
+# Test: each door of a config names the kernel option a network instance needs
+#
+# STATE: not run yet since ni-kernel-refused-live.ci joined it, and expected
+# green: Ze accepts a named instance since piece 6I of
+# spec-vrf-3-linux-instances, so only the kernel refuses this one.
+#
+# QUESTION: on a kernel without VRF support, do `ze config validate`, `ze doctor`,
+# a commit in a session, a reload and a start each refuse an instance and name
+# CONFIG_NET_VRF? Does a refused commit or reload leave the router as it was, and
+# does a config with no instance start?
+# WHY NOT A UNIT TEST: TestInstanceNeedsVRFKernel (internal/component/config/cli)
+# calls the check of each door. Only the binary shows that the doctor and the
+# session reach it, what the operator reads, and that the running config is kept.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-9.
+# PREVENTS:  an instance accepted on a kernel that cannot make its device, which
+#            would leave its interfaces in the default instance, and a router that
+#            does not start for a driver it does not use.
+#
+# The kernel of the host is not asked: its answer is forced to absent, so this
+# test needs no VRF kernel and makes no device.
+
+option=needs-linux
+option=timeout:value=120s
+option=env:var=ze.test.kernelcap.force:value=iface-vrf=absent
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+network { }
+EOF_CONF
+
+# A correct config, so no `refused=`: only the kernel refuses it.
+tmpfs=red.conf:terminator=EOF_RED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+	}
+}
+EOF_RED
+
+tmpfs=commit.script:terminator=EOF_COMMIT
+send set network instance red table 1001
+send commit now
+wait CONFIG_NET_VRF
+cli show network instance | json compact
+has "name":"default"
+lacks "name":"red"
+kill
+EOF_COMMIT
+
+cmd=foreground:seq=1:exec=ze config validate red.conf:exit=1
+expect=stdout:contains=configuration invalid:
+expect=stdout:contains=iface-vrf: the kernel holds no CONFIG_NET_VRF, which network instance requires
+
+# Same kernel, no instance: the capability is not asked for.
+cmd=foreground:seq=2:exec=ze config validate ze-bgp.conf:exit=0
+reject=stdout:contains=CONFIG_NET_VRF
+
+cmd=foreground:seq=3:exec=ze doctor config red.conf | json:exit=1
+expect=stdout:contains=doctor-iface-vrf-unavailable
+expect=stdout:contains=CONFIG_NET_VRF
+
+cmd=foreground:seq=4:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=5:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=reload error:
+expect=stderr:contains=CONFIG_NET_VRF
+
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT2 ze-bgp.conf commit.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-sighup-reload-refused red.conf ze-bgp.conf red.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload red.conf failed
+
+cmd=foreground:seq=8:exec=ze cli -c "show config running | json":exit=0
+expect=stdout:contains="environment"
+reject=stdout:contains="red"
+cmd=foreground:seq=9:exec=ze cli -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"default"
+reject=stdout:contains="red"
+cmd=stop:seq=10:name=daemon:signal=term
+
+# Last, because the exit code of the daemon under test is that of the file.
+cmd=foreground:seq=11:exec=ze start red.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=error: kernel capability:
+expect=stderr:contains=CONFIG_NET_VRF

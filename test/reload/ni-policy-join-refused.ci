@@ -1,0 +1,289 @@
+# Test: a commit that is refused while a policy is held goes back to the old policy
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: a commit puts eth0.100 in `red`, and a later participant refuses it while the
+# policy of eth0.100 is held. Is the interface back in the default instance afterwards, with
+# its address, and does the old policy steer again with nothing held?
+# WHY NOT A UNIT TEST: the engine undoes the interfaces and policy routing one after the
+# other, and the end needs both. TestPolicyHoldNetNS calls the undo functions itself.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-33, a join that the daemon rolls back.
+# PREVENTS:  a refused commit that leaves the packets of a customer dropped, or the interface
+#            in the instance.
+#
+# THE REFUSAL: endpoint policy-commit-gate (internal/test/fixture/policy_commit_gate_fixture.go)
+# takes the root `static`. It acts when a commit adds the route 203.0.113.0/24. Its section
+# comes after the interfaces and before install-policy, so its receipt has the hold and the
+# new master. That receipt proves that there was something to undo.
+# CONTROL: the same change without that route is accepted (seq 12), so only the gate refused.
+#
+# MUTATION 1: internal/component/iface/register.go, the handler of OnConfigOperationRollback:
+# return nil before its loop. eth0.100 stays in red, and seq 8 goes red. A cut of the undo of
+# place-interfaces alone proves nothing: the undo of configure-interfaces brings it back too.
+# MUTATION 2: internal/plugins/policyroute/operation.go, policyOperations.hold: record a
+# function that returns nil in place of o.state.hold(changing). The receipt has no chain
+# `hold`, and seq 5 goes red.
+# An undo without `release` alone does not show here: the end of the reload looks at the
+# holds again. TestHoldLastsUntilTheMove and TestUndoHoldsWhatIsAway have that function.
+#
+# daemon=root: the gate is a child of the daemon and reads nftables.
+#
+# RUN: ./le test qemu ci test test/reload/ni-policy-join-refused.ci
+
+option=needs-linux:caps=net-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:address=198.51.100.2/24
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint policy-commit-gate {
+		external { run "le test fixture reload/policy-commit-gate refuse 203.0.113.0/24"; }
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 198.18.0.0/24 {
+			blackhole { }
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route cust {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 198.51.100.1;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=refused.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint policy-commit-gate {
+		external { run "le test fixture reload/policy-commit-gate refuse 203.0.113.0/24"; }
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0.100 ];
+	}
+}
+static {
+	table default {
+		route 198.18.0.0/24 {
+			blackhole { }
+		}
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route cust {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 192.0.2.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=join.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint policy-commit-gate {
+		external { run "le test fixture reload/policy-commit-gate refuse 203.0.113.0/24"; }
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit customer {
+			vlan-id 100;
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0.100 ];
+	}
+}
+static {
+	table default {
+		route 198.18.0.0/24 {
+			blackhole { }
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route cust {
+		interface eth0.100;
+		rule web {
+			when {
+				destination-port 443;
+				protocol tcp;
+			}
+			then {
+				next-hop 192.0.2.9;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=policy-commit-gate refuses this commit on purpose
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=le test fixture policy/policy-flush-persist BEFORE 198.51.100.1 1:timeout=15s:exit=0
+expect=stdout:pattern=BEFORE: .*via 198\.51\.100\.1 dev eth1\b
+
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-sighup-reload-refused refused.conf ze-bgp.conf refused.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload refused.conf failed
+
+# What the kernel held when the gate refused.
+cmd=foreground:seq=5:exec=cat policy-gate.reached:exit=0
+expect=stdout:contains=chain hold {
+expect=stdout:pattern=eth0\.100@[^\n]*master red
+
+# One rule: nothing of the refused policy is left beside the old one.
+cmd=foreground:seq=6:exec=le test fixture policy/policy-flush-persist BACK 198.51.100.1 1:timeout=15s:exit=0
+expect=stdout:pattern=BACK: .*via 198\.51\.100\.1 dev eth1\b
+cmd=foreground:seq=7:exec=nft list table inet ze_pr:exit=0
+expect=stdout:contains=443
+reject=stdout:contains=chain hold
+cmd=foreground:seq=8:exec=ip link show dev eth0.100:exit=0
+expect=stdout:contains=eth0.100@eth0
+reject=stdout:contains=master
+cmd=foreground:seq=9:exec=ip address show dev eth0.100:exit=0
+expect=stdout:contains=192.0.2.1/24
+cmd=foreground:seq=10:exec=ip link show:exit=0
+expect=stdout:contains=eth1
+reject=stdout:pattern=\bred:
+cmd=foreground:seq=11:exec=ip route show table all:exit=0
+expect=stdout:contains=via 198.51.100.1
+reject=stdout:contains=via 192.0.2.9
+
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-sighup-reload join.conf ze-bgp.conf join.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload join.conf applied
+cmd=foreground:seq=13:exec=ip link show dev eth0.100:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=14:exec=le test fixture policy/policy-flush-persist JOINED 192.0.2.9 1:timeout=15s:exit=0
+expect=stdout:pattern=JOINED: .*via 192\.0\.2\.9 dev eth0\.100\b
+
+cmd=stop:seq=15:name=daemon:signal=term

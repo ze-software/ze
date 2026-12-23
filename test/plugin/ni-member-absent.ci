@@ -1,0 +1,98 @@
+# Test: a member whose card is missing joins its instance when the card appears
+#
+# STATE: not run yet, and expected green: Ze accepts a named instance since piece
+# 6I of spec-vrf-3-linux-instances.
+#
+# QUESTION: the config puts eth3 in `red`, and the machine has no eth3. Does the
+# router start, does it say what is missing, and does eth3 join `red` with no
+# commit when it appears, and again after it was taken out?
+# WHY NOT A UNIT TEST: the kernel announces the device, and the interface
+# component has to act on that alone. A unit test calls the worker itself.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-32 at a start, and A-10.
+# PREVENTS:  a router that does not start for one missing card, and a card that
+#            comes back in the default instance.
+#
+# Not covered here: the missing card at a commit and at a reload, a VLAN unit
+# over it, the PPPoE client, and a watch on the main table while the card joins:
+# the read below sees the end only, and AC-32 says "never".
+
+option=needs-linux:caps=net-admin
+# Not used by the config. It gives the test a network namespace of its own.
+option=netns-link:name=eth1:address=198.51.100.2/24
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+tmpfs=red.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth3 ];
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start red.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# The instance runs without its member, and the doctor names the member.
+cmd=foreground:seq=2:exec=ze cli -c "show network instance red | json compact":exit=0
+expect=stdout:contains="state":"active"
+expect=stdout:contains="interfaces":[]
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-instance-member eth3:exit=0
+
+# The card appears. Nothing is committed.
+cmd=foreground:seq=4:exec=ip link add eth3 type dummy:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer '"interfaces":["eth3"]' "show network instance red | json compact":exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer 192.0.2.1 "show interface eth3 | json compact":exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-absent doctor-instance-member "show doctor | json":exit=0
+
+cmd=foreground:seq=8:exec=ip route show table 1001:exit=0
+expect=stdout:pattern=192\.0\.2\.0/24 dev eth3\b
+cmd=foreground:seq=9:exec=ip route show table main:exit=0
+expect=stdout:contains=198.51.100.0/24 dev eth1
+reject=stdout:contains=192.0.2.0/24
+
+# The card is taken out, and the report is back.
+cmd=foreground:seq=10:exec=ip link delete eth3:exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer '"interfaces":[]' "show network instance red | json compact":exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-instance-member eth3:exit=0
+
+# It is put back.
+cmd=foreground:seq=13:exec=ip link add eth3 type dummy:exit=0
+cmd=foreground:seq=14:exec=le test fixture daemon/await-answer '"interfaces":["eth3"]' "show network instance red | json compact":exit=0
+cmd=foreground:seq=15:exec=le test fixture daemon/await-answer 192.0.2.1 "show interface eth3 | json compact":exit=0
+cmd=foreground:seq=16:exec=le test fixture daemon/await-absent doctor-instance-member "show doctor | json":exit=0
+cmd=foreground:seq=17:exec=ip link show dev eth3:exit=0
+expect=stdout:contains=master red
+
+cmd=stop:seq=18:name=daemon:signal=term

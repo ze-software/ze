@@ -1,0 +1,184 @@
+# Test: a socket of the default instance gets no packet of a named one
+#
+# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
+#
+# QUESTION: a program opens UDP, TCP and raw sockets and binds them to no interface.
+# Does it still get the packets of the default instance, and none of `red`, for IPv4 and
+# IPv6?
+# WHY NOT A UNIT TEST: the kernel chooses the socket of a packet. ni-enslave.ci and
+# TestIntegrationInstanceSockets read the three values, and no packet.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-7, the packets. The refusal of a `sysctl` line
+#            that opens one is TestConfiguredSocketValueRefused (internal/component/iface).
+# PREVENTS:  a service of the router that a customer in `red` can reach.
+#
+# CONTROL: the same packets of the same host are answered before eth0 joins `red`, by the
+# same sockets.
+# MUTATION: take one name out of instanceSocketKeys (internal/component/iface/
+# instance_sockets.go). All three values are 1 before the start here, so the packets of
+# that protocol are answered in `red` too.
+#
+# daemon=root: `ip netns add` mounts a file.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-sockets-default-only.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.1.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:2::1/64 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=red.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 10.1.0.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:2::1/64 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zered$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zered$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zered$PORT route add default via 10.0.0.1:exit=0
+cmd=foreground:seq=7:exec=ip -n zered$PORT address add 2001:db8:1::2/64 dev host0 nodad:exit=0
+cmd=foreground:seq=8:exec=ip -n zered$PORT -6 route add default via 2001:db8:1::1 dev host0:exit=0
+cmd=foreground:seq=9:exec=ip netns add zemain$PORT:exit=0
+cmd=foreground:seq=10:exec=ip link set dev host1 netns zemain$PORT:exit=0
+cmd=foreground:seq=11:exec=ip -n zemain$PORT link set dev lo up:exit=0
+cmd=foreground:seq=12:exec=ip -n zemain$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=13:exec=ip -n zemain$PORT address add 10.1.0.2/24 dev host1:exit=0
+cmd=foreground:seq=14:exec=ip -n zemain$PORT route add default via 10.1.0.1:exit=0
+cmd=foreground:seq=15:exec=ip -n zemain$PORT address add 2001:db8:2::2/64 dev host1 nodad:exit=0
+cmd=foreground:seq=16:exec=ip -n zemain$PORT -6 route add default via 2001:db8:2::1 dev host1:exit=0
+cmd=foreground:seq=17:exec=sysctl -w net.ipv4.raw_l3mdev_accept=1 net.ipv4.tcp_l3mdev_accept=1 net.ipv4.udp_l3mdev_accept=1:exit=0
+cmd=foreground:seq=18:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=19:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=background:seq=20:exec=le test fixture iface/packet-serve router 7000 raw:name=server:ready=router: serving
+
+# Control: eth0 is in the default instance, and the sockets answer its host.
+cmd=foreground:seq=21:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.0.0.1 7000 answer router:exit=0
+cmd=foreground:seq=22:exec=ip netns exec zered$PORT le test fixture iface/packet-send tcp 10.0.0.1 7000 answer router:exit=0
+cmd=foreground:seq=23:exec=ip netns exec zered$PORT le test fixture iface/packet-send raw 10.0.0.1 - answer router:exit=0
+cmd=foreground:seq=24:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 2001:db8:1::1 7000 answer router:exit=0
+cmd=foreground:seq=25:exec=ip netns exec zered$PORT le test fixture iface/packet-send tcp 2001:db8:1::1 7000 answer router:exit=0
+cmd=foreground:seq=26:exec=ip netns exec zered$PORT le test fixture iface/packet-send raw 2001:db8:1::1 - answer router:exit=0
+
+# The sockets stay open while eth0 joins red.
+cmd=foreground:seq=27:exec=le test fixture plugin/bus-sighup-reload red.conf ze-bgp.conf red.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload red.conf applied
+cmd=foreground:seq=28:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=29:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.0.0.1 7000 no-listener:exit=0
+cmd=foreground:seq=30:exec=ip netns exec zered$PORT le test fixture iface/packet-send tcp 10.0.0.1 7000 no-listener:exit=0
+cmd=foreground:seq=31:exec=ip netns exec zered$PORT le test fixture iface/packet-send raw 10.0.0.1 - no-listener:exit=0
+cmd=foreground:seq=32:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 2001:db8:1::1 7000 no-listener:exit=0
+cmd=foreground:seq=33:exec=ip netns exec zered$PORT le test fixture iface/packet-send tcp 2001:db8:1::1 7000 no-listener:exit=0
+cmd=foreground:seq=34:exec=ip netns exec zered$PORT le test fixture iface/packet-send raw 2001:db8:1::1 - no-listener:exit=0
+
+# The default instance is served as before.
+cmd=foreground:seq=35:exec=ip netns exec zemain$PORT le test fixture iface/packet-send udp 10.1.0.1 7000 answer router:exit=0
+cmd=foreground:seq=36:exec=ip netns exec zemain$PORT le test fixture iface/packet-send tcp 10.1.0.1 7000 answer router:exit=0
+cmd=foreground:seq=37:exec=ip netns exec zemain$PORT le test fixture iface/packet-send raw 10.1.0.1 - answer router:exit=0
+cmd=foreground:seq=38:exec=ip netns exec zemain$PORT le test fixture iface/packet-send udp 2001:db8:2::1 7000 answer router:exit=0
+cmd=foreground:seq=39:exec=ip netns exec zemain$PORT le test fixture iface/packet-send tcp 2001:db8:2::1 7000 answer router:exit=0
+cmd=foreground:seq=40:exec=ip netns exec zemain$PORT le test fixture iface/packet-send raw 2001:db8:2::1 - answer router:exit=0
+cmd=stop:seq=41:name=server:signal=term
+cmd=stop:seq=42:name=daemon:signal=term
+cmd=foreground:seq=43:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=44:exec=ip netns delete zemain$PORT:exit=0
