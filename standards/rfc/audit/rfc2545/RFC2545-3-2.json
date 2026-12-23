@@ -25,7 +25,7 @@
     "internal/component/bgp/reactor/rfc2545_peer_send_test.go::TestSendAnnounceAppendsLinkLocalWhenSection3Holds": "fb2943a5b9cfe752",
     "internal/core/bgp/attribute/rfc2545_mpnlri_test.go::TestRFC2545RejectsInvalidIPv6NextHopLengths": "25f81a4c03c4c3c2",
     "internal/core/bgp/attribute/rfc2545_mpnlri_test.go::TestRFC2545WriteToNextHopLengthOctet": "25f81a4c03c4c3c2",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRFC2545NextHops": "9906c73a6199a1c4",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC2545NextHops": "d2ce087ca86db220",
     "test/exabgp-compat/encoding/conf-llnh-update.ci": "7f4eea9ed22f6382",
     "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci": "d40eb3571207d571"
   },
