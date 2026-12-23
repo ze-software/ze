@@ -76,6 +76,10 @@ and `./le spec roadmap compare from <ref> to <ref>` reports endpoint changes.
 Use `revision <ref>` after `list` or `update` to select a historical snapshot.
 Pending edits appear after commit and regeneration.
 
+[`records/release-spec-triage.md`](records/release-spec-triage.md) says in one
+line per release spec whether the first release needs it. Read it instead of the
+specs, and judge again only the ones that changed since the commit it names.
+
 The report preserves category assignments and counts blocked, deferred, skeleton
 and malformed specs, including proposals. Classification is a planning decision,
 not proof of correctness. Counts measure work items; they estimate neither effort
