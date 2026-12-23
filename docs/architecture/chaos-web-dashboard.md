@@ -954,6 +954,14 @@ dashboard owns. A standalone state would duplicate the tracking, so the flag
 combination is refused with a named error rather than starting a server that
 reports nothing.
 
+Every request needs a bearer token, on loopback too. `--mcp-token <token>` sets
+it, then `ze.chaos.mcp.token`. With neither, the orchestrator makes a random
+token and prints it on stderr with the header to send. A token the operator
+supplied is not printed. The same token is the `secret` of the `mcp` block that
+`--ze-mcp` writes in Ze's generated config.
+<!-- source: internal/chaos/orchestrator/cli.go -- resolveMCPToken -->
+<!-- source: internal/chaos/scenario/config.go -- GenerateConfig -->
+
 ### Watchdog Consumer
 
 The Watchdog is a `report.Consumer` that detects anomalies in the event stream and prints structured `PROBLEM:` lines to stderr. It tracks four stateful anomalies (peer-stuck-down, route-plateau, route-regression, convergence-stall) and four instant anomalies (error, dropped-events, extra-routes, property-violation). Output is rate-limited per (anomaly-type, peer-index).

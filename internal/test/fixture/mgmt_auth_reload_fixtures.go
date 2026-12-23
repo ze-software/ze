@@ -268,8 +268,8 @@ func marFixtureGNMIAuthReloadRefused(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintln(os.Stderr, "OK: gNMI started over TLS in auth-mode secret and served boot router-id")
 
-	// 1. Changing auth-mode (secret -> none) plus router-id must be refused.
-	modeEdit := marBuildGNMIConfig(gnmiPort, gaAuthModeNone, "", tls1.certFile, tls1.keyFile, marRouterIDRefused1)
+	// 1. Changing auth-mode (secret -> user) plus router-id must be refused.
+	modeEdit := marBuildGNMIConfig(gnmiPort, gaAuthModeUser, "", tls1.certFile, tls1.keyFile, marRouterIDRefused1)
 	delta, err := marTriggerRefusedReload(ctx, daemon, cfgPath, modeEdit, 1)
 	if err != nil {
 		return err

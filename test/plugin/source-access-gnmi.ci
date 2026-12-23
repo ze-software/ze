@@ -16,7 +16,8 @@ tmpfs=gnmi.conf:terminator=EOF_CONF
 environment {
 	gnmi {
 		enabled true;
-		auth-mode none;
+		auth-mode secret;
+		secret "source-access-gnmi-secret";
 		allow-from [ 127.0.0.1 ];
 		server main { ip 127.0.0.1; port $PORT; }
 	}

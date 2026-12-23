@@ -151,7 +151,9 @@ func unauthorizedError(command string) string {
 }
 
 // Execute runs a command and returns the result.
-// Returns ErrUnauthorized if the auth checker denies the request.
+// Returns ErrUnauthorized if the auth checker denies the request, or if the
+// command writes and the surface that admitted the caller serves reads only
+// (CallerIdentity.ReadOnly).
 func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResult, error) {
 	input, readOnly, err := e.prepareCommand(req.Command, req.Params, req.Pipe)
 	if err != nil {
@@ -212,7 +214,7 @@ func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResu
 
 // Stream starts a streaming command and returns a channel that delivers events.
 // The caller MUST call the returned cancel function when done.
-// Returns ErrUnauthorized if the auth checker denies the request.
+// Returns ErrUnauthorized in the cases Execute does.
 // Returns an error if streaming is not configured.
 func (e *APIEngine) Stream(ctx context.Context, req *StreamRequest) (<-chan string, func(), error) {
 	if e.stream == nil {

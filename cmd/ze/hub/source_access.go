@@ -521,7 +521,7 @@ func planMCPStartup(tree *zeconfig.Tree, excludedBlocks map[string]bool, mcpAddr
 	plan.cfg = mcpCfg
 	plan.cfgOK = mcpCfgOK
 	if mcpCfgOK {
-		plan.cfg = mcpEffectiveSettings(mcpCfg, plan.tokenBase)
+		plan.cfg = zeconfig.MCPEffectiveSettings(mcpCfg, plan.tokenBase)
 		plan.token = plan.cfg.Secret
 	}
 

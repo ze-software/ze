@@ -18,6 +18,9 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
+// testMCPSecret is the secret of an MCP server whose test is not about login.
+const testMCPSecret = "test-mcp-secret"
+
 func mockMCPDispatch() zemcp.CommandDispatcher {
 	return func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"status":"ok"}`)), nil
@@ -73,7 +76,7 @@ func TestStartMCPServer_MultiListener(t *testing.T) {
 		fmt.Sprintf("127.0.0.1:%d", ports[1]),
 	}
 
-	srv := startMCPServer(addrs, mockMCPDispatch(), mockMCPCommands(), zemcp.StreamableConfig{}, "", "")
+	srv := startMCPServer(addrs, mockMCPDispatch(), mockMCPCommands(), zemcp.StreamableConfig{Secret: testMCPSecret}, "", "")
 	require.NotNil(t, srv, "startMCPServer must return a non-nil server for valid addrs")
 	t.Cleanup(func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -130,7 +133,7 @@ func TestStartMCPServer_BindFailureClosesPartialListeners(t *testing.T) {
 
 	srv := startMCPServer(
 		[]string{firstAddr, squattedAddr},
-		mockMCPDispatch(), mockMCPCommands(), zemcp.StreamableConfig{}, "", "",
+		mockMCPDispatch(), mockMCPCommands(), zemcp.StreamableConfig{Secret: testMCPSecret}, "", "",
 	)
 	assert.Nil(t, srv, "startMCPServer must return nil when any bind fails")
 
@@ -145,11 +148,19 @@ func TestStartMCPServer_BindFailureClosesPartialListeners(t *testing.T) {
 	}
 }
 
+// VALIDATES: an MCP server with no credential to check does not start, on
+// loopback too.
+// PREVENTS: a listener that serves a caller who did not log in.
+func TestStartMCPServerWithoutCredential(t *testing.T) {
+	srv := startMCPServer([]string{"127.0.0.1:0"}, mockMCPDispatch(), mockMCPCommands(), zemcp.StreamableConfig{}, "", "")
+	assert.Nil(t, srv)
+}
+
 // TestStartMCPServer_EmptyAddrs verifies the no-addresses path returns nil.
 func TestStartMCPServer_EmptyAddrs(t *testing.T) {
-	srv := startMCPServer(nil, mockMCPDispatch(), mockMCPCommands(), zemcp.StreamableConfig{}, "", "")
+	srv := startMCPServer(nil, mockMCPDispatch(), mockMCPCommands(), zemcp.StreamableConfig{Secret: testMCPSecret}, "", "")
 	assert.Nil(t, srv)
 
-	srv = startMCPServer([]string{}, mockMCPDispatch(), mockMCPCommands(), zemcp.StreamableConfig{}, "", "")
+	srv = startMCPServer([]string{}, mockMCPDispatch(), mockMCPCommands(), zemcp.StreamableConfig{Secret: testMCPSecret}, "", "")
 	assert.Nil(t, srv)
 }

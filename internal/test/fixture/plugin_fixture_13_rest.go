@@ -21,8 +21,14 @@ import (
 func init() {
 	Register("plugin/rest-api-commands", restAPICommands13, StopsDaemon)
 	Register("plugin/rest-execute", restExecute13, StopsDaemon)
-	Register("plugin/rest-no-auth-readonly", restNoAuthReadonly13, StopsDaemon)
+	Register("plugin/rest-no-auth-readonly", restNoLoginRefused13, StopsDaemon)
 	Register("plugin/rest-peer-set-delete-lifecycle", restPeerLifecycle13, StopsDaemon)
+}
+
+// tokenHeaders13 answers the headers of a JSON request that carries the API
+// token "secret", which the configs of these fixtures name.
+func tokenHeaders13() map[string]string {
+	return map[string]string{headerAuthorization: bearerSecret, headerContentType: mediaTypeJSON}
 }
 
 type httpResult13 struct {
@@ -85,7 +91,7 @@ func restAPICommands13(ctx context.Context, args []string) error {
 			return err
 		}
 		const base = "http://127.0.0.1:18081/api/v1"
-		commandsResult, ok := waitHTTP13(ctx, base+"/commands", nil, 20, 500*time.Millisecond)
+		commandsResult, ok := waitHTTP13(ctx, base+"/commands", tokenHeaders13(), 20, 500*time.Millisecond)
 		if !ok {
 			return errors.New("REST API did not respond within timeout")
 		}
@@ -107,7 +113,7 @@ func restAPICommands13(ctx context.Context, args []string) error {
 			return fmt.Errorf("command list does not advertise show bgp (%d commands)", len(commands))
 		}
 		fmt.Fprintf(os.Stderr, "OK: REST /api/v1/commands returned %d commands\n", len(commands))
-		result, err := httpRequest13(ctx, http.MethodPost, base+"/execute", map[string]string{headerContentType: mediaTypeJSON}, map[string]any{fieldCommand: cmdShowBGPData})
+		result, err := httpRequest13(ctx, http.MethodPost, base+"/execute", tokenHeaders13(), map[string]any{fieldCommand: cmdShowBGPData})
 		if err != nil {
 			return err
 		}
@@ -157,10 +163,10 @@ func restExecute13(ctx context.Context, args []string) error {
 			return err
 		}
 		const base = "http://127.0.0.1:18082/api/v1"
-		if _, ok := waitHTTP13(ctx, base+"/commands", nil, 20, 500*time.Millisecond); !ok {
+		if _, ok := waitHTTP13(ctx, base+"/commands", tokenHeaders13(), 20, 500*time.Millisecond); !ok {
 			return errors.New("REST API did not respond within timeout")
 		}
-		headers := map[string]string{headerContentType: mediaTypeJSON}
+		headers := tokenHeaders13()
 		result, err := httpRequest13(ctx, http.MethodPost, base+"/execute", headers, map[string]any{fieldCommand: cmdShowVersion})
 		if err != nil {
 			return err
@@ -186,38 +192,33 @@ func restExecute13(ctx context.Context, args []string) error {
 	})
 }
 
-func restNoAuthReadonly13(ctx context.Context, args []string) error {
+// restNoLoginRefused13 proves that REST on loopback answers 401 to a request
+// with no credential, whatever it asks for, while the shared token is served.
+func restNoLoginRefused13(ctx context.Context, args []string) error {
 	return observe13(ctx, "rest-readonly-test", func(ctx context.Context, plugin *sdk.Plugin) error {
 		const base = "http://127.0.0.1:18086/api/v1"
-		if _, ok := waitHTTP13(ctx, base+"/commands", nil, 20, 500*time.Millisecond); !ok {
-			return errors.New("REST API did not respond")
+		if _, ok := waitHTTP13(ctx, base+"/commands", tokenHeaders13(), 20, 500*time.Millisecond); !ok {
+			return errors.New("REST API did not answer the shared token")
 		}
 		headers := map[string]string{headerContentType: mediaTypeJSON}
-		result, err := httpRequest13(ctx, http.MethodPost, base+"/execute", headers, map[string]any{fieldCommand: cmdShowVersion})
-		if err != nil {
-			return err
+		for _, request := range []struct {
+			label, method, path string
+			payload             any
+		}{
+			{"command list", http.MethodGet, "/commands", nil},
+			{"read command", http.MethodPost, "/execute", map[string]any{fieldCommand: cmdShowVersion}},
+			{"write command", http.MethodPost, "/execute", map[string]any{fieldCommand: "request reload"}},
+			{"config session", http.MethodPost, "/config/sessions", nil},
+		} {
+			result, err := httpRequest13(ctx, request.method, base+request.path, headers, request.payload)
+			if err != nil {
+				return err
+			}
+			if result.status != http.StatusUnauthorized {
+				return fmt.Errorf("REST %s with no credential status=%d, want 401", request.label, result.status)
+			}
 		}
-		body, err := decodeObject13(result.body)
-		if err != nil || body["status"] != statusDone {
-			return fmt.Errorf("read command status=%v HTTP=%d err=%w", body["status"], result.status, err)
-		}
-		fmt.Fprintln(os.Stderr, "OK: no-auth REST read command allowed")
-		result, err = httpRequest13(ctx, http.MethodPost, base+"/execute", headers, map[string]any{fieldCommand: "request reload"})
-		if err != nil {
-			return err
-		}
-		if result.status != http.StatusForbidden {
-			return fmt.Errorf("no-auth REST write command status=%d, want 403", result.status)
-		}
-		fmt.Fprintln(os.Stderr, "OK: no-auth REST write command denied")
-		result, err = httpRequest13(ctx, http.MethodPost, base+"/config/sessions", nil, nil)
-		if err != nil {
-			return err
-		}
-		if result.status != http.StatusForbidden {
-			return fmt.Errorf("no-auth REST config session status=%d, want 403", result.status)
-		}
-		fmt.Fprintln(os.Stderr, "OK: no-auth REST config session denied")
+		fmt.Fprintln(os.Stderr, "OK: REST refused every request with no credential")
 		return waitEORSent13(ctx, plugin, "peer1")
 	})
 }

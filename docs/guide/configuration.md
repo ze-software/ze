@@ -4612,12 +4612,10 @@ The web config editor checks the user's profile before `set`, `add`,
 `/show/` pages. Terminal-mode web config commands use the same checks before
 they mutate a draft.
 
-REST and gRPC without a token or per-user authenticator use the `api`
-identity as read-only. Reads such as `show version` and `show bgp peer` work;
-write commands and config sessions return 403. Configure
-`environment.api-server.token` or per-user credentials when API clients need
-write access.
-<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
+REST and gRPC serve only callers that logged in, reads included. With no user
+and no token, Ze opens neither API, on loopback either. Configure
+`environment.api-server.token`, or create a user, before you enable them.
+<!-- source: internal/component/api/types.go -- RequireCredential, CredentialFix -->
 
 Config commits, discards, daemon reloads, and failed logins are recorded in
 the local audit log. See [audit.md](audit.md) for storage and query details.
@@ -5175,13 +5173,13 @@ gNMI, the looking glass, and MCP each declare an explicit `auth-mode` enumeratio
 
 | Surface | Path | `auth-mode` values | Default | Shared secret leaf |
 |---------|------|--------------------|---------|--------------------|
-| gNMI | `environment gnmi` | `user`, `secret`, `none` | `user` | `environment gnmi secret` (`ze.gnmi.secret`); required in `secret`, forbidden in `user`/`none` |
+| gNMI | `environment gnmi` | `user`, `secret` | `user` | `environment gnmi secret` (`ze.gnmi.secret`); required in `secret`, forbidden in `user` |
 | Looking glass | `environment looking-glass` | `open`, `secret`, `user` | *(required when enabled)* | `environment looking-glass secret` (`ze.looking-glass.secret`); required in `secret`, forbidden in `open`/`user` |
-| MCP | `environment mcp` | `none`, `secret`, `secret-list`, `oauth` | `secret` if `secret` is set, else `none` | `environment mcp secret` (`ze.mcp.secret`) for `secret`, or `identity <name> secret` for `secret-list` |
+| MCP | `environment mcp` | `secret`, `secret-list`, `oauth` | `secret` if a secret is set, else none: MCP does not start | `environment mcp secret` (`ze.mcp.secret`) for `secret`, or `identity <name> secret` for `secret-list` |
 
-- **gNMI (`environment gnmi`)**: `auth-mode user` (default) authenticates `username`/`password` gRPC metadata via the live AAA chain (`Service: "gnmi"`). `auth-mode secret` verifies `authorization: Bearer <secret>` in constant time. `auth-mode none` is loopback-only and read-only (`Set` returns `PermissionDenied`). Non-loopback listeners require `user` or `secret` and TLS (`environment gnmi tls cert` and `key`).
+- **gNMI (`environment gnmi`)**: `auth-mode user` (default) authenticates `username`/`password` gRPC metadata via the live AAA chain (`Service: "gnmi"`). `auth-mode secret` verifies `authorization: Bearer <secret>` in constant time. Both apply on loopback too. Non-loopback listeners also require TLS (`environment gnmi tls cert` and `key`).
 - **Looking glass (`environment looking-glass`)**: `auth-mode` has no default when enabled; omitting it fails validation (`config-lg-invalid`) and leaves the looking glass unstarted at `ze start`. `open` serves public read-only pages and APIs; `secret` requires `Authorization: Bearer <secret>`; `user` authenticates AAA users via browser login form (`ze-lg-session` cookie) or HTTP Basic Auth and enforces per-command RBAC. Non-loopback endpoints in `secret` or `user` mode require TLS.
-- **MCP (`environment mcp`)**: uses `secret` (one shared secret in `environment mcp secret`) or `secret-list` (per-identity `identity <name> secret` entries) alongside `oauth` and loopback-only `none`. Non-loopback binds (`bind-remote true`) require an authenticating mode and TLS (`environment mcp tls cert` and `key`).
+- **MCP (`environment mcp`)**: uses `secret` (one shared secret in `environment mcp secret`) or `secret-list` (per-identity `identity <name> secret` entries) alongside `oauth`. Every listener needs one of these modes, on loopback too. Non-loopback binds (`bind-remote true`) also require TLS (`environment mcp tls cert` and `key`).
 
 The example uses PEM files on disk for gNMI. For the looking glass, configure
 `pki certificate lan` with its private key before referring to it here.
@@ -5254,7 +5252,7 @@ Binder lifetime rules are uniform across every service:
 | Failure mode | Bind is all-or-nothing: if any listener fails to bind, the already-bound listeners are closed and the service fails to start. Partial binding is never accepted. |
 | Shutdown | Every listener closes when the service is stopped; there is no "primary plus extras" asymmetry. |
 | Insecure web | `insecure true` forces every entry's ip to `127.0.0.1` with a warning logged per rewrite. |
-| MCP | MCP is localhost-only. Non-loopback entries are rewritten to `127.0.0.1` with a warning. |
+| MCP | Without `bind-remote true`, Ze rewrites every entry's ip to `127.0.0.1` and logs an error per rewrite. With it, Ze binds the configured address, and a non-loopback one requires TLS. Every entry requires authentication. <!-- source: internal/component/config/loader_extract.go -- extractMCPBlock, MCPExposure --> |
 | Prometheus | The implicit telemetry listener defaults to `127.0.0.1:9273`. Configure `server <name> { ip 0.0.0.0; ... }` explicitly when a remote scraper must connect. |
 
 <!-- source: internal/component/web/server.go — WebServer.ListenAndServe multi-listener bind-and-rollback -->
@@ -5289,9 +5287,9 @@ an IPv6 address.
 |----------|---------|--------|
 | `ze.web.listen` | `0.0.0.0:3443,[::1]:3443` | Replaces the web server list unless the command line specifies the address |
 | `ze.looking-glass.listen` | `0.0.0.0:8443` | Replaces the looking-glass server list |
-| `ze.mcp.listen` | `127.0.0.1:8080,127.0.0.1:18080` | Replaces the MCP server list unless the command line specifies the address. A non-loopback listener requires authentication and TLS |
-| `ze.api-server.rest.listen` | `127.0.0.1:8081` | Replaces the enabled REST transport’s server list with one loopback endpoint |
-| `ze.api-server.grpc.listen` | `127.0.0.1:50051` | Replaces the enabled gRPC transport’s server list with one endpoint. Off loopback it requires authentication and TLS |
+| `ze.mcp.listen` | `127.0.0.1:8080,127.0.0.1:18080` | Replaces the MCP server list unless the command line specifies the address. Every listener requires authentication, and a non-loopback one also requires TLS |
+| `ze.api-server.rest.listen` | `127.0.0.1:8081` | Replaces the enabled REST transport’s server list with one loopback endpoint. It requires authentication |
+| `ze.api-server.grpc.listen` | `127.0.0.1:50051` | Replaces the enabled gRPC transport’s server list with one endpoint. It requires authentication, and off loopback also TLS |
 
 <!-- source: internal/component/config/environment.go — ParseCompoundListen -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->

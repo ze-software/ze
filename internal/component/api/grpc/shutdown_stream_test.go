@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	zepb "github.com/ze-software/ze/api/proto"
@@ -34,12 +33,12 @@ func TestGRPCStopCancelsOpenStream(t *testing.T) {
 			return events, func() { close(events) }, nil
 		},
 	)
-	srv, err := NewGRPCServer(GRPCConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, nil)
+	srv, err := NewGRPCServer(GRPCConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(fixtureToken, nil, nil)}, engine, nil)
 	require.NoError(t, err)
 	serveErrors, err := srv.Start(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(srv.Stop)
-	connection, err := grpc.NewClient(srv.Addresses()[0], grpc.WithTransportCredentials(insecure.NewCredentials()))
+	connection, err := grpc.NewClient(srv.Addresses()[0], dialOptions("")...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, connection.Close()) })
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)

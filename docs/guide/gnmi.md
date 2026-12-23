@@ -77,15 +77,16 @@ environment {
 }
 ```
 
-### Unauthenticated loopback read-only (`auth-mode none`)
+### Loopback without TLS
 
-For local read-only tooling on loopback (`127.0.0.1` or `::1`), select `auth-mode none` explicitly:
+A listener on loopback (`127.0.0.1` or `::1`) can omit TLS. It still needs a login:
 
 ```ze
 environment {
     gnmi {
         enabled true;
-        auth-mode none;
+        auth-mode secret;
+        secret your-shared-secret;
         server local {
             ip 127.0.0.1;
             port 9339;
@@ -93,22 +94,27 @@ environment {
     }
 }
 ```
+<!-- source: internal/component/config/loader_extract.go -- GNMIExposure -->
 
 ## Authentication and Authorization
 
-gNMI supports three `auth-mode` values (`environment gnmi auth-mode` / `ze.gnmi.auth-mode`):
+gNMI gives no access to a caller that did not log in, on loopback too, reads included. Earlier versions had `auth-mode none`. Ze now refuses a configuration that uses it, as it refuses any unknown value.
+
+In `user` mode, gNMI opens even when Ze has no local user, because the login server may be a remote RADIUS or TACACS+ server. Until a login succeeds, it refuses every call.
+<!-- source: internal/component/config/loader_extract.go -- GNMIListenConfig.ModeRefusals, GNMIAuthModeAuthenticates -->
+
+gNMI supports two `auth-mode` values (`environment gnmi auth-mode` / `ze.gnmi.auth-mode`):
 
 | Mode | Credentials | Identity & RBAC | Allowed Listeners |
 |------|-------------|-----------------|-------------------|
 | `user` (default) | Single non-empty lowercase `username` and `password` gRPC metadata | Authenticated through Ze's live AAA chain (`Service: "gnmi"`), enforcing `system authorization login-service` sets and the caller's authorization profile per RPC | Any address with TLS; loopback may omit TLS |
 | `secret` | `authorization: Bearer <secret>` gRPC metadata compared in constant time (SHA-256 + `subtle.ConstantTimeCompare`) against `environment gnmi secret` (`ze.gnmi.secret`) | Shared `api` identity (`ReadOnly=false`), checked against the shared authorizer | Any address with TLS; loopback may omit TLS |
-| `none` | None | Shared `api` identity with `ReadOnly=true`; `Capabilities`, `Get`, and `Subscribe` succeed, `Set` is refused with `PermissionDenied` | Loopback only (`127.0.0.1` or `::1`) |
 
-`secret` must be non-empty when `auth-mode` is `secret`, and must be unset when `auth-mode` is `user` or `none`. Invalid combinations are refused by `ze config validate`, commit, and reload (`config-gnmi-invalid`), and leave gNMI unstarted at `ze start` (`doctor-service-not-started`) while the rest of Ze runs.
+`secret` must be non-empty when `auth-mode` is `secret`, and must be unset when `auth-mode` is `user`. Invalid combinations are refused by `ze config validate`, commit, and reload (`config-gnmi-invalid`), and leave gNMI unstarted at `ze start` (`doctor-service-not-started`) while the rest of Ze runs.
 
 ### Per-RPC RBAC and Commit Auditing
 
-- `Capabilities`: accessible to any authenticated caller (and to `auth-mode none` on loopback).
+- `Capabilities`: accessible to any authenticated caller.
 - `Get` and `Subscribe` (`ONCE` and `STREAM`): require `show config running` (`isReadOnly: true`) under the caller's authorization profile before reading the running config tree; unauthorized callers receive `PermissionDenied`.
 - `Set`: checks every required write permission (`config edit`, `config set` for updates/replaces, `config delete` for deletes, and `config commit`) via shared `api.AuthorizeConfigWrite` before opening a config session. Denied writes return `PermissionDenied` with running configuration unchanged.
 - Audit log: every failed authentication records an `auth-fail` entry under the `gnmi` surface (naming the attempted username in `user` mode and empty in `secret` mode, never logging password or secret bytes). Committed `Set` operations record `config-commit` under `gnmi` with the real authenticated username in `user` mode (or `api` in `secret` mode), never a hardcoded `"gnmi"` actor.

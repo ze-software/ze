@@ -139,9 +139,10 @@ func mcpCommandLister(src func() ([]commandMeta, error)) zemcp.CommandLister {
 // base (from env vars or CLI flags) are preserved; config-file values only
 // fill in blanks.
 //
-// YANG auth-mode strings are parsed via zemcp.ParseAuthMode; unknown values
-// are caught by MCPListenConfig.Validate at `ze config validate` time so
-// this path trusts the enum has been pre-validated.
+// YANG auth-mode strings are parsed via zemcp.ParseAuthMode. An unknown value is
+// refused by MCPListenConfig.Validate before this runs; here it stays
+// unspecified, which NewStreamable serves only over a secret and refuses without
+// one, so it never opens the listener to a caller who did not log in.
 func mcpConfigToStreamable(cfg zeconfig.MCPListenConfig, base zemcp.StreamableConfig) zemcp.StreamableConfig {
 	if base.AuthMode == zemcp.AuthUnspecified {
 		mode, _ := zemcp.ParseAuthMode(cfg.AuthMode)
@@ -229,7 +230,8 @@ func (h *mcpServerHandle) SetSourceAccess(p *sourceaccess.Policy) {
 
 // effectiveMCPAuthMode mirrors NewStreamable's mode inference so startup and
 // listener reconfiguration enforce TLS against the mode the handler actually
-// runs.
+// runs. AuthUnspecified means there is no credential to check, and NewStreamable
+// then builds no handler.
 func effectiveMCPAuthMode(cfg zemcp.StreamableConfig) zemcp.AuthMode {
 	if cfg.AuthMode != zemcp.AuthUnspecified {
 		return cfg.AuthMode
@@ -237,7 +239,7 @@ func effectiveMCPAuthMode(cfg zemcp.StreamableConfig) zemcp.AuthMode {
 	if cfg.Secret != "" {
 		return zemcp.AuthSecret
 	}
-	return zemcp.AuthNone
+	return zemcp.AuthUnspecified
 }
 
 // mcpModeAuthenticates reports whether the typed mode the handler runs gates
@@ -246,7 +248,7 @@ func mcpModeAuthenticates(mode zemcp.AuthMode) bool {
 	switch mode {
 	case zemcp.AuthSecret, zemcp.AuthSecretList, zemcp.AuthOAuth:
 		return true
-	case zemcp.AuthNone, zemcp.AuthUnspecified:
+	case zemcp.AuthUnspecified:
 		return false
 	default:
 		// Open caller-supplied mode: NewStreamable rejects unknown values.
@@ -283,8 +285,8 @@ func checkMCPMigrationExposure(mode zemcp.AuthMode, useTLS bool, addrs []string)
 // PEM-encoded certificate and key file paths supplied, or does not start.
 // Setting one without the other is a config error that
 // MCPListenConfig.Validate rejects at verify time; loadMCPTLSConfig refuses
-// it here too, so a half-named pair never serves plain HTTP. Exposure (a
-// non-loopback address without authentication or TLS) is not judged here: the
+// it here too, so a half-named pair never serves plain HTTP. Exposure (an
+// address without authentication, or a non-loopback one without TLS) is not judged here: the
 // boot guard (filterMgmtListener over mcpMgmtListener) filters it out and
 // reports it before any service is built, and Reconfigure applies the same
 // rule to a listener migration.

@@ -19,6 +19,16 @@ import (
 	"github.com/ze-software/ze/internal/core/privilege"
 )
 
+// keyDirForTest returns a temporary directory that only its owner can write,
+// whatever the umask: Ze refuses a key under a directory its group can write,
+// which is what t.TempDir makes under umask 0002.
+func keyDirForTest(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.Chmod(dir, 0o700))
+	return dir
+}
+
 // writeKeyForTest writes a key file at path with exactly mode, whatever the
 // umask.
 func writeKeyForTest(t *testing.T, path string, mode os.FileMode) {
@@ -44,7 +54,7 @@ func requireKeyRefusal(t *testing.T, err error, fix string, problem ...string) {
 // VALIDATES: a regular key file of mode 0600 passes.
 // PREVENTS: the path walk refusing the plain layout every install uses.
 func TestCheckKeyFilePathAcceptsRegularFile(t *testing.T) {
-	key := filepath.Join(t.TempDir(), "tls.key")
+	key := filepath.Join(keyDirForTest(t), "tls.key")
 	writeKeyForTest(t, key, 0o600)
 	require.NoError(t, checkKeyFilePermissions(key))
 }
@@ -54,7 +64,7 @@ func TestCheckKeyFilePathAcceptsRegularFile(t *testing.T) {
 // PREVENTS: the old refusal of every symlink, which broke secret mounts built
 // from links.
 func TestCheckKeyFilePathAcceptsSymlinkToCorrectFile(t *testing.T) {
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	target := filepath.Join(dir, "real.key")
 	writeKeyForTest(t, target, 0o600)
 	link := filepath.Join(dir, "tls.key")
@@ -68,7 +78,7 @@ func TestCheckKeyFilePathAcceptsSymlinkToCorrectFile(t *testing.T) {
 // PREVENTS: the directory rule refusing the sticky volume directory, which
 // only lets an entry's owner replace the entry.
 func TestCheckKeyFilePathAcceptsProjectedSecretLayout(t *testing.T) {
-	volume := filepath.Join(t.TempDir(), "secret")
+	volume := filepath.Join(keyDirForTest(t), "secret")
 	require.NoError(t, os.Mkdir(volume, 0o700))
 	stamped := filepath.Join(volume, "..2026_11_22_06_38_17.000000001")
 	require.NoError(t, os.Mkdir(stamped, 0o755))
@@ -85,7 +95,7 @@ func TestCheckKeyFilePathAcceptsProjectedSecretLayout(t *testing.T) {
 // link and its target, with chmod on the target as the fix.
 // PREVENTS: following a link turning into a bypass of the mode rule.
 func TestCheckKeyFilePathRefusesSymlinkToWorldReadableFile(t *testing.T) {
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	target := filepath.Join(dir, "loose.key")
 	writeKeyForTest(t, target, 0o644)
 	link := filepath.Join(dir, "tls.key")
@@ -98,7 +108,7 @@ func TestCheckKeyFilePathRefusesSymlinkToWorldReadableFile(t *testing.T) {
 // VALIDATES: a symlink to a directory is refused as not a regular file.
 // PREVENTS: a link to a directory reaching tls.LoadX509KeyPair.
 func TestCheckKeyFilePathRefusesSymlinkToDirectory(t *testing.T) {
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	target := filepath.Join(dir, "keys")
 	require.NoError(t, os.Mkdir(target, 0o700))
 	link := filepath.Join(dir, "tls.key")
@@ -117,7 +127,7 @@ func TestCheckKeyFilePathRefusesSymlinkToDevice(t *testing.T) {
 	if err != nil || info.Mode()&fs.ModeDevice == 0 {
 		t.Skip("no /dev/null character device on this host")
 	}
-	link := filepath.Join(t.TempDir(), "tls.key")
+	link := filepath.Join(keyDirForTest(t), "tls.key")
 	require.NoError(t, os.Symlink("/dev/null", link))
 
 	err = checkKeyFilePermissions(link)
@@ -130,7 +140,7 @@ func TestCheckKeyFilePathRefusesSymlinkToDevice(t *testing.T) {
 // its target, and the command that repoints the link.
 // PREVENTS: a bare "no such file" that names neither the link nor its target.
 func TestCheckKeyFilePathRefusesDanglingSymlink(t *testing.T) {
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	target := filepath.Join(dir, "gone.key")
 	link := filepath.Join(dir, "tls.key")
 	require.NoError(t, os.Symlink(target, link))
@@ -150,7 +160,7 @@ func TestCheckKeyFilePathRefusesSymlinkToAnotherUsersFile(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("creating a file owned by another user needs root; the judgment is covered by TestJudgeKeyPathRefusesEntriesAnotherUserControls")
 	}
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	target := filepath.Join(dir, "theirs.key")
 	writeKeyForTest(t, target, 0o600)
 	require.NoError(t, os.Chown(target, 65534, 65534))
@@ -167,7 +177,7 @@ func TestCheckKeyFilePathRefusesSymlinkToAnotherUsersFile(t *testing.T) {
 // PREVENTS: following links turning a loop into a walk that never ends, or a
 // bare ELOOP that names neither the limit nor the fix.
 func TestCheckKeyFilePathRefusesSymlinkLoop(t *testing.T) {
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	first := filepath.Join(dir, "a.key")
 	second := filepath.Join(dir, "b.key")
 	require.NoError(t, os.Symlink("b.key", first))
@@ -195,7 +205,7 @@ func TestCheckKeyFilePathRefusesAnotherUsersLinkInStickyDirectory(t *testing.T) 
 	if os.Geteuid() != 0 {
 		t.Skip("changing a symlink's owner to another user needs root; the judgment is covered by TestJudgeKeyPathRefusesEntriesAnotherUserControls")
 	}
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	target := filepath.Join(dir, "real.key")
 	writeKeyForTest(t, target, 0o600)
 	sticky := filepath.Join(dir, "sticky")
@@ -215,7 +225,7 @@ func TestCheckKeyFilePathRefusesAnotherUsersLinkInStickyDirectory(t *testing.T) 
 // who can write the link's directory replacing the link with one to a key of
 // their choosing.
 func TestCheckKeyFilePathRefusesLinkInWritableDirectory(t *testing.T) {
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	target := filepath.Join(dir, "real.key")
 	writeKeyForTest(t, target, 0o600)
 	shared := filepath.Join(dir, "shared")
@@ -231,7 +241,7 @@ func TestCheckKeyFilePathRefusesLinkInWritableDirectory(t *testing.T) {
 // VALIDATES: a key file whose own directory other users may write is refused.
 // PREVENTS: a user replacing the target of a correct link in place.
 func TestCheckKeyFilePathRefusesTargetInWritableDirectory(t *testing.T) {
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	shared := filepath.Join(dir, "shared")
 	require.NoError(t, os.Mkdir(shared, 0o700))
 	target := filepath.Join(shared, "real.key")

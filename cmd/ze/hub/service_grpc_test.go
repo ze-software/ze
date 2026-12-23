@@ -251,8 +251,9 @@ system {
 	}
 }
 
-// VALIDATES: a config that says no more about gRPC than `enabled true` resolves
-// to an address the management guard admits and the gRPC server serves.
+// VALIDATES: a config that says no more about gRPC than `enabled true` and a
+// token resolves to an address the management guard admits and the gRPC server
+// serves, and without the token the guard refuses that address.
 // PREVENTS: a default address the server refuses without authentication and TLS,
 // which left gRPC down for an operator who only enabled it.
 func TestGRPCStartsWithDefaultsAlone(t *testing.T) {
@@ -265,18 +266,23 @@ func TestGRPCStartsWithDefaultsAlone(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	allowed, down := filterMgmtListener(mgmtListener{service: serviceNameGRPC, addrs: apiGuardAddrs(cfg)})
+	require.Empty(t, allowed, "with no token and no user gRPC must not open")
+	require.Len(t, down, 1)
+
+	authentication := func() api.Authentication { return buildAPIAuthentication(nil, "fixture-token", nil) }
+	allowed, down = filterMgmtListener(mgmtListener{service: serviceNameGRPC, addrs: apiGuardAddrs(cfg), authenticated: true})
 	require.Empty(t, down, "the guard must not refuse the default address")
 	require.Equal(t, []string{zeconfig.APIDefaultGRPCListen}, allowed)
 
 	engine := api.NewAPIEngine(nil, nil, nil, nil)
-	unstarted, err := apigrpc.NewGRPCServer(apigrpc.GRPCConfig{ListenAddrs: allowed}, engine, nil)
+	unstarted, err := apigrpc.NewGRPCServer(apigrpc.GRPCConfig{ListenAddrs: allowed, Authentication: authentication}, engine, nil)
 	require.NoError(t, err, "the server must accept the default address")
 	unstarted.Stop()
 
 	// Bound on a free port of the default host: another process of this machine
 	// may hold the default port.
 	cfg.GRPC[0].Port = "0"
-	srv, err := apigrpc.NewGRPCServer(apigrpc.GRPCConfig{ListenAddrs: apiGuardAddrs(cfg)}, engine, nil)
+	srv, err := apigrpc.NewGRPCServer(apigrpc.GRPCConfig{ListenAddrs: apiGuardAddrs(cfg), Authentication: authentication}, engine, nil)
 	require.NoError(t, err)
 	_, err = srv.Start(t.Context())
 	require.NoError(t, err)

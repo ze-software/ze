@@ -53,13 +53,33 @@ func TestListenAddrIsLoopback(t *testing.T) {
 	}
 }
 
-// TestExposureRefusals covers the rule: loopback passes, each missing
-// protection on a non-loopback address is one refusal naming the address as
-// given (an IPv6 one bracketed), and an empty address set is refused.
+// TestExposureRefusals covers the rule: a listener that does not authenticate is
+// refused on every address, loopback included, unless it is declared open on
+// loopback; loopback needs no TLS; each missing protection on a non-loopback
+// address is one refusal naming the address as given (an IPv6 one bracketed);
+// and an empty address set is refused.
 func TestExposureRefusals(t *testing.T) {
 	loopback := Exposure{Service: "gNMI", Addrs: []string{"[::1]:9339", "127.0.0.1:9339"}, RequireTLS: true}
-	if refusals := loopback.Refusals(); len(refusals) != 0 {
-		t.Fatalf("loopback without auth or TLS: refusals = %d, want 0", len(refusals))
+	loopbackRefusals := loopback.Refusals()
+	if len(loopbackRefusals) != 2 {
+		t.Fatalf("loopback without auth or TLS: refusals = %d, want 2 (authentication, once for each address)", len(loopbackRefusals))
+	}
+	for i, addr := range loopback.Addrs {
+		if want := `on listener "` + addr + `" without authentication`; !strings.Contains(loopbackRefusals[i].Problem(), want) {
+			t.Errorf("problem = %q, want it to contain %q", loopbackRefusals[i].Problem(), want)
+		}
+	}
+
+	openOnLoopback := loopback
+	openOnLoopback.OpenOnLoopback = true
+	if refusals := openOnLoopback.Refusals(); len(refusals) != 0 {
+		t.Fatalf("a listener open on loopback: refusals = %d, want 0", len(refusals))
+	}
+
+	loggedIn := loopback
+	loggedIn.Authenticated = true
+	if refusals := loggedIn.Refusals(); len(refusals) != 0 {
+		t.Fatalf("authenticated loopback without TLS: refusals = %d, want 0", len(refusals))
 	}
 
 	open := Exposure{Service: "gNMI", Addrs: []string{"[2001:db8::1]:9339"}, RequireTLS: true, AuthFix: "a", TLSFix: "t"}
@@ -91,8 +111,10 @@ func TestExposureRefusals(t *testing.T) {
 // TestExposurePlan verifies the per-address split between allowed listeners
 // and exposure breaches, and that Plan and Refusals report identical errors.
 //
-// VALIDATES: loopback listeners stay in Allowed in declared order while each
-// non-loopback listener missing authentication or required TLS lands in
+// VALIDATES: without authentication no listener is Allowed, loopback included,
+// unless the service is open on loopback; loopback listeners that may bind stay
+// in Allowed in declared order while each listener missing authentication and
+// each non-loopback one missing required TLS lands in
 // Breaches (authentication before TLS) with its exact address and refusal,
 // authenticated+TLS listeners allow all addresses as a cloned slice, and an
 // empty address list without protection fails closed with Addr == "".
@@ -113,11 +135,35 @@ func TestExposurePlan(t *testing.T) {
 		}
 	}
 
-	t.Run("loopback-only without auth or TLS", func(t *testing.T) {
+	t.Run("loopback without auth", func(t *testing.T) {
+		e := Exposure{Service: "MCP", Addrs: []string{"127.0.0.1:8080", "[::1]:8080"}, RequireTLS: true, AuthFix: "a"}
+		plan := e.Plan()
+		if len(plan.Allowed) != 0 {
+			t.Errorf("Allowed = %v, want none: loopback needs a login too", plan.Allowed)
+		}
+		if len(plan.Breaches) != 2 {
+			t.Fatalf("Breaches = %d, want one for each address", len(plan.Breaches))
+		}
+		for i, addr := range e.Addrs {
+			if plan.Breaches[i].Addr != addr {
+				t.Errorf("Breaches[%d].Addr = %q, want %q", i, plan.Breaches[i].Addr, addr)
+			}
+			if plan.Breaches[i].Refusal.Why() != exposureAuthWhy {
+				t.Errorf("Breaches[%d].Why = %q, want %q", i, plan.Breaches[i].Refusal.Why(), exposureAuthWhy)
+			}
+			if plan.Breaches[i].Refusal.Fix() != "a" {
+				t.Errorf("Breaches[%d].Fix = %q, want the declared one", i, plan.Breaches[i].Refusal.Fix())
+			}
+		}
+		assertPlanMatchesRefusals(t, e, plan)
+	})
+
+	t.Run("open on loopback, loopback-only without auth or TLS", func(t *testing.T) {
 		e := Exposure{
-			Service:    "gNMI",
-			Addrs:      []string{"[::1]:9339", "127.0.0.1:9339"},
-			RequireTLS: true,
+			Service:        "web (insecure)",
+			Addrs:          []string{"[::1]:9339", "127.0.0.1:9339"},
+			OpenOnLoopback: true,
+			RequireTLS:     true,
 		}
 		plan := e.Plan()
 		wantAllowed := []string{"[::1]:9339", "127.0.0.1:9339"}
@@ -130,11 +176,12 @@ func TestExposurePlan(t *testing.T) {
 		assertPlanMatchesRefusals(t, e, plan)
 	})
 
-	t.Run("mixed loopback and non-loopback without auth", func(t *testing.T) {
+	t.Run("open on loopback, mixed addresses without auth", func(t *testing.T) {
 		e := Exposure{
-			Service: "REST API",
-			Addrs:   []string{"127.0.0.1:8080", "10.0.0.1:8080", "[::1]:8080"},
-			AuthFix: "set environment api-server rest token <token>",
+			Service:        "web (insecure)",
+			Addrs:          []string{"127.0.0.1:8080", "10.0.0.1:8080", "[::1]:8080"},
+			OpenOnLoopback: true,
+			AuthFix:        "bind ze.web.listen to 127.0.0.1/::1",
 		}
 		plan := e.Plan()
 		wantAllowed := []string{"127.0.0.1:8080", "[::1]:8080"}
@@ -150,8 +197,8 @@ func TestExposurePlan(t *testing.T) {
 		if want := `"10.0.0.1:8080" without authentication`; !strings.Contains(plan.Breaches[0].Refusal.Problem(), want) {
 			t.Errorf("problem = %q, want it to contain %q", plan.Breaches[0].Refusal.Problem(), want)
 		}
-		if plan.Breaches[0].Refusal.Why() != exposureAuthWhy {
-			t.Errorf("why = %q, want %q", plan.Breaches[0].Refusal.Why(), exposureAuthWhy)
+		if plan.Breaches[0].Refusal.Why() != exposureOffLoopbackAuthWhy {
+			t.Errorf("why = %q, want %q", plan.Breaches[0].Refusal.Why(), exposureOffLoopbackAuthWhy)
 		}
 		if plan.Breaches[0].Refusal.Fix() != e.AuthFix {
 			t.Errorf("fix = %q, want %q", plan.Breaches[0].Refusal.Fix(), e.AuthFix)
@@ -159,13 +206,14 @@ func TestExposurePlan(t *testing.T) {
 		assertPlanMatchesRefusals(t, e, plan)
 	})
 
-	t.Run("mixed loopback and non-loopback with RequireTLS and neither auth nor TLS", func(t *testing.T) {
+	t.Run("open on loopback, mixed addresses with RequireTLS and neither auth nor TLS", func(t *testing.T) {
 		e := Exposure{
-			Service:    "gNMI",
-			Addrs:      []string{"[::1]:9339", "[2001:db8::1]:9339", "127.0.0.1:9339"},
-			RequireTLS: true,
-			AuthFix:    "a",
-			TLSFix:     "t",
+			Service:        "web (insecure)",
+			Addrs:          []string{"[::1]:9339", "[2001:db8::1]:9339", "127.0.0.1:9339"},
+			OpenOnLoopback: true,
+			RequireTLS:     true,
+			AuthFix:        "a",
+			TLSFix:         "t",
 		}
 		plan := e.Plan()
 		wantAllowed := []string{"[::1]:9339", "127.0.0.1:9339"}

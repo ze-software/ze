@@ -40,8 +40,9 @@ func TestRESTBuildNotEnabled(t *testing.T) {
 	assert.Nil(t, h.Shutdown, "REST disabled must yield no shutdown")
 }
 
-// VALIDATES: a config that says no more about REST than `enabled true` resolves
-// to an address the management guard admits and the REST server serves.
+// VALIDATES: a config that says no more about REST than `enabled true` and a
+// token resolves to an address the management guard admits and the REST server
+// serves, and without the token the guard refuses that address.
 // PREVENTS: a default address the server itself refuses, which left REST down
 // for an operator who only enabled it.
 func TestRESTStartsWithDefaultsAlone(t *testing.T) {
@@ -54,17 +55,22 @@ func TestRESTStartsWithDefaultsAlone(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	allowed, down := filterMgmtListener(mgmtListener{service: serviceNameREST, addrs: apiGuardAddrs(cfg)})
+	require.Empty(t, allowed, "with no token and no user REST must not open")
+	require.Len(t, down, 1)
+
+	authentication := func() api.Authentication { return buildAPIAuthentication(nil, "fixture-token", nil) }
+	allowed, down = filterMgmtListener(mgmtListener{service: serviceNameREST, addrs: apiGuardAddrs(cfg), authenticated: true})
 	require.Empty(t, down, "the guard must not refuse the default address")
 	require.Equal(t, []string{zeconfig.APIDefaultRESTListen}, allowed)
 
 	engine := api.NewAPIEngine(nil, nil, nil, nil)
-	_, err = rest.NewRESTServer(rest.RESTConfig{ListenAddrs: allowed}, engine, nil, nil)
+	_, err = rest.NewRESTServer(rest.RESTConfig{ListenAddrs: allowed, Authentication: authentication}, engine, nil, nil)
 	require.NoError(t, err, "the server must accept the default address")
 
 	// Bound on a free port of the default host: another process of this machine
 	// may hold the default port.
 	cfg.REST[0].Port = "0"
-	srv, err := rest.NewRESTServer(rest.RESTConfig{ListenAddrs: apiGuardAddrs(cfg)}, engine, nil, nil)
+	srv, err := rest.NewRESTServer(rest.RESTConfig{ListenAddrs: apiGuardAddrs(cfg), Authentication: authentication}, engine, nil, nil)
 	require.NoError(t, err)
 	_, err = srv.Start(t.Context())
 	require.NoError(t, err)

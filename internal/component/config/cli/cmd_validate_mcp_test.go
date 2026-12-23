@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
 )
 
 // mcpBearerNoTLSConfig authenticates MCP with a shared secret on a routable
@@ -78,8 +79,70 @@ func TestValidateFlagsMcpBearerWithoutTLS(t *testing.T) {
 		"a shared secret with both TLS files secures a remote MCP listener")
 }
 
+// mcpNoCredentialConfig enables MCP on loopback and names no credential.
+const mcpNoCredentialConfig = `environment { mcp { enabled true; server main { ip 127.0.0.1; port 9718; } } }`
+
+// VALIDATES: `ze config validate` run outside the daemon refuses an enabled MCP
+// block with no credential, says that it cannot see --mcp-token and where the
+// secret has to be, and does not offer the flag as the fix. With ze.mcp.secret
+// set, the same block is valid.
+// PREVENTS: a refusal whose fix leaves the next run of the same check refused.
+func TestValidateMCPWithoutCredentialSaysItCannotSeeTheFlag(t *testing.T) {
+	orig := env.Get("ze.mcp.secret")
+	t.Cleanup(func() { require.NoError(t, env.Set("ze.mcp.secret", orig)) })
+
+	require.NoError(t, env.Set("ze.mcp.secret", ""))
+	result := runValidation(mcpNoCredentialConfig, "test.conf")
+	assert.False(t, result.Valid)
+	var found []diagnostic.Diagnostic
+	for i := range result.Diagnostics {
+		if result.Diagnostics[i].Severity == diagnostic.SeverityError {
+			found = append(found, result.Diagnostics[i])
+		}
+	}
+	require.Len(t, found, 1, "the missing credential is the one error: %+v", result.Diagnostics)
+	finding := found[0]
+	assert.Equal(t, "config-mcp-invalid", finding.Code)
+	assert.Contains(t, finding.Message, `"127.0.0.1:9718" without authentication`)
+	assert.Contains(t, finding.Help, "this check cannot see --mcp-token, "+
+		"so the secret has to be in the configuration or in ZE_MCP_SECRET")
+	assert.Contains(t, finding.Fix, "set environment mcp secret <secret>")
+	assert.Contains(t, finding.Fix, "ZE_MCP_SECRET=<secret>")
+	assert.NotContains(t, finding.Fix, "--mcp-token")
+
+	require.NoError(t, env.Set("ze.mcp.secret", "env-secret"))
+	result = runValidation(mcpNoCredentialConfig, "test.conf")
+	assert.True(t, result.Valid, "%+v", result.Diagnostics)
+}
+
+// VALIDATES: `ze config validate` run outside the daemon warns about a REST
+// listener with no token and no user, says that it cannot see a stored user, and
+// leaves the configuration valid. A token ends the warning.
+// PREVENTS: silence about an API that ze leaves down at start.
+func TestValidateWarnsAboutAPIWithoutCredential(t *testing.T) {
+	orig := env.Get("ze.api-server.token")
+	t.Cleanup(func() { require.NoError(t, env.Set("ze.api-server.token", orig)) })
+	require.NoError(t, env.Set("ze.api-server.token", ""))
+
+	const open = `environment { api-server { rest { enabled true; server main { ip 127.0.0.1; port 8081; } } } }`
+	result := runValidation(open, "test.conf")
+	assert.True(t, result.Valid, "%+v", result.Diagnostics)
+	var found []diagnostic.Diagnostic
+	for i := range result.Diagnostics {
+		if result.Diagnostics[i].Code == diagnostic.CodeConfigAPICredential {
+			found = append(found, result.Diagnostics[i])
+		}
+	}
+	require.Len(t, found, 1, "%+v", result.Diagnostics)
+	assert.Equal(t, diagnostic.SeverityWarning, found[0].Severity)
+	assert.Contains(t, found[0].Help, "this check cannot see a user stored by ze init")
+
+	const token = `environment { api-server { token a-token; rest { enabled true; server main { ip 127.0.0.1; port 8081; } } } }`
+	assert.NotContains(t, validationCodes(t, token), diagnostic.CodeConfigAPICredential)
+}
+
 // VALIDATES: AC-30 -- YANG validation refuses the removed MCP auth-mode values
-// (`bearer`, `bearer-list`) and `token` leaves under `environment mcp` and
+// (`none`, `bearer`, `bearer-list`) and `token` leaves under `environment mcp` and
 // `environment mcp identity` with no backward-compatibility alias.
 // PREVENTS: an alias or leftover YANG definition silently accepting old names.
 func TestValidateRefusesRemovedMCPTokenAndBearerNames(t *testing.T) {
@@ -87,6 +150,25 @@ func TestValidateRefusesRemovedMCPTokenAndBearerNames(t *testing.T) {
 		name string
 		conf string
 	}{
+		{
+			name: "auth-mode none refused",
+			conf: `environment {
+	mcp {
+		enabled true;
+		auth-mode none;
+	}
+}`,
+		},
+		{
+			name: "gnmi auth-mode none refused",
+			conf: `environment {
+	gnmi {
+		enabled true;
+		auth-mode none;
+		server main { ip 127.0.0.1; port 9339; }
+	}
+}`,
+		},
 		{
 			name: "auth-mode bearer refused",
 			conf: `environment {

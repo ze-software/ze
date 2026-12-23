@@ -30,7 +30,7 @@ type authBuildResult struct {
 // AuthOAuth discovers metadata and signing keys before the MCP listener starts.
 func buildAuthForMode(mode AuthMode, cfg StreamableConfig) (authBuildResult, error) {
 	switch mode {
-	case AuthNone, AuthSecret, AuthSecretList:
+	case AuthSecret, AuthSecretList:
 		return authBuildResult{auth: buildAuthenticator(mode, cfg)}, nil
 	case AuthOAuth:
 		// Discovery below constructs the OAuth authenticator before serving.

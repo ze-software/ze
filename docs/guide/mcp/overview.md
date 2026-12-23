@@ -127,8 +127,12 @@ lab daemon with Ctrl+C in the first terminal and discard the lab credentials.
 
 The lab uses an explicit file. For an existing installation, choose one
 way to start the listener. Keep the authentication settings in your
-configuration. A port flag alone supplies no credential.
+configuration. A port flag alone supplies no credential, and Ze opens no MCP
+listener without one, on `127.0.0.1` either. Each setting below therefore needs
+[authentication](#authentication) in the configuration, or a shared secret from
+`ZE_MCP_SECRET` or `--mcp-token`.
 <!-- source: cmd/ze/hub/source_access.go -- planMCPStartup -->
+<!-- source: cmd/ze/hub/mgmt_guard.go -- mcpMgmtListener, filterMgmtListener -->
 
 | Setting | Effect |
 |---------|--------|
@@ -176,30 +180,34 @@ also checks the account's `mcp` login permission.
 
 | Mode | Who can use it |
 |------|----------------|
-| `none` | Every caller that can reach the listener, with no credential and no name. Ze refuses this mode off loopback. See [What a caller without a name can run](#what-a-caller-without-a-name-can-run). |
-| `secret` | Callers share a bearer secret and have no name, so Ze authorizes them as it does with `none`. |
+| `secret` | Callers share a bearer secret and have no name. See [What a caller without a name can run](#what-a-caller-without-a-name-can-run). |
 | `secret-list` | Each named identity has a distinct bearer secret and optional tool scopes. |
 | `oauth` | The authorization server issues signed tokens. Ze checks them locally as an OAuth 2.1 resource server. Revocation at the issuer does not immediately revoke a token in Ze. |
+
+No mode answers a caller that sends no credential, on loopback either. Earlier
+versions had `auth-mode none`. Ze now refuses a configuration that uses it as
+it refuses any unknown value: choose one of the modes above.
 <!-- source: internal/component/mcp/auth.go -- AuthMode, Identity -->
-<!-- source: internal/component/mcp/bearer.go -- noneAuthenticator, bearerAuthenticator, bearerListAuthenticator -->
+<!-- source: internal/component/mcp/bearer.go -- bearerAuthenticator, bearerListAuthenticator -->
 <!-- source: internal/component/mcp/oauth.go -- oauthAuthenticator.Authenticate -->
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- leaf auth-mode -->
 
 ### What a caller without a name can run
 
-`none` and `secret` give Ze no user name to authorize. What the caller can run
+`secret` gives Ze no user name to authorize. What the caller can run
 then depends on whether the router uses
 [authorization](../authorization.md#fail-closed-behaviour):
 
-| Configuration | What `none` and `secret` callers can run |
-|---------------|------------------------------------------|
+| Configuration | What `secret` callers can run |
+|---------------|-------------------------------|
 | No profile is defined under `system authorization`, and no user, `tacacs-profile` or RADIUS `default-profile` names one | Every command except the explicit-grant ones, **commands that change the router included** |
 | A profile is defined or named, built-in profiles included | Nothing: Ze refuses every command |
 | `system authentication tacacs authorization true` | Nothing: a command with no user name is refused |
 
 A router that has only the account from `ze init`, or whose users have no
-`profile`, is in the first row. Neither mode has a read-only restriction. To
+`profile`, is in the first row. This mode has no read-only restriction. To
 limit callers, use `secret-list` with a `scope` for each identity.
-<!-- source: internal/component/mcp/bearer.go -- noneAuthenticator.Authenticate, bearerAuthenticator.Authenticate -->
+<!-- source: internal/component/mcp/bearer.go -- bearerAuthenticator.Authenticate -->
 <!-- source: internal/component/config/infra/authz.go -- extractAuthzConfig, namedProfiles -->
 <!-- source: internal/component/authz/register.go -- authorizeWithNilStore -->
 <!-- source: internal/component/tacacs/authorizer.go -- tacacsAuthorizer.authorize -->
@@ -228,10 +236,23 @@ environment {
 <!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- secret -->
 
 The `secret` leaf is sensitive and masked in `show config`. A secret
-without an explicit mode selects `secret`. With neither setting, Ze uses
-`none`. The flag `--mcp-token` and `ZE_MCP_SECRET` (the shell spelling of
-`ze.mcp.secret`) override the file's shared secret. A token in a flag can
-appear in process arguments.
+without an explicit mode selects `secret`. With neither setting, and no
+secret from outside the file, Ze opens no MCP listener. The flag `--mcp-token`
+and `ZE_MCP_SECRET` (the shell spelling of `ze.mcp.secret`) override the file's
+shared secret. A token in a flag can appear in process arguments.
+
+A daemon started with `--mcp-token` counts that token when it judges a commit, so
+the configuration needs no secret of its own. A check that runs outside the
+daemon cannot see the flag. It refuses an enabled MCP block that has no
+credential, unless `ZE_MCP_SECRET` is set in the environment you run it in.
+`ze doctor` runs outside the daemon when no daemon answers it. `ze config
+validate` does so for every configuration, except one with an external plugin
+that a running daemon judges. An editor that works on a file outside the daemon
+refuses the commit for the same reason.
+<!-- source: internal/component/cli/validator.go -- ConfigValidator.credentialErrors -->
+<!-- source: internal/component/doctor/local_route.go -- answerLocalWith -->
+<!-- source: internal/component/config/cli/validate_route.go -- judgeConfigWithContext -->
+<!-- source: internal/component/config/mcp_target.go -- MCPListenConfig.ExposureRefusals, MCPListenConfig.ForTarget, SetDaemonMCPSecret -->
 <!-- source: cmd/ze/hub/source_access.go -- planMCPStartup -->
 <!-- source: internal/component/config/loader_extract.go -- extractMCPBlock -->
 <!-- source: internal/component/mcp/streamable.go -- NewStreamable -->
@@ -332,9 +353,10 @@ only the older appended discovery path cannot be used with this configuration.
 (`secret`, `secret-list`, or `oauth` without TLS on a remote bind, `oauth`
 without `authorization-server`, or `bind-remote` without authentication). At
 `ze start`, an unparseable `ze.mcp.listen` or an inconsistent `environment mcp`
-block leaves only MCP down while Ze and its other services keep running. A
-non-loopback listener without authentication or TLS leaves only the breaching
-address down, whatever supplied its address
+block leaves only MCP down while Ze and its other services keep running. With
+no credential to check, Ze opens no MCP address, loopback included. With a
+credential and no TLS, it leaves only the non-loopback addresses down, whatever
+supplied them
 ([Remote management listener guard](../authentication.md#remote-management-listener-guard)).
 In each case, Ze logs an error with the fix and reports it in `ze doctor` under
 `doctor-service-not-started`. See [`ai/rules/protocol.md`](../../../ai/rules/protocol.md)
@@ -823,21 +845,21 @@ omits the session-start hook, which needs a local `ze`.
 ## Testing
 
 The functional test client `le test mcp` reads one directive per line.
-Each request is a separate POST. For an authenticated lab, the client
-accepts `--token`. Use a disposable test secret because it appears in
-the process arguments.
+Each request is a separate POST. Pass the server's bearer token with
+`--token`. Use a disposable test secret because it appears in the process
+arguments.
 <!-- source: internal/test/cli/cmd_mcp.go -- CmdMcp, directive -->
 
-For an isolated test host with no other users, a test daemon can use
-the following loopback listener. **On a router with no authorization
-profile, any local process can run commands on this listener, including
-commands that change the router.** Keep the authenticated listener on a shared host.
+A test daemon can use the following loopback listener. **On a router with
+no authorization profile, any caller with this secret can run commands that
+change the router.** Use another secret on a host you share.
 
 ```ze
 environment {
     mcp {
         enabled true
-        auth-mode none
+        auth-mode secret
+        secret mcp-secret-token
         server main {
             ip 127.0.0.1
             port 9718
@@ -845,13 +867,13 @@ environment {
     }
 }
 ```
-<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- auth-mode, server -->
-<!-- source: internal/component/mcp/bearer.go -- noneAuthenticator.Authenticate -->
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- auth-mode, secret, server -->
+<!-- source: internal/component/mcp/bearer.go -- bearerAuthenticator.Authenticate -->
 
 With that test daemon running, wait for the reference tool and read it.
 
 ```bash
-printf '%s\n' 'wait-tool ze_reference' '@ze_reference {}' | le test mcp --port 9718
+printf '%s\n' 'wait-tool ze_reference' '@ze_reference {}' | le test mcp --port 9718 --token mcp-secret-token
 ```
 <!-- source: internal/test/cli/cmd_mcp.go -- CmdMcp, directive -->
 <!-- source: internal/test/cli/cmd_mcp_calls.go -- waitTool, callTool -->

@@ -35,7 +35,8 @@ func TestServiceRegistry_BuildsMCP(t *testing.T) {
 
 	svc, err := buildMCPService(&serviceDeps{
 		MCP: &mcpServiceDeps{
-			Addrs: []string{addr},
+			Addrs:  []string{addr},
+			Secret: testMCPSecret,
 			Dispatch: func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
 				return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"status":"ok"}`)), nil
 			},

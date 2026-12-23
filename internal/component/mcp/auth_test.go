@@ -13,7 +13,7 @@ func TestAuthModeFromYANGString(t *testing.T) {
 		wantErr bool
 	}{
 		{"empty returns unspecified", "", AuthUnspecified, false},
-		{"none", "none", AuthNone, false},
+		{"removed none value rejects", "none", AuthUnspecified, true},
 		{"secret", "secret", AuthSecret, false},
 		{"secret-list", "secret-list", AuthSecretList, false},
 		{"oauth", "oauth", AuthOAuth, false},
@@ -41,7 +41,6 @@ func TestAuthModeString(t *testing.T) {
 		want string
 	}{
 		{AuthUnspecified, "unspecified"},
-		{AuthNone, "none"},
 		{AuthSecret, "secret"},
 		{AuthSecretList, "secret-list"},
 		{AuthOAuth, "oauth"},
@@ -65,7 +64,7 @@ func TestAuthModeStringRejectsInvalid(t *testing.T) {
 }
 
 func TestAuthModeRoundtripParseString(t *testing.T) {
-	for _, s := range []string{"none", "secret", "secret-list", "oauth"} {
+	for _, s := range []string{"secret", "secret-list", "oauth"} {
 		m, err := ParseAuthMode(s)
 		if err != nil {
 			t.Fatalf("ParseAuthMode(%q): %v", s, err)

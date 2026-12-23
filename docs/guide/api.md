@@ -10,18 +10,21 @@ commands.
 
 ## Quick Start
 
-Enable REST in your config:
+Enable REST in your config, with a token. Without a token or a user, Ze opens no
+API listener, on `127.0.0.1` either. Replace the token with your own secret.
 
 ```ze
 environment {
     api-server {
+        token "api-secret-token";
         rest {
             enabled true;
-            server { ip 127.0.0.1; port 8081; }
+            server main { ip 127.0.0.1; port 8081; }
         }
     }
 }
 ```
+<!-- source: cmd/ze/hub/mgmt_guard.go -- filterAPIConfig -->
 
 REST uses plaintext HTTP and only binds loopback addresses. Use authenticated
 gRPC with TLS for management from a non-loopback address.
@@ -45,29 +48,42 @@ Or via environment variable:
 ```
 ze.api-server.rest.enabled=true
 ze.api-server.rest.listen=127.0.0.1:8081
+ze.api-server.token=api-secret-token
 ```
 
 Query the API:
 
 ```
-curl http://localhost:8081/api/v1/commands
+curl http://localhost:8081/api/v1/commands \
+    -H "Authorization: Bearer api-secret-token"
 curl -X POST http://localhost:8081/api/v1/execute \
+    -H "Authorization: Bearer api-secret-token" \
     -H "Content-Type: application/json" \
     -d '{"command":"show bgp peer"}'
 ```
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
 
-Open interactive docs: <http://localhost:8081/api/v1/docs>
+If Ze has a user, from `ze init` or from the config, the token is not accepted.
+Send `Authorization: Bearer username:password` instead.
+
+The interactive docs are at `http://localhost:8081/api/v1/docs`. They need the
+same header, so a browser that does not send it gets HTTP 401.
+<!-- source: internal/component/api/rest/auth.go -- RESTServer.withAuth -->
 
 ## Authentication
 
-Ze selects one of three API authentication modes:
+Ze gives no access to a caller that did not log in, on loopback too, reads
+included. REST answers such a request with HTTP 401, and gRPC with
+`Unauthenticated`. Ze selects one of two API authentication modes:
 
 | Mode | User or token source | Client credentials |
 |------|----------------------|--------------------|
 | Per-user | A zefs user or a `system.authentication.user` entry | `Authorization: Bearer username:password` |
 | Single token | `ze.api-server.token` or YANG `api-server { token "secret"; }` | `Authorization: Bearer <secret>` |
-| No auth | No users and no token | No header, with read-only authority |
+
+With no user and no token, Ze opens neither API and reports how to add a
+credential under `doctor-service-not-started`.
+<!-- source: internal/component/api/types.go -- RequireCredential, CredentialFix -->
 
 Per-user mode has precedence. If at least one user exists, the shared token does
 not act as a fallback for a failed per-user login.
@@ -101,9 +117,8 @@ policy. The zefs user list stays the boot snapshot.
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
 
 Per-user requests keep the authenticated username and the authorizer from that
-authentication result. Single-token and no-auth requests use a reserved
-server-injected identity. A valid shared token has write authority. A no-auth
-request stays read-only, so Ze denies writes before command authorization.
+authentication result. Single-token requests use a reserved server-injected
+identity, which has write authority.
 <!-- source: internal/component/aaa/reserved.go -- ReservedSharedAPIUsername -->
 <!-- source: internal/component/authz/authz.go -- Store.Authorize, Store.AuthorizeWithProfiles -->
 <!-- source: internal/component/api/rest/auth.go -- RESTServer.withAuth, RESTServer.callerIdentity -->
@@ -111,7 +126,8 @@ request stays read-only, so Ze denies writes before command authorization.
 
 ### Startup output and remedies
 
-Ze writes one of these exact lines when an API server is configured:
+Ze writes one of these exact lines when an API server is configured with a
+credential:
 
 ```
 API auth mode: per-user (1 users)
@@ -121,14 +137,28 @@ API auth mode: per-user (1 users)
 API auth mode: single-token (shared bearer)
 ```
 
+The per-user count includes surviving zefs users and config users. To leave
+single-token mode, add a config user or run `ze init`. With no credential, Ze
+prints a refusal for each address instead. When systemd runs Ze, the fix is:
+
 ```
-warning: API auth mode: NONE (no users, no token) -- set ze.api-server.token or run ze init
+fix: set environment api-server token <token>, or start ze with ZE_API_SERVER_TOKEN=<token>, or create a user with ze init, then restart ze: sudo systemctl restart ze
 ```
 
-The per-user count includes surviving zefs users and config users. To leave
-single-token or NONE mode, add a config user or run `ze init`. To keep shared
-credentials, set `ze.api-server.token`.
+When you started Ze yourself, the end of the line tells you to run
+`ze signal stop` and start Ze again the same way.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig API auth mode output -->
+<!-- source: cmd/ze/hub/mgmt_guard.go -- reportMgmtRefusals, withRestart -->
+<!-- source: internal/core/privilege/membership.go -- ThenRestart, RestartRemedy -->
+
+You learn of a missing credential before a restart. A running daemon refuses a
+commit that enables REST or gRPC with no token and no user. `ze config validate`
+and `ze doctor` report the same problem as `config-api-credential`. Outside the
+daemon they give a warning, because they cannot see a user that `ze init`
+stored. A commit in an editor that runs outside the daemon gives no warning
+([every check and its answer](authentication.md#remote-management-listener-guard)).
+<!-- source: internal/component/config/api_credential.go -- ValidateAPICredential -->
+<!-- source: internal/component/cli/validator.go -- ConfigValidator.credentialErrors -->
 
 ### Source access lists
 
@@ -281,9 +311,6 @@ answer `{"status":"committed"}`. Each session commits the whole candidate it
 built, so the later commit replaces what the earlier one changed wherever the
 two sessions edited the same value.
 
-No-auth REST/gRPC callers cannot create config sessions. Configure a token or
-per-user authentication for API-driven config changes.
-
 <!-- source: internal/component/api/config_session.go -- ConfigSessionManager -->
 
 A session refuses a new list key that its YANG type does not accept before
@@ -334,8 +361,7 @@ authentication as the API it describes.
 <!-- source: internal/component/api/rest/server.go -- the documentation routes, licenceHandler -->
 
 The OpenAPI spec is generated lazily on first request so it captures all
-plugin commands registered during startup. Documentation routes use the same
-Bearer authentication policy as the API when auth is configured.
+plugin commands registered during startup.
 
 Every path the document publishes is a route the server answers. A command
 has no path of its own: every command runs through `POST /api/v1/execute`, so
@@ -363,17 +389,20 @@ Enable gRPC:
 ```ze
 environment {
     api-server {
+        token "api-secret-token";
         grpc {
             enabled true;
-            server { ip 127.0.0.1; port 50051; }
+            server main { ip 127.0.0.1; port 50051; }
         }
     }
 }
 ```
 
-Loopback gRPC can run plaintext for local tooling. Non-loopback gRPC listeners
-must be authenticated and must configure TLS with both `tls-cert` and `tls-key`.
-<!-- source: internal/component/api/grpc/server.go -- NewGRPCServer non-loopback TLS/auth checks -->
+Every gRPC listener needs a credential. Loopback gRPC can run plaintext for
+local tooling. A non-loopback listener must also configure TLS with both
+`tls-cert` and `tls-key`.
+<!-- source: internal/component/api/grpc/server.go -- NewGRPCServer, checkGRPCListenAddr -->
+<!-- source: internal/component/api/types.go -- RequireCredential -->
 
 ### ZeService
 
@@ -406,7 +435,7 @@ fix: ze.api.v1.ZeService/ListCommands {"prefix":"bgp"}
 ```
 
 The fix is the method and the JSON request as `grpcurl` takes them:
-`grpcurl -d '{"prefix":"bgp"}' localhost:50051 ze.api.v1.ZeService/ListCommands`.
+`grpcurl -plaintext -H "authorization: Bearer api-secret-token" -d '{"prefix":"bgp"}' localhost:50051 ze.api.v1.ZeService/ListCommands`.
 When no command starts with the first word, or the path holds no word, the
 fix is the unfiltered `ze.api.v1.ZeService/ListCommands {}`.
 <!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.commandNotFound; internal/component/api/engine.go -- APIEngine.CommandNotFound -->
@@ -450,16 +479,19 @@ stub.Execute(CommandRequest(command='show rib',
 
 ### gRPC reflection
 
-Reflection is enabled by default. Discover the schema with `grpcurl` on a
-plaintext loopback listener:
+Reflection is enabled by default, and it needs the credential too. Discover the
+schema with `grpcurl` on a plaintext loopback listener:
 
 ```
-grpcurl -plaintext localhost:50051 list
-grpcurl -plaintext localhost:50051 describe ze.api.v1.ZeService
+grpcurl -plaintext -H "authorization: Bearer api-secret-token" \
+    localhost:50051 list
+grpcurl -plaintext -H "authorization: Bearer api-secret-token" \
+    localhost:50051 describe ze.api.v1.ZeService
 grpcurl -plaintext -d '{"command":"show bgp peer"}' \
-    -H "authorization: Bearer alice:password123" \
+    -H "authorization: Bearer api-secret-token" \
     localhost:50051 ze.api.v1.ZeService/Execute
 ```
+<!-- source: internal/component/api/grpc/server.go -- NewGRPCServer, GRPCServer.authStreamInterceptor -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
 
 ### TLS
@@ -469,6 +501,7 @@ Configure TLS via YANG before binding gRPC outside loopback:
 ```ze
 environment {
     api-server {
+        token "api-secret-token";
         grpc {
             enabled true;
             tls-cert "/etc/ze/server.pem";
@@ -493,6 +526,7 @@ For browser-based clients, set an allowed origin:
 ```ze
 environment {
     api-server {
+        token "api-secret-token";
         rest {
             enabled true;
             cors-origin "https://dashboard.example.com";
@@ -510,10 +544,10 @@ Preflight `OPTIONS` requests are handled automatically.
 | `ze.api-server.rest.enabled` | false | Enable REST API server |
 | `ze.api-server.rest.listen` | `127.0.0.1:8081` | REST listen address. REST accepts a loopback address only, for example `127.0.0.1:8081` or `[::1]:8081` |
 | `ze.api-server.grpc.enabled` | false | Enable gRPC API server |
-| `ze.api-server.grpc.listen` | `127.0.0.1:50051` | gRPC listen address; non-loopback requires authentication and TLS |
-| `ze.api-server.token` | (empty) | Single bearer token (if per-user auth not wanted) |
+| `ze.api-server.grpc.listen` | `127.0.0.1:50051` | gRPC listen address. Every address needs a credential, and a non-loopback one also needs TLS |
+| `ze.api-server.token` | (empty) | Single bearer token (if per-user auth not wanted). Used only when the config sets no `api-server token` |
 
-Precedence: env > YANG config. Values set in env override YANG.
+Precedence: env > YANG config, except for the token, where the config wins.
 
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig API block -->
 <!-- source: internal/component/config/environment.go -- env var registrations -->
@@ -529,11 +563,12 @@ keep running. Ze logs an error with the fix and reports it in `ze doctor` under
 |-----------------|----------------------|
 | `ze.api-server.rest.listen` or `ze.api-server.grpc.listen` does not parse | That transport is not started, and the other transport still serves |
 | The REST or gRPC server cannot be built (for example, a non-loopback REST address or a non-loopback gRPC address without TLS) | That transport is not started, and the other transport still serves |
-| A non-loopback REST or gRPC address has no authentication | Only the breaching address is not started, while loopback addresses and other services keep running |
+| There is no user and no token | No REST or gRPC address is started, loopback included. Other services keep running |
 | A registered `rest` or `grpc` block fails schema or reference validation | `LoadConfigForStart` drops only that block in memory while leaving the stored file untouched |
 
 A reload carrying any of these problems is refused as a whole, and every
-running listener keeps what it serves.
+running listener keeps what it serves. That includes a reload that would remove
+the last credential of a running REST or gRPC server.
 <!-- source: cmd/ze/hub/api_infra.go -- planAPIListeners, resolveAPIListeners -->
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, filterAPIConfig -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig, restBuild, grpcBuild -->

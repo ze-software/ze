@@ -1,6 +1,9 @@
-# Test: REST no-auth callers are read-only
-# VALIDATES: AC-8 -- REST without authenticator or token permits reads and denies writes.
-# PREVENTS: unauthenticated REST access silently becoming admin access.
+# Test: REST refuses a caller who did not log in
+# VALIDATES: on loopback, a REST request with no credential is answered 401 for a
+# read, a write, the command list and a config session, while the shared token is
+# served.
+# PREVENTS: REST answering a caller who did not log in, reads included.
+# The file keeps the name it had when such a caller could read.
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
@@ -21,6 +24,7 @@ bus {
 
 environment {
 	api-server {
+		token "secret";
 		rest {
 			enabled true;
 			server main {

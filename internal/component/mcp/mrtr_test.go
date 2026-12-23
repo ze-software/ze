@@ -250,7 +250,7 @@ func TestInputRequiredOnlyOnSupportedMethods(t *testing.T) {
 		}
 	}
 
-	srv, err := NewStreamable(StreamableConfig{})
+	srv, err := NewStreamable(StreamableConfig{Secret: testLoginSecret})
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)
 	}

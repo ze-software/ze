@@ -1,6 +1,7 @@
 package grpc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,11 +27,33 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
+// fixtureToken is the shared API token of a server whose test is not about login.
+const fixtureToken = "fixture-token"
+
+// fixtureLogin sends fixtureToken with every RPC of a client connection.
+type fixtureLogin struct{}
+
+func (fixtureLogin) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	return map[string]string{"authorization": "Bearer " + fixtureToken}, nil
+}
+
+func (fixtureLogin) RequireTransportSecurity() bool { return false }
+
+// dialOptions answers the options of a client of a server built with token. An
+// empty token means the test is not about login: the client logs in on every
+// RPC. A client of a server with a token of its own sends its own credential.
+func dialOptions(token string) []grpc.DialOption {
+	options := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
+	if token == "" {
+		options = append(options, grpc.WithPerRPCCredentials(fixtureLogin{}))
+	}
+	return options
+}
+
 func testAuthentication(token string, authenticate func(string) (string, bool), authorizer aaa.Authorizer) api.AuthenticationProvider {
 	return func() api.Authentication {
 		if authenticate != nil {
 			return api.Authentication{
-				Required: true,
 				Authenticate: func(header, _ string) (api.CallerIdentity, bool) {
 					username, ok := authenticate(header)
 					return api.CallerIdentity{Username: username, Authorizer: authorizer}, ok
@@ -39,7 +62,6 @@ func testAuthentication(token string, authenticate func(string) (string, bool), 
 		}
 		if token != "" {
 			return api.Authentication{
-				Required: true,
 				Authenticate: func(header, _ string) (api.CallerIdentity, bool) {
 					return api.CallerIdentity{
 						Username:   aaa.ReservedSharedAPIUsername,
@@ -167,7 +189,9 @@ func serveBackground(srv *grpc.Server, ln net.Listener) {
 	}()
 }
 
-// startTestServer starts a gRPC server on a random port and returns a client connection.
+// startTestServer starts a gRPC server on a random port and returns a client
+// connection. An empty token gives the server fixtureToken and logs the client
+// in with it (dialOptions).
 func startTestServer(t *testing.T, token string) (zepb.ZeServiceClient, zepb.ZeConfigServiceClient) {
 	t.Helper()
 
@@ -221,7 +245,7 @@ func startTestServerWithEngineAndAudit(t *testing.T, token string, engine *api.A
 	// so the value here is a placeholder that never gets bound.
 	srv, err := NewGRPCServer(GRPCConfig{
 		ListenAddrs:    []string{"127.0.0.1:0"},
-		Authentication: testAuthentication(token, nil, nil),
+		Authentication: testAuthentication(cmp.Or(token, fixtureToken), nil, nil),
 		AuditRecorder:  recorder,
 	}, engine, sessions)
 	require.NoError(t, err)
@@ -234,7 +258,7 @@ func startTestServerWithEngineAndAudit(t *testing.T, token string, engine *api.A
 	serveBackground(srv.srv, ln)
 	t.Cleanup(srv.Stop)
 
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, dialOptions(token)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
@@ -383,26 +407,56 @@ func TestGRPCAuthFailureAuditRecord(t *testing.T) {
 	assert.Equal(t, audit.OutcomeDenied, entries[0].Outcome)
 }
 
-// VALIDATES: AC-8, gRPC no-auth mode gives the reserved shared API identity
-// read-only access, not admin access.
-func TestGRPCNoAuthReadOnly(t *testing.T) {
-	ze, cfg := startTestServer(t, "")
+// VALIDATES: a loopback client that sends no credential is answered
+// Unauthenticated on a read, a write, the command list, the running
+// configuration, a stream and a config session. None reaches the engine.
+// PREVENTS: gRPC serving a caller who did not log in, reads included.
+func TestGRPCRefusesRPCWithoutCredential(t *testing.T) {
+	engine := api.NewAPIEngine(func(_ context.Context, _ api.CallerIdentity, command string) (*plugin.Response, error) {
+		t.Errorf("an RPC with no credential ran %q", command)
+		return plugin.NewResponse(api.StatusDone, nil), nil
+	}, func() ([]api.CommandMeta, error) {
+		return []api.CommandMeta{{Name: "bgp summary", ReadOnly: true}, {Name: "daemon reload"}}, nil
+	}, func(_, _ string) bool { return true }, nil)
+	ze, cfg := startTestServerWithEngine(t, "secret", engine)
+	ctx := t.Context()
 
-	readResp, readErr := ze.Execute(t.Context(), &zepb.CommandRequest{Command: "bgp summary"})
-	require.NoError(t, readErr)
-	assert.Equal(t, "done", readResp.GetStatus())
-
-	_, writeErr := ze.Execute(t.Context(), &zepb.CommandRequest{Command: "daemon reload"})
-	require.Error(t, writeErr)
-	assert.Equal(t, codes.PermissionDenied, status.Code(writeErr))
-
-	_, sessionErr := cfg.EnterSession(t.Context(), &zepb.Empty{})
-	require.Error(t, sessionErr)
-	assert.Equal(t, codes.PermissionDenied, status.Code(sessionErr))
+	assert.Equal(t, codes.Unauthenticated, status.Code(execWithErr(t, ze, ctx, "bgp summary")), "read")
+	assert.Equal(t, codes.Unauthenticated, status.Code(execWithErr(t, ze, ctx, "daemon reload")), "write")
+	_, err := ze.ListCommands(ctx, &zepb.ListCommandsRequest{})
+	assert.Equal(t, codes.Unauthenticated, status.Code(err), "command list")
+	_, err = cfg.GetRunningConfig(ctx, &zepb.Empty{})
+	assert.Equal(t, codes.Unauthenticated, status.Code(err), "running configuration")
+	_, err = cfg.EnterSession(ctx, &zepb.Empty{})
+	assert.Equal(t, codes.Unauthenticated, status.Code(err), "config session")
+	stream, err := ze.Stream(ctx, &zepb.CommandRequest{Command: "bgp summary"})
+	require.NoError(t, err)
+	_, err = stream.Recv()
+	assert.Equal(t, codes.Unauthenticated, status.Code(err), "stream")
 }
 
-// VALIDATES: AC-7 and AC-8, real gRPC token writes and no-auth reads cross a
-// strict AAA store, while no-auth writes remain read-only denied.
+// VALIDATES: NewGRPCServer builds nothing when there is no credential to check,
+// whether no provider is wired or the published generation has no
+// authenticator, and the refusal names the ways to add one.
+// PREVENTS: a gRPC listener opening over a daemon with no token and no user.
+func TestNewGRPCServerRefusesWithoutCredential(t *testing.T) {
+	for name, provider := range map[string]api.AuthenticationProvider{
+		"no provider":      nil,
+		"no authenticator": func() api.Authentication { return api.Authentication{} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, err := NewGRPCServer(GRPCConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: provider}, testEngine(), nil)
+			require.Error(t, err)
+			assert.Nil(t, srv)
+			assert.Contains(t, err.Error(), "gRPC API has no credential to check")
+			assert.Contains(t, err.Error(), api.CredentialFix)
+		})
+	}
+}
+
+// VALIDATES: AC-7, real gRPC token reads and writes cross a strict AAA store,
+// while an RPC that sends no token or a wrong one is refused before the
+// authorizer and before dispatch, reads included.
 // PREVENTS: gRPC publishing the printable unassigned username "api", which a
 // strict Store correctly denies when authorization profiles exist.
 func TestGRPCSharedIdentitySurvivesStrictAuthorization(t *testing.T) {
@@ -450,25 +504,23 @@ func TestGRPCSharedIdentitySurvivesStrictAuthorization(t *testing.T) {
 		return zepb.NewZeServiceClient(conn)
 	}
 
-	noAuth := start(t, "")
-	read, err := noAuth.Execute(t.Context(), &zepb.CommandRequest{Command: "bgp summary"})
-	require.NoError(t, err, "the reserved shared identity must let a no-auth read cross strict AAA")
+	token := start(t, "shared-secret")
+	ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "Bearer shared-secret"))
+	read, err := token.Execute(ctx, &zepb.CommandRequest{Command: "bgp summary"})
+	require.NoError(t, err, "the reserved shared identity must let a token read cross strict AAA")
 	assert.Equal(t, "done", read.GetStatus())
 	require.Len(t, callers, 1)
 	assert.Equal(t, aaa.ReservedSharedAPIUsername, callers[0].Username)
-	assert.True(t, callers[0].ReadOnly)
 	assert.Equal(t, []string{"bgp summary"}, authorizationCalls)
-	authorizationCallCount := len(authorizationCalls)
-	_, err = noAuth.Execute(t.Context(), &zepb.CommandRequest{Command: "daemon reload"})
-	assert.Equal(t, codes.PermissionDenied, status.Code(err),
-		"the read-only gate must reject no-auth writes before strict AAA")
-	assert.Len(t, authorizationCalls, authorizationCallCount,
-		"the read-only gate must reject no-auth writes before calling the authorizer")
-	assert.Len(t, callers, 1,
-		"the read-only gate must reject no-auth writes before dispatch")
 
-	token := start(t, "shared-secret")
-	ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "Bearer shared-secret"))
+	wrongCtx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "Bearer wrong"))
+	for _, command := range []string{"bgp summary", "daemon reload"} {
+		assert.Equal(t, codes.Unauthenticated, status.Code(execWithErr(t, token, t.Context(), command)), "%q with no token", command)
+		assert.Equal(t, codes.Unauthenticated, status.Code(execWithErr(t, token, wrongCtx, command)), "%q with a wrong token", command)
+	}
+	assert.Len(t, authorizationCalls, 1, "an RPC with no token or a wrong one must be refused before the authorizer")
+	assert.Len(t, callers, 1, "an RPC with no token or a wrong one must be refused before dispatch")
+
 	write, err := token.Execute(ctx, &zepb.CommandRequest{Command: "daemon reload"})
 	require.NoError(t, err, "a validated token caller must retain write authority through strict AAA")
 	assert.Equal(t, "done", write.GetStatus())
@@ -476,7 +528,6 @@ func TestGRPCSharedIdentitySurvivesStrictAuthorization(t *testing.T) {
 	assert.Equal(t, aaa.ReservedSharedAPIUsername, callers[1].Username)
 	assert.False(t, callers[1].ReadOnly)
 	assert.Equal(t, []string{"bgp summary", "daemon reload"}, authorizationCalls)
-	wrongCtx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "Bearer wrong"))
 	_, err = token.Execute(wrongCtx, &zepb.CommandRequest{Command: "daemon reload"})
 	assert.Equal(t, codes.Unauthenticated, status.Code(err))
 }
@@ -745,7 +796,7 @@ func TestGRPCExecutePermissionDenied(t *testing.T) {
 	engine := api.NewAPIEngine(exec, cmds, auth, nil)
 
 	// ListenAddrs placeholder; serveBackground binds its own listener below.
-	srv, err := NewGRPCServer(GRPCConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, nil)
+	srv, err := NewGRPCServer(GRPCConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(fixtureToken, nil, nil)}, engine, nil)
 	require.NoError(t, err)
 
 	var lc net.ListenConfig
@@ -755,7 +806,7 @@ func TestGRPCExecutePermissionDenied(t *testing.T) {
 	serveBackground(srv.srv, ln)
 	t.Cleanup(srv.Stop)
 
-	conn, err := grpc.NewClient(ln.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(ln.Addr().String(), dialOptions("")...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
@@ -858,9 +909,10 @@ func TestGRPCTLSInvalidCert(t *testing.T) {
 	engine := testEngine()
 
 	_, err := NewGRPCServer(GRPCConfig{
-		ListenAddrs: []string{"127.0.0.1:0"},
-		TLSCert:     "/nonexistent/cert.pem",
-		TLSKey:      "/nonexistent/key.pem",
+		ListenAddrs:    []string{"127.0.0.1:0"},
+		TLSCert:        "/nonexistent/cert.pem",
+		TLSKey:         "/nonexistent/key.pem",
+		Authentication: testAuthentication(fixtureToken, nil, nil),
 	}, engine, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "load TLS")
@@ -882,7 +934,7 @@ func TestNewGRPCServer_RejectsNonLoopbackAuthenticatedPlaintext(t *testing.T) {
 		{
 			name: "no_auth",
 			cfg:  GRPCConfig{ListenAddrs: []string{"0.0.0.0:50051"}},
-			want: "requires authentication",
+			want: "no credential to check",
 		},
 		{
 			name: "token",
@@ -993,7 +1045,8 @@ func TestGRPCServer_MultiListener(t *testing.T) {
 
 	engine := testEngine()
 	srv, err := NewGRPCServer(GRPCConfig{
-		ListenAddrs: []string{addr1, addr2},
+		ListenAddrs:    []string{addr1, addr2},
+		Authentication: testAuthentication(fixtureToken, nil, nil),
 	}, engine, nil)
 	require.NoError(t, err)
 	t.Cleanup(srv.Stop)
@@ -1016,7 +1069,7 @@ func TestGRPCServer_MultiListener(t *testing.T) {
 
 	// Dial each listener and confirm it accepts an Execute RPC.
 	for i, addr := range bound {
-		conn, dialErr := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		conn, dialErr := grpc.NewClient(addr, dialOptions("")...)
 		require.NoError(t, dialErr, "listener %d (%s)", i, addr)
 		client := zepb.NewZeServiceClient(conn)
 		resp, execErr := client.Execute(t.Context(), &zepb.CommandRequest{Command: "bgp summary"})
@@ -1054,7 +1107,8 @@ func TestGRPCServer_BindFailureClosesPartialListeners(t *testing.T) {
 
 	engine := testEngine()
 	srv, err := NewGRPCServer(GRPCConfig{
-		ListenAddrs: []string{"127.0.0.1:0", squattedAddr},
+		ListenAddrs:    []string{"127.0.0.1:0", squattedAddr},
+		Authentication: testAuthentication(fixtureToken, nil, nil),
 	}, engine, nil)
 	require.NoError(t, err)
 
@@ -1072,7 +1126,8 @@ func TestGRPCServerStartReturnsBindFailure(t *testing.T) {
 
 	engine := testEngine()
 	srv, err := NewGRPCServer(GRPCConfig{
-		ListenAddrs: []string{"127.0.0.1:0", squattedAddr},
+		ListenAddrs:    []string{"127.0.0.1:0", squattedAddr},
+		Authentication: testAuthentication(fixtureToken, nil, nil),
 	}, engine, nil)
 	require.NoError(t, err)
 

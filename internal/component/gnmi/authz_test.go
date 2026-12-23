@@ -6,6 +6,7 @@
 package gnmi
 
 import (
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -331,71 +333,89 @@ func TestGNMIReadAuthorizedAsRunningConfigRead(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-7 -- auth-mode none dispatches as aaa.ReservedSharedAPIUsername
-// with ReadOnly=true (never an empty username), so Capabilities, Get, and
-// Subscribe succeed even when an Authorizer rejects empty usernames, while Set
-// returns PermissionDenied before opening a config session.
-// PREVENTS: auth-mode none breaking under authorization profiles or permitting
-// unauthenticated writes.
-func TestGNMINoneModeCallerIsReadOnly(t *testing.T) {
-	tree := zeconfig.NewTree()
-	bgp := zeconfig.NewTree()
-	bgp.Set("router-id", "192.0.2.7")
-	tree.SetContainer("bgp", bgp)
+// VALIDATES: a loopback client that presents no credential is answered
+// Unauthenticated on Capabilities, Get, Subscribe and Set in every mode, the
+// removed "none" value and an empty one included, and reaches neither the
+// authorizer nor a config session.
+// PREVENTS: any gNMI mode serving a caller who did not log in, reads included.
+// Method: serves each mode through the server's own interceptors on a loopback
+// listener the test binds, because Serve opens none for a mode that does not
+// authenticate.
+func TestGNMIRefusesRequestWithoutLogin(t *testing.T) {
+	for _, mode := range []string{zeconfig.GNMIAuthModeUser, zeconfig.GNMIAuthModeSecret, "none", ""} {
+		t.Run("mode "+mode, func(t *testing.T) {
+			tree := zeconfig.NewTree()
+			bgp := zeconfig.NewTree()
+			bgp.Set("router-id", "192.0.2.7")
+			tree.SetContainer("bgp", bgp)
 
-	var enterCalls atomic.Int64
-	editor := &configSessionEditor{values: make(map[string]string)}
-	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
-		enterCalls.Add(1)
-		return editor, nil
-	})
-	authz := &stubAuthorizer{
-		allowFn: func(username, _, _ string, _ bool) bool {
-			// Mirrors (*authz.Store).authorize: empty username is denied, ReservedSharedAPIUsername allowed.
-			return username == aaa.ReservedSharedAPIUsername
-		},
-	}
+			var enterCalls atomic.Int64
+			editor := &configSessionEditor{values: make(map[string]string)}
+			sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
+				enterCalls.Add(1)
+				return editor, nil
+			})
+			authz := &stubAuthorizer{allowFn: func(_, _, _ string, _ bool) bool { return true }}
+			srv := NewServer(Config{
+				ListenAddr: "127.0.0.1:0",
+				AuthMode:   mode,
+				Secret:     testLoginSecret,
+				Authorizer: authz,
+			}, treeFunc(tree), sessions, nil, nil)
 
-	srv := NewServer(Config{
-		ListenAddr: "127.0.0.1:0",
-		AuthMode:   zeconfig.GNMIAuthModeNone,
-		Authorizer: authz,
-	}, treeFunc(tree), sessions, nil, nil)
-	startTestServer(t, srv)
+			var lc net.ListenConfig
+			ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatalf("listen: %v", err)
+			}
+			gs := grpc.NewServer(grpc.UnaryInterceptor(srv.authUnaryInterceptor), grpc.StreamInterceptor(srv.authStreamInterceptor))
+			gpb.RegisterGNMIServer(gs, srv)
+			served := make(chan error, 1)
+			go func() { served <- gs.Serve(ln) }()
+			t.Cleanup(func() {
+				gs.Stop()
+				if err := <-served; err != nil {
+					t.Errorf("gRPC server: %v", err)
+				}
+			})
 
-	client := dialTestServer(t, srv.Address())
-	ctx := t.Context()
+			client := dialTestServer(t, ln.Addr().String())
+			ctx := t.Context()
+			routerIDPath := &gpb.Path{Elem: []*gpb.PathElem{{Name: "bgp"}, {Name: "router-id"}}}
 
-	if _, err := client.Capabilities(ctx, &gpb.CapabilityRequest{}); err != nil {
-		t.Fatalf("none-mode Capabilities failed: %v", err)
-	}
-	routerIDPath := &gpb.Path{Elem: []*gpb.PathElem{{Name: "bgp"}, {Name: "router-id"}}}
-	resp, err := client.Get(ctx, &gpb.GetRequest{Encoding: gpb.Encoding_JSON_IETF, Path: []*gpb.Path{routerIDPath}})
-	if err != nil {
-		t.Fatalf("none-mode Get failed: %v", err)
-	}
-	if got := resp.GetNotification()[0].GetUpdate()[0].GetVal().GetStringVal(); got != "192.0.2.7" {
-		t.Errorf("none-mode Get router-id = %q, want 192.0.2.7", got)
-	}
+			_, err = client.Capabilities(ctx, &gpb.CapabilityRequest{})
+			requireUnauthenticated(t, "Capabilities", err)
+			_, err = client.Get(ctx, &gpb.GetRequest{Encoding: gpb.Encoding_JSON_IETF, Path: []*gpb.Path{routerIDPath}})
+			requireUnauthenticated(t, "Get", err)
+			_, err = client.Set(ctx, &gpb.SetRequest{Update: []*gpb.Update{{
+				Path: routerIDPath,
+				Val:  &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: "10.9.9.9"}},
+			}}})
+			requireUnauthenticated(t, "Set", err)
+			stream, err := client.Subscribe(ctx)
+			if err != nil {
+				t.Fatalf("Subscribe RPC: %v", err)
+			}
+			_, err = stream.Recv()
+			requireUnauthenticated(t, "Subscribe", err)
 
-	_, setErr := client.Set(ctx, &gpb.SetRequest{
-		Update: []*gpb.Update{{
-			Path: routerIDPath,
-			Val:  &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: "10.9.9.9"}},
-		}},
-	})
-	if status.Code(setErr) != codes.PermissionDenied {
-		t.Fatalf("none-mode Set code = %v (%v), want PermissionDenied", status.Code(setErr), setErr)
+			if got := enterCalls.Load(); got != 0 {
+				t.Fatalf("a client that did not log in opened %d config sessions, want 0", got)
+			}
+			if editor.committedContent != "" {
+				t.Fatalf("a client that did not log in changed the config: %q", editor.committedContent)
+			}
+			if calls := authz.recordedCalls(); len(calls) != 0 {
+				t.Errorf("the authorizer was asked for a client that did not log in: %+v", calls)
+			}
+		})
 	}
-	if got := enterCalls.Load(); got != 0 {
-		t.Fatalf("none-mode Set opened %d config sessions, want 0", got)
-	}
-	if editor.committedContent != "" {
-		t.Fatalf("none-mode Set modified config: %q", editor.committedContent)
-	}
-	calls := authz.recordedCalls()
-	if len(calls) != 1 || calls[0].username != aaa.ReservedSharedAPIUsername {
-		t.Errorf("expected single read authz check for ReservedSharedAPIUsername, got %+v", calls)
+}
+
+func requireUnauthenticated(t *testing.T, rpc string, err error) {
+	t.Helper()
+	if status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("%s with no credential = %v, want Unauthenticated", rpc, err)
 	}
 }
 

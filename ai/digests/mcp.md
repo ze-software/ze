@@ -66,6 +66,7 @@ package.
    - `isSupportedProtocolVersion` (`streamable.go`) -> `-32022` + HTTP 400
      with `data.supported`/`data.requested` (`failUnsupportedVersion`,
      `streamable_tools.go`).
+   - the refused-secret limit (`limitsLogin`, `streamable.go`) -> 429, secret unchecked.
    - `s.authenticate(r)` (`streamable.go`) -> 401 plus an audit record
      (`recordMCPAuthFailure`, `internal/component/mcp/audit.go`).
 
@@ -269,7 +270,7 @@ package.
 | `headers.go` | `validateStandardHeaders`, `mcpNameSource`, the `=?base64?...?=` sentinel decoder, `Mcp-Param-*` field-value checks, `initializeEraError` |
 | `discover.go` | `server/discover`: `serverCapabilities`, `instructions`, `serverInfo`, the server name/version constants |
 | `streamable_tools.go` | `runMethod` method switch, the `requestScope` per-request value, `callTool`, `createTask`, `tasks/*` handlers, the JSON-RPC/MCP error codes, and the `ok`/`fail`/`failUnsupportedVersion`/`failMissingTasksCapability` response builders |
-| `streamable_auth.go` | `buildAuthForMode`: OAuth AS-metadata fetch + JWKS priming at startup, dispatch to secret/secret-list/none/oauth strategies, origin canonicalization, `writeAuthError` |
+| `streamable_auth.go` | `buildAuthForMode`: OAuth AS-metadata fetch + JWKS priming at startup, dispatch to secret/secret-list/oauth strategies, origin canonicalization, `writeAuthError` |
 | `tools.go` | JSON-RPC 2.0 wire types (`request`/`response`/`rpcError`/`callParams`), the `server` per-request runner, handcrafted tools (`ze_execute`, `ze_reference`), `ToolProvider` interface (the chaos orchestrator), plus command-registry to MCP tool auto-generation: `groupCommands`, `buildToolDef`, `dispatchGenerated` |
 | `tasks.go` | `taskRegistry` keyed by authenticated principal (`byIdentity`), per-principal concurrency cap, terminal-retention cap, TTL clamp and GC, `runTaskWorker` |
 | `resources.go` | `resources/list` / `resources/read`, MIME sniffer, `ui://` URI validator over the embedded FS |
@@ -295,10 +296,11 @@ package.
 - **Auth runs on EVERY request, and there is no credential-equivalent identifier.**
   `s.authenticate(r)` (`streamable.go`) sits in the one pipeline every POST
   takes, before dispatch. A revoked token stops working on the next request rather than at some
-  expiry, and nothing analogous to the old `Mcp-Session-Id` exists to steal. `auth-mode none` is
-  not a bypass. `noneAuthenticator` (`bearer.go`) *authenticates* every caller as a zero
-  `Identity`. That is why the chaos orchestrator Provider listener takes the same uniform path as everyone
-  else, rather than a carve-out.
+  expiry, and nothing analogous to the old `Mcp-Session-Id` exists to steal. No mode
+  accepts a request without a credential, on loopback either: `NewStreamable` errors when it has
+  neither a mode nor a secret. The chaos orchestrator Provider listener takes the same path as
+  everyone else, with the token `resolveMCPToken` answers. A zero `Identity` means "logged in with
+  the shared secret, which names nobody".
 - **Per-request state is a VALUE, so the compiler forbids the old optional-session bug class.**
   `requestScope` (`streamable_tools.go`) is built once in `handlePOST` and copied into every
   handler. It is not a pointer, and it has no nil case and no "unknown" capability state. A
@@ -359,7 +361,7 @@ package.
 - **The task registry is keyed by the AUTHENTICATED principal, never by a body field.**
   `byIdentity` (`tasks.go`) is populated from `scope.Identity.Name`
   (`streamable_tools.go`), which comes from the per-request authenticator. That bounds the key
-  space by the credential surface (one empty key under `auth-mode none`, the configured list under
+  space by the credential surface (one empty key under `auth-mode secret`, the configured list under
   secret-list, whatever the AS issues under oauth), and `activeCount` (`tasks.go`) bounds each
   key's contents at 8.
 - **The surviving bounds are per request and per principal, not per client.**

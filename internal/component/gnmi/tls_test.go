@@ -78,7 +78,7 @@ func TestServeRefusesUnloadableTLSMaterial(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone, CertFile: tt.cert, KeyFile: tt.key},
+			srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret, CertFile: tt.cert, KeyFile: tt.key},
 				treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
 
 			serveErr := make(chan error, 1)
@@ -117,7 +117,7 @@ func TestServeRefusesUnloadableTLSMaterial(t *testing.T) {
 // serves clear text.
 func TestServeTLSWithValidMaterial(t *testing.T) {
 	certFile, keyFile := writeTestKeyPair(t, t.TempDir(), "server")
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone, CertFile: certFile, KeyFile: keyFile},
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret, CertFile: certFile, KeyFile: keyFile},
 		treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
 	startTestServer(t, srv)
 
@@ -145,7 +145,7 @@ func TestServeTLSWithValidMaterial(t *testing.T) {
 	}
 	t.Cleanup(func() { conn.Close() }) //nolint:errcheck // test cleanup
 
-	ctx := t.Context()
+	ctx := testLoginContext(t)
 	if _, err := gpb.NewGNMIClient(conn).Capabilities(ctx, &gpb.CapabilityRequest{}); err != nil {
 		t.Fatalf("Capabilities over TLS: %v", err)
 	}

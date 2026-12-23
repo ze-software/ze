@@ -234,8 +234,8 @@ func drawSummary(rw *helpfmt.RenderWriter, ref *aihelp.Reference) {
 	rw.Line("")
 	rw.Line("## Quick Start")
 	rw.Line("")
-	rw.Line("  Daemon:  ze start config.conf --mcp 9718")
-	rw.Line("  Stored:  ze start --mcp 9718 (after ze init and configuration)")
+	rw.Line("  Daemon:  ze start config.conf --mcp 9718 --mcp-token <token>")
+	rw.Line("  Stored:  ze start --mcp 9718 --mcp-token <token> (after ze init and configuration)")
 	rw.Line("  CLI:     ze cli")
 	rw.Line("  Show:    ze cli -c \"show bgp\"")
 	rw.Line("  Help:    ze help ai all")
@@ -252,7 +252,8 @@ func drawCLICommands(rw *helpfmt.RenderWriter, cmds []aihelp.CLICommand) {
 	rw.Line("    -d, --debug            Enable debug logging")
 	rw.Line("    -f <file>              Use filesystem directly, bypass blob store")
 	rw.Line("    --plugin <name>        Load plugin before starting (repeatable)")
-	rw.Line("    --mcp <port>           Start MCP server on 127.0.0.1:<port>")
+	rw.Line("    --mcp <port>           Start MCP server on 127.0.0.1:<port> (requires a credential)")
+	rw.Line("    --mcp-token <token>    Bearer token every MCP client must send")
 	rw.Line("    --web <port>           Start web server on 0.0.0.0:<port>")
 	rw.Line("    --web-only             Web UI only, no daemon (config editing only)")
 	rw.Line("    --insecure-web         Disable web auth (forces 127.0.0.1)")
@@ -467,13 +468,16 @@ func drawPlugins(rw *helpfmt.RenderWriter, plugins []aihelp.Plugin) {
 func printMCPTools(rw *helpfmt.RenderWriter) {
 	rw.Line("## MCP Tools (via --mcp <port>)")
 	rw.Line("")
-	rw.Line("  Start: ze start --mcp <port> <config>  or  ze --mcp <port> -")
+	rw.Line("  Start: ze start --mcp <port> --mcp-token <token> <config>  or  ze --mcp <port> --mcp-token <token> -")
+	rw.Line("  Credential: --mcp-token, ZE_MCP_SECRET or environment mcp in the config.")
+	rw.Line("  Without one, Ze opens no MCP listener, on 127.0.0.1 either.")
 	rw.Line("  Connect: POST http://127.0.0.1:<port>/mcp with a JSON-RPC body")
 	rw.Line("")
 	rw.Line("  Protocol revision 2026-07-28 (the only one accepted). Stateless: every")
 	rw.Line("  message is its own POST, with no initialize handshake and no session.")
 	rw.Line("")
 	rw.Line("  Required on every POST:")
+	rw.Line("    Authorization: Bearer <token>      header, a request without it gets HTTP 401")
 	rw.Line("    MCP-Protocol-Version: 2026-07-28   header, must match the _meta version")
 	rw.Line("    Mcp-Method: <method>               header, must match the body's method")
 	rw.Line("    Mcp-Name: <params.name>            header, tools/call + prompts/get")
@@ -609,7 +613,7 @@ func drawServices(rw *helpfmt.RenderWriter, services []aihelp.Service) {
 	// this one cannot import, so the spelling is copied from there.
 	cliFlags := map[string]string{
 		"web": "--web <port>  --web-only  --insecure-web",
-		"mcp": "--mcp <port>",
+		"mcp": "--mcp <port>  --mcp-token <token>",
 	}
 
 	for _, svc := range services {
@@ -669,10 +673,10 @@ func printRecipes(rw *helpfmt.RenderWriter) {
 	rw.Line("## Recipes")
 	rw.Line("")
 	rw.Line("  First start from a new persistent store (init prompts for credentials):")
-	rw.Line("    ze init && ze start --mcp 9718")
+	rw.Line("    ze init && ze start --mcp 9718 --mcp-token <token>")
 	rw.Line("")
 	rw.Line("  Start with a config file:")
-	rw.Line("    ze config validate example.conf && ze start example.conf --mcp 9718")
+	rw.Line("    ze config validate example.conf && ze start example.conf --mcp 9718 --mcp-token <token>")
 	rw.Line("")
 	rw.Line("  Announce a route (CLI):")
 	rw.Line("    ze cli -c \"send bgp * update text origin igp next-hop 1.1.1.1 nlri add 10.0.0.0/24\"")

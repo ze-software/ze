@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-21",
+  "reviewed": "2026-12-22",
   "products": {
     "ze": {
       "name": "Ze",
@@ -2314,7 +2314,7 @@
           "feature": "gNMI",
           "notes": "The Ze gNMI service reads, changes and watches configuration. It carries no operational state.",
           "cells": {
-            "ze": {"status": "Yes", "source": "ze-gnmi-md-l94-l100", "reviewed": "2026-12-21", "qualification": "(user authentication by default when enabled, unauthenticated access read-only on loopback)"},
+            "ze": {"status": "Yes", "source": "ze-gnmi-md-l94-l100", "reviewed": "2026-12-22", "qualification": "(user authentication by default when enabled)"},
             "vyos": {"status": "No", "source": "vyos-control-l237-l267", "reviewed": "2026-12-21", "qualification": "(built-in service commands)", "explanation": "VyOS builds the service commands from its configuration definitions. They expose REST, GraphQL, SNMP and monitoring exporters. The service definitions contain no gNMI server option.", "references": ["vyos-vyos-http-api-server-l248-l264", "vyos-makefile-l11-l38", "vyos-interface-definitions", "vyos-index-html"]},
             "free": {"status": "No", "source": "free-servgenlist-java-l304", "reviewed": "2026-12-21", "qualification": "(built-in servers)", "explanation": "The built-in server dispatcher has no gNMI service. Management over NETCONF uses a separate protocol.", "references": ["free-usernetconf-java-l166"]}
           }

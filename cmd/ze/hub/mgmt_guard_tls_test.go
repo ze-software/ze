@@ -15,9 +15,10 @@ import (
 
 // VALIDATES: filterMgmtListener refuses any non-loopback listener that marks
 // requireTLS without TLS configured (while keeping loopback addresses in
-// allowed), allows loopback without TLS, allows non-loopback when both auth
-// and TLS are configured, and fails closed when an unencrypted requireTLS
-// listener carries no resolved addresses.
+// allowed), allows an authenticated loopback without TLS and refuses an
+// unauthenticated one, allows non-loopback when both auth and TLS are
+// configured, and fails closed when an unencrypted requireTLS listener carries
+// no resolved addresses.
 // PREVENTS: bearer tokens and management traffic crossing the network in clear
 // text on a non-loopback listener.
 // Method: table-drives filterMgmtListener directly across all address/auth/TLS
@@ -55,7 +56,7 @@ func TestCheckMgmtListenersRequireTLS(t *testing.T) {
 			wantAllowed: nil,
 		},
 		{
-			name: "loopback unauthenticated without TLS allowed",
+			name: "loopback unauthenticated without TLS refused",
 			listener: mgmtListener{
 				service:       "gNMI",
 				addrs:         []string{"127.0.0.1:9339"},
@@ -63,8 +64,8 @@ func TestCheckMgmtListenersRequireTLS(t *testing.T) {
 				requireTLS:    true,
 				tlsConfigured: false,
 			},
-			wantRefused: false,
-			wantAllowed: []string{"127.0.0.1:9339"},
+			wantRefused: true,
+			wantAllowed: nil,
 		},
 		{
 			name: "loopback authenticated without TLS allowed",
@@ -126,9 +127,10 @@ func TestCheckMgmtListenersRequireTLS(t *testing.T) {
 }
 
 // VALIDATES: gnmiMgmtListener produces a guard declaration that refuses
-// non-loopback gNMI without TLS (or with only half a TLS pair), passes
-// loopback without TLS, and passes non-loopback when token and both TLS paths
-// are configured (via YANG or environment overrides).
+// non-loopback gNMI without TLS (or with only half a TLS pair) and any gNMI
+// without a login, passes loopback with a secret and no TLS, and passes
+// non-loopback when token and both TLS paths are configured (via YANG or
+// environment overrides).
 // PREVENTS: drift between gNMI's config/env resolution and the boot-time
 // exposure guard.
 // Method: builds config trees with and without TLS paths, calls
@@ -221,12 +223,33 @@ func TestGNMIMgmtListenerDeclaration(t *testing.T) {
 		assert.Empty(t, down)
 	})
 
-	t.Run("loopback without secret or TLS is allowed", func(t *testing.T) {
+	t.Run("loopback with secret and no TLS is allowed", func(t *testing.T) {
 		resetEnv(t)
 		tree := zeconfig.NewTree()
 		gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
 		gnmi.Set("enabled", "true")
-		gnmi.Set("auth-mode", zeconfig.GNMIAuthModeNone)
+		gnmi.Set("auth-mode", zeconfig.GNMIAuthModeSecret)
+		gnmi.Set("secret", "s3cret")
+		srv := zeconfig.NewTree()
+		srv.Set("ip", "127.0.0.1")
+		srv.Set("port", "9339")
+		gnmi.AddListEntry("server", "main", srv)
+
+		decl, ok := gnmiMgmtListener(tree)
+		require.True(t, ok)
+		assert.True(t, decl.authenticated)
+		assert.False(t, decl.tlsConfigured)
+		allowed, down := filterMgmtListener(decl)
+		assert.Equal(t, []string{"127.0.0.1:9339"}, allowed)
+		assert.Empty(t, down)
+	})
+
+	t.Run("loopback with the removed none mode is refused", func(t *testing.T) {
+		resetEnv(t)
+		tree := zeconfig.NewTree()
+		gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
+		gnmi.Set("enabled", "true")
+		gnmi.Set("auth-mode", "none")
 		srv := zeconfig.NewTree()
 		srv.Set("ip", "127.0.0.1")
 		srv.Set("port", "9339")
@@ -237,7 +260,8 @@ func TestGNMIMgmtListenerDeclaration(t *testing.T) {
 		assert.False(t, decl.authenticated)
 		assert.False(t, decl.tlsConfigured)
 		allowed, down := filterMgmtListener(decl)
-		assert.Equal(t, []string{"127.0.0.1:9339"}, allowed)
-		assert.Empty(t, down)
+		assert.Empty(t, allowed)
+		require.Len(t, down, 1)
+		assert.Equal(t, zeconfig.GNMIAuthFix, down[0].problem.Fix())
 	})
 }

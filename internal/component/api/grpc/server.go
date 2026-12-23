@@ -31,7 +31,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	zepb "github.com/ze-software/ze/api/proto"
-	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
@@ -143,7 +142,8 @@ type GRPCServer struct {
 }
 
 // NewGRPCServer creates a gRPC API server with auth interceptor and reflection.
-// Requires at least one entry in cfg.ListenAddrs.
+// Requires at least one entry in cfg.ListenAddrs, and a credential to check:
+// gRPC serves nobody who did not log in, on loopback too.
 func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSessionManager) (*GRPCServer, error) {
 	if engine == nil {
 		return nil, errors.New("engine is required")
@@ -161,12 +161,11 @@ func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSe
 		return nil, errors.New("both TLSCert and TLSKey must be set together")
 	}
 
-	authentication := cfg.Authentication
-	if authentication == nil {
-		authentication = func() api.Authentication { return api.Authentication{} }
+	if err := api.RequireCredential("gRPC API", cfg.Authentication); err != nil {
+		return nil, err
 	}
 	for _, addr := range cfg.ListenAddrs {
-		if err := checkGRPCListenAddr(addr, authentication().Required, hasTLS); err != nil {
+		if err := checkGRPCListenAddr(addr, hasTLS); err != nil {
 			return nil, err
 		}
 	}
@@ -174,7 +173,7 @@ func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSe
 	s := &GRPCServer{
 		engine:         engine,
 		sessions:       sessions,
-		authentication: authentication,
+		authentication: cfg.Authentication,
 		auditRecorder:  cfg.AuditRecorder,
 		loginLimiter:   authlimit.NewRemoteOnly(),
 		tlsConfigured:  hasTLS,
@@ -367,9 +366,8 @@ func (s *GRPCServer) Reconfigure(ctx context.Context, newAddrs []string) error {
 	}
 
 	// The constructor's rule, re-applied to the addresses this reload asks for.
-	authenticated := s.authentication().Required
 	for _, addr := range newAddrs {
-		if err := checkGRPCListenAddr(addr, authenticated, s.tlsConfigured); err != nil {
+		if err := checkGRPCListenAddr(addr, s.tlsConfigured); err != nil {
 			return err
 		}
 	}
@@ -498,7 +496,7 @@ func callerIdentityFromContext(ctx context.Context) api.CallerIdentity {
 	if caller, ok := ctx.Value(callerKey).(api.CallerIdentity); ok {
 		return caller
 	}
-	return api.CallerIdentity{Surface: audit.GRPC, ReadOnly: true}
+	return api.UnauthenticatedCaller("", audit.GRPC)
 }
 
 func usernameFromContext(ctx context.Context) string {
@@ -547,20 +545,16 @@ func (s *GRPCServer) authStreamInterceptor(srv any, ss grpc.ServerStream, _ *grp
 	return handler(srv, wrapped)
 }
 
-// checkGRPCListenAddr enforces the two conditions a non-loopback gRPC listener
-// must satisfy: every RPC is gated, and the transport is encrypted. Without the
-// second, the bearer token that satisfies the first crosses the network in
-// cleartext.
+// checkGRPCListenAddr refuses a non-loopback listener without TLS: every RPC
+// carries a credential, and it would cross the network in cleartext.
 //
-// Construction and every reconfiguration evaluate the currently published
-// generation. Reload publishes fail-closed staging before moving a listener, so
-// no candidate credential is usable on either the old or new address.
-func checkGRPCListenAddr(addr string, authenticated, tlsConfigured bool) error {
+// Authentication is not judged here, because no server exists without it
+// (NewGRPCServer, api.RequireCredential) and every generation gates every RPC.
+// Reload publishes fail-closed staging before moving a listener, so no
+// candidate credential is usable on either the old or new address.
+func checkGRPCListenAddr(addr string, tlsConfigured bool) error {
 	if api.IsLoopbackAddr(addr) {
 		return nil
-	}
-	if !authenticated {
-		return fmt.Errorf("non-loopback gRPC listen address %q requires authentication (set token or users)", addr)
 	}
 	if !tlsConfigured {
 		return fmt.Errorf("non-loopback gRPC listen address %q with authentication requires TLS (set tls-cert and tls-key)", addr)
@@ -568,26 +562,19 @@ func checkGRPCListenAddr(addr string, authenticated, tlsConfigured bool) error {
 	return nil
 }
 
-// Authenticated reports whether the currently published generation gates every
-// RPC. Fail-closed staging counts as gated for exposure checks.
+// Authenticated reports that every RPC is gated. No generation admits a caller
+// who did not log in: one with no authenticator refuses every RPC.
 func (s *GRPCServer) Authenticated() bool {
-	return s.authentication().Required
+	return s.authentication != nil
 }
 
 // checkAuth obtains one immutable generation for the whole RPC. The returned
 // caller carries that generation's authorizer through dispatch.
 func (s *GRPCServer) checkAuth(ctx context.Context) (api.CallerIdentity, error) {
 	authentication := s.authentication()
-	caller := api.CallerIdentity{
-		Username: aaa.ReservedSharedAPIUsername,
-		Surface:  audit.GRPC,
-		ReadOnly: !authentication.Required,
-	}
+	remoteAddr := ""
 	if p, ok := peer.FromContext(ctx); ok && p.Addr != nil {
-		caller.RemoteAddr = p.Addr.String()
-	}
-	if !authentication.Required {
-		return caller, nil
+		remoteAddr = p.Addr.String()
 	}
 
 	md, ok := metadata.FromIncomingContext(ctx)
@@ -605,9 +592,9 @@ func (s *GRPCServer) checkAuth(ctx context.Context) (api.CallerIdentity, error) 
 		return api.CallerIdentity{}, status.Error(codes.Unauthenticated, "authentication unavailable")
 	}
 
-	attempt, refusal := s.loginLimiter.Begin(ctx, caller.RemoteAddr, time.Now())
+	attempt, refusal := s.loginLimiter.Begin(ctx, remoteAddr, time.Now())
 	if refusal != nil {
-		s.loginLimiter.LogRefusal(logger, audit.GRPC, attemptedBearerUser(tokens[0]), caller.RemoteAddr, refusal)
+		s.loginLimiter.LogRefusal(logger, audit.GRPC, attemptedBearerUser(tokens[0]), remoteAddr, refusal)
 		return api.CallerIdentity{}, grpcRateLimitRefusal(refusal)
 	}
 	defer attempt.Release()
@@ -619,7 +606,7 @@ func (s *GRPCServer) checkAuth(ctx context.Context) (api.CallerIdentity, error) 
 		s.recordAuthFailure(ctx, attemptedBearerUser(tokens[0]))
 		return api.CallerIdentity{}, status.Error(codes.Unauthenticated, "invalid credentials")
 	}
-	authenticated.RemoteAddr = caller.RemoteAddr
+	authenticated.RemoteAddr = remoteAddr
 	authenticated.Surface = audit.GRPC
 	return authenticated, nil
 }

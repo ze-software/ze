@@ -64,7 +64,7 @@ func TestGRPCAuthenticationProviderPublishesModesAtomically(t *testing.T) {
 	assert.Equal(t, codes.OK, listCommandsCode(t, client, "old"))
 	assert.Equal(t, codes.Unauthenticated, listCommandsCode(t, client, "new"))
 
-	publish(api.Authentication{Required: true})
+	publish(api.Authentication{})
 	assert.True(t, srv.Authenticated(), "staging is gated for exposure checks")
 	assert.Equal(t, codes.Unauthenticated, listCommandsCode(t, client, "old"))
 	assert.Equal(t, codes.Unauthenticated, listCommandsCode(t, client, "new"))
@@ -73,9 +73,7 @@ func TestGRPCAuthenticationProviderPublishesModesAtomically(t *testing.T) {
 	assert.Equal(t, codes.Unauthenticated, listCommandsCode(t, client, "old"))
 	assert.Equal(t, codes.OK, listCommandsCode(t, client, "new"))
 
-	publish(api.Authentication{})
-	assert.False(t, srv.Authenticated())
-	assert.Equal(t, codes.OK, listCommandsCode(t, client, ""))
+	assert.Equal(t, codes.Unauthenticated, listCommandsCode(t, client, ""), "no generation serves a client with no token")
 }
 
 func TestGRPCRejectedCandidateNeverAuthenticates(t *testing.T) {
@@ -86,7 +84,7 @@ func TestGRPCRejectedCandidateNeverAuthenticates(t *testing.T) {
 		return *live.Load()
 	}})
 
-	staging := api.Authentication{Required: true}
+	staging := api.Authentication{}
 	live.Store(&staging)
 	assert.Equal(t, codes.Unauthenticated, listCommandsCode(t, client, "candidate"))
 
@@ -95,7 +93,7 @@ func TestGRPCRejectedCandidateNeverAuthenticates(t *testing.T) {
 	assert.Equal(t, codes.OK, listCommandsCode(t, client, "accepted"))
 }
 
-func TestGRPCReconfigureAppliesPublishedExposureModeAndTLS(t *testing.T) {
+func TestGRPCReconfigureRequiresTLSOffLoopback(t *testing.T) {
 	var live atomic.Pointer[api.Authentication]
 	authenticated := testAuthentication("secret", nil, nil)()
 	live.Store(&authenticated)
@@ -113,6 +111,6 @@ func TestGRPCReconfigureAppliesPublishedExposureModeAndTLS(t *testing.T) {
 	unauthenticated := api.Authentication{}
 	live.Store(&unauthenticated)
 	err = srv.Reconfigure(t.Context(), []string{"0.0.0.0:50051"})
-	require.ErrorContains(t, err, "requires authentication")
+	require.ErrorContains(t, err, "TLS", "the generation that refuses every RPC needs TLS off loopback too")
 	require.NoError(t, srv.Reconfigure(t.Context(), []string{"127.0.0.1:0"}))
 }

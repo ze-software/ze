@@ -26,8 +26,6 @@ import (
 )
 
 var (
-	errEnvironmentMcpBindRemoteRequiresAuth   = errors.New("environment.mcp: bind-remote requires auth-mode != none")
-	errEnvironmentMcpAuthModeSecretRequires   = errors.New("environment.mcp: auth-mode=secret requires secret")
 	errEnvironmentMcpAuthModeSecretList       = errors.New("environment.mcp: auth-mode=secret-list requires at least one identity")
 	errEnvironmentMcpIdentityEntryMissingName = errors.New("environment.mcp: identity entry missing name")
 	errEnvironmentMcpAuthModeOauthRequires    = errors.New("environment.mcp: auth-mode=oauth requires oauth.authorization-server")
@@ -73,7 +71,6 @@ const (
 // parsed from YANG; typed enum lives in internal/component/mcp/auth.go.
 // enumeration: gated by TestMCPAuthModesMatchTheModel
 const (
-	mcpAuthNone       = "none"
 	mcpAuthSecret     = "secret"
 	mcpAuthSecretList = "secret-list"
 	mcpAuthOAuth      = "oauth"
@@ -313,7 +310,7 @@ type MCPTLSConfig struct {
 type MCPListenConfig struct {
 	Servers    []ServerEndpoint
 	BindRemote bool
-	AuthMode   string // Raw YANG value ("", "none", "secret", "secret-list", "oauth"); typed in mcp package
+	AuthMode   string // Raw YANG value ("", "secret", "secret-list", "oauth"); typed in mcp package
 	Secret     string // Single-secret path; used when AuthMode=="secret"
 	Identities []MCPIdentity
 	OAuth      MCPOAuthConfig
@@ -347,17 +344,17 @@ func (c MCPListenConfig) AnyListenerNonLoopback() bool {
 // MCPAuthFix and MCPTLSFix are the commands that close each MCP exposure. The
 // boot guard (cmd/ze/hub mgmt_guard.go), the listener migration, `ze config
 // validate` and `ze doctor` all print them through MCPExposure, so every
-// surface names the same fix. The auth fix sets the mode as well as the secret:
-// an explicit `auth-mode none` makes the server ignore a secret.
+// surface names the same fix. The auth fix also names the two ways that need no
+// configuration, because `--mcp` and ze.mcp.listen start MCP without any block.
 const (
-	MCPAuthFix = "set environment mcp auth-mode secret and set environment mcp secret <secret>"
-	MCPTLSFix  = "set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>"
+	MCPAuthFix = "set environment mcp auth-mode secret and set environment mcp secret <secret>, " +
+		"or start ze with --mcp-token <secret> or ZE_MCP_SECRET=<secret>"
+	MCPTLSFix = "set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>"
 )
 
 // MCPAuthModeAuthenticates reports whether an effective MCP auth-mode gates
-// every request. "" and "none" select the accept-all authenticator
-// (internal/component/mcp), so they do not; secret, secret-list and oauth do.
-// An unknown mode does not authenticate: Validate refuses it.
+// every request: secret, secret-list and oauth do. "" names no credential, so
+// it does not, and neither does an unknown mode, which Validate refuses.
 func MCPAuthModeAuthenticates(mode string) bool {
 	switch mode {
 	case mcpAuthSecret, mcpAuthSecretList, mcpAuthOAuth:
@@ -368,11 +365,10 @@ func MCPAuthModeAuthenticates(mode string) bool {
 }
 
 // MCPExposure is the input of the one exposure rule (network.Exposure) for an
-// MCP listener: a non-loopback MCP listener MUST authenticate AND serve TLS.
-// TLS is required whatever the auth mode, because every mode that
-// authenticates (secret, secret-list, oauth) sends a credential on each
-// request, and a mode that does not authenticate is refused off loopback by
-// the authentication half of the rule. authenticated is whether the
+// MCP listener: every MCP listener MUST authenticate, on loopback too, and a
+// non-loopback one MUST also serve TLS. TLS is required whatever the auth mode,
+// because every mode (secret, secret-list, oauth) sends a credential on each
+// request. authenticated is whether the
 // effective auth mode gates every request; tlsSet is whether both TLS files
 // are configured.
 func MCPExposure(addrs []string, authenticated, tlsSet bool) network.Exposure {
@@ -387,55 +383,70 @@ func MCPExposure(addrs []string, authenticated, tlsSet bool) network.Exposure {
 	}
 }
 
-// Refusals answers every exposure the config file asks for, one operator error
-// per breach, from the same rule the daemon refuses to boot on (MCPExposure).
-// The effective auth mode follows the server's precedence: an explicit
-// auth-mode wins, and a blank one with a secret infers secret.
-//
-// It reads the config FILE alone: the servers it names (clamped to 127.0.0.1
-// unless bind-remote is set) and the secret it carries. A daemon started with
-// `--mcp`, ze.mcp.listen or ze.mcp.secret binds or authenticates from those as
-// well, and the boot guard judges that resolved listener.
-func (c MCPListenConfig) Refusals() []*opererr.Error {
-	addrs := make([]string, 0, len(c.Servers))
-	for _, s := range c.Servers {
-		addrs = append(addrs, s.Listen())
-	}
-	authenticated := c.Secret != ""
-	if c.AuthMode != "" {
-		authenticated = MCPAuthModeAuthenticates(c.AuthMode)
-	}
-	tlsSet := c.TLS.Cert != ""
-	if tlsSet {
-		tlsSet = c.TLS.Key != ""
-	}
-	return MCPExposure(addrs, authenticated, tlsSet).Refusals()
-}
-
 // Validate returns a non-nil error when the config combination is internally
 // inconsistent. Intended to be called by `ze config verify` so the operator
 // sees precise messages BEFORE the daemon tries to start. Exposure (a
-// non-loopback listener without authentication or TLS) is Refusals' answer,
-// not Validate's: the boot guard applies that rule to the address the daemon
-// actually binds, which a flag or an environment variable can supply.
+// listener without authentication, or a non-loopback one without TLS) is
+// ExposureRefusals' answer, not Validate's: the boot guard applies that rule to
+// the address the daemon actually binds, which a flag or an environment variable
+// can supply. A caller MUST pass the settings ForTarget or MCPEffectiveSettings
+// answers, because ze can take the secret from outside the configuration.
 //
 // Enforces the exact-or-reject rule (`ai/rules/protocol.md`): silent fallback
 // to a less-secure mode is never acceptable.
+//
+// It words a missing credential for the ze that is starting. A configuration
+// check MUST call SettingsRefusal, which words it for the ze it judges.
 func (c MCPListenConfig) Validate() error {
+	return c.validate(mcpStartAdvice)
+}
+
+// The two MCP settings that ask for a credential nothing names.
+//
+//nolint:gosec // G101: the text names the settings, no credential
+const (
+	mcpBindRemoteNeedsAuth   = "environment.mcp: bind-remote requires auth-mode secret, secret-list or oauth"
+	mcpSecretModeNeedsSecret = "environment.mcp: auth-mode=secret requires secret, in the configuration or in ZE_MCP_SECRET"
+)
+
+// mcpCredentialAdvice completes the refusal of a configuration that names no MCP
+// credential: what the judge knows of the sources outside the configuration, and
+// the fix that works there.
+type mcpCredentialAdvice struct {
+	note string // reason, after "MCP serves nobody who did not log in"
+	fix  string
+}
+
+// refuse answers the operator error for problem.
+func (a mcpCredentialAdvice) refuse(problem string) error {
+	return opererr.New(problem, "MCP serves nobody who did not log in; "+a.note, a.fix)
+}
+
+// mcpStartAdvice is the advice of a ze that knows its own start: the daemon, at
+// boot and at each commit.
+var mcpStartAdvice = mcpCredentialAdvice{
+	note: "this ze was started with no --mcp-token and no ZE_MCP_SECRET",
+	fix:  MCPAuthFix,
+}
+
+// validate is Validate with the advice of the caller.
+func (c MCPListenConfig) validate(advice mcpCredentialAdvice) error {
 	switch c.AuthMode {
-	case "", mcpAuthNone, mcpAuthSecret, mcpAuthSecretList, mcpAuthOAuth:
+	case "", mcpAuthSecret, mcpAuthSecretList, mcpAuthOAuth:
 	default:
 		return fmt.Errorf("environment.mcp: auth-mode: unknown value %q", c.AuthMode)
 	}
 
-	if c.BindRemote && (c.AuthMode == "" || c.AuthMode == mcpAuthNone) {
-		return errEnvironmentMcpBindRemoteRequiresAuth
+	if c.BindRemote {
+		if c.AuthMode == "" {
+			return advice.refuse(mcpBindRemoteNeedsAuth)
+		}
 	}
 
 	switch c.AuthMode {
 	case mcpAuthSecret:
 		if c.Secret == "" {
-			return errEnvironmentMcpAuthModeSecretRequires
+			return advice.refuse(mcpSecretModeNeedsSecret)
 		}
 	case mcpAuthSecretList:
 		if len(c.Identities) == 0 {
@@ -527,10 +538,10 @@ func validateMCPOAuthURL(raw string) error {
 //
 //	environment { mcp { auth-mode secret; secret my-secret; } }
 //
-// and started `ze --mcp 9718` got an UNAUTHENTICATED listener. ExtractMCPConfig
-// returned ok=false, so every caller skipped the config. AuthMode then stayed
-// zero, and the mode inference in NewStreamable selected AuthNone. The daemon
-// discarded the operator's explicit instruction, which
+// and started `ze --mcp 9718` lost that credential: ExtractMCPConfig returned
+// ok=false, so every caller skipped the config, and the listener served anybody.
+// Today it would not open at all. Either way the daemon would discard the
+// operator's explicit instruction, which
 // ai/rules/protocol.md forbids.
 //
 // Callers that need "did config ask for a listener" must use ExtractMCPConfig.
@@ -550,8 +561,9 @@ func ExtractMCPSettings(tree *Tree) (MCPListenConfig, bool) {
 // With BindRemote=false the loopback clamp forces every server entry to
 // 127.0.0.1. With BindRemote=true the operator-configured ip is preserved.
 // Runtime-fatal inconsistencies (auth-mode oauth without authorization-server,
-// bind-remote without auth) are reported by Validate, and a non-loopback
-// listener without authentication or TLS by Refusals; the verifier calls both.
+// bind-remote without auth) are reported by Validate, and a listener without
+// authentication, or a non-loopback one without TLS, by ExposureRefusals; the verifier
+// calls both.
 // Extraction itself never rewrites to "best guess".
 //
 // ok=true means "config asks for an MCP listener". It deliberately does NOT
@@ -910,13 +922,12 @@ func extractLGBlock(tree *Tree) (LGListenConfig, bool, bool) {
 const (
 	GNMIAuthModeUser   = "user"
 	GNMIAuthModeSecret = "secret"
-	GNMIAuthModeNone   = "none"
 )
 
 // GNMIListenConfig holds parsed environment.gnmi settings.
 type GNMIListenConfig struct {
 	Servers  []ServerEndpoint
-	AuthMode string // Raw YANG/env value ("", "user", "secret", "none"); empty defaults to "user"
+	AuthMode string // Raw YANG/env value ("", "user", "secret"); empty defaults to "user"
 	Secret   string // Shared secret; used only when AuthMode == "secret"
 	TLS      struct {
 		Cert string
@@ -936,8 +947,8 @@ func (c GNMIListenConfig) EffectiveAuthMode() string {
 }
 
 // GNMIAuthModeAuthenticates reports whether an effective gNMI auth-mode
-// authenticates every RPC. "user" and "secret" authenticate; "none" and any
-// unrecognized mode do not (fail-closed).
+// authenticates every RPC. "user" and "secret" authenticate; an
+// unrecognized mode does not (fail-closed).
 func GNMIAuthModeAuthenticates(mode string) bool {
 	switch mode {
 	case "", GNMIAuthModeUser, GNMIAuthModeSecret:
@@ -964,8 +975,9 @@ const (
 )
 
 // GNMIExposure is the input of the one exposure rule (network.Exposure) for a
-// gNMI listener: a non-loopback gNMI listener MUST authenticate (user or secret
-// mode) AND serve TLS. authenticated is whether the effective mode authenticates
+// gNMI listener: every gNMI listener MUST authenticate (user or secret mode), on
+// loopback too, and a non-loopback one MUST also serve TLS. authenticated is
+// whether the effective mode authenticates
 // every request; tlsSet is whether both TLS files are configured.
 func GNMIExposure(addrs []string, authenticated, tlsSet bool) network.Exposure {
 	return network.Exposure{
@@ -983,7 +995,7 @@ func GNMIExposure(addrs []string, authenticated, tlsSet bool) network.Exposure {
 func (c GNMIListenConfig) ModeRefusals() []*opererr.Error {
 	mode := c.EffectiveAuthMode()
 	switch mode {
-	case GNMIAuthModeUser, GNMIAuthModeNone:
+	case GNMIAuthModeUser:
 		if c.Secret != "" {
 			return []*opererr.Error{opererr.New(
 				"gNMI secret is set while auth-mode is "+mode,
@@ -1004,20 +1016,20 @@ func (c GNMIListenConfig) ModeRefusals() []*opererr.Error {
 	default:
 		return []*opererr.Error{opererr.New(
 			"gNMI auth-mode "+QuoteIfNeeded(c.AuthMode)+" is not valid",
-			"gNMI auth-mode must be user, secret, or none",
-			"set environment gnmi auth-mode user|secret|none (or set ze.gnmi.auth-mode)",
+			"gNMI auth-mode must be user or secret, because gNMI serves nobody who did not log in",
+			"set environment gnmi auth-mode user|secret (or set ze.gnmi.auth-mode)",
 		)}
 	}
 }
 
-// Refusals answers every mode/companion-leaf refusal and every non-loopback
+// Refusals answers every mode/companion-leaf refusal and every
 // exposure breach the gNMI configuration asks for, one operator error per
 // breach, from the same rules the daemon enforces at boot (ModeRefusals and
 // GNMIExposure).
 func (c GNMIListenConfig) Refusals() []*opererr.Error {
 	refusals := c.ModeRefusals()
 	mode := c.EffectiveAuthMode()
-	if mode != GNMIAuthModeUser && mode != GNMIAuthModeSecret && mode != GNMIAuthModeNone {
+	if !GNMIAuthModeAuthenticates(mode) {
 		return refusals
 	}
 	addrs := make([]string, 0, len(c.Servers))

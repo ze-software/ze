@@ -1,7 +1,7 @@
 # Test: invalid gNMI auth-mode, companion secret mismatches, and removed token names are refused
 # QUESTION: Does the real `ze config validate` binary refuse invalid
-# environment.gnmi auth-mode values, secret-mode without secret, user/none mode
-# with secret, and removed `token` / `auth-mode token` syntax while accepting a
+# environment.gnmi auth-mode values, secret-mode without secret, user mode
+# with secret, the removed none mode, and removed `token` / `auth-mode token` syntax while accepting a
 # valid loopback secret config?
 # WHY NOT UNIT: A unit test calls GNMIListenConfig.Validate directly; this
 # exercises the shipped YANG parser, scoped tree validator, and CLI validation
@@ -102,10 +102,11 @@ expect=exit:code=1
 expect=stdout:contains=secret is set while auth-mode is user
 expect=stdout:contains=delete environment gnmi secret
 
+# The refusal must be of the value none. "auth-mode" alone would also match the
+# refusal of a stray secret, which is what this block gets if none is read as user.
 cmd=foreground:seq=3:exec=ze config validate -:stdin=none-with-secret
 expect=exit:code=1
-expect=stdout:contains=secret is set while auth-mode is none
-expect=stdout:contains=delete environment gnmi secret
+expect=stdout:contains=environment gnmi auth-mode: "none" is not an accepted value
 
 cmd=foreground:seq=4:exec=ze config validate -:stdin=old-token-leaf
 expect=exit:code=1

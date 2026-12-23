@@ -9,6 +9,10 @@ module ze-mcp-conf {
 
     description "MCP (Model Context Protocol) server configuration for Ze";
 
+    revision 2026-12-22 {
+        description "Remove auth-mode value none: MCP serves nobody who did not log in.";
+    }
+
     revision 2026-12-14 {
         description "Add shared source access lists to environment mcp.";
     }
@@ -45,16 +49,13 @@ is true.";
                 default false;
                 description "The default is false, which keeps the Phase 1 clamp. That clamp
 forces every server entry to 127.0.0.1. When this leaf is true, Ze honors the ip the
-operator configured, and auth-mode MUST be set to a value other than 'none'. The verify
+operator configured, and auth-mode MUST be set. The verify
 step rejects a config that does not meet that condition.";
                 ze:help "Allow the MCP server to bind to a non-loopback address.";
             }
 
             leaf auth-mode {
                 type enumeration {
-                    enum none {
-                        ze:help "No authentication, permitted on a loopback bind only.";
-                    }
                     enum secret {
                         ze:help "One shared secret, read from the secret leaf.";
                     }
@@ -67,10 +68,11 @@ step rejects a config that does not meet that condition.";
                 }
                 description "In oauth mode, Ze validates a token locally against the JWKS of
 the configured authorization server. If the secret leaf is set and the auth-mode leaf is
-absent, Ze infers 'secret'. In every other case the default is 'none'.
+absent, Ze infers 'secret'. There is no default: with neither leaf set, and no secret from
+--mcp-token or ze.mcp.secret, Ze opens no MCP listener, on 127.0.0.1 either.
 
 secret reads one shared secret from the secret leaf. secret-list names one principal per
-entry of the identity list, each carrying its own secret. Overridden by ze.mcp.auth-mode.";
+entry of the identity list, each carrying its own secret.";
                 ze:help "Authentication strategy for the MCP server.";
             }
 

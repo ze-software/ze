@@ -23,7 +23,7 @@ func TestGNMIGetWiring(t *testing.T) {
 	bgp.Set("router-id", "1.2.3.4")
 	tree.SetContainer("bgp", bgp)
 
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -33,7 +33,7 @@ func TestGNMIGetWiring(t *testing.T) {
 	t.Cleanup(func() { conn.Close() }) //nolint:errcheck // test cleanup
 
 	client := gpb.NewGNMIClient(conn)
-	ctx := t.Context()
+	ctx := testLoginContext(t)
 
 	resp, err := client.Get(ctx, &gpb.GetRequest{
 		Encoding: gpb.Encoding_JSON_IETF,
@@ -58,7 +58,7 @@ func TestGNMIGetWiring(t *testing.T) {
 
 func TestGNMIGetNotFoundWiring(t *testing.T) {
 	tree := zeconfig.NewTree()
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -68,7 +68,7 @@ func TestGNMIGetNotFoundWiring(t *testing.T) {
 	t.Cleanup(func() { conn.Close() }) //nolint:errcheck // test cleanup
 
 	client := gpb.NewGNMIClient(conn)
-	ctx := t.Context()
+	ctx := testLoginContext(t)
 
 	_, err = client.Get(ctx, &gpb.GetRequest{
 		Encoding: gpb.Encoding_JSON_IETF,
@@ -95,7 +95,7 @@ func TestGNMISubscribeOnceWiring(t *testing.T) {
 	tree := zeconfig.NewTree()
 	tree.Set("hostname", "ze-test")
 
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -105,7 +105,7 @@ func TestGNMISubscribeOnceWiring(t *testing.T) {
 	t.Cleanup(func() { conn.Close() }) //nolint:errcheck // test cleanup
 
 	client := gpb.NewGNMIClient(conn)
-	ctx := t.Context()
+	ctx := testLoginContext(t)
 
 	stream, err := client.Subscribe(ctx)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestGNMISubscribeOnceWiring(t *testing.T) {
 }
 
 func TestGNMICapabilitiesModelsWiring(t *testing.T) {
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret}, treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -153,7 +153,7 @@ func TestGNMICapabilitiesModelsWiring(t *testing.T) {
 	t.Cleanup(func() { conn.Close() }) //nolint:errcheck // test cleanup
 
 	client := gpb.NewGNMIClient(conn)
-	resp, err := client.Capabilities(t.Context(), &gpb.CapabilityRequest{})
+	resp, err := client.Capabilities(testLoginContext(t), &gpb.CapabilityRequest{})
 	if err != nil {
 		t.Fatalf("Capabilities: %v", err)
 	}

@@ -32,6 +32,7 @@ func dialGRPCFrom(t *testing.T, localIP, target string) *grpc.ClientConn {
 	conn, err := grpc.NewClient(
 		target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithPerRPCCredentials(fixtureLogin{}),
 		grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
 			return d.DialContext(ctx, "tcp", addr)
 		}),
@@ -54,8 +55,9 @@ func TestGRPCServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 	bindGRPCMetrics(reg)
 
 	srv, err := NewGRPCServer(GRPCConfig{
-		ListenAddrs:  []string{"127.0.0.1:0"},
-		SourceAccess: mustBuildGRPCPolicy(t, []string{"127.0.0.1"}, nil),
+		ListenAddrs:    []string{"127.0.0.1:0"},
+		SourceAccess:   mustBuildGRPCPolicy(t, []string{"127.0.0.1"}, nil),
+		Authentication: testAuthentication(fixtureToken, nil, nil),
 	}, testEngine(), nil)
 	require.NoError(t, err)
 

@@ -721,22 +721,25 @@ and [IGP](#ospf-standards-coverage) comparisons.
 
 ## Ze management implementation notes
 
-**Boot-time management-plane exposure guard:** Ze refuses to bind any
-management listener on a non-loopback address with no authentication. The
-check covers the web server in insecure mode, MCP, gNMI, the API server that
-serves REST and gRPC, and looking-glass endpoints in credential modes (`secret`
-and `user`, while `looking-glass` requires an explicit `auth-mode` with no
-default). It runs once, after every address and credential is
-resolved and before anything binds: exposed addresses stay down and are
-reported under `doctor-service-not-started` with their fix, while loopback or
-protected addresses and the rest of ze keep running. A wildcard address, an
+**Boot-time management-plane exposure guard:** Ze refuses to bind an MCP,
+gNMI, REST or gRPC listener with no authentication, on loopback too. The web
+server in insecure mode is the exception: Ze lets it serve loopback without a
+login, and refuses it on any other address. The check also covers looking-glass
+endpoints in credential modes (`secret` and `user`, while `looking-glass`
+requires an explicit `auth-mode` with no default). It runs once, after every
+address and credential is resolved and before anything binds: refused addresses
+stay down and are reported under `doctor-service-not-started` with their fix,
+while the other addresses and the rest of ze keep running. A wildcard address, an
 empty address, a DNS name, and
 `localhost` all count as non-loopback, and a surface that declares itself
 unauthenticated with no resolved address is refused rather than passed. A
 non-loopback MCP, gNMI, or credential-mode (`secret`/`user`) looking-glass
 listener must also serve TLS: without TLS it is refused even when it
 authenticates. A reload re-runs the same check against
-the rebuilt authentication and rejects an unsafe migration.
+the rebuilt authentication. Ze refuses it when it would leave a running MCP, REST
+or gRPC server without a credential, or move insecure web off loopback.
+<!-- source: internal/core/network/exposure.go -- Exposure.Plan -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- checkServiceExposure -->
 <!-- source: internal/component/config/loader_extract.go -- MCPExposure, GNMIExposure -->
 <!-- source: internal/component/config/lg_transport.go -- ResolveEffectiveLG, PlanLGEndpoints -->
 

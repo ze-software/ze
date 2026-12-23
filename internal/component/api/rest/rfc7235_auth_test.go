@@ -4,6 +4,7 @@ package rest
 
 import (
 	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,11 +45,15 @@ func TestRESTUnauthorizedCarriesBearerChallenge(t *testing.T) {
 	})
 
 	t.Run("nil authenticator fails closed with challenge", func(t *testing.T) {
+		// The server is built over a credential, then the generation without
+		// one is published, as a reload publishes it while listeners move.
+		var live atomic.Pointer[api.Authentication]
+		accepted := testAuthentication("valid-secret", nil, nil)()
+		live.Store(&accepted)
 		srv := authTestServer(t, RESTConfig{
-			Authentication: func() api.Authentication {
-				return api.Authentication{Required: true}
-			},
+			Authentication: func() api.Authentication { return *live.Load() },
 		})
+		live.Store(&api.Authentication{})
 		resp := doWithHeader(t, srv, http.MethodPost, "/api/v1/execute", execBody, map[string]string{
 			"Content-Type":  "application/json",
 			"Authorization": "Bearer any",

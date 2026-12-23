@@ -1446,6 +1446,7 @@ func TestTaskEligibilityFromAnnotation(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, err := NewStreamable(StreamableConfig{
+				Secret: testLoginSecret,
 				Commands: func() ([]CommandInfo, error) {
 					return []CommandInfo{{Name: "probe cmd", ShortHelp: "Probe", TaskSupport: tc.level}}, nil
 				},
@@ -1469,7 +1470,7 @@ func TestTaskEligibilityFromAnnotation(t *testing.T) {
 				t.Fatalf("lookupTaskSupport = %v, want %v", got, tc.level)
 			}
 
-			hs := httptest.NewServer(srv)
+			hs := httptest.NewServer(loggedIn(srv))
 			defer hs.Close()
 
 			status, parsed := postMCP(t, hs, methodToolsCall, capsTasks,

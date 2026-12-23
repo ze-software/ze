@@ -21,7 +21,7 @@
 # Steps 3 and 4 are the original tools/list and chaos_status checks, unchanged
 # except for the headers and _meta every request now carries.
 
-cmd=background:seq=1:exec=le chaos run --in-process --web :$PORT --mcp :$PORT2 --duration 10s --peers 2 --seed 42 --routes 5 --quiet
+cmd=background:seq=1:exec=le chaos run --in-process --web :$PORT --mcp :$PORT2 --mcp-token mcp-secret-token --duration 10s --peers 2 --seed 42 --routes 5 --quiet
 
 # Readiness: GET the MCP endpoint until it answers 405 Method Not Allowed.
 http=wait:seq=1:url=http://127.0.0.1:$PORT2/mcp:status=405:contains=method not allowed:timeout=20s
@@ -32,19 +32,19 @@ tmpfs=discover.json:terminator=EOF_DISCOVER
 {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
 EOF_DISCOVER
 
-http=post:seq=1:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=le-chaos-mcp:sendfile=discover.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: server/discover
-http=post:seq=2:url=http://127.0.0.1:$PORT2/mcp:status=200:contains="supportedVersions":["2026-07-28"]:sendfile=discover.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: server/discover
+http=post:seq=1:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=le-chaos-mcp:sendfile=discover.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: server/discover:header=Authorization: Bearer mcp-secret-token
+http=post:seq=2:url=http://127.0.0.1:$PORT2/mcp:status=200:contains="supportedVersions":["2026-07-28"]:sendfile=discover.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: server/discover:header=Authorization: Bearer mcp-secret-token
 
 # tools/list returns chaos tools
 tmpfs=list.json:terminator=EOF_LIST
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
 EOF_LIST
 
-http=post:seq=3:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=chaos_status:sendfile=list.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/list
+http=post:seq=3:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=chaos_status:sendfile=list.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/list:header=Authorization: Bearer mcp-secret-token
 
 # chaos_status returns JSON with seed and route counts
 tmpfs=status.json:terminator=EOF_STATUS
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"chaos_status","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
 EOF_STATUS
 
-http=post:seq=4:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=routes-announced:sendfile=status.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/call:header=Mcp-Name: chaos_status
+http=post:seq=4:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=routes-announced:sendfile=status.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/call:header=Mcp-Name: chaos_status:header=Authorization: Bearer mcp-secret-token

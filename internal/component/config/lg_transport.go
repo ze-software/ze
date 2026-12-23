@@ -101,6 +101,9 @@ type ValidationContext struct {
 	// lazily only when an active looking-glass endpoint's verdict depends on
 	// storage (used for local stdin validation against resolve.StoreDir("-")).
 	ProbeLGStore func() LGTargetCapability
+	// mcpSecret is the MCP secret the target daemon was started with on its
+	// command line, empty when there is none or the target is no daemon.
+	mcpSecret string
 }
 
 // DetachedValidationContext returns the detached context for backup editing,
@@ -116,12 +119,14 @@ func LocalFileValidationContext() ValidationContext {
 }
 
 // DaemonValidationContext returns the live daemon capability derived from its
-// borrowed lifetime store (disk or memory store = present; nil = absent).
+// borrowed lifetime store (disk or memory store = present; nil = absent) and
+// the MCP secret SetDaemonMCPSecret recorded for this process.
 func DaemonValidationContext(hasStore bool) ValidationContext {
+	vctx := ValidationContext{target: validationTargetDaemon, LGStore: LGStoreAbsent, mcpSecret: startMCPSecret()}
 	if hasStore {
-		return ValidationContext{target: validationTargetDaemon, LGStore: LGStorePresent}
+		vctx.LGStore = LGStorePresent
 	}
-	return ValidationContext{target: validationTargetDaemon, LGStore: LGStoreAbsent}
+	return vctx
 }
 
 // LocalStdinValidationContext returns a local stdin launch context that probes

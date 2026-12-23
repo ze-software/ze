@@ -19,7 +19,8 @@ var mcpGuardTLS = zeconfig.MCPTLSConfig{Cert: "/etc/ze/mcp.pem", Key: "/etc/ze/m
 // block or from the environment with no block, in every mode that
 // authenticates (bearer, bearer-list, a blank auth-mode whose token infers
 // bearer), on a routable or a wildcard address, and accepts the same listener
-// with both TLS files or on loopback. The declaration is the one
+// with both TLS files or on loopback. A listener with no credential is refused on
+// loopback too, with the fix that adds one. The declaration is the one
 // zeconfig.MCPExposure answers, so the breach carries its TLS fix.
 // PREVENTS: an exposed remote bearer MCP listener binding without TLS, or
 // silently turning off without a doctor-service-not-started record and fix.
@@ -51,6 +52,8 @@ func TestCheckMgmtListenersRefusesRemoteMCPWithoutTLS(t *testing.T) {
 		{"wildcard secret without TLS refused", mcpMgmtListener(wildcard, true, secret, "s3cret"), true, nil, zeconfig.MCPTLSFix},
 		{"remote secret with TLS accepted", mcpMgmtListener(remote, true, secretTLS, "s3cret"), false, remote, ""},
 		{"loopback secret without TLS accepted", mcpMgmtListener(loopback, true, secret, "s3cret"), false, loopback, ""},
+		{"loopback with no credential refused", mcpMgmtListener(loopback, true, zeconfig.MCPListenConfig{}, ""), true, nil, zeconfig.MCPAuthFix},
+		{"loopback started by the flag with no credential refused", mcpMgmtListener(loopback, false, zeconfig.MCPListenConfig{}, ""), true, nil, zeconfig.MCPAuthFix},
 		{"loopback env secret with no block accepted", mcpMgmtListener(loopback, false, zeconfig.MCPListenConfig{}, "s3cret"), false, loopback, ""},
 	}
 	for _, tt := range tests {
@@ -66,7 +69,7 @@ func TestCheckMgmtListenersRefusesRemoteMCPWithoutTLS(t *testing.T) {
 				assert.Empty(t, fixes)
 				return
 			}
-			assert.Equal(t, []string{tt.wantFix}, fixes, "an authenticated listener lacks TLS alone")
+			assert.Equal(t, []string{tt.wantFix}, fixes, "each refused listener lacks one protection")
 		})
 	}
 }
@@ -81,7 +84,7 @@ func TestMcpMgmtListenerIsTheMCPExposure(t *testing.T) {
 	decl := mcpMgmtListener(addrs, true, zeconfig.MCPListenConfig{AuthMode: "secret", Secret: "s3cret"}, "s3cret")
 	assert.Equal(t, zeconfig.MCPExposure(addrs, true, false), decl.exposure())
 
-	// An explicit auth-mode none ignores a secret, as the server does.
+	// The removed auth-mode none authenticates nobody, secret or not.
 	none := mcpMgmtListener(addrs, true, zeconfig.MCPListenConfig{AuthMode: "none", Secret: "s3cret"}, "s3cret")
 	assert.Equal(t, zeconfig.MCPExposure(addrs, false, false), none.exposure())
 }

@@ -14,7 +14,7 @@ func TestCheckKeyFilePermissions_RejectsWorldReadable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("perm check disabled when running as root")
 	}
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	key := filepath.Join(dir, "loose.key")
 	if err := os.WriteFile(key, []byte("dummy"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
@@ -33,7 +33,7 @@ func TestCheckKeyFilePermissions_AcceptsStrict(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("perm check disabled when running as root")
 	}
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 	key := filepath.Join(dir, "tight.key")
 	if err := os.WriteFile(key, []byte("dummy"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
@@ -51,10 +51,7 @@ func TestCheckKeyFilePermissions_RejectsNonRegular(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("perm check disabled when running as root")
 	}
-	dir := t.TempDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	dir := keyDirForTest(t)
 	sub := filepath.Join(dir, "notakey")
 	if err := os.Mkdir(sub, 0o700); err != nil {
 		t.Fatalf("mkdir sub: %v", err)
@@ -76,7 +73,7 @@ func TestCheckKeyFilePermissions_RejectsNonRegular(t *testing.T) {
 // checks even when running as root.
 // PREVENTS: root daemons accepting world- or group-readable private keys.
 func TestCheckKeyFilePermissions_EnforcedForAllUsers(t *testing.T) {
-	dir := t.TempDir()
+	dir := keyDirForTest(t)
 
 	strictModes := []os.FileMode{0o600, 0o400}
 	for _, mode := range strictModes {

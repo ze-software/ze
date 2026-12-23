@@ -74,15 +74,15 @@ func TestCheckSemanticsFlagsGnmiExposure(t *testing.T) {
 }
 
 // TestCheckSemanticsGnmiLoopbackAndTokenAreClean is the negative half: the
-// check must not over-report, because loopback needs no token, and a token
+// check must not over-report, because loopback needs no TLS, and a token
 // with TLS secures any address.
 //
-// VALIDATES: no config-gnmi-invalid for a loopback listener or an
-// authenticated one serving TLS.
-// PREVENTS: a warning on every authenticated or loopback gNMI deployment.
+// VALIDATES: no config-gnmi-invalid for an authenticated listener on
+// loopback, or on any address when it serves TLS.
+// PREVENTS: a warning on every authenticated gNMI deployment.
 func TestCheckSemanticsGnmiLoopbackAndTokenAreClean(t *testing.T) {
-	if hasDiagCode(t, gnmiTree("127.0.0.1", ""), diagnostic.CodeConfigGNMIInvalid) {
-		t.Fatal("a loopback gNMI listener exposes nothing off-box")
+	if hasDiagCode(t, gnmiTree("127.0.0.1", "s3cret"), diagnostic.CodeConfigGNMIInvalid) {
+		t.Fatal("an authenticated loopback gNMI listener needs no TLS")
 	}
 	if hasDiagCode(t, gnmiTreeTLS("0.0.0.0", "s3cret"), diagnostic.CodeConfigGNMIInvalid) {
 		t.Fatal("a token with TLS secures every gNMI request, so the bind address is free")

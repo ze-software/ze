@@ -60,9 +60,9 @@ func LookupServer() *Server {
 
 // Config holds gNMI server configuration.
 //
-// Non-loopback listeners MUST configure an authenticating mode (user or secret)
-// and TLS (CertFile and KeyFile). Loopback listeners (127.0.0.0/8, ::1) may
-// omit TLS (D-5) and may run auth-mode none (read-only). Naming either CertFile
+// Every listener MUST configure an authenticating mode (user or secret), on
+// loopback too. A non-loopback listener MUST also configure TLS (CertFile and
+// KeyFile); a loopback one (127.0.0.0/8, ::1) may omit it. Naming either CertFile
 // or KeyFile asks for TLS, and Serve then serves TLS or nothing: it never falls
 // back to clear text (tls.go).
 type Config struct {
@@ -92,8 +92,8 @@ func (c *Config) tlsNamed() bool {
 }
 
 // authenticates reports whether the server configuration enforces client
-// authentication (user mode or secret mode with a non-empty secret). Empty,
-// none, or unrecognized modes do not authenticate.
+// authentication (user mode or secret mode with a non-empty secret). An
+// empty or unrecognized mode does not authenticate.
 func (c *Config) authenticates() bool {
 	switch c.AuthMode {
 	case zeconfig.GNMIAuthModeUser:
@@ -101,15 +101,15 @@ func (c *Config) authenticates() bool {
 	case zeconfig.GNMIAuthModeSecret:
 		return c.Secret != ""
 	default:
-		// Open set: empty, "none", or unrecognized auth-mode does not authenticate.
+		// Open set: an empty or unrecognized auth-mode does not authenticate.
 		return false
 	}
 }
 
-// checkGNMIListenAddr enforces defense-in-depth on non-loopback gNMI listeners
-// with the one rule the boot guard, `ze config validate` and `ze doctor` apply
-// (zeconfig.GNMIExposure): every non-loopback listener MUST authenticate and
-// encrypt the transport with TLS, so credentials and configuration never cross
+// checkGNMIListenAddr enforces defense-in-depth on gNMI listeners with the one
+// rule the boot guard, `ze config validate` and `ze doctor` apply
+// (zeconfig.GNMIExposure): every listener MUST authenticate, and a non-loopback
+// one MUST encrypt the transport with TLS, so credentials and configuration never cross
 // the network in clear text. Naming one TLS file counts as asking for TLS here:
 // loadTLSCredentials then refuses the half pair with its own message, so Serve
 // never falls back to clear text.
@@ -272,8 +272,9 @@ func (s *Server) SetSourceAccess(p *sourceaccess.Policy) {
 
 // Serve starts the gNMI gRPC server on the configured address.
 func (s *Server) Serve(ctx context.Context) error {
-	// Refuse non-loopback listeners without authentication and TLS before
-	// loading credentials or opening any socket.
+	// Refuse any listener without authentication, loopback included, and a
+	// non-loopback one without TLS, before loading credentials or opening any
+	// socket.
 	if err := checkGNMIListenAddr(s.config); err != nil {
 		return err
 	}

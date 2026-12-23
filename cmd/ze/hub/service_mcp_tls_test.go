@@ -52,7 +52,7 @@ func TestStartMCPServerRefusesHalfTLSPair(t *testing.T) {
 			}
 
 			handle := startMCPServer([]string{"127.0.0.1:0"}, mockMCPDispatch(), mockMCPCommands(),
-				zemcp.StreamableConfig{}, tt.cert, tt.key)
+				zemcp.StreamableConfig{Secret: testMCPSecret}, tt.cert, tt.key)
 			if handle != nil {
 				handle.Shutdown(t.Context()) //nolint:errcheck // test cleanup after the failed assertion
 				t.Fatal("startMCPServer started over a half TLS pair")

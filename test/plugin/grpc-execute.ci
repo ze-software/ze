@@ -28,6 +28,7 @@ bus {
 
 environment {
 	api-server {
+		token "secret";
 		grpc {
 			enabled true;
 			server main {

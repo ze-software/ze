@@ -917,8 +917,8 @@ for each request.
 transport's registered service name (`"rest"` from `RESTServer.withAuth` or
 `"grpc"` from `GRPCServer.checkAuth`) and passes it into `AuthRequest.Service`.
 `WithProfileAuthorizer` then runs `aaa.CheckLoginService` against the accepted
-login sets before it returns an identity. Shared-token and loopback no-auth modes
-carry no user account and bypass the login-service check.
+login sets before it returns an identity. The shared token carries no user
+account and bypasses the login-service check.
 <!-- source: cmd/ze/hub/aaa_lifecycle.go -- newAcceptedLocalIdentity, publishAcceptedLocalIdentity, liveAcceptedAPIAuthentication -->
 <!-- source: cmd/ze/hub/api.go -- buildAPIAuthentication -->
 <!-- source: internal/component/api/types.go -- Authentication, AuthenticationProvider -->
@@ -933,17 +933,21 @@ identities:
 |------|--------------------|------------------------|-----------|
 | Per-user | REST `withAuth`, gRPC `checkAuth`, gNMI `checkAuth` (`auth-mode user`) | Authenticated username and result authorizer | Assigned or authentication-resolved profiles |
 | Shared token | REST `withAuth`, gRPC `checkAuth`, gNMI `checkAuth` (`auth-mode secret`) | `ReservedSharedAPIUsername` | Read and write |
-| No auth | REST `withAuth`, gRPC `checkAuth`, gNMI `checkAuth` (`auth-mode none`) | `ReservedSharedAPIUsername` | Read-only |
 
-The no-auth row describes what Ze does today. Thomas decided on 2026-12-22 that
-it goes ([Design decisions](#design-decisions)); that is not built yet.
+No mode serves a caller that did not log in, on loopback too, reads included.
+REST answers HTTP 401, and gRPC and gNMI answer `Unauthenticated`. The zero
+`api.Authentication` refuses every request, and `api.RequireCredential` makes
+both API constructors refuse to build with no user and no token.
+<!-- source: internal/component/api/types.go -- Authentication, RequireCredential -->
 
 REST `callerIdentity` publishes the trusted request identity and its authorizer.
 gRPC and gNMI return the same classification from their `checkAuth`
 interceptors. All three transports attach that identity to the request context
 before command or config dispatch. Concurrent requests with the same username
-cannot replace each other's authorization view. The read-only check rejects
-no-auth writes before `Store.Authorize` permits the shared identity.
+cannot replace each other's authorization view. A REST or gRPC handler reached
+with no login gets `api.UnauthenticatedCaller`, whose authorizer refuses every
+command.
+<!-- source: internal/component/api/types.go -- UnauthenticatedCaller -->
 <!-- source: internal/component/api/rest/auth.go -- RESTServer.withAuth, RESTServer.callerIdentity -->
 <!-- source: internal/component/api/grpc/server.go -- GRPCServer.checkAuth -->
 <!-- source: internal/component/gnmi/auth.go -- Server.checkAuth -->
@@ -968,14 +972,31 @@ failed listener rollback leaves API authentication fail closed.
 <!-- source: cmd/ze/hub/mgmt_auth_reload.go -- apiAuthReloader -->
 
 REST constructors and reconfiguration reject every non-loopback address. gRPC
-permits a non-loopback address only when authentication and TLS are both
-configured.
+permits a non-loopback address only with TLS. Both need a credential on every
+address, and a reload that would leave a running server without one is refused.
+
+`config.ValidateAPICredential` judges the same rule before a restart, for the
+transports the configuration enables. It counts the configured token,
+`ze.api-server.token` and the `system authentication user` list. A user in the
+store counts only where the daemon recorded one (`SetDaemonStoredUser`, at
+boot), so its answer follows the `ValidationContext`: a daemon refuses the
+commit with an error, and a check outside the daemon gives a warning, both under
+`config-api-credential`. The commit hook of the REST, gRPC and gNMI sessions,
+the SSH and web editors, `ze config validate` and `ze doctor` all call it. The
+editor keeps the errors only (`credentialErrors`): a warning would make each
+offline commit need `commit force` on a router whose user comes from `ze init`.
+A transport that only an environment variable starts is judged at start.
+<!-- source: internal/component/config/api_credential.go -- ValidateAPICredential, SetDaemonStoredUser -->
+<!-- source: internal/component/cli/validator.go -- ConfigValidator.credentialErrors -->
+<!-- source: cmd/ze/hub/api.go -- configValidationHookWithStore -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- checkServiceExposure -->
 <!-- source: internal/component/api/rest/server.go -- NewRESTServer, RESTServer.Reconfigure -->
 <!-- source: internal/component/api/grpc/server.go -- NewGRPCServer, checkGRPCListenAddr -->
 
 With no `server` entry, both transports bind loopback: `127.0.0.1:8081` for REST
-and `127.0.0.1:50051` for gRPC. An enabled transport therefore starts, and gRPC
-reaches the network only on an address the operator wrote.
+and `127.0.0.1:50051` for gRPC. An enabled transport with a credential
+therefore starts, and gRPC reaches the network only on an address the operator
+wrote.
 <!-- source: internal/component/config/loader_extract.go -- APIDefaultRESTListen, APIDefaultGRPCListen -->
 
 gRPC limits refused logins through `internal/core/authlimit`: 10 per minute for
@@ -2366,13 +2387,12 @@ The gNMI transport is default-on but compile-out-able behind `ze_gnmi`. The hub 
 The gNMI server runs on a separate port (default 9339) with independent TLS and auth configuration. It supports Capabilities, Get, Set, and Subscribe (ONCE + STREAM) RPCs. Set operations use segment-based config paths through `ConfigSessionManager.SetSegments`/`DeleteSegments` to preserve IP addresses in list keys (Ze's dot-separated `splitPath` would break on IPs). An update the session refuses (a list key outside its type, a path the schema does not hold) ends the Set with `InvalidArgument`, its message the operator error unchanged so its fix stays the last line (`updateRefusal`); a value refusal surfaces at commit, through the validation hook REST and gRPC share (`ValidateContent`), as `Aborted` (`commit: config validation failed: ...`). The refusal's shape is "Value refusals" in `docs/architecture/config/yang-config-design.md`.
 <!-- source: internal/component/gnmi/set.go -- applyUpdate, updateRefusal -->
 
-Configuration is YANG-modeled under `environment { gnmi { enabled; auth-mode; secret; tls { cert; key; } server <name> { ip; port; } } }` with env var overrides (`ze.gnmi.enabled`, `ze.gnmi.listen`, `ze.gnmi.auth-mode`, `ze.gnmi.secret`, `ze.gnmi.tls.cert`, `ze.gnmi.tls.key`). The shared-secret leaf is `secret` with no `token` alias. `auth-mode` selects one of three modes (default `user`):
+Configuration is YANG-modeled under `environment { gnmi { enabled; auth-mode; secret; tls { cert; key; } server <name> { ip; port; } } }` with env var overrides (`ze.gnmi.enabled`, `ze.gnmi.listen`, `ze.gnmi.auth-mode`, `ze.gnmi.secret`, `ze.gnmi.tls.cert`, `ze.gnmi.tls.key`). The shared-secret leaf is `secret` with no `token` alias. `auth-mode` selects one of two modes (default `user`):
 
 - **`user` (default)**: authenticates each RPC or stream through the live AAA chain (`Service: "gnmi"`, registered via `internal/component/gnmi/register_login_service.go`) using lowercase `username` and `password` gRPC metadata keys (what `gnmic --username --password` sends). Missing metadata, unknown users, wrong passwords, and `login-service` exclusions all answer one uniform `Unauthenticated` message so accounts and policies cannot be enumerated.
 - **`secret`**: requires `authorization: Bearer <secret>` metadata (case-insensitive `Bearer` scheme, constant-time SHA-256 comparison against `environment gnmi secret`) and attaches `ReservedSharedAPIUsername` with read/write authority.
-- **`none`**: loopback-only unauthenticated access attaching `ReservedSharedAPIUsername` with `ReadOnly: true`, so `Set` is refused with `PermissionDenied`.
 
-Non-loopback listeners require both an authenticating mode (`user` or `secret`) and TLS (`cert` and `key`), enforced in `Server.Serve` (`checkGNMIListenAddr`) as defense in depth alongside the boot-time management-listener guard (`cmd/ze/hub/mgmt_guard.go`), matching gRPC's `checkGRPCListenAddr`. Per design decision D-5, plaintext gNMI remains permitted on loopback (`127.0.0.0/8`, `::1`) only; non-loopback listeners always require TLS. Naming either TLS file asks for TLS: `Server.Serve` loads the pair before it listens (`internal/component/gnmi/tls.go`), and a half-named pair, an unreadable file or an invalid pair returns an operator error and binds nothing, so gNMI never serves clear text over a config that named TLS. The hub then starts no gNMI and the daemon keeps running.
+Both modes authenticate every RPC, on loopback too. A `user`-mode listener opens with no local user, because the login server may be remote, and refuses every call until a login succeeds. Non-loopback listeners also require TLS (`cert` and `key`), enforced in `Server.Serve` (`checkGNMIListenAddr`) as defense in depth alongside the boot-time management-listener guard (`cmd/ze/hub/mgmt_guard.go`), matching gRPC's `checkGRPCListenAddr`. Per design decision D-5, plaintext gNMI remains permitted on loopback (`127.0.0.0/8`, `::1`) only; non-loopback listeners always require TLS. Naming either TLS file asks for TLS: `Server.Serve` loads the pair before it listens (`internal/component/gnmi/tls.go`), and a half-named pair, an unreadable file or an invalid pair returns an operator error and binds nothing, so gNMI never serves clear text over a config that named TLS. The hub then starts no gNMI and the daemon keeps running.
 
 Every RPC enforces per-operation authorization against the authenticated caller's authorizer before reading or editing configuration: `Get` and `Subscribe` require `show config running` (`api.CommandShowConfigRunning`), and `Set` checks every required `plugin.ConfigAuth*` permission (`config edit`, `config set` for updates/replaces, `config delete` for deletes, and `config commit`) through shared `api.AuthorizeConfigWrite` before opening a session with `Sessions.Enter`. Open `Subscribe` STREAM subscriptions for local users (and remote users carrying a `LoginSet`) periodically and before each notification re-verify `LocalUsers`, `UserGeneration`, and `aaa.CheckLoginSet(..., "gnmi")`, ending the stream with `Unauthenticated` when the local user is removed or edited or `"gnmi"` is withdrawn from its login-service set.
 

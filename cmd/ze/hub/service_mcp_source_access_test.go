@@ -39,6 +39,7 @@ func mcpDiscoverRequest(t *testing.T, url string) *http.Request {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("MCP-Protocol-Version", zemcp.ProtocolVersion)
 	req.Header.Set("Mcp-Method", "server/discover")
+	req.Header.Set("Authorization", "Bearer "+testMCPSecret)
 	return req
 }
 
@@ -56,7 +57,7 @@ func TestMCPSourceAccessRefusesBeforeHTTPAndSwapsLiveWithoutRebinding(t *testing
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"ok":true}`)), nil
 		},
 		func() ([]zemcp.CommandInfo, error) { return nil, nil },
-		zemcp.StreamableConfig{AuthMode: zemcp.AuthNone},
+		zemcp.StreamableConfig{Secret: testMCPSecret},
 		"", "",
 		denyLoopback,
 	)
@@ -139,7 +140,7 @@ func TestMCPSourceAccessRefusesBeforeTLSHandshake(t *testing.T) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"ok":true}`)), nil
 		},
 		func() ([]zemcp.CommandInfo, error) { return nil, nil },
-		zemcp.StreamableConfig{AuthMode: zemcp.AuthNone},
+		zemcp.StreamableConfig{Secret: testMCPSecret},
 		certFile, keyFile,
 		denyLoopback,
 	)

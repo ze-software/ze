@@ -10,8 +10,8 @@
 # ok=false unless the block sets `enabled true` AND names a server port, and
 # main.go used to skip the entire config on that ok=false -- so `auth-mode
 # bearer` plus a token, combined with `--mcp <port>`, produced a listener with
-# AuthMode zero. NewStreamable's mode inference then selected AuthNone and
-# noneAuthenticator accepted every request. The operator asked for bearer auth
+# AuthMode zero. NewStreamable then inferred the accept-all mode, which Ze has
+# since removed, and accepted every request. The operator asked for bearer auth
 # and got accept-all, silently (ai/rules/exact-or-reject.md).
 #
 # The config below deliberately omits BOTH `enabled true` and the `server`

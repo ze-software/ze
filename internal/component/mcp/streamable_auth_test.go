@@ -38,10 +38,10 @@ func postMCPToolCall(t *testing.T, handler http.Handler, bearer string) *httptes
 // for named bearer-list and oauth principals on every POST (returning the exact
 // HTTP 401 Bearer error="invalid_token" response, recording audit.ActionAuthFail,
 // and running zero tools on refusal, then admitting immediately when the gate
-// flips to allow on reload), while anonymous none and single-bearer modes skip
-// LoginServiceGate.
+// flips to allow on reload), while the single-secret mode, which names nobody,
+// skips LoginServiceGate.
 // PREVENTS: named MCP principals bypassing login-service restrictions, or
-// anonymous MCP modes being broken by the login-service gate.
+// the single-secret mode being broken by the login-service gate.
 func TestMCPStreamableLoginServiceGate(t *testing.T) {
 	assert.Equal(t, "mcp", loginServiceMCP)
 	assert.True(t, loginservice.Registered(loginServiceMCP), "mcp must be registered in loginservice at init")
@@ -162,30 +162,6 @@ func TestMCPStreamableLoginServiceGate(t *testing.T) {
 		admittedRec := postMCPToolCall(t, srv, token)
 		assert.Equal(t, http.StatusOK, admittedRec.Code)
 		assert.Equal(t, int32(1), dispatchCalls.Load(), "admitted OAuth POST must execute the tool")
-	})
-
-	t.Run("anonymous auth-mode none skips login-service gate", func(t *testing.T) {
-		var gateCalls atomic.Int32
-		var dispatchCalls atomic.Int32
-
-		srv, err := NewStreamable(StreamableConfig{
-			AuthMode: AuthNone,
-			Dispatch: func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
-				dispatchCalls.Add(1)
-				return plugin.NewResponse(plugin.StatusDone, plugin.Map{"result": "ok"}), nil
-			},
-			LoginServiceGate: func(_, _ string) error {
-				gateCalls.Add(1)
-				return errDenied
-			},
-		})
-		require.NoError(t, err)
-		defer srv.Close()
-
-		rec := postMCPToolCall(t, srv, "")
-		assert.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, int32(0), gateCalls.Load(), "AC-20: auth-mode none must never call LoginServiceGate")
-		assert.Equal(t, int32(1), dispatchCalls.Load())
 	})
 
 	t.Run("anonymous single shared secret skips login-service gate", func(t *testing.T) {

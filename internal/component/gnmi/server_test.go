@@ -18,6 +18,15 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
+// testLoginSecret is the secret of a server whose test is not about login.
+const testLoginSecret = "test-login-secret"
+
+// testLoginContext answers the context of a client that logs in to such a server.
+func testLoginContext(t *testing.T) context.Context {
+	t.Helper()
+	return metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+testLoginSecret)
+}
+
 func treeFunc(t *zeconfig.Tree) func() *zeconfig.Tree { return func() *zeconfig.Tree { return t } }
 
 func testReadCallerContext(ctx context.Context) context.Context {
@@ -75,10 +84,10 @@ func dialTestServer(t *testing.T, addr string) gpb.GNMIClient {
 
 func TestGNMICapabilitiesWiring(t *testing.T) {
 	tree := zeconfig.NewTree()
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, yangloader.DefaultLoader, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret}, treeFunc(tree), nil, yangloader.DefaultLoader, nil)
 	startTestServer(t, srv)
 
-	ctx := t.Context()
+	ctx := testLoginContext(t)
 	client := dialTestServer(t, srv.Address())
 	resp, err := client.Capabilities(ctx, &gpb.CapabilityRequest{})
 	if err != nil {

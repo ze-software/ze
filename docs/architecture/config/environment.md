@@ -47,7 +47,7 @@ See `ai/rules/config.md` for the YANG vs env-only decision framework.
 | `ze.user` | string | (unset) | YANG | User to drop to after port binding |
 | `ze.group` | string | (user's primary group) | YANG | Group to drop to after port binding |
 | `ze.pid.file` | string | (unset) | YANG | PID file path written at hub startup, removed at clean shutdown |
-| `ze.pprof` | string | (unset) | YANG | pprof HTTP server address (e.g. `:6060`); empty disables |
+| `ze.pprof` | string | (unset) | YANG | pprof HTTP server address (e.g. `127.0.0.1:6060`), loopback only; empty disables |
 | `ze.hide-version` | bool | false | YANG | Hide the `X-Ze-Version` banner on every HTTP response |
 | `ze.ready.file` | string | (unset) | ENV | Test infrastructure: signal file written when hub is ready |
 | `ze.config.dir` | string | (unset) | ENV | Override default config directory; when unset the directory is derived from the binary location |
@@ -182,12 +182,21 @@ notation supported). See [configuration.md](../../guide/configuration.md).
 | Family | Listen | Enabled | Secret | Auth Mode | Class |
 |--------|--------|---------|--------|-----------|-------|
 | Web | `ze.web.listen` | `ze.web.enabled`, `ze.web.insecure` | - | - | YANG |
-| MCP | `ze.mcp.listen` | `ze.mcp.enabled` | `ze.mcp.secret` | `ze.mcp.auth-mode` | YANG |
+| MCP | `ze.mcp.listen` | `ze.mcp.enabled` | `ze.mcp.secret` | - | YANG |
 | gNMI | `ze.gnmi.listen` | `ze.gnmi.enabled` | `ze.gnmi.secret` | `ze.gnmi.auth-mode` | YANG |
 | Looking glass | `ze.looking-glass.listen` | `ze.looking-glass.enabled` | `ze.looking-glass.secret` | `ze.looking-glass.auth-mode` | YANG |
 | API REST | `ze.api-server.rest.listen` | `ze.api-server.rest.enabled` | `ze.api-server.token` | - | YANG |
 | API gRPC | `ze.api-server.grpc.listen` | `ze.api-server.grpc.enabled` | `ze.api-server.token` | - | YANG |
 <!-- source: internal/component/config/environment.go -- env var registrations -->
+
+MCP has no variable for the other leaves of its block. Set `auth-mode`,
+`bind-remote`, `oauth` and `tls` under `environment mcp` in the configuration.
+<!-- source: cmd/ze/hub/source_access.go -- planMCPStartup -->
+
+MCP, REST and gRPC open no listener without a credential, on loopback either.
+`ze.mcp.secret` and `ze.api-server.token` each supply one. For REST and gRPC, a
+local user is a credential too.
+<!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, filterAPIConfig, mcpMgmtListener -->
 
 ---
 

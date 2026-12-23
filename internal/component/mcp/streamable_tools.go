@@ -123,7 +123,7 @@ const (
 // denies every gated capability (ai/rules/evidence.md).
 type requestScope struct {
 	// Identity is the authenticated principal. A zero Identity means
-	// "anonymous under auth-mode none". It never means "not authenticated",
+	// "logged in with the shared secret". It never means "not authenticated",
 	// because an unauthenticated request is rejected before a scope exists.
 	Identity Identity
 	// Capabilities is what the client declared for THIS request.

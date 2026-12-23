@@ -1324,7 +1324,7 @@
       ],
       "bullets": [
         "Name listening endpoints",
-        "Guard remote management services against unauthenticated exposure",
+        "Guard management services against access without a login",
         "Set source addresses for outgoing connections separately"
       ]
     },

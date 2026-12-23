@@ -23,6 +23,7 @@ bgp {
 environment {
 	mcp {
 		enabled true;
+		secret mcp-secret-token;
 		server primary {
 			ip 127.0.0.1;
 		}

@@ -302,7 +302,7 @@ func stageManagementLocalIdentity(state *acceptedLocalIdentityState) *acceptedLo
 	prior := acceptedLocalIdentity.Load()
 	stampLocalIdentityGeneration(state)
 	if apiAuthStaged.Load() {
-		state.apiAuthentication = api.Authentication{Required: true}
+		state.apiAuthentication = api.Authentication{}
 	} else if prior != nil {
 		state.apiAuthentication = prior.apiAuthentication
 	}
@@ -328,7 +328,7 @@ func restoreManagementLocalIdentity(prior *acceptedLocalIdentityState) {
 
 	restored := *prior
 	if apiAuthStaged.Load() {
-		restored.apiAuthentication = api.Authentication{Required: true}
+		restored.apiAuthentication = api.Authentication{}
 	}
 	aaa.SetAcceptedLocalUsers(restored.users)
 	loginSets := restored.loginSets
@@ -538,7 +538,7 @@ func checkAcceptedLocalLoginService(username, service string) error {
 func liveAcceptedAPIAuthentication() api.Authentication {
 	state := acceptedLocalIdentity.Load()
 	if state == nil {
-		return api.Authentication{Required: true}
+		return api.Authentication{}
 	}
 	return state.apiAuthentication
 }
@@ -564,7 +564,7 @@ func stageAPIAuthentication() func() {
 	}
 	savedAPIAuth := previous.apiAuthentication
 	staged := *previous
-	staged.apiAuthentication = api.Authentication{Required: true}
+	staged.apiAuthentication = api.Authentication{}
 	apiAuthStageToken++
 	myToken := apiAuthStageToken
 	apiAuthStaged.Store(true)

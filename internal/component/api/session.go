@@ -80,8 +80,9 @@ func (e *APIEngine) SetSessionOpener(opener SessionOpener) {
 
 // OpenSession validates and authorizes req and delegates opening the live
 // session to the configured SessionOpener. Returns ErrSessionsUnsupported when
-// no opener is configured, and ErrUnauthorized when the caller is read-only or
-// denied by the engine auth checker.
+// no opener is configured, and ErrUnauthorized when the surface that admitted
+// the caller serves reads only (CallerIdentity.ReadOnly) or when the engine auth
+// checker denies it.
 func (e *APIEngine) OpenSession(
 	ctx context.Context,
 	caller CallerIdentity,

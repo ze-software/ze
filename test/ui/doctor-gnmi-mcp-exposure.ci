@@ -6,6 +6,8 @@
 # now appear for one config that exposes both.
 # Also: a non-loopback gNMI listener WITH a token but WITHOUT TLS is reported,
 # with the TLS refusal alone, because the daemon refuses to boot on it too.
+# Also: an MCP listener on loopback with no credential is reported, with the fix
+# that adds one, because MCP serves nobody who did not log in.
 # PREVENTS: an operator validating a config clean, deploying it, and finding out
 # at boot that the daemon will not start.
 # Why a .ci: the question is what the `ze doctor` binary prints for a config
@@ -15,12 +17,11 @@ tmpfs=exposed.conf:refused=config-mcp-invalid:terminator=EOF_CONF
 environment {
     gnmi {
         enabled true
-        auth-mode none
+        auth-mode user
     }
     mcp {
         enabled true
         bind-remote true
-        auth-mode none
         server main {
             ip 127.0.0.1
             port 18087
@@ -43,13 +44,46 @@ environment {
 }
 EOF_TOKEN_CONF
 
+tmpfs=mcp-no-credential.conf:refused=config-mcp-invalid:terminator=EOF_NOCRED_CONF
+environment {
+    mcp {
+        enabled true
+        server main {
+            ip 127.0.0.1
+            port 18087
+        }
+    }
+}
+EOF_NOCRED_CONF
+
+# Alone in its file: this refusal stops the read of the config, so doctor reports
+# no other section beside it.
+tmpfs=gnmi-no-secret.conf:refused=config-gnmi-invalid:terminator=EOF_NOSECRET_CONF
+environment {
+    gnmi {
+        enabled true
+        auth-mode secret
+    }
+}
+EOF_NOSECRET_CONF
+
 cmd=foreground:seq=1:exec=ze doctor config exposed.conf | json
 expect=stdout:contains=config-gnmi-invalid
 expect=stdout:contains=config-mcp-invalid
-expect=stdout:pattern=9339.{0,4} without authentication
+expect=stdout:pattern=9339.{0,4} without TLS
 
 cmd=foreground:seq=2:exec=ze doctor config token-no-tls.conf | json
 expect=stdout:pattern=19339.{0,4} without TLS
 expect=stdout:contains=set environment gnmi tls cert
 reject=stdout:pattern=19339.{0,4} without authentication
 reject=stdout:contains=s3cret-token
+
+cmd=foreground:seq=3:exec=ze doctor config mcp-no-credential.conf | json
+expect=stdout:contains=config-mcp-invalid
+expect=stdout:pattern=18087.{0,4} without authentication
+expect=stdout:contains=run this check and ze with ZE_MCP_SECRET
+expect=stdout:contains=this check cannot see --mcp-token
+
+cmd=foreground:seq=4:exec=ze doctor config gnmi-no-secret.conf | json
+expect=stdout:contains=config-gnmi-invalid
+expect=stdout:contains=gNMI auth-mode secret requires a non-empty secret

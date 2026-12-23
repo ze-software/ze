@@ -221,7 +221,7 @@ func TestAPIAuthenticationNamesTransport(t *testing.T) {
 	publishAcceptedLocalIdentity(newAcceptedLocalIdentity(users, nil, nil, "").withLoginSets(sets))
 
 	auth := liveAcceptedAPIAuthentication()
-	require.True(t, auth.Required)
+	require.NotNil(t, auth.Authenticate)
 
 	caller, ok := auth.Authenticate("Bearer restuser:rest-secret", "rest")
 	assert.True(t, ok, "restuser must be admitted on rest")
@@ -246,7 +246,7 @@ func TestAPIAuthenticationNamesTransport(t *testing.T) {
 			withLoginSets(map[string][]string{"empty": {}}),
 	)
 	sharedAuth := liveAcceptedAPIAuthentication()
-	require.True(t, sharedAuth.Required)
+	require.NotNil(t, sharedAuth.Authenticate)
 
 	caller, ok = sharedAuth.Authenticate("Bearer shared-token", "rest")
 	assert.True(t, ok)

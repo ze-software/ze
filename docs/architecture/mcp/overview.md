@@ -194,9 +194,9 @@ the authenticated `Identity`, the declared `clientCapabilities`, the checked
 
 It is deliberately not a pointer and deliberately not optional. The compiler
 forces each handler to receive an identity and a capability set, so there is no
-nil case a handler can forget to guard. A zero `Identity` means "anonymous under
-`auth-mode none`". It never means "not authenticated", because an
-unauthenticated request is rejected before a scope exists.
+nil case a handler can forget to guard. A zero `Identity` means "logged in with
+the shared secret, which names nobody". It never means "not authenticated",
+because an unauthenticated request is rejected before a scope exists.
 
 The server therefore holds no per-client state at all. The task registry is the
 one long-lived structure, and it is keyed by authenticated principal with its
@@ -383,11 +383,13 @@ bound acceptance; an expired key cache never authorizes a request after a
 failed refresh. Static secret identities and OAuth configuration remain fixed
 until restart. Configuration reload rejects a change it cannot apply.
 
-Four modes are selected by `environment.mcp.auth-mode`: `none`, `secret`,
-`secret-list`, and `oauth`. `none` is not a bypass. It is an authenticator that
-accepts every request with a zero `Identity`. That is why `le chaos run`, which
-configures no secret and no auth mode, reaches the same uniform path as every
-other caller. It is not a carve-out.
+Three modes are selected by `environment.mcp.auth-mode`: `secret`,
+`secret-list`, and `oauth`. No mode accepts a request without a credential, on
+loopback either. `le chaos run` takes the same path as every other caller: it
+passes a shared secret to `NewStreamable`, from `--mcp-token`,
+`ze.chaos.mcp.token`, or a random token it prints.
+<!-- source: internal/component/mcp/auth.go -- AuthMode -->
+<!-- source: internal/chaos/orchestrator/cli.go -- resolveMCPToken -->
 
 In `secret-list` mode, an identity with a non-empty `scope` list is gated on
 the JSON-RPC request with `"method": "tools/call"` before synchronous dispatch or background task creation: `mcp.read`
@@ -398,7 +400,7 @@ both. Insufficient scope returns HTTP `403 Forbidden` with an RFC 6750
 an audit denial. An identity with an empty `scope` list imposes no per-tool
 scope restriction. `oauth required-scopes` belongs to `oauth` mode alone: a
 secret-list identity is gated only by its own `scope` list, whatever the
-`oauth` container or `ze.mcp.oauth.required-scopes` holds.
+`oauth` container holds.
 
 The scope decision is taken on the command line the call runs, never on a
 separate reading of its arguments. A generated tool's arguments are read once,
@@ -419,15 +421,18 @@ with no scope rule of its own needs `mcp.admin`, and a provider tool needs
 
 
 `AuthMode.String` renders every declared mode, including `AuthUnspecified`;
-an unnamed internal value raises a BUG assertion. `NewStreamable` still
-infers `none` or `secret` for an unspecified configuration. Unknown
+an unnamed internal value raises a BUG assertion. With no mode set,
+`NewStreamable` infers `secret` when a secret is configured. It returns an error
+and constructs no server when there is no secret to compare a request with
+(`requireCredential`): neither a mode nor a secret, `secret` with no secret, or
+`secret-list` with no identity that has a secret. Unknown
 caller-supplied modes are rejected with an error by `buildAuthForMode`, before
 the server is constructed.
 <!-- source: internal/component/mcp/auth.go -- AuthMode.String -->
-<!-- source: internal/component/mcp/streamable.go -- NewStreamable -->
+<!-- source: internal/component/mcp/streamable.go -- NewStreamable, requireCredential -->
 
-An unknown auth mode prevents construction. An absent authenticator fails
-closed rather than acting as `none`. Failed authentication records an
+An absent authenticator fails closed: it refuses the request. Failed
+authentication records an
 audit event with the remote address and denied outcome but no actor: an
 unverified credential, including a colon-separated prefix, is not an identity.
 
@@ -448,9 +453,9 @@ so `mcp` never imports `aaa` and always-on hub code never imports `mcp`. If the 
 `login-service` set excludes `"mcp"`, `Streamable.authenticate` refuses the POST
 with HTTP 401 `Bearer error="invalid_token"`. That refusal records one
 `audit.ActionAuthFail` and runs no method or tool. Because the callback reads the hub's live accepted generation,
-changes to `login-service` sets apply on reload with no restart. Anonymous modes
-(`none`, single shared `secret`, and Provider mode) produce an empty
-`Identity.Name` and skip the login-service check.
+changes to `login-service` sets apply on reload with no restart. A single shared
+`secret`, which is what the chaos server uses in Provider mode, names nobody: it
+produces an empty `Identity.Name` and skips the login-service check.
 
 <!-- source: internal/component/mcp/streamable.go -- StreamableConfig.LoginServiceGate, Streamable.authenticate -->
 <!-- source: internal/component/mcp/register_login_service.go -- loginServiceMCP -->
@@ -485,13 +490,16 @@ writable by group or other unless it is sticky; each link is owned by `root` or
 that user; the resolved file is a regular file owned by `root` or that user with
 no group or other permission bit (`0o077`). A dangling link, a link to a
 directory or a device, and a loop are refused, and each refusal names the
-entry, why it matters and the command that fixes it. A listener off
-loopback needs authentication (`secret`, `secret-list`, `oauth`) and TLS. The
-rule is the management-listener exposure rule gNMI follows, declared for MCP
-once (`config.MCPExposure`): at start, the boot guard filters out each exposed
-address and reports it under `doctor-service-not-started` while safe addresses
+entry, why it matters and the command that fixes it. Every listener needs
+authentication (`secret`, `secret-list`, `oauth`), and one off loopback needs
+TLS as well. The rule is the management-listener exposure rule gNMI follows,
+declared for MCP once (`config.MCPExposure`): at start, the boot guard filters
+out each refused address, every address when no credential is configured, and reports it under `doctor-service-not-started` while safe addresses
 and ze keep running (`mcpMgmtListener`, `filterMgmtListener`), `ze config
-validate` and `ze doctor` report it offline (`MCPListenConfig.Refusals`), and
+validate`, `ze doctor` and the editor commit report it through one shared check
+(`config.ValidateMCP`: the settings, then `MCPListenConfig.ExposureRefusals`),
+a commit is judged with the credential the running daemon holds, its
+`--mcp-token` included (`SetDaemonMCPSecret`), and
 live address migration refuses it (`mcpServerHandle.Reconfigure`). Bind is all-or-nothing: if
 any listener fails, the already-bound listeners are closed. Shutdown calls
 `http.Server.Shutdown`, and the caller must also call `Close` on the handler so

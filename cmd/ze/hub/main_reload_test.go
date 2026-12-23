@@ -1343,7 +1343,7 @@ func TestLGAndGNMIAuthReloadRefusal(t *testing.T) {
 	}{
 		{
 			name:       "auth-mode changed",
-			gnmiBlock:  makeGNMIBlock("true", zeconfig.GNMIAuthModeNone, "", "/boot/gnmi.pem", "/boot/gnmi.key"),
+			gnmiBlock:  makeGNMIBlock("true", zeconfig.GNMIAuthModeUser, "", "/boot/gnmi.pem", "/boot/gnmi.key"),
 			wantLeaves: []string{"environment gnmi auth-mode"},
 			forbidden:  []string{"boot-gnmi-secret"},
 		},
@@ -1451,7 +1451,7 @@ func TestLGAndGNMIAuthReloadRefusal(t *testing.T) {
 		candMap, candTree := buildCandidateTree(
 			"v2",
 			makeLGBlock("false", zeconfig.LGAuthModeOpen, "", "127.0.0.1", "8443", "false"),
-			makeGNMIBlock("false", zeconfig.GNMIAuthModeNone, "", "/dormant/cert.pem", "/dormant/key.pem"),
+			makeGNMIBlock("false", zeconfig.GNMIAuthModeUser, "", "/dormant/cert.pem", "/dormant/key.pem"),
 			false,
 		)
 		load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) { return candMap, candTree, nil, nil }

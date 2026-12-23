@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	_ "net/http/pprof" //nolint:gosec // pprof server only starts when --pprof flag is set
@@ -59,8 +60,27 @@ var (
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.chaos.metrics", Type: envTypeString, Default: "", Description: "le chaos run Prometheus metrics endpoint (addr:port)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.chaos.pprof", Type: envTypeString, Default: "", Description: "le chaos run pprof HTTP server (addr:port)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.chaos.mcp", Type: envTypeString, Default: "", Description: "le chaos run MCP server (addr:port)"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.chaos.mcp.token", Type: envTypeString, Default: "", Description: "Bearer token of the MCP servers this run starts (default: random)", Secret: true})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.chaos.ze.mcp.port", Type: envTypeInt, Default: "0", Description: "Ze MCP server port injected into generated config (0 = disabled)"})
 )
+
+// resolveMCPToken answers the bearer token of the MCP servers this run starts:
+// the flag, then ze.chaos.mcp.token, then a random one. A random token is
+// written to w, because the operator has no other way to learn it. One the
+// operator supplied is not repeated.
+func resolveMCPToken(flagToken string, w io.Writer) string {
+	if flagToken != "" {
+		return flagToken
+	}
+	if token := env.Get("ze.chaos.mcp.token"); token != "" {
+		return token
+	}
+	token := rand.Text()
+	var tb textbuf.Buffer
+	tb.Str("le chaos run | MCP token: ").Str(token).Str(" (send it as Authorization: Bearer <token>)\n")
+	w.Write(tb.Bytes()) //nolint:errcheck // CLI status output
+	return token
+}
 
 // CLIRun is the chaos orchestrator's command line: it parses the flags in args,
 // runs the scenario, and answers the process exit code. `le chaos run`
@@ -139,6 +159,7 @@ func CLIRun(args []string) int {
 	mcpAddr := fs.String("mcp", mcpDefault, mcpDesc)
 	zeMCPDefault, zeMCPDesc := env.PortDefault("ze.chaos.ze.mcp.port", 0, "Ze MCP port injected into generated config (0 = disabled)")
 	zeMCPPort := fs.Int("ze-mcp", zeMCPDefault, zeMCPDesc)
+	mcpToken := fs.String("mcp-token", "", "Bearer token of the MCP servers this run starts (default: random, printed)")
 	aiHelp := fs.Bool("ai-help", false, "Print chaos MCP tool definitions and exit")
 	quiet := fs.Bool("quiet", false, "Only errors and summary")
 	verbose := fs.Bool("verbose", false, "Extra debug output")
@@ -228,6 +249,7 @@ Output:
   --pprof <addr:port>        pprof HTTP server for le chaos run (e.g. :6060)
   --ze-pprof <addr:port>     pprof HTTP server for ze (injected into config, e.g. :6061)
   --mcp <addr:port>          MCP server for AI queries (e.g. :8001)
+  --mcp-token <token>        Bearer token of --mcp and --ze-mcp (default: random, printed)
   --ai-help                  Print chaos MCP tool definitions and exit
   -d, --debug                Enable debug logging (sets ze.log=debug, implies --verbose)
   --quiet                    Only errors and summary
@@ -595,6 +617,12 @@ Control:
 		*daemonBinary = resolved
 	}
 
+	// Both MCP servers refuse a client that sends no token.
+	mcpSecret := ""
+	if *mcpAddr != "" || *zeMCPPort > 0 {
+		mcpSecret = resolveMCPToken(*mcpToken, os.Stderr)
+	}
+
 	// Generate config for the target daemon.
 	configParams := scenario.ConfigParams{
 		LocalAS:             65000,
@@ -608,6 +636,7 @@ Control:
 		WebUIPort:           *webUIPort,
 		LGPort:              *lgPort,
 		MCPPort:             *zeMCPPort,
+		MCPSecret:           mcpSecret,
 	}
 
 	var daemonConfig string
@@ -750,7 +779,7 @@ Control:
 				StartTime:   time.Now(),
 				PeerCount:   len(profiles),
 			}
-			mcpHandler, mcpErr := zemcp.NewStreamable(zemcp.StreamableConfig{Provider: mcpProvider})
+			mcpHandler, mcpErr := zemcp.NewStreamable(zemcp.StreamableConfig{Provider: mcpProvider, Secret: mcpSecret})
 			if mcpErr != nil {
 				var tb textbuf.Buffer
 				tb.Str("error: chaos MCP server: ").Err(mcpErr).Byte('\n').StdErr() //nolint:errcheck // CLI error output
@@ -971,6 +1000,7 @@ Control:
 			MetricsAddr:         *metricsAddr,
 			WebAddr:             *webAddr,
 			McpAddr:             *mcpAddr,
+			McpToken:            mcpSecret,
 			Properties:          *properties,
 			ConvergenceDeadline: *convergenceDeadline,
 			RestartCh:           restartCh,

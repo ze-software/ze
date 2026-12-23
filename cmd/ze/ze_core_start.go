@@ -86,8 +86,8 @@ func startUsage() {
 				{Name: "--web <port>", Desc: "Enable web UI on given port (requires config)"},
 				{Name: flagStartWebOnly, Desc: "Start web UI only, no daemon (config editing only)"},
 				{Name: flagStartInsecureWeb, Desc: "Disable web auth (binds to localhost only)"},
-				{Name: helpMCPPortOption, Desc: "Enable MCP server on given port"},
-				{Name: "--mcp-token <token>", Desc: "Bearer token for MCP authentication"},
+				{Name: helpMCPPortOption, Desc: "Enable MCP server on given port (requires a credential: --mcp-token, ZE_MCP_SECRET or config)"},
+				{Name: "--mcp-token <token>", Desc: "Bearer token every MCP client must send"},
 			}},
 			{Title: "Prerequisites", Entries: []helpfmt.HelpEntry{
 				{Name: "ze init", Desc: "Bootstrap database (required before first start without a config file)"},
@@ -101,6 +101,7 @@ func startUsage() {
 			"ze start --web 3443                Start with web UI on port 3443",
 			"ze start --web 3443 --insecure-web Start with web UI, no auth (localhost)",
 			"ze start --web-only --web 3443     Web UI only (no operational commands)",
+			"ze start --mcp 9718 --mcp-token <token>  Start with MCP server on port 9718",
 		},
 	}
 	p.WriteErr()

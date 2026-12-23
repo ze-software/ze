@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/authz"
 	zecli "github.com/ze-software/ze/internal/component/cli/client"
 	showCmd "github.com/ze-software/ze/internal/component/cmd/show"
@@ -548,6 +549,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	resetServicesNotStarted()
 	restoreDoctorStore := doctor.SetDaemonStore(store)
 	defer restoreDoctorStore()
+	// Before the first validation context, which keeps the secret it is built
+	// with: a commit is judged with the --mcp-token this daemon holds.
+	restoreMCPSecret := zeconfig.SetDaemonMCPSecret(mcpToken)
+	defer restoreMCPSecret()
 	restoreValidateCtx := zeconfigcmd.SetDaemonValidationContext(store != nil)
 	defer restoreValidateCtx()
 	pm := pluginmgr.NewManager()
@@ -979,8 +984,12 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	defer sessionMutations.close()
 	// Assemble the boot identity after ConfigProvider population. API listener
 	// resolution runs here as part of that assembly so local users, policy,
-	// per-user mode, shared token mode, and no-auth mode publish once.
+	// per-user mode, shared token mode, and the state with no credential, which
+	// refuses every request, publish once.
 	zefsAuthUsers := bootPowerUsers(store, slogutil.Logger("hub.aaa"))
+	// A commit that enables REST or gRPC is judged with the users this daemon
+	// stores, as one that enables MCP is judged with its --mcp-token.
+	defer zeconfig.SetDaemonStoredUser(len(zefsAuthUsers) > 0)()
 	configUsersCandidate := func() ([]authz.UserConfig, error) { return liveConfigUsers(configProvider) }
 	resolveCandidateUsers := liveLocalUsers(zefsAuthUsers, configUsersCandidate, slogutil.Logger("hub.aaa"))
 	bootUsers, bootUsersErr := resolveBootUsers(resolveCandidateUsers)
@@ -1476,21 +1485,20 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 
 	if apiCfgOK {
 
-		// Report active auth mode to make silent degradation visible.
+		// Report the active auth mode. With no user and no token there is none,
+		// and the guard below opens no API listener and says how to add one.
 		switch {
 		case len(bootUsers) > 0:
 			fmt.Fprintf(os.Stderr, "API auth mode: per-user (%d users)\n", len(bootUsers))
 		case apiCfg.Token != "":
 			fmt.Fprintln(os.Stderr, "API auth mode: single-token (shared bearer)")
-		default:
-			fmt.Fprintln(os.Stderr, "warning: API auth mode: NONE (no users, no token) -- set ze.api-server.token or run ze init")
 		}
 	}
 
 	// Boot-time management-listener exposure guard (mgmt_guard.go): one
-	// fail-closed check that filters out any management listener bound
-	// non-loopback without authentication (or without TLS where required),
-	// reporting each breach via reportServiceNotStarted while safe addresses
+	// fail-closed check that filters out any management listener without
+	// authentication, on loopback too, and any non-loopback one without TLS
+	// where required, reporting each breach via reportServiceNotStarted while safe addresses
 	// and other services keep running. A surface whose feature-gate is
 	// compiled out never declares (it cannot bind).
 	webFactoryOn := serviceFactoryRegistered("web")
@@ -1498,8 +1506,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// A secure web listener carries auth middleware (and its own no-users
 	// fail-closed disable), so only the insecure path is unauthenticated. MCP
 	// auth mirrors the server's effective-mode precedence (see
-	// mcpListenerAuthenticated): an explicit "none" makes the server accept-all
-	// even with a token set, so a token alone does NOT authenticate.
+	// mcpListenerAuthenticated): with neither an auth-mode nor a secret it has no
+	// credential to check, and it does not open.
 	webAuthed := !insecureWeb
 	mcpAuthed := mcpListenerAuthenticated(mcpCfgOK, mcpCfg.AuthMode, mcpToken)
 	apiAuthed := len(bootUsers) > 0 || apiCfg.Token != ""
@@ -1510,11 +1518,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	webAddrs = resolveWebListeners(webEnabled, webAddrs)
 
 	// Run the existing precise MCP semantic checks on the boot path too:
-	// bind-remote without auth, bearer without token, a half TLS pair.
-	// They catch config-level inconsistencies that the exposure guard alone
+	// bind-remote without auth, auth-mode secret without a secret, a half TLS
+	// pair. They catch config-level inconsistencies that the exposure guard alone
 	// does not find, and `ze config validate` prints the same causes.
-	// Exposure itself (a non-loopback listener without authentication or TLS)
-	// is the guard's, through mcpMgmtListener below.
+	// Exposure itself (a listener without authentication, or a non-loopback one
+	// without TLS) is the guard's, through mcpMgmtListener below.
 	//
 	// The gate is the listener that binds, not the block that exists.
 	// ExtractMCPSettings returns a config for any environment.mcp block. Without
@@ -1529,21 +1537,20 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if mcpFactoryOn && mcpCfgOK && len(mcpAddrs) > 0 {
 		if err := mcpCfg.Validate(); err != nil {
 			reportServiceNotStarted(slogutil.Logger("hub.mcp"), os.Stderr,
-				notStarted(serviceNameMCP, blockUnservable(serviceNameMCP, "environment mcp", configPath, err)))
+				notStarted(serviceNameMCP, mcpUnservable(configPath, err)))
 			mcpAddrs = nil
 		}
 	}
 
 	if webFactoryOn && webEnabled {
 		allowed, down := filterMgmtListener(mgmtListener{
-			service:       "web (insecure)",
-			addrs:         webAddrs,
-			authenticated: webAuthed,
-			remedy:        "bind ze.web.listen to 127.0.0.1/::1, or drop ze.web.insecure and configure users",
+			service:        "web (insecure)",
+			addrs:          webAddrs,
+			authenticated:  webAuthed,
+			openOnLoopback: true,
+			remedy:         "bind ze.web.listen to 127.0.0.1/::1, or drop ze.web.insecure and configure users",
 		})
-		for _, d := range down {
-			reportServiceNotStarted(slogutil.Logger("hub.web"), os.Stderr, d)
-		}
+		reportMgmtRefusals(slogutil.Logger("hub.web"), os.Stderr, down)
 		webAddrs = allowed
 		if len(webAddrs) == 0 {
 			webEnabled = false
@@ -1552,13 +1559,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// Filtered only when MCP will actually bind: buildMCPService skips on an
 	// empty address list, and a declaration that binds nothing must not reach
 	// the guard's no-addresses refusal. MCP's declaration (mcpMgmtListener,
-	// from zeconfig.MCPExposure) requires authentication and TLS off loopback,
-	// the same rule as gNMI's.
+	// from zeconfig.MCPExposure) requires authentication everywhere and TLS off
+	// loopback, the same rule as gNMI's.
 	if mcpFactoryOn && len(mcpAddrs) > 0 {
 		allowed, down := filterMgmtListener(mcpMgmtListener(mcpAddrs, mcpCfgOK, mcpCfg, mcpToken))
-		for _, d := range down {
-			reportServiceNotStarted(slogutil.Logger("hub.mcp"), os.Stderr, d)
-		}
+		reportMgmtRefusals(slogutil.Logger("hub.mcp"), os.Stderr, down)
 		mcpAddrs = allowed
 	}
 	gnmiAllowed := !excludedBlocks[blockPathGNMI]
@@ -1576,9 +1581,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				gnmiSourceAccess = policy
 				if decl, ok := gnmiMgmtListener(loadResult.Tree); ok {
 					allowed, down := filterMgmtListener(decl)
-					for _, d := range down {
-						reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, d)
-					}
+					reportMgmtRefusals(slogutil.Logger("hub.gnmi"), os.Stderr, down)
 					if len(allowed) == 0 {
 						gnmiAllowed = false
 					}
@@ -1596,11 +1599,9 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				service:       "API",
 				addrs:         apiAddrs,
 				authenticated: apiAuthed,
-				remedy:        "set ze.api-server.token, run ze init, or bind to 127.0.0.1/::1 only",
+				remedy:        api.CredentialFix,
 			})
-			for _, d := range down {
-				reportServiceNotStarted(slogutil.Logger("hub.api"), os.Stderr, d)
-			}
+			reportMgmtRefusals(slogutil.Logger("hub.api"), os.Stderr, down)
 			apiCfg, apiCfgOK = filterAPIConfig(apiCfg, allowed)
 		}
 	}
@@ -1665,8 +1666,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}
 	if apiCfgOK {
 		// bootUsers and the auth-mode report were resolved above; the boot-time
-		// management-listener guard has already filtered out any non-loopback API
-		// listener without authentication (the former apiHasNonLoopback inline
+		// management-listener guard has already filtered out any API listener
+		// without authentication (the former apiHasNonLoopback inline
 		// refusal is folded into the single shared classifier).
 
 		// Build REST and gRPC through their compile-out seams (service_rest.go /

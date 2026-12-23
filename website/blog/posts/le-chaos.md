@@ -109,6 +109,8 @@ Watching a dashboard is helpful when a person is debugging; during Ze developmen
 ./le chaos run --in-process --web :8000 --mcp :8001 --ze-mcp 9718 --seed 42 --peers 8 --properties all
 ```
 
+Both servers refuse a request without a bearer token, even on loopback. The run prints a random token at start for the agent to send as `Authorization: Bearer <token>`. Should you want to choose the token yourself, pass it with `--mcp-token`.
+
 `chaos_control` is synchronous in both fork and `--in-process` modes and draws its allowed action list directly from `engine.AllActionNames()`. When an agent triggers a `route-flap` on peer 0 or adjusts the chaos rate, the call waits for the scheduler's verdict and returns exactly which peers were `dispatched`, `blocked` (with reasons) or `dropped`, while syncing the state back into the web dashboard so a human watching in the browser sees the same run.
 
 An agent investigating a convergence regression can start a seeded run, poll `chaos_status` for per-family p99 latencies, read `chaos_problems` to isolate the affected peer, inject a targeted fault to reproduce the issue, inspect Ze's RIB through `--ze-mcp`, and leave behind a shrunk event log that turns into a permanent regression test. The full flag reference and MCP payloads live in the [chaos testing guide](../../guides/chaos-testing/) and the [chaos-tested peering use case](../../use-cases/chaos-tested-peering/).

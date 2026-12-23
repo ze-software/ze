@@ -16,27 +16,16 @@ import (
 func ValidateSemantics(tree *Tree) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
 
-	// A non-loopback MCP listener needs authentication and TLS, or the daemon
-	// refuses to boot (MCPExposure, the one rule the boot guard applies). Each
-	// exposure is reported with its reason and fix, as gNMI's are below.
-	if mcpCfg, ok := ExtractMCPConfig(tree); ok {
-		if err := mcpCfg.Validate(); err != nil {
-			diags = append(diags, diagnostic.Diagnostic{
-				Code:     diagnostic.CodeConfigMCPInvalid,
-				Severity: diagnostic.SeverityError,
-				Message:  err.Error(),
-			})
-		}
-		for _, refusal := range mcpCfg.Refusals() {
-			diags = append(diags, diagnostic.Diagnostic{
-				Code:     diagnostic.CodeConfigMCPInvalid,
-				Severity: diagnostic.SeverityError,
-				Message:  refusal.Problem(),
-				Help:     refusal.Why(),
-				Fix:      refusal.Fix(),
-			})
-		}
-	}
+	// Every MCP listener needs authentication, and a non-loopback one TLS too, or
+	// the daemon does not open it (MCPExposure, the one rule the boot guard
+	// applies). Each exposure is reported with its reason and fix, as gNMI's are
+	// below. Inside a daemon the check knows its --mcp-token.
+	target := mcpProcessTarget()
+	diags = append(diags, ValidateMCP(tree, target)...)
+
+	// A REST or gRPC listener needs a credential too. Inside a daemon the check
+	// knows whether the store holds a user; outside one it warns.
+	diags = append(diags, ValidateAPICredential(tree, target)...)
 
 	// gNMI mode/companion-secret and non-loopback exposure validation
 	// (GNMIListenConfig.Refusals). Reports each refusal once under

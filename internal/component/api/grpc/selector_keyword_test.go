@@ -23,7 +23,6 @@ import (
 // the parameter in two ways: in the command's own form when the request names
 // the bare path, and as a keyword suffix when the request already holds
 // arguments. The second puts a selector declared above the command after it.
-// The fixture commands are read-only because the client has no credential.
 //
 // VALIDATES: each request runs the handler on the selector it carried.
 // PREVENTS: "requires a selector" answered to a client that sent one.

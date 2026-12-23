@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,8 +14,6 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -241,13 +238,13 @@ func TestAPIBootUsersFailClosed(t *testing.T) {
 	assert.Contains(t, string(stderr), sourceErr.Error(), "startup must preserve the source error")
 }
 
-// VALIDATES: a boot with no users and no shared token emits the NONE auth-mode
-// warning as one unchanged line, and the boot runs on past it.
-// PREVENTS: the operator-facing warning being split, reworded or lost. The REST
-// build fails after the warning: since ze always starts, that only leaves REST
-// down and reported, so a registered service ends the daemon through
-// `request shutdown` and the test asserts the clean exit and the REST record.
-func TestAPIBootWarnsExactlyWhenNoUsersAndNoToken(t *testing.T) {
+// VALIDATES: a boot with no users and no shared token refuses the REST listener
+// on loopback, with the fix that adds a credential and the restart that applies
+// it, never calls the REST builder, and starts the rest of the daemon.
+// PREVENTS: REST opening for callers who did not log in, and a missing API
+// credential ending the daemon. A registered service ends the daemon through
+// `request shutdown`, so the clean exit proves that boot went on.
+func TestAPIBootRefusesRESTWithNoUserAndNoToken(t *testing.T) {
 	t.Chdir(t.TempDir())
 	resetAAABundleForTest(t)
 	resetServicesNotStarted()
@@ -266,23 +263,21 @@ func TestAPIBootWarnsExactlyWhenNoUsersAndNoToken(t *testing.T) {
 	resolveBootUsers = func(func() ([]authz.UserConfig, error)) ([]authz.UserConfig, error) {
 		return nil, nil
 	}
-	restBuildFailure := errors.New("REST build sentinel after the API auth warning")
-	var capturedServer *pluginserver.Server
-	restBuild = func(in *apiBuildInputs, _ *apiShared) (apiServerHandle, error) {
-		capturedServer = in.Server
-		return apiServerHandle{}, restBuildFailure
+	restBuilds := 0
+	restBuild = func(*apiBuildInputs, *apiShared) (apiServerHandle, error) {
+		restBuilds++
+		return apiServerHandle{}, nil
 	}
 	t.Cleanup(func() {
 		resolveBootUsers = originalResolver
 		restBuild = originalRESTBuild
 	})
 	// A service built after the API transports, so reaching it proves boot went
-	// on past the failed REST build; it then ends the daemon as an operator does.
+	// on past the refused REST listener; it then ends the daemon as an operator does.
 	reachedBuildServices := false
-	registerService("shutdown-trigger", func(*serviceDeps) (Service, error) {
+	registerService("shutdown-trigger", func(deps *serviceDeps) (Service, error) {
 		reachedBuildServices = true
-		require.NotNil(t, capturedServer, "the REST build seam must have run before the services")
-		response, err := serverDispatcher(capturedServer, audit.REST)(t.Context(),
+		response, err := deps.Dispatch(t.Context(),
 			plugin.CallerIdentity{Username: "admin", Authorizer: authz.StoreAuthorizer{
 				Store: daemonRestartSurfacePolicy(),
 			}}, "request shutdown")
@@ -309,18 +304,93 @@ func TestAPIBootWarnsExactlyWhenNoUsersAndNoToken(t *testing.T) {
 		exit = runYANGConfig(newTestStore(t), "-", nil, nil, 0, -1, false, false, "", false, "", "", false, nil)
 	})
 
-	require.True(t, reachedBuildServices, "a failed REST build must not abort daemon boot")
+	require.True(t, reachedBuildServices, "a refused REST listener must not abort daemon boot")
 	assert.Equal(t, 0, exit, "the daemon must stop cleanly on the shutdown the trigger service requested")
+	assert.Zero(t, restBuilds, "REST must not be built without a credential to check")
 	down := servicesNotStartedSnapshot()
-	require.Len(t, down, 1, "only REST is down")
-	assert.Equal(t, serviceNameREST, down[0].service)
+	require.Len(t, down, 1, "only the REST listener is down")
 	assert.Equal(t, codeDoctorServiceNotStarted, down[0].doctorCode())
-	assert.ErrorIs(t, down[0].problem, restBuildFailure)
-	assert.Contains(t, strings.Split(stderr, "\n"),
-		"warning: API auth mode: NONE (no users, no token) -- set ze.api-server.token or run ze init",
-		"boot must emit the complete operator-facing warning as one unchanged line")
+	const problem = `refusing to start API on listener "127.0.0.1:0" without authentication`
+	assert.Equal(t, problem, down[0].problem.Problem())
+	assert.Contains(t, down[0].problem.Fix(), zeconfig.APICredentialFix+", then restart ze: ")
+	assert.Contains(t, stderr, problem, "boot must print the refusal")
+	assert.Contains(t, stderr, "fix: "+down[0].problem.Fix(), "boot must print the fix")
+	assert.NotContains(t, stderr, "API auth mode:", "no auth mode serves, so boot must announce none")
 	assert.NoFileExists(t, "meta/ca/cert", "the daemon must keep the CA certificate in its owned store")
 	assert.NoFileExists(t, "meta/ca/key", "the daemon must keep the CA key in its owned store")
+}
+
+// VALIDATES: a boot whose REST server cannot be built records it once, with its
+// cause, prints the cause, and starts the rest of the daemon.
+// PREVENTS: one API transport that cannot be built ending the daemon, or staying
+// down with no record for `ze doctor`.
+func TestAPIBootRecordsAFailedRESTBuildAndGoesOn(t *testing.T) {
+	t.Chdir(t.TempDir())
+	resetAAABundleForTest(t)
+	resetServicesNotStarted()
+	clearAPIEnv(t)
+	withCleanRegistry(t)
+	stopRestartCause.Store(nil)
+	rebootRequested.Store(false)
+	t.Cleanup(func() {
+		resetServicesNotStarted()
+		stopRestartCause.Store(nil)
+		rebootRequested.Store(false)
+	})
+
+	errBuild := errors.New("the REST server cannot be built")
+	originalResolver := resolveBootUsers
+	originalRESTBuild := restBuild
+	resolveBootUsers = func(func() ([]authz.UserConfig, error)) ([]authz.UserConfig, error) {
+		return nil, nil
+	}
+	restBuild = func(*apiBuildInputs, *apiShared) (apiServerHandle, error) {
+		return apiServerHandle{}, errBuild
+	}
+	t.Cleanup(func() {
+		resolveBootUsers = originalResolver
+		restBuild = originalRESTBuild
+	})
+	// A service built after the API transports, so reaching it proves boot went
+	// on past the failed build; it then ends the daemon as an operator does.
+	reachedBuildServices := false
+	registerService("shutdown-trigger", func(deps *serviceDeps) (Service, error) {
+		reachedBuildServices = true
+		response, err := deps.Dispatch(t.Context(),
+			plugin.CallerIdentity{Username: "admin", Authorizer: authz.StoreAuthorizer{
+				Store: daemonRestartSurfacePolicy(),
+			}}, "request shutdown")
+		require.NoError(t, err)
+		require.NotNil(t, response)
+		require.Equal(t, plugin.StatusDone, response.Status)
+		response.TransportComplete()
+		return &cleanupResultService{name: "shutdown-trigger", calls: new([]string)}, nil
+	}, nil)
+
+	originalConfigDir := env.Get("ze.config.dir")
+	originalToken := env.Get("ze.api-server.token")
+	require.NoError(t, env.Set("ze.config.dir", t.TempDir()))
+	require.NoError(t, env.Set("ze.api-server.rest.enabled", "1"))
+	require.NoError(t, env.Set("ze.api-server.rest.listen", "127.0.0.1:0"))
+	require.NoError(t, env.Set("ze.api-server.token", "shared-token"))
+	t.Cleanup(func() {
+		require.NoError(t, env.Set("ze.config.dir", originalConfigDir))
+		require.NoError(t, env.Set("ze.api-server.token", originalToken))
+	})
+
+	var exit int
+	stderr := captureHubStderr(t, func() {
+		exit = runYANGConfig(newTestStore(t), "-", nil, nil, 0, -1, false, false, "", false, "", "", false, nil)
+	})
+
+	require.True(t, reachedBuildServices, "a REST server that cannot be built must not abort daemon boot")
+	assert.Equal(t, 0, exit, "the daemon must stop cleanly on the shutdown the trigger service requested")
+	down := servicesNotStartedSnapshot()
+	require.Len(t, down, 1, "only the REST server is down")
+	assert.Equal(t, serviceNameREST, down[0].service)
+	assert.Equal(t, codeDoctorServiceNotStarted, down[0].doctorCode())
+	assert.ErrorIs(t, down[0].problem, errBuild)
+	assert.Contains(t, stderr, errBuild.Error(), "boot must print the cause")
 }
 
 func TestAPIAcceptedAuthenticationFollowsIdentityPublication(t *testing.T) {

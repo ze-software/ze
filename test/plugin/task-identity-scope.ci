@@ -20,11 +20,11 @@
 # answers differed, the difference would itself confirm the task exists, and a
 # caller could probe for another principal's ids one at a time.
 #
-# The `auth-mode bearer-list` listener must be declared in the config with
-# `enabled true` and a `server` entry, or ExtractMCPConfig discards the whole
-# block, the daemon infers auth-mode none, and both clients become the same
-# anonymous principal -- making the isolation vacuous. That trap is why the
-# config below is shaped the way it is.
+# The config starts the listener itself: `enabled true` and a `server` entry,
+# with one `identity` for each client. `auth-mode secret-list` is what gives the
+# two clients two names. A single shared secret would serve both as the same
+# unnamed principal and make the isolation vacuous. No mode serves a client
+# that sends no credential.
 #
 # Alice's client is not the last cmd=, so the runner waits on it and fails the
 # test if it exits non-zero. Alice therefore completes before Bob starts, and
@@ -118,8 +118,8 @@ expect=stdout:pattern=probe status=200 code=-32602
 expect=stdout:contains=task not found
 # In that ORDER: Alice's completion precedes Bob's refusal, so the refusal
 # happened while her task was live in the registry.
-# Both principals were really authenticated. An unauthenticated listener would
-# have served both as the same anonymous identity and the test would be vacuous.
+# Both principals were really authenticated: a secret that matches no identity
+# is refused with this text.
 reject=stdout:contains=code=-32021
 reject=stdout:contains=secret does not match
 # Bob was not simply unable to reach the method.

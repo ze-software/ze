@@ -9,9 +9,17 @@ import (
 	"net"
 
 	"github.com/ze-software/ze/internal/component/command"
-
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/privilege"
 )
+
+// CredentialFix names the ways to give the REST and gRPC API a credential. The
+// configuration checks declare the words (config.APICredentialFix), so the boot
+// guard, the reload refusal, both constructors (RequireCredential) and a commit
+// name the same fix.
+const CredentialFix = config.APICredentialFix
 
 // IsLoopbackAddr returns true if the host portion of addr resolves to a
 // loopback address or is literally "localhost". Used by REST and gRPC
@@ -82,10 +90,10 @@ type CallerIdentity = plugin.CallerIdentity
 // material, and the authorizer carried by the returned identity cannot mix
 // across a reload publication.
 //
-// Required=false is the explicit local no-auth mode. Required=true with a nil
-// Authenticate function is fail-closed staging.
+// Every generation gates every request. The zero value checks no credential, so
+// it refuses them all: that is the state while a reload moves listeners, and the
+// state of a daemon that has no credential to check.
 type Authentication struct {
-	Required     bool
 	Authenticate func(authHeader, service string) (CallerIdentity, bool)
 }
 
@@ -93,6 +101,41 @@ type Authentication struct {
 // generation. A provider is stable for the life of a server; reload swaps the
 // generation it reads instead of rewriting REST and gRPC fields independently.
 type AuthenticationProvider func() Authentication
+
+// RequireCredential refuses to build an API transport, named by service, whose
+// provider checks no credential. Such a server would answer nobody, and an
+// operator who enabled it needs the reason and the fix at start, not a refusal
+// on every request. The transports are built once, so the fix ends with the
+// restart.
+func RequireCredential(service string, provider AuthenticationProvider) error {
+	if provider != nil {
+		if provider().Authenticate != nil {
+			return nil
+		}
+	}
+	return opererr.New(
+		service+" has no credential to check",
+		"the API serves nobody who did not log in, on 127.0.0.1 and ::1 too, and neither a token nor a user is configured",
+		CredentialFix+privilege.ThenRestart(),
+	)
+}
+
+// refuseEveryCommand is the authorizer of a caller nobody authenticated.
+type refuseEveryCommand struct{}
+
+// Authorize refuses every command, reads included.
+func (refuseEveryCommand) Authorize(_, _, _ string, _ bool) bool {
+	// refuse-by-default: guards UnauthenticatedCaller -- a request that reached a handler with no login may run nothing
+	return false
+}
+
+// UnauthenticatedCaller is the identity a transport answers for a request that
+// carries no authenticated caller. The transports authenticate before they
+// dispatch, so only a route registered without its gate reaches it, and it may
+// neither read nor write.
+func UnauthenticatedCaller(remoteAddr, surface string) CallerIdentity {
+	return CallerIdentity{RemoteAddr: remoteAddr, Surface: surface, ReadOnly: true, Authorizer: refuseEveryCommand{}}
+}
 
 // Status constants for ExecResult. Sourced from the single definition in the
 // plugin package so the "done"/"error" literals live in exactly one place.

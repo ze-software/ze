@@ -130,7 +130,7 @@ func TestRFC9728MCPListenerFollowsBCP195Versions(t *testing.T) {
 func TestRFC9728MCPServingTLSVersions(t *testing.T) {
 	certFile, keyFile := writeMCPTLSPair(t, t.TempDir())
 	h := startMCPServer([]string{"127.0.0.1:0"}, nil, nil,
-		zemcp.StreamableConfig{AuthMode: zemcp.AuthNone}, certFile, keyFile)
+		zemcp.StreamableConfig{Secret: testMCPSecret}, certFile, keyFile)
 	if h == nil {
 		t.Fatal("MCP listener did not start")
 	}

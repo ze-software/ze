@@ -40,10 +40,10 @@ id carries the `x` anchor.
 |------|---------|-----------|
 | gNMI target | `internal/component/gnmi/server.go` `Serve` | One `grpc.Server` with the gNMI service registered; `grpc.Creds` from `loadTLSCredentials` when the config names TLS material; `authUnaryInterceptor` and `authStreamInterceptor` always installed inside the panic boundary |
 | TLS material | `internal/component/gnmi/tls.go` `loadTLSCredentials` | Reads the PEM certificate and key named by `environment gnmi tls cert` and `key` once at start; `tls.Config{Certificates, MinVersion: tls.VersionTLS12}`, no `ClientAuth`, no `ClientCAs` |
-| Credential check | `internal/component/gnmi/auth.go` `checkAuth`, `checkUserAuth`, `checkSecretAuth`, `extractUserMetadata` | In default `auth-mode user`, reads single non-empty lowercase `username` and `password` gRPC metadata and authenticates through the live AAA chain (`Service: "gnmi"`), enforcing `login-service` sets, per-IP refused-login rate limiting (`ResourceExhausted`), and `auth-fail` audit logging without password bytes. In `auth-mode secret`, compares `authorization: Bearer <secret>` in constant time (SHA-256). In `auth-mode none` (loopback only), attaches read-only `ReservedSharedAPIUsername` |
-| Exposure guard | `internal/component/gnmi/server.go` `checkGNMIListenAddr`, `internal/component/config/loader_extract.go` `GNMIExposure` | Every non-loopback listener requires an authenticating mode (`user` or `secret` with non-empty `secret`) and both TLS files, or it does not start |
+| Credential check | `internal/component/gnmi/auth.go` `checkAuth`, `checkUserAuth`, `checkSecretAuth`, `extractUserMetadata` | In default `auth-mode user`, reads single non-empty lowercase `username` and `password` gRPC metadata and authenticates through the live AAA chain (`Service: "gnmi"`), enforcing `login-service` sets, per-IP refused-login rate limiting (`ResourceExhausted`), and `auth-fail` audit logging without password bytes. In `auth-mode secret`, compares `authorization: Bearer <secret>` in constant time (SHA-256) |
+| Exposure guard | `internal/component/gnmi/server.go` `checkGNMIListenAddr`, `internal/component/config/loader_extract.go` `GNMIExposure` | Every listener requires an authenticating mode (`user`, or `secret` with non-empty `secret`), and a non-loopback one also requires both TLS files, or it does not start |
 | Read guard | `internal/component/gnmi/auth.go` `authorizeConfigRead`, `internal/component/gnmi/get.go` `Get`, `internal/component/gnmi/subscribe.go` `Subscribe` | Authorizes `show config running` (`isReadOnly: true`) through the caller's AAA `Authorizer` before reading the config tree; `handleSubscribeStream` re-checks local user existence/`UserGeneration` and `login-service` sets and closes revoked STREAM subscriptions with `Unauthenticated` |
-| Write guard | `internal/component/gnmi/set.go` `Set`, `internal/component/api/config_auth.go` `AuthorizeConfigWrite` | Authorizes every required `plugin.ConfigAuth*` operation (`config edit`, `config set`, `config delete`, `config commit`) through the caller's `Authorizer` before opening a config session, refuses read-only callers (`auth-mode none` or denied profiles) with `PermissionDenied`, and audits committed sets under `caller.Username` |
+| Write guard | `internal/component/gnmi/set.go` `Set`, `internal/component/api/config_auth.go` `AuthorizeConfigWrite` | Authorizes every required `plugin.ConfigAuth*` operation (`config edit`, `config set`, `config delete`, `config commit`) through the caller's `Authorizer` before opening a config session, refuses callers whose profile denies it with `PermissionDenied`, and audits committed sets under `caller.Username` |
 
 ## Configuration assessed
 
@@ -51,14 +51,14 @@ id carries the `x` anchor.
 |---------|---------|--------|
 | `environment gnmi server <name> ip` | `0.0.0.0` | Non-loopback, so the default listener requires an authenticating mode (`user` default or `secret`) and TLS |
 | `environment gnmi server <name> port` | `9339` | |
-| `environment gnmi auth-mode` | `user` | Authenticates every RPC with `username`/`password` gRPC metadata through the live AAA chain (`Service: "gnmi"`). `secret` uses `authorization: Bearer <secret>`; `none` is loopback-only read-only |
+| `environment gnmi auth-mode` | `user` | Authenticates every RPC with `username`/`password` gRPC metadata through the live AAA chain (`Service: "gnmi"`). `secret` uses `authorization: Bearer <secret>`. No mode serves a caller that did not log in |
 | `environment gnmi tls cert`, `key` | unset | Unset on a non-loopback listener refuses the listener; named, the listener serves TLS 1.2 or later, or nothing |
-| `environment gnmi secret` | unset | Shared secret used only when `auth-mode` is `secret`; forbidden when `auth-mode` is `user` or `none` |
+| `environment gnmi secret` | unset | Shared secret used only when `auth-mode` is `secret`; forbidden when `auth-mode` is `user` |
 
 The default configuration (a `0.0.0.0` listener with default `auth-mode user`)
 therefore requires TLS and AAA username/password authentication, or does not
 start. A listener the operator binds to loopback (`127.0.0.0/8`, `::1`) may
-omit TLS and may select `auth-mode none` (read-only): that is Thomas's decision
+omit TLS and still requires the login: that is Thomas's decision
 D-5 in `docs/architecture/api/architecture.md` (`## Design decisions`, 2026-11-24,
 commit `0969ff2894`), a deliberate divergence from the Encryption section that
 an operator selects by binding loopback, and it stays available. The rows below

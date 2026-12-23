@@ -105,7 +105,8 @@ type RESTServer struct {
 
 // NewRESTServer creates a REST API server.
 // openAPI is called lazily to generate the OpenAPI spec.
-// Requires at least one entry in cfg.ListenAddrs.
+// Requires at least one entry in cfg.ListenAddrs, and a credential to check:
+// REST serves nobody who did not log in, on loopback too.
 func NewRESTServer(cfg RESTConfig, engine *api.APIEngine, sessions *api.ConfigSessionManager, openAPI OpenAPIProvider) (*RESTServer, error) {
 	if engine == nil {
 		return nil, errors.New("engine is required")
@@ -123,15 +124,14 @@ func NewRESTServer(cfg RESTConfig, engine *api.APIEngine, sessions *api.ConfigSe
 		}
 	}
 
-	authentication := cfg.Authentication
-	if authentication == nil {
-		authentication = func() api.Authentication { return api.Authentication{} }
+	if err := api.RequireCredential("REST API", cfg.Authentication); err != nil {
+		return nil, err
 	}
 	s := &RESTServer{
 		engine:         engine,
 		sessions:       sessions,
 		openAPI:        openAPI,
-		authentication: authentication,
+		authentication: cfg.Authentication,
 		corsOrigin:     cfg.CORSOrigin,
 		auditRecorder:  cfg.AuditRecorder,
 		configured:     append([]string(nil), cfg.ListenAddrs...),

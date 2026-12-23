@@ -11,7 +11,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/core/audit"
 )
@@ -25,11 +24,10 @@ type callerKeyType struct{}
 
 var callerKey = callerKeyType{}
 
-// Authenticated reports whether the currently published generation gates every
-// request. Fail-closed staging is authenticated for exposure checks even though
-// it admits no credential.
+// Authenticated reports that every request is gated. No generation admits a
+// caller who did not log in: one with no authenticator refuses every request.
 func (s *RESTServer) Authenticated() bool {
-	return s.authentication().Required
+	return s.authentication != nil
 }
 
 // withAuth obtains one immutable generation for the whole request. Successful
@@ -42,33 +40,24 @@ func (s *RESTServer) withAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		authentication := s.authentication()
-		caller := api.CallerIdentity{
-			Username:   aaa.ReservedSharedAPIUsername,
-			RemoteAddr: r.RemoteAddr,
-			Surface:    audit.REST,
-			ReadOnly:   !authentication.Required,
+		auth := r.Header.Get("Authorization")
+		if authentication.Authenticate == nil {
+			s.recordAuthFailure(r, attemptedBearerUser(auth))
+			// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
+			w.Header().Set("WWW-Authenticate", restBearerChallenge)
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
 		}
-		if authentication.Required {
-			auth := r.Header.Get("Authorization")
-			if authentication.Authenticate == nil {
-				s.recordAuthFailure(r, attemptedBearerUser(auth))
-				// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
-				w.Header().Set("WWW-Authenticate", restBearerChallenge)
-				writeError(w, http.StatusUnauthorized, "unauthorized")
-				return
-			}
-			authenticated, ok := authentication.Authenticate(auth, loginServiceREST)
-			if !ok {
-				s.recordAuthFailure(r, attemptedBearerUser(auth))
-				// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
-				w.Header().Set("WWW-Authenticate", restBearerChallenge)
-				writeError(w, http.StatusUnauthorized, "unauthorized")
-				return
-			}
-			caller = authenticated
-			caller.RemoteAddr = r.RemoteAddr
-			caller.Surface = audit.REST
+		caller, ok := authentication.Authenticate(auth, loginServiceREST)
+		if !ok {
+			s.recordAuthFailure(r, attemptedBearerUser(auth))
+			// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
+			w.Header().Set("WWW-Authenticate", restBearerChallenge)
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
 		}
+		caller.RemoteAddr = r.RemoteAddr
+		caller.Surface = audit.REST
 
 		ctx := context.WithValue(r.Context(), callerKey, caller)
 		next(w, r.WithContext(ctx))
@@ -80,7 +69,7 @@ func (s *RESTServer) callerIdentity(r *http.Request) api.CallerIdentity {
 	if caller, ok := r.Context().Value(callerKey).(api.CallerIdentity); ok {
 		return caller
 	}
-	return api.CallerIdentity{RemoteAddr: r.RemoteAddr, Surface: audit.REST, ReadOnly: true}
+	return api.UnauthenticatedCaller(r.RemoteAddr, audit.REST)
 }
 
 func (s *RESTServer) requireWriteAccess(w http.ResponseWriter, caller api.CallerIdentity, command string) bool {

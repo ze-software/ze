@@ -144,7 +144,7 @@ The response is structured data with `entries` and `count`. Filters can be combi
 
 Web config mutations now use the same profile authorizer as SSH, API, and MCP command dispatch. A read-only user can still open `/show/` pages, but `POST /config/set/`, add, delete, rename, commit, and discard are denied before the draft is changed.
 
-REST and gRPC without a configured token or per-user authenticator use the built-in `api` identity in read-only mode. Read commands work. Command writes and config sessions return 403. Likewise, loopback gNMI in `auth-mode none` allows `Capabilities`, `Get`, and `Subscribe`, and refuses `Set` with `PermissionDenied`, while `auth-mode user` enforces `show config running` on `Get`/`Subscribe` and `config edit`/`set`/`delete`/`commit` on `Set`. The looking glass is always read-only; in `auth-mode user`, every dispatched command is checked against the caller's authorization profile and returns HTTP 403 when denied (except `resolve cymru asn-name`, which degrades gracefully to bare ASNs).
+REST, gRPC, gNMI and MCP serve only callers that logged in, reads included, on loopback too. A caller with the shared API token uses the built-in `api` identity. gNMI in `auth-mode user` enforces `show config running` on `Get`/`Subscribe` and `config edit`/`set`/`delete`/`commit` on `Set`. The looking glass is always read-only; in `auth-mode user`, every dispatched command is checked against the caller's authorization profile and returns HTTP 403 when denied (except `resolve cymru asn-name`, which degrades gracefully to bare ASNs).
 
 <!-- source: internal/component/web/handler_config.go -- authorizeWebConfigMutation -->
 <!-- source: internal/component/api/engine.go -- read-only caller enforcement -->

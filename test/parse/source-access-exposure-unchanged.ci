@@ -3,7 +3,7 @@
 # Question: Does `ze config validate` report the same exposure refusal when a
 #           non-loopback MCP listener without authentication carries
 #           `allow-from [ 192.0.2.0/24 ]` as when the list is absent, while a
-#           loopback listener with `allow-from` validates?
+#           loopback listener with a secret and `allow-from` validates?
 # Why a unit test cannot decide it: proves the real CLI validation pipeline runs
 # the management exposure guard independently of `policy:source-access`.
 # VALIDATES: spec-service-source-access-lists AC-21.
@@ -40,6 +40,7 @@ stdin=loopback-with-list:terminator=EOF_LOOPBACK
 environment {
 	mcp {
 		enabled true;
+		secret mcp-secret-token;
 		allow-from [ 127.0.0.1 ];
 		server main {
 			ip 127.0.0.1;
@@ -50,10 +51,10 @@ environment {
 EOF_LOOPBACK
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=without-list:exit=1
-expect=stdout:contains=bind-remote requires auth-mode != none
+expect=stdout:contains=bind-remote requires auth-mode secret, secret-list or oauth
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=with-list:exit=1
-expect=stdout:contains=bind-remote requires auth-mode != none
+expect=stdout:contains=bind-remote requires auth-mode secret, secret-list or oauth
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=loopback-with-list:exit=0
 expect=stdout:contains=configuration valid

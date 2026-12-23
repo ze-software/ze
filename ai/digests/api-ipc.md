@@ -42,8 +42,9 @@ runtime request, see the gotcha below.
    accepting one from the client.
 3. **gRPC entry.** `zeServiceImpl.Execute` (`grpc/server.go`) builds the same domain
    request via `fromProtoExecuteRequest` (`grpc/convert.go`); auth interceptors
-   (`authUnaryInterceptor`, `grpc/server.go`; `checkAuth`) inject username/read-only
-   into the context before the handler runs.
+   (`authUnaryInterceptor`, `grpc/server.go`; `checkAuth`) authenticate the caller
+   and put its identity into the context before the handler runs. A call with no
+   login ends there with `Unauthenticated`, on loopback too.
 4. **Engine gate + execute.** Both transports call `APIEngine.Execute` (`engine.go`): a
    read-only caller (`CallerIdentity.ReadOnly`; `CallerIdentity` is now an alias of
    `plugin.CallerIdentity`, `types.go`) is rejected unless
@@ -258,8 +259,9 @@ runtime request, see the gotcha below.
   authoritative and runs again before the handler. A metadata load error is
   returned, never treated as an empty or permissive declaration set.
 - **REST has no TLS transport by design.** `NewRESTServer` rejects any non-loopback
-  `ListenAddrs` entry (`rest/server.go`); gRPC allows non-loopback only with both
-  authentication and TLS configured (`grpc/server.go`).
+  `ListenAddrs` entry (`rest/server.go`); gRPC allows non-loopback only with
+  TLS configured (`grpc/server.go`). Neither is built without a credential to
+  check, on any address (`api.RequireCredential`, `types.go`).
 - **Plugin-routed commands go stateful per-process.** `routeToProcess` (`internal/component/plugin/server/command.go`)
   fails fast with an operator error wrapping `ErrPluginProcessNotRunning`/`ErrPluginConnectionClosed` if the target
   plugin process is down or its connection is gone (`internal/component/plugin/server/plugin_command_failure.go`), an API client

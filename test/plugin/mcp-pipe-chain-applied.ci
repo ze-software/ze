@@ -74,7 +74,8 @@ environment {
 	}
 	mcp {
 		enabled true;
-		auth-mode none;
+		auth-mode secret;
+		secret mcp-secret-token;
 		server main {
 			ip 127.0.0.1;
 			port $PORT3;
@@ -114,7 +115,7 @@ cmd=background:seq=3:exec=ze start pipe.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=5:exec=le test mcp --port $PORT3:stdin=mcp:timeout=30s
+cmd=foreground:seq=5:exec=le test mcp --port $PORT3 --token mcp-secret-token:stdin=mcp:timeout=30s
 expect=exit:code=0
 # The client prints each call's text content on a line of its own (cmd_mcp.go
 # directive, cmd_mcp_calls.go extractText), and that text is the dispatcher's

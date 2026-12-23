@@ -165,6 +165,13 @@ func RestartRemedy() string {
 	return ServiceRemedy(restartServiceRemedy, restartOtherRemedy)
 }
 
+// ThenRestart answers the tail of a fix line whose change ze reads only when it
+// starts, such as the credential of a listener that did not open: the restart
+// step, worded for this process by RestartRemedy. Safe for concurrent use.
+func ThenRestart() string {
+	return ", then restart ze: " + RestartRemedy()
+}
+
 // CapabilityRemedy answers the one operator remedy for a ze process that lacks
 // the capabilities named (as capabilities(7) spells them: "CAP_BPF"), so every
 // site that reports a missing capability words it the same. With no name it

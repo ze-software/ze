@@ -6,12 +6,22 @@ query chaos test state, detect problems, and control the chaos scheduler.
 ## Starting
 
 ```bash
-./le chaos run --mcp :8001 --web :8000 --peers 4 --routes 1000
+./le chaos run --mcp :8001 --mcp-token mcp-secret-token --web :8000 --peers 4 --routes 1000
 ```
 
 The `--mcp` flag starts an HTTP MCP server on the given address. The `--web`
 flag is required because the MCP server reads from the web dashboard's shared
 state.
+
+Every request needs the bearer token, on loopback too. Set it with
+`--mcp-token`, or with `ze.chaos.mcp.token` in the environment to keep it out of
+the process arguments. With neither, the run makes a random token and prints it
+on stderr with the header to send:
+
+```
+le chaos run | MCP token: <token> (send it as Authorization: Bearer <token>)
+```
+<!-- source: internal/chaos/orchestrator/cli.go -- resolveMCPToken -->
 
 Use `--ai-help` to print the tool definitions as JSON (for configuring AI
 clients):
@@ -26,16 +36,19 @@ The `--ze-mcp` option starts a separate MCP listener in the Ze daemon.
 For example, this run exposes Ze commands on the loopback address at port 9718.
 
 ```bash
-./le chaos run --ze-mcp 9718
+./le chaos run --ze-mcp 9718 --mcp-token mcp-secret-token
 ```
 <!-- source: internal/chaos/orchestrator/cli.go -- ze-mcp -->
 
-The scenario generator adds this listener to the Ze configuration.
+The scenario generator adds this listener to the Ze configuration, with the
+token of the run as its secret. One token serves both `--mcp` and `--ze-mcp`.
 
 ```ze
 environment {
     mcp {
         enabled true;
+        auth-mode secret;
+        secret "mcp-secret-token";
         server main {
             ip 127.0.0.1;
             port 9718;
@@ -129,13 +142,14 @@ request therefore carries the same standard headers and the same
 `params._meta` block as any other MCP request.
 <!-- source: internal/component/mcp/streamable.go -- StreamableConfig.Provider, handlePOST -->
 
-`./le chaos run` configures no token and no auth mode, which infers `auth-mode none`:
-an authenticator that accepts every caller as an anonymous identity. There is
-no unauthenticated code path, only an accept-all authenticator.
-<!-- source: internal/component/mcp/bearer.go -- noneAuthenticator.Authenticate -->
+The server uses `auth-mode secret` with the token of the run, so a request
+without it is answered HTTP 401. This request matches the first example on this
+page.
+<!-- source: internal/component/mcp/bearer.go -- bearerAuthenticator.Authenticate -->
 
 ```bash
 curl -s http://127.0.0.1:8001/mcp \
+  -H 'Authorization: Bearer mcp-secret-token' \
   -H 'Content-Type: application/json' \
   -H 'MCP-Protocol-Version: 2026-07-28' \
   -H 'Mcp-Method: tools/call' \

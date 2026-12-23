@@ -19,8 +19,8 @@ expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
 
-# Post-SIGHUP config: the token is gone and REST is asked for 0.0.0.0. Either
-# half alone is allowed; together they are the pair the guard refuses.
+# Post-SIGHUP config: the token is gone and REST is asked for 0.0.0.0. The
+# refusal names the address; removing the last credential alone is refused too.
 tmpfs=config2.conf:terminator=EOF_CONF2
 bus {
 	endpoint mgmt-refuses-unauth-test {

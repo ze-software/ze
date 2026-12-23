@@ -60,10 +60,12 @@ func TestRESTServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 	bindRESTMetrics(reg)
 
 	srv, err := NewRESTServer(RESTConfig{
-		ListenAddrs:  []string{"127.0.0.1:0"},
-		SourceAccess: mustBuildRESTPolicy(t, []string{"127.0.0.1"}, nil),
+		ListenAddrs:    []string{"127.0.0.1:0"},
+		SourceAccess:   mustBuildRESTPolicy(t, []string{"127.0.0.1"}, nil),
+		Authentication: testAuthentication(writerToken, nil, nil),
 	}, testEngine(), nil, nil)
 	require.NoError(t, err)
+	logIn(srv)
 
 	errCh, err := srv.Start(t.Context())
 	require.NoError(t, err)

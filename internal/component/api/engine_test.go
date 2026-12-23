@@ -239,8 +239,9 @@ func TestEngineExecuteUnauthorized(t *testing.T) {
 	assert.Contains(t, result.Error, plugin.UnauthorizedMessage)
 }
 
-// VALIDATES: AC-8 -- a no-auth/read-only API caller can run reads but not writes.
-// PREVENTS: REST/gRPC no-auth mode granting admin write access to the default api identity.
+// VALIDATES: AC-8 -- a caller marked ReadOnly runs a read command, and its write
+// command is refused.
+// PREVENTS: a write by a ReadOnly caller when the authorizer allows every command.
 func TestEngineReadOnlyCallerDeniedWrite(t *testing.T) {
 	eng := NewAPIEngine(fakeExecutor(), fakeCommands(), allowAllAuth(), nil)
 

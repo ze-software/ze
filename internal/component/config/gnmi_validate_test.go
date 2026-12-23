@@ -6,13 +6,9 @@ import (
 )
 
 func gnmiCfg(host, secret string) GNMIListenConfig {
-	mode := GNMIAuthModeNone
-	if secret != "" {
-		mode = GNMIAuthModeSecret
-	}
 	return GNMIListenConfig{
 		Servers:  []ServerEndpoint{{Host: host, Port: "9339"}},
-		AuthMode: mode,
+		AuthMode: GNMIAuthModeSecret,
 		Secret:   secret,
 	}
 }
@@ -27,11 +23,9 @@ func gnmiCfgTLS(host, token string) GNMIListenConfig {
 }
 
 func TestGNMIListenConfigValidate(t *testing.T) {
-	// VALIDATES: gNMI Validate is fail-closed -- a non-loopback listener (the
-	// 0.0.0.0:9339 default included) with an empty token is rejected, while
-	// loopback-without-token and any-address-with-token-and-TLS are allowed.
-	// gNMI's interceptors run only when a token is set, so a tokenless
-	// non-loopback bind is an unauthenticated read surface.
+	// VALIDATES: gNMI Validate is fail-closed -- a secret-mode listener with an
+	// empty secret is rejected on every address, loopback included, while a
+	// listener with a secret and TLS is allowed on any address.
 	// PREVENTS: `ze config validate` / `ze doctor` / boot passing an exposed
 	// gNMI config silently.
 	tests := []struct {
@@ -42,9 +36,9 @@ func TestGNMIListenConfigValidate(t *testing.T) {
 		{"default 0.0.0.0 no token rejected", gnmiCfg("0.0.0.0", ""), true},
 		{"routable no token rejected", gnmiCfg("10.0.0.1", ""), true},
 		{"hostname no token rejected (unparseable=non-loopback)", gnmiCfg("localhost", ""), true},
-		{"loopback v4 no token allowed", gnmiCfg("127.0.0.1", ""), false},
-		{"loopback v4 high no token allowed", gnmiCfg("127.255.255.254", ""), false},
-		{"loopback v6 no token allowed", gnmiCfg("::1", ""), false},
+		{"loopback v4 no token rejected", gnmiCfg("127.0.0.1", ""), true},
+		{"loopback v4 high no token rejected", gnmiCfg("127.255.255.254", ""), true},
+		{"loopback v6 no token rejected", gnmiCfg("::1", ""), true},
 		{"non-loopback WITH token and TLS allowed", gnmiCfgTLS("0.0.0.0", "s3cret-token"), false},
 		{"routable WITH token and TLS allowed", gnmiCfgTLS("10.0.0.1", "s3cret-token"), false},
 	}
@@ -146,9 +140,9 @@ func TestServerEndpointListenBracketsIPv6(t *testing.T) {
 		}
 	}
 
-	refusals := gnmiCfg("2001:db8::1", "").Refusals()
+	refusals := gnmiCfg("2001:db8::1", "s3cret-token").Refusals()
 	if len(refusals) == 0 {
-		t.Fatal("a routable IPv6 gNMI listener without a token must be refused")
+		t.Fatal("a routable IPv6 gNMI listener without TLS must be refused")
 	}
 	if want := `"[2001:db8::1]:9339"`; !strings.Contains(refusals[0].Problem(), want) {
 		t.Errorf("problem = %q, want the bracketed address %s", refusals[0].Problem(), want)
@@ -161,10 +155,10 @@ func TestServerEndpointListenBracketsIPv6(t *testing.T) {
 func TestGNMIListenConfigValidateReportsEveryBreach(t *testing.T) {
 	refusals := gnmiCfg("0.0.0.0", "").Refusals()
 	if len(refusals) != 2 {
-		t.Fatalf("refusals = %d, want 2 (authentication and TLS)", len(refusals))
+		t.Fatalf("refusals = %d, want 2 (secret and TLS)", len(refusals))
 	}
-	if refusals[0].Fix() != GNMIAuthFix {
-		t.Errorf("first fix = %q, want %q", refusals[0].Fix(), GNMIAuthFix)
+	if want := "set environment gnmi secret <secret>"; !strings.Contains(refusals[0].Fix(), want) {
+		t.Errorf("first fix = %q, want it to name %q", refusals[0].Fix(), want)
 	}
 	if refusals[1].Fix() != GNMITLSFix {
 		t.Errorf("second fix = %q, want %q", refusals[1].Fix(), GNMITLSFix)

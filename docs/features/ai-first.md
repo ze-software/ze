@@ -322,7 +322,9 @@ an event subscription.
 <!-- source: internal/component/command/surface.go -- AnswerSurface -->
 <!-- source: internal/component/aihelp/aihelp.go -- Build -->
 
-Start with `ze start --mcp <port>` or configure via YANG (`environment/mcp`).
+Start with `ze start --mcp <port> --mcp-token <token>` or configure via YANG
+(`environment/mcp`). Ze opens no MCP listener without a credential.
+<!-- source: cmd/ze/hub/mgmt_guard.go -- mcpMgmtListener, filterMgmtListener -->
 
 ## SSH-Forwarded AI Assistant (`ze_ai`)
 

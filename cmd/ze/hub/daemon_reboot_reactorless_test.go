@@ -79,6 +79,8 @@ func TestReactorlessDaemonRebootReachesHostReboot(t *testing.T) {
 	// YANG block so this test runs identically under -tags ze_core.
 	require.NoError(t, env.Set("ze.api-server.grpc.enabled", "1"))
 	require.NoError(t, env.Set("ze.api-server.grpc.listen", "127.0.0.1:0"))
+	// The boot guard starts no API listener without a credential.
+	require.NoError(t, env.Set("ze.api-server.token", "shared-token"))
 
 	exit := runYANGConfig(newTestStore(t), "-", []byte("environment {}\n"), nil, 0, -1,
 		false, false, "", false, "", "", false, nil)

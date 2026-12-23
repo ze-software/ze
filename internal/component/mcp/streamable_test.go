@@ -25,8 +25,24 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
+// testLoginSecret is the secret of a server whose test is not about login.
+const testLoginSecret = "test-login-secret"
+
+// loggedIn serves h to a client that logs in with testLoginSecret: it adds the
+// Authorization header to a request that carries none.
+func loggedIn(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			r.Header.Set("Authorization", "Bearer "+testLoginSecret)
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
 // newTestStreamable returns a Streamable wired with a trivial dispatcher and
-// an httptest.Server. Caller MUST call returned cleanup.
+// an httptest.Server. A cfg that names no credential is a test that is not
+// about login: the server gets testLoginSecret and its clients log in with it.
+// A cfg that names one is served as it is. Caller MUST call returned cleanup.
 func newTestStreamable(t *testing.T, cfg StreamableConfig) (*httptest.Server, func()) {
 	t.Helper()
 	if cfg.Dispatch == nil {
@@ -34,11 +50,22 @@ func newTestStreamable(t *testing.T, cfg StreamableConfig) (*httptest.Server, fu
 			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"result": "ok", "message": cmd}), nil
 		}
 	}
+	login := false
+	if cfg.AuthMode == AuthUnspecified {
+		if cfg.Secret == "" {
+			login = true
+			cfg.Secret = testLoginSecret
+		}
+	}
 	srv, err := NewStreamable(cfg)
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)
 	}
-	hs := httptest.NewServer(srv)
+	var handler http.Handler = srv
+	if login {
+		handler = loggedIn(srv)
+	}
+	hs := httptest.NewServer(handler)
 	return hs, func() {
 		hs.Close()
 		srv.Close()
@@ -526,6 +553,7 @@ func TestToolsCallCarriesNoCacheHints(t *testing.T) {
 // stored map as its `result` member, so the aliasing question is the same one.
 func TestTasksGetDoesNotAliasRegistryState(t *testing.T) {
 	srv, err := NewStreamable(StreamableConfig{
+		Secret:   testLoginSecret,
 		Commands: taskCapableCommands,
 		Dispatch: func(_ context.Context, _ plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"result": "ok", "message": cmd}), nil
@@ -535,7 +563,7 @@ func TestTasksGetDoesNotAliasRegistryState(t *testing.T) {
 		t.Fatalf("NewStreamable: %v", err)
 	}
 	defer srv.Close()
-	hs := httptest.NewServer(srv)
+	hs := httptest.NewServer(loggedIn(srv))
 	defer hs.Close()
 
 	taskID := createTestTask(t, hs)
@@ -551,8 +579,8 @@ func TestTasksGetDoesNotAliasRegistryState(t *testing.T) {
 			first["content"], second["content"])
 	}
 
-	// And the registry's own copy carries no envelope field at all. Auth mode
-	// is none, so the authenticated principal is the empty identity.
+	// And the registry's own copy carries no envelope field at all. A single
+	// secret names nobody, so the authenticated principal is the empty identity.
 	info, err := srv.tasks.Get("", taskID)
 	if err != nil {
 		t.Fatalf("registry Get: %v", err)
@@ -779,19 +807,49 @@ func TestProviderModeAuthenticatesLikeEveryOtherPath(t *testing.T) {
 	}
 }
 
-// TestProviderModeUnauthenticatedByConfigStillServes is the other half of D-2.
-// le chaos run sets Provider with no Token and no AuthMode. Auth-mode inference
-// therefore selects none, and every request succeeds with a zero Identity.
+// TestNoCredentialBuildsNoServer: a config that names neither an auth-mode nor
+// a secret has nothing to check a request against.
 //
-// VALIDATES: running le chaos run through the uniform per-request auth path is
-// observably identical to the deleted bypass.
-// PREVENTS: the cutover breaking le chaos run by turning "unauthenticated by
-// configuration" into a rejection.
-func TestProviderModeUnauthenticatedByConfigStillServes(t *testing.T) {
-	hs, cleanup := newTestStreamable(t, StreamableConfig{Provider: fakeProvider{}})
+// VALIDATES: NewStreamable refuses it, with a Provider (le chaos run) and
+// without one, and its fix names the setting and the flag that add a secret.
+// PREVENTS: an MCP server that serves a caller who did not log in.
+func TestNoCredentialBuildsNoServer(t *testing.T) {
+	for name, cfg := range map[string]StreamableConfig{
+		"command mode":  {},
+		"provider mode": {Provider: fakeProvider{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, err := NewStreamable(cfg)
+			if srv != nil {
+				srv.Close()
+				t.Fatal("a config with no credential built a server")
+			}
+			if err == nil {
+				t.Fatal("a config with no credential returned no error")
+			}
+			for _, want := range []string{"environment mcp secret", "--mcp-token"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %q, want its fix to name %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+// TestProviderModeServesALoggedInClient: le chaos run sets Provider and a
+// secret. A client that sends the secret gets the provider's tools, and one
+// that sends none gets 401.
+//
+// VALIDATES: provider mode authenticates as every other mode does.
+// PREVENTS: the chaos MCP server answering a caller who did not log in.
+func TestProviderModeServesALoggedInClient(t *testing.T) {
+	hs, cleanup := newTestStreamable(t, StreamableConfig{Provider: fakeProvider{}, Secret: "secret"})
 	defer cleanup()
 
-	status, parsed := postMCP(t, hs, methodToolsList, capsNone, "")
+	if status, _ := postMCP(t, hs, methodToolsList, capsNone, ""); status != http.StatusUnauthorized {
+		t.Fatalf("status with no secret = %d, want 401", status)
+	}
+	status, parsed := postMCPAuth(t, hs, "secret", methodToolsList, capsNone, "")
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body %v)", status, parsed)
 	}
@@ -1120,10 +1178,14 @@ func TestStreamableNewStreamableRejectsBadOrigin(t *testing.T) {
 		Dispatch: func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
 			return plugin.NewResponse(plugin.StatusDone, nil), nil
 		},
+		Secret:         testLoginSecret,
 		AllowedOrigins: []string{"not a url"},
 	})
 	if err == nil {
 		t.Fatal("NewStreamable accepted malformed origin; want error")
+	}
+	if !strings.Contains(err.Error(), "not a url") {
+		t.Fatalf("NewStreamable error = %v, want it to name the malformed origin", err)
 	}
 }
 
@@ -1410,7 +1472,7 @@ func TestStreamableEndpointPreflight(t *testing.T) {
 // PREVENTS: the surviving per-request size bound being deleted alongside the
 // session fields it sat next to.
 func TestStreamableMaxBodyBytesDefault(t *testing.T) {
-	srv, err := NewStreamable(StreamableConfig{})
+	srv, err := NewStreamable(StreamableConfig{Secret: testLoginSecret})
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)
 	}
@@ -1419,7 +1481,7 @@ func TestStreamableMaxBodyBytesDefault(t *testing.T) {
 		t.Fatalf("maxBody = %d, want %d", srv.maxBody, maxRequestBody)
 	}
 
-	custom, err := NewStreamable(StreamableConfig{MaxBodyBytes: 4096})
+	custom, err := NewStreamable(StreamableConfig{Secret: testLoginSecret, MaxBodyBytes: 4096})
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)
 	}

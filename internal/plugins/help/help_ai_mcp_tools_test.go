@@ -90,7 +90,8 @@ func TestAIReferenceNamesOnlyServedMCPTools(t *testing.T) {
 // and returns the tool names it answers.
 func servedHandcraftedMCPTools(t *testing.T) []string {
 	t.Helper()
-	server, err := mcp.NewStreamable(mcp.StreamableConfig{})
+	const secret = "help-ai-reference"
+	server, err := mcp.NewStreamable(mcp.StreamableConfig{AuthMode: mcp.AuthSecret, Secret: secret})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +108,7 @@ func servedHandcraftedMCPTools(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	request.Header.Set("Authorization", "Bearer "+secret)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("MCP-Protocol-Version", mcp.ProtocolVersion)
 	request.Header.Set("Mcp-Method", "tools/list")

@@ -16,22 +16,22 @@
 # Mcp-Name mirrors params.name because tools/call is one of the three methods
 # that require it; a value that disagreed would be refused with -32020.
 
-cmd=background:seq=1:exec=le chaos run --in-process --web :$PORT --mcp :$PORT2 --duration 10s --peers 2 --seed 42 --routes 5 --quiet
+cmd=background:seq=1:exec=le chaos run --in-process --web :$PORT --mcp :$PORT2 --mcp-token mcp-secret-token --duration 10s --peers 2 --seed 42 --routes 5 --quiet
 
 # chaos_problems returns JSON array (may be empty or have items)
 tmpfs=problems.json:terminator=EOF_PROBLEMS
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"chaos_problems","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
 EOF_PROBLEMS
 
-http=post:seq=1:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=result:sendfile=problems.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/call:header=Mcp-Name: chaos_problems
+http=post:seq=1:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=result:sendfile=problems.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/call:header=Mcp-Name: chaos_problems:header=Authorization: Bearer mcp-secret-token
 
 # chaos_peers returns peer array
 tmpfs=peers.json:terminator=EOF_PEERS
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"chaos_peers","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
 EOF_PEERS
 
-http=post:seq=2:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=routes-sent:sendfile=peers.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/call:header=Mcp-Name: chaos_peers
+http=post:seq=2:url=http://127.0.0.1:$PORT2/mcp:status=200:contains=routes-sent:sendfile=peers.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/call:header=Mcp-Name: chaos_peers:header=Authorization: Bearer mcp-secret-token
 
 # Every successful result carries the envelope discriminator, on this transport
 # as much as on the daemon's: one ok() helper stamps both servers.
-http=post:seq=3:url=http://127.0.0.1:$PORT2/mcp:status=200:contains="resultType":"complete":sendfile=problems.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/call:header=Mcp-Name: chaos_problems
+http=post:seq=3:url=http://127.0.0.1:$PORT2/mcp:status=200:contains="resultType":"complete":sendfile=problems.json:header=MCP-Protocol-Version: 2026-07-28:header=Mcp-Method: tools/call:header=Mcp-Name: chaos_problems:header=Authorization: Bearer mcp-secret-token

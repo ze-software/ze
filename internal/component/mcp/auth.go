@@ -4,9 +4,9 @@
 
 // Authentication types and dispatcher for MCP.
 //
-// Four auth modes: none, secret (single shared secret), secret-list
-// (per-identity secrets), oauth (OAuth 2.1 resource server with local JWT
-// verify). The concrete strategies live in bearer.go and oauth.go; this file
+// Three auth modes: secret (single shared secret), secret-list (per-identity
+// secrets), oauth (OAuth 2.1 resource server with local JWT verify). None of
+// them admits a request that carries no credential. The concrete strategies live in bearer.go and oauth.go; this file
 // holds the enum, the Identity value type, and error sentinels shared across
 // strategies.
 
@@ -33,12 +33,11 @@ const (
 // AuthMode enumerates MCP authentication strategies.
 //
 // Zero value is AuthUnspecified (invalid) so uninitialised configurations
-// surface as errors rather than silently defaulting to None.
+// surface as errors rather than silently serving anybody.
 type AuthMode uint8
 
 const (
 	AuthUnspecified AuthMode = iota
-	AuthNone
 	AuthSecret
 	AuthSecretList
 	AuthOAuth
@@ -54,8 +53,6 @@ var ErrAuthModeInvalid = errors.New("auth-mode: invalid value")
 // A value outside the declared modes is an internal programming error.
 func (m AuthMode) String() string {
 	switch m {
-	case AuthNone:
-		return "none"
 	case AuthSecret:
 		return authModeNameSecret
 	case AuthSecretList:
@@ -78,8 +75,6 @@ func ParseAuthMode(s string) (AuthMode, error) {
 	switch s {
 	case "":
 		return AuthUnspecified, nil
-	case "none":
-		return AuthNone, nil
 	case authModeNameSecret:
 		return AuthSecret, nil
 	case "secret-list":
@@ -97,15 +92,16 @@ func ParseAuthMode(s string) (AuthMode, error) {
 // must be able to compare / copy it safely across the MCP component's
 // internal seams without pointer-aliasing concerns.
 //
-// Zero value (empty Name, nil Scopes) represents "anonymous" -- the state
-// used for AuthMode=None and for the period between accepting a request
-// and running the auth dispatcher.
+// Zero value (empty Name, nil Scopes) represents "anonymous" -- the
+// holder of the one shared secret (AuthMode=Secret), who logged in but has no
+// name, and the period between accepting a request and running the auth
+// dispatcher.
 type Identity struct {
 	Name   string
 	Scopes []string
 }
 
-// isAnonymous reports whether no identity was authenticated.
+// isAnonymous reports whether the identity carries no name.
 func (i Identity) isAnonymous() bool {
 	return i.Name == ""
 }
@@ -134,7 +130,7 @@ type authenticator interface {
 // WWW-Authenticate header.
 type authError struct {
 	Status           int
-	Scheme           string // "Bearer" for secret / secret-list / oauth; empty for none-mode rejection
+	Scheme           string // "Bearer" for every mode; empty renders no challenge
 	Realm            string
 	ErrorCode        string // RFC 6750: invalid_request, invalid_token, insufficient_scope
 	ErrorDescription string

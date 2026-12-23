@@ -16,13 +16,16 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // The migrator's name for each management surface. The boot classification
@@ -1071,16 +1074,40 @@ func (m *listenerMigrator) serviceAddresses(name string) []string {
 	}
 }
 
+// checkServiceExposure refuses a reload that would leave a running service
+// without authentication: on a non-loopback address for every service, and on
+// any address for MCP, REST and gRPC, which serve nobody who did not log in. The
+// insecure web server alone may keep a loopback listener.
 func checkServiceExposure(name string, addrs []string, authenticated, known bool) error {
 	if !known || authenticated {
 		return nil
 	}
+	fix := api.CredentialFix
+	switch name {
+	case svcWeb:
+		fix = "set environment web server <name> ip 127.0.0.1"
+	case svcMCP:
+		fix = zeconfig.MCPAuthFix
+	}
 	for _, addr := range addrs {
 		if !network.ListenAddrIsLoopback(addr) {
-			return fmt.Errorf("%s listener %q cannot serve a non-loopback address without authentication", name, addr)
+			var problem textbuf.Buffer
+			return opererr.New(
+				problem.Str(name).Str(" listener ").Quoted(addr).
+					Str(" cannot serve a non-loopback address without authentication").String(),
+				"a non-loopback listener with no login serves anybody who can reach the address",
+				fix,
+			)
 		}
 	}
-	return nil
+	if name == svcWeb {
+		return nil
+	}
+	return opererr.New(
+		"this configuration leaves the running "+name+" server without a credential to check",
+		"a management listener serves nobody who did not log in, on 127.0.0.1 and ::1 too",
+		fix,
+	)
 }
 
 // buildChanges collects the per-service listen-address change set the reloaded

@@ -149,6 +149,7 @@ func (v *ConfigValidator) Validate(content string) ConfigValidationResult {
 			})
 		}
 		result.Errors = append(result.Errors, v.sectionErrors(active)...)
+		result.Errors = append(result.Errors, v.credentialErrors(active)...)
 	}
 	return result
 }
@@ -218,6 +219,7 @@ func (v *ConfigValidator) ValidateTransition(previous, candidate string) ConfigV
 	}
 	result.Errors = append(result.Errors, peerErrors...)
 	result.Errors = append(result.Errors, v.sectionErrors(active)...)
+	result.Errors = append(result.Errors, v.credentialErrors(active)...)
 	return result
 }
 
@@ -325,20 +327,50 @@ func (v *ConfigValidator) sectionErrors(active activeConfig) []ConfigValidationE
 		if d.Severity != diagnostic.SeverityError {
 			continue
 		}
-		var msg textbuf.Buffer
-		msg.Str(d.Message)
-		if d.Help != "" && d.Help != d.Fix {
-			msg.Byte('\n').Str(d.Help)
-		}
-		if d.Fix != "" {
-			msg.Str("\nfix: ").Str(d.Fix)
-		}
 		errs = append(errs, ConfigValidationError{
-			Message:  msg.String(),
+			Message:  findingText(d),
 			Severity: severityError,
 		})
 	}
 	return errs
+}
+
+// credentialErrors answers why the daemon would not open an MCP, REST or gRPC
+// listener that the active configuration enables, with what validationCtx knows of
+// the target: such a listener has no credential to check, so the commit is refused
+// here.
+//
+// It leaves a warning out. Outside a daemon the REST and gRPC check cannot see a
+// user stored by `ze init`, and a warning would make every offline commit on such
+// a router need `commit force`. `ze config validate` and `ze doctor` report it.
+func (v *ConfigValidator) credentialErrors(active activeConfig) []ConfigValidationError {
+	if active.tree == nil {
+		return nil
+	}
+	findings := config.ValidateMCP(active.tree, v.validationCtx)
+	findings = append(findings, config.ValidateAPICredential(active.tree, v.validationCtx)...)
+	var errs []ConfigValidationError
+	for i := range findings {
+		if findings[i].Severity != diagnostic.SeverityError {
+			continue
+		}
+		errs = append(errs, ConfigValidationError{Message: findingText(&findings[i]), Severity: severityError})
+	}
+	return errs
+}
+
+// findingText answers a configuration finding as the lines an operator reads:
+// the problem, its reason, and the fix last.
+func findingText(d *diagnostic.Diagnostic) string {
+	var msg textbuf.Buffer
+	msg.Str(d.Message)
+	if d.Help != "" && d.Help != d.Fix {
+		msg.Byte('\n').Str(d.Help)
+	}
+	if d.Fix != "" {
+		msg.Str("\nfix: ").Str(d.Fix)
+	}
+	return msg.String()
 }
 
 // editorReportsSectionFailure reports whether a section failure is the

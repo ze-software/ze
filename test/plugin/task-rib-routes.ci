@@ -92,7 +92,7 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=background:seq=2:exec=ze --mcp $PORT2 -:stdin=ze-bgp
+cmd=background:seq=2:exec=ze --mcp $PORT2 --mcp-token mcp-secret-token -:stdin=ze-bgp
 # The terminal state is asserted by `task-wait $LAST completed` above: it errors
 # out if the task reaches any OTHER terminal state and times out if it reaches
 # none.
@@ -106,7 +106,7 @@ cmd=background:seq=2:exec=ze --mcp $PORT2 -:stdin=ze-bgp
 # already catches.
 reject=stderr:pattern=code \-32021
 reject=stderr:pattern=code \-32602
-cmd=foreground:seq=3:exec=le test mcp --port $PORT2 --tasks:stdin=mcp:timeout=20s
+cmd=foreground:seq=3:exec=le test mcp --port $PORT2 --token mcp-secret-token --tasks:stdin=mcp:timeout=20s
 # Declaring an exit code is what makes the runner wait on -- and judge -- the
 # MCP client at all; without it the peer's EOR would be the only thing checked.
 expect=exit:code=0

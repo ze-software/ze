@@ -841,6 +841,7 @@ func TestMCPPortDefaultFollowsTheEnabledGate(t *testing.T) {
 		tree := NewTree()
 		env := NewTree()
 		mcp := NewTree()
+		mcp.Set("secret", "s3cret") // MCP opens no listener without a credential
 		if enabled != "" {
 			mcp.Set("enabled", enabled)
 		}

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,7 +45,6 @@ const (
 	gaLabelPrometheus    = "Prometheus"
 	gaAuthModeUser       = config.GNMIAuthModeUser
 	gaAuthModeSecret     = config.GNMIAuthModeSecret
-	gaAuthModeNone       = config.GNMIAuthModeNone
 	gaReasonCredential   = "credential"
 	gaReasonLimit        = "limit"
 	gaFieldAuthMode      = "auth-mode"
@@ -79,9 +79,11 @@ func gaGNMISubscribeOnce(reqCtx context.Context, client gpb.GNMIClient) error {
 				}},
 			},
 		},
-	}); sendErr != nil {
+	}); sendErr != nil && !errors.Is(sendErr, io.EOF) {
 		return sendErr
 	}
+	// Send answers io.EOF when the server ended the stream before the request
+	// was sent, as a refused login does. Recv then answers the refusal itself.
 	for {
 		resp, recvErr := stream.Recv()
 		if recvErr != nil {
@@ -348,11 +350,11 @@ func gaFixtureGNMISecretMode(ctx context.Context, args []string) error {
 	return nil
 }
 
-// gaFixtureGNMINoneModeReadOnly verifies AC-7 and AC-22: auth-mode none on
-// loopback serves unauthenticated Capabilities, Get, and Subscribe ONCE even
-// with system authorization profiles configured, refuses Set with
-// PermissionDenied without changing running config, and reports auth-mode none.
-func gaFixtureGNMINoneModeReadOnly(ctx context.Context, args []string) error {
+// gaFixtureGNMINoLoginRefused verifies that gNMI on loopback serves nobody who
+// did not log in: with no credential, Capabilities, Get, Subscribe ONCE and Set
+// are each Unauthenticated, while a user who logs in still reads the unchanged
+// running config.
+func gaFixtureGNMINoLoginRefused(ctx context.Context, args []string) error {
 	if len(args) != 2 {
 		return errors.New("usage: plugin/gnmi-none-mode-read-only <gnmi-port> <ssh-port>")
 	}
@@ -380,40 +382,34 @@ func gaFixtureGNMINoneModeReadOnly(ctx context.Context, args []string) error {
 	capCtx, capCancel := context.WithTimeout(ctx, 5*time.Second)
 	_, capErr := client.Capabilities(capCtx, &gpb.CapabilityRequest{})
 	capCancel()
-	if capErr != nil {
-		return fmt.Errorf("none-mode Capabilities failed: %w", capErr)
+	if status.Code(capErr) != codes.Unauthenticated {
+		return fmt.Errorf("no-login Capabilities code = %s, want Unauthenticated: %w", status.Code(capErr), capErr)
 	}
-
-	routerID, err := liGNMIGetRouterID(ctx, client, "", "")
-	if err != nil {
-		return fmt.Errorf("none-mode Get failed: %w", err)
+	if _, getErr := liGNMIGetRouterID(ctx, client, "", ""); status.Code(getErr) != codes.Unauthenticated {
+		return fmt.Errorf("no-login Get code = %s, want Unauthenticated: %w", status.Code(getErr), getErr)
 	}
-	if routerID != liRouterIDInitial {
-		return fmt.Errorf("none-mode Get router-id = %q, want %q", routerID, liRouterIDInitial)
-	}
-
 	subCtx, subCancel := context.WithTimeout(ctx, 5*time.Second)
 	subErr := gaGNMISubscribeOnce(subCtx, client)
 	subCancel()
-	if subErr != nil {
-		return fmt.Errorf("none-mode Subscribe ONCE failed: %w", subErr)
+	if status.Code(subErr) != codes.Unauthenticated {
+		return fmt.Errorf("no-login Subscribe ONCE code = %s, want Unauthenticated: %w", status.Code(subErr), subErr)
 	}
-	fmt.Fprintln(os.Stderr, "OK: gNMI auth-mode none served Capabilities, Get, and Subscribe ONCE without credentials")
+	if setErr := liGNMISetRouterID(ctx, client, "", "", liRouterIDDenied); status.Code(setErr) != codes.Unauthenticated {
+		return fmt.Errorf("no-login Set code = %s, want Unauthenticated: %w", status.Code(setErr), setErr)
+	}
+	fmt.Fprintln(os.Stderr, "OK: gNMI refused Capabilities, Get, Subscribe ONCE and Set without credentials")
 
-	if setErr := liGNMISetRouterID(ctx, client, "", "", liRouterIDDenied); status.Code(setErr) != codes.PermissionDenied {
-		return fmt.Errorf("none-mode Set code = %s, want PermissionDenied: %w", status.Code(setErr), setErr)
-	}
-	afterRouterID, err := liGNMIGetRouterID(ctx, client, "", "")
+	routerID, err := liGNMIGetRouterID(ctx, client, liUserAdmin, lsTestPassword)
 	if err != nil {
-		return fmt.Errorf("none-mode Get after refused Set failed: %w", err)
+		return fmt.Errorf("gNMI Get as %s failed: %w", liUserAdmin, err)
 	}
-	if afterRouterID != liRouterIDInitial {
-		return fmt.Errorf("none-mode refused Set mutated router-id to %q", afterRouterID)
+	if routerID != liRouterIDInitial {
+		return fmt.Errorf("gNMI Get as %s router-id = %q, want %q", liUserAdmin, routerID, liRouterIDInitial)
 	}
-	if err := gaCheckShowGNMI(sshPort, gaAuthModeNone, false); err != nil {
+	if err := gaCheckShowGNMI(sshPort, gaAuthModeUser, false); err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "OK: gNMI auth-mode none refused Set with PermissionDenied and kept config unchanged")
+	fmt.Fprintln(os.Stderr, "OK: gNMI served the user who logged in and kept config unchanged")
 	return nil
 }
 

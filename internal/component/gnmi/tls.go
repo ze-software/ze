@@ -25,14 +25,14 @@ const (
 )
 
 // thenRestart answers the tail of every fix line whose change gNMI reads only
-// when it starts: the TLS files Serve loads, and the auth-mode Set's read-only
-// refusal asks for (gNMI is built once at daemon start, and a reload does not
-// rebuild it). `ze signal restart` exits without starting a new process, so
+// when it starts: the TLS files Serve loads, and the auth-mode checkAuth asks
+// for when none is set (gNMI is built once at daemon start, and a reload does
+// not rebuild it). `ze signal restart` exits without starting a new process, so
 // privilege.RestartRemedy words the restart for this process: systemctl only
 // under ze.service, the stop-and-start steps otherwise. Safe for concurrent
 // use.
 func thenRestart() string {
-	return ", then restart ze: " + privilege.RestartRemedy()
+	return privilege.ThenRestart()
 }
 
 // loadTLSCredentials reads the certificate and private-key files the config

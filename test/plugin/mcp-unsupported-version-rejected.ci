@@ -57,8 +57,8 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=ze --mcp $PORT -:stdin=ze-bgp
-cmd=foreground:seq=2:exec=le test mcp --port $PORT:stdin=mcp:timeout=20s
+cmd=background:seq=1:exec=ze --mcp $PORT --mcp-token mcp-secret-token -:stdin=ze-bgp
+cmd=foreground:seq=2:exec=le test mcp --port $PORT --token mcp-secret-token:stdin=mcp:timeout=20s
 expect=exit:code=0
 expect=stdout:contains=probe status=400 code=-32022
 expect=stdout:contains=unsupported protocol version

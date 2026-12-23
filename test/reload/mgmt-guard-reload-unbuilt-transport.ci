@@ -2,10 +2,10 @@
 # VALIDATES: spec-fixit-mgmt-listener-auth-guard-deferred-reload-auth-rebuild
 # AC-5 -- one `api-server` block answers for REST and gRPC together, so a config
 # that enables REST alone classified gRPC as well. gRPC has no server handle to
-# rebuild, so the reload guard refused the WHOLE SIGHUP: an operator removing the
+# rebuild, so the reload guard refused the WHOLE SIGHUP: an operator changing the
 # API token was told "grpc cannot change its authentication while running" by a
 # daemon running no gRPC server. The reload must proceed, and the REST listener
-# it does run must stop demanding a bearer.
+# it does run must accept the new token and refuse the old one.
 # PREVENTS: a guard refusing a migration on behalf of a server that does not
 # exist. The refusal is correct for a RUNNING surface that cannot rebuild (AC-4);
 # what makes it wrong here is the classification, and the fix is at the marking
@@ -25,7 +25,7 @@ expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
 
-# Post-SIGHUP config: the token is gone. The listen address is untouched, so the
+# Post-SIGHUP config: another token. The listen address is untouched, so the
 # reload's whole job is the credential rebuild on the one transport that runs.
 tmpfs=config2.conf:terminator=EOF_CONF2
 bus {
@@ -39,6 +39,7 @@ bus {
 
 environment {
 	api-server {
+		token "reload-secret"
 		rest {
 			enabled true
 			server main {

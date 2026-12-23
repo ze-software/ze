@@ -1,10 +1,10 @@
-# Test: SIGHUP cannot migrate an unauthenticated listener to a routable address
+# Test: SIGHUP cannot migrate a listener with no TLS to a routable address
 # VALIDATES: spec-fixit-mgmt-listener-auth-guard AC-7 -- the boot guard alone
-# fails open. A service's auth mode is fixed when it is built, and
-# listenerMigrator.reloadListeners moves listen addresses on SIGHUP with no auth
+# fails open. A service's auth mode and TLS are fixed when it is built, and
+# listenerMigrator.reloadListeners moves listen addresses on SIGHUP with no
 # re-check, so a config swap could publish on 0.0.0.0 exactly what the boot
 # guard refused to publish. MCP starts here from ze.mcp.listen on loopback with
-# no token, so it is built unauthenticated; the reloaded config then asks for
+# a secret and no TLS files, so it is built in clear text; the reloaded config then asks for
 # 0.0.0.0 (bind-remote true skips the loopback clamp, so the address really does
 # reach the migrator). The migration must be refused BEFORE any change is
 # applied, and the daemon must keep serving on its previous listeners -- the BGP
@@ -12,6 +12,7 @@
 # PREVENTS: a guard a single SIGHUP walks past.
 
 option=env:var=ze.mcp.listen:value=127.0.0.1:18088
+option=env:var=ze.mcp.secret:value=mcp-secret-token
 
 stdin=peer:terminator=EOF_PEER
 
@@ -126,5 +127,5 @@ EOF_CONF2
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=25s
-await=stderr:contains=mcp listener "0.0.0.0:18088" cannot serve a non-loopback address without authentication
-expect=stderr:contains=mcp listener "0.0.0.0:18088" cannot serve a non-loopback address without authentication
+await=stderr:contains=refusing to start MCP on non-loopback listener
+expect=stderr:pattern=0\.0\.0\.0:18088.{0,4} without TLS

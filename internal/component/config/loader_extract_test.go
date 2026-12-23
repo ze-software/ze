@@ -645,7 +645,7 @@ environment {
 // `ze config verify` time.
 //
 // VALIDATES: Phase 2 AC-6/6a + bearer-list / oauth sanity. AC-6b (oauth on a
-// remote listener without TLS) is an exposure, answered by Refusals and
+// remote listener without TLS) is an exposure, answered by ExposureRefusals and
 // asserted in TestMCPListenConfigRefusalsRequireTLSOffLoopback.
 // PREVENTS: Silent acceptance of internally inconsistent configs.
 func TestMCPConfigValidate(t *testing.T) {
@@ -663,19 +663,19 @@ func TestMCPConfigValidate(t *testing.T) {
 			wantErr: "",
 		},
 		{
-			name:    "auth-mode none ok on loopback",
+			name:    "removed auth-mode none is unknown on loopback",
 			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "none"},
-			wantErr: "",
+			wantErr: "unknown value",
 		},
 		{
-			name:    "AC-6a bind-remote without auth rejects",
+			name:    "removed auth-mode none is unknown with bind-remote",
 			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "none"},
-			wantErr: "bind-remote requires auth-mode != none",
+			wantErr: "unknown value",
 		},
 		{
 			name:    "AC-6a bind-remote with empty auth-mode rejects",
 			cfg:     MCPListenConfig{Servers: remote, BindRemote: true},
-			wantErr: "bind-remote requires auth-mode != none",
+			wantErr: "bind-remote requires auth-mode secret, secret-list or oauth",
 		},
 		{
 			name:    "AC-6 oauth without authorization-server rejects",
@@ -863,16 +863,20 @@ func TestMCPOAuthIdentifierValidation(t *testing.T) {
 	}
 }
 
-// A partial certificate pair must never silently select plaintext for a
-// non-OAuth listener.
+// A partial certificate pair must never silently select plaintext, whatever
+// credential the listener checks. A blank mode is one too: Ze infers it.
 func TestMCPTLSPairValidationAllModes(t *testing.T) {
-	for _, mode := range []string{"none", "secret", "secret-list"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, mode := range []string{"", "secret", "secret-list", "oauth"} {
+		t.Run("mode "+mode, func(t *testing.T) {
 			cfg := MCPListenConfig{
 				Servers:    []ServerEndpoint{{Host: "127.0.0.1", Port: "8080"}},
 				AuthMode:   mode,
 				Secret:     "s3cret",
 				Identities: []MCPIdentity{{Name: "alice", Secret: "alice-secret"}},
+				OAuth: MCPOAuthConfig{
+					AuthorizationServer: "https://as.example/",
+					Audience:            "https://mcp.example/",
+				},
 			}
 			cfg.TLS = MCPTLSConfig{Cert: "cert.pem"}
 			require.ErrorContains(t, cfg.Validate(), "cert set without key")
@@ -888,7 +892,7 @@ func TestMCPTLSPairValidationAllModes(t *testing.T) {
 // a remote bearer, bearer-list or oauth listener that names only one of its two
 // TLS files, while loopback listeners remain valid without TLS and remote
 // listeners with both TLS files are accepted. A remote listener with no TLS at
-// all is an exposure, answered by Refusals and asserted in
+// all is an exposure, answered by ExposureRefusals and asserted in
 // TestMCPListenConfigRefusalsRequireTLSOffLoopback.
 //
 // VALIDATES: a half-named TLS pair never passes offline validation, so static
@@ -996,7 +1000,7 @@ func TestMCPAuthModesMatchTheModel(t *testing.T) {
 
 	// The constants, never their spellings: the test reads what the code
 	// enforces rather than stating it a second time.
-	enforced := []string{mcpAuthNone, mcpAuthSecret, mcpAuthSecretList, mcpAuthOAuth}
+	enforced := []string{mcpAuthSecret, mcpAuthSecretList, mcpAuthOAuth}
 
 	loopback := []ServerEndpoint{{Host: "127.0.0.1", Port: "8080"}}
 	for _, mode := range declared {
@@ -1548,10 +1552,10 @@ func TestExtractHubConfigHistory(t *testing.T) {
 }
 
 // VALIDATES: AC-8 / C-4 / D-5 -- gNMI auth-mode defaults to user when unset,
-// refuses unrecognized values and companion secret mismatches, enforces TLS on
-// non-loopback user/secret listeners, refuses non-loopback none listeners, and
-// permits loopback plaintext in all three modes.
-// PREVENTS: silent mode inference, unauthenticated remote gNMI, or ignored
+// refuses unrecognized values, the removed "none" among them, and companion
+// secret mismatches, enforces TLS on non-loopback listeners, and permits
+// loopback plaintext in both modes.
+// PREVENTS: silent mode inference, unauthenticated gNMI on any address, or ignored
 // secrets left configured outside auth-mode secret.
 func TestGNMIListenConfigValidateModes(t *testing.T) {
 	loopback := []ServerEndpoint{{Host: "127.0.0.1", Port: "9339"}}
@@ -1561,7 +1565,6 @@ func TestGNMIListenConfigValidateModes(t *testing.T) {
 
 	assert.Equal(t, GNMIAuthModeUser, (GNMIListenConfig{}).EffectiveAuthMode(), "unset gNMI auth-mode must default to user (C-4)")
 	assert.Equal(t, GNMIAuthModeSecret, (GNMIListenConfig{AuthMode: GNMIAuthModeSecret}).EffectiveAuthMode())
-	assert.Equal(t, GNMIAuthModeNone, (GNMIListenConfig{AuthMode: GNMIAuthModeNone}).EffectiveAuthMode())
 
 	valid := []struct {
 		name string
@@ -1570,7 +1573,6 @@ func TestGNMIListenConfigValidateModes(t *testing.T) {
 		{"unset defaults to user on loopback without TLS", GNMIListenConfig{Servers: loopback}},
 		{"user on IPv6 loopback without TLS", GNMIListenConfig{Servers: loopbackV6, AuthMode: GNMIAuthModeUser}},
 		{"secret on loopback without TLS", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeSecret, Secret: "s3cret"}},
-		{"none on loopback without TLS", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeNone}},
 		{"unset user on non-loopback with TLS", GNMIListenConfig{Servers: remote, TLS: tlsPair}},
 		{"user on non-loopback with TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeUser, TLS: tlsPair}},
 		{"secret on non-loopback with TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeSecret, Secret: "s3cret", TLS: tlsPair}},
@@ -1586,12 +1588,13 @@ func TestGNMIListenConfigValidateModes(t *testing.T) {
 		cfg     GNMIListenConfig
 		wantSub string
 	}{
-		{"unrecognized mode", GNMIListenConfig{Servers: loopback, AuthMode: "token"}, "user, secret, or none"},
+		{"unrecognized mode", GNMIListenConfig{Servers: loopback, AuthMode: "token"}, "user or secret"},
 		{"secret mode with empty secret", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeSecret}, "ze.gnmi.secret"},
 		{"user mode with secret set", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeUser, Secret: "leaked"}, "auth-mode is user"},
 		{"unset mode with secret set", GNMIListenConfig{Servers: loopback, Secret: "leaked"}, "auth-mode is user"},
-		{"none mode with secret set", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeNone, Secret: "leaked"}, "auth-mode is none"},
-		{"none mode on non-loopback with TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeNone, TLS: tlsPair}, "without authentication"},
+		{"removed none mode on loopback", GNMIListenConfig{Servers: loopback, AuthMode: "none"}, "gNMI auth-mode none is not valid"},
+		{"removed none mode with secret set", GNMIListenConfig{Servers: loopback, AuthMode: "none", Secret: "leaked"}, "gNMI auth-mode none is not valid"},
+		{"removed none mode on non-loopback with TLS", GNMIListenConfig{Servers: remote, AuthMode: "none", TLS: tlsPair}, "gNMI auth-mode none is not valid"},
 		{"user mode on non-loopback without TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeUser}, "without TLS"},
 		{"unset user mode on non-loopback without TLS", GNMIListenConfig{Servers: remote}, "without TLS"},
 		{"secret mode on non-loopback without TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeSecret, Secret: "s3cret"}, "without TLS"},

@@ -114,6 +114,8 @@ func startManagedLifetimeHub(t *testing.T, store storage.Storage, client *manage
 	t.Chdir(t.TempDir())
 	resetAAABundleForTest(t)
 	clearAPIEnv(t)
+	// gRPC opens no listener without a credential, on loopback too.
+	require.NoError(t, env.Set("ze.api-server.token", "shared-token"))
 	withCleanRegistry(t)
 	stopRestartCause.Store(nil)
 	rebootRequested.Store(false)

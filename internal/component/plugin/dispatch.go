@@ -40,8 +40,10 @@ type CallerIdentity struct {
 	Username   string
 	RemoteAddr string
 	Surface    string
-	// ReadOnly means the transport admitted the caller with read-only access
-	// only. Used by the API engine to deny writes from no-auth/read-only callers.
+	// ReadOnly means the surface that admitted the caller serves reads only, as
+	// the looking glass does. The API engine denies every write of such a caller.
+	// It never stands for a caller that did not log in: the management transports
+	// refuse that caller outright.
 	ReadOnly bool
 	// Authorizer is the policy generation accepted with this identity. Carrying
 	// it with the request prevents a reload publication between authentication

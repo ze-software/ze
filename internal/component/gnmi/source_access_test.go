@@ -53,7 +53,8 @@ func TestServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 	reg := metrics.NewPrometheusRegistry()
 	srv := NewServer(Config{
 		ListenAddr:   "127.0.0.1:0",
-		AuthMode:     zeconfig.GNMIAuthModeNone,
+		AuthMode:     zeconfig.GNMIAuthModeSecret,
+		Secret:       testLoginSecret,
 		SourceAccess: mustBuildGNMIPolicy(t, []string{"127.0.0.1"}, nil),
 	}, treeFunc(zeconfig.NewTree()), nil, nil, nil)
 	srv.SetMetricsRegistry(reg)
@@ -66,7 +67,7 @@ func TestServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 	cc1 := dialGNMIFrom(t, "127.0.0.1", addr)
 	t.Cleanup(func() { _ = cc1.Close() })
 	client1 := gpb.NewGNMIClient(cc1)
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(testLoginContext(t), 2*time.Second)
 	defer cancel()
 	_, err := client1.Capabilities(ctx, &gpb.CapabilityRequest{})
 	require.NoError(t, err)
@@ -88,7 +89,7 @@ func TestServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 	require.Equal(t, addr, srv.Address(), "SetSourceAccess must not rebind the listener")
 
 	// Established connection from 127.0.0.1 stays open and answers Capabilities.
-	ctx2, cancel2 := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx2, cancel2 := context.WithTimeout(testLoginContext(t), 2*time.Second)
 	defer cancel2()
 	_, err = client1.Capabilities(ctx2, &gpb.CapabilityRequest{})
 	require.NoError(t, err)
@@ -107,7 +108,7 @@ func TestServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 	// New connection from 127.0.0.2 is now admitted.
 	cc2 := dialGNMIFrom(t, "127.0.0.2", addr)
 	t.Cleanup(func() { _ = cc2.Close() })
-	ctx3, cancel3 := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx3, cancel3 := context.WithTimeout(testLoginContext(t), 2*time.Second)
 	defer cancel3()
 	_, err = gpb.NewGNMIClient(cc2).Capabilities(ctx3, &gpb.CapabilityRequest{})
 	require.NoError(t, err)

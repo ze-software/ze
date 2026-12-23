@@ -214,16 +214,11 @@ func runReloadRESTScenario(ctx context.Context, plugin *sdk.Plugin, mode reloadR
 	if !waitPeerEORSent(ctx, plugin, "peer1", WaitAttempts(100, 100*time.Millisecond, 80)) {
 		return errors.New("peer1 initial-sync EOR never reached the wire")
 	}
-	bootToken := ""
-	initialStatus := http.StatusOK
-	if mode != reloadRESTAuthRebuild {
-		bootToken = "boot-token"
-		initialStatus = http.StatusOK
-	}
-	if !Poll(ctx, 60, 250*time.Millisecond, func() bool { return restStatus(ctx, port, bootToken) == initialStatus }) {
+	const bootToken = "boot-token"
+	if !Poll(ctx, 60, 250*time.Millisecond, func() bool { return restStatus(ctx, port, bootToken) == http.StatusOK }) {
 		return fmt.Errorf("before SIGHUP: REST never answered as expected: status=%d", restStatus(ctx, port, bootToken))
 	}
-	if mode != reloadRESTAuthRebuild && restStatus(ctx, port, "") != http.StatusUnauthorized {
+	if restStatus(ctx, port, "") != http.StatusUnauthorized {
 		return fmt.Errorf("before SIGHUP: unauthenticated read status=%d, want 401", restStatus(ctx, port, ""))
 	}
 	baseline := int64(-1)
@@ -250,9 +245,12 @@ func runReloadRESTScenario(ctx context.Context, plugin *sdk.Plugin, mode reloadR
 		return fmt.Errorf("reload generation never advanced past %d: got %d", baseline, generation)
 	}
 	switch mode {
-	case reloadRESTAuthRebuild:
+	case reloadRESTAuthRebuild, reloadRESTUnbuiltTransport:
 		if status := restStatus(ctx, port, ""); status != http.StatusUnauthorized {
 			return fmt.Errorf("after SIGHUP: unauthenticated read status=%d, want 401", status)
+		}
+		if status := restStatus(ctx, port, bootToken); status != http.StatusUnauthorized {
+			return fmt.Errorf("after SIGHUP: replaced token status=%d, want 401", status)
 		}
 		if status := restStatus(ctx, port, "reload-secret"); status != http.StatusOK {
 			return fmt.Errorf("after SIGHUP: reloaded token status=%d, want 200", status)
@@ -261,12 +259,8 @@ func runReloadRESTScenario(ctx context.Context, plugin *sdk.Plugin, mode reloadR
 		if status := restStatus(ctx, port, ""); status != http.StatusUnauthorized {
 			return fmt.Errorf("after refused SIGHUP: unauthenticated read status=%d, want 401", status)
 		}
-		if status := restStatus(ctx, port, "boot-token"); status != http.StatusOK {
+		if status := restStatus(ctx, port, bootToken); status != http.StatusOK {
 			return fmt.Errorf("after refused SIGHUP: boot token status=%d, want 200", status)
-		}
-	case reloadRESTUnbuiltTransport:
-		if status := restStatus(ctx, port, ""); status != http.StatusOK {
-			return fmt.Errorf("after SIGHUP: unauthenticated read status=%d, want 200", status)
 		}
 	default:
 		panic("BUG: unknown REST reload fixture mode")

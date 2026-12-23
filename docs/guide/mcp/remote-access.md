@@ -14,18 +14,36 @@ it reachable from other machines:
 
 ## Option 1: Tunnel-based (loopback binding)
 
-This is the Phase 1 posture. MCP binds `127.0.0.1`, you tunnel from your
-client host. Ze's config verifier accepts `auth-mode none` on loopback, so no
-secret is required. Add `auth-mode secret` if the loopback is shared by
-untrusted local users (e.g., multi-tenant hosts).
+MCP binds `127.0.0.1` and you tunnel from your client host. A loopback listener
+needs no TLS, but it needs a credential like any other: without one, Ze opens no
+MCP listener. On a router with no authorization profile, a caller with the
+shared secret can also run commands that change the router
+([What a caller without a name can run](overview.md#what-a-caller-without-a-name-can-run)).
+Use `auth-mode secret-list` unless you alone use both hosts.
+
+<!-- source: internal/component/mcp/bearer.go -- bearerAuthenticator.Authenticate, bearerListAuthenticator -->
+<!-- source: cmd/ze/hub/mgmt_guard.go -- mcpMgmtListener, filterMgmtListener -->
+<!-- source: internal/component/authz/register.go -- authorizeWithNilStore -->
 
 ## Starting the MCP Server
 
-```bash
-ze start --mcp 8080 bgp.conf
-```
+This example makes a random shared secret, saves it in a header file for `curl`,
+and starts Ze with it. `bgp.conf` is your configuration file.
 
-This listens on `127.0.0.1:8080`. Only local connections are accepted.
+```bash
+(
+  set -e
+  umask 077
+  token=$(openssl rand -hex 32)
+  printf 'Authorization: Bearer %s\n' "$token" > mcp.header
+  ZE_MCP_SECRET="$token" ze start --mcp 8080 bgp.conf
+)
+```
+<!-- source: cmd/ze/hub/source_access.go -- planMCPStartup -->
+
+This listens on `127.0.0.1:8080`. Only local connections are accepted. Copy
+`mcp.header` to each client host and keep it private. The `curl` examples below
+read the credential from it.
 
 ## SSH Port Forwarding
 
@@ -48,6 +66,7 @@ through the SSH tunnel and arrive at `127.0.0.1:8080` on the router.
 ```bash
 # Test from your laptop:
 curl --silent --show-error http://localhost:8080/mcp \
+  --header @mcp.header \
   -H 'Content-Type: application/json' \
   -H 'MCP-Protocol-Version: 2026-07-28' \
   -H 'Mcp-Method: tools/list' \
@@ -68,6 +87,12 @@ ssh -R 8080:127.0.0.1:8080 user@remote.example.com
 
 This binds `127.0.0.1:8080` on the remote machine. Programs there can connect
 to `localhost:8080` and the traffic tunnels back to your local Ze.
+
+**Every user and process on the remote machine can reach this port, not only your
+account.** Only the credential keeps them out. Before you open a reverse tunnel,
+configure [`auth-mode secret-list`](overview.md#secret-list-per-identity-secrets)
+with a `scope` for each identity, so that you can withdraw one without changing
+the others.
 
 > **Note:** By default, SSH remote forwards bind to `127.0.0.1` on the remote
 > side. This is correct -- do not set `GatewayPorts yes` in `sshd_config`, as
@@ -187,6 +212,7 @@ If using socat on the router:
 
 ```bash
 curl --silent --show-error http://10.0.0.1:8080/mcp \
+  --header @mcp.header \
   -H 'Content-Type: application/json' \
   -H 'MCP-Protocol-Version: 2026-07-28' \
   -H 'Mcp-Method: tools/list' \
@@ -199,6 +225,7 @@ If using SSH over WireGuard:
 
 ```bash
 curl --silent --show-error http://localhost:8080/mcp \
+  --header @mcp.header \
   -H 'Content-Type: application/json' \
   -H 'MCP-Protocol-Version: 2026-07-28' \
   -H 'Mcp-Method: tools/list' \
@@ -299,9 +326,11 @@ environment {
 
 | Configuration | Rejection |
 |---------------|-----------|
-| `bind-remote true` + `auth-mode none` | `bind-remote requires auth-mode != none` |
+| `bind-remote true` without `auth-mode` | `bind-remote requires auth-mode secret, secret-list or oauth` |
+| `auth-mode none`, which earlier versions accepted, or any other unknown value | The value is not one of `secret`, `secret-list` and `oauth` |
 | Any non-loopback listener without TLS (`secret`, `secret-list`, `oauth`, or a `secret` leaf alone) | `refusing to start MCP on non-loopback listener "<addr>" without TLS`, fix `set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>` |
-| A non-loopback listener whose mode does not authenticate | `refusing to start MCP on non-loopback listener "<addr>" without authentication` |
+| No credential, loopback listeners included, unless `ZE_MCP_SECRET` is set in the environment of the check | `refusing to start MCP on listener "<addr>" without authentication` (`on non-loopback listener` for another address) |
+| `auth-mode secret` without `secret`, unless `ZE_MCP_SECRET` is set in the environment of the check | `auth-mode=secret requires secret, in the configuration or in ZE_MCP_SECRET` |
 | `auth-mode oauth` without `oauth.authorization-server` | `auth-mode=oauth requires oauth.authorization-server` |
 | `auth-mode oauth` without `oauth.audience` | `auth-mode=oauth requires oauth.audience` |
 | `auth-mode secret-list` without any `identity` entries | `auth-mode=secret-list requires at least one identity` |
@@ -312,16 +341,18 @@ environment {
 The two exposure rows are the management-listener rule gNMI follows
 ([Remote management listener guard](../authentication.md#remote-management-listener-guard)).
 At `ze start`, Ze applies that rule to the addresses MCP would bind from the
-config, `--mcp`, or `ze.mcp.listen`. An exposed non-loopback address is not
-started, while safe loopback or protected addresses and Ze keep running. An
+config, `--mcp`, or `ze.mcp.listen`, and it counts a secret from `--mcp-token`.
+With no credential, no address is started. With a credential and no TLS, only
+the loopback addresses are started. Ze keeps running in both cases. An
 unparseable `ze.mcp.listen` or an inconsistent `environment mcp` block leaves
 MCP down while Ze keeps running. In each case, Ze logs an error with the fix
 and reports it in `ze doctor` under `doctor-service-not-started`. `ze config
-validate`, reloads, and live address migration (`Reconfigure`) still refuse the
-configuration. A remote authenticated listener never falls back to plaintext,
+validate`, commits, reloads, and live address migration (`Reconfigure`) still
+refuse the configuration. A remote authenticated listener never falls back to plaintext,
 and a partial TLS configuration is never ignored.
 
-<!-- source: internal/component/config/loader_extract.go -- MCPListenConfig.Validate, MCPListenConfig.Refusals, MCPExposure -->
+<!-- source: internal/component/config/loader_extract.go -- MCPListenConfig.Validate, MCPExposure -->
+<!-- source: internal/component/config/mcp_target.go -- ValidateMCP, MCPListenConfig.SettingsRefusal, MCPListenConfig.ExposureRefusals -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: cmd/ze/hub/source_access.go -- planMCPStartup -->
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, mcpMgmtListener -->
@@ -336,8 +367,12 @@ and a partial TLS configuration is never ignored.
 - For tunnel-based deployments, use key-based SSH authentication for
   unattended tunnels. Disable password authentication on routers exposed
   to the internet.
-- With WireGuard + socat, only peers in `AllowedIPs` can reach the socat
-  listener. This is your access control boundary.
+- With WireGuard + socat, every peer in `AllowedIPs`, and every user on the
+  router, can reach the socat listener. Only the credential keeps them out, so
+  use `auth-mode secret-list` to give each caller its own.
+- `ze start --mcp` without `--mcp-token` adds no credential. Set `auth-mode` and
+  its secret in the configuration, or set `ZE_MCP_SECRET`. Without one, Ze opens
+  no MCP listener.
 - Rotate WireGuard keys periodically. Revoke a peer by removing its `[Peer]`
   block and reloading (`wg syncconf wg0 <(wg-quick strip wg0)`).
 - For native remote deployments, rotate the TLS cert before it expires.

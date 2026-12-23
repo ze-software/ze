@@ -30,6 +30,7 @@ func semanticsDoctorCheck() diagnostic.DoctorCheck {
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes: []string{
 			diagnostic.CodeConfigMCPInvalid,
+			diagnostic.CodeConfigAPICredential,
 			diagnostic.CodeConfigGNMIInvalid,
 			diagnostic.CodeConfigPluginVerify,
 			diagnostic.CodeConfigHubInvalid,

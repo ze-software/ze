@@ -163,18 +163,14 @@ func TestBuildAuthenticator_DispatchesPerMode(t *testing.T) {
 		cfg      StreamableConfig
 		wantType string
 	}{
-		{AuthNone, StreamableConfig{}, "noneAuthenticator"},
 		{AuthSecret, StreamableConfig{Secret: "x"}, "bearerAuthenticator"},
 		{AuthSecretList, StreamableConfig{SecretList: []SecretListEntry{{Name: "a", Secret: "t"}}}, "bearerListAuthenticator"},
-		{AuthUnspecified, StreamableConfig{}, "noneAuthenticator"}, // zero mode falls to None
 	}
 	for _, tc := range cases {
 		t.Run(tc.mode.String(), func(t *testing.T) {
 			got := buildAuthenticator(tc.mode, tc.cfg)
 			var typeName string
 			switch got.(type) {
-			case noneAuthenticator:
-				typeName = "noneAuthenticator"
 			case bearerAuthenticator:
 				typeName = "bearerAuthenticator"
 			case bearerListAuthenticator:
@@ -498,7 +494,7 @@ func TestStreamable_BearerListScopeEnforcement(t *testing.T) {
 
 // TestStreamable_BearerListIgnoresOAuthRequiredScopes proves the oauth
 // required-scopes list does not gate a bearer-list identity. The hub copies
-// `environment mcp oauth required-scopes` (or ze.mcp.oauth.required-scopes) into
+// `environment mcp oauth required-scopes` into
 // StreamableConfig whatever the auth mode, so the server is built here the way
 // the hub builds it.
 //

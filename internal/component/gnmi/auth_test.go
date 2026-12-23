@@ -322,18 +322,22 @@ func TestGNMIUserLoginAlwaysCallsTheChain(t *testing.T) {
 
 // VALIDATES: AC-1, AC-6, AC-8 -- fail closed with codes.Unauthenticated when
 // AuthMode is user with nil Authenticator, when AuthMode is empty or
-// unrecognized, or when AuthMode is secret with an empty Secret.
+// unrecognized, or when AuthMode is secret with an empty Secret. Serve opens no
+// listener in the last three, and the login check still refuses on its own.
 // PREVENTS: a wiring omission silently admitting unauthenticated gNMI callers.
 func TestGNMIRefusesWhenNoChainIsInstalled(t *testing.T) {
 	cases := []struct {
 		name string
 		cfg  Config
 		md   metadata.MD
+		// served is true when Serve opens the listener, so the RPC arrives over it.
+		served bool
 	}{
 		{
-			name: "user mode with nil authenticator",
-			cfg:  Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeUser},
-			md:   metadata.Pairs("username", "alice", "password", "pass"),
+			name:   "user mode with nil authenticator",
+			cfg:    Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeUser},
+			md:     metadata.Pairs("username", "alice", "password", "pass"),
+			served: true,
 		},
 		{
 			name: "empty auth-mode",
@@ -362,13 +366,24 @@ func TestGNMIRefusesWhenNoChainIsInstalled(t *testing.T) {
 			tc.cfg.AuditRecorder = recorder
 			srv := NewServer(tc.cfg, treeFunc(zeconfig.NewTree()), nil, nil, nil)
 			srv.SetMetricsRegistry(reg)
-			startTestServer(t, srv)
-
-			client := dialTestServer(t, srv.Address())
-			ctx := metadata.NewOutgoingContext(t.Context(), tc.md)
-			_, rpcErr := client.Capabilities(ctx, &gpb.CapabilityRequest{})
+			var rpcErr error
+			if tc.served {
+				startTestServer(t, srv)
+				client := dialTestServer(t, srv.Address())
+				ctx := metadata.NewOutgoingContext(t.Context(), tc.md)
+				_, rpcErr = client.Capabilities(ctx, &gpb.CapabilityRequest{})
+			} else {
+				serveErr := srv.Serve(t.Context())
+				if serveErr == nil || !strings.Contains(serveErr.Error(), "without authentication") {
+					t.Fatalf("Serve = %v, want a refusal to start without authentication", serveErr)
+				}
+				if addr := srv.Address(); addr != "" {
+					t.Fatalf("the refused server listens on %s", addr)
+				}
+				_, rpcErr = srv.checkAuth(ctxWithPeer(metadata.NewIncomingContext(t.Context(), tc.md), "192.0.2.21", 42001))
+			}
 			if status.Code(rpcErr) != codes.Unauthenticated {
-				t.Fatalf("Capabilities code = %v (%v), want Unauthenticated", status.Code(rpcErr), rpcErr)
+				t.Fatalf("login code = %v (%v), want Unauthenticated", status.Code(rpcErr), rpcErr)
 			}
 			if fails := recorder.Query(audit.Filter{Action: audit.ActionAuthFail}); len(fails) != 1 {
 				t.Errorf("audit auth-fail count = %d, want 1", len(fails))

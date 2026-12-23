@@ -42,7 +42,7 @@ func TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites(t *testing.T) {
 				certFile, keyFile = writeMCPRSAPair(t, dir)
 			}
 			h := startMCPServer([]string{"127.0.0.1:0"}, nil, nil,
-				zemcp.StreamableConfig{AuthMode: zemcp.AuthNone}, certFile, keyFile)
+				zemcp.StreamableConfig{Secret: testMCPSecret}, certFile, keyFile)
 			if h == nil {
 				t.Fatal("MCP listener did not start")
 			}

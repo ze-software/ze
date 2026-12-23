@@ -3,14 +3,15 @@ package config
 import "testing"
 
 // gnmiTree builds an enabled environment.gnmi block with one server endpoint on
-// the default gNMI port.
+// the default gNMI port. An empty secret writes "none", the removed mode an old
+// config may still hold.
 func gnmiTree(host, secret string) *Tree {
 	tree := NewTree()
 	env := tree.GetOrCreateContainer("environment")
 	gnmi := env.GetOrCreateContainer("gnmi")
 	gnmi.Set("enabled", "true")
 	if secret == "" {
-		gnmi.Set("auth-mode", GNMIAuthModeNone)
+		gnmi.Set("auth-mode", "none")
 	} else {
 		gnmi.Set("auth-mode", GNMIAuthModeSecret)
 		gnmi.Set("secret", secret)
@@ -59,9 +60,15 @@ func TestValidateSemanticsFlagsGNMI(t *testing.T) {
 		}
 	})
 
-	t.Run("loopback without token is clean", func(t *testing.T) {
-		if gnmiFlagged(gnmiTree("127.0.0.1", "")) {
-			t.Fatal("loopback gNMI without a token must not be flagged")
+	t.Run("loopback without login is flagged", func(t *testing.T) {
+		if !gnmiFlagged(gnmiTree("127.0.0.1", "")) {
+			t.Fatal("expected config-gnmi-invalid for a loopback gNMI listener that requires no login")
+		}
+	})
+
+	t.Run("loopback with token and no TLS is clean", func(t *testing.T) {
+		if gnmiFlagged(gnmiTree("127.0.0.1", "s3cret")) {
+			t.Fatal("an authenticated loopback gNMI listener needs no TLS")
 		}
 	})
 

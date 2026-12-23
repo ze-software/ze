@@ -50,8 +50,8 @@ func TestShowGNMIStatus_Running(t *testing.T) {
 	assert.Equal(t, 0, st.Subscribers)
 }
 
-// VALIDATES: AC-22 -- show gnmi JSON includes auth-mode ("user", "secret", or
-// "none") and secret-set alongside enabled, listen-address, tls-configured, and
+// VALIDATES: AC-22 -- show gnmi JSON includes auth-mode ("user" or
+// "secret") and secret-set alongside enabled, listen-address, tls-configured, and
 // subscribers, and omits any legacy token-set field.
 // PREVENTS: show gnmi omitting the active authentication mode or continuing to
 // emit the deleted token-set key.
@@ -64,7 +64,6 @@ func TestShowGNMIIncludesAuthMode(t *testing.T) {
 	}{
 		{"user mode", zeconfig.GNMIAuthModeUser, "", false},
 		{"secret mode", zeconfig.GNMIAuthModeSecret, "s3cret", true},
-		{"none mode", zeconfig.GNMIAuthModeNone, "", false},
 	}
 
 	for _, tt := range cases {

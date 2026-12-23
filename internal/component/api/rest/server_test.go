@@ -30,7 +30,6 @@ func testAuthentication(token string, authenticate func(string) (string, bool), 
 	return func() api.Authentication {
 		if authenticate != nil {
 			return api.Authentication{
-				Required: true,
 				Authenticate: func(header, _ string) (api.CallerIdentity, bool) {
 					username, ok := authenticate(header)
 					return api.CallerIdentity{Username: username, Authorizer: authorizer}, ok
@@ -39,7 +38,6 @@ func testAuthentication(token string, authenticate func(string) (string, bool), 
 		}
 		if token != "" {
 			return api.Authentication{
-				Required: true,
 				Authenticate: func(header, _ string) (api.CallerIdentity, bool) {
 					return api.CallerIdentity{
 						Username:   aaa.ReservedSharedAPIUsername,
@@ -86,7 +84,8 @@ func testEngine() *api.APIEngine {
 	return api.NewAPIEngine(exec, cmds, auth, stream)
 }
 
-// testServer creates a RESTServer backed by httptest for testing.
+// testServer creates a RESTServer backed by httptest for testing, whose clients
+// log in (logIn).
 func testServer(t *testing.T) *RESTServer {
 	t.Helper()
 	engine := testEngine()
@@ -97,18 +96,31 @@ func testServer(t *testing.T) *RESTServer {
 		return &fakeEditor{values: make(map[string]string)}, nil
 	})
 
-	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, sessions, func() []byte { return openAPI })
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(writerToken, nil, nil)}, engine, sessions, func() []byte { return openAPI })
 	require.NoError(t, err)
+	return logIn(srv)
+}
+
+// writerToken is the shared API token testServer and testWriterServer accept.
+const writerToken = "secret"
+
+// logIn makes every client of srv log in: a request that carries no
+// Authorization header gets writerToken. It is for a test that is not about
+// login, over a server built with testAuthentication(writerToken, nil, nil).
+func logIn(srv *RESTServer) *RESTServer {
+	gated := srv.srv.Handler
+	srv.srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			r.Header.Set("Authorization", "Bearer "+writerToken)
+		}
+		gated.ServeHTTP(w, r)
+	})
 	return srv
 }
 
-// writerToken is the shared API token testWriterServer accepts.
-const writerToken = "secret"
-
 // testWriterServer creates a RESTServer like testServer whose callers
-// authenticate with writerToken. A caller with no authentication is read-only
-// (withAuth), so a route that sends a write command, such as a peer refresh
-// or teardown, needs an authenticated caller to reach the engine.
+// authenticate with writerToken themselves (doWriter): a request that sends no
+// credential is refused.
 func testWriterServer(t *testing.T) *RESTServer {
 	t.Helper()
 	engine := testEngine()
@@ -349,8 +361,9 @@ func TestExecutePropagatesRequestContextAndRemoteAddr(t *testing.T) {
 	openAPI, err := api.OpenAPISchema(listCommandsForTest(t, engine))
 	require.NoError(t, err)
 
-	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, nil, func() []byte { return openAPI })
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(writerToken, nil, nil)}, engine, nil, func() []byte { return openAPI })
 	require.NoError(t, err)
+	logIn(srv)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/execute", strings.NewReader(`{"command":"show bgp peer"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -426,23 +439,56 @@ func TestRESTAuthFailureAuditRecord(t *testing.T) {
 	assert.Equal(t, audit.OutcomeDenied, entries[0].Outcome)
 }
 
-// VALIDATES: AC-8, REST no-auth mode gives the reserved shared API identity
-// read-only access, not admin access.
-func TestRESTNoAuthReadOnly(t *testing.T) {
-	srv := testServer(t)
+// VALIDATES: a loopback request that sends no credential is answered 401 on
+// every kind of route: a read, a write, the command list, the schema, the
+// running configuration and a config session. None reaches the engine.
+// PREVENTS: REST serving a caller who did not log in, reads included.
+func TestRESTRefusesRequestWithoutCredential(t *testing.T) {
+	srv := testWriterServer(t)
+	srv.engine = api.NewAPIEngine(func(_ context.Context, _ api.CallerIdentity, command string) (*plugin.Response, error) {
+		t.Errorf("a request with no credential ran %q", command)
+		return plugin.NewResponse(api.StatusDone, nil), nil
+	}, func() ([]api.CommandMeta, error) {
+		return []api.CommandMeta{{Name: "show bgp peer", ReadOnly: true}, {Name: "request reload"}}, nil
+	}, func(_, _ string) bool { return true }, nil)
 
-	read := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp peer"}`)
-	assert.Equal(t, http.StatusOK, read.Status)
-
-	write := do(t, srv, "POST", "/api/v1/execute", `{"command":"request reload"}`)
-	assert.Equal(t, http.StatusForbidden, write.Status)
-
-	session := do(t, srv, "POST", "/api/v1/config/sessions", "")
-	assert.Equal(t, http.StatusForbidden, session.Status)
+	for _, req := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/v1/execute", `{"command":"show bgp peer"}`},
+		{http.MethodPost, "/api/v1/execute", `{"command":"request reload"}`},
+		{http.MethodGet, "/api/v1/commands", ""},
+		{http.MethodGet, "/api/v1/peers", ""},
+		{http.MethodGet, "/api/v1/config/running", ""},
+		{http.MethodGet, "/api/v1/openapi.json", ""},
+		{http.MethodPost, "/api/v1/config/sessions", ""},
+	} {
+		t.Run(req.method+" "+req.path+" "+req.body, func(t *testing.T) {
+			assert.Equal(t, http.StatusUnauthorized, do(t, srv, req.method, req.path, req.body).Status)
+		})
+	}
 }
 
-// VALIDATES: AC-7 and AC-8, shared-token writes and loopback no-auth reads
-// cross a strict AAA store, while no-auth writes remain read-only denied.
+// VALIDATES: NewRESTServer builds nothing when there is no credential to check,
+// whether no provider is wired or the published generation has no
+// authenticator, and the refusal names the ways to add one.
+// PREVENTS: a REST listener opening over a daemon with no token and no user.
+func TestNewRESTServerRefusesWithoutCredential(t *testing.T) {
+	for name, provider := range map[string]api.AuthenticationProvider{
+		"no provider":      nil,
+		"no authenticator": func() api.Authentication { return api.Authentication{} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: provider}, testEngine(), nil, nil)
+			require.Error(t, err)
+			assert.Nil(t, srv)
+			assert.Contains(t, err.Error(), "REST API has no credential to check")
+			assert.Contains(t, err.Error(), api.CredentialFix)
+		})
+	}
+}
+
+// VALIDATES: AC-7, shared-token reads and writes
+// cross a strict AAA store, while a request that sends no token or a wrong one
+// is refused before the authorizer and before dispatch, reads included.
 // PREVENTS: REST publishing the printable unassigned username "api", which a
 // strict Store correctly denies after any authorization profile is configured.
 func TestRESTSharedIdentitySurvivesStrictAuthorization(t *testing.T) {
@@ -482,29 +528,29 @@ func TestRESTSharedIdentitySurvivesStrictAuthorization(t *testing.T) {
 		return srv
 	}
 
-	noAuth := newServer(t, "")
-	read := do(t, noAuth, http.MethodPost, "/api/v1/execute", `{"command":"show version"}`)
-	assert.Equal(t, http.StatusOK, read.Status,
-		"the reserved shared identity must let a no-auth read cross strict AAA")
-	require.Len(t, callers, 1)
-	assert.Equal(t, aaa.ReservedSharedAPIUsername, callers[0].Username)
-	assert.True(t, callers[0].ReadOnly)
-	assert.Equal(t, []string{"show version"}, authorizationCalls)
-	authorizationCallCount := len(authorizationCalls)
-	write := do(t, noAuth, http.MethodPost, "/api/v1/execute", `{"command":"request reload"}`)
-	assert.Equal(t, http.StatusForbidden, write.Status,
-		"the read-only gate must reject no-auth writes before strict AAA")
-	assert.Len(t, authorizationCalls, authorizationCallCount,
-		"the read-only gate must reject no-auth writes before calling the authorizer")
-	assert.Len(t, callers, 1,
-		"the read-only gate must reject no-auth writes before dispatch")
-
 	token := newServer(t, "shared-secret")
 	headers := map[string]string{
 		"Authorization": "Bearer shared-secret",
 		"Content-Type":  "application/json",
 	}
-	write = doWithHeader(t, token, http.MethodPost, "/api/v1/execute",
+	read := doWithHeader(t, token, http.MethodPost, "/api/v1/execute", `{"command":"show version"}`, headers)
+	assert.Equal(t, http.StatusOK, read.Status,
+		"the reserved shared identity must let a token read cross strict AAA")
+	require.Len(t, callers, 1)
+	assert.Equal(t, aaa.ReservedSharedAPIUsername, callers[0].Username)
+	assert.Equal(t, []string{"show version"}, authorizationCalls)
+
+	for _, command := range []string{"show version", "request reload"} {
+		refused := do(t, token, http.MethodPost, "/api/v1/execute", `{"command":"`+command+`"}`)
+		assert.Equal(t, http.StatusUnauthorized, refused.Status, "%q with no token", command)
+		refused = doWithHeader(t, token, http.MethodPost, "/api/v1/execute", `{"command":"`+command+`"}`,
+			map[string]string{"Authorization": "Bearer wrong"})
+		assert.Equal(t, http.StatusUnauthorized, refused.Status, "%q with a wrong token", command)
+	}
+	assert.Len(t, authorizationCalls, 1, "a request with no token or a wrong one must be refused before the authorizer")
+	assert.Len(t, callers, 1, "a request with no token or a wrong one must be refused before dispatch")
+
+	write := doWithHeader(t, token, http.MethodPost, "/api/v1/execute",
 		`{"command":"request reload"}`, headers)
 	assert.Equal(t, http.StatusOK, write.Status,
 		"a validated token caller must retain write authority through strict AAA")
@@ -895,8 +941,9 @@ func TestRESTCORS(t *testing.T) {
 	engine := testEngine()
 	openAPI, _ := api.OpenAPISchema(nil)
 	srv, err := NewRESTServer(RESTConfig{
-		ListenAddrs: []string{"127.0.0.1:0"},
-		CORSOrigin:  "https://dashboard.example.com",
+		ListenAddrs:    []string{"127.0.0.1:0"},
+		CORSOrigin:     "https://dashboard.example.com",
+		Authentication: testAuthentication(writerToken, nil, nil),
 	}, engine, nil, func() []byte { return openAPI })
 	require.NoError(t, err)
 
@@ -1081,8 +1128,9 @@ func TestRESTRIBRouteLines(t *testing.T) {
 	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
 		return &fakeEditor{values: make(map[string]string)}, nil
 	})
-	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, sessions, func() []byte { return []byte("{}") })
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(writerToken, nil, nil)}, engine, sessions, func() []byte { return []byte("{}") })
 	require.NoError(t, err)
+	logIn(srv)
 
 	cases := []struct {
 		url  string
@@ -1602,9 +1650,11 @@ func TestRESTServer_MultiListener(t *testing.T) {
 	openAPI, _ := api.OpenAPISchema(nil)
 
 	srv, err := NewRESTServer(RESTConfig{
-		ListenAddrs: []string{"127.0.0.1:0", "127.0.0.1:0"},
+		ListenAddrs:    []string{"127.0.0.1:0", "127.0.0.1:0"},
+		Authentication: testAuthentication(writerToken, nil, nil),
 	}, engine, nil, func() []byte { return openAPI })
 	require.NoError(t, err)
+	logIn(srv)
 
 	serveErrCh := make(chan error, 1)
 	go func() {
@@ -1665,7 +1715,8 @@ func TestRESTServer_BindFailureClosesPartialListeners(t *testing.T) {
 	openAPI, _ := api.OpenAPISchema(nil)
 
 	srv, err := NewRESTServer(RESTConfig{
-		ListenAddrs: []string{"127.0.0.1:0", squattedAddr},
+		ListenAddrs:    []string{"127.0.0.1:0", squattedAddr},
+		Authentication: testAuthentication(writerToken, nil, nil),
 	}, engine, nil, func() []byte { return openAPI })
 	require.NoError(t, err)
 
@@ -1684,7 +1735,8 @@ func TestRESTServerStartReturnsBindFailure(t *testing.T) {
 	openAPI, _ := api.OpenAPISchema(nil)
 
 	srv, err := NewRESTServer(RESTConfig{
-		ListenAddrs: []string{"127.0.0.1:0", squattedAddr},
+		ListenAddrs:    []string{"127.0.0.1:0", squattedAddr},
+		Authentication: testAuthentication(writerToken, nil, nil),
 	}, engine, nil, func() []byte { return openAPI })
 	require.NoError(t, err)
 
@@ -1720,8 +1772,9 @@ func TestRESTConfigRunningDispatchesShowConfigRunning(t *testing.T) {
 		return []api.CommandMeta{{Name: "show config running", ReadOnly: true}}, nil
 	}
 	engine := api.NewAPIEngine(exec, cmds, func(_, _ string) bool { return true }, nil)
-	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, nil, func() []byte { return nil })
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(writerToken, nil, nil)}, engine, nil, func() []byte { return nil })
 	require.NoError(t, err)
+	logIn(srv)
 
 	r := do(t, srv, "GET", "/api/v1/config/running", "")
 	require.Equal(t, http.StatusOK, r.Status, r.Body)

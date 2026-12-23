@@ -109,8 +109,8 @@ var gnmiTLSDoctorCheck = diagnostic.DoctorCheck{
 }
 
 // checkGNMITLSMaterial reports on the listener and TLS pair gNMI would serve:
-// a non-loopback listener the daemon refuses to boot without a token or TLS
-// (gnmiExposureFindings), a half pair, a file that cannot be read, a pair that
+// a listener the daemon does not open, on any address without authentication or
+// off loopback without TLS (gnmiExposureFindings), a half pair, a file that cannot be read, a pair that
 // does not load, and a certificate outside or near the end of its validity
 // window. It reports nothing when gNMI does not start.
 //
@@ -136,7 +136,8 @@ func checkGNMITLSMaterial(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagno
 }
 
 // gnmiExposureFindings reports the boot refusal of the listener the daemon
-// would bind: a non-loopback address without a token, or without TLS. It
+// would bind: any address without authentication, loopback included, or a
+// non-loopback address without TLS. It
 // judges the RESOLVED listener (zeconfig.ResolveGNMIListener, the resolver the
 // hub binds with), so an exposure that only the environment creates, such as
 // ze.gnmi.enabled or ze.gnmi.listen, is reported too. The rule and the words

@@ -17,6 +17,7 @@ bgp {
 }
 environment {
 	api-server {
+		token shared-token;
 		rest {
 			enabled true;
 			server main {

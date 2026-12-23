@@ -9,6 +9,10 @@ module ze-gnmi-conf {
 
     description "gNMI server configuration for Ze";
 
+    revision 2026-12-22 {
+        description "Remove auth-mode value none: gNMI serves nobody who did not log in.";
+    }
+
     revision 2026-12-14 {
         description "Add shared source access lists to environment gnmi.";
     }
@@ -43,19 +47,16 @@ leaf is true.";
                     enum secret {
                         description "Authenticate each call with authorization: Bearer <secret> against the secret leaf.";
                     }
-                    enum none {
-                        description "Unauthenticated read-only access on loopback addresses only; Set is refused.";
-                    }
                 }
                 default user;
                 description "Authentication mode of the gNMI server. Defaults to user when unset. Environment variable: ze.gnmi.auth-mode.";
-                ze:help "Authentication mode of the gNMI server (user, secret, none).";
+                ze:help "Authentication mode of the gNMI server (user, secret).";
             }
 
             leaf secret {
                 type string;
                 ze:sensitive;
-                description "Shared secret checked on every gNMI call when auth-mode is secret. Ze hashes the secret with sha256 and compares the hash through subtle.ConstantTimeCompare, so the comparison takes constant time. Must be non-empty when auth-mode is secret and unset when auth-mode is user or none. Environment variable: ze.gnmi.secret.";
+                description "Shared secret checked on every gNMI call when auth-mode is secret. Ze hashes the secret with sha256 and compares the hash through subtle.ConstantTimeCompare, so the comparison takes constant time. Must be non-empty when auth-mode is secret and unset when auth-mode is user. Environment variable: ze.gnmi.secret.";
                 ze:help "Shared secret that authenticates a gNMI client in secret mode (ze.gnmi.secret).";
             }
 

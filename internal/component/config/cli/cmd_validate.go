@@ -682,25 +682,26 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 	}
 
 	// MCP semantic validation. The same checks run in config.ValidateSemantics
-	// for the `ze doctor` surface. A non-loopback listener needs authentication
-	// and TLS: the daemon refuses to boot without them (config.MCPExposure, the
-	// rule the boot guard applies), so each exposure is reported here with its
-	// reason and fix.
-	if mcpCfg, ok := config.ExtractMCPConfig(tree); ok {
-		if verr := mcpCfg.Validate(); verr != nil {
-			result.addError("config-mcp-invalid", verr.Error())
-		}
-		for _, refusal := range mcpCfg.Refusals() {
+	// for the `ze doctor` surface. Every listener needs authentication, and a
+	// non-loopback one TLS too, or the daemon does not open it
+	// (config.MCPExposure, the rule the boot guard applies), so each exposure is
+	// reported here with its reason and fix. The credential is the one the caller's
+	// target holds: a running daemon's includes its --mcp-token.
+	mcpDiagnostics := config.ValidateMCP(tree, vctx)
+	if len(mcpDiagnostics) > 0 {
+		result.Valid = false
+	}
+	result.Diagnostics = append(result.Diagnostics, mcpDiagnostics...)
+
+	// A REST or gRPC listener with no credential is not opened either. A daemon
+	// refuses it; a check that cannot see the stored users warns.
+	apiDiagnostics := config.ValidateAPICredential(tree, vctx)
+	for i := range apiDiagnostics {
+		if apiDiagnostics[i].Severity == diagnostic.SeverityError {
 			result.Valid = false
-			result.Diagnostics = append(result.Diagnostics, diagnostic.Diagnostic{
-				Code:     "config-mcp-invalid",
-				Severity: diagnostic.SeverityError,
-				Message:  refusal.Problem(),
-				Help:     refusal.Why(),
-				Fix:      refusal.Fix(),
-			})
 		}
 	}
+	result.Diagnostics = append(result.Diagnostics, apiDiagnostics...)
 
 	// gNMI semantic validation: auth-mode, companion secret, and non-loopback
 	// authentication + TLS exposure (config.GNMIListenConfig.Refusals).

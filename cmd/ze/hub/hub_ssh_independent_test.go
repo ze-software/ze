@@ -222,8 +222,8 @@ func TestHubSSHIndependentOfBGPLifecycle(t *testing.T) {
 // Zone 2 -> 3, then stages fail-closed API authentication for listener
 // migration, and then rolls back (restoring local identity first, then
 // restoring listeners and calling restoreIdentity), the prior API
-// authentication state MUST be restored rather than left stuck at
-// {Required: true}.
+// authentication state MUST be restored rather than left stuck on
+// the staging generation.
 func TestStageAPIAuthRestorePreservesCredentialsAfterLocalIdentityRollback(t *testing.T) {
 	resetAAABundleForTest(t)
 
@@ -255,7 +255,6 @@ func TestStageAPIAuthRestorePreservesCredentialsAfterLocalIdentityRollback(t *te
 	// 2. Listener migration stages fail-closed API authentication.
 	restoreAPI := stageAPIAuthentication()
 	assert.True(t, apiAuthStaged.Load())
-	assert.True(t, liveAcceptedAPIAuthentication().Required)
 	assert.Nil(t, liveAcceptedAPIAuthentication().Authenticate)
 
 	// 3. Listener migration fails -> rollback calls restoreManagementLocalIdentity

@@ -72,7 +72,8 @@ environment {
 	}
 	mcp {
 		enabled true;
-		auth-mode none;
+		auth-mode secret;
+		secret mcp-secret-token;
 		server main {
 			ip 127.0.0.1;
 			port $PORT3;
@@ -112,7 +113,7 @@ cmd=background:seq=3:exec=ze start pipe.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=5:exec=le test mcp --port $PORT3:stdin=mcp:timeout=30s
+cmd=foreground:seq=5:exec=le test mcp --port $PORT3 --token mcp-secret-token:stdin=mcp:timeout=30s
 expect=exit:code=0
 # AC-15: the derived tool's list and ze_execute's typed line both answer the
 # received count, five. The client prints each call's text content on a line
@@ -132,7 +133,7 @@ reject=stdout:contains="isError":true
 # mcpFail, cmd_mcp_calls.go), as mcp-execute-missing-command.ci asserts. The
 # exit code sits on the cmd line: a file-level expect=exit judges only the last
 # helper (runner_exec.go), and this one is followed by the daemon's stop.
-cmd=foreground:seq=6:exec=le test mcp --port $PORT3:stdin=mcp-bogus:timeout=30s:exit=1
+cmd=foreground:seq=6:exec=le test mcp --port $PORT3 --token mcp-secret-token:stdin=mcp-bogus:timeout=30s:exit=1
 expect=stderr:contains=command error
 expect=stderr:contains=is not a pipe operation of
 expect=stderr:pattern=operations: [^\n]*received

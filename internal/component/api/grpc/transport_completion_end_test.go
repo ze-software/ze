@@ -94,7 +94,7 @@ func completionEndEngine(action func(), allowed bool) *api.APIEngine {
 }
 
 // completionEndCaller supplies the identity already authenticated by the
-// transport interceptor. An absent identity intentionally means read-only in
+// transport interceptor. An absent identity may run nothing in
 // production and cannot stand in for an accepted restart administrator here.
 func completionEndCaller(ctx context.Context) context.Context {
 	return context.WithValue(ctx, callerKey, api.CallerIdentity{

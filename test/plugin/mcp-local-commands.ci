@@ -34,8 +34,8 @@ bus {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=ze --mcp $PORT -:stdin=ze-conf
-cmd=foreground:seq=2:exec=le test mcp --port $PORT:stdin=mcp:timeout=30s
+cmd=background:seq=1:exec=ze --mcp $PORT --mcp-token mcp-secret-token -:stdin=ze-conf
+cmd=foreground:seq=2:exec=le test mcp --port $PORT --token mcp-secret-token:stdin=mcp:timeout=30s
 
 expect=exit:code=0
 # tools/list offers all three: show doctor is its own tool, show env list and

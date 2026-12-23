@@ -37,7 +37,7 @@ func TestRESTAmbiguousInvocationMetadataNeverExecutes(t *testing.T) {
 		}, "Read fixture", pluginserver.RegisterOptions{ReadOnly: true, ArgDefs: registered.args}))
 	}
 	engine := api.NewAPIEngine(func(_ context.Context, caller api.CallerIdentity, input string) (*plugin.Response, error) {
-		require.True(t, caller.ReadOnly, "transport identity remains read-only")
+		require.NotEmpty(t, caller.Username, "the authenticated identity reaches the dispatcher")
 		return dispatcher.Dispatch(&pluginserver.CommandContext{Username: caller.Username, RemoteAddr: caller.RemoteAddr, Authorizer: caller.Authorizer}, input)
 	}, func() ([]api.CommandMeta, error) {
 		generations++
@@ -46,8 +46,9 @@ func TestRESTAmbiguousInvocationMetadataNeverExecutes(t *testing.T) {
 			{Name: "show bar baz", ReadOnly: true, ArgDefs: defs, Params: []api.ParamMeta{{Name: "selector", Type: "string", Required: true}}},
 		}, nil
 	}, nil, nil)
-	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, nil, func() []byte { return nil })
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(writerToken, nil, nil)}, engine, nil, func() []byte { return nil })
 	require.NoError(t, err)
+	logIn(srv)
 	t.Cleanup(func() { require.NoError(t, srv.Shutdown(context.Background())) })
 	for _, input := range []struct {
 		name, line string

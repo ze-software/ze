@@ -335,11 +335,11 @@ func TestMimeType_Sniffing(t *testing.T) {
 // dropping live-state TTL separation, or breaking Mcp-Name validation on ze://.
 func TestResources_DiagnosticsOverHTTP(t *testing.T) {
 	t.Run("omitted when Dispatch is nil", func(t *testing.T) {
-		srv, err := NewStreamable(StreamableConfig{})
+		srv, err := NewStreamable(StreamableConfig{Secret: testLoginSecret})
 		if err != nil {
 			t.Fatalf("NewStreamable: %v", err)
 		}
-		hs := httptest.NewServer(srv)
+		hs := httptest.NewServer(loggedIn(srv))
 		defer func() {
 			hs.Close()
 			srv.Close()

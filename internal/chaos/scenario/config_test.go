@@ -315,6 +315,7 @@ func TestConfigGenerateMCPPort(t *testing.T) {
 		BasePort:  1790,
 		Profiles:  profiles,
 		MCPPort:   9718,
+		MCPSecret: "chaos-mcp-secret",
 	}
 
 	config := GenerateConfig(params)
@@ -325,6 +326,9 @@ func TestConfigGenerateMCPPort(t *testing.T) {
 	mcp, enabled := zeconfig.ExtractMCPConfig(tree)
 	require.True(t, enabled)
 	assert.Equal(t, []zeconfig.ServerEndpoint{{Host: "127.0.0.1", Port: "9718"}}, mcp.Servers)
+	assert.Equal(t, "secret", mcp.AuthMode)
+	assert.Equal(t, "chaos-mcp-secret", mcp.Secret)
+	assert.Empty(t, mcp.ExposureRefusals(zeconfig.DetachedValidationContext()), "Ze must open the MCP listener the run asked for")
 
 	// MCPPort 0 should not emit mcp block.
 	params.MCPPort = 0

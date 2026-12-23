@@ -48,9 +48,9 @@ func requiredConfigWriteOps(req *gpb.SetRequest) []string {
 // within one config session and committed together.
 //
 // Set authorizes every required config write permission via shared
-// api.AuthorizeConfigWrite before entering a session. Read-only callers
-// (auth-mode none) and unauthorized profiles receive codes.PermissionDenied
-// with running configuration unchanged. Committed sets record
+// api.AuthorizeConfigWrite before entering a session. An unauthorized
+// profile receives codes.PermissionDenied with running configuration unchanged.
+// Committed sets record
 // audit.ActionConfigCommit under audit.GNMI with the authenticated actor.
 func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse, error) {
 	if s.metrics != nil {
@@ -70,15 +70,6 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 
 	if authErr := api.AuthorizeConfigWrite(caller, requiredConfigWriteOps(req)...); authErr != nil {
 		s.recordError("Set", codes.PermissionDenied)
-		if caller.ReadOnly {
-			// gNMI is built once at daemon start and a reload does not rebuild
-			// it, so switching auth-mode takes effect only after a restart.
-			return nil, status.Error(codes.PermissionDenied, opererr.New(
-				"read-only gNMI caller cannot modify configuration without authentication",
-				"this gNMI server runs in auth-mode none, so it serves reads only, and only on loopback",
-				"set environment gnmi auth-mode user, commit"+thenRestart(),
-			).Error())
-		}
 		return nil, status.Error(codes.PermissionDenied, opererr.New(
 			"gNMI caller is not authorized to modify configuration",
 			"the caller's authorization profile does not permit the requested configuration write operations",

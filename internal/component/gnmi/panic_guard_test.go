@@ -41,10 +41,10 @@ func TestGNMIHandlerPanicContained(t *testing.T) {
 		}
 		return tree
 	}
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFn, nil, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret}, treeFn, nil, nil, nil)
 	startTestServer(t, srv)
 	client := dialTestServer(t, srv.Address())
-	ctx := t.Context()
+	ctx := testLoginContext(t)
 
 	armed.Store(true)
 	_, err := client.Get(ctx, &gpb.GetRequest{Encoding: gpb.Encoding_JSON_IETF})

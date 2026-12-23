@@ -26,9 +26,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -83,8 +85,8 @@ type StreamableConfig struct {
 	MaxBodyBytes int64
 
 	// AuthMode selects the authentication strategy. AuthUnspecified is
-	// treated as AuthNone when Secret is empty, or inferred as AuthSecret
-	// when Secret is set.
+	// inferred as AuthSecret when Secret is set, and refused when it is not:
+	// NewStreamable builds no server that serves a caller who did not log in.
 	AuthMode AuthMode
 	// SecretList is the per-identity secret table (AuthMode=SecretList).
 	SecretList []SecretListEntry
@@ -156,9 +158,42 @@ type Streamable struct {
 	cachedResources []map[string]any // immutable after construction; embedded UI assets plus read-only ze:// resources when Dispatch is set
 }
 
+// requireCredential refuses a configuration whose mode names no secret to
+// compare a request with. Such a server would answer nobody, and an operator who
+// enabled it needs the reason and the fix at start. OAuth is judged by
+// buildAuthForMode, which loads its authorization server.
+func requireCredential(mode AuthMode, cfg StreamableConfig) error {
+	missing := ""
+	switch mode {
+	case AuthUnspecified:
+		if cfg.Secret == "" {
+			missing = "neither an auth-mode nor a secret is configured"
+		}
+	case AuthSecret:
+		if cfg.Secret == "" {
+			missing = "auth-mode secret is configured with no secret"
+		}
+	case AuthSecretList:
+		if !slices.ContainsFunc(cfg.SecretList, func(e SecretListEntry) bool { return e.Secret != "" }) {
+			missing = "auth-mode secret-list is configured with no identity that has a secret"
+		}
+	case AuthOAuth:
+	}
+	if missing == "" {
+		return nil
+	}
+	return opererr.New(
+		"MCP server has no credential to check",
+		"MCP serves nobody who did not log in, on 127.0.0.1 and ::1 too, and "+missing,
+		config.MCPAuthFix+privilege.ThenRestart(),
+	)
+}
+
 // NewStreamable returns a configured Streamable HTTP MCP server. Returns an
 // error if any entry in cfg.AllowedOrigins fails to parse — silently falling
-// back to "loopback only" would contradict the operator's intent.
+// back to "loopback only" would contradict the operator's intent. Returns an
+// error as well when cfg names no credential, because a server with nothing to
+// check would serve anybody.
 //
 // Caller MUST call Close before process exit.
 func NewStreamable(cfg StreamableConfig) (*Streamable, error) {
@@ -173,12 +208,11 @@ func NewStreamable(cfg StreamableConfig) (*Streamable, error) {
 	// Auth-mode inference: Secret set with AuthMode zero means single shared
 	// secret (AuthSecret).
 	mode := cfg.AuthMode
+	if err := requireCredential(mode, cfg); err != nil {
+		return nil, err
+	}
 	if mode == AuthUnspecified {
-		if cfg.Secret == "" {
-			mode = AuthNone
-		} else {
-			mode = AuthSecret
-		}
+		mode = AuthSecret
 	}
 	authRes, err := buildAuthForMode(mode, cfg)
 	if err != nil {
@@ -406,7 +440,7 @@ func (s *Streamable) originAllowed(r *http.Request) bool {
 // and each POST is checked. OAuth revocation is bounded by the token lifetime
 // and signing-key cache; Ze does not query the authorization server per token.
 //
-// A zero Identity means "authenticated as anonymous under auth-mode none", not
+// A zero Identity means "logged in with the shared secret, which names nobody", not
 // "unauthenticated": an unauthenticated request is the *authError early return
 // above, never a value a handler can receive.
 func (s *Streamable) authenticate(r *http.Request) (Identity, *authError) {

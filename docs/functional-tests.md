@@ -3224,7 +3224,7 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=config
 expect=exit:code=1
-expect=stderr:contains=route-refresh requires process with send { update; }
+expect=stdout:contains=route-refresh requires an endpoint permitted to send bgp:update or bgp:raw
 ```
 
 ### 3. MCP Tests (`test/plugin/mcp-*.ci`)

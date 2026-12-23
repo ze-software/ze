@@ -1,11 +1,11 @@
-# Test: loopback-bound unauthenticated management listeners still start
-# VALIDATES: spec-fixit-mgmt-listener-auth-guard AC-4 -- gNMI, MCP and the
-# looking glass bound to 127.0.0.1 with no token are reachable only from the
-# box, so the guard passes them unchanged and logs nothing. All three run here
+# Test: loopback-bound management listeners start with no TLS
+# VALIDATES: spec-fixit-mgmt-listener-auth-guard AC-4 -- gNMI in
+# user mode, MCP with a secret and the open looking glass, bound to 127.0.0.1,
+# need no TLS, so the guard passes them unchanged and logs nothing. All three run here
 # together because the guard iterates one declaration slice: a per-service
 # regression would leave the others green.
 # PREVENTS: the guard breaking the normal single-box workflow, where an operator
-# reaches gNMI or MCP over an SSH tunnel with no credential configured.
+# reaches gNMI or MCP over an SSH tunnel with no certificate configured.
 
 option=exclusive:group=mgmt-guard
 
@@ -20,6 +20,7 @@ environment {
 	}
 	mcp {
 		enabled true
+		secret mcp-secret-token
 		server main {
 			ip 127.0.0.1
 			# 18089, not 18086: rest-no-auth-readonly.ci binds 18086 and is in

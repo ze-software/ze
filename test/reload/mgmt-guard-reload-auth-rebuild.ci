@@ -1,13 +1,13 @@
-# Test: SIGHUP turns API authentication ON without a restart
+# Test: SIGHUP replaces the API token without a restart
 # VALIDATES: spec-fixit-mgmt-listener-auth-guard-deferred-reload-auth-rebuild
-# AC-1 -- a reload that turns authentication on rebuilds it on the running
-# server. The daemon starts with a REST listener that has no token, so an
-# unauthenticated GET is served. The reloaded config adds a token and changes no
-# listen address, which is the case the old code could not see at all: the
-# change set was built from addresses alone, an auth-only edit produced no
-# change, and reloadListeners returned nil having logged nothing.
-# PREVENTS: an operator turning authentication on, seeing a clean reload, and
-# being served by a listener that still gates nothing until the daemon restarts.
+# AC-1 -- a reload that changes only the credential rebuilds authentication on
+# the running server. The daemon starts with a REST listener that accepts
+# boot-token. The reloaded config names another token and changes no listen
+# address, which is the case the old code could not see at all: the change set
+# was built from addresses alone, an auth-only edit produced no change, and
+# reloadListeners returned nil having logged nothing.
+# PREVENTS: an operator replacing a token, seeing a clean reload, and the
+# listener still accepting the old one until the daemon restarts.
 #
 # The reloaded config enables REST and no gRPC, so this also holds the marking
 # rule: a gRPC surface the daemon never built must not refuse the reload.
@@ -19,7 +19,7 @@ expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
 
-# Post-SIGHUP config: the same REST endpoint, now with a token. No address
+# Post-SIGHUP config: the same REST endpoint, with another token. No address
 # changes, so the reload's whole job is the credential rebuild.
 tmpfs=config2.conf:terminator=EOF_CONF2
 bus {
@@ -88,6 +88,7 @@ bus {
 
 environment {
 	api-server {
+		token "boot-token"
 		rest {
 			enabled true
 			server main {

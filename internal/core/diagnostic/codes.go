@@ -59,6 +59,7 @@ const (
 	CodeDoctorCLIHistoryWrite          = "doctor-cli-history-write"
 	CodeDoctorTLSMissing               = "doctor-tls-missing"
 	CodeDoctorTLSReference             = "doctor-tls-reference"
+	CodeConfigAPICredential            = "config-api-credential" //nolint:gosec // G101: a diagnostic code, no credential
 	CodeConfigAuthzProfile             = "config-authz-profile"
 	CodeConfigBGPPeer                  = "config-bgp-peer"
 	CodeConfigBGPResolve               = "config-bgp-resolve"
@@ -137,6 +138,13 @@ var builtinCodes = append([]CodeMeta{
 		Code:        CodeConfigMCPInvalid,
 		Title:       "MCP config consistency failure",
 		Description: "MCP auth-mode, bind-remote, OAuth, or TLS cross-leaf consistency check failed.",
+	},
+	{
+		Code:  CodeConfigAPICredential,
+		Title: "REST or gRPC API has no credential",
+		Description: "The configuration enables the REST or gRPC API and names no token and no user, so ze would not start that listener, on loopback either. A running daemon also counts the user ze init stores, and refuses the commit when there is none. " +
+			"A check outside the daemon cannot see that user, so it warns.",
+		Examples: []string{exampleConfigValidate, "ze show diagnostic config-api-credential"},
 	},
 	{
 		Code:        "config-kernel-capability",

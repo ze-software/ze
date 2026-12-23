@@ -130,7 +130,7 @@ func subscribeOnce(t *testing.T, srv *Server, subs []*gpb.Subscription) []string
 		t.Fatalf("dial: %v", err)
 	}
 	t.Cleanup(func() { conn.Close() }) //nolint:errcheck // test cleanup
-	stream, err := gpb.NewGNMIClient(conn).Subscribe(t.Context())
+	stream, err := gpb.NewGNMIClient(conn).Subscribe(testLoginContext(t))
 	if err != nil {
 		t.Fatalf("Subscribe RPC: %v", err)
 	}
@@ -163,7 +163,7 @@ func subscribeOnce(t *testing.T, srv *Server, subs []*gpb.Subscription) []string
 // PREVENTS: a subscriber reading the keys Get no longer shows.
 func TestSubscribeOnceAnswersSecretsEncoded(t *testing.T) {
 	tree, md5Stored := secretTree(t)
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)
 
 	whole := subscribeOnce(t, srv, nil)

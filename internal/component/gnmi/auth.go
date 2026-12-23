@@ -132,17 +132,6 @@ func (s *Server) checkAuth(ctx context.Context) (context.Context, error) {
 		return s.checkUserAuth(ctx, remoteAddr)
 	case zeconfig.GNMIAuthModeSecret:
 		return s.checkSecretAuth(ctx, remoteAddr)
-	case zeconfig.GNMIAuthModeNone:
-		cc := callerContext{
-			Caller: plugin.CallerIdentity{
-				Username:   aaa.ReservedSharedAPIUsername,
-				RemoteAddr: remoteAddr,
-				Surface:    audit.GNMI,
-				ReadOnly:   true,
-				Authorizer: s.config.Authorizer,
-			},
-		}
-		return withCallerContext(ctx, cc), nil
 	default:
 		// Open set: empty or unrecognized auth-mode fails closed.
 		s.recordAuthFailure(ctx, "")
@@ -150,7 +139,7 @@ func (s *Server) checkAuth(ctx context.Context) (context.Context, error) {
 		return nil, status.Error(codes.Unauthenticated, opererr.New(
 			"gNMI authentication mode is not configured",
 			"this gNMI server refuses requests when auth-mode is empty or unrecognized",
-			"set environment gnmi auth-mode user|secret|none, commit"+thenRestart(),
+			"set environment gnmi auth-mode user|secret, commit"+thenRestart(),
 		).Error())
 	}
 }

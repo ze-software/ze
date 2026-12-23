@@ -28,7 +28,7 @@ refused plain-HTTP listeners even when the operator chose an open HTTP listener.
 ## After
 
 Both `environment gnmi` and `environment looking-glass` carry an explicit
-`auth-mode` setting (`user`, `secret`, or `none` on gNMI with default `user`;
+`auth-mode` setting (`user` or `secret` on gNMI with default `user`;
 `open`, `secret`, or `user` on looking glass with no default), and the shared
 secret leaf across gNMI, looking glass, and MCP is named `secret` (renaming MCP
 `bearer`/`bearer-list` to `secret`/`secret-list`, environment variables to
@@ -42,7 +42,8 @@ authorizes `Get` and `Subscribe` against `show config running` and `Set`
 against `config edit`/`set`/`delete`/`commit` before opening a config session,
 audits commits under the real authenticated actor, and terminates open STREAM
 subscriptions promptly when a local user is removed, rotated, or excluded.
-Loopback-only unauthenticated read-only gNMI requires explicit `auth-mode none`.
+gNMI gives no access to a caller that did not log in, on loopback too, reads
+included.
 
 In `auth-mode user`, the looking glass provides browser sign-in (`/lg/login`,
 `/lg/logout`, `ze-lg-session` cookie) and HTTP Basic authentication across HTML

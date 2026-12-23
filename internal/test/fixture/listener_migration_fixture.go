@@ -170,6 +170,11 @@ func listenerMigrationConfig(services []*listenerMigrationService, moved bool) s
 		if service.name == containerLookingGlass {
 			tb.Str("\t\tauth-mode open\n")
 		}
+		if service.name == "mcp" {
+			// MCP does not open without a credential. The probe of the path "/"
+			// needs none.
+			tb.Str("\t\tsecret mcp-secret-token\n")
+		}
 		tb.Str("\t\tserver main {\n\t\t\tip 127.0.0.1;\n\t\t\tport ").Int(int64(port)).Str(";\n\t\t}\n\t}\n")
 	}
 	tb.Str("}\n")

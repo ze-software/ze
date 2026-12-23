@@ -18,4 +18,4 @@
 
 ## Description
 
-AI-queryable chaos test state via MCP: 6 tools (status, problems, peers, scenario, control, execute), Watchdog anomaly detector with structured PROBLEM lines, per-family convergence tracking <!-- source: internal/chaos/mcp/tools.go -- chaos MCP tools --> <!-- source: internal/chaos/watchdog/watchdog.go -- Watchdog consumer -->
+AI-queryable chaos test state via MCP: 6 tools (status, problems, peers, scenario, control, execute), Watchdog anomaly detector with structured PROBLEM lines, per-family convergence tracking. Every request needs a bearer token, on loopback too: the one `--mcp-token` or `ze.chaos.mcp.token` gives, or a random one the run prints at start <!-- source: internal/chaos/mcp/tools.go -- chaos MCP tools --> <!-- source: internal/chaos/orchestrator/cli.go -- resolveMCPToken --> <!-- source: internal/chaos/watchdog/watchdog.go -- Watchdog consumer -->

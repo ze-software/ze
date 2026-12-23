@@ -1,253 +1,143 @@
-# MCP Integration
+# How Ze exposes commands through MCP
 
-<!-- source: internal/component/mcp/tools.go -- MCP tool dispatch primitives -->
-<!-- source: internal/test/cli/cmd_mcp.go -- MCP test client -->
+An AI assistant can use the Model Context Protocol (MCP) to ask Ze which
+routes it advertised to a BGP peer. Ze answers from its own routing
+table. To find out which routes the peer accepted, the assistant needs
+evidence from that peer.<a id="mcp-integration"></a>
+<!-- source: internal/plugins/help/help_ai.go -- printRIBPipeline -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig, mcpDispatch -->
 
-Ze exposes daemon commands through an MCP (Model Context Protocol) server.
-Clients discover tools from the running daemon and invoke commands with the
-caller's permissions. Command availability depends on the registered surface;
-an interactive CLI view is not automatically a one-shot MCP operation.
-<!-- source: internal/component/command/surface.go -- AnswerSurface, answerView -->
+[Connect an MCP client to Ze](../guide/mcp/overview.md) starts with a
+read-only request on loopback. For a client on another machine, see
+[MCP remote access](../guide/mcp/remote-access.md).<a id="starting-the-mcp-server"></a>
 
 ## Discoverable command tools
 
-Generated groups use typed inputs where YANG RPC metadata supplies them.
-Groups without typed inputs expose an `arguments` string. Every generated
-group takes an optional ordered `pipe` list of `{"name", "args"}` elements,
-applied to the answer as `| name args` stages, each name one of the command's
-pipe operations.
-<!-- source: internal/component/mcp/tools.go -- buildToolDef -->
+A client needs to answer three different questions before it acts.
 
-| Tool | Description |
-|------|-------------|
-| `ze_execute` | Dispatch a supported daemon command string with the caller's permissions. |
-| `ze_reference` | Reference assembled from this binary's registries and schemas; the reference `ze help ai '\|' json` prints under its `command-reference` key. |
-| Generated groups | Discover current names and action/input schemas through `tools/list`; do not assume a route-specific tool name. <!-- doc-links: ignore (MCP method name, not a path) --> |
-
-`ze_execute` and `ze_reference` are the fixed tools. Generated tool groups read
-the live command list at `tools/list` time. Groups with named actions expose an <!-- doc-links: ignore (MCP method name, not a path) -->
-`action` enum; selector parameters appear only where the command supports them.
-<!-- source: internal/component/mcp/tools.go -- toolHandlers, groupCommands, buildToolDef -->
-
-A command whose node, or an ancestor, carries `ze:hidden` reaches no tool
-list, a plugin's command as any other. The flag already removed the command
-from completion and from help, and `buildCommandMeta`
-is the one source both the MCP tool list and the API command list read, so the
-skip covers both surfaces.
-
-<!-- source: internal/component/mcp/tools.go -- toolName, generateTools -->
-<!-- source: cmd/ze/hub/command_meta.go -- buildCommandMeta: the Hidden skip -->
-
-`ze_execute` uses the daemon command grammar for the operations that command
-registrations offer on MCP. Offline commands may have a different daemon path;
-terminal-only views and streaming-only operations are not automatically
-equivalent one-shot calls. Discover current commands rather than copying an old
-route, configuration or cache example.
-
-Notification metadata in `ze_reference` describes the schema. Its presence
-does not itself provide an MCP event subscription.
-<!-- source: internal/component/command/surface.go -- AnswerSurface, answerOfflineRoot, answerView -->
+| Question | What Ze provides |
+|----------|------------------|
+| What does this build support? | `ze_reference` returns the commands, plugins, address families and schemas in this binary. |
+| What can I call on this daemon? | `tools/list` returns the current tool names and input schemas. A group can offer several actions. | <!-- doc-links: ignore (MCP method name) -->
+| Can I run this command? | Ze checks the caller's permissions when the client calls a tool. A tool can be visible to a caller who cannot run it. |
 <!-- source: internal/component/aihelp/aihelp.go -- Build -->
+<!-- source: internal/component/mcp/streamable_tools.go -- allTools, resolveToolCall, checkCommandScope -->
 
-## Starting the MCP Server
+The daemon supplies two fixed tools.<a id="ai-command-reference"></a> `ze_reference` describes the binary.
+`ze_execute` accepts a daemon command string. Ze builds the other tools
+from registered commands. A client can use named inputs where the schema
+provides them and apply the same pipe operations an operator uses to
+filter the answer.
+<!-- source: internal/component/mcp/tools.go -- handcraftedTools, groupCommands, buildToolDef, generatedCommand -->
 
-```
-ze start --mcp 8080            # start from stored (blob) config; run `ze init` first
-ze --mcp 8080 config.conf      # start from a config file
-```
+The command list leaves out hidden commands and streaming operations that
+cannot give a single answer over MCP. An interactive terminal view can
+also have a different daemon command. A notification in the reference
+describes its fields. It does not subscribe the client to events.
+<!-- source: cmd/ze/hub/command_meta.go -- buildCommandMeta -->
+<!-- source: internal/component/command/surface.go -- AnswerSurface, answerView -->
+<!-- source: internal/component/mcp/streamable_tools.go -- dispatchMethod -->
 
-Or via config:
+## Where read access ends
+
+An assistant with only `mcp.read` in a secret list can inspect a BGP session
+and its advertised routes. If the operator asks it to announce a missing
+route, Ze refuses the change.<a id="example-ai-driven-route-announcement"></a>
+The command needs `mcp.write`. An assistant that must also check the
+result needs both scopes.
+<!-- source: internal/component/mcp/streamable_tools.go -- checkExecuteToolScope, isCommandReadOnly, identityHasToolScope -->
+
+For example, this policy separates a monitoring assistant from an
+automation client that only sends changes. The two clients have different
+secrets. The monitor cannot send an update. The sender cannot read the
+route table to check it.
 
 ```ze
 environment {
     mcp {
         enabled true
-        server main {
-            ip 127.0.0.1
-            port 8080
+        auth-mode secret-list
+        identity monitor {
+            secret replace-with-monitor-secret
+            scope [ mcp.read ]
+        }
+        identity sender {
+            secret replace-with-sender-secret
+            scope [ mcp.write ]
         }
     }
 }
 ```
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- identity, scope -->
+<!-- source: internal/component/mcp/streamable_tools.go -- checkCommandScope, requiredScopeForReadOnly -->
 
-Environment variable overrides: `ze.mcp.listen=ip:port`, `ze.mcp.enabled=true`, `ze.mcp.secret=<secret>`. Defaults to `127.0.0.1:8080` (security: local-only unless explicitly overridden via `ze.mcp.listen`). Shared-secret auth is available via `--mcp-token` flag, `ze.mcp.secret` env var, or the config `secret` leaf.
+This distinction also applies to a command that starts with `show`. For
+example, a pipe that saves the answer to a file changes the router's
+filesystem. Ze checks the complete command before it runs, even when
+the client supplied the command as a set of typed arguments.
+<!-- source: internal/component/mcp/streamable_tools.go -- resolveToolCall, checkCommandScope, chainSaves -->
 
-A secret is not enough for a listener off loopback. A non-loopback MCP listener needs authentication (`auth-mode` `secret`, `secret-list` or `oauth`; a `secret` leaf alone selects `secret`) and TLS: set `tls cert` and `tls key` in the `environment mcp` block. The rule is the one gNMI follows: at start the daemon leaves any exposed listener down and reports it under `doctor-service-not-started` while safe addresses and ze keep running, and `ze config validate` and `ze doctor` print the same refusal and fix for the same config. With `auth-mode secret-list`, an identity that lists `scopes` may call only what they grant (an identity with no scopes is not restricted): `mcp.read` allows read-only commands and `ze_reference`, `mcp.write` allows commands that change state and provider tools, and `mcp.admin` allows everything, including any tool with no scope rule of its own. `mcp.write` does not include `mcp.read`, so an identity that both reads and writes lists both.
-<!-- source: internal/component/mcp/streamable_tools.go -- enforcesIdentityScopes, identityHasToolScope, checkHandcraftedScope, checkProviderScope -->
-<!-- source: internal/component/config/loader_extract.go -- MCPListenConfig.Validate, MCPListenConfig.Refusals, MCPExposure -->
-<!-- source: cmd/ze/hub/mgmt_guard.go -- mcpMgmtListener, filterMgmtListener -->
-<!-- source: cmd/ze/hub/service_mcp.go -- checkMCPMigrationExposure -->
-
-## AI Command Reference
-
-```
-ze help ai              # summary
-ze help ai all          # detailed listings and authored guidance
-ze help ai '|' json     # registry-derived JSON reference
-ze help ai api          # daemon RPCs, update syntax, families and plugins
-```
-
-The listings come from the binary's registrations and schemas. Recipes and
-explanations are maintained text, not a guarantee that every example is current.
-`ze help ai` answers the reference as data, and its Markdown page is the text
-drawing of that data. `ze_reference` returns the JSON reference inside MCP text
-content.
-<!-- source: internal/plugins/help/help_ai.go -- aiHelpAnswer, drawReferencePage, drawSummary -->
-<!-- source: internal/component/mcp/tools.go -- toolHandlers, TextResult -->
-
-## Example: AI-Driven Route Announcement
-
-An AI assistant connected via MCP can:
-
-1. Read `tools/list` and call `ze_reference` to discover this daemon's commands. <!-- doc-links: ignore (MCP method name, not a path) -->
-2. Call `ze_execute` with `show bgp peer` to inspect configured peers.
-3. Announce through `ze_execute` with `send bgp * update text origin igp next-hop 10.0.0.1 nlri add 10.0.0.0/24`.
-4. Call `ze_execute` with `show rib bgp | limit peer peer1 | limit family ipv4/unicast | advertised` to inspect that peer's sent routes.
-5. If withdrawal is needed, use the current `send bgp` withdrawal grammar through `ze_execute`, rather than assuming a `ze_withdraw` tool exists.
-
-Current results use MCP text-content envelopes. JSON references and rendered
-command data are carried in that text; the envelope is not a promise of a
-separate typed result object for every command.
-<!-- source: internal/plugins/help/help_ai.go -- printRecipes -->
-<!-- source: internal/component/mcp/tools.go -- toolHandlers, TextResult -->
+The guide shows [how to announce and withdraw a route in a lab](../guide/mcp/overview.md#announce-and-withdraw-a-lab-route)
+and [how to limit each identity](../guide/mcp/overview.md#authentication).
 
 ## Protocol (2026-07-28)
 
-Ze speaks MCP protocol revision `2026-07-28` and no other. The profile is
-stateless, and every message is its own HTTP POST to `/mcp`. Each POST carries
-its own protocol version, client capabilities and credential. Three standard
-headers and a `_meta` block inside `params` hold them. There is no `initialize`
-handshake, no session, no `Mcp-Session-Id`, no GET stream, and no
-server-initiated request.
-
-<!-- source: internal/component/mcp/streamable.go -- ProtocolVersion, supportedProtocolVersions, handlePOST -->
+Ze accepts one revision of MCP over Streamable HTTP. Each request carries
+its own credentials and client capabilities. A client can send a single
+request without opening a session. Ze checks every request, but it
+validates OAuth tokens locally. Revoking a token at its issuer does not
+immediately stop its use on the router.
+<!-- source: internal/component/mcp/streamable.go -- ProtocolVersion, supportedProtocolVersions, handlePOST, authenticate -->
 <!-- source: internal/component/mcp/meta.go -- parseRequestMeta -->
 
-Two consequences are worth stating plainly:
-
-- **Authentication runs on every request**, so a revoked token stops working on
-  the very next call rather than at session expiry, and there is no long-lived
-  identifier that acts as a bearer credential in its own right.
-  <!-- source: internal/component/mcp/streamable.go -- authenticate -->
-- **Elicitation is inverted, not gone.** The revision forbids a server to send
-  an independent JSON-RPC request on any stream, so a server can no longer push
-  a prompt. The server RETURNS the prompt instead: `ze_execute` called without a
-  `command` answers `resultType: "input_required"` with an `inputRequests` map,
-  and that map carries an `elicitation/create` request. The client then retries
-  the original call with `inputResponses`, which carries the value. Ze attaches
-  no `requestState`, so it holds nothing between the two requests and
-  authenticates each one on its own. A client that did not declare **form-mode**
-  elicitation is never prompted, and it gets the missing-argument error instead.
-  See [MCP Elicitation](../guide/mcp/elicitation.md) for the full round trip.
-  <!-- source: internal/component/mcp/mrtr.go -- inputRequiredForMissingCommand, elicitationFormSupported -->
-  <!-- source: internal/component/mcp/tools.go -- ze_execute handler -->
-
-Capability discovery is a single optional call: `server/discover` returns the
-supported versions, the server's capabilities, and natural-language
-instructions. Its `capabilities.extensions` names two extensions, each with an
-empty settings object: `io.modelcontextprotocol/ui`, the MCP Apps extension, and
-`io.modelcontextprotocol/tasks`, the Tasks extension. The second extension is
-what makes the `task` result type interpretable, because a client can reject a
-`resultType` that no advertised extension defines.
-
-<!-- source: internal/component/mcp/discover.go -- serverDiscover, serverCapabilities -->
+A client can still hold a conversation with the operator. If a command is
+missing, a client that supports [form input](../guide/mcp/elicitation.md)
+can receive a question in the result and retry with the answer. For a
+[background task](../guide/mcp/tasks.md), the client receives a handle and
+polls for the result. In both cases the client sends the next request.
+<!-- source: internal/component/mcp/mrtr.go -- inputRequiredForMissingCommand, elicitationFormSupported -->
+<!-- source: internal/component/mcp/streamable_tools.go -- callTool, createTask, tasksGet -->
 
 ### Client compatibility
 
-A client connects only if it speaks revision `2026-07-28`. One that opens with
-the `initialize` handshake of an earlier revision gets error `-32020`, which
-names the revision Ze speaks, and cannot connect. The owner-run
-[real-client lane](../contributing/mcp-client-verification.md) records each
-client tried. In its first round, on 2026-11-11, Claude Code 2.1.322 connected
-and called `ze_reference`. Codex 0.167.1 opened with the `2025-06-18`
-`initialize` handshake and could not connect.
-
+A client that requires the older `initialize` handshake cannot connect.
+The [client verification record](../contributing/mcp-client-verification.md#results)
+lists the versions tried. On 2026-11-11, Claude Code 2.1.322 called
+`ze_reference`. Codex 0.167.1 used the earlier handshake.
 <!-- source: internal/component/mcp/headers.go -- initializeEraError -->
+<!-- source: docs/contributing/mcp-client-verification.md -- Results -->
 
 ### Cacheable results
 
-`server/discover`, `tools/list`, `resources/list` and `resources/read` return <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
-`ttlMs` and `cacheScope`, so a client can hold a result and does not re-fetch it
-every turn. The tool inventory and the discovery result are fresh for 60
-seconds. Embedded `ui://` assets are fresh for one hour. Read-only live-state
-`ze://` resources (such as `ze://diagnostics`) carry `ttlMs: 5000` (5 seconds).
-Every cacheable result carries `cacheScope: "private"`, so a shared gateway is
-not permitted to serve one caller's response to another.
-
-`tools/call` and the `tasks/*` methods return no hints. Their results are not <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
-cacheable.
-
-Ze has no push invalidation. That 60-second TTL is therefore also the window in
-which a client can still offer a command that a config reload has removed. A
-call to that command returns an error. The protocol names such an error as
-grounds for an early re-fetch, so the stale entry usually clears after one
-failed call.
-
-<!-- source: internal/component/mcp/caching.go -- cacheTTLByMethod, cacheScopePrivate, ttlLiveStateMs, stampCacheHints -->
+A client can reuse the tool list for one minute. A configuration reload
+can remove a tool during that minute. Refresh the list if a call fails
+after a reload. Cache entries are private to the caller. The
+[cache lifetimes](../guide/mcp/overview.md#result-caching) distinguish
+live data from embedded files.
+<!-- source: internal/component/mcp/caching.go -- cacheTTLByMethod, cacheScopePrivate, stampCacheHints -->
 
 ### MCP Apps
 
-Tool descriptors for command groups carrying a `ze:ui-resource` YANG annotation
-include `_meta.ui`, pointing at a `ui://` asset the host renders in a sandboxed
-panel. That metadata is emitted only when the request declared the
-`io.modelcontextprotocol/ui` extension in a form compatible with the HTML
-bundles Ze serves. A host without MCP Apps support gets the same tool list, the
-same tools and the same behavior, minus the panel metadata. Ze rejects nothing.
-
+A host that supports MCP Apps can display an embedded panel alongside
+a tool. Ze includes a panel link when the host declares support for
+the panel's HTML format. Other hosts can call the same tool without
+displaying the panel.
 <!-- source: internal/component/mcp/apps.go -- clientSupportsUIApps, gateUIMeta -->
+<!-- source: internal/component/mcp/tools.go -- groupUIResource -->
 
 ### Resources
 
-`resources/list` and `resources/read` serve every conformant caller, with no <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
-client-capability gate. `resources` is a member of `ServerCapabilities`, not of
-`ClientCapabilities`, whose complete member set in this revision is
-`experimental`, `roots`, `sampling`, `elicitation` and `extensions`. A conformant
-client therefore never declares `resources`, and a gate on it refused every
-conformant caller while `server/discover` advertised the capability and
-`tools/list` published `_meta.ui.resourceUri` pointing at those same assets. <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
-
-A `ui://` URI is validated before any read: the scheme must match, the cleaned
-path must equal the given path, and the depth is capped at 8 segments. A URI that
-fails validation gets `invalid uri`, and one that resolves to nothing gets
-`resource not found`.
-
-Ze also exposes the read-only live-state resource `ze://diagnostics` through
-`resources/read` when command dispatch is active. Reading `ze://diagnostics` enforces
-caller scope via `checkCommandScope("show system diagnostics")`, runs
-`show system diagnostics` in JSON format, and returns the live JSON snapshot
-with `ttlMs: 5000` and `cacheScope: "private"`. Unknown `ze://` URIs return
-`resource not found`.
-
-<!-- source: internal/component/mcp/resources.go -- resourcesList, resourcesRead, readDiagnosticsResource, validateResourceURI -->
-<!-- source: internal/component/mcp/caching.go -- ttlLiveStateMs, stampCacheHints -->
+A resource lets a client read data by URI. For example, `ze://diagnostics`
+returns the same live JSON snapshot as `show system diagnostics` and requires
+the same command scope. A `ui://` resource contains an embedded file.
+Reading these resources does not require MCP Apps support.
+<!-- source: internal/component/mcp/resources.go -- resourcesList, resourcesRead, readDiagnosticsResource -->
 
 ## Testing
 
-`le test mcp` provides a functional test client with `wait-established`
-synchronization for CI pipelines. It also provides a `probe-*` directive family,
-which drives deliberately-malformed requests at the conformance surface (header
-mismatch, unsupported version, malformed `_meta`, GET and DELETE).
-
-Background execution is driven by `task-call` (an ordinary `tools/call` the <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
-server must answer with a task handle), its twin `call-sync` (which requires a
-synchronous answer and no taskId), then `task-get`, `task-result`,
-`task-update`, `task-cancel` and `task-wait`. The `--tasks` flag declares the
-`io.modelcontextprotocol/tasks` extension on every request. A run without the
-flag is itself a test, because the server must still serve an undeclaring client
-synchronously.
-
-<!-- source: internal/test/cli/cmd_mcp.go -- taskDirective -->
-
-The `tools-size` directive measures the `tools/list` answer a running daemon <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
-serves: tool count, total bytes, the largest tool, and each tool's input schema
-size and depth. It prints one violation line for each tool that breaks a limit
-strict clients enforce: an input schema above 13,312 bytes, nesting deeper
-than 10 levels, an `enum` with no sibling `type`, or a `oneOf`, `allOf` or
-`anyOf`. `test/plugin/mcp-tools-list-structural-limits.ci` refuses a catalog
-that prints a violation.
-
-<!-- source: internal/test/cli/cmd_mcp.go -- sizeDirective -->
-<!-- source: internal/test/cli/cmd_mcp_calls.go -- measureToolsSize, toolSchemaBytesMax, toolSchemaDepthMax -->
-
-See [MCP Guide](../guide/mcp/overview.md) for details and
-[MCP Remote Access](../guide/mcp/remote-access.md) for tunneling.
+The [MCP test client](../guide/mcp/overview.md#testing) can compare the
+result of a generated tool with the same command sent as text. It can
+also measure the tool list and exercise protocol errors without an AI
+assistant.
+<!-- source: internal/test/cli/cmd_mcp.go -- directive, sizeDirective, probeDirective -->
+<!-- source: test/plugin/mcp-derived-tool-pipe-list.ci -- generated and text forms of the route count -->

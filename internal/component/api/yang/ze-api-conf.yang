@@ -33,8 +33,9 @@ module ze-api-conf {
                 type string;
                 ze:sensitive;
                 description "When the token is set, a client MUST send the header
-                             'Authorization: Bearer <token>'. Leave the leaf empty to
-                             allow unauthenticated access.";
+                             'Authorization: Bearer <token>'. With no token, a client
+                             MUST log in as a user of this router. A client that sends
+                             no credential is refused, reads included, on 127.0.0.1 too.";
                 ze:help "Bearer token for API authentication.";
             }
         }

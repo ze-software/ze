@@ -60,13 +60,6 @@ var (
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.listen", Type: env.TypeString, Default: "127.0.0.1:8080", Description: "MCP server listen address (ip:port)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.enabled", Type: env.TypeBool, Description: "Enable MCP server"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.secret", Type: env.TypeString, Description: "MCP shared secret (Authorization: Bearer header)", Secret: true})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.bind-remote", Type: env.TypeBool, Description: "Allow MCP to bind to non-loopback addresses (requires auth-mode != none)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.auth-mode", Type: env.TypeString, Description: "MCP authentication mode: none, secret, secret-list, oauth"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.oauth.authorization-server", Type: env.TypeString, Description: "OAuth 2.1 authorization server URL (auth-mode=oauth)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.oauth.audience", Type: env.TypeString, Description: "Canonical URL identifying this MCP resource (RFC 8707; auth-mode=oauth)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.oauth.required-scopes", Type: env.TypeString, Description: "Space-separated scopes required on every accepted token (auth-mode=oauth)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.tls.cert", Type: env.TypeString, Description: "PEM certificate file path (required on non-loopback listeners for secret, secret-list, and oauth)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.tls.key", Type: env.TypeString, Description: "PEM private-key file path", Secret: true})
 
 	// API (REST + gRPC).
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.api-server.rest.enabled", Type: env.TypeBool, Description: "Enable REST API server"})
@@ -78,7 +71,7 @@ var (
 	// gNMI.
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.enabled", Type: env.TypeBool, Description: "Enable gNMI server"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.listen", Type: env.TypeString, Default: "0.0.0.0:9339", Description: "gNMI listen address (ip:port)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.auth-mode", Type: env.TypeString, Description: "gNMI authentication mode: user (default), secret, none"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.auth-mode", Type: env.TypeString, Description: "gNMI authentication mode: user (default), secret"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.secret", Type: env.TypeString, Description: "gNMI shared secret (auth-mode=secret)", Secret: true})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.tls.cert", Type: env.TypeString, Description: "gNMI TLS PEM certificate file path"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.tls.key", Type: env.TypeString, Description: "gNMI TLS PEM private-key file path", Secret: true})

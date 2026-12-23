@@ -45,8 +45,9 @@ func TestRESTStructuredParametersRetainTypedOriginalSelector(t *testing.T) {
 			{Name: "id", Type: "uint16", Required: true}, {Name: "tunnel-id", Type: "uint16"}, {Name: "expected-id", Type: "uint16"}, {Name: "listener", Type: "string"}, {Name: "label", Type: "string"},
 		}}}, nil
 	}, nil, nil)
-	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, nil, func() []byte { return nil })
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(writerToken, nil, nil)}, engine, nil, func() []byte { return nil })
 	require.NoError(t, err)
+	logIn(srv)
 	for _, input := range []struct {
 		name, command, listener, label string
 		params                         map[string]any

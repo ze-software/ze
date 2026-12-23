@@ -22,6 +22,7 @@ type ConfigParams struct {
 	WebUIPort           int    // When >0, add environment { web { insecure; } } block.
 	LGPort              int    // When >0, add environment { looking-glass { } } block.
 	MCPPort             int    // When >0, enable a Ze MCP listener on the loopback address.
+	MCPSecret           string // Secret of that listener. Ze opens no MCP listener without one.
 
 	// Collector makes the config a route collector's: bgp-rib runs inside the
 	// daemon as the only bus endpoint, and no route server forwards between the
@@ -89,6 +90,8 @@ func GenerateConfig(params ConfigParams) string {
 		if params.MCPPort > 0 {
 			b.Str("    mcp {\n").
 				Str("        enabled true;\n").
+				Str("        auth-mode secret;\n").
+				Str("        secret ").Quoted(params.MCPSecret).Str(";\n").
 				Str("        server main {\n").
 				Str("            ip 127.0.0.1;\n").
 				Str("            port ").Int(int64(params.MCPPort)).Str(";\n").

@@ -613,7 +613,7 @@ func TestStreamable_NotFoundCarriesCORS(t *testing.T) {
 	// must receive the 404 with CORS headers so the JS caller sees the
 	// descriptive error rather than a CORS rejection.
 	cfg := StreamableConfig{
-		AuthMode:       AuthNone,
+		Secret:         testLoginSecret,
 		AllowedOrigins: []string{"https://app.example/"},
 	}
 	s, err := NewStreamable(cfg)
@@ -639,7 +639,7 @@ func TestStreamable_MethodNotAllowedCarriesCORS(t *testing.T) {
 	// PATCH / other non-supported methods on /mcp return 405; the response
 	// must carry CORS so the JS caller sees the Allow header and reason.
 	cfg := StreamableConfig{
-		AuthMode:       AuthNone,
+		Secret:         testLoginSecret,
 		AllowedOrigins: []string{"https://app.example/"},
 	}
 	s, err := NewStreamable(cfg)
@@ -681,7 +681,7 @@ func TestStreamable_MainPathNoOriginNoCORS(t *testing.T) {
 	// Non-browser client (no Origin header) gets no CORS headers on the
 	// response. CORS headers are irrelevant for non-browser clients and
 	// emitting them is harmless; omitting them is cleaner.
-	cfg := StreamableConfig{AuthMode: AuthNone}
+	cfg := StreamableConfig{Secret: testLoginSecret}
 	s, err := NewStreamable(cfg)
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)
@@ -694,6 +694,7 @@ func TestStreamable_MainPathNoOriginNoCORS(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("MCP-Protocol-Version", ProtocolVersion)
 	req.Header.Set("Mcp-Method", "tools/list")
+	req.Header.Set("Authorization", "Bearer "+testLoginSecret)
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, req)
 
@@ -708,7 +709,7 @@ func TestStreamable_MainPathNoOriginNoCORS(t *testing.T) {
 func TestStreamable_EndpointPreflight_RequiresOrigin(t *testing.T) {
 	// A bare OPTIONS without Origin header is not a CORS preflight; treat
 	// it as a misconfigured client rather than silently returning 204.
-	cfg := StreamableConfig{AuthMode: AuthNone}
+	cfg := StreamableConfig{Secret: testLoginSecret}
 	s, err := NewStreamable(cfg)
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)

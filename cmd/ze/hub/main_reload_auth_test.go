@@ -187,7 +187,6 @@ func TestRunReloadPublishesAcceptedIdentityAtomically(t *testing.T) {
 	lm.markAuthenticated(svcREST)
 	lm.setAuthReloader(svcREST, func(*zeconfig.Tree) (authIntent, bool, error) {
 		staged := liveAcceptedAPIAuthentication()
-		assert.True(t, staged.Required)
 		assert.Nil(t, staged.Authenticate, "staging must admit neither accepted nor candidate API credentials")
 		_, candidateErr := authenticator.Authenticate(aaa.AuthRequest{Username: "operator", Password: "new-pass"})
 		assert.Error(t, candidateErr, "candidate local credentials must stay invisible while reload remains fallible")
@@ -355,10 +354,10 @@ func TestRunReloadInvalidAPIListenClearsCandidate(t *testing.T) {
 }
 
 // VALIDATES: a valid candidate user source returning no users and an explicit
-// API block with no token publishes no-auth mode.
+// API block with no token publishes a generation that accepts no credential.
 // PREVENTS: treating an empty user set as a source failure and retaining stale
 // authentication after the candidate is accepted.
-func TestRunReloadEmptyUsersSelectNoAPIAuthentication(t *testing.T) {
+func TestRunReloadEmptyUsersAcceptNoAPICredential(t *testing.T) {
 	resetAAABundleForTest(t)
 	clearAPIEnv(t)
 	t.Cleanup(func() { _ = zepki.Load(nil) })
@@ -378,8 +377,7 @@ func TestRunReloadEmptyUsersSelectNoAPIAuthentication(t *testing.T) {
 
 	require.NoError(t, runReload(srv, cp, load, nil))
 	authentication := liveAcceptedAPIAuthentication()
-	assert.False(t, authentication.Required, "valid empty users and no token must select no-auth mode")
-	assert.Nil(t, authentication.Authenticate)
+	assert.Nil(t, authentication.Authenticate, "with no user and no token the published generation must refuse every request")
 }
 
 // VALIDATES: configured users take precedence over the shared API token after
@@ -597,7 +595,6 @@ func TestRunReloadListenerRollbackFailureStaysFailClosed(t *testing.T) {
 	assert.Contains(t, err.Error(), "promote candidate")
 	assert.Equal(t, 2, listener.calls, "listener migration and its failed rollback must both run")
 	authentication := liveAcceptedAPIAuthentication()
-	assert.True(t, authentication.Required)
 	assert.Nil(t, authentication.Authenticate, "failed listener rollback must leave API authentication fail closed")
 }
 
@@ -658,7 +655,6 @@ func TestRunReloadInternalAndRetryListenerRollbackFailureStaysFailClosed(t *test
 	assert.Equal(t, []string{"127.0.0.1:8082"}, rest.addrs,
 		"both failed rollback attempts leave the REST listener on the candidate address")
 	authentication := liveAcceptedAPIAuthentication()
-	assert.True(t, authentication.Required)
 	assert.Nil(t, authentication.Authenticate,
 		"accepted credentials must stay hidden while listener restoration is incomplete")
 }

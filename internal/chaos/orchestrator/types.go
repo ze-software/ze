@@ -67,6 +67,7 @@ type orchestratorConfig struct {
 	MetricsAddr         string
 	WebAddr             string
 	McpAddr             string
+	McpToken            string // Bearer token of the MCP server at McpAddr; it does not start without one
 	Properties          string
 	ConvergenceDeadline time.Duration
 

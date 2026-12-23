@@ -1,6 +1,5 @@
 // Design: docs/architecture/api/architecture.md -- gNMI transport security enforcement
 // Related: server.go -- checkAuth, gnmiAuthRefusal
-// Related: set.go -- the read-only refusal of a tokenless server
 
 package gnmi
 
@@ -9,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	gpb "github.com/openconfig/gnmi/proto/gnmi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -80,50 +78,49 @@ func TestCheckAuthRefusalsNameReasonAndFix(t *testing.T) {
 	}
 }
 
-// TestSetRefusalWithoutTokenNamesRestart: a read-only auth-mode none server
-// refuses Set, and its fix says the mode change takes effect only after a
-// restart, because a reload does not rebuild gNMI. The restart is the one for
+// TestMissingAuthModeRefusalNamesRestart: a server whose auth-mode is empty, or
+// is the removed value "none", refuses every request, and its fix says the mode
+// change takes effect only after a restart, because a reload does not rebuild
+// gNMI. The restart is the one for
 // this process: `sudo systemctl restart ze` under ze.service, and the
 // stop-and-start steps (ze signal stop, then ze start) for a ze started another
 // way, with no systemctl. Neither names `ze signal restart`, which exits
 // without starting a new process.
 //
-// VALIDATES: the read-only refusal names the whole fix, under each membership
+// VALIDATES: the refusal names the whole fix, under each membership
 // fixed through privilege.SetServiceMembershipForTest.
 // PREVENTS: an operator changing auth-mode, committing, and meeting the same
 // refusal with no hint that gNMI still runs with the boot settings; and an
 // operator whose ze runs outside a supervisor told to run a command that stops
 // ze and leaves it stopped.
-func TestSetRefusalWithoutTokenNamesRestart(t *testing.T) {
-	refusal := func(t *testing.T) string {
+func TestMissingAuthModeRefusalNamesRestart(t *testing.T) {
+	refusal := func(t *testing.T, mode string) string {
 		t.Helper()
-		srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone},
+		srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: mode},
 			treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
-		authCtx, err := srv.checkAuth(t.Context())
-		if err != nil {
-			t.Fatalf("checkAuth(none) = %v, want nil", err)
-		}
-		_, err = srv.Set(authCtx, &gpb.SetRequest{})
+		_, err := srv.checkAuth(t.Context())
 		st, ok := status.FromError(err)
-		if !ok || st.Code() != codes.PermissionDenied {
-			t.Fatalf("Set = %v, want PermissionDenied", err)
+		if !ok || st.Code() != codes.Unauthenticated {
+			t.Fatalf("checkAuth(%q) = %v, want Unauthenticated", mode, err)
 		}
 		return st.Message()
 	}
 
 	t.Run("ze.service", func(t *testing.T) {
 		t.Cleanup(privilege.SetServiceMembershipForTest(privilege.MembershipZeService, nil))
-		const want = "fix: set environment gnmi auth-mode user, commit, then restart ze: sudo systemctl restart ze"
-		if msg := refusal(t); !strings.HasSuffix(msg, want) {
-			t.Errorf("message = %q, want the mode-then-restart fix %q on its last line", msg, want)
+		const want = "fix: set environment gnmi auth-mode user|secret, commit, then restart ze: sudo systemctl restart ze"
+		for _, mode := range []string{"", "none"} {
+			if msg := refusal(t, mode); !strings.HasSuffix(msg, want) {
+				t.Errorf("auth-mode %q: message = %q, want the mode-then-restart fix %q on its last line", mode, msg, want)
+			}
 		}
 	})
 	t.Run("other", func(t *testing.T) {
 		t.Cleanup(privilege.SetServiceMembershipForTest(privilege.MembershipOther, nil))
-		msg := refusal(t)
+		msg := refusal(t, "none")
 		lines := strings.Split(msg, "\n")
 		fix := lines[len(lines)-1]
-		if !strings.HasPrefix(fix, "fix: set environment gnmi auth-mode user, commit, then restart ze: ") {
+		if !strings.HasPrefix(fix, "fix: set environment gnmi auth-mode user|secret, commit, then restart ze: ") {
 			t.Errorf("message = %q, want the mode-then-restart fix on its last line", msg)
 		}
 		if strings.Contains(msg, "systemctl") {

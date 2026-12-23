@@ -46,18 +46,17 @@ func TestRESTAuthenticationProviderPublishesModesAtomically(t *testing.T) {
 	assert.Equal(t, http.StatusOK, executeWithToken(t, srv, "old"))
 	assert.Equal(t, http.StatusUnauthorized, executeWithToken(t, srv, "new"))
 
-	publish(api.Authentication{Required: true})
+	publish(api.Authentication{})
 	assert.True(t, srv.Authenticated(), "staging is gated for exposure checks")
 	assert.Equal(t, http.StatusUnauthorized, executeWithToken(t, srv, "old"))
 	assert.Equal(t, http.StatusUnauthorized, executeWithToken(t, srv, "new"))
+	assert.Equal(t, http.StatusUnauthorized, executeWithToken(t, srv, ""))
 
 	publish(testAuthentication("new", nil, nil)())
 	assert.Equal(t, http.StatusUnauthorized, executeWithToken(t, srv, "old"))
 	assert.Equal(t, http.StatusOK, executeWithToken(t, srv, "new"))
 
-	publish(api.Authentication{})
-	assert.False(t, srv.Authenticated())
-	assert.Equal(t, http.StatusOK, executeWithToken(t, srv, ""))
+	assert.Equal(t, http.StatusUnauthorized, executeWithToken(t, srv, ""), "no generation serves a request with no token")
 }
 
 func TestRESTRejectedCandidateNeverAuthenticates(t *testing.T) {
@@ -68,7 +67,7 @@ func TestRESTRejectedCandidateNeverAuthenticates(t *testing.T) {
 		return *live.Load()
 	}})
 
-	staging := api.Authentication{Required: true}
+	staging := api.Authentication{}
 	live.Store(&staging)
 	assert.Equal(t, http.StatusUnauthorized, executeWithToken(t, srv, "candidate"))
 

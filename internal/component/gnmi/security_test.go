@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/architecture.md -- gNMI transport security enforcement
 // Related: server.go -- checkGNMIListenAddr, checkAuth, recordAuthFailure
-// Related: set.go -- read-only loopback refusal and commit audit recording
+// Related: set.go -- commit audit recording
 
 package gnmi
 
@@ -25,8 +25,8 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
-// VALIDATES: Serve refuses any non-loopback gNMI listener without both
-// authentication and TLS, allows loopback without TLS, and allows non-loopback
+// VALIDATES: Serve refuses any gNMI listener without authentication, loopback
+// included, and any non-loopback one without TLS, allows loopback without TLS, and allows non-loopback
 // when both secret and valid TLS material are configured.
 // PREVENTS: gNMI credentials and configuration crossing the network in clear
 // text when Serve is called directly or behind a misconfigured caller.
@@ -42,14 +42,24 @@ func TestServeNonLoopbackRequiresAuthAndTLS(t *testing.T) {
 		wantSub string
 	}{
 		{
-			name:    "non-loopback none mode without TLS",
-			cfg:     Config{ListenAddr: "0.0.0.0:0", AuthMode: zeconfig.GNMIAuthModeNone},
-			wantSub: "requires authentication",
+			name:    "non-loopback removed none mode without TLS",
+			cfg:     Config{ListenAddr: "0.0.0.0:0", AuthMode: "none"},
+			wantSub: "without authentication",
 		},
 		{
-			name:    "non-loopback none mode with TLS",
-			cfg:     Config{ListenAddr: "0.0.0.0:0", AuthMode: zeconfig.GNMIAuthModeNone, CertFile: certFile, KeyFile: keyFile},
-			wantSub: "requires authentication",
+			name:    "non-loopback removed none mode with TLS",
+			cfg:     Config{ListenAddr: "0.0.0.0:0", AuthMode: "none", CertFile: certFile, KeyFile: keyFile},
+			wantSub: "without authentication",
+		},
+		{
+			name:    "loopback removed none mode",
+			cfg:     Config{ListenAddr: "127.0.0.1:0", AuthMode: "none"},
+			wantSub: "without authentication",
+		},
+		{
+			name:    "loopback with no auth-mode",
+			cfg:     Config{ListenAddr: "127.0.0.1:0"},
+			wantSub: "without authentication",
 		},
 		{
 			name:    "non-loopback secret mode without TLS",
@@ -100,11 +110,11 @@ func TestServeNonLoopbackRequiresAuthAndTLS(t *testing.T) {
 	}
 
 	t.Run("loopback without TLS is allowed", func(t *testing.T) {
-		srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
+		srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret}, treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
 		startTestServer(t, srv)
 
 		client := dialTestServer(t, srv.Address())
-		if _, err := client.Capabilities(t.Context(), &gpb.CapabilityRequest{}); err != nil {
+		if _, err := client.Capabilities(testLoginContext(t), &gpb.CapabilityRequest{}); err != nil {
 			t.Fatalf("Capabilities on loopback without TLS: %v", err)
 		}
 	})
@@ -138,60 +148,6 @@ func TestServeNonLoopbackRequiresAuthAndTLS(t *testing.T) {
 			t.Fatalf("Capabilities on non-loopback TLS listener: %v", err)
 		}
 	})
-}
-
-// VALIDATES: an unauthenticated loopback gNMI listener (auth-mode none) is
-// read-only: Capabilities and Get succeed while Set is refused with
-// codes.PermissionDenied and leaves the config session untouched.
-// PREVENTS: a local unauthenticated process mutating router configuration over
-// loopback gNMI, matching REST and gRPC read-only loopback enforcement.
-// Method: starts a loopback server in auth-mode none with a wired session
-// editor, then sends Capabilities, Get, and Set over gRPC.
-func TestUnauthenticatedLoopbackReadOnly(t *testing.T) {
-	tree := zeconfig.NewTree()
-	bgp := zeconfig.NewTree()
-	bgp.Set("router-id", "192.0.2.1")
-	tree.SetContainer("bgp", bgp)
-
-	editor := &configSessionEditor{values: make(map[string]string)}
-	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
-		return editor, nil
-	})
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), sessions, yangloader.DefaultLoader, nil)
-	startTestServer(t, srv)
-
-	client := dialTestServer(t, srv.Address())
-	ctx := t.Context()
-
-	if _, err := client.Capabilities(ctx, &gpb.CapabilityRequest{}); err != nil {
-		t.Fatalf("Capabilities on unauthenticated loopback: %v", err)
-	}
-
-	getResp, err := client.Get(ctx, &gpb.GetRequest{
-		Encoding: gpb.Encoding_JSON_IETF,
-		Path: []*gpb.Path{{
-			Elem: []*gpb.PathElem{{Name: "bgp"}, {Name: "router-id"}},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("Get on unauthenticated loopback: %v", err)
-	}
-	if got := getResp.GetNotification()[0].GetUpdate()[0].GetVal().GetStringVal(); got != "192.0.2.1" {
-		t.Fatalf("Get router-id = %q, want 192.0.2.1", got)
-	}
-
-	_, setErr := client.Set(ctx, &gpb.SetRequest{
-		Update: []*gpb.Update{{
-			Path: &gpb.Path{Elem: []*gpb.PathElem{{Name: "bgp"}, {Name: "router-id"}}},
-			Val:  &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: "198.51.100.1"}},
-		}},
-	})
-	if got := status.Code(setErr); got != codes.PermissionDenied {
-		t.Fatalf("unauthenticated Set code = %v (%v), want PermissionDenied", got, setErr)
-	}
-	if editor.committedContent != "" {
-		t.Fatalf("unauthenticated Set committed %q; expected no mutation", editor.committedContent)
-	}
 }
 
 // VALIDATES: authenticated gNMI Set in auth-mode secret succeeds and emits a

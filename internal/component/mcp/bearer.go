@@ -13,8 +13,7 @@
 //
 // Both strategies read the wire credential from `Authorization: Bearer <secret>`
 // (RFC 6750) and scan in constant time to avoid leaking valid-secret presence
-// via timing. noneAuthenticator is also defined here to keep the authenticator
-// impls together.
+// via timing.
 
 package mcp
 
@@ -37,14 +36,6 @@ const (
 // mitigation for the equality test.
 func hashToken(s string) [32]byte {
 	return sha256.Sum256([]byte(s))
-}
-
-// noneAuthenticator accepts every request with an anonymous identity.
-// Used only when AuthMode=None (bound in NewStreamable).
-type noneAuthenticator struct{}
-
-func (noneAuthenticator) Authenticate(_ *http.Request) (Identity, *authError) {
-	return Identity{}, nil
 }
 
 // bearerAuthenticator compares the Authorization Bearer secret against a
@@ -146,7 +137,9 @@ const mcpRealm = "ze-mcp"
 // buildAuthenticator returns the authenticator implementing mode.
 //
 // buildAuthForMode handles AuthOAuth separately, discovering AS metadata and
-// signing keys before it serves requests. This helper builds the static modes.
+// signing keys before it serves requests, and refuses AuthUnspecified. This
+// helper builds the static modes. No mode answers an authenticator that accepts
+// a request with no credential.
 func buildAuthenticator(mode AuthMode, cfg StreamableConfig) authenticator {
 	switch mode {
 	case AuthSecret:
@@ -157,9 +150,8 @@ func buildAuthenticator(mode AuthMode, cfg StreamableConfig) authenticator {
 			entries[i] = bearerListEntry{name: id.Name, hash: hashToken(id.Secret), scopes: id.Scopes}
 		}
 		return bearerListAuthenticator{entries: entries}
-	case AuthNone, AuthUnspecified, AuthOAuth:
-		// OAuth is dispatched separately by buildAuthForMode in production.
-		return noneAuthenticator{}
+	case AuthUnspecified, AuthOAuth:
+		panic("BUG: MCP authentication mode has no static authenticator")
 	default:
 		panic("BUG: unknown MCP authentication mode")
 	}

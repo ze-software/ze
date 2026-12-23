@@ -88,7 +88,7 @@ the missing-database case which grants access for emergency recovery.
 ## A backend that will not build is dropped, and the others still answer
 
 The table above is about who CAN log in. This is about a backend that never
-starts. A TACACS+ server declared with no shared secret is one case, and any
+starts. A RADIUS `source-address` that Ze cannot bind is one case, and any
 error while the AAA chain is built is another.
 
 **That backend is dropped and the rest of the chain composes without it.** A
@@ -354,10 +354,10 @@ A `login-service` set under `system authorization` limits which doors an account
 | `ze cli` | `ssh` | Loopback SSH login (`ze cli` is an SSH login, so excluding `ssh` closes `ze cli`) |
 | Web login form, HTTP Basic Auth, and session cookie (`ze-session`) | `web` | Local users, TACACS+, and RADIUS |
 | Looking glass login form, HTTP Basic Auth, and session cookie (`ze-lg-session`) | `looking-glass` | Local users, TACACS+, and RADIUS in `auth-mode user` (`open` and `secret` carry no named account) |
-| REST per-user credentials | `rest` | Local users (shared-token and loopback no-auth modes carry no account) |
-| gRPC per-user credentials | `grpc` | Local users (shared-token and loopback no-auth modes carry no account) |
-| gNMI `username`/`password` metadata | `gnmi` | Local users, TACACS+, and RADIUS in `auth-mode user` (`secret` and `none` carry no named account) |
-| MCP named principals (`secret-list`, `oauth`) | `mcp` | Principals matching a `system authentication user` record (`none` and single `secret` stay anonymous) |
+| REST per-user credentials | `rest` | Local users (the shared token carries no account) |
+| gRPC per-user credentials | `grpc` | Local users (the shared token carries no account) |
+| gNMI `username`/`password` metadata | `gnmi` | Local users, TACACS+, and RADIUS in `auth-mode user` (`secret` carries no named account) |
+| MCP named principals (`secret-list`, `oauth`) | `mcp` | Principals matching a `system authentication user` record (a single `secret` names nobody) |
 
 Each surface registers its own name at startup. A build that compiles out a surface drops that name from config validation and editor completion.
 <!-- source: internal/component/config/loginservice/registry.go -- MustRegister, Names, Registered -->
@@ -567,15 +567,21 @@ download is also available at `GET /config/download`.
 
 ### Remote management listener guard
 
-Ze refuses to start an unauthenticated management service on a non-loopback
-listener, and refuses to start gNMI, MCP or gRPC on one without TLS. REST has no
+MCP, REST, gRPC and gNMI give no access to a caller that did not log in, on
+loopback too, reads included. Ze starts MCP, REST and gRPC only when they have a
+credential to check. gNMI in `auth-mode user` starts without a local user,
+because the login server may be remote, and refuses every call until a login
+succeeds. Two services can still answer without a login: the web interface in
+insecure mode, on loopback only, and the looking glass in `auth-mode open`.
+
+Off loopback, Ze also refuses to start gNMI, MCP or gRPC without TLS. REST has no
 TLS and stays on loopback. The guard runs before any covered listener binds:
 
-| Service | Authentication that permits a remote listener |
-|---------|------------------------------------------------|
+| Service | What permits a remote listener |
+|---------|--------------------------------|
 | Web in insecure mode | Disable insecure mode and configure users |
-| MCP | Configure `auth-mode` (`secret` with `secret`, `secret-list` with `identity`, or `oauth`) and TLS (`environment mcp tls cert` and `key`). A secret alone does not permit a remote listener, whether it comes from the config, `--mcp-token`, or `ze.mcp.secret` |
-| gNMI | Configure an authenticating `auth-mode` (`user`, the default, or `secret` with `environment gnmi secret` / `ze.gnmi.secret`) and TLS (`ze.gnmi.tls.cert`/`key` or `environment gnmi tls`). `auth-mode none` is loopback-only, and authentication alone without TLS does not permit a remote listener |
+| MCP | Configure `auth-mode` (`secret` with `secret`, `secret-list` with `identity`, or `oauth`) and TLS (`environment mcp tls cert` and `key`). A secret alone permits a loopback listener only, whether it comes from the config, `--mcp-token`, or `ze.mcp.secret` |
+| gNMI | Configure `auth-mode` (`user`, the default, or `secret` with `environment gnmi secret` / `ze.gnmi.secret`) and TLS (`ze.gnmi.tls.cert`/`key` or `environment gnmi tls`). Authentication alone without TLS does not permit a remote listener |
 | Looking glass | Configure an explicit `auth-mode` (`open`, `secret` with `secret`, or `user`; no default). In `secret` or `user` mode, every non-loopback endpoint requires TLS (both `tls false` and storeless HTTP fallback are refused off loopback) |
 | REST API | None. REST carries credentials in clear text, so it listens on loopback only, with or without a token. For remote access, use a TLS reverse proxy or a tunnel on the router. REST does not limit refused logins, so [limit them on the proxy](#refused-login-rate-limiting) |
 | gRPC API | Configure an API token, run `ze init`, or configure a `system.authentication.user`, and configure TLS (`environment api-server grpc tls-cert` and `tls-key`). Authentication alone does not permit a remote listener |
@@ -603,19 +609,49 @@ endpoint. Its deployment guidance is in [Looking Glass](looking-glass.md) and
 
 `ze doctor '|' json` and `ze config validate` report the same exposure offline,
 so you find it before you deploy. They apply the same rule as the boot guard
-and print the same problem, reason and fix. A non-loopback gNMI listener in
-`auth-mode none` or without TLS gives `config-gnmi-invalid`, a looking-glass
+and print the same problem and reason. A non-loopback gNMI listener without TLS
+gives `config-gnmi-invalid`, a looking-glass
 config with missing/inconsistent `auth-mode` or non-loopback plaintext in
-`secret`/`user` mode gives `config-lg-invalid`, and an MCP block that asks for
-a remote bind with no authentication, or with authentication and no TLS, gives
-`config-mcp-invalid`. `ze doctor` also judges the gNMI listener as the daemon
+`secret`/`user` mode gives `config-lg-invalid`, and an MCP block with no
+credential, or with a remote bind and no TLS, gives
+`config-mcp-invalid`. A REST or gRPC server with no credential gives
+`config-api-credential`. `ze doctor` also judges the gNMI listener as the daemon
 resolves it, environment variables included, and reports an exposure that only
-the environment creates under `doctor-gnmi-tls-material`. Neither command can
-read the daemon's own environment, only the one it runs in, so a listener
-published only in the daemon's environment is caught at startup.
+the environment creates under `doctor-gnmi-tls-material`.
+
+A check that runs outside the daemon reads its own environment, not the
+daemon's, so a listener published only in the daemon's environment is caught at
+startup. It also cannot see `--mcp-token`. For an MCP block with no credential
+it prints this reason:
+
+```
+this check cannot see --mcp-token, so the secret has to be in the configuration or in ZE_MCP_SECRET
+```
+
+A running daemon counts its own `--mcp-token`. `ze doctor` asks the daemon first
+and checks by itself only when no daemon answers. `ze config validate` asks the
+daemon only about a config that declares an external plugin.
+
+A configuration that enables REST or gRPC with no token and no user is reported
+under `config-api-credential`. A user that `ze init` stored is a credential too,
+but only the daemon can see it, so the answer depends on where the check runs:
+
+| Check | Answer |
+|-------|--------|
+| A running daemon, for each commit and for `ze doctor` | Refused, unless the daemon has a stored user |
+| `ze config validate` and `ze doctor`, outside the daemon | A warning. Ignore it if the router has a stored user |
+| A commit in an editor that runs outside the daemon | Accepted with no warning. Check the file with `ze config validate` |
+
+An MCP block with no credential is refused by every check in this table.
+<!-- source: internal/component/doctor/local_route.go -- answerLocalWith, askDaemonDoctor -->
+<!-- source: internal/component/config/cli/validate_route.go -- judgeConfigWithContext -->
+<!-- source: internal/component/config/api_credential.go -- ValidateAPICredential, SetDaemonStoredUser -->
+<!-- source: internal/component/config/mcp_target.go -- ValidateMCP -->
+<!-- source: internal/component/cli/validator.go -- ConfigValidator.credentialErrors -->
 
 <!-- source: internal/component/config/validate_semantic.go -- ValidateSemantics gNMI and MCP entries -->
-<!-- source: internal/component/config/loader_extract.go -- GNMIListenConfig.Refusals, GNMIExposure, ResolveGNMIListener, MCPListenConfig.Refusals, MCPExposure -->
+<!-- source: internal/component/config/mcp_target.go -- MCPListenConfig.ExposureRefusals -->
+<!-- source: internal/component/config/loader_extract.go -- GNMIListenConfig.Refusals, GNMIExposure, ResolveGNMIListener, MCPExposure -->
 <!-- source: internal/component/gnmi/doctor.go -- gnmiExposureFindings -->
 
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, filterAPIConfig, mcpMgmtListener --> <!-- source: internal/core/network/exposure.go -- ListenAddrIsLoopback, Exposure.Plan, Exposure.Refusals -->
@@ -628,24 +664,29 @@ The guard leaves exposed management listeners down at start while ze keeps
 running, so a listener that served unauthenticated yesterday will not bind
 today. Four changes affect an upgrade. Read them before you upgrade.
 
-**A remote unauthenticated management listener is not started.** ze starts
-normally so networking stays reachable, leaves only the exposed listener down,
+**A management listener with no credential to check is not started.** For MCP,
+REST and gRPC, that includes a listener on `127.0.0.1` or `::1`. ze starts
+normally so networking stays reachable, leaves only the refused listener down,
 and logs and prints one block of three lines per breach under
 `doctor-service-not-started`: the problem with the service and the address, the
-reason, and the fix. Safe loopback listeners and other services keep running. A
-gNMI listener on the `0.0.0.0:9339` default with `auth-mode none` and no TLS gets
-two blocks:
+reason, and the fix. Other listeners and services keep running. For example,
+`ze start --mcp 9718` with no MCP credential prints:
 
 ```
-refusing to start gNMI on non-loopback listener "0.0.0.0:9339" without authentication
-a management listener reachable from the network requires authentication, or anyone who reaches it can use it; a listener on 127.0.0.1 or ::1 alone needs none
-fix: set environment gnmi auth-mode user (or auth-mode secret with environment gnmi secret <secret>)
-refusing to start gNMI on non-loopback listener "0.0.0.0:9339" without TLS
-a management listener reachable from the network requires TLS, or its credentials and configuration cross the network in clear text; a listener on 127.0.0.1 or ::1 alone needs none
-fix: set environment gnmi tls cert <cert.pem> and set environment gnmi tls key <key.pem>
+refusing to start MCP on listener "127.0.0.1:9718" without authentication
+a management listener serves nobody who did not log in, on 127.0.0.1 and ::1 too, and this one has no credential to check
+fix: set environment mcp auth-mode secret and set environment mcp secret <secret>, or start ze with --mcp-token <secret> or ZE_MCP_SECRET=<secret>, then restart ze: no single command restarts an unsupervised ze: run ze signal stop, then start ze again the way it was started (ze start, or ze start <config-file>)
 ```
 
-Apply the fix, or bind the service to `127.0.0.1`.
+When systemd runs Ze, the fix ends with `then restart ze: sudo systemctl restart
+ze` instead.
+<!-- source: internal/core/privilege/membership.go -- ThenRestart, RestartRemedy -->
+<!-- source: cmd/ze/hub/mgmt_guard.go -- reportMgmtRefusals, withRestart -->
+
+Apply the fix, then give the credential to each client. For REST and gRPC, set
+`environment api-server token` or create a user with `ze init`. The setting
+`auth-mode none` no longer exists for MCP or gNMI. `ze config validate` refuses a
+config that uses it, as it refuses any unknown value: choose another mode.
 
 **A remote MCP listener without TLS is not started.** A non-loopback MCP
 listener with a shared `secret`, a `secret-list` or `oauth`, and no TLS stays down
@@ -680,7 +721,7 @@ keeps authentication on and logs a WARN that names the leaf. Set
 `ze.web.insecure=1` to remove web authentication from the environment.
 
 Run `ze config validate` or `ze doctor '|' json` over the config first. Both
-report the same exposure offline. Neither reads the daemon's environment, so
+report the same exposure offline. Offline, neither reads the daemon's environment, so
 check `ze.gnmi.listen`, `ze.mcp.listen`, and `ze.web.insecure` by hand.
 
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener refusal message -->
@@ -713,6 +754,20 @@ looking glass can still migrate its listen addresses live, and live user,
 profile, and `login-service` edits apply on reload to every surface without
 restarting.
 
+A reload that removes the last MCP credential is refused too, but its fix is not
+a restart, because Ze would then not start MCP again. The fix keeps the
+credential MCP checks now. For a shared secret it is:
+
+```
+fix: keep the secret MCP checks now: set environment mcp auth-mode secret and set environment mcp secret <secret>
+```
+
+For `secret-list` the fix names an identity, and for `oauth` the authorization
+server. When MCP uses a shared secret from `--mcp-token` or `ZE_MCP_SECRET`,
+removing the configured secret changes nothing, and the reload is accepted.
+<!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader -->
+<!-- source: internal/component/config/mcp_target.go -- MCPListenConfig.LacksCredential, MCPListenConfig.KeepCredentialFix -->
+
 The MCP `enabled` leaf is fixed in the same way when the config block started
 MCP: a reload that flips it fails with `mcp enabled cannot change while running`.
 When `--mcp`, `ze.mcp.listen`, or `ze.mcp.enabled` started MCP, the leaf did not
@@ -725,8 +780,8 @@ reloads on the REST server, and says nothing about gRPC.
 
 The listener guard runs again over the pair each service holds once the reload
 applies, and it reads the rebuilt authentication rather than the mode the server
-started with. A reload that removes the API credentials and moves the same
-listener off loopback is refused for that reason. The refusal restores the
+started with. A reload that would leave a running REST, gRPC or MCP server with
+no credential is refused for that reason, on loopback too. The refusal restores the
 credentials the reload had already installed, so the daemon keeps serving the
 config it rolled back to.
 

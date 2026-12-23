@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/network"
 )
@@ -60,14 +61,24 @@ func TestCheckMgmtListeners(t *testing.T) {
 			wantAllowed: nil,
 		},
 		{
-			// AC-4: loopback + unauthenticated is allowed.
-			name: "unauth loopback allowed",
+			// Loopback needs a login too.
+			name: "unauth loopback refused",
 			listeners: []mgmtListener{
 				{service: "gNMI", addrs: []string{"127.0.0.1:9339"}, authenticated: false},
 				{service: "MCP", addrs: []string{"127.0.0.1:8080"}, authenticated: false},
+				{service: "API", addrs: []string{"127.0.0.1:8081", "[::1]:50051"}, authenticated: false},
+			},
+			wantRefused: true,
+			wantAllowed: [][]string{nil, nil, nil},
+		},
+		{
+			// AC-4: the insecure web server alone may bind loopback without a login.
+			name: "web insecure loopback allowed",
+			listeners: []mgmtListener{
+				{service: "web (insecure)", addrs: []string{"127.0.0.1:3443"}, authenticated: false, openOnLoopback: true},
 			},
 			wantRefused: false,
-			wantAllowed: [][]string{{"127.0.0.1:9339"}, {"127.0.0.1:8080"}},
+			wantAllowed: [][]string{{"127.0.0.1:3443"}},
 		},
 		{
 			// AC-1: gNMI non-loopback without token is refused.
@@ -92,7 +103,7 @@ func TestCheckMgmtListeners(t *testing.T) {
 			// non-loopback address while keeping the loopback one.
 			name: "web insecure non-loopback refused",
 			listeners: []mgmtListener{
-				{service: "web (insecure)", addrs: []string{"127.0.0.1:3443", "0.0.0.0:3443"}, authenticated: false},
+				{service: "web (insecure)", addrs: []string{"127.0.0.1:3443", "0.0.0.0:3443"}, authenticated: false, openOnLoopback: true},
 			},
 			wantRefused: true,
 			wantAllowed: [][]string{{"127.0.0.1:3443"}},
@@ -136,11 +147,11 @@ func TestCheckMgmtListeners(t *testing.T) {
 
 func TestMcpListenerAuthenticated(t *testing.T) {
 	// VALIDATES: the guard's MCP auth predicate matches the server's effective
-	// mode. The load-bearing case is an explicit auth-mode "none" WITH a token:
-	// the server ignores the token (accept-all), so the guard must read it as
-	// unauthenticated. A token with no/blank auth-mode infers single-bearer.
-	// PREVENTS: fail-open where `auth-mode none; token x` on a non-loopback bind
-	// slips past the guard because a token was present.
+	// mode. An auth-mode the server does not know, such as the removed "none",
+	// reads as unauthenticated even WITH a token. A token with no/blank auth-mode
+	// infers the single shared secret.
+	// PREVENTS: fail-open where `auth-mode none; token x` slips past the guard
+	// because a token was present.
 	tests := []struct {
 		name     string
 		cfgOK    bool
@@ -148,8 +159,8 @@ func TestMcpListenerAuthenticated(t *testing.T) {
 		token    string
 		want     bool
 	}{
-		{"explicit none + secret is NOT authenticated", true, "none", "x", false},
-		{"explicit none no secret", true, "none", "", false},
+		{"removed none + secret is NOT authenticated", true, "none", "x", false},
+		{"removed none no secret", true, "none", "", false},
 		{"explicit secret authenticates", true, "secret", "", true},
 		{"explicit oauth authenticates", true, "oauth", "", true},
 		{"blank auth-mode + secret infers secret", true, "", "x", true},
@@ -167,8 +178,8 @@ func TestMcpListenerAuthenticated(t *testing.T) {
 }
 
 func TestMcpAuthModeAuthenticates(t *testing.T) {
-	// VALIDATES: only a real auth-mode gates requests; "" and "none" select the
-	// accept-all authenticator so they must read as unauthenticated.
+	// VALIDATES: only a real auth-mode gates requests; "" and any value the model
+	// does not declare read as unauthenticated.
 	authed := []string{"secret", "secret-list", "oauth"}
 	unauthed := []string{"", "none", "bearer", "bearer-list", "unknown", "NONE"}
 	for _, m := range authed {
@@ -219,6 +230,24 @@ func TestReloadListenersRefusesUnauthNonLoopback(t *testing.T) {
 	assert.Equal(t, []string{"127.0.0.1:3443"}, web.addrs)
 }
 
+// VALIDATES: a reload that leaves a running MCP, REST or gRPC server with no
+// credential is refused on loopback, with the fix that adds one, while the
+// insecure web server keeps its loopback listener.
+// PREVENTS: a reload taking the last credential away from a loopback listener.
+func TestCheckServiceExposureOnLoopback(t *testing.T) {
+	loopback := []string{"127.0.0.1:8080"}
+	for name, fix := range map[string]string{
+		svcMCP: zeconfig.MCPAuthFix, svcREST: api.CredentialFix, svcGRPC: api.CredentialFix,
+	} {
+		err := checkServiceExposure(name, loopback, false, true)
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), "leaves the running "+name+" server without a credential to check")
+		assert.Contains(t, err.Error(), fix)
+		assert.NoError(t, checkServiceExposure(name, loopback, true, true), name)
+	}
+	assert.NoError(t, checkServiceExposure(svcWeb, loopback, false, true))
+}
+
 func TestReloadListenersAllowsAuthenticatedNonLoopback(t *testing.T) {
 	// A service NOT marked unauthenticated may migrate to a non-loopback
 	// address (auth middleware protects it): the gate must not over-refuse.
@@ -266,9 +295,10 @@ func TestResolveWebListenersClosesTheGuardHole(t *testing.T) {
 	t.Run("insecure web with no configured address is refused", func(t *testing.T) {
 		// The declaration main.go builds for `ze.web.enabled=1 ze.web.insecure=1`.
 		allowed, down := filterMgmtListener(mgmtListener{
-			service:       "web (insecure)",
-			addrs:         resolveWebListeners(true, nil),
-			authenticated: false,
+			service:        "web (insecure)",
+			addrs:          resolveWebListeners(true, nil),
+			authenticated:  false,
+			openOnLoopback: true,
 		})
 		assert.Empty(t, allowed,
 			"an insecure web server that will bind 0.0.0.0 must not start")
@@ -278,7 +308,8 @@ func TestResolveWebListenersClosesTheGuardHole(t *testing.T) {
 	})
 }
 
-// VALIDATES: filterMgmtListener keeps loopback addresses in allowed while
+// VALIDATES: filterMgmtListener keeps a loopback address in allowed when the
+// service authenticates or is open on loopback, and keeps none otherwise, while
 // turning every exposure breach into a serviceNotStarted record naming the
 // offending address (or the unnamed listener when addrs is empty) and carrying
 // the exact operator error (problem, why, fix) from network.Exposure.Plan.
@@ -288,17 +319,32 @@ func TestResolveWebListenersClosesTheGuardHole(t *testing.T) {
 func TestFilterMgmtListener(t *testing.T) {
 	t.Run("mixed loopback and non-loopback keeps loopback and reports breach", func(t *testing.T) {
 		allowed, down := filterMgmtListener(mgmtListener{
-			service:       "API",
-			addrs:         []string{"127.0.0.1:8081", "0.0.0.0:8081", "[::1]:8082"},
-			authenticated: false,
-			remedy:        "set ze.api-server.token",
+			service:        "web (insecure)",
+			addrs:          []string{"127.0.0.1:8081", "0.0.0.0:8081", "[::1]:8082"},
+			authenticated:  false,
+			openOnLoopback: true,
+			remedy:         "bind ze.web.listen to 127.0.0.1/::1",
 		})
 		assert.Equal(t, []string{"127.0.0.1:8081", "[::1]:8082"}, allowed)
 		require.Len(t, down, 1)
-		assert.Equal(t, "API", down[0].service)
-		assert.Equal(t, "the API listener 0.0.0.0:8081 is not started"+keepsRunning, down[0].effect)
-		assert.Equal(t, `refusing to start API on non-loopback listener "0.0.0.0:8081" without authentication`, down[0].problem.Problem())
-		assert.Equal(t, "set ze.api-server.token", down[0].problem.Fix())
+		assert.Equal(t, "web (insecure)", down[0].service)
+		assert.Equal(t, "the web (insecure) listener 0.0.0.0:8081 is not started"+keepsRunning, down[0].effect)
+		assert.Equal(t, `refusing to start web (insecure) on non-loopback listener "0.0.0.0:8081" without authentication`, down[0].problem.Problem())
+		assert.Equal(t, "bind ze.web.listen to 127.0.0.1/::1", down[0].problem.Fix())
+	})
+
+	t.Run("loopback without a credential is refused with the fix", func(t *testing.T) {
+		allowed, down := filterMgmtListener(mgmtListener{
+			service:       "API",
+			addrs:         []string{"127.0.0.1:8081"},
+			authenticated: false,
+			remedy:        api.CredentialFix,
+		})
+		assert.Empty(t, allowed)
+		require.Len(t, down, 1)
+		assert.Equal(t, "the API listener 127.0.0.1:8081 is not started"+keepsRunning, down[0].effect)
+		assert.Equal(t, `refusing to start API on listener "127.0.0.1:8081" without authentication`, down[0].problem.Problem())
+		assert.Equal(t, api.CredentialFix, down[0].problem.Fix())
 	})
 
 	t.Run("empty addrs without auth fails closed without address in effect", func(t *testing.T) {
@@ -315,7 +361,7 @@ func TestFilterMgmtListener(t *testing.T) {
 		assert.Contains(t, down[0].problem.Problem(), "no resolved listen address")
 	})
 
-	t.Run("multi-breach auth and TLS reports both while keeping loopback", func(t *testing.T) {
+	t.Run("multi-breach auth and TLS reports every one", func(t *testing.T) {
 		allowed, down := filterMgmtListener(mgmtListener{
 			service:       "MCP",
 			addrs:         []string{"127.0.0.1:8080", "0.0.0.0:18081"},
@@ -325,8 +371,11 @@ func TestFilterMgmtListener(t *testing.T) {
 			tlsConfigured: false,
 			tlsRemedy:     zeconfig.MCPTLSFix,
 		})
-		assert.Equal(t, []string{"127.0.0.1:8080"}, allowed)
-		require.Len(t, down, 2)
+		assert.Empty(t, allowed)
+		require.Len(t, down, 3)
+		assert.Equal(t, `refusing to start MCP on listener "127.0.0.1:8080" without authentication`, down[0].problem.Problem())
+		assert.Equal(t, zeconfig.MCPAuthFix, down[0].problem.Fix())
+		down = down[1:]
 		assert.Equal(t, "MCP", down[0].service)
 		assert.Equal(t, "the MCP listener 0.0.0.0:18081 is not started"+keepsRunning, down[0].effect)
 		assert.Equal(t, `refusing to start MCP on non-loopback listener "0.0.0.0:18081" without authentication`, down[0].problem.Problem())

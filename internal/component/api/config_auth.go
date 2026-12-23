@@ -22,9 +22,11 @@ var (
 // plugin.ConfigAuthSet, plugin.ConfigAuthDelete, plugin.ConfigAuthCommit, or
 // plugin.ConfigAuthDiscard).
 //
-// Read-only callers are always refused. An empty command list or empty command
-// name fails closed. When caller.Authorizer is nil (no authorization store
-// configured, single-admin mode), non-read-only callers are allowed so gRPC
+// caller has logged in: a transport refuses every request with no credential
+// before it reaches this check. A surface that serves reads only marks its
+// callers ReadOnly, and those are always refused. An empty command list or empty
+// command name fails closed. When caller.Authorizer is nil (no authorization
+// store configured, single-admin mode), the other callers are allowed so gRPC
 // and gNMI share identical write-authorization semantics.
 func AuthorizeConfigWrite(caller CallerIdentity, commands ...string) error {
 	if caller.ReadOnly {

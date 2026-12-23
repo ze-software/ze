@@ -43,8 +43,9 @@ func tlsPathsConfigured(certFile, keyFile string) bool {
 }
 
 // gnmiMgmtListener builds the boot-time management-listener guard declaration
-// for gNMI when gNMI is enabled. Non-loopback gNMI listeners require both an
-// authenticating mode (user or secret) and TLS (both cert and key paths).
+// for gNMI when gNMI is enabled. Every gNMI listener requires an
+// authenticating mode (user or secret), and a non-loopback one TLS as well (both
+// cert and key paths).
 func gnmiMgmtListener(tree *zeconfig.Tree) (mgmtListener, bool) {
 	addr, authMode, _, enabled := zeconfig.ResolveGNMIListener(tree)
 	if !enabled {

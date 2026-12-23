@@ -45,12 +45,12 @@ const ReservedInternalRPCIdentity = ReservedInternalPrefix + "rpc"
 // accounting and audit.
 const ReservedInternalPluginPrefix = ReservedInternalPrefix + "plugin:"
 
-// ReservedSharedAPIUsername is the identity REST and gRPC inject after they
-// classify a caller as either a validated shared-token request or a no-auth
-// loopback request. Both modes share one identity because the transport marks
-// no-auth callers read-only before command authorization, while a validated
-// shared token retains write authority. Per-user authentication never emits
-// this name and keeps the authenticated username.
+// ReservedSharedAPIUsername is the identity a transport injects for a caller
+// that no username names: REST, gRPC and gNMI after they validated the shared
+// secret, and the looking glass in secret and open mode. The looking glass
+// marks its callers read-only before command authorization, while a validated
+// REST, gRPC or gNMI secret retains write authority. Per-user authentication
+// never emits this name and keeps the authenticated username.
 const ReservedSharedAPIUsername = reservedPrefix + "shared-api"
 
 // ReservedRecoveryProfile is the allow-all break-glass profile delivered to the

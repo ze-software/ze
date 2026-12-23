@@ -117,7 +117,7 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=background:seq=2:exec=ze --mcp $PORT2 -:stdin=ze-bgp
+cmd=background:seq=2:exec=ze --mcp $PORT2 --mcp-token mcp-secret-token -:stdin=ze-bgp
 reject=stderr:pattern=code \-32021
 reject=stderr:pattern=code \-32602
 reject=stderr:pattern=unknown tool
@@ -142,7 +142,7 @@ reject=stderr:pattern=unknown tool
 # and no taskId.
 reject=stderr:pattern=not registered
 reject=stderr:pattern=is not available:
-cmd=foreground:seq=3:exec=le test mcp --port $PORT2 --tasks:stdin=mcp:timeout=25s
+cmd=foreground:seq=3:exec=le test mcp --port $PORT2 --token mcp-secret-token --tasks:stdin=mcp:timeout=25s
 expect=exit:code=0
 # The forbidden call was DISPATCHED and answered inline: a JSON-RPC success, not
 # an error envelope.

@@ -88,7 +88,7 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=background:seq=2:exec=ze --mcp $PORT2 -:stdin=ze-bgp
+cmd=background:seq=2:exec=ze --mcp $PORT2 --mcp-token mcp-secret-token -:stdin=ze-bgp
 # And it was not refused instead of served: none of the rejection codes.
 #
 # // the two stdout needles under the client (`contains=code -32021` and
@@ -103,7 +103,7 @@ cmd=background:seq=2:exec=ze --mcp $PORT2 -:stdin=ze-bgp
 reject=stderr:pattern=code \-32021
 reject=stderr:pattern=code \-32602
 # NOTE the absent --tasks flag. That is the whole experiment.
-cmd=foreground:seq=3:exec=le test mcp --port $PORT2:stdin=mcp:timeout=20s
+cmd=foreground:seq=3:exec=le test mcp --port $PORT2 --token mcp-secret-token:stdin=mcp:timeout=20s
 expect=exit:code=0
 # The positive half: the command RAN and produced the route the peer announced.
 # Without this, "no task handle" would also be satisfied by a server that

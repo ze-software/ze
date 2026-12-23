@@ -86,7 +86,6 @@ func buildAPIAuthentication(users []authz.UserConfig, token string, authorizer a
 	case len(users) > 0:
 		local := aaa.WithProfileAuthorizer(&authz.LocalAuthenticator{Users: users}, authorizer)
 		return api.Authentication{
-			Required: true,
 			Authenticate: func(header, service string) (api.CallerIdentity, bool) {
 				raw, ok := strings.CutPrefix(header, "Bearer ")
 				if !ok {
@@ -110,7 +109,6 @@ func buildAPIAuthentication(users []authz.UserConfig, token string, authorizer a
 	case token != "":
 		expected := sha256.Sum256([]byte("Bearer " + token))
 		return api.Authentication{
-			Required: true,
 			Authenticate: func(header, _ string) (api.CallerIdentity, bool) {
 				got := sha256.Sum256([]byte(header))
 				if subtle.ConstantTimeCompare(got[:], expected[:]) != 1 {
@@ -123,6 +121,8 @@ func buildAPIAuthentication(users []authz.UserConfig, token string, authorizer a
 			},
 		}
 	default:
+		// No credential to check: this generation refuses every request, and the
+		// boot guard opens no API listener over it.
 		return api.Authentication{}
 	}
 }

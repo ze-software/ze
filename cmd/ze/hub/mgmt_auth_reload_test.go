@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/authz"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zepki "github.com/ze-software/ze/internal/component/pki"
@@ -64,9 +65,10 @@ func TestWebAuthReloaderIgnoresConfigWhenFlagDecided(t *testing.T) {
 }
 
 // VALIDATES: the MCP reloader mirrors the server's effective-mode precedence,
-// so an explicit auth-mode of "none" reads as unauthenticated even with a token.
-// PREVENTS: the reload guard calling an accept-all MCP server authenticated,
-// the exact mismatch mcpListenerAuthenticated exists to close.
+// so an auth-mode the server does not know, such as the removed "none", reads as
+// unauthenticated even with a token.
+// PREVENTS: the reload guard calling an MCP server that checks no credential
+// authenticated, the exact mismatch mcpListenerAuthenticated exists to close.
 func TestMCPAuthReloaderMirrorsServerPrecedence(t *testing.T) {
 	migrator := newListenerMigrator()
 	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{
@@ -79,7 +81,7 @@ func TestMCPAuthReloaderMirrorsServerPrecedence(t *testing.T) {
 	intent, ok, err := reload(mcpSettingsTree("none"))
 	require.NoError(t, err)
 	require.True(t, ok)
-	assert.False(t, intent.authenticated, "an explicit none must not read as authenticated, token or not")
+	assert.False(t, intent.authenticated, "the removed none must not read as authenticated, token or not")
 
 	// Each fixed-auth listener is classified against the settings it started
 	// with; changing between these modes is separately refused on reload.
@@ -93,7 +95,7 @@ func TestMCPAuthReloaderMirrorsServerPrecedence(t *testing.T) {
 
 	// A secret supplied outside the config must also satisfy boot validation,
 	// including inferred secret mode for a remote listener.
-	boot := mcpEffectiveSettings(zeconfig.MCPListenConfig{BindRemote: true}, "flag-token")
+	boot := zeconfig.MCPEffectiveSettings(zeconfig.MCPListenConfig{BindRemote: true}, "flag-token")
 	require.NoError(t, boot.Validate())
 	reload = mcpAuthReloader(mgmtAuthInputs{
 		mcpTokenBase:  "flag-token",
@@ -300,7 +302,7 @@ func TestAPIAuthReloaderAbsentBlockUsesCandidateUsersAndRetainedToken(t *testing
 	intent, ok, err = migrator.authReloaders["grpc"](zeconfig.NewTree())
 	require.NoError(t, err)
 	require.True(t, ok)
-	assert.False(t, intent.authenticated, "no candidate users and no retained token select no-auth")
+	assert.False(t, intent.authenticated, "no candidate users and no retained token leave no credential to check")
 
 	candidateUsers = []authz.UserConfig{{Name: "operator", Hash: "unused"}}
 	intent, ok, err = migrator.authReloaders["grpc"](zeconfig.NewTree())
@@ -360,11 +362,28 @@ func TestRunReloadEnvEnabledGRPCKeepsDormantAPISettings(t *testing.T) {
 }
 
 // VALIDATES: removing both environment.api-server and the final local user
-// still classifies an already-running non-loopback gRPC listener from the
-// candidate identity that would be published.
+// still classifies an already-running gRPC listener from the candidate identity
+// that would be published, on a non-loopback address and on a loopback one.
 // PREVENTS: absent-block intent falling back to the authenticated running mode,
-// accepting the reload, then publishing no API authentication on that listener.
-func TestRunReloadRejectsAbsentAPIBlockAndLastUserRemovalOnRemoteGRPC(t *testing.T) {
+// accepting the reload, then leaving that listener no credential to check.
+func TestRunReloadRejectsAbsentAPIBlockAndLastUserRemoval(t *testing.T) {
+	t.Run("remote", func(t *testing.T) {
+		err := reloadRemovingLastAPICredential(t, "192.0.2.10:50052")
+		assert.Contains(t, err.Error(), "grpc listener")
+		assert.Contains(t, err.Error(), "192.0.2.10:50052")
+	})
+	t.Run("loopback", func(t *testing.T) {
+		err := reloadRemovingLastAPICredential(t, "127.0.0.1:50051")
+		assert.Contains(t, err.Error(), "leaves the running grpc server without a credential to check")
+		assert.Contains(t, err.Error(), api.CredentialFix)
+	})
+}
+
+// reloadRemovingLastAPICredential reloads a config that removes the last user
+// under a gRPC server running on addr, checks that nothing moved and the
+// accepted credential stayed, and answers the refusal.
+func reloadRemovingLastAPICredential(t *testing.T, addr string) error {
+	t.Helper()
 	resetAAABundleForTest(t)
 	clearAPIEnv(t)
 	t.Cleanup(func() { _ = zepki.Load(nil) })
@@ -394,7 +413,7 @@ func TestRunReloadRejectsAbsentAPIBlockAndLastUserRemovalOnRemoteGRPC(t *testing
 	))
 
 	grpc := &recordingAuthServer{
-		addrs:         []string{"192.0.2.10:50052"},
+		addrs:         []string{addr},
 		authenticated: true,
 	}
 	lm := newListenerMigrator()
@@ -407,12 +426,10 @@ func TestRunReloadRejectsAbsentAPIBlockAndLastUserRemovalOnRemoteGRPC(t *testing
 
 	err := runReload(srv, cp, load, lm)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "grpc listener")
-	assert.Contains(t, err.Error(), "192.0.2.10:50052")
 	assert.Empty(t, grpc.calls, "exposure must be rejected before any listener mutation")
 	authentication := liveAcceptedAPIAuthentication()
-	assert.True(t, authentication.Required, "the rejected no-auth candidate must not be published")
-	assert.NotNil(t, authentication.Authenticate, "the prior user-authenticated generation must remain accepted")
+	assert.NotNil(t, authentication.Authenticate, "the rejected candidate must not be published: the prior user-authenticated generation must remain accepted")
+	return err
 }
 
 func apiTokenTree(token string) *zeconfig.Tree {

@@ -41,8 +41,9 @@ func TestRESTExecuteAnswersRenderedText(t *testing.T) {
 	}, func() ([]api.CommandMeta, error) {
 		return []api.CommandMeta{{Name: path, ReadOnly: true}}, nil
 	}, nil, nil)
-	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, nil, func() []byte { return nil })
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(writerToken, nil, nil)}, engine, nil, func() []byte { return nil })
 	require.NoError(t, err)
+	logIn(srv)
 	t.Cleanup(func() { require.NoError(t, srv.Shutdown(context.Background())) })
 	line := path + " | table"
 	body, err := json.Marshal(map[string]string{"command": line})

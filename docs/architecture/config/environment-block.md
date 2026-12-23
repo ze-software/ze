@@ -26,7 +26,7 @@ environment {
         openwait 60;
         announce-delay 5s;
     }
-    pprof ":6060";
+    pprof "127.0.0.1:6060";
     hide-version true;
     log {
         level INFO;
@@ -89,7 +89,7 @@ candidate validation also leave the process's environment untouched.
 | `log.syslog` | `<subsystem>` | `ze.log.syslog.<subsystem>` | -- | `syslog { bgp local7; }` -> `ze.log.syslog.bgp=local7`, longest name first |
 | `bgp` | `openwait` | `ze.bgp.openwait` | 120 | Seconds to wait for peer OPEN (1-3600) |
 | `bgp` | `announce-delay` | `ze.bgp.announce.delay` | 0s | Duration to delay first UPDATE after reactor Ready |
-| `pprof` | (top-level leaf) | `ze.pprof` | "" | pprof HTTP server address, e.g. `:6060` |
+| `pprof` | (top-level leaf) | `ze.pprof` | "" | pprof HTTP server address, e.g. `127.0.0.1:6060`, loopback only |
 | `hide-version` | (top-level leaf) | `ze.hide-version` | false | Keeps `X-Ze-Version` off the web and looking-glass responses |
 | `chaos` | `seed` | `ze.bgp.chaos.seed` | 0 | PRNG seed (0 = disabled) |
 | `chaos` | `rate` | `ze.bgp.chaos.rate` | "0.1" | Fault probability (0.0-1.0) |

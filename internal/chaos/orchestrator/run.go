@@ -512,7 +512,7 @@ func setupReporting(ctx context.Context, cfg *orchestratorConfig, convergence *v
 			StartTime:   cfg.Start,
 			PeerCount:   peerCount,
 		}
-		mcpHandler, mcpErr := zemcp.NewStreamable(zemcp.StreamableConfig{Provider: provider})
+		mcpHandler, mcpErr := zemcp.NewStreamable(zemcp.StreamableConfig{Provider: provider, Secret: cfg.McpToken})
 		if mcpErr != nil {
 			return nil, fmt.Errorf("chaos MCP server: %w", mcpErr)
 		}
