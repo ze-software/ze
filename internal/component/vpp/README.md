@@ -25,4 +25,5 @@ Owns Ze's compile-out-able (`ze_vpp`) VPP dataplane supervisor and runtime integ
 ## Packages here
 
 - `.` (`internal/component/vpp`) -- VPP settings and `startup.conf` emitter, host CPU/hugepage inventory, DPDK binder, managed process and peer-lease supervisor, GoVPP API/stats connections, runtime telemetry, packet trace, and doctor checks
+- `incarnation` -- `Tracker`, which tells a VPP backend whether the connected VPP is the process its remembered indexes came from
 - `yang` -- Compiled `ze-vpp-conf.yang` schema registration

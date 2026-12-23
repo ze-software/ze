@@ -539,6 +539,7 @@ before it decodes the message, and logs `rsvp-te: IP TTL exhausted in transit,
 dropping`. RFC 792: "If the gateway processing
 a datagram finds the time to live field is zero it must discard the datagram." A
 message addressed to one of this node's own addresses is received whatever its TTL.
+Its own addresses are those of the default network instance (`LocalAddresses`).
 The check is on the IP header. The Send_TTL inside the RSVP header is a second bound,
 which a PATH or ResvConf relay lowers by one.
 

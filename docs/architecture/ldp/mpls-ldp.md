@@ -273,7 +273,9 @@ Forwarding splits by table ownership:
   LDP does not program table-0 `OpPush` entries directly on `(mpls-fib, entry)`.
   Instead, `fib.go` publishes each peer's remote bindings via
   `(mpls-fib, label-binding)` (`LabelBindingAdd` with masked `FEC`, `PeerID`,
-  deduplicated `NextHops` covering the resolved directly connected next hop, all
+  deduplicated `NextHops` covering the resolved directly connected next hop
+  (connected means a subnet of the default network instance,
+  `network.InterfaceAddrs`), all
   peer-advertised interface addresses, and the session peer address, and
   `Label`; `LabelBindingWithdraw` on Implicit NULL or Label Withdraw per RFC
   5036 Section 3.5.7 and RFC 3032 Section 2.1; `LabelBindingWithdrawPeer` on
@@ -324,7 +326,7 @@ VPP) is described in `docs/architecture/mpls/mpls-kernel.md`, "Doctor checks".
 
 ## Decision: a discovery or session problem is logged once per condition
 
-Three problems reach the operator at the default level, each as one WARN line
+Four problems reach the operator at the default level, each as one WARN line
 with what, why and the fix, under a doctor code LDP registers
 (`registerLDPDiagnosticCodes`), and as a raise on the daemon's report bus
 under the same code. The raise goes through the SDK (`RaiseIssue`,
@@ -341,6 +343,7 @@ the same code.
 | A Hello that fails to send on an interface | `doctor-ldp-hello-send-failed` | `ze_ldp_hello_send_errors_total{interface}`, every failure | The first failure after a success raises a warning; while the daemon has refused the run's latest raise, a failure at least `helloDiscardQuiet` (a minute) after it raises again, with no new WARN line; the next Hello that sends, or the end of discovery on the interface, clears it |
 | A malformed datagram on the discovery port | `doctor-ldp-hello-discarded` | `ze_ldp_hello_discards_total{interface}`, every discard | The first discard after a quiet minute on the interface, as an error event |
 | A session that ended without Ze stopping it | `doctor-ldp-session-ended` | none | Each such end, as an error event; a session Ze stopped (adjacency expiry, reload, a KeepAlive it could not send) is an INFO line |
+| The addresses of this router cannot be listed when a session starts | `doctor-ldp-addresses-unread` | none | Each such session, as an error event with the cause. No subnet counts as connected for that session, so `pickNextHop` answers the transport address |
 
 A fatal Notification from the neighbor ends the session, so that end is the
 one problem and it WARNs once, under `doctor-ldp-session-ended`. The read loop
@@ -360,8 +363,8 @@ failed close of the discovery socket and a failed TTL set carry the
 refuse-by-default annotation: discovery is stopping in the first case, and
 224.0.0.2 is link-local with a kernel default TTL of 1 in the second.
 
-<!-- source: internal/plugins/ldp/problems.go -- issueQueue, helloSendHealth, helloDiscardLog, noteHelloDiscard, reportSessionEnd, registerLDPDiagnosticCodes -->
-<!-- test: internal/plugins/ldp/problems_test.go TestLDPHelloSendRetriesARefusedRaiseOncePerWindow -->
+<!-- source: internal/plugins/ldp/problems.go -- issueQueue, helloSendHealth, helloDiscardLog, noteHelloDiscard, reportSessionEnd, reportAddressesUnread, registerLDPDiagnosticCodes -->
+<!-- test: internal/plugins/ldp/problems_test.go TestLDPHelloSendRetriesARefusedRaiseOncePerWindow, TestLDPUnreadAddressesAreReported -->
 <!-- source: internal/plugins/ldp/register.go -- discoverOnInterface, processDiscoveryPacket, sendHello, runSession -->
 
 ## Trap: the delivered config shape

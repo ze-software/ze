@@ -201,7 +201,9 @@ advice text, and two engine tests judge what the operator sees. They start
 backend answering a fixed multi-homed router, and deliver one sflow collector
 through the configure callback. An agent address on a routed interface draws
 exactly one WARN, and one on `lo` or a dummy interface draws none; the config
-is applied in both cases.
+is applied in both cases. The interfaces are those of the default network instance:
+an agent address that only a member of a named instance holds is absent.
+<!-- test: internal/plugins/flowexport/sflow/host_address_test.go TestHostAddressReadersLeaveOutMembers -->
 <!-- source: internal/plugins/flowexport/sflow_v5_agent_advice_test.go -- TestSFlowV5AgentAddressMultiHomedEngineWarns, TestSFlowV5AgentAddressOnLoopbackEngineSilent -->
 
 The fixture creates two real, addressed veth interfaces before starting Ze, and

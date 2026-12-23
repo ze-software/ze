@@ -37,6 +37,11 @@ default page, rather than one flat switch in the workbench handler.
   gretap, ip6gre, ip6gretap, ipip, sit, ip6tnl, wireguard). A new tunnel kind
   in the iface package must be added here, or it disappears from the Tunnel
   view.
+- A configured interface has the kind of its config entry in the list, live or not.
+  Only a device that the config does not have gets its kind from its kernel link type:
+  the kernel reports a cross-connect port as a veth. Each port of a cross-connect is
+  a row, with the MTU of the pair. The cross-connect itself has no row
+  (`normalizeInterfaceInfo`, `collectConfiguredInterfaces`).
 - The interface detail page shows live state. It falls back to the configured
   entry only where no live state exists: no backend is loaded, or the backend
   holds no such device (`iface.ErrInterfaceNotFound`), the same entry the list

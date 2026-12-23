@@ -78,6 +78,72 @@ session-driving thread.
 <!-- source: internal/component/bfd/engine/loop.go -- run, tick, handleInbound -->
 <!-- source: internal/component/bfd/engine/engine.go -- Loop type -->
 
+### A loop follows the VRF device of its instance
+
+Linux binds a socket to the index of a device. A VRF device that is deleted and
+made again keeps its name and gets a new index, so a loop of a named network
+instance would send and receive nothing from then on. `loopFor` never binds a
+running loop again. The reopen worker replaces the loop instead:
+
+1. The interface monitor publishes `created` for each new link. The worker wakes
+   when the type of the link is `vrf`, and once when it starts.
+2. Under `runtimeStateGuard` it compares the index of each named VRF device with
+   the index the loop was opened on. The same index, or no device, changes
+   nothing.
+3. Otherwise it stops the loop and opens a new one for the pinned sessions, with
+   the requests they had. It does not derive the requests again: the members
+   join the device after it exists, and a request derived before that could get
+   another session key.
+4. A loop that cannot be opened is tried again after 1 second, then after twice
+   as long each time, up to 1 minute.
+
+Stopping a loop closes the subscriptions of its clients. BGP, OSPF and static
+routes name no VRF, so their sessions run in the default instance, whose loops
+the worker never touches. A client that names a VRF later has to ask for its
+session again when its subscription closes.
+
+A commit can come before the VRF device exists. `applyPinned` then keeps the
+request of each session of that instance, warns under `doctor-bfd-instance-loop`,
+and opens the other sessions. The `created` event of the device wakes the worker,
+which opens the kept ones. A device that goes away before the worker could open
+the sessions on it gives the same warning.
+
+Each problem of these loops is a WARN line and a report through the plugin
+report queue, under the same code:
+
+| Problem | Report | Cleared |
+|---------|--------|---------|
+| The VRF device does not exist | warning, the subject is the instance and the hop mode | when each pinned session of that instance and mode is open, when the config has none, or when BFD stops |
+| A loop cannot be opened on the device | warning, the subject is `network instances`; one line and one raise for each cause, not for each try | at the next look that succeeds, when the config has no session of a named instance, or when BFD stops |
+| BFD cannot follow the device, or cannot close the old sockets | error event | never: it is an event |
+| A `created` event cannot be read | error event under `doctor-internal-defect` | never: it is an event |
+
+The raises only enter a queue, so they do not wait for the daemon while
+`runtimeStateGuard` is held.
+<!-- source: internal/component/bfd/problems.go -- raiseWaitingInstance, settleWaitingInstances, reportFailedLook, clearFailedLook, raiseInstanceEvent, raiseUnreadCreatedEvent -->
+<!-- source: internal/component/bfd/reopen.go -- noteLostDevice -->
+<!-- test: internal/component/bfd/problems_test.go TestWaitingInstanceWarningEndsWithItsState, TestFailedLookIsReportedOnce, TestFailedLookWarningEndsWithItsInstance, TestLostDeviceGivesTheWaitingWarning -->
+
+A process with no event bus has no worker. There a missing device still fails the
+commit, because nothing would open the session later. `loopFor` warns once when
+it opens a loop of a named instance in such a process.
+
+A loop of the default instance is bound to no device in most configs, and the
+kernel refuses a second socket on the port while such a socket is open. The
+transport then sets `SO_REUSEADDR` on the sockets of this process for the time
+of the bind, and clears it. A packet of an instance reaches only the socket
+bound to its device, because `udp_l3mdev_accept` is 0. A second BFD daemon on
+the host is still refused, except during that bind: a program that sets
+`SO_REUSEADDR` itself can take the port at that moment. That option admits every
+program, not only the sockets of this process, so the window stays. When the
+kernel refuses to clear the option, the port stays open to other programs, and
+the transport raises the error event `doctor-bfd-port-shared`.
+
+<!-- source: internal/component/bfd/reopen.go -- startReopener, reopenInstanceLoops, reopenLoop, awaitInstanceDevice, warnUnfollowed -->
+<!-- test: internal/component/bfd/instance_device_missing_test.go TestMissingInstanceDeviceKeepsTheOtherSessions, TestMissingInstanceDeviceFailsWithNoWorker, TestOwnProcessWarnsThatItFollowsNoDevice -->
+<!-- source: internal/component/bfd/transport/udp_port_share.go -- portTable, warnPortShared -->
+<!-- test: internal/component/bfd/transport/udp_port_share_test.go TestPortSharedIsRaised -->
+
 ### Panic containment
 
 BFD reads packets a peer controls on two goroutines, and each one runs its
@@ -100,9 +166,16 @@ reset. A panic while no session is selected ends no session. The loop's own
 locks are released by deferred unlocks, so they are free when the task is
 entered again.
 
-`trySendStateChange` keeps its own `recover`: it covers a subscriber closing
-its channel during a send, a benign race between two healthy goroutines, and
-the guard would instead take a healthy session Down.
+A client learns of a path failure even when the panic interrupts the move to Down.
+`makeNotify` publishes a change before it records it in `sessionEntry.lastState`,
+and it calls the metrics hook last. After a panic, `endServedSession` compares the
+machine's state with `lastState`, the state the clients were last told, and
+publishes the difference.
+
+`trySendStateChange` keeps its own `recover`: `Loop.Stop` closes the subscriber
+channels without holding `mu`, so a `Shutdown` or `Enable` that runs at that
+moment can send on a closed one. That race is benign. `Unsubscribe` closes no
+channel, and the release of a session closes its channels under `mu`.
 
 <!-- source: internal/component/bfd/transport/panic_guard.go -- receiveGuard -->
 <!-- source: internal/component/bfd/transport/udp.go -- UDP.receive -->

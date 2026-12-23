@@ -432,8 +432,15 @@ Each `ConfigOperationDecl` has these fields:
 | Field | Type | Description |
 |-------|------|-------------|
 | `root` | `string` | The config root the entry is about |
-| `decompose` | `bool` | Whether the plugin answers `config-operation-decompose` for the root (`OnConfigOperationDecompose` in the Go SDK) |
+| `decompose` | `bool` | Whether the plugin answers `config-operation-decompose` for the root (`OnConfigOperationDecompose` in the Go SDK). The question carries this root alone: an entry cannot name further roots |
 | `operations` | `[]string` | The operation labels the plugin emits for the root |
+
+A plugin that a reload starts, and that declares operations for a root whose
+changes are planned, gets the config from before the reload at Stage 2. Its root is
+absent there when the reload adds it, and the plugin MUST accept that. The new
+config then comes through `config-verify` and the operations. A plugin that defers
+its routing activation gets the new config at Stage 2.
+<!-- source: internal/component/plugin/server/reload_started.go -- startsOnRunning -->
 
 Each `FilterDecl` has these fields (`docs/architecture/api/process-protocol.md`,
 "Filter Declaration"):
@@ -602,6 +609,11 @@ Each `CapabilityDecl` has:
 | `encoding` | `string` | `"hex"`, `"b64"`, or `"text"` |
 | `payload` | `string` | Encoded capability value |
 | `peers` | `[]string` | Peer addresses to inject into (empty = all peers) |
+
+Do not declare code 65 (four-octet AS number). Ze writes it from the session's
+local AS, and refuses the whole declaration when a plugin names it, whatever the
+value. `session asn local` sets the AS Ze announces.
+<!-- source: internal/component/plugin/registration.go -- planLocked, declaredASN4Error -->
 
 **Wire example:**
 
@@ -1296,7 +1308,7 @@ Plugins call the engine during runtime through these SDK methods:
 | `ze-plugin-engine:dispatch-command` | `DispatchCommand` | `DispatchCommandInput` | `DispatchCommandOutput` | Dispatch a command string |
 | `ze-plugin-engine:dispatch-command-args` | `DispatchCommandArgs` | `DispatchCommandArgsInput` | `DispatchCommandOutput` | Dispatch a command and pre-tokenized arguments |
 | `ze-plugin-engine:emit-event` | `EmitEvent`, `EmitEventApplied` | `EmitEventInput` | `EmitEventOutput` | Queue an event or join captured subscribers |
-| `ze-plugin-engine:subscribe-events` | `SubscribeEvents` | `SubscribeEventsInput` | None | Subscribe to events |
+| `ze-plugin-engine:subscribe-events` | None | `SubscribeEventsInput` | None | Subscribe to events |
 | `ze-plugin-engine:unsubscribe-events` | `UnsubscribeEvents` | None | None | Unsubscribe from events |
 | `ze-plugin-engine:decode-nlri` | `DecodeNLRI` | `DecodeNLRIInput` | `DecodeNLRIOutput` | Decode NLRI through the registry |
 | `ze-plugin-engine:encode-nlri` | `EncodeNLRI` | `EncodeNLRIInput` | `EncodeNLRIOutput` | Encode NLRI through the registry |
@@ -1366,7 +1378,10 @@ records a physical announcement. Outcome `5` records an ordinary local
 origin whose identical output remains installed at the requested revision.
 Keep that route eligible for withdrawal and refresh. Outcomes `2` (suppressed)
 and `3` (absent) confirm retirement. Outcome `4` (stale revision) requires
-reconciliation. Success must follow final writer
+reconciliation. Outcome `7` (refused) says that Ze cannot send this route to this
+peer and has withdrawn the earlier version. Its `refusal` field gives the cause:
+`1` size, `2` next hop, `3` build. Do not send the route again until it changes.
+Success must follow final writer
 completion. Never wait for a sent-event callback to finish the RPC: a lifecycle
 callback may already hold that plugin delivery loop. An unsupported reactor
 returns an error.
@@ -1590,8 +1605,8 @@ declared are withdrawn and their devices deleted.
 validated as an operator's firewall config is, registered under the plugin's
 name and reconciled with every other owner's tables, the operator's included,
 before the call returns. The answer names the kernel tables the plugin now
-contributes. A refused set changes nothing, because the previous set is
-registered and reconciled again. A config commit leaves contributed tables in
+contributes. A refused set changes nothing: the previous set stays registered,
+and Ze applies it again only when the kernel can hold another one. A config commit leaves contributed tables in
 place, the tables of a plugin process that ended are withdrawn, and the
 firewall's orderly stop removes them with every other Ze table
 (`docs/architecture/api/process-protocol.md`, "Owned interface devices and

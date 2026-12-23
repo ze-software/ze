@@ -22,7 +22,7 @@ firewall table (`ze_wireguard_source_access`).
 Define the range once under `policy address-group`, then reference it from
 multiple services and exclude a single host:
 
-```text
+```ze
 policy {
     address-group noc {
         cidr [ 198.51.100.0/24 2001:db8:100::/48 ];
@@ -54,7 +54,7 @@ sent.
 
 ### Restrict the LAN DNS Resolver Except for One Host
 
-```text
+```ze
 policy {
     address-group lan {
         cidr [ 192.0.2.0/24 2001:db8:1::/64 ];
@@ -78,7 +78,12 @@ forwarding.
 
 ### Restrict WireGuard Handshakes Without Writing a Firewall Table
 
-```text
+```ze-security-wireguard
+policy {
+    address-group noc {
+        cidr [ 198.51.100.0/24 2001:db8:100::/48 ];
+    }
+}
 interface {
     backend kernel;
     wireguard wg0 {
@@ -220,6 +225,8 @@ resolved candidate policy for that surface (including edits made only under
   is exempt. If a remote commit path lacks a valid peer address or surface
   identity and changes management source access, Ze refuses a plain commit and
   requires a confirmed commit from SSH or web.
+- **Reload is not judged:** The guard judges a commit. A reload by signal and
+  `request reload` apply the config file with no check of your session.
 <!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout, RemoteCommitOrigin, LocalCommitOrigin -->
 
 ## Startup Behavior When a List Cannot Be Built

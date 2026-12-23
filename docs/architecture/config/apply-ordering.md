@@ -141,8 +141,9 @@ until you state it. A wildcard binder is undisturbed by an address that moves
 inside its own VRF. It is disturbed by a change of the VRF it binds in, because
 a socket bound to `0.0.0.0` in one VRF does not serve another.
 
-Ze has no VRF support today. This is a constraint on the design. It is not a
-claim about the code.
+The `interface` root applies this rule to a named network instance, in "A change of
+the network instances" below. The config checks accept such an instance on Linux with the
+kernel backend.
 
 ### The fail-safe default
 
@@ -202,8 +203,18 @@ nothing, and the next entry says why.
 **Phases 2 and 5 are out of reach for a binder nobody decomposes.** Both phases
 need one binder to take TWO steps in one commit, a stop before the addresses
 move and a start after. A participant with no decomposer gets one coarse
-section-apply node, and one node cannot be split in two. Two roots register a
-decomposer, `interface` and `bgp`, so every other binder has one lump.
+section-apply node, and one node cannot be split in two. `bgp` is the only
+binding root with a decomposer, so every other binder has one lump. The
+`interface` root registers one for the addressing itself.
+The `sysctl` root registers one too. It binds no address, and it answers one
+operation that applies the whole root, only when a `*_l3mdev_accept` setting
+changed and a side of the commit has a named network instance. That operation
+runs before an interface is created, so a setting for an interface of the same commit
+waits until that interface is there. When only the running config has an instance, the
+operation is `apply-sysctl-settings-last`: it runs after `place-interfaces` and
+`configure-interfaces`, because the interface component then lets go of the socket keys.
+Every other `sysctl` change is a section apply, after the interfaces.
+<!-- source: internal/component/sysctl/operation.go -- decomposeSysctl, instanceSocketsChanged, registerLastOperationRules -->
 <!-- source: internal/component/config/transaction/operation.go -- RegisterOperationDecomposer -->
 <!-- source: internal/component/config/transaction/solver.go -- placeZone3Nodes, appendSectionNodes -->
 
@@ -259,6 +270,9 @@ makes one pass and asks nobody extra. A plugin that declares its decomposition
 receives the set on the same event as its diff.
 <!-- source: internal/component/plugin/server/reload_tx.go -- operationPlannerFromTrees, bindingRoots -->
 
+The first pass can also ask a decomposer whose own root has no diff, for the
+reason in "A decomposer that plans from further roots" below.
+
 A binder with no diff is not an affected plugin. It would be outside the
 transaction, where nothing can ask it and nothing can send it the operations it
 answers with. So every running plugin that declares a decomposition joins, with
@@ -288,6 +302,217 @@ Phase 5a, before that activation, and nothing is logged.
 <!-- source: internal/component/config/transaction/operation.go -- SectionApplyNode -->
 <!-- test: internal/component/plugin/server/routing_activate_consumer_test.go TestReloadRunsAPeerConsumerAfterTheStartedProtocol -->
 <!-- test: internal/component/plugin/server/routing_activate_test.go TestReloadActivatesAutoLoadedRoutingProtocolThatDecomposes -->
+
+**A plugin whose changes are operations starts on the running config.** A
+decomposer plans the difference between the running config and the candidate. The
+plugin therefore has to run the first one when the transaction begins. When a
+reload starts such a plugin, Stage 2 gives it the running config, in which its
+root is absent. Its startup makes nothing. The transaction then takes it to the
+candidate as it does any running plugin: a verify, its operations, the commit and
+the completion. Each object is made once, and the operation of another plugin that
+needs the object is ordered after the one that makes it.
+
+This is so for a plugin that declares a config operation and whose root is
+planned, by a decomposer in Ze or by the plugin itself (`startsOnRunning`). Every
+other plugin starts on the candidate:
+
+| Started plugin | Config at Stage 2 | Reason |
+|---|---|---|
+| Declares operations for a planned root | running | The plan is the difference from it |
+| Defers its routing activation | candidate | `routing-activate` carries no config |
+| Applies whole sections, or only restores filters | candidate | It repeats its startup, and releases what it holds when it stops |
+
+A boot, a restart after a crash and a recovery have no transaction after the
+startup, so they give every plugin the one config they have.
+<!-- source: internal/component/plugin/server/reload_started.go -- startsOnRunning, configureOnRunning -->
+<!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- autoLoadForReload -->
+<!-- test: internal/component/plugin/server/reload_started_test.go TestReloadMakesTheObjectsOfAStartedPluginOnce -->
+<!-- test: internal/component/plugin/server/reload_started_test.go TestWhichStartedPluginRunsTheOldConfigFirst -->
+<!-- test: internal/component/plugin/server/reload_started_test.go TestReloadKeepsTheOperationsOfAPluginThatRanBefore -->
+
+**The plan of the `interface` root makes only what the kernel does not have.** An
+address or a device can be there before Ze names it, such as the address the
+installer gave `eth0`. The kernel refuses to make it again, and no event settles
+an operation that made nothing. The decomposer therefore plans no `add-address`
+and no `add-interface` for it, and `configure-interfaces` takes it over. Some
+objects are not taken over:
+
+| The kernel has | The commit is refused |
+|---|---|
+| a device of another kind, a veth with another peer, or an address that a lease or a router advertisement gives | when the kernel refuses the operation that makes it |
+| a device that another component of Ze made (alias `ze:owned:`) | at the verify |
+| a WireGuard device with other keys, port or peers than the config | at the verify, because Ze keeps no copy of its keys to give back |
+
+The verify reads what the kernel has, and refuses the commit when it cannot. When
+the commit fails later, the undo of `configure-interfaces` leaves what the verify
+found:
+
+| What was there | The undo |
+|---|---|
+| a device, an address, or a port in its bridge or bond, that the commit names too | leaves it in place, with no moment of absence |
+| an address or a port that the commit took away | gives it back, so it was absent for a moment |
+| the MAC address, the admin state, the spanning tree state, the VLAN priority maps | gives them back. The running config decides them for a device it names |
+| the MTU | gives it back ([Restoring the original MTU](../../features/interfaces.md#restoring-the-original-mtu)) |
+| the mode and the options of a bond | does not give them back. A commit that changes the mode also frees the ports for a moment |
+
+It does so for a device of the running config too, for example one that got an
+address by hand. It also gives back what it can when the apply of the running
+config fails.
+
+Once the commit is accepted Ze manages the device and the address, so a later
+commit that removes them from the config deletes them. That is so also right
+after the commit that took them over, and in an open `commit confirmed` window.
+
+<a id="a-config-that-comes-back"></a>
+A reload that brings an earlier config back is different. It releases what the
+commits after that config took over, and leaves it as the table above says:
+
+| Reload | What it releases |
+|--------|------------------|
+| the end of a `commit confirmed` window, at the deadline or on an abort | what every commit of the window took over |
+| the return to the old config after a rejected commit whose interface process was replaced meanwhile | what the rejected commit took over |
+
+What those commits made themselves is removed. An address or a route that was still
+there after a commit, and that somebody removed in the window, does not come back.
+`DecomposeRequest.Origin` says why a reload runs, and has the number of the open
+window. A section apply does not get it, so it adds to the record while a window is
+open. The interface component keeps the record in memory, above one run of its plugin.
+
+An interface that those commits made can have a name that the earlier config gives to
+another device: a port of a cross-connect, the other end of a veth, a network instance
+or an interface of another kind. Ze then deletes that interface before it makes a device
+of the earlier config. It deletes only what the commits made. A device that was there
+before them, or that no config describes, stays. When it has the name of a port of a
+cross-connect, the reload is refused.
+
+The devices that the interface section did not make itself go too:
+
+| What the commits of the window left | What the reload does |
+|---|---|
+| a macvlan of another component of Ze (VRRP), made in the window, with a name of the earlier config | deletes it, and makes no device for that registration until the component registers or unregisters it again |
+| a PPPoE client with a name of the earlier config | ends its session, and then makes the interface. A session whose cleanup is pending still has the name, so the reload fails and says `ze request restart` |
+| an ended PPPoE session whose cleanup is pending, for a client that goes back to its instance | goes on, warns with the name of the client, and starts the client once the cleanup is over |
+| another interface backend | loads the earlier backend, and makes the network instances there |
+
+A commit of the operator can give a name to another kind of interface too: a dummy
+becomes a veth, a bridge becomes a bond. The same step deletes the old device, and the
+`configure-interfaces` operation makes the new one with its ports, VLANs, addresses and
+instance. The undo gives the old one back whole: its instance, its ports, the bridge or bond it
+was a port of, its VLANs, MTU, MAC address, STP, mirrors, addresses and admin state. An address
+that a lease or a router gave is not among them. The address of a delegated prefix comes back at
+the end of the reload, when its worker sees that the device lost it. An undo that cannot make the device again
+answers an error. The undo of the prune step, of `remove-interface`, of a deleted
+cross-connect pair and of an interface that goes with its instance do the same, but leave the mirrors to the undo of `configure-interfaces`.
+<!-- source: internal/component/iface/remade_device.go -- wholeDevices -->
+<!-- source: internal/component/iface/delegated_consumer.go -- holdsDelegated -->
+<!-- test: internal/component/iface/remade_device_test.go TestAFailedChangeOfKindGivesTheWholeDeviceBack, TestTheUndoMakesAnXFRMInterfaceAgain, TestTheUndoOfARemovedInterfaceGivesTheWholeDeviceBack -->
+
+The verify refuses these commits, with the
+command to type:
+
+| Change of the name | Why no commit makes it |
+|---|---|
+| to the port of a cross-connect, or to a network instance | the kernel has a device of that name |
+| from a network card | Ze neither makes nor deletes one |
+| from a device of Ze to a network card | Ze cannot make one |
+| from a PPPoE client | its session makes and deletes the device, so it goes in a commit of its own |
+| from a macvlan of another component | that component has the device |
+| the device in the kernel is neither the old kind nor the new one | Ze did not make it, so the operator renames or deletes it by hand. A VLAN counts as the old one only over the same parent |
+| on the `vpp` backend, when it does not list the old device | Ze cannot tell that it is gone |
+
+These refusals hold while a window is open too.
+<!-- source: internal/component/iface/name_takeover.go -- takenNames, namesOfOthers, takeOwnedMacvlan, refuseKindChange -->
+<!-- test: internal/component/iface/name_takeover_test.go TestACommitChangesTheKindOfAName, TestAChangeOfKindIsRefused, TestAnInterfaceDoesNotBecomeAnInstance, TestAVLANIsKnownByItsKindAndItsParent, TestARevertTakesTheNameOfAPPPoEClient, TestARevertTakesTheNameOfAnOwnedMacvlan, TestARevertThatFailsGivesTheOwnedMacvlanBack, TestACommitIsRefusedTheNameOfAnOwnedMacvlan -->
+
+The verify of a section does not learn why the reload runs. So when only a config that
+comes back can take the name, that verify keeps the refusal, and the verify of
+`configure-interfaces` settles it with the origin in the operation. Every operation is
+verified before the first one is applied, so a refused commit has changed nothing.
+<!-- source: internal/component/iface/freed_names.go -- freedNames, freeNames, judgeNames, settleNames, verifyPendingOperation -->
+<!-- test: internal/component/iface/freed_names_test.go TestARevertTakesTheNamesOfTheWindowBack, TestTheRestoreOfARejectedCommitTakesTheNamesBack, TestACommitOfTheOperatorIsStillRefusedTheName, TestARevertLeavesADeviceTheWindowDidNotMake, TestARevertExchangesAnInstanceAndAnInterface, TestARevertThatFailsLeavesTheInterfaceOfTheWindow -->
+<!-- source: internal/component/iface/settled.go -- settle, settled, withoutRemoved -->
+<!-- test: internal/component/iface/settled_test.go TestWhatSomebodyRemovedInTheWindowStaysRemoved -->
+
+What somebody removed by hand counts as removed, in every reload and in every undo. When the
+kernel refuses a removal, Ze reads it again. An interface, an address, a mirror or a port
+whose device is not there any more is no failure, and the undo of that removal gives
+nothing back. When it is still there, or nobody can read it, the failure stands. An interface
+that was there right before Ze deleted it, and is gone after a delete that answered an error,
+counts as deleted by Ze: the undo makes it again. No
+operation that removes something waits for an event, so one that did nothing delays nothing.
+<!-- source: internal/component/iface/already_gone.go -- takenAway, deviceGone, portReturned -->
+<!-- source: internal/component/iface/operation.go -- applyIfaceOperation, unlessUndone -->
+<!-- test: internal/component/iface/already_gone_test.go TestWhatIsAlreadyGoneCountsAsRemoved, TestRemovalIsJudgedByAFreshRead, TestApplyGoesOnWhenSomebodyIsFirst -->
+
+The addresses that go back are written before the others are removed: the plan has
+`return-address` before each removal and before `configure-interfaces`. Linux
+deletes the routes of a device with its last IPv4 address, so a device never waits
+for its address without one. A route that the commit cost in another way, and that
+no part of Ze writes again, is put back as the kernel had it. That is so for IPv4
+and IPv6 and in every table. A route over a kernel nexthop object that went with its
+device comes back over the gateway of that object. Ze holds the routes of a device
+that loses an address or a DHCP client of Ze, that changes its instance or its bridge,
+or that the commit makes again or sets down. A route that needs an address of the DHCP
+client of Ze waits for the lease. The next commit ends the wait, with a warning. A VRF
+device that an instance took over loses the mark of Ze, and keeps the interfaces that
+were in it.
+<!-- source: internal/component/iface/adopted.go -- disturbedDevices, replacedDevices -->
+<!-- source: internal/component/iface/lease_routes.go -- leaseRoutes -->
+<!-- test: internal/component/iface/lease_routes_test.go TestACardThatLosesItsLeaseIsDisturbed, TestADeviceThatIsMadeAgainIsDisturbed, TestARouteWaitsForTheLease -->
+
+While a `commit confirmed` window is open, the record is also in the state store
+(`meta/iface/open-window`). The end of the window deletes it: the daemon publishes
+`trial-ended` in the `config` namespace after an accept, a revert, or a first commit
+that failed. The record of a commit that was cut off stays for the next start or commit.
+Ze that stops in the window starts on the earlier config, releases by the
+stored record, and deletes it. It releases nothing when the kernel restarted since, or
+when the config that starts is not the one from before the window. An interface plugin
+that starts again while Ze runs releases nothing and keeps the record. A device that
+the commit made can stay after a start in the window, because a start deletes no device
+that its config does not name.
+<!-- source: internal/component/iface/window_end.go -- watchWindowEnd, windowEnded, dropEndedWindow -->
+<!-- source: cmd/ze/hub/confirm_window.go -- announcingRecorder -->
+<!-- test: internal/component/iface/window_end_test.go TestTheEndOfAWindowDeletesItsRecord, TestTheEndOfAWindowKeepsTheRecordOfTheNextOne, TestAPluginThatStartsAgainInTheWindowKeepsTheRecord -->
+<!-- test: cmd/ze/hub/config_upload_window_test.go TestTheEndOfAWindowIsPublished -->
+<!-- source: internal/component/iface/adoption_store.go -- store, storedAdoption, applyAtStart, fingerprint -->
+<!-- source: internal/component/iface/held_routes.go -- RouteHolder, readRoutes, returnRoutes -->
+<!-- source: internal/component/iface/instance_operation.go -- operationReturnAddress, returnAddressOperations -->
+<!-- test: internal/component/iface/adoption_store_test.go TestAStartInTheWindowGivesBack, TestAStartInTheWindowKeepsAnAdoptedInstance, TestTheStoredRecordEndsWithTheWindow -->
+<!-- test: internal/component/iface/held_routes_test.go TestTheDefaultRouteStaysWithTheDevice, TestARouteThatTheCommitCostIsBack -->
+
+When a device cannot get back all that it had, Ze logs a warning and keeps the
+earlier config. The warning has the code `doctor-iface-not-given-back` and the command
+that gives the rest back. It also names a device that is gone or in another instance,
+and an address that is back without its label, peer, scope or `noprefixroute`, which Ze
+does not write. A failure to give something back does not fail the reload. When Ze stops
+in the middle of a commit, or an undo runs out of time, Ze gives back what it can and
+warns. A second commit of the window that removes an address removes it
+for good when the running config is then equal to the earlier one: the end of the
+window has nothing to apply.
+<!-- source: internal/component/iface/given_back.go -- displaced, bareAddresses, logNotGivenBack -->
+<!-- source: internal/component/iface/commit_hold.go -- end, cutOff -->
+<!-- test: internal/component/iface/engine_give_back_test.go TestAReloadIsAcceptedAfterOneThatLostARoute -->
+<!-- source: internal/component/iface/adoption.go -- adoptions, released, after, applyFor -->
+<!-- source: internal/component/config/transaction/reload_origin.go -- ReloadOrigin -->
+<!-- source: cmd/ze/hub/confirm_window.go -- confirmRevertContext, withOpenWindow -->
+<!-- test: internal/component/iface/adoption_test.go TestConfigThatComesBackLeavesWhatTheCommitTookOver, TestSecondCommitOfAWindowAddsToWhatIsReleased, TestRestoreOfARejectedCommitLeavesWhatItTookOver, TestAConfigTheOperatorChoseRemovesWhatWasTakenOver -->
+
+A commit that also changes the interface backend reads nothing, so it takes nothing
+over and releases nothing. Its plan removes addresses and interfaces on the backend that
+goes. `configure-interfaces` loads the other backend and makes everything there. The undo
+loads the backend before and applies the old config to it. It deletes nothing on the other
+backend, so the devices that the commit made there stay.
+
+A window that changes the backend and changes it back ends as any other: the earlier config
+takes its device names back. Its end releases nothing from before the backend changed, because
+nobody read that.
+<!-- test: internal/component/iface/backend_switch_test.go TestARevertAfterTheBackendWentAndCameBack -->
+<!-- source: internal/component/iface/backend_switch.go -- judgeBackend, settleBackend, backendFor, switchBack -->
+<!-- test: internal/component/iface/backend_switch_test.go TestARevertBringsTheBackendAndItsInstancesBack, TestARevertThatFailsKeepsTheBackendOfTheWindow, TestTheUndoOfABackendChangeLoadsTheOldBackend -->
+<!-- source: internal/component/iface/adopted.go -- heldForPlan, takesOver, readHeld, refuseTakeOver, refuseOwnedDevices, sparesDevice, sparesAddress, sparesPort, giveBackHeld -->
+<!-- test: internal/component/iface/adopted_test.go TestPlanMakesNothingTheKernelHas -->
+<!-- test: internal/component/iface/adopted_test.go TestRefusedCommitLeavesWhatWasThereBefore, TestRefusedCommitLeavesAnAddressAddedByHand, TestRefusedCommitLeavesThePortsOfAHeldDevice, TestRefusedCommitGivesTheLinkSettingsBack, TestAFailedUndoGivesBackWhatWasHeld -->
+<!-- test: internal/component/iface/adopted_test.go TestLaterCommitRemovesATakenOverDevice, TestVerifyRefusesADeviceAnotherComponentOwns, TestVerifyRefusesAWireguardDeviceWithOtherSettings -->
 
 **The owning component decides what STOPPING means.** `decomposeBGPOperations`
 emits a remove-peer and an add-peer for each peer whose local address is in the
@@ -414,6 +639,108 @@ are aliases.
 <!-- source: internal/component/bgp/reactor/reactor.go -- StartWithContext, listenerSpecs, startListenerForAddressPort -->
 <!-- source: internal/component/bgp/plugin/register.go -- StartAfter -->
 
+## A decomposer that plans from further roots
+
+The work a component owes can follow from a root it does not own. The network
+instance an interface is in, for example, is written under `network`, and the
+interface component moves the device. A decomposer therefore names, when it
+registers, the further roots it plans from:
+
+```go
+RegisterOperationDecomposer(root, fn, further...)
+```
+
+The planner asks it when one of them changed, whether or not its own root did.
+It is asked once, however many of its roots changed. When its own root did not
+change, the diff in the request is empty, as it is for a binder.
+`DecomposeRequest.Further` holds the active and the candidate side of every
+further root, in the encoding of `ActiveRoot` and `CandidateRoot`: the plugin's
+view of the config, with `{}` for a side that does not hold the root. The sides
+are there in every request, so a decomposer can plan its own change against
+them.
+
+| Question | Answer |
+|----------|--------|
+| When did a further root change? | When its two sides differ. The transaction's diff is not read for this, because it is grouped by the roots the participants declared, and a further root needs no plugin that declares it |
+| Do both passes see the same input? | Yes. The sides are read once, before the first pass. A decomposer that disturbs an address because of a further root plans the same thing in the second pass, so `checkDisturbanceSettled` holds |
+| What does the reader's plugin receive? | Its operations. It joins with no section, as a binder does, so naming a further root gives it no verify and no section apply. A plugin that must check a relation across the roots at verify also lists the root in `ConfigReads`, which is a separate declaration |
+| Whose operations may it answer? | Those of its own root. The owner of the further root applies that root |
+| What if the reader's plugin does not run? | Its decomposer is asked all the same, as for a disturbed address. An operation it answers has no owner in the transaction, so the commit is refused, naming the plugin. When no running plugin takes part in the commit at all, there is no transaction, and the reload asks the decomposers by itself, with the same outcome |
+| What if no plugin declares the changed further root? | The reload starts a transaction when the reader's plugin runs. The change of that root is for the reader, but every running plugin that decomposes joins the transaction |
+| What happens when a whole reload is rejected? | A reader that keeps its operation journal is not asked to plan the reverse, whether its plugin declares `Decompose` or a registered decomposer answered its operations. The journal restores it, and the owner of the further root restores that root. A plugin that only declares the root, and had no such operation in the commit, does not stop the question |
+
+Registration refuses a further root that is empty, that is the decomposer's own
+root, or that is named twice.
+
+Only a decomposer registered in process can name further roots. The
+`config-operations` entry of a plugin that declares its own decomposition has no
+key for them, and Stage 1 refuses an entry that carries a key Ze does not know,
+so the request is never dropped in silence. The `config-operation-decompose`
+message carries the plugin's own root. The `sysctl` and `interface` decomposers
+name `network` as a further root. The `policy/route` decomposer names `policy`,
+`interface` and `network`.
+<!-- source: internal/plugins/policyroute/operation.go -- operationFurtherRoots -->
+<!-- source: internal/component/config/transaction/operation.go -- RegisterOperationDecomposer, OperationDecomposerFurtherRoots, DecomposeRequest, RootSides -->
+<!-- source: internal/component/plugin/server/reload_further_roots.go -- readFurtherRoots, readersOfChangedRoots -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- operationPlannerFromTrees, decomposeRoots, diffsOrEmpty -->
+<!-- source: internal/component/plugin/server/reload.go -- reloadConfig, appendDecomposingPlugins -->
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
+<!-- test: internal/component/plugin/server/reload_further_roots_test.go TestPlannerAsksReaderOfChangedRoot -->
+<!-- test: internal/component/plugin/server/reload_further_roots_test.go TestPlannerGivesBothPassesTheFurtherSides -->
+<!-- source: internal/component/plugin/server/reload_further_roots.go -- planWithoutParticipants -->
+<!-- test: internal/component/plugin/server/reload_further_roots_test.go TestReloadCompensationAsksNoRetainedReader, TestReloadPlansAFurtherRootNobodyTakesPartIn -->
+<!-- source: internal/component/plugin/server/reload_compensation.go -- registeredOperationRoots -->
+<!-- test: internal/component/plugin/server/reload_policyroute_test.go TestReloadCompensationWithTheDeclarationOfPolicyRouting -->
+
+## A change of the network instances
+
+The `interface` decomposer reads the instances from `network` and compares where each
+device is before and after the commit. When nothing moves, the plan is the one of a router
+with no instance. When something moves, the plan holds `place-interfaces`, and each address
+of a device that moves is removed before it and added again after it, although the address
+itself did not change:
+
+`apply-sysctl-settings`, address removals, `remove-interface`, `place-interfaces`,
+`add-interface`, address additions, `configure-interfaces`,
+`apply-sysctl-settings-last`
+
+A plan holds one of the two `sysctl` operations, or none.
+
+| The device goes | Its addresses | Disturbed |
+|---|---|---|
+| from the default instance to a named one | `remove-address`, `add-instance-address` | each address |
+| from a named instance to the default one | `remove-instance-address`, `add-address` | each address: a binder of the default instance has to bind it now |
+| from one named instance to another, or to another table | `remove-instance-address`, `add-instance-address` | none |
+
+An address in a named instance is no address of the default one, so its two operations have
+labels of their own and declare no address in `Produces`. An added one settles on
+`(interface, instance-addr-added)`. The exception is a removal of an address that the same
+commit brings to the default instance: it declares the address, which disturbs it.
+
+A port of a bridge or a bond that goes to an instance cannot move at `place-interfaces`.
+The configure operation takes it out first, so it also adds its addresses, and the plan
+holds no operation for them. When the commit deletes the bridge, `remove-interface` frees the
+port, and `place-interfaces` puts it in the instance. The port is down from before the release
+until it is in its instance.
+
+When an operation after `configure-interfaces` fails, the undo of `configure-interfaces`
+brings the whole previous config back and drops the undo of the other `interface` operations
+of the transaction, so their rollback does nothing
+([the order of that undo](../iface/management.md#a-config-apply-places-the-interfaces-around-the-creation-of-the-devices)).
+<!-- source: internal/component/iface/instance_undo.go -- configUndo.run, otherOperations.drop -->
+
+When a policy route steers an interface that moves, or reaches a next hop over it, the
+`policy/route` decomposer adds two operations. `hold-policy` drops the packets of the policy
+and runs with the stops, before the first address goes. `install-policy` runs in Phase 5a,
+after the coarse sections, so the firewall has its section by then. Their resource kind is
+one the planner does not know, and the phases alone give this order
+([policy routing](../policyroute/policy-routing.md#the-two-operations-of-a-commit)).
+<!-- source: internal/plugins/policyroute/operation.go -- decomposePolicyOperations -->
+<!-- test: internal/plugins/policyroute/operation_test.go TestPolicyHeldWhileInterfaceChangesInstance -->
+<!-- source: internal/component/iface/instance_operation.go -- registerInstanceRules, instanceLayout, heldPorts -->
+<!-- source: internal/component/iface/operation.go -- decomposeIfaceOperations -->
+<!-- test: internal/component/iface/instance_operation_test.go TestInstanceChangeMovesAddresses, TestPlaceInterfacesRunsBeforeAddresses, TestEachInstanceRuleAlone, TestInstanceAddressSettles, TestInstancePortGetsItsAddressLast, TestNoInstancePlansAsBefore -->
+
 ## The pipeline
 
 `BuildOperationGraph` builds the graph. `TopologicalSortWithPriorities` (and
@@ -456,17 +783,24 @@ resource is ordered exactly as a create is, because one operation can apply a
 whole section and bring a device or an address into existence while it does so,
 which is what the `interface` root's configure operation does.
 
-One rule survives, in `iface`, and it states a fact about two operations over
-DIFFERENT resources, which no pair of declarations can carry: every address the
-commit removes leaves the host before any address the commit adds arrives
-(`iface-remove-address-before-add-address`). That is phases 3 and 4, in the
-order the requirement gives them. A root that adds a rule today is almost
+Five rules order the commits of every router, all in `iface`, and each states what no pair of
+declarations can carry. One is a fact about two operations over DIFFERENT
+resources: every address the commit removes leaves the host before any address
+the commit adds arrives (`iface-remove-address-before-add-address`). That is
+phases 3 and 4, in the order the requirement gives them. The other four place
+the `configure-interfaces` operation after each of `add-address`,
+`remove-address`, `add-interface` and `remove-interface`
+(`interface-<operation>-before-configure`): it applies the end state of the
+whole root and targets no resource. The rules that place `place-interfaces` and the two
+address operations of a named instance come beside them (`registerInstanceRules`). A root
+that adds a rule today is almost
 certainly describing a produce and consume fact instead.
+<!-- source: internal/component/iface/operation.go -- init -->
 
-Two rules became that one. The first ordered a removal before the addition of
-the SAME address, which is one address living on one interface. The second held
-the new address on an interface until the old one left, so no interface was ever
-bare: that was make-before-break. Deleting only the second would have left a
+Two earlier rules became the first of the five. The first ordered a removal
+before the addition of the SAME address, which is one address living on one
+interface. The second held the new address on an interface until the old one
+left, so no interface was ever bare: that was make-before-break. Deleting only the second would have left a
 renumber unordered, because the old address and the new one are two different
 addresses and the planner emits its additions first.
 <!-- source: internal/component/config/transaction/depgraph.go -- addDerivedEdges -->
@@ -556,9 +890,9 @@ dependency and never closes a cycle.
 
 Phases 3 and 4 share the addressing rung, because which removal precedes which
 addition is a fact about two addresses on one host rather than about a verb, and
-the one surviving constraint rule states it as an edge. A rung would state it a
-second time, and the edge is the one that holds against a rule pointing the
-other way.
+the constraint rule `iface-remove-address-before-add-address` states it as an
+edge. A rung would state it a second time, and the edge is the one that holds
+against a rule pointing the other way.
 
 The two bounds can still cross where an EDGE holds a binder start ahead of an
 address the commit adds, which no first-party declaration produces. The
@@ -823,8 +1157,8 @@ clients and never reconciled the router advertisements.
 The iface decomposer skips an address that the ACTIVE config already gives to
 the SAME interface with the same prefix length, and skips nothing else: an
 address moving to another interface, and an address whose prefix length changes,
-each produce a create beside the destroy of the old one. The surviving rule puts
-the destroy first, so an address create never meets the address it replaces.
+each produce a create beside the destroy of the old one.
+`iface-remove-address-before-add-address` puts the destroy first, so an address create never meets the address it replaces.
 <!-- source: internal/component/iface/operation.go -- decomposeIfaceOperations -->
 
 A root outside `iface` that declares an address in `Produces` would be a second

@@ -23,7 +23,7 @@ Provide exact IPv4 `blackhole`, `unreachable`, and `prohibit` matching in `when 
 
 ### Problem / Background
 
-Linux `net/ipv4/netfilter/nft_fib_ipv4.c` (`nft_fib4_eval_type`) resolves IPv4 route types through `inet_dev_addr_type()` and `inet_addr_type_dev_table()` (`net/ipv4/fib_frontend.c`). That helper queries only `RT_TABLE_LOCAL`, defaults to `RTN_UNICAST`, and discards non-zero `fib_table_lookup` error codes (`-EINVAL` for `RTN_BLACKHOLE`, `-ENETUNREACH` for `RTN_UNREACHABLE`, `-EACCES` for `RTN_PROHIBIT`). Native Linux `nf_tables` `fib ... type` expressions can therefore never match IPv4 `blackhole`, `unreachable`, or `prohibit` routes.
+Linux `net/ipv4/netfilter/nft_fib_ipv4.c` (`nft_fib4_eval_type`) resolves IPv4 route types through `inet_dev_addr_type()` and `inet_addr_type_dev_table()` (`net/ipv4/fib_frontend.c`). For a packet of an interface in no VRF, that helper queries only `RT_TABLE_LOCAL`; for a member of a VRF it does so before v6.16, and queries the table of the VRF from v6.16. It defaults to `RTN_UNICAST`, and discards non-zero `fib_table_lookup` error codes (`-EINVAL` for `RTN_BLACKHOLE`, `-ENETUNREACH` for `RTN_UNREACHABLE`, `-EACCES` for `RTN_PROHIBIT`). Native Linux `nf_tables` `fib ... type` expressions can therefore never match IPv4 `blackhole`, `unreachable`, or `prohibit` routes.
 
 Under exact-or-reject, closed `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity` (commit `d9fb965a5a`) refuses `blackhole`, `unreachable`, and `prohibit` on IPv4-capable terms (`family ip` and `family inet`), permitting them only on IPv6 (`family ip6`) where `nft_fib6_eval_type` reports all three route types natively.
 
@@ -148,7 +148,7 @@ Under exact-or-reject, closed `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-pa
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Linux `nft_fib4_eval_type` never returns `RTN_BLACKHOLE`, `RTN_UNREACHABLE`, or `RTN_PROHIBIT` because `inet_addr_type_dev_table` queries only `RT_TABLE_LOCAL` and discards non-zero lookup errors | closed `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity` (commit `d9fb965a5a`) and Linux `net/ipv4/netfilter/nft_fib_ipv4.c` / `net/ipv4/fib_frontend.c` | Native `expr.Fib` could be used directly without synthesized sets | Linux netns probe on Ze runtime kernel | unvalidated |
+| A-1 | Linux `nft_fib4_eval_type` never returns `RTN_BLACKHOLE`, `RTN_UNREACHABLE`, or `RTN_PROHIBIT` because `inet_addr_type_dev_table` queries only `RT_TABLE_LOCAL` (from v6.16 the table of the VRF, for a member of one) and discards non-zero lookup errors | closed `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity` (commit `d9fb965a5a`) and Linux `net/ipv4/netfilter/nft_fib_ipv4.c` / `net/ipv4/fib_frontend.c` | Native `expr.Fib` could be used directly without synthesized sets | Linux netns probe on Ze runtime kernel | unvalidated |
 | A-2 | `rtnetlink` (`RTM_NEWROUTE`/`RTM_DELROUTE` + initial dump) exposes every kernel IPv4 route type needed to compute exact LPM overrides (including `RT_TABLE_LOCAL` addresses and non-Ze routes) | `internal/core/routewatch/routewatch_linux.go` | Missing overriding routes (for example local interface addresses) would cause false matches inside broad discard prefixes | Linux netns integration test with local, unicast, and discard routes | unvalidated |
 
 ### Risks
@@ -265,7 +265,7 @@ Under exact-or-reject, closed `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-pa
 
 | Alternative | Why set aside |
 |-------------|---------------|
-| Native `expr.Fib` for IPv4 `blackhole`, `unreachable`, `prohibit` | Linux `nft_fib4_eval_type` calls `inet_addr_type_dev_table`, which queries only `RT_TABLE_LOCAL` and discards `-EINVAL`/`-ENETUNREACH`/`-EACCES`, so native `expr.Fib` never matches those three types on IPv4. |
+| Native `expr.Fib` for IPv4 `blackhole`, `unreachable`, `prohibit` | Linux `nft_fib4_eval_type` calls `inet_addr_type_dev_table`, which queries only `RT_TABLE_LOCAL` (from v6.16 the table of the VRF, for a member of one) and discards `-EINVAL`/`-ENETUNREACH`/`-EACCES`, so native `expr.Fib` never matches those three types on IPv4. |
 | Flat interval sets without LPM exception subtraction | Fails correctness whenever a more-specific non-discard route overrides a covering `blackhole`, `unreachable`, or `prohibit` prefix. |
 
 ### Documents departed from

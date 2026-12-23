@@ -244,7 +244,13 @@ lifecycle callbacks, transport enrollment and config validation.
   `NeedsDataPlane` rather than naming `fib-kernel`, so the engine loads the FIB
   writer of the configured backend (`fib-kernel` or `fib-vpp`). Router-id
   derivation calls the iface backend during config verification when the
-  operator omits `router-id`.
+  operator omits `router-id`. It reads the interfaces of the default network
+  instance (`iface.ListDefaultInstanceInterfaces`), so no address of a named
+  instance becomes the Router ID. A list that cannot be read is logged at WARN
+  under `doctor-ospf-router-id-missing`, the code of the `ospf-config-sanity`
+  finding that the same parse then gives.
+  <!-- source: internal/plugins/ospf/config.go -- deriveRouterID -->
+  <!-- test: internal/plugins/ospf/host_address_test.go TestUnlistedInterfacesAreReportedAsAMissingRouterID -->
 - The transport exposes link-up and link-down callbacks because engine running
   state tracks raw socket lifecycle across carrier flaps and config reloads.
 

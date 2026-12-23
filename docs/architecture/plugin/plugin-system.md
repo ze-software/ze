@@ -623,7 +623,14 @@ section never loads the interface plugin through this edge.
 <!-- source: internal/plugins/tftpserver/register.go -- StartAfter -->
 <!-- source: internal/plugins/imageserver/register.go -- StartAfter -->
 
-BGP uses the same `StartAfter: ["interface"]` edge. Its Configure builds peer
+BGP uses the edge for two plugins: `StartAfter: ["interface", "firewall"]`. It
+starts after a selected firewall plugin because its Configure publishes the GTSM
+filter before it opens the listeners. Without the edge, that publication could
+load the default firewall backend before the firewall plugin loads the
+configured one. The stop runs in the reverse order, so BGP stops before the
+firewall plugin removes the tables of Ze.
+
+For the interface plugin, BGP's Configure builds peer
 settings and opens listeners after the selected interface plugin's startup
 handshake. On synchronous kernel apply, this places device and address creation
 before BGP reads kernel interface scopes and binds. Interface Configure can
@@ -637,6 +644,7 @@ its startup handshake.
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig -->
 <!-- source: internal/component/iface/register.go -- runEngine -->
 <!-- test: internal/component/bgp/plugin/transport_startup_order_test.go TestBGPStartupPlannerWaitsForSelectedInterfaces -->
+<!-- test: internal/component/bgp/plugin/transport_startup_order_test.go TestBGPStartupPlannerWaitsForASelectedFirewall -->
 
 The daemon checks its config-path and explicit startup selections together.
 Already-selected explicit prerequisites move into the config-path phase when
@@ -1231,6 +1239,8 @@ a hook for a feature a third-party external plugin must also reach:
 | `PeerUpBarrier` | Yes (`registry.RequiresPeerUpBarrier` reads the compiled registry; Stage 1 has no field for it) | None (`internal/component/plugin/registry/registry.go`, `pkg/plugin/rpc/types.go`) |
 | `SignalsSessionReady` | No | Stage 1 `signals-session-ready`, recorded via `registry.SetRuntimeSessionReady` |
 | `RoutingDistance` / `OnRoutingActivate` | No (`ResolveKey` is compiled-in, and static keys work across processes) | Stage 1 `routing-distance-key` and `defer-routing-activate`, callback `ze-plugin-callback:routing-activate` (`OnRoutingActivate`) |
+| `Origin` of `transaction.DecomposeRequest` | Yes. The `config-operation-decompose` message has no key for it | None: the plugin is not told that a reload brings an earlier config back (`docs/architecture/config/transaction-protocol.md`) |
+| Further roots of `transaction.RegisterOperationDecomposer` | Yes. Stage 1 refuses a `config-operations` entry that carries a key for them | None: the plugin is asked about its own root alone (`docs/architecture/config/apply-ordering.md`, "A decomposer that plans from further roots") |
 | `InProcessNLRIDecoder`, `InProcessNLRIEncoder`, and other `InProcess*` fields | Fast path only | External plugins answer the same operations over RPC (`OnDecodeNLRI`, `OnEncodeNLRI`) |
 
 <!-- source: internal/component/plugin/registry/registry.go -- Registration, RequiresPeerUpBarrier, SetRuntimeSessionReady -->

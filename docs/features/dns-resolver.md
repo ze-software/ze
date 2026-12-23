@@ -101,7 +101,17 @@ with the session, and the next session's RAs build a fresh record. An
 interface unit's RA record is not tied to its device that way: it stays
 until its Lifetime runs out, a Lifetime 0 arrives, or a commit removes the
 unit.
-<!-- source: internal/component/iface/ra_rdnss.go -- raRDNSS.handle, raServerList.apply, raRDNSS.withdrawPPPoESession -->
+
+A server learned in a named network instance is not one of the router's servers. The router
+runs in the default instance, and may not reach a server that the uplink of another instance
+supplied. So Ze keeps no record for an interface, a PPPoE client or a Router Advertisement
+of a named instance, and `system dns-source` cannot select one. `show interface pppoe-client`
+still lists the servers of such a client. When an interface joins an instance, the
+commit withdraws its Router Advertisement record. A DHCP record goes when its client
+withdraws it, or when its validity ends.
+<!-- source: internal/component/iface/ra_rdnss.go -- raRDNSS.handle, raRDNSS.setTargets, raServerList.apply, raRDNSS.withdrawPPPoESession -->
+<!-- source: internal/plugins/iface/dhcp/resolv_linux.go -- serversOfInstance -->
+<!-- test: internal/plugins/iface/dhcp/resolv_instance_linux_test.go TestServersOfMemberNotLeased, TestServersOfMemberWithdrawn -->
 <!-- source: internal/component/iface/pppoe_client.go -- PPPoEClient.runSession, PPPoEClient.endSessionLeases -->
 <!-- source: internal/core/ndp/rdnss.go -- ParseRDNSS -->
 

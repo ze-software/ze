@@ -1,6 +1,6 @@
 # Policy Routing Plugin (internal/plugins/policyroute)
 
-Implements policy-based routing (`policy { route <name> }`) by lowering policies into a single `ze_pr` nftables prerouting table for packet marking and programming corresponding Linux `ip rule` and auto-allocated routing tables (`internal/core/iprule`). Reads `policy` group definitions (`address-group`, `port-group`, `interface-group`, `mark-group`, `mac-group`) via `ConfigReads: ["policy"]` to lower `@<name>` references into shared `pg*_` kernel sets in `ze_pr`; does not own the shared firewall model or nftables backend (`internal/component/firewall/`, `internal/plugins/firewall/`).
+Implements policy-based routing (`policy { route <name> }`) by lowering policies into a single `ze_pr` nftables prerouting table for packet marking and programming corresponding Linux `ip rule` and auto-allocated routing tables (`internal/core/iprule`). Reads `policy` group definitions (`address-group`, `port-group`, `interface-group`, `mark-group`, `mac-group`) via `ConfigReads` to lower `@<name>` references into shared `pg*_` kernel sets in `ze_pr`, and `interface` and `network` for the addresses a next hop waits for and the members of network instances; does not own the shared firewall model or nftables backend (`internal/component/firewall/`, `internal/plugins/firewall/`).
 
 ## Primary design document (read first)
 
@@ -21,5 +21,5 @@ Implements policy-based routing (`policy { route <name> }`) by lowering policies
 
 ## Packages here
 
-- `.` -- Policy-routing plugin registration, config parsing/model, `policy` group resolution, fwmark/auto-table allocator, nftables `ze_pr` translation, `ip rule` diff/apply, doctor checks, and `show` handlers.
+- `.` -- Policy-routing plugin registration, config parsing/model, `policy` group resolution, fwmark/auto-table allocator, nftables `ze_pr` translation, `ip rule` diff/apply with its undo, the network instance and member of a policy, the arrival rule and the guards of members, the hold that drops the packets of an interface while it is out of its network instance, the two operations of a commit that moves such an interface, the worker that repairs next-hop routes, fills the guards and finishes an install or a stop that is not settled, the boot effect that removes what an earlier process left, doctor checks, and `show` handlers.
 - `yang` -- Embedded compiled YANG command (`ze-policyroute-cmd.yang`) and configuration (`ze-policyroute-conf.yang`) schemas for policy routing.

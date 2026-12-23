@@ -418,9 +418,19 @@ bgp {
                 ipv4/unicast { prefix { maximum 1000 } }
             }
         }
+        filter {
+            import { final accept }
+            export { final deny }
+        }
     }
 }
 ```
+
+`peer1` is an external peer. RFC 8212 rejects every route in a direction that
+has no explicit policy, so the `filter` block states both. This example accepts
+the peer's routes and announces nothing. To announce your own prefixes, name
+them in an [export policy](bgp-policy.md).
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
 With no `bfd` container, BGP behaves exactly as today. The container
 has YANG `presence`: its mere existence opts in, and `enabled false`
@@ -513,8 +523,8 @@ bgp {
 `mode multi-hop` tells the plugin to use UDP port 4784 and skip GTSM.
 `min-ttl` is a weaker replacement for GTSM. Packets arriving with a
 TTL below the configured value are discarded. Choose `min-ttl` to be
-`256 - max-hops`; for example, `min-ttl 250` allows the packet to
-cross up to 5 hops. `min-ttl` must be non-zero for multi-hop; the
+`256 - max-hops`; for example, `min-ttl 250` allows a peer up to 6 hops
+away, with 5 routers between the two ends. `min-ttl` must be non-zero for multi-hop; the
 parser rejects zero at config-validate time.
 
 ### Strict mode
@@ -557,6 +567,10 @@ bgp {
         session {
             asn { remote 65001 }
             family { ipv4/unicast { prefix { maximum 1000 } } }
+        }
+        filter {
+            import { final accept }
+            export { final deny }
         }
     }
 }
@@ -789,10 +803,10 @@ profile fast-link {
     required-min-rx    50000;
     detect-multiplier  3;
 }
-operator@router# commit
+operator@router# commit now
 ```
 
-On `commit`, the plugin receives the new `bfd` section and applies it.
+On `commit now`, the plugin receives the new `bfd` section and applies it.
 A new pinned session starts, a removed one is released, and a change to a
 pinned session's `shutdown` leaf takes effect at once. An edit to a profile
 reaches at once, in place, every live session a client holds under it: a
@@ -1074,9 +1088,47 @@ named device. If a pinned set mixes interfaces in the same VRF, the
 bind-to-device fallback is disabled (a warning is logged) and the
 engine-side TTL gate remains the sole protection.
 
+The `vrf` of a session names a network instance of the config: `default`, or
+an entry of `network { instance <name> { ... } }`. Any other name is refused by
+`ze config validate`, at a commit and at a start, also when a VRF device of that
+name exists because somebody made it by hand.
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- grouping session-vrf -->
+<!-- test: internal/component/bfd/vrf_instance_test.go TestBFDVRFNamesInstance -->
+
+The `interface` of a session belongs to the instance of that session. Ze refuses
+a session with `vrf red` on an interface that is not in `red`, and a session of
+the default instance on an interface that is in `red`.
+<!-- source: internal/component/bfd/register_interface_use.go -- instanceSessionInterfaces, defaultSessionValues -->
+<!-- test: internal/component/bfd/interface_outside_instance_test.go TestBFDInterfaceIsInTheInstanceOfItsSession -->
+
 Non-default VRFs bind the socket to the VRF device name (Linux's
 `SO_BINDTODEVICE` accepts VRF masters as device names). Both paths
 require `CAP_NET_RAW` at daemon startup on Linux.
+
+A socket stays on the VRF device it was opened on. When Ze makes that device
+again, for example because the `table` of the instance changed, the old socket
+reaches nothing, so Ze closes it and opens the sessions of that instance on the
+new device. You do not restart Ze. The sessions go down and come up again
+through the normal handshake, and keep `shutdown` when it is set. If the new
+socket cannot be opened, Ze warns under the doctor code `doctor-bfd-instance-loop`
+and tries again, after one second at first and then at least every minute.
+
+When the VRF device does not exist yet, Ze opens the other sessions, warns under
+the doctor code `doctor-bfd-instance-loop`, and opens the sessions of that
+instance when the device appears. `show bfd` does not list them until then.
+`ze show warnings` lists both warnings until the sessions are open, or until the
+configuration no longer has them.
+
+There are two exceptions, and both need a restart of Ze:
+
+- BFD that runs in a process of its own is not told that a device was made again.
+  It logs one warning and raises one error event, under the same code, when it
+  opens a session of a named instance. There a commit fails while the VRF device does not exist.
+- A single-hop socket of the default instance that is bound to an interface stays
+  on that interface when it is deleted and made again, and then reaches nothing.
+<!-- source: internal/component/bfd/reopen.go -- reopenInstanceLoops, startReopener, awaitInstanceDevice, warnUnfollowed -->
+<!-- source: internal/component/bfd/problems.go -- settleWaitingInstances, clearFailedLook -->
+<!-- test: internal/component/bfd/reopen_test.go TestInstanceLoopReopensOnANewDevice -->
 
 `SO_BINDTODEVICE` can only name one device per socket, so under a
 non-default VRF the session `interface` leaf is ignored -- the socket
@@ -1096,7 +1148,8 @@ set of one apply instead, and a loop that is already running cannot be
 rebound, because a socket cannot. A reload that asks for a different device
 therefore does not get one: Ze logs a `Warn` naming both devices and the
 effect, and every session on that loop keeps transmitting from the device
-the loop was created with. Restart Ze to rebind.
+the loop was created with. Restart Ze to rebind. This is about the default VRF:
+the sessions of any other instance follow its VRF device, as described above.
 
 A session's own `interface` leaf keeps its two other jobs whatever the
 socket is bound to: it is part of the session key, and the RFC 5881
@@ -1124,13 +1177,14 @@ configure it.
 ### GC pause sensitivity
 
 At 50 ms intervals with `mult=3`, a 150 ms GC pause looks indistinguishable
-from a real failure. Ze's BFD plugin uses pool-backed buffers and runs
-every session on a dedicated goroutine (the "express loop") to minimise GC
-pressure on the session-driving thread. On a heavily loaded ze instance,
-watch for detection-timer expirations that coincide with high allocation
-rates elsewhere in the daemon. The metric surface (coming with the wiring
-commit) will expose `bfd_control_detection_time_expired_total` per session
-so the correlation is visible in Prometheus.
+from a real failure. Ze's BFD plugin uses pool-backed buffers to minimise GC
+pressure. The sessions of one VRF and hop mode share one goroutine (the
+"express loop"). On a heavily loaded ze instance, watch for detection-timer
+expirations that coincide with high allocation rates elsewhere in the daemon.
+The Prometheus counter `ze_bfd_detection_expired_total` counts them for each
+hop mode, not for each session.
+<!-- source: internal/component/bfd/engine/engine.go -- Loop, Start -->
+<!-- source: internal/component/bfd/metrics.go -- bindMetricsRegistry, OnStateChange -->
 
 ### Interop
 

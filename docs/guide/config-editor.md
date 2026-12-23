@@ -847,6 +847,24 @@ since it was opened causes commit to fail rather than overwrite the edit.
 `-f` cannot be combined with `--web` or `--insecure-web`; use session mode
 without `-f` to serve the web editor from the owning daemon.
 
+A file can hold a line this build of Ze does not know, such as a setting of
+another release. The editor opens the file all the same, and no commit drops
+the line until you accept it:
+
+| File format | At the opening | `commit now`, `commit confirmed <seconds>` | With `force` |
+|-------------|----------------|--------------------------------------------|--------------|
+| Set (`set ...` lines) | A notice gives the number and text of each unknown line, with secrets masked. The configuration view leaves them out | Refused, naming the lines | The file is written without the lines, and the status line gives their numbers |
+| Hierarchical (blocks) | The text of the file is shown as it is, with a validation error for the line | Refused | Refused |
+
+To keep what the line was for, correct it in the file and open the file again.
+Replacing the whole configuration with `load` in its `replace` form removes the
+unknown lines too, and needs no `force`. `save` never writes the file itself, so
+it drops nothing. `ze config edit -` follows the same rules. `update bgp config`
+has no `force`: it refuses to write a stored configuration that holds such a
+line.
+<!-- source: internal/component/cli/editor_unknown_lines.go -- unknownLinesRefusal, showUnknownLines, validateCommit -->
+<!-- source: internal/component/cli/editor_commands.go -- commitContent -->
+
 **Session mode** (`ze config edit`, SSH, web, or the attached console): the
 owning daemon gives each session an identity (`user@origin%timestamp`) and a
 per-user change file. Commit applies the session's changes with conflict
@@ -1216,6 +1234,46 @@ from configuration mode behind `run `, and the keys are in the
 | *or* timer expires | Config reverts automatically |
 
 The seconds parameter accepts values from 1 to 3600 (one hour).
+
+PPPoE does not stop a revert when the `commit confirmed` itself brought it up: if
+it cannot start on the restored configuration, it goes down again, as it was
+before the commit, and `ze doctor` reports it. A running service can refuse the
+revert when it can no longer serve the earlier configuration, for example a PPPoE
+that ran before the commit and whose access interface has since gone. Ze then
+keeps the unconfirmed configuration, tries the revert up to eight times in all,
+and refuses the commits of other users. Correct what the refusal names and run
+`commit abort`, or restart Ze, which reverts the commit before it reads the
+configuration.
+<!-- source: internal/component/engine/engine.go -- BeginTrialReload, ReloadAttempt.Apply -->
+<!-- source: internal/component/config/confirm/confirm.go -- defaultRevertRetry, deadlineRevert -->
+
+An interface or an address can be on the router before a commit names it, for
+example the management address that the installer gave `eth0`. When the
+configuration reverts, Ze leaves that interface and that address in place, so your
+connection stays. Ze removes what the unconfirmed commits added, and gives back the
+addresses and the routes of the system that they removed. This is also so when Ze
+restarts before `commit accept`. An interface that the commits made can then stay.
+
+An address or a route that you remove yourself in the window does not come back.
+
+Do not rely on this in these cases:
+
+- The commit changes the interface `backend`. Ze goes back to the earlier backend and
+  its configuration, but gives back nothing that only the system had. An interface that
+  an earlier commit of the window made there stays. The interfaces that the commit made on
+  the other backend stay there too, also when the commit fails: delete them by hand.
+- A PPPoE session of the unconfirmed commit does not end, and the earlier configuration
+  gives its name to another interface. The revert fails until `ze request restart`.
+- A second commit in the window deletes an interface that the first one took over.
+  Ze does not make that interface again.
+- The address came from the DHCP client of the system, and its lease ended in the
+  window. The client has to get the address again.
+- The address had a label, a peer, a scope or `noprefixroute`. It comes back without
+  them, and Ze logs a warning with the commands that set them.
+
+When you delete the address and commit, Ze removes it, also before `commit accept`.
+<!-- source: internal/component/iface/adoption.go -- released, applyFor -->
+<!-- source: internal/component/iface/adoption_store.go -- applyAtStart -->
 
 Closing an editor cancels its display countdown, validation debounce and
 live-view polling timers. A delayed tick from that editor cannot update a

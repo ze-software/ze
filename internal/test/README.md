@@ -117,5 +117,6 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `trace` — Formats per-step functional-test trace output.
 - `userns` — Runs Go tests inside isolated Linux user, network, and mount namespaces.
 - `vppcleartext` — Declares the inbound SPD/SA cleartext probe for real VPP IPsec interop scenarios.
+- `vrftest` — Makes VRF devices and their members in the network namespace of a Go test (Linux only).
 - `yangsource` — Linked YANG module source oracle for declaration assertions.
 - `yangtest` — Prepares isolated local YANG schema fixtures for repository tests.

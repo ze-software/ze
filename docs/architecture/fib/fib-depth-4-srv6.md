@@ -99,8 +99,9 @@ the outer IPv6 underlay MTU or learned PMTU remain outside this bound; Ze's
 `fib-kernel` enrolls three degrading kernel capabilities for SRv6: `srv6-encap`
 (`CONFIG_IPV6_SEG6_LWTUNNEL`), `srv6-forward-ttl`
 (`CONFIG_IPV6_SEG6_FORWARD_TTL`), and `srv6-forward-frag`
-(`CONFIG_IPV6_SEG6_FORWARD_FRAG`). All three trigger when `SRv6InUse` sees
-`fib { kernel { } }` with at least one BGP peer or peer group. A shared
+(`CONFIG_IPV6_SEG6_FORWARD_FRAG`). All three trigger when `SRv6InUse` sees a
+config that loads `fib-kernel`, with or without a `fib { kernel { } }` block, and
+at least one BGP peer or peer group. A shared
 behavioral probe (`kernelcap.SRv6Encap`, `kernelcap.SRv6ForwardTTL`,
 `kernelcap.SRv6ForwardFrag`) installs a seg6 route and forwards a marked TTL
 packet plus an oversized DF-clear IPv4 packet and sentinel through a TUN device
@@ -116,6 +117,19 @@ and never refuses startup.
 <!-- source: internal/plugins/fib/kernel/register_doctor_codes.go -- doctorDiagnosticCodes -->
 <!-- source: internal/component/kernelcap/predicate.go -- SRv6InUse -->
 <!-- source: internal/component/kernelcap/probe_srv6_linux.go -- SRv6Encap, SRv6ForwardTTL, SRv6ForwardFrag -->
+
+### A route in the table of a network instance
+
+A route with a SID in a table of `iprule.VRFTables` (1000 to 1999) is installed only
+when the `srv6-forward-ttl` probe answers that the kernel has patch
+`0014-seg6-forward-ttl`. Without it the kernel looks for the SID in the table of the
+instance, where it is not. A missing answer counts as a no, and is asked again after 10
+seconds. The route then stays pending, and `doctor-srv6-instance-route` counts such
+routes until none is left. A route in any other table does not ask.
+
+<!-- source: internal/plugins/fib/kernel/srv6_instance_linux.go -- buildInstallRoute, srv6InstanceRefusal, srv6PatchState -->
+<!-- source: internal/plugins/fib/kernel/srv6_instance.go -- trackSRv6InstanceLocked, reportSRv6InstanceLocked -->
+<!-- test: internal/plugins/fib/kernel/srv6_instance_linux_test.go TestSRv6RouteInInstanceNeedsPatch -->
 
 ## VPP backend
 

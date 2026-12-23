@@ -291,6 +291,27 @@ in that list. Both use the same evaluator: the typed slot when internal and
 the `filter-update` batch when forked.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnFilter, answerFilterBatch -->
 
+### Interface Names in the Config
+
+A feature that works in the default network instance only, and whose config
+names an interface or a local address, registers an `InterfaceUse` from
+`init()`. The check of the `network` block then refuses a config in which the
+feature names an interface of a named instance, because the feature would act in
+the wrong instance or not at all. Do not write that check in the plugin.
+
+```go
+networkinstance.RegisterInterfaceUse(networkinstance.InterfaceUse{
+    Feature:     "a routing rule",              // starts the reason of the refusal
+    SchemaPaths: []string{"routing/rule/input-interface"}, // one owner per path
+    Kind:        networkinstance.InterfaceUseName,  // or InterfaceUsePattern, InterfaceUseLocalAddress
+    Values:      ruleInterfaces,                // the values one config holds, in a fixed order
+})
+```
+
+It returns an error for an incomplete use and for a path another feature
+covers; panic on it with a `BUG:` message, as for every other registration.
+<!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse, RegisterInterfaceUse, ValidateInterfaceUses -->
+
 ### NLRI Codec
 
 ```go
@@ -354,6 +375,7 @@ Space-separated flags: `"nlri yang capa"`.
 [ ] If NLRI codec: set Families, InProcessNLRIDecoder/Encoder, Features: "nlri"
 [ ] If the plugin produces custom event types: set EventTypes (e.g. ["update-rpki"])
 [ ] If the plugin adds a runtime dependency: set DoctorChecks (see ai/rules/repo-maintenance.md)
+[ ] If the config names an interface or a local address, and the feature works in the default network instance only: register an InterfaceUse
 [ ] If route metadata: register keys in docs/architecture/meta/README.md, and create docs/architecture/meta/<name>.md from the template there
 [ ] Functional tests in test/plugin/
 [ ] Smoke fixture at <package>/testdata/smoke.ci waking plugin workers, verified by ./le test smoke check and ./le test smoke run plugin <name>

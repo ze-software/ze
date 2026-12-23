@@ -3,6 +3,8 @@
 Ze runs on Linux (gokrazy appliances, Debian/Ubuntu servers). Code that uses
 Linux-only syscalls (termios, netlink sockets, nftables, sysctl) needs a Linux guest on
 macOS and Docker Desktop. Platform proof requires **Ze's own kernel and system**.
+One guest is the exception, because Ze's kernel cannot show what it proves: see
+"The Debian 13 guest".
 The legacy `test qemu run` route described below still boots Alpine userland;
 even with Ze's kernel, it does not establish own-system proof. The existing
 `test qemu docker-lab` route boots Ze's docker-host image. Its `lab` branch runs
@@ -1339,6 +1341,69 @@ report and the separate appliance-image check.
 <!-- source: internal/le/test/deployment/vpnproof.go -- runVPNKernelAt -->
 <!-- source: internal/le/test/deployment/wireguardproof.go -- runWireGuardProof -->
 
+### The Debian 13 guest
+
+```text
+./le test qemu debian-guest test <TestName>
+```
+
+This guest runs Debian 13 with Debian's own v6.12 kernel. It exists for two
+questions that Ze's kernel cannot answer, and it runs nothing else:
+
+1. **Does Ze load the VRF driver?** Ze's kernel has the driver built in. Debian
+   has it as the module `vrf`. The guest wants `ze doctor kernel-capabilities`
+   to answer "absent", then `ze kernel module load` to load `vrf`, then the same
+   probe to answer "present".
+2. **Does one policy routing test pass there?** An address-type match in
+   nftables answers differently on v6.12 than on Ze's kernel. `test` names the
+   test, which has to be in `internal/plugins/policyroute`.
+
+Both parts are reported on their own. A failed load fails the run, and the test
+still runs, so each question has its answer. The probe comes first because a
+test that makes a VRF device makes the kernel load the module.
+
+`ze kernel module load` reads its config through the validators of a start. They
+accept a named network instance on Linux, so the config of the check has one. The
+test part does not depend on it.
+<!-- source: internal/component/kernelcap/loader/cmd_kernel_module.go -- parseKernelModuleConfig -->
+<!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree -->
+
+These are failures, never a pass:
+
+- a kernel that is not v6.12, a system that is not Debian 13, or a kernel whose
+  VRF driver is not a module
+- a test that skips, or that has a subtest that skips
+- a name that selects no test. A name the package does not hold is refused
+  before anything is downloaded or built
+
+**Hosts.** The guest runs the architecture of the host: arm64 on an Apple
+silicon Mac, amd64 on an amd64 Linux host. Both images are pinned. Without HVF or
+KVM, QEMU emulates the processor and the boot can pass its limit; raise
+`ze.qemu.boot.timeout` then. The host needs QEMU, `curl`, `ssh` and `ssh-keygen`.
+
+**The image** is Debian's `generic` cloud image, from one dated build, pinned by
+SHA-512 in `debianImagePins`. It is about 415 MB and is kept in
+`~/.cache/ze/debian-image`. The sum is checked on every run. A changed file in
+the cache is downloaded again, and a download with another sum is refused and
+removed. To move the pin, take the new sums from `SHA512SUMS` in the dated
+directory.
+
+**No secret is in the repository.** Each run makes an SSH key, and cloud-init
+reads its public half from the cidata volume. Password logins are off. The key is
+deleted when the VM stops, and QEMU's snapshot mode keeps the image unchanged.
+
+**The positive control** shows that the guest can turn a wrong guard red. Run
+the guard test once with the guard as it is. Then change the guard so that it
+uses the address-type match (`fib daddr type local`), mark the line
+`// MUTATION-APPLIED`, and run the same command. The row of the test has to fail
+with `--- FAIL` in its output. A failure in another row, or a build error, is not
+the control. Take the change out and run the command a third time, so that the
+last result is of the code that is committed.
+<!-- source: internal/le/test/qemu/debianguest.go -- runDebianGuestHere, debianImagePins, Run.ensureDebianImage, debianCidata, Run.debianQuestions -->
+<!-- source: internal/le/test/qemu/debianguest_checks.go -- debianIdentityChecks, debianModuleChecks, judgeModuleLoad, judgeGuestTest -->
+<!-- source: internal/le/test/qemu/dockerlab.go -- Run.prepareGuest, Run.dockerLabBoot -->
+<!-- test: internal/le/test/qemu/debianguest_test.go TestDebianImageIsCached, TestDebianImageWithAWrongSumIsRefused, TestDebianImageChangedInTheCacheIsReplaced, TestDebianCidataHoldsNoSecret, TestDebianQuestions, TestDebianKernelJudge, TestDebianModuleLoadJudge, TestDebianGuestTestJudge -->
+
 ## Stopping a guest command
 
 A Ctrl-C on a run that has reached its guest command (`run`,
@@ -1557,13 +1622,15 @@ than the appliance image (`installDiskExtraBytes`), check the stopped disk's
 grown GPT and ext4 superblock (`assertInstalledGrownDisk`), and after SSH login
 verify `show host | storage | json` reports `grown` with the filesystem matching
 its partition (`bootTargetSSHWithCheck`, `checkPersistentStorageGrown`).
-After first boot, `executeHTTP` also runs four reinstall and safety legs:
+After first boot, `executeHTTP` also runs five reinstall and safety legs:
 reinstall with `ze.reformat=refuse` keeping GPT copies and `/perm` byte for byte
 plus a sentinel file across boot; torn-primary repair from the backup GPT
 without modifying backup or `/perm`; unusable `/perm` (zeroed superblock)
 refused untouched under `ze.reformat=refuse` and reformatted cleanly under
-`ze.reformat=accept`; and an ONIE BIOS disk refused untouched under
-`ze.reformat=accept` naming `ONIE-BOOT` and `onie-nos-install`. `executeISO`
+`ze.reformat=accept`; an ONIE BIOS disk refused untouched under
+`ze.reformat=accept`, naming `ONIE-BOOT` and saying that Ze has no installer for
+a disk that holds ONIE yet; and a disk with another system's GPT partitions, refused untouched with no answer and installed
+under `ze.reformat=accept` (`runOtherSystemLeg`). `executeISO`
 adds the ISO reinstall leg built with `--reformat refuse`, proving clean VM
 poweroff exit, unchanged GPT copies and `/perm`, and sentinel preservation
 across boot.
@@ -2294,6 +2361,14 @@ config, because the discard count is only visible through the CLI.
 <!-- source: internal/le/test/qemu/guestlabs.go -- vrrpScenarioNames -->
 <!-- source: internal/le/test/qemu/vrrp_keepalived_linux.go -- runTrackedUplink -->
 <!-- source: internal/le/test/qemu/vrrp_owner_linux.go -- runOwnerKeepsTheAddress -->
+
+## Facts
+
+What a guest shows of the firmware that started it.
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| In an amd64 QEMU guest that runs Ze's runtime kernel, the kernel's DMI file `bios_vendor`, which `show host` reports as `bios-vendor`, holds `SeaBIOS` when QEMU was given no firmware argument, and another name, not empty, when the guest was started by the x86 UEFI firmware; a kernel started by a kexec reboot reads the same name as the kernel before it. | internal/component/host/dmi_linux.go detectDMI | unverified: `detectDMI` was read, and it reads the file; no guest was asked for its value, and whether Ze's runtime kernel gives the DMI files was not checked. The first BIOS boot, the first UEFI boot and the first kexec reboot of the relocated appliance proof (`spec-onie-7-relocated-proof.md`) settle it | 2026-12-22 |
 
 ## Reference Implementations
 

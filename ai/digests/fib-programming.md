@@ -104,7 +104,9 @@ Route wins in a protocol, then gets programmed in the kernel:
    `internal/component/sysrib/nhresolver.go`), collects the equal-cost group from the
    authority's forwarding members with `ecmpCollectResolved` (`sysrib.go`; `ecmpCollect`
    in `internal/component/sysrib/ecmp.go` where nothing was resolved), and computes the fast-reroute backup from
-   `BackupNextHop`/`BackupRepairLabels` (`ecmp.go`). An SRv6 winner whose SID has no
+   `BackupNextHop`/`BackupRepairLabels` (`ecmp.go`). `fibChange` renders the entry and
+   drops Implicit NULL (3) from every stack in it (`imposedLabels`, `ldp_binding.go`);
+   the Loc-RIB and `show rib` keep the received stack. An SRv6 winner whose SID has no
    covering Loc-RIB route (RFC 9252 §5) answers `fibForbidden` and is withdrawn instead
    of installed. Returns an `outgoingChange` (Add/Update/Withdraw) or nil.
 6. **Cascade on next-hop change.** The worker's `apply` (`route_view_worker.go`)
@@ -152,7 +154,7 @@ Route wins in a protocol, then gets programmed in the kernel:
    was not asked for, answering ESRCH, which `delOwnedRoute` reads as "already gone".
    `flushRoutes` (flush-on-stop) deletes installed routes through `delChange` with
    their table, deletes retained startup routes from each table startup listed them
-   in (`staleTables`), deletes live `mplsSwaps` and attributed stale `AF_MPLS`
+   in (`staleRoutes`, counted per prefix and table), deletes live `mplsSwaps` and attributed stale `AF_MPLS`
    in-labels (`flushMPLSLocked`, forgetting removed entries in the persistent store
    while leaving unattributed leftovers untouched), lists the kernel afterwards
    across every table (`listZeRoutes` filters on protocol 250 with table
@@ -294,10 +296,10 @@ Route wins in a protocol, then gets programmed in the kernel:
   call back into `Insert`/`Remove` on the same RIB or block; the forwarding evaluation
   runs off-lock on the worker goroutine. Getting this wrong deadlocks every Loc-RIB
   writer.
-- **`routewatch`'s `IsZe` filter, not fib-kernel logic, prevents self-conflict.**
-  `routewatch.deliver` drops any event whose protocol is `RTPROT_ZE`/`RTPROT_STATIC`/
-  `RTPROT_PolicyRoute` before any consumer sees it
-  (`internal/core/routewatch/routewatch.go`),
+- **fib-kernel's own `IsZe` check, not `routewatch`, prevents self-conflict.**
+  `routewatch.deliver` hands Ze-owned events to every consumer
+  (`internal/core/routewatch/routewatch.go`), and `handleExternalChange` ignores them,
+  the removal of a fib-kernel route apart (`internal/plugins/fib/kernel/monitor.go`),
   so fib-kernel's external-change monitor never mistakes its own or static's writes for an
   externally injected route needing re-assertion. It does NOT prevent a named-table
   static route and fib-kernel from independently installing routes for the SAME prefix
@@ -313,8 +315,8 @@ Route wins in a protocol, then gets programmed in the kernel:
   fib-kernel is the single kernel-FIB owner for the Loc-RIB path and for MPLS, fib-vpp the
   VPP one. Package comment at `internal/core/mplsfib/events.go`: RSVP-TE/LDP route through
   the writer rather than writing netlink routes themselves, to keep stale-sweep/re-assertion/metrics unified. A
-  named-table static route is the one dynamic exception (its own backend), because the
-  Loc-RIB is keyed by (family, prefix) and carries no table.
+  named-table static route is the one dynamic exception: static writes it through its
+  own backend and never inserts it into the Loc-RIB.
 - **Multiple dataplane backends subscribe the same event.** `fib/kernel`, `fib/vpp`,
   `fib/p4`, and `fib/dummy` each independently subscribe to `sysribevents.BestChange`,
   gated by whether their own config root (`fib/kernel`, `fib/vpp`, `fib/p4`,

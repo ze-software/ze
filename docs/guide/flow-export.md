@@ -43,7 +43,7 @@ configure several collectors at once (for example one sFlow and one IPFIX).
 | `template-refresh` | 600 | Template refresh interval in seconds, NetFlow v9 / IPFIX (1-86400) |
 | `sub-agent-id` | 0 | sFlow sub-agent identifier. Every sflow collector exports every interface, so all sflow collectors MUST name the same value |
 | `observation-domain` | 0 | IPFIX / NetFlow v9 observation domain ID |
-| `agent-address` | - | sFlow agent address (the device's own stable IP, for example a loopback). Mandatory for `sflow`. `0.0.0.0` and `::` are refused, and all sflow collectors MUST name the same address. Ze compares the parsed addresses, so `2001:db8::1` and `2001:DB8:0::1` are one address. Ze logs a warning when no interface holds the address, or when the router has more than one routed interface and the address is not on a loopback or dummy interface |
+| `agent-address` | - | sFlow agent address (the device's own stable IP, for example a loopback). Mandatory for `sflow`. `0.0.0.0` and `::` are refused, and all sflow collectors MUST name the same address. Ze compares the parsed addresses, so `2001:db8::1` and `2001:DB8:0::1` are one address. Ze logs a warning when no interface of the default network instance holds the address, or when the router has more than one routed interface and the address is not on a loopback or dummy interface |
 | `source-address` | - | Local source IP for the collector's UDP socket |
 | `max-datagram-size` | 464 | Maximum UDP payload bytes, including protocol padding (464-1400) |
 <!-- source: internal/plugins/flowexport/yang/ze-flowexport-conf.yang -- collector -->
@@ -82,7 +82,7 @@ logs a warning that names the fix:
 
 ```
 flow-export: sflow agent-address 203.0.113.1 is on routed interface eth0, not on a loopback interface. ...
-flow-export: sflow agent-address 198.51.100.1 is not configured on any interface. ...
+flow-export: sflow agent-address 198.51.100.1 is not configured on any interface of the default network instance. ...
 ```
 
 A dummy interface counts as a loopback, so
@@ -300,9 +300,9 @@ silently received no RIB data.
 
 ## Operational Command
 
-`show flow export [name <collector>]` reports per-collector export statistics.
-With no argument it lists every collector; with `name <collector>` it returns
-that one collector, or an error if the name is not configured. When no `flow-export`
+`show flow export` reports per-collector export statistics. Without a pipe it
+lists every collector; with `| limit name <collector>` it returns that one
+collector, or an error if the name is not configured. When no `flow-export`
 section is configured the command returns `{"status": "not-configured"}`.
 
 ```
@@ -313,19 +313,21 @@ The `| json` pipe asks for that shape. Without it the answer is rendered in the
 format `environment cli format default` names, whose registered value is `text`.
 
 ```json
-[
-  {
-    "name": "edge-sflow",
-    "address": "192.0.2.10",
-    "port": 6343,
-    "protocol": "sflow",
-    "datagrams-sent": 1842,
-    "bytes-sent": 1325760,
-    "errors": 0,
-    "sequence": 1842,
-    "last-export-time": 1748430000
-  }
-]
+{
+  "collectors": [
+    {
+      "name": "edge-sflow",
+      "address": "192.0.2.10",
+      "port": 6343,
+      "protocol": "sflow",
+      "datagrams-sent": 1842,
+      "bytes-sent": 1325760,
+      "errors": 0,
+      "sequence": 1842,
+      "last-export-time": 1748430000
+    }
+  ]
+}
 ```
 
 | Field | Description |
@@ -352,11 +354,11 @@ share the sequence; a configuration reload creates a new transport session.
 
 ### Recent Flows
 
-`show flow recent [dst <prefix>]` returns recent conntrack flow records from
-the bounded recent-flow ring, ordered oldest to newest up to the configured
-`recent-flow-ring` capacity. Without arguments it lists all records currently in
-the ring. With `dst <prefix>` it filters to flows whose destination falls inside
-that CIDR prefix or bare IP address (treated as `/32` or `/128`).
+`show flow recent` returns recent conntrack flow records from the bounded
+recent-flow ring, under `flows`, ordered oldest to newest up to the configured
+`recent-flow-ring` capacity. Without a pipe it lists all records currently in
+the ring. With `| limit dst <prefix>` it filters to flows whose destination falls
+inside that CIDR prefix or bare IP address (treated as `/32` or `/128`).
 
 ```
 ze cli -c 'show flow recent'

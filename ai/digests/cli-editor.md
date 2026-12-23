@@ -84,6 +84,10 @@ to in-process registry handlers.
    on success `MarkCommittedContent`. Reload failure clears the candidate and leaves the editor
    dirty. `show | errors` reads the refusal from that editor until a reload succeeds.
    With no reload notifier the commit saves through the file or session editor.
+   A set-format source opens without the lines the schema does not know
+   (`parseEditingLines`, `editor_parse.go`). A non-session editor keeps them in
+   `Editor.unknownLines`: `commitContent` refuses to write without them, and
+   `Model.validateCommit` reports them as a warning, so only `force` drops them.
 8. **Offline (`ze <verb> ...`).** `dispatchMain` (`cmd/ze/dispatch.go`) → `zeDispatch`
    (`cmd/ze/ze_core_dispatch.go`). A YANG verb (`isYANGVerb`, `ze_core_dispatch.go`) →
    `cmdutil.RunCommand` (`cmd/ze/internal/cmdutil/cmdutil.go`), which validates against the

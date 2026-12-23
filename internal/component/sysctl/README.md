@@ -1,6 +1,6 @@
 # Sysctl (internal/component/sysctl)
 
-Owns Ze's centralized kernel tunable plugin: three-layer value precedence (`config` > `transient` > `default`), EventBus-based plugin default claims and withdrawal, platform read/write backends (`/proc/sys` on Linux, `sysctlbyname` on Darwin), managed-key reapplication across propagating kernel tunables, clean-stop restoration of original kernel values, `show sysctl`/`set sysctl` and offline `ze sysctl` commands, and the `/proc/sys` doctor check. Does not own the known-keys registry, built-in tunable profiles, conflict table, or write-guard registry (`internal/core/sysctl`).
+Owns Ze's centralized kernel tunable plugin: three-layer value precedence (`config` > `transient` > `default`), EventBus-based plugin default claims and withdrawal, platform read/write backends (`/proc/sys` on Linux, `sysctlbyname` on Darwin), managed-key reapplication across propagating kernel tunables, clean-stop restoration of original kernel values, settings that wait for the network interface of their key, kernel values that have two names, `show sysctl`/`set sysctl` and offline `ze sysctl` commands, and the `/proc/sys` doctor check. Does not own the known-keys registry, built-in tunable profiles, conflict table, or write-guard registry (`internal/core/sysctl`).
 
 ## Primary design document (read first)
 
@@ -24,7 +24,7 @@ Owns Ze's centralized kernel tunable plugin: three-layer value precedence (`conf
 
 ## Packages here
 
-- `.` (`internal/component/sysctl`) -- Three-layer sysctl store, plugin lifecycle, EventBus default/transient handlers, platform backends (`backend_linux.go`, `backend_darwin.go`, `backend_other.go`), `show`/`set` command handlers, and `/proc/sys` doctor check
+- `.` (`internal/component/sysctl`) -- Three-layer sysctl store, plugin lifecycle, EventBus default/transient handlers, platform backends (`backend_linux.go`, `backend_darwin.go`, `backend_other.go`), `show`/`set` command handlers, the worker that gives a new interface its values (`devices.go`, `waiting.go`), the two names of one kernel value (`names.go`), the write to the kernel (`write.go`), the problems that it reports (`problems.go`, with their codes in `register_doctor_codes.go`), and `/proc/sys` doctor check
 - `cli` -- Offline `ze sysctl` subcommand for listing, describing, and setting kernel tunables without a running daemon
 - `events` -- Leaf event namespace (`sysctl`) and event-type constants (`default`, `set`, `applied`, `show-request`, `clear-source-defaults`) safe for any plugin to import
 - `yang` -- Compiled `ze-sysctl-conf.yang` and `ze-sysctl-cmd.yang` schema registrations

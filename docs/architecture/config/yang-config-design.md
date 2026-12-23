@@ -1330,6 +1330,38 @@ datagram or query and preserve their protocol refusals (`RCODE REFUSED`, HTTP
 Every remote management commit (SSH, web, REST, gRPC, gNMI, MCP) passes its
 trusted socket identity through `CheckCommitLockout` and refuses a plain commit
 that would exclude the committing session unless `commit confirmed` is used.
+A commit that the source lists permit is then judged by each check a component
+registered with `RegisterCommitCheck`. The interface component registers one: a
+plain commit is refused when it newly puts an interface of the session in a
+named network instance, because the management services answer in the default
+instance only. The interfaces of a session are:
+
+- the one that holds the address the session is connected to
+  (`CommitOrigin.LocalAddr`), which each transport reads from its socket;
+- the one by which answers to the session leave. A link-local session names it
+  itself, in the zone of its address;
+- when that one is a tunnel, the interface of the outer packets, down to one that
+  is no tunnel. For WireGuard Ze takes the endpoint of the peer that is allowed
+  the address, and for the other tunnels their far end.
+
+When Ze cannot find these interfaces (no address, a failed route lookup, a
+WireGuard peer with no endpoint), it refuses a commit that adds a member. The far
+end of an XFRM interface is known to IPsec only, so such a commit from a session
+inside one is always refused. A config with no named instance causes no lookup
+and loads no interface backend.
+
+The check does not see everything. A transport that cannot tell the local address
+leaves it out, and the check then judges by the route alone. A session that
+arrives on an interface which neither holds its address nor carries its answers
+is not protected. Neither is one inside a tunnel that is a port of a bridge, one
+over a PPP or L2TP device, or one whose WireGuard packets a policy rule sends
+elsewhere: the check follows the main routes. A reload by signal and `request
+reload` are not judged, by this check or by the source lists: they apply a config
+file, and carry the origin of no session.
+
+`config.LockoutMap` gives a check its blocks without their inactive parts, so
+activating an instance counts as a change.
+
 WireGuard has no Ze socket, so the `firewall-wireguard` plugin augments
 `interface wireguard` with `policy:source-access`, lowers the disjoint winning
 regions (`BuildRegions`) into the reserved `ze_wireguard_source_access` table,
@@ -1337,6 +1369,13 @@ and holds boot (`HoldsBoot`) so data-plane mismatches refuse startup rather
 than leaving WireGuard unfiltered.
 <!-- source: internal/core/sourceaccess/listener.go -- NewListener, Listener.Accept, Listener.SetPolicy -->
 <!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+<!-- source: internal/core/sourceaccess/commit_check.go -- RegisterCommitCheck, CommitCheckRoots -->
+<!-- source: internal/core/sourceaccess/commit_local_addr.go -- WithLocalAddr, HTTPLocalAddr -->
+<!-- source: internal/component/iface/instance_lockout.go -- refuseSessionInterfaceMove, sessionDevice -->
+<!-- source: internal/component/iface/instance_lockout_path.go -- sessionPath, tunnelOuter, wireguardEndpoint, deviceHoldsAddress -->
+<!-- source: internal/component/config/commit_lockout.go -- LockoutMap -->
+<!-- test: internal/component/iface/instance_lockout_test.go TestLockoutChecksInterfaceOfSession, TestLockoutRefusesWhenTheInterfaceIsUnknown, TestLockoutAsksNothingWithoutAChange -->
+<!-- test: internal/component/iface/instance_lockout_path_test.go TestLockoutChecksTheLocalAddress, TestLockoutChecksTheOuterInterfaceOfATunnel, TestLockoutRefusesWhenTheOuterInterfaceIsUnknown, TestLockoutLoadsABackendWhenNoneIsLoaded -->
 <!-- source: internal/core/sourceaccess/regions.go -- BuildRegions -->
 <!-- source: internal/component/firewall/plugins/wireguard/table.go -- tableName, buildTables -->
 <!-- source: internal/component/firewall/plugins/wireguard/register.go -- init -->
@@ -1523,8 +1562,8 @@ is a top-level container or a top-level list. `sectionData` reads either one, an
 `ValidateTreeAllModules` checks each entry of a container or list section, its key included
 (for example `table[<name>]` under `routing`).
 The validators a component registers with `RegisterTreeValidator` run before this
-walk and end it at their first refusal, so an entry under `network` is never
-walked: its validator refuses every named instance.
+walk, and the first refusal of one ends the check with no walk. So a named network
+instance on a system that is not Linux is refused before its references are read.
 
 <!-- source: internal/component/config/validate_sections.go -- validatedSections, sectionData -->
 <!-- source: internal/component/config/yang/validator.go -- ValidateTreeAllModules, walkList -->

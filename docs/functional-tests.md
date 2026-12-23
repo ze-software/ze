@@ -285,11 +285,17 @@ observer can prove the virtual IP moves at layer 2. The action boots Ze's
 runtime kernel through the native QEMU harness and uses the shared verified
 kernel cache.
 Keepalived state is read from its `notify_*` markers and every timing assertion
-is measured from tcpdump wire timestamps against the acceptance bands in
-`plan/spec-vrrp-6-interop.md`, never from wall clock.
+is measured from tcpdump wire timestamps against fixed acceptance bands, never
+from wall clock.
 
 The Linux-only VRRP runtime `.ci` tests carry `option=needs-linux`: they skip on
 Darwin and unprivileged Linux, then run inside `./le test qemu all`.
+
+`./le test qemu debian-guest test <TestName>` boots Debian 13 with its own v6.12
+kernel. It proves that Ze loads the module `vrf`, and it runs one policy routing
+test there. No workflow runs it. See
+[The Debian 13 guest](architecture/testing/qemu-integration.md#the-debian-13-guest).
+<!-- source: internal/le/test/qemu/debianguest.go -- runDebianGuestHere -->
 
 ### Which pipeline runs each QEMU lab
 
@@ -425,8 +431,7 @@ described in [the QEMU selected-stress contract](architecture/testing/qemu-integ
 <!-- source: internal/le/test/qemu/alltests_stress.go -- allTestsRun.selectedStressPhase -->
 
 A runner given a verb it does not know prints its usage and **exits 0**, so
-`le test bgp ui --draft` reads as a pass and runs nothing (`ai/rules/commands.md`; the defect is recorded in
-`plan/journal/silent-fall-through.md`). The check is a `--- PASS` or
+`le test bgp ui --draft` reads as a pass and runs nothing (`ai/rules/commands.md`). The check is a `--- PASS` or
 `VERIFY STEP` line naming your test.
 <!-- source: internal/le/test/stressrepro/run.go -- harnessArgs -->
 
@@ -478,9 +483,7 @@ option=storage:value=disk
 ```
 
 `value=memory` states the default; any other value is refused at parse time.
-The list of tests that carry the disk option, and why each does, was in
-`spec-boot-record-after-listen` until that spec closed (2026-10-20), and is the
-option line in each file since.
+The option line in each file says which tests use the disk.
 <!-- source: internal/test/runner/record_dut_store.go -- dutStore, parseOptionStorage, env -->
 <!-- source: internal/test/runner/runner_exec.go -- runTest, runOrchestrated -->
 
@@ -1356,8 +1359,9 @@ path, not a next-hop metric with the same JSON field name.
 
 `le test fixture plugin/session-editor <ssh-port> <config> <script> [user <name>] [no-daemon]`
 initializes a private local client store with `ze init`, using `admin` or the user
-named by `user <name>`, and password `testpass`. `ze init` does not
-contact the daemon. The driver polls `ze cli -c "show version"` over SSH until
+named by `user <name>`, and password `testpass`. The daemon is on `127.0.0.1`.
+`<ssh-port>` can be `<address>:<port>` instead, for a client that `ip netns exec`
+starts in another network namespace. `ze init` does not contact the daemon. The driver polls `ze cli -c "show version"` over SSH until
 the daemon answers, then opens `ze config edit <config>` over a PTY and runs the
 script, so a `.ci` states both its typing and its assertions on the running daemon.
 The script is usually a `tmpfs=` block. One step per line, a verb then its text; blank lines
@@ -1480,7 +1484,7 @@ needle, or inverts a `reject=` is a weakening.
 its file stem.
 
 Before the edit, an independent agent running the `ze-test-judge` skill judges
-it, never Thomas. On APPROVE the judge records its verdict with
+it, never the maintainer. On APPROVE the judge records its verdict with
 `./le test weakened approve unit <dir>.<stem> reason "<the judge's verdict>"`, the edit is
 made, and the commit carries one `Weakening-approved:` line for the test. The
 full route is in `docs/contributing/testing.md`, "When a test must be weakened".
@@ -1929,8 +1933,7 @@ dies, however the harness dies. A stop or a timeout signals the whole group, so
 a child that started children of its own stops with them. Both gates, `stress`
 and `stress-bird`, run their teardown when the harness receives SIGINT or
 SIGTERM. A harness killed outright runs no teardown, so its two namespaces and
-its `/tmp` files stay behind, holding no process; sweeping them is
-`plan/release/validation/spec-stress-sweeps-abandoned-namespaces.md`.
+its `/tmp` files stay behind, holding no process. Nothing sweeps them yet.
 <!-- source: internal/le/test/integration/stressbird_system.go -- realStressBirdSystem.Start, Run, realStressBirdProcess.Terminate, Kill -->
 <!-- source: internal/le/test/integration/actions.go -- stressBirdGate, runStressGate -->
 <!-- test: internal/le/test/integration/stressbird_death_linux_test.go -- TestStressHarnessKilledOutrightTakesItsChildren, TestStressStopReachesTheChildsWholeGroup, TestStressChildLivesWhileItsHarnessLives, TestStressRunTimeoutReachesTheWholeGroup -->
@@ -2781,6 +2784,11 @@ Use `any-of` where nftables can print one match in two ways.
 line in full: `TestNFTCheckFilesOfTheSuites` compares the number with the file
 on any host, so a lost or misspelled check is found without a guest.
 
+`iface/await-device <device>...` is not one of the four, because it waits. It passes when
+the kernel has every named device, so it can follow the start of the daemon with no step
+between them, and it names the missing devices when its share of the test budget is spent.
+<!-- source: internal/test/fixture/iface_await_device_fixture.go -- awaitDevices -->
+
 `iface/wireguard-peer-ips` runs `ze interface scan --managed --config`, which
 reads the device from the kernel. `exact` compares the whole list in any order.
 A missing device or peer fails every mode, `empty` included.
@@ -3190,13 +3198,15 @@ log (`log-dhcp`) and Ze's interface:
 # test/parse/simple-v4.ci
 stdin=config:terminator=EOF_CONF
 bgp {
-    peer test-peer {
-        remote {
-            ip 127.0.0.1;
-            as 65533;
+    peer peer1 {
+        connection {
+            remote { ip 127.0.0.1; }
+            local { ip 127.0.0.1; }
         }
-        router-id 10.0.0.2;
-        local-as 65533;
+        session {
+            asn { local 65533; remote 65533; }
+            router-id 10.0.0.2;
+        }
     }
 }
 EOF_CONF
@@ -3210,14 +3220,17 @@ expect=exit:code=0
 # test/parse/route-refresh-no-process.ci
 stdin=config:terminator=EOF_CONF
 bgp {
-    peer test-peer {
-        remote {
-            ip 10.0.0.1;
-            as 65002;
+    peer peer1 {
+        connection {
+            remote { ip 10.0.0.1; }
+            local { ip 192.0.2.1; }
         }
-        router-id 1.2.3.4;
-        local-as 65001;
-        capability { route-refresh enable; }
+        session {
+            asn { local 65001; remote 65002; }
+            router-id 1.2.3.4;
+            capability { route-refresh enable; }
+        }
+        bus { receive { from none; } }
     }
 }
 EOF_CONF
@@ -3230,9 +3243,10 @@ expect=stdout:contains=route-refresh requires an endpoint permitted to send bgp:
 ### 3. MCP Tests (`test/plugin/mcp-*.ci`)
 
 End-to-end scenarios for the MCP transport. The runner launches a ze
-daemon with `--mcp <port>` in the background and `le test mcp` in the
-foreground; assertions come from `expect=exit:code=...` and
-`expect=stdout|stderr:contains=...`.
+daemon with `--mcp <port> --mcp-token <token>` in the background and
+`le test mcp --token <token>` in the foreground; assertions come from
+`expect=exit:code=...` and `expect=stdout|stderr:contains=...`. A daemon with no
+credential opens no MCP listener.
 
 `le test mcp` speaks MCP revision `2026-07-28`. Every message it sends is its
 own HTTP POST to `/mcp` carrying the `MCP-Protocol-Version`, `Mcp-Method` and
@@ -4512,8 +4526,7 @@ receives the whole answer. Only a consumer that leaves 64 MiB unread loses it,
 and it sees `ErrAnswerQueueFull` and a truncated verdict.
 
 `stream-answer-renders-table.ci` reads through `| first 100`. It measures the column schema it was written
-for rather than the queue. The history is recorded in
-`plan/journal/bound-too-small-for-its-own-burst.md`.
+for rather than the queue.
 <!-- source: pkg/plugin/rpc/mux.go -- answerQueueMaxBytes, answerCall, ErrAnswerQueueFull -->
 <!-- source: pkg/plugin/rpc/message.go -- AnswerBufferThreshold, the burst the queue is sized from -->
 
@@ -5560,7 +5573,7 @@ script is.
 Until 2026-10-17 the mock skipped a `raw:` line written without colons, read a
 bare number as a session it never served, and passed a script with no frame on
 the OPEN exchange alone, so a case could go green with ze sending nothing it
-expected (`plan/journal/green-that-could-not-have-been-red.md`).
+expected.
 <!-- source: internal/test/cli/cmd_exabgp.go -- parseExaBGPCI, isKnownExaBGPMockOption -->
 <!-- test: internal/test/cli/cmd_exabgp_test.go -- TestParseExaBGPCIRefusesUnknownOption -->
 <!-- source: internal/le/interoplab/bgp/exabgp_case.go -- readExaBGPCase, readExaBGPOption, readExaBGPStep, orderExaBGPCase, exabgpCasePosition, exabgpEndOfRIB -->
@@ -5606,8 +5619,7 @@ Every uv child runs with `PYTHONPATH` set empty and `--python 3.12` named, so
 the shell that started the stage cannot change what it drives. Before
 2026-10-18 a `PYTHONPATH` pointing at an ExaBGP checkout replaced the pin with
 that checkout, and uv chose the interpreter itself, a CPython 3.8 on one
-workstation that the healthcheck cannot run on
-(`plan/journal/gate-verdict-depends-on-the-machine.md`).
+workstation that the healthcheck cannot run on.
 <!-- source: internal/le/test/functional/exabgp.go -- exaBGPPins, exaBGPPython, exaBGPCommands, exaBGPUVRun and exaBGPReport.Text -->
 
 `le test exabgp <suite> --dut exabgp` is the proof mode: it runs the selected
@@ -5852,7 +5864,7 @@ unit tests take a minute times out before it fuzzes anything.
 ```bash
 ./le test fuzz run                               # every target, 10s each
 ./le test fuzz list                              # what would run, and where
-FUZZ=FuzzParseUpdate PKG=./internal/... TIME=30s ./le test fuzz run
+FUZZ=FuzzParseNLRIs PKG=./internal/component/bgp/wireu/ TIME=30s ./le test fuzz run
 
 ```
 
@@ -6067,8 +6079,7 @@ PPPoL2TP kernel support.
 The real-VPP runs, `./le test deployment vpp` and `./le test deployment
 vpp-iface`, are not first-release evidence: VPP works, but it is not supported
 in the first release, which supports only the Linux kernel data plane. They join the release evidence with the
-release that ships Ze's VPP
-(`plan/post-release/features/spec-vpp-embedded-runtime.md`, AC-23).
+release that ships Ze's VPP.
 
 ### Build Tag
 

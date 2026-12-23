@@ -54,7 +54,9 @@ the path, so a forked source retains the same gateway resolution behavior.
 It also carries labels, `path-mtu`, the Service SID, received AIGP with its
 presence bit, and the flags that distinguish BGP and recursively resolved metric
 paths. The engine therefore answers metric queries from the same metadata in
-either process layout.
+either process layout. `local-aggregate` marks a route the plugin formed by
+aggregation: while it stands, the engine selects none of the other routes the
+same protocol installed for the prefix, whatever their distance or metric.
 
 **Every entry names its route table.** `table-id` is mandatory on install and on
 remove: `254` is the main table, and `1000` to `1999` are the tables of network
@@ -83,7 +85,9 @@ because it would change a core contract and cross the module tiers.
 
 The sink buffers and flushes once per SPF apply, so a delta costs one install
 RPC and one remove RPC, with a bounded retry on a transient error. A sink names
-one table in every entry it sends, `254` for each sink of today.
+one table in every entry it sends: `254` for a sink of `routeinstall.New`, and the
+table of a network instance for a sink of `routeinstall.NewForTable`. The connected
+plugin opens one sink for each instance that has a prefix.
 Every caller of `routeinstall.New` (`bgp-rib`, `ospf`, `isis`, `static`,
 `connected`, and `rsvp-te`) passes the plugin's own run context rather than a background
 context, so stopping a forked plugin unblocks any in-flight `route-install` or

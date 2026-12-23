@@ -76,12 +76,13 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `hostload` — Samples host CPU load to classify test-run contention.
 - `identity` — Resolves a stable machine identity and persists it in the managed store.
 - `iface/events` — Event constants published by the interface component.
+- `iface/ifacekind` — What each interface kind says about the device names of its entries, for readers that cannot import the interface component.
 - `ikeprobe` — Core-leaf IKE path-MTU probe registry (`Register`, `Probe`, `ErrNotRegistered`).
 - `installlayout` — Single declaration of Ze's versioned CalVer installation directory layout.
 - `ipc` — Routes and serializes plugin RPC method calls on the IPC wire protocol.
 - `ipc/yang` — Embeds and registers the core plugin and system YANG modules.
 - `ipregistry` — Classifies IP addresses against the canonical IANA special-purpose XML registries.
-- `iprule` — Linux FIB rule (`ip rule`) builder and table-ID range allocations for policy producers.
+- `iprule` — Linux FIB rules (`ip rule`): their encoders and a listing that sees the l3mdev rule, the one table of their priorities, and the ranges of table IDs and packet marks Ze reserves.
 - `ipsecinventory` — Core-leaf IPsec tunnel inventory snapshot registry (`Register`, `Tunnels`, `ErrNotRegistered`).
 - `kernelrelease` — Classifies Linux kernel release strings (Ze runtime kernel vs distribution kernel).
 - `linkstateevents` — Native routing-database snapshot events shared with consumers.
@@ -91,8 +92,9 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `mplsfib` — Event channel carrying MPLS forwarding entries from label sources to the active data plane.
 - `naming` — Validates configuration node names against the shared node-name pattern.
 - `ndp` — IPv6 Neighbor Discovery (RFC 4861) and RDNSS option (RFC 8106) encoders.
-- `network` — Injectable dialer/listener abstractions, TCP-MD5, TTL/GTSM socket options, and exposure checks.
-- `networkinstance` — Names, kernel table IDs and interfaces of the configured network instances (VRFs), and the checks that refuse a bad one.
+- `network` — Injectable dialer/listener abstractions, TCP-MD5, TTL/GTSM and network-instance socket options, the addresses of the default network instance, and exposure checks.
+- `networkinstance` — Names, kernel table IDs and interfaces of the configured network instances (VRFs), the checks that refuse a bad one, and the registry of features that cannot use an interface of a named instance.
+- `nldump` — Repeats a netlink dump that changed while it was read.
 - `observation` — In-process multi-subscriber feed for traffic observations.
 - `opererr` — Structured operator-facing errors carrying what failed, why, and the exact fix.
 - `opid` — Monotonic operation correlation IDs attached to `context.Context`.
@@ -114,7 +116,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `report` — Operational report bus where subsystems publish operator-visible warnings and errors.
 - `rescueauth` — Encodes and verifies installer rescue-shell credentials.
 - `resolve` — Selects the active storage backend and default configuration filename.
-- `routewatch` — Linux netlink route-change subscriber and handler fanout (`Watcher`), and a socket that follows the main table alone, with its route events, link changes and filtered reads in one order (`MainTable`).
+- `routewatch` — Linux netlink route-change subscriber and handler fanout (`Watcher`), and a socket that follows one table, the main one or that of a network instance, with its route events, link changes and filtered reads in one order (`MainTable`).
 - `routingtable` — Maps routing-table names to kernel routing-table IDs.
 - `rtproto` — Linux `rtm_protocol` IDs marking Ze-owned kernel routes by producer.
 - `seedinit` — Admits the two session-seeding child invocations during init.
@@ -142,4 +144,5 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `tmplink` — Checkout `tmp/` path layout and 9p share mapping for QEMU guests.
 - `version` — Build and VCS version metadata for Ze binaries.
 - `vpp/events` — Event constants published by the VPP component.
+- `vrfnet` — Opens sockets inside a named network instance (a Linux VRF device), tells which links belong to one, and holds whether this router has one, and whether a watcher of the links would know.
 - `watchdog` — Bounded background goroutine monitoring scheduler drift and registered liveness probes.

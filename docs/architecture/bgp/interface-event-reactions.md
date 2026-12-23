@@ -72,6 +72,30 @@ with the one last applied.** An address in the new read and not the old is an
 addition, one in the old and not the new a removal. A change of prefix length
 alone re-settles the common-subnet condition without touching a listener.
 
+**The read covers the default network instance.** `network.InterfacePrefixes`
+leaves out the addresses of the interfaces in a named instance, and those of the
+instance's own VRF device: they are neither connected nor local to the default
+instance. It knows an instance by the VRF device that carries Ze's mark
+(`vrfnet.OwnedAliasPrefix`), so a VRF made by hand changes nothing. It asks for
+the links only when the router has or had an instance, or when nobody watches the
+links and the kernel holds the l3mdev rule, which comes with the first VRF device
+([how it knows](../iface/management.md#a-host-address-is-an-address-of-the-default-network-instance)):
+with no instance, a table of links that changes under every read cannot fail this one. An interface
+that joins or leaves an instance with its IPv4 address sends no address message,
+so the watch also reads the link messages: it signals when a device has another
+master, and when a VRF device gains or loses Ze's mark. The first message of each
+link signals too, because the watch does not know what the link was before.
+On a router with no instance no link message signals, so a subscriber session
+that comes or goes costs no read. The watch looks for an instance when it starts,
+and a message about a VRF device with Ze's mark tells it of a later one. If that
+first look fails, the watch signals on link messages as if there were an instance.
+<!-- source: internal/plugins/iface/netlink/address_watch_linux.go -- moved, lookForInstances -->
+<!-- source: internal/core/vrfnet/inuse.go -- MarkInUse, InUse -->
+<!-- test: internal/plugins/iface/netlink/address_watch_master_linux_test.go TestAddressWatchSignalsNewMaster -->
+<!-- source: internal/core/network/connected_linux.go -- InterfaceAddrs -->
+<!-- source: internal/core/vrfnet/links_linux.go -- InstanceLinks -->
+<!-- test: internal/core/network/instance_linux_test.go TestConnectedPrefixesLeaveOutMembers -->
+
 **An address the kernel cannot bind yet is tried again.** An IPv6 address in
 duplicate address detection is already in the table, and binding it fails with
 `EADDRNOTAVAIL` until DAD clears its tentative flag. The kernel reports that
@@ -239,7 +263,9 @@ alone, or, when nothing judged the sender before, for every family that can carr
 IPv6 next hop. It does this at most once per cooldown (1 s). That cooldown is
 separate from the one of the re-advertisement passes, so neither kind of work waits
 for the other's cooldown. One goroutine does both, so each waits for the other's
-run: a pass can take 30 s.
+run: a pass can take 30 s. The same goroutine gives back the routes that a refused
+one had displaced (`docs/architecture/bgp/structural-forwarding.md`), with no
+cooldown, and that work waits for a running pass too.
 
 A session reads the interface and neighbor tables once while it connects, after it
 published its connection. An address event before that finds no connection to

@@ -80,8 +80,8 @@ This maps cleanly onto a tree. Modern SR OS uses **MD-CLI**, a YANG-modeled CLI
 where `configure router "Base" ...` and `configure service vprn "X" ...` are
 sibling branches: the instance is a literal tree node, the object hangs under it,
 the family is a leaf/filter. Same tree-plus-filter philosophy as Ze, except SR OS
-roots the tree at the *instance* and Ze roots it at the *object* (Ze has one
-instance).
+roots the tree at the *instance* and Ze roots it at the *object* (the protocols of
+Ze run in one instance).
 
 Consequence: one command grammar, reused per instance; family is a parameter;
 scales to thousands of VRFs without duplicating the tree; overlapping address
@@ -148,9 +148,10 @@ root outright.
 
 ### Why the shipped CLI isn't `router`-rooted, and what VRF changes
 
-Because Ze is single-instance today. An instance-rooted namespace (`show router
-...`) only pays off once there are multiple routing instances / VRFs to
-disambiguate. Adopting it now would be verbosity with no instance to select.
+Because the protocols and services of Ze run in the default instance only. An
+instance-rooted namespace (`show router ...`) only pays off once a command has
+several instances to choose from. Adopting it now would be verbosity with nothing
+to select.
 
 Forward-looking: VRF / network-instance support is designed in
 [`plan/post-release/features/spec-vrf-0-umbrella.md`](../../../plan/post-release/features/spec-vrf-0-umbrella.md) (agreed
@@ -177,7 +178,46 @@ self-containment holds because the `network instance` node wraps or filters
 child trees without children reaching up into it.
 
 The `network-instance` plugin owns the `network` block and `show network
-instance`. Ze refuses every named instance until it can create one.
+instance`, which lists the interfaces of each instance. A named instance runs on
+Linux with the kernel data plane. The check of the block refuses a correct one on
+another system, as its last step, and the data-plane check refuses one on VPP.
+<!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree, systemRefusal -->
+<!-- source: internal/plugins/networkinstance/dataplane.go -- networkInstanceDataPlane -->
+
+The row of `default` comes from the config: every configured interface in no named
+instance. The row of a named instance comes from the kernel, which the plugin
+reads itself, because it can run in another process than the interface component.
+The row lists the members of the instance's device, each by its configured name,
+or by its device name when the config does not know it. A member that did not join
+is therefore in no row. The state is `active`, or `failed` when the kernel has no
+device that Ze made for the instance, or has it with another table. When the
+kernel does not answer, the command is refused.
+
+A router with no `network` block does not run the plugin, and the command answers
+`default` from the running config. When the plugin does not run and the running
+config names an instance, the command is refused and names `ze show doctor`.
+
+A feature that works in the default instance only, and names an interface or a
+local address in the config, registers an `InterfaceUse`. The check of the
+`network` block then refuses a value that names an interface of a named instance,
+by its configured name or by its kernel device. A feature that connects to a
+configured server registers the interface that the server address names, `eth0` in
+`fe80::1%eth0`, and `ServerInterfaceUse` reads it from an address, a host with a
+port or a URL. `InterfaceUse.InInstance` lists the interfaces that a feature uses
+in a named instance, and the check refuses one that is outside it. The package
+`networkinstance`
+lists no feature: one that is not in the build registers nothing. Listen addresses
+are not registered. The check takes them from every `ze:listener` list of the
+schema, so a new service is covered with no code of its own.
+`TestInterfaceUsesCoverSchemaLeaves` walks the schema. It fails for a leaf that can
+name an interface, a local address or a server, and that is neither registered nor
+excused in the test with a reason.
+<!-- source: internal/component/config/infra/interface_use_coverage_test.go -- TestInterfaceUsesCoverSchemaLeaves -->
+<!-- source: internal/plugins/networkinstance/kernel.go -- newKernelInstances, kernelInstances.interfaces -->
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- instanceView.rows, showWithoutPlugin -->
+<!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
+<!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse, RegisterInterfaceUse, ValidateInterfaceUses -->
+<!-- source: internal/core/networkinstance/server_zone.go -- ServerInterfaceUse -->
 <!-- source: internal/plugins/networkinstance/yang/ -- the network block and the show network instance node -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateName, ValidateTableID, ValidateInterfaceCollisions -->
 

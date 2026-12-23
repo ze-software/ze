@@ -466,9 +466,11 @@ Operation commit is reversible. BGP and interface owners keep their journals
 through later owners' commit callbacks and outer publication. `AbortReload`
 replays original operation tokens before reconstructing section-owned services,
 so their infrastructure is restored before they restart. Reconstruction keeps
-the full inverse diff, but skips decomposition of roots declared by retained
-operation owners: those roots have already been undone from their original
-journals. Acknowledged removed owners have no live original journal, so they
+the full inverse diff, but skips decomposition of two kinds of root of the
+retained operation owners: one the owner declares with `Decompose`, and one
+whose registered decomposer answered operations of that owner in the commit.
+Operations the caller put in, such as those of a filter restore, do not count.
+Those roots have already been undone from their original journals. Acknowledged removed owners have no live original journal, so they
 are restarted from the old configuration. One server-owned schedule
 interleaves those restarts with the retained owners' original inverses
 (`reload_recovery_schedule.go`). The complete set of removed owners to restart
@@ -709,6 +711,7 @@ leaf-list. Both views retain the complete token.
 | `accepted` | Engine -> plugins | Whole-reload notification carrying the committed transaction ID. Declared completion owners have already returned their cleanup receipts. |
 | `applied` | Engine -> observers | Transaction committed (emitted after `committed`). Not a save receipt: publication follows the whole reload. |
 | `rolled-back` | Engine -> observers | Transaction rolled back. |
+| `trial-ended` | Daemon -> observers | A `commit confirmed` window is over: accepted, reverted, or its first commit failed. The payload is `{"trial":N}`, the number that `ReloadOrigin.Trial` had. |
 <!-- source: internal/component/plugin/server/reload_tx.go -- completeBatches, finishWithLock -->
 <!-- source: internal/component/plugin/server/config_tx_bridge.go -- subscribeCommitted -->
 
@@ -848,9 +851,39 @@ doors that hold no list.
 On rollback of a removal: the plugin rolled back its cleanup (resources restored).
 It stays running. The config root was never actually removed (file not written).
 
-On rollback of an addition: the newly loaded plugin rolled back its initial apply.
-The engine stops and unloads it after `(config, rolled-back)`. It was loaded for
-nothing, but no harm done.
+On rollback of an addition: the rollback of the transaction takes back what the
+new plugin made, and the engine then stops the plugin. No second transaction runs.
+A plugin whose changes are operations started on the running config
+([apply-ordering.md](apply-ordering.md)), so all that it made has an
+operation with an undo. When another plugin of the same reload does not start, it
+made nothing. A plugin that applies whole sections started on the candidate, and
+releases what it holds when it stops. An undo that fails, or that does not answer
+before the rollback deadline, makes the rollback incomplete, and the error names
+the operation.
+
+A commit rejected after its transaction committed is undone from the journals of
+the same operations (`restoreReload`), so it too leaves what was there before,
+within the limits that
+[apply-ordering.md](apply-ordering.md#phases-2-and-5-for-bgp) gives for the
+`interface` root. When the process of the plugin was replaced meanwhile, its
+journals are gone, and Ze plans the way back from the two configs. The end of a
+`commit confirmed` window is a new reload, planned in the same way. Both plans
+are told that they bring an earlier config back (`DecomposeRequest.Origin`), so
+the `interface` root leaves what the commits took over from the system
+([a config that comes back](apply-ordering.md#a-config-that-comes-back)).
+<!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload -->
+
+The engine asks a plugin that plans its own operations with a deadline of
+30 seconds, in every transaction. A plugin that does not answer refuses the
+commit, or makes the undo of a rejected one incomplete.
+<!-- source: internal/component/plugin/server/reload_started.go -- startsOnRunning -->
+<!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- decomposeRoot, decomposeBudget -->
+<!-- test: internal/component/plugin/server/reload_started_test.go TestReloadRefusedKeepsAnObjectThatWasThereBefore -->
+<!-- test: internal/component/plugin/server/reload_started_test.go TestReloadRejectedAfterCommitRemovesTheObjectsOfAStartedPlugin -->
+<!-- test: internal/component/plugin/server/reload_started_test.go TestReloadWhoseStartupFailsLeavesNoObject -->
+<!-- test: internal/component/plugin/server/reload_started_test.go TestReloadWhoseUndoFailsNamesWhatIsLeft -->
+<!-- test: internal/component/plugin/server/reload_started_test.go TestPlanGivesUpOnAPluginThatDoesNotAnswer -->
 
 ---
 
@@ -923,7 +956,13 @@ through the same pipeline a reload uses, so the created peer carries the YANG
 defaults and the inherited bgp-level policy a configured peer carries, and a
 created peer the rejected reload never touched is neither swapped nor
 restarted by the restore.
-<!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload -->
+
+An earlier configuration always comes back. The server tells the reactor for the
+length of a revert, an abort and a compensation (`beginConfigReturn`), so what
+the reactor refuses in a commit does not hold the return: a peer `create bgp
+peer` built inside a range that comes back is removed instead, and stays removed
+([syntax](syntax.md#a-single-peer-and-a-dynamic-groups-range)).
+<!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload, beginConfigReturn -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- createdPeerFromRunning -->
 <!-- source: internal/component/bgp/reactor/reload_tree.go -- loadPeersFromConfig -->
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- RestoreCreatedPeers -->
@@ -1187,6 +1226,8 @@ config changes. Other plugins may depend on them before completing their own app
 | `(interface, down)` | iface | DHCP, BGP | Interface removed or brought down |
 | `(interface, addr-added)` | iface | OSPF, unnumbered donor, connected routes | IP address assigned. BGP reads the kernel address table itself |
 | `(interface, addr-removed)` | iface | OSPF, unnumbered donor, connected routes | IP address removed |
+| `(interface, instance-addr-added)` | iface | Unnumbered donor, connected routes | IP address assigned to an interface of a named network instance |
+| `(interface, instance-addr-removed)` | iface | Unnumbered donor, connected routes | Such an address removed, or its interface moved |
 | `(interface, dhcp-acquired)` | ifacedhcp | BGP, DNS | DHCP lease obtained |
 | `(bgp, listener-ready)` | BGP | iface migrate | BGP listener bound to address |
 | `(bgp, state)` | BGP | RIB, monitoring | Peer state change after config apply |
@@ -1439,6 +1480,9 @@ second time with the set of disturbed addresses. The second pass reaches every
 root that decomposes, not only the roots with a diff. A binder whose address
 moves has no diff of its own
 (`docs/architecture/config/apply-ordering.md`, "Phases 2 and 5, for BGP").
+Both passes also ask a decomposer that named a further root at registration
+when that root changed (`docs/architecture/config/apply-ordering.md`, "A
+decomposer that plans from further roots").
 
 A root with no decomposer, and a root whose decomposer declines the diff,
 produce no operations, and their participants are covered a second way:
@@ -1555,8 +1599,9 @@ they made.
 #### Constraint rules
 
 A constraint rule states what a produce and consume pair CANNOT: a fact about
-two operations over DIFFERENT resources. One survives, in `iface`, and no
-component registers another.
+two operations over DIFFERENT resources, or the place of an operation that
+targets no resource. `iface` registers five, and no other component registers
+one.
 
 A rule matches a pair of operations via selectors (type + resource kind) and a
 relation (how their resources are connected). When both selectors match and the
@@ -1583,11 +1628,15 @@ a rule that names a relation this package does not know, rather than registering
 one that would match nothing.
 
 Rules are registered via `RegisterConstraintRule` in component `init()` functions.
-The one in the codebase:
+The five in the codebase:
 
 | Rule ID | Before | After | Relation | What it states |
 |---------|--------|-------|----------|----------------|
 | `iface-remove-address-before-add-address` | `remove-address/address` | `add-address/address` | (empty) | Every address the commit removes leaves the host before any address the commit adds arrives: phases 3 and 4 of the requirement |
+| `interface-add-address-before-configure` | `add-address/address` | `configure-interfaces` | (empty) | The configure operation applies the end state of the whole root, so it runs once every operation that moves one resource has run |
+| `interface-remove-address-before-configure` | `remove-address/address` | `configure-interfaces` | (empty) | The same |
+| `interface-add-interface-before-configure` | `add-interface/interface` | `configure-interfaces` | (empty) | The same |
+| `interface-remove-interface-before-configure` | `remove-interface/interface` | `configure-interfaces` | (empty) | The same |
 
 Rules are sorted by ID before graph construction for deterministic edge ordering.
 
@@ -1595,8 +1644,12 @@ Rules are sorted by ID before graph construction for deterministic edge ordering
 
 Decomposition is component-owned, not centralized. Each component that knows how
 to break its config root into atomic operations registers a decomposer via
-`RegisterOperationDecomposer(root, fn)` in its `init()`. The planner calls
-`OperationDecomposerFor(root)` per affected root and collects the results.
+`RegisterOperationDecomposer(root, fn, further...)` in its `init()`. The planner
+calls `OperationDecomposerFor(root)` per affected root and collects the results.
+`further` names the other roots the decomposer plans from. A root is affected
+when it changed, and also when a further root of its decomposer changed. The
+decomposer is then asked once, with an empty diff when its own root did not
+change.
 
 | Component | Config root | Decomposer | What it emits | What it declares |
 |-----------|------------|------------|---------------|------------------|
@@ -1605,12 +1658,22 @@ to break its config root into atomic operations registers a decomposer via
 
 A decomposer receives a `DecomposeRequest`. It carries the transaction ID, the
 config root name, the active and candidate JSON for that root, the diff, and the
-addresses this commit takes off the host. The daemon-only subtree rule applies
-to both root values and the diff. The decomposer
+addresses this commit takes off the host. `Further` adds the active and
+candidate JSON of each further root. `Origin` says why the reload runs: it
+applies a config that the operator chose, it ends a `commit confirmed` window
+with the earlier config, or it restores the config before a rejected commit. It
+also has the number of the open window, or 0. Only an in-process decomposer gets
+it: the message to an external one has no key for it. The daemon-only subtree rule applies
+to all these root values and the diff. The decomposer
 returns a slice of `ConfigOperation` values. Each operation carries
 its `Owner` field so the executor knows which plugin to contact for apply and
 rollback.
 <!-- source: internal/component/plugin/server/reload_tx.go -- buildTxInputs, marshalOperationRoot -->
+
+An external decomposer cannot name further roots: its `config-operations` entry
+has no key for them, Stage 1 refuses a key Ze does not know, and its message
+carries its own root alone.
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 
 An external decomposer receives the active section with its previous
 `resolved` answers and the candidate section with its replacement answers.
@@ -1850,7 +1913,7 @@ in `reload_tx.go`) (`docs/architecture/behavior/peer-lifecycle.md`,
 "In-place import invalidation").
 
 <!-- source: internal/component/bgp/plugin/register.go -- OnConfigOperationCommit, OnConfigComplete -->
-<!-- source: internal/component/bgp/plugin/operation.go -- bgpOperationJournal, checkBGPSourcePolicy, completeBGPSourcePolicy -->
+<!-- source: internal/component/bgp/plugin/operation.go -- bgpOperationJournal, commitBGPOperations, completeBGPSourcePolicy -->
 
 ### Operation event types
 
