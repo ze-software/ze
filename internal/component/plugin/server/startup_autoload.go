@@ -391,7 +391,9 @@ func (s *Server) startAutoLoadedWithMode(ctx context.Context, plugins []plugin.P
 		// A plugin held down (left out at boot, or failed since) starts here as
 		// a required one; a rejected reload holds it down again.
 		s.holdDownOnReject(ctx, plugins, true)
-		startErr = s.runPluginPhaseWithin(ctx, plugins, configureConfig{tree: newTree, restore: restoreReloadFrom(ctx)})
+		startErr = s.runPluginPhaseWithin(ctx, plugins, configureConfig{
+			tree: newTree, running: runningBeforeReload(ctx), restore: restoreReloadFrom(ctx),
+		})
 	}
 	started := make([]string, len(plugins))
 	for i, p := range plugins {

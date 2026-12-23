@@ -7,11 +7,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/config/transaction"
+	txevents "github.com/ze-software/ze/internal/component/config/transaction/events"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
 const uploadWindowBefore = "set environment log level info\nset system dns resolv-conf-path \"\"\n"
@@ -27,6 +32,10 @@ type uploadWindowFixture struct {
 	store   storage.Storage
 	path    string
 	reloads int
+	// origins has why each reload runs, as runReloadContext tells it to the plugins.
+	origins []transaction.ReloadOrigin
+	// onReload runs at the start of each reload, on the goroutine that reloads.
+	onReload func()
 }
 
 func newUploadWindowFixture(t *testing.T) *uploadWindowFixture {
@@ -38,9 +47,7 @@ func newUploadWindowFixture(t *testing.T) *uploadWindowFixture {
 	if err := initializeConfigSource(f.store, f.path, []byte(uploadWindowBefore)); err != nil {
 		t.Fatal(err)
 	}
-	f.window = startConfirmWindow(f.store, f.path, func() error {
-		return f.owner.Reload(context.Background())
-	})
+	f.window = startConfirmWindow(f.store, f.path, f.owner.revertConfirmed)
 	t.Cleanup(func() {
 		stopConfirmWindow(f.window)
 		f.owner.close()
@@ -48,8 +55,12 @@ func newUploadWindowFixture(t *testing.T) *uploadWindowFixture {
 			t.Error(err)
 		}
 	})
-	if err := f.owner.bind(f.store, f.path, f.window, func(context.Context) error {
+	if err := f.owner.bind(f.store, f.path, f.window, func(ctx context.Context) error {
 		f.reloads++
+		if f.onReload != nil {
+			f.onReload()
+		}
+		f.origins = append(f.origins, transaction.ReloadOriginFrom(withOpenWindow(ctx)))
 		return promoteConfigCandidate(f.store, f.path)
 	}); err != nil {
 		t.Fatal(err)
@@ -184,4 +195,126 @@ func TestConfigUploadWindowRevertCanReload(t *testing.T) {
 	if record != nil {
 		t.Fatal("successful revert retained the pending rollback record")
 	}
+}
+
+// VALIDATES: the reload of a confirmed commit and the one that ends its window have the number
+// of the same window, and only the second says that it brings an earlier config back.
+// PREVENTS: an abort that removes the management address the commit took over.
+//
+// MUTATION: drop the cause from confirmRevertContext, or the number from withOpenWindow.
+func TestConfirmWindowReloadsSayWhyTheyRun(t *testing.T) {
+	f := newUploadWindowFixture(t)
+	f.open(t)
+	if err := f.window.Abort("alice"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.origins) != 2 {
+		t.Fatalf("reloads = %d, want 2", len(f.origins))
+	}
+	trial := f.origins[0].Trial
+	if trial == 0 {
+		t.Error("the confirmed commit has no window number")
+	}
+	if want := (transaction.ReloadOrigin{Trial: trial}); f.origins[0] != want {
+		t.Errorf("confirmed commit origin = %+v, want %+v", f.origins[0], want)
+	}
+	if want := (transaction.ReloadOrigin{Cause: transaction.ReloadReverts, Trial: trial}); f.origins[1] != want {
+		t.Errorf("abort origin = %+v, want %+v", f.origins[1], want)
+	}
+}
+
+// VALIDATES: a revert that runs while the daemon stops still has the number of its window.
+// PREVENTS: a revert that no component knows as one of the window, so that it removes the
+// management address the commit took over.
+//
+// MUTATION: withdraw the pointer before window.Stop in stopConfirmWindow.
+func TestARevertDuringTheStopKeepsItsNumber(t *testing.T) {
+	f := newUploadWindowFixture(t)
+	f.open(t)
+	stopped := make(chan struct{})
+	f.onReload = func() {
+		go func() {
+			defer close(stopped)
+			stopConfirmWindow(f.window)
+		}()
+		// The stop waits for this reload, so the window has to stay published. A stop that
+		// withdraws it first does so within this time.
+		for range 100 {
+			if daemonConfirmWindow.Load() == nil {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if err := f.window.Abort("alice"); err != nil && !errors.Is(err, confirm.ErrStopped) {
+		t.Fatal(err)
+	}
+	<-stopped
+	if len(f.origins) != 2 {
+		t.Fatalf("reloads = %d, want 2", len(f.origins))
+	}
+	want := transaction.ReloadOrigin{Cause: transaction.ReloadReverts, Trial: f.origins[0].Trial}
+	if want.Trial == 0 {
+		t.Fatal("the confirmed commit has no window number")
+	}
+	if f.origins[1] != want {
+		t.Errorf("revert origin = %+v, want %+v", f.origins[1], want)
+	}
+	if daemonConfirmWindow.Load() != nil {
+		t.Error("the stop did not withdraw the window")
+	}
+}
+
+// trialBus keeps the end of each window that the daemon publishes.
+type trialBus struct{ ended []string }
+
+func (b *trialBus) Emit(namespace, eventType string, payload any) (int, error) {
+	if namespace == txevents.Namespace && eventType == txevents.EventTrialEnded {
+		text, _ := payload.(string)
+		b.ended = append(b.ended, text)
+	}
+	return 0, nil
+}
+
+func (b *trialBus) Subscribe(string, string, func(any)) func() { return func() {} }
+
+// VALIDATES: the daemon publishes the end of a window with its number, when the commit is accepted
+// and when it is aborted. A stop of the daemon in the window publishes nothing.
+// PREVENTS: a component that keeps the state of a window for ever, or that drops it at a stop.
+//
+// MUTATION: drop the Emit from announcingRecorder.Clear, or give the window the bare recorder.
+func TestTheEndOfAWindowIsPublished(t *testing.T) {
+	for name, end := range map[string]func(*confirm.Window) error{
+		"accept": func(w *confirm.Window) error { return w.Accept("alice") },
+		"abort":  func(w *confirm.Window) error { return w.Abort("alice") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bus, previous := &trialBus{}, registry.GetEventBus()
+			registry.SetEventBus(bus)
+			t.Cleanup(func() { registry.SetEventBus(previous) })
+			f := newUploadWindowFixture(t)
+			f.open(t)
+			if len(bus.ended) != 0 {
+				t.Fatalf("an open window published %v", bus.ended)
+			}
+			if err := end(f.window); err != nil {
+				t.Fatal(err)
+			}
+			want := `{"trial":` + strconv.FormatUint(f.origins[0].Trial, 10) + `}`
+			if !slices.Equal(bus.ended, []string{want}) {
+				t.Errorf("published %v, want %s", bus.ended, want)
+			}
+		})
+	}
+	t.Run("stop", func(t *testing.T) {
+		bus, previous := &trialBus{}, registry.GetEventBus()
+		registry.SetEventBus(bus)
+		t.Cleanup(func() { registry.SetEventBus(previous) })
+		f := newUploadWindowFixture(t)
+		f.open(t)
+		stopConfirmWindow(f.window)
+		if len(bus.ended) != 0 {
+			t.Errorf("a stop published %v", bus.ended)
+		}
+	})
 }

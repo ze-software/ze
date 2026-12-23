@@ -500,6 +500,11 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	if s.reactor == nil {
 		return errNoReactorConfigured
 	}
+	// A revert and an abort bring the earlier config back. The reactor removes
+	// what stands in its way, where it refuses a config the operator chose.
+	if transaction.ReloadOriginFrom(ctx).Cause != transaction.ReloadApplies {
+		defer s.beginConfigReturn()()
+	}
 	if acceptance.schemaErr != nil {
 		return acceptance.schemaErr
 	}
@@ -708,8 +713,24 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		}
 	}
 
-	if hasDiff && len(affected) > 0 {
+	// A change of a root no running plugin declares still owes a transaction
+	// when a decomposer named that root as a further root it plans from.
+	joinDecomposers := hasDiff && len(affected) > 0
+	if hasDiff && !joinDecomposers {
+		further, err := readFurtherRoots(running, newTree)
+		if err != nil {
+			return errors.Join(err, s.autoStopPluginNames(allAutoLoaded))
+		}
+		joinDecomposers = len(readersOfChangedRoots(further)) > 0
+	}
+	if joinDecomposers {
 		affected = appendDecomposingPlugins(pm, affected, deferredRoutingSet)
+	}
+
+	if joinDecomposers && len(affected) == 0 {
+		if err := planWithoutParticipants(ctx, running, newTree); err != nil {
+			return errors.Join(err, s.autoStopPluginNames(allAutoLoaded))
+		}
 	}
 
 	if len(affected) == 0 && len(inputOperations) == 0 {
@@ -1117,9 +1138,10 @@ func changedRootsFromDiff(diff *config.ConfigDiff) []string {
 // ANOTHER root's change. An address that moves between interfaces changes the
 // `interface` root, leaves the binder's own config byte for byte identical,
 // and still requires the binder to stop before the address goes and start
-// after it arrives (docs/architecture/config/apply-ordering.md). A plugin the
-// transaction never heard of cannot be asked, and cannot be sent the
-// operations it answers with.
+// after it arrives (docs/architecture/config/apply-ordering.md). A decomposer
+// can also name further roots it plans from, and it is asked when one of those
+// changed. A plugin the transaction never heard of cannot be asked, and cannot
+// be sent the operations it answers with.
 //
 // It joins with no sections, so the orchestrator's filterDiffs finds it no
 // diff, sends it no verify and no apply event, and synthesizes it no coarse

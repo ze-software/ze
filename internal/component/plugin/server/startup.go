@@ -1347,8 +1347,9 @@ func (e *engineStartupSink) onCapabilities(input *rpc.DeclareCapabilitiesInput) 
 	caps.PluginName = e.proc.Config().Name
 	e.proc.SetCapabilities(caps)
 	if err := e.s.capInjector.ReplacePluginCapabilities(map[string]*plugin.PluginCapabilities{caps.PluginName: caps}); err != nil {
-		logger().Error("plugin capability conflict", "plugin", caps.PluginName, "error", err)
-		return fmt.Errorf("capability conflict: %w", err)
+		logger().Error("plugin capability declaration refused", "plugin", caps.PluginName, "error", err,
+			"code", diagnostic.CodeDoctorPluginStopped)
+		return fmt.Errorf("declare-capabilities refused: %w", err)
 	}
 	e.s.publishCapabilities([]string{caps.PluginName})
 	return nil
@@ -1594,6 +1595,9 @@ func (s *Server) deliverConfigRPCWithRefresh(ctx context.Context, proc *process.
 			return err
 		}
 		selected.schema = schema
+	}
+	if selected.running != nil && startsOnRunning(reg) {
+		selected = s.configureOnRunning(proc)
 	}
 	if len(reg.WantsConfigRoots) > 0 && selected.tree != nil {
 		var err error

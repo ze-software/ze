@@ -77,6 +77,13 @@ type CommittedEvent struct {
 	TransactionID string `json:"transaction-id"`
 }
 
+// TrialEndedEvent is published by the daemon once a confirmed-commit window is over: it was
+// accepted, its config was brought back, or the commit that opened it failed. Trial is the number
+// that ReloadOrigin.Trial had for each reload of the window. The payload is its JSON text.
+type TrialEndedEvent struct {
+	Trial uint64 `json:"trial"`
+}
+
 // AppliedEvent is published by the engine to observers after CommittedEvent.
 // It does not mean the config was saved: the reload publishes the candidate
 // after the whole reload is accepted, outside the transaction.

@@ -26,6 +26,10 @@ type removalRecoveryContextKey struct{}
 type configureConfig struct {
 	schema *yang.Resolved
 	tree   map[string]any
+	// running is the config before the reload that starts the process, for a startup that the
+	// transaction of the reload follows, and nil for any other. tree is the candidate then,
+	// and startsOnRunning says which of the two the plugin gets.
+	running map[string]any
 	// initialBoot declares a boot phase; only runPluginPhase sets it. It is the
 	// one answer to "is this the boot start": only a boot phase shares
 	// declarations held before this config was parsed, and only a boot phase

@@ -738,6 +738,7 @@ func runReload(s *pluginserver.Server, cp *zeconfig.Provider, load func() (map[s
 // Production callers go through doReloadContext, which wraps this to record
 // the reload fence.
 func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.Server, eng *engine.Engine, cp *zeconfig.Provider, store storage.Storage, configPath string, load func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error), lm *listenerMigrator) (result error) {
+	ctx = withOpenWindow(ctx)
 	filterRestore := liveFilterRestoreFrom(ctx)
 	ordinaryCandidate := filterRestore == nil && store != nil && configPath != "" && configPath != "-"
 	if filterRestore != nil {

@@ -151,6 +151,15 @@ const maxSettlementTimeout = 60 * time.Second
 // host. A root that binds one of them emits its own stop and its own start,
 // EVEN WHEN ITS OWN CONFIG DID NOT CHANGE, and Diff is empty in exactly that
 // case (docs/architecture/config/apply-ordering.md).
+//
+// Further holds both sides of each further root the decomposer named when it
+// registered, keyed by root. It holds all of them in every request, whether or
+// not one changed. When a further root changed and this root did not, Diff is
+// empty too. The planner hands the same map to both of its passes, so a
+// decomposer MUST NOT change it.
+//
+// Origin says why the reload runs. A config that comes back is not always the mirror of the
+// commits after it: a root that took over something the system had leaves it then.
 type DecomposeRequest struct {
 	TransactionID      string
 	Root               string
@@ -158,6 +167,16 @@ type DecomposeRequest struct {
 	CandidateRoot      string
 	Diff               DiffSection
 	DisturbedAddresses []string
+	Further            map[string]RootSides
+	Origin             ReloadOrigin
+}
+
+// RootSides is one config root on both sides of a commit, in the encoding of
+// DecomposeRequest.ActiveRoot and CandidateRoot. A side that does not hold the
+// root is "{}".
+type RootSides struct {
+	Active    string
+	Candidate string
 }
 
 // DisturbedAddresses returns every local address the planned operations take
@@ -283,28 +302,50 @@ type SettlementRule struct {
 	Timeout      time.Duration
 }
 
+// decomposerRegistration is what one component registered for one config root:
+// the decomposer, and the further roots it plans from.
+type decomposerRegistration struct {
+	decompose OperationDecomposer
+	further   []string
+}
+
 var operationRegistry = struct {
 	sync.RWMutex
-	decomposers map[string]OperationDecomposer
+	decomposers map[string]decomposerRegistration
 	rules       map[string]ConstraintRule
 	settlement  map[string]SettlementRule
 }{
-	decomposers: make(map[string]OperationDecomposer),
+	decomposers: make(map[string]decomposerRegistration),
 	rules:       make(map[string]ConstraintRule),
 	settlement:  make(map[string]SettlementRule),
 }
 
-// RegisterOperationDecomposer registers the semantic decomposer for one config root.
-func RegisterOperationDecomposer(root string, fn OperationDecomposer) error {
+// RegisterOperationDecomposer registers the semantic decomposer for one config
+// root. further names the other roots the decomposer plans from: it is asked
+// when one of them changed, and DecomposeRequest.Further gives it both sides of
+// each. It answers operations for its own root alone, and naming a further root
+// gives its plugin no verify and no section apply for that root.
+func RegisterOperationDecomposer(root string, fn OperationDecomposer, further ...string) error {
 	if root == "" || fn == nil {
 		return fmt.Errorf("%w: root and decomposer are required", errOperationRegistryInvalidInput)
+	}
+	for i, name := range further {
+		if name == "" {
+			return fmt.Errorf("%w: decomposer for root %q names an empty further root", errOperationRegistryInvalidInput, root)
+		}
+		if name == root {
+			return fmt.Errorf("%w: decomposer for root %q names its own root as a further root", errOperationRegistryInvalidInput, root)
+		}
+		if slices.Contains(further[:i], name) {
+			return fmt.Errorf("%w: decomposer for root %q names further root %q twice", errOperationRegistryInvalidInput, root, name)
+		}
 	}
 	operationRegistry.Lock()
 	defer operationRegistry.Unlock()
 	if _, exists := operationRegistry.decomposers[root]; exists {
 		return fmt.Errorf("operation decomposer for root %q already registered", root)
 	}
-	operationRegistry.decomposers[root] = fn
+	operationRegistry.decomposers[root] = decomposerRegistration{decompose: fn, further: slices.Clone(further)}
 	return nil
 }
 
@@ -312,8 +353,23 @@ func RegisterOperationDecomposer(root string, fn OperationDecomposer) error {
 func OperationDecomposerFor(root string) (OperationDecomposer, bool) {
 	operationRegistry.RLock()
 	defer operationRegistry.RUnlock()
-	fn, ok := operationRegistry.decomposers[root]
-	return fn, ok
+	registration, ok := operationRegistry.decomposers[root]
+	return registration.decompose, ok
+}
+
+// OperationDecomposerFurtherRoots returns the further roots each registered
+// decomposer plans from, keyed by the root it decomposes. A decomposer that
+// named none is not in the map.
+func OperationDecomposerFurtherRoots() map[string][]string {
+	operationRegistry.RLock()
+	defer operationRegistry.RUnlock()
+	further := make(map[string][]string)
+	for root, registration := range operationRegistry.decomposers {
+		if len(registration.further) > 0 {
+			further[root] = slices.Clone(registration.further)
+		}
+	}
+	return further
 }
 
 // RegisterConstraintRule registers a data-driven ordering rule.

@@ -43,6 +43,7 @@ const (
 	EventCommitted   = txevents.EventCommitted
 	EventApplied     = txevents.EventApplied
 	EventRolledBack  = txevents.EventRolledBack
+	EventTrialEnded  = txevents.EventTrialEnded
 )
 
 // Plugin -> engine ack event types.

@@ -314,19 +314,52 @@ type completionOwner struct {
 	failComplete atomic.Bool
 }
 
+// journalOwner describes the plugin that startJournalOwner runs. Reads are the roots its
+// registration reads and does not own.
+type journalOwner struct {
+	Name         string
+	Wire         bool
+	Roots, Reads []string
+	Operations   []sdk.ConfigOperationDecl
+}
+
+// ownerJournal is the key of the undo of one operation.
+type ownerJournal struct{ Transaction, Operation string }
+
+// startCompletionOwner starts an owner that decomposes the root of its own name.
 func startCompletionOwner(t *testing.T, s *Server, name string, wire bool) *completionOwner {
 	t.Helper()
+	return startJournalOwner(t, s, journalOwner{
+		Name: name, Wire: wire, Roots: []string{name},
+		Operations: []sdk.ConfigOperationDecl{{Root: name, Decompose: true, Operations: []sdk.ConfigOperationType{testOpSetProperty}}},
+	})
+}
+
+func startJournalOwner(t *testing.T, s *Server, fixture journalOwner) *completionOwner {
+	t.Helper()
+	name, wire := fixture.Name, fixture.Wire
 	owner := &completionOwner{}
 	owner.value.Store(73)
 	require.NoError(t, registry.Register(registry.Registration{
 		Name: name, Description: "retained operation journal owner",
-		CLIHandler: func([]string) int { return 0 },
+		ConfigReads: fixture.Reads,
+		CLIHandler:  func([]string) int { return 0 },
 		RunEngine: func(conn net.Conn) int {
 			if wire {
 				conn = struct{ net.Conn }{conn} // Hide Bridger, exercising the external RPC path.
 			}
 			p := sdk.NewWithConn(name, conn)
-			journals := make(map[string]*sdk.Journal)
+			journals := make(map[ownerJournal]*sdk.Journal)
+			// held lists the undos of one transaction.
+			held := func(transaction string) []ownerJournal {
+				var keys []ownerJournal
+				for key := range journals {
+					if key.Transaction == transaction {
+						keys = append(keys, key)
+					}
+				}
+				return keys
+			}
 			p.OnConfigure(func([]sdk.ConfigSection) error { return nil })
 			p.OnConfigVerify(func([]sdk.ConfigSection) error { return nil })
 			p.OnConfigApply(func([]sdk.ConfigDiffSection) error {
@@ -348,19 +381,28 @@ func startCompletionOwner(t *testing.T, s *Server, name string, wire bool) *comp
 				}); err != nil {
 					return nil, err
 				}
-				journals[input.TransactionID] = j
+				journals[ownerJournal{Transaction: input.TransactionID, Operation: input.Operation.ID}] = j
 				return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
 			})
 			p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
 				if input.DeadlineMS <= time.Now().UnixMilli() {
 					return errors.New("undo received expired apply deadline")
 				}
-				j := journals[input.TransactionID]
-				if j == nil {
-					return errors.New("original journal is missing")
+				if len(input.Operations) == 0 {
+					return errors.New("undo names no operation")
 				}
-				delete(journals, input.TransactionID)
-				return errors.Join(j.Rollback()...)
+				for i := range input.Operations {
+					key := ownerJournal{Transaction: input.TransactionID, Operation: input.Operations[i].ID}
+					j := journals[key]
+					if j == nil {
+						return errors.New("original journal is missing")
+					}
+					delete(journals, key)
+					if err := errors.Join(j.Rollback()...); err != nil {
+						return err
+					}
+				}
+				return nil
 			})
 			p.OnConfigOperationCommit(func(sdk.ConfigOperationCommitInput) error {
 				owner.commits.Add(1)
@@ -371,22 +413,22 @@ func startCompletionOwner(t *testing.T, s *Server, name string, wire bool) *comp
 			})
 			p.OnConfigComplete(func(ctx context.Context, input sdk.ConfigCompleteInput) error {
 				owner.completions.Add(1)
-				if !input.Accepted && journals[input.TransactionID] != nil {
+				if !input.Accepted && len(held(input.TransactionID)) > 0 {
 					return errors.New("abort completion preceded original undo")
 				}
 				if owner.failComplete.Load() {
 					return errors.New("injected cleanup failure")
 				}
-				if j := journals[input.TransactionID]; j != nil {
-					j.Discard()
-					delete(journals, input.TransactionID)
+				for _, key := range held(input.TransactionID) {
+					journals[key].Discard()
+					delete(journals, key)
 				}
 				return ctx.Err()
 			})
 			defer func() { _ = p.Close() }() // Teardown: Run's result is what the fixture reports.
 			if err := p.Run(s.Context(), &sdk.Registration{
-				WantsConfig:      []string{name},
-				ConfigOperations: []sdk.ConfigOperationDecl{{Root: name, Decompose: true, Operations: []sdk.ConfigOperationType{testOpSetProperty}}},
+				WantsConfig:      fixture.Roots,
+				ConfigOperations: fixture.Operations,
 			}); err != nil {
 				return 1
 			}
@@ -1018,4 +1060,59 @@ func TestRestoreReloadNonDecomposingOwnerDoesNotSuppressRootDecomposition(t *tes
 	require.NoError(t, finish(false))
 	require.Equal(t, int64(1), restoreRollbacks.Load())
 	require.Equal(t, int64(2), decomposeCalls.Load(), "non-decomposing restore owner must not suppress sibling root decomposition during compensation")
+}
+
+// returningReactor records, for each verify and each apply, whether the server
+// had said that an earlier config comes back.
+type returningReactor struct {
+	removalRecoveryReactor
+	open     int
+	verified []bool
+	applied  []bool
+}
+
+func (r *returningReactor) BeginConfigReturn() func() {
+	r.open++
+	return func() { r.open-- }
+}
+
+func (r *returningReactor) VerifyConfig(tree map[string]any) error {
+	r.verified = append(r.verified, r.open > 0)
+	return r.removalRecoveryReactor.VerifyConfig(tree)
+}
+
+func (r *returningReactor) ApplyConfigDiff(tree map[string]any) error {
+	r.applied = append(r.applied, r.open > 0)
+	return r.removalRecoveryReactor.ApplyConfigDiff(tree)
+}
+
+// TestReactorIsToldThatAnEarlierConfigReturns runs a commit, the revert of a
+// confirmed commit, and a reload that is rejected after it applied.
+//
+// VALIDATES: the reactor verifies and applies the revert, and applies the
+// compensation, inside BeginConfigReturn; a commit runs outside it; each return
+// is ended.
+// PREVENTS: a revert the reactor refuses as it refuses a config the operator
+// chose, which leaves the unconfirmed config running.
+// Break: drop beginConfigReturn from reloadConfig and the second answers go
+// red; drop it from restoreReload and the last one does.
+func TestReactorIsToldThatAnEarlierConfigReturns(t *testing.T) {
+	s, _ := newLifecycleStartupServer(t)
+	earlier := map[string]any{"revision": 1}
+	reactor := &returningReactor{removalRecoveryReactor: removalRecoveryReactor{mockReloadReactor{tree: earlier}}}
+	s.reactor = reactor
+
+	require.NoError(t, s.ReloadConfig(t.Context(), map[string]any{"revision": 2}))
+	revert := transaction.WithReloadOrigin(t.Context(), transaction.ReloadOrigin{Cause: transaction.ReloadReverts, Trial: 1})
+	require.NoError(t, s.ReloadConfig(revert, earlier))
+	require.Equal(t, []bool{false, true}, reactor.verified)
+	require.Equal(t, []bool{false, true}, reactor.applied)
+
+	ctx, finish := s.DeferReloadAcceptance(t.Context())
+	defer finish(false) //nolint:errcheck // Cleanup; the completion outcome is asserted below.
+	require.NoError(t, s.ReloadConfig(ctx, map[string]any{"revision": 3}))
+	require.NoError(t, finish(false))
+	require.Equal(t, []bool{false, true, false, true}, reactor.applied)
+	require.Equal(t, earlier, reactor.GetConfigTree())
+	require.Zero(t, reactor.open)
 }

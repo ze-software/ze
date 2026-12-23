@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/transaction-protocol.md -- reload to TxCoordinator wiring
 // Related: reload.go -- hub flow (lock, diff, auto-load/stop, commit)
+// Related: reload_further_roots.go -- the further roots a decomposer plans from
 // Related: config_tx_bridge.go -- engine-side RPC bridge for per-plugin verify/apply events
 // Related: engine_event_gateway.go -- gateway the orchestrator publishes on
 
@@ -39,8 +40,11 @@ func (p reloadParticipant) current(s *Server) bool {
 }
 
 type reloadOperationBatch struct {
-	txID         string
-	operations   []transaction.ConfigOperation
+	txID       string
+	operations []transaction.ConfigOperation
+	// inputs holds the IDs of the operations the caller of the transaction passed in. A
+	// decomposer answered every other one.
+	inputs       map[string]bool
 	participants map[string]reloadParticipant
 	completed    bool
 	err          error
@@ -80,6 +84,10 @@ type reloadAcceptance struct {
 	prepared       []configPrepared
 	filterRestore  *serverFilterRestore
 	managementUndo func(context.Context) error
+	// retired holds the processes that the restoration of this scope stopped.
+	retired map[*process.Process]bool
+	// told holds those that heard of the rejection before they stopped.
+	told map[*process.Process]bool
 }
 
 func (a *reloadAcceptance) setManagementUndo(fn func(context.Context) error) {
@@ -394,10 +402,78 @@ func (a *reloadAcceptance) acquireCompletion(ctx context.Context) error {
 // A planned, acknowledged removal uses normal process teardown and restoration,
 // not a journal callback into a successor. Unexpected owner loss is still fatal.
 func (a *reloadAcceptance) removedParticipant(participant reloadParticipant) bool {
+	a.mu.Lock()
+	retired := a.retired[participant.proc]
+	a.mu.Unlock()
+	if retired {
+		return true
+	}
 	a.server.removalMu.Lock()
 	defer a.server.removalMu.Unlock()
 	attempt := a.server.removals[participant.proc]
 	return attempt != nil && attempt.scope == a && attempt.stopped
+}
+
+// rejectBeforeStop sends the rejection of the transactions of this scope to the plugins in names,
+// which the restoration is about to stop. Some state goes back only at that receipt, such as a
+// route that went with an address, and a stopped plugin cannot hear it. The other participants
+// wait for the end of the whole restoration (completeRolledBack).
+//
+// A plugin that does not answer is a warning. It stops anyway, and the earlier config MUST come
+// back.
+func (a *reloadAcceptance) rejectBeforeStop(names map[string]bool) {
+	ctx, cancel := context.WithTimeout(a.lifetime, reloadCompletionBudget)
+	defer cancel()
+	stays := func(participant reloadParticipant) bool {
+		if !names[participant.proc.Name()] {
+			return true
+		}
+		if !participant.current(a.server) {
+			return true // It stopped before.
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.told[participant.proc]
+	}
+	told := make(map[*process.Process]bool)
+	var result error
+	for _, batch := range a.operationBatches() {
+		if batch.completed {
+			continue
+		}
+		for _, participant := range batch.participants {
+			if !stays(participant) {
+				told[participant.proc] = true
+			}
+		}
+		result = errors.Join(result, a.server.sendTransactionReceipt(ctx, batch, false, stays))
+	}
+	if result != nil {
+		logger().Warn("a plugin that the refused commit started did not answer that the commit is refused, so it can leave a part of its state behind",
+			"error", result, "fix", "compare the running state with the config, for example with ze show interface",
+			"code", CodeDoctorConfigReloadRefused)
+		raiseReloadRefused("a plugin that the refused commit started did not answer that the commit is refused, so it can leave a part of its state behind: "+result.Error(), result)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.told == nil {
+		a.told = make(map[*process.Process]bool)
+	}
+	maps.Copy(a.told, told)
+}
+
+// retire records the processes that a restoration stopped, because the config it returns to
+// has nothing for them. Such a stop is final and leaves no entry in Server.removals, and the
+// process owes no receipt for a transaction it took part in.
+func (a *reloadAcceptance) retire(stopped []*process.Process) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.retired == nil {
+		a.retired = make(map[*process.Process]bool, len(stopped))
+	}
+	for _, proc := range stopped {
+		a.retired[proc] = true
+	}
 }
 
 // AbortReload restores the original transaction while the outer caller still
@@ -691,7 +767,8 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 		if pending, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance); pending != nil {
 			pending.mu.Lock()
 			pending.batches = append(pending.batches, &reloadOperationBatch{
-				txID: coordinator.TransactionID(), operations: result.Operations, participants: bridge.participants,
+				txID: coordinator.TransactionID(), operations: result.Operations, inputs: operationIDs(inputOperations),
+				participants: bridge.participants,
 			})
 			if result.ManagementUndo != nil {
 				pending.managementUndo = result.ManagementUndo
@@ -702,10 +779,23 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 	return errors.Join(txResultToError(result), restoreErr)
 }
 
+func operationIDs(operations []transaction.ConfigOperation) map[string]bool {
+	ids := make(map[string]bool, len(operations))
+	for i := range operations {
+		ids[operations[i].ID] = true
+	}
+	return ids
+}
+
 // operationPlannerFromTrees installs the planner the orchestrator calls once
 // per transaction. It decomposes the roots that have a diff, computes the
 // addresses that plan takes off the host, and decomposes again with that set
 // where there is one, so every binder answers for the addresses it holds.
+//
+// The first pass also asks a decomposer whose own root has no diff when a
+// further root it named at registration changed. The sides of the further roots
+// are read once, before either pass, so both passes plan from the same input
+// and the disturbed set of the second equals that of the first.
 //
 // The second pass is what phase 2 of the requirement needs
 // (docs/architecture/config/apply-ordering.md). A binder's stop is decided by
@@ -717,8 +807,8 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 //
 // There is no second pass where no address moves, which is every commit that
 // edits an MTU, a description or a service. A decomposer whose root has no
-// diff and no disturbed address has nothing to answer for: its active and
-// candidate subtrees are the same bytes.
+// diff, no disturbed address and no changed further root has nothing to answer
+// for: its active and candidate subtrees are the same bytes.
 func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, candidateTree map[string]any, participants []transaction.Participant, inputOperations ...transaction.ConfigOperation) transaction.OperationPlanner {
 	return func(ctx context.Context, req transaction.OperationPlanRequest) ([]transaction.ConfigOperation, error) {
 		diffSections := 0
@@ -772,7 +862,12 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 		if err != nil {
 			return nil, err
 		}
+		further, err := readFurtherRoots(runningTree, candidateTree)
+		if err != nil {
+			return nil, err
+		}
 		plan := &operationPlan{
+			further:       further,
 			schema:        schema,
 			gateway:       gateway,
 			txID:          req.TransactionID,
@@ -782,16 +877,19 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 			diffs:         req.Diffs,
 			okCh:          decomposeOKCh,
 			failedCh:      decomposeFailedCh,
+			budget:        decomposeBudget,
 		}
 
-		changedRoots := sortedDiffRoots(req.Diffs, participants)
-		operations, err := plan.decomposeRoots(ctx, changedRoots, nil)
+		askedRoots := append(sortedDiffRoots(req.Diffs, participants), readersOfChangedRoots(further)...)
+		slices.Sort(askedRoots)
+		askedRoots = slices.Compact(askedRoots)
+		operations, err := plan.decomposeRoots(ctx, askedRoots, nil)
 		if err != nil {
 			return nil, err
 		}
 		disturbed := transaction.DisturbedAddresses(operations)
 		if len(disturbed) > 0 {
-			operations, err = plan.decomposeRoots(ctx, bindingRoots(changedRoots, participants), disturbed)
+			operations, err = plan.decomposeRoots(ctx, bindingRoots(askedRoots, participants), disturbed)
 			if err != nil {
 				return nil, err
 			}
@@ -808,9 +906,15 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 	}
 }
 
+// decomposeBudget bounds one answer of a plugin that plans its own operations. It
+// is what a verify gets when no plugin declares a budget: planning reads two
+// configs and changes nothing.
+const decomposeBudget = 30 * time.Second
+
 // operationPlan holds what every decompose call in one transaction shares, so
 // the call itself carries only what changes between roots.
 type operationPlan struct {
+	further       map[string]furtherRoots
 	schema        *yang.Resolved
 	gateway       transaction.EventGateway
 	txID          string
@@ -820,10 +924,16 @@ type operationPlan struct {
 	diffs         map[string][]transaction.DiffSection
 	okCh          <-chan transaction.ConfigOperationDecomposeAck
 	failedCh      <-chan transaction.ConfigOperationDecomposeAck
+	// budget bounds each answer of a plugin. The transaction lock is held meanwhile.
+	budget time.Duration
 }
 
 // decomposeRoots orders the requests by root. A projected change belongs to
 // one endpoint, even if other endpoints also decompose the same root.
+//
+// Only a registered in-process decomposer can name further roots, so it alone
+// gets their sides and is asked for a change of one. The decompose message to a
+// plugin that declares its own decomposition carries its own root.
 func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []string) ([]transaction.ConfigOperation, error) {
 	retainedRoots, _ := ctx.Value(retainedOperationRootsKey{}).(map[string]bool)
 	var operations []transaction.ConfigOperation
@@ -842,11 +952,14 @@ func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []s
 		req := transaction.DecomposeRequest{
 			TransactionID: p.txID, Root: root,
 			ActiveRoot: activeRoot, CandidateRoot: candidateRoot,
-			DisturbedAddresses: disturbed,
+			DisturbedAddresses: disturbed, Origin: transaction.ReloadOriginFrom(ctx),
 		}
 		decomposer, registered := transaction.OperationDecomposerFor(root)
 		if registered {
-			for _, diff := range bindingDiffs(root, p.diffs[root], disturbed) {
+			further := p.further[root]
+			req.Further = further.sides
+			asked := len(disturbed) > 0 || further.changed
+			for _, diff := range diffsOrEmpty(root, p.diffs[root], asked) {
 				req.Diff = diff
 				ops, err := decomposer(ctx, req)
 				if err != nil {
@@ -864,7 +977,7 @@ func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []s
 				continue
 			}
 			sections := participant.OwnedDiffs(root, p.diffs)
-			for _, diff := range bindingDiffs(root, sections, disturbed) {
+			for _, diff := range diffsOrEmpty(root, sections, len(disturbed) > 0) {
 				req.Diff = diff
 				ops, err := p.decomposeRoot(ctx, participant.Name, plan, req)
 				if err != nil {
@@ -914,9 +1027,11 @@ func (p *operationPlan) splitActivateOnly(ops []transaction.ConfigOperation) (ke
 	return kept, activations
 }
 
-// A binder with no change of its own still answers for a disturbed address.
-func bindingDiffs(root string, sections []transaction.DiffSection, disturbed []string) []transaction.DiffSection {
-	if len(sections) == 0 && len(disturbed) > 0 {
+// diffsOrEmpty returns the diff sections of one root, or one empty section for
+// a root with no change of its own that is asked all the same: a binder answers
+// for a disturbed address, and a decomposer for a further root that changed.
+func diffsOrEmpty(root string, sections []transaction.DiffSection, asked bool) []transaction.DiffSection {
+	if len(sections) == 0 && asked {
 		return []transaction.DiffSection{{Root: root}}
 	}
 	return sections
@@ -957,6 +1072,11 @@ func (p *operationPlan) decomposeRoot(ctx context.Context, owner string, plan *y
 		event.ActiveResolved = active
 		event.CandidateResolved = candidate
 	}
+	answerCtx, cancel := context.WithTimeout(ctx, p.budget)
+	defer cancel()
+	if deadline, bounded := answerCtx.Deadline(); bounded {
+		event.DeadlineMS = deadline.UnixMilli()
+	}
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return nil, fmt.Errorf("marshal operation decompose %s: %w", req.Root, err)
@@ -964,11 +1084,18 @@ func (p *operationPlan) decomposeRoot(ctx context.Context, owner string, plan *y
 	if _, err := p.gateway.EmitConfigEvent(transaction.EventOperationDecomposeFor(owner), payload); err != nil {
 		return nil, fmt.Errorf("emit operation decompose %s: %w", req.Root, err)
 	}
-	return waitDecomposeAck(ctx, owner, req.Root, p.okCh, p.failedCh)
+	operations, err := waitDecomposeAck(answerCtx, owner, req.Root, p.okCh, p.failedCh)
+	if err == nil {
+		return operations, nil
+	}
+	if ctx.Err() == nil && answerCtx.Err() != nil {
+		return nil, fmt.Errorf("plugin %s did not plan the change of %s within %s: %w", owner, req.Root, p.budget, err)
+	}
+	return nil, err
 }
 
-// bindingRoots returns the roots the second pass asks: the roots with a diff,
-// plus every root that decomposes and has none.
+// bindingRoots returns the roots the second pass asks: the roots the first pass
+// asked, plus every other root that decomposes.
 //
 // A root that decomposes is asked whether it binds a disturbed address,
 // whether or not its own config changed. That is what makes phase 2 reach a
@@ -978,9 +1105,9 @@ func (p *operationPlan) decomposeRoot(ctx context.Context, owner string, plan *y
 // The answer comes from what each component REGISTERED, in process or through
 // its plugin declaration, so the core names no root and no binder
 // (ai/rules/principles.md).
-func bindingRoots(changedRoots []string, participants []transaction.Participant) []string {
-	seen := make(map[string]struct{}, len(changedRoots))
-	roots := make([]string, 0, len(changedRoots))
+func bindingRoots(askedRoots []string, participants []transaction.Participant) []string {
+	seen := make(map[string]struct{}, len(askedRoots))
+	roots := make([]string, 0, len(askedRoots))
 	add := func(root string) {
 		if root == "" {
 			return
@@ -991,7 +1118,7 @@ func bindingRoots(changedRoots []string, participants []transaction.Participant)
 		seen[root] = struct{}{}
 		roots = append(roots, root)
 	}
-	for _, root := range changedRoots {
+	for _, root := range askedRoots {
 		add(root)
 	}
 	for _, root := range transaction.OperationDecomposerRoots() {
@@ -1016,8 +1143,9 @@ func bindingRoots(changedRoots []string, participants []transaction.Participant)
 // a plan that removes an address outside it leaves a binder holding a binding
 // the core said nothing about, which is the failure phase 2 exists to prevent
 // (ai/rules/principles.md). No first-party root reaches it: only `interface`
-// produces addresses, and its decomposition reads the diff and the two trees
-// and never the disturbed set.
+// produces addresses, and its decomposition reads the diff, its own two sides
+// and those of its further roots, which are the same in both passes, and never
+// the disturbed set.
 var ErrDisturbanceUnsettled = errors.New("config operation planning disturbs a different address set on the second pass")
 
 // checkDisturbanceSettled reports whether the second pass took the same

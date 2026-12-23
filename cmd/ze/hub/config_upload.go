@@ -80,6 +80,12 @@ func (o *configMutationOwner) Reload(ctx context.Context) error {
 	return stoodDownAnswer(ctx, runtime.reload(ctx))
 }
 
+// revertConfirmed runs the reload that ends the confirmed-commit window at its
+// deadline or on an abort.
+func (o *configMutationOwner) revertConfirmed() error {
+	return o.Reload(confirmRevertContext())
+}
+
 // Commit is the source-aware commit operation shared with the web source editor
 // and HTTP upload adapter. Their existing validation and HTTP behavior remain
 // at that boundary. Admission precedes every store read and candidate write.

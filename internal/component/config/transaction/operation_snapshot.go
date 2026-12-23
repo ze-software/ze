@@ -5,10 +5,11 @@ package transaction
 import "maps"
 
 // OperationRegistrySnapshot retains registrations for a nonparallel test.
-// It copies registry entries, not state captured by a decomposer's closure.
+// It copies registry entries, a decomposer's further roots included, not state
+// captured by a decomposer's closure.
 // Its zero value represents an empty registry.
 type OperationRegistrySnapshot struct {
-	decomposers map[string]OperationDecomposer
+	decomposers map[string]decomposerRegistration
 	rules       map[string]ConstraintRule
 	settlement  map[string]SettlementRule
 }
@@ -31,7 +32,7 @@ func SnapshotOperationRegistry() OperationRegistrySnapshot {
 func RestoreOperationRegistry(snapshot OperationRegistrySnapshot) {
 	operationRegistry.Lock()
 	defer operationRegistry.Unlock()
-	operationRegistry.decomposers = make(map[string]OperationDecomposer, len(snapshot.decomposers))
+	operationRegistry.decomposers = make(map[string]decomposerRegistration, len(snapshot.decomposers))
 	maps.Copy(operationRegistry.decomposers, snapshot.decomposers)
 	operationRegistry.rules = make(map[string]ConstraintRule, len(snapshot.rules))
 	maps.Copy(operationRegistry.rules, snapshot.rules)

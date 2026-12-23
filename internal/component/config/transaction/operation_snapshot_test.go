@@ -47,6 +47,29 @@ func TestOperationRegistrySnapshot(t *testing.T) {
 	}
 }
 
+// VALIDATES: a snapshot keeps the further roots of each decomposer it holds, and
+// a restore removes those a fixture named.
+// PREVENTS: a test that leaves a component's decomposer asked for its own root
+// alone, or a fixture's further root behind. This test must not parallelize.
+func TestOperationRegistrySnapshotKeepsFurtherRoots(t *testing.T) {
+	original := SnapshotOperationRegistry()
+	t.Cleanup(func() { RestoreOperationRegistry(original) })
+	RestoreOperationRegistry(OperationRegistrySnapshot{})
+	fn := func(context.Context, DecomposeRequest) ([]ConfigOperation, error) { return nil, nil }
+	if err := RegisterOperationDecomposer("retained", fn, "zone"); err != nil {
+		t.Fatal(err)
+	}
+	saved := SnapshotOperationRegistry()
+	if err := RegisterOperationDecomposer("temporary", fn, "area"); err != nil {
+		t.Fatal(err)
+	}
+	RestoreOperationRegistry(saved)
+	want := map[string][]string{"retained": {"zone"}}
+	if got := OperationDecomposerFurtherRoots(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("further roots after restore = %v, want %v", got, want)
+	}
+}
+
 func registerSnapshotFixtures(t *testing.T, id string) {
 	t.Helper()
 	if err := RegisterOperationDecomposer(id, func(context.Context, DecomposeRequest) ([]ConfigOperation, error) {

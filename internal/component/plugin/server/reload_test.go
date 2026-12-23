@@ -370,8 +370,10 @@ func (m *mockPluginResponder) getRollbackCalls() int {
 // for testing the reload coordinator. Each pluginDef defines a mock plugin with
 // its name, WantsConfigRoots, and verify/apply responses.
 type pluginDef struct {
-	name       string
-	roots      []string
+	name  string
+	roots []string
+	// reads are the roots of roots that the plugin reads and does not own.
+	reads      []string
 	configOps  []rpc.ConfigOperationDecl
 	verifyResp *rpc.ConfigVerifyOutput
 	applyResp  *rpc.ConfigApplyOutput
@@ -421,6 +423,7 @@ func newTestReloadServer(t *testing.T, reactor *mockReloadReactor, plugins []plu
 		proc.SetIndex(i)
 		proc.SetRegistration(&plugin.PluginRegistration{
 			WantsConfigRoots: pd.roots,
+			ConfigReads:      pd.reads,
 			ConfigOperations: pd.configOps,
 			ConfigCompletion: pd.configCompletion,
 		})

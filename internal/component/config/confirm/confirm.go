@@ -145,17 +145,20 @@ type Window struct {
 	quit     chan struct{}
 	done     chan struct{}
 
-	// Written by the worker, read by Status and Timeouts.
+	// Written by the worker, read by Status, Timeouts and Trial.
 	shown    atomic.Pointer[Status]
 	timeouts atomic.Uint64
+	trial    atomic.Uint64
 
-	// Owned by the worker goroutine alone. revertErr and revertAttempts
+	// Owned by the worker goroutine alone. trials counts the windows it began
+	// to open, which is where trial comes from. revertErr and revertAttempts
 	// describe the failed deadline reverts of the open window: while
 	// revertErr is set, the timer, when set, is the next retry.
 	pending        *Pending
 	timer          *time.Timer
 	revertErr      error
 	revertAttempts int
+	trials         uint64
 }
 
 // Status is what an editor shows of an open window: its owner, and the
@@ -391,7 +394,14 @@ func (w *Window) open(user string, seconds time.Duration, commit Commit) error {
 	if err := w.record.Save(p); err != nil {
 		return err
 	}
-	return w.applyArmed(p, seconds, commit, w.record.Clear)
+	// Before the apply, so that the reload of this commit has the number of its window.
+	w.trials++
+	w.trial.Store(w.trials)
+	err = w.applyArmed(p, seconds, commit, w.record.Clear)
+	if w.pending == nil {
+		w.trial.Store(0)
+	}
+	return err
 }
 
 // applyArmed applies commit, whose window p is already recorded, and arms p
@@ -516,6 +526,7 @@ func (w *Window) close() {
 	w.revertErr = nil
 	w.revertAttempts = 0
 	w.shown.Store(nil)
+	w.trial.Store(0)
 }
 
 // Status reports the open window, and false when none is open or the worker
@@ -545,6 +556,12 @@ func (w *Window) Timeouts() (uint64, error) {
 	}
 	return w.timeouts.Load(), nil
 }
+
+// Trial numbers the open window, or answers 0 when none is open. Status shows a window once its
+// first commit applied, and Trial has its number from before that apply until the window closed,
+// so every commit of the window and the reload that reverts them read the same one. It does not
+// wait for the worker.
+func (w *Window) Trial() uint64 { return w.trial.Load() }
 
 // RecoverOnStart reverts a window a stopped daemon left open (AC-19). It runs
 // before the daemon reads its config, so the reverted config is the one that

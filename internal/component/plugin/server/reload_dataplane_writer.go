@@ -748,6 +748,9 @@ func (s *Server) autoLoadForReload(
 	}
 	s.recordAutoLoadReasons(immediate)
 	recovery, _ := ctx.Value(removalRecoveryContextKey{}).(bool)
+	if !recovery {
+		ctx = withRunningBeforeReload(ctx, runningTree)
+	}
 	started, err = s.startAutoLoadedWithMode(ctx, autoLoadedConfigs(immediate), newTree, recovery, !recovery)
 	if err != nil {
 		return nil, nil, err

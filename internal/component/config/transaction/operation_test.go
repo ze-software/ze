@@ -71,6 +71,66 @@ func TestRegisterOperationDecomposerDuplicate(t *testing.T) {
 	assert.Contains(t, err.Error(), "already registered")
 }
 
+// TestRegisterOperationDecomposerFurtherRoots registers one decomposer that
+// names further roots and one that names none.
+//
+// VALIDATES: the further roots are answered under the root of their decomposer,
+// in the order named, and a decomposer that named none is not in the answer. A
+// caller that writes into its own list or into the answer changes nothing.
+// PREVENTS: a planner that never learns which roots a decomposer plans from.
+func TestRegisterOperationDecomposerFurtherRoots(t *testing.T) {
+	saved := SnapshotOperationRegistry()
+	t.Cleanup(func() { RestoreOperationRegistry(saved) })
+	RestoreOperationRegistry(OperationRegistrySnapshot{})
+	fn := OperationDecomposer(func(context.Context, DecomposeRequest) ([]ConfigOperation, error) {
+		return nil, nil
+	})
+
+	named := []string{"zone", "area"}
+	require.NoError(t, RegisterOperationDecomposer("reader", fn, named...))
+	require.NoError(t, RegisterOperationDecomposer("plain", fn))
+	named[0] = "changed"
+
+	want := map[string][]string{"reader": {"zone", "area"}}
+	got := OperationDecomposerFurtherRoots()
+	assert.Equal(t, want, got)
+	got["reader"][1] = "changed"
+	assert.Equal(t, want, OperationDecomposerFurtherRoots())
+}
+
+// TestRegisterOperationDecomposerRefusesFurtherRoots gives each list of further
+// roots that is a mistake in the registering component.
+//
+// VALIDATES: the registration is refused with the reason, and leaves nothing
+// behind.
+// PREVENTS: a decomposer asked twice for one change, or reading "" as a root.
+func TestRegisterOperationDecomposerRefusesFurtherRoots(t *testing.T) {
+	saved := SnapshotOperationRegistry()
+	t.Cleanup(func() { RestoreOperationRegistry(saved) })
+	fn := OperationDecomposer(func(context.Context, DecomposeRequest) ([]ConfigOperation, error) {
+		return nil, nil
+	})
+	const root = "refused-reader"
+	for _, tc := range []struct {
+		name    string
+		further []string
+		reason  string
+	}{
+		{"its own root", []string{"zone", root}, "names its own root"},
+		{"a root twice", []string{"zone", "area", "zone"}, `names further root "zone" twice`},
+		{"an empty root", []string{""}, "names an empty further root"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := RegisterOperationDecomposer(root, fn, tc.further...)
+			require.ErrorIs(t, err, errOperationRegistryInvalidInput)
+			require.ErrorContains(t, err, tc.reason)
+			_, registered := OperationDecomposerFor(root)
+			assert.False(t, registered)
+			assert.NotContains(t, OperationDecomposerFurtherRoots(), root)
+		})
+	}
+}
+
 // TestRegisterConstraintRule verifies constraint rules are registered as data
 // and returned deterministically.
 //

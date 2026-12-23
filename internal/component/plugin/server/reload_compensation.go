@@ -13,11 +13,13 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // Only reconstruction carries this set. Retained owners replay their original
-// journals; their declared roots MUST NOT be decomposed into new inverse work.
+// journals; the roots they decompose, and the roots a registered decomposer
+// answered their operations for, MUST NOT be decomposed into new inverse work.
 type retainedOperationRootsKey struct{}
 
 // Keep the first tree and last applied tree of a whole reload. The hub may
@@ -205,6 +207,7 @@ func (s *Server) reloadScopePendingBehind(scope *reloadAcceptance) bool {
 }
 
 func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensation) error {
+	defer s.beginConfigReturn()()
 	diff, pluginDiff := config.DiffConfigViews(undo.after, undo.before)
 	if len(diff.Added) == 0 && len(diff.Removed) == 0 && len(diff.Changed) == 0 {
 		if err := s.reactor.RestoreCreatedPeers(undo.before, undo.created); err != nil {
@@ -243,7 +246,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 		var affected []affectedPlugin
 		pm := s.procManager.Load()
 		operationOwners := pending.operationOwners()
-		retainedRoots := make(map[string]bool)
+		retainedRoots := pending.registeredOperationRoots()
 		for _, participant := range undo.affected {
 			if operationOwners[participant.proc.Name()] {
 				for _, decl := range participant.proc.Registration().ConfigOperations {
@@ -277,6 +280,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 		s.SetBusConfig(undo.beforeBusConfig)
 		s.SetBusConfigTree(undo.beforeBusTree)
 		restoreCtx = context.WithValue(restoreCtx, retainedOperationRootsKey{}, retainedRoots)
+		restoreCtx = transaction.WithReloadOrigin(restoreCtx, transaction.ReloadOrigin{Cause: transaction.ReloadRejected})
 		if err := s.runTxCoordinator(restoreCtx, affected, pluginDiff, undo.after, undo.before); err != nil {
 			return errors.Join(err, restoring.finishWithLock(false, false))
 		}
@@ -295,7 +299,11 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 	}
 	removed := s.collectReloadStopProcesses(undo.after, undo.before, slices.Sorted(maps.Keys(diff.Added)), slices.Sorted(maps.Keys(diff.Removed)), undo.beforeSelection, undo.hasBeforeSelection)
 	if len(removed) != 0 {
-		if err := s.stopCollectedProcesses(removed); err != nil {
+		pending.rejectBeforeStop(removed)
+		stopped, err := s.stopForRestoration(removed)
+		pending.retire(stopped)
+		undo.restored.retire(stopped)
+		if err != nil {
 			return err
 		}
 	}
@@ -323,6 +331,39 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 	return errors.Join(pending.runManagementUndo(pending.lifetime), undo.restored.finishWithLock(true, false), pending.completeBatchesBounded(false))
 }
 
+// beginConfigReturn tells the reactor that the config now applied is an earlier
+// one coming back, and answers the function that ends it. A reactor with no
+// state that can stand in the way of an earlier config takes no part. The
+// caller MUST hold the transaction lock, and MUST call the answer exactly once.
+func (s *Server) beginConfigReturn() (end func()) {
+	owner, ok := s.Reactor().(interface{ BeginConfigReturn() func() })
+	if !ok {
+		return func() {}
+	}
+	return owner.BeginConfigReturn()
+}
+
+// stopForRestoration stops the plugins in names, and answers the processes that are gone. When
+// one refuses, those that stopped before it are in the answer too: a retry of the restoration
+// finds them stopped, and cannot tell them from a plugin that crashed.
+func (s *Server) stopForRestoration(names map[string]bool) ([]*process.Process, error) {
+	pm := s.procManager.Load()
+	if pm == nil {
+		return nil, nil
+	}
+	var stopping []*process.Process
+	for name := range names {
+		if proc := pm.GetProcess(name); proc != nil {
+			stopping = append(stopping, proc)
+		}
+	}
+	err := s.stopCollectedProcesses(names)
+	stopped := slices.DeleteFunc(stopping, func(proc *process.Process) bool {
+		return pm.GetProcess(proc.Name()) == proc
+	})
+	return stopped, err
+}
+
 func (a *reloadAcceptance) operationOwners() map[string]bool {
 	owners := make(map[string]bool)
 	for _, batch := range a.operationBatches() {
@@ -335,6 +376,30 @@ func (a *reloadAcceptance) operationOwners() map[string]bool {
 		}
 	}
 	return owners
+}
+
+// registeredOperationRoots answers the roots whose committed operations a decomposer compiled
+// into Ze answered, for the operations that a retained owner undoes from its original journal.
+// Such an owner declares its operations without Decompose, because the registered decomposer
+// answers for the root. An operation the caller passed in, such as a filter restore, says
+// nothing about who decomposes its root.
+func (a *reloadAcceptance) registeredOperationRoots() map[string]bool {
+	roots := make(map[string]bool)
+	for _, batch := range a.operationBatches() {
+		for i := range batch.operations {
+			op := &batch.operations[i]
+			if batch.inputs[op.ID] {
+				continue
+			}
+			if !a.ownsInverse(batch.participants[op.Owner], op) {
+				continue
+			}
+			if _, registered := transaction.OperationDecomposerFor(op.Root); registered {
+				roots[op.Root] = true
+			}
+		}
+	}
+	return roots
 }
 
 func (a *reloadAcceptance) completeBatchesBounded(accepted bool) error {

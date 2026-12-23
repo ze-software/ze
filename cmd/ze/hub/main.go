@@ -1334,9 +1334,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// The empty window starts before runtime binding. It cannot revert until a
 	// commit opens it. The runtime MUST retain this window after shutdown
 	// withdraws it from new editors. The deferred stop covers an early return.
-	confirmWindow := startConfirmWindow(store, configPath, func() error {
-		return reloadAfterCommitContext(withReloadTrigger(context.Background(), "confirm-revert"))
-	})
+	confirmWindow := startConfirmWindow(store, configPath, sessionMutations.revertConfirmed)
 	defer stopConfirmWindow(confirmWindow)
 	if err := sessionMutations.bind(store, configPath, confirmWindow, reloadCommittedContext); err != nil {
 		panic("BUG: configuration runtime binding failed: " + err.Error())

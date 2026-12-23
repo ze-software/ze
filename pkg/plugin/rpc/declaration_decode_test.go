@@ -45,6 +45,7 @@ func TestDecodeDeclarationRefusesAnUnknownKey(t *testing.T) {
 		{"former top-level key", `{"protocol-version":1,"schema":{"module":"acme-conf","yang-text":"module acme-conf {}"}}`, `"schema"`},
 		{"inside a module entry", `{"protocol-version":1,"schemas":[{"module":"acme-conf","yang":"module acme-conf {}"}]}`, `"yang"`},
 		{"inside a command", `{"protocol-version":1,"commands":[{"name":"show acme","shade":"blue"}]}`, `"shade"`},
+		{"further roots of a config operation", `{"protocol-version":1,"config-operations":[{"root":"acme","decompose":true,"further":["network"]}]}`, `"further"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

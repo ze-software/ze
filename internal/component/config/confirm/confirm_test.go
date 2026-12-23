@@ -230,6 +230,47 @@ func TestConfirmWindowNestedRevertsToFirst(t *testing.T) {
 	})
 }
 
+// VALIDATES: Trial answers one number for a window: in the apply of the commit that opens it,
+// in that of a forced one, and in the revert. It is 0 outside a window, also when the first
+// commit fails, and the next window has another number.
+// PREVENTS: a revert that finds the record of another window, or none.
+//
+// MUTATION: store the number after applyArmed in open, or drop the zero from close.
+func TestWindowTrialIsOneNumberForAWindow(t *testing.T) {
+	d := newFakeDaemon("v1")
+	var w *Window
+	var seen []uint64
+	w = NewWindow(func(rollback []byte) error {
+		seen = append(seen, w.Trial())
+		return d.Revert(rollback)
+	}, d)
+	t.Cleanup(w.Stop)
+	refused := errors.New("validation failed")
+	commit := func(err error) Commit {
+		return Commit{
+			Snapshot: func() ([]byte, error) { return []byte("v1"), nil },
+			Apply:    func() error { seen = append(seen, w.Trial()); return err },
+		}
+	}
+	assert.Zero(t, w.Trial())
+	require.ErrorIs(t, w.Confirmed("alice", time.Hour, false, commit(refused)), refused)
+	assert.Zero(t, w.Trial(), "the window did not open")
+
+	seen = nil
+	require.NoError(t, w.Confirmed("alice", time.Hour, false, commit(nil)))
+	require.NoError(t, w.Confirmed("alice", time.Hour, true, commit(nil)))
+	require.NoError(t, w.Abort("alice"))
+	require.Len(t, seen, 3)
+	assert.NotZero(t, seen[0])
+	assert.Equal(t, []uint64{seen[0], seen[0], seen[0]}, seen)
+	assert.Zero(t, w.Trial())
+
+	require.NoError(t, w.Confirmed("alice", time.Hour, false, commit(nil)))
+	assert.NotEqual(t, seen[0], w.Trial())
+	require.NoError(t, w.Accept("alice"))
+	assert.Zero(t, w.Trial())
+}
+
 // slowCommit is d's commit to next whose Apply takes applyTime, as a commit
 // whose validation and plugin reloads take a while does. It stores in
 // returned the moment Apply returns; the caller reads it once the window has

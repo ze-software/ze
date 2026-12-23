@@ -16,6 +16,7 @@ const (
 	EventAccepted                 = "accepted"                   // Engine -> plugins: whole reload accepted
 	EventApplied                  = "applied"                    // Engine -> observers: transaction committed
 	EventRolledBack               = "rolled-back"                // Engine -> observers: transaction rolled back
+	EventTrialEnded               = "trial-ended"                // Daemon -> observers: confirmed-commit window over
 	EventVerifyAbort              = "verify-abort"               // Engine -> plugins: verify phase aborted
 	EventOperationDecompose       = "operation-decompose"        // Engine -> plugin: decompose root diff
 	EventOperationVerify          = "operation-verify"           // Engine -> plugin: verify one operation
