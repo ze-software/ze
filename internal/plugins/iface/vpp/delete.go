@@ -23,8 +23,12 @@ func (b *vppBackendImpl) DeleteInterface(name string) error {
 	defer b.inputMu.Unlock()
 	idx, resolveErr := b.resolveIndex(name)
 	restore := func() error { return nil }
+	var subs []interface_types.InterfaceIndex
 	if resolveErr == nil {
 		var err error
+		if subs, err = b.subInterfacesOf(name, idx); err != nil {
+			return fmt.Errorf("delete %s: %w", name, err)
+		}
 		if restore, err = b.releaseInputFeatures(idx); err != nil {
 			return fmt.Errorf("delete %s: %w", name, err)
 		}
@@ -47,7 +51,9 @@ func (b *vppBackendImpl) DeleteInterface(name string) error {
 		}
 		return errors.Join(err, restore())
 	}
-	b.names.Remove(name)
+	if resolveErr == nil {
+		b.forgetDeleted(idx, subs)
+	}
 	return nil
 }
 

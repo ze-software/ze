@@ -48,6 +48,7 @@ import (
 type progChannel struct {
 	requests  []api.Message
 	retval    int32
+	tagRetval int32 // the answer to sw_interface_tag_add_del
 	swIfIndex interface_types.InterfaceIndex
 	peerIndex uint32
 	sendErr   error
@@ -78,7 +79,31 @@ var _ api.Channel = (*progChannel)(nil)
 
 func (c *progChannel) SendRequest(msg api.Message) api.RequestCtx {
 	c.requests = append(c.requests, msg)
+	if c.sendErr == nil && c.retval == 0 {
+		c.holdWireguard(msg)
+	}
 	return &progReqCtx{ch: c}
+}
+
+// holdWireguard keeps what VPP keeps of a WireGuard change, because the backend
+// asks VPP which key and which peers an interface has.
+func (c *progChannel) holdWireguard(msg api.Message) {
+	switch request := msg.(type) {
+	case *wireguard.WireguardInterfaceCreate:
+		held := request.Interface
+		held.SwIfIndex = c.swIfIndex
+		c.wgIfaceDetails = []wireguard.WireguardInterfaceDetails{{Interface: held}}
+	case *wireguard.WireguardInterfaceDelete:
+		c.wgIfaceDetails, c.wgPeerDetails = nil, nil
+	case *wireguard.WireguardPeerAdd:
+		held := request.Peer
+		held.PeerIndex = c.peerIndex
+		c.wgPeerDetails = append(c.wgPeerDetails, wireguard.WireguardPeersDetails{Peer: held})
+	case *wireguard.WireguardPeerRemove:
+		c.wgPeerDetails = slices.DeleteFunc(c.wgPeerDetails, func(d wireguard.WireguardPeersDetails) bool {
+			return d.Peer.PeerIndex == request.PeerIndex
+		})
+	}
 }
 
 func (c *progChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
@@ -129,7 +154,7 @@ func (c *progChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 		ctx := &progMultiCtx{}
 		for i := range c.swDetails {
 			d := c.swDetails[i]
-			if d.SwIfIndex == dump.SwIfIndex {
+			if d.SwIfIndex == dump.SwIfIndex || dump.SwIfIndex == ^interface_types.InterfaceIndex(0) {
 				ctx.details = append(ctx.details, &d)
 			}
 		}
@@ -160,6 +185,8 @@ func (r *progReqCtx) ReceiveReply(msg api.Message) error {
 		reply.Retval = r.ch.retval
 		reply.SwIfIndex = r.ch.loopbackIndex
 		r.ch.loopbackIndex++
+	case *interfaces.SwInterfaceTagAddDelReply:
+		reply.Retval = r.ch.tagRetval
 	case *interfaces.CreateVlanSubifReply:
 		reply.Retval = r.ch.retval
 		reply.SwIfIndex = r.ch.swIfIndex
@@ -653,11 +680,14 @@ func TestCreateDummyFirstCallCreates(t *testing.T) {
 	if err := b.CreateDummy("lo0"); err != nil {
 		t.Fatalf("CreateDummy: %v", err)
 	}
-	if len(ch.requests) != 1 {
-		t.Fatalf("requests: got %d, want 1", len(ch.requests))
+	if len(ch.requests) != 2 {
+		t.Fatalf("requests: got %d, want the create and the tag", len(ch.requests))
 	}
 	if _, ok := ch.requests[0].(*interfaces.CreateLoopback); !ok {
 		t.Fatalf("request type: got %T, want *interfaces.CreateLoopback", ch.requests[0])
+	}
+	if tag, ok := ch.requests[1].(*interfaces.SwInterfaceTagAddDel); !ok || tag.Tag != "ze:lo0" || tag.SwIfIndex != 12 {
+		t.Fatalf("second request: got %+v, want the tag ze:lo0 on index 12", ch.requests[1])
 	}
 	idx, ok := b.names.lookupIndex("lo0")
 	if !ok {
@@ -3283,14 +3313,14 @@ func TestVPPListInterfacesClassifiesTunnelsAndWireguard(t *testing.T) {
 			{
 				SwIfIndex:        10,
 				InterfaceName:    asciiName("gre0"),
-				InterfaceDevType: asciiName("GRE"),
+				InterfaceDevType: asciiName("GRE tunnel device"),
 				Type:             interface_types.IF_API_TYPE_P2P,
 				Flags:            interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
 			},
 			{
 				SwIfIndex:        11,
 				InterfaceName:    asciiName("ipip0"),
-				InterfaceDevType: asciiName("IPIP"),
+				InterfaceDevType: asciiName("IPIP tunnel device"),
 				Type:             interface_types.IF_API_TYPE_P2P,
 				Flags:            interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
 			},
@@ -3304,7 +3334,7 @@ func TestVPPListInterfacesClassifiesTunnelsAndWireguard(t *testing.T) {
 			{
 				SwIfIndex:        13,
 				InterfaceName:    asciiName("wg0"),
-				InterfaceDevType: asciiName("Wireguard"),
+				InterfaceDevType: asciiName("Wireguard Tunnel"),
 				Type:             interface_types.IF_API_TYPE_P2P,
 				Flags:            interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
 			},

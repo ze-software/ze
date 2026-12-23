@@ -86,7 +86,11 @@ type vppBackendImpl struct {
 	names         *nameMap
 	bridgeDomains map[string]uint32 // bridge name -> BD ID (separate from SwIfIndex space)
 
-	// delMu guards deleters. Tunnels, VXLAN, WireGuard, and LCP pairs each
+	// made holds the name of every interface Ze made in the VPP connected now,
+	// an earlier Ze included (kept.go). Guarded by delMu. Lazily initialized.
+	made map[string]struct{}
+
+	// delMu guards deleters and made. Tunnels, VXLAN, WireGuard, and LCP pairs each
 	// need a kind-specific VPP delete message (there is no generic
 	// "delete interface" in VPP). Each Create* method records a closure that
 	// performs the matching teardown; DeleteInterface looks the name up here
@@ -112,15 +116,6 @@ type vppBackendImpl struct {
 	// Lazily initialized.
 	mirMu   sync.Mutex
 	mirrors map[string]map[string]bool
-
-	// wgMu guards wgPeers. VPP's wireguard peer set is reconciled by
-	// wireguard_peer_add / wireguard_peer_remove keyed on the peer_index VPP
-	// returns at add time. ConfigureWireguardDevice applies the whole spec
-	// (ReplacePeers semantics), so it must remove the peers it previously
-	// installed before adding the new set; wgPeers records those indices per
-	// ze interface name. Lazily initialized.
-	wgMu    sync.Mutex
-	wgPeers map[string][]uint32
 
 	// lcpMu guards lcpHosts. Each SetupLCPPair records the host TAP name it
 	// created for a ze interface so RemoveLCPPair (and DeleteInterface) can
@@ -270,8 +265,8 @@ func (b *vppBackendImpl) DataplaneRestarted() bool {
 }
 
 // populateOnce seeds the name map exactly once after the channel is live.
-// Failure is not fatal: a fresh VPP instance with no DPDK interfaces reports
-// zero entries and CreateDummy / CreateVLAN add their own names.
+// Failure is not fatal: Ze then knows none of the interfaces VPP already holds,
+// and the warning names the read that failed.
 func (b *vppBackendImpl) populateOnce() {
 	b.populate.Do(func() {
 		if err := b.populateNameMap(); err != nil {
@@ -344,8 +339,7 @@ func (b *vppBackendImpl) CreateDummy(name string) error {
 		return fmt.Errorf("ifacevpp: CreateLoopback retval=%d", reply.Retval)
 	}
 	b.names.Add(name, uint32(reply.SwIfIndex), name)
-	b.emitCreated(name, iface.TypeDummy, reply.SwIfIndex)
-	return nil
+	return b.finishCreate(name, iface.TypeDummy, reply.SwIfIndex)
 }
 
 func (b *vppBackendImpl) CreateVeth(_, _ string) error {
@@ -459,8 +453,7 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 			return errors.Join(fmt.Errorf("ifacevpp: %s qos: %w", subName, err), b.DeleteInterface(subName))
 		}
 	}
-	b.emitCreated(subName, "vlan", subIdx)
-	return nil
+	return b.finishCreate(subName, "vlan", subIdx)
 }
 
 func (b *vppBackendImpl) CreateXFRM(_ iface.XFRMSpec) error {

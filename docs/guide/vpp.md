@@ -220,8 +220,17 @@ Until the firewall is back, VPP forwards traffic that no rule filters. Tunnels o
 | `doctor-traffic-reapply` | the traffic control |
 | `doctor-static-route-skipped` | a static route |
 
-When an external VPP loses only its connection to Ze and keeps running, the
-interfaces are still there and Ze does not make them again.
+When an external VPP keeps running while Ze restarts, or loses only its
+connection to Ze, the interfaces are still there and Ze does not make them again.
+Ze recognizes them by the tag it writes on each interface it makes, for example
+`ze:tun0` for the tunnel `tun0`. `vppctl show interface tag gre0` prints it. Do
+not change these tags. An interface with no tag, or with another tag, is not
+Ze's: Ze keeps the name VPP gave it, and refuses a tunnel of that name.
+
+An interface that you remove from the configuration while Ze is stopped stays in
+VPP, as it does in Linux: Ze deletes only what a commit removes. Put it back in
+the configuration, commit, then remove it and commit again.
+<!-- source: internal/plugins/iface/vpp/kept.go -- madeName, finishCreate, keepTunnel -->
 <!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
 <!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPReady -->
 <!-- source: internal/component/firewall/reapply.go -- ReapplyBackend -->

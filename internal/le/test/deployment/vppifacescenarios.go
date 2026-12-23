@@ -288,6 +288,19 @@ var vppScenarios = []vppScenario{
 		missingDetail: "real VPP did not reach the state a deleted interface owes",
 		prove:         (*vppIface).proveInterfaceDelete,
 	},
+	{
+		feature:      "ze-restart",
+		file:         "restart.conf",
+		config:       restartConfig(restartKeptBlock, restartGoneBlock),
+		needsPlugins: []string{WireguardPlugin},
+		skipDetail: joined(WireguardPlugin, " not loaded in this image; what Ze keeps after a restart is",
+			" unit-tested. Image limit recorded."),
+		probe:         "show interface",
+		needles:       []string{"wg"},
+		provenDetail:  "a Ze started again beside a running real VPP kept its dummy, VLAN and tunnels under their indexes, and deleted the GRE tunnel and WireGuard interface that its configuration dropped",
+		missingDetail: "a Ze started again beside a running real VPP did not recognize the interfaces it had made",
+		prove:         (*vppIface).proveZeRestart,
+	},
 }
 
 // VPPInterfaceFeatures names the interface features the proof runs, in the

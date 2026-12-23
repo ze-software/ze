@@ -95,7 +95,8 @@ func (r *bondFakeReqCtx) ReceiveReply(reply api.Message) error {
 	switch out := reply.(type) {
 	case *bond.BondCreate2Reply:
 		out.SwIfIndex = r.ch.bondIdx
-	case *bond.BondDeleteReply, *bond.BondAddMemberReply, *bond.BondDetachMemberReply, *lcp.LcpItfPairAddDelReply:
+	case *bond.BondDeleteReply, *bond.BondAddMemberReply, *bond.BondDetachMemberReply, *lcp.LcpItfPairAddDelReply,
+		*interfaces.SwInterfaceTagAddDelReply:
 	default:
 		return fmt.Errorf("unexpected reply type %T", reply)
 	}

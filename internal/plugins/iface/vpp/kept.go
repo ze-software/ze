@@ -1,0 +1,205 @@
+// Design: docs/research/vpp-deployment-reference.md -- the interfaces Ze finds when it connects
+// Overview: ifacevpp.go -- vppBackendImpl
+// Related: query.go -- populateNameMap, which reads the tags this file writes
+// Related: tunnel.go -- the tunnel reads and deletes that a kept tunnel needs
+//
+// VPP names an interface after its kind and instance (loop0, gre0), never after
+// Ze's configuration. Ze therefore writes its own name in the tag of each
+// interface it makes. A VPP that outlives Ze, or only its connection to Ze,
+// still holds those interfaces, and the tags say which one is which. Without
+// them the next apply makes each interface a second time.
+
+package ifacevpp
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"go.fd.io/govpp/api"
+	interfaces "go.fd.io/govpp/binapi/interface"
+	"go.fd.io/govpp/binapi/interface_types"
+	"go.fd.io/govpp/binapi/ip_types"
+
+	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// madeTagPrefix marks a tag as Ze's. An operator, and VPP's own startup.conf,
+// can tag an interface too.
+const madeTagPrefix = "ze:"
+
+// madeName answers the Ze name that tag records, and false for a tag that Ze
+// did not write.
+func madeName(tag string) (string, bool) {
+	name, ours := strings.CutPrefix(trimCString(tag), madeTagPrefix)
+	return name, ours && name != ""
+}
+
+// finishCreate records in VPP that the interface at idx is Ze's name, then
+// announces it. The caller MUST have added name to the name map, and recorded
+// its deleter when its kind needs one. An interface that cannot be recorded is
+// deleted again, because a later Ze could not tell that it is this one.
+func (b *vppBackendImpl) finishCreate(name, kind string, idx interface_types.InterfaceIndex) error {
+	b.recordMade(name)
+	reply := &interfaces.SwInterfaceTagAddDelReply{}
+	err := b.ch.SendRequest(&interfaces.SwInterfaceTagAddDel{IsAdd: true, SwIfIndex: idx, Tag: madeTagPrefix + name}).ReceiveReply(reply)
+	if err == nil {
+		err = api.RetvalToVPPApiError(reply.Retval)
+	}
+	if err != nil {
+		return errors.Join(fmt.Errorf("ifacevpp: record the name of %q in VPP: %w", name, err), b.DeleteInterface(name))
+	}
+	b.emitCreated(name, kind, idx)
+	return nil
+}
+
+// adoptKept gives back to a kept interface what this backend records when it
+// makes one: the delete of its kind, and the members of a bond. The name map
+// MUST already hold every interface.
+func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceDetails) error {
+	idx := details.SwIfIndex
+	b.recordMade(name)
+	switch vppInterfaceType(details) {
+	case vppDevTypeGRE:
+		b.recordDeleter(name, func() error { return b.deleteKeptGRE(name, idx) })
+	case vppDevTypeIPIP:
+		b.recordDeleter(name, func() error { return b.deleteIPIP(name, idx) })
+	case vppDevTypeVxlan:
+		b.recordDeleter(name, func() error { return b.deleteKeptVxlan(name, idx) })
+	case vppDevTypeWireguard:
+		b.recordDeleter(name, func() error { return b.deleteWireguard(name, idx) })
+	case iface.TypeBond:
+		b.recordDeleter(name, func() error { return b.deleteBond(name, idx) })
+		members, err := b.dumpBondMembers(idx)
+		if err != nil {
+			return fmt.Errorf("read the members of bond %q: %w", name, err)
+		}
+		for i := range members {
+			if port, known := b.names.lookupName(uint32(members[i].SwIfIndex)); known {
+				b.recordBondMember(port, name)
+			}
+		}
+	default: // A loopback or a VLAN: deleteByKind deletes it by index.
+	}
+	return nil
+}
+
+// sameAddress compares the bytes that the family of an address uses. VPP leaves
+// the other 12 bytes of an IPv4 address as they were in its message buffer, so
+// == can tell two equal addresses apart.
+func sameAddress(a, b ip_types.Address) bool {
+	left, leftErr := vppAddrToNetip(a)
+	right, rightErr := vppAddrToNetip(b)
+	return leftErr == nil && rightErr == nil && left == right
+}
+
+// recordMade remembers that Ze made the interface called name.
+func (b *vppBackendImpl) recordMade(name string) {
+	b.delMu.Lock()
+	defer b.delMu.Unlock()
+	if b.made == nil {
+		b.made = make(map[string]struct{})
+	}
+	b.made[name] = struct{}{}
+}
+
+// madeByZe reports whether Ze, this one or an earlier one, made the interface
+// called name.
+func (b *vppBackendImpl) madeByZe(name string) bool {
+	b.delMu.Lock()
+	defer b.delMu.Unlock()
+	_, made := b.made[name]
+	return made
+}
+
+// forgetDeleted drops what this backend records for the interface at idx, which
+// VPP deleted, and for its sub-interfaces, which VPP deletes with it.
+func (b *vppBackendImpl) forgetDeleted(idx interface_types.InterfaceIndex, subs []interface_types.InterfaceIndex) {
+	b.delMu.Lock()
+	defer b.delMu.Unlock()
+	for _, gone := range append(subs, idx) {
+		if name, known := b.names.lookupName(uint32(gone)); known {
+			delete(b.made, name)
+		}
+		b.names.release(uint32(gone))
+	}
+}
+
+// subInterfacesOf answers the indexes of the sub-interfaces of idx. It asks VPP
+// only when a name of the form name.<vlan> says that there can be one.
+func (b *vppBackendImpl) subInterfacesOf(name string, idx interface_types.InterfaceIndex) ([]interface_types.InterfaceIndex, error) {
+	var prefix textbuf.Buffer
+	if !b.names.hasPrefix(prefix.Str(name).Str(".").String()) {
+		return nil, nil
+	}
+	details, err := b.dumpAllRaw()
+	if err != nil {
+		return nil, err
+	}
+	var subs []interface_types.InterfaceIndex
+	for i := range details {
+		if details[i].SupSwIfIndex == uint32(idx) && details[i].SwIfIndex != idx {
+			subs = append(subs, details[i].SwIfIndex)
+		}
+	}
+	return subs, nil
+}
+
+// keepTunnel reports whether VPP already holds the tunnel spec asks for, so
+// nothing is left to create. A tunnel that Ze made with other endpoints is
+// deleted first. One that Ze did not make is refused.
+func (b *vppBackendImpl) keepTunnel(spec *iface.TunnelSpec, src, dst ip_types.Address) (bool, error) {
+	index, held := b.names.lookupIndex(spec.Name)
+	if !held {
+		return false, nil
+	}
+	same, err := b.isTunnelOf(spec, src, dst, interface_types.InterfaceIndex(index))
+	if err != nil {
+		return false, err
+	}
+	if same {
+		return true, nil
+	}
+	if !b.madeByZe(spec.Name) {
+		return false, fmt.Errorf("ifacevpp: tunnel %q: VPP already has an interface of that name, which Ze did not make; delete it in VPP, or give the tunnel another name", spec.Name)
+	}
+	return false, b.DeleteInterface(spec.Name)
+}
+
+// isTunnelOf reports whether the interface at idx is a tunnel of the kind,
+// endpoints, VNI and port of spec.
+func (b *vppBackendImpl) isTunnelOf(spec *iface.TunnelSpec, src, dst ip_types.Address, idx interface_types.InterfaceIndex) (bool, error) {
+	switch spec.Kind {
+	case iface.TunnelKindGRE, iface.TunnelKindGRETap:
+		tun, found, err := b.greTunnelAt(spec.Name, idx)
+		if err != nil {
+			return false, err
+		}
+		if !found {
+			return false, nil
+		}
+		kind, err := vppGRETunnelKind(tun.Type)
+		if err != nil {
+			return false, fmt.Errorf("ifacevpp: tunnel %q: %w", spec.Name, err)
+		}
+		return kind == spec.Kind && sameAddress(tun.Src, src) && sameAddress(tun.Dst, dst), nil
+	case iface.TunnelKindIPIP:
+		tun, found, err := b.ipipTunnelAt(spec.Name, idx)
+		if err != nil {
+			return false, err
+		}
+		return found && sameAddress(tun.Src, src) && sameAddress(tun.Dst, dst), nil
+	case iface.TunnelKindVxlan:
+		tun, found, err := b.vxlanTunnelAt(spec.Name, idx)
+		if err != nil {
+			return false, err
+		}
+		return found && sameAddress(tun.SrcAddress, src) && sameAddress(tun.DstAddress, dst) && tun.Vni == spec.VNI && tun.DstPort == vxlanPort(spec), nil
+	case iface.TunnelKindUnknown, iface.TunnelKindIP6GRE, iface.TunnelKindIP6GRETap,
+		iface.TunnelKindSIT, iface.TunnelKindIP6Tnl, iface.TunnelKindIPIP6:
+		return false, fmt.Errorf("ifacevpp: tunnel %q: VPP makes no %s tunnel", spec.Name, spec.Kind)
+	default: // The kinds are a closed set, and CreateTunnel refuses any other value.
+		return false, fmt.Errorf("ifacevpp: tunnel %q: unknown tunnel kind %d", spec.Name, spec.Kind)
+	}
+}

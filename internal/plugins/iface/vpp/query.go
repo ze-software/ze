@@ -358,7 +358,8 @@ func (b *vppBackendImpl) SetMACAddress(ifaceName, mac string) error {
 
 // populateNameMap seeds the bidirectional name map from a full VPP interface
 // dump. Called once during backend construction so SwIfIndex lookup succeeds
-// for interfaces VPP already knows about (DPDK ports, local0, etc.).
+// for interfaces VPP already knows about (DPDK ports, local0, etc.). One that
+// Ze made before this backend started gets the name in its tag (kept.go).
 // Idempotent: it overwrites existing entries.
 //
 // MUST be called with a live channel already acquired (ensureChannel has
@@ -370,14 +371,24 @@ func (b *vppBackendImpl) populateNameMap() error {
 	if err != nil {
 		return err
 	}
+	kept := make(map[string]*interfaces.SwInterfaceDetails)
 	for i := range details {
 		vppName := trimCString(details[i].InterfaceName)
 		if vppName == "" {
 			continue
 		}
-		b.names.Add(vppName, uint32(details[i].SwIfIndex), vppName)
+		name := vppName
+		if made, ours := madeName(details[i].Tag); ours {
+			name = made
+			kept[name] = &details[i]
+		}
+		b.names.Add(name, uint32(details[i].SwIfIndex), vppName)
 	}
-	return nil
+	errs := make([]error, 0, len(kept))
+	for name, found := range kept {
+		errs = append(errs, b.adoptKept(name, found))
+	}
+	return errors.Join(errs...)
 }
 
 // detailsToInfo converts a VPP SwInterfaceDetails to the iface.InterfaceInfo
@@ -421,7 +432,17 @@ const (
 	vppDevTypeIPIP      = "ipip"
 	vppDevTypeVxlan     = "vxlan"
 	vppDevTypeWireguard = "wireguard"
-	vppDevTypeLoopback  = "loopback"
+)
+
+// The names VPP reports in InterfaceDevType: the .name of each kind's
+// VNET_DEVICE_CLASS (gre.c, ipip.c, vxlan.c, wireguard_if.c, and interface.c
+// for the loopback).
+const (
+	vppDevClassGRE       = "GRE tunnel device"
+	vppDevClassIPIP      = "IPIP tunnel device"
+	vppDevClassVxlan     = "VXLAN"
+	vppDevClassWireguard = "Wireguard Tunnel"
+	vppDevClassLoopback  = "Loopback"
 )
 
 // vppInterfaceType maps VPP's SwInterfaceDetails.InterfaceDevType string onto
@@ -434,16 +455,16 @@ func vppInterfaceType(d *interfaces.SwInterfaceDetails) string {
 	if d.Type == interface_types.IF_API_TYPE_SUB {
 		return "vlan"
 	}
-	switch strings.ToLower(trimCString(d.InterfaceDevType)) {
-	case vppDevTypeGRE:
+	switch trimCString(d.InterfaceDevType) {
+	case vppDevClassGRE:
 		return vppDevTypeGRE
-	case vppDevTypeIPIP:
+	case vppDevClassIPIP:
 		return vppDevTypeIPIP
-	case vppDevTypeVxlan:
+	case vppDevClassVxlan:
 		return vppDevTypeVxlan
-	case vppDevTypeWireguard:
+	case vppDevClassWireguard:
 		return vppDevTypeWireguard
-	case vppDevTypeLoopback:
+	case vppDevClassLoopback:
 		// Ze makes a dummy as a VPP loopback (CreateDummy).
 		return iface.TypeDummy
 	case iface.TypeBond:

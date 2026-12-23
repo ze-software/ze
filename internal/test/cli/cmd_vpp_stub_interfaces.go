@@ -139,6 +139,26 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 		fields["sw_if_index"], fields["flags"] = request.SwIfIndex, request.Flags
 		encoded, err := reply.Marshal(nil)
 		return fields, encoded, err
+	case "sw_interface_tag_add_del":
+		var request interfaces.SwInterfaceTagAddDel
+		if len(body) < request.Size() {
+			return nil, nil, fmt.Errorf("short sw_interface_tag_add_del body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, err
+		}
+		reply := interfaces.SwInterfaceTagAddDelReply{}
+		if link, exists := table.links[request.SwIfIndex]; exists {
+			link.details.Tag = ""
+			if request.IsAdd {
+				link.details.Tag = request.Tag
+			}
+		} else {
+			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
+		}
+		fields["sw_if_index"], fields["tag"] = request.SwIfIndex, request.Tag
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, err
 	case "sw_interface_add_del_address":
 		var request interfaces.SwInterfaceAddDelAddress
 		if len(body) < request.Size() {

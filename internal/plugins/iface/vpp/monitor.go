@@ -224,6 +224,7 @@ func (b *vppBackendImpl) StartMonitor(eb ze.EventBus) error {
 		replay:    make(chan struct{}, 1),
 		addresses: make(map[addressKey]addrEventPayload),
 	}
+	b.names.forgetReleased()
 	sub, err := b.ch.SubscribeNotification(m.notif, &interfaces.SwInterfaceEvent{})
 	if err != nil {
 		return fmt.Errorf("ifacevpp: SubscribeNotification: %w", err)
@@ -371,7 +372,7 @@ func (m *monitor) handleEvent(ev *interfaces.SwInterfaceEvent) {
 				m.emit(ifaceevents.EventAddrRemoved, payload)
 			}
 		}
-		m.b.names.Remove(name)
+		m.b.names.removeReported(idx)
 		m.emit(ifaceevents.EventDown, linkEventPayload{
 			Name: name, Index: int(idx),
 		})

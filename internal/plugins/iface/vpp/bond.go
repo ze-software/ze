@@ -72,18 +72,20 @@ func (b *vppBackendImpl) CreateBond(spec iface.BondSpec) error {
 	}
 	b.names.Add(spec.Name, uint32(idx), vppName)
 	name := spec.Name
-	b.recordDeleter(name, func() error {
-		r := &bond.BondDeleteReply{}
-		if err := b.ch.SendRequest(&bond.BondDelete{SwIfIndex: idx}).ReceiveReply(r); err != nil {
-			return fmt.Errorf("ifacevpp: BondDelete %q: %w", name, err)
-		}
-		if r.Retval != 0 {
-			return fmt.Errorf("ifacevpp: BondDelete %q retval=%d", name, r.Retval)
-		}
-		b.clearBondMembers(name)
-		return nil
-	})
-	b.emitCreated(name, iface.TypeBond, idx)
+	b.recordDeleter(name, func() error { return b.deleteBond(name, idx) })
+	return b.finishCreate(name, iface.TypeBond, idx)
+}
+
+// deleteBond deletes the bond at idx and forgets its members.
+func (b *vppBackendImpl) deleteBond(name string, idx interface_types.InterfaceIndex) error {
+	r := &bond.BondDeleteReply{}
+	if err := b.ch.SendRequest(&bond.BondDelete{SwIfIndex: idx}).ReceiveReply(r); err != nil {
+		return fmt.Errorf("ifacevpp: BondDelete %q: %w", name, err)
+	}
+	if r.Retval != 0 {
+		return fmt.Errorf("ifacevpp: BondDelete %q retval=%d", name, r.Retval)
+	}
+	b.clearBondMembers(name)
 	return nil
 }
 

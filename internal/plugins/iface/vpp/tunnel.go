@@ -30,7 +30,8 @@ import (
 // CreateTunnel dispatches on the tunnel kind. VPP supports the v4-underlay
 // point-to-point kinds gre/gretap/ipip plus vxlan (a distinct message family,
 // see vxlan.go); every other kind is rejected so a widened ze:backend
-// annotation can never silently no-op an unsupported kind.
+// annotation can never silently no-op an unsupported kind. A tunnel VPP already
+// holds with the same endpoints is kept (kept.go).
 func (b *vppBackendImpl) CreateTunnel(spec iface.TunnelSpec) error {
 	if err := b.ensureChannel(); err != nil {
 		return err
@@ -93,6 +94,13 @@ func (b *vppBackendImpl) createGRETunnel(spec iface.TunnelSpec, typ gre.GreTunne
 	if err != nil {
 		return err
 	}
+	kept, err := b.keepTunnel(&spec, src, dst)
+	if err != nil {
+		return err
+	}
+	if kept {
+		return nil
+	}
 	tun := gre.GreTunnel{
 		Type: typ,
 		Mode: tunnel_types.TUNNEL_API_MODE_P2P,
@@ -110,18 +118,32 @@ func (b *vppBackendImpl) createGRETunnel(spec iface.TunnelSpec, typ gre.GreTunne
 	delTun := tun
 	delTun.SwIfIndex = reply.SwIfIndex
 	name := spec.Name
-	b.recordDeleter(name, func() error {
-		r := &gre.GreTunnelAddDelReply{}
-		if err := b.ch.SendRequest(&gre.GreTunnelAddDel{IsAdd: false, Tunnel: delTun}).ReceiveReply(r); err != nil {
-			return fmt.Errorf("ifacevpp: GreTunnelAddDel delete %q: %w", name, err)
-		}
-		if r.Retval != 0 {
-			return fmt.Errorf("ifacevpp: GreTunnelAddDel delete %q retval=%d", name, r.Retval)
-		}
-		return nil
-	})
-	b.emitCreated(name, spec.Kind.String(), reply.SwIfIndex)
+	b.recordDeleter(name, func() error { return b.deleteGRE(name, delTun) })
+	return b.finishCreate(name, spec.Kind.String(), reply.SwIfIndex)
+}
+
+// deleteGRE deletes tun, which VPP finds by its type and endpoints.
+func (b *vppBackendImpl) deleteGRE(name string, tun gre.GreTunnel) error {
+	r := &gre.GreTunnelAddDelReply{}
+	if err := b.ch.SendRequest(&gre.GreTunnelAddDel{IsAdd: false, Tunnel: tun}).ReceiveReply(r); err != nil {
+		return fmt.Errorf("ifacevpp: GreTunnelAddDel delete %q: %w", name, err)
+	}
+	if r.Retval != 0 {
+		return fmt.Errorf("ifacevpp: GreTunnelAddDel delete %q retval=%d", name, r.Retval)
+	}
 	return nil
+}
+
+// deleteKeptGRE deletes the GRE tunnel at idx, which an earlier Ze made.
+func (b *vppBackendImpl) deleteKeptGRE(name string, idx interface_types.InterfaceIndex) error {
+	tun, found, err := b.greTunnelAt(name, idx)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("ifacevpp: delete %q: VPP holds no GRE tunnel at index %d", name, idx)
+	}
+	return b.deleteGRE(name, tun)
 }
 
 // createIPIPTunnel programs an ipip_add_tunnel (RFC 2003 IPv4-in-IPv4). Delete
@@ -130,6 +152,13 @@ func (b *vppBackendImpl) createIPIPTunnel(spec iface.TunnelSpec) error {
 	src, dst, err := b.tunnelEndpoints(spec)
 	if err != nil {
 		return err
+	}
+	kept, err := b.keepTunnel(&spec, src, dst)
+	if err != nil {
+		return err
+	}
+	if kept {
+		return nil
 	}
 	reply := &ipip.IpipAddTunnelReply{}
 	req := &ipip.IpipAddTunnel{Tunnel: ipip.IpipTunnel{
@@ -146,17 +175,19 @@ func (b *vppBackendImpl) createIPIPTunnel(spec iface.TunnelSpec) error {
 	b.names.Add(spec.Name, uint32(reply.SwIfIndex), spec.Name)
 	idx := reply.SwIfIndex
 	name := spec.Name
-	b.recordDeleter(name, func() error {
-		r := &ipip.IpipDelTunnelReply{}
-		if err := b.ch.SendRequest(&ipip.IpipDelTunnel{SwIfIndex: idx}).ReceiveReply(r); err != nil {
-			return fmt.Errorf("ifacevpp: IpipDelTunnel %q: %w", name, err)
-		}
-		if r.Retval != 0 {
-			return fmt.Errorf("ifacevpp: IpipDelTunnel %q retval=%d", name, r.Retval)
-		}
-		return nil
-	})
-	b.emitCreated(name, spec.Kind.String(), idx)
+	b.recordDeleter(name, func() error { return b.deleteIPIP(name, idx) })
+	return b.finishCreate(name, spec.Kind.String(), idx)
+}
+
+// deleteIPIP deletes the IPIP tunnel at idx.
+func (b *vppBackendImpl) deleteIPIP(name string, idx interface_types.InterfaceIndex) error {
+	r := &ipip.IpipDelTunnelReply{}
+	if err := b.ch.SendRequest(&ipip.IpipDelTunnel{SwIfIndex: idx}).ReceiveReply(r); err != nil {
+		return fmt.Errorf("ifacevpp: IpipDelTunnel %q: %w", name, err)
+	}
+	if r.Retval != 0 {
+		return fmt.Errorf("ifacevpp: IpipDelTunnel %q retval=%d", name, r.Retval)
+	}
 	return nil
 }
 
@@ -205,97 +236,115 @@ func tunnelPluginAbsent(err error) bool {
 	return unknown
 }
 
-func (b *vppBackendImpl) dumpGRETunnelInfo(name string, idx interface_types.InterfaceIndex) (iface.TunnelInfo, bool, error) {
+// greTunnelAt reads the GRE tunnel VPP holds at idx.
+func (b *vppBackendImpl) greTunnelAt(name string, idx interface_types.InterfaceIndex) (gre.GreTunnel, bool, error) {
 	ctx := b.ch.SendMultiRequest(&gre.GreTunnelDump{SwIfIndex: idx})
 	var found bool
-	var info iface.TunnelInfo
+	var tun gre.GreTunnel
 	// Bounded by VPP: the dump ends with its last-reply marker.
 	for {
 		d := &gre.GreTunnelDetails{}
 		last, err := ctx.ReceiveReply(d)
 		if err != nil {
 			if tunnelPluginAbsent(err) {
-				return iface.TunnelInfo{}, false, nil
+				return gre.GreTunnel{}, false, nil
 			}
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q: %w", name, err)
+			return gre.GreTunnel{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q: %w", name, err)
 		}
 		if last {
-			break
+			return tun, found, nil
 		}
-		if d.Tunnel.SwIfIndex != idx {
-			continue
+		if d.Tunnel.SwIfIndex == idx {
+			tun, found = d.Tunnel, true
 		}
-		kind, err := vppGRETunnelKind(d.Tunnel.Type)
-		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q: %w", name, err)
-		}
-		flowBased, err := vppTunnelModeFlowBased(d.Tunnel.Mode)
-		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q: %w", name, err)
-		}
-		local, err := vppAddrToNetip(d.Tunnel.Src)
-		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q src: %w", name, err)
-		}
-		remote, err := vppAddrToNetip(d.Tunnel.Dst)
-		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q dst: %w", name, err)
-		}
-		if err := requireIPv4VPPEndpoints(name, kind.String(), local, remote); err != nil {
-			return iface.TunnelInfo{}, false, err
-		}
-		info = iface.TunnelInfo{
-			Kind:      kind,
-			Local:     local,
-			Remote:    remote,
-			FlowBased: flowBased,
-		}
-		found = true
 	}
-	return info, found, nil
 }
 
-func (b *vppBackendImpl) dumpIPIPTunnelInfo(name string, idx interface_types.InterfaceIndex) (iface.TunnelInfo, bool, error) {
+func (b *vppBackendImpl) dumpGRETunnelInfo(name string, idx interface_types.InterfaceIndex) (iface.TunnelInfo, bool, error) {
+	tun, found, err := b.greTunnelAt(name, idx)
+	if err != nil {
+		return iface.TunnelInfo{}, false, err
+	}
+	if !found {
+		return iface.TunnelInfo{}, false, nil
+	}
+	kind, err := vppGRETunnelKind(tun.Type)
+	if err != nil {
+		return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q: %w", name, err)
+	}
+	flowBased, err := vppTunnelModeFlowBased(tun.Mode)
+	if err != nil {
+		return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q: %w", name, err)
+	}
+	local, err := vppAddrToNetip(tun.Src)
+	if err != nil {
+		return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q src: %w", name, err)
+	}
+	remote, err := vppAddrToNetip(tun.Dst)
+	if err != nil {
+		return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: GreTunnelDump %q dst: %w", name, err)
+	}
+	if err := requireIPv4VPPEndpoints(name, kind.String(), local, remote); err != nil {
+		return iface.TunnelInfo{}, false, err
+	}
+	return iface.TunnelInfo{
+		Kind:      kind,
+		Local:     local,
+		Remote:    remote,
+		FlowBased: flowBased,
+	}, true, nil
+}
+
+// ipipTunnelAt reads the IPIP tunnel VPP holds at idx.
+func (b *vppBackendImpl) ipipTunnelAt(name string, idx interface_types.InterfaceIndex) (ipip.IpipTunnel, bool, error) {
 	ctx := b.ch.SendMultiRequest(&ipip.IpipTunnelDump{SwIfIndex: idx})
 	var found bool
-	var info iface.TunnelInfo
+	var tun ipip.IpipTunnel
 	// Bounded by VPP: the dump ends with its last-reply marker.
 	for {
 		d := &ipip.IpipTunnelDetails{}
 		last, err := ctx.ReceiveReply(d)
 		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: IpipTunnelDump %q: %w", name, err)
+			return ipip.IpipTunnel{}, false, fmt.Errorf("ifacevpp: IpipTunnelDump %q: %w", name, err)
 		}
 		if last {
-			break
+			return tun, found, nil
 		}
-		if d.Tunnel.SwIfIndex != idx {
-			continue
+		if d.Tunnel.SwIfIndex == idx {
+			tun, found = d.Tunnel, true
 		}
-		flowBased, err := vppTunnelModeFlowBased(d.Tunnel.Mode)
-		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: IpipTunnelDump %q: %w", name, err)
-		}
-		local, err := vppAddrToNetip(d.Tunnel.Src)
-		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: IpipTunnelDump %q src: %w", name, err)
-		}
-		remote, err := vppAddrToNetip(d.Tunnel.Dst)
-		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: IpipTunnelDump %q dst: %w", name, err)
-		}
-		if err := requireIPv4VPPEndpoints(name, iface.TunnelKindIPIP.String(), local, remote); err != nil {
-			return iface.TunnelInfo{}, false, err
-		}
-		info = iface.TunnelInfo{
-			Kind:      iface.TunnelKindIPIP,
-			Local:     local,
-			Remote:    remote,
-			FlowBased: flowBased,
-		}
-		found = true
 	}
-	return info, found, nil
+}
+
+func (b *vppBackendImpl) dumpIPIPTunnelInfo(name string, idx interface_types.InterfaceIndex) (iface.TunnelInfo, bool, error) {
+	tun, found, err := b.ipipTunnelAt(name, idx)
+	if err != nil {
+		return iface.TunnelInfo{}, false, err
+	}
+	if !found {
+		return iface.TunnelInfo{}, false, nil
+	}
+	flowBased, err := vppTunnelModeFlowBased(tun.Mode)
+	if err != nil {
+		return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: IpipTunnelDump %q: %w", name, err)
+	}
+	local, err := vppAddrToNetip(tun.Src)
+	if err != nil {
+		return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: IpipTunnelDump %q src: %w", name, err)
+	}
+	remote, err := vppAddrToNetip(tun.Dst)
+	if err != nil {
+		return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: IpipTunnelDump %q dst: %w", name, err)
+	}
+	if err := requireIPv4VPPEndpoints(name, iface.TunnelKindIPIP.String(), local, remote); err != nil {
+		return iface.TunnelInfo{}, false, err
+	}
+	return iface.TunnelInfo{
+		Kind:      iface.TunnelKindIPIP,
+		Local:     local,
+		Remote:    remote,
+		FlowBased: flowBased,
+	}, true, nil
 }
 
 func vppTunnelModeFlowBased(mode tunnel_types.TunnelMode) (bool, error) {
@@ -320,43 +369,52 @@ func requireIPv4VPPEndpoints(name, kind string, local, remote netip.Addr) error 
 	return nil
 }
 
-func (b *vppBackendImpl) dumpVxlanTunnelInfo(name string, idx interface_types.InterfaceIndex) (iface.TunnelInfo, bool, error) {
+// vxlanTunnelAt reads the VXLAN tunnel VPP holds at idx.
+func (b *vppBackendImpl) vxlanTunnelAt(name string, idx interface_types.InterfaceIndex) (vxlan.VxlanTunnelV2Details, bool, error) {
 	ctx := b.ch.SendMultiRequest(&vxlan.VxlanTunnelV2Dump{SwIfIndex: idx})
 	var found bool
-	var info iface.TunnelInfo
+	var tun vxlan.VxlanTunnelV2Details
 	// Bounded by VPP: the dump ends with its last-reply marker.
 	for {
 		d := &vxlan.VxlanTunnelV2Details{}
 		last, err := ctx.ReceiveReply(d)
 		if err != nil {
 			if tunnelPluginAbsent(err) {
-				return iface.TunnelInfo{}, false, nil
+				return vxlan.VxlanTunnelV2Details{}, false, nil
 			}
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: VxlanTunnelV2Dump %q: %w", name, err)
+			return vxlan.VxlanTunnelV2Details{}, false, fmt.Errorf("ifacevpp: VxlanTunnelV2Dump %q: %w", name, err)
 		}
 		if last {
-			break
+			return tun, found, nil
 		}
-		if d.SwIfIndex != idx {
-			continue
+		if d.SwIfIndex == idx {
+			tun, found = *d, true
 		}
-		local, err := vppAddrToNetip(d.SrcAddress)
-		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: VxlanTunnelV2Dump %q src: %w", name, err)
-		}
-		remote, err := vppAddrToNetip(d.DstAddress)
-		if err != nil {
-			return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: VxlanTunnelV2Dump %q dst: %w", name, err)
-		}
-		info = iface.TunnelInfo{
-			Kind:   iface.TunnelKindVxlan,
-			Local:  local,
-			Remote: remote,
-			VNI:    d.Vni,
-		}
-		found = true
 	}
-	return info, found, nil
+}
+
+func (b *vppBackendImpl) dumpVxlanTunnelInfo(name string, idx interface_types.InterfaceIndex) (iface.TunnelInfo, bool, error) {
+	tun, found, err := b.vxlanTunnelAt(name, idx)
+	if err != nil {
+		return iface.TunnelInfo{}, false, err
+	}
+	if !found {
+		return iface.TunnelInfo{}, false, nil
+	}
+	local, err := vppAddrToNetip(tun.SrcAddress)
+	if err != nil {
+		return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: VxlanTunnelV2Dump %q src: %w", name, err)
+	}
+	remote, err := vppAddrToNetip(tun.DstAddress)
+	if err != nil {
+		return iface.TunnelInfo{}, false, fmt.Errorf("ifacevpp: VxlanTunnelV2Dump %q dst: %w", name, err)
+	}
+	return iface.TunnelInfo{
+		Kind:   iface.TunnelKindVxlan,
+		Local:  local,
+		Remote: remote,
+		VNI:    tun.Vni,
+	}, true, nil
 }
 
 func vppGRETunnelKind(typ gre.GreTunnelType) (iface.TunnelKind, error) {

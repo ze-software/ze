@@ -1,5 +1,5 @@
 // Design: docs/features/interfaces.md -- WireGuard on the VPP dataplane
-// Overview: ifacevpp.go -- vppBackendImpl, wgPeers tracking map
+// Overview: ifacevpp.go -- vppBackendImpl
 //
 // WireGuard on VPP is programmed through the wireguard plugin binary API. The
 // kernel backend (wireguard_linux.go) creates the netdev via rtnetlink and
@@ -48,44 +48,43 @@ func (b *vppBackendImpl) CreateWireguardDevice(name string) error {
 // ConfigureWireguardDevice applies the full desired state of the named
 // wireguard interface. On first call it creates the VPP interface with the
 // private key and listen port; subsequent calls reconcile the peer set with
-// ReplacePeers semantics (remove the peers this backend last installed, then
-// add the spec's peers).
+// ReplacePeers semantics (remove the peers VPP holds, then add the spec's
+// peers). VPP itself says which peers it holds, because an earlier Ze can have
+// added them.
 func (b *vppBackendImpl) ConfigureWireguardDevice(spec iface.WireguardSpec) error {
 	idx, err := b.ensureWireguardInterface(spec)
 	if err != nil {
 		return err
 	}
-	// ReplacePeers: drop the peers we installed last time before adding the
-	// new set, so a peer removed from config is evicted from VPP.
-	for _, peerIdx := range b.takeWireguardPeers(spec.Name) {
+	held, err := b.wireguardPeersOf(spec.Name, idx)
+	if err != nil {
+		return err
+	}
+	for i := range held {
 		r := &wireguard.WireguardPeerRemoveReply{}
-		if err := b.ch.SendRequest(&wireguard.WireguardPeerRemove{PeerIndex: peerIdx}).ReceiveReply(r); err != nil {
+		if err := b.ch.SendRequest(&wireguard.WireguardPeerRemove{PeerIndex: held[i].PeerIndex}).ReceiveReply(r); err != nil {
 			return fmt.Errorf("ifacevpp: wireguard %q peer remove: %w", spec.Name, err)
 		}
 		if r.Retval != 0 {
 			return fmt.Errorf("ifacevpp: wireguard %q peer remove retval=%d", spec.Name, r.Retval)
 		}
 	}
-	var installed []uint32
 	for i := range spec.Peers {
 		p := &spec.Peers[i]
 		if p.Disable {
 			continue
 		}
-		peerIdx, err := b.addWireguardPeer(spec.Name, idx, p)
-		if err != nil {
-			b.recordWireguardPeers(spec.Name, installed) // keep what we did add for teardown
+		if err := b.addWireguardPeer(spec.Name, idx, p); err != nil {
 			return err
 		}
-		installed = append(installed, peerIdx)
 	}
-	b.recordWireguardPeers(spec.Name, installed)
 	return nil
 }
 
 // ensureWireguardInterface returns the SwIfIndex for spec.Name, creating the
 // VPP wireguard interface on first use. The private key and listen port are set
-// at create time (VPP has no update path). The underlay source address is left
+// at create time (VPP has no update path), so an interface that holds other
+// ones is deleted and made again. The underlay source address is left
 // unspecified; VPP selects it via the FIB. A per-name deleter is recorded so
 // DeleteInterface tears the interface down with wireguard_interface_delete.
 func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (interface_types.InterfaceIndex, error) {
@@ -93,7 +92,19 @@ func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (int
 		return 0, err
 	}
 	if existing, ok := b.names.lookupIndex(spec.Name); ok {
-		return interface_types.InterfaceIndex(existing), nil
+		held, err := b.GetWireguardDevice(spec.Name)
+		if err != nil {
+			return 0, err
+		}
+		if held.PrivateKey == spec.PrivateKey && (!spec.ListenPortSet || held.ListenPort == spec.ListenPort) {
+			return interface_types.InterfaceIndex(existing), nil
+		}
+		if !b.madeByZe(spec.Name) {
+			return 0, fmt.Errorf("ifacevpp: wireguard %q: VPP already has an interface of that name, which Ze did not make; delete it in VPP, or give this one another name", spec.Name)
+		}
+		if err := b.DeleteInterface(spec.Name); err != nil {
+			return 0, err
+		}
 	}
 	req := &wireguard.WireguardInterfaceCreate{
 		GenerateKey: false,
@@ -113,30 +124,30 @@ func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (int
 	idx := reply.SwIfIndex
 	b.names.Add(spec.Name, uint32(idx), spec.Name)
 	name := spec.Name
-	b.recordDeleter(name, func() error {
-		r := &wireguard.WireguardInterfaceDeleteReply{}
-		if err := b.ch.SendRequest(&wireguard.WireguardInterfaceDelete{SwIfIndex: idx}).ReceiveReply(r); err != nil {
-			return fmt.Errorf("ifacevpp: WireguardInterfaceDelete %q: %w", name, err)
-		}
-		if r.Retval != 0 {
-			return fmt.Errorf("ifacevpp: WireguardInterfaceDelete %q retval=%d", name, r.Retval)
-		}
-		b.takeWireguardPeers(name)
-		return nil
-	})
+	b.recordDeleter(name, func() error { return b.deleteWireguard(name, idx) })
 	// The interface exists from here. The peer set ConfigureWireguardDevice
 	// installs next is configuration it reconciles on every apply, not part of
 	// the create, and a peer that fails leaves this interface in place.
-	b.emitCreated(name, "wireguard", idx)
-	return idx, nil
+	return idx, b.finishCreate(name, vppDevTypeWireguard, idx)
 }
 
-// addWireguardPeer installs one peer via wireguard_peer_add and returns the
-// peer_index VPP assigns. A preshared key is rejected: this API revision has no
+// deleteWireguard deletes the WireGuard interface at idx, its peers included.
+func (b *vppBackendImpl) deleteWireguard(name string, idx interface_types.InterfaceIndex) error {
+	r := &wireguard.WireguardInterfaceDeleteReply{}
+	if err := b.ch.SendRequest(&wireguard.WireguardInterfaceDelete{SwIfIndex: idx}).ReceiveReply(r); err != nil {
+		return fmt.Errorf("ifacevpp: WireguardInterfaceDelete %q: %w", name, err)
+	}
+	if r.Retval != 0 {
+		return fmt.Errorf("ifacevpp: WireguardInterfaceDelete %q retval=%d", name, r.Retval)
+	}
+	return nil
+}
+
+// addWireguardPeer installs one peer via wireguard_peer_add. A preshared key is rejected: this API revision has no
 // field for it, so accepting it would silently weaken the tunnel.
-func (b *vppBackendImpl) addWireguardPeer(ifaceName string, idx interface_types.InterfaceIndex, p *iface.WireguardPeerSpec) (uint32, error) {
+func (b *vppBackendImpl) addWireguardPeer(ifaceName string, idx interface_types.InterfaceIndex, p *iface.WireguardPeerSpec) error {
 	if p.HasPresharedKey {
-		return 0, fmt.Errorf("ifacevpp: wireguard %q peer %q: preshared key not supported on VPP backend (wireguard_peer API has no field)", ifaceName, p.Name)
+		return fmt.Errorf("ifacevpp: wireguard %q peer %q: preshared key not supported on VPP backend (wireguard_peer API has no field)", ifaceName, p.Name)
 	}
 	peer := wireguard.WireguardPeer{
 		PublicKey:           append([]byte(nil), p.PublicKey[:]...),
@@ -147,25 +158,25 @@ func (b *vppBackendImpl) addWireguardPeer(ifaceName string, idx interface_types.
 	if p.EndpointIP != "" {
 		endpoint, err := ip_types.ParseAddress(p.EndpointIP)
 		if err != nil {
-			return 0, fmt.Errorf("ifacevpp: wireguard %q peer %q endpoint %q: %w", ifaceName, p.Name, p.EndpointIP, err)
+			return fmt.Errorf("ifacevpp: wireguard %q peer %q endpoint %q: %w", ifaceName, p.Name, p.EndpointIP, err)
 		}
 		peer.Endpoint = endpoint
 	}
 	allowed, err := allowedIPsToPrefixes(p.AllowedIPs)
 	if err != nil {
-		return 0, fmt.Errorf("ifacevpp: wireguard %q peer %q: %w", ifaceName, p.Name, err)
+		return fmt.Errorf("ifacevpp: wireguard %q peer %q: %w", ifaceName, p.Name, err)
 	}
 	peer.AllowedIps = allowed
 	peer.NAllowedIps = uint8(len(allowed))
 
 	reply := &wireguard.WireguardPeerAddReply{}
 	if err := b.ch.SendRequest(&wireguard.WireguardPeerAdd{Peer: peer}).ReceiveReply(reply); err != nil {
-		return 0, fmt.Errorf("ifacevpp: WireguardPeerAdd %q/%q: %w", ifaceName, p.Name, err)
+		return fmt.Errorf("ifacevpp: WireguardPeerAdd %q/%q: %w", ifaceName, p.Name, err)
 	}
 	if reply.Retval != 0 {
-		return 0, fmt.Errorf("ifacevpp: WireguardPeerAdd %q/%q retval=%d", ifaceName, p.Name, reply.Retval)
+		return fmt.Errorf("ifacevpp: WireguardPeerAdd %q/%q retval=%d", ifaceName, p.Name, reply.Retval)
 	}
-	return reply.PeerIndex, nil
+	return nil
 }
 
 // GetWireguardDevice reads the current VPP state for the named wireguard
@@ -193,34 +204,46 @@ func (b *vppBackendImpl) GetWireguardDevice(name string) (iface.WireguardSpec, e
 		copy(spec.PrivateKey[:], d.Interface.PrivateKey)
 	}
 
-	peerCtx := b.ch.SendMultiRequest(&wireguard.WireguardPeersDump{PeerIndex: ^uint32(0)})
-	for {
-		d := &wireguard.WireguardPeersDetails{}
-		last, err := peerCtx.ReceiveReply(d)
-		if err != nil {
-			return iface.WireguardSpec{}, fmt.Errorf("ifacevpp: WireguardPeersDump %q: %w", name, err)
-		}
-		if last {
-			break
-		}
-		if d.Peer.SwIfIndex != idx {
-			continue
-		}
+	peers, err := b.wireguardPeersOf(name, idx)
+	if err != nil {
+		return iface.WireguardSpec{}, err
+	}
+	for i := range peers {
 		ps := iface.WireguardPeerSpec{
-			EndpointPort:        d.Peer.Port,
-			PersistentKeepalive: d.Peer.PersistentKeepalive,
+			EndpointPort:        peers[i].Port,
+			PersistentKeepalive: peers[i].PersistentKeepalive,
 		}
-		copy(ps.PublicKey[:], d.Peer.PublicKey)
+		copy(ps.PublicKey[:], peers[i].PublicKey)
 		ps.Name = ps.PublicKey.String()
-		if ep := d.Peer.Endpoint.ToIP(); ep != nil && !ep.IsUnspecified() {
+		if ep := peers[i].Endpoint.ToIP(); ep != nil && !ep.IsUnspecified() {
 			ps.EndpointIP = ep.String()
 		}
-		for i := range d.Peer.AllowedIps {
-			ps.AllowedIPs = append(ps.AllowedIPs, d.Peer.AllowedIps[i].String())
+		for j := range peers[i].AllowedIps {
+			ps.AllowedIPs = append(ps.AllowedIPs, peers[i].AllowedIps[j].String())
 		}
 		spec.Peers = append(spec.Peers, ps)
 	}
 	return spec, nil
+}
+
+// wireguardPeersOf reads the peers VPP holds on the interface at idx.
+func (b *vppBackendImpl) wireguardPeersOf(name string, idx interface_types.InterfaceIndex) ([]wireguard.WireguardPeer, error) {
+	ctx := b.ch.SendMultiRequest(&wireguard.WireguardPeersDump{PeerIndex: ^uint32(0)})
+	var peers []wireguard.WireguardPeer
+	// Bounded by VPP: the dump ends with its last-reply marker.
+	for {
+		d := &wireguard.WireguardPeersDetails{}
+		last, err := ctx.ReceiveReply(d)
+		if err != nil {
+			return nil, fmt.Errorf("ifacevpp: WireguardPeersDump %q: %w", name, err)
+		}
+		if last {
+			return peers, nil
+		}
+		if d.Peer.SwIfIndex == idx {
+			peers = append(peers, d.Peer)
+		}
+	}
 }
 
 // allowedIPsToPrefixes converts CIDR strings into VPP ip_types.Prefix values.
@@ -238,27 +261,4 @@ func allowedIPsToPrefixes(cidrs []string) ([]ip_types.Prefix, error) {
 		out = append(out, ip_types.Prefix{Address: addr, Len: uint8(p.Bits())})
 	}
 	return out, nil
-}
-
-// recordWireguardPeers stores the installed peer indices for an interface.
-func (b *vppBackendImpl) recordWireguardPeers(name string, indices []uint32) {
-	b.wgMu.Lock()
-	defer b.wgMu.Unlock()
-	if b.wgPeers == nil {
-		b.wgPeers = make(map[string][]uint32)
-	}
-	if len(indices) == 0 {
-		delete(b.wgPeers, name)
-		return
-	}
-	b.wgPeers[name] = indices
-}
-
-// takeWireguardPeers removes and returns the tracked peer indices for name.
-func (b *vppBackendImpl) takeWireguardPeers(name string) []uint32 {
-	b.wgMu.Lock()
-	defer b.wgMu.Unlock()
-	indices := b.wgPeers[name]
-	delete(b.wgPeers, name)
-	return indices
 }

@@ -11,6 +11,7 @@ package ifacevpp
 import (
 	"fmt"
 
+	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/vxlan"
 
 	"github.com/ze-software/ze/internal/component/iface"
@@ -39,16 +40,19 @@ func (b *vppBackendImpl) createVxlanTunnel(spec iface.TunnelSpec) error {
 	if err != nil {
 		return err
 	}
-	port := uint16(vxlanDefaultPort)
-	if spec.PortSet && spec.Port != 0 {
-		port = spec.Port
+	kept, err := b.keepTunnel(&spec, src, dst)
+	if err != nil {
+		return err
+	}
+	if kept {
+		return nil
 	}
 	req := &vxlan.VxlanAddDelTunnelV3{
 		IsAdd:      true,
 		Instance:   vxlanAutoInstance,
 		SrcAddress: src,
 		DstAddress: dst,
-		DstPort:    port,
+		DstPort:    vxlanPort(&spec),
 		Vni:        spec.VNI,
 	}
 	reply := &vxlan.VxlanAddDelTunnelV3Reply{}
@@ -63,16 +67,44 @@ func (b *vppBackendImpl) createVxlanTunnel(spec iface.TunnelSpec) error {
 	del.IsAdd = false
 	del.Instance = uint32(reply.SwIfIndex)
 	name := spec.Name
-	b.recordDeleter(name, func() error {
-		r := &vxlan.VxlanAddDelTunnelV3Reply{}
-		if err := b.ch.SendRequest(&del).ReceiveReply(r); err != nil {
-			return fmt.Errorf("ifacevpp: VxlanAddDelTunnelV3 delete %q: %w", name, err)
-		}
-		if r.Retval != 0 {
-			return fmt.Errorf("ifacevpp: VxlanAddDelTunnelV3 delete %q retval=%d", name, r.Retval)
-		}
-		return nil
-	})
-	b.emitCreated(name, spec.Kind.String(), reply.SwIfIndex)
+	b.recordDeleter(name, func() error { return b.deleteVxlan(name, &del) })
+	return b.finishCreate(name, spec.Kind.String(), reply.SwIfIndex)
+}
+
+// vxlanPort answers the UDP destination port of spec, or the default one.
+func vxlanPort(spec *iface.TunnelSpec) uint16 {
+	if spec.PortSet && spec.Port != 0 {
+		return spec.Port
+	}
+	return vxlanDefaultPort
+}
+
+// deleteVxlan sends del, which names the tunnel by its endpoints, port and VNI.
+func (b *vppBackendImpl) deleteVxlan(name string, del *vxlan.VxlanAddDelTunnelV3) error {
+	r := &vxlan.VxlanAddDelTunnelV3Reply{}
+	if err := b.ch.SendRequest(del).ReceiveReply(r); err != nil {
+		return fmt.Errorf("ifacevpp: VxlanAddDelTunnelV3 delete %q: %w", name, err)
+	}
+	if r.Retval != 0 {
+		return fmt.Errorf("ifacevpp: VxlanAddDelTunnelV3 delete %q retval=%d", name, r.Retval)
+	}
 	return nil
+}
+
+// deleteKeptVxlan deletes the VXLAN tunnel at idx, which an earlier Ze made.
+func (b *vppBackendImpl) deleteKeptVxlan(name string, idx interface_types.InterfaceIndex) error {
+	tun, found, err := b.vxlanTunnelAt(name, idx)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("ifacevpp: delete %q: VPP holds no VXLAN tunnel at index %d", name, idx)
+	}
+	return b.deleteVxlan(name, &vxlan.VxlanAddDelTunnelV3{
+		Instance:   uint32(idx),
+		SrcAddress: tun.SrcAddress,
+		DstAddress: tun.DstAddress,
+		DstPort:    tun.DstPort,
+		Vni:        tun.Vni,
+	})
 }

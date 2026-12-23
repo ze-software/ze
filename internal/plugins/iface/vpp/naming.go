@@ -7,6 +7,7 @@ package ifacevpp
 
 import (
 	"maps"
+	"strings"
 	"sync"
 )
 
@@ -18,6 +19,7 @@ type nameMap struct {
 	toIndex  map[string]uint32 // ze name -> SwIfIndex
 	toName   map[uint32]string // SwIfIndex -> ze name
 	vppNames map[uint32]string // SwIfIndex -> VPP long name
+	released map[uint32]bool   // SwIfIndex Ze deleted, until VPP's event says so
 }
 
 func newNameMap() *nameMap {
@@ -25,7 +27,60 @@ func newNameMap() *nameMap {
 		toIndex:  make(map[string]uint32),
 		toName:   make(map[uint32]string),
 		vppNames: make(map[uint32]string),
+		released: make(map[uint32]bool),
 	}
+}
+
+// release drops the name of swIfIndex, an interface Ze itself deleted. VPP
+// reports that deletion later, and can give the index to the next interface
+// before it does. removeReported therefore ignores that one report.
+func (m *nameMap) release(swIfIndex uint32) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.released[swIfIndex] = true
+	m.drop(swIfIndex)
+}
+
+// removeReported drops the name of swIfIndex, which VPP reports as deleted,
+// unless the report is about an interface Ze deleted (release).
+func (m *nameMap) removeReported(swIfIndex uint32) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.released[swIfIndex] {
+		delete(m.released, swIfIndex)
+		return
+	}
+	m.drop(swIfIndex)
+}
+
+// drop forgets swIfIndex. The caller MUST hold mu.
+func (m *nameMap) drop(swIfIndex uint32) {
+	name, known := m.toName[swIfIndex]
+	if known && m.toIndex[name] == swIfIndex {
+		delete(m.toIndex, name)
+	}
+	delete(m.toName, swIfIndex)
+	delete(m.vppNames, swIfIndex)
+}
+
+// forgetReleased starts afresh for a monitor that starts now, which gets no
+// report of an earlier deletion.
+func (m *nameMap) forgetReleased() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	clear(m.released)
+}
+
+// hasPrefix reports whether a ze name starts with prefix.
+func (m *nameMap) hasPrefix(prefix string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for name := range m.toIndex {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // Add registers a ze name to SwIfIndex mapping.
