@@ -124,6 +124,8 @@ func (k *refusingKernel) applyIPRules([]ipRuleSpec) error { return k.refusal }
 // hop, and the kernel holds what it held. A next hop behind a member that is down is owed:
 // the packets take the ordinary route until repair writes it.
 // PREVENTS: a commit that lets the packets of a policy out by the ordinary route.
+//
+// MUTATION: repair without writeLostRoutes, and nothing leaves "after the member is up".
 func TestPolicyMemberSteersThroughEachInstallNetNS(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -186,7 +188,7 @@ func TestPolicyMemberSteersThroughEachInstallNetNS(t *testing.T) {
 	t.Cleanup(func() { s.stop(true, true) })
 	sendAlways(t, addNeighbor(t, far))
 	flows("with no policy", "zems5")
-	if err := s.install([]PolicyRoute{first}, configured); err != nil {
+	if err := s.apply(withRed(configured, first)); err != nil {
 		t.Fatal(err)
 	}
 	flows("after the first install", "zems2")
@@ -204,7 +206,7 @@ func TestPolicyMemberSteersThroughEachInstallNetNS(t *testing.T) {
 	install := func(policies ...PolicyRoute) func() {
 		return func() {
 			t.Helper()
-			if err := s.install(policies, configured); err != nil {
+			if err := s.apply(withRed(configured, policies...)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -220,7 +222,7 @@ func TestPolicyMemberSteersThroughEachInstallNetNS(t *testing.T) {
 	fails := func() {
 		t.Helper()
 		before, _ := heldNow(t)
-		if err := s.install([]PolicyRoute{first}, configured); !errors.Is(err, refused) {
+		if err := s.apply(withRed(configured, first)); !errors.Is(err, refused) {
 			t.Fatalf("install = %v, want the refusal", err)
 		}
 		after, _ := heldNow(t)
@@ -277,6 +279,8 @@ func TestPolicyMemberSteersThroughEachInstallNetNS(t *testing.T) {
 // takes the name later.
 // PREVENTS: a next hop owed for a cable that is out, and a commit that fails because the
 // device of a member is not there.
+//
+// MUTATION: repair without writeLostRoutes, and "with the member made again" finds no route.
 func TestPolicyMemberLinkLossNetNS(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -305,7 +309,7 @@ func TestPolicyMemberLinkLossNetNS(t *testing.T) {
 		t.Helper()
 		policy := on(steering("p", hop), "zeml0@red")
 		policy.Rules[0].Action.Member = "zeml0"
-		if err := s.install([]PolicyRoute{policy}, configured); err != nil {
+		if err := s.apply(withRed(configured, policy)); err != nil {
 			t.Fatal(err)
 		}
 	}

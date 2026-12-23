@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/internal/test/userns"
 	"github.com/ze-software/ze/internal/test/vrftest"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // The interfaces of these tests. A host sends to markIn.
@@ -65,11 +66,7 @@ func installMarking(t *testing.T, policies ...PolicyRoute) {
 
 // steerAll answers a policy that sends each packet of device to table.
 func steerAll(name, device, instance string, table uint32) PolicyRoute {
-	return PolicyRoute{Name: name, Interfaces: []InterfaceSpec{{Name: device, Instance: instance}}, Rules: []PolicyRule{{
-		Name:   "steer",
-		Match:  PolicyMatch{DestinationAddresses: []string{"0.0.0.0/0", "::/0"}},
-		Action: PolicyAction{Type: ActionTable, Table: table},
-	}}}
+	return PolicyRoute{Name: name, Interfaces: []InterfaceSpec{{Name: device, Instance: instance}}, Rules: everyPacketTo(table)}
 }
 
 // addUp puts link in master, when there is one, and sets it up.
@@ -388,6 +385,7 @@ func checkTunnelMark(t *testing.T) {
 	}
 	const plain, taken = "203.0.113.7", "203.0.113.8"
 	ofTunnelPolicy := steerAll("q", attributes.Name, "", ofTunnel)
+	ofTunnelPolicy.Rules = ofTunnelPolicy.Rules[:1] // The one of IPv4.
 	ofTunnelPolicy.Rules[0].Match.DestinationAddresses = []string{taken + "/32"}
 	installMarking(t, steerAll("p", markIn, "", ofOuter), ofTunnelPolicy)
 	fd := socketOfHost(t, addNeighbor(t, hostEnd))
@@ -517,8 +515,9 @@ func (r *outerRouter) expect(t *testing.T, when string, byMark bool) {
 
 // VALIDATES: spec-vrf-3-linux-instances AC-14 -- which routes the outer packet takes when a
 // policy marked the packet inside. That of an SRv6 route is looked up with the mark, so it
-// leaves by the table of the policy. That of a tunnel-mode IPsec SA as Ze writes it is
-// looked up with no mark, so it leaves by the ordinary table.
+// leaves by the table of a policy rule that takes both address families. That
+// of a tunnel-mode IPsec SA as Ze writes it is looked up with no mark, so it leaves by the
+// ordinary table.
 // Method: main and the table of the policy each have a default route to an interface of
 // their own, and the counters of the two say which one took the packets. The controls: with
 // no policy the same SRv6 route sends the outer packet by main, and the same SA with the
@@ -557,7 +556,22 @@ func checkMarkOnSRv6(t *testing.T) {
 		}
 	}
 	r.expect(t, "the control, with no policy", false)
-	installMarking(t, steerAll("p", markIn, "", operatorTable))
+	// The outer packet is an IPv6 one with the mark of the IPv4 packet inside. Only a rule
+	// that takes both families gives that mark a routing rule for IPv6 too, and an address
+	// group is how a policy writes one.
+	groups, err := policyLookupFromSections([]sdk.ConfigSection{
+		policyGroupsSection(`"address-group":{"both":{"cidr":["203.0.113.0/24","2001:db8:ffff::/48"]}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policies := []PolicyRoute{steerAll("p", markIn, "", operatorTable)}
+	policies[0].Rules = policies[0].Rules[:1]
+	policies[0].Rules[0].Match.DestinationAddresses = []string{"@both"}
+	if err := resolvePolicyGroups(policies, groups); err != nil {
+		t.Fatal(err)
+	}
+	installMarking(t, policies...)
 	r.expect(t, "with the policy", true)
 }
 

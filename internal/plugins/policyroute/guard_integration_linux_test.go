@@ -30,11 +30,27 @@ import (
 )
 
 const (
-	guardPort   = 7001 // Taken by the first rule alone.
-	droppedPort = 7002 // Dropped by the second rule.
+	guardPort   = 7001 // Taken by the rule of its address family alone.
+	droppedPort = 7002 // Dropped by the last rule.
 	// steeredPackets is far above what the kernel sends over a new interface by itself.
 	steeredPackets = 50
 )
+
+// everyPacketTo answers the rules that send each packet to table: one for each address
+// family, because a policy refuses a written list with both. Each has a mark of its own.
+func everyPacketTo(table uint32) []PolicyRule {
+	action := PolicyAction{Type: ActionTable, Table: table}
+	return []PolicyRule{
+		{Name: "steer4", Match: PolicyMatch{DestinationAddresses: []string{"0.0.0.0/0"}}, Action: action},
+		{Name: "steer6", Order: 1, Match: PolicyMatch{DestinationAddresses: []string{"::/0"}}, Action: action},
+	}
+}
+
+// withRed answers a configuration with the network instance `red` and its route table. Without
+// that table each member counts as out of its place, and repair writes no route over it.
+func withRed(configured []configuredAddress, policies ...PolicyRoute) policyConfig {
+	return policyConfig{policies: policies, configured: configured, instances: tables()}
+}
 
 // neighbor is a host behind the arriving interface of the router, in a namespace of its own.
 type neighbor struct{ ipv4, ipv6 int }
@@ -277,19 +293,12 @@ func TestPolicyGuardNetNS(t *testing.T) {
 			addDefaultRoute(t, netlink.Route{LinkIndex: sink.Attrs().Index, Table: operatorTable, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
 			addDefaultRoute(t, netlink.Route{LinkIndex: sink.Attrs().Index, Table: operatorTable}, "::/0")
 
-			policy := PolicyRoute{Name: "p", Interfaces: []InterfaceSpec{{Name: "zegu0", Instance: test.instance}}, Rules: []PolicyRule{
-				{
-					Name:   "steer",
-					Match:  PolicyMatch{DestinationAddresses: []string{"0.0.0.0/0", "::/0"}},
-					Action: PolicyAction{Type: ActionTable, Table: operatorTable},
-				},
-				{
-					Name:   "later",
-					Order:  1,
-					Match:  PolicyMatch{Protocol: "udp", DestinationPort: "7002"},
-					Action: PolicyAction{Type: ActionDrop},
-				},
-			}}
+			policy := PolicyRoute{Name: "p", Interfaces: []InterfaceSpec{{Name: "zegu0", Instance: test.instance}}, Rules: append(everyPacketTo(operatorTable), PolicyRule{
+				Name:   "later",
+				Order:  2,
+				Match:  PolicyMatch{Protocol: "udp", DestinationPort: "7002"},
+				Action: PolicyAction{Type: ActionDrop},
+			})}
 			s := &policyState{openKernel: policyRouting.openKernel, register: policyRouting.register, reconcile: policyRouting.reconcile}
 			if err := s.install([]PolicyRoute{policy}, nil); err != nil {
 				t.Fatal(err)
@@ -386,6 +395,8 @@ func TestPolicyGuardNetNS(t *testing.T) {
 // hold the same prefix. It goes with the link, the master and the last address, is owed
 // meanwhile, and repair writes it again. It stays when one of two addresses goes. The kernel then holds just what the state installed.
 // PREVENTS: a packet of red that leaves by another instance.
+//
+// MUTATION: repair without writeLostRoutes, and "with the member up" finds no route.
 func TestPolicyNextHopRouteNetNSOfMember(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -401,7 +412,7 @@ func TestPolicyNextHopRouteNetNSOfMember(t *testing.T) {
 	policy.Rules[0].Action.Member = "zenh1"
 	configured := []configuredAddress{{Interface: "zenh1", Prefix: netip.MustParsePrefix("10.0.0.1/24"), Instance: "red"}}
 	s := newKernelState(t)
-	if err := s.install([]PolicyRoute{policy}, configured); err != nil {
+	if err := s.apply(withRed(configured, policy)); err != nil {
 		t.Fatal(err)
 	}
 	leaves := func() string {

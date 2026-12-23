@@ -72,11 +72,7 @@ func checkNoCircle(t *testing.T, steered bool) {
 	addDefaultRoute(t, netlink.Route{LinkIndex: blue.Attrs().Index, Table: table, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
 	addDefaultRoute(t, netlink.Route{LinkIndex: blue.Attrs().Index, Table: table}, "::/0")
 	if steered {
-		policy := PolicyRoute{Name: "p", Interfaces: []InterfaceSpec{{Name: "zeci0", Instance: "red"}}, Rules: []PolicyRule{{
-			Name:   "steer",
-			Match:  PolicyMatch{DestinationAddresses: []string{"0.0.0.0/0", "::/0"}},
-			Action: PolicyAction{Type: ActionTable, Table: operatorTable},
-		}}}
+		policy := PolicyRoute{Name: "p", Interfaces: []InterfaceSpec{{Name: "zeci0", Instance: "red"}}, Rules: everyPacketTo(operatorTable)}
 		s := &policyState{openKernel: policyRouting.openKernel, register: policyRouting.register, reconcile: policyRouting.reconcile}
 		if err := s.install([]PolicyRoute{policy}, nil); err != nil {
 			t.Fatal(err)

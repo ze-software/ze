@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/test/userns"
 )
 
 // restoringFirewall is a firewall registry over a fakeKernel whose writer a filter restore
@@ -236,9 +237,17 @@ func TestPolicyUnchangedInstallOverAnUncertainTable(t *testing.T) {
 }
 
 // VALIDATES: a queued answer of the firewall is told apart from an applied one, with the
-// firewall of this process.
+// firewall of this process. On Linux that is the real nftables backend: the first reconcile
+// loads it with no table too, to remove those of an old Ze (firewall.LegacySweepPending). So
+// the test has a network namespace of its own. An ordinary user can read nftables only
+// there, and as root the reconcile would delete the ze_ tables of the host.
 // PREVENTS: production code that reads the nil of ApplyAll as applied.
+//
+// MUTATION: reconcileAnswer without the case of ReconcileApplied answers an error.
 func TestReconcileTablesAnswersApplied(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
 	if err := reconcileTables(); err != nil {
 		t.Errorf("with no backend and no table = %v, want nil", err)
 	}
