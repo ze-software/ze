@@ -280,8 +280,8 @@ finding in the source (`ai/rationale/ze-review.md`, "One diff file for every rev
 
 22. **Report findings** by ID and severity ("Follow findings across rounds" below):
     - **BLOCKER:** Bug that will cause incorrect behavior, crash, or security vulnerability
-    - **ISSUE:** Logic error, performance problem on hot path, missing test, edge case not handled
-    - **NOTE:** Suggestion or minor observation
+    - **ISSUE:** Logic error, performance problem on hot path, missing test, or an unhandled case that an operator, a peer or an attacker would plausibly meet
+    - **NOTE:** Suggestion, minor observation, or a case nobody would plausibly meet in production. It gets no fix, no spec, no journal row and no further round (`ai/META-DECISIONS.md`, "How agents work")
 
     A defect in TEST-ONLY code (a helper, a fixture builder, a `.ci` or `.et` script, a runner under `test/`) that cannot reach the product is a NOTE, whatever it would score in shipped code. It keeps its severity when it leads to NO TESTING (the test never runs, the harness never reaches the code, the assertion is swallowed, the fixture builds the wrong scenario), when it changes what the test PROVES, or when it stops a gate refusing what that gate exists to refuse (`ai/rules/planning.md`, "A defect in test-only code is not a finding in the product", and `ai/rules/testing.md`, "Test Code Is Held to One Standard").
 

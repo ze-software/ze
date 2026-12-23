@@ -42,25 +42,19 @@ caps, or running child/dependency specs.
   feature, and is not covered by the first-release quality process. Its known
   issues, interop failures and open proof debt live in its post-release spec
   under `plan/post-release/features/`, not in `plan/release/fixes/`.
-- Close in-progress specs before opening new ones. The WIP cap is lowered as
-  specs close, never raised.
-- Two limits apply to spec work, and they count different things. The open
-  limit counts every spec that is started and not closed, a started spec set
-  included, whether or not anyone is working on it: it is the reason to close
-  before opening. The active limit counts the specs being worked on right now,
-  each held under a live claim: it bounds how much runs at once. The WIP cap
-  the other rules here name is the open limit.
-- A spec whose work is committed may be claimed above the WIP cap only to
-  close it: the closure agent sets `ZE_SPEC_WIP_CAP` one above the current
-  in-progress count for that claim, closes the spec in the same run and
-  releases the claim. That is not a raise of the cap, and it is never used to
-  start work.
-- A spec's main session may run that spec's child specs, or specs its own work
-  depends on, through agents in the same session. The main session keeps its
-  claim on the spec it supervises, and each agent claims the spec it runs
-  under its own agent claim. Every such claim counts toward the WIP cap like
-  any other: this permits no claim above the cap. The main thread still
-  verifies each report and runs every test, one CPU-intensive job at a time.
+- Agents start specs and do not finish them correctly, and half-done work piles
+  up behind the next start. The open limit exists to end that. It counts every
+  spec that is started and not closed, whether or not anyone is working on it,
+  so the way to start something new is to finish something first, and the limit
+  goes down as specs close, never up. It is the WIP cap the other rules name.
+  Closing a spec whose work is committed always helps, so the closure agent may
+  claim it above the cap by setting `ZE_SPEC_WIP_CAP` one above the current
+  in-progress count for that claim, and closes it in the same run.
+- The active limit protects the machine and the main session's attention: it
+  counts the specs being worked on right now, each under a live claim. A main
+  session may still have its agents run child specs, or specs its own work
+  depends on, each under the agent's own claim. Those claims count toward the
+  open limit like any other, because a child left unfinished is unfinished work.
 
 ## ExaBGP compatibility
 
@@ -275,9 +269,12 @@ or videos.
   [the website style guide](../website/style-guide/index.html#sg-design-principles),
   including its information-preservation map and owner approval for removals.
   This decision applies to the website only.
-- Ask Thomas about each website diagram separately and wait for his approval
-  before starting any work on it, including a sketch or prototype. Approval
-  of a page or another diagram does not cover it.
+- Agents have put things on the website that nobody reviewed and that were wrong.
+  Diagrams are the worst case: a reader understands more from a good diagram than
+  from the text around it, and agents most often draw them badly. So Thomas
+  reviews every diagram, every time. He is asked about each one before any work
+  on it starts, a sketch included, and his approval of a page or of another
+  diagram does not cover it.
 - What Thomas has ruled about the website's look or wording stays until he
   changes it. Each ruling is recorded in `website/AI.md`, "Owner rulings",
   applied at the scope he stated in one rule that later elements inherit, and

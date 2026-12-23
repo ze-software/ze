@@ -77,6 +77,26 @@ rule: it goes in the spec or commit it applies to.
   and what each answer changes, because one principle settles the next ten
   questions and can become a rule.
 
+## The design documents
+
+- The page that explains a piece of code is the most important thing to read
+  before changing more than a function of it, or before designing or redesigning
+  anything. Agents broke designs they did not know existed: nothing in front of
+  them said so, and they did not look. So the code and its documents are tied
+  together where the agent already is. A file's `// Design:` header names its
+  pages, a page's source anchors name its code, and a subsystem's `README.md`
+  names its primary design, so an agent reading code finds the related documents
+  without an index. Thomas's decisions sit on those pages, in
+  `## Design decisions`, for the same reason: a separate list is not in front of
+  the agent that edits the code. People could not maintain links this dense and
+  agents can, so they are built for agents, and they hold only as long as every
+  agent that changes one side corrects the other.
+- A page says what was intended and the code says what happens, and the two can
+  disagree. An agent that proposes a change from only one of them, or from the
+  reported symptom, fixes the wrong thing. This is as true of a suggestion in a
+  reply or a review as of a spec, and of each further subsystem the change turns
+  out to reach.
+
 ## Goal and scope
 
 - The goal behind all work is shipping Ze in production as a NOS. A change to
@@ -372,33 +392,37 @@ rule: it goes in the spec or commit it applies to.
 
 ## How agents work
 
-- No agent, main session or subagent, calls a tool backed by a model of the
-  strongest tier (on Claude Code, the `advisor` tool, which runs on Fable)
-  unless Thomas authorized that use for that piece of work. A tool that
-  consults another model is a use of that model's tier, and the authorization
-  the strongest tier needs applies to it as to a spawned agent. Every agent
-  brief says so.
 - Before handing work back, clean up the task's obsolete temporary files and
   local servers. Check ownership, references and running processes first;
   preserve current deliverables, originals, useful comparisons and other
   sessions' work. Check available space before large copies and reuse suitable
   outputs. Record the purpose and removal condition of anything retained,
   explain large retained items, and report substantial space recovered.
-- A small problem found while working is fixed in the work in hand, and the
-  scope of the spec being worked is widened to carry it: the spec names the
-  fix and gains an acceptance criterion for it. A problem is small unless
-  fixing it needs a design of its own or would derail the work it was found
-  in. Reading a rule as an order to open a spec, or to write a journal row
-  and walk away, for anything smaller is a misreading, and it is never what
-  Thomas meant.
+- Ze has to be finished, and looking for problems has no end. Asked to record
+  what they found, agents wrote specs for smaller and smaller problems, down to
+  cases production will almost never meet, and reviewed their own code again and
+  again, while the software stayed unfinished. So the first thing to ask of a
+  problem is who would meet it: an operator running Ze normally, a peer speaking
+  the protocol, or someone attacking it. When nobody plausibly would, it is left
+  alone: no fix, no spec, no journal row, no further review round, and at most
+  one line in the report. A crash or a security hole that input from the network
+  can trigger always has someone to meet it, because an attacker looks for the
+  rare case, and so does a broken RFC requirement on the default path.
+- A problem somebody would meet is fixed in the work in hand when it is small,
+  and the spec being worked gains an acceptance criterion for it. It is small
+  unless its fix needs a design of its own or would derail that work. A review
+  exists to find such problems, not to reach a report with nothing in it: one
+  review of the change and one check of its fixes is normally enough, and a
+  further round is worth its cost only when the last one found a defect somebody
+  would meet.
 - Before a new spec is created, for a found problem, an unfinished item or a
   new request, the existing specs are searched for one whose scope can be
   amended to take the work, and that spec is amended. A new spec is written
   only when no existing spec fits. The number of specs is kept as low as the
   work allows.
-- A defect too big to fix in the work in hand gets one journal row in
-  `plan/journal/<class>.md`; grep `plan/journal/` first, because other sessions
-  meet the same defect. List that row in the owned journal rows table of the
+- A defect somebody would meet, but too big to fix in the work in hand, gets one
+  journal row in `plan/journal/<class>.md`; grep `plan/journal/` first, because
+  other sessions meet the same defect. List that row in the owned journal rows table of the
   spec that will fix it: an existing spec whose scope can be amended to take
   it, and a new one only when none fits. Then close the work in hand and stop,
   with no ask. A commit that adds or changes an open row no spec owns is
@@ -442,13 +466,11 @@ rule: it goes in the spec or commit it applies to.
   created or claimed for it unless the work is complex enough to need a design
   of its own, and a spec is never a way to hold work in place of doing it: the
   WIP cap is not a reason to stop work he ordered.
-- A design decision Thomas makes is written into the `## Design decisions`
-  section of the design page that documents its subject, never into a
-  separate register of decisions. Before an agent edits a file, it reads that
-  section of each design page the file's `// Design:` header links, and again
-  whenever a row is added to it. Before it writes or edits a spec, it reads
-  that section of each page `./le spec design documents` lists for the spec,
-  and no other: that list is the whole reading the spec owes.
+- Before an agent edits a file it reads the `## Design decisions` section of each
+  design page the file's `// Design:` header links, and again whenever a row is
+  added to it. Before it writes or edits a spec, it reads that section of each
+  page `./le spec design documents` lists for the spec, and no other: that list
+  is the whole reading the spec owes.
 - A spec's design table carries a row only for documentation that says
   something about the change: a decision row on a page its subsystems reach,
   or a section the spec relies on or departs from. A page with nothing to
@@ -501,15 +523,6 @@ rule: it goes in the spec or commit it applies to.
   a script file or any other wrapper, even when the refusal is false. It
   reports the refusal, with the command and the hook's message, and a false
   refusal is a hook defect recorded like any other defect met in passing.
-- Read the relevant documentation before designing anything or proposing
-  any code change. This includes suggestions in replies and reviews, even
-  for fixes without a spec. For each affected subsystem, follow its README
-  and the code's `// Design:` links. Read the primary design and relevant
-  cross-cutting pages, including their `## Design decisions` sections.
-  Check the documented behavior against the code that produces
-  it. Separate the reported symptom from its suspected cause and explain
-  any disagreement before recommending a change. If the change reaches
-  another subsystem, read its documentation before extending the proposal.
 - A design is never written without the constraints it must keep. Before an
   agent writes or edits a spec, or reports a design verdict, it reads
   `ai/doors/system.md`, each affected subsystem's `README.md` and primary design
@@ -637,76 +650,30 @@ rule: it goes in the spec or commit it applies to.
   does not build, review, closure text and docs. Waiting with spare agent
   capacity is the failure this rule exists to prevent; Thomas never has to ask
   for more agents.
-- The model follows the kind of work, never the model the main session runs
-  on. Design is strongest-tier work, and so are the creative parts of
-  implementation: the parts where the agent decides the shape of something
-  no spec, pattern or neighbouring code already settles, such as a
-  structure, an interface, an algorithm, or the cause of a defect nobody has
-  explained. Legwork runs on the development tier, the harness's
-  high-capability model: audit, writing out a design that is already
-  decided, a mechanical change, tests, docs, bookkeeping and review.
-- Data gathering, research and search that are not development may run on
-  the research tier, the harness's lowest-cost model: finding and reading
-  code, pages, specs, logs and outside sources and reporting what they say,
-  such as researching how a command behaves today. So may a search and
-  replace whose exact scope a development-tier agent or the main session
-  has already fixed (the pattern, the replacement and the files), applied as
-  given. An agent that decides what to change, writes code, tests or docs,
-  judges, reviews, or finds the cause of a defect is not doing that work,
-  and never runs below the development tier.
-- An agent is put on the strongest tier only with Thomas's authorization,
-  asked for each time. Before the spawn, the main session asks him, naming
-  the work, the agents it would put on that tier and why the development
-  tier does not serve; one ask may name the agents of one batch sent
-  together. His yes covers the agents that ask names and nothing later: an
-  earlier yes, a spec's tier row, a skill or a rule is never an
-  authorization. Spawning an agent still needs no permission; only this tier
-  does. Work that does not depend on the answer carries on while the ask is
-  open. When he refuses, or is away and cannot be asked, the strongest-tier
-  work runs on the development tier, and the report names the work that ran
-  there.
-- Thomas may relay strongest-tier work himself: instead of asking to spawn
-  an agent on that tier, the main session writes a self-contained brief (the
-  question, the evidence found, the files and commands that reproduce it,
-  what a useful answer settles) and asks him to relay it to a stronger
-  agent. It carries on with the work that does not depend on the answer,
-  and acts on the relayed answer as on any agent's report, verifying it
-  against source.
-- The strongest tier pays for a decision, never for carrying one out. Once
-  the cause of a defect is found, a review finding is written, Thomas has
-  ruled or a design is approved, the work that follows is legwork and runs
-  on the development tier: fixing the defect whose cause is known, applying
-  the findings, revising a spec to write in a ruling or a judge's refusal,
-  and judging a design or a test change. A brief that mixes a found cause
-  with its fix goes to the development tier; one that must still find the
-  cause is strongest-tier work, asked for as above, and hands its fix back.
-- The main thread cuts the work so that each agent holds one kind, and names
-  the tier in every spawn. A harness hands the session's own model to an
-  agent whose spawn names none, so a session on the strongest tier puts its
-  legwork there by saying nothing, and a session on the development tier
-  puts its design there: a spawn that leaves the model out is a defect, and
-  on a session that runs on the strongest tier it is also a use of that tier
-  Thomas did not authorize. A spec's `Design tier` or `Implementation tier`
-  row, when present, names the tier for every agent of that phase: a row
-  naming the development tier fixes it, and a row naming the strongest tier
-  says what the phase asks for, which each spawn still owes his
-  authorization for.
-- A rule, spec or skill names a model by tier (the research tier, the
-  development tier, the strongest tier), never by a vendor's model name,
-  because more than one harness implements this repository's specs. Each
-  harness maps the tiers to its own models. On Claude Code the strongest
-  tier is Fable, the development tier is Opus and the research tier is
-  Haiku: every `Agent` call passes `model: "opus"`, except for an agent on
-  research-tier work, whose call may pass `model: "haiku"`, and an agent
-  Thomas authorized on the strongest tier, whose call passes
-  `model: "fable"`. The definitions in `ai/agents/` carry Opus as their
-  default because most agents do legwork.
-- The tier split, its authorization requirements and any instruction to
-  use only Opus apply only to sessions running Anthropic models. This
-  includes an Opus restriction in a task, spec or handoff. Codex and other
-  sessions running another vendor's models use the model the session
-  started with for every agent. They continue when Anthropic usage limits
-  are reached and do not launch Claude to satisfy an Opus restriction.
+- The strongest tier is not used. It costs far too much, and the development tier
+  now decides as well in nearly every respect, so design, the cause of a defect
+  nobody has explained, and every other hard question run on the development
+  tier. A tool that consults a strongest-tier model costs the same as an agent
+  on it (on Claude Code, the `advisor` tool), so every agent brief says not to
+  call one. An agent does not ask for the tier either: Thomas names it when he
+  wants it for a piece of work, and that covers that work only. When a problem
+  resists, a brief that stands on its own (the question, the evidence, how to
+  reproduce it, what an answer settles) lets him take it to a stronger agent
+  himself, and his answer is checked against source like any report.
+- Finding things, reading them and reporting what they say takes no judgement, nor
+  does applying a replacement whose pattern and files are already fixed, so the
+  research tier does that work for less. Deciding what to change, writing code,
+  tests or docs, judging, reviewing and finding a cause do take judgement, and a
+  wrong answer there costs more than the cheaper model saved, so none of it runs
+  below the development tier.
+- The same rules and specs are used from several harnesses, Gemini and Codex
+  included, so they name a tier and never a vendor's model. Thomas is happy with
+  how the other vendors' models think when they develop Ze: a session on one of
+  them uses its own models for every agent, carries on when Anthropic's limits
+  are reached, and never launches Claude because a spec or a handoff names Opus.
+  On Claude Code the development tier is Opus, the research tier is Haiku and
+  the strongest is Fable. An agent whose spawn names no model inherits the
+  session's, which may be the wrong tier, so every `Agent` call names one.
 - A design is never written into a spec by transcription. The main thread
   does not hand an agent its own framing of a design as fixed requirements:
   a brief carries Thomas's words and the existing mechanisms, and the agent
