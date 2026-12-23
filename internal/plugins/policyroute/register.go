@@ -1,19 +1,25 @@
 package policyroute
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/config"
+	tx "github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	policyrouteyang "github.com/ze-software/ze/internal/plugins/policyroute/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
+	"github.com/ze-software/ze/pkg/ze"
 )
 
 // configRoot is the list policy routing owns under the shared policy root. A
@@ -35,6 +41,9 @@ func init() {
 	if err := config.RegisterServiceBlock("policy/route[*]", "policy route"); err != nil {
 		panic("BUG: policy-routes: service block registration failed: " + err.Error())
 	}
+	if err := tx.RegisterOperationDecomposer(configRoot, decomposePolicyOperations, operationFurtherRoots...); err != nil {
+		panic("BUG: policy-routes: operation decomposer registration failed: " + err.Error())
+	}
 
 	reg := registry.Registration{
 		Name:        pluginName,
@@ -43,10 +52,15 @@ func init() {
 		YANG:        policyrouteyang.ZePolicyrouteConf,
 		ConfigRoots: []string{configRoot},
 		// Read policy so policy group definitions arrive beside policy/route.
-		ConfigReads:  []string{configRootPolicy},
+		// Read interface for the addresses a next hop can wait for, and network for the
+		// members of the network instances.
+		ConfigReads:  []string{configRootPolicy, configRootInterface, networkinstance.ConfigRoot},
 		Dependencies: []string{"firewall"},
+		// No StartAfter on interface: the policies would go in after the interfaces are up, and not
+		// at all when the interface plugin fails to start. A policy on an interface that has
+		// another device gets it from the first look (OnAllPluginsReady below).
 		// The table goes into the daemon's firewall table registry
-		// (firewall.RegisterTables, firewall.ApplyAll), and a stop reads the
+		// (firewall.RegisterTables, firewall.Reconcile), and a stop reads the
 		// daemon's flush-on-shutdown option beside it. A process of its own
 		// would program the kernel from a registry of its own, which the daemon
 		// neither reconciles nor flushes.
@@ -59,6 +73,8 @@ func init() {
 		}},
 		InProcessConfigVerifier: verifyPolicyConfig,
 		RunEngine:               runPolicyRoutePlugin,
+		BootEffect:              func(string, []byte) { policyRouting.removeLeftAtStart() },
+		ConfigureEventBus:       func(bus ze.EventBus) { eventBus.Store(&bus) },
 		Commands:                commandDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
@@ -68,6 +84,9 @@ func init() {
 		panic("BUG: policy-routes: registration failed: " + err.Error())
 	}
 }
+
+// eventBus is the bus the daemon hands over before the plugin runs.
+var eventBus atomic.Pointer[ze.EventBus]
 
 func verifyPolicyConfig(sections []sdk.ConfigSection) error {
 	_, err := verifyPolicySections(sections)
@@ -147,15 +166,12 @@ func (p *pendingPolicies) clear() {
 //
 // An EMPTY staged set is a removal, and it is applied rather than skipped.
 // install with no policies is what takes the nftables tables and the ip rules
-// back out (applyPolicies: rm.removeAll over the old result, then a withdraw of
-// the table name). The handler used to guard on the slice alone, so deleting
+// back out. The handler used to guard on the slice alone, so deleting
 // every policy route looked exactly like a transaction with nothing to do.
 //
-// install and undo are the journal's two arms. Both are applyPolicies in
-// production, closed over the plugin's allocator, mutex and current-state
-// slots; undo reads the result the install just recorded, so it cannot be
-// derived from install. They are parameters so the verify-to-apply seam can be
-// proven without a firewall backend and without root.
+// install and undo are the journal's two arms, policyState.apply and
+// policyState.undo in production. They are parameters so the verify-to-apply
+// seam can be proven without a firewall backend and without root.
 func applyStagedPolicies(pending *pendingPolicies, mu *sync.Mutex, install func([]PolicyRoute) error, undo func() error) (*sdk.Journal, error) {
 	mu.Lock()
 	policies, staged := pending.take()
@@ -187,12 +203,23 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
 
-	alloc := newAllocator()
-
 	var mu sync.Mutex
-	var currentPolicies []PolicyRoute
-	var currentResult *translationResult
 	var pending pendingPolicies
+	var pendingConfig policyConfig // Of the same delivery as pending.
+
+	var bus ze.EventBus
+	if stored := eventBus.Load(); stored != nil {
+		bus = *stored
+	}
+	// A registration that the engine refuses starts nothing. The look at the end of the startup
+	// (OnAllPluginsReady) finds what an interface event before OnStarted announced.
+	stopRepair := func() {}
+	defer func() { stopRepair() }()
+	p.OnStarted(func(context.Context) error {
+		stopRepair = startRepairWorker(policyRouting, bus)
+		return nil
+	})
+	defer policyRouting.runEnded()
 
 	// A verify stages on every delivery, a policy-only one included. The
 	// policy root is a read root, so a delivery that lacks policy/route
@@ -205,8 +232,13 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
+		config, err := configWith(policies, sections)
+		if err != nil {
+			return err
+		}
 		mu.Lock()
 		pending.stage(policies)
+		pendingConfig = config
 		mu.Unlock()
 		return nil
 	})
@@ -219,31 +251,69 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
-		return applyPolicies(alloc, policies, nil, &mu, &currentPolicies, &currentResult)
+		config, err := configWith(policies, sections)
+		if err != nil {
+			return err
+		}
+		return policyRouting.apply(config)
+	})
+
+	// The interface plugin has published its selectors by now.
+	p.OnAllPluginsReady(func() error {
+		policyRouting.lookSoon()
+		return nil
 	})
 
 	var activeJournal *sdk.Journal
 
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
+	// installStaged is the whole change of policy routing in a commit, whether it is one step
+	// or the operation install-policy after a hold. The caller, or that hold, began the reload.
+	installStaged := func() (*sdk.Journal, error) {
 		mu.Lock()
-		oldPolicies := currentPolicies
-		oldResult := currentResult
+		config := pendingConfig
 		mu.Unlock()
+		old := policyRouting.snapshot()
 
-		j, err := applyStagedPolicies(&pending, &mu,
+		return applyStagedPolicies(&pending, &mu,
 			func(policies []PolicyRoute) error {
-				return applyPolicies(alloc, policies, oldResult, &mu, &currentPolicies, &currentResult)
+				config.policies = policies
+				return policyRouting.apply(config)
 			},
-			func() error {
-				return applyPolicies(alloc, oldPolicies, currentResult, &mu, &currentPolicies, &currentResult)
-			},
+			func() error { return policyRouting.undo(old) },
 		)
+	}
+	operations := &policyOperations{state: policyRouting, install: installStaged}
+
+	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
+		policyRouting.beginReload()
+		j, err := installStaged()
 		if err != nil {
 			return err
 		}
 		activeJournal = j
 		return nil
 	})
+
+	p.OnConfigOperationVerify(func(input sdk.ConfigOperationVerifyInput) error {
+		return verifyPolicyOperation(&input.Operation)
+	})
+
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if err := operations.apply(input.TransactionID, &input.Operation); err != nil {
+			return nil, err
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		mu.Lock()
+		pending.clear() // As in the rollback of a section below.
+		mu.Unlock()
+		return operations.rollback(input.TransactionID, input.Operations)
+	})
+
+	// The undo stays until the whole reload is over: a later step can still refuse it.
+	p.OnConfigOperationCommit(func(sdk.ConfigOperationCommitInput) error { return nil })
 
 	p.OnConfigRollback(func(_ string) error {
 		// A rollback ends the transaction, so the candidate this plugin verified
@@ -261,17 +331,22 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 			return nil
 		}
 		if errs := j.Rollback(); len(errs) > 0 {
-			return fmt.Errorf("policy-routes rollback: %d errors", len(errs))
+			return fmt.Errorf("policy-routes rollback: %w", errors.Join(errs...))
 		}
+		return nil
+	})
+
+	// The reload is over, accepted or not: no undo comes any more.
+	p.OnConfigComplete(func(_ context.Context, input sdk.ConfigCompleteInput) error {
+		activeJournal = nil
+		operations.complete(input.TransactionID)
+		policyRouting.endReload()
 		return nil
 	})
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		if command == "show policy routes" {
-			mu.Lock()
-			policies := currentPolicies
-			mu.Unlock()
-			return "done", formatPolicies(policies), nil
+			return "done", formatPolicies(policyRouting.installedPolicies()), nil
 		}
 		return "error", "", fmt.Errorf("unknown command: %s", command)
 	})
@@ -290,18 +365,19 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 	err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRoot},
 		VerifyBudget: 1,
-		ApplyBudget:  2,
-		Commands:     commandDecls(),
+		// The sum of these budgets is the deadline of the whole commit. A commit that moves
+		// an interface changes the firewall twice, for hold-policy and for install-policy,
+		// at 2 seconds each. The wait for an address belongs to the interface component.
+		ApplyBudget:      4,
+		ConfigOperations: policyOperationDecls(),
+		Commands:         commandDecls(),
 	})
 	if err != nil {
-		logger().Error("policy-routes plugin failed", "error", err)
+		logger().Error("policy-routes plugin failed", "error", err, "code", diagnostic.CodeDoctorPluginStopped)
 		return 1
 	}
 
-	mu.Lock()
-	result := currentResult
-	mu.Unlock()
-	withdrawOnStop(result, removed, firewall.FlushOnShutdownEnabled())
+	policyRouting.stop(removed, firewall.FlushOnShutdownEnabled())
 
 	return 0
 }
@@ -309,124 +385,6 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 // byeReasonRemoved is the reason the engine's bye carries when a reload removes
 // the plugin while the daemon keeps running (sdk.Plugin.OnBye).
 const byeReasonRemoved = "removed"
-
-// withdrawOnStop removes what result installed, unless this is a daemon stop
-// under `firewall { flush-on-shutdown false; }`. Ze is then a one-shot
-// provisioner: the ze_pr table, the ip rules and the auto routes stay, and the
-// next start moves from them (leftBehind). A removal by a reload always
-// withdraws, because the operator took the policies away.
-//
-// A restart of this plugin alone reads as a daemon stop, since neither sends a
-// bye. With flush false the replacement finds its rules in place.
-func withdrawOnStop(result *translationResult, removed, flush bool) {
-	if !removed {
-		if !flush {
-			logger().Info("firewall flush-on-shutdown is false: the ze_pr table, its ip rules and its auto routes stay in the kernel")
-			return
-		}
-	}
-	cleanupOnShutdown(result)
-}
-
-// applyPolicies installs policies over what oldResult installed.
-//
-// It touches nothing when the policies equal the installed ones
-// (policiesUnchanged). The policy root is a read root of this plugin, so
-// every policy commit reaches here, and most of them change no group a policy
-// route names: reinstalling would rewrite ze_pr and the ip rules for nothing.
-//
-// Otherwise the nftables table goes first, then the ip rules and auto routes
-// move by difference (replaceRules): what the new result adds is installed
-// before what only the old one held is removed, and a rule both hold is never
-// touched, so a packet a rule steered before and after the change is steered
-// throughout. A failure at either step puts the previous tables back and leaves
-// the previous rules in place, so the transaction's undo starts from the state
-// it recorded rather than from nothing.
-//
-// oldResult is nil until a first install succeeded. The kernel can still hold
-// what an earlier ze process installed, so that install moves from those rules
-// (leftBehind) instead of from nothing.
-func applyPolicies(alloc *allocator, policies []PolicyRoute, oldResult *translationResult, mu *sync.Mutex, currentPolicies *[]PolicyRoute, currentResult **translationResult) error {
-	mu.Lock()
-	unchanged := policiesUnchanged(oldResult, *currentPolicies, policies)
-	mu.Unlock()
-	if unchanged {
-		logger().Debug("policy routes unchanged, nothing reinstalled", "count", len(policies))
-		return nil
-	}
-
-	alloc.reset()
-
-	result, err := alloc.translate(policies)
-	if err != nil {
-		return fmt.Errorf("translate: %w", err)
-	}
-
-	rm, err := newRuleManager()
-	if err != nil {
-		return err
-	}
-	defer rm.close()
-
-	installed := oldResult
-	if installed == nil {
-		if installed, err = rm.leftBehind(); err != nil {
-			return err
-		}
-		if len(installed.IPRules) > 0 {
-			logger().Info("ip rules of an earlier ze run found, reconciling them with the configuration",
-				"rules", len(installed.IPRules))
-		}
-	}
-
-	var previousTables []firewall.Table
-	if oldResult != nil {
-		previousTables = oldResult.Tables
-	}
-	restoreTables := func() {
-		// The previous tables were registered under this owner before, so
-		// re-registering them cannot be refused; nil is a withdraw.
-		_ = firewall.RegisterTables(pluginName, previousTables)
-		_ = firewall.ApplyAll()
-	}
-
-	if err := firewall.RegisterTables(pluginName, result.Tables); err != nil {
-		return err
-	}
-	if err := firewall.ApplyAll(); err != nil {
-		restoreTables()
-		return fmt.Errorf("nftables apply: %w", err)
-	}
-
-	if err := replaceRules(rm, installed, result); err != nil {
-		restoreTables()
-		return err
-	}
-
-	mu.Lock()
-	*currentPolicies = policies
-	*currentResult = result
-	mu.Unlock()
-
-	logger().Info("policy routes applied", "count", len(policies))
-	return nil
-}
-
-func cleanupOnShutdown(result *translationResult) {
-	_ = firewall.RegisterTables(pluginName, nil) // a withdraw registers no name, so it cannot be refused
-	_ = firewall.ApplyAll()
-
-	if result == nil {
-		return
-	}
-	rm, err := newRuleManager()
-	if err != nil {
-		logger().Warn("cleanup: failed to create rule manager", "error", err)
-		return
-	}
-	defer rm.close()
-	rm.removeAll(result)
-}
 
 type showPolicy struct {
 	Name       string     `json:"name"`

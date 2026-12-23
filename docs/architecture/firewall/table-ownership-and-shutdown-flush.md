@@ -508,7 +508,8 @@ routes, which no flush of the firewall engine reaches. It withdraws them, and it
 table, after its own `Run`, and asks `FlushOnShutdownEnabled` first. With the
 option false a daemon stop leaves all of it, and a `bye` with the reason
 `removed` withdraws it whatever the option says. The next start with a policy moves from
-what was left.
+what was left. When the firewall refuses to remove the table while the daemon runs on, the
+rules and routes stay with it, and the worker of policy routing tries again.
 
 The nftables backend deletes only a table it knows it made. It therefore also notes the
 tables of a batch that was sent and whose answer Ze could not read, whatever the reason,
@@ -521,9 +522,12 @@ filter restore knows the same sets.
 <!-- source: internal/plugins/firewall/nft/lost_answer_linux.go -- noteLostBatch, setsKnownBeforeRestore -->
 <!-- test: internal/plugins/firewall/nft/lost_answer_linux_test.go TestNftRestoreKnowsTheSetsOfALostBatch, TestNftApplyLateAnswerKeepsTheTablesKnown, TestNftLostBatchKeepsTheSetsKnown, TestNftLateAnswerSaysTheRulesMayBeActive, TestBatchUnconfirmed -->
 
-A start with no policy does not load the plugin, so what an earlier run left stays
+A start with no policy does not load the plugin, so a boot effect of policy routing
+(`registry.Registration.BootEffect`) removes the table, the rules and the routes. It
+deletes the table through nftables itself and not through this registry
 ([policy routing](../policyroute/policy-routing.md#what-a-stop-leaves-and-the-start-that-follows-it)).
-<!-- source: internal/plugins/policyroute/register.go -- withdrawOnStop -->
+<!-- source: internal/plugins/policyroute/installer.go -- policyState.stop -->
+<!-- source: internal/plugins/policyroute/left.go -- policyState.removeLeftAtStart -->
 
 ddos-local carries a per-plugin post-`Run` withdraw again, and it is NOT an
 exception to this rule. It exists for the stop where the daemon lives on. The

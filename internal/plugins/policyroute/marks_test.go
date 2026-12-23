@@ -8,7 +8,7 @@ import (
 func TestMarkAllocation(t *testing.T) {
 	a := newAllocator()
 
-	m1, err := a.allocateMark("policy1:100")
+	m1, err := a.allocateMark(destination{Table: 100, IPv4: true, Band: bandDefault})
 	if err != nil {
 		t.Fatalf("allocate mark 1: %v", err)
 	}
@@ -16,7 +16,7 @@ func TestMarkAllocation(t *testing.T) {
 		t.Errorf("mark %d outside range [0x%x, 0x%x]", m1, fwmarkBase, fwmarkMax)
 	}
 
-	m2, err := a.allocateMark("policy1:200")
+	m2, err := a.allocateMark(destination{Table: 200, IPv4: true, Band: bandDefault})
 	if err != nil {
 		t.Fatalf("allocate mark 2: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestMarkAllocation(t *testing.T) {
 		t.Errorf("marks should be unique, both are %d", m1)
 	}
 
-	m1again, err := a.allocateMark("policy1:100")
+	m1again, err := a.allocateMark(destination{Table: 100, IPv4: true, Band: bandDefault})
 	if err != nil {
 		t.Fatalf("re-allocate mark: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestTableAllocation(t *testing.T) {
 	a := newAllocator()
 
 	nh := netip.MustParseAddr("10.0.0.1")
-	tbl1, isNew1, err := a.allocateTable(nh)
+	tbl1, isNew1, err := a.allocateTable(nextHopKey{NextHop: nh})
 	if err != nil {
 		t.Fatalf("allocate table: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestTableAllocation(t *testing.T) {
 		t.Errorf("table %d outside range [%d, %d]", tbl1, autoTableBase, autoTableMax)
 	}
 
-	tbl2, isNew2, err := a.allocateTable(nh)
+	tbl2, isNew2, err := a.allocateTable(nextHopKey{NextHop: nh})
 	if err != nil {
 		t.Fatalf("re-allocate table: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestTableAllocation(t *testing.T) {
 	}
 
 	nh2 := netip.MustParseAddr("10.0.0.2")
-	tbl3, isNew3, err := a.allocateTable(nh2)
+	tbl3, isNew3, err := a.allocateTable(nextHopKey{NextHop: nh2})
 	if err != nil {
 		t.Fatalf("allocate different nh: %v", err)
 	}
@@ -75,18 +75,19 @@ func TestTableAllocation(t *testing.T) {
 func TestMarkAllocationReset(t *testing.T) {
 	a := newAllocator()
 
-	_, err := a.allocateMark("key1")
+	_, err := a.allocateMark(destination{Table: 100, IPv4: true, Band: bandDefault})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	a.reset()
+	// A translation that replaces nothing starts from the first number again.
+	a = newAllocator()
 
-	m, err := a.allocateMark("key1")
+	m, err := a.allocateMark(destination{Table: 100, IPv4: true, Band: bandDefault})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m != fwmarkBase {
-		t.Errorf("after reset, mark should be base %d, got %d", fwmarkBase, m)
+		t.Errorf("a new allocator should give the base %d, got %d", fwmarkBase, m)
 	}
 }

@@ -46,10 +46,11 @@ func TestPolicyToFirewallTable(t *testing.T) {
 	if tbl.Family != firewall.FamilyInet {
 		t.Errorf("family = %v, want inet", tbl.Family)
 	}
-	if len(tbl.Chains) != 1 {
-		t.Fatalf("expected 1 chain, got %d", len(tbl.Chains))
+	if len(tbl.Chains) != 2 {
+		t.Fatalf("expected the chain on the hook and the arrival chain, got %d", len(tbl.Chains))
 	}
 	chain := tbl.Chains[0]
+	chain.Terms = policyTerms(t, tbl)
 	// CORRECTED: this asserted ChainRoute, which the kernel cannot load at
 	// prerouting -- `type route` is OUTPUT-only. The green unit test is why the
 	// defect shipped: translation matched its own expectation while producing a
@@ -290,14 +291,24 @@ func TestPolicyNextHopDedup(t *testing.T) {
 		t.Fatalf("translate: %v", err)
 	}
 
-	if len(result.IPRules) != 2 {
-		t.Fatalf("expected 2 ip rules, got %d", len(result.IPRules))
+	if len(result.IPRules) != 1 {
+		t.Fatalf("expected 1 ip rule (shared), got %d", len(result.IPRules))
 	}
 	if len(result.AutoRoutes) != 1 {
 		t.Fatalf("expected 1 auto route (shared), got %d", len(result.AutoRoutes))
 	}
-	if result.IPRules[0].Table != result.IPRules[1].Table {
-		t.Errorf("rules should share table: %d vs %d", result.IPRules[0].Table, result.IPRules[1].Table)
+	if result.IPRules[0].Table != result.AutoRoutes[0].Table {
+		t.Errorf("the ip rule leads to table %d, the next hop is in %d", result.IPRules[0].Table, result.AutoRoutes[0].Table)
+	}
+	want := firewall.SetMark{Value: result.IPRules[0].Mark, Mask: 0xFFFFFFFF}
+	terms := policyTerms(t, result.Tables[0])
+	if len(terms) != 2 {
+		t.Fatalf("expected 2 terms, got %d", len(terms))
+	}
+	for _, term := range terms {
+		if len(term.Actions) != 1 || term.Actions[0] != want {
+			t.Errorf("term %s has actions %+v, want the shared mark %+v", term.Name, term.Actions, want)
+		}
 	}
 }
 
@@ -337,6 +348,7 @@ func TestPolicyInterfaceListOneTermPerInterface(t *testing.T) {
 	}
 
 	chain := result.Tables[0].Chains[0]
+	chain.Terms = policyTerms(t, result.Tables[0])
 	if len(chain.Terms) != 2 {
 		t.Fatalf("expected 2 terms (one per interface), got %d", len(chain.Terms))
 	}

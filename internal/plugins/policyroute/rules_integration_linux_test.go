@@ -134,7 +134,7 @@ func TestApplyAutoRoutesResolvesTheNextHopInsideItsAutoTable(t *testing.T) {
 // rules a second time: the kernel refuses it, which is how a start that ignored
 // the leftovers failed.
 //
-// VALIDATES: leftBehind finds the rules and auto tables policy routing owns, and
+// VALIDATES: held finds the rules and auto tables policy routing owns, and
 // replaceRules moves the kernel from them to the new next hop.
 // PREVENTS: a start refused with "file exists", a marked packet that still takes
 // the next hop of the old configuration, and the deletion of an operator's rule
@@ -152,7 +152,7 @@ func TestFirstInstallMovesFromWhatAnEarlierRunLeft(t *testing.T) {
 	t.Cleanup(manager.close)
 
 	earlier := translateNextHops(t, "192.0.2.2", "192.0.2.4")
-	if err := replaceRules(manager, nil, earlier); err != nil {
+	if err := replaceRules(manager, nil, earlier, tablesUnchanged); err != nil {
 		t.Fatalf("the earlier run's install: %v", err)
 	}
 	foreign, err := encodeIPRule(ipRuleSpec{Priority: 50, Mark: fwmarkBase, Mask: 0xFFFFFFFF, Table: operatorTable})
@@ -172,19 +172,19 @@ func TestFirstInstallMovesFromWhatAnEarlierRunLeft(t *testing.T) {
 		t.Fatalf("adding a rule the kernel holds = %v, want %v", err, unix.EEXIST)
 	}
 
-	left, err := manager.leftBehind()
+	left, _, err := manager.held()
 	if err != nil {
-		t.Fatalf("leftBehind: %v", err)
+		t.Fatalf("held: %v", err)
 	}
 	if !slices.Equal(left.IPRules, earlier.IPRules) {
-		t.Fatalf("leftBehind found rules %+v, want %+v", left.IPRules, earlier.IPRules)
+		t.Fatalf("held found rules %+v, want %+v", left.IPRules, earlier.IPRules)
 	}
 	if len(left.AutoRoutes) != len(earlier.AutoRoutes) {
-		t.Fatalf("leftBehind found auto tables %+v, want those of %+v", left.AutoRoutes, earlier.AutoRoutes)
+		t.Fatalf("held found auto tables %+v, want those of %+v", left.AutoRoutes, earlier.AutoRoutes)
 	}
 
 	next := translateNextHops(t, "192.0.2.3")
-	if err := replaceRules(manager, left, next); err != nil {
+	if err := replaceRules(manager, left, next, tablesUnchanged); err != nil {
 		t.Fatalf("install over the leftovers: %v", err)
 	}
 
@@ -195,9 +195,9 @@ func TestFirstInstallMovesFromWhatAnEarlierRunLeft(t *testing.T) {
 	if !marked[0].Gw.Equal(net.IPv4(192, 0, 2, 3)) {
 		t.Fatalf("the marked lookup resolved via %v, want the new next hop 192.0.2.3", marked[0].Gw)
 	}
-	held, err := manager.leftBehind()
+	held, _, err := manager.held()
 	if err != nil {
-		t.Fatalf("leftBehind after the install: %v", err)
+		t.Fatalf("held after the install: %v", err)
 	}
 	if !slices.Equal(held.IPRules, next.IPRules) {
 		t.Fatalf("the kernel holds policy rules %+v, want %+v", held.IPRules, next.IPRules)
@@ -263,10 +263,10 @@ func installPolicy(t *testing.T, action PolicyAction) uint32 {
 	}
 	t.Cleanup(manager.close)
 
-	if err := replaceRules(manager, nil, result); err != nil {
+	if err := replaceRules(manager, nil, result, tablesUnchanged); err != nil {
 		t.Fatalf("replaceRules: %v", err)
 	}
-	t.Cleanup(func() { manager.removeAll(result) })
+	t.Cleanup(func() { removeOld(manager, result, &translationResult{}) })
 
 	return result.IPRules[0].Mark
 }

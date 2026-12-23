@@ -39,9 +39,10 @@ module ze-policyroute-conf {
             key "name";
             description "Ze applies the rules of this policy to packets that arrive on
                          the listed interfaces. A policy that lists no interface matches
-                         on any ingress interface. Each rule that selects a table or a
-                         next-hop gets its own fwmark from range 0x50000 to 0x5FFFF. An
-                         ip rule then maps that mark to the table.";
+                         on any ingress interface. Rules that send to the same table or
+                         next-hop share one fwmark from range 0x50000 to 0x5FFFF, and an
+                         ip rule maps that mark to the table. A policy on an interface of
+                         a network instance has to name that interface.";
             ze:help
                 "A named policy route applied to ingress interfaces.";
 
@@ -54,7 +55,9 @@ module ze-policyroute-conf {
                              in that order. The name decides which policy sees a packet
                              first. The name takes 1 to 255 characters: letters, digits,
                              underscore, hyphen and dot. It does not start with a hyphen
-                             or a dot.";
+                             or a dot. The policy name and the rule name together have at
+                             most 247 bytes, and fewer when the policy names several
+                             interfaces.";
                 ze:help
                     "Policy route name.";
             }
@@ -65,10 +68,13 @@ module ze-policyroute-conf {
                     "Name one interface, or several. The entries are an OR: Ze
                      installs one nftables rule for each entry, and a packet that
                      arrives on any one of them matches. A trailing * matches by
-                     prefix, so the entry l2tp* matches l2tp0 and l2tp1. Each
+                     prefix, so the entry ppp* matches ppp0 and ppp1. Each
                      entry keeps its own wildcard state, so one list holds eth0
-                     and l2tp* together. With no interface named, the policy
-                     matches every ingress interface.";
+                     and ppp* together. With no interface named, the policy
+                     matches every ingress interface. When a rule has a table or a
+                     next-hop, an interface of a network instance has to be named
+                     itself: Ze refuses a pattern that matches one, and, while an
+                     instance has an interface, a policy that names none.";
                 ze:help
                     "Ingress interfaces to match, where a trailing '*' matches by prefix.";
             }
@@ -94,7 +100,9 @@ module ze-policyroute-conf {
                                  alphabetically. It is also the second half of the
                                  nftables term name <policy>-<rule>. The name takes 1 to
                                  255 characters from the set of letters, digits,
-                                 underscore, hyphen and dot.";
+                                 underscore, hyphen and dot. The policy name and the
+                                 rule name together have at most 247 bytes, and fewer
+                                 when the policy names several interfaces.";
                     ze:help
                         "Rule name.";
                 }
@@ -196,10 +204,13 @@ module ze-policyroute-conf {
                     leaf next-hop {
                         type string;
                         ze:validate "ip-address";
-                        description "Ze allocates a kernel routing table from range
-                                     2000-2999 for this next-hop. Ze then manages the
+                        description "An IPv4 address. Ze allocates a kernel routing table from
+                                     range 2000-2999 for this next-hop. Ze then manages the
                                      default route, the fwmark, and the ip rule in that
-                                     table internally.";
+                                     table internally. All policies together can use 500
+                                     different next hops. On an interface of a network
+                                     instance, the next-hop has to be inside an IPv4 prefix
+                                     of an interface of the same instance.";
                         ze:help
                             "Redirect matching packets to this next-hop.";
 

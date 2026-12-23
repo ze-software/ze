@@ -6,7 +6,6 @@ package policyroute
 import (
 	"net/netip"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -113,7 +112,7 @@ func TestPolicyRouteGroupSets(t *testing.T) {
 			t.Fatalf("pg6_noc elements = %q, want 2001:db8:100::/48", got)
 		}
 
-		terms := table.Chains[0].Terms
+		terms := policyTerms(t, table)
 		wantNames := []string{"pbr-r1-1", "pbr-r1-2", "pbr-r1_v6-1", "pbr-r1_v6-2"}
 		if len(terms) != len(wantNames) {
 			t.Fatalf("terms = %d, want %d (%v)", len(terms), len(wantNames), wantNames)
@@ -365,8 +364,8 @@ func TestPolicyRouteGroupSets(t *testing.T) {
 		if len(res.Tables[0].Sets) != 1 || res.Tables[0].Sets[0].Name != "pg4_dual" {
 			t.Fatalf("sets = %+v, want only pg4_dual for IPv4 next-hop", res.Tables[0].Sets)
 		}
-		if len(res.Tables[0].Chains[0].Terms) != 1 {
-			t.Fatalf("terms = %d, want 1 (narrowed to IPv4)", len(res.Tables[0].Chains[0].Terms))
+		if terms := policyTerms(t, res.Tables[0]); len(terms) != 1 {
+			t.Fatalf("terms = %d, want 1 (narrowed to IPv4)", len(terms))
 		}
 		if len(res.IPRules) != 1 || res.IPRules[0].IsV6 {
 			t.Fatalf("IPRules = %+v, want single IPv4 rule", res.IPRules)
@@ -419,14 +418,13 @@ func TestPolicyRouteGroupSets(t *testing.T) {
 			t.Fatal("with nothing installed, an install counted as unchanged")
 		}
 
-		var mu sync.Mutex
-		current := installed
-		currentResult := result
-		if err := applyPolicies(nil, unrelatedEdit, result, &mu, &current, &currentResult); err != nil {
-			t.Fatalf("applyPolicies over unchanged policies: %v", err)
+		// The state has no kernel and no firewall, so an install that touched one panics.
+		state := &policyState{current: &policyInstall{policies: installed, result: result}}
+		if err := state.install(unrelatedEdit, nil); err != nil {
+			t.Fatalf("install over unchanged policies: %v", err)
 		}
-		if currentResult != result {
-			t.Fatal("applyPolicies replaced installed result for an unrelated policy edit")
+		if state.current.result != result {
+			t.Fatal("install replaced installed result for an unrelated policy edit")
 		}
 	})
 
@@ -514,6 +512,25 @@ func TestPolicyTwinRuleNameCollisionRefused(t *testing.T) {
 	}
 }
 
+// VALIDATES: a list with an IPv4 and an IPv6 prefix written out is refused at the verify, on
+// both address leaves, and the refusal names the policy, the rule and the leaf. The same two
+// prefixes in one policy address-group are accepted.
+// PREVENTS: a rule that takes the packets of one family alone and says nothing.
+//
+// MUTATION: ParseAddressList without refuseMixedAddressFamily accepts both lists.
+func TestPolicyMixedLiteralFamiliesRefused(t *testing.T) {
+	groups := policyGroupsSection(`"address-group":{"both":{"cidr":["192.0.2.0/24","2001:db8::/32"]}}`)
+	for _, leaf := range []string{leafSourceAddr, leafDestAddr} {
+		written := policyRouteWithLeaves(`"` + leaf + `":["192.0.2.0/24","2001:db8::/32"]`)
+		_, err := verifyPolicySections([]sdk.ConfigSection{written, groups})
+		requireRefusal(t, err, `policy route "steer"`, `rule "bypass"`, leaf+" mixes IPv4 and IPv6 members")
+
+		grouped := policyRouteWithLeaves(`"` + leaf + `":["@both"]`)
+		_, err = verifyPolicySections([]sdk.ConfigSection{grouped, groups})
+		mustDo(t, err)
+	}
+}
+
 // TestReplaceRulesDiffsIPv4AndIPv6 proves replaceRules treats IPv4 and IPv6
 // fwmark rules as distinct entries so adding an IPv6 family to a policy group
 // installs the IPv6 ip rule without touching the unchanged IPv4 ip rule.
@@ -528,7 +545,7 @@ func TestReplaceRulesDiffsIPv4AndIPv6(t *testing.T) {
 	next := &translationResult{IPRules: []ipRuleSpec{v4, v6}}
 
 	rec := &recordingDualRules{}
-	if err := replaceRules(rec, old, next); err != nil {
+	if err := replaceRules(rec, old, next, tablesUnchanged); err != nil {
 		t.Fatalf("replaceRules: %v", err)
 	}
 	if len(rec.addedRules) != 1 || rec.addedRules[0] != v6 {
@@ -554,12 +571,14 @@ func (r *recordingDualRules) applyIPRules(rules []ipRuleSpec) error {
 	return nil
 }
 
-func (r *recordingDualRules) removeIPRules(rules []ipRuleSpec) {
+func (r *recordingDualRules) removeIPRules(rules []ipRuleSpec) error {
 	r.removedRules = append(r.removedRules, rules...)
+	return nil
 }
 
-func (r *recordingDualRules) removeAutoRoutes(routes []autoRouteSpec) {
+func (r *recordingDualRules) removeAutoRoutes(routes []autoRouteSpec) error {
 	r.removedRoutes = append(r.removedRoutes, routes...)
+	return nil
 }
 
 func setElementValues(set firewall.Set) string {

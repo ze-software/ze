@@ -13,12 +13,47 @@ type PolicyRoute struct {
 	Name       string
 	Interfaces []InterfaceSpec
 	Rules      []PolicyRule
+	// Excluded lists the devices of members of a network instance that an interface of the
+	// default instance in Interfaces fits. The policy leaves out their packets. An install fills
+	// it (excludeMembers), and the verify leaves it empty.
+	Excluded []string
 }
 
-// InterfaceSpec identifies an interface to match, optionally with wildcard.
+// InterfaceSpec identifies an interface to match, optionally with wildcard. Instance names
+// the named network instance that lists the interface, and is empty for the default one
+// (placePolicies).
+//
+// An install fills Device and Absent (bindDevices), and the verify leaves them empty. Device
+// is the kernel name of an interface whose name in the configuration is another one, so the
+// spec of any other interface stays as it was parsed. Absent says that no device has the
+// interface now: its policy matches no packet of it. A pattern has neither, because the kernel
+// compares it with the names of its devices.
 type InterfaceSpec struct {
 	Name     string
 	Wildcard bool
+	Instance string
+	Device   string
+	Absent   bool
+}
+
+// device answers the kernel name of an interface that is no pattern, and an empty one when no
+// device has it.
+func (s InterfaceSpec) device() string {
+	if s.Absent {
+		return ""
+	}
+	if s.Device != "" {
+		return s.Device
+	}
+	return s.Name
+}
+
+// band answers where the routing rules for packets of this interface go.
+func (s InterfaceSpec) band() ruleBand {
+	if s.Instance != "" {
+		return bandMember
+	}
+	return bandDefault
 }
 
 // PolicyRule is a single rule within a policy route.
@@ -82,5 +117,8 @@ type PolicyAction struct {
 	Type    PolicyActionType
 	Table   uint32
 	NextHop netip.Addr
-	TCPMSS  uint16
+	// Member is the interface that leads to NextHop in a named network instance, and empty
+	// in the default one (placePolicies).
+	Member string
+	TCPMSS uint16
 }

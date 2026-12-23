@@ -1,5 +1,5 @@
 // Design: docs/architecture/policyroute/policy-routing.md -- what a stop leaves, and the start that follows it
-// Related: register.go -- withdrawOnStop
+// Related: installer.go -- policyState.stop
 // Related: rules_diff.go -- replaceRules, undoAutoRoutes
 
 package policyroute
@@ -72,7 +72,8 @@ func TestWithdrawOnStopFollowsTheStopAndTheOption(t *testing.T) {
 				t.Fatalf("before the stop the backend holds %v, want %s", backend.names, policyRoutingTable)
 			}
 
-			withdrawOnStop(nil, test.removed, test.flush)
+			s := &policyState{openKernel: policyRouting.openKernel, register: policyRouting.register, reconcile: policyRouting.reconcile}
+			s.stop(test.removed, test.flush)
 
 			if got := slices.Contains(backend.names, policyRoutingTable); got != test.stays {
 				t.Fatalf("after the stop %s in the kernel = %v, want %v", policyRoutingTable, got, test.stays)
@@ -97,7 +98,7 @@ func TestReplaceRulesKeepsTheTableOfAChangedNextHop(t *testing.T) {
 	after := autoRouteSpec{Table: 2000, NextHop: netip.MustParseAddr("192.0.2.3")}
 
 	rec := &recordingRules{}
-	if err := replaceRules(rec, &translationResult{AutoRoutes: []autoRouteSpec{before}}, &translationResult{AutoRoutes: []autoRouteSpec{after}}); err != nil {
+	if err := replaceRules(rec, &translationResult{AutoRoutes: []autoRouteSpec{before}}, &translationResult{AutoRoutes: []autoRouteSpec{after}}, tablesUnchanged); err != nil {
 		t.Fatalf("replaceRules: %v", err)
 	}
 	if !slices.Equal(rec.addedRoutes, []autoRouteSpec{after}) {
@@ -122,7 +123,7 @@ func TestReplaceRulesPutsTheOldNextHopBackOnFailure(t *testing.T) {
 	err := replaceRules(rec, &translationResult{AutoRoutes: []autoRouteSpec{before}}, &translationResult{
 		AutoRoutes: []autoRouteSpec{after, opened},
 		IPRules:    []ipRuleSpec{{Priority: 100, Mark: fwmarkBase, Mask: 0xFFFFFFFF, Table: 2001}},
-	})
+	}, tablesUnchanged)
 	if !errors.Is(err, refusal) {
 		t.Fatalf("replaceRules = %v, want %v", err, refusal)
 	}
@@ -148,7 +149,7 @@ func TestReplaceRulesMovesFromWhatAnEarlierRunLeft(t *testing.T) {
 	wanted := autoRouteSpec{Table: 2000, NextHop: netip.MustParseAddr("192.0.2.2")}
 
 	rec := &recordingRules{}
-	if err := replaceRules(rec, left, &translationResult{IPRules: []ipRuleSpec{rule}, AutoRoutes: []autoRouteSpec{wanted}}); err != nil {
+	if err := replaceRules(rec, left, &translationResult{IPRules: []ipRuleSpec{rule}, AutoRoutes: []autoRouteSpec{wanted}}, tablesUnchanged); err != nil {
 		t.Fatalf("replaceRules: %v", err)
 	}
 	if len(rec.addedRules) != 0 {

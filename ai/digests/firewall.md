@@ -122,8 +122,9 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
     `internal/plugins/policyroute/register.go`). `parsePolicyConfig`
     (`internal/plugins/policyroute/config.go`) builds `[]PolicyRoute` from the `policy/route`
     tree. `OnConfigApply` (`internal/plugins/policyroute/register.go`) diffs old/new under an
-    `sdk.Journal`, and both arms of it call `applyPolicies`
-    (`internal/plugins/policyroute/register.go`).
+    `sdk.Journal` (`internal/plugins/policyroute/register.go`), calling
+    `policyState.install` and `policyState.undo`
+    (`internal/plugins/policyroute/installer.go`).
     `allocator.translate(policies)` (`internal/plugins/policyroute/translate.go`) builds **one**
     `"ze_pr"` table / `"prerouting"` chain (`ChainRoute`, hook prerouting, priority -150,
     `internal/plugins/policyroute/translate.go`) whose terms `SetMark` matching traffic

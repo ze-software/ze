@@ -1,4 +1,6 @@
 // Design: docs/architecture/policyroute/policy-routing.md -- config to nftables/ip-rule translation
+// Related: guard.go -- the arrival rule and the guards of members
+// Related: device.go -- the kernel device of each interface a policy names
 // Related: sets.go -- resolves policy groups into ResolvedPolicyMatch before translation
 
 package policyroute
@@ -40,14 +42,23 @@ type translationResult struct {
 	Tables     []firewall.Table
 	IPRules    []ipRuleSpec
 	AutoRoutes []autoRouteSpec
+
+	// numbers are the marks and auto tables this result uses, for the next one to keep.
+	numbers numbers
+
+	// guarded names the network instances whose addresses the guards of Tables need, in
+	// the order of their sets (guard.go).
+	guarded []string
 }
 
 // autoRouteSpec is the default route of one auto table. NextHop is the zero Addr
-// only for a route an earlier process left behind (linuxRuleManager.leftBehind):
-// the ip rule that led to it names the table and not the next hop.
+// only for a route read from the kernel (linuxRuleManager.held) that has no single
+// gateway, which policy routing never writes. Member is the interface the route names in
+// a named network instance, and empty in the default one, where the kernel chooses.
 type autoRouteSpec struct {
 	Table   uint32
 	NextHop netip.Addr
+	Member  string
 }
 
 func (a *allocator) translate(policies []PolicyRoute) (*translationResult, error) {
@@ -61,8 +72,14 @@ func (a *allocator) translate(policies []PolicyRoute) (*translationResult, error
 		return nil, err
 	}
 
+	wanted, err := destinationsOf(work)
+	if err != nil {
+		return nil, err
+	}
 	result := &translationResult{}
-	basePriority := 100
+	if err := a.steer(wanted, result); err != nil {
+		return nil, err
+	}
 
 	// Type is FILTER, not ROUTE. nftables only accepts a `type route` chain on the
 	// OUTPUT hook -- it exists to force a re-route of LOCALLY GENERATED packets
@@ -81,26 +98,134 @@ func (a *allocator) translate(policies []PolicyRoute) (*translationResult, error
 		Policy:   firewall.PolicyAccept,
 	}
 
+	chains := []firewall.Chain{chain}
+	if len(result.numbers.marks) > 0 {
+		jump, arrival := arrivalRule()
+		chain.Terms = append(chain.Terms, jump)
+		chains = append(chains, arrival)
+	}
+	var guards guardList
 	for i := range work {
-		terms, rules, autoRoutes, err := a.translatePolicy(&work[i], &basePriority)
+		terms, err := translatePolicy(&work[i], result.numbers.marks, &guards)
 		if err != nil {
 			return nil, fmt.Errorf("policy %q: %w", work[i].Name, err)
 		}
 		chain.Terms = append(chain.Terms, terms...)
-		result.IPRules = append(result.IPRules, rules...)
-		result.AutoRoutes = append(result.AutoRoutes, autoRoutes...)
 	}
 
 	if len(chain.Terms) > 0 {
+		chains[0] = chain
+		for _, instance := range guards.instances {
+			sets = append(sets, guardSets(instance, nil)...)
+		}
+		result.guarded = guards.instances
 		result.Tables = []firewall.Table{{
 			Name:   policyRoutingTable,
 			Family: firewall.FamilyInet,
-			Chains: []firewall.Chain{chain},
+			Chains: append(chains, guards.chains...),
 			Sets:   sets,
 		}}
 	}
 
 	return result, nil
+}
+
+// destinationsOf lists the different destinations of policies in the order the rules name
+// them, and refuses more than fit (checkLimits).
+func destinationsOf(policies []PolicyRoute) ([]destination, error) {
+	var wanted []destination
+	seen := make(map[destination]bool)
+	for i := range policies {
+		for j := range policies[i].Rules {
+			for _, band := range policyBands(&policies[i]) {
+				d, steers := destinationOf(&policies[i].Rules[j], band)
+				if !steers {
+					continue
+				}
+				if seen[d] {
+					continue
+				}
+				seen[d] = true
+				wanted = append(wanted, d)
+			}
+		}
+	}
+	if err := checkLimits(wanted); err != nil {
+		return nil, err
+	}
+	return wanted, nil
+}
+
+// destinationOf answers where a rule sends its packets, and false for a rule that sends
+// them nowhere: one that accepts, drops or only sets the TCP MSS.
+func destinationOf(rule *PolicyRule, band ruleBand) (destination, bool) {
+	// A verdict and a bare TCP-MSS rule leave the routing alone.
+	//exhaustive:ignore
+	switch rule.Action.Type {
+	case ActionTable:
+		v4, v6 := ruleIPRuleFamilies(&rule.Match.Resolved)
+		return destination{Table: rule.Action.Table, IPv4: v4, IPv6: v6, Band: band}, true
+	case ActionNextHop:
+		v6 := rule.Action.NextHop.Is6()
+		return destination{NextHop: rule.Action.NextHop, Member: rule.Action.Member, IPv4: !v6, IPv6: v6, Band: band}, true
+	}
+	return destination{}, false
+}
+
+// policyBands lists the bands a policy needs a mark in. A policy that names no interface
+// is one of the default instance.
+func policyBands(policy *PolicyRoute) []ruleBand {
+	var bands []ruleBand
+	for _, spec := range policy.Interfaces {
+		if band := spec.band(); !slices.Contains(bands, band) {
+			bands = append(bands, band)
+		}
+	}
+	if len(bands) == 0 {
+		return []ruleBand{bandDefault}
+	}
+	return bands
+}
+
+// steer gives each destination its mark, its routing rules and, for a next hop, its auto
+// table and route. The priority of a rule is its position in its band. The marks differ,
+// so the order of these rules decides nothing, and an old and a new rule can have one
+// priority for the length of an install.
+func (a *allocator) steer(wanted []destination, result *translationResult) error {
+	position := make(map[ruleBand]int)
+	for _, d := range wanted {
+		table := d.Table
+		if d.NextHop.IsValid() {
+			allocated, isNew, err := a.allocateTable(d.hop())
+			if err != nil {
+				return err
+			}
+			table = allocated
+			if isNew {
+				result.AutoRoutes = append(result.AutoRoutes, autoRouteSpec{Table: table, NextHop: d.NextHop, Member: d.Member})
+			}
+		}
+		mark, err := a.allocateMark(d)
+		if err != nil {
+			return err
+		}
+		spec := ipRuleSpec{
+			Priority: d.Band.priorities().First + position[d.Band],
+			Mark:     mark,
+			Mask:     0xFFFFFFFF,
+			Table:    table,
+		}
+		position[d.Band]++
+		if d.IPv4 {
+			result.IPRules = append(result.IPRules, spec)
+		}
+		if d.IPv6 {
+			spec.IsV6 = true
+			result.IPRules = append(result.IPRules, spec)
+		}
+	}
+	result.numbers = a.given
+	return nil
 }
 
 // ensureResolvedPolicies returns policies with every rule's Match.Resolved
@@ -170,10 +295,10 @@ func setOrigin(s firewall.Set) string {
 	return tb.Str("policy address-group ").Str(s.GroupName).Str(" (").Str(s.Type.String()).Byte(')').String()
 }
 
-func (a *allocator) translatePolicy(policy *PolicyRoute, basePriority *int) ([]firewall.Term, []ipRuleSpec, []autoRouteSpec, error) {
+// translatePolicy answers the terms of one policy. marks MUST hold the mark of each of its
+// destinations. guards gets the guard of each term on a member that marks.
+func translatePolicy(policy *PolicyRoute, marks map[destination]uint32, guards *guardList) ([]firewall.Term, error) {
 	var terms []firewall.Term
-	var ipRules []ipRuleSpec
-	var autoRoutes []autoRouteSpec
 
 	explicitRules := make(map[string]bool, len(policy.Rules))
 	for i := range policy.Rules {
@@ -184,46 +309,42 @@ func (a *allocator) translatePolicy(policy *PolicyRoute, basePriority *int) ([]f
 		rule := &policy.Rules[i]
 		nonAddr, err := buildNonAddressMatches(&rule.Match)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("rule %q: %w", rule.Name, err)
+			return nil, fmt.Errorf("rule %q: %w", rule.Name, err)
 		}
 
 		res := &rule.Match.Resolved
 		base := policy.Name + "-" + rule.Name
 		dualFamily := res.HasAddr && res.SurviveV4 && res.SurviveV6
 		if dualFamily {
-			twinRule := rule.Name + "_v6"
+			twinRule := rule.Name + twinSuffix
 			if explicitRules[twinRule] {
-				return nil, nil, nil, twinRuleCollisionError(policy.Name, rule.Name, twinRule)
+				return nil, twinRuleCollisionError(policy.Name, rule.Name, twinRule)
 			}
 		}
 
-		needV4, needV6 := ruleIPRuleFamilies(res)
-		actions, ruleSpecs, routeSpecs, err := a.buildActions(policy.Name, rule, needV4, needV6, basePriority)
-		if err != nil {
-			return nil, nil, nil, fmt.Errorf("rule %q: %w", rule.Name, err)
+		actions := make(map[ruleBand][]firewall.Action)
+		for _, band := range policyBands(policy) {
+			actions[band] = buildActions(rule, band, marks)
 		}
 
 		switch {
 		case !res.HasAddr:
-			terms = append(terms, ruleTerms(policy, base, nonAddr, actions)...)
+			terms = append(terms, ruleTerms(policy, base, nonAddr, actions, guards)...)
 		case dualFamily:
 			v4Matches := append(slices.Clone(res.V4Addr), nonAddr...)
 			v6Matches := append(slices.Clone(res.V6Addr), nonAddr...)
-			terms = append(terms, ruleTerms(policy, base, v4Matches, actions)...)
-			terms = append(terms, ruleTerms(policy, base+"_v6", v6Matches, slices.Clone(actions))...)
+			terms = append(terms, ruleTerms(policy, base, v4Matches, actions, guards)...)
+			terms = append(terms, ruleTerms(policy, base+twinSuffix, v6Matches, actions, guards)...)
 		case res.SurviveV4:
 			v4Matches := append(slices.Clone(res.V4Addr), nonAddr...)
-			terms = append(terms, ruleTerms(policy, base, v4Matches, actions)...)
+			terms = append(terms, ruleTerms(policy, base, v4Matches, actions, guards)...)
 		default:
 			v6Matches := append(slices.Clone(res.V6Addr), nonAddr...)
-			terms = append(terms, ruleTerms(policy, base, v6Matches, actions)...)
+			terms = append(terms, ruleTerms(policy, base, v6Matches, actions, guards)...)
 		}
-
-		ipRules = append(ipRules, ruleSpecs...)
-		autoRoutes = append(autoRoutes, routeSpecs...)
 	}
 
-	return terms, ipRules, autoRoutes, nil
+	return terms, nil
 }
 
 // ruleIPRuleFamilies reports which address families need an ip rule for one
@@ -247,7 +368,9 @@ func twinRuleCollisionError(policyName, sourceRule, twinRule string) error {
 
 // ruleTerms returns the terms one rule (or one family twin of a rule) installs:
 // one term for each interface the policy names, and one term carrying no
-// interface match where it names none.
+// interface match where it names none. An interface is matched by its kernel
+// device. One that no device has now gets no term, and the names of the others
+// keep their position.
 //
 // The interface leaf-list is an OR, because a packet arrives on exactly one
 // interface and carries one name. nftables ANDs the matches inside a rule and
@@ -261,32 +384,35 @@ func twinRuleCollisionError(policyName, sourceRule, twinRule string) error {
 // sits where the single term sat: after the terms of the previous rule and
 // before those of the next, in the order the policy's `order` leaf established.
 //
-// Each term gets its own matches and actions slice. The mark and the ip rule
-// are allocated once for the rule, before this call, so the group shares one
-// mark and one ip rule rather than one per interface.
-//
-// The clone is on the per-interface branch alone. Several terms sharing one
-// actions slice would alias, and no reader can see from a term that its
-// neighbor holds the same backing array; the single term of the no-interface
-// branch has nobody to alias with, so it takes the caller's slice as it is.
-func ruleTerms(policy *PolicyRoute, base string, ruleMatches []firewall.Match, actions []firewall.Action) []firewall.Term {
+// actions holds the actions of each band the policy needs (policyBands), because a member
+// of a network instance and an interface of the default one get different marks. The terms
+// of one band share one mark and its ip rule, and the mark of a member goes behind a guard.
+// Each term gets its own matches and actions
+// slice: several terms sharing one would alias, and no reader can see from a term that its
+// neighbor holds the same backing array.
+func ruleTerms(policy *PolicyRoute, base string, ruleMatches []firewall.Match, actions map[ruleBand][]firewall.Action, guards *guardList) []firewall.Term {
 	if len(policy.Interfaces) == 0 {
-		return []firewall.Term{{Name: base, Matches: ruleMatches, Actions: actions}}
+		return []firewall.Term{{Name: base, Matches: ruleMatches, Actions: slices.Clone(actions[bandDefault])}}
 	}
 
 	terms := make([]firewall.Term, 0, len(policy.Interfaces))
 	for i, iface := range policy.Interfaces {
+		if iface.Absent {
+			continue // No packet arrives on it, and its name can be that of another device.
+		}
+		from := firewall.MatchInputInterface{Name: iface.device()}
+		if iface.Wildcard {
+			from = firewall.MatchInputInterface{Name: iface.Name, Wildcard: true}
+		}
 		matches := make([]firewall.Match, 0, 1+len(ruleMatches))
-		matches = append(matches, firewall.MatchInputInterface{
-			Name:     iface.Name,
-			Wildcard: iface.Wildcard,
-		})
+		matches = append(matches, from)
 		matches = append(matches, ruleMatches...)
 
+		name := termName(base, i, len(policy.Interfaces))
 		terms = append(terms, firewall.Term{
-			Name:    termName(base, i, len(policy.Interfaces)),
+			Name:    name,
 			Matches: matches,
-			Actions: slices.Clone(actions),
+			Actions: guards.behind(iface.Instance, policy.excludedFrom(iface), name, slices.Clone(actions[iface.band()])),
 		})
 	}
 	return terms
@@ -344,11 +470,9 @@ func buildNonAddressMatches(pm *PolicyMatch) ([]firewall.Match, error) {
 	return matches, nil
 }
 
-func (a *allocator) buildActions(policyName string, rule *PolicyRule, needV4, needV6 bool, basePriority *int) ([]firewall.Action, []ipRuleSpec, []autoRouteSpec, error) {
+// buildActions answers the actions of one rule for the packets of one band.
+func buildActions(rule *PolicyRule, band ruleBand, marks map[destination]uint32) []firewall.Action {
 	var actions []firewall.Action
-	var ipRules []ipRuleSpec
-	var autoRoutes []autoRouteSpec
-
 	if rule.Action.TCPMSS > 0 {
 		actions = append(actions, firewall.SetTCPMSS{Size: rule.Action.TCPMSS})
 	}
@@ -358,63 +482,17 @@ func (a *allocator) buildActions(policyName string, rule *PolicyRule, needV4, ne
 		// A rule without a terminal action retains any TCP-MSS adjustment.
 	case ActionAccept:
 		actions = append(actions, firewall.Accept{})
-
 	case ActionDrop:
 		actions = append(actions, firewall.Drop{})
-
-	case ActionTable:
-		mark, err := a.allocateMark(markKey(policyName, rule.Action.Table))
-		if err != nil {
-			return nil, nil, nil, err
+	case ActionTable, ActionNextHop:
+		d, _ := destinationOf(rule, band) // both actions have a destination
+		mark, ok := marks[d]
+		if !ok {
+			panic("BUG: policyroute: a rule whose destination has no mark")
 		}
 		actions = append(actions, firewall.SetMark{Value: mark, Mask: 0xFFFFFFFF})
-		if needV4 {
-			ipRules = append(ipRules, ipRuleSpec{
-				Priority: *basePriority,
-				Mark:     mark,
-				Mask:     0xFFFFFFFF,
-				Table:    rule.Action.Table,
-				IsV6:     false,
-			})
-		}
-		if needV6 {
-			ipRules = append(ipRules, ipRuleSpec{
-				Priority: *basePriority,
-				Mark:     mark,
-				Mask:     0xFFFFFFFF,
-				Table:    rule.Action.Table,
-				IsV6:     true,
-			})
-		}
-		*basePriority++
-
-	case ActionNextHop:
-		tbl, isNew, err := a.allocateTable(rule.Action.NextHop)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		mark, err := a.allocateMark(markKeyNextHop(policyName, rule.Action.NextHop))
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		actions = append(actions, firewall.SetMark{Value: mark, Mask: 0xFFFFFFFF})
-		ipRules = append(ipRules, ipRuleSpec{
-			Priority: *basePriority,
-			Mark:     mark,
-			Mask:     0xFFFFFFFF,
-			Table:    tbl,
-			IsV6:     rule.Action.NextHop.Is6(),
-		})
-		*basePriority++
-		if isNew {
-			autoRoutes = append(autoRoutes, autoRouteSpec{
-				Table:   tbl,
-				NextHop: rule.Action.NextHop,
-			})
-		}
 	default:
 		panic("BUG: policyroute: invalid action type")
 	}
-
-	return actions, ipRules, autoRoutes, nil
+	return actions
 }

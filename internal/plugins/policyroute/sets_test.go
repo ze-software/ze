@@ -54,13 +54,18 @@ func (r *recordingRules) applyIPRules(rules []ipRuleSpec) error {
 	return nil
 }
 
-func (r *recordingRules) removeIPRules(rules []ipRuleSpec) {
+func (r *recordingRules) removeIPRules(rules []ipRuleSpec) error {
 	r.removedRules = append(r.removedRules, rules...)
+	return nil
 }
 
-func (r *recordingRules) removeAutoRoutes(routes []autoRouteSpec) {
+func (r *recordingRules) removeAutoRoutes(routes []autoRouteSpec) error {
 	r.removedRoutes = append(r.removedRoutes, routes...)
+	return nil
 }
+
+// tablesUnchanged is the switchTables of a test that looks at the rules and routes alone.
+func tablesUnchanged() error { return nil }
 
 // TestReplaceRulesMovesOnlyTheDifference proves a reinstall touches only the
 // rules that changed: a rule both results hold is neither removed nor added,
@@ -74,7 +79,7 @@ func TestReplaceRulesMovesOnlyTheDifference(t *testing.T) {
 	next := &translationResult{IPRules: []ipRuleSpec{kept, movedTo}}
 
 	rec := &recordingRules{}
-	if err := replaceRules(rec, old, next); err != nil {
+	if err := replaceRules(rec, old, next, tablesUnchanged); err != nil {
 		t.Fatalf("replaceRules: %v", err)
 	}
 	if len(rec.addedRules) != 1 || rec.addedRules[0] != movedTo {
@@ -85,7 +90,7 @@ func TestReplaceRulesMovesOnlyTheDifference(t *testing.T) {
 	}
 
 	same := &recordingRules{}
-	if err := replaceRules(same, old, old); err != nil {
+	if err := replaceRules(same, old, old, tablesUnchanged); err != nil {
 		t.Fatalf("replaceRules over identical results: %v", err)
 	}
 	if len(same.addedRules)+len(same.removedRules)+len(same.addedRoutes)+len(same.removedRoutes) != 0 {

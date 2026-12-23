@@ -82,6 +82,9 @@ func parsePolicySections(sections []sdk.ConfigSection) ([]PolicyRoute, error) {
 	if err := resolvePolicyGroups(policies, groups); err != nil {
 		return nil, err
 	}
+	if err := placePolicies(policies, sections); err != nil {
+		return nil, err
+	}
 	return policies, nil
 }
 
@@ -95,6 +98,9 @@ func parsePolicySections(sections []sdk.ConfigSection) ([]PolicyRoute, error) {
 func verifyPolicySections(sections []sdk.ConfigSection) ([]PolicyRoute, error) {
 	policies, err := parsePolicySections(sections)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkRuleNames(policies); err != nil {
 		return nil, err
 	}
 	if _, err := newAllocator().translate(policies); err != nil {

@@ -1,6 +1,7 @@
 package policyroute
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -23,10 +24,19 @@ func TestPolicyRegistration(t *testing.T) {
 	if len(reg.ConfigRoots) != 1 || reg.ConfigRoots[0] != "policy/route" {
 		t.Errorf("ConfigRoots = %v, want [policy/route]", reg.ConfigRoots)
 	}
-	// Policy routing reads only the policy root for typed group definitions,
-	// never the firewall root.
-	if len(reg.ConfigReads) != 1 || reg.ConfigReads[0] != configRootPolicy {
-		t.Errorf("ConfigReads = %v, want [%s]", reg.ConfigReads, configRootPolicy)
+	// Policy routing reads the policy root for typed group definitions, the
+	// interface root for the addresses a next hop waits for and the network root for
+	// the members of instances, never the firewall root.
+	if want := []string{configRootPolicy, "interface", "network"}; !slices.Equal(reg.ConfigReads, want) {
+		t.Errorf("ConfigReads = %v, want %v", reg.ConfigReads, want)
+	}
+	// MUTATION: StartAfter with interface turns this red: the interfaces would be up before the
+	// policies are in, and an interface plugin that fails to start would leave none.
+	if slices.Contains(reg.StartAfter, "interface") {
+		t.Errorf("StartAfter = %v, want no wait for the interface plugin", reg.StartAfter)
+	}
+	if reg.BootEffect == nil {
+		t.Error("BootEffect is nil: nothing removes the policy routing an earlier process left")
 	}
 }
 
