@@ -1,6 +1,6 @@
 # Known Reds First Rationale
 
-Why: `ai/rules/pre-release.md`, "Fix known reds by targeted reruns, and verify the whole tree once"
+Why: `ai/rules/pre-release.md`, "A run answers once"
 
 ## Owner Decision
 

@@ -115,9 +115,16 @@ A body line matching neither shape is a hard error, never a skipped line.
 
 ## Every directive states a level
 
-A rule exists to settle what an agent owes. An instruction whose weight a reader
-infers from tone is an instruction two readers weigh differently, so every point
-whose `kind` is `directive` states its obligation in RFC 2119 language:
+A rule exists to give understanding, so a point is an explanation, `kind: note`,
+unless it is a hard limit. A note names the problem the rule prevents and owes
+no obligation word: a reader who understands the problem finds the right
+behavior in a case nobody wrote down. `kind: directive` is for the line that
+holds whatever the reader makes of it: an act nobody can undo, a ban a hook
+enforces, or an exact format a tool reads.
+
+A hard limit whose weight a reader infers from tone is one two readers weigh
+differently, so every point whose `kind` is `directive` states its obligation in
+RFC 2119 language:
 
 | You mean | Write | `level:` |
 |----------|-------|----------|

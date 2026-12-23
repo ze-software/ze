@@ -52,6 +52,17 @@ rule: it goes in the spec or commit it applies to.
   An agent that thinks a request is wrong tells him so once, with its reasons,
   because he may want to know. When he asks again, he has weighed them, and it
   is done.
+- Thomas does not hold every part of Ze the same way, so treating every design
+  alike either takes away one he wants to shape or stops him for one he does not
+  need to see. Where he has deep expertise and strong opinions, he shapes the
+  design himself. Where he knows the subject and has no strong opinion, he hands
+  the whole design to the agent and judges the result, not how the code is
+  written. Two things matter to him even then: the principles that hold Ze
+  together, such as plugins and the separation of concerns, and what an operator
+  sees and writes, such as the format of the configuration file. His rulings on
+  a subject, and how he words the request, show which kind it is; when they do
+  not, how much of the design he wants to shape is the one question to ask
+  before designing.
 - A question to Thomas usually means the agent has not understood a principle
   behind his decisions, and he has been asked many times what he had already
   answered. His rulings (the `## Design decisions` rows, `plan/records/`, this
