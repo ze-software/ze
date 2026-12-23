@@ -104,6 +104,7 @@ func init() {
 		return reloadAndStop(ctx, 2*time.Second)
 	})
 	Register("traffic/traffic-reload-qdisc-tc", trafficReloadQdisc)
+	Register("traffic/"+trafficRollbackFailerName, uiDriver(runTrafficRollbackFailer))
 	Register("traffic/traffic-vpp-accept-dscp-filter", sleepFixture(6*time.Second))
 	Register("traffic/traffic-vpp-accept-multiclass", sleepFixture(6*time.Second))
 	Register("traffic/traffic-vpp-not-connected", sleepFixture(6*time.Second))

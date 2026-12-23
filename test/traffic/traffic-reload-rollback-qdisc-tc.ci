@@ -1,0 +1,83 @@
+# Test: a reload that another plugin refuses leaves the kernel shaped as before.
+# Initial config: HTB on eth0.
+# After SIGHUP:   eth0 asks for TBF. An external participant that sorts after
+#                 "traffic" refuses its section apply, so traffic control has
+#                 programmed TBF by then (sections apply in name order).
+# Expected: the transaction fails and rolls every plugin back. Traffic control
+#           undoes its part: tc shows HTB on eth0 again, and no TBF.
+#
+# VALIDATES: the rollback of a commit that the kernel accepted puts the previous
+#            root qdisc back in the kernel.
+# PREVENTS: a refused commit whose rate stays in force on the interface.
+#
+# DISCRIMINATION: with the undo of internal/component/traffic/register.go
+# (undoProgram) answering nil at once, tc-after.txt shows tbf and not htb.
+option=storage:value=disk
+option=needs-linux
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint zz-traffic-rollback-failer {
+		external {
+			run "le test fixture traffic/zz-traffic-rollback-failer";
+		}
+		encoding json;
+	}
+}
+
+traffic {
+	control {
+		backend kernel
+		interface eth0 {
+			qdisc {
+				type htb
+				default-class default
+				class default {
+					rate 90mbit
+					ceil 100mbit
+					priority 1
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint zz-traffic-rollback-failer {
+		external {
+			run "le test fixture traffic/zz-traffic-rollback-failer";
+		}
+		encoding json;
+	}
+}
+
+traffic {
+	control {
+		backend kernel
+		interface eth0 {
+			qdisc {
+				type tbf
+				rate 80mbit
+			}
+		}
+	}
+}
+EOF_CONF2
+
+option=env:var=ze.log.traffic:value=debug
+# The kernel backend stores the original root qdisc, so the store must be private
+# to this test (traffic-boot-qdisc-tc.ci).
+option=env:var=ze.config.dir:value=.
+
+cmd=background:seq=1:exec=le test fixture traffic/traffic-reload-qdisc-tc
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=0
+expect=stderr:contains=traffic-control config reloaded
+expect=stderr:contains=traffic rollback: refusing the section apply on purpose
+expect=stderr:contains=traffic-control config rolled back
+expect=stderr:contains=Rollback: every plugin put its running config back
+expect=file:path=tc-before.txt:contains=htb
+expect=file:path=tc-after.txt:contains=htb
+expect=file:path=tc-after.txt:not-contains=tbf
