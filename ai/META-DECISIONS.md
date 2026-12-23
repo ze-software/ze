@@ -283,12 +283,14 @@ rule: it goes in the spec or commit it applies to.
 - Never change the system (the machine: its files outside the repository, its
   caches, services and settings), `ai/META-DECISIONS.md` or
   `ai/META-DECISIONS-SITUATIONAL.md` without Thomas's authorisation.
-- A rule documents the why, not the what. Rules copied from Thomas's words have
-  missed what he meant, and an agent that sees only the instruction applies it
-  where it does harm. Once the root cause is understood, the behaviour it asks
-  for is obvious. So before writing or changing any rule, find the problem that
-  made him ask for it, and write that problem down as the rule. When the cause
-  is not clear, ask him first.
+- A rule exists to give understanding, not orders. Thomas asks for a rule
+  because something went wrong, and that problem is what the rule has to
+  explain: an agent that understands it sees the right behaviour by itself,
+  even in a case nobody wrote down. An agent that has only the order follows it
+  where it does harm, and two orders without their reasons end up contradicting
+  each other. His words, copied without the problem behind them, have become
+  rules he never meant, so a rule whose cause is still unclear is not ready to
+  be written, and he is the one who can explain it.
 - Run the `./le` commands needed for authorized work without asking Thomas
   for permission again.
 - Agent memory is public: it is linked into the repository. Private work
