@@ -1,0 +1,52 @@
+# Test: Does `ze start` keep SSH stopped when `environment ssh enabled` is false
+#       or omitted?
+# Question: Across three startup configs (bare `enabled false`, `enabled false`
+#           with a loopback endpoint, and omitted `enabled` with a loopback
+#           endpoint), does `ze start` emit zero `SSH server listening` lines
+#           and leave the configured ports closed? (Positive control `enabled
+#           true` is proved by `source-access-ssh.ci` and
+#           `rbac-ssh-only-enforced.ci`.)
+# Why a unit test cannot decide it: proves the real daemon startup path from
+# YANG config parsing through `ExtractSSHConfig` and Stage 2 hub startup down
+# to the live TCP listener.
+# VALIDATES: ze-ssh-conf.yang `leaf enabled` default false and explicit false.
+# PREVENTS: `set environment ssh enabled false` or omitted `enabled` binding an
+#           SSH listener.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log.hub.infra:value=info
+
+tmpfs=ssh-false-bare.conf:terminator=EOF_FALSE_BARE
+set environment ssh enabled false
+EOF_FALSE_BARE
+
+tmpfs=ssh-false-ep.conf:terminator=EOF_FALSE_EP
+set environment ssh enabled false
+set environment ssh server main ip 127.0.0.1
+set environment ssh server main port $PORT
+EOF_FALSE_EP
+
+tmpfs=ssh-omitted-ep.conf:terminator=EOF_OMITTED_EP
+set environment ssh server main ip 127.0.0.1
+set environment ssh server main port $PORT2
+EOF_OMITTED_EP
+
+# Case 1: bare `set environment ssh enabled false` (exact SSH-BUG.md trigger).
+cmd=background:seq=1:name=d_false_bare:exec=ze start ssh-false-bare.conf:ready=Ze running.
+reject=stderr:pattern=SSH server listening
+reject=stderr:pattern=panic
+cmd=stop:seq=2:name=d_false_bare:signal=term
+
+# Case 2: explicit `enabled false` with configured loopback endpoint.
+cmd=background:seq=3:name=d_false_ep:exec=ze start ssh-false-ep.conf:ready=Ze running.
+cmd=foreground:seq=4:exec=le test fixture client/port-closed tcp $PORT:exit=0
+expect=stdout:contains=closed
+cmd=stop:seq=5:name=d_false_ep:signal=term
+
+# Case 3: omitted `enabled` with configured loopback endpoint.
+cmd=background:seq=6:name=d_omitted_ep:exec=ze start ssh-omitted-ep.conf:ready=Ze running.
+cmd=foreground:seq=7:exec=le test fixture client/port-closed tcp $PORT2:exit=0
+expect=stdout:contains=closed
+cmd=stop:seq=8:name=d_omitted_ep:signal=term
