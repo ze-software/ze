@@ -14,12 +14,12 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// restartGone is what the second Ze deletes: one tunnel and the WireGuard
-// interface, each of which VPP deletes only with the message of its kind.
-var restartGone = []string{"again-gre", "again-wg"}
+// restartGone is what the second Ze deletes: a tunnel of each kind and the
+// WireGuard interface. VPP deletes each one only with the message of its kind.
+var restartGone = []string{"again-gre", "again-ipip2", "again-vxlan2", "again-wg"}
 
 // restartKept is what the second Ze must leave as it found it.
-var restartKept = []string{"again-dum", "again-dum.300", "again-ipip", "again-ipip2", "again-vxlan"}
+var restartKept = []string{"again-dum", "again-dum.300", "again-ipip", "again-vxlan"}
 
 // The endpoints differ from those of the gre-tunnel scenario, because VPP holds
 // one tunnel for a pair of endpoints and the scenarios share one VPP. The GRE
@@ -36,9 +36,6 @@ const (
     tunnel again-ipip {
         encapsulation { ipip { local { ip 10.96.1.1; } remote { ip 10.96.1.3; } } }
     }
-    tunnel again-ipip2 {
-        encapsulation { ipip { local { ip 10.96.1.1; } remote { ip 10.96.1.5; } } }
-    }
     tunnel again-vxlan {
         encapsulation { vxlan { vni 300; local { ip 10.96.1.1; } remote { ip 10.96.1.4; } } }
     }
@@ -46,6 +43,12 @@ const (
 	// The private key is the one of the wireguard scenario and protects nothing.
 	restartGoneBlock = `    tunnel again-gre {
         encapsulation { gre { local { ip 10.96.1.1; } remote { ip 10.96.1.2; } } }
+    }
+    tunnel again-ipip2 {
+        encapsulation { ipip { local { ip 10.96.1.1; } remote { ip 10.96.1.5; } } }
+    }
+    tunnel again-vxlan2 {
+        encapsulation { vxlan { vni 301; local { ip 10.96.1.1; } remote { ip 10.96.1.4; } } }
     }
     wireguard again-wg {
         listen-port 51830;

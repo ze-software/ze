@@ -297,7 +297,7 @@ var vppScenarios = []vppScenario{
 			" unit-tested. Image limit recorded."),
 		probe:         "show interface",
 		needles:       []string{"wg"},
-		provenDetail:  "a Ze started again beside a running real VPP kept its dummy, VLAN and tunnels under their indexes, and deleted the GRE tunnel and WireGuard interface that its configuration dropped",
+		provenDetail:  "a Ze started again beside a running real VPP kept its dummy, VLAN and tunnels under their indexes, and deleted the GRE, IPIP and VXLAN tunnels and the WireGuard interface that its configuration dropped",
 		missingDetail: "a Ze started again beside a running real VPP did not recognize the interfaces it had made",
 		prove:         (*vppIface).proveZeRestart,
 	},
