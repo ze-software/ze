@@ -4796,8 +4796,8 @@ flow and operational notes.
 system {
     authentication {
         tacacs {
-            server 10.0.0.1 { port 49; key "$9$encrypted-key"; }
-            server 10.0.0.2 { port 49; key "$9$encrypted-key"; }
+            server 10.0.0.1 { port 49; key "$9$encrypted-key"; source-address auto; }
+            server 10.0.0.2 { port 49; key "$9$encrypted-key"; source-address auto; }
             timeout 5
             accounting true
         }
@@ -4813,7 +4813,7 @@ system {
 | `tacacs.server <ip>.port` | uint16 | 49 | TCP |
 | `tacacs.server <ip>.key` | string (`ze:sensitive`) | required | Stored as `$9$` ciphertext |
 | `tacacs.timeout` | uint16 (1-300) | 5 | Per-server connect timeout (s) |
-| `tacacs.source-address` | ip-address | none | Local source IP for outbound TCP |
+| `tacacs.server <ip>.source-address` | ip-address or `auto` | required | Local source IP for outbound TCP to this server, or `auto` (`0.0.0.0` and `::` are refused) |
 | `tacacs.authorization` | boolean | false | Per-command TACACS+ authorization |
 | `tacacs.accounting` | boolean | false | START/STOP records on every CLI command |
 | `tacacs-profile <N>.profile` | leaf-list | required | Map priv-lvl 0-15 to local authz profile name(s) |
@@ -5053,11 +5053,12 @@ flow-export {
         protocol sflow;        # sflow | netflow9 | ipfix
         polling-interval 20;   # counter polling seconds, default 20
         agent-address 198.51.100.1;
-        source-address 198.51.100.1;  # optional: bind UDP datagrams to this local IP
+        source-address 198.51.100.1;  # required: bind UDP datagrams to this local IP, or auto
     }
     collector ipfix {
         address 192.0.2.21;
         port 4739;
+        source-address auto;
         protocol ipfix;
         template-refresh 600;  # NetFlow v9 / IPFIX, default 600
         observation-domain 1;
@@ -5210,7 +5211,7 @@ The `mtu { reference-address }` leaf names the address `show mtu` measures
 beside the IPsec peers. A reference outside the tunnels is what tells a clamped
 access circuit from a clamped peer path. The value is one IPv4 or IPv6 address.
 The leaf has no fixed default: when it is not set, the first `system {
-name-server }` is the reference, because the host must already reach it. When
+name-server }` entry with a usable `source-address` is the reference, because the host must already reach it. When
 neither is set, `show mtu` refuses to run and names both leaves; `show mtu host
 <address>` measures one host and needs no reference. The environment variable
 `ze.mtu.reference-address` overrides the leaf. The command is described in
@@ -5571,7 +5572,8 @@ Configure static DNS name servers and resolver tuning under `system {}`:
 
 ```ze
 system {
-    name-server [8.8.8.8 1.1.1.1]
+    name-server 8.8.8.8 { source-address auto; }
+    name-server 1.1.1.1 { source-address auto; }
     dns {
         resolv-conf-path /etc/resolv.conf
         timeout 5
@@ -5583,7 +5585,7 @@ system {
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `name-server` | leaf-list ip-address | (none) | Static DNS servers. When set, they are the router's servers: the internal resolver asks them in order, and off the appliance all are written to `resolv-conf-path` when configured. The first is measured by `show mtu` as its reference address when `environment { mtu { reference-address } }` is not set. |
+| `name-server <address>` | ordered list (`source-address` required) | (none) | Static DNS servers, in the order written. Each entry requires `source-address` (an IP address of the server's family, or `auto`; `0.0.0.0` and `::` are refused). Off the appliance all addresses are written to `resolv-conf-path` when configured. The first entry with a usable `source-address` is measured by `show mtu` as its reference address when `environment { mtu { reference-address } }` is not set. |
 | `dns-source { source [...] mode ... received-interface [...] }` | container | `source [ configured received ]`, `mode first-usable` | Where the router's servers come from, in order: `configured` is `name-server`, `received` is every resolver learned by DHCPv4, DHCPv6, IPCP or router advertisement RDNSS. `mode first-usable` takes the first source that holds a server, `mode merge` takes them all in order. Two sources with no `mode`, `received-interface` without `received`, and `self` or `radius` are refused at validate, commit, boot and reload. See [the DNS resolver page](../features/dns-resolver.md#where-the-routers-servers-come-from). |
 | `resolv-conf-path` | string | `""` (disabled) | Path for `resolv.conf` output written for other programs on non-appliance Linux hosts. Empty disables writing (the default). Set `/etc/resolv.conf` on standard Linux when Ze should manage it for other programs. Ze itself never reads or uses `resolv.conf`, and writing is compiled out on the appliance. Any non-empty value must be an absolute path in clean form (no `..` or repeated `/`); validation and commit refuse it otherwise. |
 | `timeout` | uint16 | `5` | Query timeout in seconds, for each server asked. Range: 1-60. |
@@ -5717,8 +5719,8 @@ service {
 		}
 		allow-from [ 192.168.1.0/24 ]
 		forward {
-			server 192.0.2.53
-			server 198.51.100.53
+			server 192.0.2.53 { source-address auto; }
+			server 198.51.100.53 { source-address auto; }
 		}
 	}
 }
@@ -5731,7 +5733,7 @@ service {
 | `allow-from` | (none) | client hosts, prefixes and `@group` references |
 | `deny-from` | (none) | refused sources. The longest match wins and a tie denies access |
 | `mode` | `forward` | the only mode |
-| `forward server <ip>`, `port` | port `53` | upstream resolvers, at most 8, tried in order |
+| `forward server <ip>`, `port`, `source-address`, `source-listener` | port `53` | upstream resolvers, at most 8, tried in order; each requires `source-address` (`<ip>`, `auto`, or `listener`) or mutually exclusive `source-listener <name>` |
 | `cache size`, `max-ttl`, `max-negative-ttl` | `100000`, `86400`, `3600` | entries per cache, and TTL caps in seconds |
 | `timeout` | `10` | seconds for one whole resolution, 1-60 |
 | `limit outstanding`, `per-client-rate` | `2048`, `0` | resolutions in flight, and queries per second per source (0 for none) |
@@ -6458,7 +6460,7 @@ bus {
             address 10.0.0.1;
             port 1791;
             secret "per-client-token-min-32-chars!!!";
-            source-address 198.51.100.1;  # optional: bind outbound hub TLS to this local IP
+            source-address 198.51.100.1;  # required: bind outbound hub TLS to this local IP, or auto
             ca central-hub-root;          # optional: pki ca entry holding the hub's issuing root
         }
     }
@@ -6491,20 +6493,47 @@ to write instead.
 
 ## Outbound Source Address
 
-Operators who deploy Ze behind loopback or management interfaces can pin the
-local source address of a service's outbound connections. When `source-address`
-is set, the socket binds to that local IP before connecting; when it is omitted,
-the OS selects the source per its routing table (unchanged default behavior). The
-address is validated as an `ip-address` at config time, and must be assigned to a
-local interface or the connection fails with `cannot assign requested address`.
+Every service that initiates a connection to a configured server requires an
+explicit `source-address` on that server entry (or block): an IP address assigned
+to the router, or `auto` to let the operating system choose per its routing
+table. Unspecified addresses (`0.0.0.0`, `::`, `::0`, and `::ffff:0:0`) are
+refused as a second spelling of `auto`, and an IPv4 source with an IPv6 target
+(or the reverse) is refused at commit. A configured address must be assigned to a
+local interface when Ze connects, or the connection fails with
+`cannot assign requested address`; addresses held only by an interface of a
+named [network instance](network-instances.md) are refused at commit.
 
-| Service | Config location | Leaf | Transport |
-|---------|-----------------|------|-----------|
-| BMP | `bgp bmp sender collector <name>` | `source-address` | TCP |
-| RPKI/RTR | `bgp rpki cache-server <addr>` | `source-address` | Mutual TLS, or explicitly trusted TCP |
-| Flow Export | `flow-export collector <name>` | `source-address` | UDP |
-| IRR (whois) | `system irr` | `source-address` | TCP |
-| Managed hub | `bus hub client <name>` | `source-address` | TLS |
+Services that bind their own listeners (`service dns-resolver`,
+`environment mcp`, and `l2tp auth radius`) also accept `source-address listener`
+to send from their single non-wildcard listener binding address of the target
+family, or a mutually exclusive `source-listener <name>` when multiple listeners
+match. Outbound-only services accept `<ip | auto>` only.
+
+At `ze start`, a server entry with a missing or unusable source stays in the
+configuration closed and is not contacted (reported in logs and `ze doctor`
+under `doctor-service-not-started`), so the daemon keeps starting and local
+accounts still log in; `system update-check` and `environment mcp` are left out
+whole. At validate, commit, and reload, the configuration is refused with the
+exact `set` line to fix it.
+
+| Service | Config location | Leaf(s) | Transport |
+|---------|-----------------|---------|-----------|
+| RADIUS login | `system authentication radius server <addr>` | `source-address` (IPv4 or `auto`) | UDP |
+| L2TP RADIUS | `l2tp auth radius server <name>` | `source-address` (IPv4, `auto`, or `listener`) / `source-listener` | UDP |
+| TACACS+ | `system authentication tacacs server <addr>` | `source-address` (`<ip>` or `auto`) | TCP |
+| Router DNS | `system name-server <addr>` | `source-address` (`<ip>` or `auto`) | UDP/TCP |
+| LAN DNS resolver | `service dns-resolver forward server <ip>` | `source-address` (`<ip>`, `auto`, or `listener`) / `source-listener` | UDP/TCP |
+| NTP | `environment ntp server <name>` | `source-address` (`<ip>` or `auto`) | UDP |
+| RPKI/RTR | `bgp rpki cache-server <addr>` | `source-address` (`<ip>` or `auto`) | Mutual TLS or trusted TCP |
+| BMP | `bgp bmp sender collector <name>` | `source-address` (`<ip>` or `auto`) | TCP |
+| Flow Export | `flow-export collector <name>` | `source-address` (`<ip>` or `auto`) | UDP |
+| Managed hub | `bus hub client <name>` | `source-address` (`<ip>` or `auto`) | TLS |
+| Config archive | `system archive <name>` (non-`file://`) | `source-address` (`<ip>` or `auto`) | HTTP/HTTPS |
+| Update check | `system update-check` (when `url` set) | `source-address` (`<ip>` or `auto`) | HTTP/HTTPS |
+| MCP OAuth | `environment mcp oauth` (when `authorization-server` set) | `source-address` (`<ip>`, `auto`, or `listener`) / `source-listener` | HTTP/HTTPS |
+| Address-group URL | `policy address-group <name>` (with `url`) | `source-address` (`<ip>` or `auto`) | HTTP/HTTPS |
+| Syslog / crashlog | `environment log` (host `destination`) | `source-address` (`<ip>` or `auto`) / `ze.log.source-address` | UDP |
+| IRR (whois) | `system irr` | `source-address` (optional until `spec-no-built-in-servers`) | TCP |
 | LDP | `ldp` | `transport-address` | TCP |
 
 LDP reuses its existing `transport-address` leaf: RFC 5036 defines the transport
@@ -6512,11 +6541,14 @@ address as the endpoint of the LDP TCP session, so Ze binds the outbound session
 to it (rather than adding a separate `source-address`). When `transport-address`
 is unset, the OS selects the source.
 
-TACACS+ (`system authentication tacacs source-address`) and L2TP RADIUS already
-bind an outbound source; BGP peers bind their mandatory per-peer `local ip`.
-These predate this feature and keep their existing leaf names.
+BGP peers keep their inherited `connection local ip` (`<ip>` or `auto`);
+`0.0.0.0` and `::` remain accepted only when `accept true` (wildcard listener),
+and are refused when `accept false`. The `create bgp peer` command requires
+`local-address <ip|auto>`.
 
+<!-- source: internal/core/network/source/source.go -- SourceAddress, ParseSourceAddress, DialUDP -->
 <!-- source: internal/core/network/network.go -- RealDialer.LocalAddr source binding -->
+<!-- source: internal/component/config/source_address.go -- RegisterSourceAddress, ResolveListenerSource -->
 <!-- source: internal/component/bgp/plugins/bmp/sender.go -- BMP collector source-address -->
 <!-- source: internal/component/bgp/plugins/rpki/rtr_session.go -- RTR source-address -->
 <!-- source: internal/plugins/flowexport/sender.go -- flow-export UDP source bind -->

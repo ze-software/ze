@@ -8,7 +8,7 @@
 | Subsystem | ipsec |
 | Release reason | Ze dials an IPsec peer from an address the operator never stated, and says nothing. The correction makes a setting required, and a configuration form can change without conversion code only before the first release |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-outbound-source-address-explicit.md`, which lands first. This spec uses its address-or-`auto` type, its source value and family check, its refusal text and its closed block on one leaf below a list entry |
+| Depends | `spec-outbound-source-address-explicit`, which lands first. This spec uses its address-or-`auto` type, its source value and family check, its refusal text and its closed block on one leaf below a list entry |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |

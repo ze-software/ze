@@ -8,7 +8,7 @@
 | Subsystem | config-cli |
 | Release reason | Ze's environment/CLI/config precedence is inverted from operator expectation, flags are hand-wired per setting, normal settings have to move into `environment { ... }` to gain env overrides, unknown `ze.*` variables fail silently, and logging sits under `environment { log { ... } }` with internal subsystem names (`bgp.reactor.*`, `hub.*`), a broken `default "stdout"` destination, no multi-host syslog, no pending-syslog memory buffer, and ExaBGP log-topic compatibility that Ze does not want. Configuration shapes and subsystem names can change cleanly without conversion shims only before the first release |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-outbound-source-address-explicit.md` (for the `source-address` type and shared dialer/helper; this spec supersedes its temporary `ze.log.source-address` `env > config` / no-CLI-flag departure). `plan/release/fixes/spec-names-never-through-resolv-conf.md` depends on this spec for `system { log { syslog { host ... } } }`, the bounded pending-syslog buffer, and DNS resolution of syslog hostnames through Ze's own DNS client |
+| Depends | `spec-outbound-source-address-explicit` (for the `source-address` type and shared dialer/helper; this spec supersedes its temporary `ze.log.source-address` `env > config` / no-CLI-flag departure). `plan/release/fixes/spec-names-never-through-resolv-conf.md` depends on this spec for `system { log { syslog { host ... } } }`, the bounded pending-syslog buffer, and DNS resolution of syslog hostnames through Ze's own DNS client |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -101,7 +101,7 @@ This spec puts all eight 2026-12-24 rulings into one coherent design:
 - [ ] `docs/architecture/system-architecture.md` - unified `cmd/ze` binary dispatch
 
 ### Sibling Specs
-- [ ] `plan/release/fixes/spec-outbound-source-address-explicit.md` - provides `zt:source-address` (`<ip | auto>`), `zt:listener-source-address` (Option A on three listener services only), and `ze.log.source-address`
+- [ ] `spec-outbound-source-address-explicit` - provides `zt:source-address` (`<ip | auto>`), `zt:listener-source-address` (Option A on three listener services only), and `ze.log.source-address`
   -> Decision: this spec supersedes the sibling's temporary departure keeping `ze.log.source-address` at `env > config` with no CLI flag
 - [ ] `plan/release/fixes/spec-names-never-through-resolv-conf.md` - depends on this spec
   -> Constraint: wires DNS resolution of syslog hostnames (in `system log syslog host` and `ze.log.destination`) through Ze's own DNS client once available, never via `/etc/resolv.conf`
@@ -659,7 +659,7 @@ Pending-syslog buffer behavior:
 
 - Both `ze.log.destination` (CLI `--log-destination`) and `ze.log.source-address` (CLI `--log-source-address`) remain registered env keys for early-boot `crashlog` (`crashlog.go` and `seed.go`, `InitSeed`, passing the resolved source address instead of `""` into `redirectStderr`) and single-destination bootstrap override.
 - `ze.log.color` (`internal/core/slogutil/color.go`, `MustRegister`, auto-derived `--log-color` / `--no-log-color`, plus `--color` / `--no-color` alias under Choice `C-1`) remains registered as the process-level terminal-color override for both `system/log/stderr/color` and `system/log/stdout/color` under `CLI > env > config > default`; `NO_COLOR` and `TERM=dumb` still force color off on terminals.
-- This spec **supersedes** the temporary departure in `plan/release/fixes/spec-outbound-source-address-explicit.md`: both keys obey `CLI > env > config > default`, expose automatic GNU CLI flags, warn on overlapping env spellings, and log `INFO` on cross-layer overrides.
+- This spec **supersedes** the temporary departure in `spec-outbound-source-address-explicit`: both keys obey `CLI > env > config > default`, expose automatic GNU CLI flags, warn on overlapping env spellings, and log `INFO` on cross-layer overrides.
 - `ze.log.source-address` accepts `<ip | auto>` only (never `listener` / `source-listener`). Option A remains restricted to `service dns-resolver`, `environment mcp`, and `l2tp auth radius`.
 - Removing `default "stdout"` from `environment/log/destination` (along with removing `environment/log` itself) fixes the broken default where `"stdout"` was treated as a UDP syslog hostname.
 
@@ -778,7 +778,7 @@ Non-logging `"bgp.reactor"` identifiers stay as-is (outside logging subsystem re
 |----------|--------|
 | What breaks if this is wrong? | Daemon startup could reject valid config files, mis-apply precedence on `ze.user`/`ze.mcp.secret`/`ze.log.*`, emit noisy false warnings in `ze doctor`, lose early boot logs, or drop syslog forwarding |
 | How is it reverted? | Single phase-grouped revert before release; no on-disk binary format changes (`zefs` keys unchanged; only config file syntax `environment log` -> `system log` changes, and nobody runs `main` in production yet) |
-| Who else touches this path? | `plan/release/fixes/spec-outbound-source-address-explicit.md` (currently in-progress, shares `ze-types.yang`, `ze.log.source-address`, and `register_syslog_zone.go`), `plan/release/fixes/spec-names-never-through-resolv-conf.md` (depends on this spec for syslog host DNS resolution and pending-syslog buffer), and all plugins calling `slogutil.PluginLogger` or `slogutil.Logger` |
+| Who else touches this path? | `spec-outbound-source-address-explicit` (currently in-progress, shares `ze-types.yang`, `ze.log.source-address`, and `register_syslog_zone.go`), `plan/release/fixes/spec-names-never-through-resolv-conf.md` (depends on this spec for syslog host DNS resolution and pending-syslog buffer), and all plugins calling `slogutil.PluginLogger` or `slogutil.Logger` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -1095,7 +1095,7 @@ ExaBGP log-topic compatibility.
 - `internal/exabgp/topics` is imported solely by `internal/exabgp/migration/env.go`.
 - `internal/core/env/env.go` already captures `StartupEnviron()` at package init before any `Get()` clears `Secret` keys.
 - `internal/core/slogutil/slogutil.go` registers subsystems lazily in `Logger()`/`LazyLogger()`, which would cause false boot-time unknown-key warnings unless switched to `init()` registration.
-- `ze.log.source-address` is specified in `plan/release/fixes/spec-outbound-source-address-explicit.md` (currently Phase 1/8) and is not yet present in source.
+- `ze.log.source-address` is specified in `spec-outbound-source-address-explicit` (currently Phase 1/8) and is not yet present in source.
 - `internal/component/plugin/inprocess.go` (`CanonicalSubsystemName`) converts hyphens to dots for internal plugins, while `slogutil.PluginLogger` keeps raw hyphenated `reg.Name` strings — causing one plugin to have two logger names depending on execution mode.
 
 ## Owned journal rows
@@ -1117,7 +1117,7 @@ ExaBGP log-topic compatibility.
 ## Known Limitations
 - DNS hostname resolution for `system log syslog host <hostname>` and `ze.log.destination` through Ze's own DNS client (never `/etc/resolv.conf`) is implemented by `plan/release/fixes/spec-names-never-through-resolv-conf.md`, which depends on this spec.
 - Local CLI DNS configuration bootstrap from host DNS (importing into standard `ze.conf`) is owned by `plan/release/fixes/spec-names-never-through-resolv-conf.md` (this spec provides `ze.config.file` / `--config-file` and `ze.system.name-server` override support that it builds on).
-- Option A (`source-address listener` / `source-listener`) applies only to `service dns-resolver`, `environment mcp`, and `l2tp auth radius` (owned by `plan/release/fixes/spec-outbound-source-address-explicit.md`), not to syslog.
+- Option A (`source-address listener` / `source-listener`) applies only to `service dns-resolver`, `environment mcp`, and `l2tp auth radius` (owned by `spec-outbound-source-address-explicit`), not to syslog.
 - Default `buffer/max-entries` (`4096`) and `buffer/max-memory` (`8388608` bytes = 8 MiB) are agent-selected initial bounds inside the schema ranges and can be adjusted during review.
 
 ## RFC Documentation (Scope: protocol)

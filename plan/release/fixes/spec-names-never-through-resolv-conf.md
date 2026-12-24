@@ -8,7 +8,7 @@
 | Subsystem | config-cli |
 | Release reason | Ze must never use `resolv.conf`, by the ruling of 2026-12-14. Today most names that Ze resolves go through that file, so a server the operator never named to Ze can choose the RADIUS server or the VPN peer |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-outbound-source-address-explicit.md` (Option A: `source-address listener` / `source-listener <name>` on listener-owning services `service dns-resolver`, `environment mcp`, `l2tp auth radius`; `system name-server` keeps `<ip \| auto>`), then `plan/release/fixes/spec-no-built-in-servers.md`, then `plan/release/fixes/spec-env-cli-layering-and-system-log.md` (`CLI > env > config` precedence, `ze.<path>` config-path overrides, dot-over-underscore with `WARN` on overlapping env keys and `INFO` on cross-layer overrides, boot-time warnings on invalid/unrecognized `ze.*` / `ZE_*` vars, `ze.config.file` / `--config-file`, automatic CLI flags from registered env settings, and `system { log { ... } }` with multi-host syslog and configurable memory `buffer`, dropping ExaBGP logging compatibility), then this spec. This spec owns every name lookup; until it lands, the dialer looks names up as today |
+| Depends | `spec-outbound-source-address-explicit` (Option A: `source-address listener` / `source-listener <name>` on listener-owning services `service dns-resolver`, `environment mcp`, `l2tp auth radius`; `system name-server` keeps `<ip \| auto>`), then `plan/release/fixes/spec-no-built-in-servers.md`, then `plan/release/fixes/spec-env-cli-layering-and-system-log.md` (`CLI > env > config` precedence, `ze.<path>` config-path overrides, dot-over-underscore with `WARN` on overlapping env keys and `INFO` on cross-layer overrides, boot-time warnings on invalid/unrecognized `ze.*` / `ZE_*` vars, `ze.config.file` / `--config-file`, automatic CLI flags from registered env settings, and `system { log { ... } }` with multi-host syslog and configurable memory `buffer`, dropping ExaBGP logging compatibility), then this spec. This spec owns every name lookup; until it lands, the dialer looks names up as today |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -80,7 +80,7 @@ covering commands an operator runs on their own computer, such as
 - [ ] `docs/architecture/hub-architecture.md` - the start order
 - [ ] `ai/doors/system.md` - the contracts every change meets
 - [ ] `ai/rules/planning.md`, `ai/rules/spec-no-code.md`, `ai/rules/cli.md`, `ai/rules/config.md`, `ai/rules/writing.md` - how this spec and its CLI/config surfaces are written
-- [ ] `plan/release/fixes/spec-outbound-source-address-explicit.md` - the parent
+- [ ] `spec-outbound-source-address-explicit` - the parent
   → Constraint: a name server with no source address is not asked. A server written as a name is dialed only at addresses of its source's family. Option A (`source-address listener` / `source-listener`) applies only to listener-owning services.
 - [ ] `plan/release/fixes/spec-no-built-in-servers.md` - the sibling: which servers a `ze resolve` command may contact. It leaves the names to this spec
 - [ ] `plan/release/fixes/spec-env-cli-layering-and-system-log.md` - the preceding sibling: owns `CLI > env > config`, `ze.<path>` / `ze.<list-path>` overrides (comma-separated entry specs pending its Choice `C-3`), `ze.config.file` / `--config-file`, automatic CLI flags, and `system { log { ... } }` with multi-host syslog (`host <address> { port <1..65535>; source-address <ip | auto>; facility <fac>; }`), `buffer { max-entries; max-memory; }` (defaults `4096` / `8388608` bytes), and `show log recent | limit state pending | limit host <addr>`
@@ -488,7 +488,7 @@ covering commands an operator runs on their own computer, such as
 
 ### Integration Points
 
-- `plan/release/fixes/spec-outbound-source-address-explicit.md` - the parent, which lands first. Its dialer and UDP helper take the source, and this spec adds the lookup to them. Its rule for a name server with no source address decides which servers the lookup may ask.
+- `spec-outbound-source-address-explicit` - the parent, which lands first. Its dialer and UDP helper take the source, and this spec adds the lookup to them. Its rule for a name server with no source address decides which servers the lookup may ask.
 - `RealDialer` and the UDP helper - call the lookup before they connect.
 - `EnforceDefaultTransport` - the guard is called on the line after it.
 - `newResolvers` - its client is registered as the hub's lookup.

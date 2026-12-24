@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 4 runs routing protocols, static routes and the services of the router inside named instances, after Phase 3 made the devices, the tables and `vrfnet`. |
 | RFC gaps | - |
-| Depends | spec-vrf-3-linux-instances.md, `plan/release/fixes/spec-env-cli-layering-and-system-log.md` (child 4b: the variables made from a configuration path, and their form for a list entry; child 4c: the syslog hosts under `system { log }`), `plan/release/fixes/spec-outbound-source-address-explicit.md` (child 4c: the source address of each client), `spec-bgp-local-address-lifecycle` (not written yet; it blocks child 4e-2 only: the refused commit and the dormant peer of the default instance, K-19 (6) to (8)) |
+| Depends | spec-vrf-3-linux-instances.md, `plan/release/fixes/spec-env-cli-layering-and-system-log.md` (child 4b: the variables made from a configuration path, and their form for a list entry; child 4c: the syslog hosts under `system { log }`), `spec-outbound-source-address-explicit` (child 4c: the source address of each client), `spec-bgp-local-address-lifecycle` (not written yet; it blocks child 4e-2 only: the refused commit and the dormant peer of the default instance, K-19 (6) to (8)) |
 | Phase | 4 |
 | Handoff | - |
 | Updated | 2026-12-24 |
@@ -925,7 +925,7 @@ The registry seams that take the name of a process (`internal/component/plugin/r
 |----------|--------|
 | What breaks if this is wrong? | Routes of a customer reach another customer, or a management service answers outside its instance. A mistake in 4e-1 or 4e-2 can also stop the BGP of the default instance |
 | How is it reverted? | Each child reverts alone. A configuration that uses the new blocks is then refused with the path of each block |
-| Who else touches this path? | `plan/release/fixes/spec-env-cli-layering-and-system-log.md` (the variables made from a path, and `system { log }`; lands before 4b and 4c), `plan/release/fixes/spec-outbound-source-address-explicit.md` (the same client entries, lands first), `plan/release/fixes/spec-names-never-through-resolv-conf.md` (the lookups), `spec-vrf-5-dynamic.md`, `spec-vrf-6-redistribution.md`, `spec-vrf-8b-l3vpn-pe.md` |
+| Who else touches this path? | `plan/release/fixes/spec-env-cli-layering-and-system-log.md` (the variables made from a path, and `system { log }`; lands before 4b and 4c), `spec-outbound-source-address-explicit` (the same client entries, lands first), `plan/release/fixes/spec-names-never-through-resolv-conf.md` (the lookups), `spec-vrf-5-dynamic.md`, `spec-vrf-6-redistribution.md`, `spec-vrf-8b-l3vpn-pe.md` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

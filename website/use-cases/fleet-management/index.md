@@ -54,6 +54,7 @@ bus {
             address 10.0.0.1;
             port 1791;
             secret "edge-01-secret-of-at-least-32-chars";
+            source-address auto;
         }
     }
 }

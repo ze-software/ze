@@ -8,7 +8,7 @@
 | Subsystem | config-cli |
 | Release reason | Ze today sends traffic to outside servers that the operator never named. The people who run those servers can complain, and removing a default needs no conversion code only before the first release |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-outbound-source-address-explicit.md`. It makes the `source-address` type, the closed block on one leaf below a list entry, the shared dialer and UDP helper, and the `system name-server` list. It lands first. `spec-start-from-an-accepted-configuration` replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value (section 2 and section 5); this spec has no phase-ordering dependency on it and may land before or after it |
+| Depends | `spec-outbound-source-address-explicit`. It makes the `source-address` type, the closed block on one leaf below a list entry, the shared dialer and UDP helper, and the `system name-server` list. It lands first. `spec-start-from-an-accepted-configuration` replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value (section 2 and section 5); this spec has no phase-ordering dependency on it and may land before or after it |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |

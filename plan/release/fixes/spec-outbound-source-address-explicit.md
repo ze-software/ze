@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | Ze today sends packets from an address the operator never stated, and says nothing. The correction changes where the setting is written, and a configuration form can change without conversion code only before the first release |
 | RFC gaps | - |
-| Depends | The shared groupings `source-address` and `ipv4-source-address` in `ze-types.yang` landed in aea8f4c38c, with no change of behavior. RADIUS login uses the first today and moves to the IPv4 one here. This spec lands first of the three, because it makes the shared type. `plan/release/fixes/spec-no-built-in-servers.md` and `plan/release/fixes/spec-ipsec-local-address-explicit.md` use that type and land after it, in either order. `plan/release/fixes/spec-names-never-through-resolv-conf.md` owns every name lookup and lands after this spec, because it uses the shared dialer, the shared UDP helper and the `system name-server` list made here. `plan/release/fixes/spec-start-survives-a-refused-value.md`, which is in design and awaits Thomas, lets `ze start` survive a value the type refuses: its AC-6 does it for a registered block, and its AC-8 for a closed leaf below a list entry (section 5). The order is: (1) its AC-6, with the AC-7 that lands in the same change; (2) phase 1 here, which lets a closed block name such a leaf; (3) its AC-8; (4) phase 2 here, the first phase that converts a leaf. Phase 1b here, the API paths, needs no other spec and lands before phase 2. Until (3) has landed, phase 2 waits, because AC-30 cannot be met |
-| Phase | - |
+| Depends | The shared groupings `source-address` and `ipv4-source-address` in `ze-types.yang` landed in aea8f4c38c, with no change of behavior. RADIUS login uses the first today and moves to the IPv4 one here. This spec lands first of the three, because it makes the shared type. `plan/release/fixes/spec-no-built-in-servers.md` and `plan/release/fixes/spec-ipsec-local-address-explicit.md` use that type and land after it, in either order. `plan/release/fixes/spec-names-never-through-resolv-conf.md` owns every name lookup and lands after this spec, because it uses the shared dialer, the shared UDP helper and the `system name-server` list made here. `plan/release/fixes/spec-start-from-an-accepted-configuration.md` replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused source value or an unknown old-form word (section 5); this spec has no phase-ordering dependency on it and may land before or after it. Phase 1b here, the API paths, needs no other spec and lands before phase 2. |
+| Phase | 8/8 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -44,6 +44,8 @@ Thomas's words, in order:
 | 5 | "We should explicitly configure them but have autocomplete for the known one. By default no DNS servers or no whois server would be contacted without an explicit configuration from the client. So people running the services cannot complain that we are sending traffic to them", asked whether Ze refuses to contact its built-in servers until a source address is written (Choice C-1). Owner: `spec-no-built-in-servers.md` | recorded on the decision page |
 | 6 | "Agree. have the same rules, be consistent", asked whether an IPsec peer Ze connects to follows the rule, with a peer that has only `remote-address` as the example (Choice C-2). Owner: `spec-ipsec-local-address-explicit.md` | recorded on the decision page |
 | 7 | "For DNS, please make sure we list Google, Cloudflare and things like that and they should have a comment in the autocomplete. For something for the whois". An agent reads the last sentence as: the same for whois. Owner: `spec-no-built-in-servers.md` | voice-transcribed |
+| 8 | "so better if we express the concept and the logic of us, wanting to use the source IP used by the listener as the outgoing IP", then, asked how to express reusing a listener binding IP without duplicating it, "Option A (recommended): source-address accepts listener" | voice-transcribed, then selected |
+| 9 | "Temporary departure: add ze.log.source-address now (env > config, no hand-wired flag) and let a dedicated follow-up spec derive CLI options automatically for all registered ze.* variables", asked how `ze.log.source-address` should stand against today's automatic CLI-option ruling | selected |
 
 The decision page is `docs/architecture/config/yang-config-design.md`, "Design decisions".
 Everything else in this spec is an agent's design.
@@ -120,7 +122,7 @@ starting and a local account keeps its login.
 - [ ] `internal/component/web/handler_config_entry.go` - the dialog that adds an entry writes `auto` in each `ze:suggest` leaf left blank whose type accepts the word. BGP `connection/local/ip` is the one such leaf, for a peer and for a group's peer
 - [ ] `internal/exabgp/migration/env.go` - `MapEnvToZe` copies the ExaBGP `log.destination` unchanged into `environment log destination`, whatever it means in ExaBGP, with no source. It writes nothing for an empty value
 - [ ] `internal/component/config/mcp_target.go` - `KeepCredentialFix` prints the lines that set the authorization server
-- [ ] `internal/core/networkinstance/interface_use.go`, `internal/component/config/infra/interface_use_coverage_test.go` - each of the eight services registers the config path of its `source-address`, and a commit refuses an address that only an interface of a named network instance holds. A test walks the schema for a leaf nobody registered. Both files belong to `plan/post-release/features/spec-vrf-3-linux-instances.md` and were not committed on 2026-12-22
+- [ ] `internal/core/networkinstance/interface_use.go`, `internal/component/config/infra/interface_use_coverage_test.go` - each of the eight services registers the config path of its `source-address`, and a commit refuses an address that only an interface of a named network instance holds. A test walks the schema for a leaf nobody registered. Both files belong to `plan/post-release/features/spec-vrf-3-linux-instances.md` and are now in main (211ef27576, e5965e4911)
 - [ ] `internal/component/api/config_session.go`, `internal/component/api/requests.go` - `Set` and `Delete` of an API config session take one text and split it at every dot (`splitPath`), so a list key that holds a dot is cut into pieces. `SetSegments` and `DeleteSegments` take the words already apart
 - [ ] `internal/component/api/rest/server.go`, `internal/component/api/rest/convert.go` - a REST set reads `path` as one text. A REST delete joins the parts of the URL with dots, and the session then splits them again
 - [ ] `api/proto/ze.proto`, `internal/component/api/grpc/server.go`, `internal/component/api/grpc/convert.go` - `ConfigSetRequest` and `ConfigDeleteRequest` carry `path` as one text
@@ -183,6 +185,9 @@ Every other `ip 0.0.0.0` or `ip ::` found is the listen address of a service.
 | Web service forms | `internal/component/web/handler_config_form.go`, `parseConfigFormFields` | Resolves each posted field against the schema, and refuses the save when one names no leaf | Does not change: the forms change (section 3), and a test resolves every field they post |
 | Path words of an API config session | `internal/component/api/config_session.go`, `SetSegments` and `DeleteSegments` | gNMI passes the words of a path, so a key may hold a dot. REST and gRPC pass one text, which is split at every dot | Extends: REST and gRPC pass words too, and the split goes (section 3) |
 | Setting name check | `internal/component/cli/editor_commands.go`, `refuseUnknownSetting` | Refuses a path the schema does not hold, for the web interface, REST, gRPC, gNMI and `load` | Extends: it also refuses a set whose last word is a list or a plain container (section 3) |
+| Env var registry | `internal/core/env/registry.go`, `env.MustRegister` | Registers canonical `ze.*` keys for dot/underscore lookup and `InvalidValues` | Extends: registers `ze.log.source-address` beside `ze.log.destination` |
+| Log env propagation | `internal/core/slogutil/slogutil.go`, `ApplyLogConfig` and `logConfigEntries` | Copies `environment log` keys to process and forked-plugin env without overwriting an already-set env var | Extends: adds an explicit `source-address` case so it exports `ze.log.source-address` instead of being read as a log level |
+| MCP bind-remote loopback clamp | `internal/component/config/loader_extract.go` | Clamps every `environment mcp server` entry to `127.0.0.1` when `bind-remote` is `false` | Does not change: Option A listener resolution on `environment mcp` uses that same effective binding address |
 
 ## Design documents
 
@@ -194,11 +199,19 @@ Every other `ip 0.0.0.0` or `ip ::` found is the listen address of a service.
 | docs/architecture/config/yang-config-design.md | Design decisions | config | "An IPsec peer that Ze connects to follows the source address rule of a server" | agrees | The type that rule needs is made here. `spec-ipsec-local-address-explicit.md` applies it to the peer |
 | docs/architecture/config/yang-config-design.md | Design decisions | config | "Completion lists the well-known public DNS servers" | agrees | `name-server` becomes a list here, and its key stays the address. `spec-no-built-in-servers.md` makes completion offer the known servers for that key |
 | docs/architecture/config/yang-config-design.md | Design decisions | config | "When the same YANG structure or type is needed in two places, factor it into a reusable grouping or typedef" | agrees | One type and two groupings serve every service and BGP |
-| docs/architecture/core-design.md | Design decisions | internal/core | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Every source leaf is registered as a closed block, so the entry stays, only that server is not contacted, and no plugin receives a configuration it would refuse. Text the schema does not know, outside every registered block, refuses the start today. This spec does not change that, and a file in the old form meets it (R-2) |
+| docs/architecture/config/yang-config-design.md | Design decisions | config | "outbound `source-address` also accepts `listener` to send from the listener's binding address without duplicating it" | agrees | Section 1 adds the two listener-aware groupings and section 3 applies Option A (`source-address listener` and mutually exclusive `source-listener <name>`) on `service dns-resolver`, `environment mcp` and `l2tp auth radius`. Outbound-only services keep `<ip \| auto>` |
+| docs/architecture/resolve.md | Design decisions | resolve | "Ze CLI commands obtain their DNS servers from the local Ze configuration rather than from the host's DNS" | agrees | `system name-server` becomes a list carrying each server's source and adds no reader of the host's DNS. Moving lookups and CLI commands off Go's resolver belongs to `spec-names-never-through-resolv-conf.md` |
+| docs/architecture/resolve.md | Design decisions | resolve | "Local CLI DNS configuration lives in the standard `ze.conf` (using `system { name-server ...; }`), not in a separate client-only file" | agrees | `system name-server` stays in standard `ze.conf` as a list carrying each server's source; no client-only DNS file is added |
+| docs/architecture/config/environment.md | Design decisions | config | "Whenever a setting has an environment variable, precedence is strictly: (1) environment variable, (2) command-line option, (3) configuration (then default, if any). Every registered environment setting automatically exposes a matching command-line option derived from its name rather than wiring flags one by one. In Thomas's words (voice-transcribed, 2026-12-24; "common lag" for "command-line", "he should" for "it should"): "Having a common lag argument to override it is a good idea. It should be first environment, second command line, third configuration. Make a rule of that layering of how a user can change settings when it's an environment. All environments should probably lead to an automatic command line option matching it automatically. Yes, he should and make a rule of it so that it's always the case when we have one."" | departs | Temporary departure approved by Thomas on 2026-12-24 (precedence order also superseded by the third 2026-12-24 row below): registers `ze.log.source-address` beside `ze.log.destination` (preserving `env > config` via `ApplyLogConfig` and wiring no hand-coded CLI flag), while automatic CLI-option derivation for every registered `ze.*` variable belongs to a dedicated follow-up spec |
+| docs/architecture/config/environment.md | Design decisions | config | "Configuration settings remain in their own configuration blocks rather than being placed under `environment { ... }` solely to expose an environment variable" | agrees | Every service keeps its source setting in its own configuration block; only `environment log source-address` sits beside existing `environment log destination` under `environment { log { ... } }` because `crashlog` reads it before configuration is loaded; `ze.log.source-address` is registered with `env.MustRegister` so `internal/core/env` recognizes dot and underscore spellings (dot winning over underscore) as a known `TypeString` key (same as `ze.log.destination`; `crashlog` writes to real stderr naming `ze.log.source-address` when a host destination lacks a usable source, while the general boot-time `ze.*`/`ZE_*` scanner belongs to the follow-up env/CLI spec) |
+| docs/architecture/config/environment.md | Design decisions | config | "Syslog accepts hostnames as well as addresses (resolving them through Ze's own DNS client once available, never via `/etc/resolv.conf`)" | agrees | Hostnames in `environment log destination` stay accepted here (section 4 treats any non-socket, non-stream text as a host destination and section 2 checks the source family against resolved addresses when dialing); moving hostname resolution off Go's resolver and adding the bounded in-memory syslog buffer, CLI access and flush-on-online belong to `spec-names-never-through-resolv-conf.md` |
+| docs/architecture/config/environment.md | Design decisions | config | "The precedence order in the first 2026-12-24 row above is superseded: precedence is strictly (1) command-line option, (2) environment variable, (3) configuration (then default, if any), while automatic command-line options derived from environment settings stay required. When two overlapping environment keys are set for the same setting (such as dotted and underscore spellings, or canonical and alias keys), Ze raises a warning (`WARN`) while dot still takes priority over underscore. When a higher-priority layer overrides a lower-priority layer (such as a command-line option overriding an environment variable or configuration), Ze logs that at informational (`INFO`) level, never as a warning. In Thomas's words (voice-transcribed, 2026-12-24; "client" for "CLI"): "Again, if there is an overlap of two keys for the same thing, we should raise it as a warning. Also we should inform that an environment value was overrided by a conf a command line argument, but that is normal. Use case, it should not be flagged as something worrisome, it should just informational." and "No, the client is first, the env is second, the config is third."" | departs | Same temporary departure approved by Thomas on 2026-12-24: `ze.log.source-address` keeps `env > config` via `ApplyLogConfig` with no hand-coded CLI flag; automatic CLI-option derivation (under `CLI > env > config`), overlapping-key `WARN` and cross-layer `INFO` logging belong to the dedicated follow-up env/CLI spec |
+| docs/architecture/config/environment.md | Design decisions | config | "An environment-only bootstrap variable (with its automatic matching command-line option under `CLI > env` precedence, beside existing `ze.config.dir`)" | agrees | Not touched: this spec adds no default-config-file selector |
+| docs/architecture/core-design.md | Design decisions | internal/core | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Every source leaf is registered as a closed block, except `system update-check` and `environment mcp`, which stay excluded whole as service blocks; the entry stays, only that server is not contacted, and no plugin receives a configuration it would refuse. A value the YANG type refuses and text the schema does not know are refused at parse time and lead to the rescue of `spec-start-from-an-accepted-configuration.md` (or exit 1 when no earlier configuration can run), and a file in the old form meets that (R-2) |
 | docs/architecture/core-design.md | Design decisions | internal/core | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | No essential service loses configuration: every entry stays in the tree, and a `url` group without a source stays defined, so no firewall rule is left out |
 | docs/architecture/aaa-tacacs.md | Design decisions | tacacs, radius | "A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handles it" | agrees | A server without a source is never asked and never checked in the background: it is reported as not configured completely, not as silent. With no usable server a login goes to the next backend, as when every server is down |
 | docs/architecture/resolve.md | Design decisions | resolve | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | The configured list changes shape, and this spec adds no reader of the file. The lookups that still reach it through Go's resolver belong to `spec-names-never-through-resolv-conf.md` |
-| docs/architecture/config/yang-config-design.md | 11. Network Endpoints | config | "The local address a service sends from is the leaf `source-address`" | agrees | The leaf keeps its name and its two groupings |
+| docs/architecture/config/yang-config-design.md | 11. Network Endpoints | config | "The local address a service sends from is the leaf `source-address`" | agrees | The leaf keeps its name and shared groupings (`source-address`, `ipv4-source-address`, and the listener-aware groupings `listener-source-address` and `ipv4-listener-source-address` with companion `source-listener`) |
 | docs/architecture/fleet-config.md | Configuration | managed | "Optional local source IP for outbound hub connections" | departs | The value becomes an address or `auto`, and it is required |
 | docs/architecture/config/yang-config-design.md | Design decisions | config | "we should use/store the hash of the yang we pre-compiled" | agrees | The YANG of every service here changes, so its hash changes and the old cache is not used |
 | docs/architecture/config/yang-config-design.md | Design decisions | config | "A fresh download generates the built-in YANG cache on its first build" | agrees | The next build generates the cache from the changed YANG, and no generated file is committed |
@@ -290,6 +303,7 @@ Every other `ip 0.0.0.0` or `ip ::` found is the listen address of a service.
 | docs/architecture/config/syntax.md | Design decisions | config | "A deactivated list entry never shares its key with another entry of the same list" | agrees | It holds for `name-server` once it is a list |
 | docs/architecture/config/syntax.md | Design decisions | config | "refuses a config name the folder's store holds as a stored config" | agrees | Not touched |
 | docs/architecture/config/syntax.md | Design decisions | config | "of a BGP peer, a group and a dynamic group holds `password` alone" | agrees | Not touched |
+| docs/architecture/config/syntax.md | Design decisions | config | "A BGP configuration where the address of a single peer is inside the `range` of a dynamic group is refused" | agrees | Not touched |
 | docs/architecture/core-design.md | Design decisions | internal/core | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | Not touched |
 | docs/architecture/core-design.md | Design decisions | internal/core | "A configuration that holds such a mismatch is refused at daemon start as well as at commit" | agrees | Not touched: a missing source is no data-plane mismatch |
 | docs/architecture/core-design.md | Design decisions | internal/core | "The VPP firewall verifier, not a YANG annotation" | agrees | Not touched |
@@ -314,6 +328,7 @@ Every other `ip 0.0.0.0` or `ip ::` found is the listen address of a service.
 | docs/architecture/core-design.md | Design decisions | internal/core | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | They judge commands when no TACACS+ server is usable at start |
 | docs/architecture/core-design.md | Design decisions | internal/core | "A BGP prefix-list entry may name an address group" | agrees | Not touched |
 | docs/architecture/core-design.md | Design decisions | internal/core | "Ze accepts by default a second BGP session whose neighbor presents a router-id" | agrees | Not touched |
+| docs/architecture/core-design.md | Design decisions | internal/core | "Ze never starts with a policy route (`policy route`) left out because its configuration was refused" | agrees | A source value the YANG type refuses and an unknown old-form word are refused at parse time and lead to the rescue of `spec-start-from-an-accepted-configuration.md`, never to a left-out block; a missing source, `0.0.0.0`/`::` and a family mismatch are post-parse checks that keep the entry closed without touching policy routes |
 | docs/features/interfaces.md | Design decisions | internal/core/network | "claims every discovered device by default" | agrees | Not touched |
 | docs/features/interfaces.md | Design decisions | internal/core/network | "takes only an explicit answer" | agrees | Not touched |
 | docs/features/interfaces.md | Design decisions | internal/core/network | "are declarative through configuration" | agrees | Not touched |
@@ -407,7 +422,7 @@ Every other `ip 0.0.0.0` or `ip ::` found is the listen address of a service.
 | docs/architecture/ike/ipsec-7-ikev2-engine.md | Design decisions | config | "runs inside the daemon only, for now, and a process of its own" | agrees | Not touched: this spec changes how `config` reports a missing source, and not where a plugin runs. IPsec peers belong to `spec-ipsec-local-address-explicit.md` |
 | ai/doors/system.md | One schema, one command registry, every interface | api | "**Config is YANG-modeled, and `ConfigProvider` is its single authority**" | agrees | Every setting of the schema can be set over REST and gRPC, an entry keyed by an address included. The section's rule on commands is applied to settings by an agent's reading |
 | docs/architecture/testing/interop.md | Facts | tac_plus-ng client addresses | "tac_plus-ng looks a TCP client up by its source address among the networks that the `address` statements of the `host` and `device` entries list, and rejects the connection with "host unknown" when none matches. An entry whose only `address` is one address therefore admits that source alone." | agrees | The interop case gives the server's entry the configured source alone, so a login proves the source |
-| docs/architecture/iface/management.md | Facts | WireGuard sockets | "The kernel of Linux v7.3 creates the UDP sockets of a WireGuard interface itself and binds them to every address. Its netlink interface has no attribute for a source address: a device takes a listen port and a mark, and a peer takes its remote endpoint." | agrees | WireGuard is outside this design (section 8) |
+| docs/architecture/iface/management.md | Facts | WireGuard sockets | "The kernel of Linux v7.3 creates the UDP sockets of a WireGuard interface itself and binds them to every address. Its netlink API has no attribute for a source address: a device takes a listen port and a mark, and a peer takes its remote endpoint." | agrees | WireGuard is outside this design (section 8) |
 | docs/architecture/config/environment.md | Facts | Go syslog client | "The syslog client of Go 1.27.5's standard library, `log/syslog`, takes no source address: `Dial` receives a network, a remote address, a priority and a tag, and the connection is opened with `net.Dial`, which lets the operating system choose the local address." | agrees | Ze writes the syslog datagram itself through the shared UDP helper (R-5) |
 | docs/architecture/exabgp-bridge.md | Facts | fact section 10 rests on | "Only `host:<location>` in ExaBGP's `log.destination` names a syslog server, and the help text of 4.2, 5.0 and 6.0 says so. 6.0 sends to it over UDP: it keeps a port written after the address, takes 514 without one, and needs brackets round an IPv6 address that has a port. With a location it cannot use, 6.0 warns and logs to stdout. 4.2 always sends to port 514 and reads all the text after `host:` as the host, so a written port breaks the address. 5.0 sends nothing: it writes to a file with the name `host:<location>`." | agrees | The migration copies the text as today and gives it no meaning. `spec-names-never-through-resolv-conf.md` converts the `host:` form |
 | docs/architecture/exabgp-bridge.md | Facts | fact section 10 rests on | "The other values of ExaBGP's `log.destination`: `stdout`, the default, and `stderr` are streams, and `syslog` is the local syslog daemon. An address, a name or `localhost` without `host:` is a file of that name in 4.2, and a warning and then stdout in 5.0 and 6.0. An empty value is the local syslog daemon in 4.2, and a warning and then stdout in 5.0 and 6.0. `file:<path>`, and a value that begins with `/` or `~`, is the file at that path in 5.0 and 6.0. The letter case counts: `STDOUT` and `HOST:` are none of these." | agrees | `stdout`, `stderr`, `syslog`, a value that begins with `/` and an empty value get no source. An address without `host:` gets one only because a commit of the copied text needs it, not because ExaBGP sends there |
@@ -427,15 +442,15 @@ Every other `ip 0.0.0.0` or `ip ::` found is the listen address of a service.
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- The configuration text: a `source-address` statement on a server entry, on a single-server block, or on a `url` block. The value is an address or `auto`.
+- The configuration text: a `source-address` statement on a server entry, on a single-server block, or on a `url` block. The value is an address or `auto`, and on the three services that bind their own listeners (`service dns-resolver`, `environment mcp`, `l2tp auth radius`) also `listener`, or a mutually exclusive `source-listener <name>`.
 - The command `create bgp peer`, whose keyword `local-address` takes an address today and also takes `auto` with this spec.
 - A set or a delete in an API config session (REST, gRPC, gNMI), whose path is a list of words. The session hands the words to the editor, and the commit then follows the path below.
 
 ### Transformation Path
-1. The YANG type accepts an address or `auto` and refuses anything else, when the text is parsed. The shared source check, registered by the owner of each server, then refuses an address that means any address, and the mandatory leaf refuses an entry with none.
-2. The check of the owner refuses a single-server block that Ze would contact with no source, and any address whose family differs from the family of a server written as an address.
-3. At start, an entry with no usable source stays in the tree in memory, and is reported. For a value the type refuses in step 1, this holds only once AC-6 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` have landed: today the parse error stops the start before the service blocks are looked at (section 5). At commit and reload the whole configuration is refused.
-4. The owner parses the text once into the shared source value: `auto` or an address. The zero value is neither, and it opens no socket.
+1. The YANG type accepts an address or `auto` (or `listener` on the three listener-bearing services) and refuses anything else, when the text is parsed. The shared source check, registered by the owner of each server, then refuses an address that means any address, refuses setting both `source-address` and `source-listener`, resolves `listener` or `source-listener <name>` against that service's own listeners, and refuses an entry with neither (the mandatory leaf refuses absence on outbound-only list entries).
+2. The check of the owner refuses a single-server block that Ze would contact with no source, an ambiguous, missing, wildcard or dangling listener selection, and any address whose family differs from the family of a server written as an address.
+3. At start, an entry with no usable source (missing, `0.0.0.0`/`::`, wrong family, or an unresolvable/ambiguous/wildcard/conflicting listener selection) stays in the tree in memory and is reported. A value the YANG type refuses in step 1 stops the parse before the service blocks are looked at and leads to the rescue of `plan/release/fixes/spec-start-from-an-accepted-configuration.md` (running the last configuration that ran on this router, or exiting 1 when none can run; section 5). At commit and reload the whole configuration is refused.
+4. The owner parses the text once into the shared source value: `auto`, `listener`, or an address, resolving `listener` or `source-listener <name>` to the concrete binding IP. The zero value is none of these, and it opens no socket.
 5. The shared dialer, or the shared UDP helper, binds the address, or binds nothing for `auto`.
 
 ### Boundaries Crossed
@@ -478,7 +493,7 @@ Every other `ip 0.0.0.0` or `ip ::` found is the listen address of a service.
 
 ## The design
 
-### 1. One type and two groupings
+### 1. Shared source types and four groupings
 
 `ze-types.yang` gains two types: an IP address or the word `auto`, and an IPv4
 address or the word `auto`. The groupings `source-address` and
@@ -486,6 +501,19 @@ address or the word `auto`. The groupings `source-address` and
 service that uses the grouping in a server entry writes no leaf of its own. A
 block where the source is needed only under a condition (section 3) uses the same
 grouping and refines the leaf to optional, and its owner checks the condition.
+
+For the three services that bind their own listeners (`service dns-resolver`,
+`environment mcp`, `l2tp auth radius`), `ze-types.yang` also gains two
+listener-aware groupings: `listener-source-address` (IPv4 or IPv6, for
+`service dns-resolver` and `environment mcp`) and `ipv4-listener-source-address`
+(IPv4 only, for `l2tp auth radius`). Each holds `source-address` accepting an
+address, `auto`, or `listener`, and a companion `source-listener` (`string`,
+length 1..255) that names one listener of that service for Tab completion. Both
+leaves are optional in YANG because setting `source-listener <name>` satisfies
+the requirement without `source-address`; the owner's shared check enforces
+that exactly one of the two is set. Outbound-only services with no listener keep
+`source-address` or `ipv4-source-address` (`<ip | auto>`) and never accept
+`listener` or `source-listener`.
 
 One place for the setting follows a sentence of Thomas that another session
 relayed. It is conditional: "if this "ip source" is a templated yang section we
@@ -548,15 +576,51 @@ error names the address.
 | Feature | Place | Mechanism |
 |---------|-------|-----------|
 | RADIUS login | `system authentication radius server <address>` | grouping in the entry, IPv4 |
-| L2TP RADIUS | `l2tp auth radius server <name>` | grouping in the entry, IPv4 |
+| L2TP RADIUS | `l2tp auth radius server <name>` | listener-aware grouping in the entry, IPv4 (`ipv4-listener-source-address`) |
 | TACACS+ | `system authentication tacacs server <address>` | grouping in the entry |
 | DNS servers of the router | `system name-server <address>` | the leaf-list becomes a list, in the operator's order |
-| LAN DNS resolver | `service dns-resolver forward server <address>` | grouping in the entry |
+| LAN DNS resolver | `service dns-resolver forward server <address>` | listener-aware grouping in the entry (`listener-source-address`) |
 | NTP | `environment ntp server <name>` | grouping in the entry |
 | RPKI, BMP sender, flow export, hub client | the entry that has it today | the grouping alone changes |
 | Archive | `system archive <name>` | optional leaf, required when `location` is not `file://` |
 | Address-group list | `policy address-group <name>`, beside `url` | optional leaf, required with `url` |
-| Update check, MCP authorization server, syslog | the block that names the server | optional leaf, required when Ze would contact the server |
+| Update check, syslog | the block that names the server | optional leaf, required when Ze would contact the server |
+| MCP authorization server | `environment mcp oauth` | optional listener-aware grouping (`listener-source-address`), required when `authorization-server` is set |
+
+**Reusing a listener binding address (Option A).** Only the three services that
+bind their own listeners accept `source-address listener` and
+`source-listener <name>`:
+
+| Service | Listeners read from | Outbound entries |
+|---------|---------------------|------------------|
+| `service dns-resolver` | `service dns-resolver listener <name>` | `service dns-resolver forward server <ip>` |
+| `environment mcp` | `environment mcp server <name>` (honoring the `bind-remote false` clamp to `127.0.0.1`) | `environment mcp oauth authorization-server` |
+| `l2tp auth radius` | `environment l2tp server <name>` (adds `environment` to `ConfigReads` and extends `parseRadiusSections` and config decoding in `internal/component/l2tp/plugins/authradius/register.go`) | `l2tp auth radius server <name>` (IPv4 only) |
+
+Resolution rules, enforced by the shared helper of section 4 at validate,
+commit, reload and start:
+
+- **Presence and mutual exclusion:** on a listener-aware entry, the operator sets either `source-address` (`<ip | auto | listener>`) or `source-listener <name>`, never both and never neither. Setting both is refused, naming both leaves.
+- **`source-address listener`:** collects the service's declared listeners whose effective binding address is non-wildcard (`0.0.0.0` and `::` are excluded) and matches the target's address family. When the target is a hostname on a dual-stack service (`environment mcp`), it collects all non-wildcard listeners of that service; on IPv4-only `l2tp auth radius` (`ipv4-listener-source-address`), a hostname target collects non-wildcard IPv4 listeners from `environment l2tp server`. Exactly one match resolves to that listener's binding IP. Zero matches, or two or more matches, are refused and the message names `source-listener <name>`, `source-address auto`, or an explicit IP.
+- **`source-listener <name>`:** looks up that listener name in the table above. A dangling name that no listener of the service declares is refused, listing the declared names. A listener whose effective binding address is a wildcard (`0.0.0.0` or `::`) is refused, naming the listener and advising a concrete binding IP or `source-address auto`. A listener whose family differs from the target's address family is refused, naming both addresses. On `environment mcp`, when `bind-remote` is `false`, the effective binding address of every server entry is `127.0.0.1`, matching the loopback clamp.
+- **Completion:** Tab completion for `source-listener` lists the declared listener names of that service (from `service dns-resolver listener`, `environment mcp server`, or `environment l2tp server`).
+- **Outbound-only services** have no listener and keep `source-address` / `ipv4-source-address` (`<ip | auto>`). Writing `listener` or `source-listener` there is refused by the YANG schema.
+
+Example on `service dns-resolver`:
+
+```text
+service {
+    dns-resolver {
+        enabled true;
+        listener lan { ip 192.0.2.1; port 53; }
+        forward {
+            server 198.51.100.53 { source-address listener; }
+        }
+    }
+}
+```
+
+When a second non-wildcard IPv4 listener exists (`listener dmz { ip 203.0.113.1; port 53; }`), the operator chooses one with `source-listener lan;` instead of `source-address listener;`.
 
 `spec-no-built-in-servers.md` adds the setting to the five services that have a
 built-in server: `system irr`, PeeringDB, the RIR files, the container registry
@@ -579,7 +643,7 @@ removed leaf could therefore save nothing.
 | Form | Result |
 |------|--------|
 | TACACS+ (`buildTACACSFormData`) | The block-level `source-address` field goes, in phase 2 |
-| MCP (`buildMCPFormData`) | A text field for the source of the authorization server is added beside that server, in phase 5. It is a text field because `auto` is a value |
+| MCP (`buildMCPFormData`) | A text field for the source of the authorization server (`<ip \| auto \| listener>`) and an optional `source-listener` field are added beside that server, in phase 5 |
 | DNS (`buildDNSWorkbenchForm`) | It shows the addresses of the `name-server` list, in phase 4. It never posted that setting |
 | RADIUS login, L2TP RADIUS, NTP, LAN resolver, syslog, archive, update check, RPKI, BMP, flow export, hub client, address group | None has a form of its own, and the L2TP form holds none of the RADIUS settings. The pages built from the schema show the new leaf with no code |
 
@@ -701,8 +765,10 @@ The owner gives it the path of its servers, the name of the service and what Ze
 does while the source is wrong. The helper registers two things together, so that
 one cannot land without the other:
 
-- A scoped tree check. It refuses `0.0.0.0` and `::`, a family that differs from the server's, and, for a block with a condition, a missing source. It runs whatever the section, at validate, commit, reload and start, and it reports each failure at the path of the source leaf.
-- The closed leaf of section 5, at that same path.
+- A scoped tree check. It refuses `0.0.0.0` and `::`, a family that differs from the server's, and, for a block with a condition or a listener-aware entry, a missing source. On listener-aware entries (`service dns-resolver`, `environment mcp`, `l2tp auth radius`) it also enforces mutual exclusion between `source-address` and `source-listener`, resolves `listener` and `source-listener <name>` against that service's listeners (honoring `bind-remote false` on MCP), and refuses zero, ambiguous, wildcard or dangling matches. It runs whatever the section, at validate, commit, reload and start, and it reports each failure at the path of the source leaf (`source-address`, or `source-listener` when that leaf holds the error).
+- The closed leaf of section 5, at that same path. For listener-aware lists (`service dns-resolver forward server`, `l2tp auth radius server`), the helper registers both `source-address` and `source-listener` as closed leaves (`environment mcp` stays whole-block excluded).
+
+`l2tp-auth-radius` adds `environment` to `ConfigReads` and extends `parseRadiusSections` (and config decoding) in `internal/component/l2tp/plugins/authradius/register.go` so it can read `environment l2tp server <name>` when resolving `source-address listener` or `source-listener <name>`.
 
 They must land together. At start, a scoped failure that no closed block covers
 removes exactly the path it names (`groupScopedFailures`), so a check without its
@@ -727,11 +793,12 @@ the phase of each feature. `auto` names no address and is not judged.
 `system irr` keeps its own registration. `TestInterfaceUsesCoverSchemaLeaves`
 fails for a leaf that is not registered and for a registered path that is not in
 the schema. Its exception for `system/name-server` moves to the key of the new
-list. Whichever of the two specs lands second does this work.
+list. Those registrations are already in main, so each phase of this spec updates them as its leaves move or are added.
 
 **A new service that forgets the registration is caught by a test.**
 `TestEverySourceLeafRefusesUnspecified` walks the compiled schema for each leaf
-named `source-address` that has one of the two shared types, writes `0.0.0.0`
+named `source-address` that has one of the shared source-address types
+(including the listener-aware groupings), writes `0.0.0.0`
 there, and expects two results: strict validation refuses it and names the
 leaf, and a start either keeps the entry and reports it, or leaves the whole
 block out. The test names no service. It links every plugin and fails when the
@@ -758,41 +825,34 @@ configuration. Ze counts it as configured and never contacts it, so it behaves
 like a configured server that does not answer. No list becomes empty, so no
 plugin refuses its configuration, and Ze never moves to a server the operator did
 not choose, for example one learned by DHCP. The same holds for `0.0.0.0`, for
-`::`, and for an address of the wrong family for its server. This spec alone
-gives those four results.
+`::`, for an address of the wrong family for its server, and on listener-aware
+entries for a conflicting, missing, ambiguous, wildcard or dangling
+`source-address listener` or `source-listener <name>`. This spec alone gives
+those results.
 
-**A value the type refuses needs a second spec.** Examples are `any`, an
-interface name, and an IPv6 address in an IPv4 leaf. Today such a value stops
-`ze start`: `loadConfig` in `internal/component/config/loader.go` returns the
-error of `parseTreeWithYANG` before it looks at the service blocks, in start mode
-too. That was read in the code and not run. AC-6 of
-`plan/release/fixes/spec-start-survives-a-refused-value.md` corrects it. As
-proposed, it leaves out the whole registered block that holds the
-value, and refuses the start when no registered block holds it. For one bad
-source that is too much: all of L2TP would go, and a bad RADIUS login or TACACS+
-source would still stop the start, because no block is registered there. That
-spec therefore states one exception, for the leaves this spec registers. Its
-AC-6 (b) proves it on a leaf at a fixed path, and its AC-8 on a leaf below a list
-entry:
-
-> When the refused value sits in a leaf registered as a closed block (`RegisterClosedBlock`), the start keeps the entry that holds it and every other value of the entry, treats that leaf as not stated and never as its default, and records the entry in `ExcludedBlocks` with its `KeptEffect` and the parser's own refusal and fix, not as a missing leaf; this is the one exception to the rule that the whole block is left out.
-
-Almost every source leaf sits below a list entry, and `RegisterClosedBlock`
-cannot name such a leaf before phase 1 of this spec. The work therefore lands in
-the order that `Depends` gives: AC-6 of that spec, phase 1 here, its AC-8, phase 2
-here. AC-8 is needed from phase 2 on, because each converted leaf has a type that refuses a
-wrong value.
+**A value the type refuses leads to the rescue.** Examples are `any`, an
+interface name, and an IPv6 address in an IPv4 leaf. `loadConfig` in
+`internal/component/config/loader.go` returns the error of `parseTreeWithYANG`
+before it looks at the service blocks, in start mode too. Under
+`plan/release/fixes/spec-start-from-an-accepted-configuration.md` (which replaces
+AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md`),
+that refusal leads to the rescue: Ze runs the last configuration that ran on this
+router, leaves the refused text untouched, and reports the line to correct, or
+exits 1 when no earlier configuration can run. Before that spec lands,
+`ze start` exits 1 as it does for any parse refusal today. This spec adds no
+parse-error bypass.
 
 **A file written in the old form holds text that the schema no longer knows.**
-No closed leaf covers it, so the general rule of AC-6 of that spec applies: a registered block
-that holds the text is left out, and text outside every registered block refuses
-the start. The blocks registered today give this:
+No closed leaf covers it, so the parser refuses it before any service block is
+looked at. Under `plan/release/fixes/spec-start-from-an-accepted-configuration.md`
+that refusal leads to the rescue, or to exit 1 when no earlier configuration can
+run:
 
-| Old text | Registered block that holds it | Result at start |
-|----------|--------------------------------|-----------------|
-| `source-address` directly in `system authentication radius` or `system authentication tacacs` | None | Ze refuses to start and names the word |
-| `source-address` directly in `l2tp auth radius` | `l2tp`, the whole subsystem. The registration at `l2tp/auth/radius` covers the CoA settings only | L2TP does not start and is reported. The rest of Ze runs |
-| `system name-server [ ... ]`, the bracket form | None | Ze refuses to start, because a list entry begins with its key |
+| Old text | Parser result | Result at start |
+|----------|---------------|-----------------|
+| `source-address` directly in `system authentication radius` or `system authentication tacacs` | Refused as an unknown word | Rescue of `spec-start-from-an-accepted-configuration.md`, or exit 1 when no earlier configuration can run |
+| `source-address` directly in `l2tp auth radius` | Refused as an unknown word | Rescue of `spec-start-from-an-accepted-configuration.md`, or exit 1 when no earlier configuration can run |
+| `system name-server [ ... ]`, the bracket form | Refused, because a list entry begins with its key | Rescue of `spec-start-from-an-accepted-configuration.md`, or exit 1 when no earlier configuration can run |
 | `system name-server 192.0.2.53;` | It is an entry of the new list, with no source | The entry is kept and not asked, as any entry without a source |
 
 R-2 accepts these results.
@@ -907,6 +967,7 @@ identifying IP Address of the NAS" and says that it "SHOULD be unique to the NAS
 within the scope of the RADIUS server".
 
 - With an address, Ze sends that address as NAS-IP-Address to that server, as now.
+- On L2TP RADIUS, `source-address listener` and `source-listener <name>` resolve to the concrete IPv4 binding address of the selected `environment l2tp server` entry; Ze binds that address and sends it as NAS-IP-Address.
 - With `auto`, Ze sends no NAS-IP-Address and always sends NAS-Identifier: the configured one on L2TP, or the host name. An address the kernel chose can change with the routes, so it does not identify the router.
 - The attribute is set when the request is built for each server, so a failover to a second server carries that server's address. The check of a silent server does the same.
 - A CoA or Disconnect request that names the NAS is answered as today, with error 401. Under `auto` Ze has no address to compare with, and Thomas's decision does not ask for this comparison. `plan/post-release/features/spec-rfc5176-remaining-defect-classes.md` owns it.
@@ -1013,7 +1074,7 @@ address on the same host, so that `auto` and the address give different packets.
 | A-5 | A closed block can name one leaf below a list entry, and the longest path then wins over the definition block of the group | `service_blocks.go` picks the longest matching path; it accepts only a path that is fixed or ends in a list today | A group without a source is removed, and a firewall rule that names it refuses the start | `TestStartKeepsURLGroupWithoutSource` | unvalidated |
 | A-6 | An existing use of the grouping can stay optional while its feature waits for conversion | The compiler applies `mandatory` in a `refine` (RFC 7950 Section 7.13.2; `yang-config-design.md`, "Refining a grouping") | Phase 1 refuses shipped configurations | `TestSourceAddressOptionalUntilConverted` | unvalidated |
 | A-7 | Every owner keeps a server with no source in its list and opens nothing for it | Read for each owner on 2026-12-22: each opens its socket from the entry it holds | An owner refuses its configuration and the start fails, or falls to another server | `source-address-start-none-usable` | unvalidated |
-| A-8 | AC-6 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` land with the exception of section 5: the start keeps the entry when the refused value sits in a closed leaf, below a list entry too | That spec states the exception in the words section 5 quotes. It is in design and awaits Thomas | One bad source removes a whole service, or stops the start as today | `source-address-start-refused-value`, a start with `source-address any` | unvalidated |
+| A-8 | A source value the YANG type refuses (such as `any` or an IPv6 address in an IPv4 leaf) and an old-form unknown word are handled by the rescue of `plan/release/fixes/spec-start-from-an-accepted-configuration.md`, not by a per-leaf parse exception | That spec replaces AC-6, AC-7 and AC-8 of `spec-start-survives-a-refused-value.md` per Thomas's 2026-12-23 ruling | Before the rescue lands, a parse-refused source exits 1 at start, which is today's behavior for every parse error | `source-address-start-refused-value` (fresh start with no earlier version) and `spec-start-from-an-accepted-configuration.md` AC-1 and AC-8 | unvalidated |
 | A-9 | A failure that a tree check reports at a leaf path reaches the closed block of that leaf | `matchTreeFailure` hands a path that does not end at an entry to `matchServiceBlock`, which picks the longest registered path. Phase 1 lets that path be a leaf below an entry | The value is deleted from the tree, or the start is refused | `TestSourceCheckReachesClosedLeaf` | unvalidated |
 | A-10 | The tac_plus-ng interop case can show the server the source that Ze bound | Not known: the suite reaches the container through a published port, and the container software can replace the source there | The server refuses the login, or sees one address for every source | The case first reads the client address in the server's log. When it is replaced, the case dials the container's own address. That fallback runs on Linux only, where the host reaches the container's network. Elsewhere the case is skipped, and the skip names that reason | unvalidated |
 | A-11 | Nothing in Ze sets a value on the name of a list or of a plain container and relies on it | Read at the callers of `SetValue` on 2026-12-22: the SSH editor sets a presence container, and `load` sets the values of a parsed tree | A web save or a `load` that works today is refused | `TestSetRefusesListName`, with the existing suites of `internal/component/cli` and `internal/component/web` | unvalidated |
@@ -1022,7 +1083,7 @@ address on the same host, so that `auto` and the address give different packets.
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | A mandatory leaf lands before its closed block is registered, and the router does not start | A start test that exits 1 | Each phase registers the leaf before it makes it mandatory, and `TestEverySourceLeafIsClosedAtStart` walks the schema |
-| R-2 | A file in the old form does not start as before. The old `source-address` of the `radius` or `tacacs` login block, and the bracket form of `system name-server`, sit outside every registered block and refuse the start. The old word in `l2tp auth radius` leaves out all of L2TP (section 5) | `ze config validate` on the file | Accepted by the rule in `ai/META-DECISIONS.md`, "Ze is pre-release": a form that is replaced before the first release is removed, and "The old form gets the refusal any unknown value gets". The release note tells the owner of each running router to correct the file first |
+| R-2 | A file in the old form does not start as before. The old `source-address` directly in `radius`, `tacacs` or `l2tp auth radius`, and the bracket form of `system name-server`, are refused by the parser at start and lead to the rescue of `spec-start-from-an-accepted-configuration.md` (or exit 1 when no earlier configuration can run; section 5) | `ze config validate` on the file | Accepted by the rule in `ai/META-DECISIONS.md`, "Ze is pre-release": a form that is replaced before the first release is removed, and "The old form gets the refusal any unknown value gets". The release note tells the owner of each running router to correct the file first |
 | R-3 | Answers from two RADIUS sockets are matched to the wrong request | A login that times out in the two-source test | The socket is part of the key of a waiting request |
 | R-4 | The conversion misses a fixture, and a suite starts Ze with a server it does not contact | A test that waits for a service | The start log line is an error, so the scoped suites show it |
 | R-5 | A syslog connection with a source needs code the standard library lacks, and Ze has two syslog clients, `slogutil` and `crashlog` | A search for `syslog.Dial` with a host destination finds a caller | Both write the datagram through the shared UDP helper, a new dial after a failed write included |
@@ -1034,7 +1095,7 @@ address on the same host, so that `auto` and the address give different packets.
 |----------|--------|
 | What breaks if this is wrong? | A server is not contacted: logins fall to local accounts, a feed stops refreshing, a clock is not set. Interfaces and BGP sessions are not affected |
 | How is it reverted? | A revert of the commits. A file already corrected carries words the older program refuses |
-| Who else touches this path? | `spec-no-built-in-servers.md` and `spec-ipsec-local-address-explicit.md` (both use the type and land after this spec), `spec-names-never-through-resolv-conf.md` (every name lookup, after this spec), `spec-start-survives-a-refused-value.md` (the start, in the order of `Depends`), `spec-validation-walks-every-schema-section.md` (the walk of the start check), `spec-vrf-3-linux-instances.md` and `spec-vrf-4-protocols-and-services.md` (both read `source-address` of these entries), `spec-api-config-session-commit-conflicts.md` (it changes how the same API config sessions commit, in the same file; neither needs the other, and the second to land keeps the path words), API clients that send a dotted path, and the shared RADIUS client used by login and L2TP |
+| Who else touches this path? | `spec-no-built-in-servers.md` and `spec-ipsec-local-address-explicit.md` (both use the type and land after this spec), `spec-names-never-through-resolv-conf.md` (every name lookup, after this spec), `spec-start-from-an-accepted-configuration.md` (owns the rescue when `ze start` meets a parse-refused source value or an old-form unknown word; can land before or after this spec), `spec-validation-walks-every-schema-section.md` (the walk of the start check), `spec-vrf-3-linux-instances.md` and `spec-vrf-4-protocols-and-services.md` (both read `source-address` of these entries), `spec-api-config-session-commit-conflicts.md` (it changes how the same API config sessions commit, in the same file; neither needs the other, and the second to land keeps the path words), API clients that send a dotted path, and the shared RADIUS client used by login and L2TP |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -1043,7 +1104,7 @@ address on the same host, so that `auto` and the address give different packets.
 | `ze config validate` on a server entry | → | mandatory leaf of the grouping | `test/parse/source-address-required.ci` |
 | `ze start` with one server lacking it | → | closed block on the leaf | `test/plugin/source-address-start-one-server.ci` |
 | `ze config validate` on `source-address 0.0.0.0` | → | shared source check, registered by the owner | `test/parse/source-address-unspecified.ci` |
-| `ze start` on `source-address any` | → | parse error held on the closed leaf | `test/plugin/source-address-start-refused-value.ci` |
+| `ze start` on `source-address any` (no earlier version) | → | YANG type refusal before service blocks | `test/plugin/source-address-start-refused-value.ci` |
 | A login over SSH | → | RADIUS client socket for each source | `test/plugin/radius-server-source-address.ci` |
 | A command authorization | → | TACACS+ dialer | `test/plugin/tacacs-server-source-address.ci` |
 | A lookup by the router's resolver | → | DNS client | `test/plugin/system-name-server-source.ci` |
@@ -1056,11 +1117,11 @@ address on the same host, so that `auto` and the address give different packets.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | A server entry of any feature in section 3 has no `source-address`, at validate, commit and reload | The configuration is refused. The message names the path, the reason and the `set` line that corrects it. After a refused reload the running services keep their servers | None: every entry Ze initiates to owes it |
+| AC-1 | A server entry of any feature in section 3 has no `source-address` (and on the three listener-bearing services of AC-43, no `source-listener` either), at validate, commit and reload | The configuration is refused. The message names the path, the reason and the `set` line that corrects it. After a refused reload the running services keep their servers | None: every entry Ze initiates to owes it |
 | AC-2 | A configuration that uses none of these features, for example interfaces, SSH and a BGP peer that states `local ip` | The commit succeeds and the configured services run as before: the interfaces keep their addresses, SSH accepts a login and the BGP session is Established. No line about a source address is asked for | Absent blocks, because Ze contacts nobody for them |
 | AC-3 | `source-address auto` | The connection opens and the operating system chooses the address. `show config` prints `auto` | The kernel's choice may be any local address: that is what the operator asked for |
 | AC-4 | `source-address` with an address the router holds, for each feature | The packet that reaches the server carries that address as its source | The port is chosen by the system |
-| AC-5 | A value that is neither an address nor `auto`, at validate, commit and reload (AC-30 is the start) | Refused, naming the two accepted forms | None |
+| AC-5 | A value that is neither an address nor `auto`, at validate, commit and reload (AC-30 is the start with no earlier version; with one, `spec-start-from-an-accepted-configuration.md` runs the rescue) | Refused, naming the two accepted forms | None |
 | AC-6 | An IPv4 source with an IPv6 server written as an address, or the reverse | Refused at commit, naming both addresses | A server written as a name is accepted; Ze then dials its addresses of the source's family |
 | AC-7 | Two TACACS+ servers, one IPv4 with an IPv4 source and one IPv6 with an IPv6 source | Each connection leaves from its own source, and the second answers when the first is down | None |
 | AC-8 | Two RADIUS servers with two sources, the first silent | The login succeeds through the second, whose packets carry the second source and the second source as NAS-IP-Address | The first server's requests carry the first address |
@@ -1083,9 +1144,9 @@ address on the same host, so that `auto` and the address give different packets.
 | AC-25 | `ze start` with every `system name-server` lacking it, and a server learned by DHCP | Ze starts, the router's resolver resolves no name, and the learned server receives no query from it. With `mode merge` written, the learned server answers | Queries to learned servers under `mode merge`, which the operator wrote. Lookups that go through Go's standard resolver, until `spec-names-never-through-resolv-conf.md` lands |
 | AC-26 | `ze start` with every RPKI cache lacking it | Ze starts, BGP sessions reach Established, and origin validation is on and gives the result it gives while no cache answers | None |
 | AC-27 | `ze start` with every flow collector, BMP collector, hub client and archive lacking it | Ze starts, BGP sessions reach Established, a local login works, and none of these servers receives a connection or a packet | None |
-| AC-28 | `source-address` is `0.0.0.0`, `::`, `::0` or `::ffff:0:0`, for each feature of section 3, at validate, commit, reload and start | Validate, commit and reload refuse it. The message names the value and gives a fix with `auto` or an address. `ze start` starts, does not contact that server, and reports the same fix in the log and in `ze doctor` | An IPv4 leaf refuses the three IPv6 spellings as not IPv4, because its type judges them first. At start that case is AC-30. The update check and the MCP server are left out whole at start, as for a missing source |
+| AC-28 | `source-address` is `0.0.0.0`, `::`, `::0` or `::ffff:0:0`, for each feature of section 3, at validate, commit, reload and start | Validate, commit and reload refuse it. The message names the value and gives a fix with `auto` or an address. `ze start` starts, does not contact that server, and reports the same fix in the log and in `ze doctor` | An IPv4 leaf refuses the three IPv6 spellings as not IPv4, because its type judges them first. At start that parse refusal follows AC-30 (and `spec-start-from-an-accepted-configuration.md` when an earlier version ran). The update check and the MCP server are left out whole at start, as for a missing source |
 | AC-29 | BGP `local ip 0.0.0.0` or `::`, stated on the peer or inherited from its group, once with `accept false` and once with `accept true`; and the same address given to `create bgp peer` | With `accept false`: refused with the text of AC-28 for `local ip`. With `accept true`: accepted, and Ze listens on every address at the port of the peer | The accepted case, where the address is the written way to listen on every address. At start a refused `local ip` has the result any refused `local ip` has today |
-| AC-30 | `ze start` with `source-address any` on one RADIUS server, beside a server with a good source | Ze starts, the other server judges logins, and the log and `ze doctor` name the value `any` and the fix, not a missing leaf | None. It needs AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md`, which lands between phase 1 and phase 2 |
+| AC-30 | `ze start` with `source-address any` on one RADIUS server, with no earlier version in the store | The parser refuses the configuration before starting any service, naming `any` and the two accepted forms (an address or `auto`); Ze exits 1 and opens no connection | When an earlier configuration ran on the router and `spec-start-from-an-accepted-configuration.md` is present, the rescue runs that earlier configuration (owned by that spec's AC-1) |
 | AC-31 | `ze start` with a `url` address group that has no source and, in the same group, a second error for which the group is removed today | The group is removed. One report names it and gives both errors with both fixes, and no report says that the group is kept | None |
 | AC-32 | A host syslog destination, for the daemon, a forked plugin and a re-executed daemon, writing log lines, plain lines on standard error and a panic. Once with a source, once with none | With a source: every datagram at the collector carries it. With none: the collector receives nothing, the real standard error and the crash file hold the records, and one line names `ze.log.source-address` | Syslog to a Unix socket, which needs no source |
 | AC-33 | `ze doctor` on a file with a source for each server, and on one without | Each probe leaves from the written source. Without one, no probe is sent and the report names the missing source | Services with no probe today gain none |
@@ -1098,6 +1159,7 @@ address on the same host, so that `auto` and the address give different packets.
 | AC-40 | In one config session, once over REST and once over gRPC, on a router with two RADIUS servers and two name servers: add the name server `192.0.2.53` with its source, set the source of one RADIUS server, delete the other name server `192.0.2.54`, commit | Each request is accepted and the commit succeeds. `show config` prints both sources as sent, `192.0.2.54` is gone, and every other entry is unchanged | None |
 | AC-41 | A set on the name of a list, `system name-server` with the value `192.0.2.53`, over REST, gRPC and gNMI | Refused with the text of section 3: HTTP 400 on REST, `InvalidArgument` on gRPC and gNMI. The draft is unchanged | A set on a presence container, on a list whose entry is written on one line, and on a flex container or a freeform block, which no schema of the router holds |
 | AC-42 | A dotted path: a REST body whose `path` is a text, a gRPC request with one dotted word, a REST delete with dots; and an empty word in a REST body, in a gRPC request, and at the end of the URL of a REST delete | Refused, and the draft is unchanged. The refusal of a dotted path shows the list of words | A REST delete written with slashes, which is the new form already. A REST delete with an empty word before another word, or with two at the end (`/system//`), gets 307 with the shorter path in `Location`, and the draft is unchanged |
+| AC-43 | Option A listener-source reuse on `service dns-resolver`, `environment mcp` and `l2tp auth radius`, and an outbound-only service (e.g. NTP or TACACS+): (a) `source-address listener` with one non-wildcard listener of the target family; (b) `source-address listener` with zero or two or more matching non-wildcard listeners; (c) `source-listener <name>` with two listeners, with a dangling name, with a wildcard listener (`0.0.0.0` or `::`), and with a family mismatch; (d) both `source-address` and `source-listener` set on the same entry; (e) `environment mcp` with `bind-remote false` and a non-loopback `server` ip; (f) `l2tp auth radius` with `source-address listener` / `source-listener`; (g) `source-address listener` or `source-listener` on an outbound-only service; (h) `ze start` on (b), (c) or (d) | (a) Accepted and packets leave from that listener's binding IP without duplicating it. (b) Refused at validate, commit and reload, naming `source-listener <name>`, `source-address auto`, or an explicit IP. (c) Valid named listener accepted and used; dangling, wildcard and family-mismatch refused with specific fix. (d) Refused, naming both leaves. (e) Resolves to `127.0.0.1` (honoring the loopback clamp). (f) Resolves the `environment l2tp server` IPv4 binding IP, binds it and sends it as `NAS-IP-Address`. (g) Refused by the YANG schema. (h) `ze start` keeps starting, holds only the offending server entry (or holds `environment mcp` out whole), and reports the fix | None |
 
 ## End-to-End User Stories
 
@@ -1114,7 +1176,8 @@ address on the same host, so that `auto` and the address give different packets.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestParseSource` | `auto`, addresses, empty and wrong text | |
+| `TestParseSource` | `auto`, `listener`, addresses, empty and wrong text |
+| `TestListenerSourceResolution` | AC-43: single match, zero match, ambiguous match, named `source-listener`, dangling name, wildcard listener, family mismatch, mutual exclusion with `source-address`, and MCP `bind-remote false` loopback clamp | |
 | `TestUnstatedSourceOpensNoSocket` | The zero value is an error at the dialer and at the UDP helper | |
 | `TestCheckSourceFamily` | Family mismatch for addresses, and acceptance of names. A name with addresses of both families is dialed only at those of the source's family | |
 | `TestSourceRefusesUnspecified` | The reader and the shared source check refuse every spelling of AC-28, for both types, and the message names `auto` | |
@@ -1170,21 +1233,21 @@ AC-3 and AC-4.
 
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `source-address-required` | `test/parse/` | Each feature refused without the setting, and accepted with `auto` | |
+| `source-address-required` | `test/parse/` | Each feature refused without the setting, and accepted with `auto`; AC-43 cases for `source-address listener` and `source-listener <name>` on the three listener-bearing services and refusal on outbound-only services | |
 | `source-address-family-mismatch` | `test/parse/` | AC-5: a word that is no address is refused with the two accepted forms. AC-6: the two addresses are named, and a server written as a name is accepted | |
 | `source-address-not-needed` | `test/parse/` | AC-2 and AC-16: a file that uses none of the features, `file://`, Unix socket, `backend syslog` with no destination, and `cidr` are accepted. The existing tests that run such files stay green unchanged | |
 | `source-address-unspecified` | `test/parse/` | AC-28, one case for each row of section 3. RPKI, BMP sender, flow export, NTP, syslog, MCP and address group each have their own, because no `ze:validate` reaches them. Then the refused and accepted BGP cases of AC-29 | |
-| `radius-server-source-address` | `test/plugin/` | Two servers, two sources, failover, NAS-IP-Address | |
+| `radius-server-source-address` | `test/plugin/` | Two servers, two sources, failover, NAS-IP-Address (and AC-43 `source-address listener` / `source-listener` on L2TP RADIUS resolving to the IPv4 listener binding IP and `NAS-IP-Address`) | |
 | `tacacs-server-source-address` | `test/plugin/` | Login, authorization and accounting from the source. AC-7: an IPv4 and an IPv6 server, with failover. AC-20: `ze tacacs show` from the source | |
-| `source-address-start-one-server` | `test/plugin/` | Start with one server of each kind lacking it, beside one that has it; and the start case of AC-28, the same with `0.0.0.0`: one for each service, with its own for RPKI, BMP sender, flow export, NTP, syslog, MCP and address group. Syslog, MCP and the update check name one server, so their case has no second one | |
-| `source-address-start-refused-value` | `test/plugin/` | AC-30: start with `source-address any` on one RADIUS server beside a good one | |
+| `source-address-start-one-server` | `test/plugin/` | Start with one server of each kind lacking it, beside one that has it; and the start case of AC-28, the same with `0.0.0.0`: one for each service, with its own for RPKI, BMP sender, flow export, NTP, syslog, MCP and address group; and AC-43 start cases for ambiguous, dangling, wildcard or conflicting `listener` / `source-listener`. Syslog, MCP and the update check name one server, so their case has no second one | |
+| `source-address-start-refused-value` | `test/plugin/` | AC-30: start with `source-address any` on a fresh store (no earlier version) exits 1 naming the value and opens no connection | |
 | `source-address-start-none-usable` | `test/plugin/` | One case for each of AC-22 to AC-27: no server is usable, and a learned one receives nothing | |
 | `source-address-start-local-login` | `test/plugin/` | Local login, then the correcting commit | |
 | `address-group-start-without-source` | `test/plugin/` | AC-21: start with a firewall rule naming a `url` group that has no source | |
 | `source-address-start-second-error` | `test/plugin/` | AC-10, both files | |
 | `source-address-reload-refused` | `test/reload/` | The running servers stay | |
 | `system-name-server-source` | `test/plugin/` | AC-15: order and source of each server, and the order in `resolv.conf`. AC-14: with no entry written, a learned server answers | |
-| `ntp-server-source-address`, `dns-forward-source-address`, `syslog-source-address`, `archive-source-address`, `update-check-source-address`, `mcp-authorization-source-address`, `address-group-source-address` | `test/plugin/` | The server records the source | |
+| `ntp-server-source-address`, `dns-forward-source-address`, `syslog-source-address`, `archive-source-address`, `update-check-source-address`, `mcp-authorization-source-address`, `address-group-source-address` | `test/plugin/` | The server records the source (including AC-43 `source-address listener` and `source-listener <name>` in `dns-forward-source-address` and `mcp-authorization-source-address`) | |
 | `bgp-local-address-stated` | `test/plugin/` | AC-17: a group states `local ip auto` and its peer comes up. AC-18: `create bgp peer` is refused without `local-address`, and with an address the session leaves from it | |
 | `syslog-source-address-forked-plugin` | `test/plugin/` | AC-32: a forked plugin writes to standard error, and the daemon re-executes itself. The collector records the written source, and records nothing when there is none | |
 | `show-mtu-name-server-source` | `test/plugin/` | AC-34, over network namespaces as the other `show-mtu-*` tests: the far side records the source of each echo request, and records none for the entry that is passed over | |
@@ -1291,13 +1354,20 @@ AC-3 and AC-4.
 ### What changes
 
 Every server Ze connects to says which local address Ze uses: an address, or
-`auto` for the system's choice. Ze refuses a commit that leaves it out and gives
+`auto` for the system's choice. On the three services that bind their own
+listeners (`service dns-resolver`, `environment mcp`, `l2tp auth radius`),
+`source-address` also accepts `listener` (or the mutually exclusive
+`source-listener <name>`) so the operator does not duplicate a listener's
+binding IP (item 16). Ze refuses a commit that leaves it out and gives
 the line to type. RADIUS, TACACS+ and L2TP RADIUS state it for each server
 instead of once, and `system name-server` becomes a list so that each name server
 can state it. A router whose file lacks it still starts: the server concerned is
 not used, `ze doctor` says so, and local accounts still log in. A file that still
-states the address for the whole RADIUS or TACACS+ login service, or lists the name
-servers in brackets, does not start until it is corrected (item 11).
+states the address for the whole RADIUS, TACACS+ or L2TP RADIUS block, lists the
+name servers in brackets, or holds a parse-refused value such as `source-address any`,
+is refused by the parser at start; under `spec-start-from-an-accepted-configuration.md`,
+Ze runs the last configuration that ran on this router (or exits 1 when none can run;
+items 9 and 11).
 
 A program that configures Ze over REST or gRPC names a path as a list of words
 and no longer as one dotted text, because an address used as a key holds dots
@@ -1365,10 +1435,10 @@ BGP `local ip 0.0.0.0` stays accepted with `accept true`, where it makes Ze list
 
 ```text
 before: Ze does not start
-after:  starts, does not ask that server, and reports the value with its fix
+after:  the parser refuses the value; under spec-start-from-an-accepted-configuration.md
+        Ze runs the last configuration that ran on this router and reports the line to
+        correct, or exits 1 when no earlier configuration can run
 ```
-
-This needs AC-6 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md`, which awaits Thomas. Phase 2 of this spec waits for them.
 
 10. `strict-fallback true` when no TACACS+ server has a source.
 
@@ -1384,14 +1454,22 @@ after:  at validate, commit and reload: refused
 ```text
 file:   system authentication radius source-address 192.0.2.1
 before: starts
-after:  Ze does not start, and names the word. The file is corrected before the upgrade
+after:  refused by the parser as an unknown word; leads to the rescue of
+        spec-start-from-an-accepted-configuration.md, or exits 1 when no earlier
+        configuration can run
 
 file:   l2tp auth radius source-address 192.0.2.1
 before: starts
-after:  starts without L2TP, and reports it
-```
+after:  refused by the parser as an unknown word; leads to the rescue of
+        spec-start-from-an-accepted-configuration.md, or exits 1 when no earlier
+        configuration can run
 
-The second result also needs AC-6 of that spec. The bracket form of `system name-server` stops the start as the first file does.
+file:   system name-server [ 192.0.2.53 ]
+before: starts
+after:  refused by the parser, because a list entry begins with its key; leads to the
+        rescue of spec-start-from-an-accepted-configuration.md, or exits 1 when no
+        earlier configuration can run
+```
 
 12. `show mtu` with no reference address set, on a router that started with a name server without a source. This is an agent's design.
 
@@ -1448,6 +1526,21 @@ after:  the same, with no source
 
 `stderr`, `syslog`, a value that begins with `/` and an empty value get no source either. This is an interim step. ExaBGP itself does not read `192.0.2.60:514` as a syslog server: only `host:<location>` names one there. `plan/release/fixes/spec-names-never-through-resolv-conf.md` decides what each value becomes, and lands after this spec.
 
+16. Reusing a listener's binding IP without duplicating it (Option A), on `service dns-resolver`, `environment mcp` and `l2tp auth radius`.
+
+```text
+file:   service dns-resolver {
+            listener lan { ip 192.0.2.1; port 53; }
+            forward { server 198.51.100.53 { source-address listener; } }
+        }
+result: forwards from 192.0.2.1; changing listener lan's ip moves the source automatically
+
+file:   two non-wildcard IPv4 listeners (lan and dmz) with source-address listener
+after:  error: service dns-resolver forward server 198.51.100.53: source-address listener matches multiple IPv4 listeners (dmz, lan)
+          why: Ze will not pick one listener silently
+          fix: set service dns-resolver forward server 198.51.100.53 source-listener <name>, source-address auto, or an explicit IP
+```
+
 ### Alternatives set aside
 
 | Alternative | Why set aside |
@@ -1469,10 +1562,14 @@ after:  the same, with no source
 | Quote or escape a key inside the dotted text of REST and gRPC | It is a second grammar to learn and to parse, and gNMI already passes words |
 | Keep the dotted text beside the list of words | Two spellings of one path, and the dotted one still cannot name an address |
 | Write a REST or gRPC path as the words of a `set` line, with spaces | A key that holds a space needs quoting again |
+| Always require `source-listener <name>` with no bare `source-address listener` | Most services bind a single listener per family; `source-address listener` keeps the common case terse while `source-listener <name>` handles multiple listeners explicitly |
 
 ### Documents departed from
 
 - `docs/architecture/fleet-config.md`, "Configuration": the page calls the hub client's `source-address` optional. Afterwards it says that it is an address or `auto`, and required.
+- `docs/architecture/config/environment.md`, "Design decisions" (the two 2026-12-24 precedence and automatic-CLI-option rows: `plan/records/ruling-env-cli-config-precedence.md` and its superseding row `plan/records/ruling-cli-over-env-precedence-and-overlap-logging.md`):
+  - Before (rulings): every newly registered environment variable automatically exposes a matching CLI option derived from its name (under `CLI > env > config` precedence), warns on overlapping env keys, and logs normal cross-layer overrides at `INFO`.
+  - After (temporary departure approved by Thomas on 2026-12-24): `ze.log.source-address` is registered with `env.MustRegister` beside `ze.log.destination`, preserving `env > config` precedence via `ApplyLogConfig` and wiring no hand-coded flag, until a dedicated follow-up spec implements automatic CLI-option derivation (under `CLI > env > config`), overlapping-key `WARN`, and cross-layer `INFO` logging for all registered `ze.*` variables.
 
 ### Choices for Thomas
 
@@ -1528,29 +1625,29 @@ syslog clients, `slogutil` and `crashlog`. The test runner sets
 (`internal/test/runner/runner_exec.go`, in two places), so phase 5 makes it set
 `ze.log.source-address` too. Without that, no test would receive a syslog line.
 
-The work lands in this order with
-`plan/release/fixes/spec-start-survives-a-refused-value.md`. First come its AC-6
-and AC-7, in one change. Then comes phase 1 of this spec, then its AC-8, and then
-phase 2 of this spec with the phases after it. Phase 1b waits for neither spec and
-lands before phase 2. It stands apart because it converts API paths and no server.
+This spec has no phase-ordering dependency on
+`plan/release/fixes/spec-start-from-an-accepted-configuration.md` (AC-30 covers
+the fresh-start refusal that exits 1 both before and after the rescue spec
+lands). Phase 1b stands apart because it converts API paths and no server, and
+lands before phase 2.
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- the types, the mandatory leaf with its eight refines, the source value, the reader, the shared source check with the helper that registers it, the closed leaf below a list entry, and the corrected start check, with the two failing wiring tests
-   - Tests: `TestParseSource`, `TestUnstatedSourceOpensNoSocket`, `TestCheckSourceFamily`, `TestSourceRefusesUnspecified`, `TestSourceAddressCompletesAuto`, `TestSourceAddressOptionalUntilConverted`, `TestSourceAutoBeforeConversion`, `TestClosedLeafBelowListEntry`, `TestStartKeptFailureHidesNoOtherSection` and `TestSourceCheckReachesClosedLeaf` (each with a list registered by the test), `TestStartRemovedGroupCarriesItsSourceReport`, `source-address-unspecified`, `source-address-required`
+1. **Phase: Wiring (MANDATORY FIRST)** -- the types, the mandatory leaf with its eight refines, the two listener-aware groupings (`listener-source-address`, `ipv4-listener-source-address`), the source value, the reader, the shared source check and listener-resolution helper with the helper that registers them, the closed leaf below a list entry (covering both `source-address` and `source-listener` where listener-aware), and the corrected start check, with the two failing wiring tests
+   - Tests: `TestParseSource`, `TestListenerSourceResolution`, `TestUnstatedSourceOpensNoSocket`, `TestCheckSourceFamily`, `TestSourceRefusesUnspecified`, `TestSourceAddressCompletesAuto`, `TestSourceAddressOptionalUntilConverted`, `TestSourceAutoBeforeConversion`, `TestClosedLeafBelowListEntry`, `TestStartKeptFailureHidesNoOtherSection` and `TestSourceCheckReachesClosedLeaf` (each with a list registered by the test), `TestStartRemovedGroupCarriesItsSourceReport`, `source-address-unspecified`, `source-address-required`
    - Verify: every shipped configuration is accepted unchanged, an IRR lookup with no source and one with `auto` both reach the server, and the two parse tests fail because a RADIUS server with no source, or with `0.0.0.0`, is still accepted
 
    **Phase 1b: API paths** -- REST and gRPC pass path words to `SetSegments` and `DeleteSegments`, `splitPath` and the dotted form go, and a set on the name of a list or of a plain container is refused. The gRPC code is generated again from `api/proto/ze.proto`. The callers in the tests and in `internal/test/fixture`, and `docs/guide/api.md`, are converted. It needs nothing from phase 1 and lands before phase 2, because phase 2 moves settings into entries that REST and gRPC cannot name today
    - Tests: `TestConfigSessionPathWords`, `TestSetRefusesListName`, `rest-config-session-server-entry`, `grpc-config-session-server-entry`, `gnmi-set-list-name-refusal` (with a list of today until phase 4, then `system name-server`), and the existing suites of the API, the editor and the web interface
    - Verify: over REST and over gRPC, one RADIUS server keyed by an address is changed and another is deleted, and the commit succeeds. A dotted path and a set on a list name are refused
-2. **Phase: login servers** -- RADIUS, TACACS+, L2TP RADIUS. The setting leaves the block and the grouping, not refined, enters each `server` entry, so the schema refuses absence. The web form for TACACS+ loses its `source-address` field in the same change, because the form can save nothing once the leaf is gone. The printed line of the TACACS+ client gains the source
+2. **Phase: login servers** -- RADIUS, TACACS+, L2TP RADIUS. The setting leaves the block and the grouping, not refined, enters each `server` entry (`ipv4-listener-source-address` on L2TP RADIUS, adding `environment` to `ConfigReads`, updating `parseRadiusSections` and config decoding in `internal/component/l2tp/plugins/authradius/register.go`, and resolving `listener`/`source-listener`), so the schema refuses absence. The web form for TACACS+ loses its `source-address` field in the same change, because the form can save nothing once the leaf is gone. The printed line of the TACACS+ client gains the source
    - Tests: `TestServerFixLinesStateSource`, written here with the places of these three features, the RADIUS source in `rest-config-session-server-entry` and `grpc-config-session-server-entry`, `TestBuildTACACSFormData`, `TestServiceFormFieldsResolve`, `service-form-tacacs-save`, the three moved paths of `TestInterfaceUsesCoverSchemaLeaves`, `TestRADIUSSocketForEachSource`, `TestRADIUSNASIdentityForEachServer`, `TestTACACSBuildWithNoUsableServer`, `TestDoctorProbeSource`, `radius-server-source-address`, `tacacs-server-source-address`, `source-address-start-local-login`, `source-address-reload-refused`, `source-address-start-refused-value`, the five growing tests with the cases of these three features, and the three interop scenarios
    - Verify: login and failover from two sources, and `source-address-required` and `source-address-unspecified` are green
 3. **Phase: entries that have the leaf** -- RPKI, BMP, flow export, hub client: their refines go
    - Tests: the four `*-source-address` tests, and their cases in `TestDoctorProbeSource` and the growing tests
    - Verify: only `system irr` still refines the leaf
-4. **Phase: name servers** -- the list, the resolver, the snapshot, the LAN resolver, the other readers of the list (section 3), the probe of `show mtu` (section 5), the printed lines of section 10 that name a server, with the two of the LAN resolver in the form of the file (`checkEnabled`, `parseForwardSources`), and the help texts of `name-server` and `reference-address`, which say "the first server" today
+4. **Phase: name servers** -- the list, the resolver, the snapshot, the LAN resolver (`listener-source-address` on `service dns-resolver forward server` with resolution against `service dns-resolver listener`), the other readers of the list (section 3), the probe of `show mtu` (section 5), the printed lines of section 10 that name a server, with the two of the LAN resolver in the form of the file (`checkEnabled`, `parseForwardSources`), and the help texts of `name-server` and `reference-address`, which say "the first server" today
    - Tests: `TestShowMTUReferenceSource`, `show-mtu-name-server-source`, the name server and LAN resolver lines in `TestServerFixLinesStateSource`, `dns-resolver-config-refused` and `TestParseForwardSourcesAbsentAndWrongType` for the two lines without `set`, the name server in `rest-config-session-server-entry`, `grpc-config-session-server-entry` and `gnmi-set-list-name-refusal`, `TestDNSClientSource`, `TestNameServerWithoutSourceHoldsItsClass`, `TestNameServerListOtherReaders`, `system-name-server-source`, `dns-forward-source-address`, and their cases in `TestDoctorProbeSource` and the growing tests
    - Verify: order kept; learned servers used when none is written, and not used when one is written without a source
-5. **Phase: NTP, syslog with crash capture, archive, update check, MCP** -- with the source field of the web form for MCP, its printed line, the line of the archive command, and the source beside the log destination that `ze exabgp migrate --env` copies
+5. **Phase: NTP, syslog with crash capture, archive, update check, MCP** -- with `listener-source-address` and `listener`/`source-listener` resolution (honoring `bind-remote false` loopback clamp) on `environment mcp oauth`, the `source-address` and `source-listener` fields of the web form for MCP, its printed line, the line of the archive command, and the source beside the log destination that `ze exabgp migrate --env` copies
    - Tests: `TestBuildMCPFormData`, `TestBuildMCPFormData_SensitiveFields`, `TestExaBGPDestinationStatesSource`, `TestSyslogWithoutDestinationReachesLocalDaemon`, `TestVPPShutdownOwnsDiagnosticCapture`, `TestLogConfigReloadKeepsSetKeys`, the MCP, archive and update check lines in `TestServerFixLinesStateSource`, `TestNTPQuerySource`, `TestSyslogSource`, `TestCrashlogSyslogSource`, `TestApplyLogConfigCarriesSource`, `ntp-server-source-address`, `syslog-source-address`, `syslog-source-address-forked-plugin`, `archive-source-address`, `update-check-source-address`, `mcp-authorization-source-address`, `source-address-not-needed`, and their cases in `TestDoctorProbeSource` and the growing tests
    - Verify: each server records the source, and the syslog server records it from the daemon and from a forked plugin. The existing `expect=syslog:` tests are green
 6. **Phase: address-group `url` lists**
@@ -1630,8 +1727,7 @@ lands before phase 2. It stands apart because it converts API paths and no serve
 - A link-local IPv6 source is not accepted, because the type carries no interface. This is the behavior of today; BGP has its own zone handling.
 - RADIUS runs over IPv4 only, as today: the client opens IPv4 sockets, although the login server key accepts an IPv6 address.
 - Whether the router holds a written address is not checked at commit, except that an address only an interface of a named network instance holds is refused (section 4). A service cannot run in a named instance yet: `plan/post-release/features/spec-vrf-4-protocols-and-services.md` builds that on the check of section 2.
-
-## Review Gate
+- `ze.log.source-address` has no automatic matching CLI option yet (temporary departure approved by Thomas on 2026-12-24): it preserves `env > config` via `ApplyLogConfig`, and automatic CLI-option derivation (under `CLI > env > config`), overlapping-key `WARN`, and cross-layer `INFO` logging for all registered `ze.*` variables are deferred to a dedicated follow-up spec implementing `plan/records/ruling-env-cli-config-precedence.md` and `plan/records/ruling-cli-over-env-precedence-and-overlap-logging.md`.
 
 ## Checklist
 
@@ -1674,3 +1770,184 @@ lands before phase 2. It stands apart because it converts API paths and no serve
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`f7b3f69686`) — wiring & shared types:** Added `source-address-value`, `ipv4-source-address-value`, `listener-source-address-value`, and `ipv4-listener-source-address-value` plus mandatory `source-address`/`ipv4-source-address` and listener-aware `listener-source-address`/`ipv4-listener-source-address` groupings in `internal/component/config/yang/coreyang/ze-types.yang`; added typed `SourceAddress`, `ParseSourceAddress`, `CheckSourceFamily`, `ListenUDP`, and `DialUDP` in `internal/core/network/source.go` (extracted to leaf `internal/core/network/source/source.go` in `f862675a61`); added `RegisterSourceAddress` and `ResolveListenerSource` in `internal/component/config/source_address.go`; extended `internal/component/config/service_blocks.go` for closed leaves below list entries, non-skipping `validateStartSections`, and same/later-pass removal report merging (AC-31); migrated all 8 existing readers.
+- **Phase 1b (`80cd67220b`) — API path words & `SetValue` refusal:** Changed `ConfigSetRequest.path` and `ConfigDeleteRequest.path` to `repeated string` in `api/proto/ze.proto`, removed `splitPath` in `internal/component/api/config_session.go`, updated REST (`internal/component/api/rest/server.go`, `handleConfigSet`/`handleConfigDeleteOrDiscard`) and gRPC (`internal/component/api/grpc/server.go`, `validateGRPCConfigPath`) to pass path word slices, refused `SetValue` on `*config.ListNode` and plain `*config.ContainerNode` in `internal/component/cli/editor_commands.go:refuseUnknownSetting`, and converted fixtures/tests/docs (`docs/guide/api.md`, `docs/architecture/api/architecture.md`).
+- **Phases 2 & 3 (`be76d27791`) — RADIUS, L2TP RADIUS (Option A), TACACS+, RPKI, BMP, flow-export, hub client:** Moved mandatory `source-address` onto each `server` entry of RADIUS login (IPv4 only, socket-per-source + `responseKey.socket`, per-server NAS identity), L2TP auth RADIUS (`ipv4-listener-source-address`, Option A against `environment l2tp server`), and TACACS+ (per-server dialer, `ze tacacs show` binding, dropped block-level web form field); removed `mandatory false` refines and registered `config.RegisterSourceAddress` on RPKI, BMP (no OS-default fallback, AC-19), flow-export, and managed hub client; updated doctor probes (AC-33), interop scenarios (`radius-login-source-auto`, `radius-subscriber-two-sources`, `TestTacPlusNGInteropSourceAddress`), `source-address-reload-refused.ci`, and refreshed 90/90 RFC proofs.
+- **Phase 4 (`cdc90a3e56`) — router `system name-server`, LAN `service dns-resolver` (Option A), `show mtu`:** Converted `system name-server` to an ordered list with mandatory `source-address`; added `dnssource.SelectWithHeld` and `ConsumerSelection.ServerSources`; updated `internal/component/resolve/dns/resolver.go` (`SetServerEntries`, `queryServer` via `network.DialUDP`), `internal/component/mtu/cmd/{mtu,run,search}.go` (first usable entry, bound ICMP probe, AC-34), `internal/plugins/container/network/verify.go`, `internal/component/web/page_ip_dns.go`, `internal/plugins/dnsresolver/` (Option A `listener-source-address`, AC-23, AC-38 printed lines), `internal/component/config/infra/server_fix_lines_source_test.go`, and leaf-list tests moved to `system conntrack module`.
+- **Phase 5 (`f862675a61`) — NTP, syslog/crashlog, archive, update-check, MCP (Option A), ExaBGP migrate:** Registered `ze.log.source-address` in `internal/core/slogutil/slogutil.go` under the approved temporary departure (`env > config`, no hand-wired CLI flag); moved `SourceAddress`/`DialUDP` to vrfnet-free leaf `internal/core/network/source`; guarded host syslog destinations in `slogutil` and `crashlog` (`Init` and `InitSeed`); injected `ze.log.source-address=auto` in `internal/test/runner/runner_exec.go`; converted `environment ntp server` (AC-24), `system archive` (mandatory unless `file://`, AC-16, AC-27, AC-38), `system update-check` (`WholeBlock: true`, AC-33 via `diagnostic.DoctorHTTPReachableFrom`), `environment mcp oauth` (Option A honoring `bind-remote false` clamp to `127.0.0.1`, `KeepCredentialFix`, web MCP form AC-35), and `internal/exabgp/migration/env.go` (AC-37); refreshed 7/7 RFC proofs.
+- **Phase 6 (`b4c33de890`) — `policy address-group` `url` lists & 3 repo-wide schema walks:** Added optional `uses zt:source-address` required with `url` in `internal/plugins/addressgroup/yang/ze-address-group-conf.yang`, registered closed leaf `source-address` (not `WholeBlock`) via `config.RegisterSourceAddress`, implemented per-source `http.Client` cache and hostname family filtering in `fetch.go`, kept un-sourced `url` groups defined without fetching (AC-21) with `doctor-service-not-started`, merged second-error removal reports (AC-31), and passed `TestSourceAddressMandatoryInEveryServerEntry`, `TestEverySourceLeafIsClosedAtStart`, and `TestEverySourceLeafRefusesUnspecified`.
+- **Phase 7 (`177a269d91`) — BGP `local ip`, `create bgp peer`, web add-peer dialog:** Switched `ze-bgp-conf.yang` and `ze-bgp-api.yang` to `zt:source-address-value`; refused `0.0.0.0`, `::`, `::0`, and `::ffff:0:0` when `accept false` in `internal/component/bgp/reactor/config_nexthop_form.go:applyLocalAddress` and `reactor_peers.go:addPeerLocked` (keeping `accept true` wildcard listeners); stopped `AddDynamicPeerWithGrant` from inventing `auto`; required `local-address <ip|auto>` in `internal/component/bgp/plugins/cmd/peer/create.go:parsePeerCreateSpec`; removed `suggestAutoDefault` from `internal/component/web/handler_config_entry.go` (AC-39).
+- **Phase 8 (`aa5232b149`) & closure repairs:** Updated `features/outbound-source-address.md`, `docs/guide/{bmp,l2tp,migrating-from-vyos}.md`, and 4 `website/use-cases/*/index.md` pages; at closure, repaired stale sections in `docs/guide/configuration.md` and `website/use-cases/fleet-management/index.md`, corrected `Real-path tests` filenames in `features/outbound-source-address.md`, cleared exact-path citers in `docs/architecture/core-design.md` and all 6 sibling specs (leaving `docs/architecture/config/yang-config-design.md` row 44 untouched for Thomas's terminal `decision-change` repoint to `1cb2f6f1df`, matching `7891ccae1a`), and wrote `website/changes/fragments/outbound-source-address-explicit.md`.
+- **Closure fix 1 (`6ba0070424`) — `ze_bgp` build tag split:** Split `TestAddPeerFormFields` and the `_ "github.com/ze-software/ze/internal/component/bgp/config"` blank import verbatim into `internal/component/web/handler_config_bgp_test.go` (`//go:build ze_bgp`) so `compile-out` builds without `ze_bgp` compile cleanly (verified byte-for-byte 4827 bytes under `ze-test-judge` approval, `go style: OK`, `compile=OK (8)`, `lint=OK (1)`).
+- **Closure fix 2 (`153b6c84b3`) — RFC audit verdicts:** Resealed 98 shifted verdicts across 10 stems and independently re-audited/re-stamped 57 stale verdicts across 12 stems (155 JSON files strictly under `standards/rfc/audit/`, 0 status regressions, `./le rfc update` exit 0, `./le rfc check` dropped `436 -> 280` with 0 stale/shifted belonging to our commits).
+
+### Bugs Found/Fixed
+- **BMP silent OS fallback:** `internal/component/bgp/plugins/bmp/sender.go` previously fell back to OS-chosen source on invalid `source-address`; fixed in `f7b3f69686` and `be76d27791` (logs collector + `source-address`, keeps collector down, retries). Covered by `source_auto_test.go` and `test/plugin/bmp-source-address.ci`.
+- **List/container `SetValue` silent no-op:** `internal/component/cli/editor_commands.go:refuseUnknownSetting` accepted setting values on list names and plain containers; fixed in `80cd67220b`. Covered by `TestSetRefusesListName` and `test/plugin/gnmi-set-list-name-refusal.ci`.
+- **Start check cut short by kept definition-list failure:** `internal/component/config/service_blocks.go:validateStartSections` and `excludeInvalidServiceBlocks` skipped other sections while a closed-leaf failure sat under a definition list and split reports on later-pass removal; fixed in `f7b3f69686`. Covered by `TestStartKeptFailureHidesNoOtherSection` and `TestStartRemovedGroupCarriesItsSourceReport`.
+- **`slogutil` -> `network` -> `vrfnet` -> `events` -> `report` -> `slogutil` import cycle:** Extracted vrfnet-free leaf `internal/core/network/source/source.go` in `f862675a61`. Covered by `TestSyslogSource` and `TestCrashlogSyslogSource`.
+- **Stale `docs/guide/configuration.md` & `website/use-cases/fleet-management/index.md`:** Phase 8 left old optional/block-level `source-address` prose and examples in `docs/guide/configuration.md` (TACACS+, flow-export, `show mtu`, `system name-server`, LAN DNS resolver, `bus hub client`, `## Outbound Source Address`) and omitted `source-address auto;` in `website/use-cases/fleet-management/index.md`; repaired in closure Commit A.
+- **Wrong `.ci` filenames in `features/outbound-source-address.md`:** Replaced 6 mismatched test names in `Real-path tests` with actual existing paths on disk in closure Commit A.
+
+### Documentation Updates
+- Updated across landed commits: `features/outbound-source-address.md`, `features/policy-address-group.md`, `docs/guide/{api,bmp,command-reference,config-archive,dns-resolver,firewall,flow-export,l2tp,logging,migrating-from-vyos,operations,radius,rpki,self-update,tacacs}.md`, `docs/features/dns-resolver.md`, `docs/architecture/{address-group-owner,exabgp-bridge,fleet-config,resolve,web-workbench-pages}.md`, `docs/architecture/api/{architecture,commands}.md`, `docs/architecture/config/{environment,environment-block}.md`, `docs/architecture/diagnostics/{crash-capture,path-mtu}.md`, `docs/architecture/testing/ci-format.md`, `standards/rfc/short/{rfc2865,rfc2866}.md`, and `website/use-cases/{appliance-lifecycle,fttp-cpe,route-server,transit-edge-rpki}/index.md`.
+- Updated at closure (Commit A): `docs/guide/configuration.md` (7 sections + `## Outbound Source Address` with updated `source:` anchors), `features/outbound-source-address.md` (`Real-path tests`), `website/use-cases/fleet-management/index.md` (HEAD-based patch `closure-fleet-management.patch`), `docs/architecture/core-design.md` (bare stem), 6 sibling specs (bare stem), and `website/changes/fragments/outbound-source-address-explicit.md`. `docs/architecture/config/yang-config-design.md` row 44 (`## Design decisions`, added in `1cb2f6f1df`) is left untouched for Thomas's terminal `decision-change` repoint to `1cb2f6f1df` (matching `7891ccae1a`).
+- `./le doc index check`: regenerated `ai/DOCS-TO-CODE.md` (659 design docs) and `ai/CODE-TO-DOCS.md` (19006 code paths, 1240 packages); only 1 unrelated pre-existing anchor issue (`docs/functional-tests.md`, `KernelSuite.argv`).
+- Public pages (`### Public Pages`): all 17 published `docs/` pages updated across `80cd67220b`..`aa5232b149` and closure Commit A (`docs/guide/configuration.md`); `website/use-cases/fleet-management/index.md` updated in closure Commit A; 4 other use-cases updated in `aa5232b149`; 7 linked website/compare pages (`website/compare/bgp.md`, `website/compare/nos.md`, `website/faq/faq.md`, `website/labs/looking-glass-graph/index.html`, `website/project/index.md`, `website/quality/functional-ci.md`, `website/quality/quality.md`) read and confirmed accurate (not listed under `checked:` in the fragment because `HEAD`'s `newsKeys` does not yet include `checked`).
+- Wiki pages left behind until next wiki sync (`../wiki` returned `Operation not permitted` in sandbox): `radius.md`, `tacacs.md`, `dns.md`, `rpki.md`, `bgp-rpki.md`, `flow-export.md`, `fleet.md`, `l2tp.md`, `system.md`, `transit-edge-with-rpki.md`, `route-server-at-an-ixp.md`, `rest-api.md`, `grpc-api.md`.
+
+### Deviations from Plan
+- **Approved departure — `docs/architecture/fleet-config.md` ("Configuration"):** Updated in `be76d27791` so `bus/hub/client/<name>/source-address` states required `<ip | auto>` (`0.0.0.0` and `::` refused).
+- **Approved temporary departure — `docs/architecture/config/environment.md` (two 2026-12-24 Design decisions rows):** `f862675a61` added prose in `environment.md` documenting `ze.log.source-address` (`env > config`, no hand-wired CLI flag); automatic CLI-option derivation (`CLI > env > config`), overlapping-key `WARN`, and cross-layer `INFO` logging belong to `plan/release/fixes/spec-env-cli-layering-and-system-log.md`.
+- **Leaf package extraction (`f862675a61`):** Extracted `internal/core/network/source` to break the `slogutil -> network -> vrfnet -> events -> report -> slogutil` import cycle; `internal/core/network/source.go` re-exports the same types and functions.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 8 left `docs/guide/configuration.md` (TACACS+, flow-export, `show mtu`, `system name-server`, LAN DNS resolver, `bus hub client`, `## Outbound Source Address`) and `website/use-cases/fleet-management/index.md` describing the old optional/block-level behavior | Both pages are published and describe changed settings/examples; `fleet-management/index.md` is also tied via `<!-- source:` links | Closure step 4 doc review and website-page source-link scan | Repaired both pages in closure Commit A (`closure-fleet-management.patch` for shared dirty file) |
+| approach | `features/outbound-source-address.md` listed 6 `.ci` test paths that did not match the filenames created by Phases 2–4 | Actual paths are `radius-server-source-address.ci`, `tacacs-server-source-address.ci`, `system-name-server-source.ci`, `dns-forward-source-address.ci`, etc. | Closure step 4 `ls` verification | Updated `Real-path tests` in `features/outbound-source-address.md` |
+| build-tag | `internal/component/web/handler_config_test.go` imported `internal/component/bgp/config` and ran `TestAddPeerFormFields` without `//go:build ze_bgp` | Builds without `ze_bgp` (`compile-out`) cannot import `bgp/config` | Phase 7 deferred lint flavor 4 (`compile-out`) | Split `TestAddPeerFormFields` and the blank import verbatim into `internal/component/web/handler_config_bgp_test.go` (`//go:build ze_bgp`, `6ba0070424`) |
+| rfc-audit | Phases 1–7 changed files hashed by `standards/rfc/audit/` entries without resealing/re-auditing them | `./le rfc check` requires every shifted and stale audit verdict to be resealed or re-judged | Closure `./le rfc check` run | Resealed 10 shifted stems (98 verdicts) and independently re-audited/re-stamped 57 stale verdicts across 12 stems with 0 regressions (`153b6c84b3`) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Shared `source-address` type and groupings (`<ip \| auto>`, IPv4, Option A listener-aware) | Done | `internal/component/config/yang/coreyang/ze-types.yang` | 4 groupings; single declaration of leaf |
+| Mandatory per-server source on 7 existing + 8 new services | Done | Phases 2–6 commits `be76d27791`, `cdc90a3e56`, `f862675a61`, `b4c33de890` | `system irr` deferred to `spec-no-built-in-servers.md` |
+| Option A `listener` / `source-listener` on `service dns-resolver`, `environment mcp`, `l2tp auth radius` | Done | `internal/component/config/source_address.go:ResolveListenerSource` | Outbound-only services reject `listener` |
+| Refuse `0.0.0.0`, `::`, `::0`, `::ffff:0:0` (BGP only when `accept false`) | Done | `internal/core/network/source/source.go:ParseSourceAddress`, `internal/component/bgp/reactor/config_nexthop_form.go:applyLocalAddress` | `accept true` retains wildcard listener |
+| `ze start` keeps un-sourced entries closed and uncontacted; local accounts log in | Done | `internal/component/config/service_blocks.go`, owner `RegisterSourceAddress` calls | `update-check` and `mcp` remain whole-block |
+| REST and gRPC config sessions take path words; `SetValue` refuses list/plain container | Done | `internal/component/api/config_session.go`, `rest/server.go`, `grpc/server.go`, `cli/editor_commands.go:refuseUnknownSetting` | Phase 1b (`80cd67220b`) |
+| `ze.log.source-address` carried to `slogutil`, `crashlog`, forked plugins | Done | `internal/core/slogutil/{slogutil,syslog}.go`, `internal/core/crashlog/{crashlog,seed,stderr,recovered}.go` | Approved temporary departure (`env > config`) |
+| Conversion of repo configs, fix lines, `ze exabgp migrate --env`, docs | Done | Commits `be76d27791`..`aa5232b149` + closure Commit A | All exact-path citers cleared |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1..AC-6 | Done | `source-address-required.ci`, `source-address-not-needed.ci`, `source-address-family-mismatch.ci`, `TestParseSource`, `TestCheckSourceFamily` | All 15 converted services |
+| AC-7..AC-9 | Done | `TestTacacsPerServerSourceIPv4IPv6Failover`, `TestRADIUSSocketForEachSource`, `TestRADIUSNASIdentityForEachServer`, `radius-server-source-address.ci` | Interop scenarios added |
+| AC-10..AC-13 | Done | `source-address-start-second-error.ci`, `source-address-start-local-login.ci`, `source-address-start-one-server.ci`, `TestTACACSBuildWithNoUsableServer` | `strict-fallback` local login works |
+| AC-14..AC-16 | Done | `system-name-server-source.ci`, `source-address-not-needed.ci`, `TestSyslogWithoutDestinationReachesLocalDaemon`, `TestVPPShutdownOwnsDiagnosticCapture` | Order kept; `file://`/Unix/`backend syslog` exempt |
+| AC-17..AC-20 | Done | `bgp-local-address-stated.ci`, `TestCreatePeerNeedsLocalAddress`, `bmp-source-address.ci`, `tacacs-server-source-address.ci` | Note `bgp-local-address-stated` is `needs-linux` on macOS |
+| AC-21..AC-27 | Done | `address-group-start-without-source.ci`, `source-address-start-none-usable.ci`, `TestStartKeepsURLGroupWithoutSource`, `TestForwardServerWithoutSourceHoldsClass`, `TestNameServerWithoutSourceHoldsItsClass`, `TestNTPUnusableServerHoldsOffDHCP`, `TestArchiveSchedulerSkipsUnusableSourceAndKeepsHealthy` | Zero usable servers hold class / refuse L2TP |
+| AC-28..AC-31 | Done | `source-address-unspecified.ci`, `TestLocalAddressUnspecifiedNeedsAccept`, `source-address-start-refused-value.ci`, `TestStartRemovedGroupCarriesItsSourceReport` | Parse-refused rescue closed separately |
+| AC-32..AC-35 | Done | `syslog-source-address.ci`, `syslog-source-address-forked-plugin.ci`, `TestCrashlogSyslogSource`, `TestDoctorProbeSource`, `show-mtu-name-server-source.ci`, `TestShowMTUReferenceSource`, `TestBuildTACACSFormData`, `TestBuildMCPFormData`, `TestServiceFormFieldsResolve`, `service-form-tacacs-save.wb` | All doctor probes and forms updated |
+| AC-36..AC-39 | Done | `TestInterfaceUsesCoverSchemaLeaves`, `TestExaBGPDestinationStatesSource`, `TestServerFixLinesStateSource`, `TestParseForwardSourcesAbsentAndWrongType`, `dns-resolver-config-refused.ci`, `TestAddPeerFormFields` | Note unrelated wireguard leaf failure in `TestInterfaceUsesCoverSchemaLeaves` |
+| AC-40..AC-43 | Done | `TestConfigSessionPathWords`, `TestSetRefusesListName`, `rest-config-session-server-entry.ci`, `grpc-config-session-server-entry.ci`, `gnmi-set-list-name-refusal.ci`, `TestListenerSourceResolution`, `dns-forward-source-address.ci`, `mcp-authorization-source-address.ci`, `radius-server-source-address.ci` | All Option A cases covered |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Unit tests (core/config/cli/services/web/api/bgp/exabgp/mtu) | Done | Commits `f7b3f69686`..`177a269d91` | All named unit tests exist; `TestSplitPathEdgeCases` and Phase 1 `SourceAutoBeforeConversion` replaced under `ze-test-judge` approval |
+| Functional `.ci` & `.wb` tests | Done | `test/{parse,plugin,flow-export,managed,reload,web}/` | All 32 files verified on disk via `ls -1` |
+| Interop tests | Done | `test/interop-radius/scenarios/radius-login-source-auto`, `test/interop-radius-subscriber/scenarios/radius-subscriber-two-sources`, `internal/component/tacacs/tacplusng_docker_test.go` | Verified on disk |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 33 directories under `## Subsystems changed` | Done | Landed in `f7b3f69686`, `80cd67220b`, `be76d27791`, `cdc90a3e56`, `f862675a61`, `b4c33de890`, `177a269d91`, `aa5232b149`, plus closure fixes `6ba0070424` (2 files) and `153b6c84b3` (155 `standards/rfc/audit/` files) |
+| Closure doc/fragment/citer files | Done | 12 files in Commit A (8 whole-file + 4 `hunks` patches): `docs/guide/configuration.md`, `features/outbound-source-address.md`, `website/use-cases/fleet-management/index.md` (patch), `docs/architecture/core-design.md`, 6 sibling specs (3 patches), `website/changes/fragments/outbound-source-address-explicit.md`; `yang-config-design.md` row 44 left for Thomas's `decision-change` repoint to `1cb2f6f1df` |
+
+### Audit Summary
+- **Total items:** 43 acceptance criteria, 11 assumptions, 32 functional/web tests, 3 interop scenarios, 3 approved `departs` rows.
+- **Done:** All 43 ACs implemented and committed; all closure docs, fragment, and exact-path citers cleared.
+- **Partial:** None.
+- **Skipped:** None.
+- **Changed:** 3 approved design departures recorded in Deviations from Plan; `internal/core/network/source` leaf package extraction.
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| One shared setting, required on every server entry Ze initiates to | Schema walk + functional | `internal/component/config/yang/coreyang/ze-types.yang` (4 groupings), `TestSourceAddressMandatoryInEveryServerEntry`, `TestEverySourceLeafRefusesUnspecified`, `TestEverySourceLeafIsClosedAtStart`, `test/parse/source-address-required.ci`, `test/parse/source-address-unspecified.ci` |
+| Validate/commit/reload refuse omission with exact `set` line | Functional + reload | `test/parse/source-address-required.ci`, `test/reload/source-address-reload-refused.ci`, `TestServerFixLinesStateSource` |
+| `ze start` keeps starting, leaves un-sourced entries closed, and keeps local login | Functional | `test/plugin/source-address-start-one-server.ci`, `test/plugin/source-address-start-none-usable.ci`, `test/plugin/source-address-start-local-login.ci`, `test/plugin/source-address-start-second-error.ci`, `test/plugin/address-group-start-without-source.ci`, `test/plugin/source-address-start-refused-value.ci` |
+| Packets leave from configured IP (or `listener` / `auto`) across services | Unit + functional + interop | `radius-server-source-address.ci`, `tacacs-server-source-address.ci`, `rpki-source-address.ci`, `bmp-source-address.ci`, `flow-export-source-address.ci`, `hub-client-source-address.ci`, `system-name-server-source.ci`, `show-mtu-name-server-source.ci`, `dns-forward-source-address.ci`, `ntp-server-source-address.ci`, `syslog-source-address.ci`, `syslog-source-address-forked-plugin.ci`, `archive-source-address.ci`, `update-check-source-address.ci`, `mcp-authorization-source-address.ci`, `address-group-source-address.ci`, `bgp-local-address-stated.ci`, `radius-login-source-auto`, `radius-subscriber-two-sources`, `TestTacPlusNGInteropSourceAddress` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| `system irr` optional source (and other built-in servers) | Choice C-1 split into its own spec | `plan/release/fixes/spec-no-built-in-servers.md` |
+| `ze.log.source-address` automatic CLI flag, `CLI > env > config`, overlap `WARN`, cross-layer `INFO` | Approved temporary departure on 2026-12-24 | `plan/release/fixes/spec-env-cli-layering-and-system-log.md` |
+| Hostname lookups off `/etc/resolv.conf` and ExaBGP `log.destination` `host:` mapping | Separate scope owned by follow-up spec | `plan/release/fixes/spec-names-never-through-resolv-conf.md` |
+| IPsec peer `local-address` | Choice C-2 split into its own spec | `plan/release/fixes/spec-ipsec-local-address-explicit.md` |
+| RFC 5176 CoA `NAS-IP-Address` comparison | Explicit non-goal (section 6) | `plan/post-release/features/spec-rfc5176-remaining-defect-classes.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/outbound-source-address-explicit-3d5bc0ff-a8a6-4dc5-93a2-92f6915fd04e.md` |
+| `./le spec review check` | Verified CLEAN immediately prior to Commit A |
+| Rounds | 2 (Run 1 inline via `cb7fd59c` + Run 2 independent `ze-read` verification of `6ba0070424`, `153b6c84b3`, and Commit A closure edits; 0 BLOCKER, 0 ISSUE) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents+docs+style |
+
+### Run 2
+- **Reviewer:** `b7a05282-e814-49ed-ad09-7c30f6190cf6` (`Spec Outbound Close Reviewer Run 2`, independent `ze-read`)
+- **Verdict:** `CLEAN` — BLOCKER: 0, ISSUE: 0, NOTE: 2
+- **Verified:** `6ba0070424` (byte-for-byte 4828B verbatim move under `//go:build ze_bgp`, style pass clean); `153b6c84b3` (155 JSON files strictly under `standards/rfc/audit/`, 0 verdict/status regressions); all 8 whole-file closure diffs/fragment (`docs/guide/configuration.md` 5 `source:` symbols verified, `features/outbound-source-address.md` 32/32 tests on disk, news fragment 22 `pages:` on disk, with uncommitted `checked:` key removed to match `HEAD`'s `newsKeys`); the 4 carried `closure-*.patch` files apply cleanly against `HEAD` via `git apply --check --cached`; 0 remaining full-path `plan/release/fixes/spec-outbound-source-address-explicit.md` citers outside the spec itself and `docs/architecture/config/yang-config-design.md` row 44 (left untouched for Thomas's terminal `decision-change` repoint to `1cb2f6f1df`, matching `7891ccae1a`).
+- **NOTEs:** (1) `cite-1` row self-references the full path inside this spec (removed by Commit B); (2) 16 bare-filename (no `plan/` prefix) `spec-outbound-source-address-explicit.md` references remain in 6 sibling specs.
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | Stale optional/block-level `source-address` prose, `name-server` leaf-list, `tacacs.source-address`, and `## Outbound Source Address` table | `docs/guide/configuration.md` | Rewrote all 7 sections and updated `source:` anchors in closure Commit A |
+| doc-2 | ISSUE | `client edge-01` example lacked required `source-address auto;` | `website/use-cases/fleet-management/index.md` | Added `source-address auto;` (HEAD-based patch `closure-fleet-management.patch`) |
+| doc-3 | ISSUE | 6 `.ci` test paths in `Real-path tests` did not match filenames on disk | `features/outbound-source-address.md` | Updated `Real-path tests` to exact filenames on disk |
+| cite-1 | ISSUE | Exact-path citations of `plan/release/fixes/spec-outbound-source-address-explicit.md` in `core-design.md` and `yang-config-design.md` | `docs/architecture/core-design.md`, `docs/architecture/config/yang-config-design.md` | Replaced `core-design.md` with bare stem `spec-outbound-source-address-explicit`; `yang-config-design.md` row 44 (`## Design decisions`, `1cb2f6f1df`) dropped from Commit A and left untouched for Thomas's terminal `decision-change` repoint to `1cb2f6f1df` (matching `7891ccae1a`) |
+| cite-2 | ISSUE | Exact-path citations in 6 sibling specs | `plan/post-release/features/spec-vrf-4-protocols-and-services.md`, `plan/release/fixes/spec-{env-cli-layering-and-system-log,ipsec-local-address-explicit,names-never-through-resolv-conf,no-built-in-servers,start-survives-a-refused-value}.md` | Replaced with bare stem `spec-outbound-source-address-explicit` in closure Commit A (`hunks` for 3 dirty specs) |
+| style-1 | NOTE | All `panic("BUG: ...")` added across Phases 1–7 sit inside `init()` startup registration only; zero peer-reachable `panic()`, zero `TODO`/`FIXME`/`HACK`, zero unbounded `make()` allocations | Phases 1–7 diff scan | No fix needed |
+| repo-1 | NOTE | `./le repo check` reported 19 unrelated pre-existing issues (none introduced by this spec); `./le test weakened check` reported 18 weakened RFC tests strictly in foreign dirty files (`role/`, `ike/engine/`, `l2tp/pppoeclient/`) | Repo-wide pre-checks | No fix needed |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| All 32 functional `.ci`/`.wb` tests + 2 interop scenario dirs | Yes | `ls -1` verified all 32 paths under `test/{parse,plugin,flow-export,managed,reload,web}/` and both `test/interop-radius*/scenarios/*/` directories exist |
+| `website/changes/fragments/outbound-source-address-explicit.md` | Yes | Created in closure Commit A with exact front matter and 6 fixed headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-43 | All 43 ACs covered by landed commits `f7b3f69686`..`aa5232b149` and verified on disk | Single YANG declaration verified (`git grep -n 'leaf source-address' -- '*.yang'` returns only `ze-types.yang` groupings + unrelated `ze-firewall-cmd.yang` and foreign `ze-iface-conf.yang`); all 8 `Spec-work: outbound-source-address-explicit` commits confirmed via `git log` |
+| AC-32, AC-35, AC-38, AC-40..AC-43 | Doc examples match code | `docs/guide/configuration.md`, `website/use-cases/fleet-management/index.md`, and `features/outbound-source-address.md` reconciled in closure Commit A |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate` / `ze start` / unspecified / refused value | `test/parse/source-address-required.ci`, `test/plugin/source-address-start-one-server.ci`, `test/parse/source-address-unspecified.ci`, `test/plugin/source-address-start-refused-value.ci` | Exists on disk; wired via `ze-types.yang` + `config.RegisterSourceAddress` + `service_blocks.go` |
+| RADIUS / TACACS+ / DNS / `show mtu` / web form / REST / gRPC | `radius-server-source-address.ci`, `tacacs-server-source-address.ci`, `system-name-server-source.ci`, `show-mtu-name-server-source.ci`, `service-form-tacacs-save.wb`, `rest-config-session-server-entry.ci`, `grpc-config-session-server-entry.ci` | All 7 exist on disk and match producing handlers |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `internal/component/cli/completer.go` reads union enum values via `yang.EnumValueNames`; `TestSourceAddressCompletesAuto` |
+| A-2 | confirmed | `internal/component/config/yang/validator_mandatory.go:requireMandatoryChildren` checks `model.True`; `TestSourceAddressMandatoryInEveryServerEntry` (`b4c33de890`) |
+| A-3 | confirmed | All readers of `system name-server` converted in `cdc90a3e56`: `container/network/verify.go`, `web/page_ip_dns.go`, `mtu/cmd/mtu.go`, `resolve/dns/resolver.go` |
+| A-4 | confirmed | `internal/plugins/ntp/query.go:queryServerFrom` binds via `network.DialUDP`; `TestNTPQuerySource` (`f862675a61`) |
+| A-5 | confirmed | `internal/component/config/service_blocks.go:matchClosedLeaf` wins over definition block; `TestStartKeepsURLGroupWithoutSource` (`b4c33de890`) |
+| A-6 | confirmed | `refine.Mandatory` applied by `internal/component/config/yang/compiler/refine_property.go`; Phase 1 shipped with 8 refines (`f7b3f69686`) |
+| A-7 | confirmed | All owners retain entries with `SourceErr` and never open sockets; `source-address-start-none-usable.ci` |
+| A-8 | confirmed | `ze start` exits 1 on parse-refused `source-address any` with fresh store (`source-address-start-refused-value.ci`); rescue closed in `9c0f0b8a36` |
+| A-9 | confirmed | `service_blocks.go:matchTreeFailure` resolves leaf-path failures to closed leaf; `TestSourceCheckReachesClosedLeaf` (`f7b3f69686`) |
+| A-10 | confirmed | `TestTacPlusNGInteropSourceAddress` (`be76d27791`) verifies source-IP admission against tac_plus-ng |
+| A-11 | confirmed | `TestSetRefusesListName` (`80cd67220b`) plus API/CLI/web suites preserve presence/inline/flex/freeform sets |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| All 17 Documentation Update Checklist categories | Commits `80cd67220b`..`aa5232b149` + closure Commit A (`docs/guide/configuration.md`, `features/outbound-source-address.md`, `website/use-cases/fleet-management/index.md`, `website/changes/fragments/outbound-source-address-explicit.md`) | Yes |
+| Departed pages (3 `departs` rows) | `docs/architecture/fleet-config.md` (`be76d27791`), `docs/architecture/config/environment.md` (`f862675a61`) | Yes |
+| Index / source anchors | `./le doc index check` (659 docs, 19006 paths, 1240 packages; only unrelated `docs/functional-tests.md`, `KernelSuite.argv`) | Yes |
+| Exact-path citations cleared | `docs/architecture/core-design.md` and all 6 sibling specs cleared to bare stem `spec-outbound-source-address-explicit`; `docs/architecture/config/yang-config-design.md` row 44 (`## Design decisions`, `1cb2f6f1df`) left for Thomas's terminal `decision-change` repoint to `1cb2f6f1df` (matching `7891ccae1a`) | Yes |

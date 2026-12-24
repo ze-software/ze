@@ -5385,7 +5385,7 @@ spec). The third is why that plugin and the router advertisement sender also rea
 the IPv6 routes again after one, when the kernel is set to hide these losses
 (AC-39 of the same spec). The two after it are what the kernel does with the source
 address a socket is bound to
-(`plan/release/fixes/spec-outbound-source-address-explicit.md`, sections 1 and 2).
+(`spec-outbound-source-address-explicit`, sections 1 and 2).
 The Junos row is what another vendor does when a boot refuses its configuration
 (`spec-start-from-an-accepted-configuration`).
 

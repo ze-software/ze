@@ -8,7 +8,7 @@
 | Subsystem | config-cli |
 | Release reason | One value the YANG type refuses, in one service, stops `ze start` as a whole, which the decision of 2026-11-26 forbids. A BGP peer that a start leaves out can come in through a wider dynamic group without its own MD5 and filters, today. Both are defects of shipped behavior (`plan/README.md`, "Split fixes from features") |
 | RFC gaps | - |
-| Depends | Split on 2026-12-22 from `plan/release/fixes/spec-validation-walks-every-schema-section.md`, which keeps the wider validation walk. That walk lands after AC-1 to AC-4 of this spec, and its start-time blocks for containers land after AC-5. Only AC-8 waits for another spec: phase 1 of `plan/release/fixes/spec-outbound-source-address-explicit.md` |
+| Depends | Split on 2026-12-22 from `plan/release/fixes/spec-validation-walks-every-schema-section.md`, which keeps the wider validation walk. That walk lands after AC-1 to AC-4 of this spec, and its start-time blocks for containers land after AC-5. Only AC-8 waits for another spec: phase 1 of `spec-outbound-source-address-explicit` |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -495,7 +495,7 @@ One wire changes: the plugin protocol. The Stage 2 configure input gains the opt
 |----------|--------|
 | What breaks if this is wrong? | A dynamic group could refuse a valid neighbor, or accept a neighbor it must refuse. A service could start on less than the file says, or a deny rule could be lost. A commit could lose a statement. Container data could be offered for deletion |
 | How is it reverted? | One revert for each landed change, the newest first. AC-1 to AC-4 with AC-9, AC-5, AC-6 with AC-7, and AC-8 each land on their own |
-| Who else touches this path? | `plan/release/fixes/spec-validation-walks-every-schema-section.md` (the walk and the start-time blocks), `plan/release/fixes/spec-outbound-source-address-explicit.md` and `plan/release/fixes/spec-ipsec-local-address-explicit.md` (closed leaves) |
+| Who else touches this path? | `plan/release/fixes/spec-validation-walks-every-schema-section.md` (the walk and the start-time blocks), `spec-outbound-source-address-explicit` and `plan/release/fixes/spec-ipsec-local-address-explicit.md` (closed leaves) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -796,7 +796,7 @@ The whole block goes, never the one value. A service without its refused value w
 
 The refusal of an unknown name carries only its line today. The work adds the path of the block the parser was in.
 
-**Closed leaves.** One exception to the rule that the whole block is left out comes from `plan/release/fixes/spec-outbound-source-address-explicit.md` and `plan/release/fixes/spec-ipsec-local-address-explicit.md`:
+**Closed leaves.** One exception to the rule that the whole block is left out comes from `spec-outbound-source-address-explicit` and `plan/release/fixes/spec-ipsec-local-address-explicit.md`:
 
 > When the refused value sits in a leaf registered as a closed block (`RegisterClosedBlock`), the start keeps the entry that holds it and every other value of the entry, treats that leaf as not stated and never as its default, and records the entry in `ExcludedBlocks` with its `KeptEffect` and the parser's own refusal and fix, not as a missing leaf; this is the one exception to the rule that the whole block is left out.
 
@@ -928,7 +928,7 @@ Each step waits for the one before it:
 
 1. AC-1 to AC-4, the closed address, with AC-9 in the same change, because `update bgp config` would otherwise delete the left-out peer from the file and open its address. It lands before any new block is left out at start, because every BGP peer newly left out widens the hole. The wider walk of `plan/release/fixes/spec-validation-walks-every-schema-section.md` lands after it for the same reason: that walk newly leaves out a peer with an unknown family.
 2. AC-6 with AC-7 in the same change. No closed leaf exists today, so this step proves the exception on a leaf at a fixed path that a test registers. It waits for no other spec.
-3. Phase 1 of `plan/release/fixes/spec-outbound-source-address-explicit.md`. It lets `RegisterClosedBlock` name a leaf below a list entry, such as the source address of one RADIUS server.
+3. Phase 1 of `spec-outbound-source-address-explicit`. It lets `RegisterClosedBlock` name a leaf below a list entry, such as the source address of one RADIUS server.
 4. AC-8, the exception for a closed leaf below a list entry. Phase 2 of the outbound spec, and the peer's `local-address` of the IPsec spec, need steps 2, 3 and 4.
 
 AC-5 needs only the record of step 1. It lands any time after step 1, and before the other spec registers a container block.
@@ -989,7 +989,7 @@ No phase starts before Thomas approves the design.
 2. **Phase: Closed addresses (AC-1 to AC-4, and AC-9)** -- `test/reload/refused-reload-keeps-incomplete-peer.ci`, `test/reload/unchanged-reload-keeps-incomplete-peer.ci` and `test/plugin/save-refused-while-peer-left-out.ci` are written first and observed red. While the record holds anything, a reload judges its candidate before it may answer "no changes". The registration of BGP answers what a left-out peer or group reserves, and the record carries it. The BGP builder answers for a skipped peer and for a shared name. The loader hands the reservations to the reactor with the groups, and admission refuses them. Every use of a running tree hands over its record: the rebuild, the return after a refused reload with its reverse checks, and a BGP plugin that starts again. `update bgp config` is refused while the record holds a block. The record is held beside the running tree: the reload path replaces it, restores it and empties it as the table "How long it lasts" says, and the finding of `ze doctor` follows it. AC-1 (c) is tested on the reactor here, and through a start in phase 4.
 3. **Phase: A left-out container keeps its data (AC-5)** -- the field and the callback, from the YANG declaration through the server and the SDK to the container plugin, then the protection of its images, layers and volumes in the store's commands, and the offers of the findings. Its unit tests use a block that a test registers. `test/container/doctor-left-out-container-keeps-data.ci` lands with the first registered container block, in the other spec's change.
 4. **Phase: Refused values at start, and the editor (AC-6 and AC-7)** -- one change, in this order: the editor opens a stored config that holds a refused statement, and a session commit reads the committed file the same way; every refusal names the block it sits in; the start and the first pass leave out every copy of that block and parse again, with recovery of a newer-release config first; the dependents of a refused group; the exposure text in the registrations of `control-plane-protection` and `vpn ipsec`; the closed-leaf exception for a leaf at a fixed path; the authorization profile; one policy route, as Thomas answers. List every registered block with whether a commit starts its service or only a restart does (A-4), and print the matching fix. Extend the `.ci` of AC-1 with a peer whose address is the refused value. Move the two `enum-refusal-daemon-start` tests to a value outside every registered block, with the test judge's approval.
-5. **Phase: Closed leaf below a list entry (AC-8)** -- waits for phase 1 of `plan/release/fixes/spec-outbound-source-address-explicit.md`. Extend `TestStartKeepsEntryOfRefusedClosedLeaf` with such a leaf and observe it red. Then a refused value there keeps its entry, as at a fixed path.
+5. **Phase: Closed leaf below a list entry (AC-8)** -- waits for phase 1 of `spec-outbound-source-address-explicit`. Extend `TestStartKeepsEntryOfRefusedClosedLeaf` with such a leaf and observe it red. Then a refused value there keeps its entry, as at a fixed path.
 
 Each phase updates the pages its row of `### Public Pages` and of the Documentation Update Checklist names, in its own change.
 
