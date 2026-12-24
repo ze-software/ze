@@ -456,11 +456,16 @@ cmd=foreground:seq=73:exec=le test fixture plugin/bus-sighup-reload-refused agai
 expect=stdout:contains=OK: SIGHUP reload again.conf failed
 cmd=foreground:seq=74:exec=le test fixture runner/run-to-file stdout seq74.out run ip route show table 1001:exit=0
 expect=file:path=seq74.out:not-contains=proto 250
-cmd=foreground:seq=75:exec=ip link del dev red:exit=0
-cmd=stop:seq=76:name=daemon:signal=term
+# Ze makes red again when the other device is gone, and puts eth0 and eth1 back in it.
+cmd=background:seq=75:exec=ip monitor route:name=remade
+cmd=foreground:seq=76:exec=ip link del dev red:exit=0
+cmd=stop:seq=77:name=remade:signal=term:await=198.51.100.0/24 dev eth1 table 1001
+cmd=stop:seq=78:name=daemon:signal=term
 
 # AC-8 and AC-9 with the system RIB and static in processes of their own.
-cmd=foreground:seq=80:exec=ip route flush table 1001
+# Only the routes of Ze go. Nothing would write the connected routes of eth0 and eth1 again,
+# because the start finds both already in red.
+cmd=foreground:seq=80:exec=ip route flush table 1001 proto 250
 cmd=background:seq=81:exec=ip monitor route:name=forked-boot
 cmd=background:seq=82:exec=ze start forked.conf:name=forked:ready=Ze running.
 reject=stderr:pattern=panic
