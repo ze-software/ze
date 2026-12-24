@@ -262,8 +262,12 @@ session's resolved egress route also stop before apply unless you run
 `commit confirmed <seconds>` or `commit now force`; `force` never bypasses
 direct service ACL or interface-VRF lockouts. Run `commit verify` (SSH, Web, or
 API) to inspect live plugin warnings without applying state. Over gNMI `Set`,
-optional `ze-commit-confirmed` and `ze-commit-force` metadata (`"true"` or
-`"1"`) plumb the same flags while keeping the socket peer address authoritative.
+optional `ze-commit-force` metadata (`"true"` or `"1"`) overrides non-lockout
+plugin `"risk"` warnings while keeping the socket peer address authoritative.
+`ze-commit-confirmed` is refused with `INVALID_ARGUMENT` because gNMI `Set`
+does not open an automatic rollback window; use `commit confirmed <seconds>`
+over SSH or the web editor for confirmed commits and direct ACL/VRF lockout
+changes.
 See [Service source access lists](source-access-lists.md).
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/ssh/metrics.go -- countSSHSourceRefusal -->

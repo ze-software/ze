@@ -240,8 +240,8 @@ attaching candidate OPEN capabilities.
 - In `TxCoordinator.Execute`, at the Phase 1 to Phase 2 boundary (after both
   section verify and operation verify complete), any warning with severity
   `"risk"` (unknown severities are logged and treated as `"info"`) blocks a
-  plain remote commit (`origin == nil`, or `!LocalVerified && !Confirmed &&
-  !Force`). The coordinator emits `EventVerifyAbort` directly and returns
+  plain remote commit (`origin == nil`, or `!LocalVerified && !(Confirmed &&
+  SupportsConfirm) && !Force`). The coordinator emits `EventVerifyAbort` directly and returns
   `StateAborted` with an `*opererr.Error` listing each risk warning and fix
   (`commit confirmed <seconds>` or `commit now force`). `"info"` warnings alone
   do not block. Direct ACL/VRF lockouts checked by
