@@ -99,17 +99,25 @@ func TestVPPSRv6StateOracle(t *testing.T) {
 			{prefix: first, table: 1001}: sid,
 			{prefix: first, table: 1002}: sid,
 		}
-		if err := vppSRv6TablesMatch(policies, entries, want); err != nil {
+		if err := vppSRv6RoutesMatch(policies, entries, 0, want); err != nil {
 			t.Fatal("tenant-table positive control: ", err)
 		}
 		entries[1].FibTable = 1001
-		if err := vppSRv6TablesMatch(policies, entries, want); err == nil {
+		if err := vppSRv6RoutesMatch(policies, entries, 0, want); err == nil {
 			t.Fatal("collapsing identical prefixes into one tenant table passed")
 		}
 		entries[1].FibTable = 1002
 		policies[0].FibTable = 1001
-		if err := vppSRv6TablesMatch(policies, entries, want); err == nil {
+		if err := vppSRv6RoutesMatch(policies, entries, 0, want); err == nil {
 			t.Fatal("moving the underlay lookup into a tenant table passed")
+		}
+		policies[0].FibTable = 0
+		if err := vppSRv6RoutesMatch(policies, entries, VPPTablesMain, want); err == nil {
+			t.Fatal("an underlay lookup in table 0 passed for a main table in table 7")
+		}
+		policies[0].FibTable = VPPTablesMain
+		if err := vppSRv6RoutesMatch(policies, entries, VPPTablesMain, want); err != nil {
+			t.Fatal("main-table positive control: ", err)
 		}
 	})
 }

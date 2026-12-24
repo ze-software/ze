@@ -51,7 +51,7 @@ func vppSRv6Managed(t *testing.T, v *VPP, container, work string) {
 			t.Error("close managed daemon transcript: ", err)
 		}
 	}()
-	seen := newCollector("VPP ready, reinitializing backend")
+	seen := newCollector("VPP ready, reinitializing backend", vppSRv6MissingTableLine)
 	daemon, err := startWatchedExec(v.ctx, v.Docker, v.evidenceDaemonExec(container, "srv6-managed", 0), "ze-managed> ", seen, io.MultiWriter(v.Progress, transcript))
 	if err != nil {
 		t.Fatal(err)
@@ -97,12 +97,28 @@ func vppSRv6Managed(t *testing.T, v *VPP, container, work string) {
 		// sleep(poll): await the actual external test process's final verdict.
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Log("managed VPP restart, tenant tables, replay and packet proof passed")
+	// The stop drains the daemon's log, so the refusal is looked for after it.
+	// MUTATION: remove the call of requireTable in addSRv6Steer; Ze then asks VPP
+	// to steer into table 1003 and never logs this refusal.
 	vppSRv6StopDaemon(t, v, container, daemon, seen)
+	if !seen.saw(vppSRv6MissingTableLine) {
+		t.Fatalf("Ze did not log %q for the route of table %d: %s", vppSRv6MissingTableLine, vppSRv6MissingTable, seen.tailLines())
+	}
+	t.Log("managed VPP restart, main and tenant tables, replay and packet proof passed")
 }
 
+// vppSRv6MissingTable is the table of the one route that Ze must refuse: the
+// fixture never creates it in VPP. vppSRv6MissingTableLine is Ze's reason
+// (requireTable, internal/plugins/fib/vpp/srv6.go).
+const (
+	vppSRv6MissingTable     = 1003
+	vppSRv6MissingTableLine = "VPP holds no IPv4 table 1003"
+)
+
 // vppSRv6ManagedConfig makes Ze run VPP itself. Its memory is on ordinary pages, so
-// the host needs no hugepage reservation.
+// the host needs no hugepage reservation. The main route table is in VPP table 7:
+// VPP's own default is table 0, so with table 0 the proof could not tell whether
+// VPP follows the table that Ze gives a policy.
 const vppSRv6ManagedConfig = `bus {
     endpoint srv6-evidence {
         external {
@@ -121,5 +137,5 @@ vpp {
     stats { segment-size 16M; socket-path /run/vpp/stats.sock; }
 }
 interface { backend vpp; }
-fib { vpp { } }
+fib { vpp { table-id 7; } }
 `

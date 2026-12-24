@@ -26,6 +26,7 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -35,6 +36,13 @@ var vppSRv6Plugin = flag.Bool("vpp-srv6-plugin", false, "run the managed VPP pro
 // TestVPPSRv6ManagedProbe exercises the existing external EmitEvent contract,
 // not a production test hook. The separate BGP probe covers the main-table
 // producer; this probe covers tenant identity and production reconnect replay.
+//
+// VALIDATES: spec-vrf-2-route-tables AC-22 on a real VPP. With `fib vpp table-id 7`
+// one prefix of the main table and of tables 1001 and 1002 is steered in VPP tables
+// 7, 1001 and 1002, and each policy looks its outer packet up in VPP table 7. Only
+// that table has a route to the SIDs, so a packet that leaves proves the lookup.
+// PREVENTS: an outer lookup in VPP's default table 0, or in the table of the
+// steered prefix, and a withdrawal that takes the steering of another table.
 func TestVPPSRv6ManagedProbe(t *testing.T) {
 	if !*vppSRv6Plugin {
 		t.Skip("managed VPP plugin personality is started by the native harness")
@@ -97,14 +105,18 @@ func TestVPPSRv6ManagedProbe(t *testing.T) {
 	a := vppSRv6RouteKey{prefix: prefix, table: 1001}
 	b := vppSRv6RouteKey{prefix: prefix, table: 1002}
 	sidOne, sidTwo := netip.MustParseAddr(vppSRv6SIDOne), netip.MustParseAddr(vppSRv6SIDTwo)
-	want := map[vppSRv6RouteKey]netip.Addr{a: sidOne, b: sidTwo}
+	// The keys name route tables. main is the route of the main table, in VPP
+	// table 7. Its packets and those of a share one policy.
+	main := vppSRv6RouteKey{prefix: prefix, table: networkinstance.DefaultTableID}
+	want := map[vppSRv6RouteKey]netip.Addr{main: sidOne, a: sidOne, b: sidTwo}
 	vppSRv6Publish(t, ctx, p, want, routeaction.Update, 0)
-	vppSRv6AwaitTables(t, api, want)
+	vppSRv6AwaitManaged(t, api, want)
 	vppSRv6PGPacket(t, 0, prefix.Addr().Next(), sidOne, 21)
 	vppSRv6PGPacket(t, 1, prefix.Addr().Next(), sidTwo, 22)
+	vppSRv6PGPacket(t, 3, prefix.Addr().Next(), sidOne, 30)
 	before := vppSRv6PolicyIDs(t, api)
 	vppSRv6Publish(t, ctx, p, want, routeaction.Update, replay.Broadcast)
-	vppSRv6AwaitTables(t, api, want)
+	vppSRv6AwaitManaged(t, api, want)
 	vppSRv6SamePolicyIDs(t, before, vppSRv6PolicyIDs(t, api))
 
 	// Empty startup notifications before killing the actual managed child.
@@ -138,26 +150,42 @@ func TestVPPSRv6ManagedProbe(t *testing.T) {
 	// them before answering the real replay request, never install SR state.
 	vppSRv6PGUnderlay(t)
 	vppSRv6Publish(t, ctx, p, want, routeaction.Update, replay.Broadcast)
-	vppSRv6AwaitTables(t, api, want)
+	vppSRv6AwaitManaged(t, api, want)
 	vppSRv6PGPacket(t, 0, prefix.Addr().Next(), sidOne, 23)
 	vppSRv6PGPacket(t, 1, prefix.Addr().Next(), sidTwo, 24)
-	t.Logf("managed VPP restarted pid=%d -> %d; production replay restored both tenant tables", pid, newPID)
+	vppSRv6PGPacket(t, 3, prefix.Addr().Next(), sidOne, 31)
+	t.Logf("managed VPP restarted pid=%d -> %d; production replay restored the main and both tenant tables", pid, newPID)
 
 	// Replacement in one table MUST NOT overwrite the identical prefix in the
-	// other table. Sharing a segment afterward still requires both references.
+	// other tables. Sharing a segment afterward still requires each reference.
 	want[a] = sidTwo
 	vppSRv6Publish(t, ctx, p, map[vppSRv6RouteKey]netip.Addr{a: sidTwo}, routeaction.Update, 0)
-	vppSRv6AwaitTables(t, api, want)
+	vppSRv6AwaitManaged(t, api, want)
 	vppSRv6PGPacket(t, 0, prefix.Addr().Next(), sidTwo, 25)
 	vppSRv6PGPacket(t, 1, prefix.Addr().Next(), sidTwo, 26)
+	vppSRv6PGPacket(t, 3, prefix.Addr().Next(), sidOne, 32)
+
+	// VPP holds no table 1003, so Ze MUST refuse this route. The next change comes
+	// after it on the same path, and VPP then steers want and nothing else. The
+	// harness requires Ze's refusal in the daemon's log.
+	missing := vppSRv6RouteKey{prefix: prefix, table: vppSRv6MissingTable}
+	vppSRv6Publish(t, ctx, p, map[vppSRv6RouteKey]netip.Addr{missing: sidTwo}, routeaction.Update, 0)
+
+	// All three routes now have one SID, and one policy serves the three tables.
+	want[main] = sidTwo
+	vppSRv6Publish(t, ctx, p, map[vppSRv6RouteKey]netip.Addr{main: sidTwo}, routeaction.Update, 0)
+	vppSRv6AwaitManaged(t, api, want)
+	vppSRv6PGPacket(t, 3, prefix.Addr().Next(), sidTwo, 33)
 	vppSRv6Publish(t, ctx, p, map[vppSRv6RouteKey]netip.Addr{a: sidTwo}, routeaction.Withdraw, 0)
 	delete(want, a)
-	vppSRv6AwaitTables(t, api, want)
+	vppSRv6AwaitManaged(t, api, want)
 	vppSRv6PGPacket(t, 0, prefix.Addr().Next(), netip.Addr{}, 27)
 	vppSRv6PGPacket(t, 1, prefix.Addr().Next(), sidTwo, 28)
+	vppSRv6PGPacket(t, 3, prefix.Addr().Next(), sidTwo, 34)
 	vppSRv6Publish(t, ctx, p, want, routeaction.Withdraw, 0)
 	vppSRv6AwaitState(t, api, nil)
 	vppSRv6PGPacket(t, 1, prefix.Addr().Next(), netip.Addr{}, 29)
+	vppSRv6PGPacket(t, 3, prefix.Addr().Next(), netip.Addr{}, 35)
 	cancel()
 	err = <-done
 	joined = true
@@ -203,6 +231,22 @@ func vppSRv6ManagedPID(t *testing.T) int {
 		t.Fatalf("expected exactly one managed VPP child, got %q: %v", output, err)
 	}
 	return pid
+}
+
+// vppSRv6AwaitManaged waits until VPP steers exactly routes, whose keys name route
+// tables, through policies whose outer lookup is in the main table's VPP table.
+// With `fib vpp table-id 7` VPP table 7 holds the main route table (254), and the
+// VPP table of an instance has the instance's own number.
+func vppSRv6AwaitManaged(t *testing.T, api sr.RPCService, routes map[vppSRv6RouteKey]netip.Addr) {
+	t.Helper()
+	inVPP := make(map[vppSRv6RouteKey]netip.Addr, len(routes))
+	for key, sid := range routes {
+		if key.table == networkinstance.DefaultTableID {
+			key.table = VPPTablesMain
+		}
+		inVPP[key] = sid
+	}
+	vppSRv6AwaitRoutes(t, api, VPPTablesMain, inVPP)
 }
 
 func vppSRv6Publish(t *testing.T, ctx context.Context, p *sdk.Plugin, want map[vppSRv6RouteKey]netip.Addr, action routeaction.Action, replayID uint64) {

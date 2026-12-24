@@ -28,31 +28,64 @@ import (
 // Managed VPP deliberately disables unconfigured plugins. Its built-in PG
 // interfaces therefore provide actual graph ingress/egress without adding an
 // AF_PACKET plugin setting or bypassing the production startup generator.
+//
+// The operator makes the VPP tables: Ze refuses a route whose table VPP does not
+// hold, and creates none. Table 7 (VPPTablesMain) is the one of the main route
+// table. It exists for IPv4, where the prefix is steered, and for IPv6, where
+// the outer packet is looked up. A packet enters table 1001 at pg0, table 1002 at
+// pg1 and table 7 at pg3. Each leaves at pg2, whose IPv6 side is in table 7.
+//
+// VPP keeps none of this when it restarts, so the probe calls this again then.
 func vppSRv6PGUnderlay(t *testing.T) {
 	t.Helper()
 	for _, command := range []string{
+		"ip table add 7",
+		"ip6 table add 7",
 		"ip table add 1001",
 		"ip table add 1002",
 		"create packet-generator interface pg0 hw-addr " + vppSRv6VPPMAC,
 		"create packet-generator interface pg1 hw-addr " + vppSRv6VPPMAC,
 		"create packet-generator interface pg2 hw-addr " + vppSRv6VPPMAC,
+		"create packet-generator interface pg3 hw-addr " + vppSRv6VPPMAC,
 		"set interface ip table pg0 1001",
 		"set interface ip table pg1 1002",
+		"set interface ip6 table pg2 7",
+		"set interface ip table pg3 7",
 		"set interface ip address pg0 192.0.2.1/24",
 		"set interface ip address pg1 192.0.2.1/24",
 		"set interface ip address pg2 " + vppSRv6Source + "/64",
+		"set interface ip address pg3 192.0.2.1/24",
 		"set interface state pg0 up",
 		"set interface state pg1 up",
 		"set interface state pg2 up",
+		"set interface state pg3 up",
 		"set ip neighbor pg2 " + vppSRv6NextHop + " " + vppSRv6HostMAC + " static",
-		"ip route add 2001:db8:95::/64 via " + vppSRv6NextHop + " pg2",
+		"ip route add " + vppSRv6SIDNet + " table 7 via " + vppSRv6NextHop + " pg2",
 		"set sr encaps source addr " + vppSRv6Source,
 	} {
 		vppSRv6CLI(t, command)
 	}
+	vppSRv6CLI(t, "show ip fib table 7")
 	vppSRv6CLI(t, "show ip fib table 1001")
 	vppSRv6CLI(t, "show ip fib table 1002")
-	vppSRv6CLI(t, "show ip6 fib table 0")
+	vppSRv6RequireSIDRoute(t, 7, true)
+	// VPP's own default is table 0. It has no route to the SIDs, so a policy that
+	// looked the outer packet up there would lose the packet.
+	vppSRv6RequireSIDRoute(t, 0, false)
+}
+
+// vppSRv6RequireSIDRoute requires that the IPv6 table holds the route to the
+// SIDs, or that it does not. The header must name the table, so an answer about
+// another table, or an empty one, never counts as an absent route.
+func vppSRv6RequireSIDRoute(t *testing.T, table int, want bool) {
+	t.Helper()
+	output := vppSRv6CLIOutput(t, "show ip6 fib table "+strconv.Itoa(table))
+	if header := fmt.Sprintf("ipv6-VRF:%d,", table); !strings.Contains(output, header) {
+		t.Fatalf("VPP did not show IPv6 table %d (no %q): %s", table, header, output)
+	}
+	if got := strings.Contains(output, vppSRv6SIDNet); got != want {
+		t.Fatalf("IPv6 table %d holds %s = %t, want %t: %s", table, vppSRv6SIDNet, got, want, output)
+	}
 }
 
 func vppSRv6PGPacket(t *testing.T, ingress int, destination, wantSID netip.Addr, sequence byte) {

@@ -293,7 +293,7 @@ func vppSRv6Diagnostics(t *testing.T) {
 
 func vppSRv6AwaitState(t *testing.T, api sr.RPCService, want map[netip.Prefix]netip.Addr) {
 	t.Helper()
-	vppSRv6AwaitTables(t, api, vppSRv6MainTable(want))
+	vppSRv6AwaitRoutes(t, api, 0, vppSRv6MainTable(want))
 }
 
 type vppSRv6RouteKey struct {
@@ -309,7 +309,8 @@ func vppSRv6MainTable(want map[netip.Prefix]netip.Addr) map[vppSRv6RouteKey]neti
 	return tables
 }
 
-func vppSRv6AwaitTables(t *testing.T, api sr.RPCService, want map[vppSRv6RouteKey]netip.Addr) {
+// vppSRv6AwaitRoutes waits until VPP holds what vppSRv6RoutesMatch requires.
+func vppSRv6AwaitRoutes(t *testing.T, api sr.RPCService, outerTable uint32, want map[vppSRv6RouteKey]netip.Addr) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -321,7 +322,7 @@ func vppSRv6AwaitTables(t *testing.T, api sr.RPCService, want map[vppSRv6RouteKe
 		if err != nil {
 			t.Fatalf("SRv6 installed-state read failed: %v; last mismatch: %v", err, last)
 		}
-		last = vppSRv6TablesMatch(policies, steering, want)
+		last = vppSRv6RoutesMatch(policies, steering, outerTable, want)
 		if last == nil {
 			for _, policy := range policies {
 				t.Logf("VPP API policy: %+v", policy)
@@ -382,17 +383,23 @@ func vppSRv6State(ctx context.Context, api sr.RPCService) ([]*sr.SrPoliciesDetai
 // deliberately unconstrained except that it must differ from the remote SID and
 // every steering entry must reference the policy with the matching SID segment.
 func vppSRv6StateMatches(policies []*sr.SrPoliciesDetails, steering []*sr.SrSteeringPolDetails, want map[netip.Prefix]netip.Addr) error {
-	return vppSRv6TablesMatch(policies, steering, vppSRv6MainTable(want))
+	return vppSRv6RoutesMatch(policies, steering, 0, vppSRv6MainTable(want))
 }
 
-func vppSRv6TablesMatch(policies []*sr.SrPoliciesDetails, steering []*sr.SrSteeringPolDetails, want map[vppSRv6RouteKey]netip.Addr) error {
+// vppSRv6RoutesMatch requires exactly the steering of want, whose keys name VPP
+// tables, and policies that look the outer packet up in VPP table outerTable.
+//
+// MUTATION: send FibTable 0 in (*govppSRv6Backend).acquirePolicy instead of
+// b.tableID; the managed probe, which runs with `fib vpp table-id 7`, fails here
+// on its first routes with "policy underlay table = 0, want 7".
+func vppSRv6RoutesMatch(policies []*sr.SrPoliciesDetails, steering []*sr.SrSteeringPolDetails, outerTable uint32, want map[vppSRv6RouteKey]netip.Addr) error {
 	segments := make(map[netip.Addr]netip.Addr)
 	for _, policy := range policies {
 		if !policy.IsEncap {
 			return errors.New("service policy is not encapsulation mode")
 		}
-		if policy.FibTable != 0 {
-			return fmt.Errorf("policy underlay table = %d, want 0", policy.FibTable)
+		if policy.FibTable != outerTable {
+			return fmt.Errorf("policy underlay table = %d, want %d", policy.FibTable, outerTable)
 		}
 		if len(policy.SidLists) != 1 {
 			return fmt.Errorf("policy has %d segment lists, want 1", len(policy.SidLists))

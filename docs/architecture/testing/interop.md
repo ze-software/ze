@@ -891,10 +891,15 @@ and reinstallation each have state and packet assertions.
 
 The same harness then switches to Ze-managed VPP. A test-only external plugin
 uses the existing `sdk.Plugin.EmitEvent` ingress to publish best-change entries
-for the same prefix in tenant tables 1001 and 1002. This is a separate producer
-contract from the BGP/sysrib path above, not a claim of BGP VRF configuration.
-Steering must use the tenant table while policy/outer lookup remains in backend
-table zero. The probe kills the real managed VPP child, requires a different PID
+for the same prefix in the main table (254) and in tenant tables 1001 and 1002.
+This is a separate producer contract from the BGP/sysrib path above, not a claim
+of BGP VRF configuration. Ze runs with `fib vpp table-id 7`, so VPP must steer the
+prefix in its tables 7, 1001 and 1002, and every policy must look its outer packet
+up in table 7. Only table 7 has a route to the SIDs, and the probe checks that
+table 0 has none. Table 0 is VPP's own default, so a lookup there would lose the
+packet, and each packet that leaves proves the lookup in table 7. A route of table
+1003, which VPP does not hold, must steer nothing, and Ze must log its refusal.
+The proof does not read the doctor finding of that refusal. The probe kills the real managed VPP child, requires a different PID
 and a production replay request, restores only interface/underlay prerequisites,
 then answers that request through the ordinary event ingress. Restored forwarding,
 repeated replay without duplicate BSIDs, replacement in one table, independent
@@ -950,8 +955,9 @@ programmed the route.
 <!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- vppSRv6AwaitUnderlay -->
 
 The fixture supplies the interface address, the neighbor and the encapsulation
-source, and in the managed phase also the tenant tables and the IPv6 underlay
-route, because no BGP or static route exists there. These
+source. In the managed phase it also makes VPP tables 7, 1001 and 1002, and puts
+the route to the SIDs in table 7 alone, because no BGP or static route exists
+there. It does so again after VPP restarts. These
 prerequisites are not evidence that Ze added underlay provisioning, SID
 reachability validation, remote decapsulation, or external-VPP reconnect support.
 <!-- source: internal/le/test/deployment/vpp_srv6_wire_integration_linux_test.go -- vppSRv6Packet, vppSRv6PacketMatches -->
