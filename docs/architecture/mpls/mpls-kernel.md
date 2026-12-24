@@ -508,9 +508,10 @@ like every other IP route fib-vpp installs, and the stale IP route sweep
 removes one a previous run left
 (`docs/architecture/fib/fib-vpp-route-ownership.md`).
 
-A route VPP refuses to remove, and a table 0 that could not be read, are
-reported by the runtime doctor check below, which a successful re-claim of the
-in-label clears.
+A route that VPP refuses to remove or does not answer for, a route the sweep did
+not reach because the connection to VPP was gone, and a table 0 that could not be
+read are reported by the runtime doctor check below, which a successful re-claim of
+the in-label clears.
 
 ### Label routes a previous run left in the kernel
 
@@ -588,8 +589,8 @@ forked:
 | `ospf-sr-label-entries` | OSPF | each Segment Routing transit swap, pop, or Adj-SID pop of any OSPFv2 instance or OSPFv3 family that no writer carried out: refused on apply, not installed by a replay, or unprogrammable because OSPF runs forked with no event bus (primary SR pushes flow through `locrib` / `routeinstall.Sink` and `sysrib`, including when OSPF runs forked, with FIB failures reported under `fib-sync-failure`) | `doctor-fib-mpls-no-writer` (error) |
 | `bgp-epe-label-entries` | `bgp-epe` | each PeerNode SID label no writer installed, a removal no writer carried out, or a label a replay did not restore, until the data plane holds what EPE wants | `doctor-fib-mpls-no-writer` (error) |
 | `fib-vpp-label-entries` | `fib-vpp` | label entries installed without their path MTU | `doctor-fib-vpp-mpls-path-mtu` (warning) |
-| `fib-vpp-label-entries` | `fib-vpp` | a label route a previous run left that VPP refused to remove, or a table 0 the writer could not read | `doctor-fib-vpp-mpls-stale-label` (error) |
-| `fib-vpp-stale-routes` | `fib-vpp` | an IP route or labeled push a previous run left that VPP refused to remove, IP tables the writer could not read, or no FIB source to mark routes with (`docs/architecture/fib/fib-vpp-route-ownership.md`) | `doctor-fib-vpp-stale-route` (error) |
+| `fib-vpp-label-entries` | `fib-vpp` | a label route a previous run left that `fib-vpp` could not remove, or a table 0 the writer could not read | `doctor-fib-vpp-mpls-stale-label` (error) |
+| `fib-vpp-stale-routes` | `fib-vpp` | an IP route or labeled push a previous run left that `fib-vpp` could not remove, IP tables the writer could not read, or no FIB source to mark routes with (`docs/architecture/fib/fib-vpp-route-ownership.md`) | `doctor-fib-vpp-stale-route` (error) |
 
 The four label sources keep one shared record, `mplsfib.Refusals`: an entry
 per data-plane slot (a private-table bypass push by FEC and table, a swap or

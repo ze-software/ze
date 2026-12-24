@@ -219,6 +219,7 @@ Until the firewall is back, VPP forwards traffic that no rule filters. Tunnels o
 | `doctor-firewall-reapply` | the firewall |
 | `doctor-traffic-reapply` | the traffic control |
 | `doctor-static-route-skipped` | a static route |
+| `doctor-fib-vpp-route-failed` | a route of `fib vpp` ([When VPP does not answer](#when-vpp-does-not-answer)) <!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- codeRouteFailed --> |
 
 When an external VPP keeps running while Ze restarts, or loses only its
 connection to Ze, the interfaces are still there and Ze does not make them again.
@@ -564,18 +565,6 @@ more, remove the entry with the command the warning gives, for example
 <!-- source: internal/plugins/fib/vpp/tables.go -- removeFormerMain, finishReplayWindow -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6FormerTableFindings -->
 
-Ze waits at most 10 seconds for each answer from VPP, so a VPP that goes silent
-makes the call fail and does not stop `fib-vpp`. Set the environment variable
-`ze.fib.vpp.reply-timeout` to change this, from `1s` to `60s`.
-<!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout -->
-
-When VPP does not answer for one route and the connection stays up, Ze logs an
-error that names the prefix and goes on with the next route. Ze does not try that
-route again by itself, and `ze show doctor` does not report it. Ze sends the route
-again when the route changes, when VPP next connects or when Ze restarts. To send
-it again now, restart Ze.
-<!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent -->
-
 `fib-vpp` depends on the `vpp` subsystem and on the RIB plugin. If VPP
 is disabled or the GoVPP channel fails to open, the plugin programs no
 route and logs an ERROR naming the cause; the rest of ze keeps running.
@@ -584,6 +573,71 @@ replay every route. Until then `show fib vpp` answers the cause as an
 error, never an empty route list.
 <!-- source: internal/plugins/fib/vpp/register.go -- Dependencies: ["rib", "vpp"] -->
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriter, answerShowFibVPP -->
+
+### When VPP does not answer
+
+Ze waits at most 10 seconds for each answer from VPP. When VPP goes silent, the
+request fails and Ze goes on. Two
+[environment variables](environment-variables.md#vpp-reply-timeouts) change this
+limit for routes, each from `1s` to `60s`: `ze.fib.vpp.reply-timeout` for the
+routes of `fib vpp`, and `ze.vpp.reply-timeout` for static routes in a named table.
+<!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout -->
+<!-- source: internal/component/vpp/reply_timeout.go -- ReplyTimeout -->
+
+**A limit above about 6 seconds seldom helps a slow VPP.** Each second, Ze also
+asks VPP if it is alive. When that question gets no answer for 5 seconds, Ze gives
+up the connection, and a request that still waits on it can no longer succeed. A
+higher limit helps only when VPP answers that question and is slow on the request
+itself. Otherwise it only delays the error. Do not set the limit below 6 seconds
+either: a busy VPP can then miss a route while the connection stays up, and no
+timer sends that route again.
+<!-- source: internal/component/vpp/conn_health.go -- connectionProbeInterval, connectionProbeTimeout, startHealth -->
+
+**Routes of `fib vpp`.** No commit fails because of a route that VPP did not take.
+`show fib vpp` marks each one with `skipped` and says why in `skip-reason`:
+
+```json
+[
+  {"prefix": "10.1.0.0/16", "next-hop": "192.0.2.1", "table-id": 0},
+  {"prefix": "10.2.0.0/16", "next-hop": "192.0.2.1", "table-id": 0, "skipped": true,
+   "skip-reason": "VPP did not answer, so Ze does not know if VPP has this route"}
+]
+```
+
+| `skip-reason` starts with | What happened |
+|---------------------------|---------------|
+| `VPP did not answer` | The answer did not come in time, or Ze did not send the route because the connection was gone. VPP can act on a request late, so it may have the route |
+| `VPP refused` | VPP answered with an error, which the reason gives |
+| `fib-vpp could not carry` | Ze could not complete the change for another cause, which the reason gives |
+
+`skipped` does not mean that VPP drops the prefix. When VPP did not take a new
+version of a route, it can still forward through the old one, and the row then
+shows the old next hop. A route that VPP did not remove stays in the list too.
+
+`ze show doctor` reports the same routes as errors under
+`doctor-fib-vpp-route-failed`: the first 32, and a count of the rest. It reports a
+failed SRv6 route under `doctor-fib-vpp-srv6-refused` instead.
+
+While the connection is up, Ze goes on with the next route, and can wait for the
+limit again at each one. When the connection is gone, Ze does not send the rest of
+the route changes it has in hand, and marks each of them. Ze sends a marked route
+again when its best path changes, when VPP connects again, or when Ze restarts. To
+send them now, restart Ze. If VPP refuses a route again, correct what the reason
+names.
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent, showInstalled -->
+<!-- source: internal/plugins/fib/vpp/route_failure.go -- failureReasonOf, routeFailure.text, noteOutcomeLocked, connectionLostLocked -->
+<!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- routeFailureDoctorFindings -->
+<!-- test: internal/plugins/fib/vpp/apply_test.go TestFibReportsWedgedDataplane, TestRejectionIsNotAWedgedDataplane, TestFibStopsBatchWhenConnectionIsGone -->
+
+**Static routes in a named table.** Ze stops at the first route that VPP does not
+answer for, so a commit waits once. The commit succeeds, `ze show warnings` lists
+`doctor-static-vpp-timeout`, and `show rib static | skipped` gives the reason for
+each route. Ze sends the routes again at the next commit that changes a static
+route, a routing table, BFD or an interface, and when VPP connects again.
+[Static routes](static-routes.md#route-programming) says how to send them now. A
+static route in the main table is a route of `fib vpp`.
+<!-- source: internal/plugins/static/unanswered.go -- sendLocked, reprogramLocked, reportUnansweredLocked -->
+<!-- test: internal/plugins/static/unanswered_test.go TestStaticStopsAskingASilentVPP -->
 
 ### SRv6 service routes
 
@@ -633,16 +687,16 @@ routes are never adopted as proof of ownership.
 <!-- source: internal/plugins/fib/vpp/srv6_state.go -- loadState -->
 <!-- source: internal/plugins/fib/vpp/srv6.go -- restoreSRv6 -->
 
-Normal Ze restart can reuse confirmed live ownership. Managed-VPP reconnect
-retires the old consumer, restores ownership, and requests system-RIB replay.
-Replay is partial, not a snapshot: omitted owned live routes remain until
-explicit withdrawal. External-VPP process restart does not emit the managed
-reconnect event. The [real VPP proof](../architecture/testing/interop.md#real-vpp-srv6-service-route-proof)
+Normal Ze restart can reuse confirmed live ownership. When Ze connects to VPP
+again, managed or external, `fib-vpp` retires the old consumer, restores
+ownership, and requests system-RIB replay. Replay is partial, not a snapshot:
+omitted owned live routes remain until explicit withdrawal. The
+[real VPP proof](../architecture/testing/interop.md#real-vpp-srv6-service-route-proof)
 defines state, packet, and restart assertions; prepared code is not observed
 forwarding evidence.
-<!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPPlugin -->
+<!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpener -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- run -->
-<!-- source: internal/component/vpp/vpp.go -- runOnce -->
+<!-- source: internal/component/vpp/runtime_stats.go -- activateRuntimeStatsGeneration -->
 
 
 ## System prerequisites
@@ -696,9 +750,14 @@ Two places expose VPP state through ze:
 2. **The `show fib vpp` command.** Dumps the routes `fib-vpp` believes
    it has installed in VPP, as JSON
    `[{"prefix": ..., "next-hop": ..., "table-id": ...}, ...]`. `table-id` is the
-   VPP table, `0` included: one prefix can be in several tables.
-   Before the plugin has started, or while it has no VPP connection, it
-   answers an error saying why instead.
+   VPP table, `0` included: one prefix can be in several tables. A route
+   VPP did not take also has `skipped` and `skip-reason`
+   ([When VPP does not answer](#when-vpp-does-not-answer)). A route that
+   SRv6 steering carries is listed only when a change of it failed.
+   Before the plugin has started, or when it could not connect to VPP, the
+   command answers an error saying why instead. When a connection that
+   worked is lost, the rows stay as they were until VPP connects again, so
+   they do not show that VPP is down.
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- showInstalled -->
 <!-- source: internal/plugins/fib/vpp/register.go -- answerShowFibVPP -->
 3. **The `show vpp` commands.** Each one runs a VPP CLI command and

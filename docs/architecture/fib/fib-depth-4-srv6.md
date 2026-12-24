@@ -226,8 +226,10 @@ the durable record before reconciling the uncertain resource; resemblance to a
 desired policy is not proof of ownership.
 
 Confirmed live ownership survives process restart; replay does not create
-duplicates. A **Ze-managed VPP restart** emits the reconnect event: reconciliation
-removes absent ownership records and replay recreates policies before steering. One
+duplicates. **Each new connection to VPP emits an event**: `connected` for the
+first one and `reconnected` for each one after it, whether Ze supervises VPP or VPP
+is external. `fib-vpp` then opens a new writer: reconciliation removes absent
+ownership records and replay recreates policies before steering. One
 plugin-lifetime best-change subscription precedes initial ownership restore and
 survives backend replacement. Its callback shares the lifecycle lock with restore
 and resolves the current writer only after that lock is acquired. An event
@@ -236,13 +238,11 @@ writer. This retains withdrawals that partial sysrib replay cannot recover.
 VPP offers no conditional steering replacement, so external writers must not
 race Ze's ownership checks with CLI changes.
 
-External-VPP mode does not currently emit that event when its separately
-supervised VPP process restarts. Automatic recovery from that external restart
-is not provided by this change; a Ze process restart reconnects and reconciles
-durable ownership normally. Runtime restart proof must use Ze-managed VPP,
-not a fabricated reconnect event.
+A runtime restart proof must restart a real VPP, not emit a fabricated reconnect
+event.
 
-<!-- source: internal/component/vpp/vpp.go -- runOnce -->
+<!-- source: internal/component/vpp/runtime_stats.go -- activateRuntimeStatsGeneration -->
+<!-- source: internal/component/vpp/vpp.go -- runWithOps, runOnce -->
 
 Sysrib replay has no complete-snapshot boundary. Ze therefore retains
 durable-owned live references until explicit withdrawal; absence from a

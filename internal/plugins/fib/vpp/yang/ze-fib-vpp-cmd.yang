@@ -23,8 +23,9 @@ the dispatcher judges the words typed after it against a node that declares no l
                 config false;
                 ze:command "ze-fib:show-fib-vpp";
                 description "Lists the routes fib-vpp programmed into the VPP forwarding table, each with
-its prefix, next hop, VRF table and MPLS labels. The command takes no argument: a word
-typed after it is refused.";
+its prefix, its next hop, its VPP table, and mpls when it carries MPLS labels. A route VPP
+did not take is listed too, with skipped, and skip-reason says why. The command takes no
+argument: a word typed after it is refused.";
                 ze:help "Show the routes this backend programmed into the VPP forwarding table.";
             }
         }

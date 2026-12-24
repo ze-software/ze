@@ -5976,7 +5976,7 @@ outside the system RIB and do not appear in `show fib dummy`.
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `show fib kernel` | read-only | The routes `fib-kernel` programmed into the Linux forwarding table, one row each with `prefix`, `table-id` and `next-hop` <!-- source: internal/plugins/fib/kernel/backend.go -- fibKernel.showInstalled --> |
-| `show fib vpp` | read-only | The routes `fib-vpp` programmed into VPP, one row each with `prefix`, `next-hop` (absent on a labeled route), `mpls` (`true` on a labeled route) and `table-id`, the VPP table, `0` included <!-- source: internal/plugins/fib/vpp/fibvpp.go -- fibVPP.showInstalled --> |
+| `show fib vpp` | read-only | The routes `fib-vpp` programmed into VPP, one row each with `prefix`, `next-hop` (absent on a labeled route), `mpls` (`true` on a labeled route) and `table-id`, the VPP table, `0` included. A route that VPP did not take also has `skipped` (`true`) and `skip-reason` ([When VPP does not answer](vpp.md#when-vpp-does-not-answer)) <!-- source: internal/plugins/fib/vpp/fibvpp.go -- fibVPP.showInstalled --> |
 | `show fib p4` | read-only | The routes `fib-p4` holds, one row each with `prefix` and `next-hop`. It takes routes of the main table only, and refuses any other route with an error in the log and in `ze show doctor`. This backend has no connection to a P4 switch yet: it writes each route to the log and programs nothing <!-- source: internal/plugins/fib/p4/fibp4.go -- fibP4.showInstalled; internal/plugins/fib/p4/backend.go -- noopBackend --> |
 
 Each command is answered by its own plugin and takes no argument. To see every

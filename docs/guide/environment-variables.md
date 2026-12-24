@@ -86,6 +86,10 @@ that goes silent makes the call fail and does not stop Ze.
 <!-- source: internal/component/vpp/reply_timeout.go -- ReplyTimeout -->
 <!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout -->
 
+A value above about 6 seconds seldom helps a slow VPP
+([When VPP does not answer](vpp.md#when-vpp-does-not-answer)).
+<!-- source: internal/component/vpp/conn_health.go -- connectionProbeTimeout -->
+
 ## Discoverability
 
 Shell completion offers env-key suggestions after `ze env get` and

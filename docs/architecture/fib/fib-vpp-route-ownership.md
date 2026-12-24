@@ -4,7 +4,7 @@ How `fib-vpp` tells the IP routes it installed in VPP from every other
 owner's, and how a writer that opens after a Ze restart removes the ones a
 previous run left. The label table has its own sweep, in
 `docs/architecture/mpls/mpls-kernel.md`, "Label routes a previous run left in
-VPP".
+VPP". This page also says what the writer does with a route VPP did not take.
 
 ## The mark: a VPP FIB source of fib-vpp's own
 
@@ -45,12 +45,21 @@ removes them with `fib-kernel`'s stale-mark-then-sweep:
    every IPv4 and IPv6 table. All of them are a previous run's.
 2. sysrib and the label sources re-announce what they want. A route this run
    adds or removes, from the replay or otherwise, is this run's from then on,
-   and the sweep never touches it.
+   and the sweep never touches it. That holds for an add that failed too: Ze
+   still wants the route, so what VPP holds for it stays. A route with an SRv6
+   SID is the exception. Its steering would hide the leftover IP route, and
+   nothing would remove that route later.
 3. After 30 seconds (`labelSweepDelay`, fib-kernel's `sweepDelay`) the writer
    removes each listed route nobody re-announced.
 
 When a table cannot be read, nothing is marked: a partial list would let the
 sweep remove part of what a previous run left and report the rest as gone.
+
+The sweep ends when the connection to VPP is gone. The leftovers it did not reach
+are reported with the ones it could not remove.
+<!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, claim, sweep -->
+<!-- source: internal/plugins/fib/vpp/route_failure.go -- claimLeftoverLocked -->
+<!-- test: internal/plugins/fib/vpp/routesource_test.go TestSweepKeepsWantedRouteThatFailed -->
 
 ## Doctor
 
@@ -59,7 +68,7 @@ process, reports under `doctor-fib-vpp-stale-route` (error):
 
 | Finding | Fix |
 |---------|-----|
-| A route a previous run left that VPP refused to remove, with VPP's answer, until this run installs or removes the prefix | a restart of Ze |
+| A route a previous run left that VPP refused to remove or did not answer for, with the error, until this run installs or removes the prefix | a restart of Ze |
 | IP tables the writer could not read when it opened | a restart of Ze |
 | A writer that could not open because VPP gave it no FIB source | a VPP release serving `fib_source_add` and `ip_route_add_del_v2`, then a restart of Ze |
 
@@ -152,10 +161,69 @@ table.
 The writer sets a reply timeout on its GoVPP channel before the first request.
 GoVPP's own default is 0, which means no bound, and the writer waits for replies
 under the lifecycle lock. `ze.fib.vpp.reply-timeout` sets it: 10 seconds by
-default, held between 1 second and 60 seconds.
+default, held between 1 second and 60 seconds. `ze_fibvpp_reply_timeouts_total`
+counts each request of the writer that VPP left unanswered.
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriterOn -->
-<!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout -->
+<!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout, countReplyTimeout -->
 <!-- test: internal/plugins/fib/vpp/table_pending_test.go TestFibVPPWriterBoundsEveryReply -->
+
+**A missing answer does not end a batch. A lost connection does.** The writer
+keeps the number of the connection it opened on
+(`Connector.ConnectionGeneration`), and `writerChannel` sends nothing once that
+number has changed. GoVPP does not notice the loss, so each request would
+otherwise wait for the whole bound. The rest of the batch is recorded as
+unanswered, and the writer that opens on the next connection asks for every route.
+While the connection is up, the writer goes on route by route and can wait for the
+bound at each one, because nothing would send the rest again. A label batch, the
+removal of the labels of one source and both sweeps follow the same rule.
+<!-- source: internal/plugins/fib/vpp/reply_timeout.go -- writerChannel, connectionLostSince -->
+<!-- source: internal/plugins/fib/vpp/mplsentry.go -- handleMPLSEntry, delLabelSourceLocked -->
+<!-- test: internal/plugins/fib/vpp/apply_test.go TestFibStopsBatchWhenConnectionIsGone, TestConnectionLostSince -->
+
+**A refusal is an answer.** GoVPP returns the non-zero `retval` of a reply as an
+error of `ReceiveReply` (`api.VPPApiError`), like the errors that mean no answer
+came. `mutationError` tells them apart. Only a missing or unreadable answer carries
+`errVPPMutationUncertain`, which blocks later changes while an SRv6 route becomes an
+IP route (`docs/architecture/fib/fib-depth-4-srv6.md`, "Ownership and restart").
+<!-- source: internal/plugins/fib/vpp/reply_timeout.go -- mutationError, errVPPMutationUncertain -->
+<!-- test: internal/plugins/fib/vpp/routesource_test.go TestFibRefusalIsNotUncertain -->
+
+## A route VPP did not take
+
+sysrib publishes a best route once, so a route that failed is not sent again until
+sysrib publishes it again or VPP reconnects. No timer sends it. Until then the
+writer keeps one record for it, by prefix and VPP table, with one of three reasons:
+
+| Reason | When |
+|--------|------|
+| VPP did not answer | the bound passed, or the request was not sent because the connection is gone |
+| VPP refused the route | VPP answered with an error |
+| `fib-vpp` could not carry it out | any other error. SRv6 ownership that could not be reconciled is one: it ends the batch, and every route of the rest is recorded |
+
+`show fib vpp` lists each recorded route with `skipped` and `skip-reason`. Its next
+hop is the one VPP last confirmed, or the one that failed when VPP confirmed none.
+The runtime check `fib-vpp-route-failures` reports the record under
+`doctor-fib-vpp-route-failed` (error): 32 routes, one finding each, and a count of
+the rest, with a restart of Ze as the fix. It leaves out a route that
+`fib-vpp-srv6` already reports.
+
+A later change of the route that succeeds clears its record. A withdrawal that
+failed is recorded only when VPP can hold a version of the route. A new writer
+starts with no record, and the replay fills it again.
+
+Two kinds of failure are not in the record. A route refused because of the table it
+names is reported by `fib-vpp-refused-routes`. A label entry that failed is answered
+to its producer, whose own check reports it.
+
+The loss of the connection does not retire the writer. Until VPP connects again,
+`show fib vpp` answers what that writer knew, and marks only the routes that change
+in the meantime.
+<!-- source: internal/plugins/fib/vpp/route_failure.go -- routeFailure, failureReasonOf, noteOutcomeLocked, reconciliationFailedLocked, connectionLostLocked -->
+<!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- routeFailuresCheckDecl, routeFailureDoctorFindings -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- showInstalled -->
+<!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpener -->
+<!-- test: internal/plugins/fib/vpp/apply_test.go TestFibReportsWedgedDataplane, TestRejectionIsNotAWedgedDataplane -->
+<!-- test: internal/plugins/fib/vpp/srv6_lifecycle_repair_test.go TestFibRecordsRoutesDroppedBySRv6 -->
 
 ## Facts
 

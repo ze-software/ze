@@ -162,6 +162,11 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_fibkernel_route_updates_total` | Counter | | fib-kernel |
 | `ze_fibkernel_route_removals_total` | Counter | | fib-kernel |
 | `ze_fibkernel_errors_total` | CounterVec | operation | fib-kernel |
+| `ze_fibvpp_routes_installed` | Gauge | | fib-vpp <!-- source: internal/plugins/fib/vpp/stats.go -- SetMetricsRegistry, fibVPPMetrics --> |
+| `ze_fibvpp_route_installs_total` | Counter | | fib-vpp |
+| `ze_fibvpp_route_updates_total` | Counter | | fib-vpp |
+| `ze_fibvpp_route_removals_total` | Counter | | fib-vpp |
+| `ze_fibvpp_reply_timeouts_total` | Counter | | fib-vpp: requests of the writer that VPP did not answer in time, for routes, labels, SRv6 and the sweeps; a request not sent because the connection is gone is not counted <!-- source: internal/plugins/fib/vpp/reply_timeout.go -- countReplyTimeout --> |
 | `ze_fibdummy_routes_held` | Gauge | | fib-dummy <!-- source: internal/plugins/fib/dummy/register.go -- SetMetricsRegistry, fibDummyMetrics --> |
 | `ze_fibdummy_route_installs_total` | Counter | | fib-dummy |
 | `ze_fibdummy_route_replaces_total` | Counter | | fib-dummy |
