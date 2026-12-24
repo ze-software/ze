@@ -209,23 +209,16 @@ func (rr *routeReflector) clearReplayClaimFailure() {
 
 // recordSessionReadyFailure records an undelivered session-ready report for
 // target, logs under codeDoctorBGPSessionReadyFailed, and raises a recent event.
+// It stores nothing for a session that ended, because no DOWN is left to clear
+// the record.
 func (rr *routeReflector) recordSessionReadyFailure(target peerTarget, session uint64, err error) {
 	reason := "session-ready report was not delivered"
 	if err != nil {
 		reason = err.Error()
 	}
-	rr.doctorMu.Lock()
-	if rr.sessionReadyOwed == nil {
-		rr.sessionReadyOwed = make(map[peerIdentity]sessionReadyFailure)
+	if rr.sessionLive(target) {
+		rr.storeSessionReadyFailure(target, session, reason)
 	}
-	if _, exists := rr.sessionReadyOwed[target.identity]; exists {
-		rr.sessionReadyOwed[target.identity] = sessionReadyFailure{session: session, reason: reason}
-	} else if len(rr.sessionReadyOwed) < maxTrackedSessionReadyRR {
-		rr.sessionReadyOwed[target.identity] = sessionReadyFailure{session: session, reason: reason}
-	} else {
-		rr.sessionReadyOverflow++
-	}
-	rr.doctorMu.Unlock()
 
 	peerAddr := target.identity.address.String()
 	fix := peerDetailFix(peerAddr)
@@ -243,6 +236,27 @@ func (rr *routeReflector) recordSessionReadyFailure(target peerTarget, session u
 		"error", err,
 		"fix", fix,
 		issuequeue.Outcome(reportErr))
+}
+
+// storeSessionReadyFailure stores the owed report of target and deletes it
+// again if the session ended meanwhile. A DOWN marks the peer not up before it
+// clears the record, so either that clear or this second look removes it.
+func (rr *routeReflector) storeSessionReadyFailure(target peerTarget, session uint64, reason string) {
+	rr.doctorMu.Lock()
+	if rr.sessionReadyOwed == nil {
+		rr.sessionReadyOwed = make(map[peerIdentity]sessionReadyFailure)
+	}
+	if _, exists := rr.sessionReadyOwed[target.identity]; exists {
+		rr.sessionReadyOwed[target.identity] = sessionReadyFailure{session: session, reason: reason}
+	} else if len(rr.sessionReadyOwed) < maxTrackedSessionReadyRR {
+		rr.sessionReadyOwed[target.identity] = sessionReadyFailure{session: session, reason: reason}
+	} else {
+		rr.sessionReadyOverflow++
+	}
+	rr.doctorMu.Unlock()
+	if !rr.sessionLive(target) {
+		rr.clearSessionReadyFailure(target.identity)
+	}
 }
 
 // clearSessionReadyFailure clears an owed session-ready report for identity.

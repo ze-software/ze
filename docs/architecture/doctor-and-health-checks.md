@@ -116,6 +116,53 @@ report bus, apart from `doctor-bgp-prefix-stale` and
 <!-- test: internal/component/bgp/config/config_findings_doctor_test.go TestConfigFindingChecksRegistered -->
 <!-- test: internal/component/bgp/reactor/doctor_config_findings_test.go TestDynamicPeerRefusalLoggedAtError -->
 
+Three BGP plugins register a `post-config` check for a fault their runtime check
+also reports. When the daemon checks its own configuration
+(`DoctorCheckContext.DaemonConfig` true) the runtime check answers, so one fault
+draws one finding. `bgp-rib` and `bgp-bmp` then report nothing from the
+configuration. `bgp-gr` leaves out the omitted families alone, because its
+runtime check reports no other fault of that configuration.
+<!-- source: internal/component/bgp/plugins/gr/doctor.go -- checkGRCapabilityConfig, walkGRCapabilityIssues -->
+<!-- source: internal/component/doctor/checks_plugin_registry.go -- runPluginRegistryChecks -->
+<!-- test: internal/component/bgp/plugins/gr/doctor_daemon_config_test.go TestDoctorGRCapabilityConfigLeavesOmissionsToTheDaemon -->
+
+| Check | Plugin | Reports | Severity | Code |
+|-------|--------|---------|----------|------|
+| `bgp-gr-capability` | `bgp-gr` | each graceful restart timer Ze clamps or cannot use and, without the daemon, each family Ze omits from capability 64 or 71: unknown, not storable, or over the maximum number of families | warning | `doctor-bgp-gr-capability` |
+| `bgp-rib-family-storage` | `bgp-rib` | each family a peer's session carries, the group's families included, that has no NLRI splitter, so its routes would not be stored. A family this process does not know is not reported, because a plugin can register it when it starts | warning | `doctor-bgp-family-unstorable` |
+| `bgp-bmp-receiver-listen` | `bgp-bmp` | each `environment bmp server` address that cannot be bound, with the refusal the kernel gave | warning when the address is already in use, because a running Ze may hold it; error for every other refusal | `doctor-bmp-receiver-not-listening` |
+<!-- source: internal/component/bgp/plugins/rib/doctor_config.go -- familyConfigDoctorCheck, checkConfiguredFamilies -->
+<!-- source: internal/component/bgp/configjson/families.go -- SessionFamilies -->
+<!-- source: internal/component/bgp/plugins/bmp/doctor_receiver.go -- bmpReceiverDoctorCheck, checkBMPReceiverListen -->
+<!-- test: internal/component/bgp/plugins/rib/doctor_config_test.go TestDoctorConfiguredFamilyUnstorable -->
+<!-- test: internal/component/bgp/plugins/bmp/doctor_receiver_test.go TestDoctorBMPReceiverListenProbe -->
+<!-- test: internal/component/bgp/plugins/bmp/doctor_health_test.go TestDoctorBMPReceiverProbeSeverity -->
+
+The BMP probe runs in two cases: no daemon answers `ze doctor`, or
+`ze doctor config <file>` checks an explicit file. In both a running Ze can hold
+the address, and the probe cannot tell that Ze from another program. An error
+would then report a healthy router as not ready, so an address in use is a
+warning.
+
+Three more `post-config` checks read the configuration alone:
+
+| Check | Plugin | Reports | Severity | Code |
+|-------|--------|---------|----------|------|
+| `bgp-role-config` | `bgp-role` | each peer with a role and no usable remote address, which therefore gets no Role capability and no OTC protection | error | `doctor-bgp-role-config-unapplied` |
+| `bgp-watchdog-routes` | `bgp-watchdog` | each watchdog route with a duplicate key or a family the plugin does not know. A commit and `ze config validate` refuse the same route | error | `doctor-bgp-watchdog-route-dropped` |
+| `bgp-bmp-loc-rib-identity` | `bgp-bmp` | `loc-rib true` without `bgp router-id` or `bgp session asn local`, so BMP sends nothing for the Loc-RIB | warning | `doctor-bmp-loc-rib-no-identity` |
+
+An invalid role `import` or `export` value never reaches `bgp-role-config` from
+a file. The YANG enumerations of `ze-role.yang` refuse it while the file is read,
+and `ze doctor config <file>` reports `doctor-config-parse`. The plugin judges
+the values again behind the schema.
+<!-- source: internal/component/bgp/plugins/role/doctor.go -- checkRoleConfigUnapplied -->
+<!-- source: internal/component/bgp/plugins/role/config_tx.go -- verifyRoleConfig -->
+<!-- source: internal/component/bgp/plugins/watchdog/doctor.go -- checkWatchdogRoutesConfig -->
+<!-- source: internal/component/bgp/plugins/bmp/doctor.go -- bmpLocRIBIdentityDoctorCheck -->
+<!-- test: internal/component/bgp/plugins/role/doctor_test.go TestRoleVerifyAndDoctorRefuseInvalidRoleAndExportTokens -->
+<!-- test: internal/component/bgp/plugins/watchdog/doctor_test.go TestWatchdogRouteRefusedAtVerify -->
+
 ## The runtime phase: checks only the daemon runs
 
 Some readiness facts exist only in the running daemon: a registry its plugins
@@ -281,16 +328,16 @@ plugin's process:
 | `bgp-rr-runtime` | `bgp-rr` | unannounced gate queries, unclaimed peer-up replay role, and owed session-ready reports | `doctor-bgp-rib-gate-unannounced`, `doctor-bgp-replay-unclaimed`, `doctor-bgp-session-ready-failed` |
 | `bgp-rs-lifecycle` | `bgp-rs` | per-peer replay failures, owed source releases, unknown outputs, and owed settlement | `doctor-bgp-rs-lifecycle` |
 | `bgp-rs-runtime` | `bgp-rs` | received NLRI split failures, unannounced gate queries, unclaimed peer-up replay role, owed session-ready reports, and sources paused under backpressure for at least one second | `doctor-bgp-nlri-unsplittable`, `doctor-bgp-rib-gate-unannounced`, `doctor-bgp-replay-unclaimed`, `doctor-bgp-session-ready-failed`, `doctor-bgp-rs-source-paused` |
-| `bgp-bmp-runtime` | `bgp-bmp` | receiver bind or accept failures, active sessions refused at `max-sessions`, down collectors past their initial connect attempt, aborted initial Adj-RIB snapshots, inert Loc-RIB monitoring, and established peers not reported to collectors | `doctor-bmp-receiver-not-listening`, `doctor-bmp-receiver-full`, `doctor-bmp-collector-down`, `doctor-bmp-snapshot-aborted`, `doctor-bmp-loc-rib-inert`, `doctor-bmp-peer-not-reported` |
-| `bgp-ls-export-state` | `bgp-ls-export` | refused or failed BGP-LS topology snapshots and failed advertisements to BGP-LS peers | `doctor-bgp-ls-export-stale` |
+| `bgp-bmp-runtime` | `bgp-bmp` | receiver bind or accept failures, routers refused at `max-sessions` until a session is free, collectors that failed to connect or closed an established session, until the next successful connect, aborted initial Adj-RIB snapshots, inert Loc-RIB monitoring, and, when a collector is configured, established peers not reported to collectors | `doctor-bmp-receiver-not-listening`, `doctor-bmp-receiver-full`, `doctor-bmp-collector-down`, `doctor-bmp-snapshot-aborted`, `doctor-bmp-loc-rib-inert`, `doctor-bmp-peer-not-reported` |
+| `bgp-ls-export-state` | `bgp-ls-export` | failed BGP-LS topology snapshot requests, each native domain (source, protocol, instance and area) whose last snapshot was refused, until a snapshot of that domain is accepted, and failed advertisements to BGP-LS peers | `doctor-bgp-ls-export-stale` |
 | `bgp-filter-family-instances` | `bgp-filter-family` | peer chains referencing a family filter with no live instance | `doctor-bgp-filter-family-no-instance` |
 | `bgp-filter-irr-stored-copies` | `bgp-filter-irr` | unreadable or behind IRR stored copies, unsaved interest keys, missing IRR lists after first lookup (the list of a listen range with no member yet included), full re-admission trackers, and listen-range members refused because the filter follows its limit of 4096 | `doctor-bgp-irr-stored-copy-unreadable`, `doctor-bgp-irr-stored-copy-behind`, `doctor-bgp-irr-interest-unsaved`, `doctor-bgp-irr-list-missing`, `doctor-bgp-irr-readmit-full`, `doctor-bgp-irr-members-full` |
 | `irr-datasets` | `irr` | stored IRR data that cannot be read, a refresh the IRR server or PeeringDB did not answer when due, an answer too large to store, an answer not stored or not announced to its consumers, and an enforced list the server now answers no prefix for | `doctor-irr-dataset-unreadable`, `doctor-irr-refresh-overdue`, `doctor-irr-dataset-oversized`, `doctor-irr-dataset-unpublished`, `doctor-irr-list-stale` <!-- source: internal/plugins/irr/doctor.go -- datasetCheckDecl, answerDoctorCheck --> |
-| `bgp-gr-runtime` | `bgp-gr` | runtime-omitted GR capability families, unloaded LLGR egress state, and undecodable peer capability 64 or 71 | `doctor-bgp-gr-capability`, `doctor-bgp-llgr-egress-unloaded`, `doctor-bgp-gr-capability-decode` |
+| `bgp-gr-runtime` | `bgp-gr` | each configured graceful restart family Ze omitted from capability 64 or 71, with the peer, the family and the reason (warning); LLGR egress state that is not loaded, so stale routes are treated as if no destination supported LLGR (error); and, for each peer, the last capability 64 or 71 that could not be read, in the peer's OPEN or in the OPEN Ze sent, until a later OPEN is read or the connection ends (warning) | `doctor-bgp-gr-capability`, `doctor-bgp-llgr-egress-unloaded`, `doctor-bgp-gr-capability-decode` |
 | `bgp-healthcheck-runtime` | `bgp-healthcheck` | DOWN or timed-out healthcheck probes (a probe that decided DOWN with `interval 0` and is dormant included), probes whose last command to `bgp-watchdog` failed (no peer has the group, or the plugin did not answer), and unapplied or unremoved service IPs | `doctor-bgp-healthcheck-down`, `doctor-bgp-healthcheck-watchdog-failed`, `doctor-bgp-healthcheck-ip-unapplied` |
 | `bgp-watchdog-runtime` | `bgp-watchdog` | owed session-ready reports from the watchdog plugin | `doctor-bgp-session-ready-failed` |
 | `bgp-role-runtime` | `bgp-role` | routes dropped or suppressed by RFC 9234 role/OTC checks in the last hour and sessions refused with Role Mismatch | `doctor-bgp-role-routes-dropped`, `doctor-bgp-role-mismatch` |
-| `bgp-rpki-runtime` | `bgp-rpki` | VRP, ASPA, or revalidation tracker tables at the 1,000,000 cap and RTR session groups with no cache in sync | `doctor-rpki-table-full`, `doctor-rpki-cache-down` |
+| `bgp-rpki-runtime` | `bgp-rpki` | VRP, ASPA, or revalidation tracker tables at the 1,000,000 cap and RTR session groups with no cache in sync once a first attempt has finished or has run for more than a minute | `doctor-rpki-table-full`, `doctor-rpki-cache-down` |
 | `ldp-label-entries` | `ldp` | an egress pop or transit swap LDP wants on `mpls-fib` that no writer carried out (remote bindings reach table-0 IP routes via `sysrib`, where FIB failures raise `fib-sync-failure`) | `doctor-fib-mpls-no-writer` |
 | `rsvp-te-label-entries` | `rsvp-te` | a transit swap/pop or private-table facility-backup bypass (`TableID != 0`) on `mpls-fib` that a writer refused on apply or a replay did not restore, until a later apply of the same slot succeeds (table-0 ingress LSPs reach the FIB via `locrib` / `sysrib`) | `doctor-fib-mpls-no-writer` |
 | `rsvp-te-dropped-messages` | `rsvp-te` | RSVP messages dropped, the last one less than an hour ago, because their IP TTL ran out in transit or because this router's addresses could not be read, with the count since the engine started and the last source and destination (warning). Each code is also raised as an error event, at most once in ten minutes | `doctor-rsvpte-ttl-exhausted`, `doctor-rsvpte-address-lookup-failed` |
@@ -1450,7 +1497,10 @@ There is no second list: when the schema fails to load, doctor reports
 listener. The schema is compiled into ze, so a load failure means a broken
 binary, and a guessed list would report the services it misses as checked. A
 schema that loads and declares no `ze:listener` service is an answer: the
-linked modules carry no listener, so there is no schema listener to probe. The protocol listeners that come
+linked modules carry no listener, so there is no schema listener to probe. A
+service whose own check probes its endpoints says so with
+`config.RegisterListenerOwnDoctorCheck`, and the generic probe leaves them to
+that check; the BMP receiver is the one service that does. The protocol listeners that come
 from Go extractors (BGP, BFD, IPsec, TFTP, image server, NTP) do not depend on
 the schema and are still probed.
 
@@ -1493,7 +1543,8 @@ the daemon answered the request. The probe reports occupied ports when it checks
 a candidate configuration or runs offline.
 
 <!-- source: internal/component/config/listener_defaults.go -- RegisterBuiltinListenerDefaults -->
-<!-- source: internal/component/config/listener.go -- CollectListenersWithDefaults, RegisterListenerWhenListEmpty -->
+<!-- source: internal/component/config/listener.go -- CollectListenersWithDefaults, RegisterListenerWhenListEmpty, RegisterListenerOwnDoctorCheck -->
+<!-- test: internal/component/doctor/listener_own_check_test.go TestDoctorBusyBMPReceiverDrawsOneFinding -->
 <!-- source: internal/component/doctor/checks_listener.go -- collectSchemaListeners, listenerSetUnknown, listenerProbeFinding -->
 <!-- source: internal/core/network/listen_error.go -- ListenError, IsPortPermissionRefusal -->
 <!-- test: internal/component/doctor/checks_listener_test.go TestListenerProbeFindingNamesTheCapability -->
@@ -3089,7 +3140,7 @@ entry with `regex true` is not judged (`docs/guide/authorization.md`).
 
 | Dependency owner | Registration mechanism |
 |------------------|------------------------|
-| Internal plugin (registered by `registry.Register`), check over config or the host | The `Registration.DoctorChecks` field, at a config phase only. The doctor runner bridges these at execution time through `checks_plugin_registry.go`, in whichever process answers doctor. The check function takes `registry.DoctorCheckContext` and returns `[]rpc.DoctorCheckDiagnostic`, and Component is set from the plugin name. `l2tpauthradius/register.go` is the reference example |
+| Internal plugin (registered by `registry.Register`), check over config or the host | The `Registration.DoctorChecks` field, at a config phase only. The doctor runner bridges these at execution time through `checks_plugin_registry.go`, in whichever process answers doctor. The check function takes `registry.DoctorCheckContext` and returns `[]rpc.DoctorCheckDiagnostic`, and Component is set from the plugin name. `l2tpauthradius/register.go` is the reference example. Two checks of BGP plugins call `diagnostic.RegisterDoctorCheck()` instead: `bgp-bmp-collectors` and `bgp-rpki-cache-servers`. Stage 1 compares a plugin's declared names with this field only, so it does not see a second declaration of those two |
 | Any plugin, internal or forked, check over state its own process holds | A `runtime` `rpc.DoctorCheckDecl` in the `DoctorChecks` of the `sdk.Registration` it sends at Stage 1, answered by its `OnDoctorCheck` handler. `ldp/register.go` and `ike/engine/doctor_runtime.go` are reference examples |
 | Web, MCP, looking-glass, or other listener component | `diagnostic.RegisterDoctorCheck()` from the owning component's `init()` |
 | SSH host-key dependency | `diagnostic.RegisterDoctorCheck()` from the SSH component |

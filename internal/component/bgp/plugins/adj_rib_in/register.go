@@ -10,7 +10,6 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
-	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -83,14 +82,13 @@ func init() {
 		}
 		return cli.RunPlugin(cfg, args)
 	}
-	if err := registry.Register(reg); err != nil {
-		registry.RecordSetup(reg.Name, registry.SetupFailedHard,
-			"plugin registration failed: "+err.Error()+"; run ze show plugin list")
-		logger().Error("bgp-adj-rib-in: registration failed",
-			"code", diagnostic.CodeDoctorPluginSetupFailed,
-			"error", err,
-			"fix", "ze show plugin list",
-		)
-		return
+	mustRegister(&reg)
+}
+
+// mustRegister registers reg. Only a defect of this build can have it refused,
+// so a refusal stops the program instead of leaving the plugin out.
+func mustRegister(reg *registry.Registration) {
+	if err := registry.Register(*reg); err != nil {
+		panic("BUG: bgp-adj-rib-in: registration failed: " + err.Error())
 	}
 }

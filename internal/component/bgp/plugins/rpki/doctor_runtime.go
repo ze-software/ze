@@ -27,6 +27,13 @@ const (
 	fixShowErrors   = "ze show errors"
 	fixShowRPKI     = "ze show bgp rpki"
 	fixShowRPKIASPA = "ze show bgp rpki | aspas"
+
+	// firstAttemptMax is how long the first attempt may run before the group is
+	// reported. It is above the 30 second bound of the dial and TLS handshake.
+	// Past it, the cache connected but sent no complete set, and the read
+	// deadline that ends such an attempt is the two-hour Expire Interval, which
+	// every received PDU renews.
+	firstAttemptMax = time.Minute
 )
 
 // raiseRPKIInternalDefect queues a transient error event under
@@ -140,7 +147,7 @@ func (rp *rPKIPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 
 	if rp.active.Load() {
 		snaps := rp.snapshots()
-		if len(snaps) > 0 && !anyCacheInSync(snaps) {
+		if firstAttemptSettled(snaps, time.Now()) && !anyCacheInSync(snaps) {
 			findings = append(findings, cacheGroupDownDiagnostic(snaps))
 		}
 	}
@@ -160,6 +167,28 @@ func tableFullDiagnostic(tableName string, size, limit int, impact, fix string) 
 		Message:  tb.String(),
 		Fix:      fix,
 	}
+}
+
+// firstAttemptSettled reports whether a cache of the group answered, failed, or
+// ran past firstAttemptMax since the group started. Until then no cache is known
+// to be down.
+func firstAttemptSettled(snaps []SessionSnapshot, now time.Time) bool {
+	for _, snap := range snaps {
+		if !snap.LastSync.IsZero() {
+			return true
+		}
+		// A failed attempt always sets the time of the next one.
+		if !snap.NextRetry.IsZero() {
+			return true
+		}
+		if snap.FirstAttempt.IsZero() {
+			continue
+		}
+		if now.Sub(snap.FirstAttempt) > firstAttemptMax {
+			return true
+		}
+	}
+	return false
 }
 
 func anyCacheInSync(snaps []SessionSnapshot) bool {

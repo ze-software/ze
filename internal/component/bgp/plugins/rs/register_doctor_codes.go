@@ -52,6 +52,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Route server discarded a forwarded BGP UPDATE",
 		Description: "The route server discarded an announcement or withdrawal forward because no destination matched or the " +
 			"source peer went down. Discarded withdrawals are raised as error events because clients may retain stale routes. " +
+			"Each source peer is reported at most once a minute, with the number of UPDATEs held back since the last report; " +
+			"the first discarded withdrawal is reported at once. " +
 			"Remedy: inspect route-server status with `ze show bgp rs | status` and check recent errors with `ze show errors`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPRSForwardDiscarded},
 	},

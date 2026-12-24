@@ -48,9 +48,9 @@ type topologyExporter struct {
 	mu                 sync.Mutex
 	domains            map[exportDomainKey]exportDomain
 	peers              map[string]*exportPeer
-	sourceErrors       map[string]string // Last snapshot refusal per topology source.
-	peerErrors         map[string]string // Last advertisement error per active peer.
-	snapshotRequestErr string            // Last topology snapshot request failure.
+	sourceErrors       map[exportDomainKey]string // Last snapshot refusal per native domain; a zero domain means the snapshot named none.
+	peerErrors         map[string]string          // Last advertisement error per active peer.
+	snapshotRequestErr string                     // Last topology snapshot request failure.
 	config             exportConfig
 	ready              bool
 	request            bool
@@ -65,7 +65,7 @@ func newTopologyExporter(dispatch exportDispatcher) *topologyExporter {
 	return &topologyExporter{
 		domains:      make(map[exportDomainKey]exportDomain),
 		peers:        make(map[string]*exportPeer),
-		sourceErrors: make(map[string]string),
+		sourceErrors: make(map[exportDomainKey]string),
 		peerErrors:   make(map[string]string),
 		wake:         make(chan struct{}, 1),
 		dispatch:     dispatch,
@@ -82,12 +82,14 @@ func (e *topologyExporter) signal() {
 func (e *topologyExporter) replace(source string, snapshot *linkstateevents.Snapshot) error {
 	if snapshot == nil {
 		err := errors.New("nil native topology snapshot")
-		e.recordSourceErrorIfEnabled(source, err)
+		// A nil snapshot names no domain, so its refusal belongs to the source.
+		e.recordSourceErrorIfEnabled(exportDomainKey{source: source}, err)
 		return err
 	}
+	key := exportDomainKey{source: source, domain: snapshot.Domain}
 	if len(snapshot.Nodes)+len(snapshot.Links)+len(snapshot.Prefixes)+len(snapshot.SIDs) > linkstateevents.RouteMax {
 		err := errors.New("native topology snapshot exceeds route limit")
-		e.recordSourceErrorIfEnabled(source, err)
+		e.recordSourceErrorIfEnabled(key, err)
 		return err
 	}
 	e.mu.Lock()
@@ -95,7 +97,6 @@ func (e *topologyExporter) replace(source string, snapshot *linkstateevents.Snap
 	if !e.config.enabled {
 		return nil
 	}
-	key := exportDomainKey{source: source, domain: snapshot.Domain}
 	if previous, exists := e.domains[key]; exists && snapshot.Generation < previous.generation {
 		return nil
 	}
@@ -107,7 +108,7 @@ func (e *topologyExporter) replace(source string, snapshot *linkstateevents.Snap
 	}
 	routes, err := encodeTopology(&view)
 	if err != nil {
-		e.sourceErrors[source] = err.Error()
+		e.sourceErrors[key] = err.Error()
 		return err
 	}
 	total := len(routes)
@@ -120,7 +121,7 @@ func (e *topologyExporter) replace(source string, snapshot *linkstateevents.Snap
 			if previous, exists := state.routes[identity]; exists {
 				if !bytes.Equal(previous.attributes, route.attributes) {
 					conflictErr := fmt.Errorf("native domains disagree on BGP-LS NLRI %x", route.nlri)
-					e.sourceErrors[source] = conflictErr.Error()
+					e.sourceErrors[key] = conflictErr.Error()
 					return conflictErr
 				}
 			}
@@ -128,21 +129,25 @@ func (e *topologyExporter) replace(source string, snapshot *linkstateevents.Snap
 	}
 	if total > linkstateevents.RouteMax {
 		limitErr := errors.New("native topology export exceeds route limit")
-		e.sourceErrors[source] = limitErr.Error()
+		e.sourceErrors[key] = limitErr.Error()
 		return limitErr
 	}
 	// Keep an empty generation tombstone until disable so a late snapshot cannot
 	// resurrect a removed domain. Producers serialize generation across teardown.
 	e.domains[key] = exportDomain{generation: snapshot.Generation, routes: routes}
-	delete(e.sourceErrors, source)
+	// One source publishes one snapshot per domain (a level, an area), so an
+	// accepted domain says nothing about a refused one. It does show that the
+	// source sends real snapshots again, which ends a nil snapshot's refusal.
+	delete(e.sourceErrors, key)
+	delete(e.sourceErrors, exportDomainKey{source: source})
 	e.signal()
 	return nil
 }
 
-func (e *topologyExporter) recordSourceErrorIfEnabled(source string, err error) {
+func (e *topologyExporter) recordSourceErrorIfEnabled(key exportDomainKey, err error) {
 	e.mu.Lock()
 	if e.config.enabled {
-		e.sourceErrors[source] = err.Error()
+		e.sourceErrors[key] = err.Error()
 	}
 	e.mu.Unlock()
 }

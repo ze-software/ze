@@ -32,10 +32,9 @@ const (
 	doctorSeverityWarning = "warning"
 
 	// Operator fixing commands rendered alone on their own line in doctor output.
-	fixRestartDaemon      = "ze request restart"
-	fixShowRPKI           = "ze show bgp rpki"
-	fixShowDoctor         = "ze show doctor"
-	fixClearBGPPeerPrefix = "ze clear bgp peer "
+	fixRestartDaemon = "ze request restart"
+	fixShowRPKI      = "ze show bgp rpki"
+	fixShowDoctor    = "ze show doctor"
 
 	// Gate identifiers named in AC-8 doctor findings.
 	gateNameFlowSpec   = "flowspec-gate"
@@ -114,9 +113,12 @@ type sessionReadySample struct {
 	record sessionReadyFailure
 }
 
-// fixClearBGPPeer returns the exact peer reset command for peer alone on one line.
-func fixClearBGPPeer(peer string) string {
-	return fixClearBGPPeerPrefix + peer
+// fixResetBGPPeer returns the exact peer reset command for peer alone on one
+// line. Only a new session starts another replay and another session-ready
+// report, and subcode 4 is the Cease subcode Administrative Reset (RFC 4486).
+func fixResetBGPPeer(peer string) string {
+	var tb textbuf.Buffer
+	return tb.Str("ze request peer ").Str(peer).Str(" teardown 4").String()
 }
 
 // compareReceivedPeer provides a deterministic ordering for peer-keyed doctor rows.
@@ -167,16 +169,24 @@ func (r *AdjRIBInManager) recordNLRIKeyFailureLocked(peer receivedPeer, fam fami
 	rec.count++
 }
 
-// recordValidationTimeoutLocked records one fail-open route promotion for peer
-// and prunes records older than validationTimeoutReportWindow. Caller MUST hold r.mu.
+// pruneValidationTimeoutsLocked drops the records older than
+// validationTimeoutReportWindow at now. It walks every peer, so
+// sweepExpiredPending runs it once per sweep and never once per route.
+// Caller MUST hold r.mu.
+func (r *AdjRIBInManager) pruneValidationTimeoutsLocked(now time.Time) {
+	for peer, rec := range r.validationTimeouts {
+		if now.Sub(rec.lastTime) > validationTimeoutReportWindow {
+			delete(r.validationTimeouts, peer)
+		}
+	}
+}
+
+// recordValidationTimeoutLocked records one fail-open route promotion for peer.
+// Caller MUST hold r.mu and MUST call pruneValidationTimeoutsLocked for at
+// first, so that a count never resumes from a record past its window.
 func (r *AdjRIBInManager) recordValidationTimeoutLocked(peer receivedPeer, at time.Time) {
 	if r.validationTimeouts == nil {
 		r.validationTimeouts = make(map[receivedPeer]*validationTimeoutRecord)
-	}
-	for k, existing := range r.validationTimeouts {
-		if at.Sub(existing.lastTime) > validationTimeoutReportWindow {
-			delete(r.validationTimeouts, k)
-		}
 	}
 	rec := r.validationTimeouts[peer]
 	if rec == nil {
@@ -452,7 +462,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPPeerUpReplayIncomplete,
 			Severity: doctorSeverityWarning,
 			Message:  tb.String(),
-			Fix:      fixClearBGPPeer(peer),
+			Fix:      fixResetBGPPeer(peer),
 		})
 	}
 
@@ -471,7 +481,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPSessionReadyFailed,
 			Severity: doctorSeverityWarning,
 			Message:  tb.String(),
-			Fix:      fixClearBGPPeer(peer),
+			Fix:      fixResetBGPPeer(peer),
 		})
 	}
 
@@ -490,13 +500,8 @@ func (r *AdjRIBInManager) reportInternalDefect(subject, detail string, err error
 	if err != nil {
 		tb.Str(": ").Err(err)
 	}
-	msg := tb.String()
-	if len(msg) > rpc.ReportMessageMax {
-		msg = msg[:rpc.ReportMessageMax]
-	}
-	if len(subject) > rpc.ReportSubjectMax {
-		subject = subject[:rpc.ReportSubjectMax]
-	}
+	msg := fitReportText(tb.String(), rpc.ReportMessageMax)
+	subject = fitReportText(subject, rpc.ReportSubjectMax)
 	reportErr := r.issues.RaiseError(diagnostic.CodeDoctorInternalDefect, subject, msg, fixShowDoctor, func(cbErr error) {
 		logger().Warn("bgp-adj-rib-in: failed to report internal defect to daemon",
 			"code", diagnostic.CodeDoctorInternalDefect, "subject", subject, "error", cbErr)

@@ -48,17 +48,15 @@ const (
 	// be sent for an Established BGP peer.
 	codeDoctorBMPPeerNotReported = "doctor-bmp-peer-not-reported"
 
-	// Shared doctor codes owned and registered by sibling packages (bgp-rib and
-	// plugin/doctor). Declared here so log lines and issuequeue raises reuse one
-	// spelling without registering the code twice.
+	// The shared doctor code bgp-rib owns and registers. Declared here so log
+	// lines and issuequeue raises reuse one spelling without registering the
+	// code twice.
 	codeDoctorBGPRIBEventNotEmitted = doctorcode.RIBEventNotEmitted
-	codeDoctorPluginSetupFailed     = diagnostic.CodeDoctorPluginSetupFailed
 
 	fixShowBMPPeers      = "ze show bmp | peers"
 	fixShowBMPSessions   = "ze show bmp | sessions"
 	fixShowBMPCollectors = "ze show bmp | collectors"
 	fixShowBGPRIBBest    = "ze show rib bgp | best"
-	fixShowPluginList    = "ze show plugin list"
 	fixSetBMPMaxSessions = "set environment bmp max-sessions <count>"
 	fixSetBGPRouterID    = "set bgp router-id <ipv4-address>"
 	fixSetBGPLocalASN    = "set bgp session asn local <asn>"
@@ -110,7 +108,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBMPReceiverNotListening,
 		Title: "BMP receiver address is not listening",
 		Description: "A configured BMP receiver listen address could not be bound or its accept loop terminated, so monitored " +
-			"routers cannot connect to that listener. Remedy: free the conflicting port or change the receiver listen address " +
+			"routers cannot connect to that listener. A probe outside the daemon that finds the address in use is a warning, " +
+			"because a running Ze may hold it. Remedy: free the conflicting port or change the receiver listen address " +
 			"in the BMP configuration.",
 		Examples: []string{exampleDoctorJSON, fixShowBMPSessions, exampleShowDiagPrefix + codeDoctorBMPReceiverNotListening},
 	},
@@ -118,7 +117,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBMPReceiverFull,
 		Title: "BMP receiver reached max-sessions and refused a router",
 		Description: "The BMP receiver reached its configured `max-sessions` limit and refused an inbound connection from a " +
-			"monitored router. Remedy: raise `max-sessions` in the BMP receiver configuration or disconnect unused monitored " +
+			"monitored router. The report ends when a session is free. " +
+			"Remedy: raise `max-sessions` in the BMP receiver configuration or disconnect unused monitored " +
 			"routers.",
 		Examples: []string{exampleDoctorJSON, fixShowBMPSessions, exampleShowDiagPrefix + codeDoctorBMPReceiverFull},
 	},
@@ -135,8 +135,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorBMPCollectorDown,
 		Title: "Configured BMP collector session is down",
-		Description: "A configured BMP sender collector failed to connect or send its Initiation message and is retrying with " +
-			"backoff, so monitoring messages are not being delivered to it. Remedy: inspect collector status with " +
+		Description: "The session with a configured BMP collector failed to connect, failed to send its Initiation message, or " +
+			"was lost after it connected, and it is retrying with backoff, so monitoring messages are not being delivered to it. Remedy: inspect collector status with " +
 			"`ze show bmp | collectors` and verify network reachability to the collector.",
 		Examples: []string{exampleDoctorJSON, fixShowBMPCollectors, exampleShowDiagPrefix + codeDoctorBMPCollectorDown},
 	},

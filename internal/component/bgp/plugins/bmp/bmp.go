@@ -240,11 +240,12 @@ type bmpPlugin struct {
 	// reports back: the key has to match the configuration a reload is compared
 	// against, and a wildcard bind answers `[::]:11019` for `0.0.0.0:11019`.
 	// listenerErrors tracks bind and unexpected accept-loop failures per
-	// configured address (AC-25); receiverRefused tracks connections rejected at
-	// max-sessions per listen address (AC-26). All three are protected by mu.
+	// configured address (AC-25); receiverRefused holds, per listen address, the
+	// load of an accept loop that refused a connection at max-sessions (AC-26).
+	// All three maps are protected by mu.
 	listeners       map[string]net.Listener
 	listenerErrors  map[string]listenerHealthError
-	receiverRefused map[string]uint64
+	receiverRefused map[string]*receiverLoad
 	accessCounters  sourceaccess.Counters
 	sessions        sync.WaitGroup
 

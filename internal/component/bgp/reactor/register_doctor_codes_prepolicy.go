@@ -22,7 +22,7 @@ const (
 	// fixExportInputUnusable resets the session, so the peer is sent every
 	// route again with its export input recorded anew. Each raise names the
 	// peer in its subject.
-	fixExportInputUnusable = "ze request bgp peer <address> teardown 4"
+	fixExportInputUnusable = "ze request peer <address> teardown 4"
 
 	// exportInputSubjectReplay is the report subject of a problem met while a
 	// replay re-encodes a recorded input, where the destination is not known.

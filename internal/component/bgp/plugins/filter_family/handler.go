@@ -33,7 +33,7 @@ const (
 	// arbitrary unknown filter names cannot grow memory without limit.
 	maxTrackedMissingFilters = 1024
 
-	fixShowFamilyFilter = "ze show config policy family-filter"
+	fixShowFamilyFilter = "ze show config running"
 )
 
 // missingFilterLimiter rate-limits transient report-issue raises for missing

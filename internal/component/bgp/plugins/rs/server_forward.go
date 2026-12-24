@@ -204,7 +204,6 @@ func (rs *routeServer) forwardUpdate(key workerKey, sourcePeer string, update up
 	rs.mu.RLock()
 	batch.targetBuf = rs.selectForwardTargets(batch.targetBuf, key, update.msgID, update.families)
 	discarded := false
-	var reason string
 	if len(batch.targetBuf) == 0 {
 		// RFC 4724 Section 2: "An UPDATE message with no reachable Network Layer
 		// Reachability Information (NLRI) and empty withdrawn NLRI is specified as
@@ -212,13 +211,12 @@ func (rs *routeServer) forwardUpdate(key workerKey, sourcePeer string, update up
 		if !update.endOfRIB {
 			discarded = !rs.replayCovers(key, update)
 		}
-		if discarded {
-			reason = rs.explainNoTarget()
-		}
 	}
 	rs.mu.RUnlock()
 	if discarded {
-		rs.reportForwardDiscarded(sourcePeer, key.owner, update.msgID, reason, update.withdraws)
+		if held, reason, due := rs.admitDiscardReport(key, update.withdraws); due {
+			rs.reportForwardDiscarded(sourcePeer, key.owner, update.msgID, reason, update.withdraws, held)
+		}
 	}
 	rs.accumulateForward(batch, update.msgID, batch.targetBuf)
 }

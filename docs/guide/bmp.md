@@ -284,16 +284,20 @@ report route (`doctor-bmp-sender-delivery-failed` for a delivery failure,
 `doctor-bmp-loc-rib-inert` when Loc-RIB monitoring cannot encode or start),
 which `show errors` and the daemon's `show doctor` expose even when `bgp-bmp`
 runs in a separate process. Live receiver and sender state—including unbound
-receiver listeners (`doctor-bmp-receiver-not-listening`), sessions refused at
-`max-sessions` (`doctor-bmp-receiver-full`), collectors down past their initial
-connect attempt (`doctor-bmp-collector-down`), aborted initial Adj-RIB
+receiver listeners (`doctor-bmp-receiver-not-listening`), routers refused at
+`max-sessions` until a session is free (`doctor-bmp-receiver-full`), collectors
+that failed to connect or closed an established session
+(`doctor-bmp-collector-down`), aborted initial Adj-RIB
 snapshots (`doctor-bmp-snapshot-aborted`), inert Loc-RIB monitoring
-(`doctor-bmp-loc-rib-inert`), and established peers not reported to collectors
-(`doctor-bmp-peer-not-reported`)—is reported directly by `bgp-bmp`'s runtime
-doctor check (`bgp-bmp-runtime`). Run `ze show bmp | collectors` or
+(`doctor-bmp-loc-rib-inert`), and, when a collector is configured, established
+peers not reported to collectors (`doctor-bmp-peer-not-reported`)—is reported
+directly by `bgp-bmp`'s runtime doctor check (`bgp-bmp-runtime`). When no daemon
+answers, `ze doctor` binds each receiver address itself. An address already in
+use is then a warning, because a running Ze may hold it. Run `ze show bmp | collectors` or
 `ze show bmp | sessions` to inspect the sessions.
 <!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- bmpPlugin.handleBestChange -->
 <!-- source: internal/component/bgp/plugins/bmp/doctor_runtime.go -- bmpPlugin.runtimeDoctorCheck, bmpDoctorDeclarations -->
+<!-- source: internal/component/bgp/plugins/bmp/doctor_receiver.go -- checkBMPReceiverListen, receiverNotListening -->
 <!-- source: internal/component/doctor/checks_recent_events.go -- checkRecentEvents, recentEventsDiagnostic -->
 
 If writing or queuing a BMP sender message fails for a collector, Ze increments

@@ -577,7 +577,7 @@ func TestDoctorWatchdogSessionReadyFailed(t *testing.T) {
 	assert.Contains(t, findings[0].Message, testWatchdogPeer)
 	assert.Contains(t, findings[0].Message, "delayed")
 	assert.Contains(t, findings[0].Message, "engine dispatch timeout")
-	assert.Equal(t, fixClearBGPPeerPrefix+testWatchdogPeer, findings[0].Fix)
+	assert.Equal(t, "ze request peer "+testWatchdogPeer+" teardown 4", findings[0].Fix)
 
 	issues := pub.issues()
 	require.Len(t, issues, 1)
@@ -585,7 +585,7 @@ func TestDoctorWatchdogSessionReadyFailed(t *testing.T) {
 	assert.Equal(t, codeDoctorBGPSessionReadyFailed, issues[0].Code)
 	assert.Equal(t, testWatchdogPeer, issues[0].Subject)
 	assert.Contains(t, issues[0].Message, "delayed")
-	assert.Equal(t, fixClearBGPPeerPrefix+testWatchdogPeer, issues[0].Fix)
+	assert.Equal(t, "ze request peer "+testWatchdogPeer+" teardown 4", issues[0].Fix)
 	assert.Contains(t, logs.String(), testCodeAttrPrefix+codeDoctorBGPSessionReadyFailed)
 
 	// Recovery 1: subsequent successful session-ready clears owed peer.

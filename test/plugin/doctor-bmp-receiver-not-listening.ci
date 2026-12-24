@@ -66,5 +66,5 @@ cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-bmp-receiver-not-listening"
 expect=stdout:contains=taken
 expect=stdout:contains=127.0.0.1:
-expect=stdout:contains="fix": "ze show bmp | sessions"
+expect=stdout:contains="fix": "delete environment bmp server taken"
 cmd=stop:seq=6:name=daemon:signal=term

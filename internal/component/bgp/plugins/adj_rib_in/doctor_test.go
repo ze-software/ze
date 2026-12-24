@@ -423,7 +423,7 @@ func TestDoctorAdjRIBInPeerUpReplayIncomplete(t *testing.T) {
 	})
 	q.Flush()
 
-	wantFix := fixClearBGPPeer(targetPeer.String())
+	wantFix := fixResetBGPPeer(targetPeer.String())
 	findings := r.runtimeDoctorCheck()
 	require.Len(t, findings, 1)
 	assert.Equal(t, codeDoctorBGPPeerUpReplayIncomplete, findings[0].Code)
@@ -486,7 +486,7 @@ func TestDoctorAdjRIBInSessionReadyFailed(t *testing.T) {
 	})
 	q.Flush()
 
-	wantFix := fixClearBGPPeer(targetPeer.String())
+	wantFix := fixResetBGPPeer(targetPeer.String())
 	findings := r.runtimeDoctorCheck()
 	require.Len(t, findings, 1)
 	assert.Equal(t, codeDoctorBGPSessionReadyFailed, findings[0].Code)

@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -98,9 +99,10 @@ type senderSession struct {
 	// for exactly this connection. A write that fails on any other connection
 	// (collector disconnect, write deadline) still reports.
 	resetConn net.Conn
-	// downErr records the last connect or Initiation error while this collector
-	// session is down and retrying with backoff. Empty during the initial
-	// connect attempt and cleared once connected and Initiation succeeds (AC-28).
+	// downErr records why this collector session is down while it retries with
+	// backoff: a failed connect or Initiation, or the loss of an established
+	// connection. Empty during the initial connect attempt and cleared once
+	// connected and Initiation succeeds (AC-28).
 	// Guarded by connMu.
 	downErr string
 
@@ -381,16 +383,36 @@ func (ss *senderSession) retryBase() time.Duration {
 	return ss.retryWait
 }
 
-// recordDown records why this collector session failed to connect or send
-// Initiation (AC-28).
+// recordDown records why this collector session is down (AC-28).
 func (ss *senderSession) recordDown(reason string) {
 	ss.connMu.Lock()
 	ss.downErr = reason
 	ss.connMu.Unlock()
 }
 
-// downReason returns the last connect or Initiation failure while this
-// collector session is down, or "" when up or on its initial connect attempt.
+// recordLost records and logs the end of an established connection that the
+// operator did not ask for.
+func (ss *senderSession) recordLost(err error) {
+	reason := "connection lost: " + err.Error()
+	if errors.Is(err, io.EOF) {
+		reason = "connection lost: the collector closed it"
+	}
+	if errors.Is(err, net.ErrClosed) {
+		// The producer, the drain and resetSession close the connection they
+		// give up on, and each reports its own cause.
+		reason = "connection lost: Ze reset it after a failed write, a full transmit queue or a stalled Loc-RIB dump"
+	}
+	ss.recordDown(reason)
+	logger().Warn("bmp: sender connection lost",
+		"code", codeDoctorBMPCollectorDown,
+		"collector", ss.name,
+		"error", err,
+		"fix", fixShowBMPCollectors,
+	)
+}
+
+// downReason returns why this collector session is down, or "" when it is up or
+// on its initial connect attempt.
 func (ss *senderSession) downReason() string {
 	ss.connMu.Lock()
 	defer ss.connMu.Unlock()
@@ -634,6 +656,9 @@ func (ss *senderSession) holdConnection(conn net.Conn) {
 		}
 
 		if err := conn.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
+			if !ss.isStopping() {
+				ss.recordLost(err)
+			}
 			closeLog(conn, "sender-hold-deadline")
 			return
 		}
@@ -647,7 +672,7 @@ func (ss *senderSession) holdConnection(conn net.Conn) {
 			if errors.As(err, &netErr) && netErr.Timeout() {
 				continue // read deadline expired, connection still alive
 			}
-			logger().Info("bmp: sender connection lost", "collector", ss.name, "error", err)
+			ss.recordLost(err)
 			closeLog(conn, "sender-hold-lost")
 			return
 		}

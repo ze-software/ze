@@ -317,22 +317,38 @@ func (gp *grPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	slices.SortFunc(decodeSamples, compareOpenDecodeFailureSample)
 	for _, sample := range decodeSamples {
 		rec := sample.record
-		var tb textbuf.Buffer
-		tb.Str("bgp-gr: peer ").Str(rec.peer).
-			Str(" sent an unreadable Graceful Restart / LLGR capability (").Str(rec.detail)
-		if rec.reason != "" {
-			tb.Str(": ").Str(rec.reason)
-		}
-		tb.Str("); helper mode is not applied when this peer restarts.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPGRCapabilityDecode,
 			Severity: string(diagnostic.SeverityWarning),
-			Message:  tb.String(),
+			Message:  openDecodeFailureMessage(rec),
 			Fix:      fixShowBGPPeerDetail(rec.peer),
 		})
 	}
 
 	return findings
+}
+
+// openDecodeFailureMessage words one unreadable capability by the side that
+// sent the OPEN. A received one disables helper mode for the peer. A sent one
+// is Ze's own OPEN: bgp-gr then does not know which long-lived families Ze
+// advertised, and long-lived retention needs both sides (exchangedLLGRLocked).
+func openDecodeFailureMessage(rec openDecodeFailureRecord) string {
+	var tb textbuf.Buffer
+	sent := isSentOpenDecodeKind(rec.kind)
+	if sent {
+		tb.Str("bgp-gr: the OPEN Ze sent to peer ").Str(rec.peer).
+			Str(" carries a Graceful Restart / LLGR capability bgp-gr could not read (").Str(rec.detail)
+	} else {
+		tb.Str("bgp-gr: peer ").Str(rec.peer).
+			Str(" sent an unreadable Graceful Restart / LLGR capability (").Str(rec.detail)
+	}
+	if rec.reason != "" {
+		tb.Str(": ").Str(rec.reason)
+	}
+	if sent {
+		return tb.Str("); long-lived retention is not applied to this peer's routes when it restarts.").String()
+	}
+	return tb.Str("); helper mode is not applied when this peer restarts.").String()
 }
 
 func compareCapabilityOmission(a, b grCapabilityOmission) int {

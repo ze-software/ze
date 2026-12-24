@@ -38,7 +38,8 @@ const (
 	fixShowErrors         = "ze show errors"
 	fixConfigValidate     = "ze config validate"
 	fixShowBGPPeerPrefix  = "ze show bgp peer | limit ip "
-	fixClearBGPPeerPrefix = "ze clear bgp peer "
+	fixResetBGPPeerPrefix = "ze request peer "
+	fixResetBGPPeerSuffix = " teardown 4"
 )
 
 var errWatchdogInvalidBGPConfigJSON = errors.New("bgp-watchdog: invalid bgp configuration JSON")
@@ -53,6 +54,13 @@ type sessionReadyFailure struct {
 type sessionReadySample struct {
 	peer    string
 	failure sessionReadyFailure
+}
+
+// fixResetBGPPeer returns the command that resets the session of peer, alone on
+// one line. Only a new session sends the owed session-ready report again.
+func fixResetBGPPeer(peer string) string {
+	var tb textbuf.Buffer
+	return tb.Str(fixResetBGPPeerPrefix).Str(peer).Str(fixResetBGPPeerSuffix).String()
 }
 
 // watchdogDoctorDeclarations returns the Stage 1 runtime doctor checks declared by bgp-watchdog.
@@ -110,7 +118,7 @@ func (s *watchdogServer) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPSessionReadyFailed,
 			Severity: string(diagnostic.SeverityWarning),
 			Message:  tb.String(),
-			Fix:      fixClearBGPPeerPrefix + sample.peer,
+			Fix:      fixResetBGPPeer(sample.peer),
 		})
 	}
 	return findings
@@ -132,7 +140,7 @@ func (s *watchdogServer) recordSessionReadyFailure(peer string, session uint64, 
 	s.owedSessionReady[peer] = sessionReadyFailure{session: session, reason: reason}
 	s.mu.Unlock()
 
-	fix := fixClearBGPPeerPrefix + peer
+	fix := fixResetBGPPeer(peer)
 	var msgBuf textbuf.Buffer
 	msgBuf.Str("bgp-watchdog session-ready report for peer ").Str(peer).Str(" failed")
 	if reason != "" {

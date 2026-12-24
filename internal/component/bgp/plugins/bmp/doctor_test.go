@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -119,17 +120,21 @@ func TestBMPDoctorCheckRegistered(t *testing.T) {
 	diagnostic.RegisterBuiltinCodes()
 	assert.NotNil(t, diagnostic.Lookup(codeBMPUnreachable), "diagnostic code is not registered")
 
-	var foundLocRIB *diagnostic.DoctorCheck
-	for i := range checks {
-		if checks[i].Name == bmpLocRIBIdentityDoctorCheck.Name {
-			foundLocRIB = &checks[i]
+	var foundLocRIB *registry.PluginDoctorCheck
+	pluginChecks := registry.PluginDoctorChecks()
+	for i := range pluginChecks {
+		if pluginChecks[i].Phase != bmpLocRIBIdentityDoctorCheck.Phase {
+			continue
+		}
+		if pluginChecks[i].Name == bmpLocRIBIdentityDoctorCheck.Name {
+			foundLocRIB = &pluginChecks[i]
 			break
 		}
 	}
 	require.NotNilf(t, foundLocRIB, "doctor check %q is not registered for phase %q",
 		bmpLocRIBIdentityDoctorCheck.Name, bmpLocRIBIdentityDoctorCheck.Phase)
 	assert.Equal(t, bmpLocRIBIdentityDoctorCheck.Order, foundLocRIB.Order)
-	assert.Equal(t, bmpLocRIBIdentityDoctorCheck.Component, foundLocRIB.Component)
+	assert.Equal(t, bmpPluginName, foundLocRIB.PluginName)
 	assert.NotNil(t, diagnostic.Lookup(codeDoctorBMPLocRIBNoIdentity), "Loc-RIB no-identity diagnostic code is not registered")
 }
 
@@ -160,59 +165,59 @@ func locRIBIdentityTree(locRIB, routerID, localASN string) *config.Tree {
 // Monitoring, and Peer Down without a doctor warning.
 func TestCheckBMPLocRIBIdentity(t *testing.T) {
 	t.Run("missing_both", func(t *testing.T) {
-		diags := checkBMPLocRIBIdentity(diagnostic.DoctorCheckContext{
+		diags := checkBMPLocRIBIdentity(registry.DoctorCheckContext{
 			Tree: locRIBIdentityTree("true", "", ""),
 		})
 		require.Len(t, diags, 2)
 		assert.Equal(t, codeDoctorBMPLocRIBNoIdentity, diags[0].Code)
-		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Equal(t, string(diagnostic.SeverityWarning), diags[0].Severity)
 		assert.Contains(t, diags[0].Message, "router-id")
 		assert.Contains(t, diags[0].Message, "Peer Up")
 		assert.Equal(t, fixSetBGPRouterID, diags[0].Fix)
 
 		assert.Equal(t, codeDoctorBMPLocRIBNoIdentity, diags[1].Code)
-		assert.Equal(t, diagnostic.SeverityWarning, diags[1].Severity)
+		assert.Equal(t, string(diagnostic.SeverityWarning), diags[1].Severity)
 		assert.Contains(t, diags[1].Message, "session asn local")
 		assert.Equal(t, fixSetBGPLocalASN, diags[1].Fix)
 	})
 
 	t.Run("missing_router_id_only", func(t *testing.T) {
-		diags := checkBMPLocRIBIdentity(diagnostic.DoctorCheckContext{
+		diags := checkBMPLocRIBIdentity(registry.DoctorCheckContext{
 			Tree: locRIBIdentityTree("true", "", "65000"),
 		})
 		require.Len(t, diags, 1)
 		assert.Equal(t, codeDoctorBMPLocRIBNoIdentity, diags[0].Code)
-		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Equal(t, string(diagnostic.SeverityWarning), diags[0].Severity)
 		assert.Equal(t, fixSetBGPRouterID, diags[0].Fix)
 	})
 
 	t.Run("missing_local_asn_only", func(t *testing.T) {
-		diags := checkBMPLocRIBIdentity(diagnostic.DoctorCheckContext{
+		diags := checkBMPLocRIBIdentity(registry.DoctorCheckContext{
 			Tree: locRIBIdentityTree("true", "192.0.2.1", ""),
 		})
 		require.Len(t, diags, 1)
 		assert.Equal(t, codeDoctorBMPLocRIBNoIdentity, diags[0].Code)
-		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Equal(t, string(diagnostic.SeverityWarning), diags[0].Severity)
 		assert.Equal(t, fixSetBGPLocalASN, diags[0].Fix)
 	})
 
 	t.Run("zero_identity_values", func(t *testing.T) {
-		diags := checkBMPLocRIBIdentity(diagnostic.DoctorCheckContext{
+		diags := checkBMPLocRIBIdentity(registry.DoctorCheckContext{
 			Tree: locRIBIdentityTree("true", "0.0.0.0", "0"),
 		})
 		require.Len(t, diags, 2)
 	})
 
 	t.Run("healthy_and_disabled", func(t *testing.T) {
-		assert.Empty(t, checkBMPLocRIBIdentity(diagnostic.DoctorCheckContext{}))
-		assert.Empty(t, checkBMPLocRIBIdentity(diagnostic.DoctorCheckContext{Tree: config.NewTree()}))
-		assert.Empty(t, checkBMPLocRIBIdentity(diagnostic.DoctorCheckContext{
+		assert.Empty(t, checkBMPLocRIBIdentity(registry.DoctorCheckContext{}))
+		assert.Empty(t, checkBMPLocRIBIdentity(registry.DoctorCheckContext{Tree: config.NewTree()}))
+		assert.Empty(t, checkBMPLocRIBIdentity(registry.DoctorCheckContext{
 			Tree: locRIBIdentityTree("false", "", ""),
 		}))
-		assert.Empty(t, checkBMPLocRIBIdentity(diagnostic.DoctorCheckContext{
+		assert.Empty(t, checkBMPLocRIBIdentity(registry.DoctorCheckContext{
 			Tree: locRIBIdentityTree("", "", ""),
 		}))
-		assert.Empty(t, checkBMPLocRIBIdentity(diagnostic.DoctorCheckContext{
+		assert.Empty(t, checkBMPLocRIBIdentity(registry.DoctorCheckContext{
 			Tree: locRIBIdentityTree("true", "192.0.2.1", "65000"),
 		}))
 	})

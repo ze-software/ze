@@ -864,7 +864,8 @@ func TestDoctorImprovementsCodesRegistered(t *testing.T) {
 }
 
 func TestDoctorWritableDestinations(t *testing.T) {
-	// VALIDATES: AC-11 writable file destinations.
+	// VALIDATES: AC-11 writable file destinations: one run reports each
+	// unwritable destination of the config, with the path it names.
 	origProbeWritable := probeWritable
 	defer func() { probeWritable = origProbeWritable }()
 	probeWritable = func(string) error { return errors.New("no such directory") }
@@ -1001,8 +1002,9 @@ func TestDoctorImprovementsCodesRegistered_Extended(t *testing.T) {
 
 // doctorDependencyCovered maps a runtime dependency ze doctor checks to the
 // diagnostic code that reports it. TestDoctorProbesEveryCoveredListener reads the
-// schema-listener rows and proves each one names a probe that really runs, so a
-// row here cannot outlive the registration that produces its endpoint.
+// schema-listener rows and proves each one still yields its endpoint, so a row
+// here cannot outlive the registration that produces it. checkListeners probes
+// that endpoint, except for a service that registered a check of its own.
 var doctorDependencyCovered = map[string]string{
 	"listener/web":             "doctor-listen-unavailable",
 	"listener/gnmi":            "doctor-listen-unavailable",
@@ -1082,8 +1084,10 @@ var doctorDependencyCovered = map[string]string{
 
 	// wantedListeners (internal/component/bgp/plugins/bmp/receiver.go) completes
 	// an entry that omits ip or port with the schema default, and an empty list
-	// starts nothing.
-	"listener/bmp": "doctor-listen-unavailable",
+	// starts nothing. bgp-bmp probes those addresses itself
+	// (internal/component/bgp/plugins/bmp/doctor_receiver.go), so checkListeners
+	// leaves them to it and the finding carries the receiver's own code.
+	"listener/bmp": "doctor-bmp-receiver-not-listening",
 
 	// geodns binds 127.0.0.1:5300 AND ::1:5300 for an empty listener list
 	// (parseListeners, internal/plugins/geodns/config.go), so its plugin
@@ -1322,7 +1326,7 @@ func TestDoctorDependencyInventory(t *testing.T) {
 // The tree it drives is also the shape ISSUE-5 named: an entry that gives an ip
 // and omits the port, which the daemon binds at the service's default port.
 //
-// VALIDATES: every `doctor-listen-unavailable` listener row names a probe that
+// VALIDATES: every covered schema listener row names an endpoint that
 // collectSchemaListeners actually produces.
 // PREVENTS: a covered row outliving the schema default that produces its endpoint,
 // and the ip-only entry falling through both default fills.
@@ -1334,12 +1338,10 @@ func TestDoctorProbesEveryCoveredListener(t *testing.T) {
 	for _, svc := range config.DiscoverListenerServices(schema) {
 		name := svc.Name
 		code, isCovered := doctorDependencyCovered["listener/"+name]
-		// Only the schema-listener path runs through here. An excluded service has
-		// no default endpoint to probe, and a covered service reported by some
-		// other code would be proven by whatever produces that code, not by
-		// collectSchemaListeners. No service is in the second case today: every
-		// covered schema listener maps to doctor-listen-unavailable.
-		if !isCovered || code != "doctor-listen-unavailable" {
+		// An excluded service has no default endpoint to probe. A covered one MUST
+		// yield its endpoint whichever check reports it: bgp-bmp probes its own,
+		// and port conflict detection still reads the endpoint from here.
+		if !isCovered {
 			continue
 		}
 		// The config path is DERIVED from the schema, so it cannot go stale. It

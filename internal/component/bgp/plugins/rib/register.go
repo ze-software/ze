@@ -122,6 +122,7 @@ func init() {
 		ConfigRoots:             []string{configRootBGP},
 		ConfigReads:             []string{configRootRIB, "policy"},
 		InProcessConfigVerifier: verifyRIBConfig,
+		DoctorChecks:            []registry.DoctorCheckDef{familyConfigDoctorCheck},
 		YANG:                    ribyang.ZeRib,
 		RunEngine:               runRIBPlugin,
 		Commands:                commandDecls(),

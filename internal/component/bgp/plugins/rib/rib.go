@@ -364,7 +364,8 @@ type RIBManager struct {
 	selectedDispatch *selectedDispatch
 
 	// unstorableFamilies records each peer and family reportUnstorableFamily
-	// has warned about, so the warning is said once (rib_unstorable.go).
+	// has warned about, so the warning is said once per session
+	// (rib_unstorable.go).
 	unstorableFamilies sync.Map
 
 	// dispatchHook, when non-nil, intercepts dispatchPeerAction and bound
@@ -2158,6 +2159,7 @@ func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransiti
 	if !t.isUp {
 		peerStr := t.addr.String()
 		r.nlriSplitFailures.clearPeer(peerStr)
+		r.forgetUnstorableFamilies(peerStr)
 		r.clearSessionReadyFailure(peerStr)
 	}
 	if len(effects.unmarked) > 0 {
@@ -2227,6 +2229,7 @@ func (r *RIBManager) handleState(event *Event) {
 		// The state still applies: only the AS is missing, and a peer whose AS
 		// is not known is sent no aggregate (aggregateWithheldFrom).
 		logger().Warn("state event states no readable peer AS", "code", diagnostic.CodeDoctorInternalDefect, "peer", peerAddr, "error", err)
+		r.reportInternalDefect("state-peer-as/"+peerAddr.String(), "state event states no readable peer AS, so the peer is sent no aggregate", err)
 	}
 	if state == "down" {
 		r.selectionDefer.onPeerDown(peerAddr)

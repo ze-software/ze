@@ -8,10 +8,10 @@
 | Subsystem | daemon |
 | Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
-| Depends | `spec-doctor-coverage-1-audit-and-gate`: the `runtime` doctor phase, `Diagnostic.Fix` and the doctor-coverage gate (landed in commits ce58dddf53 and fc96556110), and its `doctor-recent-events` check (`internal/component/doctor/checks_recent_events.go`). What this spec once took from the plugin-infra child 12 has landed, and that spec is closed (removed in `2aad3e85eb`), so no AC here waits on it: the raise route a forked plugin uses, `sdk.Plugin.RaiseIssue` and `ClearIssue` (`pkg/plugin/sdk/report.go`) over `rpc.MethodReportIssue` (`rpc report-issue` in `internal/core/ipc/yang/ze-plugin-engine.yang`, the `engineOps` entry `opReportIssue`; commit `d19b10fa01`); the event-code registration `diagnostic.RegisterEventCode`, which `report-issue` and `doctor-recent-events` read; the codes `doctor-internal-defect`, `doctor-plugin-setup-failed`, `doctor-plugin-stopped` and `doctor-plugin-external-unsupported`; the `RunsInProcessOnly` registration field with its `plugin-external-in-process` check; and `registry.RecordSetup` with its `plugin-setup` check. `plan/post-release/features/spec-doctor-coverage-11-hub-engine.md`: the `config-plugin-verify` declaration of its `hub-runtime` check (its AC-34, for AC-76 here) and the route field on `DoctorCheckContext` (its AC-1 and A-2, for the local halves of AC-4 and AC-25). `plan/post-release/features/spec-doctor-coverage-15-system.md` AC-19 adds `doctor-bgp-irr-stale-data` to the existing `filter_irr` runtime check `bgp-filter-irr-stored-copies`, the check AC-42 and AC-43 here extend too. The former BMP warning prerequisite is fulfilled by `fa74dc4c00` (A-5). |
+| Depends | `spec-doctor-coverage-1-audit-and-gate`: the `runtime` doctor phase, `Diagnostic.Fix` and the doctor-coverage gate (landed in commits ce58dddf53 and fc96556110), and its `doctor-recent-events` check (`internal/component/doctor/checks_recent_events.go`). What this spec once took from the plugin-infra child 12 has landed, and that spec is closed (removed in `2aad3e85eb`), so no AC here waits on it: the raise route a forked plugin uses, `sdk.Plugin.RaiseIssue` and `ClearIssue` (`pkg/plugin/sdk/report.go`) over `rpc.MethodReportIssue` (`rpc report-issue` in `internal/core/ipc/yang/ze-plugin-engine.yang`, the `engineOps` entry `opReportIssue`; commit `d19b10fa01`); the event-code registration `diagnostic.RegisterEventCode`, which `report-issue` and `doctor-recent-events` read; the codes `doctor-internal-defect`, `doctor-plugin-setup-failed`, `doctor-plugin-stopped` and `doctor-plugin-external-unsupported`; the `RunsInProcessOnly` registration field with its `plugin-external-in-process` check; and `registry.RecordSetup` with its `plugin-setup` check. `plan/post-release/features/spec-doctor-coverage-11-hub-engine.md`: the `config-plugin-verify` declaration of its `hub-runtime` check (its AC-34, for AC-76 here). The route field it plans for `DoctorCheckContext` (its AC-1 and A-2) is not waited on: the local halves of AC-4 and AC-25 read `DaemonConfig`, on `diagnostic.DoctorCheckContext` since `bf11f78c9c` and added to `registry.DoctorCheckContext` by the closing change of this spec. `plan/post-release/features/spec-doctor-coverage-15-system.md` AC-19 adds `doctor-bgp-irr-stale-data` to the existing `filter_irr` runtime check `bgp-filter-irr-stored-copies`, the check AC-42 and AC-43 here extend too. The former BMP warning prerequisite is fulfilled by `fa74dc4c00` (A-5). |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -37,9 +37,12 @@ Every runtime check here reads the plugin's own state inside the plugin's own pr
 ## Required Reading
 
 ### Architecture Docs
+
+Every door this spec names except `ai/doors/system.md` was deleted by `324e5fce4a` on 2026-12-13. The constraints quoted from them below are as the design read them before that.
+
 - [ ] `ai/doors/system.md` - the process boundary, registration, user-facing errors
   → Constraint: a plain Go call into a plugin's package works internal and silently reads an empty copy when the plugin runs forked; a check reaches plugin state through the protocol
-  → Constraint: "A backend that cannot apply a config exactly refuses it at verify. It never approximates" (AC-57, AC-66 refuse at verify as well as report; AC-34 is refused earlier, by the schema)
+  → Constraint: "A backend that cannot apply a config exactly refuses it at verify. It never approximates" (AC-57 refuses at verify as well as reports; the values of AC-34 and AC-66 are refused earlier, by the schema)
 - [ ] `ai/doors/bgp-plugins.md` - the BGP plugins
   → Constraint: "Every one can run in another process", so a runtime doctor check is declared in the `sdk.Registration` the running plugin sends at Stage 1 and answered by `OnDoctorCheck`
   → Constraint: the door's "A plugin declares twice, and both must agree" holds for commands and pipe aliases (`./le plugin declarations check` compares only those), and NOT for doctor checks: each doctor check has exactly one declaration route since commit 149497ce12. A config-phase check is a `registry.DoctorCheckDef` (or a `diagnostic.RegisterDoctorCheck`, as `bgp-bmp-collectors` and `bgp-rpki-cache-servers` are); a live-state check is a Stage 1 `rpc.DoctorCheckDecl`. `validateDoctorCheckDef` refuses a `registry.DoctorCheckDef` in the `runtime` phase, and `refuseDoctorCheckDeclaredTwice` refuses a Stage 1 check whose name the plugin's registry row also holds
@@ -69,15 +72,15 @@ Every runtime check here reads the plugin's own state inside the plugin's own pr
 **Key insights:**
 - `collectDoctorChecksFrom` (`internal/component/doctor/cmd/show.go`, called by `answerDaemonDoctor` under `HandleDoctor`) "calls every check a running plugin declared, whatever its phase", through `CallDoctorCheck`, internal or forked, and runs on the daemon route only; that is the route every runtime check here takes. `runPluginRegistryChecks` runs the `registry.DoctorCheckDef` checks of the config phases (a runtime one is refused at registration) in whichever process answers: the operator's own on the local route, and the daemon on the daemon route, where `doctor.Answer` runs `runChecks` too. So the config checks here register there, and each of them also runs inside the daemon on `show doctor`
 - `internal/plugins/ddos/detect/register.go` is the in-tree model of a plugin carrying both kinds, under two different check names: a `registry.DoctorCheckDef` (`ddos-detect-flow-source`, post-config, config tree) and an `sdk.Registration` `DoctorChecks` entry (`rateFeedCheckDecl`) answered by `p.OnDoctorCheck` (runtime state). One name declared on both routes is refused at Stage 1 (`refuseDoctorCheckDeclaredTwice`, commit 149497ce12), so a plugin here that has a local and a runtime half of one class carries two checks with two names
-- Stage 1 bounds a plugin's declared checks (`validateDoctorCheckDecls`, `internal/component/plugin/server/startup.go`): at most 16 checks, each with 1 to 16 codes, every code `doctor-` prefixed, the name kebab-case, the order 0 to 9999
-- A config check and a runtime check that report one fact under one code both run on `show doctor` (the config phase runs in the daemon too), so such a pair would draw two rows there; the config half answers on route `local` only, through the route field on `DoctorCheckContext` that `spec-doctor-coverage-11-hub-engine` adds (its AC-1, A-2). A bind probe run inside the daemon fails on every port the daemon itself serves (`docs/architecture/doctor-and-health-checks.md`, "The phase decides what a check may read"), which makes this mandatory for AC-25
+- Stage 1 bounds a plugin's declared checks (`validateDoctorCheckDecls`, `internal/component/plugin/server/startup.go`): at most 32 checks (16 until `8ad92bc682`), each with 1 to 16 codes, every code `doctor-` prefixed, the name kebab-case, the order 0 to 9999
+- A config check and a runtime check that report one fact under one code both run on `show doctor` (the config phase runs in the daemon too), so such a pair would draw two rows there; the config half answers on route `local` only: it reports nothing when `DaemonConfig` on its check context is true, which says that the running daemon checks its own configuration. A bind probe run inside the daemon fails on every port the daemon itself serves (`docs/architecture/doctor-and-health-checks.md`, "The phase decides what a check may read"), which makes this mandatory for AC-25
 - `report.RaiseError` and `report.RaiseWarning` (`internal/core/report/report.go`) write the bus of the calling process, so a forked plugin that calls them raises into a copy nothing reads. The route that reaches the daemon exists (commit `d19b10fa01`): `sdk.Plugin.RaiseIssue` and `ClearIssue` (`pkg/plugin/sdk/report.go`) send `rpc.MethodReportIssue` (`ze-plugin-engine:report-issue`, `pkg/plugin/rpc/report.go`), one `engineOps` entry (`opReportIssue`) answered the same internal and forked; the daemon names the source from the plugin's authenticated name, refuses a code `diagnostic.RegisterEventCode` did not register, and bounds raises to `rpc.ReportRaisesPerWindow` per `rpc.ReportRaiseWindow`. A plugin that meets a problem on a goroutine that must not wait raises through `internal/component/plugin/issuequeue` (`rs` `warnLifecycle`, `gr` `reportOpenDecodeFailure`, `adj_rib_in` `reportComplexNLRIKeyErrorLocked`). This spec adds no RPC: every transient AC calls that route
 - `doctor-recent-events` draws every row as a warning whatever the event's severity ("the event already happened and its owner may have recovered"), so a transient AC below never makes the box read not ready
 
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/component/plugin/registry/doctor.go` - `DoctorCheckDef{Name, Phase, Order, Dependencies, Platforms, Codes, Check}`, `PluginDoctorChecks`; `DoctorCheckContext{Tree, ConfigDir, Platform}` (no route); `validateDoctorCheckDef` requires the `doctor-` prefix on every code and refuses phase `runtime` ("declare it in the sdk.Registration DoctorChecks and answer it with OnDoctorCheck", commit 149497ce12)
+- [ ] `internal/component/plugin/registry/doctor.go` - `DoctorCheckDef{Name, Phase, Order, Dependencies, Platforms, Codes, Check}`, `PluginDoctorChecks`; `DoctorCheckContext{Tree, ConfigDir, Platform, DaemonConfig}` (`DaemonConfig`, true when the running daemon checks its own configuration, is added by the closing change of this spec); `validateDoctorCheckDef` requires the `doctor-` prefix on every code and refuses phase `runtime` ("declare it in the sdk.Registration DoctorChecks and answer it with OnDoctorCheck", commit 149497ce12)
 - [ ] `internal/component/doctor/cmd/show.go` - `HandleDoctor` calls `answerDaemonDoctor`, which runs `doctor.Answer` (the config phases, compiled-in plugin `registry.DoctorCheckDef` checks included) with a runtime step of `doctor.RunRuntimeChecks` then `collectDoctorChecksFrom`; `collectDoctorChecksFrom` calls each Stage 1 declared check through `doctorCheckSource.CallDoctorCheck`, skipping the calling plugin, under `perCheckTimeout` (5 s) and `maxDiagnosticsPerCheck` (64)
 - [ ] `internal/component/plugin/server/startup.go` - Stage 1: `validateDoctorCheckDecls` (bounds above) and `refuseDoctorCheckDeclaredTwice` (a Stage 1 check whose name the plugin's registry row holds is refused)
 - [ ] `internal/component/bgp/plugins/bmp/bmp_locrib.go` - a Loc-RIB Route Monitoring write that fails toward a collector logs Warn and calls `report.RaiseError` in its own process, both under the generic `doctor-recent-events` code (commit eb3efdecee), so a forked bmp's event never reaches the daemon (A-2)
@@ -130,7 +133,7 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | BMP and RPKI config checks | `bmp/doctor.go` `bmpDoctorCheck` (`bgp-bmp-collectors`); `rpki/doctor.go` `bgp-rpki-cache-servers` | Config-tree checks with a host probe | extends: kept as they are; AC-28 adds the per-collector runtime half beside `doctor-bmp-unreachable`, AC-64 the RTR session half beside `doctor-rpki-unreachable` |
-| Role config check | `role/register.go` `bgp-peer-no-role` (post-config, Order 2130, `doctor-bgp-peer-no-role`, `checkRolelessPeers`) | Reports the peers no role check covers (B25) | extends: kept as it is and B25 gets no AC; AC-60 and AC-66 add `doctor-bgp-role-config-unapplied` as a second post-config `registry.DoctorCheckDef` of the role registry row under its own name, because a peer with an unusable role config is a different fault from a peer with none |
+| Role config check | `role/register.go` `bgp-peer-no-role` (post-config, Order 2130, `doctor-bgp-peer-no-role`, `checkRolelessPeers`) | Reports the peers no role check covers (B25) | extends: kept as it is and B25 gets no AC; AC-60 and AC-66 add `doctor-bgp-role-config-unapplied` as a second post-config `registry.DoctorCheckDef` of the role registry row under its own name, because a peer with an unusable role config is a different fault from a peer with none. From a config file only AC-60 reaches that check: the schema refuses the values of AC-66 while the file is read |
 | GR capability config check | `gr/register.go` `bgp-gr-capability` (post-config, Order 2135, `doctor-bgp-gr-capability`); `gr/doctor.go` `checkGRCapabilityConfig` | From the config tree: clamped timers, a family list past the RFC 4724 or RFC 5492 length, an unknown family, a family `nlrisplit.Supported` refuses | extends: AC-48 is this check's class, so it reports under `doctor-bgp-gr-capability` and registers no code of its own; the check keeps every case it judges from the tree, and AC-48's runtime half reports only a family the running gr plugin left out of the capability it built that the config walk accepted, so one omission never draws two rows |
 | GR OPEN decode event | `gr/gr.go` `reportOpenDecodeFailure` (`doctor-bgp-gr-capability-decode`, through the plugin's `issuequeue`) | Warn and an error event when a received or sent OPEN carries an undecodable capability 64 or 71, rate-limited per peer and kind | extends: AC-50 is this code's class, so it reports under `doctor-bgp-gr-capability-decode` and registers no code of its own; it adds the per-peer record and the runtime finding the event does not give |
 | RIB selected output | `rib/rib_advertise_diagnostic.go` `bgp-rib-selected-output` (runtime, `doctor-bgp-selected-output`), with `sourceLeases.doctorFailures` and `selectedDispatch.doctorFailures` | A failed selected-route capture, source authorization or destination output, as errors | extends: a `rib` site of AC-10 or AC-19 whose failure this check already reads keeps `doctor-bgp-selected-output` and gets no second code; AC-10 and AC-19 cover only the faults it does not read (an event that was not emitted, an engine refusal of `update-route` or `dispatch peer-action` outside the selected output) |
@@ -144,8 +147,8 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 | EPE label check | `epe/epe_doctor_label.go` `bgp-epe-label-entries` (runtime, `doctor-fib-mpls-no-writer`) | PeerNode SID labels no writer installed or removed | does not apply: AC-38 (EPE run forked) and AC-39 (EPE snapshot replay failed) are other faults; the check is kept as it is and AC-39's event code registers beside it |
 | BMP event codes | `bmp/register_doctor_codes.go` `doctor-bmp-rib-sync-failed`, `doctor-bmp-receiver-session-error`, `doctor-bmp-sender-delivery-failed` | Events for a receiver RIB sync failure, a receiver session read failure, a sender write or queue failure | extends: a site an AC of AC-25 to AC-33 names that already carries one of these codes keeps it, and that AC adds no second code for the site; the implementer re-reads each site before its phase |
 | In-process-only field | `registry.Registration.RunsInProcessOnly`; `plugin-external-in-process` check (`internal/component/plugin/doctor/check_external.go`, `doctor-plugin-external-unsupported`) | Reports a separate-process block that runs a plugin declaring the field | extends: AC-38 sets the field on `bgp-epe` and the BGP-LS exporter, and the existing check reports them |
-| Plugin setup record | `registry.RecordSetup`; `plugin-setup` check (`internal/component/plugin/doctor/check_setup.go`) | Reports a plugin whose registration recorded a failed setup | extends: AC-75's sites record through it |
-| Plugin doctor declaration, local | `internal/component/plugin/registry/doctor.go` `DoctorCheckDef`; bridged by `internal/component/doctor/checks_plugin_registry.go` `runPluginRegistryChecks`; or `diagnostic.RegisterDoctorCheck` from the plugin's `register.go`, as `bgp-bmp-collectors` and `bgp-rpki-cache-servers` are | Config-phase checks a compiled-in plugin declares, run in whichever process answers (local route, and the daemon route through `doctor.Answer`); a `runtime` `DoctorCheckDef` is refused | extends: every local AC registers here in its plugin's `register.go`; a local half that must not answer on the daemon route registers through `diagnostic.RegisterDoctorCheck`, whose context carries child 11's route field, because `registry.DoctorCheckContext` carries none |
+| Plugin setup record | `registry.RecordSetup`; `plugin-setup` check (`internal/component/plugin/doctor/check_setup.go`) | Reports a plugin whose registration recorded a failed setup | does not apply: a refused registration at AC-75's sites is a defect of the build, so each site panics and records nothing |
+| Plugin doctor declaration, local | `internal/component/plugin/registry/doctor.go` `DoctorCheckDef`; bridged by `internal/component/doctor/checks_plugin_registry.go` `runPluginRegistryChecks`; or `diagnostic.RegisterDoctorCheck` from the plugin's `register.go`, as `bgp-bmp-collectors` and `bgp-rpki-cache-servers` are | Config-phase checks a compiled-in plugin declares, run in whichever process answers (local route, and the daemon route through `doctor.Answer`); a `runtime` `DoctorCheckDef` is refused | extends: each local AC of a plugin is a `registry.DoctorCheckDef` in the `DoctorChecks` of its registration. A local half that must be silent when the daemon checks its own configuration reads `DaemonConfig`, which both check contexts carry |
 | Plugin doctor declaration, runtime | `pkg/plugin/rpc/types.go` `DoctorCheckDecl` with `DoctorPhaseRuntime`; `pkg/plugin/sdk/sdk_callbacks.go` `OnDoctorCheck`; called by `collectDoctorChecksFrom` | A running plugin answers its own checks over the protocol, internal or forked; used by `ddos-detect`; the only route a plugin runtime check may take (149497ce12) | extends: every runtime AC is a check of this kind in its owning plugin, under a name its registry row does not hold. This is the "command" route the brief requires, so no daemon-side Go call reads plugin state |
 | Doctor runtime phase and fix field | parent spec P1a; `Diagnostic.Fix`, `DoctorCheckDiagnostic` `fix` | Daemon-only phase; fix command on its own line | extends: every finding sets `fix` |
 | Report bus and recent events | `internal/core/report/report.go` `RaiseError`, `RaiseWarning`; `internal/component/doctor/checks_recent_events.go` `checkRecentEvents` | Coded events of the calling process; one `runtime` row per recent event, and an active warning a runtime check declares is left to that check | extends: every transient AC raises its event under its code through `sdk.Plugin.RaiseIssue`, which carries a forked plugin's raise to the daemon's bus, and registers that code with `diagnostic.RegisterEventCode`, which `doctor-recent-events` reads (parent amendment 2a) |
@@ -155,21 +158,57 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 | Health registry | `internal/core/health` | Degraded rows | does not apply: no package in this area registers a health row (both slices) |
 | Reactor relay grant report | `internal/component/bgp/reactor/peer_forward_facts.go` `reportRSRelayGrants`, `rsRelaySendProcessName`, `rsRelayReceiveGranted` | Warns once per snapshot when the fast-path grants are missing | does not apply here: the engine owns the route-server half of AC-16 through `RSRelayGrantFindings`. The reactor also logs the missing grants through `reportRSRelayGrants`. |
 | IRR refresh facts | `filter_irr/config.go` `peersMissingRouteRefresh`, `peersMissingRefreshGrant` | Computed at config time, logged | extends: AC-36's check calls them; no second walk |
-| Role config verify | `role/register.go` `InProcessConfigVerifier: verifyRoleConfig` | Parses role config at commit | extends: AC-66 makes it refuse the invalid forms it now logs |
+| Role config verify | `role/register.go` `InProcessConfigVerifier: verifyRoleConfig` | Parses role config at commit | extends: AC-66 makes it refuse the invalid values it logged before. The schema refuses those values first in a config text, so this half is a second check behind the schema. It also refuses a config whose values are each valid and that is wrong as a whole: a `transit-asns`, a plain string in the schema, that names an AS set the policy section does not define (`role/upstream.go`). Whether another check of the commit refuses that one first was not traced |
 | Plugin live state | `role/metrics.go` `metricRouteRejects`, `metricRouteSuppressions`; `bmp` `BMPPlugin` listeners, sessions and `peerUps`; `rpki` `ROACache`, `aSPACache`; `filter_irr` per-ASN state | Metrics and live state inside each plugin | extends: the runtime checks read them in the plugin's process |
 | Plugin crash and stop codes | `internal/component/plugin/process/manager.go` `ReportCrash` (`plugin-crash`, `plugin-down`) | Report-bus raise on a plugin stop | does not apply: landed with plugin-infra child 12 as the `plugin-stopped` check under `doctor-plugin-stopped` (inventory "Merged rows"); the bgp-plugins run-failure lines' code is AC-79, moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` |
 | Doctor-coverage gate | `internal/le/arch/doctorcoverage`, `./le arch doctor-coverage report` and `check` | Lists uncovered sites | extends: the closing evidence is its report over `internal/component/bgp/plugins/` (AC-85) |
 
 ## Design documents
 
-`./le spec design documents spec plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` derives six pages and no decision row. The rows below are the sections this design relies on.
+`./le spec design documents spec plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` derives five pages. `internal/component/bgp/config/statement_checks.go`, named since AC-44 moved there, brings the decision rows of two of them. Those verdicts were written on 2026-12-24 at closure. An independent judge refused the design text the same day. The text was corrected after that, and the corrected text has not been judged.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | no feature of the data plane changes |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "A configuration that holds such a mismatch is refused at daemon start as well as at commit" | agrees | no data-plane verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | no firewall or YANG change |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "Every data-plane selector names the plane it programs" | agrees | no selector is added or renamed |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | AC-44 reads the export chain and rewrites nothing |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "Egress export chains configure next-hop rewriting through one underlying" | agrees | AC-44 reads the MED deletion of a `policy statement` and adds no authoring form |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "are BGP engine steps compiled into" | agrees | no engine step or filter insertion is added |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "use standard last-write-wins folding" | agrees | folding is not touched |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | next-hop handling is not touched |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | next-hop handling is not touched |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "is published through one queryable implied-filter seam" | agrees | no chain member is inserted |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "Ze always starts. The configuration of one service never makes" | agrees | the checks report and never stop a start; the later rows on essential services govern what a plugin's refusal does at boot |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "is superseded for the start: ze starts, that feature stays off" | agrees | no data-plane mismatch is judged here |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "The essential services, which are the interfaces, the firewall, the FIB, the RIB" | agrees | no service is left out or cut down by a check |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "Each plugin registers its own implied entry in" | agrees | no mandatory entry changes |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "ze keeps only the management plane running" | agrees | boot failure handling is not touched |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "Keep existing plugin failure handling." | agrees | AC-57 refuses through the plugin's existing config verify, the schema refuses the values of AC-66, and what a failed plugin does is not changed |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "reaches the peers without the reactor lock" | agrees | the subscriber is not touched |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "The two reactor commands that write to a peer's session under the reactor lock" | agrees | neither command is touched |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "An incomplete BGP peer definition, an undecodable peer family" | agrees | the findings name the affected peer and end nothing |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "An accepted configuration commit retries every BGP neighbour" | agrees | the retry is not touched |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | no firewall change |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "Table-0 MPLS ingress pushes flow through" | agrees | no label or FIB programming changes |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | no authorization change |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "A BGP prefix-list entry may name an address group" | agrees | no prefix-list change |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "Ze accepts by default a second BGP session whose neighbor presents a router-id" | agrees | that warning belongs to the engine and is not touched |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "Ze never starts with a policy route" | agrees | no policy route change |
+| `docs/architecture/core-design.md` | Design decisions | `statement_checks.go` | "stand with the earlier-configuration start path" | agrees | the rescue path is not touched |
+| `docs/architecture/config/syntax.md` | Design decisions | `statement_checks.go` | "The short form at the edge of the tree is a screen display only." | agrees | no printed form changes |
+| `docs/architecture/config/syntax.md` | Design decisions | `statement_checks.go` | "A list the printer groups into one multi-entry block" | agrees | no printed form changes |
+| `docs/architecture/config/syntax.md` | Design decisions | `statement_checks.go` | "A validation hint whose line is the line that opens a context" | agrees | no editor view changes |
+| `docs/architecture/config/syntax.md` | Design decisions | `statement_checks.go` | "A deactivated list entry never shares its key with another entry" | agrees | the checks use the keys the operator wrote |
+| `docs/architecture/config/syntax.md` | Design decisions | `statement_checks.go` | "refuses a config name the folder's store holds as a stored config" | agrees | the editor is not touched |
+| `docs/architecture/config/syntax.md` | Design decisions | `statement_checks.go` | "of a BGP peer, a group and a dynamic group holds `password` alone" | agrees | no MD5 setting changes |
+| `docs/architecture/config/syntax.md` | Design decisions | `statement_checks.go` | "is inside the `range` of a dynamic group is refused" | agrees | that refusal is not touched |
 | `docs/architecture/doctor-and-health-checks.md` | BGP problems the supplied configuration alone shows | Existing route-server attachment check | "an `rs-fast-path` peer whose bus block withholds a grant the fast path needs" | agrees | AC-16 keeps the existing engine check for the route server and gives the reflector its separate grant check |
-| `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | a page this spec modifies | "A plugin's runtime check reads state that lives in the plugin's own process, so its one route is the doctor callback, which reaches a forked plugin as well as an internal one." | agrees | every runtime AC is a Stage 1 check of its owning plugin answered by `OnDoctorCheck`, and no daemon-side check reads plugin state |
-| `docs/architecture/doctor-and-health-checks.md` | Where each owner registers its check | a page this spec modifies | "answered by its `OnDoctorCheck` handler" | agrees | the local ACs register in each plugin's `registry.Registration.DoctorChecks` at `post-config`, the runtime ACs in its `sdk.Registration`, the two rows of that table |
-| `ai/doors/bgp-plugins.md` | Boundaries | the door covering the plugins this spec changes | "A doctor check takes one route, never both." | agrees | a class with a local and a runtime half carries two checks under two names, so `refuseDoctorCheckDeclaredTwice` accepts every plugin (Wiring Test, last row) |
+| `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | a page this spec modifies | "A plugin's runtime check reads state that lives in the plugin's own process, so its one route is the doctor callback, which reaches a forked plugin as well as an internal one." | agrees | every runtime AC but AC-37 is a Stage 1 check of its owning plugin answered by `OnDoctorCheck`. AC-37 is a `diagnostic.RegisterDoctorCheck` in the `runtime` phase, because `cmd/commit` is a set of RPC handlers inside the daemon and no plugin process: the commit manager it reads lives on the daemon's plugin server (`cmd/commit/doctor.go`). No daemon-side check reads plugin state |
+| `docs/architecture/doctor-and-health-checks.md` | Where each owner registers its check | a page this spec modifies | "answered by its `OnDoctorCheck` handler" | agrees | the runtime ACs of the plugins are declared in their `sdk.Registration` |
+| `docs/architecture/doctor-and-health-checks.md` | Where each owner registers its check | a page this spec modifies | "The `Registration.DoctorChecks` field, at a config phase only." | agrees | every config check this spec adds to a plugin is in the field, the local halves of AC-4 and AC-25 and AC-31 included. `bgp-bmp-collectors` and `bgp-rpki-cache-servers` are older, call `diagnostic.RegisterDoctorCheck`, and are not changed here |
+| `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | a page this spec modifies (it replaces the deleted BGP plugins door as the source of this rule) | "so no check runs on both routes" | agrees | a class with a local and a runtime half carries two checks under two names, so `refuseDoctorCheckDeclaredTwice` accepts every plugin (Wiring Test, last row) |
 | `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Code that only works internal is broken." | agrees | runtime state is read in the plugin's process, and a forked plugin's transient event reaches the daemon's bus through the existing `sdk.Plugin.RaiseIssue` route (`report-issue`), never through `internal/core/report` in the plugin's own process |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
@@ -178,7 +217,7 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 - `show doctor` on SSH, MCP, REST, gRPC and web; `ze doctor` locally (asks the daemon, parent O-1); `ze doctor config <file>` for the local checks
 
 ### Transformation Path
-1. Local checks (config tree): `runPluginRegistryChecks` runs each plugin's `registry.DoctorCheckDef` at `post-config`, in the operator's process on the local route and in the daemon on the daemon route (`doctor.Answer`); the check walks the tree and returns findings with code, severity, message and fix
+1. Local checks (config tree): `runPluginRegistryChecks` runs each plugin's `registry.DoctorCheckDef` at `post-config`, in the operator's process on the local route and in the daemon on the daemon route (`doctor.Answer`), after the checks of the in-tree registry for that phase; the check walks the tree and returns findings with code, severity, message and fix
 2. Runtime checks (plugin state): `HandleDoctor` runs `collectDoctorChecksFrom` (through `answerDaemonDoctor`); the plugin server sends `ze-plugin-callback:doctor-check` to the running plugin; the plugin's `OnDoctorCheck` handler reads its own state in its own process and answers `DoctorCheckDiagnostic` rows
 3. Transient classes: at the failure site the plugin logs the line with its `code` attribute and raises the event through `sdk.Plugin.RaiseIssue`, directly or through its `issuequeue`; internal, the raise reaches the daemon's bus through the direct path of the `report-issue` engine op; forked, it is one `ze-plugin-engine:report-issue` RPC answered by the same op (`opReportIssue`), which raises on the daemon's bus with the plugin's name as source; `doctor-recent-events` renders it under its code
 4. `doctor.Answer` merges and draws every row with its fix line
@@ -223,10 +262,10 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | A runtime check declared in `sdk.Registration.DoctorChecks` with phase `runtime` and answered by `OnDoctorCheck` runs on `show doctor` for an internal and a forked plugin alike | `collectDoctorChecksFrom` comment: "It calls every check a running plugin declared, whatever its phase"; `ddos-detect` declares one; since 149497ce12 it is the only route for a plugin runtime check | the runtime ACs need another route | `TestBGPPluginRuntimeChecksAnswerBothTransports` and `./le mock plugin-external bgp-rib` in P1 | unvalidated |
-| A-2 | Plugins of this area raise on the daemon's bus through `RaiseIssue` today (`rib`, `rr`, `rs`, `gr`, `adj_rib_in`, `filter_irr`, directly or through their `issuequeue`), and four sites still call `report.RaiseError` in their own process under the generic `doctor-recent-events` code: `bmp/bmp_locrib.go` (commit eb3efdecee), `gr/gr_consecutive.go`, `gr/validation_cleanup.go`, `rib/rib_mrt.go`; the A6 slice ("none of these packages raises on the report bus") predates both | grep of `RaiseIssue(`, `issues.Raise` and `report.Raise` under `internal/component/bgp/plugins/` on 2026-11-30 (`nlri/mup/rfc7606.go` raises too, from the MUP codec) | another process-local raise exists that its phase must move | the same grep in P1 | unvalidated |
-| A-3 | The verify paths do not already refuse the invalid forms of AC-34 (IRR `as-set`), AC-57 (watchdog), AC-66 (role) | the slices found the forms logged at apply | the refusal half of that AC is already met; its test asserts the existing refusal | a commit test per form in P6, P8, P9 | AC-34: wrong since `5916dd6dc3`, which gave the leaf the YANG type `irr-as-set`, so the schema refuses the form before any verify runs (read in the code 2026-12-22). AC-57, AC-66: unvalidated |
-| A-4 | Each fix command named in an AC exists in the YANG schema or the command registry with the words used | the slices name config paths; this spec does not invent commands | a fix line names a command that fails | each check's unit test asserts the fix text, and the implementer resolves each path against the YANG before writing it | unvalidated |
+| A-1 | A runtime check declared in `sdk.Registration.DoctorChecks` with phase `runtime` and answered by `OnDoctorCheck` runs on `show doctor` for an internal and a forked plugin alike | `collectDoctorChecksFrom` comment: "It calls every check a running plugin declared, whatever its phase"; `ddos-detect` declares one; since 149497ce12 it is the only route for a plugin runtime check | the runtime ACs need another route | `TestBGPPluginRuntimeChecksAnswerBothTransports` and `./le mock plugin-external bgp-rib` in P1 | confirmed 2026-12-24 for the route: the test passes with every plugin's check answered on both transports in one process, and `test/plugin/doctor-bgp-rs-runtime-external.ci` passes with bgp-rs forked. The same rows from every other plugin run forked is AC-71, which is not proven |
+| A-2 | Plugins of this area raise on the daemon's bus through `RaiseIssue` today (`rib`, `rr`, `rs`, `gr`, `adj_rib_in`, `filter_irr`, directly or through their `issuequeue`), and four sites still call `report.RaiseError` in their own process under the generic `doctor-recent-events` code: `bmp/bmp_locrib.go` (commit eb3efdecee), `gr/gr_consecutive.go`, `gr/validation_cleanup.go`, `rib/rib_mrt.go`; the A6 slice ("none of these packages raises on the report bus") predates both | grep of `RaiseIssue(`, `issues.Raise` and `report.Raise` under `internal/component/bgp/plugins/` on 2026-11-30 (`nlri/mup/rfc7606.go` raises too, from the MUP codec) | another process-local raise exists that its phase must move | the same grep in P1 | confirmed at P1 and resolved: the four sites raise through the plugin's `issuequeue` now (read 2026-12-24). The same grep finds two callers of `report.Raise*` left. `cmd/announce/registry.go` runs only in the daemon, as an RPC handler. `nlri/mup/rfc7606.go` raises codes of another spec, and which process runs that codec was not traced |
+| A-3 | The verify paths do not already refuse the invalid forms of AC-34 (IRR `as-set`), AC-57 (watchdog), AC-66 (role) | the slices found the forms logged at apply | the refusal half of that AC is already met; its test asserts the existing refusal | a commit test per form in P6, P8, P9 | AC-34: wrong since `5916dd6dc3`, which gave the leaf the YANG type `irr-as-set`, so the schema refuses the form before any verify runs (read in the code 2026-12-22). AC-66: wrong for a config text in the same way: `ze-role.yang` types `import` as an enumeration and `export` as a union of enumerations, so the schema refuses the value (seen by running `ze doctor config` on both forms, 2026-12-24). The verify refusal added here is a second check, and `TestRoleVerifyAndDoctorRefuseInvalidRoleAndExportTokens` hands it the config directly. AC-57: held; the verify refusal was added here (`TestWatchdogRouteRefusedAtVerify`, body read 2026-12-24) |
+| A-4 | Each fix command named in an AC exists in the YANG schema or the command registry with the words used | the slices name config paths; this spec does not invent commands | a fix line names a command that fails | each check's unit test asserts the fix text, and the implementer resolves each path against the YANG before writing it | broken: four fix forms named commands Ze does not have (`ze clear bgp peer`, `ze request bgp peer` with `teardown`, `ze show config bgp ls-export`, `ze show config policy family-filter`). They were found by the review and corrected 2026-12-24. The other fix lines were not each resolved against the command tree (Mistake Log) |
 | A-5 | BMP is monitor-only. The schema refuses `route-action redistribute`, and the obsolete warning and `RouteAction` field are removed | `fa74dc4c00`, `internal/component/bgp/plugins/bmp/yang/ze-bmp-conf.yang` (`route-action`), `receiver.go` (`applyReceiverConfig`), and `docs/guide/bmp.md` (Receiver Configuration). Owner Q-1 chose monitoring only in `spec-bmp-route-action-redistribute-acts-as-monitor` | An obsolete warning would remain in the inventory without a runtime behavior to report | AC-79 needs no code for that removed warning. AC-85 still owes the coverage report for surviving sites | confirmed 2026-11-13 |
 
 ### Risks
@@ -243,7 +282,7 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | a doctor row missing or false; a refusal of a config that used to be accepted (AC-34 by the schema, AC-57 and AC-66 at verify). No route handling changes |
+| What breaks if this is wrong? | a doctor row missing or false; a refusal of a config that used to be accepted (AC-57 at verify; the values of AC-34 and AC-66 are refused by the schema). No route handling changes |
 | How is it reverted? | single commit revert per phase |
 | Who else touches this path? | nothing of the closed plugin-infra child 12 is pending (its raise route, codes, event-code registration, in-process field and setup record landed), the bgp-engine child `spec-doctor-coverage-6-bgp-engine` (OPEN refusals; its AC-25 owns the one check and code `doctor-bgp-route-server-not-attached` for the route-server fast-path grant fault, inventory A5 C27, which covers the route-server half of the A6 grants row, AC-16 here), `spec-doctor-coverage-11-hub-engine` (route field), `spec-doctor-coverage-15-system` (filter_irr stale row, added to the same `bgp-filter-irr-stored-copies` check) |
 
@@ -255,14 +294,14 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 | `show doctor` with bgp-rib internal | → | bgp-rib `OnDoctorCheck` runtime check | `test/plugin/doctor-bgp-rib-runtime.ci` |
 | `show doctor` with bgp-rs forked | → | bgp-rs `OnDoctorCheck` over the callback | `test/plugin/doctor-bgp-rs-runtime-external.ci` |
 | `show doctor` with a BMP receiver on a busy port | → | bmp runtime check, AC-25 | `test/plugin/doctor-bmp-receiver-not-listening.ci` |
-| `ze doctor config <file>` on two files: one with a malformed IRR `as-set`; one with an IRR-filtered peer without Route Refresh and a role on a peer with no remote address | → | the schema refusal (`doctor-config-parse`) for the first; the filter_irr and role local checks (`doctor-bgp-irr-no-refresh`, AC-36, and `doctor-bgp-role-config-unapplied`, AC-60) for the second | `test/ui/doctor-bgp-plugins-config.ci` |
+| `ze doctor config <file>` on four files: one with a malformed IRR `as-set`; one with an IRR-filtered peer without Route Refresh and a role on a peer with no remote address; one with an invalid role `import`; one with an unrecognized role `export` | → | the schema refusal (`doctor-config-parse`) for the first, and for the last two (AC-66); the filter_irr and role local checks (`doctor-bgp-irr-no-refresh`, AC-36, and `doctor-bgp-role-config-unapplied`, AC-60) for the second | `test/ui/doctor-bgp-plugins-config.ci` |
 | `show doctor` with an RPKI cache refusing RTR | → | rpki runtime check, AC-64 | `test/plugin/doctor-rpki-cache-down.ci` |
 | `show doctor` with a failing healthcheck probe | → | healthcheck runtime check, AC-51 | `test/plugin/doctor-bgp-healthcheck-down.ci` |
 | each plugin's declarations | → | every doctor check declared on one route only: a config check in `registry.Registration.DoctorChecks` (or `diagnostic.RegisterDoctorCheck`), a live-state check in the Stage 1 `sdk.Registration.DoctorChecks`, so Stage 1 (`validateDoctorCheckDecls`, `refuseDoctorCheckDeclaredTwice`) accepts the plugin | `TestBGPPluginRuntimeChecksAnswerBothTransports` (the plugin starts on both transports and answers its checks) |
 
 ## Acceptance Criteria
 
-Each row names what doctor reports (finding, severity, code, fix), the state it reads, and the route: `local` is a `registry.DoctorCheckDef` at `post-config` over the config tree (it runs on both routes); `runtime` is a `runtime` check the plugin declares at Stage 1 and answers through `OnDoctorCheck`, under a check name its registry row does not hold; where a row has a local and a runtime half under one code, the local half answers on route `local` only (Key insights); `recent event` is a raise under the code through `sdk.Plugin.RaiseIssue` (directly or through the plugin's `issuequeue`), rendered by `doctor-recent-events` as a warning row, the code registered with `diagnostic.RegisterEventCode`, which `report-issue` and `doctor-recent-events` read. Where Existing Mechanisms names an existing check or code for a class, the AC reports under it and adds no code. Each plugin registers its new code metadata through `diagnostic.Register`. Every fix is the command alone on its own line.
+Each row names what doctor reports (finding, severity, code, fix), the state it reads, and the route: `local` is a `post-config` check over the config tree (it runs on both routes), a `registry.DoctorCheckDef` except for AC-44, whose check belongs to `internal/component/bgp/config`; `runtime` is a `runtime` check the plugin declares at Stage 1 and answers through `OnDoctorCheck`, under a check name its registry row does not hold; where a row has a local and a runtime half under one code, the local half answers on route `local` only (Key insights); `recent event` is a raise under the code through `sdk.Plugin.RaiseIssue` (directly or through the plugin's `issuequeue`), rendered by `doctor-recent-events` as a warning row, the code registered with `diagnostic.RegisterEventCode`, which `report-issue` and `doctor-recent-events` read. Where Existing Mechanisms names an existing check or code for a class, the AC reports under it and adds no code. Each plugin registers its new code metadata through `diagnostic.Register`. Every fix is the command alone on its own line.
 
 ### Shared mechanisms (phase P0)
 
@@ -307,7 +346,7 @@ Each row names what doctor reports (finding, severity, code, fix), the state it 
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-25 | A configured receiver address not bound, or its accept loop ended (`receiver.go` `bindReceiverListeners`, `acceptLoop`) | `doctor-bmp-receiver-not-listening`, error, naming address and the bind error; runtime from a listener record kept beside `BMPPlugin.listeners`; on route `local` only, a port probe on the configured addresses with the same code (on the daemon route the bind fails on every address bmp serves, so the probe never judges there) | a listener closed by a reload (`listenerIsCurrent` false) is not reported |
+| AC-25 | A configured receiver address not bound, or its accept loop ended (`receiver.go` `bindReceiverListeners`, `acceptLoop`) | `doctor-bmp-receiver-not-listening`, naming address and the bind error. Runtime: error, from a listener record kept beside `BMPPlugin.listeners`. On route `local` only, a port probe on the configured addresses with the same code: a warning when the address is already in use, an error for every other bind error. The local route is taken when no daemon answers `ze doctor`, or when `ze doctor config <file>` checks an explicit file. In both cases a running Ze can hold the address, and an error would then report a healthy router as not ready, so the probe warns. The probe is silent when the daemon checks its own configuration | a listener closed by a reload (`listenerIsCurrent` false) is not reported |
 | AC-26 | Active sessions at `max-sessions` and a router refused | `doctor-bmp-receiver-full`, warning, naming address, cap and refused count; runtime; fix names `max-sessions` | none |
 | AC-27 | A monitored router sends malformed BMP, or a monitored UPDATE is too short (`bmp/bmp.go`, `rib/rib_inject.go`) | recent event `doctor-bmp-malformed-message` naming router and what was malformed | none |
 | AC-28 | A configured collector whose session is not up (connect or Initiation failed, retried with backoff; `bmp/sender.go`) | `doctor-bmp-collector-down`, warning per collector, from the sender session state in the plugin's process; runtime | `doctor-bmp-unreachable` stays the local probe; a collector in its first connect attempt is not reported |
@@ -336,7 +375,7 @@ Each row names what doctor reports (finding, severity, code, fix), the state it 
 |-------|-------------------|-------------------|-----------------------------|
 | AC-42 | B10: an ASN with no IRR list or a failed lookup (`st.lastErr`, `st.list` nil, `st.lastOK`; `filter_irr/filter_irr.go`) | `doctor-bgp-irr-list-missing`, error: the ASN's prefixes are rejected (fail closed); names ASN, last error and last success; runtime, from the existing `bgp-filter-irr-stored-copies` check: the code joins `storedCopyCheckDecl.Codes` and the finding joins `answerDoctorCheck`, the check `plan/post-release/features/spec-doctor-coverage-15-system.md` AC-19 extends with `doctor-bgp-irr-stale-data` too; fix names `show bgp irr` | an ASN within its first lookup attempt is not reported |
 | AC-43 | B11: `readmitter.full` set (`filter_irr/readmit.go`) | `doctor-bgp-irr-readmit-full`, warning, with held count against `heldPrefixMax`; runtime, from the existing `bgp-filter-irr-stored-copies` check, extended as AC-42 extends it | none |
-| AC-44 | B12: a modify filter with `del { med; }` referenced from an export chain (`filter_modify/filter_modify.go`) | `doctor-bgp-modify-med-ignored`, warning, naming filter and chain: the deletion is not applied on export (RFC 4271 Section 5.1.4); local | none |
+| AC-44 | B12: a policy statement rule with `del { med; }` referenced from an export chain (`internal/component/bgp/config/statement_checks.go`, `doctorCheckBGPStatementMEDExport`; the deletion is a statement action now, not a `filter_modify` one) | `doctor-bgp-modify-med-ignored`, warning, from the `bgp-statement-med-export` check, naming the statement, the rule and the export chain: the deletion is not applied on export (RFC 4271 Section 5.1.4); fix deletes the `del med` action of that rule; local. A commit refuses the same form (`checkExportStatementMEDDelete`) | none |
 | AC-45 | B13: blackhole-tagged routes reach a destination that did not agree to the BLACKHOLE community (`filter_community/community_filter.go`) | `doctor-bgp-blackhole-withheld`, warning, naming the destination and the agreement leaf as the fix; local | none: withholding is RFC 7999 behavior, and the row explains it |
 
 ### Graceful Restart (`gr`)
@@ -376,9 +415,9 @@ Each row names what doctor reports (finding, severity, code, fix), the state it 
 | AC-61 | B30: VRPs or ASPA records dropped at the 1,000,000 caps, or routes not tracked for revalidation (`rpki/roa_cache.go`, `rpki/aspa_cache.go`, `rpki/aspa_tracker.go`, `rpki/origin_tracker.go`) | `doctor-rpki-table-full`, error, naming the table and its size; runtime | none |
 | AC-62 | B31: an action override on a peer with no static remote ip, or `blackhole-exempt` with no blackhole community (`rpki/rpki_config.go`) | `doctor-rpki-peer-config-unapplied`, warning, naming peer and leaf; local | none |
 | AC-63 | B32: a peer with `remote as 23456`, asn4 disabled and ASPA enabled (`rpki/aspa_verify.go`) | `doctor-rpki-aspa-as-trans`, warning: every route from it is ASPA Invalid; local; fix names enabling asn4 | none |
-| AC-64 | B28: an RTR session group with no cache in sync (no VRPs loaded, or serial stale; `rpki/rtr_session.go`) | `doctor-rpki-cache-down`, error, naming each cache, its retry time and last sync; runtime from the session group | `doctor-rpki-unreachable` stays the local host probe |
+| AC-64 | B28: an RTR session group with no cache in sync (no VRPs loaded, or serial stale; `rpki/rtr_session.go`), once a cache has synced before, has failed an attempt, or has run its first attempt for more than one minute without completing a sync. Before that there is no row | `doctor-rpki-cache-down`, error, naming each cache, its retry time and last sync; runtime from the session group | `doctor-rpki-unreachable` stays the local host probe |
 | AC-65 | B29: a cache sent a non-fatal Error Report (`rpki/rtr_session.go`) | recent event `doctor-rpki-cache-error-report` naming cache and RTR error code | none |
-| AC-66 | B24, the value half: an invalid role, or an unrecognized or non-string export token (`role/config.go`) | the commit is refused by `verifyRoleConfig` naming the value and the valid forms (exact-or-reject); `doctor-bgp-role-config-unapplied`, error, from `ze doctor config <file>`; local | none |
+| AC-66 | B24, the value half: an invalid role, or an unrecognized or non-string export token (`role/config.go`) | the schema refuses the value while the config is read, naming the value and the valid forms (exact-or-reject): `import` is an enumeration and `export` a union of enumerations (`ze-role.yang`). `ze doctor config <file>` reports it as `doctor-config-parse`, error. The plugin's own verify refusal (`verifyRoleConfig`) and its `doctor-bgp-role-config-unapplied` finding for these values stay behind the schema as a second check: no config text reaches them with such a value, so their unit test hands them the config directly | none |
 | AC-67 | B33: a batch validation command or an RPKI or decorated event emit failed (`rpki/rpki.go`, `rpki_decorator/decorator.go`) | recent event `doctor-rpki-verdict-undelivered`, error event: the engine or subscribers miss validation state | none |
 
 ### Defects owned here
@@ -403,7 +442,7 @@ AC-69 (the `statistics-timeout` YANG description) is dropped because it is done:
 |-------|-------------------|-------------------|-----------------------------|
 | AC-73 | A6 engine-to-plugin event refused, 50 sites (`adj_rib_in/rib.go`, `adj_rib_in/rib_gate_events.go`, `rib/rib.go`, `rib/rib_structured.go`, `rib/rib_validation.go`, `rib/rib_event_sdk.go`, `rr/rr.go`, `rs/server.go`, `rs/server_handlers.go`) | each line carries `doctor-internal-defect` and raises it as a recent event | none |
 | AC-74 | A6 self-reported defects, 11 sites (`adj_rib_in/rib_eligibility.go`, `rib/rib_bestchange.go`, `rib/rib_event_sdk.go`, `rib/rib_inject.go`, `rib/rib_pipeline_best.go`, `rib/rib_sent_lifecycle.go`, `rr/withdrawal.go`, `rs/worker.go`) | `doctor-internal-defect`, raised as a recent event | none |
-| AC-75 | A6 registration failures at init, 5 sites (`adj_rib_in/register.go`, `bmp/register.go`, `rib/rib_commands_community.go`, `rib/rib_inject.go`) | `doctor-plugin-setup-failed`, and each site records its outcome through `registry.RecordSetup` under the plugin's name so the existing `pre-config` `plugin-setup` check (`internal/component/plugin/doctor/check_setup.go`) reports it on both routes. The three sites that end the process today with `os.Exit(1)` (`adj_rib_in/register.go` and `bmp/register.go` after `registry.Register`, `bmp/register.go` after `diagnostic.RegisterDoctorCheck`) leave no process for `ze doctor` to run in, so each records the outcome and returns instead of exiting: a `registry.Register` failure records `SetupFailedHard` (the plugin is not registered and cannot run, so the boot gate `hardSetupFailure`, `cmd/ze/hub/startup_gate.go`, still refuses `ze start` with the reason), a code or doctor-check registration failure records `SetupFailedSoft` (the plugin runs; its own doctor check is what is lost, which the AC-45 row names), as `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` AC-2 and AC-104 do | none |
+| AC-75 | A6 registration failures at init, 5 sites (`adj_rib_in/register.go`, `bmp/register.go`, `rib/rib_commands_community.go`, `rib/rib_inject.go`) | the program panics with a message that starts `BUG:` and names what was refused: the plugin, the doctor check or the command. Nothing is recorded through `registry.RecordSetup`, and no site carries `doctor-plugin-setup-failed`: only a defect of the build can have a registration refused, and no operator can repair it (`docs/contributing/ze-go-style.md`) | none |
 | AC-76 | Config refusals answered to the committer: 4 A6 sites (`bmp/bmp.go`) and 1 A7 site (`watchdog/config_tx.go`) | each line carries `config-plugin-verify` as its `code`, the code of a plugin's config verify refusal, which the `config-semantics` check already declares (`semanticsDoctorCheck`, `internal/component/config/doctor.go`) | none |
 | AC-77 | A6 shutdown race, 2 sites (`rs/server.go`) | `doctor-internal-defect` | none |
 | AC-78 | A6 benign notes, 2 sites (`rib/rib_replay.go` duplicate replay suppressed, `adj_rib_in/rib_validation.go` early verdict expired) | logged at Info: nothing is wrong and no operator action changes them | none: `doctor-bgp-rib-note` (CODES.md) is not registered, because a code for a non-problem would put a healthy box in doctor |
@@ -440,7 +479,7 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | `TestDoctorBMP*` | `bmp/doctor_test.go` | AC-25 to AC-33 | |
 | `TestDoctorAnnounce*`, `TestDoctorCommitOpen`, `TestDoctorEPE*`, `TestDoctorLSExport*`, `TestDoctorFilterFamily*` | the owning packages' `doctor_test.go` | AC-35, AC-37 to AC-41 | |
 | `TestIRRASSetRefusedAtVerify`, `TestDoctorIRR*` | `filter_irr/doctor_test.go` | AC-34, AC-36, AC-42, AC-43 | |
-| `TestDoctorModifyMEDIgnored`, `TestDoctorBlackholeWithheld` | `filter_modify/doctor_test.go`, `filter_community/doctor_test.go` | AC-44, AC-45 | |
+| `TestDoctorCheckBGPStatementMEDExport`, `TestDoctorBlackholeWithheld` | `internal/component/bgp/config`, `filter_community/doctor_test.go` | AC-44, AC-45 | |
 | `TestDoctorGR*` | `gr/doctor_test.go` | AC-46 to AC-50 | |
 | `TestDoctorHealthcheck*`, `TestWatchdogRouteRefusedAtVerify`, `TestDoctorWatchdog*` | `healthcheck/doctor_test.go`, `watchdog/doctor_test.go` | AC-51 to AC-57 | |
 | `TestDoctorRole*`, `TestRoleInvalidFormsRefusedAtVerify` | `role/doctor_test.go` | AC-58 to AC-60, AC-66 | |
@@ -461,7 +500,7 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | `doctor-bgp-rib-runtime` | `test/plugin/doctor-bgp-rib-runtime.ci` | an unstorable family is reported | |
 | `doctor-bgp-rs-runtime-external` | `test/plugin/doctor-bgp-rs-runtime-external.ci` | forked bgp-rs answers its runtime check | |
 | `doctor-bmp-receiver-not-listening` | `test/plugin/doctor-bmp-receiver-not-listening.ci` | taken receiver port reported with fix | |
-| `doctor-bgp-plugins-config` | `test/ui/doctor-bgp-plugins-config.ci` | the schema refusal of a malformed `as-set`, and local checks over a config file that parses | |
+| `doctor-bgp-plugins-config` | `test/ui/doctor-bgp-plugins-config.ci` | the schema refusal of a malformed `as-set` and of an invalid role `import` or `export` value, and local checks over a config file that parses | the two role files are drafted under `test/draft/ui/`, not run |
 | `doctor-rpki-cache-down` | `test/plugin/doctor-rpki-cache-down.ci` | RTR cache refusing reported | |
 | `doctor-bgp-healthcheck-down` | `test/plugin/doctor-bgp-healthcheck-down.ci` | failing probe reported | |
 
@@ -475,7 +514,7 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 - `internal/component/bgp/plugins/rs/`, `rr/` - failure records, checks, codes; `rs/server.go` `RunRouteServer` message (P3)
 - `internal/component/bgp/plugins/bmp/` - listener and collector records, checks (P4)
 - `internal/component/bgp/plugins/cmd/announce/`, `cmd/commit/`, `internal/component/bgp/transaction/`, `epe/`, `ls_export/`, `filter_family/` (P5)
-- `internal/component/bgp/plugins/filter_irr/`, `filter_modify/`, `filter_community/` (P6)
+- `internal/component/bgp/plugins/filter_irr/`, `filter_community/`, and `internal/component/bgp/config/statement_checks.go` for AC-44 (P6)
 - `internal/component/bgp/plugins/gr/` (P7)
 - `internal/component/bgp/plugins/healthcheck/`, `watchdog/` (P8)
 - `internal/component/bgp/plugins/role/`, `rpki/`, `rpki_decorator/` (P9)
@@ -491,7 +530,7 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 |-------------------|----------|---------------|
 | YANG schema (new RPCs/config) | No | no YANG change: the `statistics-timeout` description was fixed by `0359f97915`, and the `ze-plugin-engine.yang` raise RPC `report-issue` exists |
 | YANG validation constraints | N-A | no new leaf |
-| YANG custom validators | N-A | the verify refusals (AC-57, AC-66) live in each plugin's config verify; AC-34 is refused by the YANG type `irr-as-set`, which exists (`5916dd6dc3`) |
+| YANG custom validators | N-A | the verify refusal of AC-57 lives in the plugin's config verify; the values of AC-34 and AC-66 are refused by YANG types that exist (`irr-as-set`, `5916dd6dc3`, and the enumerations of `ze-role.yang`) |
 | CLI commands/flags | N-A | no new command; fixes name existing ones |
 | CLI grammar (keyword before value) | N-A | no new command |
 | Editor autocomplete | N-A | no new leaf |
@@ -523,17 +562,31 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/core-design.md` section 15 (the report bus: the forked raise route `report-issue` landed with commit `d19b10fa01`, and this spec's sites change nothing it says); `docs/features/ai-first.md` (declared by `bmp/doctor.go` and `registry/doctor.go`: the plugin-owned doctor checks it describes gain the runtime kind); the rest derived per phase with `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/bmp.md` receiver and collector examples checked against the YANG in P4 |
 
+### Public Pages
+
+Search of 2026-12-24: the codes and check names of this spec, and source anchors to the changed files, over `docs/`, `features/` and `website/`.
+
+| Page | Answer |
+|------|--------|
+| `docs/guide/health-checks.md` | updated: rows for the BMP receiver, unstorable family, RPKI cache, healthcheck and role codes |
+| `docs/guide/bmp.md` | updated: the receiver, collector and local probe text |
+| `docs/architecture/doctor-and-health-checks.md` | updated (architecture page): the local checks and each plugin runtime check |
+| `docs/guide/production-diagnostics.md` | read, no change: it names no check of this spec, and its general steps still hold |
+| `website/use-cases/transit-edge-rpki/index.md`, `website/use-cases/route-server/index.md` | read, no change: they are tied by source anchor to changed files, and what they say of validation timeout, forwarding and replay still holds |
+| `website/compare/bgp.md`, `docs/comparison.md` | none: a search for `doctor` finds no text on the BGP plugin checks |
+| Other guides that name a code of this spec (`rpki.md`, `graceful-restart.md`, `irr-filtering.md` and others) | seen as search hits only, not read whole |
+
 ## Design presentation
 
 ### What changes
 
-`show doctor` on every daemon surface, and `ze doctor config <file>` for the config-tree checks, report each problem class of the BGP plugins (RIB, Adj-RIB-In, route server and reflector, BMP, the command plugins, the IRR, modify and community filters, GR, healthcheck, watchdog, role, RPKI) with its cause and the command that fixes it, under a registered doctor code. A check over the config tree registers in the plugin's `registry.Registration` at `post-config`; a check over live plugin state is declared at Stage 1 and answered by the plugin's `OnDoctorCheck`, so it reads the right state whether the plugin runs internal or forked; a transient failure raises a coded event that `doctor-recent-events` shows. Three invalid config forms (IRR `as-set`, watchdog, role values) are refused at commit as well as reported; the schema refuses the `as-set` one, so it is reported as `doctor-config-parse`. Every Warn and Error line in `internal/component/bgp/plugins/` names its doctor code.
+`show doctor` on every daemon surface, and `ze doctor config <file>` for the config-tree checks, report each problem class of the BGP plugins (RIB, Adj-RIB-In, route server and reflector, BMP, the command plugins, the IRR, modify and community filters, GR, healthcheck, watchdog, role, RPKI) with its cause and the command that fixes it, under a registered doctor code. A check over the config tree registers in the plugin's `registry.Registration` at `post-config`; a check over live plugin state is declared at Stage 1 and answered by the plugin's `OnDoctorCheck`, so it reads the right state whether the plugin runs internal or forked; a transient failure raises a coded event that `doctor-recent-events` shows. Three invalid config forms (IRR `as-set`, watchdog, role values) are refused at commit as well as reported. The schema refuses the `as-set` and the role values, so `ze doctor config <file>` reports those two as `doctor-config-parse`; the watchdog plugin's verify refuses the third. Every Warn and Error line in `internal/component/bgp/plugins/` names its doctor code.
 
 ### Before and after
 
 1. A BMP receiver address that cannot be served (AC-25). Before: a failed bind is answered as an error of the apply, an accept loop that ends logs a Warn line, and no `show doctor` row names either. After: `show doctor` shows an error row under `doctor-bmp-receiver-not-listening` naming the address and the bind error, with the fixing command on its own line.
 2. An RTR cache with no session in sync (AC-64). Before: only the local host probe `doctor-rpki-unreachable` reports a cache, and only when no TCP connection opens. After: the `rpki` plugin's runtime check reports `doctor-rpki-cache-down`, naming each cache, its retry time and last sync.
-3. An invalid role value (AC-66). Before: it is logged at apply and the commit is accepted. After: the commit is refused naming the value and the valid forms, and `ze doctor config <file>` reports `doctor-bgp-role-config-unapplied`.
+3. An invalid role value (AC-66). Before and after, the operator sees the same: the schema refuses the value while the config is read, and `ze doctor config <file>` reports `doctor-config-parse`. What changes is behind the schema: the plugin logged such a value and went on, and now its verify refuses it too.
 4. The RTR non-fatal Error Report line (AC-3). Before: its `code` attribute holds the RTR error code. After: the RTR code is `error-code` and `code` is the doctor code.
 
 ### Alternatives set aside
@@ -546,15 +599,11 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | One session-ready code per plugin | one class: the report is timing only |
 | A central naming pass for the new codes | the inventory gives a gap row with no name its code from its area child |
 
-### Documents departed from
-
-none
-
 ### Choices for Thomas
 
-| # | Choice | Options | Decision |
-|---|--------|---------|----------|
-| C-1 | none open | the scope and the code per class come from the parent's owner decisions O-2 and O-3 and the inventory | - |
+None is open. C-1 asked how `bgp-rib-family-storage` (AC-4, local half), `bgp-bmp-receiver-listen` (AC-25, local half) and `bgp-bmp-loc-rib-identity` (AC-31) register. It is resolved: the three checks are in the `Registration.DoctorChecks` field, as the design page asks, so no document is departed from.
+
+The scope and the code per class are not open: they come from the parent's owner decisions O-2 and O-3 and the inventory.
 
 ## Implementation Steps
 
@@ -637,7 +686,7 @@ Each of P2 to P9 follows the same order: write the check's unit test against a f
 |----------|------------------------|-----------|
 | Runtime checks are answered by the owning plugin through `ze-plugin-callback:doctor-check` | a daemon-side `diagnostic.RegisterDoctorCheck` runtime check reading the plugin's package | the daemon-side check reads an empty copy when the plugin runs forked (`ai/doors/system.md`) |
 | A forked plugin's transient event reaches the daemon bus through the existing SDK raise RPC `report-issue` (`sdk.Plugin.RaiseIssue`) | each plugin keeps its own recent-failure list and answers it from its runtime check | an internal plugin's raise already lands on the daemon bus, so a per-plugin list would show it twice; one bus keeps `doctor-recent-events` the only reader (parent O-2) |
-| Invalid config forms are refused and also reported from a config file: AC-57 and AC-66 at verify, AC-34 by the schema, reported as `doctor-config-parse` | a doctor warning only | exact-or-reject (`ai/doors/system.md`); the doctor half lets `ze doctor config <file>` name them before a boot load |
+| Invalid config forms are refused and also reported from a config file: AC-57 at verify, the values of AC-34 and AC-66 by the schema, reported as `doctor-config-parse` | a doctor warning only | exact-or-reject (`ai/doors/system.md`); the doctor half lets `ze doctor config <file>` name them before a boot load |
 | Benign notes, log-only RPKI output and withdraw-withheld drop to Info | register `doctor-bgp-rib-note`, `doctor-rpki-log-only-retained`, `doctor-bgp-withdraw-withheld` | a Warn that reports no problem puts a healthy box in doctor; Info is the level of output the operator asked for |
 | The A6 session-ready rows and the A7 `watchdog` session-ready line share `doctor-bgp-session-ready-failed` | one code per plugin | one class: the report is timing only |
 | New codes are named here | a central naming pass | the inventory: "A gap row with no name gets its code from its area child"; the names CODES.md already holds are used as written |
@@ -688,3 +737,222 @@ Each of P2 to P9 follows the same order: write the check's unit test against a f
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + the `RunRouteServer` journal row marked `fixed:`
 - [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` only, in the same `./le commit create` script
+
+## Amendments to the criteria (2026-12-24)
+
+An independent `ze-design-judge` read three proposed amendments and refused the design as a whole. It approved the wording of AC-25 and AC-64. The open point of AC-75, whether two of its files may panic while two record, was settled by changing the code: all four panic now. The AC rows above hold the amended text. That text, and the AC-66 row corrected after the refusal, have not been judged again.
+
+### AC-25
+
+- **Before (Expected):** an error on both routes: "`doctor-bmp-receiver-not-listening`, error, naming address and the bind error"
+- **Now:** the local probe warns when the address is already in use. Every other bind error, and the runtime finding, stay errors.
+- **Reason:** on a live router Ze itself holds the port. The probe cannot tell that Ze from another program, so an error would report a healthy router as not ready. The false error appears in two cases: no daemon answers `ze doctor`, or `ze doctor config <file>` checks an explicit file (`bmp/doctor_receiver.go`, `receiverNotListening`; `TestDoctorBMPReceiverProbeSeverity`).
+
+### AC-75
+
+- **Before (Expected):** "`doctor-plugin-setup-failed`, and each site records its outcome through `registry.RecordSetup`", for all four files
+- **Now:** all four files panic with a message that starts `BUG:`, and nothing is recorded.
+- **Reason:** `docs/contributing/ze-go-style.md` and the registration-sites gate require it, and the failure is a defect of the build, which no operator can repair. `e549273cb5` made the two RIB sites panic. The closing change does the same in `bmp/register.go` (`mustRegisterPlugin`, `mustRegisterDoctorCheck`) and `adj_rib_in/register.go` (`mustRegister`).
+- **Unchanged:** `registry.RecordSetup` and the `plugin-setup` check stay for the plugins that record what their setup achieved (`docs/architecture/plugin/plugin-system.md`, "The setup record: a plugin's second declaration").
+
+### AC-64
+
+- **Before (Input):** "B28: an RTR session group with no cache in sync (no VRPs loaded, or serial stale; `rpki/rtr_session.go`)"
+- **Now:** a row appears once a cache has synced before, has failed an attempt, or has run its first attempt for more than one minute without completing a sync.
+- **Reason:** a cache that accepts the connection and stays silent never fails an attempt, so it would never be reported. A row in the first seconds after a start would be false (`rpki/doctor_runtime.go`, `firstAttemptSettled`, `firstAttemptMax`; `TestDoctorRuntimeRPKISilentCache`, `TestDoctorRuntimeRPKIFirstAttemptPending`).
+
+## Implementation Summary
+
+Prepared for closure on 2026-12-24 by an agent that did not write the code and ran no test. Test results are those the main thread recorded. **Not ready to close:** see Work Not Done.
+
+### What Was Implemented
+- Runtime doctor checks in 13 BGP plugins, declared at Stage 1 and answered by `OnDoctorCheck` (`ca124c6c0d` and the phase commits up to `2fe8cfacd6`)
+- Local checks for the config faults, a commit refusal for watchdog routes, and a second refusal of role values behind the schema's
+- Doctor codes on the Warn and Error lines of the area, and `RaiseIssue` events for transient failures
+- In the closing change: the local half of AC-4 (`rib/doctor_config.go`) and of AC-25 (`bmp/doctor_receiver.go`), and the fixes of the review
+
+### Bugs Found/Fixed
+- hostname, llnh and softver never raised their invalid JSON fault, because the shared extractor refused first: the new `doctor_test.go` of each
+- fix lines named commands Ze does not have: `doctor_fix_test.go` in watchdog, ls_export and filter_family, `doctor_reports_test.go` in adj_rib_in
+- findings that never cleared (unstorable family, full BMP receiver): `TestDoctorFamilyUnstorableClearsWhenTheSessionEnds`, `TestDoctorBMPReceiverFullEndsWithAFreeSession`
+- discard reports without a bound: `TestForwardDiscardReportsAreBoundedPerSource`
+- a session-ready record written after the session went down: `TestDoctorRouteServerSessionReadyAfterDown`, `TestDoctorReflectorSessionReadyAfterDown`
+- a silent RPKI cache never reported: `TestDoctorRuntimeRPKISilentCache`
+
+### Documentation Updates
+- `docs/architecture/doctor-and-health-checks.md`, `docs/guide/bmp.md`, `docs/guide/health-checks.md`, each new claim with its source anchor
+- Doc checks: `./le doc check all` failed earlier on items outside this spec; `./le doc consistency` prints key-case errors in files outside this spec, output seen in part. Owed again after the last edits
+- Public pages: the Public Pages table above
+- Wiki pages behind until the next wiki sync: `bgp-filter-irr.md`, `health-checks.md`, `rpki.md` (search for the codes of this spec and `clear bgp peer`)
+
+### Deviations from Plan
+- AC-44's check lives in `internal/component/bgp/config/statement_checks.go`, because the deletion is a policy statement action now
+- The rows of AC-25, AC-64 and AC-75 were amended: "Amendments to the criteria"
+- AC-66: the schema already refused the values, so its row was corrected as that of AC-34 was
+- The local halves of AC-4 and AC-25, and AC-31, first registered through `diagnostic.RegisterDoctorCheck`. They moved to `Registration.DoctorChecks` on 2026-12-24 (C-1). Their rows print after those of the in-tree checks of the phase now; nothing else an operator sees changes
+- Several tests have other names or files than the TDD plan gives; the audit names the ones that exist
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-4: each fix command exists as written | four fix forms named commands Ze does not have | review | corrected, with tests on the corrected ones; the other fix lines were not each resolved |
+| assumption | A-3: no verify path refused the invalid `as-set` | the YANG type `irr-as-set` refuses it | read of the code | AC-34 is met by the schema |
+| assumption | A-3: no verify path refused an invalid role value | the YANG enumerations of `ze-role.yang` refuse it while the config is read | the design judge's refusal, then a run of `ze doctor config` on both forms | AC-66 is met by the schema; its row was corrected |
+| approach | AC-44 planned in `filter_modify` | the deletion moved to policy statements | criteria audit | row corrected |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| every problem class of the area reported with cause and fix | Partial | the checks of each plugin | three tests have no red (AC-70), and the corrected design text has not been judged |
+| checks read the plugin's own process | Partial | Stage 1 declarations, `OnDoctorCheck` | proven forked for bgp-rs only (AC-71) |
+| every Warn and Error line names its code | Partial | `./le arch doctor-coverage report` | the run predates the last edits; the uncovered lines it showed moved with AC-79 |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 to AC-3 | Done | `TestDoctorTransientIssueWireDelivery`, `bgp_doctor_codes_test.go`, `TestDoctorRPKICacheErrorReportRaisesEvent` | the process that runs `nlri/mup/rfc7606.go` was not traced |
+| AC-4 to AC-13 | Done | `TestDoctor*` in rib and adj_rib_in, `TestDoctorConfiguredFamilyUnstorable` | |
+| AC-14 to AC-24 | Done | `TestDoctorRouteServer*`, `TestDoctorReflector*` | |
+| AC-25 | Changed | `TestDoctorBMPReceiverNotListening`, `TestDoctorBMPReceiverListenProbe`, `TestDoctorBMPReceiverProbeSeverity` | row amended, wording approved by the judge; the sentences that name the two cases of the false error were added after that |
+| AC-26 to AC-33 | Done | `TestDoctorBMP*`, `TestCheckBMPLocRIBIdentity` | |
+| AC-34 to AC-43 | Done | `TestIRRASSetRefusedAtVerify`, `TestDoctorIRR*`, and the announce, commit, epe, ls_export and filter_family tests | the AC-38 tests check the in-process flag only |
+| AC-44, AC-45 | Done | `TestDoctorCheckBGPStatementMEDExport`, `TestDoctorBlackholeWithheld` | |
+| AC-46 to AC-57 | Done | `TestDoctorGR*`, `TestDoctorHealthcheck*`, `TestDoctorWatchdog*`, `TestWatchdogRouteRefusedAtVerify` | |
+| AC-58 to AC-63, AC-65, AC-67 | Done | the role, rpki and rpki_decorator tests | AC-61's test lowers the cap to 2, so 999,999 and 1,000,000 are not tested as such |
+| AC-66 | Partial | `TestRoleVerifyAndDoctorRefuseInvalidRoleAndExportTokens` for the plugin's second check | the row was corrected. The schema refusal was seen in a manual run of `ze doctor config`, 2026-12-24. The test for it, two more files in `doctor-bgp-plugins-config.ci`, is drafted under `test/draft/ui/` and has not been run |
+| AC-64 | Changed | `TestDoctorRuntimeRPKICacheDown`, `TestDoctorRuntimeRPKISilentCache`, `TestDoctorRuntimeRPKIFirstAttemptPending` | row amended, wording approved by the judge |
+| AC-68 | Done | `TestRouteServerRunFailureNamesBgpRs` | |
+| AC-70 | Partial | the tests above, each run with its detection removed | every expected test was red, with three exceptions. `TestRouteServerRunFailureNamesBgpRs` was not run with a break. The two tests of `RunsInProcessOnly` have no red, because with the flag false `registry.Register` panics and the test binary does not start. The two registration tests of AC-75 were replaced after these runs: the reds of the old ones do not count, and the new ones were not run with a break |
+| AC-71 | Partial | `TestBGPPluginRuntimeChecksAnswerBothTransports`, `doctor-bgp-rs-runtime-external.ci` | a real fork is shown for bgp-rs only |
+| AC-72, AC-85 | Partial | `./le arch doctor-coverage report` | owed again on the final tree |
+| AC-73, AC-74, AC-77, AC-82 | Done | the transient event tests of rib, rr, rs, adj_rib_in and rpki | the tests cover a sample of the sites, not each line |
+| AC-75 | Changed | `TestDoctorAdjRIBInRefusedRegistrationPanics`, `TestDoctorBMPRefusedRegistrationPanics` | row amended, not judged since. The panics of the two RIB sites were read in the code; a search of the `rib` tests for their message finds none |
+| AC-76, AC-78, AC-80, AC-81, AC-83, AC-84 | Done | the config-verify, internal defect and Info line tests of each package | AC-78 was read in code only |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| the `TestDoctor*` families | Done | the packages named in the plan | results under AC Verified |
+| `TestBGPPluginCodesRegistered` | Changed | `internal/component/plugin/all/bgp_doctor_codes_test.go` | test body not read |
+| `TestRTRErrorReportLogAttributes` | Done | `internal/component/bgp/plugins/rpki/rtr_session_test.go` | `TestDoctorRPKICacheErrorReportRaisesEvent` covers the raise |
+| `TestRoleInvalidFormsRefusedAtVerify` | Changed | `TestRoleVerifyAndDoctorRefuseInvalidRoleAndExportTokens` in role | it covers the plugin's second check only; a search of the `.ci` files finds no invalid role `import` |
+| the seven `.ci` files | Done | `test/plugin/`, `test/ui/` | pass recorded 2026-12-24 |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| the plugin directories of P2 to P9 | Done | |
+| `filter_modify/` | Changed | replaced by `internal/component/bgp/config/statement_checks.go` |
+| `docs/architecture/doctor-and-health-checks.md` | Done | |
+
+### Audit Summary
+- **Total items:** 83 criteria (AC-1 to AC-85 without AC-69 and AC-79)
+- **Done:** all not named below
+- **Partial:** AC-66 (the test of the schema refusal is drafted, not run), AC-70 (three tests without a red), AC-71, AC-72, AC-85: evidence is owed, no approval to skip it was given
+- **Skipped:** none
+- **Changed:** AC-25 and AC-64 (wording approved by the judge), AC-66 and AC-75 (corrected after the refusal, not judged since)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| a live fault is named by `show doctor` through the daemon | functional | recorded pass 2026-12-24: `doctor-bgp-rib-runtime.ci`, `doctor-bgp-healthcheck-down.ci`, `doctor-rpki-cache-down.ci`, `doctor-bmp-receiver-not-listening.ci` |
+| the answer comes from the plugin's own process | functional | recorded pass: `doctor-bgp-rs-runtime-external.ci` with bgp-rs forked, `doctor-plugin-report-raise-external.ci`. Not shown for the other plugins |
+| a config fault is named before a start, with its fix | functional | recorded pass: `doctor-bgp-plugins-config.ci`, which expects the exact fix commands |
+| each problem class is reported | unit | the package runs under AC Verified. Each test was red with its detection removed, except the three the AC-70 audit row names |
+
+## Work Not Done
+
+These items are owed by this spec before it closes. None has moved to another spec.
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| AC-70: a red for `TestRouteServerRunFailureNamesBgpRs` and for the two `RunsInProcessOnly` tests | the first was not run with a break; for the other two the flag cannot be broken alone | this spec |
+| AC-66: a test that an invalid role `import` and an unrecognised `export` in a config file are reported as `doctor-config-parse` | drafted in `test/draft/ui/doctor-bgp-plugins-config.ci`; its run and its promotion are owed | this spec |
+| the runs of the `rib`, `bmp` and `doctor` packages after AC-4, AC-25 and AC-31 moved to `Registration.DoctorChecks` | the recorded passes of AC-4 to AC-33 predate the move | this spec |
+| the judge's verdict on the assertions of `bmp/doctor_test.go` the move changed | an independent agent gives it, before the commit | this spec |
+| AC-71: each plugin with a runtime check run forked | `./le mock plugin-external` runs are owed | this spec |
+| the judge's verdict on the design text corrected after its refusal, the AC-66 and AC-75 rows and the end of the departure (C-1) included | an independent agent gives it | this spec |
+| a fresh review of the silent-cache fix, and the review artifact | the author of a record cannot be its reviewer | this spec |
+| the plugin run and registration failure lines (AC-79) | moved by the ruling in `ai/META-DECISIONS.md` | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | none: not recorded |
+| `./le spec review check` | BLOCKED on 2026-12-24, no artifact |
+| Rounds | one review in two halves, then one independent fix check; the pass over the silent-cache fix is owed |
+| Reviewer lenses used | half A: rib, adj_rib_in, rs, rr, gr side; half B: bmp, rpki, role, ls_export side |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| a-1, b-1 | ISSUE | fix lines name a command Ze does not have | adj_rib_in, watchdog, ls_export and others | existing commands, with tests |
+| a-2 | ISSUE | unstorable family never cleared | rib | cleared when the session ends |
+| a-3 | ISSUE | one omitted GR family gave two rows | gr | the config check leaves it to the runtime check in the daemon |
+| a-4 | ISSUE | discard reports without a bound | rs | bounded per source |
+| a-5 | ISSUE | session-ready record after the session went down | rs, rr | written for a live session only |
+| b-2 | ISSUE | BGP-LS refusal keyed by source alone | ls_export | keyed by domain |
+| b-3 | ISSUE | a collector that closes after accept was not down | bmp | the loss is recorded |
+| b-4 | ISSUE | receiver-full never cleared | bmp | clears when a session is free |
+| b-5 | ISSUE | a refused commit leaves a not-listening row | bmp | not changed: the `.ci` expects the row; the reviewer calls it an owner decision |
+| b-6 | ISSUE | the local probe reported a running Ze as an error | bmp | warning for an address in use (AC-25 amendment) |
+| b-7 | ISSUE | a lock on the forward path in role | role | lock removed; that each suppression draws a row stays, as AC-58 accepts, and the reviewer calls it an owner decision |
+| b-8 | ISSUE | fixes that point back to the report | several | replaced |
+| c-1 | ISSUE | a silent RPKI cache is never reported | rpki | one-minute limit on the first attempt; not reviewed since |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| the seven `.ci` files of the Functional Tests table | yes | `ls -l` of 2026-12-24 lists all seven |
+| the 25 new Go files of the closing change | yes | `git status` of 2026-12-24 lists each as untracked under `internal/component/bgp` and `internal/component/doctor` |
+| `website/changes/fragments/doctor-coverage-7-bgp-plugins.md` | yes | written 2026-12-24 |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-4 to AC-24, AC-46 to AC-50, AC-68 | rib, adj_rib_in, rs, rr and gr checks | whole-package runs pass (`job-unit-pkg-07f4c1e9.log`) |
+| AC-45, AC-58 to AC-67 | filter_community, role and rpki checks | whole-package runs pass (`job-unit-pkg-16be42e7.log`, rpki again in `job-unit-pkg-dbc39d14.log`) |
+| AC-34 to AC-44, AC-51 to AC-57 | IRR, announce, commit, EPE, BGP-LS, statement, healthcheck and watchdog checks | runs limited to the health check tests pass (`job-unit-pkg-0070826f.log` and the runs in the evidence file) |
+| AC-25 to AC-33 | bmp checks | `job-unit-pkg-d4b5c419.log`: the one recorded failure is `TestBMPSourceAutoBeforeConversion`, a data race in a test of the source-address work. No later clean run of the package is recorded |
+| AC-1 to AC-3, AC-73 to AC-84 | raises, codes and Info lines | the same runs; sites are sampled |
+| AC-70 | each test goes red without its detection | six rounds of runs with the detection removed (`go test -overlay`, no file of the checkout changed): every expected test red, with the three exceptions of the AC-70 audit row. NOT verified for those three |
+| AC-71 | forked plugins answer the same rows | NOT verified beyond bgp-rs |
+| AC-72, AC-85 | coverage | NOT verified on the final tree |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show doctor`, bgp-rib internal | `test/plugin/doctor-bgp-rib-runtime.ci` | commands and expectations read: code, plugin and fix; pass recorded |
+| `show doctor`, bgp-rs forked | `test/plugin/doctor-bgp-rs-runtime-external.ci` | the same |
+| `show doctor`, BMP receiver on a busy port | `test/plugin/doctor-bmp-receiver-not-listening.ci` | code and address name read; it expects no fix line |
+| `ze doctor config <file>`, two bad files | `test/ui/doctor-bgp-plugins-config.ci` | codes, messages and fixes read; pass recorded |
+| `show doctor`, RPKI cache refusing RTR | `test/plugin/doctor-rpki-cache-down.ci` | code and cache address read; pass recorded, with another session's edit in the file |
+| `show doctor`, failing probe | `test/plugin/doctor-bgp-healthcheck-down.ci` | code read; pass recorded |
+| a forked plugin's raise | `test/plugin/doctor-plugin-report-raise-external.ci` | raise, fix and clear read; pass recorded |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed for the route | the A-1 row; the other forked plugins are AC-71 |
+| A-2 | confirmed and resolved | the A-2 row |
+| A-3 | wrong for AC-34 and AC-66, held for AC-57 | the A-3 row and the Mistake Log |
+| A-4 | broken | the Mistake Log |
+| A-5 | confirmed | the A-5 row |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| the `bgp-gr-runtime` row | `gr/doctor_runtime.go` | read against the check 2026-12-24 |
+| the BMP receiver severities | `bmp/doctor_receiver.go`, `receiverNotListening` | read 2026-12-24 |
+| the RPKI one-minute limit | `rpki/doctor_runtime.go`, `firstAttemptMax` | read 2026-12-24 |
+| security: source of a raise | the `report-issue` text in `ze-plugin-engine.yang`: the daemon names the source from the authenticated plugin, bounds the fields and allows 60 raises a minute | read |
+| security: growth of records | the review found no unbounded map or queue left after the fixes | reviewers' finding |
+| security: secrets in messages | none seen in the messages read; not every message was searched | partly |
+| comparison pages | search for `doctor` | no text on these checks |

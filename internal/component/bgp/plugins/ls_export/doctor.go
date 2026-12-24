@@ -1,15 +1,17 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- runtime doctor check for bgp-ls-export.
 // Related: export_plugin.go -- Stage 1 DoctorChecks declaration and OnDoctorCheck wiring.
-// Related: export_state.go -- per-source, snapshot-request, and per-peer error tracking.
+// Related: export_state.go -- per-domain, snapshot-request, and per-peer error tracking.
 // Related: register_doctor_codes.go -- codeDoctorBGPLSExportStale registration.
 
 package ls_export
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
 
+	"github.com/ze-software/ze/internal/core/linkstateevents"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -22,13 +24,23 @@ const (
 	lsExportSeverityWarning = "warning"
 
 	fixLSExportShowDoctor = "ze show doctor"
-	fixLSExportShowConfig = "ze show config bgp ls-export"
-	fixLSExportClearPeer  = "ze clear bgp peer "
+	// fixLSExportShowConfig shows the domain mapping, and nothing when the block is empty.
+	fixLSExportShowConfig = "ze show config running | get bgp.ls-export"
+	// fixLSExportShowLog shows the failed request. It is logged, as a warning or an error,
+	// and not raised on the report bus that `ze show errors` reads.
+	fixLSExportShowLog = "ze show log recent"
 )
 
 type namedExportError struct {
 	name   string
 	reason string
+}
+
+// fixLSExportResetPeer returns the command that resets the session of peer,
+// alone on one line. A new session gets the whole topology again.
+func fixLSExportResetPeer(peer string) string {
+	var tb textbuf.Buffer
+	return tb.Str("ze request peer ").Str(peer).Str(" teardown 4").String()
 }
 
 // lsExportDoctorDeclarations returns the Stage 1 runtime doctor checks declared by bgp-ls-export.
@@ -54,7 +66,7 @@ func (e *topologyExporter) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic
 }
 
 // runtimeDoctorCheck reports live bgp-ls-export runtime health findings for
-// snapshot request failures, refused topology snapshots per source, and failed
+// snapshot request failures, refused topology snapshots per native domain, and failed
 // BGP-LS peer advertisements (AC-40). Safe for concurrent use.
 func (e *topologyExporter) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	reqErr, sourceErrs, peerErrs := e.snapshotExportErrors()
@@ -75,14 +87,14 @@ func (e *topologyExporter) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPLSExportStale,
 			Severity: lsExportSeverityWarning,
 			Message:  tb.String(),
-			Fix:      fixLSExportShowDoctor,
+			Fix:      fixLSExportShowLog,
 		})
 	}
 	for _, se := range sourceErrs {
 		var tb textbuf.Buffer
 		tb.Str("BGP-LS topology snapshot from source ").Str(se.name).
 			Str(" was refused (").Str(se.reason).
-			Str("), so exported link-state data for that source is stale.")
+			Str("), so the link-state data exported for it is stale.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPLSExportStale,
 			Severity: lsExportSeverityWarning,
@@ -99,7 +111,7 @@ func (e *topologyExporter) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPLSExportStale,
 			Severity: lsExportSeverityWarning,
 			Message:  tb.String(),
-			Fix:      fixLSExportClearPeer + pe.name,
+			Fix:      fixLSExportResetPeer(pe.name),
 		})
 	}
 	return findings
@@ -111,12 +123,36 @@ func (e *topologyExporter) snapshotExportErrors() (string, []namedExportError, [
 
 	reqErr := e.snapshotRequestErr
 	sources := make([]namedExportError, 0, len(e.sourceErrors))
-	for _, src := range slices.Sorted(maps.Keys(e.sourceErrors)) {
-		sources = append(sources, namedExportError{name: src, reason: e.sourceErrors[src]})
+	for _, key := range slices.SortedFunc(maps.Keys(e.sourceErrors), compareExportDomains) {
+		sources = append(sources, namedExportError{name: exportDomainName(key), reason: e.sourceErrors[key]})
 	}
 	peers := make([]namedExportError, 0, len(e.peerErrors))
 	for _, peer := range slices.Sorted(maps.Keys(e.peerErrors)) {
 		peers = append(peers, namedExportError{name: peer, reason: e.peerErrors[peer]})
 	}
 	return reqErr, sources, peers
+}
+
+// exportDomainName names a refused native domain with the leaf names of a
+// `bgp ls-export domain` entry, so the operator can match it with the config.
+// A snapshot that named no domain is named by its source alone.
+func exportDomainName(key exportDomainKey) string {
+	if key.domain == (linkstateevents.Domain{}) {
+		return key.source
+	}
+	var tb textbuf.Buffer
+	return tb.Str(key.source).
+		Str(" domain protocol-id ").Uint(uint64(key.domain.Protocol)).
+		Str(" native-instance ").Uint(key.domain.Instance).
+		Str(" native-area ").Uint(uint64(key.domain.Area)).String()
+}
+
+func compareExportDomains(a, b exportDomainKey) int {
+	return cmp.Or(
+		cmp.Compare(a.source, b.source),
+		cmp.Compare(a.domain.Protocol, b.domain.Protocol),
+		cmp.Compare(a.domain.Instance, b.domain.Instance),
+		cmp.Compare(a.domain.Area, b.domain.Area),
+		cmp.Compare(a.domain.Identifier, b.domain.Identifier),
+	)
 }

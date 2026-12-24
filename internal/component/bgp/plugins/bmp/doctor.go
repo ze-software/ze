@@ -18,8 +18,10 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // codeBMPUnreachable names a configuration none of whose BMP collectors
@@ -110,12 +112,12 @@ func checkBMPCollectors(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 }
 
 // bmpLocRIBIdentityDoctorCheck checks that Loc-RIB monitoring has the local BGP
-// router-id and ASN required by RFC 9069 Section 5.1 (AC-31).
-var bmpLocRIBIdentityDoctorCheck = diagnostic.DoctorCheck{
+// router-id and ASN required by RFC 9069 Section 5.1 (AC-31). The DoctorChecks
+// field of the plugin registration (register.go) declares it.
+var bmpLocRIBIdentityDoctorCheck = registry.DoctorCheckDef{
 	Name:         "bgp-bmp-loc-rib-identity",
-	Phase:        diagnostic.DoctorPhasePostConfig,
+	Phase:        rpc.DoctorPhasePostConfig,
 	Order:        2215,
-	Component:    bmpPluginName,
 	Dependencies: []string{"bmp-loc-rib"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{codeDoctorBMPLocRIBNoIdentity},
@@ -125,7 +127,7 @@ var bmpLocRIBIdentityDoctorCheck = diagnostic.DoctorCheck{
 // checkBMPLocRIBIdentity warns when bgp/bmp/sender/loc-rib is true while
 // bgp/router-id or bgp/session/asn/local is missing or unusable, because no
 // Loc-RIB Peer Up, Route Monitoring, or Peer Down can be sent without them.
-func checkBMPLocRIBIdentity(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+func checkBMPLocRIBIdentity(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
 	// refuse-by-default: guards bmpLocRIBIdentityDoctorCheck -- post-config check has no tree in missing-config phase and produces no identity finding
 	if !ok {
@@ -155,12 +157,12 @@ func checkBMPLocRIBIdentity(ctx diagnostic.DoctorCheckContext) []diagnostic.Diag
 		return nil
 	}
 
-	var diags []diagnostic.Diagnostic
+	var diags []rpc.DoctorCheckDiagnostic
 	rid, hasRID := bgp.Get("router-id")
 	if !hasRID || !validLocRIBRouterID(rid) {
-		diags = append(diags, diagnostic.Diagnostic{
+		diags = append(diags, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBMPLocRIBNoIdentity,
-			Severity: diagnostic.SeverityWarning,
+			Severity: string(diagnostic.SeverityWarning),
 			Message:  "BMP Loc-RIB monitoring is enabled, but bgp router-id is missing, so no Loc-RIB Peer Up, Route Monitoring, or Peer Down message is sent.",
 			Fix:      fixSetBGPRouterID,
 		})
@@ -173,9 +175,9 @@ func checkBMPLocRIBIdentity(ctx diagnostic.DoctorCheckContext) []diagnostic.Diag
 		}
 	}
 	if !validLocRIBLocalASN(localASN) {
-		diags = append(diags, diagnostic.Diagnostic{
+		diags = append(diags, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBMPLocRIBNoIdentity,
-			Severity: diagnostic.SeverityWarning,
+			Severity: string(diagnostic.SeverityWarning),
 			Message:  "BMP Loc-RIB monitoring is enabled, but bgp session asn local is missing, so no Loc-RIB Peer Up, Route Monitoring, or Peer Down message is sent.",
 			Fix:      fixSetBGPLocalASN,
 		})

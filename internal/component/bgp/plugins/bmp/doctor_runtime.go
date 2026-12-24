@@ -107,22 +107,29 @@ func (bp *bmpPlugin) receiverNotListeningDiagnostics() []rpc.DoctorCheckDiagnost
 			Code:     codeDoctorBMPReceiverNotListening,
 			Severity: doctorSeverityError,
 			Message:  tb.String(),
-			Fix:      fixShowBMPSessions,
+			Fix:      s.info.fix,
 		})
 	}
 	return findings
 }
 
+// receiverFullDiagnostics reports each address that refused a router and still
+// has no free session. A closed session ends the row before the refused router
+// retries.
 func (bp *bmpPlugin) receiverFullDiagnostics() []rpc.DoctorCheckDiagnostic {
 	type sample struct {
 		addr    string
 		refused uint64
 	}
+	capSessions := bp.maxSessions.Load()
 	bp.mu.RLock()
 	samples := make([]sample, 0, len(bp.receiverRefused))
-	for addr, count := range bp.receiverRefused {
-		if count > 0 {
-			samples = append(samples, sample{addr: addr, refused: count})
+	for addr, load := range bp.receiverRefused {
+		if load.active.Load() < int32(capSessions) {
+			continue
+		}
+		if refused := load.refused.Load(); refused > 0 {
+			samples = append(samples, sample{addr: addr, refused: refused})
 		}
 	}
 	bp.mu.RUnlock()
@@ -132,7 +139,6 @@ func (bp *bmpPlugin) receiverFullDiagnostics() []rpc.DoctorCheckDiagnostic {
 	slices.SortFunc(samples, func(a, b sample) int {
 		return cmp.Compare(a.addr, b.addr)
 	})
-	capSessions := bp.maxSessions.Load()
 
 	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(samples))
 	for _, s := range samples {
@@ -275,12 +281,19 @@ func (bp *bmpPlugin) locRIBInertDiagnostics() []rpc.DoctorCheckDiagnostic {
 	}}
 }
 
+// peerNotReportedDiagnostics is silent while no collector is configured, because
+// nobody lacks the peer then. The record stays, so a collector that a reload
+// adds draws the row for a peer that was established before it.
 func (bp *bmpPlugin) peerNotReportedDiagnostics() []rpc.DoctorCheckDiagnostic {
 	type sample struct {
 		peer   string
 		reason string
 	}
 	bp.mu.RLock()
+	if len(bp.senders) == 0 {
+		bp.mu.RUnlock()
+		return nil
+	}
 	samples := make([]sample, 0, len(bp.unreportedPeers))
 	for peer, reason := range bp.unreportedPeers {
 		if _, reported := bp.peerUps[peer]; reported {

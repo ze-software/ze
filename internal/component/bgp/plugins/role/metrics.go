@@ -7,6 +7,7 @@ package role
 
 import (
 	"cmp"
+	"maps"
 	"net/netip"
 	"slices"
 	"sync"
@@ -141,9 +142,17 @@ const (
 	// dropWindow is the rolling window over which bgp-role reports dropped
 	// routes in its runtime doctor check (AC-58).
 	dropWindow = time.Hour
-	// dropBucketCount divides dropWindow into fixed 1-minute buckets so
-	// recording stays O(1) with bounded memory even under a route-leak flood.
-	dropBucketCount = 60
+	// dropBucketCount is one 1-minute bucket for each minute of dropWindow, and
+	// one more so that a minute still inside the window is never overwritten by
+	// the current one.
+	dropBucketCount = 61
+	// dropCountBits is the width of the drop count in a bucket word. The rest of
+	// the word holds the Unix second of the last drop.
+	dropCountBits = 30
+	dropCountMax  = 1<<dropCountBits - 1
+	// dropBucketSealed marks a bucket of a window that left the table. No drop
+	// packs to it: its second is five centuries away.
+	dropBucketSealed = ^uint64(0)
 	// maxDropTrackerKeys caps the number of distinct (peer, reason) entries
 	// retained in the rolling drop tracker.
 	maxDropTrackerKeys = 4096
@@ -158,14 +167,12 @@ type dropKey struct {
 	reason dropReason
 }
 
-type dropBucket struct {
-	minute int64
-	count  uint64
-	lastAt time.Time
-}
-
+// roleDropWindow counts the drops of one (peer, reason) by minute. Each bucket
+// packs the Unix second of its last drop above its count, so one
+// compare-and-swap replaces an expired minute and counts the drop: a worker
+// never sees the new minute with the old count.
 type roleDropWindow struct {
-	buckets [dropBucketCount]dropBucket
+	buckets [dropBucketCount]atomic.Uint64
 }
 
 // roleDropSample is one (peer, reason) drop total within the rolling 1-hour
@@ -176,87 +183,161 @@ type roleDropSample struct {
 	count  uint64
 }
 
+// dropTable is copy-on-write: a published map never changes. The forward path
+// and the doctor check read it without a lock.
+type dropTable map[dropKey]*roleDropWindow
+
 var (
+	// dropTrackerMu serializes the replacement of dropTracker, which happens
+	// only when a (peer, reason) drops for the first time.
 	dropTrackerMu sync.Mutex
-	dropTracker   map[dropKey]*roleDropWindow
+	dropTracker   atomic.Pointer[dropTable]
+	// dropTableFullMinute is the last minute that found every entry of a full
+	// table live. New keys of that minute are refused without taking the lock,
+	// so a flood of them cannot make each drop scan the table.
+	dropTableFullMinute atomic.Int64
 )
 
-// recordDropEvent adds one route drop to the bounded 1-hour rolling window for
-// (peer, reason). Safe for concurrent use.
+// loadDropTable returns the published table, nil before the first drop.
+func loadDropTable() dropTable {
+	if table := dropTracker.Load(); table != nil {
+		return *table
+	}
+	return nil
+}
+
+// recordDropEvent adds one route drop to the 1-hour rolling window for
+// (peer, reason). A key already in the table costs one map read and one
+// compare-and-swap: no shared lock and no allocation. Safe for concurrent use.
 func recordDropEvent(peer netip.Addr, r dropReason, now time.Time) {
 	if r >= dropReasonCount {
 		return
 	}
-	minute := now.Unix() / 60
-	slot := int(((minute % dropBucketCount) + dropBucketCount) % dropBucketCount)
-
-	dropTrackerMu.Lock()
-	defer dropTrackerMu.Unlock()
-	if dropTracker == nil {
-		dropTracker = make(map[dropKey]*roleDropWindow)
-	}
 	key := dropKey{peer: peer, reason: r}
-	win, ok := dropTracker[key]
-	if !ok {
-		if len(dropTracker) >= maxDropTrackerKeys {
-			pruneExpiredDropsLocked(now)
-		}
-		if len(dropTracker) >= maxDropTrackerKeys {
+	second := max(now.Unix(), 0)
+	win, ok := loadDropTable()[key]
+	if ok {
+		if win.add(second) {
 			return
 		}
-		win = &roleDropWindow{}
-		dropTracker[key] = win
+	} else if dropTableFullMinute.Load() == second/60 {
+		return
 	}
-	b := &win.buckets[slot]
-	if b.minute != minute {
-		*b = dropBucket{minute: minute}
-	}
-	b.count++
-	b.lastAt = now
+	insertDropWindow(key, second)
 }
 
-// countInWindow sums drops in win whose last timestamp falls strictly after
-// cutoff (within dropWindow of now).
-func (w *roleDropWindow) countInWindow(cutoff time.Time) uint64 {
+// insertDropWindow records the drop of a key the caller did not find, or whose
+// window was evicted while the caller held it.
+func insertDropWindow(key dropKey, second int64) {
+	minute := second / 60
+	dropTrackerMu.Lock()
+	defer dropTrackerMu.Unlock()
+	current := loadDropTable()
+	if win, ok := current[key]; ok {
+		// Another worker inserted it first. A window in the table is never
+		// sealed while this lock is held, so the drop is counted.
+		win.add(second)
+		return
+	}
+	if dropTableFullMinute.Load() == minute {
+		return
+	}
+	next := make(dropTable, len(current)+1)
+	maps.Copy(next, current)
+	if len(next) >= maxDropTrackerKeys {
+		cutoff := second - int64(dropWindow/time.Second)
+		maps.DeleteFunc(next, func(_ dropKey, win *roleDropWindow) bool { return win.seal(cutoff) })
+	}
+	if len(next) >= maxDropTrackerKeys {
+		dropTableFullMinute.Store(minute)
+		return
+	}
+	win := &roleDropWindow{}
+	win.add(second)
+	next[key] = win
+	dropTracker.Store(&next)
+}
+
+// add counts one drop at second. It returns false when the window was evicted
+// from the table, and the caller then records the drop in a new window.
+func (w *roleDropWindow) add(second int64) bool {
+	bucket := &w.buckets[second/60%dropBucketCount]
+	for {
+		old := bucket.Load()
+		if old == dropBucketSealed {
+			return false
+		}
+		last, count := unpackDropBucket(old)
+		next := packDropBucket(second, 1)
+		if last/60 == second/60 {
+			next = packDropBucket(max(last, second), min(count+1, dropCountMax))
+		}
+		if last/60 > second/60 {
+			// A later minute took this bucket, so this drop is over an hour old.
+			return true
+		}
+		if bucket.CompareAndSwap(old, next) {
+			return true
+		}
+	}
+}
+
+// countInWindow sums the buckets whose last drop is after cutoff. A bucket is
+// counted whole, so the total can include drops up to a minute older.
+func (w *roleDropWindow) countInWindow(cutoff int64) uint64 {
 	var total uint64
 	for i := range w.buckets {
-		b := &w.buckets[i]
-		if b.count == 0 {
+		word := w.buckets[i].Load()
+		if word == dropBucketSealed {
 			continue
 		}
-		if !b.lastAt.After(cutoff) {
-			continue
+		if last, count := unpackDropBucket(word); last > cutoff {
+			total += count
 		}
-		total += b.count
 	}
 	return total
 }
 
-// pruneExpiredDropsLocked removes entries with no drops inside dropWindow of
-// now. Caller MUST hold dropTrackerMu.
-func pruneExpiredDropsLocked(now time.Time) {
-	cutoff := now.Add(-dropWindow)
-	for key, win := range dropTracker {
-		if win.countInWindow(cutoff) == 0 {
-			delete(dropTracker, key)
+// seal closes a window with no drop after cutoff, so that a worker still
+// holding it records its next drop in the table instead. It returns false, and
+// leaves the window open, when a drop after cutoff is in it or arrives while it
+// is being closed. Caller MUST hold dropTrackerMu.
+func (w *roleDropWindow) seal(cutoff int64) bool {
+	for i := range w.buckets {
+		word := w.buckets[i].Load()
+		last, _ := unpackDropBucket(word)
+		if last <= cutoff {
+			if w.buckets[i].CompareAndSwap(word, dropBucketSealed) {
+				continue
+			}
 		}
+		// The buckets sealed so far had expired, so they reopen empty.
+		for j := range i {
+			w.buckets[j].Store(0)
+		}
+		return false
 	}
+	return true
+}
+
+func packDropBucket(second int64, count uint64) uint64 {
+	return uint64(second)<<dropCountBits | count
+}
+
+func unpackDropBucket(word uint64) (int64, uint64) {
+	return int64(word >> dropCountBits), word & dropCountMax
 }
 
 // recentDropsSnapshot returns all (peer, reason) pairs with at least one drop
-// in the last hour before now, sorted by peer then reason, and prunes expired
-// entries. Safe for concurrent use.
+// in the last hour before now, sorted by peer then reason. It takes no lock and
+// never delays the forward path. Safe for concurrent use.
 func recentDropsSnapshot(now time.Time) []roleDropSample {
-	cutoff := now.Add(-dropWindow)
-
-	dropTrackerMu.Lock()
-	defer dropTrackerMu.Unlock()
+	cutoff := now.Add(-dropWindow).Unix()
 
 	var samples []roleDropSample
-	for key, win := range dropTracker {
+	for key, win := range loadDropTable() {
 		count := win.countInWindow(cutoff)
 		if count == 0 {
-			delete(dropTracker, key)
 			continue
 		}
 		peerStr := roleUnknown
@@ -270,10 +351,7 @@ func recentDropsSnapshot(now time.Time) []roleDropSample {
 		})
 	}
 	slices.SortFunc(samples, func(a, b roleDropSample) int {
-		if c := cmp.Compare(a.peer, b.peer); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.reason, b.reason)
+		return cmp.Or(cmp.Compare(a.peer, b.peer), cmp.Compare(a.reason, b.reason))
 	})
 	return samples
 }
@@ -287,7 +365,8 @@ func resetDropWarnedForTest() {
 		dropWarned[i].Store(false)
 	}
 	dropTrackerMu.Lock()
-	dropTracker = nil
+	dropTracker.Store(nil)
+	dropTableFullMinute.Store(0)
 	dropTrackerMu.Unlock()
 }
 
@@ -305,8 +384,9 @@ func resetDropWarnedForTest() {
 // from the log alone, with zero setup. Neither may cost a per-UPDATE log or
 // allocation on the forward path (ai/rules/performance.md), so the counter
 // is a pre-resolved Inc and the WARN is behind an atomic latch: at most one
-// line per reason per process, and the fast path is a single atomic load with
-// no closure and no boxed arguments. Per-route detail stays at Debug.
+// line per reason per process. In the steady state the window costs one map read
+// and one compare-and-swap (recordDropEvent) and the latch one atomic load: no
+// lock, no closure and no boxed arguments. Per-route detail stays at Debug.
 func recordDrop(r dropReason, peer netip.Addr, peerRole string) {
 	rmetrics().drops[r].Inc()
 	recordDropEvent(peer, r, roleNow())

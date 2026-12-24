@@ -56,7 +56,7 @@ type sentInput struct {
 const (
 	sentInputUnrecorded = "sent export input not stored, so a route refresh of these routes will be refused " +
 		"rather than apply export policy to the sent attributes a second time"
-	fixSentInputUnrecorded = "ze request bgp peer <address> teardown 4"
+	fixSentInputUnrecorded = "ze request peer <address> teardown 4"
 )
 
 // newSentInput interns input for storage. sentAttrsEmpty says the event's sent

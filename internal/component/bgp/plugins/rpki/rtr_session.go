@@ -78,6 +78,11 @@ type RTRSession struct {
 	nextRetry      time.Time
 	lastSyncFailed bool
 
+	// firstAttempt is when this session first asked its cache, zero until then.
+	// It never moves, so a cache that accepts the connection and stays silent can
+	// be told from one that was only just asked. Guarded by mu.
+	firstAttempt time.Time
+
 	// issues routes transient RTR error reports and panic-guard defects to the daemon.
 	issues *issuequeue.Queue
 
@@ -359,6 +364,7 @@ func (g *cacheGroup) load(i int) bool {
 // count is bounded by the version range, because connectAndSync asks for a downgrade only
 // while the session version is above rtrVersionMin and lowers it each time.
 func (s *RTRSession) syncOnce() error {
+	s.markAttemptStarted(time.Now())
 	err := errRtrVersionDowngrade
 	for range rtrVersionMax - rtrVersionMin + 1 {
 		err = s.connectAndSync()
@@ -368,6 +374,16 @@ func (s *RTRSession) syncOnce() error {
 		}
 	}
 	return err
+}
+
+// markAttemptStarted records when this session first asked its cache. A later
+// attempt leaves the record alone. Safe for concurrent use.
+func (s *RTRSession) markAttemptStarted(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.firstAttempt.IsZero() {
+		s.firstAttempt = now
+	}
 }
 
 // startFullSync makes this session's next query a Reset Query and has its End of Data replace
@@ -921,7 +937,9 @@ type SessionSnapshot struct {
 	Synced bool
 	// Stale reports that the latest sync attempt failed or the cached serial
 	// expired, so this cache is not currently in sync (AC-64).
-	Stale           bool
+	Stale bool
+	// FirstAttempt is when the session first asked its cache, zero until then.
+	FirstAttempt    time.Time
 	LastSync        time.Time
 	NextRetry       time.Time
 	Version         uint8
@@ -944,6 +962,7 @@ func (s *RTRSession) Snapshot() SessionSnapshot {
 		State:           s.state,
 		Synced:          s.synced && leaseCurrent,
 		Stale:           s.lastSyncFailed || (s.synced && !leaseCurrent),
+		FirstAttempt:    s.firstAttempt,
 		LastSync:        s.lastSync,
 		NextRetry:       s.nextRetry,
 		Version:         s.version,

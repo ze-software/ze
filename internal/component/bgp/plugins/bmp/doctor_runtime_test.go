@@ -140,7 +140,7 @@ func TestDoctorBMPReceiverNotListening(t *testing.T) {
 		assert.Equal(t, codeDoctorBMPReceiverNotListening, diags[0].Code)
 		assert.Equal(t, doctorSeverityError, diags[0].Severity)
 		assert.Contains(t, diags[0].Message, addr)
-		assert.Equal(t, fixShowBMPSessions, diags[0].Fix)
+		assert.Equal(t, "delete environment bmp server main", diags[0].Fix)
 
 		// Free the port and apply again -> clears the finding.
 		require.NoError(t, holder.Close())
@@ -327,7 +327,7 @@ func TestDoctorBMPCollectorDown(t *testing.T) {
 		host, port, err := net.SplitHostPort(closedAddr)
 		require.NoError(t, err)
 
-		ss := newSenderSession("col-down", collectorConfig{Address: host, Port: port})
+		ss := newSenderSession("col-down", collectorConfig{Address: host, Port: port, SourceAddress: "auto"})
 		ss.retryWait = 20 * time.Millisecond
 		bp := &bmpPlugin{
 			senders: []*senderSession{ss},
@@ -384,7 +384,7 @@ func TestDoctorBMPCollectorDown(t *testing.T) {
 
 		var failInit sync.Mutex
 		shouldFail := true
-		ss := newSenderSession("col-init", collectorConfig{Address: host, Port: port})
+		ss := newSenderSession("col-init", collectorConfig{Address: host, Port: port, SourceAddress: "auto"})
 		ss.retryWait = 20 * time.Millisecond
 		ss.identity = func() (systemIdentity, error) {
 			failInit.Lock()

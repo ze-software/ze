@@ -155,7 +155,7 @@ func TestDoctorLSExportPeerAdvertisementFailedAndClears(t *testing.T) {
 	assert.Equal(t, lsExportSeverityWarning, findings[0].Severity)
 	assert.Contains(t, findings[0].Message, "192.0.2.8")
 	assert.Contains(t, findings[0].Message, "collector unavailable")
-	assert.Equal(t, "ze clear bgp peer 192.0.2.8", findings[0].Fix)
+	assert.Equal(t, "ze request peer 192.0.2.8 teardown 4", findings[0].Fix)
 
 	// Successful reconcile clears the peer error.
 	delivery.refused = ""
@@ -213,7 +213,7 @@ func TestDoctorLSExportSnapshotRequestFailedAndWorkerLogCode(t *testing.T) {
 		assert.Equal(t, codeDoctorBGPLSExportStale, findings[0].Code)
 		assert.Equal(t, lsExportSeverityWarning, findings[0].Severity)
 		assert.Contains(t, findings[0].Message, reqErr.Error())
-		assert.Equal(t, fixLSExportShowDoctor, findings[0].Fix)
+		assert.Equal(t, "ze show log recent", findings[0].Fix)
 
 		// Trigger worker replay and failed reconcile to verify coded Error logs.
 		snapshot := &linkstateevents.Snapshot{

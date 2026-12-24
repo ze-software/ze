@@ -60,7 +60,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Adj-RIB-In peer-up replay failed or ended incomplete",
 		Description: "Replaying stored received routes for a newly established peer failed or ended before completion, so the " +
 			"peer may be missing routes learned before it came up. Remedy: reset the affected peer session with " +
-			"`ze clear bgp peer <peer>` to trigger a fresh replay.",
+			"`ze request peer <peer> teardown 4` to trigger a fresh replay.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPPeerUpReplayIncomplete},
 	},
 }

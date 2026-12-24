@@ -140,6 +140,10 @@ type PeerState struct {
 	// UPDATE numbered at or below ForwardFrom and taken later (workItem.taken)
 	// is not one the replay waited for (replayCarries).
 	forwardFromTaken uint64
+
+	// discards bounds the discard reports of this source (discardReports). It
+	// goes with the actor, so an ended source leaves no state. Guarded by rs.mu.
+	discards discardReports
 }
 
 // updateTarget reports whether this established actor can be an UPDATE target.

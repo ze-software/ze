@@ -124,7 +124,9 @@ func registerGRDoctorCodes() {
 
 // checkGRCapabilityConfig inspects the pruned BGP config tree for any GR or
 // LLGR capability setting that parseGRCapValue or parseLLGRCapValue clamps,
-// truncates, or omits.
+// truncates, or omits. When the daemon checks its own configuration
+// (DaemonConfig), it leaves out the omitted families: the runtime check
+// bgp-gr-runtime reports each of them in the same report.
 func checkGRCapabilityConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
 	if ctx.Tree == nil {
 		return nil
@@ -144,7 +146,7 @@ func checkGRCapabilityConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckD
 	if tree.GetContainer(configRootBGP) == nil {
 		return nil
 	}
-	issues, err := grCapabilityIssuesFromTree(tree)
+	issues, err := grCapabilityIssuesFromTree(tree, !ctx.DaemonConfig)
 	if err != nil {
 		return []rpc.DoctorCheckDiagnostic{{
 			Code:     codeDoctorBGPGRCapability,
@@ -168,7 +170,7 @@ func checkGRCapabilityConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckD
 	}}
 }
 
-func grCapabilityIssuesFromTree(tree *config.Tree) ([]string, error) {
+func grCapabilityIssuesFromTree(tree *config.Tree, omittedFamilies bool) ([]string, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
 		return nil, err
@@ -188,12 +190,21 @@ func grCapabilityIssuesFromTree(tree *config.Tree) ([]string, error) {
 		if !ok {
 			return nil, errGRInvalidBGPConfigJSON
 		}
-		return grCapabilityIssues(bgpSubtree), nil
+		return walkGRCapabilityIssues(bgpSubtree, omittedFamilies), nil
 	}
 	return nil, nil
 }
 
+// grCapabilityIssues returns every clamp, truncation and omission of bgpSubtree.
 func grCapabilityIssues(bgpSubtree map[string]any) []string {
+	return walkGRCapabilityIssues(bgpSubtree, true)
+}
+
+// walkGRCapabilityIssues returns the capability issues of every peer. With
+// omittedFamilies false it leaves out the families Ze omits (unknown, not
+// storable, over the maximum), which collectGRCapabilityOmissions records for
+// the runtime check, and returns every other issue.
+func walkGRCapabilityIssues(bgpSubtree map[string]any, omittedFamilies bool) []string {
 	var issues []string
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, _ configjson.PeerOrigin) {
 		capMap := grCapabilityFor(peerMap, groupMap)
@@ -205,16 +216,16 @@ func grCapabilityIssues(bgpSubtree map[string]any) []string {
 			return
 		}
 		if shortData, hasShort := grData[grShortLivedNode].(map[string]any); hasShort {
-			issues = append(issues, shortLivedCapabilityIssues(peerAddr, shortData, collectPeerFamilies(peerMap, groupMap))...)
+			issues = append(issues, shortLivedCapabilityIssues(peerAddr, shortData, configjson.SessionFamilies(peerMap, groupMap), omittedFamilies)...)
 		}
 		if longData, hasLong := grData[grLongLivedNode].(map[string]any); hasLong {
-			issues = append(issues, longLivedCapabilityIssues(peerAddr, longData)...)
+			issues = append(issues, longLivedCapabilityIssues(peerAddr, longData, omittedFamilies)...)
 		}
 	})
 	return issues
 }
 
-func shortLivedCapabilityIssues(peerAddr string, shortData map[string]any, sessionFamilies []string) []string {
+func shortLivedCapabilityIssues(peerAddr string, shortData map[string]any, sessionFamilies []string, omittedFamilies bool) []string {
 	var issues []string
 	if rtVal, exists := shortData[grRestartTimeLeaf]; exists {
 		if parsed, ok := configvalue.Int(rtVal); ok && parsed > grRestartTimeMax {
@@ -225,16 +236,22 @@ func shortLivedCapabilityIssues(peerAddr string, shortData map[string]any, sessi
 	tuples := 0
 	for _, name := range families {
 		if tuples == grFamilyMax {
-			issues = append(issues, textbuf.New().Str("peer ").Str(peerAddr).Str(" short-lived family list exceeds RFC 4724 maximum of ").Int(grFamilyMax).String())
+			if omittedFamilies {
+				issues = append(issues, textbuf.New().Str("peer ").Str(peerAddr).Str(" short-lived family list exceeds RFC 4724 maximum of ").Int(grFamilyMax).String())
+			}
 			break
 		}
 		fam, ok := family.LookupFamily(name)
 		if !ok {
-			issues = append(issues, "peer "+peerAddr+" short-lived unknown family "+name)
+			if omittedFamilies {
+				issues = append(issues, "peer "+peerAddr+" short-lived unknown family "+name)
+			}
 			continue
 		}
 		if !nlrisplit.Supported(fam) {
-			issues = append(issues, "peer "+peerAddr+" short-lived family "+name+" cannot be stored by RIB")
+			if omittedFamilies {
+				issues = append(issues, "peer "+peerAddr+" short-lived family "+name+" cannot be stored by RIB")
+			}
 			continue
 		}
 		tuples++
@@ -242,22 +259,28 @@ func shortLivedCapabilityIssues(peerAddr string, shortData map[string]any, sessi
 	return issues
 }
 
-func longLivedCapabilityIssues(peerAddr string, longData map[string]any) []string {
+func longLivedCapabilityIssues(peerAddr string, longData map[string]any, omittedFamilies bool) []string {
 	var issues []string
 	entries := configvalue.ListEntries(longData[grFamilyNode])
 	tuples := 0
 	for _, entry := range entries {
 		if tuples == llgrFamilyMax {
-			issues = append(issues, textbuf.New().Str("peer ").Str(peerAddr).Str(" long-lived family list exceeds RFC 5492 maximum of ").Int(llgrFamilyMax).String())
+			if omittedFamilies {
+				issues = append(issues, textbuf.New().Str("peer ").Str(peerAddr).Str(" long-lived family list exceeds RFC 5492 maximum of ").Int(llgrFamilyMax).String())
+			}
 			break
 		}
 		fam, ok := family.LookupFamily(entry.Key)
 		if !ok {
-			issues = append(issues, "peer "+peerAddr+" long-lived unknown family "+entry.Key)
+			if omittedFamilies {
+				issues = append(issues, "peer "+peerAddr+" long-lived unknown family "+entry.Key)
+			}
 			continue
 		}
 		if !nlrisplit.Supported(fam) {
-			issues = append(issues, "peer "+peerAddr+" long-lived family "+entry.Key+" cannot be stored by RIB")
+			if omittedFamilies {
+				issues = append(issues, "peer "+peerAddr+" long-lived family "+entry.Key+" cannot be stored by RIB")
+			}
 			continue
 		}
 		llstVal, ok := configvalue.Int(entry.Fields[grStaleTimeLeaf])

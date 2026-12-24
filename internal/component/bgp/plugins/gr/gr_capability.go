@@ -99,7 +99,7 @@ const (
 // "graceful-restart" entry. Returns "" if no GR config is present.
 //
 // sessionFamilies are the address families the session carries, in the form
-// collectPeerFamilies returns. When the "short-lived" container is absent,
+// configjson.SessionFamilies returns. When the "short-lived" container is absent,
 // code 64 carries Restart Time 0 and zero family tuples, which RFC 4724
 // Section 3 reads as a Receiving Speaker preserving nothing of its own and
 // RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived
@@ -308,7 +308,7 @@ func refuseUncarriedGRFamilies(jsonStr string) error {
 		if refusal != nil {
 			return
 		}
-		sessionFamilies := collectPeerFamilies(peerMap, groupMap)
+		sessionFamilies := configjson.SessionFamilies(peerMap, groupMap)
 		if err := refusePeerGRFamilies(grCapabilityFor(peerMap, groupMap), peerAddr, sessionFamilies); err != nil {
 			refusal = err
 		}
@@ -442,7 +442,7 @@ func extractGRCapabilitiesWithOmissions(jsonStr string, logWarnings bool, onOmis
 		// are not listed." A family Ze lists in the code-71 capability and
 		// omits here would carry a Restart Time of zero on arrival, so the two
 		// lists come from one reading of the configuration.
-		families := collectPeerFamilies(peerMap, groupMap)
+		families := configjson.SessionFamilies(peerMap, groupMap)
 
 		// The peer's own container, or its group's. grCapabilityFor states
 		// that precedence once, and refuseUncarriedGRFamilies reads the same
@@ -471,7 +471,7 @@ func extractGRCapabilitiesWithOmissions(jsonStr string, logWarnings bool, onOmis
 // invalid BGP config JSON section raises doctor-internal-defect through
 // gp.issues in addition to logging.
 func (gp *grPlugin) capabilityExtractor() sdk.CapabilityExtractor {
-	base := configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
+	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
 		grCaps, ok := extractGRCapabilitiesWithOmissions(data, true, nil, func() {
 			gp.reportInternalDefect("bgp-config-json", "invalid JSON in bgp config section while building GR capabilities", nil)
 		})
@@ -481,14 +481,6 @@ func (gp *grPlugin) capabilityExtractor() sdk.CapabilityExtractor {
 		}
 		return append(grCaps, extractLLGRCapabilities(data)...), nil
 	})
-	return func(sections []sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
-		caps, err := base(sections)
-		if err != nil {
-			gp.reportInternalDefect("bgp-config-json", "invalid JSON in bgp config section while building GR capabilities", err)
-			return sdk.CapabilityDeclaration{}, err
-		}
-		return caps, nil
-	}
 }
 
 // collectGRCapabilityOmissions walks one bgp config JSON section without

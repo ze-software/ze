@@ -185,7 +185,7 @@ func blackholeWithheldFindings(bgpCfg map[string]any, groups policygroup.Lookup)
 		}
 		var tb textbuf.Buffer
 		tb.Str("bgp-filter-community: bilateral eBGP ").Str(p.label).
-			Str(" did not agree to the RFC 7999 BLACKHOLE community (65535:666), so BLACKHOLE-tagged routes are withheld from it per RFC 7999 Section 3.1.")
+			Str(" did not agree to the RFC 7999 BLACKHOLE community (65535:666), so BLACKHOLE-tagged routes are withheld from it per RFC 7999 Section 3.1. Add the agreement only when that network agreed to it.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPBlackholeWithheld,
 			Severity: string(diagnostic.SeverityWarning),

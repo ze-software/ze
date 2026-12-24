@@ -66,8 +66,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBGPHealthcheckIPUnapplied,
 		Title: "BGP healthcheck service IP was not applied to its interface",
 		Description: "A service IP managed by `bgp-healthcheck` could not be added to or removed from its configured " +
-			"network interface, leaving interface addressing out of sync with probe state. Remedy: inspect interface state " +
-			"and permissions with `ze show doctor` and verify the configured interface name and address.",
+			"network interface, leaving interface addressing out of sync with probe state. Remedy: inspect the interface " +
+			"with `ze show interface | limit name <interface> | extensive`, and verify the configured interface name and address.",
 		Examples: []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorBGPHealthcheckIPUnapplied},
 	},
 }

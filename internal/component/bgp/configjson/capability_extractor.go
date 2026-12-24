@@ -19,7 +19,8 @@ var errInvalidBGPSection = errors.New("bgp config section is not valid JSON")
 
 // BGPCapabilityExtractor returns the sdk.CapabilityExtractor of a plugin whose
 // capabilities come from the bgp root. extract runs on each bgp section's data
-// and returns that section's declarations.
+// and returns that section's declarations. extract MUST accept data that is not
+// JSON: it reports the fault, and the extractor then refuses the section.
 func BGPCapabilityExtractor(extract func(data string) ([]sdk.CapabilityDecl, error)) sdk.CapabilityExtractor {
 	return func(sections []sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
 		var declaration sdk.CapabilityDeclaration
@@ -27,10 +28,12 @@ func BGPCapabilityExtractor(extract func(data string) ([]sdk.CapabilityDecl, err
 			if section.Root != configRootBGP {
 				continue
 			}
+			caps, err := extract(section.Data)
+			// Asked after extract, which logs and raises the fault under the
+			// plugin's own name. The refusal alone names no plugin.
 			if _, ok := ParseBGPSubtree(section.Data); !ok {
 				return sdk.CapabilityDeclaration{}, errInvalidBGPSection
 			}
-			caps, err := extract(section.Data)
 			if err != nil {
 				return sdk.CapabilityDeclaration{}, err
 			}

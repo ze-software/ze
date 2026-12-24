@@ -107,6 +107,24 @@ func (rr *routeReflector) targetsWithHold(source peerIdentity, fam family.Family
 	return targets, anyHeld
 }
 
+// sessionLive reports whether the session target names is still up. Unlike
+// targetCurrent it does not ask whether the peer may receive UPDATEs.
+func (rr *routeReflector) sessionLive(target peerTarget) bool {
+	rr.mu.RLock()
+	defer rr.mu.RUnlock()
+	state := rr.peers[target.identity]
+	if state == nil {
+		return false
+	}
+	if !state.Up {
+		return false
+	}
+	if state.DestinationSession != target.session {
+		return false
+	}
+	return state.ReplayGen == target.generation
+}
+
 func (rr *routeReflector) targetCurrent(target peerTarget) bool {
 	rr.mu.RLock()
 	defer rr.mu.RUnlock()

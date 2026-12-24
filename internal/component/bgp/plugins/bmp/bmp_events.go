@@ -360,6 +360,7 @@ func (bp *bmpPlugin) recordPeerUp(se *rpc.StructuredEvent) {
 	if pair := bp.openCache[se.PeerAddress]; pair != nil {
 		sentOpen, recvOpen = pair.sent, pair.received
 	}
+	hasCollector := len(bp.senders) > 0
 	bp.mu.RUnlock()
 
 	if sentOpen == nil || recvOpen == nil {
@@ -370,7 +371,9 @@ func (bp *bmpPlugin) recordPeerUp(se *rpc.StructuredEvent) {
 	if err != nil {
 		reason := peerHeaderBuildErrPrefix + err.Error()
 		bp.recordUnreportedPeer(se.PeerAddress, reason)
-		bp.reportPeerNotReported(se.PeerAddress, "Peer Up", reason)
+		if hasCollector {
+			bp.reportPeerNotReported(se.PeerAddress, "Peer Up", reason)
+		}
 		return
 	}
 

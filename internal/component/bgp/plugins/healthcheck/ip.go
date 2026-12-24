@@ -132,7 +132,8 @@ func (t *ipTracker) removeAll() {
 
 // unappliedFindings compares ipTracker.added against configured IPs and returns
 // doctor warnings for any service IP that should be present but was not added,
-// or should have been removed but remains added.
+// or should have been removed but remains added. The message carries the refusal,
+// so the fix shows the addresses and state of the interface itself.
 func (t *ipTracker) unappliedFindings(probeName string) []rpc.DoctorCheckDiagnostic {
 	if t == nil {
 		return nil
@@ -140,6 +141,8 @@ func (t *ipTracker) unappliedFindings(probeName string) []rpc.DoctorCheckDiagnos
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	var fixBuf textbuf.Buffer
+	fix := fixBuf.Str("ze show interface | limit name ").Str(t.ifaceName).Str(" | extensive").String()
 	var findings []rpc.DoctorCheckDiagnostic
 	if t.wantPresent {
 		configured := slices.Clone(t.ips)
@@ -160,7 +163,7 @@ func (t *ipTracker) unappliedFindings(probeName string) []rpc.DoctorCheckDiagnos
 				Code:     codeDoctorBGPHealthcheckIPUnapplied,
 				Severity: string(diagnostic.SeverityWarning),
 				Message:  tb.String(),
-				Fix:      fixShowDoctor,
+				Fix:      fix,
 			})
 		}
 		return findings
@@ -183,7 +186,7 @@ func (t *ipTracker) unappliedFindings(probeName string) []rpc.DoctorCheckDiagnos
 			Code:     codeDoctorBGPHealthcheckIPUnapplied,
 			Severity: string(diagnostic.SeverityWarning),
 			Message:  tb.String(),
-			Fix:      fixShowDoctor,
+			Fix:      fix,
 		})
 	}
 	return findings

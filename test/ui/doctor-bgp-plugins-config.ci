@@ -2,16 +2,22 @@
 # QUESTION: does `ze doctor config <file> | json` run the registered post-config
 #           BGP plugin checks (filter_irr and role) and emit doctor-bgp-irr-no-refresh
 #           and doctor-bgp-role-config-unapplied with their exact fix commands, and
-#           does it still name an AS-SET that is not a name, with its fix?
+#           does it still name an AS-SET that is not a name, with its fix, and a
+#           role import or export value ze-role.yang does not list?
 # WHY NOT A UNIT TEST: unit tests call checkIRRConfig and checkRoleConfigUnapplied
 #           directly; only the real `ze doctor` binary proves both checks are
 #           wired through plugin registry registration into `ze doctor config`,
 #           render their codes and fixes in JSON, and mark ready=false (AC-34,
-#           AC-60, Wiring Test row 5).
+#           AC-60, AC-66, Wiring Test row 5). The unit test of the role values
+#           (role/doctor_test.go) hands them to the plugin directly, behind the
+#           schema, so it cannot show that the schema refuses them first.
 #
 # The schema refuses a malformed AS-SET while the file is read (type irr-as-set),
 # so no plugin check sees that file: it has a command of its own, and the finding
 # that proves checkIRRConfig is wired is the one a readable file can carry.
+# A role value outside the enumerations of ze-role.yang is refused the same way.
+# Each of the two files holds one bad value beside a good one, so the finding must
+# name the bad one.
 
 tmpfs=bgp-as-set-bad.conf:refused=config-yang-pattern:terminator=EOF_AS_SET
 bgp {
@@ -73,6 +79,54 @@ bgp {
 }
 EOF_CONF
 
+tmpfs=role-import-bad.conf:refused=config-yang-enum:terminator=EOF_ROLE_IMPORT
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer peer1 {
+		connection {
+			local { ip 127.0.0.1; }
+			remote { ip 192.0.2.10; }
+		}
+		session {
+			asn { remote 65001; }
+		}
+		role {
+			import bogus;
+			export default;
+		}
+	}
+}
+EOF_ROLE_IMPORT
+
+tmpfs=role-export-bad.conf:refused=config-yang-enum:terminator=EOF_ROLE_EXPORT
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer peer1 {
+		connection {
+			local { ip 127.0.0.1; }
+			remote { ip 192.0.2.10; }
+		}
+		session {
+			asn { remote 65001; }
+		}
+		role {
+			import customer;
+			export bogus;
+		}
+	}
+}
+EOF_ROLE_EXPORT
+
 cmd=foreground:seq=1:exec=ze doctor config bgp-as-set-bad.conf | json:exit=1
 expect=stdout:contains=bgp peer bad-irr session irr as-set: \"AS BAD SPACE\" is not in the accepted format
 expect=stdout:contains="code": "doctor-config-parse"
@@ -88,4 +142,20 @@ expect=stdout:contains="fix": "set bgp peer bad-irr session capability route-ref
 expect=stdout:contains="code": "doctor-bgp-role-config-unapplied"
 expect=stdout:contains=bad-role
 expect=stdout:contains="fix": "set bgp peer bad-role connection remote ip
+expect=stdout:contains="ready": false
+
+cmd=foreground:seq=3:exec=ze doctor config role-import-bad.conf | json:exit=1
+expect=stdout:contains=bgp peer peer1 role import: \"bogus\" is not an accepted value
+expect=stdout:contains=import accepts only these values:
+expect=stdout:contains="code": "doctor-config-parse"
+expect=stdout:contains="fix": "import <provider|rs|rs-client|customer|peer>;"
+expect=stdout:contains="severity": "error"
+expect=stdout:contains="ready": false
+
+cmd=foreground:seq=4:exec=ze doctor config role-export-bad.conf | json:exit=1
+expect=stdout:contains=bgp peer peer1 role export: \"bogus\" is not an accepted value
+expect=stdout:contains=Also send to peers with no role configured
+expect=stdout:contains=RFC 9234: Customer (3)
+expect=stdout:contains="code": "doctor-config-parse"
+expect=stdout:contains="severity": "error"
 expect=stdout:contains="ready": false

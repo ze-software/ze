@@ -307,24 +307,16 @@ func (rs *routeServer) clearReplayClaimFailure() {
 
 // recordSessionReadyFailure records that target's session-ready report is still
 // owed, logs under codeDoctorBGPSessionReadyFailed, and raises a recent event (AC-18).
+// It stores nothing for a session that ended, because no DOWN is left to clear
+// the record.
 func (rs *routeServer) recordSessionReadyFailure(target rpc.ForwardTarget, initialReplay uint64, err error) {
 	reason := "session-ready report was not delivered"
 	if err != nil {
 		reason = err.Error()
 	}
-	sKey := sessionReadyKey{owner: target.DestinationOwner, session: target.DestinationSession}
-	rs.doctorMu.Lock()
-	if rs.sessionReadyOwed == nil {
-		rs.sessionReadyOwed = make(map[sessionReadyKey]sessionReadyFailure)
+	if rs.targetLive(target) {
+		rs.storeSessionReadyFailure(target, initialReplay, reason)
 	}
-	if _, exists := rs.sessionReadyOwed[sKey]; exists {
-		rs.sessionReadyOwed[sKey] = sessionReadyFailure{peer: target.Destination, initialReplay: initialReplay, reason: reason}
-	} else if len(rs.sessionReadyOwed) < maxTrackedSessionReadyRS {
-		rs.sessionReadyOwed[sKey] = sessionReadyFailure{peer: target.Destination, initialReplay: initialReplay, reason: reason}
-	} else {
-		rs.sessionReadyOverflow++
-	}
-	rs.doctorMu.Unlock()
 
 	fix := peerDetailFix(target.Destination)
 	var tb textbuf.Buffer
@@ -341,6 +333,28 @@ func (rs *routeServer) recordSessionReadyFailure(target rpc.ForwardTarget, initi
 		"error", err,
 		"fix", fix,
 		issuequeue.Outcome(reportErr))
+}
+
+// storeSessionReadyFailure stores the owed report of target and deletes it
+// again if the session ended meanwhile. A DOWN marks the peer not up before it
+// clears the record, so either that clear or this second look removes it.
+func (rs *routeServer) storeSessionReadyFailure(target rpc.ForwardTarget, initialReplay uint64, reason string) {
+	sKey := sessionReadyKey{owner: target.DestinationOwner, session: target.DestinationSession}
+	rs.doctorMu.Lock()
+	if rs.sessionReadyOwed == nil {
+		rs.sessionReadyOwed = make(map[sessionReadyKey]sessionReadyFailure)
+	}
+	if _, exists := rs.sessionReadyOwed[sKey]; exists {
+		rs.sessionReadyOwed[sKey] = sessionReadyFailure{peer: target.Destination, initialReplay: initialReplay, reason: reason}
+	} else if len(rs.sessionReadyOwed) < maxTrackedSessionReadyRS {
+		rs.sessionReadyOwed[sKey] = sessionReadyFailure{peer: target.Destination, initialReplay: initialReplay, reason: reason}
+	} else {
+		rs.sessionReadyOverflow++
+	}
+	rs.doctorMu.Unlock()
+	if !rs.targetLive(target) {
+		rs.clearSessionReadyFailure(target.DestinationOwner, target.DestinationSession)
+	}
 }
 
 // clearSessionReadyFailure clears an owed session-ready report for (owner, session).
@@ -466,25 +480,88 @@ func (rs *routeServer) reportFlowSpecOutOfOrder(sourcePeer string, count int, ms
 	return raiseTransientIssue(rs.issues, rpc.ReportWarning, codeDoctorBGPRSFlowSpecOutOfOrder, sourcePeer, tb.String(), lifecycleDoctorFix)
 }
 
+// heldDiscards counts the discarded UPDATEs of one source that no report named.
+type heldDiscards struct {
+	updates     uint64
+	withdrawals uint64 // of updates
+}
+
+// discardReports bounds the discard reports of one source peer: a source whose
+// UPDATEs all miss sends one report a window, not one per UPDATE. The log line
+// and the raised event are bounded together. The zero value reports at once.
+type discardReports struct {
+	until      time.Time // end of the current window
+	withdrawal bool      // the current window reported a withdrawal
+	held       heldDiscards
+}
+
+// admit decides whether a discard at now is reported. When it is, held is what
+// was held back since the last report, and a new window starts. A withdrawal is
+// never held back behind a report of announcements alone, because only a
+// withdrawal is an error.
+func (d *discardReports) admit(now time.Time, withdraws bool) (held heldDiscards, due bool) {
+	if now.Before(d.until) {
+		escalates := withdraws && !d.withdrawal
+		if !escalates {
+			d.held.updates++
+			if withdraws {
+				d.held.withdrawals++
+			}
+			return heldDiscards{}, false
+		}
+	}
+	held = d.held
+	d.held = heldDiscards{}
+	d.until = now.Add(rpc.ReportRaiseWindow)
+	d.withdrawal = withdraws || held.withdrawals > 0
+	return held, true
+}
+
+// admitDiscardReport asks the bound of source whether a discard is reported,
+// and explains the missing target only when it is: the explanation names every
+// peer. The worker of source keeps its actor until its UPDATEs settle. A discard
+// with no actor has no bound to ask, so it is reported.
+func (rs *routeServer) admitDiscardReport(source workerKey, withdraws bool) (held heldDiscards, reason string, due bool) {
+	now := rs.now()
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	due = true
+	if actor := rs.peers[source]; actor != nil {
+		held, due = actor.discards.admit(now, withdraws)
+	}
+	if !due {
+		return heldDiscards{}, "", false
+	}
+	return held, rs.explainNoTarget(), true
+}
+
 // reportForwardDiscarded logs and raises a recent event when an UPDATE forward
 // is discarded because no destination matched. Discarded withdrawals raise an
 // error event because clients may keep stale routes; discarded announcements
-// raise a warning event (AC-22).
-func (rs *routeServer) reportForwardDiscarded(sourcePeer string, owner, msgID uint64, reason string, hasWithdraw bool) {
+// raise a warning event (AC-22). held is what admitDiscardReport held back
+// since the last report: a withdrawal in it makes this report an error too.
+func (rs *routeServer) reportForwardDiscarded(sourcePeer string, owner, msgID uint64, reason string, hasWithdraw bool, held heldDiscards) {
 	peerLabel := sourcePeer
 	if peerLabel == "" {
 		peerLabel = rsUnknownPeerLabel
 	}
+	staleRoutes := hasWithdraw || held.withdrawals > 0
 	severity := rpc.ReportWarning
+	if staleRoutes {
+		severity = rpc.ReportError
+	}
 	kind := "announcement"
 	if hasWithdraw {
-		severity = rpc.ReportError
 		kind = "withdrawal"
 	}
 	var tb textbuf.Buffer
 	tb.Str("bgp-rs: discarded forwarded ").Str(kind).Str(" from source peer ").Str(peerLabel).
-		Str(" (message-id ").Uint(msgID).Str(") because no destination matched (").Str(reason).Byte(')')
-	if hasWithdraw {
+		Str(" (message-id ").Uint(msgID).Byte(')')
+	if held.updates > 0 {
+		tb.Str(", and ").Uint(held.updates).Str(" more since the last report (withdrawals: ").Uint(held.withdrawals).Str("),")
+	}
+	tb.Str(" because no destination matched (").Str(reason).Byte(')')
+	if staleRoutes {
 		tb.Str("; clients may retain stale routes")
 	}
 	reportErr := raiseTransientIssue(rs.issues, severity, codeDoctorBGPRSForwardDiscarded, peerLabel, tb.String(), lifecycleDoctorFix)
@@ -494,6 +571,8 @@ func (rs *routeServer) reportForwardDiscarded(sourcePeer string, owner, msgID ui
 		"peer-owner", owner,
 		"message-id", msgID,
 		"has-withdrawal", hasWithdraw,
+		"held-back", held.updates,
+		"held-back-withdrawals", held.withdrawals,
 		"why", reason,
 		"fix", lifecycleDoctorFix,
 		issuequeue.Outcome(reportErr))
@@ -810,7 +889,8 @@ func checkRSReplayStoreWith(ctx registry.DoctorCheckContext, hasPlugin func(stri
 }
 
 // isRouteServerConfigured reports whether tree configures bgp-rs explicitly via
-// a bus endpoint, via bgp > route-server, or via any peer/group with rs-client.
+// a bus endpoint, via bgp > route-server, or via a peer whose effective
+// rs-client is true, the peer's own value winning over its group's.
 func isRouteServerConfigured(tree *config.Tree) bool {
 	if plugins, err := config.ExtractPluginsFromTree(tree); err == nil {
 		for _, pc := range plugins {
@@ -832,21 +912,7 @@ func isRouteServerConfigured(tree *config.Tree) bool {
 		if foundClient {
 			return
 		}
-		if peerHasRSClient(peerMap) || peerHasRSClient(groupMap) {
-			foundClient = true
-		}
+		foundClient = effectiveRSClient(peerMap, groupMap)
 	})
 	return foundClient
-}
-
-func peerHasRSClient(m map[string]any) bool {
-	if m == nil {
-		return false
-	}
-	sess, ok := m["session"].(map[string]any)
-	if !ok {
-		return false
-	}
-	v, ok := sess[rsClientLeaf].(bool)
-	return ok && v
 }

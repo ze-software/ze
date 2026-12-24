@@ -323,7 +323,7 @@ func (p *Peer) sendOwedRouteRefresh(session *Session, unjudged bool) {
 	reactorLogger().Warn("what Ze knows about the link to this peer changed, but Ze could not ask the peer to send its routes again",
 		"code", codeDoctorBGPReceivedRouteRefused, "peer", p.addrString, "families", families, "error", err,
 		"effect", "routes of these families whose only next hop is link-local stay accepted or refused as they were",
-		"fix", "ze request bgp peer "+p.addrString+" teardown 4")
+		"fix", "ze request peer "+p.addrString+" teardown 4")
 }
 
 // candidateReadvertiseFamilies returns the session's negotiated address

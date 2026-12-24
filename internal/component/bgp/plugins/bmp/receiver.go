@@ -41,6 +41,15 @@ type listenerHealthError struct {
 	serverName string
 	phase      string // listenerPhaseBind or listenerPhaseAccept
 	err        string
+	fix        string // one command: the repair of a refused bind, or the sessions view
+}
+
+// receiverLoad is what one accept loop holds against max-sessions (AC-26).
+// refused counts the connections refused since the loop last accepted one. Both
+// are atomic so an accept never waits on bp.mu, which a config apply holds.
+type receiverLoad struct {
+	active  atomic.Int32
+	refused atomic.Uint64
 }
 
 // listenerBindFailure carries the address, server name, and raw bind error when
@@ -49,6 +58,7 @@ type listenerBindFailure struct {
 	address    string
 	serverName string
 	err        error
+	fix        string
 }
 
 // parsePolicyLookup decodes a delivered policy config section into an
@@ -199,6 +209,7 @@ func (bp *bmpPlugin) applyReceiverConfig(cfg *receiverConfig) error {
 				serverName: bindFail.serverName,
 				phase:      listenerPhaseBind,
 				err:        bindFail.err.Error(),
+				fix:        bindFail.fix,
 			}
 		}
 		return err
@@ -217,7 +228,9 @@ func (bp *bmpPlugin) applyReceiverConfig(cfg *receiverConfig) error {
 	if cfg != nil {
 		newCap := uint32(parseUint16(cfg.MaxSessions, 100))
 		if prevCap := bp.maxSessions.Swap(newCap); prevCap > 0 && newCap > prevCap {
-			clear(bp.receiverRefused)
+			for _, load := range bp.receiverRefused {
+				load.refused.Store(0)
+			}
 		}
 	}
 	if bp.listeners == nil {
@@ -287,6 +300,7 @@ func bindReceiverListeners(wanted map[string]string, current map[string]net.List
 				address:    addr,
 				serverName: wanted[addr],
 				err:        err,
+				fix:        fix,
 			}
 			bindErr := opererr.Wrap(err,
 				fmt.Sprintf("BMP receiver server %q cannot listen on %s", wanted[addr], addr),
@@ -332,20 +346,21 @@ func (bp *bmpPlugin) recordAcceptLoopExit(addr string, ln net.Listener, err erro
 	bp.listenerErrors[addr] = listenerHealthError{
 		phase: listenerPhaseAccept,
 		err:   err.Error(),
+		fix:   fixShowBMPSessions,
 	}
 	return true
 }
 
-// recordReceiverRefused increments and returns the refused connection count for
-// addr when active sessions hit max-sessions (AC-26).
-func (bp *bmpPlugin) recordReceiverRefused(addr string) uint64 {
+// recordReceiverRefused counts a connection refused at max-sessions, publishes
+// the load of addr for the runtime doctor check, and returns the count (AC-26).
+func (bp *bmpPlugin) recordReceiverRefused(addr string, load *receiverLoad) uint64 {
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
 	if bp.receiverRefused == nil {
-		bp.receiverRefused = make(map[string]uint64)
+		bp.receiverRefused = make(map[string]*receiverLoad)
 	}
-	bp.receiverRefused[addr]++
-	return bp.receiverRefused[addr]
+	bp.receiverRefused[addr] = load
+	return load.refused.Add(1)
 }
 
 // listenerIsCurrent reports whether ln is still the listener bound at addr.
@@ -366,7 +381,7 @@ func (bp *bmpPlugin) listenerIsCurrent(addr string, ln net.Listener) bool {
 // The session cap is read from bp.maxSessions on each accept rather than taken
 // as a parameter, so a reload that changes `max-sessions` binds no socket.
 func (bp *bmpPlugin) acceptLoop(addr string, ln net.Listener) {
-	var active atomic.Int32
+	load := &receiverLoad{}
 
 	for {
 		conn, err := ln.Accept()
@@ -395,9 +410,9 @@ func (bp *bmpPlugin) acceptLoop(addr string, ln net.Listener) {
 
 		// Increment before goroutine spawn to avoid TOCTOU race at the limit.
 		capSessions := bp.maxSessions.Load()
-		if active.Add(1) > int32(capSessions) { //nolint:gosec // max-sessions is a YANG range of 1..1000
-			active.Add(-1)
-			refused := bp.recordReceiverRefused(addr)
+		if load.active.Add(1) > int32(capSessions) { //nolint:gosec // max-sessions is a YANG range of 1..1000
+			load.active.Add(-1)
+			refused := bp.recordReceiverRefused(addr, load)
 			logger().Warn("bmp: max sessions reached, rejecting",
 				"code", codeDoctorBMPReceiverFull,
 				"address", addr,
@@ -410,8 +425,11 @@ func (bp *bmpPlugin) acceptLoop(addr string, ln net.Listener) {
 			continue
 		}
 
+		// This session took a free slot, so the refusals before it are over: a
+		// refused router retries by itself.
+		load.refused.Store(0)
 		bp.sessions.Go(func() {
-			defer active.Add(-1)
+			defer load.active.Add(-1)
 			bp.handleSession(conn)
 		})
 	}

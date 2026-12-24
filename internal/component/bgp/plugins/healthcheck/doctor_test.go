@@ -524,7 +524,7 @@ func TestDoctorHealthcheckIPUnapplied(t *testing.T) {
 	assert.Contains(t, findings[0].Message, testIfaceLo)
 	assert.Contains(t, findings[0].Message, "not added")
 	assert.Contains(t, findings[0].Message, "permission denied")
-	assert.Equal(t, fixShowDoctor, findings[0].Fix)
+	assert.Equal(t, "ze show interface | limit name "+testIfaceLo+" | extensive", findings[0].Fix)
 	assert.Contains(t, logs.String(), testCodeAttrPrefix+codeDoctorBGPHealthcheckIPUnapplied)
 
 	// Recovery on add retry clears the finding.

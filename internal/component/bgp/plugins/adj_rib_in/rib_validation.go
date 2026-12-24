@@ -190,10 +190,12 @@ func (r *AdjRIBInManager) bufferOrDropEarlyLocked(peer receivedPeer, key compact
 	return decisionIgnored
 }
 
-// sweepExpiredPending promotes pending routes that have exceeded the validation timeout.
+// sweepExpiredPending promotes pending routes that have exceeded the validation timeout,
+// and drops the timeout records that are too old to report.
 // Caller must hold r.mu write lock.
 func (r *AdjRIBInManager) sweepExpiredPending() {
 	now := r.now()
+	r.pruneValidationTimeoutsLocked(now)
 	timeout := r.validationTimeout
 	if timeout == 0 {
 		timeout = defaultValidationTimeout

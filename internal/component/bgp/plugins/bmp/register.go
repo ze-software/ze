@@ -82,6 +82,11 @@ func init() {
 		Pipes:       pipeDecls(),
 		Sends:       bmpBusSends(),
 		Receives:    bmpBusReceives(),
+		// The config checks this plugin owns (doctor.go, doctor_receiver.go).
+		DoctorChecks: []registry.DoctorCheckDef{
+			bmpReceiverDoctorCheck,
+			bmpLocRIBIdentityDoctorCheck,
+		},
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -104,40 +109,29 @@ func init() {
 		}
 		return cli.RunPlugin(cfg, args)
 	}
-	if err := registry.Register(reg); err != nil {
-		registry.RecordSetup(reg.Name, registry.SetupFailedHard,
-			"plugin registration failed: "+err.Error()+"; "+fixShowPluginList)
-		logger().Error("bgp-bmp: registration failed",
-			"code", codeDoctorPluginSetupFailed,
-			"error", err,
-			"fix", fixShowPluginList,
-		)
-		return
-	}
+	mustRegisterPlugin(&reg)
 
 	// This plugin connects to the collectors the config names, so it owns the
 	// readiness check that asks whether any of them can be reached (doctor.go).
-	if err := diagnostic.RegisterDoctorCheck(bmpDoctorCheck); err != nil {
-		registry.RecordSetup(reg.Name, registry.SetupFailedSoft,
-			"doctor check registration failed: "+err.Error()+"; "+fixShowPluginList)
-		logger().Warn("bgp-bmp: doctor check registration failed",
-			"code", codeDoctorPluginSetupFailed,
-			"check", bmpDoctorCheck.Name,
-			"error", err,
-			"fix", fixShowPluginList,
-		)
-		return
-	}
+	mustRegisterDoctorCheck(bmpDoctorCheck)
+	// bmpReceiverDoctorCheck probes the receiver's endpoints, so the generic
+	// listener probe leaves them out.
+	config.RegisterListenerOwnDoctorCheck(protocolBMP)
+}
 
-	if err := diagnostic.RegisterDoctorCheck(bmpLocRIBIdentityDoctorCheck); err != nil {
-		registry.RecordSetup(reg.Name, registry.SetupFailedSoft,
-			"doctor check registration failed: "+err.Error()+"; "+fixShowPluginList)
-		logger().Warn("bgp-bmp: doctor check registration failed",
-			"code", codeDoctorPluginSetupFailed,
-			"check", bmpLocRIBIdentityDoctorCheck.Name,
-			"error", err,
-			"fix", fixShowPluginList,
-		)
-		return
+// mustRegisterPlugin registers reg. Only a defect of this build can have it
+// refused, so a refusal stops the program instead of leaving BMP out.
+func mustRegisterPlugin(reg *registry.Registration) {
+	if err := registry.Register(*reg); err != nil {
+		panic("BUG: bgp-bmp: registration failed: " + err.Error())
+	}
+}
+
+// mustRegisterDoctorCheck registers a check the plugin registration does not
+// declare, bmpDoctorCheck alone, and stops the program on a refusal for the
+// same reason.
+func mustRegisterDoctorCheck(check diagnostic.DoctorCheck) {
+	if err := diagnostic.RegisterDoctorCheck(check); err != nil {
+		panic("BUG: bgp-bmp: doctor check " + check.Name + " registration failed: " + err.Error())
 	}
 }
