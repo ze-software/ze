@@ -83,8 +83,7 @@ module ze-static-conf {
                     and in a network instance the kernel priority is the route's administrative
                     distance, and the metric only decides between routes of equal distance. The
                     redistribute event carries the metric.";
-                ze:help "Route metric, lower is preferred. In the main table and in a
-                         network instance it only breaks ties at equal distance.";
+                ze:help "Route metric, lower is preferred between routes of equal distance.";
             }
 
             leaf distance {
