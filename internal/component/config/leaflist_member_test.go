@@ -319,6 +319,78 @@ func TestParseWithMetaLeafListMembers(t *testing.T) {
 		"member metadata must survive the round-trip")
 }
 
+// TestLeafListMemberKeepsEveryOwner: a member that two sessions added keeps
+// both owners when the draft is saved and read back, and stays the members the
+// list had: one copy, or the copies an ordered list holds.
+//
+// VALIDATES: each owner of a member has a line in the draft.
+// PREVENTS: the second owner lost at the save, so its commit leaves the
+// member out and still reports success.
+// MUTATION (by reasoning, not run): write the line of the first owner only in
+// writeLeafListMemberLines, and every case loses the entry of bob. Store each
+// line of an ordered list as a copy in walkAndSetWithMeta (no
+// sessionMemberCopies), and the two ordered cases read back one red too many.
+func TestLeafListMemberKeepsEveryOwner(t *testing.T) {
+	start := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	alice := MetaEntry{User: "alice", Source: "ssh", Time: start, Member: "red", Value: "red"}
+	bob := MetaEntry{User: "bob", Source: "ssh", Time: start.Add(time.Minute), Member: "red", Value: "red"}
+	carolDeletes := MetaEntry{User: "carol", Source: "ssh", Time: start, Member: "red"}
+
+	for _, tc := range []struct {
+		name     string
+		ordered  bool
+		members  []string
+		inactive bool
+		entries  []MetaEntry
+		lines    int // lines that name red
+	}{
+		{name: "unordered", members: []string{"red", "blue"}, entries: []MetaEntry{alice, bob}, lines: 2},
+		{name: "inactive", members: []string{"red", "blue"}, inactive: true, entries: []MetaEntry{alice, bob}, lines: 2},
+		{name: "deleted by a third session", members: []string{"red", "blue"}, entries: []MetaEntry{alice, carolDeletes, bob}, lines: 3},
+		{name: "ordered", ordered: true, members: []string{"red", "blue"}, entries: []MetaEntry{alice, bob}, lines: 2},
+		{name: "ordered with a repeat", ordered: true, members: []string{"red", "blue", "red"}, entries: []MetaEntry{alice, bob}, lines: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := NewSchema()
+			schema.Define("plain", &ValueOrArrayNode{Type: TypeString, Ordered: tc.ordered})
+			tree := NewTree()
+			tree.SetLeafListMembers("plain", tc.members)
+			if tc.inactive {
+				require.NoError(t, tree.DeactivateMultiValue("plain", "red"))
+				slot := tree.commentSlotOfLeaf("plain", "red")
+				slot.addLeading([]string{" note above"})
+				slot.addTrailing(" note after")
+			}
+			meta := NewMetaTree()
+			for _, entry := range tc.entries {
+				meta.SetEntry("plain", entry)
+			}
+			want := tree.GetMultiValuesState("plain")
+
+			out := SerializeSetWithMeta(tree, meta, schema)
+			assert.Equal(t, tc.lines, strings.Count(out, " plain red\n"), "saved:\n%s", out)
+			if tc.inactive {
+				assert.Equal(t, 2, strings.Count(out, "nop plain red\n"), "saved:\n%s", out)
+				assert.Equal(t, 1, strings.Count(out, "note above"), "saved:\n%s", out)
+				assert.Equal(t, 1, strings.Count(out, "note after"), "saved:\n%s", out)
+			}
+
+			for range 2 {
+				got, owners, err := NewSetParser(schema).ParseWithMeta(out)
+				require.NoError(t, err, "saved:\n%s", out)
+				assert.Equal(t, want, got.GetMultiValuesState("plain"), "saved:\n%s", out)
+				for _, entry := range tc.entries {
+					saved := owners.SessionEntries(schema, entry.SessionKey())
+					require.Len(t, saved, 1, "%s lost its change:\n%s", entry.User, out)
+					assert.Equal(t, entry.Member, saved[0].Entry.Member)
+					assert.Equal(t, entry.Value, saved[0].Entry.Value)
+				}
+				out = SerializeSetWithMeta(got, owners, schema)
+			}
+		})
+	}
+}
+
 // TestSetFormatDeactivatedMemberRoundTrip: deactivated members serialize as
 // individual `nop <path> <member>` lines (active as `set`, deactivated as
 // `nop`), never as an "inactive:"-prefixed item which would fail item

@@ -943,25 +943,31 @@ func wholeLeafEntries(entries []MetaEntry) []MetaEntry {
 	return whole
 }
 
-// findMemberAddEntry returns the add-intent entry for a member, or nil.
-// Delete intents (Value == "") never match: they are emitted separately
-// as delete lines even if the member is still present in the tree.
-func findMemberAddEntry(entries []MetaEntry, member string) *MetaEntry {
+// memberAddEntries returns the add-intent entries for a member, one for each
+// session that added it. Delete intents (Value == "") never match: they are
+// emitted separately as delete lines even if the member is still present in
+// the tree.
+func memberAddEntries(entries []MetaEntry, member string) []MetaEntry {
+	var owners []MetaEntry
 	for i := range entries {
 		if entries[i].Member == member && entries[i].Value != "" {
-			return &entries[i]
+			owners = append(owners, entries[i])
 		}
 	}
-	return nil
+	return owners
 }
 
 // writeLeafListMemberLines serializes a leaf-list that carries per-member
-// session metadata: one `set <path> <member>` line per tree member (with
-// the owning session's prefix when one exists), then one line per member
-// intent not represented in the tree — `delete <path> <member>` for delete
-// intents, `set <path> <member>` for add intents whose member another
+// session metadata. A tree member gets one `set <path> <member>` line for each
+// session that added it, with the prefix of that session, or one bare line
+// when no session did. A commit reads the changes of its session from these
+// lines, so an owner without a line loses the member. Then comes one line per
+// member intent not represented in the tree — `delete <path> <member>` for
+// delete intents, `set <path> <member>` for add intents whose member another
 // session removed. This per-member form is what makes concurrent add-member
-// sessions mergeable; it round-trips through the set parser's member-merge.
+// sessions mergeable; it round-trips through the set parser's member-merge,
+// which reads the lines of several owners as one member
+// (sessionMemberCopies).
 // Caller must hold tree.mu.RLock and meta.mu.RLock (see serializeSetMetaNode).
 func writeLeafListMemberLines(b *textbuf.Buffer, tree *Tree, name, prefix string, items []string, inactiveMembers map[string]bool, entries []MetaEntry) {
 	bare, inactive := splitInactiveMembers(items, inactiveMembers)
@@ -969,12 +975,10 @@ func writeLeafListMemberLines(b *textbuf.Buffer, tree *Tree, name, prefix string
 	for _, m := range inactive {
 		inactiveSet[m] = true
 	}
-	emitted := make(map[string]bool, len(bare))
 	// A member delete whose member the list still holds was followed by a
 	// re-add of that member (`delete import a`, then `insert import a`), so
 	// it goes first: written after the list, it would read back as removing
 	// the member the list holds.
-	deletedFirst := make(map[string]bool)
 	for i := range entries {
 		e := entries[i]
 		if e.Member == "" || e.Value != "" || multiValueIndex(items, e.Member) < 0 {
@@ -982,40 +986,39 @@ func writeLeafListMemberLines(b *textbuf.Buffer, tree *Tree, name, prefix string
 		}
 		writeMetaPrefix(b, e)
 		b.Str("delete ").Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(e.Member)).Byte('\n')
-		deletedFirst[e.Member] = true
 	}
 	leafPath := prefix + name
+	written := make(map[string]bool, len(bare))
 	for _, member := range bare {
+		verb := "set "
 		if inactiveSet[member] {
+			verb = "nop "
 			writeSetMemberLeading(b, tree, name, member, leafPath)
 		}
-		if e := findMemberAddEntry(entries, member); e != nil {
-			writeMetaPrefix(b, *e)
-			emitted[member] = true
+		owners := memberAddEntries(entries, member)
+		if len(owners) == 0 {
+			owners = []MetaEntry{{}} // No prefix: one bare line.
 		}
-		if inactiveSet[member] {
-			b.Str("nop ")
-		} else {
-			b.Str("set ")
+		// Each further copy in an ordered list is one more line of one owner.
+		if written[member] {
+			owners = owners[:1]
 		}
-		b.Str(prefix)
-		b.Str(name)
-		b.Str(" ")
-		b.Str(QuoteIfNeeded(member))
-		b.Str("\n")
+		written[member] = true
+		for _, owner := range owners {
+			writeMetaPrefix(b, owner)
+			b.Str(verb).Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(member)).Byte('\n')
+		}
 		if inactiveSet[member] {
 			writeSetMemberTrailing(b, tree, name, member, leafPath)
 		}
 	}
+	// What is left are the intents for a member that the list does not hold.
 	for i := range entries {
 		e := entries[i]
-		if e.Member == "" || (e.Value != "" && emitted[e.Member]) {
+		if e.Member == "" {
 			continue
 		}
-		if e.Value == "" && deletedFirst[e.Member] {
-			continue
-		}
-		if e.Value != "" && multiValueIndex(bare, e.Member) >= 0 {
+		if multiValueIndex(items, e.Member) >= 0 {
 			continue
 		}
 		writeMetaPrefix(b, e)

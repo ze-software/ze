@@ -365,6 +365,66 @@ func TestCommitSessionCandidateAppliesLeafList(t *testing.T) {
 		"candidate content must contain the leaf-list member")
 }
 
+// twoSessionsAddOneMember opens two editors of one account whose logins are a
+// minute apart. The first adds name-server 8.8.8.8 and saves its draft, as a
+// refused commit leaves it. The second then adds the same member.
+func twoSessionsAddOneMember(t *testing.T) (first, second *Editor, configPath string) {
+	t.Helper()
+	configPath = writeTestConfig(t, validBGPConfig)
+	store := newTestTreeStore(t, configPath)
+	start := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	open := func(at time.Time) *Editor {
+		ed, err := NewEditorWithStorage(store, configPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = ed.Close() })
+		ed.SetSession(NewEditSessionAt("thomas", "ssh", at))
+		return ed
+	}
+	first, second = open(start), open(start.Add(time.Minute))
+	require.NoError(t, first.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
+	require.NoError(t, first.SaveDraft())
+	require.NoError(t, second.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
+	return first, second, configPath
+}
+
+// TestCommitKeepsAMemberAnotherSessionAdded: the draft holds a member that
+// another session added, and this session adds it too. The commit applies it.
+//
+// VALIDATES: the member is in the candidate and in the count.
+// PREVENTS: a commit that leaves the member out and reports success.
+// MUTATION (by reasoning, not run): write the line of the first owner only in
+// writeLeafListMemberLines, and the draft has no change of the second session,
+// so Applied is 0 and the candidate is empty.
+func TestCommitKeepsAMemberAnotherSessionAdded(t *testing.T) {
+	_, second, _ := twoSessionsAddOneMember(t)
+
+	result, content, err := second.CommitSessionCandidate(time.Now())
+	require.NoError(t, err)
+	require.Empty(t, result.Conflicts, "two sessions that add one member agree")
+	assert.Equal(t, 1, result.Applied)
+	assert.Contains(t, content, "name-server 8.8.8.8")
+}
+
+// TestDiscardLeavesAMemberAnotherSessionAdded: both sessions saved the same
+// member. The first discards all its changes, and the second still commits it.
+//
+// VALIDATES: a discard takes only the ownership of its own session.
+// PREVENTS: a discard that takes the saved change of another session with it.
+// MUTATION (by reasoning, not run): write the line of the first owner only in
+// writeLeafListMemberLines, and the discard removes the one entry the draft
+// has, so the second commit applies nothing.
+func TestDiscardLeavesAMemberAnotherSessionAdded(t *testing.T) {
+	first, second, configPath := twoSessionsAddOneMember(t)
+	require.NoError(t, second.SaveDraft())
+	require.NoError(t, first.DiscardSessionPath(nil))
+
+	result, err := second.CommitSession()
+	require.NoError(t, err)
+	require.Empty(t, result.Conflicts)
+	assert.Equal(t, 1, result.Applied)
+	assert.Equal(t, []string{"8.8.8.8"}, committedNameServers(t, second.store, configPath))
+}
+
 // TestSessionLeafListInsertDeactivate: insert/deactivate/activate work in
 // session mode (previously refused with errInsertNotSupportedInSessionMode
 // and friends) and persist through commit with exact member order.

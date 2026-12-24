@@ -32,6 +32,27 @@ func LeafListAssignment(node Node, members []string) string {
 	return JoinLeafListMembers(members)
 }
 
+// sessionMemberCopies answers which members of items the `set` line of one
+// session adds to the leaf-list name. A `ze:ordered` list keeps repeats, so
+// two lines for one member can mean two things. Lines of one session are
+// copies the list holds. The first line of a session for a member that the
+// list already holds says only that this session set it too, and adds no copy
+// (writeLeafListMemberLines writes one line per owner).
+func sessionMemberCopies(tree *Tree, meta *MetaTree, name string, session MetaEntry, items []string) []string {
+	copies := make([]string, 0, len(items))
+	for _, item := range items {
+		held, _ := tree.MultiValueMemberState(name, item)
+		// The entries are read only for a held member: a draft has few of them.
+		if held && !slices.ContainsFunc(meta.GetAllEntries(name), func(e MetaEntry) bool {
+			return e.Value != "" && e.Member == item && e.SessionKey() == session.SessionKey()
+		}) {
+			continue
+		}
+		copies = append(copies, item)
+	}
+	return copies
+}
+
 // ParseWithMeta parses set-format input with optional metadata prefixes.
 // Returns both the config Tree and a MetaTree with authorship information.
 //
@@ -501,6 +522,9 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 			// Activation scope is independent of metadata ownership: a bracket
 			// nop carries the full sequence but does not become replace-members.
 			p.storeWholeLeafListNop(tree, valueOrArray, name, clean)
+		case entry.Source != "":
+			copies := sessionMemberCopies(tree, meta, name, entry, clean)
+			p.storeValueOrArrayMembers(tree, valueOrArray, name, copies)
 		default:
 			p.storeValueOrArrayMembers(tree, valueOrArray, name, clean)
 		}
