@@ -67,7 +67,7 @@ func checkWireGuardProof(ctx context.Context, check *interoplab.CheckContext) er
 	defer cancel()
 	// /proc is a mountpoint even when /sbin does not exist on the appliance.
 	// A dangling modprobe symlink is also forbidden, not mistaken for absence.
-	if _, err := check.Lab.Exec(ctx, wireguardLeft, []string{"chroot", "/ze-host", "/bin/sh", "-ec",
+	if _, err := check.Lab.Exec(ctx, wireguardLeft, []string{"chroot", "/ze-host", "/bin/sh", runScript,
 		"test -d /proc; test ! -e /sbin/modprobe; test ! -L /sbin/modprobe; " +
 			"test \"$(cat /proc/sys/kernel/modules_disabled)\" = 1; test -z \"$(cat /proc/modules)\""}, nil); err != nil {
 		return fmt.Errorf("guest must have no modprobe or loaded modules, and module loading must be disabled: %w", err)
@@ -79,7 +79,7 @@ func checkWireGuardProof(ctx context.Context, check *interoplab.CheckContext) er
 	rightAddress := leftAddress.Next()
 	var keys [2]string
 	for index, peer := range []string{wireguardLeft, wireguardRight} {
-		key, err := check.Lab.Query(ctx, peer, []string{"sh", "-ec",
+		key, err := check.Lab.Query(ctx, peer, []string{"sh", runScript,
 			"umask 077; wg genkey > /tmp/wg-key; wg pubkey < /tmp/wg-key"}, nil)
 		if err != nil {
 			return err
@@ -98,11 +98,11 @@ func checkWireGuardProof(ctx context.Context, check *interoplab.CheckContext) er
 		{wireguardRight, wireguardRightTunnel, wireguardLeftTunnel, keys[0], leftAddress.String()},
 	} {
 		for _, argv := range [][]string{
-			{"ip", "link", ipAdd, wireguardLink, "type", "wireguard"},
+			{"ip", ipLink, ipAdd, wireguardLink, "type", "wireguard"},
 			{"wg", "set", wireguardLink, "private-key", "/tmp/wg-key", "listen-port", "51820",
 				"peer", endpoint.key, "allowed-ips", endpoint.remote + "/32", "endpoint", endpoint.underlay + ":51820"},
 			{"ip", "address", ipAdd, endpoint.local + "/32", "dev", wireguardLink},
-			{"ip", "link", "set", wireguardLink, "up"},
+			{"ip", ipLink, ipSet, wireguardLink, "up"},
 			{"ip", "route", ipAdd, endpoint.remote + "/32", "dev", wireguardLink},
 		} {
 			if _, err := check.Lab.Exec(ctx, endpoint.name, argv, nil); err != nil {
@@ -110,7 +110,7 @@ func checkWireGuardProof(ctx context.Context, check *interoplab.CheckContext) er
 			}
 		}
 	}
-	if _, err := check.Lab.Exec(ctx, wireguardLeft, []string{"ping", "-n", "-I", wireguardLink, "-c", "3", "-W", "5", wireguardRightTunnel}, nil); err != nil {
+	if _, err := check.Lab.Exec(ctx, wireguardLeft, []string{pingProgram, "-n", "-I", wireguardLink, "-c", "3", "-W", "5", wireguardRightTunnel}, nil); err != nil {
 		return fmt.Errorf("WireGuard tunnel ping: %w", err)
 	}
 	for index, peer := range []string{wireguardLeft, wireguardRight} {

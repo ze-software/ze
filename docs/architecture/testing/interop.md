@@ -1781,7 +1781,7 @@ each interface (`show interface tag`), where Ze writes the name its
 configuration gives.
 <!-- source: internal/le/test/deployment/vppifacerestart.go -- proveZeRestart, scenarioInterfaces -->
 
-Six more `vpp-iface` scenarios run after those, each with a VPP of its own.
+Eleven more `vpp-iface` scenarios run after those, each with a VPP of its own.
 They give VPP a neighbor: a container with FRR, and a third container that sends
 traffic through VPP. VPP makes each cable as a TAP, and a short-lived container
 moves the Linux end of the TAP into the container at the other end. That needs
@@ -1790,13 +1790,21 @@ moves the Linux end of the TAP into the container at the other end. That needs
 
 | Scenario | What VPP, Linux, FRR and Ze must show |
 |----------|---------------------------------------|
-| `bgp-route-wins` | Which route VPP uses when Linux and Ze both have one: a route Linux learned, a route typed by hand with a next hop, a `blackhole`, `unreachable` and `prohibit` route, and SRv6 steering. `vppctl` gives the steering, so the scenario proves the order and not that Ze steers |
+| `bgp-route-wins` | Which route VPP uses when Linux and Ze both have one: a route Linux learned, a route typed by hand with a next hop, a `blackhole`, `unreachable` and `prohibit` route, and SRv6 steering. `vppctl` gives the steering, so the scenario proves the order and not that Ze steers. A Linux route that hides none of Ze's is not reported. At the end the scenario records how traffic fares while `show doctor` has VPP list 300000 more routes; that figure decides nothing |
 | `bgp-session` | BGP over a port and a VLAN, in both families, opened by either side, with the learned routes in VPP. It also works after a commit that adds the VLAN and its peers, after a restart of Ze and after a restart of VPP |
-| `bgp-port-without-pair` | A port that gets no Linux side still forwards, and Ze names the cause: a name Linux has, a name that is too long, a namespace that does not exist, a VPP without the plugin |
+| `bgp-port-without-pair` | A port that gets no Linux side still forwards, and Ze names the cause: a name Linux has, a name that is too long, a namespace that does not exist, a pair VPP refuses, a VPP without the plugin |
 | `bgp-pair-late` | The Linux side holds an address VPP had before the pair |
 | `bgp-bond-move` | A port gives up its Linux side when it joins a bond, is disabled or leaves the configuration |
 | `bgp-vpp-elsewhere` | Ze and VPP in two network namespaces, then in one |
+| `bgp-setting-refused` | With `/proc/sys` read-only, a port has no Linux side and still forwards, a dummy keeps its own, and Ze names the refusal. The same holds with the Linux devices in a named namespace |
+| `bgp-named-netns` | A port gets its Linux side in a named namespace on the first commit after that namespace exists, and learns nothing from router advertisements there |
+| `bgp-over-tunnel` | BGP over GRE, IPIP, VXLAN and WireGuard, with a TTL of 1. VPP forwards to the WireGuard peer by the routes Ze keeps, for each form of `allowed-ips`, through commits and a restart of Ze, and with `lcp { enabled false; }` |
+| `bgp-far-neighbor` | Ze reports a neighbor that VPP has a route to and Linux has not, and the session comes up with `fib vpp` and `fib kernel` both set |
+| `bgp-srv6-change` | No packet is lost while Ze changes a prefix from IP to SRv6 and back, and SRv6 is used after a Ze that was killed left the IP route in VPP. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof |
 <!-- source: internal/le/test/deployment/vppifacebgp.go -- bgpScenarios -->
+<!-- source: internal/le/test/deployment/vppifacebgpnetns.go -- proveSettingRefused, proveNamedNetns -->
+<!-- source: internal/le/test/deployment/vppifacebgptunnel.go -- proveOverTunnel, proveFarNeighbor -->
+<!-- source: internal/le/test/deployment/vppifacebgpsrv6.go -- proveSRv6Change, measureTable -->
 <!-- source: internal/le/test/deployment/vppifacebgpproofs.go -- proveRouteWins, proveSession, provePortWithoutPair, provePairLate, proveBondMove, proveVPPElsewhere -->
 
 The run stops at the first scenario that fails. To run only some, name them,
@@ -1810,11 +1818,15 @@ ZE_VPP_IFACE_SCENARIO=bgp-session,bgp-bond-move ./le test deployment vpp-iface
 
 Ze writes kernel settings of the Linux devices VPP makes, so the container that
 runs Ze has `/proc/sys/net` writable. A Docker host with AppArmor needs the
-`ze-lab-net-sysctl` profile for these six scenarios. Without it they do not start.
+`ze-lab-net-sysctl` profile for these scenarios. Without it they do not start.
+`bgp-setting-refused` is the exception: it keeps Docker's read-only `/proc/sys`
+and does not use the profile. `bgp-over-tunnel` also needs WireGuard, GRE, IPIP
+and VXLAN in the kernel of the Docker host, and `bgp-srv6-change` needs
+`ip6_tunnel`.
 <!-- source: internal/le/test/deployment/vppifacebgplab.go -- router -->
 
 The `l2tp` and `vpp` deployment proofs run no suite. Nor does `vpp-iface`,
-except for its six BGP scenarios, which run one suite each after its daemon is
+except for its eleven BGP scenarios, which run one suite each after its daemon is
 built and checked. Neither does `TestVPPSRv6ServiceRoute` (build tag `integration`), which
 prepares its daemon through the step `vpp-iface` uses. Each cross-compiles its own daemon to `tmp/evidence/bin/ze-linux-<arch>`, and
 `buildCheckedDaemon` runs the same check with that binary right after the build,

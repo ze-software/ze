@@ -2,6 +2,7 @@
 // Overview: actions.go -- the area table that reaches this run
 // Detail: vppifacescenarios.go -- the features and the configuration each needs
 // Detail: vppifacereport.go -- the payload this run answers
+// Detail: vppifacebgp.go -- the scenarios with a BGP neighbor, and the selection
 // Related: deployment.go -- the container and the collector
 // Related: daemonbuild.go -- the daemon this proof builds
 // Related: vppevidence.go -- the eleven-scenario proof that shares this VPP lab
@@ -102,6 +103,14 @@ const (
 	// zeRunDir is the container-private root under which each daemon's config
 	// directory is staged, so the root daemon owns every ancestor of its store.
 	zeRunDir = "/run/ze"
+	// sleepForever is the argument of sleep in a container that only waits for
+	// the commands of a proof.
+	sleepForever = "infinity"
+	// entrypointFlag is the word of docker run that replaces the program of an image.
+	entrypointFlag = "--entrypoint"
+	pingProgram    = "ping"
+	// runScript makes sh run its next argument, and stop at the first failure.
+	runScript = "-ec"
 )
 
 // The two bounds control the container's own startup. One bounds the time that
@@ -198,7 +207,7 @@ func (v *vppIface) containerSpec(name, work string) interoplab.DetachedContainer
 		Mounts:           []interoplab.Mount{{Source: v.Tree, Target: srcMount}, {Source: work, Target: vppMount}},
 		WorkingDirectory: srcMount,
 		Entrypoint:       "sleep",
-		Command:          []string{"infinity"},
+		Command:          []string{sleepForever},
 	}
 }
 
@@ -334,6 +343,10 @@ func (v *vppIface) Run(ctx context.Context) (report VPPIfaceReport, err error) {
 	v.ctx = ctx
 	report = VPPIfaceReport{Image: v.Image}
 
+	selected, err := selectedVPPIfaceScenarios()
+	if err != nil {
+		return report, err
+	}
 	if err := look("docker", "go"); err != nil {
 		return report, err
 	}
@@ -345,6 +358,23 @@ func (v *vppIface) Run(ctx context.Context) (report VPPIfaceReport, err error) {
 	if err != nil {
 		return report, err
 	}
+	if len(selected.shared) > 0 {
+		report, err = v.proveShared(report, selected.shared, work)
+		if err != nil {
+			return report, err
+		}
+		if !report.Passed {
+			return report, nil
+		}
+	}
+	report.Passed, err = v.proveBGPScenarios(selected.bgp, work, &report)
+	return report, err
+}
+
+// proveShared runs the selected scenarios of the shared table on one VPP, in a
+// container it removes before the scenarios with a VPP of their own start.
+func (v *vppIface) proveShared(started VPPIfaceReport, selected []*vppScenario, work string) (report VPPIfaceReport, err error) {
+	report = started
 	if err := v.writeScratch(work); err != nil {
 		return report, err
 	}
@@ -369,7 +399,7 @@ func (v *vppIface) Run(ctx context.Context) (report VPPIfaceReport, err error) {
 	report.Version = strings.TrimSpace(version)
 	v.note(report.Version)
 
-	return v.proveScenarios(report)
+	return v.proveScenarios(report, selected)
 }
 
 // proveScenarios probes the plugins, then runs each scenario until one fails.
@@ -377,7 +407,7 @@ func (v *vppIface) Run(ctx context.Context) (report VPPIfaceReport, err error) {
 // It stops at the first failure, as the Python did. The scenarios share one VPP
 // daemon. A feature that the run was unable to program leaves that daemon in a state
 // that the next scenario would use for its verdict.
-func (v *vppIface) proveScenarios(report VPPIfaceReport) (VPPIfaceReport, error) {
+func (v *vppIface) proveScenarios(report VPPIfaceReport, selected []*vppScenario) (VPPIfaceReport, error) {
 	loaded := make(map[string]bool, len(vppReportedPlugins))
 	for _, plugin := range vppReportedPlugins {
 		state, err := v.pluginLoaded(report.Container, plugin)
@@ -388,11 +418,11 @@ func (v *vppIface) proveScenarios(report VPPIfaceReport) (VPPIfaceReport, error)
 		report.Plugins = append(report.Plugins, PluginState{Name: plugin, Loaded: state})
 	}
 
-	for i := range vppScenarios {
+	for _, one := range selected {
 		if err := v.checkDaemonsStopped(); err != nil {
 			return report, err
 		}
-		result, err := v.proveOne(report.Container, &vppScenarios[i], loaded)
+		result, err := v.proveOne(report.Container, one, loaded)
 		if err != nil {
 			return report, err
 		}

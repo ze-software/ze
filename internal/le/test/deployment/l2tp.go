@@ -234,7 +234,7 @@ func (l *L2TP) containerSpec(name, work string) interoplab.DetachedContainer {
 		Devices:          []string{"/dev/ppp"},
 		Mounts:           []interoplab.Mount{{Source: l.Tree, Target: srcMount}, {Source: work, Target: "/run/l2tp"}},
 		WorkingDirectory: srcMount,
-		Command:          []string{"sleep", "infinity"},
+		Command:          []string{"sleep", sleepForever},
 	}
 }
 

@@ -83,7 +83,7 @@ const (
     external true;
     api-socket /run/vpp/api.sock;
     stats { socket-path /run/vpp/stats.sock; }
-    lcp { enabled false; netns host; }
+    lcp { enabled false; }
     plugins { wireguard true; }
 }
 `
@@ -92,7 +92,7 @@ const (
     external true;
     api-socket /run/vpp/api.sock;
     stats { socket-path /run/vpp/stats.sock; }
-    lcp { enabled true; netns host; }
+    lcp { enabled true; }
     plugins { wireguard true; }
 }
 `
