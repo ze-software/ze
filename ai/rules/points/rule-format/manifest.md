@@ -5,6 +5,7 @@ severity: blocking
 related: repo-maintenance
 ---
 directives ## Directives
+  before-adding-a-rule-point
   a-rule-is-a-directory-of-points
 every-directive-states-a-level ## Every directive states a level
   every-directive-states-its-rfc-2119-level
