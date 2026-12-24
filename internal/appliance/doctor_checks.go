@@ -402,8 +402,9 @@ func checkApplianceSigningKeys(_ diagnostic.DoctorCheckContext) []diagnostic.Dia
 }
 
 // checkHardwareModels reports each malformed hardware model file, or the model
-// directory that cannot be read. A host with no model directory gets no
-// finding: one that only downloads artifacts has none.
+// directory that cannot be read, and what checkModelDrivers finds in the
+// well-formed models. A host with no model directory gets no finding: one that
+// only downloads artifacts has none.
 func checkHardwareModels(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	scan := scanModels()
 	if scan.absent {
@@ -416,13 +417,33 @@ func checkHardwareModels(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 	for i := range scan.malformed {
 		diags = append(diags, hardwareModelDiagnostic(scan.malformed[i].refusal))
 	}
+	return append(diags, checkModelDrivers(scan.models)...)
+}
+
+// checkModelDrivers reports each driver that the runtime kernel's fragments do
+// not ask for in the form its kind takes, or, once for all the models, that no
+// driver could be compared. It reads no fragment when no model states a driver.
+func checkModelDrivers(models []hardwareModel) []diagnostic.Diagnostic {
+	if !slices.ContainsFunc(models, func(model hardwareModel) bool { return len(model.drivers) != 0 }) {
+		return nil
+	}
+	options, err := requestedKernelOptions()
+	if err != nil {
+		return []diagnostic.Diagnostic{hardwareModelDiagnostic(
+			driversNotChecked(err, "the hardware models", kernelbuilder.HostDriver+" doctor"))}
+	}
+	var diags []diagnostic.Diagnostic
+	for i := range models {
+		for _, gap := range driverGaps(&models[i], options) {
+			diags = append(diags, hardwareModelDiagnostic(gap))
+		}
+	}
 	return diags
 }
 
-// hardwareModelDiagnostic gives the refusal the registry built, in the words
-// `appliance model list` prints. The accepted form of a key is in the reason,
-// and the text report of ze doctor draws no Help, so the reason goes in the
-// message.
+// hardwareModelDiagnostic gives an operator error about a model in the words
+// `appliance model` prints. The accepted form of a key is in the reason, and
+// the text report of ze doctor draws no Help, so the reason goes in the message.
 func hardwareModelDiagnostic(refusal *opererr.Error) diagnostic.Diagnostic {
 	var message textbuf.Buffer
 	message.Str(refusal.Problem()).Byte('\n').Str(refusal.Why())

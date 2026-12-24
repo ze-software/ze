@@ -1,5 +1,6 @@
 // Design: docs/architecture/appliance/kernel-profiles.md -- hardware model registry, discovered as the kernel profiles are
 // Detail: modelconsole.go -- the rule of the console value
+// Detail: modeldrivers.go -- a model's drivers against the runtime kernel's fragments
 // Related: cmd_model.go -- the commands that print what the registry finds
 
 package appliance

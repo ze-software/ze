@@ -129,7 +129,8 @@ func writeModelRow(w io.Writer, name, arch, description string) {
 }
 
 // runModelShow prints every fact of one model. The malformed file of another
-// model is reported and does not fail it.
+// model is reported and does not fail it, and neither does what is said of the
+// model's drivers.
 func runModelShow(args []string) int {
 	if len(args) != 1 {
 		return refuseModel(opererr.New(
@@ -174,6 +175,7 @@ func runModelShow(args []string) int {
 	reportMalformedModels(&scan)
 	if model, found := scan.find(name); found {
 		printModel(model)
+		reportModelDrivers(model)
 		return exitOK
 	}
 	if scan.refused(name) {
@@ -190,6 +192,23 @@ func runModelShow(args []string) int {
 func reportMalformedModels(scan *modelScan) {
 	for i := range scan.malformed {
 		refuseModel(scan.malformed[i].refusal)
+	}
+}
+
+// reportModelDrivers warns of each driver of the model that the runtime
+// kernel's fragments do not ask for in the form its kind takes, or that nothing
+// could be compared. A model that states no driver reads no fragment.
+func reportModelDrivers(model *hardwareModel) {
+	if len(model.drivers) == 0 {
+		return
+	}
+	options, err := requestedKernelOptions()
+	if err != nil {
+		warnModel(driversNotChecked(err, "hardware model "+model.name, modelShowCommand+model.name))
+		return
+	}
+	for _, gap := range driverGaps(model, options) {
+		warnModel(gap)
 	}
 }
 

@@ -259,11 +259,12 @@ include overrides every profile fragment. An option no fragment names is absent
 from the answer. A fragment that cannot be read is an error that names the file,
 never a shorter answer.
 
-No other product code reads option values from these fragments.
-`./le rfc check` reads them through this function to judge a `linux:` layer
-path, for which only a built-in option counts
+No other product code reads option values from these fragments. This function
+has two callers. `./le rfc check` judges a `linux:` layer path, for which only a
+built-in option counts
 ([rfc-conformance-gates.md](../../contributing/rfc-conformance-gates.md),
-"The lower-layer annotation").
+"The lower-layer annotation"). The hardware model commands compare the drivers
+of a model with the fragments (the next section).
 
 The answer is what the build is asked for, and not what a built kernel holds:
 `defconfig` supplies options no fragment names. A built kernel is checked from
@@ -272,6 +273,34 @@ the configuration its build emits, by `enforceKernelRequirements`.
 <!-- source: internal/le/rfc/check_evidence.go -- enabledKernelOptions, builtInKernelOptions -->
 <!-- source: internal/appliance/kernelreq.go -- enforceKernelRequirements -->
 <!-- test: internal/appliance/kernelreg_test.go TestRuntimeKernelOptionsFollowTheBuilder, TestKernelFragmentReadFailureNamesTheFile -->
+
+## A model's drivers against the fragments
+
+A model states the drivers its box needs, each with a kind. The kind fixes the
+one form the fragments must request, by the rule of "Built in or loadable"
+below: `=y` for `boot-critical`, `=m` for `nic`. No other value passes, so a
+`nic` driver at `=y` is reported too.
+
+`ze-host appliance model show <name>` prints one warning on stderr for each
+driver in another form, after the facts. `ze-host doctor` gives the same text
+for every well-formed model, under `doctor-appliance-model`. Neither the facts
+nor the exit code of `model show` changes, because the command is asked what the
+model states, and it has answered that in full.
+
+| What the fragments hold | The fix the warning gives |
+|-------------------------|---------------------------|
+| No fragment names the driver | Add the line to `deploy/kernel/runtime/runtime.config` |
+| Any other value, or `is not set` | Change the line in the fragment that holds the last one. When that is an include, a line in `runtime.config` would lose to it, and the warning says that other kernels include the file |
+| The fragments cannot be resolved or read | None is reported as missing. One warning says that the drivers were not checked, with the error, and to run the command from the top of the Ze source tree or restore the file |
+
+A model that states no driver, and `generic`, read no fragment.
+
+The report compares requests. A driver no fragment requests can still be in the
+built kernel, from `defconfig`, so no warning says that the kernel lacks it.
+<!-- source: internal/appliance/modeldrivers.go -- driverKind.form, requestedKernelOptions, driverGaps, driversNotChecked -->
+<!-- source: internal/appliance/cmd_model.go -- reportModelDrivers, warnModel -->
+<!-- source: internal/appliance/doctor_checks.go -- checkHardwareModels, checkModelDrivers -->
+<!-- test: internal/appliance/modeldrivers_test.go TestModelReportsADriverNoFragmentSets, TestModelReportsABootCriticalDriverBuiltAsAModule, TestModelReportsANICDriverBuiltIn, TestModelDriversNotChecked, TestModelWithoutDriversReadsNoFragment -->
 
 ## Built in or loadable
 

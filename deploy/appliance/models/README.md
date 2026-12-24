@@ -112,6 +112,12 @@ symbol once in the list, whatever its `kind`.
 | `boot-critical` | A driver the box cannot boot without, such as its disk controller's | Built in (`=y`) |
 | `nic` | The driver of a network port | A module (`=m`) |
 
+`model show` and `ze-host doctor` compare each driver with the kernel
+configuration fragments in `deploy/kernel/runtime/`. They warn when the
+fragments do not request the driver in the form of the last column, and name the
+line to write and its file. They do not read a built kernel, so a driver with no
+warning is requested, not proven.
+
 ## ONIE platform strings
 
 ONIE joins three parts into the string: the architecture, the machine name and

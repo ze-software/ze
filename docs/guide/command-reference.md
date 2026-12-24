@@ -4491,9 +4491,18 @@ A model file that breaks the format is reported on stderr with the file, the key
 and the form the key accepts. The other models stay usable. `ze-host doctor`
 reports the same file as `doctor-appliance-model`.
 
+`show` compares the drivers the model states with what the fragments of the
+runtime kernel request. It prints one warning on stderr for each driver that they
+do not request in the form it needs: built in (`=y`) for a `boot-critical`
+driver, a module (`=m`) for a `nic` driver. The last line of the warning is the
+change to make and the fragment file to make it in. When the fragments cannot be
+read, such as outside the Ze source tree, one warning says that the drivers were
+not checked. `ze-host doctor` gives the same warnings for every model.
+<!-- source: internal/appliance/modeldrivers.go -- driverGaps, driversNotChecked -->
+
 | Exit code | `list` | `show <name>` |
 |-----------|--------|---------------|
-| 0 | Every file was read, or there is no model directory. Without the directory, only `generic` is listed, and stderr names the directory | The model was printed, even when another model's file is malformed |
+| 0 | Every file was read, or there is no model directory. Without the directory, only `generic` is listed, and stderr names the directory | The model was printed, even when another model's file is malformed, or a warning about its drivers was printed |
 | 1 | A model file is malformed, so the list is not complete, or the directory cannot be read | The model's own file is malformed, no model has that name, or the directory is absent or cannot be read. `show generic` reads no directory, so it always works |
 
 To add a model, write one file. The format is in

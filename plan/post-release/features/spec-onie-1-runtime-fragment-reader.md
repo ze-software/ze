@@ -9,10 +9,10 @@
 | Release reason | The driver report serves the hardware model input, added platform support for the builder; today's images build and boot without it. |
 | RFC gaps | - |
 | Depends | spec-onie-1-hardware-model (the model file's `drivers` key, `model show` and the doctor check this report extends) |
-| Phase | DESIGN |
+| Phase | 3/3 |
 | Handoff | - |
 | Design tier | strongest tier |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -148,7 +148,7 @@ need are `spec-onie-1-shipped-models.md`.
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| `internal/le/rfc` ↔ `internal/appliance` | `check_evidence.go` calls `appliance.RuntimeKernelOptions` on the import it already has | No |
+| `internal/le/rfc` ↔ `internal/appliance` | `check_evidence.go` calls `appliance.RuntimeKernelOptions` on the import it already has | Yes |
 
 ### Changed-Wire Census
 
@@ -186,7 +186,7 @@ need are `spec-onie-1-shipped-models.md`.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-9 | `TestLowerLayerNamesItsLayerPath` pins these semantics of `readKernelFragment`: `=m`, `=n` and a string are not enabled; an unset line disables, alone and after an earlier `=y`, in `runtime.config` and in a base profile; an include overrides an unset line of `runtime.config`; the manifests of the include and of the base are read; and a tree with no fragments gives the "cannot resolve" refusal. It does not pin a later `=m` or `=n` over an earlier `=y`, two lines for one symbol in one file, or the "cannot read" refusal | `internal/le/rfc/check_evidence_test.go`, through `layerPathGap` | A `linux:` verdict changes silently when the reader moves | The test passes unchanged after the move. What it does not pin is pinned by `TestRuntimeKernelOptionsFollowTheBuilder` and `TestKernelOptionsRefusalKeepsItsTwoTexts` | unvalidated |
+| A-9 | `TestLowerLayerNamesItsLayerPath` pins these semantics of `readKernelFragment`: `=m`, `=n` and a string are not enabled; an unset line disables, alone and after an earlier `=y`, in `runtime.config` and in a base profile; an include overrides an unset line of `runtime.config`; the manifests of the include and of the base are read; and a tree with no fragments gives the "cannot resolve" refusal. It does not pin a later `=m` or `=n` over an earlier `=y`, two lines for one symbol in one file, or the "cannot read" refusal | `internal/le/rfc/check_evidence_test.go`, through `layerPathGap` | A `linux:` verdict changes silently when the reader moves | The test passes unchanged after the move. What it does not pin is pinned by `TestRuntimeKernelOptionsFollowTheBuilder` and `TestKernelOptionsRefusalKeepsItsTwoTexts` | confirmed by reading the test's fixture and cases on 2026-12-24; its green run is owed ("Assumptions Resolved") |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -482,3 +482,170 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove` the spec's path only, in the same `./le commit create` script
+
+## Implementation Summary
+
+"Owed" below means that the closing agent had seen no result of that run when it
+wrote this on 2026-12-24. Each log named was read by that agent.
+
+### What Was Implemented
+- Phase 2, the reader, landed in `cdf1af79d9`: `internal/appliance/kernelreg.go` `RuntimeKernelOptions` and `KernelOption`; `internal/le/rfc/check_evidence.go` `builtInKernelOptions`, called by `enabledKernelOptions`; `readKernelFragment` and that file's `kernelUnsetSuffix` deleted; the stale header line rewritten.
+- The report: `internal/appliance/modeldrivers.go`, with `driverKind.form` (the one form of each kind), `requestedKernelOptions` (the two calls), `driverGaps` (one operator error for each gap) and `driversNotChecked`.
+- Its two surfaces: `internal/appliance/cmd_model.go` `reportModelDrivers`, called by `runModelShow` after the facts, and `internal/appliance/doctor_checks.go` `checkModelDrivers`, called by `checkHardwareModels`.
+- The text of `doctor-appliance-model` in `internal/appliance/register_doctor_codes.go` covers the gaps and the drivers not checked.
+
+### Bugs Found/Fixed
+- None in shipped code at closure. The review of phase 2 on 2026-12-22 found back-references missing from the header of `check_evidence.go`, fixed in `cdf1af79d9`.
+
+### Documentation Updates
+- `docs/architecture/appliance/kernel-profiles.md`: "One reader of the runtime fragments" (`cdf1af79d9`, and its second caller in commit A) and "A model's drivers against the fragments" (commit A). Anchors: `modeldrivers.go`, `cmd_model.go`, `doctor_checks.go`.
+- `docs/guide/command-reference.md`, "ze appliance model": the comparison, and the exit code beside a driver warning. Anchor: `modeldrivers.go` `driverGaps`, `driversNotChecked`.
+- `deploy/appliance/models/README.md`: what the two commands compare, and what that does not prove.
+- `ai/INDEX.md` already names the report and its file.
+- `./le doc index check` on 2026-12-24 has one finding, `docs/functional-tests.md` on `KernelSuite.argv`, which is not this spec's.
+- Wiki pages left behind until the next wiki sync: `command-reference.md` ("ze appliance") and `appliance.md` ("Appliance management CLI"), which do not describe `appliance model` yet.
+
+### Public Pages
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing |
+|---------|-------------------------------|----------------------------------------|
+| Feature declaration | none: `features/installation.md` read | Its scope gains the hardware model when a model ships (`spec-onie-1-shipped-models`) |
+| User documentation | `docs/guide/command-reference.md`, "ze appliance model" | The warnings of `show` were missing; commit A adds them |
+| User documentation | none: `docs/guide/appliance.md` read at `model show <name>` and at the `ze-host doctor` checks | "Show every fact of one hardware model" stays right, and the list of doctor checks says "includes" |
+| Website-only and comparison | none: `git grep -il "hardware model\|appliance model\|doctor-appliance-model" -- website features docs/comparison.md` finds one news fragment | The two cells of `website/data/comparisons/nos.json` that link `doctor_checks.go` say that appliance checks are registered, which stays right |
+| Wiki | `command-reference.md`, `appliance.md` | They have no `appliance model` |
+
+### Deviations from Plan
+- AC-29 has a functional test of its own, `test/appliance/appliance-model-show-unchecked.ci`, and is not a case of `appliance-model-show.ci`. One `.ci` runs in one directory, and AC-29 needs a directory with no fragments.
+- The comparison is in `internal/appliance/modeldrivers.go`, and its five tests are in `modeldrivers_test.go`. The plan put them in `modelreg.go` and `modelreg_test.go`. The registry reads model files, and the comparison reads kernel fragments.
+- `docs/guide/command-reference.md` changed. Row 3 of the Documentation Update Checklist says that it does not.
+- Phase 2 landed before phases 1 and 3, in the commit of `spec-onie-1-hardware-model`.
+- `warnModel` (`cmd_model.go`) is shared with `spec-onie-1-model-in-appliance-config`, whose config check calls it too.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | The Documentation Update Checklist answered No for the command reference, because it "describes the command, not each line" | The page states when `show` exits 0 and what reaches stderr, so the warnings made it incomplete | Implementation of phase 3 | The page is in commit A |
+| assumption | "Functional Tests" planned AC-29 as a second scratch root of one `.ci` | A `.ci` has one working directory | Drafting the test | A second file |
+| approach | The break prepared for `appliance-model-show.ci` changes the word for a default console and the rows of `model list` | That red proves the older assertions, and says nothing of the driver warning | Closure, by reading the overlay | The suite ran on a build with the `driver-report-no-gaps` overlay, and this test alone failed (`job-onie-reader-*.log`, "no-gaps") |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| One reader of the fragments, shared with `./le rfc check` | Done | `internal/appliance/kernelreg.go` `RuntimeKernelOptions`; `internal/le/rfc/check_evidence.go` `builtInKernelOptions` | `cdf1af79d9` |
+| `model show` and the doctor check report each driver not in its form | Done | `modeldrivers.go` `driverGaps`; `cmd_model.go` `reportModelDrivers`; `doctor_checks.go` `checkModelDrivers` | |
+| Both say when the drivers were not checked, and why | Done | `modeldrivers.go` `driversNotChecked` | |
+| The stale cross-reference | Done | The fourth header line of `check_evidence.go` | `cdf1af79d9` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-6 | Done | `TestModelReportsADriverNoFragmentSets`, `appliance-model-show.ci` | |
+| AC-17 | Done | `TestModelReportsABootCriticalDriverBuiltAsAModule` | |
+| AC-19 | Done | `TestModelReportsANICDriverBuiltIn` | |
+| AC-22 | Done | `TestRuntimeKernelOptionsFollowTheBuilder`, `TestKernelFragmentReadFailureNamesTheFile`, `TestKernelOptionsRefusalKeepsItsTwoTexts`, `TestLowerLayerNamesItsLayerPath` | All four pass. The `internal/le/rfc` package has three other failures, which the message of `cdf1af79d9` names as known |
+| AC-23 | Done | `./le doc consistency check` | |
+| AC-28 | Done | The three `TestModelReports` tests, `appliance-model-show.ci` | |
+| AC-29 | Done | `TestModelDriversNotChecked`, `appliance-model-show-unchecked.ci` | |
+| AC-30 | Done | `TestModelWithoutDriversReadsNoFragment`, `appliance-model-show-unchecked.ci` | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestRuntimeKernelOptionsFollowTheBuilder`, `TestKernelFragmentReadFailureNamesTheFile` | Done | `internal/appliance/kernelreg_test.go` | |
+| `TestKernelOptionsRefusalKeepsItsTwoTexts` | Done | `internal/le/rfc/check_evidence_test.go` | |
+| `TestLowerLayerNamesItsLayerPath` | Done | `internal/le/rfc/check_evidence_test.go` | An existing test, kept as it was |
+| `TestModelReportsADriverNoFragmentSets`, `TestModelReportsABootCriticalDriverBuiltAsAModule`, `TestModelReportsANICDriverBuiltIn`, `TestModelDriversNotChecked`, `TestModelWithoutDriversReadsNoFragment` | Changed | `internal/appliance/modeldrivers_test.go` | Another file than planned |
+| `appliance-model-show` | Done | `test/appliance/appliance-model-show.ci` | Its expected list of known models gains the new model `marble-4`; every other earlier assertion stays |
+| `appliance-model-show-unchecked` | Changed | `test/appliance/appliance-model-show-unchecked.ci` | Beyond the plan |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/appliance/kernelreg.go`, `internal/le/rfc/check_evidence.go` | Done | `cdf1af79d9` |
+| `internal/appliance/doctor_checks.go`, `register_doctor_codes.go`, `cmd_model.go` | Done | |
+| `internal/appliance/modelreg.go` | Changed | Only a header line; the comparison is in `modeldrivers.go` |
+| `docs/architecture/appliance/kernel-profiles.md` | Done | |
+| `test/appliance/appliance-model-show.ci` | Done | |
+
+### Audit Summary
+- **Total items:** 4 requirements, 8 acceptance criteria, 9 unit tests, 2 functional tests, the planned files
+- **Done:** all are implemented; "Pre-Commit Verification" states the runs
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** recorded in "Deviations from Plan"
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| The builder says when the fragments do not request a model's driver in its form | unit, red seen | With `driverGaps` answering nothing, `TestModelReportsADriverNoFragmentSets`, `TestModelReportsABootCriticalDriverBuiltAsAModule` and `TestModelReportsANICDriverBuiltIn` fail (`red-reader-no-gaps.log`). With `=m` accepted for each kind the boot-critical test fails (`red-reader-m-passes.log`), and with `=y` accepted the NIC test fails (`red-reader-y-passes.log`) |
+| The same, from the command an operator runs | functional | `appliance-model-show.ci` passes against `ze` built from this tree (`draft-tree.log`). `draft-break-model-ci.log` is a red of its console assertion. With the `driver-report-no-gaps` overlay it is the only test that fails (`job-onie-reader-*.log`, "no-gaps") |
+| The fix names the file that holds the last line, and says when other kernels share it | unit, red seen | `red-reader-fix-names-runtime.log` and `red-reader-no-shared-note.log` each fail in the include case |
+| A check that could not run says so | unit and functional, red seen | With an unread list answered as an empty one, `TestModelDriversNotChecked` fails (`red-reader-unread-is-unset.log`), and `appliance-model-show-unchecked.ci` fails with "output does not contain "deploy/kernel/runtime/kernel.config not found"" (`draft-driver-report-unread-is-unset.log`). It passes on the tree (`draft-tree.log`) |
+| One reader, with every verdict of `./le rfc check` unchanged | unit, red seen; comparison of two reports | The overlay without the reader fails both `kernelreg_test.go` tests (`job-unit-pkg-e2f76cca.log`, 2026-12-22), and the refusal overlay fails both refusal texts (`job-unit-pkg-b576610f.log`, 2026-12-22). The message of `cdf1af79d9` says that the report of `./le rfc check` was identical before and after. The two reports of 2026-12-23, `job-rfc-check-f2bb299a.log` and `job-rfc-check-new-4fea72ad.log`, are the same text; which source each ran on is known from the file name alone |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Nothing in scope is left undone. The shipped models and the fragment lines they need were never in this spec | - | `plan/post-release/features/spec-onie-1-shipped-models.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Written under `tmp/review/` by `./le spec review record`, after this text, because the record pins the content that lands |
+| `./le spec review check` | run after the record, before commit A |
+| Rounds | 1 |
+| Reviewer lenses used | logic and guards, wiring, edge cases, operator messages, security, style, design documents, spec completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE in the code, the tests and the pages | - | - |
+
+NOTE, not fixed: the doctor report of a driver gap is proven through the check by unit tests, and no `.ci` drives it through `ze doctor` (`test/ui/doctor-appliance-model.ci` proves that the check is reached there, for a malformed file).
+
+Security: the report reads only the files `RuntimeKernelLayers` names under the working directory. A symbol reaches a message only after the registry accepted it, and a fragment's value is quoted (`KernelOption.statement`). `driverKind.form` panics only on a kind that the registry never gives an accepted file. No step runs a command or allocates by a size that input states.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/appliance/modeldrivers.go`, `internal/appliance/modeldrivers_test.go` | Yes | Both read whole on 2026-12-24 |
+| `test/appliance/appliance-model-show.ci`, `test/appliance/appliance-model-show-unchecked.ci` | Yes | `ls -l test/appliance` on 2026-12-24, after promotion: 4.8K and 2.2K |
+| `website/changes/fragments/onie-1-runtime-fragment-reader.md` | Yes | Written at closure |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-6, AC-17, AC-19, AC-28, AC-29, AC-30 | The five tests of `modeldrivers_test.go` pass | `ok github.com/ze-software/ze/internal/appliance 32.887s` (`job-unit-pkg-52bd5f28.log`, 2026-12-24). An earlier run that day (`job-unit-pkg-0fbd9cdd.log`) was red with nine failures, none of them one of these tests: four tests of config push could not bind a socket under a long temporary path, four are of the initrd cache, and one is `TestISOBuildUsesTheAdmittedModuleDirectory` |
+| AC-6, AC-28, AC-29, AC-30 | The two functional tests pass | `draft-tree.log` (2026-12-24, before promotion): `pass 8/8 100.0%`, with `appliance-model-show` and `appliance-model-show-unchecked` among the eight. Both pass at their promoted paths (`job-onie-live-5c9be14d.log`) |
+| AC-22 | One reader, and the old one is gone | `grep readKernelFragment` over the Go files of `internal/` finds nothing on 2026-12-24. The four tests pass (`job-unit-pkg-b30ebcb9.log`). `./le rfc check` runs to its end (`job-onie-final2-*.log`), and none of its refusals is about a runtime kernel fragment |
+| AC-23 | No stale cross-reference in `check_evidence.go` | `./le doc consistency check` on 2026-12-24 reports for this file only its length. Three warnings name it as the target that `summary.go`, `check_quote.go` and `check_baseline.go` lack a reference to, and are findings of those files |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze-host appliance model show <name>`, a driver no fragment names | `test/appliance/appliance-model-show.ci` | Read: `marble-4` names one driver no fragment sets and one in its form. It matches the warning, the fix line and exit 0, and rejects the second symbol. `basalt-9`, whose drivers are in their form, has an empty stderr |
+| `ze-host appliance model show <name>`, no fragments | `test/appliance/appliance-model-show-unchecked.ci` | Read: it matches the facts, the warning with the missing file, the fix and exit 0, and rejects any `CONFIG_` name |
+| `ze-host doctor` with that model | none planned | The tests of `modeldrivers_test.go` run the doctor check beside the command and compare its whole findings |
+| `./le rfc check` over a `linux:` layer path | none planned | `TestLowerLayerNamesItsLayerPath` judges `linux:` paths through `enabledKernelOptions` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-9 | confirmed | The fixture of `TestLowerLayerNamesItsLayerPath`, read on 2026-12-24, holds `=m`, `=n` and a string value, unset lines, a base profile, and an include that sets an option `runtime.config` unset. The cases pin each verdict. It passes in the package run of 2026-12-24 (`job-unit-pkg-b30ebcb9.log`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `kernel-profiles.md`, "A model's drivers against the fragments" | `modeldrivers.go` `driverKind.form`, `driverGaps`, `driversNotChecked`; `cmd_model.go` `reportModelDrivers` | Yes |
+| `kernel-profiles.md`, "One reader of the runtime fragments": two callers | `requestedKernelOptions` and `builtInKernelOptions` are the only callers outside tests | Yes |
+| `command-reference.md`, "ze appliance model": the warnings and exit code 0 | `cmd_model.go` `runModelShow` answers `exitOK` after `reportModelDrivers` | Yes |
+| `deploy/appliance/models/README.md`: a driver with no warning is requested, not proven | `RuntimeKernelOptions` reads fragments only | Yes |
+| RFC behavior: no | The diff cites no RFC and changes no tagged test | Yes |

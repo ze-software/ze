@@ -3,8 +3,12 @@
 #            file states, and `default` for the console of a model that states
 #            none. AC-25 -- a name no file has is refused with the command that
 #            lists the known ones.
+#            spec-onie-1-runtime-fragment-reader AC-6, AC-28 -- a driver that no
+#            fragment of the runtime kernel names is one warning on stderr, and
+#            a driver in the form its kind takes is none.
 # PREVENTS: a stated fact that show leaves out, and an unknown name that reads
-#           as a model with no facts.
+#           as a model with no facts. A driver the runtime kernel does not
+#           request that nothing warns of.
 
 # The profile basalt-9 names, so its file is valid in this directory.
 tmpfs=deploy/kernel/installer/testrig.config:terminator=EOF_PROFILE
@@ -14,6 +18,33 @@ EOF_PROFILE
 tmpfs=deploy/kernel/installer/testrig.require:terminator=EOF_REQUIRE
 CONFIG_EXT4_FS
 EOF_REQUIRE
+
+# The fragments of the runtime kernel. Each driver of basalt-9 is in its form,
+# one of them through the include, and none names R8169.
+tmpfs=deploy/kernel/runtime/kernel.config:terminator=EOF_KERNEL_CONFIG
+# ze-include: shared
+CONFIG_BLK_DEV_NVME=y
+EOF_KERNEL_CONFIG
+
+tmpfs=deploy/kernel/runtime/kernel.require:terminator=EOF_KERNEL_REQUIRE
+CONFIG_BLK_DEV_NVME
+EOF_KERNEL_REQUIRE
+
+tmpfs=deploy/kernel/runtime/runtime.config:terminator=EOF_RUNTIME_CONFIG
+CONFIG_IGC=y
+EOF_RUNTIME_CONFIG
+
+tmpfs=deploy/kernel/runtime/runtime.require:terminator=EOF_RUNTIME_REQUIRE
+CONFIG_BLK_DEV_NVME
+EOF_RUNTIME_REQUIRE
+
+tmpfs=deploy/kernel/builder/common/shared.config:terminator=EOF_SHARED_CONFIG
+CONFIG_IGC=m
+EOF_SHARED_CONFIG
+
+tmpfs=deploy/kernel/builder/common/shared.require:terminator=EOF_SHARED_REQUIRE
+CONFIG_BLK_DEV_NVME
+EOF_SHARED_REQUIRE
 
 tmpfs=deploy/appliance/models/basalt-9.model:terminator=EOF_BASALT
 {
@@ -42,6 +73,17 @@ tmpfs=deploy/appliance/models/quartz-2.model:terminator=EOF_QUARTZ
 }
 EOF_QUARTZ
 
+tmpfs=deploy/appliance/models/marble-4.model:terminator=EOF_MARBLE
+{
+  "description": "Wall box used by this test",
+  "arch": "amd64",
+  "drivers": [
+    {"symbol": "R8169", "kind": "nic"},
+    {"symbol": "IGC", "kind": "nic"}
+  ]
+}
+EOF_MARBLE
+
 cmd=foreground:seq=1:exec=ze appliance model show basalt-9:exit=0
 expect=stdout:pattern=(?m)^name: +basalt-9$
 expect=stdout:pattern=(?m)^description: +Rack box used by this test$
@@ -56,6 +98,7 @@ expect=stdout:pattern=(?m)^onie-platform: +x86_64-acme_basalt9-r1$
 expect=stdout:pattern=(?m)^vpp-platform: +basaltnp$
 expect=stdout:pattern=(?m)^bios-version: +3\.21\.0-9$
 reject=stdout:pattern=(?m)^dtb:
+expect=stderr:pattern=^$
 
 cmd=foreground:seq=2:exec=ze appliance model show quartz-2:exit=0
 expect=stdout:pattern=(?m)^name: +quartz-2$
@@ -68,5 +111,14 @@ reject=stdout:pattern=(?m)^(kernel-profile|driver|onie-platform|vpp-platform|bio
 
 cmd=foreground:seq=3:exec=ze appliance model show granite-7:exit=1
 expect=stderr:contains=granite-7
-expect=stderr:contains=generic, basalt-9, quartz-2
+expect=stderr:contains=generic, basalt-9, marble-4, quartz-2
 expect=stderr:pattern=fix: \./bin/ze-host appliance model list\n?$
+
+cmd=foreground:seq=4:exec=ze appliance model show marble-4:exit=0
+expect=stdout:pattern=(?m)^name: +marble-4$
+expect=stdout:pattern=(?m)^driver: +R8169 \(nic\)$
+expect=stdout:pattern=(?m)^driver: +IGC \(nic\)$
+expect=stderr:pattern=^warning: Hardware model marble-4 needs the driver CONFIG_R8169 loadable \(=m\)
+expect=stderr:pattern=\nfix: add CONFIG_R8169=m to deploy/kernel/runtime/runtime\.config\n$
+# The facts name the driver as IGC, so CONFIG_IGC can only be a gap.
+reject=stderr:contains=CONFIG_IGC
