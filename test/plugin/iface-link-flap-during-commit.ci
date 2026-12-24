@@ -139,9 +139,9 @@ bus {
 	}
 }
 
-# route-priority is what makes ze own this interface's IPv6 default routes:
-# suppressRAForConfig publishes it and handleRouterDiscovered installs ::/0 at
-# it. Without it the kernel keeps its own RA default routes and the daemon has
+# route-priority and accept-ra 2 make ze own this interface's IPv6 default routes:
+# suppressRAForConfig publishes the priority and handleRouterDiscovered installs
+# ::/0 at it. Without either leaf the kernel keeps its own RA default routes and the daemon has
 # no route to move (writtenRoutePriorities, internal/component/iface/register.go).
 #
 # zeflapd0 carries forty DHCP clients that will never find a server. They exist
@@ -156,6 +156,7 @@ interface {
 			route-priority 254
 			ipv6 {
 				address [ 2001:db8:f1a9::1/64 ]
+				accept-ra 2
 			}
 		}
 	}

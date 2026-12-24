@@ -484,7 +484,11 @@ type KernelRoute struct {
 }
 
 // RouterEventPayload is the JSON payload for router discovery/loss events.
-// Emitted by the netlink monitor when a neighbor's NTF_ROUTER flag changes.
+// The netlink monitor announces a router once for each neighbor entry of the kernel, so again
+// after the entry was deleted. A router is lost when it became a host or no longer answers with
+// the link up, and when its link is deleted. A deleted neighbor entry alone is no loss.
+// The kernel marks a router for an advertisement it does not accept too, so any host on the
+// link can cause this event: a reader MUST check accept-ra before it uses the router.
 type RouterEventPayload struct {
 	Name     string `json:"name"`      // interface name
 	RouterIP string `json:"router-ip"` // link-local address of the router

@@ -141,7 +141,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorIfaceDefaultRoute,
 		Title:       "IPv6 default route through a discovered router could not be installed",
-		Description: "An interface has route-priority, so Ze and not the kernel installs its IPv6 default routes. A router announced itself on that interface, and the write of the default route through it failed. The event names the interface, the router and the answer of the system. The interface has no default route through that router, and Ze does not try again until the router is found again. Correct the cause, then run the command of the event: it makes the kernel forget the router, and Ze installs the route at the next router advertisement.",
+		Description: "An interface has route-priority and accept-ra 2, so Ze and not the kernel installs its IPv6 default routes. A router announced itself on that interface, and the write of the default route through it failed. The event names the interface, the router and the answer of the system. The interface has no default route through that router, and Ze tries again when the link comes up or the router is found again. Correct the cause, then run the command of the event: it makes the kernel forget the router, and Ze installs the route at the next router advertisement.",
 		Examples:    []string{exampleShowDoctor, exampleShowErrors, "ip -6 route show table all default", "ze show diagnostic " + codeDoctorIfaceDefaultRoute},
 	},
 	{

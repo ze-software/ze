@@ -386,17 +386,25 @@ type routerKey struct {
 	routerIP  string // bare link-local address, no zone ID
 }
 
-// routerEntry tracks an installed IPv6 default route for a discovered router.
+// routerEntry tracks a discovered router and the IPv6 default route that Ze installed for it.
 type routerEntry struct {
-	metric      int // route-priority at install time
+	// metric is the route-priority at install time. Zero says that Ze has no route through
+	// the router, because it does not own the default routes of the interface
+	// (announcedRouter).
+	metric      int
 	metricState routeMetricState
 	// table is the table the route was written to, that of the network instance of the
 	// interface. Zero is the main table.
 	table uint32
 	// waits says that the route is in no table, because the interface is not in its network
-	// instance yet (refreshRouterRoutes).
+	// instance yet (refreshRouterRoutes), or because metric is zero.
 	waits bool
 }
+
+// announcedRouter is the entry of a router on an interface whose IPv6 default routes Ze does
+// not own. The monitor announces a router once for each neighbor entry of the kernel, so Ze
+// remembers it for the commit that gives it those routes (settleRouter).
+func announcedRouter() routerEntry { return routerEntry{waits: true} }
 
 // nonBlockingNotify sends a coalescing signal on ch without blocking: if a
 // signal is already pending (buffer full, no receiver ready), the send is
@@ -1053,7 +1061,7 @@ func runEngine(conn net.Conn) int {
 		observePPPoEStartup(parsedPPPoE, runningPPPoE)
 
 		// Start DHCP clients for units that have DHCP enabled, and suppress
-		// accept_ra_defrtr on interfaces whose config writes a route-priority,
+		// accept_ra_defrtr on interfaces whose config writes a route-priority and accept-ra 2,
 		// so ze manages their IPv6 default routes instead of the kernel. The
 		// suppression runs BEFORE the router-discovered subscription below: it
 		// publishes raRoutePriority, which is what tells that handler ze owns
@@ -2037,7 +2045,9 @@ func parseRouterEvent(data string) (RouterEventPayload, bool) {
 
 // handleRouterDiscovered processes a router-discovered event from the netlink monitor.
 // It installs an IPv6 default route via the discovered router with
-// the route-priority metric the operator wrote for that interface.
+// the route-priority metric the operator wrote for that interface. On an
+// interface that priorities does not name it installs nothing, and remembers the
+// router for a later commit (announcedRouter).
 //
 // priorities is the map suppressRAForConfig published, so the interfaces ze
 // installs ::/0 on are exactly the interfaces whose kernel RA default route ze
@@ -2049,17 +2059,28 @@ func handleRouterDiscovered(data string, routers map[routerKey]routerEntry, prio
 		return
 	}
 	key := routerKey{ifaceName: payload.Name, routerIP: payload.RouterIP}
-	if _, exists := routers[key]; exists {
-		return // already tracking this router
-	}
 	metric := priorities[payload.Name]
+	_, exists := routers[key]
 	if metric <= 0 {
-		return // route-priority not written, kernel keeps its RA default routes
+		// Ze does not own the default routes of the interface. An entry that is there can
+		// still have a route, when the restore of the kernel setting failed.
+		if !exists {
+			routers[key] = announcedRouter()
+		}
+		return
+	}
+	if exists {
+		// The entry can claim a route that the kernel deleted with the link, or none after a
+		// write that failed. settleRouter writes nothing when the route is there.
+		if err := settleRouter(key, routers, metric, log); err != nil {
+			reportRouteUnlessGone(log, key, metric, err)
+		}
+		return
 	}
 	table, err := addRouterRoute(key, metric)
 	if errors.Is(err, errOutsideInstance) {
-		// No other event comes for this router, so the entry stays and refreshRouterRoutes
-		// writes the route once the interface is in its instance.
+		// The next event for this router can be a long time away, so the entry stays and
+		// refreshRouterRoutes writes the route once the interface is in its instance.
 		routers[key] = routerEntry{metric: metric, waits: true}
 		log.Info("interface: IPv6 default route waits, because the interface is not in its network instance yet",
 			"iface", payload.Name, "router", payload.RouterIP)
@@ -2074,7 +2095,8 @@ func handleRouterDiscovered(data string, routers map[routerKey]routerEntry, prio
 }
 
 // handleRouterLost processes a router-lost event. Removes the IPv6 default
-// route that was installed for this router.
+// route that was installed for this router. The monitor sends none for a
+// carrier loss: handleLinkDownIPv6 moves the route then.
 // Caller MUST hold dhcpMu.
 func handleRouterLost(data string, routers map[routerKey]routerEntry, log *slog.Logger) {
 	var payload RouterEventPayload
@@ -2086,9 +2108,38 @@ func handleRouterLost(data string, routers map[routerKey]routerEntry, log *slog.
 	if !exists {
 		return // not tracking this router
 	}
-	removeRouterRoute(key, &entry, effectiveMetric(entry.metric, entry.metricState))
 	delete(routers, key)
+	if entry.metric <= 0 {
+		return // announced only, so no route went with it
+	}
+	removeRouterRoute(key, &entry, effectiveMetric(entry.metric, entry.metricState))
 	log.Info("interface: IPv6 default route removed (router lost)", "iface", payload.Name, "router", payload.RouterIP)
+	writeRemainingRouter(payload.Name, routers, log)
+}
+
+// writeRemainingRouter makes sure that the interface has a default route through one of its
+// other routers, after one was lost. The kernel holds one route for each destination, metric
+// and table, so the routers of one interface share it, and the lost router can have been the
+// one it named. When it was not, settleRouter finds the route and nothing changes.
+// Caller MUST hold dhcpMu.
+func writeRemainingRouter(ifaceName string, routers map[routerKey]routerEntry, log *slog.Logger) {
+	for key, entry := range routers {
+		if key.ifaceName != ifaceName {
+			continue
+		}
+		if entry.metric <= 0 {
+			continue // announced only (announcedRouter)
+		}
+		if err := settleRouter(key, routers, entry.metric, log); err != nil {
+			// The next link event, or the next announcement of the router, writes the route.
+			// A deleted device ends here too, as each of its routers is lost in turn.
+			reportRouteUnlessGone(log, key, entry.metric, err)
+			continue
+		}
+		if !routers[key].waits {
+			return
+		}
+	}
 }
 
 // handleLinkDownIPv6 deprioritizes all IPv6 default routes on an interface
@@ -2099,12 +2150,16 @@ func handleLinkDownIPv6(ifaceName string, routers map[routerKey]routerEntry, log
 		if key.ifaceName != ifaceName || entry.metricState == routeMetricDeprioritized {
 			continue
 		}
+		if entry.metric <= 0 {
+			continue // announced only (announcedRouter)
+		}
 		newMetric := entry.metric + deprioritizedMetric
 		log.Info("interface: link down, deprioritizing IPv6 route", "iface", ifaceName, "router", key.routerIP, "from", entry.metric, "to", newMetric)
 		if err := moveRouterRoute(key, &entry, entry.metric, newMetric); err != nil {
 			// See handleLinkDown: the route is at neither metric now, and
-			// moveRouterRoute made the entry claim none. Without this, recovery
-			// waits for a full router-lost then router-discovered cycle.
+			// moveRouterRoute made the entry claim none, so the next up event
+			// writes it. It fails each time the link is set down, because the
+			// kernel then takes no route over it, so this is no warning.
 			routers[key] = entry
 			log.Debug("interface: IPv6 deprioritize failed", "iface", ifaceName, "err", err)
 			continue
@@ -2122,6 +2177,9 @@ func handleLinkUpIPv6(ifaceName string, routers map[routerKey]routerEntry, log *
 		if key.ifaceName != ifaceName || entry.metricState == routeMetricBase {
 			continue
 		}
+		if entry.metric <= 0 {
+			continue // announced only (announcedRouter)
+		}
 		oldMetric := entry.metric + deprioritizedMetric
 		log.Info("interface: link up, restoring IPv6 route priority", "iface", ifaceName, "router", key.routerIP, "from", oldMetric, "to", entry.metric)
 		if err := moveRouterRoute(key, &entry, oldMetric, entry.metric); err != nil {
@@ -2129,7 +2187,9 @@ func handleLinkUpIPv6(ifaceName string, routers map[routerKey]routerEntry, log *
 			// moveRouterRoute made the entry claim none. The next down event then
 			// runs its full remove-and-add and puts the route back.
 			routers[key] = entry
-			log.Debug("interface: IPv6 restore priority failed", "iface", ifaceName, "err", err)
+			if !entry.waits {
+				reportRouteUnlessGone(log, key, entry.metric, err)
+			}
 			continue
 		}
 		entry.metricState = routeMetricBase
@@ -2138,7 +2198,8 @@ func handleLinkUpIPv6(ifaceName string, routers map[routerKey]routerEntry, log *
 }
 
 // writtenRoutePriorities returns, per interface, the route-priority the
-// operator WROTE above 0 on one of its units. It is the ONE answer to "does ze
+// operator WROTE above 0 on one of its units that also accepts Router
+// Advertisements when it forwards (ipv6Settings.acceptsRAForwarding). It is the ONE answer to "does ze
 // own the IPv6 default routes of this interface": suppressRAForConfig sets
 // accept_ra_defrtr=0 on exactly the interfaces in this map, and
 // handleRouterDiscovered installs ::/0 at the metric each one carries.
@@ -2155,7 +2216,8 @@ func handleLinkUpIPv6(ifaceName string, routers map[routerKey]routerEntry, log *
 // to defaultLearnedRouteMetric, so an interface whose units never mention the
 // leaf is absent from this map and the kernel keeps its RA default routes.
 // RA routes are per-device, not per-unit, so when several untagged units of one
-// interface write the leaf, the first written value above 0 wins. A VLAN unit
+// interface write both leaves, the first written value above 0 wins. A unit with
+// route-priority alone ranks its DHCPv4 default route and is absent here. A VLAN unit
 // is a device of its own, <entry>.<vlan-id>, and answers for that one alone.
 func writtenRoutePriorities(cfg *ifaceConfig) map[string]int {
 	priorities := make(map[string]int)
@@ -2169,6 +2231,12 @@ func writtenRoutePriorities(cfg *ifaceConfig) map[string]int {
 				continue
 			}
 			if u.RoutePriority <= 0 {
+				continue
+			}
+			// The kernel sets the router flag for an advertisement it does not accept too, and
+			// that flag is all the monitor sees. Without this test any host on the link could
+			// make itself the IPv6 default router.
+			if !u.IPv6.acceptsRAForwarding() {
 				continue
 			}
 			device := unitOSName(name, u)
@@ -2254,28 +2322,26 @@ func restoreAcceptRaDefrtr(ifaceName string, suppressed map[string]bool, routers
 			"iface", ifaceName, "err", err)
 		return
 	}
-	// The kernel owns these routes again, so ze's own go.
-	// Collect keys first: we delete from routers during iteration.
-	var removeKeys []routerKey
-	for key := range routers {
-		if key.ifaceName == ifaceName {
-			removeKeys = append(removeKeys, key)
+	// The kernel owns these routes again, so ze's own go. The routers stay: a later
+	// commit can give the routes back to ze, and the monitor does not announce the
+	// routers again for that.
+	for key, entry := range routers {
+		if key.ifaceName != ifaceName {
+			continue
 		}
-	}
-	for _, key := range removeKeys {
-		entry := routers[key]
 		removeRouterRoute(key, &entry, effectiveMetric(entry.metric, entry.metricState))
-		delete(routers, key)
+		routers[key] = announcedRouter()
 	}
 	delete(suppressed, ifaceName)
 	log.Info("interface: restored accept_ra_defrtr", "iface", ifaceName)
 }
 
 // suppressRAForConfig suppresses accept_ra_defrtr on every interface whose
-// config writes a route-priority above 0, and restores it on interfaces that no
-// longer qualify (config removal). DHCPv6 is not part of the test: SLAAC and
-// static IPv6 receive the same RAs, and suppressing on an IPv4-only interface
-// is harmless because it processes no RA.
+// config writes a route-priority above 0 and an accept-ra of 2 on one unit, and
+// restores it on interfaces that no longer qualify (config removal). DHCPv6 is not
+// part of the test: SLAAC and static IPv6 receive the same RAs. accept-ra is: with
+// it off the kernel installs no default route, and Ze MUST NOT install one either.
+// The kernel marks the sender of an advertisement as a router in both cases.
 //
 // priorities is the map handleRouterDiscovered reads. This function is what
 // publishes it, so one derivation decides both halves: the interfaces ze ASKS to
@@ -2329,8 +2395,8 @@ func suppressRAForConfig(cfg *ifaceConfig, suppressed map[string]bool, routers m
 	for _, name := range restoreList {
 		restoreAcceptRaDefrtr(name, suppressed, routers, eb, log)
 	}
-	// The config that was just applied, or put back, can have moved an interface to another
-	// network instance.
+	// The config that was just applied, or put back, can have changed a route-priority, or
+	// moved an interface to another network instance.
 	refreshRouterRoutes(routers, priorities, log)
 }
 

@@ -187,7 +187,7 @@ func (b *engineBus) suppressions() int {
 }
 
 // startEngine runs runEngine over k and bus until the end of the test, with one interface
-// that has a route-priority and DHCP, and the further kinds of interface. It answers the
+// that has a route-priority, accept-ra and DHCP, and the further kinds of interface. It answers the
 // bridge that takes the callbacks.
 func startEngine(t *testing.T, k *engineKernel, bus *engineBus, further ...string) *rpc.DirectBridge {
 	t.Helper()
@@ -233,7 +233,7 @@ func startEngine(t *testing.T, k *engineKernel, bus *engineBus, further ...strin
 	_, err := mux.CallRPC(ctx, inertnessConfigureMethod, &rpc.ConfigureInput{Sections: []rpc.ConfigSection{{
 		Root: configRootInterface,
 		Data: `{"interface":{"backend":"` + backend + `","dummy":{"` + engineCard + `":{"unit":{"0":{
-			"route-priority":"` + strconv.Itoa(learnedPriority) + `","ipv4":{"dhcp":{"enabled":"true"}}}}}}` + strings.Join(append([]string{""}, further...), ",") + `}}`,
+			"route-priority":"` + strconv.Itoa(learnedPriority) + `","ipv4":{"dhcp":{"enabled":"true"}},"ipv6":{"accept-ra":"2"}}}}}` + strings.Join(append([]string{""}, further...), ",") + `}}`,
 	}}})
 	require.NoError(t, err)
 	require.NoError(t, mux.SendOK(ctx, request(inertnessDeclareCapMethod).ID))

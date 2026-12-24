@@ -117,7 +117,7 @@ func TestWrittenRoutePriorityOfAVLANUnitNamesTheVLAN(t *testing.T) {
 					"eth0": {
 						"unit": {
 							"0": {`+untagged+`},
-							"isp": {"vlan-id": "100", "route-priority": "7"}
+							"isp": {"vlan-id": "100", "route-priority": "7", "ipv6": {"accept-ra": "2"}}
 						}
 					}
 				}
@@ -127,5 +127,5 @@ func TestWrittenRoutePriorityOfAVLANUnitNamesTheVLAN(t *testing.T) {
 
 	assert.Equal(t, map[string]int{"eth0.100": 7}, writtenRoutePriorities(config("")))
 	assert.Equal(t, map[string]int{"eth0": 3, "eth0.100": 7},
-		writtenRoutePriorities(config(`"route-priority": "3"`)))
+		writtenRoutePriorities(config(`"route-priority": "3", "ipv6": {"accept-ra": "2"}`)))
 }

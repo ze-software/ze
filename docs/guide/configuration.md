@@ -4168,15 +4168,45 @@ forwards. Two default routes at the SAME metric are one kernel route, owned by
 whoever wrote it last: a learned route at metric 0 replaces an operator's static
 default at metric 0, gateway included.
 
+Give each uplink its own `route-priority`. Two uplinks with the same value share one
+kernel route, that of the uplink that wrote it last. When that uplink loses its carrier,
+the other one does not take over.
+
 For IPv4, ze installs the default route with that metric when a DHCP lease provides
 a gateway. For IPv6, ze leaves the router advertisement default routes to the kernel
-until the unit WRITES `route-priority`. Writing it above 0 makes ze suppress the
-kernel's automatic RA default route (`accept_ra_defrtr=0`) and install `::/0` routes
-with the configured metric when NDP neighbor events indicate a router (NTF_ROUTER
-flag). Multiple routers on the same link are each installed with the same metric. On
-clean shutdown or config removal, `accept_ra_defrtr` is restored to 1.
+until the unit WRITES both `route-priority` above 0 and `ipv6 accept-ra 2`. Ze then
+suppresses the kernel's automatic RA default route (`accept_ra_defrtr=0`) and installs
+`::/0` routes with the configured metric when NDP neighbor events indicate a router
+(NTF_ROUTER flag). On clean shutdown or config removal, `accept_ra_defrtr` is restored
+to 1.
 
-The written leaf is the whole test, and DHCP is no part of it. A unit that takes its
+`accept-ra` is part of the test because any host on the link can send a Router
+Advertisement. Without it Ze installs no IPv6 default route for one. With `accept-ra 1`
+the kernel keeps the default route at its own metric, and accepts no advertisement once the
+interface forwards, so write 2 on a router. A
+unit that writes `route-priority` and no `accept-ra` is valid, and Ze says nothing about
+it: the value ranks the default route of its DHCPv4 lease.
+
+Several routers on one link share that metric, so the kernel holds one default route for
+them, through the router whose route Ze wrote last. When that router is lost, Ze writes
+the route through another one.
+
+Ze removes the route of a router when the kernel cannot resolve the router's address while
+the link is up, when the router answers as a host, or when the interface is deleted. The
+kernel tries to resolve the address only when there are packets to send, so a router that
+went away on an idle link keeps its route until then. When the link goes down the route
+moves by 1024, as for IPv4, and it comes back with the link. If another router is there
+after that, its first Router Advertisement gives the route to it.
+
+A commit that changes `route-priority` moves the IPv6 default routes of the interface to the
+new metric at once. A commit that gives the unit its second leaf, `route-priority` or
+`accept-ra`, writes the route of a router that Ze already knows at once. A commit that
+removes either leaf, or sets it to 0, removes the routes that Ze installed.
+
+A router that stops with a Router Lifetime of 0 in its Router Advertisement, and one whose
+lifetime ends, keep their route in Ze as long as their address resolves.
+
+The two written leaves are the whole test, and DHCP is no part of it. A unit that takes its
 IPv6 address from SLAAC or from a static address, with no DHCP of either family, hands
 ze the same ownership: ze suppresses the kernel's RA default route AND installs its
 own at the written metric. The two go together on every unit, because one map answers
@@ -4185,7 +4215,9 @@ for both.
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- route-priority leaf, unit and pppoe-client -->
 <!-- source: internal/component/iface/config.go -- defaultLearnedRouteMetric, parseUnits, parsePPPoEClientEntry -->
 <!-- source: internal/component/iface/register.go -- handleLinkDown, handleLinkUp, handleLinkDownIPv6, handleLinkUpIPv6 -->
-<!-- source: internal/component/iface/register.go -- writtenRoutePriorities, suppressRAForConfig, suppressAcceptRaDefrtr, handleRouterDiscovered -->
+<!-- source: internal/component/iface/register.go -- writtenRoutePriorities, suppressRAForConfig, suppressAcceptRaDefrtr, handleRouterDiscovered, handleRouterLost, writeRemainingRouter -->
+<!-- source: internal/component/iface/instance_route.go -- refreshRouterRoutes, settleRouter -->
+<!-- source: internal/plugins/iface/netlink/monitor_linux.go -- handleNeighUpdate, routerUnflagged, routerFailed -->
 
 ```ze
 interface {
@@ -4220,7 +4252,11 @@ interface {
 
 With this config, uplink (metric 1) is preferred over backup (metric 5). If uplink
 goes down, its metric becomes 1025 (1 + 1024), so backup (metric 5) takes over. When
-uplink recovers, its metric returns to 1 and traffic shifts back. A unit that writes
+uplink recovers, its metric returns to 1 and traffic shifts back.
+
+This example ranks the IPv4 default routes only. For IPv6 routers on the same uplinks, add
+`ipv6 { accept-ra 2; }` to each unit: Ze then installs their default routes at the same
+metrics, and the failover is the same. A unit that writes
 no `route-priority` installs its learned default routes at 254 and leaves the IPv6
 RA default routes to the kernel.
 
@@ -4246,8 +4282,9 @@ same meaning.
 
 **A unit that writes no `route-priority` still leaves IPv6 to the kernel.** The
 non-zero default did not hand ze the RA default routes of every interface. Writing
-the leaf above 0 is what sets `accept_ra_defrtr=0` and installs `::/0`, exactly as
-before.
+the leaf above 0 is what sets `accept_ra_defrtr=0` and installs `::/0`, and the unit
+must also write `ipv6 accept-ra 2`. A unit that relied on `route-priority` alone
+for its IPv6 default route must add `ipv6 { accept-ra 2; }`.
 
 ### VLAN 802.1p QoS Maps
 
@@ -4522,7 +4559,9 @@ whose device `forwarding` is 0, and for each one whose kernel forwards no IPv6
 (`all.forwarding` 0 and the device's `force_forwarding` not 1). Leave
 `accept-ra` at 0 unless the same interface also learns from another router:
 `accept-ra` above 0 also takes the RDNSS servers of that router's
-advertisements into the router's `received` DNS servers.
+advertisements into the router's `received` DNS servers, and with a written
+`route-priority` it takes that router as an IPv6 default router
+([Route Priority](#route-priority)).
 
 <!-- source: internal/component/iface/config_sysctl.go -- applyIPv6ForwardingSwitch -->
 <!-- source: internal/component/sysctl/sysctl.go -- write, reapplyManaged -->

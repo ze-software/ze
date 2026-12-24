@@ -371,8 +371,8 @@ under the name too, so `received-interface [ wan.100 ]` selects them. An
 untagged unit uses the entry's own name. Changing the `vlan-id` therefore stops
 one client and starts another.
 
-A written `route-priority` claims the IPv6 default routes of the VLAN and leaves
-those of the parent alone. That claim uses the logical name as the kernel's, so
+A written `route-priority`, on a unit that also writes `ipv6 accept-ra 2`,
+claims the IPv6 default routes of the VLAN and leaves those of the parent alone. That claim uses the logical name as the kernel's, so
 it holds only for an entry with no selector.
 
 A reload stops the clients the new config drops before it applies that config.

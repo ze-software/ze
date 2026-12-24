@@ -441,8 +441,8 @@ the place again after the write, and takes the route back when the device moved 
 A device that joins or leaves an instance loses its routes in the kernel. So Ze writes them
 again, in the table the device is in now, after each apply and at the end of each reload
 (`OnConfigComplete`), one that was undone included. The same call asks each PPPoE session to
-look at its device. A router that never had a named instance does none of this, and its
-route calls are those of a Ze without instances.
+look at its device. On a router that never had a named instance, this moves only the IPv6
+routes whose `route-priority` a commit changed, and writes those that a commit gave to Ze.
 
 A PPPoE session device joins the instance before it is up and before it has an address, and
 the session ends when the join fails. A client whose instance or table changes stops and
@@ -453,8 +453,59 @@ their default router only while the table of that instance has an IPv6 default r
 through the uplink. The table goes to its Router Advertisement sender with each spec, so a
 move reaches a running sender ([Send loop](../../features/interfaces.md#send-loop)).
 
+**Which routers Ze uses.** Any host on the link can send a Router Advertisement, and the
+kernel sets the router flag of the sender even when it does not accept the advertisement. So
+Ze writes a default route only on an interface where one unit has both `route-priority` and
+`accept-ra 2` (`writtenRoutePriorities`, `acceptsRAForwarding`). With 1 the kernel keeps the
+route, because it stops accepting as soon as the interface forwards. The DNS servers of the
+advertisement need `accept-ra` 1 or 2 (`acceptsRA`). On any other interface Ze remembers the router and
+writes nothing. The monitor announces a router once for each neighbor entry, so without that
+memory a commit that adds the missing leaf would delete the kernel's route and write none. A
+commit that takes a leaf away removes the routes of Ze and keeps the routers.
+
+**When a router is lost.** The monitor follows the routers in the kernel's neighbor table.
+A router is lost when its entry fails (`NUD_FAILED`) with the link up, when the entry loses
+the router flag, or when the interface is deleted. The deletion of an entry alone does not
+count: it is also what a carrier loss and an unused entry look like, and a route removed
+then could not move to its metric plus 1024. The first failure after the link came back does
+not count either, because that resolution can have begun while the link was down. The monitor
+keeps at most 16 routers without an entry for each link, so a host that invents routers
+cannot fill the memory.
+
+A router that restarts with forwarding off comes back as a host, and its new entry never has
+the flag. It is lost when it answers the kernel without the flag (`NUD_REACHABLE`). An entry
+that a packet of the router made (`NUD_STALE`) says nothing, and neither does that entry when
+it becomes `NUD_REACHABLE` before the kernel probed it: a TCP session through the router is
+enough for that. The kernel probes it (`NUD_PROBE`) once no traffic confirms it.
+
+**When a router is announced again.** An entry made again with the router flag announces the
+router again, once. For a router that Ze follows already, Ze then compares the route with the
+kernel. It writes the route when no router of the interface has it, and it moves the route
+when the `route-priority` changed. The routers of one interface share one kernel route, so an
+announcement never takes it from the router that has it. The loss of a router that does not
+have it changes nothing either.
+
+The kernel deletes the routes of a link that is set down. When the down and the up arrive
+during a commit, the queue below keeps only the up, and the recorded metric says that nothing
+changed. So the queue marks an up that replaced a down, and Ze reads the kernel's routes at
+that up and writes the missing ones: the IPv6 route of a router, and the IPv4 route of a DHCP
+lease. A failed write of the DHCP route is logged at debug level and has no doctor code.
+
+A write of an IPv6 route that fails is reported with the code `doctor-iface-default-route` when
+the router was announced, when the link or its device came back, when a commit changed the
+`route-priority` or gave the routes to Ze,
+and when another router of the interface was lost. It is not reported when the device is gone,
+because its routes went with it.
+<!-- source: internal/plugins/iface/netlink/monitor_linux.go -- handleNeighUpdate, routerUnflagged, routerFailed, keepRouter, recordCarrier -->
+<!-- source: internal/component/iface/instance_route.go -- settleRouter, settleRoutersOf, settleDHCPRoutesOf, refreshRouterRoutes, reportRouteUnlessGone -->
+<!-- source: internal/component/iface/register.go -- writtenRoutePriorities, announcedRouter, handleRouterDiscovered, writeRemainingRouter, handleLinkUpIPv6, restoreAcceptRaDefrtr -->
+<!-- source: internal/component/iface/ra_rdnss.go -- acceptsRA -->
+<!-- source: internal/component/iface/link_queue.go -- linkEventQueue.push, applyLinkEvent -->
+<!-- test: internal/plugins/iface/netlink/monitor_router_linux_test.go TestCarrierLossLosesNoRouter, TestRouterHeardAfterTheLinkCameBack, TestRouterThatReturnsAsAHost, TestRoutersKeptAreBounded -->
+<!-- test: internal/component/iface/router_announced_again_test.go TestAnnouncedAgainWritesTheMissingRoute, TestCommitMovesTheLearnedRouteToItsNewPriority, TestSecondRouterAnnouncedAgainLeavesTheGateway, TestCoalescedBounceWritesTheRouteTheKernelDeleted, TestCoalescedBounceWritesTheDHCPRoute, TestUnacceptedAdvertisementWritesNoRoute, TestCommitWritesTheRouteOfARouterKnownBefore, TestLostRouterLeavesTheGatewayThatIsThere, TestLinkUpThatWritesNoRouteIsReported, TestRemainingRouterNotWrittenIsReported -->
+
 **A card that comes back.** Ze sets `accept_ra_defrtr` to 0 on an interface with a
-`route-priority`, so that the kernel installs no default route beside that of Ze. A card that
+`route-priority` and `accept-ra`, so that the kernel installs no default route beside that of Ze. A card that
 is unplugged and comes back is a new device with a new index, and that value is lost. Each second Ze compares the
 index with the one it read before it wrote the value. When they differ it writes the value
 again, removes the kernel's route, and writes its own. A card that arrives between a commit
@@ -612,9 +663,11 @@ one worker goroutine does every route call.
 
 The queue holds ONE pending entry per subject: an interface for a carrier
 transition, an (interface, router) pair for a router transition. A second push
-for a subject that is still pending replaces the first. Nothing the consumers
-read is lost by that, because they act on the state a subject ended in, and the
-memory it costs is bounded by the number of subjects with an unconsumed event.
+for a subject that is still pending replaces the first. The consumers act on the
+state a subject ended in, and the memory it costs is bounded by the number of
+subjects with an unconsumed event. A carrier entry also says that the carrier
+changed while it waited, because the kernel can have deleted the default
+routes in between.
 
 The replaced design was a 16-deep channel with a `default:` branch that dropped
 the event when the buffer was full. A config commit was exactly when it filled,
@@ -734,6 +787,11 @@ notification at all.
 | Linux v6.12 and v7.3 look the outer packet of a tunnel-mode IPsec SA up with mark 0 when the SA has no output mark, whatever the mark of the inner packet. An SA with an output mark uses that mark, with the bits of the inner packet's mark outside its mask. | https://github.com/torvalds/linux v7.3 net/xfrm/xfrm_policy.c xfrm_bundle_create, https://github.com/torvalds/linux v6.12 net/xfrm/xfrm_policy.c xfrm_bundle_create, https://github.com/torvalds/linux v7.3 net/ipv4/xfrm4_policy.c __xfrm4_dst_lookup, https://github.com/torvalds/linux v6.12 net/ipv4/xfrm4_policy.c __xfrm4_dst_lookup, https://github.com/torvalds/linux v7.3 net/ipv6/xfrm6_policy.c xfrm6_dst_lookup, https://github.com/torvalds/linux v6.12 net/ipv6/xfrm6_policy.c xfrm6_dst_lookup, https://github.com/torvalds/linux v7.3 include/net/xfrm.h xfrm_smark_get | verified: read in the Linux v6.12 and v7.3 sources, not run. Ze sets no output mark (`internal/component/ike/dataplane/xfrm_linux.go`, `xfrmStateFromParams`) | 2026-12-22 |
 | Linux v6.12 and v7.3 keep the mark of a packet that a virtual device passes back into the receive path of the same network namespace: over a veth pair, from a bridge, a macvlan, a VRF device or the loopback device, and for the inner packet of a GRE, IPIP, IPv6 or VXLAN tunnel or of IPsec. The mark goes when the packet crosses to another network namespace, and always when it leaves a WireGuard interface. | https://github.com/torvalds/linux v7.3 net/core/skbuff.c skb_scrub_packet, https://github.com/torvalds/linux v6.12 net/core/skbuff.c skb_scrub_packet, https://github.com/torvalds/linux v7.3 include/linux/netdevice.h ____dev_forward_skb, https://github.com/torvalds/linux v6.12 include/linux/netdevice.h ____dev_forward_skb, https://github.com/torvalds/linux v7.3 net/core/dev.c __dev_forward_skb, https://github.com/torvalds/linux v7.3 drivers/net/veth.c veth_forward_skb, https://github.com/torvalds/linux v6.12 drivers/net/veth.c veth_forward_skb, https://github.com/torvalds/linux v7.3 net/bridge/br_input.c br_pass_frame_up, https://github.com/torvalds/linux v7.3 drivers/net/macvlan.c macvlan_handle_frame, https://github.com/torvalds/linux v7.3 drivers/net/vrf.c vrf_ip_rcv, https://github.com/torvalds/linux v7.3 drivers/net/loopback.c loopback_xmit, https://github.com/torvalds/linux v7.3 net/ipv4/ip_tunnel.c ip_tunnel_rcv, https://github.com/torvalds/linux v7.3 net/ipv4/ip_tunnel_core.c __iptunnel_pull_header, https://github.com/torvalds/linux v7.3 net/ipv6/ip6_tunnel.c __ip6_tnl_rcv, https://github.com/torvalds/linux v7.3 drivers/net/vxlan/vxlan_core.c vxlan_rcv, https://github.com/torvalds/linux v7.3 net/xfrm/xfrm_input.c xfrm_input, https://github.com/torvalds/linux v7.3 drivers/net/wireguard/queueing.h wg_reset_packet | verified: read in the Linux v6.12 and v7.3 sources, not run. `skb_scrub_packet` clears the mark only when the two devices are in different namespaces, and WireGuard calls it as if they were. A VXLAN interface with group policy takes the mark from the VXLAN header, and an IPsec SA can set one | 2026-12-22 |
 | The nftables match on the kind of the input device (`meta iifkind`) of Linux v6.12 and v7.3 finds `vrf` for every VRF device. For a device with no link operations, such as many network cards, the match fails. It needs no kernel option of its own. | https://github.com/torvalds/linux v7.3 net/netfilter/nft_meta.c nft_meta_get_eval_kind, https://github.com/torvalds/linux v6.12 net/netfilter/nft_meta.c nft_meta_get_eval_kind, https://github.com/torvalds/linux v7.3 drivers/net/vrf.c vrf_link_ops, https://github.com/torvalds/linux v6.12 drivers/net/vrf.c vrf_link_ops | verified: read in the Linux v6.12 and v7.3 sources, not run | 2026-12-22 |
+| When a link loses its carrier, Linux v7.3 deletes every IPv6 neighbor entry of it except the permanent ones and those with the flag `NTF_EXT_VALIDATED`, unless `ndisc_evict_nocarrier` is 0 for the interface or for `all`. It sends `RTM_DELNEIGH` for each, with no `NUD_FAILED` before it, and sends the `RTM_NEWLINK` of the change after them. When a link is set down, all entries go, and the `RTM_NEWLINK` comes first. | https://github.com/torvalds/linux v7.3 net/ipv6/ndisc.c ndisc_netdev_event, https://github.com/torvalds/linux v7.3 net/core/neighbour.c neigh_flush_dev, https://github.com/torvalds/linux v7.3 net/core/neighbour.c neigh_cleanup_and_release, https://github.com/torvalds/linux v7.3 net/core/dev.c netif_state_change, https://github.com/torvalds/linux v7.3 net/core/dev.c __dev_notify_flags | verified: read in the Linux v7.3 source, not run | 2026-12-24 |
+| `ip neigh del` on Linux v7.3 first sets a valid entry to `NUD_FAILED`, which sends `RTM_NEWNEIGH`, and then removes it, which sends `RTM_DELNEIGH`. The periodic clean-up of unused entries sends `RTM_DELNEIGH` alone. It runs only when the table holds at least `gc_thresh1` entries, 128 by default for IPv6. | https://github.com/torvalds/linux v7.3 net/core/neighbour.c neigh_delete, https://github.com/torvalds/linux v7.3 net/core/neighbour.c neigh_periodic_work, https://github.com/torvalds/linux v7.3 net/ipv6/ndisc.c nd_tbl | verified: read in the Linux v7.3 source, not run | 2026-12-24 |
+| Linux v7.3 sets the router flag of a neighbor entry at each Router Advertisement, one with a Router Lifetime of 0, one on an interface with `accept_ra_defrtr` 0, and one that it does not accept because `accept_ra` is off included. A Neighbor Advertisement sets or clears the flag from its R bit, but not that of a failed entry, nor when it carries another link-layer address without the override bit, and a Router Solicitation clears it on an interface that forwards. A Neighbor Solicitation leaves it, so an entry that one makes has no flag. | https://github.com/torvalds/linux v7.3 net/ipv6/ndisc.c ndisc_router_discovery, https://github.com/torvalds/linux v7.3 net/ipv6/ndisc.c ndisc_recv_na, https://github.com/torvalds/linux v7.3 net/ipv6/ndisc.c ndisc_recv_rs, https://github.com/torvalds/linux v7.3 net/ipv6/ndisc.c ndisc_recv_ns | verified: read in the Linux v7.3 source, not run | 2026-12-24 |
+| On Linux v7.3 an entry goes from `NUD_DELAY` to `NUD_REACHABLE`, with a message, when upper-layer traffic confirmed the neighbor, and no Neighbor Advertisement is needed. The change from `NUD_STALE` to `NUD_DELAY` sends no message. The change to `NUD_PROBE` sends one. | https://github.com/torvalds/linux v7.3 net/core/neighbour.c neigh_timer_handler, https://github.com/torvalds/linux v7.3 net/core/neighbour.c __neigh_event_send | verified: read in the Linux v7.3 source, not run | 2026-12-24 |
+| When a link is set down, Linux v7.3 deletes the IPv6 routes over it. When it only loses its carrier, the routes stay. | https://github.com/torvalds/linux v7.3 net/ipv6/route.c rt6_disable_ip, https://github.com/torvalds/linux v7.3 net/ipv6/route.c fib6_ifdown | verified: read in the Linux v7.3 source, not run | 2026-12-24 |
 | When a match of an nftables rule fails, Linux v7.3 leaves that rule and evaluates the next rule of the chain. A packet that meets `return` in a chain it reached by `jump` goes on with the rule after the jump. | https://github.com/torvalds/linux v7.3 net/netfilter/nf_tables_core.c nft_do_chain | verified: read in the Linux v7.3 source, not run | 2026-12-22 |
 | For an address on an interface that is up, Linux v7.3 also takes as its own the IPv4 broadcast address of the prefix, when the prefix is shorter than /31, and, on an interface that forwards, the IPv6 subnet-router anycast address of a prefix shorter than /127. | https://github.com/torvalds/linux v7.3 net/ipv4/fib_frontend.c fib_add_ifaddr, https://github.com/torvalds/linux v7.3 net/ipv6/addrconf.c addrconf_join_anycast | verified: read in the Linux v7.3 source, not run | 2026-12-22 |
 | For an IPv6 multicast address (`ff00::/8`) the nftables match `fib daddr type` of Linux v6.12 and v7.3 gives the type multicast, never local. Both versions look a received IPv6 multicast packet up by the routing rules with its mark, and accept only a route over the interface it arrived on. So a marked neighbour solicitation can take a default route of the table of its mark, and is then forwarded and not received. For a packet of a VRF member the kernel sets the route from the table of the VRF before it reads the routing rules, so a mark has no part in it. It reads the rules only when that table has no route for the group over the member; the kernel puts `ff00::/8` over each multicast-capable member in that table. An IPv4 multicast packet is handled before the routing rules. | https://github.com/torvalds/linux v6.12 net/ipv6/netfilter/nft_fib_ipv6.c __nft_fib6_eval_type, https://github.com/torvalds/linux v7.3 net/ipv6/netfilter/nft_fib_ipv6.c __nft_fib6_eval_type, https://github.com/torvalds/linux v7.3 net/ipv6/route.c ip6_route_input, https://github.com/torvalds/linux v7.3 net/ipv6/route.c ip6_rt_init_dst, https://github.com/torvalds/linux v7.3 drivers/net/vrf.c vrf_ip6_input_dst, https://github.com/torvalds/linux v7.3 net/ipv4/route.c ip_route_input_rcu | verified: read in the Linux v6.12 and v7.3 sources, not run | 2026-12-22 |

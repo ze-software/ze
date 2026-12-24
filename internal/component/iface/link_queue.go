@@ -51,6 +51,9 @@ type linkEventValue struct {
 	// present is the state the subject ended in: carrier up for
 	// linkEventCarrier, router discovered for linkEventRouter.
 	present bool
+	// bounced says that the carrier changed while this entry waited, so a down can be
+	// missing from what the worker sees. push sets it. linkEventCarrier only.
+	bounced bool
 	// payload is the raw router-event JSON that handleRouterDiscovered and
 	// handleRouterLost parse. linkEventRouter only.
 	payload string
@@ -81,8 +84,10 @@ type linkEventEntry struct {
 // which is what makes them safe against a duplicate event and helpless against
 // a missing one.
 //
-// Coalescing loses nothing the consumers read. They act on the state a subject
-// ENDED in, so the queue keeps that state and discards what it superseded.
+// The consumers act on the state a subject ENDED in, so the queue keeps that
+// state and discards what it superseded. For a carrier that is not all of it: a
+// down that an up replaced can have taken the routes of the link with it, so the
+// queue marks such an up (linkEventValue.bounced).
 // Memory is bounded by the number of subjects carrying an unconsumed event,
 // because the worker deletes a key as it takes it.
 type linkEventQueue struct {
@@ -128,9 +133,11 @@ func newLinkEventQueue(log *slog.Logger) *linkEventQueue {
 // handler MAY call it on the emitter's goroutine.
 func (q *linkEventQueue) push(key linkEventKey, value linkEventValue) {
 	q.mu.Lock()
-	_, coalesced := q.pending[key]
+	before, coalesced := q.pending[key]
 	if !coalesced {
 		q.order = append(q.order, key)
+	} else if key.class == linkEventCarrier {
+		value.bounced = before.bounced || before.present != value.present
 	}
 	q.pending[key] = value
 	q.mu.Unlock()
@@ -319,6 +326,13 @@ func applyLinkEvent(key linkEventKey, value linkEventValue, active map[dhcpUnitK
 		if value.present {
 			handleLinkUp(key.ifaceName, active, log)
 			handleLinkUpIPv6(key.ifaceName, routers, log)
+			// The down that this up replaced can have been one of the admin state, and the
+			// kernel then deleted the routes. The metric states know nothing of it. This
+			// reads the route table, so it does not run for each up event.
+			if value.bounced {
+				settleDHCPRoutesOf(key.ifaceName, active, log)
+				settleRoutersOf(key.ifaceName, routers, priorities, log)
+			}
 		} else {
 			handleLinkDown(key.ifaceName, active, log)
 			handleLinkDownIPv6(key.ifaceName, routers, log)

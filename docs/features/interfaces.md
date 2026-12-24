@@ -80,7 +80,7 @@ addresses, or report-bus warnings.
 | | Default route from DHCP Router option; a failed install is retried while the lease is held (5 s, doubling to 60 s), and a renewal naming another router, or none, removes the old route | have | <!-- source: internal/plugins/iface/dhcp/dhcp_v4_linux.go -- applyV4Route, installV4Route --> |
 | | Route priority per unit (`route-priority`) | have | |
 | | Link-down route deprioritization (metric + 1024) | have | |
-| | IPv6 default route from RA with configurable metric | have | |
+| | IPv6 default route from RA with configurable metric (`route-priority` above 0 and `ipv6 accept-ra 2` both written) | have | |
 | | Routes carry `proto 253` (`ze-iface`), so a teardown removes only its own | have | <!-- source: internal/plugins/iface/netlink/manage_linux.go -- AddRoute stamps rtm_protocol, RemoveRoute matches on it --> |
 | | Learned default routes rank at metric 254, clear of a static route's metric | have | <!-- source: internal/component/iface/config.go -- defaultLearnedRouteMetric --> |
 | | DNS from DHCP and from PPPoE IPCP (RFC 1877) into the in-memory resolver registry (and `resolv-conf-path` when configured off the appliance), tracked per lease and ordered DHCPv4, DHCPv6, PPP: a renewal or renegotiation without DNS, or a lease or session end, removes that lease's servers only | have | <!-- source: internal/component/config/system/resolv.go -- Resolvers --> |
@@ -1727,6 +1727,8 @@ macvlans.
 | `interface/instance-addr-added` | The same for an interface in a named network instance | the fields of `addr-added`, table-id |
 | `interface/instance-addr-removed` | The same for an interface in a named network instance | the fields of `addr-removed`, table-id |
 | `interface/address-replay-request` | Consumer requests the active monitor's current usable addresses | none |
+| `interface/router-discovered` | A link-local IPv6 neighbor has the router flag, once for each neighbor entry. The kernel sets the flag on an interface with `accept-ra` 0 too | name, router-ip |
+| `interface/router-lost` | The entry of such a router fails with the link up, the router answers as a host, its interface is deleted, or its link has more than 16 routers without an entry | name, router-ip |
 | `interface/dhcp-acquired` | DHCPv4 ACK | name, unit, address, prefix-length, router, dns, lease-time |
 | `interface/dhcp-renewed` | Renewal success | name, unit, address, prefix-length, router, dns, lease-time |
 | `interface/dhcp-expired` | Lease timeout | name, unit, address, prefix-length, router, dns, lease-time |

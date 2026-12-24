@@ -356,7 +356,9 @@ module ze-iface-conf {
             description "This leaf needs the kernel backend, for the same reason as autoconf:
                          the two leaves describe one behavior. Above 0 it also makes the
                          device's RDNSS options (RFC 8106) an ra record of the router's
-                         received DNS servers, on a unit and on a pppoe-client session alike.";
+                         received DNS servers, on a unit and on a pppoe-client session alike.
+                         On a unit that also writes route-priority above 0, 2 makes Ze install
+                         the IPv6 default route of each router that advertises itself.";
             ze:help "Accept RA level: 0 disables, 1 accepts when not forwarding, 2 accepts even when forwarding.";
         }
 
@@ -526,9 +528,11 @@ Ze sends a priority with no entry as PCP 0.";
                              1024 to the metric of the default routes it learned here, and takes it off
                              when the link is back. Write 0 to put a learned default on the kernel
                              metric that an operator's static default also uses. The two then share one
-                             kernel route, and the last writer owns it. A value above 0 also makes Ze
-                             own the IPv6 default routes of the interface: Ze sets accept_ra_defrtr=0
-                             and installs the ::/0 routes itself.";
+                             kernel route, and the last writer owns it. With ipv6 accept-ra 2 on
+                             the same unit, a written value above 0 also makes Ze own the IPv6 default
+                             routes of the interface: Ze sets accept_ra_defrtr=0 and installs the ::/0
+                             routes itself. With another accept-ra value, or none, Ze installs no
+                             IPv6 default route for a router advertisement.";
                 ze:help "Route metric for default routes learned on this unit through DHCP or router advertisement.";
             }
 

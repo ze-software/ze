@@ -1,5 +1,5 @@
 # Valid config: route-priority on ethernet unit for IPv6 RA management
-# AC-1: route-priority 5 on unit with IPv6 address triggers accept_ra_defrtr suppression.
+# AC-1: route-priority 5 on a unit with accept-ra triggers accept_ra_defrtr suppression.
 # AC-3: unit without route-priority uses kernel default (no ze intervention).
 option=skip-os:value=darwin
 stdin=config:terminator=EOF_CONF
@@ -10,6 +10,7 @@ interface {
             route-priority 5
             ipv6 {
                 address [ 2001:db8::1/64 ]
+                accept-ra 2
             }
         }
         unit 1 {

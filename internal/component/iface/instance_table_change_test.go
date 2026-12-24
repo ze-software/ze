@@ -13,8 +13,8 @@ import "testing"
 // PREVENTS: a route that is looked for by the name of its instance only, and that stays in a
 // table which another instance can get.
 //
-// MUTATION: compare the instance name and not the table in settledRouter, by leaving
-// `table == entry.table` out of same, and the route stays in 1001. Remove its
+// MUTATION: compare the instance name and not the table in settleRouter, by leaving
+// `table != entry.table` out, and the route stays in 1001. Remove its
 // removeRouterRoute call, and both tables hold it.
 func TestLearnedRouteFollowsTheNewTableOfItsInstance(t *testing.T) {
 	const otherTable = 1003

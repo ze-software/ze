@@ -55,13 +55,17 @@ type monitor struct {
 	// instances and masters are what the link messages said about the network
 	// instances (recordLinkPlace). seedLinkNames fills them before run starts,
 	// and run owns them after that.
-	instances    map[int]uint32 // instance device index to its route table
-	masters      map[int]int    // link index to its master's index, absent for none
-	use          instanceUse    // whether this router has a network instance
-	watching     linkWatch      // what the monitor told the process about its watch
-	known        sync.Map       // map[int]struct{} — known link indices
-	linkNames    sync.Map       // map[int]string — index to name, updated by link events
-	knownRouters sync.Map       // map[neighKey]struct{} — neighbors seen with NTF_ROUTER
+	instances map[int]uint32 // instance device index to its route table
+	masters   map[int]int    // link index to its master's index, absent for none
+	use       instanceUse    // whether this router has a network instance
+	watching  linkWatch      // what the monitor told the process about its watch
+	known     sync.Map       // map[int]struct{} — known link indices
+	linkNames sync.Map       // map[int]string — index to name, updated by link events
+	// routers holds the routers that were announced and not lost. downLinks holds the index
+	// of each link whose last message said it is down. seedLinkNames fills downLinks before
+	// run starts, and run owns both after that.
+	routers   map[neighKey]knownRouter
+	downLinks map[int]struct{}
 	// linkByIndex asks the kernel for a link the name cache does not hold yet, and
 	// on a router with a network instance for the link of each added address
 	// (resolveAddrLink, readLinkPlace). It is netlink.LinkByIndex outside tests.
@@ -81,7 +85,7 @@ type monitor struct {
 	hasEmitWarned atomic.Bool
 }
 
-// neighKey identifies a neighbor entry, for NTF_ROUTER tracking here and for
+// neighKey identifies a neighbor entry, for the routers here and for
 // the neighbor watch (neighbor_watch_linux.go).
 type neighKey struct {
 	linkIndex int
@@ -103,6 +107,8 @@ func newMonitor(eb ze.EventBus) *monitor {
 		addresses:   make(map[addressKey]heldAddress),
 		instances:   make(map[int]uint32),
 		masters:     make(map[int]int),
+		routers:     make(map[neighKey]knownRouter),
+		downLinks:   make(map[int]struct{}),
 		use:         processInstanceUse(),
 		linkByIndex: netlink.LinkByIndex,
 		listLinks:   listLinks,
@@ -241,6 +247,7 @@ func (m *monitor) seedLinkNames() {
 		}
 		m.linkNames.Store(attrs.Index, attrs.Name)
 		m.recordLinkPlace(l)
+		m.recordCarrier(attrs.Index, isLinkUp(attrs))
 	}
 	m.watching.begin(m.use.watch)
 }
@@ -393,7 +400,9 @@ func (m *monitor) handleLinkUpdate(lu netlink.LinkUpdate) {
 		}
 		// A link can predate this monitor. Its first observed update can be
 		// the failure itself, so announcing it must not consume its state.
-		if isLinkUp(attrs) {
+		up := isLinkUp(attrs)
+		m.recordCarrier(idx, up)
+		if up {
 			m.emit(ifaceevents.EventUp, stateEventPayload{Name: name, Index: idx})
 		} else {
 			m.emit(ifaceevents.EventDown, stateEventPayload{Name: name, Index: idx})
@@ -403,6 +412,12 @@ func (m *monitor) handleLinkUpdate(lu netlink.LinkUpdate) {
 		m.linkNames.Delete(idx)
 		delete(m.instances, idx)
 		delete(m.masters, idx)
+		delete(m.downLinks, idx)
+		for key := range m.routers {
+			if key.linkIndex == idx {
+				m.loseRouter(key, name)
+			}
+		}
 		for key, held := range m.addresses {
 			if key.index == idx {
 				delete(m.addresses, key)
@@ -589,13 +604,37 @@ func (m *monitor) cachedLinkName(index int) (string, bool) {
 	return name, isStr
 }
 
-// handleNeighUpdate processes neighbor table changes. It emits router
-// discovery/loss events when the NTF_ROUTER flag appears or disappears
-// on a neighbor entry. Only IPv6 link-local neighbors are relevant.
+// knownRouter is what the monitor remembers of a router it announced. It outlives the
+// neighbor entry of the kernel, which goes at each carrier loss.
+type knownRouter struct {
+	// flagged says that the entry the kernel holds now carries NTF_ROUTER.
+	flagged bool
+	// doubtful says that the link came back and nothing was heard from the router since. The
+	// next failure can belong to a resolution that began while the link was down.
+	doubtful bool
+	// unasked says that a packet of the neighbor made its entry, and that the kernel has not
+	// asked for its address since. Such an entry can become NUD_REACHABLE with no answer of
+	// the neighbor: a TCP session that goes on through it is enough.
+	unasked bool
+}
+
+// routersKeptMax bounds, for each link, the routers the monitor keeps after the kernel
+// dropped their neighbor entry. The entries themselves are bounded by the neighbor table.
+// Without this limit a host that advertises from ever new addresses fills the memory.
+const routersKeptMax = 16
+
+// handleNeighUpdate follows the IPv6 routers of the neighbor table. Only a link-local
+// neighbor can be the gateway of a default route.
 //
-// RFC 4861: the kernel sets NTF_ROUTER when it receives a Router Advertisement
-// from a neighbor. The flag is cleared when the router sends an RA with
-// lifetime=0 or the neighbor entry transitions to NUD_FAILED/deleted.
+// The kernel sets NTF_ROUTER on the entry of a neighbor that sends a Router Advertisement.
+// A router is lost when the kernel gives its resolution up with the link up (NUD_FAILED), or
+// when it became a host (routerUnflagged).
+//
+// The deletion of an entry says nothing about the router. At a carrier loss the kernel
+// deletes every entry of the link, and does so before it sends the link message. It also
+// deletes an entry that nobody used for a while. "ip neigh del" sends NUD_FAILED first.
+//
+// A Router Advertisement with a lifetime of 0 is not seen here: it leaves the flag as it is.
 func (m *monitor) handleNeighUpdate(nu netlink.NeighUpdate) {
 	if nu.IP == nil || nu.IP.To4() != nil {
 		return // only IPv6 neighbors
@@ -603,47 +642,119 @@ func (m *monitor) handleNeighUpdate(nu netlink.NeighUpdate) {
 	if !nu.IP.IsLinkLocalUnicast() {
 		return // only link-local (fe80::) routers are default route gateways
 	}
-
-	nameVal, ok := m.linkNames.Load(nu.LinkIndex)
-	if !ok {
-		return
-	}
-	ifaceName, isStr := nameVal.(string)
-	if !isStr {
+	ifaceName, named := m.cachedLinkName(nu.LinkIndex)
+	if !named {
 		return
 	}
 
-	nk := neighKey{linkIndex: nu.LinkIndex, ip: nu.IP.String()}
-	isRouter := nu.Flags&netlink.NTF_ROUTER != 0
-	isDeleted := nu.Type == unix.RTM_DELNEIGH
-	isFailed := nu.State == unix.NUD_FAILED
-
-	if isDeleted || isFailed {
-		// Only emit loss if we previously saw this neighbor as a router.
-		if _, wasRouter := m.knownRouters.LoadAndDelete(nk); wasRouter {
-			m.emit(ifaceevents.EventRouterLost, iface.RouterEventPayload{
-				Name:     ifaceName,
-				RouterIP: nu.IP.String(),
-			})
+	key := neighKey{linkIndex: nu.LinkIndex, ip: nu.IP.String()}
+	router, known := m.routers[key]
+	if nu.Type == unix.RTM_DELNEIGH {
+		if known {
+			m.keepRouter(key, router, ifaceName)
 		}
 		return
 	}
-
-	if isRouter {
-		if _, already := m.knownRouters.LoadOrStore(nk, struct{}{}); !already {
-			m.emit(ifaceevents.EventRouterDiscovered, iface.RouterEventPayload{
-				Name:     ifaceName,
-				RouterIP: nu.IP.String(),
-			})
+	if nu.State == unix.NUD_FAILED {
+		if known {
+			m.routerFailed(key, router, ifaceName)
 		}
-	} else {
-		// NTF_ROUTER cleared (e.g., router sent RA with lifetime=0).
-		// Only emit if we previously tracked this neighbor as a router.
-		if _, wasRouter := m.knownRouters.LoadAndDelete(nk); wasRouter {
-			m.emit(ifaceevents.EventRouterLost, iface.RouterEventPayload{
-				Name:     ifaceName,
-				RouterIP: nu.IP.String(),
-			})
+		return
+	}
+	if nu.Flags&netlink.NTF_ROUTER != 0 {
+		m.routers[key] = knownRouter{flagged: true}
+		// A router whose entry was made again is announced again. Its default route can
+		// have failed the first time, and a reader that has the route ignores this.
+		if !router.flagged {
+			m.emit(ifaceevents.EventRouterDiscovered, iface.RouterEventPayload{Name: ifaceName, RouterIP: key.ip})
+		}
+		return
+	}
+	if known {
+		m.routerUnflagged(key, router, nu.State, ifaceName)
+	}
+}
+
+// routerUnflagged handles an entry of a known router that has no router flag. The router is a
+// host now when the entry had the flag, or when the neighbor answered a solicitation of the
+// kernel without it: a router that restarted with forwarding off does that. The next
+// advertisement of a router announces it again.
+//
+// An entry that a packet of the neighbor made (NUD_STALE) says nothing, and it can become
+// NUD_REACHABLE with no solicitation. NUD_PROBE says that the kernel asks now.
+func (m *monitor) routerUnflagged(key neighKey, router knownRouter, state int, ifaceName string) {
+	// RFC 4861 Section 7.3.3: "When a node detects that a neighbor has changed from being a
+	// router to being a host, the node MUST remove that router from the Default Router List"
+	if router.flagged {
+		m.loseRouter(key, ifaceName)
+		return
+	}
+	switch state {
+	case unix.NUD_REACHABLE:
+		if !router.unasked {
+			m.loseRouter(key, ifaceName)
+		}
+		return
+	case unix.NUD_STALE:
+		router.unasked = true
+	case unix.NUD_PROBE:
+		router.unasked = false
+	}
+	m.routers[key] = router
+}
+
+// keepRouter remembers a router whose neighbor entry the kernel deleted.
+func (m *monitor) keepRouter(key neighKey, router knownRouter, ifaceName string) {
+	router.flagged = false
+	router.unasked = false // The next entry starts with a solicitation, or says NUD_STALE.
+	m.routers[key] = router
+	kept := 0
+	for other, state := range m.routers {
+		if other.linkIndex == key.linkIndex && !state.flagged {
+			kept++
+		}
+	}
+	if kept > routersKeptMax {
+		m.loseRouter(key, ifaceName)
+	}
+}
+
+// routerFailed handles a resolution of a router that the kernel gave up. A failure while the
+// link is down is one of the link. The first one after the link came back is not counted: the
+// kernel resolves again at the next packet, and a router that is gone fails again.
+func (m *monitor) routerFailed(key neighKey, router knownRouter, ifaceName string) {
+	router.unasked = false // The kernel asks again before this entry is of use.
+	m.routers[key] = router
+	if _, down := m.downLinks[key.linkIndex]; down {
+		return
+	}
+	if router.doubtful {
+		router.doubtful = false
+		m.routers[key] = router
+		return
+	}
+	m.loseRouter(key, ifaceName)
+}
+
+func (m *monitor) loseRouter(key neighKey, ifaceName string) {
+	delete(m.routers, key)
+	m.emit(ifaceevents.EventRouterLost, iface.RouterEventPayload{Name: ifaceName, RouterIP: key.ip})
+}
+
+// recordCarrier remembers whether the link is up, as its last message said, for routerFailed.
+func (m *monitor) recordCarrier(index int, up bool) {
+	if !up {
+		m.downLinks[index] = struct{}{}
+		return
+	}
+	if _, wasDown := m.downLinks[index]; !wasDown {
+		return
+	}
+	delete(m.downLinks, index)
+	for key, router := range m.routers {
+		if key.linkIndex == index {
+			router.doubtful = true
+			m.routers[key] = router
 		}
 	}
 }

@@ -260,9 +260,8 @@ func TestAFailedMetricMoveLeavesTheRouteRecoverable(t *testing.T) {
 // VALIDATES: handleLinkDownIPv6 and handleLinkUpIPv6 record routeMetricUnknown
 // when their AddRoute fails after the RemoveRoute landed, so the next carrier
 // event puts the ::/0 back.
-// PREVENTS: an IPv6 outage that lasts until a full router-lost then
-// router-discovered cycle. Nothing else reinstalls this route: it is not tied
-// to a DHCP lease, and handleRouterDiscovered skips a router it already tracks.
+// PREVENTS: an IPv6 outage that lasts until the router is announced again. No
+// lease renewal repairs this route, as one does for DHCP.
 func TestAFailedIPv6MetricMoveLeavesTheRouteRecoverable(t *testing.T) {
 	key := routerKey{ifaceName: "eth0", routerIP: "fe80::1"}
 	const base = 5
@@ -378,6 +377,52 @@ func TestRepeatedLinkEventsMoveTheIPv6RouteOnce(t *testing.T) {
 		"the router-lost remove must name the metric the route is installed at")
 }
 
+// TestLostRouterLeavesTheRouteOfTheOther loses one of two routers of an interface.
+//
+// VALIDATES: the default route of the other router is written again, at the metric the link
+// asks for, and a write that fails leaves the entry for the next link event.
+// PREVENTS: an interface with a living router and no IPv6 default route. The kernel holds
+// one route for each destination, metric and table, so the two routers shared it.
+//
+// MUTATION: remove the writeRemainingRouter call of handleRouterLost, and it is red.
+func TestLostRouterLeavesTheRouteOfTheOther(t *testing.T) {
+	const lost = `{"name":"eth0","router-ip":"fe80::1"}`
+	other := routerKey{ifaceName: "eth0", routerIP: "fe80::2"}
+	tracked := func(state routeMetricState) map[routerKey]routerEntry {
+		return map[routerKey]routerEntry{
+			{ifaceName: "eth0", routerIP: "fe80::1"}: {metric: 5, metricState: state},
+			other:                                    {metric: 5, metricState: state},
+			{ifaceName: "eth1", routerIP: "fe80::3"}: {metric: 5, metricState: state},
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		state  routeMetricState
+		metric int
+	}{
+		"link up":   {routeMetricBase, 5},
+		"link down": {routeMetricDeprioritized, 5 + deprioritizedMetric},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fb := setupFakeBackendForTest(t)
+			routers := tracked(tc.state)
+			handleRouterLost(lost, routers, slog.Default())
+			assert.Equal(t, []routeCall{{"eth0", "::/0", "fe80::1", tc.metric, rtproto.Iface}}, fb.routeRemoves)
+			assert.Equal(t, []routeCall{{"eth0", "::/0", "fe80::2", tc.metric, rtproto.Iface}}, fb.routeAdds)
+			assert.Equal(t, tc.state, routers[other].metricState)
+			assert.Len(t, routers, 2)
+		})
+	}
+
+	t.Run("the write fails", func(t *testing.T) {
+		fb := setupFakeBackendForTest(t)
+		fb.addRouteErr = errors.New("netlink error: network is down")
+		routers := tracked(routeMetricBase)
+		handleRouterLost(lost, routers, slog.Default())
+		assert.Equal(t, routeMetricUnknown, routers[other].metricState, "the next link event must write the route")
+	})
+}
+
 // TestRAOwnershipStillNeedsAWrittenRoutePriority proves the non-zero default
 // did not hand ze the IPv6 default routes of every configured interface.
 //
@@ -406,12 +451,13 @@ func TestRAOwnershipStillNeedsAWrittenRoutePriority(t *testing.T) {
 		"an unwritten leaf must read as 'the kernel owns the RA default routes'")
 
 	handleRouterDiscovered(`{"name":"eth0","router-ip":"fe80::1"}`, routers, priorities, slog.Default())
-	assert.Empty(t, routers, "no router is tracked while the kernel owns the RA routes")
+	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
+		"no router claims a route while the kernel owns the RA routes")
 	assert.Empty(t, fb.routeAdds, "and no ::/0 route is installed")
 }
 
 // slaacUnitJSON builds one ethernet unit with a static IPv6 address, a written
-// route-priority and NO DHCP of either family. That is the config a SLAAC or
+// route-priority, accept-ra and NO DHCP of either family. That is the config a SLAAC or
 // static-IPv6 deployment writes when it wants ze to rank the default route the
 // RAs on that link advertise.
 func slaacUnitJSON(t *testing.T) *ifaceConfig {
@@ -423,7 +469,7 @@ func slaacUnitJSON(t *testing.T) *ifaceConfig {
 					"unit": {
 						"0": {
 							"route-priority": "100",
-							"ipv6": {"address": ["2001:db8::1/64"]}
+							"ipv6": {"address": ["2001:db8::1/64"], "accept-ra": "2"}
 						}
 					}
 				}

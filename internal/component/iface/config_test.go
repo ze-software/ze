@@ -2216,6 +2216,7 @@ type fakeBackend struct {
 	vlans            map[string]VLANSpec
 	routeAdds        []routeCall
 	routeRemoves     []routeCall
+	routesHeld       []routeCall      // what AddRoute wrote and RemoveRoute did not take away
 	addRouteErr      error            // if non-nil, AddRoute records the call and returns this
 	staleRoutes      []RouteInfo      // returned by ListRoutes for stale cleanup tests
 	listErr          error            // if non-nil, ListInterfaces returns this instead of enumerating
@@ -2674,17 +2675,39 @@ func (b *fakeBackend) RemoveAddressP2P(_, _, _ string) error {
 // either way: a test that injects a failure is asking what the caller did after
 // the kernel refused it, and that starts with the attempt itself.
 func (b *fakeBackend) AddRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto) error {
-	b.routeAdds = append(b.routeAdds, routeCall{ifaceName, destCIDR, gateway, metric, proto})
-	return b.addRouteErr
-}
-
-func (b *fakeBackend) RemoveRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto) error {
-	b.routeRemoves = append(b.routeRemoves, routeCall{ifaceName, destCIDR, gateway, metric, proto})
+	added := routeCall{ifaceName, destCIDR, gateway, metric, proto}
+	b.routeAdds = append(b.routeAdds, added)
+	if b.addRouteErr != nil {
+		return b.addRouteErr
+	}
+	// The kernel holds one route for each destination and metric, and replaces it.
+	b.routesHeld = slices.DeleteFunc(b.routesHeld, func(r routeCall) bool {
+		return r.destCIDR == destCIDR && r.metric == metric
+	})
+	b.routesHeld = append(b.routesHeld, added)
 	return nil
 }
 
-func (b *fakeBackend) ListRoutes(_, _ string) ([]RouteInfo, error) {
-	return b.staleRoutes, nil
+func (b *fakeBackend) RemoveRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto) error {
+	removed := routeCall{ifaceName, destCIDR, gateway, metric, proto}
+	b.routeRemoves = append(b.routeRemoves, removed)
+	b.routesHeld = slices.DeleteFunc(b.routesHeld, func(r routeCall) bool {
+		if proto == rtproto.Any { // Any removes the route whoever wrote it, Ze included.
+			r.proto = rtproto.Any
+		}
+		return r == removed
+	})
+	return nil
+}
+
+func (b *fakeBackend) ListRoutes(ifaceName, destCIDR string) ([]RouteInfo, error) {
+	routes := slices.Clone(b.staleRoutes)
+	for _, r := range b.routesHeld {
+		if r.ifaceName == ifaceName && r.destCIDR == destCIDR {
+			routes = append(routes, RouteInfo{Destination: r.destCIDR, Gateway: r.gateway, Metric: r.metric})
+		}
+	}
+	return routes, nil
 }
 
 func (b *fakeBackend) ListNeighbors(_ int) ([]NeighborInfo, error) {
@@ -3066,13 +3089,14 @@ func TestLinkUpIPv6(t *testing.T) {
 	assert.Equal(t, routeCall{"eth0", "::/0", "fe80::1", 5, rtproto.Iface}, fb.routeAdds[0])
 }
 
-// TestNeighRouterDetectedNoRoutePriority verifies that router events are
-// ignored when route-priority is not configured (0).
+// TestNeighRouterDetectedNoRoutePriority verifies that a router event installs
+// nothing when route-priority is not configured (0), and that the router is
+// remembered for a commit that configures it.
 //
 // VALIDATES: AC-3/AC-9 - No route-priority means kernel handles everything.
 // PREVENTS: Ze installing routes when user didn't configure route-priority.
 func TestNeighRouterDetectedNoRoutePriority(t *testing.T) {
-	_ = setupFakeBackendForTest(t)
+	fb := setupFakeBackendForTest(t)
 	routers := make(map[routerKey]routerEntry)
 	// An interface writtenRoutePriorities left out: no unit wrote the leaf
 	// above 0, so suppressRAForConfig suppressed nothing for it either.
@@ -3082,7 +3106,9 @@ func TestNeighRouterDetectedNoRoutePriority(t *testing.T) {
 	data := `{"name":"eth0","router-ip":"fe80::1"}`
 	handleRouterDiscovered(data, routers, priorities, logger)
 
-	assert.Empty(t, routers, "should not track router when route-priority is 0")
+	assert.Empty(t, fb.routeAdds, "should install no route when route-priority is 0")
+	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
+		"the router should claim no route")
 }
 
 // TestMultipleRoutersOnSameLink verifies that multiple routers on the same
@@ -3223,7 +3249,8 @@ func TestAcceptRaDefrtrRestore(t *testing.T) {
 
 	// State cleaned up.
 	assert.False(t, suppressed["eth0"], "interface should no longer be suppressed")
-	assert.Empty(t, routers, "router entry should be removed")
+	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
+		"the router should claim no route any more")
 }
 
 // TestAcceptRaDefrtrRestoreOnStop verifies that shutdown restores
@@ -3251,7 +3278,8 @@ func TestAcceptRaDefrtrRestoreOnStop(t *testing.T) {
 
 	assert.Len(t, eb.emissions, 2, "should restore both interfaces")
 	assert.Empty(t, suppressed, "all interfaces should be restored")
-	assert.Empty(t, routers, "all router entries should be removed")
+	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
+		"no router should claim a route any more")
 }
 
 // TestStaleKernelRouteCleanup verifies that cleanupStaleIPv6DefaultRoutes
@@ -3329,7 +3357,8 @@ func TestSuppressRAForConfigWithRoutePriority(t *testing.T) {
 							"route-priority": "5",
 							"ipv4": {
 								"address": ["10.0.0.1/24"]
-							}
+							},
+							"ipv6": {"accept-ra": "2"}
 						}
 					}
 				}
@@ -3384,7 +3413,8 @@ func TestSuppressRAForConfigRestore(t *testing.T) {
 	require.Len(t, eb.emissions, 1, "should emit restore sysctl event")
 	assert.Contains(t, eb.emissions[0].data, `"value":"1"`)
 	assert.Empty(t, suppressed, "interface should no longer be suppressed")
-	assert.Empty(t, routers, "router entries should be cleaned up")
+	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
+		"the router should claim no route any more")
 	assert.Empty(t, priorities,
 		"and a later router event installs nothing, the kernel owns ::/0 again")
 }
@@ -3467,8 +3497,8 @@ func TestWrittenRoutePrioritiesMultiUnit(t *testing.T) {
 			"ethernet": {
 				"eth0": {
 					"unit": {
-						"0": {"route-priority": "0"},
-						"1": {"route-priority": "7"}
+						"0": {"route-priority": "0", "ipv6": {"accept-ra": "2"}},
+						"1": {"route-priority": "7", "ipv6": {"accept-ra": "2"}}
 					}
 				}
 			}
@@ -3489,8 +3519,8 @@ func TestWrittenRoutePrioritiesNoMatch(t *testing.T) {
 	cfg := mustParseIfaceJSON(t, `{
 		"interface": {
 			"ethernet": {
-				"eth0": {"unit": {"0": {"route-priority": "5"}}},
-				"eth1": {"unit": {"0": {"ipv4": {"address": ["10.0.0.1/24"]}}}}
+				"eth0": {"unit": {"0": {"route-priority": "5", "ipv6": {"accept-ra": "2"}}}},
+				"eth1": {"unit": {"0": {"ipv4": {"address": ["10.0.0.1/24"]}, "ipv6": {"accept-ra": "2"}}}}
 			}
 		}
 	}`)

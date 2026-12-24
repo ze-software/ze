@@ -119,7 +119,7 @@ func tableFor(b Backend, device string) (uint32, error) {
 	if err != nil {
 		return mainRouteTable, err
 	}
-	// refuse-by-default: guards settledRouter -- a router with no named instance has the main table alone
+	// refuse-by-default: guards settleRouter -- a router with no named instance has the main table alone
 	if !named {
 		return mainRouteTable, nil
 	}
@@ -304,71 +304,133 @@ func moveRouterRoute(key routerKey, entry *routerEntry, from, to int) error {
 // leaves its old table first. A device that joins or leaves an instance also loses its
 // routes in the kernel, so a route that is not there is written again.
 //
-// It does nothing on a router that never had a named network instance. The caller MUST hold
-// dhcpMu.
+// On a router that never had a named network instance it moves only the routes whose priority
+// a commit changed, and writes one for a router that was announced before the commit gave the
+// routes of its interface to Ze (announcedRouter). The monitor does not announce a router again
+// for that. The caller MUST hold dhcpMu.
 func refreshRouterRoutes(routers map[routerKey]routerEntry, priorities map[string]int, log *slog.Logger) {
-	if !vrfnet.InUse() {
-		return
-	}
+	named := vrfnet.InUse()
 	for key, entry := range routers {
-		if metric := priorities[key.ifaceName]; metric > 0 {
-			routers[key] = settledRouter(key, entry, metric, log)
+		metric := priorities[key.ifaceName]
+		if metric <= 0 {
+			continue
+		}
+		changed := metric != entry.metric
+		if changed || named {
+			err := settleRouter(key, routers, metric, log)
+			switch {
+			case err == nil:
+			case changed:
+				reportRouteUnlessGone(log, key, metric, err)
+			default:
+				log.Debug("interface: IPv6 default route not written again", "iface", key.ifaceName, "router", key.routerIP, "err", err)
+			}
 		}
 	}
 }
 
-// settledRouter puts the route of entry where it belongs, and answers the entry after that.
-func settledRouter(key routerKey, entry routerEntry, metric int, log *slog.Logger) routerEntry {
+// settleRouter puts the default route through the router of key where it belongs: at metric,
+// and in the table of the instance that its interface is in now. It writes nothing when the
+// kernel holds that route through any router of the interface. They share one route, and a
+// write would take it from the router that has it.
+//
+// The error is that of a read or a write that failed. For an interface outside its instance
+// it is nil, and the route waits. The caller MUST hold dhcpMu.
+func settleRouter(key routerKey, routers map[routerKey]routerEntry, metric int, log *slog.Logger) error {
+	entry := routers[key]
 	b, device, err := deviceOf(key.ifaceName)
 	if err != nil {
-		return entry
+		return err
 	}
 	table, err := tableFor(b, device)
 	outside := errors.Is(err, errOutsideInstance)
 	if err != nil && !outside {
-		log.Debug("interface: the network instance of an IPv6 default route is not known", "iface", key.ifaceName, "err", err)
-		return entry
+		return err
 	}
-	old := effectiveMetric(entry.metric, entry.metricState)
-	same := !outside && table == entry.table && metric == entry.metric
-	if same && !entry.waits && entry.metricState != routeMetricUnknown && holdsRoute(b, device, defaultRouteV6, table, key.routerIP, old) {
-		return entry
-	}
-	if !same {
-		removeRouterRoute(key, &entry, old)
+	if outside || table != entry.table || metric != entry.metric {
+		removeRouterRoute(key, &entry, effectiveMetric(entry.metric, entry.metricState))
 	}
 	entry.metric = metric
 	if outside {
 		entry.metricState, entry.waits = routeMetricUnknown, true
-		return entry
+		routers[key] = entry
+		return nil
 	}
-	state := entry.metricState
-	if state == routeMetricUnknown {
-		state = routeMetricBase
+	if entry.metricState == routeMetricUnknown {
+		entry.metricState = routeMetricBase // The carrier resync corrects this when the link is down.
 	}
-	written, err := addRouterRoute(key, effectiveMetric(metric, state))
+	wanted := effectiveMetric(metric, entry.metricState)
+	if holdsRouteVia(b, device, defaultRouteV6, table, gatewaysOf(key.ifaceName, routers), wanted) {
+		entry.table, entry.waits = table, false
+		routers[key] = entry
+		return nil
+	}
+	written, err := addRouterRoute(key, wanted)
 	if err != nil {
 		entry.metricState, entry.waits = routeMetricUnknown, errors.Is(err, errOutsideInstance)
-		log.Debug("interface: IPv6 default route not written again", "iface", key.ifaceName, "router", key.routerIP, "err", err)
-		return entry
+		routers[key] = entry
+		if entry.waits {
+			return nil
+		}
+		return err
 	}
-	entry.table, entry.metricState, entry.waits = written, state, false
+	entry.table, entry.waits = written, false
+	routers[key] = entry
 	log.Info("interface: IPv6 default route written again", "iface", key.ifaceName, "router", key.routerIP,
-		"metric", effectiveMetric(metric, state), "table", written)
-	return entry
+		"metric", wanted, "table", written)
+	return nil
 }
 
-// holdsRoute reports whether the kernel holds the route. A failed read answers false: the
-// caller then writes the route, which replaces an equal one.
-func holdsRoute(b Backend, device, destination string, table uint32, gateway string, metrics ...int) bool {
+// reportRouteUnlessGone reports a default route that could not be written, unless the device of
+// the interface is deleted. Its routes went with it, so that is only a debug line.
+func reportRouteUnlessGone(log *slog.Logger, key routerKey, metric int, err error) {
+	if hasNoDevice(key.ifaceName) {
+		log.Debug("interface: IPv6 default route not written, because the interface has no device",
+			"iface", key.ifaceName, "router", key.routerIP, "err", err)
+		return
+	}
+	reportDefaultRouteFailed(log, key, metric, err)
+}
+
+// hasNoDevice reports whether the device of the interface name is deleted. One that cannot be
+// read is not.
+func hasNoDevice(name string) bool {
+	b, device, err := deviceOf(name)
+	if err != nil {
+		return true
+	}
+	present, err := interfaceExists(b, device)
+	return !present && err == nil
+}
+
+// gatewaysOf answers the address of each router of the interface name.
+func gatewaysOf(name string, routers map[routerKey]routerEntry) []string {
+	var gateways []string
+	for key := range routers {
+		if key.ifaceName == name {
+			gateways = append(gateways, key.routerIP)
+		}
+	}
+	return gateways
+}
+
+// holdsRouteVia reports whether the kernel holds the route through one of gateways, at one of
+// metrics. A failed read answers false: the caller then writes the route, which replaces an
+// equal one.
+func holdsRouteVia(b Backend, device, destination string, table uint32, gateways []string, metrics ...int) bool {
 	routes, err := listRoutesOf(b, device, destination, table)
-	// refuse-by-default: guards settledRouter -- false makes the caller write the route, which replaces an equal one
+	// refuse-by-default: guards settleRouter -- false makes the caller write the route, which replaces an equal one
 	if err != nil {
 		return false
 	}
 	return slices.ContainsFunc(routes, func(r RouteInfo) bool {
-		return r.Gateway == gateway && slices.Contains(metrics, r.Metric)
+		return slices.Contains(gateways, r.Gateway) && slices.Contains(metrics, r.Metric)
 	})
+}
+
+// holdsRoute is holdsRouteVia for one gateway.
+func holdsRoute(b Backend, device, destination string, table uint32, gateway string, metrics ...int) bool {
+	return holdsRouteVia(b, device, destination, table, []string{gateway}, metrics...)
 }
 
 // refreshDHCPRoutes writes again a DHCP default route that the kernel dropped, for an
@@ -384,30 +446,49 @@ func refreshDHCPRoutes(active map[dhcpUnitKey]dhcpEntry, log *slog.Logger) {
 	}
 	leased := leasedAddressSet()
 	for key := range active {
-		entry := active[key]
-		if entry.gateway == "" {
-			continue
-		}
-		b, device, err := deviceOf(key.ifaceName)
-		if err != nil {
-			continue
-		}
-		if !holdsV4(leased[key.ifaceName]) && !holdsV4(leased[device]) {
-			continue
-		}
-		base := entry.params.routePriority
-		if holdsRoute(b, device, defaultRouteV4, mainRouteTable, entry.gateway, base, base+deprioritizedMetric) {
-			continue
-		}
-		metric := effectiveMetric(base, entry.metricState)
-		if err := AddRoute(key.ifaceName, defaultRouteV4, entry.gateway, metric, rtproto.Iface); err != nil {
-			entry.metricState = routeMetricUnknown
-			active[key] = entry
-			log.Debug("interface: DHCP default route not written again", "iface", key.ifaceName, "gw", entry.gateway, "err", err)
-			continue
-		}
-		log.Info("interface: DHCP default route written again", "iface", key.ifaceName, "gw", entry.gateway, "metric", metric)
+		settleDHCPRoute(key, active, leased, log)
 	}
+}
+
+// settleDHCPRoutesOf writes again the DHCP default route of the interface name when the
+// kernel deleted it with the link. The caller MUST hold dhcpMu.
+func settleDHCPRoutesOf(name string, active map[dhcpUnitKey]dhcpEntry, log *slog.Logger) {
+	leased := leasedAddressSet()
+	for key := range active {
+		if key.ifaceName == name {
+			settleDHCPRoute(key, active, leased, log)
+		}
+	}
+}
+
+// settleDHCPRoute writes the default route of the lease of key when the kernel holds it at
+// neither of its metrics. leased is leasedAddressSet: a client whose lease ended keeps its
+// gateway here, and its route must not come back. A write that fails is tried again at the
+// next link event and at the next renewal of the lease. The caller MUST hold dhcpMu.
+func settleDHCPRoute(key dhcpUnitKey, active map[dhcpUnitKey]dhcpEntry, leased map[string]map[string]bool, log *slog.Logger) {
+	entry := active[key]
+	if entry.gateway == "" {
+		return
+	}
+	b, device, err := deviceOf(key.ifaceName)
+	if err != nil {
+		return // The device is gone, and its routes went with it.
+	}
+	if !holdsV4(leased[key.ifaceName]) && !holdsV4(leased[device]) {
+		return
+	}
+	base := entry.params.routePriority
+	if holdsRoute(b, device, defaultRouteV4, mainRouteTable, entry.gateway, base, base+deprioritizedMetric) {
+		return
+	}
+	metric := effectiveMetric(base, entry.metricState)
+	if err := AddRoute(key.ifaceName, defaultRouteV4, entry.gateway, metric, rtproto.Iface); err != nil {
+		entry.metricState = routeMetricUnknown
+		active[key] = entry
+		log.Debug("interface: DHCP default route not written again", "iface", key.ifaceName, "gw", entry.gateway, "err", err)
+		return
+	}
+	log.Info("interface: DHCP default route written again", "iface", key.ifaceName, "gw", entry.gateway, "metric", metric)
 }
 
 func holdsV4(addresses map[string]bool) bool {
@@ -578,15 +659,19 @@ func (d *raDevices) retryFailed(cfg *ifaceConfig, infos []InterfaceInfo, suppres
 	}
 }
 
-// settleRoutersOf puts the route of each router of the interface name where it belongs.
+// settleRoutersOf puts the route of each router of the interface name where it belongs, and
+// reports each route that it cannot write.
 func settleRoutersOf(name string, routers map[routerKey]routerEntry, priorities map[string]int, log *slog.Logger) {
 	metric := priorities[name]
 	if metric <= 0 {
 		return
 	}
-	for key, entry := range routers {
-		if key.ifaceName == name {
-			routers[key] = settledRouter(key, entry, metric, log)
+	for key := range routers {
+		if key.ifaceName != name {
+			continue
+		}
+		if err := settleRouter(key, routers, metric, log); err != nil {
+			reportRouteUnlessGone(log, key, metric, err)
 		}
 	}
 }

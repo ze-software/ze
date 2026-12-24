@@ -167,7 +167,7 @@ func TestStaleKernelRouteCleanedInInstance(t *testing.T) {
 // VALIDATES: spec-vrf-3 AC-11 -- after a move the learned route is in the new table, and
 // not in the old one.
 // PREVENTS: a route that stays in the table the interface left.
-// MUTATION: remove the removeRouterRoute call of settledRouter, or the addRouterRoute one,
+// MUTATION: remove the removeRouterRoute call of settleRouter, or the addRouterRoute one,
 // and it is red.
 func TestLearnedRouteFollowsMovedMember(t *testing.T) {
 	k := newTableKernel(t, instanceLinks()...)
@@ -235,7 +235,7 @@ func TestDHCPRouteRefusedInInstance(t *testing.T) {
 //
 // VALIDATES: spec-vrf-3 AC-8 -- a reload that is undone leaves the default instance as it was.
 // PREVENTS: a router with a lease and no default route until the next renewal.
-// MUTATION: remove the AddRoute call of refreshDHCPRoutes, and it is red.
+// MUTATION: remove the AddRoute call of settleDHCPRoute, and it is red.
 func TestDHCPRouteWrittenAgain(t *testing.T) {
 	k := newTableKernel(t, instanceLinks()...)
 	useRunningConfig(t, instancesConfig(t, instance("red", redTable)))
@@ -366,7 +366,7 @@ func TestFailedSuppressionTriedAgain(t *testing.T) {
 func TestCommitSuppressesAfterFailure(t *testing.T) {
 	k := &tableKernel{instanceKernel: newInstanceKernel(t, instanceLinks()...), routes: map[uint32][]routeCall{}}
 	installBackend(t, k)
-	cfg := mustParseIfaceJSON(t, `{"interface":{"dummy":{"dum0":{"unit":{"0":{"route-priority":"100"}}}}}}`)
+	cfg := mustParseIfaceJSON(t, `{"interface":{"dummy":{"dum0":{"unit":{"0":{"route-priority":"100","ipv6":{"accept-ra":"2"}}}}}}}`)
 	useRunningConfig(t, cfg)
 	bus, log := &refusingBus{refuse: 1}, discardLog()
 	suppressed, priorities := map[string]bool{}, map[string]int{}

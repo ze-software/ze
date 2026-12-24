@@ -159,6 +159,33 @@ func (l *raServerList) nextExpiry() (time.Time, bool) {
 	return earliest, found
 }
 
+// acceptsRA reports whether the accept-ra leaf of a unit lets the kernel process Router
+// Advertisements: written, and above 0. It is the one test of what Ze takes from a router on
+// the link here: its RDNSS options. Any host can send an advertisement, so an absent leaf is a
+// no. The default route asks acceptsRAForwarding. It is
+// PPPoEClientIPv6.acceptsRA for a unit. Safe on a nil receiver.
+func (s *ipv6Settings) acceptsRA() bool {
+	if s == nil {
+		return false
+	}
+	if s.AcceptRA == nil {
+		return false
+	}
+	return *s.AcceptRA > 0
+}
+
+// acceptsRAForwarding reports whether accept-ra is 2, the value with which the kernel
+// processes Router Advertisements on an interface that forwards too. Ze takes the default route
+// of a router over only then (writtenRoutePriorities). With 1 the kernel keeps that route,
+// because it stops accepting as soon as the interface forwards, and Ze does not see that.
+// Safe on a nil receiver.
+func (s *ipv6Settings) acceptsRAForwarding() bool {
+	if s == nil {
+		return false
+	}
+	return s.AcceptRA != nil && *s.AcceptRA == 2
+}
+
 // raTarget is a unit whose accept-ra leaf lets the kernel process RAs: the
 // only units whose RDNSS options become records. A pppoe-client session
 // carries its kernel device in device, because the dialer creates the device
@@ -234,13 +261,7 @@ func resolveDeviceName(logical string) (string, error) {
 func (p *raRDNSS) setTargets(cfg *ifaceConfig) {
 	var targets []raTarget
 	forEachEnabledUnit(cfg, func(name string, u *unitEntry) {
-		if u.IPv6 == nil {
-			return
-		}
-		if u.IPv6.AcceptRA == nil {
-			return
-		}
-		if *u.IPv6.AcceptRA <= 0 {
+		if !u.IPv6.acceptsRA() {
 			return
 		}
 		targets = append(targets, raTarget{iface: name, unit: u.Label, vlanID: u.VLANID})

@@ -129,7 +129,12 @@ DHCP/link-failover/IPv6-RA handlers in this same package.
     to `Subscribe()` callers (`onLinkEvent`, `277`); `register.go`'s own subscriptions
     (`461-504`) drive DHCP gateway tracking, link-failover route deprioritization
     (`handleLinkDown`/`Up`, `995`/`1017`), and IPv6 RA-route install/remove on router
-    discovery/loss (`handleRouterDiscovered`/`Lost`, `1038`/`1062`).
+    discovery/loss (`handleRouterDiscovered`/`Lost`, `1038`/`1062`). A deleted neighbor entry
+    is not a lost router: the kernel deletes the entries at each carrier loss
+    (`handleNeighUpdate`, `routerFailed`). `settleRouter` compares a tracked route with the
+    kernel and writes a missing one. Ze writes such a route only where one unit has both
+    `route-priority` above 0 and `accept-ra 2` (`writtenRoutePriorities`), and elsewhere
+    remembers the router with no route (`announcedRouter`).
 13. **Fine-grained transactional path (alternate entry).** Beyond the coarse `OnConfigApply`,
     `decomposeIfaceOperations` (`operation.go`) breaks an interface-root diff into
     add/remove-interface and add/remove-address `tx.ConfigOperation` steps for dummy/veth/bridge

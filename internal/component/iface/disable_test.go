@@ -264,7 +264,7 @@ func TestDisableStopsZeOwningTheInterfacesIPv6DefaultRoutes(t *testing.T) {
 			"interface": {
 				"ethernet": {
 					"eth0": {`+entryBody+`
-						"unit": {"0": {`+unitBody+`"route-priority": "5"}}
+						"unit": {"0": {`+unitBody+`"route-priority": "5", "ipv6": {"accept-ra": "2"}}}
 					}
 				}
 			}

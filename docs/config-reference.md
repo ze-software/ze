@@ -22,10 +22,10 @@ participant `bus` blocks, and `certificate-fingerprint` becomes
 | Blocks | `name { ... }` | `bgp { ... }` |
 | Values | `key value` or `key value;` | `router-id 1.2.3.4` |
 | Comments | `#` to end of line | `# this is a comment` |
-| Lists | `[ item1 item2 ]` | `allow [ bgp:update-received bgp:state ]` |
+| Lists | `[ item1 item2 ]` | `allow [ bgp:update bgp:state ]` |
 | Strings | Unquoted or `"double quoted"` | `run "/usr/bin/my-plugin"` |
 | Terminators | Optional semicolons | Both `router-id 1.2.3.4` and `router-id 1.2.3.4;` work |
-| Inline blocks | `name { key value; key value; }` | `remote { ip 10.0.0.1; as 65001; }` |
+| Inline blocks | `name { key value; key value; }` | `asn { local 65000; remote 65001; }` |
 
 Indentation is not significant.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- BGP config YANG schema -->
@@ -128,7 +128,7 @@ Peers are keyed by name: `peer <name> { }` where the name must start with a lett
 | `connection { md5 { password; } }` | TCP MD5 authentication (RFC 2385). The password is bound to `remote ip`, so set `remote ip` to the address the neighbor connects from | No |
 | `connection { ttl { max; set; min; } }` | TTL security / GTSM (RFC 5082) | No |
 | `capture { }` | Protocol event capture, off by default | No |
-| `attach { process <name> { } }` | Programs this peer feeds and accepts messages from | No |
+| `bus { send { to [ ... ]; } receive { from [ ... ]; } }` | Bus participants this peer feeds and accepts messages from | No |
 <!-- source: internal/component/bgp/config/peers.go -- PeersFromTree -->
 
 GTSM's no-decrement rule concerns locally originated control traffic crossing
@@ -165,7 +165,7 @@ Configured under `capability { }` at any inheritance level.
 | Graceful Restart | `graceful-restart { short-lived { restart-time 120; } }` | RFC 4724 / RFC 9494 (`short-lived`, `long-lived`) |
 | ADD-PATH | `add-path { direction send/receive; }` | RFC 7911, with optional `limit { receive N; }` for PATHS-LIMIT |
 | Extended Next Hop | `nexthop { ipv4/unicast ipv6; }` | RFC 8950, per-family NH mapping |
-| BGP Role | `role provider` | RFC 9234: provider, customer, rs, rs-client, peer |
+| BGP Role | `role { import provider; }`, set on the peer or group, not under `capability` | RFC 9234: provider, customer, rs, rs-client, peer |
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- capability definitions -->
 
 ## Address Families
@@ -632,7 +632,7 @@ peer transit-a {
             from  [ /bus/endpoint/my-plugin ];
         }
         send {
-            allow [ bgp:update-received bgp:state ];
+            allow [ bgp:update bgp:state bgp:refresh ];
             to    [ /bus/endpoint/rib /bus/endpoint/my-plugin ];
         }
     }
@@ -648,8 +648,8 @@ peer transit-a {
 | `send > to` | Outbound | Destination participant paths replacing registered defaults whole (no add form), or `none`. Absent uses registered destinations |
 | `send > message <name>` | Outbound | Per-message `to` override (wins over block-level `to`) and `tag <name> [ <values> ]` filter |
 
-Common BGP message names include `bgp:update` (and direction-scoped
-`bgp:update-received`, `bgp:update-sent`), `bgp:state`, `bgp:open`,
+Common BGP message names include `bgp:update` (its `direction` tag, `received`
+or `sent`, narrows it to one direction), `bgp:state`, `bgp:open`,
 `bgp:notification`, `bgp:keepalive`, `bgp:refresh`, `bgp:negotiated`,
 `bgp:eor`, `bgp:raw`, `bgp:congested`, `bgp:resumed`, `bgp:rpki`,
 `bgp:listener-ready`, `bgp:update-notification`, `bgp:connected`, `bgp:fsm`,
@@ -657,7 +657,7 @@ and `bgp:signal`.
 
 A `bus` block written on a group is inherited item by item by every peer of that
 group, dynamic members included; any field a member writes replaces that field
-from its group whole. `show event delivery` and `show configuration | implied`
+from its group whole. `show event delivery` and `show config running | implied`
 display the effective delivery graph alongside registered defaults.
 <!-- source: internal/core/bgp/events/events.go -- event and send type names -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- grouping participant-bus -->
@@ -1058,7 +1058,12 @@ Router Advertisement, or IPCP on a PPPoE client. Lower values are preferred.
 The default was 0 in earlier releases. 254 ranks a learned default below a
 static or protocol-learned one. On link-down the metric is raised by 1024, which
 deprioritizes the interface.
+
+For a router found by Router Advertisement, Ze installs the default route only when the
+unit writes both `route-priority` above 0 and `ipv6 accept-ra 2`. Otherwise the kernel
+handles it.
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- leaf route-priority -->
+<!-- source: internal/component/iface/register.go -- writtenRoutePriorities -->
 
 ### RPKI ASPA Policy
 
