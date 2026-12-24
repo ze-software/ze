@@ -1,11 +1,11 @@
 {
   "code": {
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "0f727301eaa13a36",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "4858f86184511f08",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.recordInstalledLocked": "8c8ff93453b133a0",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9ef71c87ad221e32",
     "internal/plugins/fib/kernel/routekey.go::changeKey": "b02d031b10cca4f2"
   },
-  "note": "Re-judged 2026-12-22 against RFC 4724 Section 4.1 (\"... and MUST mark them as stale.\"). The stale mark moved from staleTables (tables per prefix) to staleRoutes (a count per prefix and table). startupSweep sets it under the table the kernel listed. processEvent builds its key from the table the change names, and recordInstalledLocked clears the mark under that key. Both sides use 254 for the main table; processEvent refuses table 0 and reports it, so a mark cannot be missed because one side wrote 0. The test's staleRoutes assertions replace the staleTables ones with the same strength: both surviving routes are marked and retained, the refreshed route loses its mark, and a new route never has one. A refresh keyed to another table leaves the mark set and turns the test red.",
+  "note": "Re-judged 2026-12-24 against RFC 4724 Section 4.1 (\"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.\"). processEvent gained one statement, reportSRv6InstanceLocked, after the loop over the changes. It reads pendingChanges and its own srv6Refused set and raises or clears a warning, so it touches no stale mark. startupSweep still retains and counts every listed route under its prefix and table, and recordInstalledLocked still drops the mark under the key of the change that installed it. A route the kernel refuses, the new SRv6 refusal included, never reaches recordInstalledLocked and keeps its mark. The test asserts that both surviving routes are retained and marked, that the refreshed route loses its mark, and that a new route never has one. Deleting the mark in startupSweep, or the clear in recordInstalledLocked, turns it red.",
   "requirement_sha": "b6752ce2c70f05c9",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042",

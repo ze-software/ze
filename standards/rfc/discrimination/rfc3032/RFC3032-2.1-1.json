@@ -2,6 +2,28 @@
   {
     "rid": "RFC3032-2.1-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc3032_implicit_null_fib_test.go::TestReceivedImplicitNullReachesTheFIBUnlabeled",
+    "unit-sha": "424f1a71c070f3d6",
+    "claim-sha": "63ea687a2a0013e2",
+    "route": "revert",
+    "producer": "internal/component/sysrib/ldp_binding.go::imposedLabels",
+    "producer-sha": "9942ac26e9eb0e14",
+    "break": "body of imposedLabels replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC3032-2.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc3032_implicit_null_fib_test.go::TestReceivedImplicitNullReachesTheFIBUnlabeled",
+    "unit-sha": "424f1a71c070f3d6",
+    "claim-sha": "20943cf442fdb81d",
+    "route": "revert",
+    "producer": "internal/component/sysrib/ldp_binding.go::imposedLabels",
+    "producer-sha": "9942ac26e9eb0e14",
+    "break": "body of imposedLabels replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC3032-2.1-1",
+    "polarity": "positive",
     "unit": "internal/plugins/fib/kernel/rfc3032_mplsentry_test.go::TestHandleMPLSEntryPushImplicitNull",
     "unit-sha": "f2c707f25ae36525",
     "claim-sha": "e4fff422ba51863d",
