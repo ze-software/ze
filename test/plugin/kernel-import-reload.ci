@@ -1,0 +1,194 @@
+# Test: does a reload that removes the `kernel` block withdraw the routes the kernel
+#       importer announced, and does a reload that adds it back announce them again?
+#
+# Flow, all of it in the fixture plugin/kernel-import-reload
+# (internal/test/fixture/kernel_import_reload_fixture.go):
+# 1. it adds 10.7.0.0/16 and 2001:db8:7::/48 to the main table, and the synthetic
+#    consumer `fakedest` comes to hold both, and a control route of another source
+# 2. it reloads with config-no-kernel.conf. The consumer loses both kernel routes,
+#    and keeps the control
+# 3. it reloads with config-kernel.conf. The consumer holds both again. The fixture
+#    never touches the two kernel routes after step 1, so the importer read them
+#    from the kernel, which still held them
+#
+# VALIDATES: spec-vrf-2-route-tables AC-31 -- the importer withdraws what it announced
+#            when a reload removes its block, and announces it again after a second
+#            start in the same daemon
+# PREVENTS:  a BGP peer keeping routes that Ze no longer imports, and a second start
+#            that imports nothing until each route changes
+#
+# WHY NOT A UNIT TEST: internal/plugins/kernel/stop_test.go stops the importer by
+# itself. Only a running daemon joins the removed config root to the end of the
+# plugin, and lets the redistribution outlive the source.
+#
+# Of AC-31, this does not cover an event that arrives while the importer stops:
+# nothing outside the process can place one there. TestKernelStopDuringAnnouncementEndsWithdrawn
+# and TestKernelStoppedImporterAnnouncesNothing (stop_test.go) do.
+#
+# KERNEL STATE THIS TEST OWNS: the device zekimr0, its addresses 198.18.89.0/30 and
+# 2001:db8:89::/64, and the destinations 10.7.0.0/16 and 2001:db8:7::/48. The fixture
+# deletes the device, which removes every route with it.
+#
+# caps=net-admin: the fixture creates a link and installs routes. No peer and no
+# port: `destination fakedest` puts nothing on a BGP session.
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint fakeredist {
+		internal fakeredist;
+	}
+	endpoint kernel-import-reload-test {
+		external {
+			run "le test fixture plugin/kernel-import-reload";
+		}
+		encoding json;
+	}
+}
+
+kernel {
+}
+
+policy {
+	statement redistribute-fakedest-unicast {
+		rule match {
+			when {
+				family [ ipv4/unicast ipv6/unicast ];
+			}
+			action continue;
+		}
+		default deny;
+	}
+}
+redistribute {
+	destination fakedest {
+		import kernel {
+			filters [ redistribute-fakedest-unicast ];
+			final accept;
+		}
+		import fakeredist {
+			filters [ redistribute-fakedest-unicast ];
+			final accept;
+		}
+	}
+}
+
+bgp {
+	router-id 203.0.113.253
+	session {
+		asn {
+			local 65000
+		}
+	}
+}
+EOF_CONF
+
+# The same configuration with no `kernel` block. Its import of kernel stays, so only
+# the importer goes.
+tmpfs=config-no-kernel.conf:terminator=EOF_NO_KERNEL
+bus {
+	endpoint fakeredist {
+		internal fakeredist;
+	}
+	endpoint kernel-import-reload-test {
+		external {
+			run "le test fixture plugin/kernel-import-reload";
+		}
+		encoding json;
+	}
+}
+
+policy {
+	statement redistribute-fakedest-unicast {
+		rule match {
+			when {
+				family [ ipv4/unicast ipv6/unicast ];
+			}
+			action continue;
+		}
+		default deny;
+	}
+}
+redistribute {
+	destination fakedest {
+		import kernel {
+			filters [ redistribute-fakedest-unicast ];
+			final accept;
+		}
+		import fakeredist {
+			filters [ redistribute-fakedest-unicast ];
+			final accept;
+		}
+	}
+}
+
+bgp {
+	router-id 203.0.113.253
+	session {
+		asn {
+			local 65000
+		}
+	}
+}
+EOF_NO_KERNEL
+
+# The configuration the daemon started with.
+tmpfs=config-kernel.conf:terminator=EOF_KERNEL
+bus {
+	endpoint fakeredist {
+		internal fakeredist;
+	}
+	endpoint kernel-import-reload-test {
+		external {
+			run "le test fixture plugin/kernel-import-reload";
+		}
+		encoding json;
+	}
+}
+
+kernel {
+}
+
+policy {
+	statement redistribute-fakedest-unicast {
+		rule match {
+			when {
+				family [ ipv4/unicast ipv6/unicast ];
+			}
+			action continue;
+		}
+		default deny;
+	}
+}
+redistribute {
+	destination fakedest {
+		import kernel {
+			filters [ redistribute-fakedest-unicast ];
+			final accept;
+		}
+		import fakeredist {
+			filters [ redistribute-fakedest-unicast ];
+			final accept;
+		}
+	}
+}
+
+bgp {
+	router-id 203.0.113.253
+	session {
+		asn {
+			local 65000
+		}
+	}
+}
+EOF_KERNEL
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=75s
+expect=exit:code=0
+expect=stderr:contains=OK: the consumer holds both kernel routes
+expect=stderr:contains=OK: removing the kernel block withdrew both kernel routes and nothing else
+expect=stderr:contains=OK: adding the kernel block again announced both kernel routes
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

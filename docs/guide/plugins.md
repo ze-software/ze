@@ -1204,7 +1204,7 @@ Bus topics in the FIB pipeline:
 | Topic | Publisher | Subscriber | Payload |
 |-------|-----------|------------|---------|
 | `system-rib/best-change` | `rib`, through its daemon output lease | FIB plugins | Batch of system-wide forwarding changes |
-| `fib/external-change` | `fib-kernel` | monitoring | External route change on ze-managed prefix |
+| `fib/external-change` | `fib-kernel` | monitoring | Another program's change to a route Ze manages. `prefix` and `table-id` name the route: one prefix in two route tables is two routes |
 <!-- source: internal/component/sysrib/route_view_output.go -- publish, withdraw -->
 <!-- source: internal/component/sysrib/events/events.go -- BestChangeBatch -->
 <!-- source: internal/plugins/fib/kernel/monitor.go -- externalChangeEvent, publishExternalChange -->

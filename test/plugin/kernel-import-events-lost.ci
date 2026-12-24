@@ -1,0 +1,96 @@
+# Test: when the kernel drops route events for the importer twice, does `show errors`
+#       list one error, and does the importer still learn what changed?
+#
+# Flow, all of it in the fixture plugin/kernel-import-events-lost
+# (internal/test/fixture/kernel_import_events_lost_fixture.go):
+# 1. it stops the daemon with SIGSTOP and changes a route until /proc/net/netlink
+#    counts a dropped message on every socket that receives route events. It then adds
+#    10.8.0.0/16 and 2001:db8:8::/48, whose events the kernel drops too, and lets the
+#    daemon run again
+# 2. the synthetic consumer `fakedest` comes to hold both routes, which only a read of
+#    each family can have found. `show errors` lists one event
+# 3. it does the same with the removal of both routes. The consumer loses both, and
+#    still holds a route that stayed in the kernel
+# 4. `show errors` still lists one event, and `show doctor` has no finding for it
+#
+# VALIDATES: spec-vrf-2-route-tables AC-37 -- events lost twice within ten minutes raise
+#            one doctor-kernel-route-events-lost error, which `show errors` lists, and
+#            the importer reads both families again after each loss
+# PREVENTS:  a route that changed during the loss missing from a BGP peer, or kept by
+#            it, for ever, with nothing that tells the operator
+#
+# WHY NOT A UNIT TEST: internal/plugins/kernel/loss_test.go gives the importer an error
+# in place of the kernel, and reads the report before the daemon has it. Here a full
+# netlink queue makes the error, and the operator's command answers it.
+#
+# No step waits for time to pass: the count of dropped messages says when the queues
+# are full, and what the consumer holds says when the importer has read the table.
+#
+# KERNEL STATE THIS TEST OWNS: the device zekiml0, its addresses 198.18.93.0/30 and
+# 2001:db8:93::/64, and the destinations 10.8.0.0/16, 2001:db8:8::/48, 198.18.94.0/24
+# and 198.18.95.0/24. The fixture deletes the device, which removes every route with it.
+#
+# caps=net-admin: the fixture creates a link and installs routes. No peer and no
+# port: `destination fakedest` puts nothing on a BGP session.
+option=needs-linux:caps=net-admin
+option=timeout:value=150s
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint fakeredist {
+		internal fakeredist;
+	}
+	endpoint kernel-import-events-lost-test {
+		external {
+			run "le test fixture plugin/kernel-import-events-lost";
+		}
+		encoding json;
+	}
+}
+
+kernel {
+}
+
+policy {
+	statement redistribute-fakedest-unicast {
+		rule match {
+			when {
+				family [ ipv4/unicast ipv6/unicast ];
+			}
+			action continue;
+		}
+		default deny;
+	}
+}
+redistribute {
+	destination fakedest {
+		import kernel {
+			filters [ redistribute-fakedest-unicast ];
+			final accept;
+		}
+	}
+}
+
+bgp {
+	router-id 203.0.113.253
+	session {
+		asn {
+			local 65000
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=135s
+expect=exit:code=0
+expect=stderr:contains=OK: the importer found both routes whose events were lost
+expect=stderr:contains=OK: show errors names the lost events and the next command
+expect=stderr:contains=OK: two losses are one error event, and no doctor finding
+# The importer logs each report with the count of losses. The second loss is reported
+# to nobody, and a report still on its way to the daemon when the fixture read
+# `show errors` would be in the log.
+expect=stderr:pattern=losses=1
+reject=stderr:pattern=losses=2
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
