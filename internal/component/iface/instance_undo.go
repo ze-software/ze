@@ -137,7 +137,7 @@ func (u *configUndo) run(others otherOperations, running *ifaceConfig) error {
 		err := errors.Join(undoErr, joinApplyErrors("interface rollback", errs))
 		if u.owed {
 			others.drop()
-			reportUndoOwed(err)
+			reportUndoOwed(err, undoOwedFix)
 		}
 		return err
 	}

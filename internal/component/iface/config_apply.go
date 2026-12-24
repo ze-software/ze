@@ -824,9 +824,29 @@ func applyOrRepublish(cfg, previous, running *ifaceConfig, b Backend) []error {
 // against the config the owed one was measured against, because the owed
 // config never reached the dataplane: a tunnel it names does not exist, so it
 // cannot be skipped as unchanged.
+//
+// The undo of a refused commit that VPP did not answer is not dropped: it runs
+// first (endOwedUndo), and cfg is applied only when it succeeded.
 func applyConfig(cfg, previous *ifaceConfig, b Backend) []error {
 	applyMu.Lock()
 	defer applyMu.Unlock()
+
+	running := previous
+	isUndo := owedApply.refused != nil && owedApply.cfg == cfg
+	errs, deferred := endOwedUndo(cfg, b)
+	if len(errs) > 0 {
+		return errs
+	}
+	if deferred {
+		// Neither reached the dataplane, so cfg takes the place of the config
+		// from before the refused commit, whose parts are still to be removed.
+		owedApply.cfg = cfg
+		logApplyDeferred()
+		return nil
+	}
+	if isUndo {
+		return nil
+	}
 
 	owed := owedApply
 	owedApply = deferredApply{}
@@ -839,23 +859,20 @@ func applyConfig(cfg, previous *ifaceConfig, b Backend) []error {
 			previous = owed.previous
 		}
 	}
-	errs, deferred := applyConfigPass(cfg, previous, b)
+	errs, deferred = applyConfigPass(cfg, previous, b)
 	if deferred {
-		owedApply = deferredApply{cfg: cfg, previous: previous, restart: owed.restart, undo: owed.undo && owed.cfg == cfg}
-		// Info, not Debug: the commit reports success while nothing has
-		// reached the dataplane, and this line is what tells the operator so.
-		loggerPtr.Load().Info("iface config: apply deferred, the vpp backend has not connected yet, so the committed interface config is not in the dataplane yet",
-			"next", "the apply runs on its own when vpp connects; if it never does, the vpp log names the connect failure and `ze doctor` checks the host")
+		owedApply = deferredApply{cfg: cfg, previous: previous, restart: owed.restart}
+		logApplyDeferred()
 		return nil
 	}
 	if len(errs) > 0 {
 		// A failed apply changed nothing, so whatever was owed still is.
 		owedApply = owed
-		if owed.cfg == nil && previous != nil && slices.ContainsFunc(errs, isUndoUnfinished) {
+		if owed.cfg != cfg && slices.ContainsFunc(errs, isUndoUnfinished) {
 			// VPP did not answer the undo, so it can hold a part of cfg.
 			cfg.undone = true
-			owedApply = deferredApply{cfg: previous, previous: cfg, undo: true}
-			reportUndoOwed(errs[0])
+			oweUndoLocked(running, cfg)
+			reportUndoOwed(errs[0], undoOwedFixFor(running))
 		}
 		return errs
 	}
@@ -870,38 +887,47 @@ func applyConfig(cfg, previous *ifaceConfig, b Backend) []error {
 	return errs
 }
 
+// logApplyDeferred tells the operator that a commit that reports success has not
+// reached the dataplane, which is why it is Info and not Debug.
+func logApplyDeferred() {
+	loggerPtr.Load().Info("iface config: apply deferred, the vpp backend has not connected yet, so the committed interface config is not in the dataplane yet",
+		"next", "the apply runs on its own when vpp connects; if it never does, the vpp log names the connect failure and `ze doctor` checks the host")
+}
+
 // applyMu serializes applyConfig with applyOwedConfig, which runs on the vpp
 // connect worker while a commit can be applying on the SDK goroutine. Both
 // read and write owedApply and drive the same backend.
 var applyMu sync.Mutex
 
-// owedApply is the apply a backend that was not ready deferred. A zero value
-// means no apply is owed. Guarded by applyMu.
+// owedApply is the apply a backend that was not ready deferred, or the undo of a
+// refused commit that is not over. A zero value means no apply is owed. Guarded
+// by applyMu.
 var owedApply deferredApply
 
 // deferredApply names an apply that has not reached the dataplane: cfg is the
 // config to apply, and previous is the config the dataplane was last told,
 // which is what the apply measures its changes against. restart says that the
 // apply is owed because VPP restarted: the dataplane then holds nothing, and
-// previous is nil. undo says that cfg is the config from before a commit that was
-// refused, and that the undo of that commit is not over (oweUndo).
+// previous is nil. refused is a commit that was refused and whose undo is not over
+// (oweUndo), or nil: beside previous, the dataplane can hold any part of it.
 type deferredApply struct {
 	cfg      *ifaceConfig
 	previous *ifaceConfig
+	refused  *ifaceConfig
 	restart  bool
-	undo     bool
 }
 
 // oweFullApply records that VPP restarted and lost every interface Ze made, so
 // the whole config is owed with no previous state, as at boot. active is the
-// running config. An apply already owed keeps its config, which is newer.
+// running config. An apply already owed keeps its config, which is newer. The new
+// process holds nothing of a refused commit either.
 func oweFullApply(active *ifaceConfig) {
 	applyMu.Lock()
 	defer applyMu.Unlock()
 	if owedApply.cfg == nil {
 		owedApply.cfg = active
 	}
-	owedApply.previous = nil
+	owedApply.previous, owedApply.refused = nil, nil
 	owedApply.restart = true
 }
 
@@ -916,7 +942,7 @@ func restoreIsOwed() bool {
 func undoIsOwed() bool {
 	applyMu.Lock()
 	defer applyMu.Unlock()
-	return owedApply.undo
+	return owedApply.refused != nil
 }
 
 const (
@@ -948,32 +974,51 @@ func clearRestoreFailure() {
 //
 // An apply that fails stays owed too, for the reason applyConfig keeps the
 // owed apply when a commit fails: the pass rolled back, so the dataplane is
-// still at pending.previous. Clearing it would make the next commit measure
-// its changes against pending.cfg, a config that never reached the dataplane.
-// A VPP restart (vppevents.EventReconnected) retries it, and the next commit
-// replaces it.
+// still at the previous config of the owed apply. Clearing it would make the
+// next commit measure its changes against a config that never reached the
+// dataplane. A VPP restart (vppevents.EventReconnected) retries it, and the next
+// commit replaces it, or performs it first when it ends an undo (endOwedUndo).
 //
 // Safe for concurrent use with applyConfig.
 func applyOwedConfig(b Backend) (errs []error, owed bool) {
 	applyMu.Lock()
 	defer applyMu.Unlock()
 
-	pending := owedApply
-	if pending.cfg == nil {
+	if owedApply.cfg == nil {
 		return nil, false
 	}
-	owedApply = deferredApply{}
-	errs, deferred := applyConfigPass(pending.cfg, pending.previous, b)
-	if deferred {
-		owedApply = pending
-		return nil, true
-	}
-	if len(errs) > 0 {
-		owedApply = pending
-		return errs, true
-	}
-	clearRestoreFailure()
+	errs, _ = payOwedApply(b)
 	return errs, true
+}
+
+// payOwedApply performs the owed apply, which MUST exist, and forgets it once it
+// succeeded. deferred is that of applyConfigPass. MUST be called with applyMu held.
+//
+// Beside a refused commit, the dataplane holds what the previous config names. When
+// that is the owed config itself, only what the refused commit changed is unknown, and
+// one pass measured against it writes or removes all of that. Otherwise that pass is
+// the second one: the first brings the owed config, and keeps a device of the refused
+// commit that has the same name.
+func payOwedApply(b Backend) (errs []error, deferred bool) {
+	owed := owedApply
+	measured := make([]*ifaceConfig, 0, 2)
+	if owed.refused == nil || owed.previous != owed.cfg {
+		measured = append(measured, owed.previous)
+	}
+	if owed.refused != nil {
+		measured = append(measured, owed.refused)
+	}
+	for _, against := range measured {
+		if errs, deferred = applyConfigPass(owed.cfg, against, b); len(errs) > 0 {
+			return errs, false
+		}
+		if deferred {
+			return nil, true
+		}
+	}
+	owedApply = deferredApply{}
+	clearRestoreFailure()
+	return nil, false
 }
 
 // applyIsOwed reports whether a not-ready backend deferred an apply that has
@@ -2876,7 +2921,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	restoring, undoing := restoreIsOwed(), undoIsOwed()
 	if errs, owed := applyOwedConfig(b); owed {
 		if len(errs) > 0 && undoing && !restoring {
-			reportUndoOwed(errors.Join(errs...))
+			reportUndoOwed(errors.Join(errs...), undoOwedFix)
 			return
 		}
 		if len(errs) > 0 && restoring {

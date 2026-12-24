@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -228,27 +229,139 @@ func commitBudgets() (verify, apply int) {
 }
 
 // oweUndo records that before is owed to the data plane, which refused reached:
-// the next connection, or the next commit, applies the difference. When an apply
-// is owed already, the data plane still holds what that one is measured against.
+// the next connection, or the next commit, takes refused back. before is nil when
+// no config ran, and then an empty one is owed.
 func oweUndo(before, refused *ifaceConfig) {
 	refused.setSpared(refused.held, true)
 	applyMu.Lock()
 	defer applyMu.Unlock()
-	next := deferredApply{cfg: before, previous: refused, undo: true}
+	oweUndoLocked(before, refused)
+}
+
+// oweUndoLocked is oweUndo without the mark on refused. MUST be called with applyMu
+// held.
+//
+// When an apply is owed already, the data plane still holds what that one is measured
+// against. When that one ends an undo too, it keeps its refused config: endOwedUndo runs
+// before a commit, so a commit that comes while it is owed was deferred and sent nothing.
+func oweUndoLocked(before, refused *ifaceConfig) {
+	if before == nil {
+		before = &ifaceConfig{Backend: refused.Backend}
+	}
+	next := deferredApply{cfg: before, previous: before, refused: refused}
 	if owedApply.cfg != nil {
 		next.previous, next.restart = owedApply.previous, owedApply.restart
+	}
+	if owedApply.refused != nil {
+		next.refused = owedApply.refused
 	}
 	owedApply = next
 }
 
-const undoOwedFix = "commit the interface config again when vpp answers; ze also puts the earlier one back when vpp reconnects"
+// endOwedUndo ends the undo that a refused commit left owed, if there is one, before
+// cfg is measured against the running config. Without it, what the refused commit
+// changed would count as unchanged, or as unknown to Ze. So one refused config at most
+// is owed. A commit that changes the backend leaves the undo: the old backend goes.
+// errs and deferred are those of payOwedApply. MUST be called with applyMu held.
+func endOwedUndo(cfg *ifaceConfig, b Backend) (errs []error, deferred bool) {
+	owed := owedApply
+	if owed.refused == nil {
+		return nil, false
+	}
+	if cfg.changesBackend(owed.cfg) {
+		return nil, false
+	}
+	if errs, deferred = payOwedApply(b); len(errs) > 0 {
+		return errs, false
+	}
+	if deferred {
+		return nil, true
+	}
+	if owed.restart {
+		notifyDataplaneRestored() // It also put back what a VPP restart lost.
+	}
+	return nil, false
+}
+
+// settleOwedUndo is endOwedUndo for a commit of next, before the first change of any of
+// its operations. next is nil when the commit has no interface config.
+func settleOwedUndo(next *ifaceConfig, b Backend) error {
+	// refuse-by-default: guards endOwedUndo -- a commit with no interface config changes no interface
+	if next == nil {
+		return nil
+	}
+	// refuse-by-default: guards endOwedUndo -- with no backend the commit itself is refused after this
+	if b == nil {
+		return nil
+	}
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	errs, _ := endOwedUndo(next, b)
+	if len(errs) == 0 {
+		return nil
+	}
+	err := joinApplyErrors("undo of the refused interface commit before this one", errs)
+	if isMissingAnswer(err) {
+		return err
+	}
+	return opererr.Wrap(err, "Ze did not start this interface commit",
+		"VPP can still hold a part of an earlier commit that was refused, and it refused the undo of that one",
+		"correct what the error names, or restart VPP, then commit again")
+}
+
+// afterOwedUndo answers infos, what VPP lists, as they are once the owed undo is over:
+// without the interfaces and the addresses that only the refused commit made. The verify
+// and the plan of the next commit read VPP before endOwedUndo runs, and what goes then
+// is no device that was there before that commit.
+func afterOwedUndo(infos []InterfaceInfo) []InterfaceInfo {
+	applyMu.Lock()
+	owed := owedApply
+	applyMu.Unlock()
+	if owed.refused == nil {
+		return infos
+	}
+	refusedAddrs, refusedManaged, _ := owed.refused.desiredState(owed.refused.bindDevices(infos))
+	addrs, managed, _ := owed.cfg.desiredState(owed.cfg.bindDevices(infos))
+	left := make([]InterfaceInfo, 0, len(infos))
+	for i := range infos {
+		info := infos[i]
+		was := owed.refused.held
+		if refusedManaged[info.Name] && !managed[info.Name] && !was.has(info.Name) {
+			continue
+		}
+		info.Addresses = slices.DeleteFunc(slices.Clone(info.Addresses), func(a AddrInfo) bool {
+			var text textbuf.Buffer
+			cidr := text.Str(a.Address).Byte('/').Int(int64(a.PrefixLength)).String()
+			if slices.Contains(addrs[info.Name], cidr) {
+				return false
+			}
+			return slices.Contains(refusedAddrs[info.Name], cidr) && !slices.Contains(was[info.Name].addrs, cidr)
+		})
+		left = append(left, info)
+	}
+	return left
+}
+
+const (
+	undoOwedFix      = "commit the interface config again when vpp answers; ze also puts the earlier one back when vpp reconnects"
+	firstUndoOwedFix = "commit the interface config again when vpp answers"
+)
+
+// undoOwedFixFor answers what the operator does about the undo that is owed. Without a
+// running config, a reconnect ends no undo: only the next commit does.
+func undoOwedFixFor(running *ifaceConfig) string {
+	if running == nil {
+		return firstUndoOwedFix
+	}
+	return undoOwedFix
+}
 
 // reportUndoOwed tells the operator that the undo of a refused commit is not
 // over. The apply that ends it clears the finding (clearRestoreFailure).
-func reportUndoOwed(cause error) {
+func reportUndoOwed(cause error, fix string) {
 	loggerPtr.Load().Error("iface config: the earlier interface config could not be put back after a refused commit, so the dataplane can still hold interfaces of that commit",
-		"err", cause, "code", codeDoctorIfaceVPPRestore, "fix", undoOwedFix)
+		"err", cause, "code", codeDoctorIfaceVPPRestore, "fix", fix)
 	report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject,
 		report.FitMessage("The earlier interface config could not be put back after a refused commit, so VPP can still hold interfaces of that commit: "+cause.Error()),
-		undoOwedFix)
+		fix)
 }

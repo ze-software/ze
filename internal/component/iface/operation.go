@@ -410,7 +410,7 @@ func decomposeIfaceListing(keys []string, active, candidate *ifaceConfig, b Back
 	if err != nil {
 		return nil, fmt.Errorf("iface operation decompose listing: %w", err)
 	}
-	return infos, nil
+	return afterOwedUndo(infos), nil
 }
 
 // ethernetNames returns every logical name an ethernet entry carries, on
@@ -807,6 +807,15 @@ func ifaceOperationInterface(op *sdk.ConfigOperation) string {
 		return op.Params.Interface
 	}
 	return op.Target.Interface
+}
+
+// ifaceOperationDevice answers the interface that op makes or deletes, or the one whose
+// address it changes.
+func ifaceOperationDevice(op *sdk.ConfigOperation) string {
+	if name := ifaceOperationName(op); name != "" {
+		return name
+	}
+	return ifaceOperationInterface(op)
 }
 
 func ifaceOperationCIDR(op *sdk.ConfigOperation) string {

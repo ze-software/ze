@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,6 +108,14 @@ func (c *fakeVPPCalls) CreateDummy(name string) error {
 
 func (c *fakeVPPCalls) CreateTunnel(spec TunnelSpec) error {
 	return c.ask("create "+spec.Name, func() error { return c.fakeBackend.CreateTunnel(spec) })
+}
+
+func (c *fakeVPPCalls) CreateWireguardDevice(name string) error {
+	return c.ask("create "+name, func() error { return c.fakeBackend.CreateWireguardDevice(name) })
+}
+
+func (c *fakeVPPCalls) ConfigureWireguardDevice(spec WireguardSpec) error {
+	return c.ask("configure "+spec.Name, func() error { return c.fakeBackend.ConfigureWireguardDevice(spec) })
 }
 
 func (c *fakeVPPCalls) DeleteInterface(name string) error {
@@ -590,6 +599,153 @@ func TestRollbackVerdictMatchesFirewall(t *testing.T) {
 			assert.Equal(t, held, vpp.holds())
 		})
 	}
+}
+
+// TestRefusedCommitCommittedAgainIsApplied refuses a commit whose first change and undo got no
+// answer, so VPP still holds the earlier object, and then commits the same config again.
+//
+// VALIDATES: the owed undo ends before a commit is measured, so the second commit reaches VPP
+// whole: a changed tunnel, a tunnel that it removes, and a changed WireGuard device.
+// PREVENTS: a commit that succeeds and clears the finding while VPP keeps the earlier object,
+// because it was compared with the refused config, which is the same one.
+//
+// MUTATION: drop the call of endOwedUndo from applyConfig.
+func TestRefusedCommitCommittedAgainIsApplied(t *testing.T) {
+	withTunnel := func(remote string) *ifaceConfig {
+		cfg := earlierVPPConfig()
+		cfg.Tunnel = tunnelTestConfig(remote).Tunnel
+		return cfg
+	}
+	withWireguard := func(port uint16) *ifaceConfig {
+		cfg := earlierVPPConfig()
+		cfg.Wireguard = []wireguardEntry{{Name: "wg0", Spec: WireguardSpec{Name: "wg0", ListenPort: port, ListenPortSet: true}}}
+		return cfg
+	}
+	remote := func(process *fakeBackend) any { return process.tunnels["tgre0"].RemoteAddress }
+	port := func(process *fakeBackend) any { return process.wgConfigs["wg0"].ListenPort }
+	present := func(process *fakeBackend) any {
+		_, found := process.ifaces["tgre0"]
+		return found
+	}
+	for _, tt := range []struct {
+		name          string
+		earlier, next func() *ifaceConfig
+		unanswered    string
+		read          func(*fakeBackend) any
+		before, after any
+	}{
+		{
+			"a changed tunnel", func() *ifaceConfig { return withTunnel("192.0.2.9") }, func() *ifaceConfig { return withTunnel("192.0.2.10") },
+			"delete tgre0", remote, "192.0.2.9", "192.0.2.10",
+		},
+		{
+			"a removed tunnel", func() *ifaceConfig { return withTunnel("192.0.2.9") }, earlierVPPConfig,
+			"delete tgre0", present, true, false,
+		},
+		{
+			"a changed WireGuard device", func() *ifaceConfig { return withWireguard(51820) }, func() *ifaceConfig { return withWireguard(51821) },
+			"configure wg0", port, uint16(51820), uint16(51821),
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			vpp := startFakeVPP(t)
+			read := func() any {
+				vpp.mu.Lock()
+				defer vpp.mu.Unlock()
+				return tt.read(vpp.process)
+			}
+			running := tt.earlier()
+			require.Empty(t, applyConfig(running, nil, GetBackend()))
+			vpp.leave(false, from(tt.unanswered))
+			require.NotEmpty(t, applyConfig(tt.next(), running, GetBackend()))
+			require.True(t, undoIsOwed())
+			require.True(t, restoreWarned())
+			require.Equal(t, tt.before, read())
+
+			vpp.leave(false, nil)
+			require.Empty(t, applyConfig(tt.next(), running, GetBackend()))
+
+			assert.Equal(t, tt.after, read(), "the commit was accepted, and VPP does not hold it")
+			assert.False(t, applyIsOwed())
+			assert.False(t, restoreWarned())
+		})
+	}
+}
+
+// TestEveryRefusedCommitIsTakenBack refuses two commits after each other, each one with an undo
+// that VPP did not answer. Each makes an interface of its own.
+//
+// VALIDATES: the next connection, or the next commit, leaves VPP with exactly the config it applies.
+// PREVENTS: the interface of the second refused commit that stays in VPP, because only the first
+// refused one was remembered.
+//
+// MUTATION: drop the call of endOwedUndo from applyConfig.
+func TestEveryRefusedCommitIsTakenBack(t *testing.T) {
+	const secondDummy, secondAddress = "dum9", "10.9.9.1/24"
+	for _, tt := range []struct {
+		name string
+		pay  func(t *testing.T, running *ifaceConfig)
+	}{
+		{"by a reconnect", func(_ *testing.T, running *ifaceConfig) {
+			var activeCfg atomic.Pointer[ifaceConfig]
+			activeCfg.Store(running)
+			reconcileOnVPPReady(&activeCfg)
+		}},
+		{"by a later commit", func(t *testing.T, running *ifaceConfig) {
+			t.Helper()
+			require.Empty(t, applyConfig(earlierVPPConfig(), running, GetBackend()))
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			vpp := startFakeVPP(t)
+			running := earlierVPPConfig()
+			require.Empty(t, applyConfig(running, nil, GetBackend()))
+			held := vpp.holds()
+			vpp.leave(false, from("add "+newAddress+" to "+refusedDummy))
+			require.NotEmpty(t, applyConfig(nextVPPConfig(), running, GetBackend()))
+			require.Contains(t, vpp.holds(), refusedDummy)
+
+			second := earlierVPPConfig()
+			second.Dummy = append(second.Dummy, fakeVPPDummy(secondDummy, 1300, secondAddress))
+			vpp.leave(false, from("add "+secondAddress+" to "+secondDummy))
+			require.NotEmpty(t, applyConfig(second, running, GetBackend()))
+			require.Contains(t, vpp.holds(), secondDummy)
+			require.True(t, undoIsOwed())
+			require.True(t, restoreWarned())
+
+			vpp.leave(false, nil)
+			tt.pay(t, running)
+
+			assert.Equal(t, held, vpp.holds(), "VPP holds a part of a refused commit")
+			assert.False(t, applyIsOwed())
+			assert.False(t, restoreWarned())
+		})
+	}
+}
+
+// TestFirstCommitThatIsRefusedIsTakenBack refuses the first interface config, whose undo VPP did
+// not answer either. No config runs then.
+//
+// VALIDATES: the operator gets a finding, and the next commit removes what the first one made.
+// PREVENTS: an interface in VPP that no config names and that nothing reports.
+//
+// MUTATION: owe the undo in applyConfig only when a config ran before.
+func TestFirstCommitThatIsRefusedIsTakenBack(t *testing.T) {
+	vpp := startFakeVPP(t)
+	vpp.leave(false, from("add "+newAddress+" to "+refusedDummy))
+	require.NotEmpty(t, applyConfig(nextVPPConfig(), nil, GetBackend()))
+	require.Contains(t, vpp.holds(), refusedDummy)
+	require.True(t, undoIsOwed())
+	require.True(t, restoreWarned())
+
+	vpp.leave(false, nil)
+	require.Empty(t, applyConfig(earlierVPPConfig(), nil, GetBackend()))
+
+	held := vpp.holds()
+	assert.ElementsMatch(t, []string{"eth0", "dum0"}, slices.Collect(maps.Keys(held)))
+	assert.Equal(t, []string{earlierAddress}, held["dum0"].addresses)
+	assert.False(t, applyIsOwed())
+	assert.False(t, restoreWarned())
 }
 
 // TestIfaceBudgetsFollowReplyLimit reads the budgets for a build with no limit and for several.

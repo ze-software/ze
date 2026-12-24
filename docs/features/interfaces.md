@@ -2203,15 +2203,25 @@ until its apply succeeds, so a new VPP process never gets the refused one. While
 owed after an undo that did not finish, `ze show doctor` reports
 `doctor-iface-vpp-restore`. The next connection or the next interface commit pays it.
 
+A commit first takes the refused one back, and only then compares its own config with the
+running one. So a second commit of the same config is applied whole, and Ze never has more
+than one refused commit to take back. A tunnel that both commits change is made twice: as
+the earlier config has it, and then as the new one does. When VPP does not answer that
+undo, or refuses it, the new commit does not start and the undo stays owed.
+
+When the first interface config is refused, no earlier one exists. A new connection to the
+same VPP then changes nothing, and the next interface commit removes what the refused one
+made.
+
 The plugin declares 2 seconds for the verify and 10 for the apply. In a build with the
 VPP backend, the reply limit is added once to the first and twice to the second: 12 and
 30 seconds at the default limit of 10.
-<!-- source: internal/component/iface/commit_step.go -- commitStep, missingAnswerError, oweUndo, commitBudgets -->
+<!-- source: internal/component/iface/commit_step.go -- commitStep, missingAnswerError, oweUndo, endOwedUndo, afterOwedUndo, commitBudgets -->
 <!-- source: internal/component/iface/backend.go -- CommitView, ErrBackendTimeout, ErrBackendNotConnected -->
-<!-- source: internal/component/iface/config_apply.go -- applyBackendStep -->
+<!-- source: internal/component/iface/config_apply.go -- applyBackendStep, applyConfig, payOwedApply -->
 <!-- source: internal/component/iface/rate.go -- publishBackendTimeouts -->
-<!-- test: internal/component/iface/commit_step_test.go TestIfaceCommitFailsOnAnyMissingAnswer, TestHiddenReadLeavesABondMemberInPlace, TestCreateWithoutItsTagIsUndone, TestIfaceBudgetsFollowReplyLimit -->
-<!-- test: internal/component/iface/restored_test.go TestRefusedCommitIsNotPutBackAfterVPPRestart -->
+<!-- test: internal/component/iface/commit_step_test.go TestIfaceCommitFailsOnAnyMissingAnswer, TestHiddenReadLeavesABondMemberInPlace, TestCreateWithoutItsTagIsUndone, TestIfaceBudgetsFollowReplyLimit, TestRefusedCommitCommittedAgainIsApplied, TestEveryRefusedCommitIsTakenBack, TestFirstCommitThatIsRefusedIsTakenBack -->
+<!-- test: internal/component/iface/restored_test.go TestRefusedCommitIsNotPutBackAfterVPPRestart, TestRefusedOperationsAreTakenBack -->
 
 Nothing makes the interface plugin wait for the GoVPP handshake, so its first
 apply can run before VPP answers. An apply whose step meets that answer is

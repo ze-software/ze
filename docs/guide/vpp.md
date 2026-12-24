@@ -577,10 +577,11 @@ error, never an empty route list.
 ### When VPP does not answer
 
 Ze waits at most 10 seconds for each answer from VPP. When VPP goes silent, the
-request fails and Ze goes on. Two
-[environment variables](environment-variables.md#vpp-reply-timeouts) change this
-limit for routes, each from `1s` to `60s`: `ze.fib.vpp.reply-timeout` for the
-routes of `fib vpp`, and `ze.vpp.reply-timeout` for static routes in a named table.
+request fails and Ze goes on. An
+[environment variable](environment-variables.md#vpp-reply-timeouts) changes this
+limit, from `1s` to `60s`: `ze.fib.vpp.reply-timeout` for the routes of `fib vpp`,
+and `ze.vpp.reply-timeout` for interfaces, IPsec, and static routes in a named
+table. The firewall and traffic control have their own.
 <!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout -->
 <!-- source: internal/component/vpp/reply_timeout.go -- ReplyTimeout -->
 
@@ -653,10 +654,17 @@ commit. `ze show doctor` then reports `doctor-iface-vpp-restore`. Ze puts the ea
 interface configuration back when VPP connects again. To do it sooner, commit the
 interface configuration again once VPP answers. A new VPP process never gets the
 refused configuration.
-<!-- source: internal/component/iface/commit_step.go -- missingAnswerError, oweUndo, reportUndoOwed -->
+
+A new commit first removes what the refused one left, and then applies its own
+configuration whole, also when it is the same one again. A tunnel that the refused
+commit changed can go down for a moment. If VPP does not answer the removal, or
+refuses it, the new commit fails before it changes anything of its own, and the
+finding stays. If the refused commit was the first interface configuration, there is no
+earlier one to put back, and only a new commit removes what it left.
+<!-- source: internal/component/iface/commit_step.go -- missingAnswerError, oweUndo, settleOwedUndo, reportUndoOwed -->
 <!-- source: internal/component/iface/instance_undo.go -- configUndo.begin -->
-<!-- test: internal/component/iface/commit_step_test.go TestIfaceCommitFailsOnWedgedDataplane, TestRollbackVerdictMatchesFirewall -->
-<!-- test: internal/component/iface/restored_test.go TestRefusedCommitIsNotPutBackAfterVPPRestart -->
+<!-- test: internal/component/iface/commit_step_test.go TestIfaceCommitFailsOnWedgedDataplane, TestRollbackVerdictMatchesFirewall, TestRefusedCommitCommittedAgainIsApplied, TestEveryRefusedCommitIsTakenBack, TestFirstCommitThatIsRefusedIsTakenBack -->
+<!-- test: internal/component/iface/restored_test.go TestRefusedCommitIsNotPutBackAfterVPPRestart, TestRefusedOperationsAreTakenBack -->
 
 ### SRv6 service routes
 

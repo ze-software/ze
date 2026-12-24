@@ -1435,6 +1435,9 @@ func runEngine(conn net.Conn) int {
 		settleVPPReconnect()
 		activeJournal = nil          // A rollback of this apply must not replay the one before it.
 		delete(holds, sectionReload) // Nothing tells the end of a section apply that another one follows.
+		if err := settleOwedUndo(pendingCfg, GetBackend()); err != nil {
+			return err
+		}
 		hold := holds.open(sectionReload, tx.ReloadOrigin{Cause: originUnknown}, pendingCfg, activeCfg.Load())
 		j, err := applyPendingConfig(otherOperations{}, hold)
 		if err != nil {
@@ -1485,6 +1488,9 @@ func runEngine(conn net.Conn) int {
 		if b == nil {
 			return nil, errInterfaceConfigApplyNoBackendLoaded
 		}
+		if err := settleOwedUndo(pendingCfg, b); err != nil {
+			return nil, err
+		}
 		origin, err := originOf(&input.Operation)
 		if err != nil {
 			return nil, err
@@ -1509,7 +1515,7 @@ func runEngine(conn net.Conn) int {
 		default:
 			step := openCommitStep(b)
 			j, err = applyResourceOperation(&input.Operation, pendingCfg, activeCfg.Load(), step.backend)
-			j, err = step.finish("interface operation "+string(input.Operation.Type), j, err)
+			j, err = step.finish("interface operation "+string(input.Operation.Type)+" "+ifaceOperationDevice(&input.Operation), j, err)
 			if isUndoUnfinished(err) {
 				hold.oweUndo(err)
 			}

@@ -87,7 +87,9 @@ func (h *commitHold) end(accepted bool, b Backend) {
 
 // oweUndo records that an operation of the commit was not undone, because of cause, a missing
 // answer. The running config is then owed, and its apply removes what the operation left. h can
-// be nil: such a reload has no interface config. An undo that is owed already covers this one.
+// be nil: such a reload has no interface config. An undo that is owed already is of this
+// commit, and covers this operation: the one of an earlier commit ended first
+// (settleOwedUndo).
 func (h *commitHold) oweUndo(cause error) (owed bool) {
 	if undoIsOwed() {
 		return true
@@ -95,14 +97,11 @@ func (h *commitHold) oweUndo(cause error) (owed bool) {
 	if h == nil {
 		return false
 	}
-	if h.running == nil {
-		return false
-	}
 	if h.next.changesBackend(h.running) {
 		return false
 	}
 	oweUndo(h.running, h.next)
-	reportUndoOwed(cause)
+	reportUndoOwed(cause, undoOwedFixFor(h.running))
 	return true
 }
 

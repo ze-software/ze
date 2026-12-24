@@ -192,8 +192,10 @@ DHCP/link-failover/IPv6-RA handlers in this same package.
   `applyBackendStep` keeps the undo of an unanswered write, and records none for a write that
   the view refused. The kernel backend has no view, and the step then changes nothing.
 - **The undo of a refused commit is owed.** On VPP, `configUndo.begin` makes the earlier config
-  the running one before a VPP restart is settled, and `oweUndo` keeps it in `owedApply`,
-  measured against the refused one, until an apply succeeds.
+  the running one before a VPP restart is settled, and `oweUndo` keeps it in `owedApply`
+  with the refused one, until an apply succeeds. A commit pays it before it is measured or sends
+  anything (`endOwedUndo`, `settleOwedUndo`), so at most one refused config is owed. The verify
+  and the plan read VPP earlier, so they MUST read the listing through `afterOwedUndo`.
 - **Backend-not-ready is a first-class deferral, not an error.** `ErrBackendNotReady`
   (`backend.go`) from the vpp backend's `ListInterfaces`/`StartMonitor` short-circuits
   `reconcileOnReadyWithJournal` to `(nil, true)` rather than recording a failure; only the vpp

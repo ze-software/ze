@@ -127,7 +127,7 @@ func heldForPlan(infos []InterfaceInfo, b Backend) (heldInterfaces, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list the interfaces: %w", err)
 	}
-	return heldIn(infos), nil
+	return heldIn(afterOwedUndo(infos)), nil
 }
 
 // isForeignInstance reports whether device is a VRF device that Ze did not make. A commit takes
@@ -203,6 +203,7 @@ func (cfg *ifaceConfig) readHeldFrom(running *ifaceConfig, b Backend) error {
 			"without that, a commit that fails later could remove an address that was there",
 			"ze show interface")
 	}
+	infos = afterOwedUndo(infos)
 	cfg.held = heldIn(infos)
 	if err := cfg.judgeNames(running, infos); err != nil {
 		return err

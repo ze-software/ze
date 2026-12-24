@@ -289,6 +289,113 @@ func TestRefusedCommitIsNotPutBackAfterVPPRestart(t *testing.T) {
 	}
 }
 
+// TestRefusedOperationsAreTakenBack runs the engine over commits whose add-interface operation VPP
+// carries out too late, and whose undo it does not answer. The interface then stays in VPP.
+//
+// VALIDATES: a second commit that ends the same way is taken back with the first one, and an
+// interface that a refused commit left is not one that was there before the next commit. The
+// error of the operation names its interface.
+// PREVENTS: an interface of a refused commit that stays in VPP, and a repeated commit that fails
+// because its interface is there already.
+//
+// MUTATION: drop settleOwedUndo from OnConfigOperationApply in register.go, and both cases are
+// red. Drop afterOwedUndo from readHeldFrom, and the second case is red.
+func TestRefusedOperationsAreTakenBack(t *testing.T) {
+	const secondDummy = "dum9"
+	config := func(second string) string {
+		dummies := `"dum0":{"unit":{"default":{"ipv4":{"address":"` + earlierAddress + `"}}}}`
+		if second != "" {
+			dummies += `,"` + second + `":{"unit":{"default":{"ipv4":{"address":"` + newAddress + `"}}}}`
+		}
+		return `{"interface":{"backend":"` + vppBackendName + `","dummy":{` + dummies + `}}}`
+	}
+	start := func(t *testing.T) (*fakeVPP, *engineBus, func(method string, input any) error) {
+		t.Helper()
+		record := adoptions.Swap(nil)
+		routesForLease.drop()
+		t.Cleanup(func() { // It runs after the engine stopped.
+			adoptions.Store(record)
+			routesForLease.drop()
+		})
+		newDHCPClientRecorder(t)
+		vpp := startFakeVPP(t)
+		bus := &engineBus{recordingEventBus: newRecordingEventBus()}
+		bridge := startEngineWith(t, bus, config(""))
+		return vpp, bus, func(method string, input any) error {
+			t.Helper()
+			data, err := json.Marshal(input)
+			require.NoError(t, err)
+			return engineAnswer(bridge.SendCallback(t.Context(), method, data))
+		}
+	}
+	wantEarlier := func(t *testing.T, vpp *fakeVPP) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			held := vpp.holds()
+			return len(held) == 2 && slices.Equal(held["dum0"].addresses, []string{earlierAddress})
+		}, engineWait, enginePoll, "VPP does not hold the network card and the earlier config alone")
+	}
+	verify := func(name string) rpc.ConfigVerifyInput {
+		return rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{{Root: configRootInterface, Data: config(name)}}}
+	}
+	// refuse commits the interface name, and leaves it in VPP.
+	refuse := func(t *testing.T, vpp *fakeVPP, send func(string, any) error, name string) {
+		t.Helper()
+		deadline := time.Now().Add(engineWait).UnixMilli()
+		vpp.leave(false, nil)
+		require.NoError(t, send(engineVerifyMethod, verify(name)))
+		silent := from("create " + name)
+		vpp.leave(false, func(request string) bool {
+			vpp.late = request == "create "+name // The undo is not carried out at all.
+			return silent(request)
+		})
+		err := send(engineApplyMethod, rpc.ConfigOperationApplyInput{
+			TransactionID: "add " + name, Operation: ifaceInterfaceOperation(operationAddInterface, name, TypeDummy), DeadlineMS: deadline,
+		})
+		require.ErrorContains(t, err, "add-interface "+name)
+		require.NoError(t, send(engineCompleteMethod, rpc.ConfigCompleteInput{TransactionID: "add " + name, DeadlineMS: deadline}))
+		require.Contains(t, vpp.holds(), name)
+		require.True(t, undoIsOwed())
+	}
+
+	t.Run("two commits, and then a reconnect", func(t *testing.T) {
+		vpp, bus, send := start(t)
+		wantEarlier(t, vpp)
+		refuse(t, vpp, send, refusedDummy)
+		refuse(t, vpp, send, secondDummy)
+
+		vpp.leave(false, nil)
+		_, err := bus.Emit(vppevents.Namespace, vppevents.EventReconnected, "")
+		require.NoError(t, err)
+
+		wantEarlier(t, vpp)
+		require.Eventually(t, func() bool { return !applyIsOwed() }, engineWait, enginePoll)
+	})
+
+	t.Run("the same commit again, and another part of it fails", func(t *testing.T) {
+		const id = "again"
+		vpp, _, send := start(t)
+		wantEarlier(t, vpp)
+		refuse(t, vpp, send, refusedDummy)
+
+		vpp.leave(false, nil)
+		deadline := time.Now().Add(engineWait).UnixMilli()
+		require.NoError(t, send(engineVerifyMethod, verify(refusedDummy)))
+		add, configure := ifaceInterfaceOperation(operationAddInterface, refusedDummy, TypeDummy), ifaceConfigureOperation(nil)
+		for _, op := range []rpc.ConfigOperation{add, configure} {
+			require.NoError(t, send(engineApplyMethod, rpc.ConfigOperationApplyInput{TransactionID: id, Operation: op, DeadlineMS: deadline}))
+		}
+		require.Equal(t, []string{newAddress}, vpp.holds()[refusedDummy].addresses)
+		require.NoError(t, send("ze-plugin-callback:config-operation-rollback", rpc.ConfigOperationRollbackInput{
+			TransactionID: id, Operations: []rpc.ConfigOperation{configure, add}, DeadlineMS: deadline,
+		}))
+		require.NoError(t, send(engineCompleteMethod, rpc.ConfigCompleteInput{TransactionID: id, DeadlineMS: deadline}))
+
+		wantEarlier(t, vpp)
+		require.False(t, applyIsOwed())
+	})
+}
+
 func waitRan(t *testing.T, ran <-chan bool) bool {
 	t.Helper()
 	select {
