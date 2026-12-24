@@ -325,12 +325,17 @@ authorization only: the handler's arguments never hold a chain token, and the
 local fallback judges the same tokens.
 <!-- source: internal/component/plugin/server/command.go -- isAuthorized -->
 
-Beside the letters of the command, described below, the line as read differs from
-the line as typed in three ways. On a command
+The server also reads a line without its network instance, and the words of the
+command in Ze's own letters. Both are described below. Beside these two, the line as
+read differs from the line as typed in these ways. On a command
 whose usage shows a mandatory `<selector>`, the selector arrives in that place
 with no keyword, however it was typed: `clear bgp rib in selector 192.0.2.9` and
 `clear 192.0.2.9 bgp rib in` both arrive as `clear bgp rib in 192.0.2.9`, and
-`request peer pause 192.0.2.9` as `request peer 192.0.2.9 pause`. A word that the
+`request peer pause 192.0.2.9` as `request peer 192.0.2.9 pause`. Any other mandatory
+value that a word of the command names arrives behind that word: `update fleet
+divergence name adopt edge-01 version <v>` arrives as `update fleet divergence name
+edge-01 adopt version <v>`. The value of a declared `| limit` key arrives in the
+canonical spelling of its kind. A word that the
 command's default selector takes arrives as its pipe stage (`show l2tp session
 7` as `show l2tp session | limit id 7`). On a command open to protocol
 providers, the word that selects a protocol arrives as `| limit protocol <p>`,
@@ -341,7 +346,8 @@ forwarded to the provider's hidden command, which is not authorized again, and
 an operator who types that hidden command is refused.
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
 <!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
-<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector -->
+<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector, placePathValues -->
+<!-- source: internal/component/command/tail_judgment.go -- judgeDeclaredLimits -->
 <!-- source: internal/component/tacacs/authorizer.go -- AuthorizeCommandArgs, fallbackArgs -->
 
 The words that name the command arrive as Ze spells them, whatever letters the
@@ -404,10 +410,11 @@ Accounting failures are logged and never refuse command execution; a full queue
 waits for capacity instead of discarding commands.
 
 Accounting receives the redacted display tokens from dispatch: the line as
-read, the one authorization judged (the line as typed when the dispatcher
-refused it while reading it), pipe chain included, because the chain is part
-of the command entered
-(RFC 8907 Section 8.3). Each operation of the chain follows the command as a
+read (the line as typed when the dispatcher refused it while reading it), pipe
+chain included, because the chain is part of the command entered
+(RFC 8907 Section 8.3). It is the line that authorization judged, except for a
+line for one network instance: the records keep the instance, and the server judged
+the bare command ("Authorization arguments are enforced", above). Each operation of the chain follows the command as a
 `|` token, its name and its argument words. After ASCII
 escaping, each AV is at most 255 bytes and each request has at most 255 AVs.
 An oversized display carries `ze-command-truncated=1` and

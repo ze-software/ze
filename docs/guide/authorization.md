@@ -170,7 +170,7 @@ structure requires non-prefix patterns.
 ## What string gets matched
 
 The authorization check receives the **line as the dispatcher reads it**:
-the words typed, every argument and pipe operation included, with four
+the words typed, every argument and pipe operation included, with a few
 rewrites. On a command whose usage shows a mandatory `<selector>`, the selector
 is written in that place, however it was typed:
 
@@ -209,8 +209,11 @@ peer prefix`. Write the selector's place into it:
 
 The dispatcher runs a command typed in any case, and Ze writes the words that name
 the command in its own letters before it compares an entry: `REQUEST peer Edge1
-PAUSE` is matched as `request peer Edge1 pause`. Every other word, such as the peer
+PAUSE` is matched as `request peer Edge1 pause`. The value of a `| limit` stage is
+written as Ze prints it: an address typed as `2001:DB8:0::1` is matched as
+`2001:db8::1`, so write it that way in an entry. Every other word, such as the peer
 name `Edge1`, keeps the letters typed, and both kinds of entry ignore case.
+<!-- source: internal/component/command/tail_judgment.go -- judgeDeclaredLimits -->
 <!-- source: internal/component/command/tail_judgment.go -- spellCommandWords -->
 
 The two regular expressions differ because a selector that holds a space is

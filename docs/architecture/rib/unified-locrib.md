@@ -154,8 +154,8 @@ per route for the table beyond copying a number.
 
 `locrib.DefaultTables()` returns the process-wide set, and `locrib.Default()`
 returns the main table of that set. Every producer in the tree installs in the
-main table, and `connected` also in the table of each network instance. A plugin
-can name another table in `route-install`
+main table. Two of them, `connected` and `static`, also install the routes of a
+network instance in the table of that instance. A plugin can name another table in `route-install`
 (`docs/architecture/forked-route-install.md`). Both answer nil in a forked
 plugin.
 
@@ -200,6 +200,8 @@ The shard metrics `ze_locrib_shard_inserts_total`,
 `table` text is built once, when the store is created.
 <!-- source: internal/core/rib/locrib/table_set.go -- TableSet, Table, Lookup, Tables, OnChange, Reselect -->
 <!-- source: internal/core/rib/locrib/default.go -- DefaultTables, Default -->
+<!-- source: internal/plugins/connected/instance.go -- openStore -->
+<!-- source: internal/plugins/static/instance.go -- openStoreLocked -->
 <!-- source: internal/core/rib/locrib/manager.go -- newRIB, TableID, notify, insert -->
 <!-- source: internal/core/rib/locrib/candidate.go -- Path.NextHopTableID, ECMPMember -->
 <!-- source: internal/core/rib/locrib/metrics.go -- shardLabels -->
