@@ -8,7 +8,7 @@
 | Subsystem | config-cli |
 | Release reason | Ze today sends traffic to outside servers that the operator never named. The people who run those servers can complain, and removing a default needs no conversion code only before the first release |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-outbound-source-address-explicit.md`. It makes the `source-address` type, the closed block on one leaf below a list entry, the shared dialer and UDP helper, and the `system name-server` list. It lands first. `plan/release/fixes/spec-start-from-an-accepted-configuration.md` replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value (section 2 and section 5); this spec has no phase-ordering dependency on it and may land before or after it |
+| Depends | `plan/release/fixes/spec-outbound-source-address-explicit.md`. It makes the `source-address` type, the closed block on one leaf below a list entry, the shared dialer and UDP helper, and the `system name-server` list. It lands first. `spec-start-from-an-accepted-configuration` replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value (section 2 and section 5); this spec has no phase-ordering dependency on it and may land before or after it |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -414,7 +414,7 @@ Names resolved through the host's `resolv.conf` belong to
 - `NewIRR`, `NewPeeringDB`, `cymru.New` - take what the configuration says, and an empty server is an error.
 - `plan/release/fixes/spec-bgp-peer-waits-for-filter-data.md` - decides what a peer does while its list is absent.
 - `plan/release/fixes/spec-names-never-through-resolv-conf.md` - lands after this spec. The order is `spec-outbound-source-address-explicit.md`, then this spec, then `spec-env-cli-layering-and-system-log.md`, then `spec-names-never-through-resolv-conf.md` (which moves offline `ze resolve` DNS to local `ze.conf` / `--system-name-server`). So this spec prints the lines of `ze resolve irr` and `ze resolve peeringdb` without `--system-name-server`, and they work when it lands. The names spec then changes both lines (its section 4) and the test `resolve-offline-needs-server`.
-- `plan/release/fixes/spec-start-from-an-accepted-configuration.md` - replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value: `parseTreeWithYANG` refuses it before service blocks run, leading to the rescue (`doctor-config-rescue`) when an earlier accepted configuration exists, or exiting 1 when no earlier version is in the store.
+- `spec-start-from-an-accepted-configuration` - replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value: `parseTreeWithYANG` refuses it before service blocks run, leading to the rescue (`doctor-config-rescue`) when an earlier accepted configuration exists, or exiting 1 when no earlier version is in the store.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -652,7 +652,7 @@ empty `api-base`.
 YANG type refuses in a server, source, zone or `country` leaf, such as
 `system irr source-address here` or a `country` value over 16 characters, are
 refused by `parseTreeWithYANG` before service blocks run. Under
-`plan/release/fixes/spec-start-from-an-accepted-configuration.md` (which replaces
+`spec-start-from-an-accepted-configuration` (which replaces
 AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md`,
 matching the parent spec's section 5 and AC-30), that refusal leads to the rescue
 (`doctor-config-rescue`) when an earlier accepted configuration exists, or exits

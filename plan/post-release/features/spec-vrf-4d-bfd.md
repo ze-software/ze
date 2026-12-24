@@ -829,7 +829,7 @@ Each phase is one commit, and Ze works after each of them.
 - A commit that gives a running loop another interface, or changes `bind-v6`, still needs a restart. `plan/post-release/features/spec-doctor-coverage-13-routing-protocols.md` owns that, and can use the replaceable sockets of this child.
 - BGP peers and OSPF interfaces in an instance: 4e-2 and 4f of the parent.
 - A static plugin or a BFD plugin in a process of its own: a client reaches BFD only in the same process, in every instance. This is the boundary of today.
-- `SessionRoute`, which the hub gives to a plugin that checks a commit, keeps its key `vrf`. The field is not only the name of an instance: `resolveVRFName` in `internal/component/iface/verify_risk.go` writes the number of the routing table when no instance has it. No operator sees the field, and `plan/release/features/spec-commit-verify-risk-protocol.md` owns the message.
+- `SessionRoute`, which the hub gives to a plugin that checks a commit, keeps its key `vrf`. The field is not only the name of an instance: `resolveVRFName` in `internal/component/iface/verify_risk.go` writes the number of the routing table when no instance has it. No operator sees the field, and `spec-commit-verify-risk-protocol` owns the message.
 - The first `bfd.XmitAuthSeq` of a session is 0 or the stored number, and not random (RFC5880-6.8.1-11, a gap that the summary records). This design does not depend on it, because a kept session does not start again.
 
 ## RFC Documentation (Scope: protocol)
