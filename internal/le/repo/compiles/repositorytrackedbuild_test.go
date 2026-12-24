@@ -390,3 +390,23 @@ func TestTheScratchTreePropagatesSessionResolutionFailure(t *testing.T) {
 		t.Fatalf("scratchTree accepted resolver failure and returned %q", dir)
 	}
 }
+
+// VALIDATES: goEnv passes both -trimpath and -buildvcs=false in GOFLAGS.
+// PREVENTS: PrepareCompiledYANG, JudgeChange, InspectTree and Build from
+// hashing random export paths into Go compile action IDs and cold-compiling
+// into the shared build cache.
+func TestGoEnvIncludesTrimpathAndBuildVCSFalse(t *testing.T) {
+	env := goEnv(Flavor{})
+	goflags := ""
+	for _, entry := range env {
+		if value, ok := strings.CutPrefix(entry, "GOFLAGS="); ok {
+			goflags = value
+		}
+	}
+	if !strings.Contains(goflags, "-trimpath") {
+		t.Errorf("goEnv GOFLAGS %q lacks -trimpath", goflags)
+	}
+	if !strings.Contains(goflags, "-buildvcs=false") {
+		t.Errorf("goEnv GOFLAGS %q lacks -buildvcs=false", goflags)
+	}
+}

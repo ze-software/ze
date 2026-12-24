@@ -159,7 +159,7 @@ directory may hold a partial tree, and the caller that made it removes it.
 
 The same package compiles an exported tree's own le. `export.BuildLe` runs
 the `./cmd/ze` compile inside the tree with the tree's own
-`DaemonBuildTags(tree, "ze_le")`, appending `GOFLAGS=-mod=vendor` and
+`DaemonBuildTags(tree, "ze_le")`, appending `GOFLAGS=-mod=vendor -trimpath` and
 `CGO_ENABLED=0` to the inherited environment. It sets no `GOROOT`: the child
 inherits the patched standard library that le's root handler activated before
 dispatch (`docs/contributing/patching-the-standard-library.md`), without which
@@ -180,7 +180,7 @@ generated and untracked, while tracked code imports it, so `git archive` leaves
 out packages the tree needs. Before the first flavor, `Run` calls
 `export.PrepareCompiledYANG`, which runs the commit's own generator
 (`go run ./internal/le/yang/glue/gen ensure`) in the extracted tree, for the
-host, with the flavors' isolation (`-buildvcs=false`, no go env file, no
+host, with the flavors' isolation (`-trimpath`, `-buildvcs=false`, no go env file, no
 workspace). `export.BuildLe` calls the same helper. A commit from before the
 cache producer (`internal/le/yang/glue/cache.go`) tracks its generated files
 and is left alone. A generator that refuses leaves no flavor compiled, so the
@@ -190,9 +190,18 @@ for the generated packages.
 <!-- source: internal/le/repo/export/build.go -- PrepareCompiledYANG -->
 <!-- source: internal/le/repo/compiles/repositorytrackedbuild.go -- Run -->
 
-`vendor/` must be included. The commit package's index extraction intentionally
-omits it, so that helper cannot serve this gate: a tree without `vendor/` does
-not build.
+`vendor/` must be present in the extracted tree. When the commit's `vendor`
+tree matches a clean `HEAD` working-tree `vendor/` directory, `export.Commit`
+symlinks `dest/vendor` to `repo/vendor` instead of archiving and extracting
+vendored sources (`os.RemoveAll` unlinks the symlink without touching
+`repo/vendor`). Whenever `vendor/` differs from `HEAD` or has uncommitted
+or untracked changes (checked with `--no-optional-locks` and
+`--untracked-files=normal` after verifying `cat-file -t` is `tree`), it is extracted from the commit's
+archive. If another session atomically replaces `repo/vendor` mid-build via
+`./le setup install`, a symlinked `dest/vendor` follows the new directory.
+The commit package's index
+extraction intentionally omits `vendor/`, so that helper cannot serve this gate:
+a tree without `vendor/` does not build.
 
 The parent must drain `git archive`'s stdout pipe. If `tar` dies early, the
 still-open read end gives the writer no EPIPE and `git archive` blocks forever
@@ -308,7 +317,10 @@ the same standard library as every other le build
 (`docs/contributing/patching-the-standard-library.md`).
 <!-- source: internal/le/repo/compiles/repositorytrackedbuild.go -- Build, goEnv -->
 
-All three Go commands set `-buildvcs=false`. An archived tree has no `.git`
+All three Go commands set `-trimpath` and `-buildvcs=false` via `goEnv`. `-trimpath`
+drops the scratch export directory from every compile action ID so
+`PrepareCompiledYANG`, `JudgeChange`, `InspectTree` and `Build` reuse the shared
+build cache across fresh export paths. An archived tree has no `.git`
 directory, but it is extracted beneath a checkout that does. Without this flag,
 Go can scan that enclosing checkout to stamp its VCS metadata, including during
 the package-count and anchor-file queries. That state is not part of the commit

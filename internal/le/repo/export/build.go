@@ -33,14 +33,15 @@ import (
 // GOROOT, GOTOOLCHAIN=local and the PATH entry are left as inherited, and
 // `go` is looked up on that PATH. An unpatched toolchain cannot compile Ze,
 // so a process that never activated the tree gets the compiler's refusal as
-// this error. Only GOFLAGS and CGO_ENABLED are set, appended so they win over
-// any ambient value. ctx bounds the compile.
+// this error. Only GOFLAGS (`-mod=vendor -trimpath` so fresh export paths
+// reuse the shared build cache) and CGO_ENABLED are set, appended so they win
+// over any ambient value. ctx bounds the compile.
 func BuildLe(ctx context.Context, tree, binary string) error {
 	tags, err := repofeaturetags.DaemonBuildTags(tree, "ze_le")
 	if err != nil {
 		return err
 	}
-	environ := append(os.Environ(), "GOFLAGS=-mod=vendor", "CGO_ENABLED=0")
+	environ := buildLeEnv(os.Environ())
 	if err := PrepareCompiledYANG(ctx, tree, environ); err != nil {
 		return err
 	}
@@ -58,6 +59,12 @@ func BuildLe(ctx context.Context, tree, binary string) error {
 			Str(strings.TrimSpace(complaint.String())).String())
 	}
 	return nil
+}
+
+// buildLeEnv appends the BuildLe overrides so they win over ambient GOFLAGS and
+// CGO_ENABLED while keeping the caller's patched GOROOT and PATH.
+func buildLeEnv(base []string) []string {
+	return append(slices.Clip(base), "GOFLAGS=-mod=vendor -trimpath", "CGO_ENABLED=0")
 }
 
 // PrepareCompiledYANG writes the built-in YANG glue (each generated

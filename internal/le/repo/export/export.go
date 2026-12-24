@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -30,8 +31,12 @@ import (
 // nothing into .git/. A worktree registration outlives a killed run and then
 // needs pruning by hand, and several sessions share this checkout.
 //
-// vendor/ is INCLUDED: the module is vendored, so a tree without vendor/
-// cannot build at all.
+// vendor/ is always present in dest: when commit's vendor tree matches a clean
+// HEAD working-tree vendor/ directory, dest/vendor is symlinked to repo/vendor
+// instead of archiving and extracting ~132 MB of vendored files on every call.
+// os.RemoveAll unlinks symlinks without traversing into repo/vendor. Whenever
+// vendor/ differs from HEAD, has uncommitted changes, or repo has no clean
+// vendor/ directory, vendor/ is extracted from commit's archive as before.
 //
 // dest MUST be an existing, empty directory. `tar -x` overwrites archived
 // paths but never removes extras, so a non-empty directory CAN put a file back
@@ -48,8 +53,13 @@ func Commit(ctx context.Context, repo, commit, dest string) error {
 		return err
 	}
 
-	archive := exec.CommandContext(ctx, "git", "-C", repo, "archive", "--format=tar", commit) //nolint:gosec // commit is one argv element and cannot be an option
-	untar := exec.CommandContext(ctx, "tar", "-xf", "-", "-C", dest)                          //nolint:gosec // dest is the caller's empty scratch directory
+	linkVendor := canSymlinkVendor(ctx, repo, commit)
+	archiveArgs := []string{"-C", repo, "archive", "--format=tar", commit}
+	if linkVendor {
+		archiveArgs = append(archiveArgs, "--", ".", ":(exclude)vendor")
+	}
+	archive := exec.CommandContext(ctx, "git", archiveArgs...)       //nolint:gosec // commit is one argv element and cannot be an option
+	untar := exec.CommandContext(ctx, "tar", "-xf", "-", "-C", dest) //nolint:gosec // dest is the caller's empty scratch directory
 
 	pipe, err := archive.StdoutPipe()
 	if err != nil {
@@ -87,7 +97,77 @@ func Commit(ctx context.Context, repo, commit, dest string) error {
 	if tarWait != nil {
 		return fmt.Errorf("tar -x into %s: %w: %s", dest, tarWait, strings.TrimSpace(untarErr.String()))
 	}
+	if linkVendor {
+		src, err := filepath.Abs(filepath.Join(repo, "vendor"))
+		if err != nil {
+			return fmt.Errorf("resolve vendor symlink source: %w", err)
+		}
+		if err := os.Symlink(src, filepath.Join(dest, "vendor")); err != nil {
+			return fmt.Errorf("link vendor into %s: %w", dest, err)
+		}
+	}
 	return nil
+}
+
+// canSymlinkVendor reports whether commit's vendor tree matches HEAD's vendor
+// tree and repo holds an unmodified vendor/ directory on disk. Any error or
+// mismatch returns false so Commit falls back to extracting vendor/ from git.
+func canSymlinkVendor(ctx context.Context, repo, commit string) bool {
+	vendorDir := filepath.Join(repo, "vendor")
+	info, err := os.Lstat(vendorDir)
+	// refuse-by-default: guards Commit -- no vendor directory to link; extract from archive
+	if err != nil {
+		return false
+	}
+	if !info.IsDir() {
+		return false
+	}
+	commitTree, ok := gitTreeObject(ctx, repo, commit+":vendor")
+	if !ok {
+		return false
+	}
+	headTree, ok := gitTreeObject(ctx, repo, "HEAD:vendor")
+	if !ok {
+		return false
+	}
+	if commitTree != headTree {
+		return false
+	}
+	// Ensure no staged, unstaged, or untracked change exists under vendor/.
+	// --no-optional-locks avoids racing the shared index lock; --untracked-files=normal
+	// prevents a user's status.showUntrackedFiles=no from hiding dirty files.
+	status := exec.CommandContext(ctx, "git", "--no-optional-locks", "-C", repo, "status", "--porcelain", "--untracked-files=normal", "--", "vendor") //nolint:gosec // constant pathspec
+	out, err := status.Output()
+	// refuse-by-default: guards Commit -- cannot prove vendor/ matches HEAD; extract from archive
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(out)) == ""
+}
+
+// gitTreeObject returns the object ID of spec (such as "<commit>:vendor") if
+// it names a git tree.
+func gitTreeObject(ctx context.Context, repo, spec string) (string, bool) {
+	cmd := exec.CommandContext(ctx, "git", "-C", repo, "rev-parse", "--verify", spec) //nolint:gosec // spec is a resolved commit or HEAD plus constant :vendor
+	out, err := cmd.Output()
+	if err != nil {
+		// refuse-by-default: guards canSymlinkVendor -- absent tree or git error means do not symlink
+		return "", false
+	}
+	id := strings.TrimSpace(string(out))
+	if id == "" {
+		return "", false
+	}
+	kindOut, err := exec.CommandContext(ctx, "git", "-C", repo, "cat-file", "-t", id).Output() //nolint:gosec // id is a verified git object id
+	if err != nil {
+		// refuse-by-default: guards canSymlinkVendor -- git error means do not symlink
+		return "", false
+	}
+	if strings.TrimSpace(string(kindOut)) != "tree" {
+		// refuse-by-default: guards canSymlinkVendor -- non-tree object means do not symlink
+		return "", false
+	}
+	return id, true
 }
 
 // emptyDirectory refuses a dest that is missing, not a directory, or holds

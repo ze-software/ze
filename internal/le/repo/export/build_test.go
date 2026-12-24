@@ -155,3 +155,26 @@ func TestPrepareCompiledYANGLeavesATreeWithoutTheProducerAlone(t *testing.T) {
 		t.Fatalf("the preparation wrote into a tree without the cache producer: %v", err)
 	}
 }
+
+// VALIDATES: BuildLe passes -trimpath alongside -mod=vendor in GOFLAGS.
+// PREVENTS: fresh git-archive exports from bypassing the shared Go build cache.
+func TestBuildLeEnvironmentIncludesTrimpath(t *testing.T) {
+	env := buildLeEnv([]string{"PATH=/bin"})
+	found := false
+	for _, entry := range env {
+		value, ok := strings.CutPrefix(entry, "GOFLAGS=")
+		if !ok {
+			continue
+		}
+		found = true
+		if !strings.Contains(value, "-mod=vendor") {
+			t.Errorf("GOFLAGS %q lacks -mod=vendor", value)
+		}
+		if !strings.Contains(value, "-trimpath") {
+			t.Errorf("GOFLAGS %q lacks -trimpath", value)
+		}
+	}
+	if !found {
+		t.Fatal("buildLeEnv omitted GOFLAGS")
+	}
+}

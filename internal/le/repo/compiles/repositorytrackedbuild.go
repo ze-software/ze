@@ -377,11 +377,14 @@ func setBuildCache(repo string) error {
 // goEnv answers the module-local, CGO-free environment for one flavor.
 // The declared tags must not inherit GOFLAGS or an enclosing workspace.
 // GOCACHE and the launcher's toolchain pin remain shared across extracted trees.
+// -trimpath drops the scratch export path from every compile action ID so
+// PrepareCompiledYANG, JudgeChange, InspectTree and Build all reuse the shared
+// build cache across fresh tree-XXXX directories.
 // The archive has no .git, so Go's default VCS stamping would inspect the
 // enclosing working checkout, even in go list. That checkout's status is not
 // part of the extracted commit's compile or package-selection proof.
 func goEnv(flavor Flavor) []string {
-	environ := append(os.Environ(), "CGO_ENABLED=0", "GOENV=off", "GOFLAGS=-buildvcs=false", "GOWORK=off")
+	environ := append(os.Environ(), "CGO_ENABLED=0", "GOENV=off", "GOFLAGS=-trimpath -buildvcs=false", "GOWORK=off")
 	if flavor.GOOS != "" {
 		var tb textbuf.Buffer
 		environ = append(environ, tb.Str("GOOS=").Str(flavor.GOOS).String())
