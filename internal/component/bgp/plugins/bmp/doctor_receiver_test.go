@@ -128,7 +128,7 @@ func TestDoctorBMPRefusedRegistrationPanics(t *testing.T) {
 	err := registry.Register(*reg)
 	require.Error(t, err, "precondition: a second plugin registration is refused")
 	assert.PanicsWithValue(t, "BUG: bgp-bmp: registration failed: "+err.Error(),
-		func() { mustRegisterPlugin(reg) })
+		func() { requirePluginRegistered(registry.Register(*reg)) })
 
 	err = diagnostic.RegisterDoctorCheck(bmpDoctorCheck)
 	require.Error(t, err, "precondition: a second registration of %s is refused", bmpDoctorCheck.Name)

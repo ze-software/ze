@@ -82,13 +82,14 @@ func init() {
 		}
 		return cli.RunPlugin(cfg, args)
 	}
-	mustRegister(&reg)
+	requireRegistered(registry.Register(reg))
 }
 
-// mustRegister registers reg. Only a defect of this build can have it refused,
-// so a refusal stops the program instead of leaving the plugin out.
-func mustRegister(reg *registry.Registration) {
-	if err := registry.Register(*reg); err != nil {
+// requireRegistered stops the program when registration fails. Only a defect of
+// this build can have it refused, so a refusal stops the program instead of
+// leaving the plugin out.
+func requireRegistered(err error) {
+	if err != nil {
 		panic("BUG: bgp-adj-rib-in: registration failed: " + err.Error())
 	}
 }

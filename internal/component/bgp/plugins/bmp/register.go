@@ -119,7 +119,7 @@ func init() {
 		}
 		return cli.RunPlugin(cfg, args)
 	}
-	mustRegisterPlugin(&reg)
+	requirePluginRegistered(registry.Register(reg))
 
 	// This plugin connects to the collectors the config names, so it owns the
 	// readiness check that asks whether any of them can be reached (doctor.go).
@@ -129,10 +129,11 @@ func init() {
 	config.RegisterListenerOwnDoctorCheck(protocolBMP)
 }
 
-// mustRegisterPlugin registers reg. Only a defect of this build can have it
-// refused, so a refusal stops the program instead of leaving BMP out.
-func mustRegisterPlugin(reg *registry.Registration) {
-	if err := registry.Register(*reg); err != nil {
+// requirePluginRegistered stops the program when registration fails. Only a
+// defect of this build can have it refused, so a refusal stops the program
+// instead of leaving BMP out.
+func requirePluginRegistered(err error) {
+	if err != nil {
 		panic("BUG: bgp-bmp: registration failed: " + err.Error())
 	}
 }

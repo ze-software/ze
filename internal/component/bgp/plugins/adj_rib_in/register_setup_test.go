@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/plugin-system.md -- a refused registration is a build defect
-// Related: register.go -- mustRegister
+// Related: register.go -- requireRegistered
 
 package adj_rib_in
 
@@ -25,5 +25,5 @@ func TestDoctorAdjRIBInRefusedRegistrationPanics(t *testing.T) {
 	require.Error(t, err, "precondition: a second registration is refused")
 
 	assert.PanicsWithValue(t, "BUG: bgp-adj-rib-in: registration failed: "+err.Error(),
-		func() { mustRegister(reg) })
+		func() { requireRegistered(registry.Register(*reg)) })
 }
