@@ -185,6 +185,11 @@ func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceStateUnread}); err != nil {
 		panic("BUG: iface state-unread event code registration refused: " + err.Error())
 	}
+	// A return to the earlier config that leaves the VRF devices as they are is a warning on
+	// the report bus (reportLostInstanceKept), beside the findings of the instance check.
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorInstanceDevice}); err != nil {
+		panic("BUG: iface instance-device event code registration refused: " + err.Error())
+	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceNotGivenBack}); err != nil {
 		panic("BUG: iface not-given-back event code registration refused: " + err.Error())
 	}

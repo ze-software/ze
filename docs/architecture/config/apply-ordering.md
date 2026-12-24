@@ -595,7 +595,9 @@ the executor runs, so the running config is what it was. The fail-safe default
 stops a binder where Ze cannot establish the binding context. Here Ze cannot
 establish the DEVICE, so there is no stop to emit. An operation for an entry
 with no device would name a device Ze guessed. A config with no ethernet entry
-reads no listing and is unaffected.
+and no named network instance reads no such listing and is unaffected. With a
+named instance, the commit can also be refused for the list of the VRF devices
+([a lost VRF device](#a-lost-vrf-device)).
 <!-- source: internal/component/iface/operation.go -- decomposeIfaceListing -->
 
 **The refusal covers the commits the listing decides, and no others.** The loss
@@ -695,8 +697,8 @@ name `network` as a further root. The `policy/route` decomposer names `policy`,
 ## A change of the network instances
 
 The `interface` decomposer reads the instances from `network` and compares where each
-device is before and after the commit. When nothing moves, the plan is the one of a router
-with no instance. When something moves, the plan holds `place-interfaces`, and each address
+device is before and after the commit. When nothing moves and each named instance has its VRF
+device, the plan is the one of a router with no instance. When something moves, the plan holds `place-interfaces`, and each address
 of a device that moves is removed before it and added again after it, although the address
 itself did not change:
 
@@ -740,6 +742,49 @@ one the planner does not know, and the phases alone give this order
 <!-- source: internal/component/iface/instance_operation.go -- registerInstanceRules, instanceLayout, heldPorts -->
 <!-- source: internal/component/iface/operation.go -- decomposeIfaceOperations -->
 <!-- test: internal/component/iface/instance_operation_test.go TestInstanceChangeMovesAddresses, TestPlaceInterfacesRunsBeforeAddresses, TestEachInstanceRuleAlone, TestInstanceAddressSettles, TestInstancePortGetsItsAddressLast, TestNoInstancePlansAsBefore -->
+
+### A lost VRF device
+
+Somebody can delete the VRF device of an instance by hand, and the two sides of the config do
+not show it. So when nothing moves, the `interface` decomposer asks the kernel for its VRF
+devices. It does so for each commit that changes `network` or `interface` and whose new config
+has a named instance.
+
+| The kernel has | The plan |
+|---|---|
+| the VRF device of each instance, with its table | as without the look |
+| no device of the name | `place-interfaces` and `configure-interfaces`. The first makes the device again and puts the interfaces back |
+| a device of the name with another type or another table | the same two operations. `place-interfaces` replaces a VRF device that Ze made, and refuses the commit for any other one |
+| no answer, or no backend is loaded | none. The commit is refused, because no answer does not mean that the device is absent |
+
+Both operations are addressing, so they run before the management boundary and before each
+section apply. A commit that adds only a block of a protocol to an instance therefore has the
+device before a running engine of the protocol applies. No address operation is in the plan for the lost device: an address that went with it comes
+back in `configure-interfaces`.
+
+The kernel is not asked in three cases:
+
+- The new config has no named instance.
+- Something moves. The plan then holds `place-interfaces` already, which reads the devices
+  itself.
+- A revert goes back to another interface backend. The devices are those of a backend that is
+  not loaded yet, and `configure-interfaces` places the interfaces.
+
+A return to the earlier config (an abort, the end of a confirm window, the undo of a refused
+reload) looks at the kernel too, so it brings back a device that was lost in the meantime. The
+look never refuses a return. In two cases the plan is the one without the look, and Ze raises the
+warning `doctor-instance-device` with the command that ends the problem:
+
+- Nothing answers for the VRF devices.
+- `place-interfaces` would refuse a device that Ze did not make.
+
+This holds for the plan only. When the interface component then applies `network` or `interface`,
+it reads the devices again. A return still fails there on a device that Ze did not make, or on a
+list that fails for another reason than a backend that is not ready.
+<!-- source: internal/component/iface/instance_validate.go -- lostInstance, lostInstanceOnReturn, placedByConfigure -->
+<!-- source: internal/component/iface/instance_place.go -- refusedDevice, reportLostInstanceKept, placeInterfaces -->
+<!-- source: internal/component/iface/operation.go -- decomposeIfaceOperations -->
+<!-- test: internal/component/iface/instance_lost_test.go TestLostDevicePlansPlaceInterfaces, TestUnreadDevicesRefuseTheCommit, TestBlockCommitMakesLostDevice, TestRevertMakesLostDevice, TestReturnGoesOnWithoutTheDevices -->
 
 ## The pipeline
 

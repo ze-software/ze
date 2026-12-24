@@ -139,6 +139,7 @@ func placeInterfaces(cfg, previous *ifaceConfig, b Backend, journal *sdk.Journal
 	if err := p.plan(hadInstances); err != nil {
 		return nil, err
 	}
+	report.ClearWarning(reportSourceIface, codeDoctorInstanceDevice, subjectLostInstance)
 	p.planMoves()
 	unplaced, err := p.run()
 	if err != nil {
@@ -176,6 +177,44 @@ func reportInstancesUnread(err error) {
 		"err", err, "code", codeDoctorIfaceStateUnread, "fix", fix)
 	report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceStateUnread, subjectInstancesUnread,
 		report.FitMessage("ze could not look for the devices and routing rules of network instances that an earlier run left, so any that are there stay: "+err.Error()), fix)
+}
+
+// subjectLostInstance is the report-bus subject of a return to the earlier config whose plan
+// repairs no VRF device.
+const subjectLostInstance = "network-instances"
+
+// reportLostInstanceKept warns that the plan of a return to the earlier config repairs no VRF
+// device, because of err. The next placement that finds no foreign device clears the warning. The
+// planner runs twice for a reload, so the log can have the line twice.
+func reportLostInstanceKept(err error) {
+	fix := fixListVRF
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		fix = refusal.Fix()
+	}
+	if len(fix) > report.FixMax {
+		fix = exampleShowDoctor // The bus drops a longer fix with its warning, and the doctor has it whole.
+	}
+	loggerPtr.Load().Warn("iface config: the return to the earlier config is planned without a repair of the VRF devices of its network instances",
+		"err", err, "code", codeDoctorInstanceDevice, "fix", fix)
+	report.RaiseWarningFix(reportSourceIface, codeDoctorInstanceDevice, subjectLostInstance,
+		report.FitMessage("ze planned the return to the earlier config without a repair of the VRF devices of its network instances. "+
+			"Once this is fixed, the next commit that changes network or interface makes a lost one again: "+err.Error()), fix)
+}
+
+// refusedDevice answers the refusal that place-interfaces gives cfg for a device that Ze did not
+// make, or why nothing tells. It writes nothing. cfg MUST have a named instance.
+func (cfg *ifaceConfig) refusedDevice(b Backend) error {
+	named := cfg.Instances.Named()
+	kernel, capable := b.(InstanceBackend)
+	if !capable {
+		return instancesUnsupported(named[0].Name)
+	}
+	state, err := readInstanceState(b, kernel)
+	if err != nil {
+		return instanceDevicesUnread(named[0].Name, err, "the interfaces or the routing rules cannot be read", fixListVRF)
+	}
+	p := &instancePlacer{state: state, wanted: named, fresh: map[string]bool{}, adopted: map[string]bool{}}
+	return p.plan(true)
 }
 
 // instanceState is what the kernel holds when placeInterfaces starts.

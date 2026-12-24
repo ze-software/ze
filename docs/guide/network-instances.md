@@ -87,6 +87,16 @@ is missing or has another table.
 <!-- source: internal/plugins/connected/show_rib_provider.go -- routeObserver.ribRows -->
 <!-- source: internal/component/iface/doctor_instance.go -- checkInstances -->
 
+If somebody deletes the Linux device of an instance, its interfaces fall back to the default
+instance. Ze makes the device again and puts the interfaces back in the next commit that changes
+something under `network` or `interface`, such as a new interface address. A commit that changes
+nothing does not do it. To repair the instance without a change, use `ze request restart`.
+
+Ze refuses such a commit when it cannot read the VRF devices of Linux, or when a device that Ze
+did not make has the name of the instance. The message has the command to use.
+<!-- source: internal/component/iface/instance_validate.go -- lostInstance -->
+<!-- source: internal/component/iface/instance_place.go -- foreignInstanceDevice -->
+
 ## What a commit that moves an interface does to its traffic
 
 An interface moves when a commit adds it to an instance, takes it out, puts it in another

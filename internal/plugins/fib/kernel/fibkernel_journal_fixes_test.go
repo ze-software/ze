@@ -174,12 +174,12 @@ func (b *tableMoveBackend) delRichRoute(prefix netip.Prefix, tableID uint32) (bo
 	return true, nil
 }
 
-// VALIDATES: When installing into the destination table fails during a table
-// move, fib-kernel keeps the previous table's route installed and does not
-// delete it, while parking the move in pendingChanges.
-// PREVENTS: Blackholing traffic by deleting the old-table route when the new
-// table rejected the install.
-func TestFIBKernelTableMovePreservesOldRouteWhenNewTableAddFails(t *testing.T) {
+// VALIDATES: One prefix in two tables is two routes. When the kernel refuses the
+// one of table 200, fib-kernel keeps the one of table 100 installed, records the
+// refused one as pending and raises its warning under its own table.
+// PREVENTS: Blackholing traffic by deleting or forgetting the route of one table
+// when another table refuses the same prefix.
+func TestFIBKernelRefusedAddKeepsRouteOfOtherTable(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 
@@ -207,7 +207,7 @@ func TestFIBKernelTableMovePreservesOldRouteWhenNewTableAddFails(t *testing.T) {
 
 	wantOps := []tableMoveOp{{kind: "add", prefix: prefix.String(), table: 200}}
 	if !slices.Equal(backend.ops, wantOps) {
-		t.Fatalf("ops = %+v, want only the failed add in table 200 (old table 100 must not be deleted)", backend.ops)
+		t.Fatalf("ops = %+v, want only the failed add in table 200 (the route of table 100 must not be deleted)", backend.ops)
 	}
 	if got := fib.installed[routeKey{prefix: prefix.String(), table: 100}]; got != "192.0.2.1" {
 		t.Fatalf("installed[%s] = %q, want preserved next hop 192.0.2.1", prefix, got)

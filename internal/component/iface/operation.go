@@ -171,7 +171,8 @@ func ifaceConfigOperationDecls() []sdk.ConfigOperationDecl {
 //
 // The network instances are read from the `network` root, so a commit that
 // changes only that root is decomposed too. place-interfaces is in the answer
-// when the instances or their devices change. A device that changes instance
+// when the instances or their devices change, and when the kernel lost the VRF
+// device of an instance that stays. A device that changes instance
 // loses every address and gets it again, an address both sides have included.
 func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.ConfigOperation, error) {
 	if req.Root != configRootInterface {
@@ -239,6 +240,18 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 	switched := active.Backend != candidate.Backend
 	before, after := active.instanceLayout(activeDevices), candidate.instanceLayout(candidateDevices)
 	moved := !before.equal(&after)
+	if !moved && !candidate.placedByConfigure(active) {
+		// The config says that nothing moves, but the kernel can have lost a VRF device.
+		switch req.Origin.Cause {
+		case tx.ReloadReverts, tx.ReloadRejected:
+			moved = candidate.lostInstanceOnReturn(step.backend)
+		case tx.ReloadApplies, originUnknown:
+			moved, err = candidate.lostInstance(step.backend)
+			if err := step.judgeRead("interface plan", err); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if len(keys) == 0 && !moved {
 		return nil, nil
 	}

@@ -93,6 +93,9 @@ func describeOperations(ops []tx.ConfigOperation) []string {
 func TestInstanceChangeMovesAddresses(t *testing.T) {
 	const cidr = " dum0 10.0.0.1/24"
 	otherMTU := strings.Replace(dum0Root, `"dum0":{`, `"dum0":{"mtu":"1400",`, 1)
+	k := newInstanceKernel(t)
+	k.addVRF("red", 1001, instanceAlias, LinkStateUp) // An instance that stays has its device.
+	installBackend(t, k)
 	for _, tc := range []struct {
 		name      string
 		change    instanceChange

@@ -625,7 +625,10 @@ seen, and a finding on that would be false.
 
 A reload applies nothing when the config did not change, so no fix is a reload. It is the
 `ip` or `sysctl` command that puts the one thing back, or `ze request restart` where Ze has
-to make a device again. Five fixes need care:
+to make a device again. A commit that changes `network` or `interface` also makes the lost VRF
+device of an instance again
+([a lost VRF device](../config/apply-ordering.md#a-lost-vrf-device)). The restart is the fix
+that needs no change of the config. Five fixes need care:
 
 | The fix | What it takes care of |
 |---|---|

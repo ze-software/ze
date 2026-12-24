@@ -62,6 +62,62 @@ func (cfg *ifaceConfig) placedByConfigure(running *ifaceConfig) bool {
 	return cfg.hasInstances() && running.Backend != cfg.Backend
 }
 
+// lostInstance reports whether a named instance of cfg has no VRF device with its name and its
+// table in the kernel: somebody deleted the device by hand, or another one has the name. Then
+// place-interfaces makes it again, or refuses the commit for a device that Ze did not make. A
+// config with no named instance asks the kernel nothing.
+//
+// It answers an error when nothing lists the VRF devices: no answer is not an absent device.
+func (cfg *ifaceConfig) lostInstance(b Backend) (bool, error) {
+	if !cfg.hasInstances() {
+		return false, nil
+	}
+	named := cfg.Instances.Named()
+	if b == nil {
+		return false, instanceDevicesUnread(named[0].Name, nil, "no interface backend is loaded", fixInstanceRestart)
+	}
+	kernel, capable := b.(InstanceBackend)
+	if !capable {
+		return false, instancesUnsupported(named[0].Name)
+	}
+	devices, err := kernel.ListInstanceDevices()
+	if err != nil {
+		return false, instanceDevicesUnread(named[0].Name, err, "the list of the VRF devices failed", fixListVRF)
+	}
+	tables := make(map[string]uint32, len(devices))
+	for i := range devices {
+		tables[devices[i].Name] = devices[i].Table
+	}
+	return slices.ContainsFunc(named, func(instance networkinstance.Instance) bool {
+		return tables[instance.Name] != instance.TableID // An absent device has 0, which is the table of no instance.
+	}), nil
+}
+
+// lostInstanceOnReturn is lostInstance for an earlier config that comes back, which the look
+// must never refuse. With no answer, or with a device in the way that place-interfaces would
+// refuse, it answers false and warns.
+func (cfg *ifaceConfig) lostInstanceOnReturn(b Backend) bool {
+	lost, err := cfg.lostInstance(b)
+	if lost {
+		err = cfg.refusedDevice(b)
+	}
+	// refuse-by-default: guards decomposeIfaceOperations -- a return is never refused here, and the warning carries the error
+	if err != nil {
+		reportLostInstanceKept(err)
+		return false
+	}
+	return lost
+}
+
+// instanceDevicesUnread refuses a commit whose plan needs the VRF devices. reason says why
+// nothing listed them, and cause is the evidence, or nil.
+func instanceDevicesUnread(instance string, cause error, reason, fix string) error {
+	var problem, why textbuf.Buffer
+	problem.Str("network instance ").Str(instance).Str(": Ze cannot tell whether its VRF device is there")
+	why.Str("a commit first makes a VRF device again that somebody deleted, and ").Str(reason)
+	return opererr.Wrap(cause, problem.String(), why.String(), fix)
+}
+
 // verifyWithoutInterfaces judges a config that has no `interface` section. The only thing
 // in it for this component is a named network instance.
 func verifyWithoutInterfaces(sections []sdk.ConfigSection) error {

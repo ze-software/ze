@@ -23,7 +23,8 @@ import (
 )
 
 // The operations of a commit that changes the network instances. A plan holds
-// place-interfaces only when the instances or their members change. An address of a named
+// place-interfaces only when the instances or their members change, or when the kernel lost the
+// VRF device of an instance (lostInstance). An address of a named
 // instance has labels of its own, because no program of the default instance binds it.
 const (
 	operationPlaceInterfaces       sdk.ConfigOperationType = "place-interfaces"
