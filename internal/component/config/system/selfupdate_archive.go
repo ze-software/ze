@@ -568,10 +568,7 @@ func (su *selfUpdater) defaultValidateStagedConfig(ctx context.Context, binPath,
 
 	var configLabel string
 	var stdinData []byte
-	if su.configAuthority.configFilePath != "" {
-		configLabel = su.configAuthority.configFilePath
-		args = append(args, su.configAuthority.configFilePath)
-	} else {
+	if su.configAuthority.configFilePath == "" {
 		data, err := su.configAuthority.readConfigBytes()
 		if err != nil {
 			summary := summarizeConfigRefusal(err.Error(), err, nil)
@@ -580,6 +577,9 @@ func (su *selfUpdater) defaultValidateStagedConfig(ctx context.Context, binPath,
 		stdinData = data
 		configLabel = "stored configuration"
 		args = append(args, "-")
+	} else {
+		configLabel = su.configAuthority.configFilePath
+		args = append(args, su.configAuthority.configFilePath)
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, validateConfigTimeout)

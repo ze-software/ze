@@ -5,6 +5,7 @@
 package system
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -79,9 +80,11 @@ func assertNoStagingDirs(t *testing.T, zeHome string) {
 }
 
 func findUpdateConfigWarning() (report.Issue, bool) {
-	for _, w := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		w := &warnings[i]
 		if w.Source == selfUpdateSource && w.Code == codeUpdateConfigIncompatible && w.Subject == selfUpdateSubject {
-			return w, true
+			return *w, true
 		}
 	}
 	return report.Issue{}, false
@@ -245,7 +248,7 @@ func TestDefaultValidateStagedConfigStoredStdin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(gotStdin) != string(wantBytes) {
+	if !bytes.Equal(gotStdin, wantBytes) {
 		t.Errorf("stdin = %q, want %q", gotStdin, wantBytes)
 	}
 
