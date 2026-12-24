@@ -168,7 +168,7 @@ func driveCommitVerifyRiskEditor(ctx context.Context, env []string, config strin
 	if err := requireUnchangedRouterID(config, "commit verify"); err != nil {
 		return err
 	}
-	if err := send("commit now", "commit failed:", "bgp-mgmt-path", "commit confirmed"); err != nil {
+	if err := send("commit now", "bgp-mgmt-path", "commit confirmed", "commit failed:"); err != nil {
 		return err
 	}
 	if err := requireUnchangedRouterID(config, "refused commit now"); err != nil {
