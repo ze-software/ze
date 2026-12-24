@@ -31,8 +31,20 @@ was read, and its status is known; only its display text is invalid.
 `TacacsClient.exchange` cannot tell them apart, so the status is lost.
 
 The fix: a reply whose lengths add up is judged by its status first. A refusal
-is kept and its invalid text is dropped. An ERROR status stays an ERROR. A
-reply that grants something and carries invalid text is still not used.
+is kept and its invalid text is dropped. An ERROR status stays an ERROR.
+
+An authorization grant can also be a refusal. RFC 8907 Section 6.1 says that a
+client that receives a mandatory argument it cannot handle "MUST consider the
+authorization to have failed", and Section 10.5.4 says the same of an
+unrecognized one. Ze does this for a clean grant: a command is judged by
+`applyAuthorizationArgs`, and a session by that function and by the profiles
+mapped to its privilege level. A grant with invalid text never gets there: one
+with `acl=é` lets the local profiles decide, while one with `acl=x` is refused.
+
+So each caller gives the client the check it runs on a clean grant, and the
+client runs that check on a grant with invalid text before it discards it. What
+the check refuses is a refusal. Any other grant with invalid text is still not
+used.
 
 Thomas approved this fix on 2026-12-24 as the first piece of the work on RFC
 requirements that cover a whole class of input.
@@ -48,8 +60,9 @@ requirements that cover a whole class of input.
 - [ ] `docs/architecture/aaa-tacacs.md` - "Reject and unreachable are different, and the chain owns the difference"
   → Decision: only `aaa.ErrAuthRejected` stops the chain, so the client must deliver the refusal status for the authenticator to raise it
   → Constraint: "Own the wire code" says invalid display text closes the connection; the connection of such a reply is still never kept
-- [ ] `standards/rfc/full/rfc8907.txt` Sections 3.7, 4.4, 4.5, 5.2, 5.4.3, 6.2
+- [ ] `standards/rfc/full/rfc8907.txt` Sections 3.7, 4.4, 4.5, 5.2, 5.4.3, 6.1, 6.2, 10.5.4
   → Constraint: Section 4.5 orders the discard of a body whose lengths do not add up; Section 3.7 says text fields are printable US-ASCII and gives no outcome for a receiver
+  → Constraint: Sections 6.1 and 10.5.4 give an outcome for a mandatory (`=`) argument the client cannot handle: the authorization has failed. An optional (`*`) argument may be disregarded
   → Constraint: Section 4.4 has an ERROR status handled as a server that cannot be reached
 
 ## Current Behavior
@@ -66,11 +79,12 @@ requirements that cover a whole class of input.
 **Behavior to preserve:**
 - a body whose lengths do not add up is discarded, and the server counts as one that gave no usable answer
 - no invalid text reaches a caller, a log or a terminal
-- a grant (PASS, PASS_ADD, PASS_REPL) or an accounting reply with invalid text is not used
-- the connection of a reply with invalid text is closed, never pooled
+- an authentication PASS, an accounting reply, and an authorization grant whose arguments Ze could apply, are not used when they carry invalid text
+- the connection of a reply with invalid text is closed, never pooled, also when the reply arrived on a pooled connection
 
 **Behavior to change:**
 - a refusal with invalid text is delivered as that refusal
+- an authorization grant with invalid text, which Ze would refuse if its text were valid, is delivered as a refusal
 - an ERROR status with invalid text is reported as an ERROR status
 
 ## Existing Mechanisms
@@ -79,6 +93,8 @@ requirements that cover a whole class of input.
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Bare refusal body | `internal/component/tacacs/client.go` + `sendToChosen` | On an obfuscation mismatch it clears the reply to its fixed part and writes a FAIL status | extends: the same shape, a fixed part that holds only a status, carries a refusal whose text was dropped |
 | Status judgement | `internal/component/tacacs/client.go` + `validateReplyStatus` | Turns an ERROR status into `errServerFailure` | extends: it now also judges a reply whose text is invalid |
+| Argument policy of a grant | `internal/component/tacacs/authorizer.go` + `applyAuthorizationArgs` | Refuses a grant whose mandatory argument Ze cannot handle, or that does not describe the requested command | extends: it also judges a grant with invalid text, before that grant is discarded; its rules do not change |
+| Privilege level policy of a session | `internal/component/tacacs/authenticator.go` + `handlePass` | Refuses a login whose level maps to no profile, or whose login set is reserved; an absent level is level one | extends: the same check, in one function, judges a session grant with invalid text; its rules do not change |
 | Reject against unreachable | `internal/component/aaa/types.go` + `ChainAuthenticator.Authenticate` | Stops on a rejection, goes on after any other error | does not apply: it is right once the client delivers the refusal |
 
 ## Design documents
@@ -88,7 +104,10 @@ requirements that cover a whole class of input.
 | `docs/architecture/aaa-tacacs.md` | Design decisions | `// Design:` header | "A server that fails to answer one login is marked down and skipped" | agrees | A refusal with invalid text is an answer, so it leaves the server up and returns a server that was down to use |
 | `docs/architecture/aaa-tacacs.md` | Reject and unreachable are different, and the chain owns the difference | the design relies on it | "`aaa.ErrAuthRejected` stops the chain. Any other error tries the next backend." | agrees | The fix makes the refusal reach that rule |
 | `docs/architecture/aaa-tacacs.md` | Own the wire code | the design changes the sentence beside it | "An ERROR status tries the next configured server; an explicit FAIL," | agrees | The page already says that an explicit FAIL, RESTART or FOLLOW cannot fall through to a backup decision; the fix makes it true for one with invalid text, and the page gains that sentence |
+| `docs/architecture/aaa-tacacs.md` | An unmapped privilege level is a denial | the design relies on it | "A level with no mapped profiles is denied, including level zero." | agrees | A session grant with invalid text meets the same check, so an unmapped level ends the login, sent as mandatory, sent as optional, or absent and read as level one |
 | `standards/rfc/full/rfc8907.txt` | 4.4 | the RFC the client follows | "MUST behave as if the server could not be connected to" | agrees | An ERROR status keeps that outcome, whatever its text holds |
+| `standards/rfc/full/rfc8907.txt` | 6.1 | the RFC the client follows | "MUST consider the authorization to have failed" | agrees | A grant whose mandatory argument holds invalid text is a refusal, because no argument Ze handles can hold such a byte |
+| `standards/rfc/full/rfc8907.txt` | 10.5.4 | the RFC the client follows | "TACACS+ clients that receive an unrecognized mandatory argument MUST" | agrees | An unrecognized mandatory argument refuses the grant, also when the invalid text is in another field of the reply |
 | `docs/architecture/api/architecture.md` | Design decisions | anchor | "it keeps the line intact and places an inline" | agrees | Not touched: no config display |
 | `docs/architecture/api/architecture.md` | Design decisions | anchor | "Everything on the bus is a participant named by its configuration path" | agrees | Not touched: no bus message |
 | `docs/architecture/api/architecture.md` | Design decisions | anchor | "list written on a participant replaces the destinations its messages have by registration" | agrees | Not touched |
@@ -220,9 +239,11 @@ requirements that cover a whole class of input.
 
 ### Transformation Path
 1. `TacacsClient.exchange` reads and de-obfuscates the body
-2. `validateReplyBody` checks the lengths, reads the status, then checks the text
-3. An ERROR status is answered as an ERROR; a refusal with invalid text is cut to a body that holds only its status; any other reply with invalid text is refused as today
-4. The decoder reads that body, and the authenticator or the authorizer acts on the status
+2. `validateReplyBody` checks the lengths, reads the status, then checks the text. For invalid text, `exchange` returns an error that carries the status, except for an ERROR status, which is answered as an ERROR
+3. `trySend` closes the connection on that error, and takes it out of the pool, as it does for every error
+4. `sendToChosen` turns a refusing status into a body that holds only that status, as it already does for an obfuscation mismatch
+5. For an authorization grant, `sendToChosen` runs the check its caller gave it on the arguments, split by their lengths. A command authorization gives `applyAuthorizationArgs`; a session gives that function and the privilege level policy. What the check refuses becomes a body that holds only the FAIL status. Any other reply with invalid text is not used, as today
+6. The decoder reads that body, and the authenticator or the authorizer acts on the status
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -252,6 +273,7 @@ A search of `internal/component/tacacs` for `validateReplyBody` finds that reade
 | A-1 | A body whose lengths add up was de-obfuscated with the right secret | The sum check of RFC 8907 Section 4.5 is the RFC's own test for the secret | `TestRFC8907TrailingReplyBytesRejected` and the shared-secret case of `TestTacPlusNGInterop` stay green | unvalidated |
 | R-1 | A corrupt reply that passes the sum check now refuses a login instead of trying the next server | a user refused with the new warning in the log | Refusing is the safe side, and an unknown status is still an error | open |
 | R-2 | The user or the operator loses the server's message | the login fails with no reason shown | A warning names the server and says that the reply refused the request and that its message was dropped, with the byte position and never the text | open |
+| R-3 | AC-3 and AC-5 count these replies as answers, so a server that stays down today returns to use, and a later valid PASS of it admits a login a local method refuses | `show aaa servers` shows the server up | Intended: it is a valid central grant, and the page says a valid answer returns a server to use at once | open |
 
 ## Wiring Test
 
@@ -266,7 +288,10 @@ A search of `internal/component/tacacs` for `validateReplyBody` finds that reade
 | AC-1 | An authentication reply with status FAIL, RESTART or FOLLOW whose message holds a control character, DEL or a non-ASCII byte | The login ends with `aaa.ErrAuthRejected`; no second server is asked and no other login method decides | A login refused by a clean reply ends the same way, and the ZeFS recovery account keeps its own path |
 | AC-2 | An authorization reply with status FAIL or FOLLOW whose message, data or argument text is invalid | The command, or the session, is refused, also when the local profiles would permit it | A server that cannot be reached still lets the local profiles decide, because it gave no verdict |
 | AC-3 | A reply with status ERROR and invalid text | It is handled as an ERROR status: the next server is asked, and the server counts as one that answers | The next login method still decides when every server answers ERROR (RFC 8907 Section 4.4) |
-| AC-4 | A PASS, PASS_ADD, PASS_REPL or accounting SUCCESS reply with invalid text | It is not used, as today: the next server is asked | A grant with valid text is used, so logins work as before |
+| AC-4 | An authentication PASS or accounting SUCCESS reply with invalid text; a PASS_ADD or PASS_REPL reply whose arguments Ze could apply, with invalid text in the message, the data or an optional argument Ze disregards | It is not used, as today: the next server is asked | A grant with valid text is used, so logins work as before |
+| AC-7 | A PASS_ADD or PASS_REPL reply with invalid text in any field, which Ze would refuse if its text were valid. For a command: a mandatory argument Ze cannot handle, or arguments that do not describe the requested command. For a session: the same, or a privilege level that maps to no profile or to a reserved login set | The command, or the session, is refused (RFC 8907 Sections 6.1 and 10.5.4); no second server, no local password and no local profile decides | A grant in which only the message, the data or a disregarded optional argument is invalid follows AC-4, because the RFC gives it no outcome. A valid login set that does not cover the service in use is not judged here: `aaa.CheckLoginService` judges the account that logs in, after the chain, as for every method. The up or down state of the server stays as it is |
+| AC-9 | A grant refused by AC-7 | A warning of its own names the server, says that it permitted the request with arguments Ze cannot apply, so Ze refused it, and gives the fix; the invalid bytes appear nowhere, and it never says that the server refused | A clean grant that Ze refuses logs what it logs today |
+| AC-8 | A refusal of AC-1, AC-2 or AC-7 arrives on a connection that was already pooled | The refusal is delivered, the connection is closed and leaves the pool, and the next request dials again | A refusal with valid text keeps the pooled connection |
 | AC-5 | A server that is down answers the background check with FAIL and invalid text | The server returns to use | A server whose reply does not decode with the configured key stays down |
 | AC-6 | A refusal whose text was dropped | A warning names the server, says that it refused the request and that its message was dropped because it is not printable ASCII, and gives the fix; the message bytes appear nowhere | A refusal with valid text logs what it logs today |
 
@@ -277,9 +302,11 @@ A search of `internal/component/tacacs` for `validateReplyBody` finds that reade
 |------|-----------|--------|
 | `TestRefusalWithInvalidTextStaysARefusal` | AC-1 and AC-2 on the wire: each refusing status, each field that holds text, each kind of invalid byte, with a second server that would answer PASS and is never asked | |
 | `TestErrorStatusWithInvalidTextUsesTheNextServer` | AC-3 | |
-| `TestGrantWithInvalidTextIsNotUsed` | AC-4, for each granting status and for accounting | |
+| `TestGrantWithInvalidTextIsNotUsed` | AC-4, for each granting status, each field it names, and accounting | |
+| `TestGrantWithUnusableMandatoryArgumentAndInvalidTextIsRefused` | AC-7, for PASS_ADD and PASS_REPL, a session and a command, with local profiles that permit everything; for a session also an unmapped `priv-lvl=7`, an unmapped `priv-lvl*7`, and no level while level one is unmapped, each with only the message invalid | |
+| `TestInvalidTextRefusalLeavesThePool` | AC-8 | |
 | `TestServerCheckAcceptsRefusalWithInvalidText` | AC-5 | |
-| `TestDroppedRefusalTextIsLoggedWithoutItsBytes` | AC-6 | |
+| `TestDroppedRefusalTextIsLoggedWithoutItsBytes` | AC-6 and AC-9, each with its own wording | |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
@@ -323,10 +350,12 @@ with a refusal, and a fixture that drives the login. Both are test code.
 ### Before and after
 - **Before:** the server refuses `alice` with the message "Accès refusé". Ze logs `TACACS+ server unreachable`, asks the next server, then checks the local user list. If a local `alice` has that password, the login succeeds. A command denied with such a message runs if the local profile permits it.
 - **After:** the same reply ends the login, and the command is refused. The log says that the server refused the request and that its message was dropped because it is not printable ASCII. Nothing changes in the configuration.
+- The same holds for a permission with a condition Ze cannot apply: the server permits `show bgp` with `acl=é`. Today the local profile decides; after the fix the command is refused, as it already is with `acl=x`.
 
 ### Alternatives set aside
 - Show the message with the invalid bytes replaced: RFC 8907 Section 3.7 says such text must exclude control characters, and Ze has no need of the text to obey the refusal.
 - Accept a PASS whose message is invalid: it would grant access on a reply Ze refuses today, which this fix has no need to do.
+- Refuse every authorization grant with invalid text: a server that greets with an accent on each grant would then block every command, and the RFC asks for a refusal only when a mandatory argument cannot be handled.
 - Change the AAA chain so that a malformed reply stops it: the chain could then lock every operator out when one server sends broken replies.
 
 ### Documents departed from
@@ -349,6 +378,7 @@ none
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
 | RFC 8907 Section 3.7 | Any `tacacs server`: text that is not printable US-ASCII reaches no user; the section gives a receiver no outcome for the rest of the reply | none: no option changes it | `TestRFC8907NonPrintableTextRejected`, `TestRefusalWithInvalidTextStaysARefusal` | none |
 | RFC 8907 Section 4.5 | Any `tacacs server`: a body whose lengths do not add up is discarded | none | `TestRFC8907TrailingReplyBytesRejected` | none |
+| RFC 8907 Sections 6.1 and 10.5.4 | Any `tacacs server`: a mandatory argument Ze cannot handle refuses the authorization, whatever text the reply holds | an optional argument is disregarded | `TestGrantWithUnusableMandatoryArgumentAndInvalidTextIsRefused` | the existing optional-argument tests |
 | RFC 8907 Section 4.4 | Any `tacacs server`: ERROR is handled as a server that cannot be reached | `strict-fallback true` still refuses a command when no server gives a verdict | `TestErrorStatusWithInvalidTextUsesTheNextServer` | the existing `strict-fallback` tests |
 
 ## Checklist
