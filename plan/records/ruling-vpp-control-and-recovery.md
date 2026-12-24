@@ -95,6 +95,12 @@ it does not recognise and keeps working with it:
 > changed and is probably going to get more patched. Therefore, we cannot make
 > sure the software works if it's not our version.
 
+Told that a DEB or RPM install may raise a question, because root owns the folder
+of `ze` there and Ze's user cannot write VPP into it:
+
+> On Debian or RPM or all other things we want to keep the same single binary and
+> use a Debian install steps to set up the system.
+
 "For free" is "for three", "VPPNZ" is "VPP and Ze", "Z" is "Ze", "the index
 server" is "a Linux server".
 
@@ -118,6 +124,9 @@ server" is "a Linux server".
   hashes of its files. Ze writes VPP to disk, as the user Ze runs as, only when
   the configuration uses VPP. Ze checks the hashes. The installation gives that
   user the right to control the VPP service.
+- **Packages.** A DEB, an RPM and every other package carry the same single `ze`
+  program, with VPP inside it. The install steps of the package set up the
+  system.
 - **Return after repeated crashes.** The interfaces wait before they return. The
   wait starts at 60 s, doubles, and has a maximum of 10 minutes.
 - **Time between two tries to start VPP.** It doubles, and it has a maximum that
@@ -138,6 +147,9 @@ server" is "a Linux server".
   CAP_NET_ADMIN, CAP_NET_RAW and CAP_IPC_LOCK, in a container with access to
   `/dev/net/tun` and `/dev/vhost-net`: it started, made a tap, a loopback and its
   linux-cp pair. A network card, hugepages and forwarding were not tried.
+- "Set up the system" is read as: the install steps, which run as root, make the
+  user, the systemd units, the right to control the VPP unit, and the place where
+  Ze's user writes VPP. Thomas did not name that place.
 - "Add our move interfaces" is read as "add or move interfaces", and an address
   that returns to an interface already there counts too.
 - The ruling of 2026-11-23 on a process that is not in the configured unit
