@@ -84,6 +84,8 @@
 1 internal/component/config/infra/ssh.go
 # extractHubHistoryConfig and extractHubAlarmsConfig read bus hub history and alarm numeric settings, not AS numbers.
 3 internal/component/config/loader_extract.go
+# redistributeBlocks reads the routing table number of a network instance, not an AS number.
+1 internal/component/config/loader_redistribute.go
 1 internal/component/config/schema.go
 # lookupUIDAndGID parses Unix numeric UID and GID strings from user.Lookup, not AS numbers.
 2 internal/component/config/system/doctor_owner_unix.go
@@ -181,6 +183,8 @@
 # The uid and gid the container probe's as mode runs a program under, not AS numbers.
 2 internal/test/containerprobe/hostcheck.go
 1 internal/test/dhcpprobe/step.go
+# kernelImportDrops reads the lost message count of a netlink socket, not an AS number.
+1 internal/test/fixture/kernel_import_events_lost_fixture.go
 # The ip-rule lookup table number a netfilter check step reads, not an AS number.
 1 internal/test/fixture/netfilter_nft_check_fixture.go
 # The uid and gid fields of a passwd line, not AS numbers.

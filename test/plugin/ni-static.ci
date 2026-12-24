@@ -23,7 +23,7 @@
 #
 # RUN: ./le test qemu ci test test/plugin/ni-static.ci
 #
-# The BFD loop of AC-10 is not judged here: no config can ask for one yet.
+# The BFD loop of AC-10 is in ni-bfd-session.ci, which has both ends of a session.
 #
 # daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
 
