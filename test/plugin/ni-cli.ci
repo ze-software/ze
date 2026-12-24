@@ -8,8 +8,9 @@
 # authorizer. Only a daemon joins the config, the static plugin, the login and its
 # profiles, the SSH command of `ze cli`, and the TACACS+ client.
 #
-# VALIDATES: spec-vrf-4a-instance-base-and-static AC-7 (rib and rib static), AC-13 and
-#            AC-14, in the daemon. The second start answers from a forked static.
+# VALIDATES: spec-vrf-4a-instance-base-and-static AC-7 (rib and rib static), AC-12
+#            (route, route lookup and mtu), AC-13 and AC-14, in the daemon. The second start
+#            answers from a forked static.
 # PREVENTS:  the route of blue in the answer for red, an instance name told to a user who
 #            cannot list the instances, a deny entry for red that does nothing, and an
 #            accounting record without the instance.
@@ -21,9 +22,18 @@
 #
 # RUN: ./le test qemu ci test test/plugin/ni-cli.ci
 #
-# The path MTU in an instance is not judged here.
+# PATH MTU (AC-12): red and blue have a route to 10.77.0.1, and the kernel holds the path
+# MTU 1300 for it in the table of red and 1200 in the table of blue. host0 and host1 answer
+# the probes. MUTATION: internal/component/mtu/cmd/run.go, liveDepsIn: hand "" to
+# probe.KernelPathMTU. Seq 29 goes red.
+#
+# ROUTES OF LINUX (AC-12): seq 34 to 37 read the table of each instance.
+# MUTATION: internal/plugins/iface/netlink/route_instance_linux.go: have listInstanceRoutes
+# take the branch of the default instance. Seq 34 goes red. Have routesTo do so. Seq 32
+# goes red.
 
-option=needs-linux:caps=net-admin
+# net-raw: `show mtu` probes with a raw ICMP socket.
+option=needs-linux:caps=net-admin,net-raw
 option=netns-link:name=eth0:peer=host0
 option=netns-link:name=eth1:peer=host1
 option=timeout:value=180s
@@ -277,25 +287,75 @@ expect=stdout:contains="prefix":"10.9.0.0/16"
 cmd=foreground:seq=23:exec=ze cli --user nored -c "show network instance blue rib static | json compact":exit=0
 expect=stdout:contains="next-hop":"198.51.100.254"
 
-cmd=stop:seq=24:name=daemon:signal=term
+# AC-12: one address, with another path MTU in the table of each instance. The value is the
+# metric of the route, so no lost packet and no timer changes it. host0 and host1 have the
+# address of each gateway, and host0 has the measured address.
+cmd=foreground:seq=24:exec=ip address add 192.0.2.254/24 dev host0:exit=0
+cmd=foreground:seq=25:exec=ip address add 198.51.100.254/24 dev host1:exit=0
+cmd=foreground:seq=26:exec=ip address add 10.77.0.1/32 dev host0:exit=0
+cmd=foreground:seq=27:exec=ip route add 10.77.0.1/32 via 192.0.2.254 dev eth0 table 1001 mtu 1300:exit=0
+cmd=foreground:seq=28:exec=ip route add 10.77.0.1/32 via 198.51.100.254 dev eth1 table 1002 mtu 1200:exit=0
+cmd=foreground:seq=29:exec=le test fixture runner/run-to-file stdout seq29.stdout run ze cli -c "show network instance red mtu host 10.77.0.1 | json compact":exit=0
+expect=file:path=seq29.stdout:contains="network-instance":"red"
+expect=file:path=seq29.stdout:contains="cached-path-mtu":1300
+expect=file:path=seq29.stdout:contains="path-mtu":1300
+expect=file:path=seq29.stdout:contains="interface":"eth0"
+expect=file:path=seq29.stdout:not-contains=path-mtu":1200
+cmd=foreground:seq=30:exec=le test fixture runner/run-to-file stdout seq30.stdout run ze cli -c "show network instance blue mtu host 10.77.0.1 | json compact":exit=0
+expect=file:path=seq30.stdout:contains="network-instance":"blue"
+expect=file:path=seq30.stdout:contains="cached-path-mtu":1200
+expect=file:path=seq30.stdout:contains="path-mtu":1200
+expect=file:path=seq30.stdout:contains="interface":"eth1"
+expect=file:path=seq30.stdout:not-contains=path-mtu":1300
 
-# AC-14: the accounting record has the line with its instance and its pipe. Only seq 28
+# The tunnels belong to the default instance, so the form needs a host.
+cmd=foreground:seq=31:exec=ze cli -c "show network instance red mtu":exit=1
+expect=stderr:contains=show mtu measures the tunnels of the default instance only
+expect=stderr:contains=fix: show network instance red mtu host <address>
+
+# AC-12: the routes that Linux has. red and blue have one prefix, through different gateways.
+cmd=foreground:seq=32:exec=le test fixture daemon/await-answer '"next-hop":"192.0.2.254"' "show network instance red route lookup 10.9.0.1 | json compact":exit=0
+cmd=foreground:seq=33:exec=le test fixture daemon/await-answer '"next-hop":"198.51.100.254"' "show network instance blue route lookup 10.9.0.1 | json compact":exit=0
+cmd=foreground:seq=34:exec=le test fixture runner/run-to-file stdout seq34.stdout run ze cli -c "show network instance red route | json compact":exit=0
+expect=file:path=seq34.stdout:contains="prefix":"10.9.0.0/16"
+expect=file:path=seq34.stdout:contains="next-hop":"192.0.2.254"
+expect=file:path=seq34.stdout:contains="interface":"eth0"
+expect=file:path=seq34.stdout:not-contains=198.51.100.
+cmd=foreground:seq=35:exec=le test fixture runner/run-to-file stdout seq35.stdout run ze cli -c "show network instance blue route | json compact":exit=0
+expect=file:path=seq35.stdout:contains="prefix":"10.9.0.0/16"
+expect=file:path=seq35.stdout:contains="next-hop":"198.51.100.254"
+expect=file:path=seq35.stdout:contains="interface":"eth1"
+expect=file:path=seq35.stdout:not-contains=192.0.2.
+cmd=foreground:seq=36:exec=le test fixture runner/run-to-file stdout seq36.stdout run ze cli -c "show network instance red route lookup 10.9.0.1 | json compact":exit=0
+expect=file:path=seq36.stdout:contains="next-hop":"192.0.2.254"
+expect=file:path=seq36.stdout:contains="interface":"eth0"
+expect=file:path=seq36.stdout:contains="table":1001
+expect=file:path=seq36.stdout:not-contains=198.51.100.254
+cmd=foreground:seq=37:exec=le test fixture runner/run-to-file stdout seq37.stdout run ze cli -c "show network instance blue route lookup 10.9.0.1 | json compact":exit=0
+expect=file:path=seq37.stdout:contains="next-hop":"198.51.100.254"
+expect=file:path=seq37.stdout:contains="interface":"eth1"
+expect=file:path=seq37.stdout:contains="table":1002
+expect=file:path=seq37.stdout:not-contains=192.0.2.254
+
+cmd=stop:seq=38:name=daemon:signal=term
+
+# AC-14: the accounting record has the line with its instance and its pipe. Only seq 42
 # has `| count` after this point.
-cmd=background:seq=25:exec=le mock tacacs --port $PORT3 --key ze-mock-key --user admin:testpass:15:name=tacacs:ready=le mock tacacs: listening on
+cmd=background:seq=39:exec=le mock tacacs --port $PORT3 --key ze-mock-key --user admin:testpass:15:name=tacacs:ready=le mock tacacs: listening on
 expect=stderr:pattern=ACCT START seq=[0-9]+ total=[0-9]+ cmd="show network instance red rib \| limit protocol static \| count \| json compact"
-cmd=background:seq=26:exec=ze start accounted.conf:name=accounted:ready=Ze running.
+cmd=background:seq=40:exec=ze start accounted.conf:name=accounted:ready=Ze running.
 reject=stderr:pattern=panic
-cmd=foreground:seq=27:exec=le test fixture daemon/await-answer '"next-hop":"198.51.100.254"' "show network instance blue rib static | json compact":exit=0
+cmd=foreground:seq=41:exec=le test fixture daemon/await-answer '"next-hop":"198.51.100.254"' "show network instance blue rib static | json compact":exit=0
 
 # AC-7: static in a process of its own answers the same.
-cmd=foreground:seq=28:exec=ze cli -c "show network instance red rib static | count | json compact":exit=0
+cmd=foreground:seq=42:exec=ze cli -c "show network instance red rib static | count | json compact":exit=0
 expect=stdout:contains="count":2
-cmd=foreground:seq=29:exec=le test fixture runner/run-to-file stdout seq29.stdout run ze cli -c "show network instance red rib static | json compact":exit=0
-expect=file:path=seq29.stdout:contains="next-hop":"192.0.2.254"
-expect=file:path=seq29.stdout:contains="table":"red"
-expect=file:path=seq29.stdout:not-contains=198.51.100.254
-cmd=foreground:seq=30:exec=ze cli -c "show system subsystem list | json compact":exit=0
+cmd=foreground:seq=43:exec=le test fixture runner/run-to-file stdout seq43.stdout run ze cli -c "show network instance red rib static | json compact":exit=0
+expect=file:path=seq43.stdout:contains="next-hop":"192.0.2.254"
+expect=file:path=seq43.stdout:contains="table":"red"
+expect=file:path=seq43.stdout:not-contains=198.51.100.254
+cmd=foreground:seq=44:exec=ze cli -c "show system subsystem list | json compact":exit=0
 expect=stdout:pattern="name":"static"[^}]*"process-mode":"external"
 
-cmd=stop:seq=31:name=accounted:signal=term
-cmd=stop:seq=32:name=tacacs:signal=term
+cmd=stop:seq=45:name=accounted:signal=term
+cmd=stop:seq=46:name=tacacs:signal=term
