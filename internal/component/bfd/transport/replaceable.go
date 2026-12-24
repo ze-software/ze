@@ -1,4 +1,4 @@
-// Design: docs/architecture/bfd.md -- a loop follows the VRF device of its instance
+// Design: docs/architecture/bfd.md -- a loop follows the device its sockets are bound to
 // Related: socket.go -- Transport, the contract this file implements
 // Related: udp.go, dual.go -- the sockets it holds in a running router
 

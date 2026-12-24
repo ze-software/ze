@@ -1,4 +1,4 @@
-// Design: docs/architecture/bfd.md -- a loop follows the VRF device of its instance
+// Design: docs/architecture/bfd.md -- a loop follows the device its sockets are bound to
 // Related: bfd.go -- runtimeState, whose loops get their sockets here
 // Related: register.go -- eventBus, the bus the follower listens on
 // Related: problems.go -- the reports that go with the Warn lines
@@ -25,13 +25,12 @@ import (
 // reopenRetryMax is the longest time between two tries to open the sockets of a loop.
 const reopenRetryMax = vrffollow.FollowRetryMax
 
-// instanceLoopCode is the doctor code of a loop of a named network instance that
-// is not on the VRF device of that instance.
+// instanceLoopCode is the doctor code of a loop that is not on its device: the VRF device
+// of a named network instance, or the interface that a loop of the default one is bound to.
 const instanceLoopCode = "doctor-bfd-instance-loop"
 
-// errNoInstanceDevice says that a loop has no socket because the VRF device of its
-// network instance does not exist.
-var errNoInstanceDevice = errors.New("the VRF device of the network instance does not exist")
+// errNoLoopDevice says that a loop has no socket because its device does not exist.
+var errNoLoopDevice = errors.New("the device that the BFD sockets are bound to does not exist")
 
 // daemonBus answers the event bus of the daemon, nil in a process of its own.
 func daemonBus() ze.EventBus {
@@ -75,39 +74,48 @@ func (r *runtimeState) closeSockets(loop *engine.Loop, key loopKey) {
 	}
 }
 
-// reportUnclosed raises and logs that a socket of key on its old VRF device did not close.
+// reportUnclosed raises and logs that a socket of key on its old device did not close.
 func (r *runtimeState) reportUnclosed(key loopKey, cause error) {
-	raiseErr := r.raiseInstanceEvent(instanceLoopCode, instanceSubject(key),
-		"BFD could not close the sockets on the old VRF device of a network instance, so one can stay open: "+cause.Error(),
+	device := r.deviceName(key)
+	raiseErr := r.raiseLoopEvent(instanceLoopCode, loopSubject(key),
+		"BFD could not close its sockets on the old "+device+", so one can stay open: "+cause.Error(),
 		showBFDCommand)
-	logger().Warn("bfd could not close the sockets on the old VRF device of a network instance",
-		"code", instanceLoopCode, keyNetworkInstance, key.vrf, "mode", key.mode.String(), "err", cause,
+	logger().Warn("bfd could not close the sockets of a network instance on their old device",
+		"code", instanceLoopCode, keyNetworkInstance, key.vrf, "mode", key.mode.String(), "device", device, "err", cause,
 		"fix", showBFDCommand, issuequeue.Outcome(raiseErr))
 }
 
-// instanceIndex answers the index of the VRF device a loop of key is about to
-// be bound to. It is 0 for the default instance, which has no such device, and
-// for a device that does not exist.
-func (r *runtimeState) instanceIndex(key loopKey) (int, error) {
+// deviceName names the device of key, a loop of boundLoopKeys, to an operator.
+func (r *runtimeState) deviceName(key loopKey) string {
 	if key.vrf == api.DefaultVRF {
+		return "interface " + r.loopDevices[key]
+	}
+	return "VRF device " + r.loopDevices[key]
+}
+
+// deviceIndex answers the index of the device a loop is about to be bound to. It is 0
+// for an empty name, which binds the loop to no device, and for a device that does not
+// exist.
+func (r *runtimeState) deviceIndex(device string) (int, error) {
+	if device == "" {
 		return 0, nil
 	}
 	indexes, err := r.linkIndexes()
 	if err != nil {
 		return 0, err
 	}
-	return indexes[key.vrf], nil
+	return indexes[device], nil
 }
 
-// followInstances registers each loop of instanceLoopKeys with the follower, and
+// followDevices registers the device of each loop of boundLoopKeys with the follower, and
 // withdraws every other one. It does nothing before startReopener, which calls it.
 // The caller MUST hold runtimeStateGuard.
-func (r *runtimeState) followInstances() {
+func (r *runtimeState) followDevices() {
 	follower := r.follower.Load()
 	if follower == nil {
 		return
 	}
-	keys := r.instanceLoopKeys()
+	keys := r.boundLoopKeys()
 	for key, withdraw := range r.followed {
 		if !slices.Contains(keys, key) {
 			withdraw()
@@ -118,7 +126,7 @@ func (r *runtimeState) followInstances() {
 		if _, follows := r.followed[key]; follows {
 			continue
 		}
-		r.followed[key] = follower.Register(key.vrf, func(index int) error {
+		r.followed[key] = follower.Register(r.loopDevices[key], func(index int) error {
 			runtimeStateGuard.Lock()
 			defer runtimeStateGuard.Unlock()
 			return r.openOnDevice(key, index)
@@ -135,10 +143,13 @@ func (r *runtimeState) askLook() {
 	}
 }
 
-// openOnDevice puts the sockets of the loop of key on the VRF device with index, when they
-// are not there already. An index of 0 says that the device does not exist: the sockets are
-// closed, and the look that finds the device opens new ones. After an error the loop has no
-// socket, and the follower tries again. A loop with no session left is stopped.
+// openOnDevice puts the sockets of the loop of key on its device, which has index now, when
+// they are not there already. An index of 0 says that the device does not exist: the sockets
+// are closed, and the look that finds the device opens new ones. After an error the loop has
+// no socket, and the follower tries again. The Control and the Echo socket change together.
+//
+// A loop of a named network instance with no session left is stopped. A loop of the default
+// instance stays, with the device it has, until BFD stops.
 //
 // The loop and its sessions stay the same, so each client, of the config or of a protocol,
 // keeps its handle and its subscription. The peer sees the discriminator it knows, and the
@@ -147,14 +158,16 @@ func (r *runtimeState) askLook() {
 // The caller MUST hold runtimeStateGuard.
 func (r *runtimeState) openOnDevice(key loopKey, index int) error {
 	loop, runs := r.loops[key]
-	// refuse-by-default: guards followInstances -- a look that had started can call once more after the loop ended
+	// refuse-by-default: guards followDevices -- a look that had started can call once more after the loop ended
 	if !runs {
 		return nil
 	}
-	defer r.settleWaitingInstances()
-	if !loop.HasSessions() {
-		r.dropInstanceLoop(loop, key)
-		return nil
+	defer r.settleWaitingLoops()
+	if key.vrf != api.DefaultVRF {
+		if !loop.HasSessions() {
+			r.dropInstanceLoop(loop, key)
+			return nil
+		}
 	}
 	if at, opened := r.loopIndexes[key]; opened && at == index {
 		return nil
@@ -167,17 +180,18 @@ func (r *runtimeState) openOnDevice(key loopKey, index int) error {
 	}
 	// With no entry, the next look opens the sockets again.
 	delete(r.loopIndexes, key)
-	if err := r.openSockets(loop, key, key.vrf); err != nil {
-		return fmt.Errorf("bfd: open the %s sockets of network instance %s: %w", key.mode, key.vrf, err)
+	if err := r.openSockets(loop, key, r.loopDevices[key]); err != nil {
+		return fmt.Errorf("bfd: open the %s sockets of network instance %s on %s: %w", key.mode, key.vrf, r.deviceName(key), err)
 	}
 	r.loopIndexes[key] = index
-	logger().Info("bfd sockets opened on the VRF device of their network instance",
-		keyNetworkInstance, key.vrf, "mode", key.mode.String(), "index", index)
+	logger().Info("bfd sockets opened on their device",
+		keyNetworkInstance, key.vrf, "mode", key.mode.String(), "device", r.loopDevices[key], "index", index)
 	return nil
 }
 
-// dropInstanceLoop stops loop, which runs key and has no session, and forgets it. The caller
-// MUST hold runtimeStateGuard: no client can ask for a session of it meanwhile.
+// dropInstanceLoop stops loop, which runs key in a named instance and has no session, and
+// forgets it. The caller MUST hold runtimeStateGuard: no client can ask for a session of
+// it meanwhile.
 func (r *runtimeState) dropInstanceLoop(loop *engine.Loop, key loopKey) {
 	if err := loop.Stop(); err != nil {
 		r.reportUnclosed(key, err)
@@ -185,15 +199,17 @@ func (r *runtimeState) dropInstanceLoop(loop *engine.Loop, key loopKey) {
 	delete(r.loops, key)
 	delete(r.loopDevices, key)
 	delete(r.loopIndexes, key)
-	r.followInstances()
+	r.followDevices()
 	logger().Info("bfd loop ended with its last session", keyNetworkInstance, key.vrf, "mode", key.mode.String())
 }
 
-// instanceLoopKeys answers, in a fixed order, the loops of the named network instances.
-func (r *runtimeState) instanceLoopKeys() []loopKey {
+// boundLoopKeys answers, in a fixed order, the loops whose sockets are bound to a device:
+// each loop of a named network instance, and the single-hop loop of the default one when
+// it was made for sessions that all name one interface (resolveLoopDevices).
+func (r *runtimeState) boundLoopKeys() []loopKey {
 	var keys []loopKey
 	for key := range r.loops {
-		if key.vrf != api.DefaultVRF {
+		if r.loopDevices[key] != "" {
 			keys = append(keys, key)
 		}
 	}
@@ -206,13 +222,13 @@ func (r *runtimeState) instanceLoopKeys() []loopKey {
 // unreadLinkEvent logs and raises that the payload of an interface event could not be read.
 func (r *runtimeState) unreadLinkEvent(cause error) {
 	raiseErr := r.raiseUnreadLinkEvent(cause)
-	logger().Warn("bfd compares every VRF device, because it cannot tell which link changed",
+	logger().Warn("bfd compares the device of every loop, because it cannot tell which link changed",
 		"code", diagnostic.CodeDoctorInternalDefect, "err", cause, "fix", showErrorsCommand,
 		issuequeue.Outcome(raiseErr))
 }
 
-// startReopener starts the follower that closes the sockets of a loop when the VRF device of
-// its instance is deleted, and opens new ones when the device is back. With no event bus, which
+// startReopener starts the follower that closes the sockets of a loop when the device they are
+// bound to is deleted, and opens new ones when the device is back. With no event bus, which
 // is so in a process of its own, the follower looks on clk alone. The answer ends the follower
 // and waits for it. The caller MUST call it once, without runtimeStateGuard held.
 func (r *runtimeState) startReopener(bus ze.EventBus, clk clock.Clock) (stop func()) {
@@ -225,7 +241,7 @@ func (r *runtimeState) startReopener(bus ze.EventBus, clk clock.Clock) (stop fun
 	})
 	runtimeStateGuard.Lock()
 	r.follower.Store(follower)
-	r.followInstances()
+	r.followDevices()
 	runtimeStateGuard.Unlock()
 	return follower.Start()
 }
@@ -238,8 +254,8 @@ func (r *runtimeState) reportLook(err error, now time.Time) {
 		r.clearFailedLook()
 		return
 	}
-	// The last client of a named instance can release its session after the look failed.
-	if !r.hasInstanceClient() {
+	// The last client of a bound loop can release its session after the look failed.
+	if !r.hasBoundClient() {
 		r.clearFailedLook()
 		return
 	}

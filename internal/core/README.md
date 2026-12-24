@@ -146,5 +146,5 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `version` — Build and VCS version metadata for Ze binaries.
 - `vpp/events` — Event constants published by the VPP component.
 - `vrfnet` — Opens sockets inside a named network instance (a Linux VRF device), tells which links belong to one, and holds whether this router has one, and whether a watcher of the links would know. It imports no package that logs, because the logger opens its sockets through it.
-- `vrffollow` — Calls the users of a named network instance when its VRF device is deleted or made again.
+- `vrffollow` — Calls the users of a device when it is deleted or made again: the VRF device of a named network instance, or an interface that a socket is bound to.
 - `watchdog` — Bounded background goroutine monitoring scheduler drift and registered liveness probes.

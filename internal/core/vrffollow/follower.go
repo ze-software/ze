@@ -1,10 +1,10 @@
-// Design: docs/architecture/bfd.md -- a loop follows the VRF device of its instance
+// Design: docs/architecture/bfd.md -- a loop follows the device its sockets are bound to
 // Related: ../vrfnet/vrfnet.go -- what a named network instance is, and how a socket goes into one
 
-// Package vrffollow calls the users of a named network instance when its VRF device is deleted
-// or made again. It is not part of package vrfnet, because it needs the event bus, which needs
-// the logger. The logger opens its own sockets through vrfnet, so vrfnet imports no package that
-// logs.
+// Package vrffollow calls the users of a device when it is deleted or made again: the VRF device
+// of a named network instance, or an interface that a socket is bound to. It is not part of
+// package vrfnet, because it needs the event bus, which needs the logger. The logger opens its
+// own sockets through vrfnet, so vrfnet imports no package that logs.
 package vrffollow
 
 import (
@@ -49,7 +49,7 @@ type FollowerInputs struct {
 	Unread func(err error)
 }
 
-// Follower tells the users of a named network instance which VRF device it has now.
+// Follower tells the users of a device, by its name, which index it has now.
 //
 // Linux binds a socket to the index of a device. A device that is deleted and made
 // again keeps its name and has a new index, so the old socket receives nothing and
@@ -70,10 +70,10 @@ type Follower struct {
 	registered []*registration
 }
 
-// registration is one user of the device of instance.
+// registration is one user of the link with the name device.
 type registration struct {
-	instance string
-	open     func(index int) error
+	device string
+	open   func(index int) error
 }
 
 // NewFollower answers a Follower that does nothing until Start.
@@ -81,9 +81,10 @@ func NewFollower(inputs FollowerInputs) *Follower {
 	return &Follower{inputs: inputs, wake: make(chan struct{}, 1)}
 }
 
-// Register makes each look call open with the index of the VRF device of instance, 0
-// when the device does not exist. It also starts a look, for a device that was made
-// just before. The looks call the registrations in the order they were made.
+// Register makes each look call open with the index of device, 0 when it does not
+// exist. The VRF device of a network instance has the name of the instance. Register also
+// starts a look, for a device that was made just before. The looks call the registrations
+// in the order they were made.
 //
 // open MUST do nothing when its sockets are on that index already, and MUST open them
 // again when they are not. After an error it is called again, after one second at first
@@ -91,8 +92,8 @@ func NewFollower(inputs FollowerInputs) *Follower {
 // Follower held, so it can call Register and withdraw.
 //
 // withdraw ends the registration. A look that has started can still call open once.
-func (f *Follower) Register(instance string, open func(index int) error) (withdraw func()) {
-	added := &registration{instance: instance, open: open}
+func (f *Follower) Register(device string, open func(index int) error) (withdraw func()) {
+	added := &registration{device: device, open: open}
 	f.mu.Lock()
 	f.registered = append(f.registered, added)
 	f.mu.Unlock()
@@ -158,7 +159,7 @@ func (f *Follower) onLinkEvent(payload string) {
 func (f *Follower) follows(name string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.ContainsFunc(f.registered, func(r *registration) bool { return r.instance == name })
+	return slices.ContainsFunc(f.registered, func(r *registration) bool { return r.device == name })
 }
 
 // errLinkEventNoName says that an interface event does not name its link.
@@ -230,7 +231,7 @@ func (f *Follower) look() (followed bool, err error) {
 	var errs []error
 	for _, r := range registered {
 		// An absent name gives 0, which is the index of no link.
-		errs = append(errs, r.open(indexes[r.instance]))
+		errs = append(errs, r.open(indexes[r.device]))
 	}
 	return true, errors.Join(errs...)
 }

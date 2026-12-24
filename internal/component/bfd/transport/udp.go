@@ -305,20 +305,22 @@ func (u *UDP) Send(out Outbound) error {
 	}
 	to := u.destination(out)
 	pin := sendPin{source: out.Local}
+	var link *egressLink
 	if u.Mode == api.SingleHop && out.Interface != "" {
-		link, err := u.egressLinkOf(out.Interface)
-		if err != nil {
+		var err error
+		if link, err = u.egressLinkOf(out.Interface); err != nil {
 			return err
 		}
-		// RFC 5881 Section 6: "On a multiaccess network, BFD Control packets MUST
-		// be transmitted with source and destination addresses that are part of
-		// the subnet (addressed from and to interfaces on the subnet)."
-		if !link.reaches(out.To) {
-			return fmt.Errorf("%w: peer %s, interface %q", errUDPOffSubnet, out.To, out.Interface)
+		refusal := link.refusal(out)
+		if refusal != nil && u.forgetEgress(out.Interface, link) {
+			// The interface can have got its address since the entry was read.
+			if link, err = u.egressLinkOf(out.Interface); err != nil {
+				return err
+			}
+			refusal = link.refusal(out)
 		}
-		// RFC 5881 Section 6, the source half of the same sentence.
-		if !link.sources(out.Local, out.To) {
-			return &sourceOffSubnetError{local: out.Local, peer: out.To, device: out.Interface}
+		if refusal != nil {
+			return refusal
 		}
 		if u.pinsToLink(out, to) {
 			// RFC 5881 Section 6: "Implementations MUST ensure that all BFD
@@ -345,6 +347,10 @@ func (u *UDP) Send(out Outbound) error {
 		return err
 	}
 	_, _, err = conn.WriteMsgUDP(out.Bytes, oob, to)
+	if err != nil && pin.ifindex != 0 {
+		// The interface can have been made again, and has another index then.
+		u.forgetEgress(out.Interface, link)
+	}
 	return err
 }
 
@@ -735,6 +741,21 @@ type egressLink struct {
 	at          time.Time
 }
 
+// refusal answers why out cannot leave this interface, nil when it can.
+func (l *egressLink) refusal(out Outbound) error {
+	// RFC 5881 Section 6: "On a multiaccess network, BFD Control packets MUST
+	// be transmitted with source and destination addresses that are part of
+	// the subnet (addressed from and to interfaces on the subnet)."
+	if !l.reaches(out.To) {
+		return fmt.Errorf("%w: peer %s, interface %q", errUDPOffSubnet, out.To, out.Interface)
+	}
+	// RFC 5881 Section 6, the source half of the same sentence.
+	if !l.sources(out.Local, out.To) {
+		return &sourceOffSubnetError{local: out.Local, peer: out.To, device: out.Interface}
+	}
+	return nil
+}
+
 // reaches answers whether peer is a destination RFC 5881 Section 6 lets a
 // single-hop Control packet on this interface be addressed to.
 //
@@ -838,6 +859,29 @@ var errUDPEgressUnknown = errors.New("bfd: single-hop session interface cannot b
 // none of the subnets of the interface the session names (RFC 5881 Section 6).
 var errUDPOffSubnet = errors.New("bfd: single-hop peer is on no subnet of the session interface")
 
+// egressRereadMin is the shortest time between two reads of one interface that
+// refused packets cause. A session can be refused on every packet for as long as
+// it runs, and a peer can cause a send (a Poll it sends, an Echo it wants back),
+// so without it each such packet would cost a netlink dump. It is shorter than
+// the time between two packets of a session that is Down (one second, less up to
+// 25% of jitter), so the packet after a refused one is judged by a new read.
+const egressRereadMin = 500 * time.Millisecond
+
+// forgetEgress drops link, the entry of the interface name that refused a packet,
+// and reports whether the next egressLinkOf reads the interface again. It keeps an
+// entry that is younger than egressRereadMin.
+func (u *UDP) forgetEgress(name string, link *egressLink) bool {
+	if u.now().Sub(link.at) < egressRereadMin {
+		return false
+	}
+	u.egressPinsMu.Lock()
+	defer u.egressPinsMu.Unlock()
+	if u.egressPins[name] == link {
+		delete(u.egressPins, name)
+	}
+	return true
+}
+
 // egressLinkOf answers what Send needs to know about the interface named
 // name, from the cache when the entry is younger than ifNameTTL.
 // The BFD component's canonicalRequest resolves client/config logical names
@@ -848,8 +892,10 @@ var errUDPOffSubnet = errors.New("bfd: single-hop peer is on no subnet of the se
 // over another link would keep the session Up with no one-hop path under it
 // (RFC 5881 Section 6). The failure is not cached, for the reason
 // ingressInterface gives. The subnets age on the same TTL, so an address the
-// operator adds or removes is seen within ifNameTTL; reading them per packet
-// would be a netlink dump on a path that runs 300 times a second per session.
+// operator removes is seen within ifNameTTL. One that is added is seen by the
+// first packet that the old answer refuses egressRereadMin or more after it was
+// read (forgetEgress). Reading them per packet would be a netlink dump on a path
+// that runs 300 times a second per session.
 func (u *UDP) egressLinkOf(name string) (*egressLink, error) {
 	now := u.now()
 	u.egressPinsMu.RLock()

@@ -1,5 +1,5 @@
 // RFC: standards/rfc/short/rfc5880.md -- the state of a session outlives its sockets (Section 6.8.1)
-// Design: docs/architecture/bfd.md -- a loop follows the VRF device of its instance
+// Design: docs/architecture/bfd.md -- a loop follows the device its sockets are bound to
 // Overview: engine.go -- Loop
 // Related: ../transport/replaceable.go -- the transport that holds the sockets of the moment
 

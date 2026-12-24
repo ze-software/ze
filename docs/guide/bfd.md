@@ -1140,15 +1140,23 @@ BFD that runs in a process of its own does the same, but it is not told that a
 device was made or deleted. It looks by itself, so the warning, and the sessions
 after the device appears, can take up to a minute.
 
-One case needs a restart of Ze: a single-hop socket of the default instance that
-is bound to an interface stays on that interface when it is deleted and made
-again, and then reaches nothing.
-<!-- source: internal/component/bfd/reopen.go -- openOnDevice, startReopener -->
+A single-hop socket of the default instance that is bound to an interface does the
+same. When the interface is deleted, for example because a VLAN is made again, the
+sessions go `down`, and the warning `doctor-bfd-instance-loop` names the interface.
+When an interface with that name is there again, the same sessions come up on it. You
+do not restart Ze. An interface that only goes down keeps its socket. A socket that is
+bound to no interface is not replaced, because it still receives.
+
+One thing is different in the default instance: a commit that opens the socket on an
+interface that does not exist is refused. Make the interface first.
+<!-- source: internal/component/bfd/bfd.go -- loopFor -->
+<!-- source: internal/component/bfd/reopen.go -- openOnDevice, startReopener, boundLoopKeys -->
 <!-- source: internal/core/vrffollow/follower.go -- Follower, FollowRetryMax -->
-<!-- source: internal/component/bfd/problems.go -- settleWaitingInstances, clearFailedLook -->
+<!-- source: internal/component/bfd/problems.go -- settleWaitingLoops, clearFailedLook -->
 <!-- test: internal/component/bfd/reopen_test.go TestInstanceLoopReopensOnANewDevice -->
 <!-- test: internal/component/bfd/rfc5880_instance_sockets_test.go TestInstanceLoopKeepsItsClients, TestClientGetsSessionWithoutDevice -->
 <!-- test: internal/component/bfd/instance_device_missing_test.go TestOwnProcessFollowsTheDevice -->
+<!-- test: internal/component/bfd/default_loop_device_test.go TestDefaultLoopFollowsItsInterface, TestInterfaceThatGoesDownKeepsTheSockets, TestUnboundDefaultLoopKeepsItsSockets, TestDefaultLoopWithNoInterfaceAtTheCommit -->
 
 `SO_BINDTODEVICE` can only name one device per socket, so under a
 non-default VRF the session `interface` leaf is ignored -- the socket
@@ -1164,11 +1172,12 @@ asks for at runtime, which is every BGP peer and every OSPF neighbor,
 never does: one socket serves every session of a (VRF, mode) pair, so a
 device chosen for the first request would decide where every later session
 in that VRF transmits from. The binding is resolved across the whole pinned
-set of one apply instead, and a loop that is already running cannot be
-rebound, because a socket cannot. A reload that asks for a different device
+set of one apply instead, and a loop that is already running keeps the device
+it was made with. A reload that asks for a different device
 therefore does not get one: Ze logs a `Warn` naming both devices and the
 effect, and every session on that loop keeps transmitting from the device
-the loop was created with. Restart Ze to rebind. This is about the default VRF:
+the loop was created with. The loop also waits for that device when it is deleted.
+Restart Ze to rebind. This is about the default VRF:
 the sessions of any other instance follow its VRF device, as described above.
 
 A session's own `interface` leaf keeps its two other jobs whatever the

@@ -5,7 +5,7 @@
     "internal/component/bfd/engine/rfc5880_release_test.go::TestRFC5880ReleasedSessionAskedAgainKeepsRemoteState": "4d673e57cff28d5a",
     "internal/component/bfd/engine/rfc5880_release_test.go::TestRFC5880ReleasedSessionPreservedForOneDetectionTime": "4d673e57cff28d5a",
     "internal/component/bfd/engine/rfc5880_sockets_test.go::TestAuthenticatedSessionOutlivesItsDevice": "0f24d18ccaabf0e4",
-    "internal/component/bfd/rfc5880_instance_sockets_test.go::TestInstanceLoopKeepsItsClients": "689f56a403eeab40",
+    "internal/component/bfd/rfc5880_instance_sockets_test.go::TestInstanceLoopKeepsItsClients": "bfd1d7cf01e5c32f",
     "internal/component/bfd/session/rfc5880_test.go::TestRFC5880StatePreservedForOneDetectionTime": "8db25cbb4534cc2d"
   },
   "units": {

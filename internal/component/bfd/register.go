@@ -85,16 +85,19 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 	Examples: []string{"ze show warnings", showBFDCommand, "ze show diagnostic " + engine.SendFailedCode},
 }, {
 	Code:  instanceLoopCode,
-	Title: "BFD sessions of a network instance are not on its VRF device",
+	Title: "BFD sessions of a network instance are not on their device",
 	Description: "The sessions of a named network instance run on sockets bound to the Linux VRF device of that " +
-		"instance. Ze logs this code when the device does not exist, or when the sockets cannot be opened on it. " +
-		"The sessions of that instance are then listed as down, " +
+		"instance. The single-hop sessions of the default instance run on sockets bound to an interface when each " +
+		"configured one names that interface. Ze logs this code when the device is gone, or when the sockets cannot be " +
+		"opened on it. The sessions on those sockets are then listed as down, " +
 		"and Ze opens the sockets by itself: when the device appears, and at growing intervals of at most a " +
 		"minute. BFD that runs in a process of its own is not told that the device appeared or was deleted, so there " +
 		"it can take up to a minute. The other sessions are not affected. " +
 		"Ze also logs this code when it cannot close the sockets on the old device. " +
-		"Remedy: run ze show interface and look for the device named after the instance. The warning clears when " +
-		"the sockets are open, or when nothing uses BFD in the instance.",
+		"Remedy: run ze show interface and look for the device that the message names. A VRF device has the name of " +
+		"its instance. If the interface of the default instance is gone for good, correct the bfd sessions, commit, and " +
+		"run ze request restart, because Ze keeps those sockets on the interface it started them on. The warning clears " +
+		"when the sockets are open, or when nothing uses them.",
 	Examples: []string{"ze show interface", showBFDCommand, "ze show diagnostic " + instanceLoopCode},
 }, {
 	Code:  transport.PortSharedCode,

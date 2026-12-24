@@ -116,7 +116,7 @@ func TestInstanceProblemCodesAreDeclared(t *testing.T) {
 // VALIDATES: the warning of a session with no VRF device stands until the session is open, or
 // until the config no longer has it, or BFD stops.
 // PREVENTS: a warning that stays in `ze show warnings` after its state ended.
-// MUTATION: drop the settleWaitingInstances call of openOnDevice ("device appears"), of
+// MUTATION: drop the settleWaitingLoops call of openOnDevice ("device appears"), of
 // applyPinned ("session removed") or of stopAll ("bfd disabled").
 func TestWaitingInstanceWarningEndsWithItsState(t *testing.T) {
 	for name, end := range map[string]func(*testing.T, *instanceFixture){
@@ -139,8 +139,11 @@ func TestWaitingInstanceWarningEndsWithItsState(t *testing.T) {
 			if !stands {
 				t.Fatalf("no warning about %q: %+v", redSubject, warnings)
 			}
-			if got.code != instanceLoopCode || got.fix != instanceFix || !strings.Contains(got.message, errNoInstanceDevice.Error()) {
+			if got.code != instanceLoopCode || got.fix != instanceFix || !strings.Contains(got.message, errNoLoopDevice.Error()) {
 				t.Errorf("warning = %+v, want code %s, fix %q and the cause", got, instanceLoopCode, instanceFix)
+			}
+			if !strings.Contains(got.message, "VRF device red") {
+				t.Errorf("the message does not name the device: %q", got.message)
 			}
 			if err := f.look(); err != nil {
 				t.Fatalf("look with no device: %v", err)
@@ -217,7 +220,7 @@ func TestFailedLookIsReportedOnce(t *testing.T) {
 // VALIDATES: the warning of a failed look ends when no session of a named instance is left, by
 // a commit or a stop.
 // PREVENTS: a warning about an instance that the config no longer has.
-// MUTATION: drop the clearFailedLook call of settleWaitingInstances.
+// MUTATION: drop the clearFailedLook call of settleWaitingLoops.
 func TestFailedLookWarningEndsWithItsInstance(t *testing.T) {
 	for name, section := range map[string]string{
 		"session removed": `{"bfd":{"enabled":"true"}}`,
@@ -245,7 +248,7 @@ func TestFailedLookWarningEndsWithItsInstance(t *testing.T) {
 // PREVENTS: sessions that are down with no warning, because the next look finds no device and
 // ends without an error.
 // MUTATION: drop the r.loopIndexes[key] = 0 line of openOnDevice (no warning), or the
-// waitingInstances guard of settleWaitingInstances (two raises).
+// waitingLoops guard of settleWaitingLoops (two raises).
 func TestLostDeviceGivesTheWaitingWarning(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	bus := f.report()
@@ -270,7 +273,7 @@ func TestLostDeviceGivesTheWaitingWarning(t *testing.T) {
 // session that waits and no error event. The look after the device appears opens the sockets
 // and clears the warning.
 // PREVENTS: a report that asks for a restart of Ze, which no session needs.
-// MUTATION: drop the settleWaitingInstances call of applyPinned (no raise before the first look),
+// MUTATION: drop the settleWaitingLoops call of applyPinned (no raise before the first look),
 // or the openSockets call of openOnDevice (no socket after the device appears).
 func TestInstanceWithNoEventBusRaisesOnlyTheWait(t *testing.T) {
 	f := newMissingDeviceFixture(t)

@@ -69,7 +69,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 // PREVENTS: one missing device that leaves an unpredictable part of the other
 // sessions closed, and a session that nobody opens later.
 // MUTATION: make waits false in loopFor (sockets of red are opened with no device), or drop the
-// settleWaitingInstances call of applyPinned (no log line).
+// settleWaitingLoops call of applyPinned (no log line).
 func TestMissingInstanceDeviceKeepsTheOtherSessions(t *testing.T) {
 	f := newMissingDeviceFixture(t)
 	log := captureLog(t)
@@ -104,7 +104,7 @@ func TestMissingInstanceDeviceKeepsTheOtherSessions(t *testing.T) {
 // device appears opens the sockets of red, on the clock alone.
 // PREVENTS: a commit that fails in a process of its own, and a session closed for good.
 // MUTATION: make waits false in loopFor (sockets of red are opened with no device), or drop the
-// followInstances call of startReopener (no look comes).
+// followDevices call of startReopener (no look comes).
 func TestMissingInstanceDeviceWaitsWithNoEventBus(t *testing.T) {
 	f := newMissingDeviceFixture(t)
 	want := func(when string, opened int) {
@@ -133,10 +133,10 @@ func TestMissingInstanceDeviceWaitsWithNoEventBus(t *testing.T) {
 // VALIDATES: AC-103, and spec-vrf-4d AC-18: BFD in a process of its own warns about two named
 // instances when their devices are deleted, and opens their sockets again when the devices are
 // made again, as the daemon does. No line says that it cannot. A loop of the default instance
-// is not followed.
+// that is bound to no interface is not followed.
 // PREVENTS: sessions that stay down after a device was made again, until Ze restarts.
-// MUTATION: drop the followInstances call of startReopener (both processes), give the follower
-// no Bus (daemon), or drop the comparison of instanceLoopKeys (default instance).
+// MUTATION: drop the followDevices call of startReopener (both processes), give the follower
+// no Bus (daemon), or drop the comparison of boundLoopKeys (default instance).
 func TestOwnProcessFollowsTheDevice(t *testing.T) {
 	const twoNamedInstances = `{"bfd":{"enabled":"true","multi-hop-session":{` +
 		`"192.0.2.8":{"local":"192.0.2.1","network-instance":"blue"},"192.0.2.9":{"local":"192.0.2.1","network-instance":"green"}}}}`

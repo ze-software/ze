@@ -5,7 +5,7 @@
     "internal/component/bfd/engine/rfc5880_sockets_test.go::TestDiscriminatorsAreUniqueOverLoops": "0f24d18ccaabf0e4",
     "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken": "193a187791b108d7",
     "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorsAreNonZeroAndUnique": "193a187791b108d7",
-    "internal/component/bfd/rfc5880_instance_sockets_test.go::TestEveryLoopSharesOneAllocator": "689f56a403eeab40"
+    "internal/component/bfd/rfc5880_instance_sockets_test.go::TestEveryLoopSharesOneAllocator": "bfd1d7cf01e5c32f"
   },
   "units": {
     "internal/component/bfd/engine/rfc5880_sockets_test.go::TestDiscriminatorsAreUniqueOverLoops": "e568c1c3d9601a17",

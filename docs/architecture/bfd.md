@@ -80,12 +80,18 @@ session-driving thread.
 
 ### A loop follows the VRF device of its instance
 
+This section is about each loop whose sockets are bound to a device: the VRF device of
+a named network instance, or an interface in the default one.
+
 Linux binds a socket to the index of a device. A VRF device that is deleted and
 made again keeps its name and gets a new index, so the sockets of a loop of a
-named network instance would send and receive nothing from then on. BFD registers
-each such loop with a `vrffollow.Follower`, whose one worker replaces the sockets.
-The loop and its sessions stay. Any service with a socket in a named instance can
-use the same follower:
+named network instance would send and receive nothing from then on. The same is true
+for the single-hop loop of the default instance when `resolveLoopDevices` bound it to
+an interface. BFD registers the device of each such loop (`boundLoopKeys`), by its
+name, with a `vrffollow.Follower`, whose one worker replaces the sockets. The loop and
+its sessions stay. A loop that is bound to no device is not registered: its sockets
+still receive. Any service with a socket that is bound to a device can use the same
+follower:
 
 1. The worker looks once when it starts, and when a loop is registered. After
    that, the interface monitor publishes `created` for each new link and `down`
@@ -94,11 +100,12 @@ use the same follower:
    of its own, gets no such event: there the worker looks on its clock, after
    1 second at first, then after twice as long each time, up to 1 minute.
 2. A look reads the links of the host once, and gives each registered loop the
-   index of its VRF device, 0 when there is none. Under `runtimeStateGuard`,
+   index of its device, 0 when there is none. Under `runtimeStateGuard`,
    `openOnDevice` compares it with the index that the sockets are on. The same
-   index changes nothing.
+   index changes nothing, so a link that goes down and still exists keeps its sockets.
 3. With no device, BFD closes the sockets and warns. With another index, it closes
-   the sockets and opens new ones on the same loop.
+   the sockets and opens new ones on the same loop. The Control and the Echo socket
+   change together.
 4. Sockets that cannot be opened are tried again after 1 second, then after twice
    as long each time, up to 1 minute.
 
@@ -125,19 +132,31 @@ look (`SetWhenEmpty`), and that look stops the loop and ends its registration. A
 session that its last client released stays for its Detection Time first (RFC 5880
 Section 6.8.1), and the loop with it.
 
+A loop of the default instance is different in three ways:
+
+- It keeps the device it was made with until BFD stops. A later commit that names
+  another interface does not move it (`loopFor` warns), so it follows the first one.
+- It does not wait for an interface that is absent when the loop starts: the kernel
+  refuses the socket, and the commit is refused. The commit is also refused when BFD
+  cannot read the links of the host for a loop that names an interface.
+- It stays after its last session, and so does its registration. While no client
+  holds a session, an absent interface gives no warning.
+<!-- source: internal/component/bfd/bfd.go -- loopFor, resolveLoopDevices -->
+<!-- test: internal/component/bfd/default_loop_device_test.go TestDefaultLoopFollowsItsInterface, TestInterfaceThatGoesDownKeepsTheSockets, TestUnboundDefaultLoopKeepsItsSockets, TestDefaultLoopFollowsTheInterfaceItWasMadeWith, TestDefaultLoopWithNoInterfaceAtTheCommit, TestEmptyDefaultLoopStays -->
+
 Each problem of these loops is a WARN line and a report through the plugin
 report queue, under the same code:
 
 | Problem | Report | Cleared |
 |---------|--------|---------|
-| The VRF device does not exist | warning, the subject is the instance and the hop mode | when the device exists, when no client holds a session of that instance and mode, or when BFD stops |
-| The sockets cannot be opened on the device | warning, the subject is `network instances`; one line and one raise for each cause, not for each try | at the next look that succeeds, when no client holds a session of a named instance, or when BFD stops |
+| The device does not exist | warning, the subject is the instance and the hop mode, and the message names the VRF device or the interface | when the device exists, when no client holds a session of that instance and mode, or when BFD stops |
+| The sockets cannot be opened on the device | warning, the subject is `network instances`; one line and one raise for each cause, not for each try | at the next look that succeeds, when no client holds a session of a loop that is bound to a device, or when BFD stops |
 | BFD cannot close the old sockets | error event | never: it is an event |
 | An interface event cannot be read | error event under `doctor-internal-defect` | never: it is an event |
 
 The raises only enter a queue, so they do not wait for the daemon while
 `runtimeStateGuard` is held.
-<!-- source: internal/component/bfd/problems.go -- settleWaitingInstances, waitsForDevice, reportWaitingInstance, reportFailedLook, clearFailedLook, raiseInstanceEvent, raiseUnreadLinkEvent -->
+<!-- source: internal/component/bfd/problems.go -- settleWaitingLoops, waitsForDevice, reportWaitingLoop, reportFailedLook, clearFailedLook, raiseLoopEvent, raiseUnreadLinkEvent -->
 <!-- source: internal/component/bfd/reopen.go -- reportUnclosed -->
 <!-- test: internal/component/bfd/problems_test.go TestWaitingInstanceWarningEndsWithItsState, TestFailedLookIsReportedOnce, TestFailedLookWarningEndsWithItsInstance, TestLostDeviceGivesTheWaitingWarning, TestUnreadLinkEventIsRaised -->
 <!-- test: internal/component/bfd/rfc5880_instance_sockets_test.go TestDeletedDeviceWarnsWithTheEvent, TestUnclosedSocketIsRaised -->
@@ -154,7 +173,7 @@ kernel refuses to clear the option, the port stays open to other programs, and
 the transport raises the error event `doctor-bfd-port-shared`.
 
 <!-- source: internal/core/vrffollow/follower.go -- Follower, Register, Start, Look, onLinkEvent, FollowRetryMax -->
-<!-- source: internal/component/bfd/reopen.go -- startReopener, followInstances, openOnDevice, dropInstanceLoop, askLook -->
+<!-- source: internal/component/bfd/reopen.go -- startReopener, followDevices, boundLoopKeys, openOnDevice, dropInstanceLoop, askLook -->
 <!-- source: internal/component/bfd/engine/sockets.go -- NewReplaceableLoop, OpenSockets, CloseSockets -->
 <!-- source: internal/component/bfd/transport/replaceable.go -- Replaceable -->
 <!-- test: internal/core/vrffollow/follower_test.go TestFollowerOpensOnReturnedDevice, TestFollowerTriesAgainAfterAnError, TestRegistrationStartsALook, TestFollowerLearnsOfADeletedDevice, TestOnlyARegisteredLinkStartsALook -->
@@ -841,7 +860,7 @@ Stage 2 (transport hardening) are all merged. The production path is now:
 | TTL gate | `internal/component/bfd/engine/loop.go` -- `passesTTLGate` | RFC 5881 §5 single-hop TTL=255 and RFC 5883 §5 multi-hop min-TTL. |
 | Jitter | `internal/component/bfd/engine/engine.go` -- `applyJitter` | RFC 5880 §6.8.7 [0, 25%) reduction, clamped [10%, 25%) when `detect-multiplier=1`. |
 | Device choice | `internal/component/bfd/bfd.go` -- `resolveLoopDevices` | Per-loop `SO_BINDTODEVICE` target derived from pinned sessions. |
-| Subnet check | `internal/component/bfd/transport/udp.go` -- `Send`, `egressLink.reaches`, `egressLinkOf` | RFC 5881 §6 addressing. Every single-hop packet whose session names an interface, on any socket, is checked against the subnets of that interface's addresses: a peer on none of them fails the send with `errUDPOffSubnet` and nothing is written. A point-to-point interface (`IFF_POINTOPOINT`) and an IPv6 link-local peer (fe80::/10) pass, the first because the rule is stated for a multiaccess network, the second because it is on the link by its scope. An IPv4 link-local peer (169.254.0.0/16) gets no exemption: it carries no zone, the interface need not hold a 169.254 address, and a gateway route can take it off the link, so it must sit in one of the interface's subnets like any IPv4 peer. The subnets are cached per interface name and re-read after `ifNameTTL` (30 s), so an address change is seen within that window. The config is not checked at verify: the peer is refused at send time only. |
+| Subnet check | `internal/component/bfd/transport/udp.go` -- `Send`, `egressLink.reaches`, `egressLinkOf` | RFC 5881 §6 addressing. Every single-hop packet whose session names an interface, on any socket, is checked against the subnets of that interface's addresses: a peer on none of them fails the send with `errUDPOffSubnet` and nothing is written. A point-to-point interface (`IFF_POINTOPOINT`) and an IPv6 link-local peer (fe80::/10) pass, the first because the rule is stated for a multiaccess network, the second because it is on the link by its scope. An IPv4 link-local peer (169.254.0.0/16) gets no exemption: it carries no zone, the interface need not hold a 169.254 address, and a gateway route can take it off the link, so it must sit in one of the interface's subnets like any IPv4 peer. The subnets are cached per interface name and re-read after `ifNameTTL` (30 s), so an address that is removed is seen within that window. A packet that a cached answer refuses makes `Send` read the interface again and judge the packet once more, so an address that is added is seen by the next packet. An index that the kernel refuses is read again for the packet after it. `forgetEgress` allows one such read for each interface in 500 ms (`egressRereadMin`), because a session can be refused on every packet, and a peer can cause sends. The config is not checked at verify: the peer is refused at send time only. |
 | Send failure report | `internal/component/bfd/engine/problems.go` -- `warnSendFailedLocked`, `clearSendWarning`, `clearSendWarnings`, `sendFailedFix` | A packet the transport refuses (off-subnet peer, unresolvable interface, a source address the host does not hold) is counted in `ze_bfd_send_failures_total{mode,packet}` and recorded per packet kind (`sendKind`: `control` from `sendLocked`, `echo` from `sendEchoLocked`, `echo-reflect` from `reflectEchoLocked`, an echo of the peer's the echo transport could not send back, and `control-source` from `transmitLocked`, a Control packet refused from the session's best local address and then sent from another). The first refusal of each kind, and the first after each `sendWarnInterval` (1 min), is logged at Warn under `doctor-bfd-send-failed` with the kind's problem (the peer's Detection Time passes; Echo Function Failed here; the peer's echo function fails), the peer, interface, VRF, mode, local discriminator, reason and fix, and raised as a warning on the report bus under a subject naming the session and the kind; the rest go to Debug. The fix is `ze show interface | limit name <interface> | extensive` for a session bound to an interface, else `ze show bfd \| limit address <peer>`. A send of the same kind that lands clears that kind's raise and keeps its window (`sendRecord`: `warnAt`, `failedAt`, `raisedAt`), and the entry's removal and its loop's stop clear every kind. |
 | Quiet expiry | `internal/component/bfd/engine/problems.go` -- `expireQuietWarnings`; `internal/component/bfd/engine/loop.go` -- `tick`, `warningQuiet` | A raised warning whose failures stopped has nothing left to clear it: a peer that failed authentication and fell silent sends nothing that verifies, an echo that stopped when the session left Up never lands, a peer that stopped echoing leaves no reflection. The existing periodic `tick` therefore calls `expireQuietWarnings` for every session, which withdraws the authentication raise once `authFailedAt`, and a send kind's raise once its `failedAt`, is `warningQuiet` (two windows, 2 min) old. A failure that goes on refreshes that time on every packet, so it stays raised. No timer or goroutine is added. |
 | Auth failure log | `internal/component/bfd/engine/problems.go` -- `warnAuthFailedLocked`, `clearAuthWarning`, `resetAuthWarning` | A received Control packet that fails authentication is dropped (RFC 5880 §6.8.6) and counted in `ze_bfd_auth_failures_total`. Anyone who knows the discriminator can send one, so the first failure of a session, and the first after each `sendWarnInterval`, is logged at Warn under `doctor-bfd-auth-failed` (peer, interface, VRF, mode, local discriminator, the check that failed, and the profile whose auth must match the peer's) and raised as a warning on the report bus; the rest go to Debug. The secret is never logged. A packet that verifies clears the raise and keeps the window (`authWarnAt`; the raise is tracked apart, in `authRaisedAt`), so bad packets interleaved with the peer's good ones give one Warn, one raise and one clear per window, never one per packet. `replaceAuth` changing the session's authentication, the entry's removal and its loop's stop clear the raise and restart the window, and the quiet expiry below withdraws a raise whose failures stopped. |

@@ -1,0 +1,122 @@
+# Test: a BFD session of the default instance comes back, as the same session, after
+#       the interface its socket is bound to is deleted and made again
+#
+# QUESTION: each session of the default instance names lan0, so Ze binds the socket to
+# lan0. lan0 is deleted by hand, and later made again. Does Ze warn and name lan0, and is
+# the same session up on the new lan0, with no command to Ze?
+# WHY NOT A UNIT TEST: TestDefaultLoopFollowsItsInterface (component/bfd) replaces a
+# socket of the test. Only the kernel shows that a socket bound to a deleted interface
+# is deaf, that the deletion reaches the daemon as an event, and that the new socket
+# hears the peer.
+#
+# VALIDATES: spec-vrf-4d-bfd AC-19.
+# PREVENTS:  a session of the default instance that is down until Ze restarts, after a
+#            card is replaced or a VLAN is made again.
+#
+# One Ze runs both ends. lan0 is a macvlan on eth0, in the default instance, and Ze does
+# not configure it: to delete eth0 would delete its veth peer host0 too, which is the far
+# end. host0 is in `red` with the address 192.0.2.2. The session to 192.0.2.2 is the one
+# under test, and the session to 192.0.2.1 is the far end.
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=exclusive:group=bfd-ports
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet host0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ host0 ];
+	}
+}
+bfd {
+	single-hop-session 192.0.2.2 {
+		local 192.0.2.1;
+		interface lan0;
+	}
+	single-hop-session 192.0.2.1 {
+		local 192.0.2.2;
+		network-instance red;
+	}
+}
+EOF_CONF
+
+# eth0 has no address, but it would answer for the one of lan0 with its own MAC address.
+cmd=foreground:seq=1:exec=ip link set dev eth0 arp off:exit=0
+cmd=foreground:seq=2:exec=ip link set dev eth0 up:exit=0
+cmd=foreground:seq=3:exec=ip link add link eth0 name lan0 type macvlan mode bridge:exit=0
+cmd=foreground:seq=4:exec=ip address add 192.0.2.1/24 dev lan0:exit=0
+cmd=foreground:seq=5:exec=ip link set dev lan0 up:exit=0
+
+cmd=foreground:seq=6:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=7:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Both ends come up, and nothing is wrong with a device.
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"network-instance":"default"' '"interface":"lan0"' '"state":"up"':exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"network-instance":"red"' '"state":"up"':exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show warnings | json":exit=0
+reject=stdout:contains=doctor-bfd-instance-loop
+cmd=foreground:seq=11:exec=le test fixture daemon/bfd-row save 192.0.2.2 lan0.row:exit=0
+
+# The interface goes. The warning names it, both ends go down, and `red` has its device.
+cmd=foreground:seq=12:exec=ip link del dev lan0:exit=0
+cmd=foreground:seq=13:exec=le test fixture daemon/await-answer-all "show warnings | json" doctor-bfd-instance-loop "network instance default single-hop" "interface lan0":exit=0
+cmd=foreground:seq=14:exec=ze cli -c "show warnings | json":exit=0
+reject=stdout:contains=network instance red
+cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"state":"down"':exit=0
+cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"down"':exit=0
+
+# The case under test: a new lan0 with another index. The same session receives on it.
+cmd=foreground:seq=17:exec=ip link add link eth0 name lan0 type macvlan mode bridge:exit=0
+cmd=foreground:seq=18:exec=ip address add 192.0.2.1/24 dev lan0:exit=0
+cmd=foreground:seq=19:exec=ip link set dev lan0 up:exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/bfd-row kept 192.0.2.2 lan0.row:exit=0
+cmd=foreground:seq=21:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"up"':exit=0
+cmd=foreground:seq=22:exec=le test fixture daemon/await-absent doctor-bfd-instance-loop "show warnings | json":exit=0
+
+# Packets leave again, so no warning says that they cannot. This is about the end only: a
+# packet between the deletion and the look, or before the new lan0 has its address, is
+# refused, and Ze then warns until the next one leaves.
+cmd=foreground:seq=23:exec=le test fixture daemon/await-absent doctor-bfd-send-failed "show warnings | json":exit=0
+
+cmd=stop:seq=24:name=daemon:signal=term

@@ -82,11 +82,11 @@ type runtimeState struct {
 	// lets loopFor say so instead of returning a loop that transmits from
 	// somewhere else in silence.
 	loopDevices map[loopKey]string
-	// loopIndexes records the interface index of the VRF device that the sockets of
-	// each loop of a named network instance are on. It is 0 while the device does not
-	// exist, and there is no entry while the sockets could not be opened on it. A
-	// socket stays on its index when the device is deleted and made again, so a
-	// different index now says that the sockets reach nothing.
+	// loopIndexes records the interface index of the device that the sockets of each
+	// bound loop are on (boundLoopKeys). It is 0 while the device does not exist, and
+	// there is no entry while the sockets could not be opened on it. A socket stays on
+	// its index when the device is deleted and made again, so a different index now
+	// says that the sockets reach nothing.
 	loopIndexes map[loopKey]int
 	pinned      map[api.Key]api.SessionHandle
 	// discriminators gives every session of every loop its number.
@@ -107,15 +107,15 @@ type runtimeState struct {
 	// test that builds the state alone, whose loops then log each problem
 	// with the reason it reached no bus.
 	issues engine.IssueReporter
-	// follower calls openOnDevice for each loop of a named network instance, nil
-	// until startReopener. It is atomic because the express loops read it (askLook).
+	// follower calls openOnDevice for each loop of boundLoopKeys, nil until
+	// startReopener. It is atomic because the express loops read it (askLook).
 	follower atomic.Pointer[vrffollow.Follower]
 	// followed holds what ends the registration of each loop with follower
-	// (followInstances).
+	// (followDevices).
 	followed map[loopKey]func()
-	// waitingInstances holds the loops whose warning is raised because their sessions have no
-	// VRF device. settleWaitingInstances raises it and clears it.
-	waitingInstances map[loopKey]bool
+	// waitingLoops holds the loops whose warning is raised because their device does not
+	// exist. settleWaitingLoops raises it and clears it.
+	waitingLoops map[loopKey]bool
 	// failedLook is the look whose warning is raised (reportFailedLook), nil when the last
 	// look succeeded.
 	failedLook *failedLook
@@ -127,14 +127,14 @@ var _ engine.IssueReporter = (*issuequeue.Queue)(nil)
 
 func newRuntimeState() *runtimeState {
 	r := &runtimeState{
-		loops:            make(map[loopKey]*engine.Loop),
-		loopDevices:      make(map[loopKey]string),
-		loopIndexes:      make(map[loopKey]int),
-		pinned:           make(map[api.Key]api.SessionHandle),
-		discriminators:   engine.NewDiscriminators(),
-		linkIndexes:      vrffollow.LinkIndexes,
-		followed:         make(map[loopKey]func()),
-		waitingInstances: make(map[loopKey]bool),
+		loops:          make(map[loopKey]*engine.Loop),
+		loopDevices:    make(map[loopKey]string),
+		loopIndexes:    make(map[loopKey]int),
+		pinned:         make(map[api.Key]api.SessionHandle),
+		discriminators: engine.NewDiscriminators(),
+		linkIndexes:    vrffollow.LinkIndexes,
+		followed:       make(map[loopKey]func()),
+		waitingLoops:   make(map[loopKey]bool),
 	}
 	r.newSockets = r.udpSockets
 	return r
@@ -151,15 +151,18 @@ func newRuntimeState() *runtimeState {
 // The loop of a named network instance whose VRF device does not exist starts with
 // no socket, and its sessions are Down until openOnDevice opens the sockets. When
 // the device exists and the sockets cannot be opened on it, loopFor answers the
-// error and keeps no loop.
+// error and keeps no loop. A loop of the default instance whose interface does not
+// exist has no such wait: the kernel refuses its sockets, and loopFor answers that.
 //
-// It never opens the sockets of a running loop again: openOnDevice does.
+// It never opens the sockets of a running loop again: openOnDevice does, on the device
+// that the loop was made with.
 func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error) {
 	if l, ok := r.loops[key]; ok {
-		// The socket is already bound, and SO_BINDTODEVICE cannot be changed on
-		// a live one. A reload that asks for a different device therefore does
-		// NOT get it: every session on this loop keeps transmitting from the
-		// device the loop was created with. Saying so is the whole repair --
+		// The loop keeps the device it was made with: openOnDevice follows that
+		// name, and nothing gives a loop another one. A reload that asks for a
+		// different device therefore does NOT get it: every session on this loop
+		// keeps transmitting from the device the loop was created with. Saying so
+		// is the whole repair --
 		// silently handing back the loop is how a pinned session moved to
 		// another interface stopped coming up with nothing in the log to say
 		// why. resolveLoopDevices only sees the sessions of ONE apply, so it
@@ -182,7 +185,7 @@ func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error)
 
 	// Read before the sockets are opened: a device made again between the two then has
 	// another index than the one recorded, and the sockets are replaced.
-	index, err := r.instanceIndex(key)
+	index, err := r.deviceIndex(device)
 	if err != nil {
 		return nil, fmt.Errorf("bfd: start engine loop for %s (network-instance=%s device=%s): %w", key.mode, key.vrf, device, err)
 	}
@@ -210,10 +213,12 @@ func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error)
 	}
 	r.loops[key] = loop
 	r.loopDevices[key] = device
-	if named {
+	// An interface of the default instance that appears between the read and the opening has
+	// index 0 here and open sockets. It gets no entry, so the next look opens them again.
+	if waits || index != 0 {
 		r.loopIndexes[key] = index
 	}
-	r.followInstances()
+	r.followDevices()
 	logger().Info("bfd loop started",
 		keyNetworkInstance, key.vrf,
 		"mode", key.mode.String(),
@@ -266,8 +271,8 @@ func (r *runtimeState) stopAll() {
 	r.loopDevices = map[loopKey]string{}
 	r.loopIndexes = map[loopKey]int{}
 	r.pinned = map[api.Key]api.SessionHandle{}
-	r.settleWaitingInstances()
-	r.followInstances()
+	r.settleWaitingLoops()
+	r.followDevices()
 }
 
 // applyConfig installs cfg and makes the runtime match it. A disabled plugin
@@ -403,8 +408,8 @@ func (r *runtimeState) applyPinned(cfg *pluginConfig) error {
 	}
 
 	r.cfg = cfg
-	r.settleWaitingInstances()
-	r.followInstances()
+	r.settleWaitingLoops()
+	r.followDevices()
 	return reprofileErr
 }
 
@@ -731,7 +736,7 @@ func (s *pluginService) EnsureSession(req api.SessionRequest) (api.SessionHandle
 		return nil, err
 	}
 	handle, err := loop.EnsureSession(normalized)
-	s.state.settleWaitingInstances()
+	s.state.settleWaitingLoops()
 	return handle, err
 }
 
@@ -786,7 +791,7 @@ func (s *pluginService) ReleaseSession(h api.SessionHandle) error {
 		return nil
 	}
 	err := loop.ReleaseSession(h)
-	s.state.settleWaitingInstances()
+	s.state.settleWaitingLoops()
 	return err
 }
 

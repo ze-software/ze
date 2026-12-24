@@ -133,7 +133,7 @@ func TestInstanceLoopKeepsItsClients(t *testing.T) {
 // PREVENTS: a route or a peer with no liveness check for as long as Ze runs, because its one
 // request came too early.
 // MUTATION: make waits false in loopFor (sockets are opened with no device), or drop the
-// settleWaitingInstances call of pluginService.EnsureSession (no warning).
+// settleWaitingLoops call of pluginService.EnsureSession (no warning).
 func TestClientGetsSessionWithoutDevice(t *testing.T) {
 	f := newMissingDeviceFixture(t)
 	bus := f.report()
@@ -304,7 +304,7 @@ func TestEveryLoopSharesOneAllocator(t *testing.T) {
 // VALIDATES: spec-vrf-4d AC-7: the look that the "down" event of the device starts gives the
 // warning. The clock starts none.
 // PREVENTS: an instance whose sessions are down with no reason for up to a minute.
-// MUTATION: drop the settleWaitingInstances call of openOnDevice.
+// MUTATION: drop the settleWaitingLoops call of openOnDevice.
 func TestDeletedDeviceWarnsWithTheEvent(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	bus := f.report()

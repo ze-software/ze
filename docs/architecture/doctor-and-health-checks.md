@@ -2435,12 +2435,13 @@ does the same with a withdrawal. The report takes the queue of the withdrawal re
 <!-- source: internal/plugins/redistribute/table_diagnostic.go -- noTableMeta, reportNoTable -->
 <!-- test: internal/plugins/redistribute/table_scope_test.go TestRedistributionMainTableIsOneTable -->
 
-BFD raises `doctor-bfd-instance-loop` for the sessions of a named network instance: a warning
-while their VRF device does not exist or refuses their sockets, and an error event when the sockets on the old
-device cannot be closed. It raises an error event when a BFD port stays open to other programs
+BFD raises `doctor-bfd-instance-loop` for the sessions whose sockets are bound to a device, the VRF
+device of a named network instance or an interface in the default one: a warning while that device
+does not exist or refuses their sockets, and an error event when the sockets on the old device
+cannot be closed. It raises an error event when a BFD port stays open to other programs
 (`doctor-bfd-port-shared`). LDP raises an error event when a session starts and the addresses of
 this router cannot be listed (`doctor-ldp-addresses-unread`).
-<!-- source: internal/component/bfd/problems.go -- reportWaitingInstance, reportFailedLook, raiseInstanceEvent -->
+<!-- source: internal/component/bfd/problems.go -- reportWaitingLoop, reportFailedLook, raiseLoopEvent -->
 <!-- source: internal/component/bfd/transport/udp_port_share.go -- warnPortShared -->
 <!-- source: internal/plugins/ldp/problems.go -- reportAddressesUnread -->
 <!-- test: internal/component/bfd/problems_test.go TestInstanceProblemCodesAreDeclared -->

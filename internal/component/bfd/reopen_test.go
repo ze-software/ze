@@ -76,8 +76,8 @@ func (f *instanceFixture) apply(t *testing.T, section string) {
 	}
 }
 
-// look gives each loop of a named instance the index of its device, as a look of the
-// follower does.
+// look gives each loop that is bound to a device the index of that device, as a look of
+// the follower does.
 func (f *instanceFixture) look() error {
 	runtimeStateGuard.Lock()
 	defer runtimeStateGuard.Unlock()
@@ -86,8 +86,8 @@ func (f *instanceFixture) look() error {
 		return err
 	}
 	var errs []error
-	for _, key := range f.state.instanceLoopKeys() {
-		errs = append(errs, f.state.openOnDevice(key, indexes[key.vrf]))
+	for _, key := range f.state.boundLoopKeys() {
+		errs = append(errs, f.state.openOnDevice(key, indexes[f.state.loopDevices[key]]))
 	}
 	return errors.Join(errs...)
 }
@@ -182,8 +182,9 @@ func TestInstanceLoopReopensOnANewDevice(t *testing.T) {
 // opened again.
 // PREVENTS: a BFD session that flaps, and takes BGP with it, each time some
 // other VRF device is made.
-// MUTATION: drop the index comparison or the `index == 0` branch of openOnDevice, or the
-// comparison with api.DefaultVRF in instanceLoopKeys, and one case opens sockets.
+// MUTATION: drop the index comparison or the `index == 0` branch of openOnDevice (sockets of red
+// are opened), or the comparison with the empty device in boundLoopKeys (the sockets of the
+// default instance are closed).
 func TestInstanceLoopStaysWhileItsDeviceDoes(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	defaultLoop := loopKey{vrf: api.DefaultVRF, mode: api.MultiHop}
@@ -212,6 +213,10 @@ func TestInstanceLoopStaysWhileItsDeviceDoes(t *testing.T) {
 		}
 		if f.opened != opened {
 			t.Errorf("%s: sockets were opened %d times more, want none", step.name, f.opened-opened)
+		}
+		// The other end can send only while the socket of the loop is open.
+		if err := f.far[defaultLoop].Send(transport.Outbound{}); err != nil {
+			t.Errorf("%s: the socket of the default instance is closed: %v", step.name, err)
 		}
 	}
 }
@@ -307,7 +312,7 @@ func (b *linkBus) publish(t *testing.T, eventType, payload string) {
 // VALIDATES: AC-22, and spec-vrf-4d AC-7: the worker looks once at the start, and again after
 // the "created" and the "down" event of a VRF device. It ends when it is stopped.
 // PREVENTS: a worker that nothing wakes.
-// MUTATION: give the follower no Bus in startReopener, or drop its followInstances
+// MUTATION: give the follower no Bus in startReopener, or drop its followDevices
 // call.
 func TestVRFDeviceEventWakesTheReopener(t *testing.T) {
 	f := newInstanceFixture(t, "")
