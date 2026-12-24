@@ -1689,7 +1689,7 @@ Plugin                                             Engine
    |                                                  |
    |  RUNTIME: plugin sends route update              |
    |-- #4 ze-plugin-engine:update-route {...} -------->|
-   |<- #4 ok {"peers-affected":2,"routes-sent":2} --- |
+   |<- #4 ok {"announced":1,"withdrawn":0} ---------- |
    |                                                  |
    |  RUNTIME: command execution                      |
    |<- #43 ze-plugin-callback:execute-command {...} ---|

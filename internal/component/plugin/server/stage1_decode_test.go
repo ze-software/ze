@@ -48,6 +48,21 @@ var refusedDeclarations = []refusedDeclaration{
 		},
 	},
 	{
+		// Ze cannot start one copy of a plugin for each network instance yet.
+		// A plugin that asks for it is refused, and never runs as if it had
+		// not asked. MUTATION: a field of rpc.DeclareRegistrationInput with
+		// this key turns the case red. The commit that adds the field replaces
+		// the case.
+		name:   "one copy for each network instance",
+		params: `{"protocol-version":1,"per-instance":true}`,
+		want: []string{
+			"sent a Stage 1 declaration that carries a key ze does not know",
+			`unknown field "per-instance"`,
+			"fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys",
+			rpc.DeclarationSection,
+		},
+	},
+	{
 		name:   "an unknown key inside a module entry",
 		params: `{"protocol-version":1,"schemas":[{"module":"acme-conf","namespace":"urn:acme","yang-text":"module acme-conf {}","revision":"2026-01-01"}]}`,
 		want: []string{

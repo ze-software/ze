@@ -119,7 +119,7 @@ Every message is a single newline-terminated line:
 | Message type | Format | Example |
 |-------------|--------|---------|
 | Request | `#<id> <method> [<json>]\n` | `#1 ze-plugin-engine:ready {"encoding":"json"}` |
-| Success | `#<id> ok [<json>]\n` | `#1 ok {"peers-affected":2}` |
+| Success | `#<id> ok [<json>]\n` | `#1 ok {"announced":1,"withdrawn":0}` |
 | Error | `#<id> error [<json>]\n` | `#1 error {"code":"error","message":"..."}` |
 
 A command answer has a second form, and every peer reads it and writes it. The
@@ -6380,7 +6380,7 @@ At runtime, the engine dispatches commands to plugins via `execute-command`:
 
 **Engine to Plugin:**
 ```
-#5 ze-plugin-callback:execute-command {"serial":"abc","command":"rib adjacent status","args":[],"peer":"*"}
+#5 ze-plugin-callback:execute-command {"serial":"","command":"show acme-rib status","peer":"*"}
 ```
 
 When the operator's line typed pipe operations the command declares (a
@@ -6761,7 +6761,7 @@ its roots and the restart that applies the change at startup:
 **Phase 2: Apply** -- engine sends config diffs to all plugins:
 
 ```
-#11 ze-plugin-callback:config-apply {"sections":[{"root":"bgp","added":"{...}","removed":"","changed":""}]}
+#11 ze-plugin-callback:config-apply {"sections":[{"root":"bgp","added":"{...}"}]}
 #11 ok {"status":"ok"}
 ```
 
@@ -7094,7 +7094,7 @@ Ze Engine                              GR Plugin
 STAGE 1: REGISTRATION
                        <--- #1 ze-plugin-engine:declare-registration
                             {"protocol-version":1,"wants-config":["bgp"]}
-#1 ok {"protocol-version":1}  --->
+#1 ok {"protocol-version":1,"plugin-name":"<name>","replay-result-version":1}  --->
 
 STAGE 2: CONFIG DELIVERY
 #1 ze-plugin-callback:configure
@@ -7156,8 +7156,10 @@ STAGE 1: REGISTRATION
                               {"name":"show acme-rib status"},
                               {"name":"show acme-rib inbound"},
                               {"name":"request acme-rib outbound resend"}
-                            ]}
-#1 ok {"protocol-version":1}  --->
+                            ],
+                             "sends":[{"message":"bgp:update"}],
+                             "receives":[{"message":"bgp:state"},{"message":"bgp:update"}]}
+#1 ok {"protocol-version":1,"plugin-name":"<name>","replay-result-version":1}  --->
 
 STAGE 2: CONFIG DELIVERY
 #1 ze-plugin-callback:configure {"sections":[]}  --->
@@ -7172,27 +7174,28 @@ STAGE 4: REGISTRY SHARING
 #2 ze-plugin-callback:share-registry {"commands":[...]}  --->
                        <--- #2 ok
 
-STAGE 5: READY (with startup subscription)
-                       <--- #3 ze-plugin-engine:ready
-                            {"subscribe":{"events":["update","state","sent"],
-                                          "peers":["*"],"format":"json"}}
+STAGE 5: READY (ze registers what "receives" declared)
+                       <--- #3 ze-plugin-engine:ready {"encoding":"json"}
 #3 ok                  --->
 
 === BGP PEERS START ===
 
-RUNTIME: Peer comes up
+RUNTIME: Peer comes up (the "..." is the rest of the peer and of the event)
 #42 ze-plugin-callback:deliver-batch
-  {"events":["{\"type\":\"state\",\"peer\":\"192.168.1.1\",\"state\":\"up\"}"]}  --->
+  {"events":["{\"type\":\"bgp\",\"bgp\":{\"message\":{\"type\":\"state\"},
+              \"peer\":{...,\"remote\":{\"address\":\"192.168.1.1\",\"as\":65002,...}},
+              ...,\"state\":\"up\",...}}\n"]}  --->
                        <--- #42 ok
 
 RUNTIME: Route sent to peer
 #43 ze-plugin-callback:deliver-batch
-  {"events":["{\"type\":\"sent\",\"peer\":\"192.168.1.1\",...}"]}  --->
+  {"events":["{\"type\":\"bgp\",\"bgp\":{\"message\":{\"type\":\"sent\",...,\"direction\":\"sent\"},
+              \"peer\":{...},...}}\n"]}  --->
                        <--- #43 ok
 
 RUNTIME: Command request
 #44 ze-plugin-callback:execute-command
-  {"serial":"abc","command":"rib adjacent status","args":[],"peer":"*"}  --->
+  {"serial":"","command":"show acme-rib status","peer":"*"}  --->
                        <--- #44 top doc 0: 0:        head: doc, no envelope, no columns
                        <--- #44 row 26:{"running":true,"peers":1}   26 BYTES of payload
                        <--- #44 end 1 0 0:           1 produced, 0 rejected, no message
@@ -7201,13 +7204,18 @@ RUNTIME: Plugin sends route update to engine
                        <--- #4 ze-plugin-engine:update-route
                             {"peer-selector":"192.168.1.1",
                              "command":"update text next-hop 10.0.0.1 nlri add 10.0.1.0/24"}
-#4 ok {"peers-affected":1,"routes-sent":1}  --->
+#4 ok {"announced":1,"withdrawn":0}  --->
 
 SHUTDOWN
 #99 ze-plugin-callback:bye {"reason":"shutdown"}  --->
                        <--- #99 ok
 (plugin exits)
 ```
+<!-- source: internal/component/plugin/server/bus_catalog.go -- registerReceiveDeclarations -->
+<!-- source: internal/component/bgp/format/text_json.go -- appendStateChangeJSON, appendFilterResultJSON -->
+<!-- source: internal/component/plugin/server/command.go -- routeToProcessWithEvents -->
+<!-- source: pkg/plugin/rpc/types.go -- ReadyInput, ExecuteCommandInput, UpdateRouteOutput -->
+<!-- test: internal/component/plugin/server/default_instance_bytes_test.go TestDefaultInstanceKeepsItsBytes -->
 
 ---
 

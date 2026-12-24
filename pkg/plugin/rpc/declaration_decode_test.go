@@ -42,6 +42,11 @@ func TestDecodeDeclarationRefusesAnUnknownKey(t *testing.T) {
 		key    string
 	}{
 		{"top level", `{"protocol-version":1,"shade":"blue"}`, `"shade"`},
+		// A plugin that asks for one copy for each network instance is refused
+		// until Ze can start one. MUTATION: a field of DeclareRegistrationInput
+		// with the key per-instance turns this case red. The commit that adds
+		// the field replaces the case.
+		{"one copy for each network instance", `{"protocol-version":1,"per-instance":true}`, `"per-instance"`},
 		{"former top-level key", `{"protocol-version":1,"schema":{"module":"acme-conf","yang-text":"module acme-conf {}"}}`, `"schema"`},
 		{"inside a module entry", `{"protocol-version":1,"schemas":[{"module":"acme-conf","yang":"module acme-conf {}"}]}`, `"yang"`},
 		{"inside a command", `{"protocol-version":1,"commands":[{"name":"show acme","shade":"blue"}]}`, `"shade"`},

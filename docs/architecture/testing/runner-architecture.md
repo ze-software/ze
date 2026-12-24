@@ -1268,6 +1268,28 @@ and no data plane, so it never answers a route producer that needs one.
 <!-- source: internal/test/plugins/fakefibwriter -- configureStart, acceptCommit, runPlugin, init -->
 <!-- test: internal/test/plugins/fakefibwriter/fakefibwriter_test.go TestRefusesItsStartOnlyOnDemand -->
 
+## A plugin that says which process answered
+
+`fakecopy` (`internal/test/plugins/fakecopy`, compiled under `zetest`) has one
+block, `fakecopy { word <text>; }`, and one command, `show fakecopy`. The answer
+has the network instance that the process serves and the word of its block, so a
+test reads from it which configuration a process holds. Ze runs one process of
+it, for the default network instance.
+
+`fakecopy` depends on two test plugins that do nothing:
+`fakecopy-provider` and `fakecopy-shared`. They give a test of the start order
+something to wait for.
+
+The code uses the plugin SDK only. `cmd/ze-fakecopy` is the same code as the
+program of a third party. It takes its block, its command and its YANG modules
+from the name of its `bus` endpoint, so it runs beside the compiled-in plugin.
+The functional runner does not build that program.
+<!-- source: internal/test/plugins/fakecopy -- Declaration, Run -->
+<!-- source: internal/test/plugins/fakecopy/yang/ze-fakecopy-conf.yang -- container fakecopy -->
+<!-- source: internal/test/plugins/fakecopy/yang/ze-fakecopy-cmd.yang -- show fakecopy -->
+<!-- source: internal/test/plugins/fakecopy/compiledin/register.go -- init -->
+<!-- test: internal/test/plugins/fakecopy/fakecopy_test.go TestCopyAnswersTheWordOfItsBlock -->
+
 ## Scratch roots
 
 The functional runner writes its per-run and per-test working directories

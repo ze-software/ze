@@ -29,16 +29,24 @@ const internalLeImport = "github.com/ze-software/ze/internal/le"
 // package importing it directly is caught too.
 const testFixtureImport = "github.com/ze-software/ze/internal/test/fixture"
 
+// testPluginsImport holds the plugins that only a zetest build links.
+const testPluginsImport = "github.com/ze-software/ze/internal/test/plugins"
+
 const leArtifactTimeout = 10 * time.Minute
 
 // TestNormalZeLinksNoInternalLe proves no shipped build flavor, ze_setup
-// included, links an internal/le package (AC-29) or the test fixture package
-// internal/test/fixture or one below it. The fixtures are named on their own
-// because keeping internal/le out keeps them out only while internal/le holds
-// their sole non-test importers, and le's own dependency list, which holds
-// them, proves the name is one go list reports. The flavors are derived from
+// included, links an internal/le package (AC-29), the test fixture package
+// internal/test/fixture or one below it, or a test plugin below
+// internal/test/plugins. The fixtures are named on their own because keeping
+// internal/le out keeps them out only while internal/le holds their sole
+// non-test importers, and le's own dependency list, which holds them, proves
+// the name is one go list reports. TestTestPluginSchemasLinkOnlyUnderZetest
+// proves the same of the name of the test plugins. The flavors are derived from
 // the //go:build lines of cmd/ze/build_tag_*_test.go, so a new flavor file
 // joins the check without an edit here.
+//
+// MUTATION: remove the //go:build line of cmd/ze/plugins_zetest.go, and every
+// flavor is red with the test plugins that it links.
 func TestNormalZeLinksNoInternalLe(t *testing.T) {
 	root := personalityRepoRoot(t)
 	featureTags := personalityFeatureTags(t, root)
@@ -50,6 +58,9 @@ func TestNormalZeLinksNoInternalLe(t *testing.T) {
 				}
 				if pkg == testFixtureImport || strings.HasPrefix(pkg, testFixtureImport+"/") {
 					t.Errorf("the %s flavor (%v) links test fixture package %s", name, tags, pkg)
+				}
+				if pkg == testPluginsImport || strings.HasPrefix(pkg, testPluginsImport+"/") {
+					t.Errorf("the %s flavor (%v) links test plugin package %s", name, tags, pkg)
 				}
 			}
 		})
@@ -130,7 +141,7 @@ func TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep(t *testing.T) {
 // VALIDATES: fixture schemas and their handlers link only into zetest builds.
 // PREVENTS: shipping fake commands or RPCs with no implementation in production.
 func TestTestPluginSchemasLinkOnlyUnderZetest(t *testing.T) {
-	const testPlugins = "github.com/ze-software/ze/internal/test/plugins"
+	const testPlugins = testPluginsImport
 	root := personalityRepoRoot(t)
 	tags := append([]string{"ze_core", "ze_distro"}, personalityFeatureTags(t, root)...)
 	for _, pkg := range personalityDeps(t, root, tags) {

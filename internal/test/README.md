@@ -70,6 +70,11 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `plugins/all` — Blank-imports `zetest`-gated test-only internal plugins.
 - `plugins/fakeas112` — Test-only internal plugin driving the AS112 redistribution source.
 - `plugins/fakeas112/yang` — Generated YANG glue for `fakeas112`.
+- `plugins/fakecopy` — Test-only plugin whose one command answers the network instance and the word of its block, written against `pkg/plugin/sdk`.
+- `plugins/fakecopy/cmd/ze-fakecopy` — `fakecopy` as a program of its own (`package main`), with its own YANG modules.
+- `plugins/fakecopy/compiledin` — Registers `fakecopy` as a compiled-in `zetest` plugin.
+- `plugins/fakecopy/dependency` — Registers the two test-only plugins that `fakecopy` depends on.
+- `plugins/fakecopy/yang` — YANG modules and generated YANG glue of the compiled-in `fakecopy`.
 - `plugins/fakecrash` — `zetest`-only fault-injection plugin for smoke selftests.
 - `plugins/fakeddos` — Test-only plugin emitting synthetic DDoS events for `ddos-local` tests.
 - `plugins/fakeddos/yang` — Generated YANG glue for `fakeddos`.

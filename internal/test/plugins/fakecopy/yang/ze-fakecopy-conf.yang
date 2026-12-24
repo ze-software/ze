@@ -1,0 +1,26 @@
+module ze-fakecopy-conf {
+  namespace "urn:ze:test:fakecopy-conf";
+  prefix fakecopy;
+
+  import ze-extensions { prefix ze; }
+
+  description "Test-only block of the fakecopy plugin (internal/test/plugins/fakecopy).
+               The plugin answers show fakecopy with the word of its block, so a test
+               can tell which configuration a process holds. Compiled only under the
+               zetest build tag, so production never sees it.";
+  revision 2026-12-24 { description "Initial: one block at the top level, with one word."; }
+
+  container fakecopy {
+    presence "Load the fakecopy test plugin.";
+    description "Writing the container loads the plugin. The plugin does nothing except
+                 answer show fakecopy.";
+    ze:help "Load the fakecopy test plugin (test-only).";
+
+    leaf word {
+      type string { length "1..32"; }
+      description "The plugin repeats the word in the answer of show fakecopy. Without the
+                   leaf the word in the answer is empty.";
+      ze:help "The word that show fakecopy answers.";
+    }
+  }
+}

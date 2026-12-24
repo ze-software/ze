@@ -15,6 +15,8 @@ package all
 import (
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeas112"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeas112/yang"
+	_ "github.com/ze-software/ze/internal/test/plugins/fakecopy/compiledin"
+	_ "github.com/ze-software/ze/internal/test/plugins/fakecopy/yang"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakecrash"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeddos"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeddos/yang"
