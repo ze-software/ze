@@ -1,11 +1,12 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-- **Coherence is not evidence.** A self-consistent story is a hypothesis, and breadth of reading does not stand in for the one function the claim depends on. You MUST name the keystone fact and read its producer before you report a finding.
-- **Zero hits is not absence.** Before you report that something is not there, you MUST run your pattern against a case you know exists. When the control also returns nothing, the pattern is wrong and the corpus was never asked.
-- **A peer's correction arrives already feeling checked.** An assertion invites doubt and a correction implies somebody did the work, so it costs nothing to adopt and nothing pushes back. You MUST verify it at the producer before you act on it, and above all before you relay it to the owner.
-- **A pending result is not a result.** You MUST NOT record, act on, or report a verdict before the thing that produces it has reported. Being right by luck leaves the same false record, and the pressure is strongest at the last step before a commit.
-- **The named example is the worst sample.** The instance a document names is the one its author already looked at, so it is the member most likely to satisfy the claim and the least informative to check. You MUST derive the set the claim covers and count how many members hold.
-- **A guard is judged at the function that turns data into a verdict, never at the producer of the data it reads.** Reading a parser and a renderer tells you what a value looks like, not what is decided from it, and the two answer different questions. You MUST read the consumer before you call a guard blind, weak, or failing open.
+**Watch for six failure modes that feel checked from the inside:**
+- **Coherence is not evidence:** name the keystone fact and read its producer rather than trusting a consistent story.
+- **Zero hits is not absence:** run the search pattern against a known control first.
+- **A peer's correction is still a claim:** verify it at the producer before acting or relaying it to Thomas.
+- **A pending result is not a result:** wait until the producer reports before recording or acting on a verdict.
+- **The named example is the worst sample:** check the full set a claim covers, not the instance its author already picked.
+- **Judge a guard at its consumer:** read the function that turns data into a verdict, never only the parser or renderer producing the data.

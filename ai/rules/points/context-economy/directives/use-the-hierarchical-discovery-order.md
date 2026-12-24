@@ -1,11 +1,8 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**When orienting in the repository, you MUST navigate in hierarchical order before reading code:**
-- `ai/doors/system.md` (the single platform door), then the nearest enclosing `<subsystem>/README.md` and its primary design document under `docs/architecture/` for contracts and boundaries
-- `docs/README.md`, the directory `README.md`, or `ai/INDEX.md` to locate the owning doc
-- `ai/digests/<subsystem>.md` for traced flows, and `grep` on `ai/PACKAGE-MAP.md` from Bash (untracked, materialized on demand) for package roles: you MUST NOT read `ai/PACKAGE-MAP.md` whole
-- `grep` on `ai/CODE-TO-DOCS.md` or `ai/DOCS-TO-CODE.md` from Bash (untracked, materialized on demand): you MUST NOT read either index whole
-- `./le go symbols list path <file>` and `gopls` for Go symbol lookup
+**Orient hierarchically and use symbol servers before reading whole files.** Start at `ai/doors/system.md`, then the nearest `<subsystem>/README.md` and primary `docs/architecture/` page (plus `docs/README.md`, `ai/INDEX.md`, or `ai/digests/<subsystem>.md`). Grep untracked `ai/PACKAGE-MAP.md`, `ai/CODE-TO-DOCS.md`, and `ai/DOCS-TO-CODE.md` from Bash — never read them whole.
+
+For Go symbol lookups, locate the symbol with `./le go symbols list path <file>` first, then query LSP (`ToolSearch query="select:LSP"`) or `gopls` from Bash (never `gopls mcp`, which opens one fd per workspace file, and never use `gopls` as a post-edit check; run `./le go style check path <file>` and scoped tests instead). Details: `docs/contributing/navigating-the-code.md`.

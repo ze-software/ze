@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST NOT
+kind: note
+level:
 stage:
 ---
-**A generic agent such as `Explore` receives none of this repository's rules, so repository work MUST NOT be routed to one.** It buys tokens by making the agent ignorant of `ai/rules/evidence.md` and `ai/rules/rfc-compliance.md`. Every phase agent MUST carry a `subagent_type` from `ai/agents/`: `ze-read` for a phase that only reads, `ze-work` for one that edits.
+**Use Ze's own agents and verify their `tools:` list.** Generic agents like `Explore` receive none of Ze's rules (`evidence.md`, `rfc-compliance.md`), so route repo work to `ai/agents/` (`ze-read` to read, `ze-work` to edit). Unknown names in an agent's `tools:` field are silently dropped and an empty field inherits every schema; probe new definitions by asking the spawned agent to list its registry, and run `./le ai sync update` after editing `ai/agents/` (changes apply in the next session).

@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**Every config node you add or change MUST declare both texts: a `ze:help` of one line an operator reads on the completion row, and a `description` beside it carrying the paragraph the `?` box prints.** The `ze:help` MUST fit `command.MaxSummaryChars` (96) and `ste.MaxDescriptiveWords` (25), because `overlayInnerWidth` clamps every Ze overlay to [48, 96] characters and a longer summary cannot render whole in any of them. The `description` MUST differ from the `ze:help` and MUST fit `command.MaxDescriptionBytes`. An `enum` value carries its one-line text as `ze:help` alone. `./le doc yang-contract help-shape` refuses each of those over the config tree, the command tree, the RPCs and the offline registry, and every rule is absolute: a node with no `ze:help`, and a `ze:help` with no `description` beside it, are each refused wherever they sit. A `module`, `revision`, `grouping`, `typedef` or `import` description is schema documentation no row renders, so no bound reaches it and its prose MUST NOT be moved into a `//` comment to satisfy one.
+**Give every config node both `ze:help` and a distinct `description`.** `ze:help` renders on one completion row (`command.MaxSummaryChars` = 96, `ste.MaxDescriptiveWords` = 25); `description` fills the `?` popup (bounded by `command.MaxDescriptionBytes`). Enum values carry `ze:help` only. Schema-only nodes (`module`, `revision`, `grouping`, `typedef`, `import`) are unbounded — keep their prose in `description`. Enforced by `./le doc yang-contract help-shape`.

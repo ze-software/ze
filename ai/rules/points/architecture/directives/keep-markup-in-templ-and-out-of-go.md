@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**Markup MUST live in a `.templ` file: a Go string literal MUST NOT build an HTML or SVG tag in `internal/component/web` or `internal/component/lg`, and a templ component MUST take a named struct rather than a `map[string]any`.** A page MUST NOT carry an inline script, an inline style attribute or an inline event handler, because both packages answer `'self'` for script and a browser refuses the inline form silently; behavior a page needs MUST arrive as a data attribute an external asset reads, and that asset MUST exist in the embedded filesystem the handler serves. A guard that names one package does not cover its sibling, and a new exemption MUST state its reason and raise the exact count beside it.
+**Keep markup in `.templ` files taking named structs (never `map[string]any` or HTML/SVG string literals in `internal/component/web` or `internal/component/lg`).** Avoid inline scripts, styles, and event handlers: both packages serve CSP `'self'`, so browsers silently block inline code. Pass behavior via data attributes read by an external asset in the served embedded filesystem; new exemptions state their reason and bump their exact count.

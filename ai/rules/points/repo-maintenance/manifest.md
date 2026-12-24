@@ -8,7 +8,6 @@ directives ## Directives
   register-a-new-verify-gate-or-it-never-runs
   credit-every-module-the-shipped-binary-links
   a-job-that-ran-no-test-is-red
-  stdout-reaches-the-model-stderr-costs-no-context
 canonical-sources-and-sync-direction ## Canonical Sources and Sync Direction
   sync-generated-files-from-their-canonical-source
   edit-the-canonical-source-not-the-generated-file

@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**Where a package lives under `internal/` is decided by dependency direction, not by size or age: a config-driven engine something else depends on is a component (`internal/component/`), an engine nothing depends on is an edge plugin (`internal/plugins/`), and a package with no config lifecycle and no registry side effect is a core library (`internal/core/`).** A sub-plugin of a subsystem MUST go under that subsystem's namespace (`internal/component/bgp/plugins/<x>`), a non-engine package outside `internal/core/` MUST carry a row in `internal/le/arch/tier/testdata/tier_non_engine_categories.txt` rather than an exception hidden in Go, and a compile-out-able feature MUST be declared once as a `<tag> <pkg>` row in the root `feature-gates.txt` and MUST NOT be imported by always-on code, which reaches it through a registry or a seam. `./le arch tier check` refuses each violation and `docs/architecture/module-tiers.md` carries the two axes.
+**Place packages by dependency direction, not size or age:** a config-driven engine something else depends on lives in `internal/component/`, an edge engine nothing depends on lives in `internal/plugins/` (subsystem sub-plugins under `internal/component/bgp/plugins/<x>`), and a library with no config lifecycle or registry side effect lives in `internal/core/`. Record non-engine packages outside `internal/core/` in `internal/le/arch/tier/testdata/tier_non_engine_categories.txt`, and declare compile-out features once as `<tag> <pkg>` in `feature-gates.txt` (always-on code reaches them through registries or seams, never direct imports). Enforced by `./le arch tier check` (`docs/architecture/module-tiers.md`).
