@@ -69,7 +69,7 @@ func fixtureVPPIface(t *testing.T) *vppIface {
 	}
 }
 
-// VALIDATES: the table declares seven features, each with its own configuration
+// VALIDATES: the table declares eight features, each with its own configuration
 // file, its own probe and something for that probe to look for.
 // PREVENTS: a new scenario added with a field left empty, which would probe
 // nothing and pass on the first poll.
