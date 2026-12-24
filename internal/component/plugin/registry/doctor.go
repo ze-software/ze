@@ -18,6 +18,11 @@ type DoctorCheckContext struct {
 	Tree      any
 	ConfigDir string
 	Platform  any
+
+	// DaemonConfig is true when the running daemon checks its own
+	// configuration. The plugin's runtime check answers in the same report
+	// then, so a check leaves out each fact the runtime check reports.
+	DaemonConfig bool
 }
 
 // DoctorCheckFunc is the function signature for a plugin doctor check.

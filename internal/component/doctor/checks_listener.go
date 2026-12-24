@@ -68,6 +68,10 @@ type serviceListener struct {
 	// IP_FREEBIND too. Off Linux neither sets the option, and the probe
 	// reports an absent address as the service's bind would fail on it.
 	freebind bool
+	// ownCheck is set for a service whose own doctor check probes its
+	// endpoints (config.RegisterListenerOwnDoctorCheck). checkListeners leaves
+	// it to that check.
+	ownCheck bool
 }
 
 var listenerProbe = probeListener
@@ -104,6 +108,7 @@ func collectSchemaListeners(tree *config.Tree) ([]serviceListener, error) {
 			code:     codeDoctorListenUnavailable,
 			severity: diagnostic.SeverityWarning,
 			freebind: ep.Freebind,
+			ownCheck: ep.OwnDoctorCheck,
 		}
 		listeners = append(listeners, l)
 	}
@@ -147,6 +152,9 @@ func checkListeners(tree *config.Tree, daemonConfig bool) []diagnostic.Diagnosti
 	}
 	diags = append(diags, unresolved...)
 	for _, l := range listeners {
+		if l.ownCheck {
+			continue
+		}
 		err := listenerProbe(l)
 		if err == nil {
 			continue

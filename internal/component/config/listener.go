@@ -42,6 +42,10 @@ type ListenerEndpoint struct {
 	// IPv4 port free. Without it `::` is a dual-stack socket that owns the
 	// IPv4 port as well (conflicts, dualStackPair).
 	V6Only bool
+	// OwnDoctorCheck is set when the service's own doctor check probes its
+	// endpoints (RegisterListenerOwnDoctorCheck), so the generic listener
+	// check leaves them to it.
+	OwnDoctorCheck bool
 	// Path is the config path of the entry's `ip` leaf, as an operator types it.
 	// The entry can leave that leaf out: Address is then a default, and Path says
 	// where to write another. Path is empty when there is no such leaf to write: a
@@ -375,6 +379,36 @@ func listenerV6OnlyFor(serviceName string) bool {
 	return ok
 }
 
+// listenerOwnDoctorCheck holds the ze:listener services whose own doctor check
+// probes their endpoints. Guarded by listenerOwnDoctorCheckMu.
+var (
+	listenerOwnDoctorCheckMu sync.RWMutex
+	listenerOwnDoctorCheck   = map[string]struct{}{}
+)
+
+// RegisterListenerOwnDoctorCheck records that a named ze:listener service
+// registers a doctor check of its own that probes its endpoints, under its own
+// code. The generic `listeners` check then does not probe them, so one busy
+// port draws one finding. Port conflict detection still reads the endpoints.
+//
+// Like RegisterListenerFreebind, it is called from the service's own register
+// file. The caller MUST register the check it promises.
+func RegisterListenerOwnDoctorCheck(serviceName string) {
+	listenerOwnDoctorCheckMu.Lock()
+	listenerOwnDoctorCheck[serviceName] = struct{}{}
+	listenerOwnDoctorCheckMu.Unlock()
+}
+
+// listenerOwnDoctorCheckFor reports whether a named service registered with
+// RegisterListenerOwnDoctorCheck; every ListenerEndpoint built for it carries
+// the answer. Safe for concurrent use.
+func listenerOwnDoctorCheckFor(serviceName string) bool {
+	listenerOwnDoctorCheckMu.RLock()
+	defer listenerOwnDoctorCheckMu.RUnlock()
+	_, ok := listenerOwnDoctorCheck[serviceName]
+	return ok
+}
+
 // ListenerContributor returns extra listener endpoints derived from a config
 // tree for services that do not use the ze:listener list shape.
 type ListenerContributor func(tree *Tree, schema *Schema) []ListenerEndpoint
@@ -498,6 +532,8 @@ func CollectListeners(tree *Tree, schema *Schema) []ListenerEndpoint {
 						Port:     uint16(port), //nolint:gosec // ParseUint bitSize=16 bounds value
 						Freebind: listenerFreebindFor(svc.Name),
 						V6Only:   listenerV6OnlyFor(svc.Name),
+
+						OwnDoctorCheck: listenerOwnDoctorCheckFor(svc.Name),
 					})
 				}
 			}
@@ -851,5 +887,7 @@ func defaultListenerEndpoint(service, protocol, key, defIP, defPort string) *Lis
 		Port:     uint16(port), //nolint:gosec // ParseUint bitSize=16 bounds value
 		Freebind: listenerFreebindFor(service),
 		V6Only:   listenerV6OnlyFor(service),
+
+		OwnDoctorCheck: listenerOwnDoctorCheckFor(service),
 	}
 }

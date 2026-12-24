@@ -21,9 +21,10 @@ func runPluginRegistryChecks(phase doctorCheckPhase, ctx doctorCheckContext) []d
 			continue
 		}
 		regCtx := pluginregistry.DoctorCheckContext{
-			Tree:      ctx.Tree,
-			ConfigDir: ctx.ConfigDir,
-			Platform:  ctx.Platform,
+			Tree:         ctx.Tree,
+			ConfigDir:    ctx.ConfigDir,
+			Platform:     ctx.Platform,
+			DaemonConfig: ctx.DaemonConfig,
 		}
 		for _, d := range check.Check(regCtx) {
 			diags = append(diags, PluginDiagnostic(d))
