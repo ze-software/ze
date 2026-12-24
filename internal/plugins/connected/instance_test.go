@@ -68,10 +68,15 @@ func redistributed(t *testing.T, bus *recordingBus) []redistevents.RouteAction {
 
 // VALIDATES: spec-vrf-3-linux-instances AC-11 and AC-20: one prefix in the default
 // instance and in two named ones is three routes, each in the Loc-RIB of its table and
-// withdrawn from that table alone, and redistribution carries the default one only.
+// withdrawn from that table alone. Each is offered to redistribution once, and withdrawn
+// there when its own table loses the prefix (TestConnectedEmitsInstanceTables has the
+// table of each offer).
 // PREVENTS: a prefix of a member resolving a next hop of the main table, and the last
 // address in one instance withdrawing the prefix of another.
 // METHOD: the event entry point of the plugin over a real set of Loc-RIBs.
+//
+// MUTATION: answer o.prefixes for every table in prefixesOf, or drop one of the two
+// announce calls of applyInstanceAddr.
 func TestConnectedKeyedByTable(t *testing.T) {
 	const red, blue = 1001, 1003
 	tables := locrib.NewTableSet()
@@ -89,7 +94,7 @@ func TestConnectedKeyedByTable(t *testing.T) {
 
 	deliver(ifaceevents.EventInstanceAddrAdded, "eth1", red)
 	assert.Equal(t, [3]bool{false, true, false}, where(), "a prefix of red alone")
-	assert.Empty(t, redistributed(t, bus), "a prefix of a named instance is not redistributed")
+	assert.Equal(t, []redistevents.RouteAction{redistevents.ActionAdd}, redistributed(t, bus), "the prefix of red is offered")
 
 	deliver(ifaceevents.EventAddrAdded, "eth0", 0)
 	deliver(ifaceevents.EventInstanceAddrAdded, "eth2", blue)
@@ -109,8 +114,9 @@ func TestConnectedKeyedByTable(t *testing.T) {
 	assert.Equal(t, []string{"10.0.0.0/24 eth1 10.0.0.1"}, connectedRowNames(narrowed.Routes))
 
 	require.NoError(t, o.reemitAll(7))
-	assert.Equal(t, []redistevents.RouteAction{redistevents.ActionAdd, redistevents.ActionAdd}, redistributed(t, bus),
-		"the first add of the default instance and its replay")
+	add := redistevents.ActionAdd
+	assert.Equal(t, []redistevents.RouteAction{add, add, add, add, add, add}, redistributed(t, bus),
+		"the first add in each of the three tables and its replay")
 
 	// The member moves from red to blue: the old table holds nothing of it.
 	deliver(ifaceevents.EventInstanceAddrRemoved, "eth1", red)
@@ -119,8 +125,10 @@ func TestConnectedKeyedByTable(t *testing.T) {
 	deliver(ifaceevents.EventInstanceAddrRemoved, "eth2", blue)
 	assert.Equal(t, [3]bool{true, false, true}, where(), "eth1 still covers the prefix in blue")
 
+	assert.Equal(t, []redistevents.RouteAction{redistevents.ActionRemove}, redistributed(t, bus)[6:], "red lost its prefix, and blue kept it")
 	require.NoError(t, o.retire())
-	assert.Len(t, redistributed(t, bus), 3, "retiring withdraws the prefix of the default instance alone")
+	assert.Equal(t, []redistevents.RouteAction{redistevents.ActionRemove, redistevents.ActionRemove}, redistributed(t, bus)[7:],
+		"retiring withdraws the prefix of the default instance and of blue")
 	o.withdrawLocalPaths()
 	assert.Equal(t, [3]bool{false, false, false}, where(), "a stopped plugin leaves no path in any table")
 }

@@ -491,8 +491,9 @@ still running.
 
 That block is the whole configuration. It needs no `bus` endpoint block and no
 per-peer `bus` wiring. The orchestrator that dispatches the routes auto-loads
-because the `redistribute` root is present, and it installs the rules from that
-root itself. It needs no `bgp` block either: a router that runs IS-IS or OSPF
+because the `redistribute` root is present, at the top level or in a
+[network instance](#rules-in-a-network-instance), and it installs the rules from
+that root itself. It needs no `bgp` block either: a router that runs IS-IS or OSPF
 without BGP redistributes static, connected and IGP routes between them. When a
 rule names BGP, BGP must be configured (below). The bus delivery the rules
 depend on comes from the registered defaults (below).
@@ -512,8 +513,8 @@ token first.
 | Source | Registered by | What it contributes |
 |--------|---------------|---------------------|
 | `bgp`, `ibgp`, `ebgp` | the BGP engine | the Loc-RIB's best paths, all sessions or internal or external only. Each best path carries the class of the peer it was learned from, so `ebgp` moves only eBGP-learned paths and `ibgp` only iBGP-learned ones; a locally originated path has no peer class and moves through `bgp` alone |
-| `connected` | the connected plugin | prefixes of addresses reported by the active interface provider, except the unroutable ones below |
-| `static` | the static plugin | the static routes of the default table, `blackhole` and `reject` included. Ze imports no static route of a [network instance](network-instances.md), because every destination runs in the default instance |
+| `connected` | the connected plugin | prefixes of addresses reported by the active interface provider, except the unroutable ones below. A prefix of a [network instance](#rules-in-a-network-instance) is offered to the rules of that instance only |
+| `static` | the static plugin | the static routes of the default table, `blackhole` and `reject` included. A static route of a [network instance](#rules-in-a-network-instance) is offered to the rules of that instance only |
 | `kernel` | the kernel plugin | routes another program installed in the main table of the OS FIB; a route in any other table is not imported, nor is an IPv6 route limited to a source prefix (`from`). When a prefix has several such routes, the one with the lowest metric is announced, and the prefix is withdrawn when the last one goes. When Linux drops an IPv4 route because its link went down or lost its address, it does not say so, and ze reads the table to find out. The next best route takes over within about a second, and a prefix with no other route is withdrawn within about two. Where a read of the table takes long, add for the first the time of one IPv6 read and ten times that of an IPv4 read, and for the second twice as much. Linux reports the loss of an IPv6 route, and ze follows it at once, unless `net.ipv6.route.skip_notify_on_dev_down` is 1 or `net.ipv4.nexthop_compat_mode` is 0. Ze then reads the IPv6 table after a link or next-hop change, and with the first setting also after the removal of an IPv6 address: another route takes over within the same times, with the two families exchanged, but a prefix with no other route stays announced for as long as IPv6 routes are removed during every read. With the first setting, the routes of a link that has no IPv6 address stay announced when `disable_ipv6` of that link becomes 1, until another such change. All are withdrawn when the plugin stops <!-- source: internal/plugins/kernel/kernel.go -- importableProtocol, publishPreferred --> <!-- source: internal/plugins/kernel/follow.go -- reader, settleRead --> |
 | `isis`, `ospf` | the IGP plugins | that protocol's SPF-selected routes |
 | `as112`, `l2tp` | those plugins | the covering prefixes and the per-session routes they own |
@@ -573,7 +574,7 @@ because the kernel holds its route, so `show rib` lists it; only the
 redistribution feed leaves it out. FRR's zebra refuses the same set on its
 redistribute path (`zebra_check_addr`), and BIRD's `direct` protocol skips any
 address of host or link scope.
-<!-- source: internal/plugins/connected/connected.go -- redistributable, emitID -->
+<!-- source: internal/plugins/connected/connected.go -- redistributable, announceID -->
 
 A destination is the name of a protocol that receives routes: `bgp`, `ospf`
 and `isis` today. Each protocol declares its destination when its package
@@ -609,6 +610,33 @@ dispatch fan-out and the replay all ask one predicate.
 <!-- source: internal/plugins/isis/register.go -- registerISIS, the isis destination -->
 <!-- source: internal/plugins/ospf/register.go -- registerOSPF, the ospf destination -->
 <!-- source: internal/core/redistevents/registry.go -- WouldLoop, the one loop definition -->
+
+### Rules in a Network Instance
+
+A [network instance](network-instances.md) can have a `redistribute` block of its
+own. A rule belongs to the instance its block is in: it moves only routes of that
+instance, to a protocol that runs in that instance. A rule at the top level belongs
+to the default instance, and never moves a route of a named one.
+
+**No rule in an instance can be committed yet.** A destination must have its block in
+the same instance, and no routing protocol can be configured in an instance in this
+version. Ze refuses each rule there and prints the command that deletes it:
+
+```text
+network instance red redistribute destination bgp: bgp does not run in network instance red
+```
+
+A `bgp` block at the top level does not help, because that BGP runs in the default
+instance.
+
+A source must have routes in an instance. Only `connected` and `static` do. Ze
+refuses every other source there, such as `kernel` or `as112`.
+
+<!-- source: internal/component/config/loader_redistribute.go -- redistributeBlocks, refuseSource, refuseDestination -->
+<!-- source: internal/component/config/redistribute/registry.go -- RouteSource.InstanceRoutes -->
+<!-- source: internal/plugins/redistribute/instance.go -- registerInstanceNeed -->
+<!-- test: internal/component/config/loader_redistribute_instance_test.go TestRedistributeSourceWithoutInstanceRouteRefused -->
+<!-- test: internal/component/plugin/all/redistribute_parity_test.go TestInstanceRouteSourcesAreThoseThatStateThem -->
 
 ### What the Rules Wire For You
 
@@ -672,6 +700,8 @@ and the error names what you typed:
 | `import isis` or `destination isis`, and no `isis { }` block | the same refusal: `redistribute: "destination isis" needs isis configured, and this config has no isis { } block` |
 | `import ospf` or `destination ospf`, and no `ospf { }` block | the same refusal: `redistribute: "destination ospf" needs ospf configured, and this config has no ospf { } block` |
 | `destination ospv3 { import connected }`, a name no protocol in this build declares | the load, `ze config validate` and a commit fail: `redistribute: "destination ospv3" names no protocol that receives redistributed routes`, then a line listing the declared destinations (read from the registry, so it is what this build carries) and the fix |
+| `import kernel` in the instance `red`, or any source with no route in an instance | the load, `ze config validate` and a commit fail: `network instance red redistribute destination bgp import kernel: the source kernel has no route in the table of a network instance`, with the command that deletes the rule |
+| `destination bgp` in the instance `red`, which has no `bgp { }` block of its own | the same doors fail: `network instance red redistribute destination bgp: bgp does not run in network instance red`, with the command that deletes the destination |
 
 A refusal is deliberate. Ze used to warn once and carry on with redistribution
 disabled for the WHOLE file. One mistyped word silently stopped rules that were

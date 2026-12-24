@@ -298,6 +298,45 @@ redistribute {
 	require.NotEmpty(t, oe.Fix)
 }
 
+// TestInstanceRedistributeRequiresNothingOfDefaultPeers verifies that a rule of
+// a named network instance asks nothing of the peers of the default instance,
+// while the same rule at the top level is counted.
+//
+// VALIDATES: spec-vrf-4a AC-36 -- checkRedistributionRequirements judges the
+// rules of the main table alone.
+// PREVENTS: a rule in red refusing a config whose default peers do not feed
+// bgp-rib, or do not accept the orchestrator.
+//
+// MUTATION: remove the peerRouteTable test from checkRedistributionRequirements.
+// The rule of red then reaches the bus context, which is nil here, and it panics.
+func TestInstanceRedistributeRequiresNothingOfDefaultPeers(t *testing.T) {
+	for _, rule := range []struct{ destination, source string }{
+		{"ospf", "bgp"},
+		{"bgp", "static"},
+	} {
+		block := func() *config.Tree {
+			destination := config.NewTree()
+			destination.AddListEntry("import", rule.source, config.NewTree())
+			redistribute := config.NewTree()
+			redistribute.AddListEntry("destination", rule.destination, destination)
+			return redistribute
+		}
+		red := config.NewTree()
+		red.Set("table", "1001")
+		red.SetContainer("redistribute", block())
+		inInstance := config.NewTree()
+		inInstance.GetOrCreateContainer("network").AddListEntry("instance", "red", red)
+		require.NoError(t, checkRedistributionRequirements(inInstance, nil, nil), "%+v in red", rule)
+
+		atTop := config.NewTree()
+		atTop.SetContainer("redistribute", block())
+		require.Panics(t, func() {
+			// The panic is the result: a counted rule reads the nil bus context.
+			_ = checkRedistributionRequirements(atTop, nil, nil)
+		}, "%+v at the top level is not counted", rule)
+	}
+}
+
 // TestBothRedistributeDirectionsCoexist verifies a config with both
 // `source bgp` and `destination bgp` satisfies both checks simultaneously.
 //

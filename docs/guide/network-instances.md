@@ -55,6 +55,7 @@ network {
 | `table` | A number from 1000 to 1999 that no other instance uses. It is the Linux routing table of the instance |
 | `interface` | Interfaces of this configuration. Write a VLAN unit as `eth1.100`. An interface can be in one instance only. `eth1` does not include its VLAN units: list each unit that has to be in the instance |
 | `static` | The [static routes](static-routes.md#routes-in-a-network-instance) of the instance |
+| `redistribute` | Nothing yet. A [redistribution rule](redistribution.md#rules-in-a-network-instance) needs a routing protocol in the same instance, and this version has none, so Ze refuses each rule |
 
 After the commit, a host on `eth1` reaches `192.0.2.1`, and cannot reach the network on
 `eth2`. A packet to a network that `red` has no route for gets the answer "unreachable". It
@@ -236,6 +237,8 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A static route that names an interface of another instance than its own | A route sends packets out of its own instance's interfaces only |
 | `bfd-profile` on a static route of an instance | The BFD session of a static route runs in the default instance only |
 | A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances). A route of `blue` itself would send them back to its own routes |
+| A `redistribute` rule of an instance whose destination has no block in that instance | A rule gives routes only to a protocol that runs in the same instance. See [Rules in a network instance](redistribution.md#rules-in-a-network-instance) |
+| A `redistribute` rule of an instance that imports another source than `connected` or `static` | The other sources have routes in the default instance only |
 | `ipv4 dhcp` or `ipv6 dhcpv6` on an interface of the instance | The DHCP client works in the default instance only |
 | A port of a bridge or a bond in an instance | Put the bridge or the bond in the instance |
 | A `policy route` with `table` or `next-hop` that names no interface, or uses a pattern that matches an interface of an instance | It would send the packets of the instance by the routes of another one. Name the interfaces |

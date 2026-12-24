@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -236,6 +237,18 @@ func TestRunRedistributeInertOnStage1Abort(t *testing.T) {
 					}
 					switch req.Method {
 					case rpc.MethodDeclareRegistration:
+						// The engine delivers what WantsConfig names, and nothing else tells
+						// it that this plugin reads the block of an instance.
+						// MUTATION: drop instanceRoot from the WantsConfig of runPlugin.
+						var declaration rpc.DeclareRegistrationInput
+						if err := json.Unmarshal(req.Params, &declaration); err != nil {
+							t.Errorf("decode the declaration: %v", err)
+						}
+						for _, root := range []string{configRoot, instanceRoot} {
+							if !slices.Contains(declaration.WantsConfig, root) {
+								t.Errorf("WantsConfig = %q, want %q in it", declaration.WantsConfig, root)
+							}
+						}
 						if mux.SendResult(ctx, req.ID, &rpc.DeclareRegistrationOutput{ProtocolVersion: rpc.ProtocolVersion}) != nil {
 							return
 						}

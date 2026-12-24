@@ -20,13 +20,14 @@ func (o *routeObserver) retire() error {
 	if o.retired {
 		return nil
 	}
-	for prefix := range o.prefixes {
-		if err := o.emitID(redistevents.ActionRemove, prefix, 0); err != nil {
-			failure := fmt.Errorf("withdraw connected redistribution %s: %w", prefix, err)
+	routes := o.currentRoutes()
+	for _, route := range routes {
+		if err := o.announceID(redistevents.ActionRemove, route, 0); err != nil {
+			failure := fmt.Errorf("withdraw connected redistribution %s: %w", route, err)
 			// A failed response can follow a successful remote withdrawal.
 			// Restore the complete current set before admitting events again.
-			for current := range o.prefixes {
-				if restoreErr := o.emitID(redistevents.ActionAdd, current, 0); restoreErr != nil {
+			for _, current := range routes {
+				if restoreErr := o.announceID(redistevents.ActionAdd, current, 0); restoreErr != nil {
 					failure = errors.Join(failure, fmt.Errorf("restore connected redistribution %s: %w", current, restoreErr))
 				}
 			}

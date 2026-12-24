@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 )
@@ -125,8 +126,8 @@ func (o *routeObserver) handleInstanceAddr(payload []byte, added bool) {
 }
 
 // applyInstanceAddr applies one address event of a named network instance. The
-// prefix goes to the Loc-RIB of the instance and never to redistribution, which
-// speaks for the default instance alone.
+// prefix goes to the Loc-RIB of the instance, and to redistribution with the table
+// of the instance, so only a rule of that instance can match it.
 func (o *routeObserver) applyInstanceAddr(payload []byte, added bool) error {
 	var p addrPayload
 	if err := json.Unmarshal(payload, &p); err != nil {
@@ -147,13 +148,18 @@ func (o *routeObserver) applyInstanceAddr(payload []byte, added bool) error {
 	if o.retired {
 		return nil
 	}
+	route := tableRoute{table: p.TableID, prefix: prefix}
 	if !added {
-		o.uncover(p.TableID, prefix, key)
+		if last := o.uncover(p.TableID, prefix, key); last {
+			o.announce(redistevents.ActionRemove, route)
+		}
 		return nil
 	}
 	if err := o.openStore(p.TableID); err != nil {
 		return fmt.Errorf("open the Loc-RIB of table %d: %w", p.TableID, err)
 	}
-	o.cover(p.TableID, prefix, key)
+	if first := o.cover(p.TableID, prefix, key); first {
+		o.announce(redistevents.ActionAdd, route)
+	}
 	return nil
 }

@@ -24,55 +24,79 @@ const configRoot = "redistribute"
 // carries.
 const chainAttachment = "redistribute import"
 
-// rulesFromSections builds the import rules from the delivered `redistribute`
-// section with the one parser the config component owns, so this plugin and
-// the config doors refuse the same rules in the same words, then compiles each
-// rule's chain against the delivered policy root. A delivery with no such
-// section, or an empty one (a reload that deleted the root), answers no rules:
+// rulesFromSections builds the import rules from each delivered `redistribute`
+// section, the one of the top level and the one of each network instance, with
+// the one parser the config component owns, so this plugin and the config
+// doors refuse the same rules in the same words, then compiles each rule's
+// chain against the delivered policy root. A delivery with no such section, or
+// an empty one (a reload that deleted the root), answers no rules:
 // redistribution then moves nothing, which is what the config says.
 func rulesFromSections(sections []sdk.ConfigSection) ([]configredist.ImportRule, error) {
-	var tree *config.Tree
 	var policyCfg map[string]any
-	for _, section := range sections {
-		if section.Root != configRoot && section.Root != policy.RootName {
+	for i := range sections {
+		if sections[i].Root != policy.RootName {
 			continue
 		}
-		var data map[string]any
-		if err := json.Unmarshal([]byte(section.Data), &data); err != nil {
-			return nil, fmt.Errorf("redistribute: the delivered %s section is not a JSON object: %w", section.Root, err)
-		}
-		if section.Root == policy.RootName {
-			// The section carries the root wrapped in its own path; an absent
-			// or empty policy root defines no instance.
-			policyCfg, _ = data[policy.RootName].(map[string]any)
-			continue
-		}
-		// The section carries the root wrapped in its own path
-		// (config.ExtractConfigSubtree), the shape TreeFromPluginMap reads.
-		rebuilt, err := config.TreeFromPluginMap(data)
+		data, err := sectionData(&sections[i])
 		if err != nil {
-			return nil, fmt.Errorf("redistribute: rebuild the delivered config: %w", err)
+			return nil, err
 		}
-		tree = rebuilt
+		// The section carries the root wrapped in its own path; an absent
+		// or empty policy root defines no instance.
+		policyCfg, _ = data[policy.RootName].(map[string]any)
 	}
-	// refuse-by-default: guards ruleState.apply -- no redistribute section is a config with no rules, and apply installs an evaluator moving nothing
-	if tree == nil {
-		return nil, nil
-	}
-	rules, err := config.ExtractRedistributeRules(tree)
-	if err != nil {
-		return nil, err
-	}
-	if err := compileRuleChains(rules, policyCfg); err != nil {
-		return nil, err
+	var rules []configredist.ImportRule
+	for i := range sections {
+		section := &sections[i]
+		if section.Root != configRoot && section.Root != instanceRoot {
+			continue
+		}
+		found, err := sectionRules(section)
+		if err != nil {
+			return nil, err
+		}
+		if err := compileRuleChains(blockPath(section.NetworkInstance), found, policyCfg); err != nil {
+			return nil, err
+		}
+		rules = append(rules, found...)
 	}
 	return rules, nil
 }
 
+// sectionData decodes the data of one delivered section.
+func sectionData(section *sdk.ConfigSection) (map[string]any, error) {
+	var data map[string]any
+	if err := json.Unmarshal([]byte(section.Data), &data); err != nil {
+		return nil, fmt.Errorf("redistribute: the delivered %s section is not a JSON object: %w", section.Root, err)
+	}
+	return data, nil
+}
+
+// sectionRules reads the rules of one `redistribute` section. A rule of the
+// top-level section states the main table, and a rule of an instance section the
+// table that section carries.
+func sectionRules(section *sdk.ConfigSection) ([]configredist.ImportRule, error) {
+	data, err := sectionData(section)
+	if err != nil {
+		return nil, err
+	}
+	// The section carries the root wrapped in its own path
+	// (config.ExtractConfigSubtree), the shape TreeFromPluginMap reads.
+	tree, err := config.TreeFromPluginMap(data)
+	if err != nil {
+		return nil, fmt.Errorf("redistribute: rebuild the delivered config: %w", err)
+	}
+	if section.Root == instanceRoot {
+		return config.ExtractInstanceRedistributeRules(tree, section.NetworkInstance, section.Table)
+	}
+	return config.ExtractRedistributeRules(tree)
+}
+
 // compileRuleChains compiles the chain of every rule that names one, with the
 // policy library's one compile path, so a redistribute import chain refuses
-// the names a Loc-RIB import chain refuses, in the same words.
-func compileRuleChains(rules []configredist.ImportRule, policyCfg map[string]any) error {
+// the names a Loc-RIB import chain refuses, in the same words. block is the
+// config path of the block the rules are in.
+func compileRuleChains(block string, rules []configredist.ImportRule, policyCfg map[string]any) error {
 	for i := range rules {
 		rule := &rules[i]
 		// refuse-by-default: guards configredist.ImportRule.Accept -- a rule with no final has no chain and moves every route of its source
@@ -86,12 +110,12 @@ func compileRuleChains(rules []configredist.ImportRule, policyCfg map[string]any
 		case "deny":
 			final = policy.FinalReject
 		default:
-			return fmt.Errorf("redistribute: import %q under destination %q has an invalid final %q; write final accept or final deny",
-				rule.Source, rule.Destination, rule.Final)
+			return fmt.Errorf("%s: import %q under destination %q has an invalid final %q; write final accept or final deny",
+				block, rule.Source, rule.Destination, rule.Final)
 		}
 		chain, err := policy.CompileRouteChain(chainAttachment, rule.Filters, final, policyCfg)
 		if err != nil {
-			return fmt.Errorf("redistribute: import %q under destination %q: %w", rule.Source, rule.Destination, err)
+			return fmt.Errorf("%s: import %q under destination %q: %w", block, rule.Source, rule.Destination, err)
 		}
 		rule.Chain = chain
 	}

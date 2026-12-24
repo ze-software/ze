@@ -18,7 +18,7 @@ import (
 // PREVENTS: the prefix lost to redistribution, because an entry with no table is
 // dropped.
 //
-// MUTATION: remove Table from the entry of emitID, and it is red.
+// MUTATION: remove Table from the entry of announceID, and it is red.
 func TestConnectedStatesMainTable(t *testing.T) {
 	bus := &recordingBus{}
 	obs := newRouteObserver(bus)

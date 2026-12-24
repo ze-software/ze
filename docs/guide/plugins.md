@@ -16,7 +16,7 @@ Ze uses a plugin architecture for all features beyond core BGP session managemen
 | Service healthcheck | `bgp-healthcheck` + `bgp-watchdog` | Monitor services, control route announcement via MED or withdraw. [Guide](healthcheck.md) |
 | Monitor only (no route export) | No optional plugin required | BGP loads `bgp-rib`; peer bindings determine which events it stores and whether it may send updates |
 | Interface-aware BGP | `iface` + `bgp-rib` | React to OS interface changes -- start/stop BGP listeners when addresses appear/disappear |
-| Static routes | (auto-loaded) | Config-driven static routes with ECMP, weighted load balancing, BFD failover. A main-table route competes with other protocols on `rib { distance { static } }` and the FIB plugin programs the winner; a named-table route is programmed directly. [Guide](static-routes.md) |
+| Static routes | (auto-loaded) | Config-driven static routes with ECMP, weighted load balancing, BFD failover. A route of the main table or of a network instance competes with other protocols on `rib { distance { static } }` and the FIB plugin programs the winner; a named-table route is programmed directly. [Guide](static-routes.md) |
 | Policy library | `policy` (auto-loaded) | Owns `policy {}`, including address groups. It discovers filter types from the `ze:filter` YANG marker and defines the route fields filter chains can use. A `policy {}` section loads it, as does every protocol with a filter attachment through `Dependencies`. Ze refuses to start if the selected data plane would drop any part of `policy {}` |
 | OSPFv2 edge plugin | (auto-loaded) | `ospf {}` starts the native OSPFv2 edge plugin, validates router-id/area/interface config, opens raw IPv4 sockets for active links, runs the Interface and Neighbor State Machines, and handles LSDB flooding |
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusReceives, ribBusSends -->
@@ -1331,7 +1331,8 @@ in a policy statement and reference it in the import's `filters` list.
 <!-- source: internal/component/config/loader_redistribute.go -- ExtractRedistributeRules -->
 
 The orchestrator **auto-loads** when `redistribute {}` appears in the
-config. No `bus { endpoint redistribute-orchestrator { internal redistribute-orchestrator; } }`
+config, at the top level or in a
+[network instance](redistribution.md#rules-in-a-network-instance). No `bus { endpoint redistribute-orchestrator { internal redistribute-orchestrator; } }`
 block is required.
 
 The rules need no per-peer `bus` plumbing either: registered bus defaults cover

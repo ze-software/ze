@@ -1,0 +1,88 @@
+# Test: `ze config validate` refuses a redistribution rule of a network instance that would move no route
+#
+# QUESTION: does the command an operator runs name the rule of the instance, say why it
+# would move no route, and print the command that deletes it? Does it name the source
+# before the destination?
+# WHY NOT A UNIT TEST: TestRedistributeSourceWithoutInstanceRouteRefused covers the check
+# over fixture names. Only the command shows that the sources and the destinations of the
+# real binary reach it, and what it prints.
+#
+# VALIDATES: spec-vrf-4a-instance-base-and-static AC-36.
+# PREVENTS:  a rule in red that a commit accepts and that moves nothing. The bgp block at
+#            the top level does not count, because that BGP does not run in red.
+#
+# It runs on any machine. Another system than Linux also refuses the instance itself, in a
+# finding of its own.
+#
+# HOME: test/parse, when it is promoted.
+
+# --- as112 has no route in an instance, and bgp has no block in red ---
+
+stdin=source:refused=config-plugin-verify:terminator=EOF_SOURCE
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		redistribute {
+			destination bgp {
+				import as112;
+			}
+		}
+	}
+}
+EOF_SOURCE
+
+# --- static has routes in an instance, so only the destination is refused ---
+
+stdin=destination:refused=config-plugin-verify:terminator=EOF_DESTINATION
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		redistribute {
+			destination bgp {
+				import static;
+			}
+		}
+	}
+}
+EOF_DESTINATION
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=source
+expect=exit:code=1
+expect=stdout:contains=network instance red redistribute destination bgp import as112: the source as112 has no route in the table of a network instance
+expect=stdout:contains=fix: delete network instance red redistribute destination bgp import as112
+expect=stdout:contains=network instance red redistribute destination bgp: bgp does not run in network instance red
+expect=stdout:pattern=(?s)the source as112 has no route.*bgp does not run in network instance red
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=destination
+expect=exit:code=1
+expect=stdout:contains=network instance red redistribute destination bgp: bgp does not run in network instance red
+expect=stdout:pattern=(?m)fix. delete network instance red redistribute destination bgp$
+reject=stdout:contains=has no route in the table of a network instance

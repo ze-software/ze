@@ -30,9 +30,10 @@ var sourcesOnce sync.Once
 func registerConnectedSources() {
 	sourcesOnce.Do(func() {
 		_ = redistribute.RegisterSource(redistribute.RouteSource{
-			Name:        pluginName,
-			Protocol:    pluginName,
-			Description: "directly connected interface routes",
+			Name:           pluginName,
+			Protocol:       pluginName,
+			Description:    "directly connected interface routes",
+			InstanceRoutes: true,
 		})
 	})
 }
@@ -56,7 +57,7 @@ type prefixSet = map[netip.Prefix]map[connectedAddr]struct{}
 
 type routeObserver struct {
 	// publish consumes the batch synchronously. It MUST finish encoding or
-	// dispatching before returning: emitID returns the batch to its pool.
+	// dispatching before returning: announceID returns the batch to its pool.
 	// Nil disables redistribution, as a nil bus does in newRouteObserver.
 	publish func(*redistevents.RouteChangeBatch) (int, error)
 	// reportReplay reports a complete replay's outcome under emitMu. Nil
@@ -71,12 +72,11 @@ type routeObserver struct {
 	// Retirement drains accepted publications before its withdrawals; later
 	// events cannot revive the retired observer. An address set cannot change
 	// ahead of an earlier publication for the same prefix either.
-	// Address handlers MUST hold it through insertPath/removePath and emit.
+	// Address handlers MUST hold it through insertPath/removePath and announce.
 	emitMu  sync.RWMutex
 	retired bool // guarded by emitMu; set only after all stop withdrawals succeed.
 	// prefixes holds, for each connected prefix of the default instance, the
-	// addresses that cover it. Redistribution reads this set alone, so it never
-	// carries a prefix of a named instance.
+	// addresses that cover it.
 	// It is a SET rather than a count of events, because the kernel announces
 	// one address more than once: the iface monitor's startup dump can overlap
 	// a live RTM_NEWADDR for the same address, and an IPv6 address is
@@ -139,7 +139,7 @@ func (o *routeObserver) handleAddrAdded(payload any) {
 		// next-hop resolution the first time an address covers it, and stays
 		// visible until the last one goes. Redistribution follows that prefix
 		// lifetime, independently of changes to its covering devices.
-		o.emit(redistevents.ActionAdd, prefix)
+		o.announce(redistevents.ActionAdd, tableRoute{table: networkinstance.DefaultTableID, prefix: prefix})
 	}
 }
 
@@ -158,7 +158,7 @@ func (o *routeObserver) handleAddrRemoved(payload any) {
 		return
 	}
 	if last := o.uncover(networkinstance.DefaultTableID, prefix, key); last {
-		o.emit(redistevents.ActionRemove, prefix)
+		o.announce(redistevents.ActionRemove, tableRoute{table: networkinstance.DefaultTableID, prefix: prefix})
 	}
 }
 
@@ -279,20 +279,24 @@ func (o *routeObserver) toNetworkPrefix(p addrPayload) (connectedAddr, netip.Pre
 	return connectedAddr{name: p.Name, unit: p.Unit, address: addr}, prefix, true
 }
 
-func (o *routeObserver) emit(action redistevents.RouteAction, prefix netip.Prefix) {
-	if err := o.emitID(action, prefix, 0); err != nil {
+// announce offers one change of route to redistribution, and logs a refusal.
+func (o *routeObserver) announce(action redistevents.RouteAction, route tableRoute) {
+	if err := o.announceID(action, route, 0); err != nil {
 		logger().Warn("connected: route-change emit failed", "error", err)
 	}
 }
 
-// emitID emits a single-prefix batch tagged with replayID (0 for the normal
+// announceID emits a single-prefix batch tagged with replayID (0 for the normal
 // incremental path; nonzero echoes a redistribute ReplayRequest so the
 // orchestrator can replay to a newly-established peer or to a destination
-// consumer that registered after this producer emitted).
-func (o *routeObserver) emitID(action redistevents.RouteAction, prefix netip.Prefix, replayID uint64) error {
+// consumer that registered after this producer emitted). The entry states the
+// table of route, because a redistribution rule matches the routes of its own
+// table alone.
+func (o *routeObserver) announceID(action redistevents.RouteAction, route tableRoute, replayID uint64) error {
 	if o.publish == nil {
 		return nil
 	}
+	prefix := route.prefix
 	// The prefix is in the Loc-RIB whatever its address, because the kernel
 	// holds its route; it only never reaches the redistribution feed.
 	if !redistributable(prefix) {
@@ -313,7 +317,7 @@ func (o *routeObserver) emitID(action redistevents.RouteAction, prefix netip.Pre
 	b.Entries = append(b.Entries, redistevents.RouteChangeEntry{
 		Action:         action,
 		Prefix:         prefix,
-		Table:          networkinstance.DefaultTableID,
+		Table:          route.table,
 		SourceInstance: pathInstance,
 	})
 	_, err := o.publish(b)
@@ -372,21 +376,13 @@ func (o *routeObserver) reemitAll(replayID uint64) error {
 	if o.retired {
 		return nil
 	}
-	o.mu.Lock()
-	prefixes := make([]netip.Prefix, 0, len(o.prefixes))
-	for p, covering := range o.prefixes {
-		if len(covering) > 0 {
-			prefixes = append(prefixes, p)
-		}
-	}
-	o.mu.Unlock()
 	var replayFailure error
-	for _, p := range prefixes {
-		if err := o.emitID(redistevents.ActionAdd, p, replayID); err != nil {
+	for _, route := range o.currentRoutes() {
+		if err := o.announceID(redistevents.ActionAdd, route, replayID); err != nil {
 			logger().Warn("connected: route-change replay failed", "error", err,
-				"prefix", p, "code", diagnostic.CodeDoctorPluginPanic, "fix", connectedReplayFix)
+				"prefix", route.String(), "code", diagnostic.CodeDoctorPluginPanic, "fix", connectedReplayFix)
 			if replayFailure == nil {
-				replayFailure = fmt.Errorf("prefix %s: %w", p, err)
+				replayFailure = fmt.Errorf("prefix %s: %w", route, err)
 			}
 		}
 	}

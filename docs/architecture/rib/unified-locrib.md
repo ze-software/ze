@@ -762,16 +762,21 @@ be opened, is refused with a warning and changes nothing. The plugin also report
 the daemon as a `doctor-plugin-panic` error, at most once a minute. The events behind it in
 the same batch are applied.
 `table` is null while the process holds no name for that number, as in a forked
-plugin. The rows of the default instance come first, and `| limit longest-match`
-takes the longest match of each table. Redistribution carries the prefixes of
-the default instance only. A prefix
+plugin. `| limit table red` lists the rows of `red` there too, because the daemon
+forwards it as the number. The rows of the default instance come first, and `| limit longest-match`
+takes the longest match of each table. Each prefix is offered to redistribution
+with its table, once for the first address that covers it, and withdrawn there with
+the last one. A rule takes only the routes of its own table. A prefix
 covered on two or more devices carries their number in `ecmp-paths` on each
 of its rows, because its path carries one member per covering device. The
 provider adds no key and no view. Its hidden command, `show connected rib`,
 is reached through the dispatcher's provider forwarding alone.
 <!-- source: internal/plugins/connected/show_rib_provider.go -- ribProvider, routeObserver.ribRows, routeObserver.executeCommand -->
-<!-- source: internal/plugins/connected/instance.go -- handleInstanceAddr, instanceStores -->
+<!-- source: internal/plugins/connected/instance.go -- handleInstanceAddr, applyInstanceAddr, instanceStores -->
+<!-- source: internal/plugins/connected/table_route.go -- tableRoute, currentRoutes -->
+<!-- test: internal/plugins/connected/instance_redistribute_test.go TestConnectedEmitsInstanceTables -->
 <!-- test: internal/plugins/connected/instance_test.go TestConnectedKeyedByTable -->
+<!-- test: internal/plugins/connected/limit_table_name_test.go TestShowRIBConnectedLimitTable -->
 <!-- test: internal/plugins/connected/instance_bootstrap_test.go TestConnectedRefusedInstanceEventKeepsItsBatch -->
 <!-- source: internal/plugins/connected/register_rpc.go -- forwardShowRIBProvider -->
 <!-- source: internal/plugins/connected/yang/ze-connected-cmd.yang -- the hidden show connected rib command -->

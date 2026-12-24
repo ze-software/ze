@@ -29,7 +29,9 @@ type Destination struct {
 	// ConfigRoot is the config root the destination's protocol runs from. A
 	// rule naming the destination in a config without that root is refused
 	// (config.RefuseRedistributeRules), because nothing would receive the
-	// routes. Empty means the destination needs no root.
+	// routes. Empty means the destination needs no root. A rule of a named
+	// network instance needs this root in that instance, so such a rule is
+	// refused when it is empty: nothing shows that the protocol runs there.
 	ConfigRoot string
 }
 

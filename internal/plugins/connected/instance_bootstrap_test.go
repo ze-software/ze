@@ -59,14 +59,16 @@ func (h *bootstrapHost) deliverBatch(t *testing.T, envelopes ...rpc.EventEnvelop
 
 // VALIDATES: spec-vrf-3-linux-instances AC-11: a forked connected plugin installs and
 // removes the prefix of a member with the route table of its instance on the wire, over
-// the bridge and over the socket, and the main table gets nothing.
+// the bridge and over the socket, and the main table gets nothing. Spec-vrf-4a AC-36: it
+// offers the same two changes to redistribution, both with the table of the instance.
 // PREVENTS: an instance store that only a unit test sets, while the plugin's own start
-// leaves it out.
+// leaves it out, and an offer that loses its table on the way to the engine.
 // METHOD: the real runner behind the engine end of an SDK connection, which keeps each
-// route-install and route-remove entry it is sent.
+// route-install and route-remove entry and each redistribution batch it is sent.
 //
 // MUTATION: remove the setInstanceStores call of the forked branch in
-// runConnectedPluginWithStores, or build the sink with routeinstall.New.
+// runConnectedPluginWithStores, or build the sink with routeinstall.New. Drop one of the
+// two announce calls of applyInstanceAddr.
 func TestConnectedBootstrapForkedInstanceAddress(t *testing.T) {
 	bootstrapModes(t, func(t *testing.T, mode string) {
 		h := startBootstrapConsumer(t, mode, nil)
@@ -86,8 +88,12 @@ func TestConnectedBootstrapForkedInstanceAddress(t *testing.T) {
 		if got := h.removes[0]; got.TableID != instanceTable || got.Prefix != "10.0.0.0/24" {
 			t.Fatalf("removed %+v, want 10.0.0.0/24 in table %d", got, instanceTable)
 		}
-		if len(h.batches) != 0 {
-			t.Fatalf("the prefix of an instance reached redistribution: %+v", h.batches)
+		var offers []string
+		for i := range h.batches {
+			offers = append(offers, batchLines(&h.batches[i])...)
+		}
+		if want := []string{"add 1001", "remove 1001"}; !slices.Equal(offers, want) {
+			t.Fatalf("redistribution was offered %q, want %q", offers, want)
 		}
 	})
 }

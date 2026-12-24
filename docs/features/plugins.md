@@ -93,8 +93,8 @@ Three filter categories:
 | address-group | Sourced `policy address-group` owner (`url` HTTP/HTTPS prefix lists and `dns` TTL-scheduled names): persists validated raw datasets and bounded change history in `statestore`, emits `address-group:dataset-stored`, enriches `show firewall ruleset`, and serves `show`/`update`/`clear policy address-group`. |
 | interface | OS network interface monitoring and management via kernel or VPP. Publishes interface and address events to the bus. |
 | iface-ra | IPv6 Router Advertisement sender (RFC 4861) for a LAN interface unit: prefixes for SLAAC, the M and O flags, and RDNSS resolvers (RFC 8106). Linux and kernel backend only. |
-| static | Config-driven static routes with ECMP. A main-table route is a Loc-RIB path that `rib { distance { static } }` ranks against other protocols, and the FIB plugin programs the winner; a named-table route is programmed directly into its table. |
-| connected | Redistributes directly connected interface prefixes, and inserts each one into the Loc-RIB at `rib { distance { connected } }`. It registers that the OS installs its routes, so a connected winner withdraws Ze's route rather than adding one. |
+| static | Config-driven static routes with ECMP. A route of the main table or of a network instance is a Loc-RIB path that `rib { distance { static } }` ranks against other protocols, and the FIB plugin programs the winner; a named-table route is programmed directly into its table. |
+| connected | Redistributes directly connected interface prefixes, each in the table of its network instance, and inserts each one into the Loc-RIB at `rib { distance { connected } }`. It registers that the OS installs its routes, so a connected winner withdraws Ze's route rather than adding one. |
 | kernel | Redistributes externally-installed kernel routes of the main table. |
 | rib | System RIB selection by administrative distance. |
 | fib-kernel | Programs OS routes from the system RIB. |
@@ -113,7 +113,7 @@ Three filter categories:
 <!-- source: internal/plugins/crashes/register.go -- crashes -->
 <!-- source: internal/plugins/dnsresolver/register.go -- dnsresolver -->
 <!-- source: internal/plugins/iface/ra/register.go -- iface-ra -->
-<!-- source: internal/plugins/static/locrib.go -- inMainTable, applyProgrammed: main-table Loc-RIB path, named-table direct write -->
+<!-- source: internal/plugins/static/locrib.go -- applyProgrammed: Loc-RIB path, or named-table direct write -->
 <!-- source: internal/plugins/connected/events/events.go -- RegisterOSInstalled declaration -->
 
 ### Plugin Health Metrics

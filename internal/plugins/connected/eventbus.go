@@ -33,7 +33,7 @@ const connectedRefusedWindow = time.Minute
 func followInterfaceAddresses(ctx context.Context, p *sdk.Plugin, obs *routeObserver) {
 	obs.publish = func(batch *redistevents.RouteChangeBatch) (int, error) {
 		// This is the registered route-change payload, encoded as the engine's
-		// payloadToJSON does. The JSON owns its bytes before emitID releases
+		// payloadToJSON does. The JSON owns its bytes before announceID releases
 		// the pooled batch, including when the engine queues event delivery.
 		body, err := json.Marshal(batch)
 		if err != nil {

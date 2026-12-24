@@ -4170,6 +4170,11 @@ against the compiled bus filters at validate, commit, reload, and start:
 - `destination bgp` requires `redistribute-orchestrator` to receive `bgp:state`
   and be allowed to send `bgp:update` to every peer.
 
+Only the rules of table 254 are counted, because every peer is in the default
+network instance. A rule of a named instance requires nothing of them.
+<!-- source: internal/component/bgp/config/bus_requirements.go -- checkRedistributionRequirements, peerRouteTable -->
+<!-- test: internal/component/bgp/config/redistribute_binding_test.go TestInstanceRedistributeRequiresNothingOfDefaultPeers -->
+
 If an operator writes a `bus` override that removes one of those required
 relationships, commit validation refuses it naming the feature, the
 participant, and the completing bus line.
@@ -4309,7 +4314,14 @@ its routes of that table. These parts belong to a table too:
 | Held route | `heldKey` has the table, so the same prefix in two tables is two held routes. A consumer that registers again retires the held routes of its own table only |
 | Origin AS | `PublishLocalOriginAS` and `LocalOriginAS` take the table. A route of a table in which no BGP speaker has run gets no origin AS, so it is not validated. The AS stays when BGP is removed |
 
-Every consumer, rule and peer of today belongs to table `254`.
+A rule of the top-level `redistribute` block has table `254`, and a rule in
+`network { instance <name> { redistribute } }` has the table of that instance. The
+`connected` and `static` producers also state the tables of the named instances. Every
+consumer and peer of today belongs to table `254`, so the config check refuses each rule
+of a named instance, whose destination cannot run there yet
+([Redistribute Block](config/syntax.md#redistribute-block)).
+<!-- source: internal/component/config/loader_redistribute.go -- redistributeBlocks, refuseDestination -->
+<!-- source: internal/component/config/redistribute/registry.go -- RouteSource.InstanceRoutes -->
 
 An entry with table `0` names no table. The orchestrator offers it to no consumer, an add
 and a remove alike, and reports `doctor-redistribute-no-table` once for its batch. It never
@@ -4428,7 +4440,7 @@ admission remain part of the advertiser work in progress.
 <!-- source: internal/core/redistevents/events.go -- RouteChangeEntry source-instance and distance fields -->
 <!-- source: internal/core/redistevents/pool.go -- ReleaseBatch, poisonReleasedEntries -->
 <!-- source: internal/plugins/static/inject.go -- emitRouteChangeID -->
-<!-- source: internal/plugins/connected/connected.go -- emitID -->
+<!-- source: internal/plugins/connected/connected.go -- announceID -->
 <!-- source: internal/plugins/ospf/redistribute/source.go -- addEntry, emitDelta -->
 <!-- source: internal/plugins/isis/redistribute/source.go -- addEntry -->
 <!-- source: internal/plugins/isis/redistribute/ipv6.go -- emitDeltaFamily -->

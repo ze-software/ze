@@ -231,10 +231,15 @@ func VerifyPluginConfigTransition(previous, candidate *Tree) []error {
 }
 
 // refuseRedistributeRulesMap runs RefuseRedistributeRules over a lowered
-// config. A config with no `redistribute` root costs no rebuild.
+// config. A config with no `redistribute` block, at the top level or in a network
+// instance, costs no rebuild.
 func refuseRedistributeRulesMap(configTree map[string]any) error {
-	// refuse-by-default: guards RefuseRedistributeRules -- a config with no redistribute root holds no rule to refuse
-	if _, ok := configTree["redistribute"]; !ok {
+	_, held := configTree[redistributeRoot]
+	if !held {
+		held = len(DeclaredRootPaths(configTree, redistributeInstanceRoot)) > 0
+	}
+	// refuse-by-default: guards RefuseRedistributeRules -- a config with no redistribute block holds no rule to refuse
+	if !held {
 		return nil
 	}
 	tree, err := TreeFromPluginMap(configTree)

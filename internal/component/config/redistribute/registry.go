@@ -24,6 +24,11 @@ type RouteSource struct {
 	// (config.RefuseRedistributeRules), because nothing would produce its
 	// routes. Empty means the source needs no root.
 	ConfigRoot string
+	// InstanceRoutes says that the source can have a route in the table of a
+	// named network instance. A rule in the redistribute block of an instance
+	// that imports a source without it is refused
+	// (config.RefuseRedistributeRules), because the rule could match no route.
+	InstanceRoutes bool
 }
 
 var (

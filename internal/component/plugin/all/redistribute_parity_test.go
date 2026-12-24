@@ -14,11 +14,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/redistevents"
 )
@@ -52,6 +54,54 @@ func TestRunTimePluginsRegisterSourceAtInit(t *testing.T) {
 		_, ok := configredist.LookupSource(name)
 		assert.Truef(t, ok, "redistribute source %q not registered at init; `import %s` would fail config validate", name, name)
 	}
+}
+
+// TestInstanceRouteSourcesAreThoseThatStateThem compares the registered sources that
+// state InstanceRoutes with the producers that give the routes of a network instance,
+// and asks the config door about a rule of the instance red for each source.
+//
+// VALIDATES: spec-vrf-4a AC-36 -- `import connected` and `import static` are the two
+// sources of an instance, and every other source this binary registers is refused there.
+// PREVENTS: a source that states instance routes and offers none, whose rule a commit
+// then accepts and which moves no route, and the reverse, a rule that would work refused.
+//
+// MUTATION: remove InstanceRoutes from the source of static or of connected, or set it
+// in the source of as112, and it is red.
+func TestInstanceRouteSourcesAreThoseThatStateThem(t *testing.T) {
+	// A source joins this list with the test that it offers the routes of an instance:
+	// TestConnectedEmitsInstanceTables and TestStaticInstanceRouteUsesItsLocRIB.
+	proved := []string{"connected", "static"}
+
+	names := configredist.SourceNames()
+	require.Contains(t, names, "as112", "a source with no route in an instance")
+	var stated []string
+	for _, name := range names {
+		source, ok := configredist.LookupSource(name)
+		require.True(t, ok, name)
+		if source.InstanceRoutes {
+			stated = append(stated, name)
+		}
+
+		destination := config.NewTree()
+		destination.AddListEntry("import", name, config.NewTree())
+		red := config.NewTree()
+		red.Set("table", "1001")
+		red.GetOrCreateContainer("redistribute").AddListEntry("destination", "bgp", destination)
+		tree := config.NewTree()
+		tree.GetOrCreateContainer("network").AddListEntry("instance", "red", red)
+
+		// Every rule is refused for its destination, which has no block in red. The
+		// refusal of the source is the one judged here.
+		err := config.RefuseRedistributeRules(tree)
+		require.Error(t, err, name)
+		refusal := "the source " + name + " has no route in the table of a network instance"
+		if slices.Contains(proved, name) {
+			assert.NotContains(t, err.Error(), refusal)
+			continue
+		}
+		assert.Contains(t, err.Error(), refusal)
+	}
+	assert.ElementsMatch(t, proved, stated)
 }
 
 // TestEveryRedistributeProducerHasMainTableTest compares the registered producers

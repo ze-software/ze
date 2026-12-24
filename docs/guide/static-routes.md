@@ -110,9 +110,11 @@ route is true here, except these three:
   [cross-connect](configuration.md#join-two-network-instances).
 - `redistribute` does not import the route yet, because every destination runs in
   the default instance. See
-  [Sources and Destinations](redistribution.md#sources-and-destinations).
+  [Rules in a Network Instance](redistribution.md#rules-in-a-network-instance).
 
-To see the routes, use `show rib static | limit table red`.
+To see the routes, use `show rib static | limit table red`. If a routing table is
+also named `red`, that command lists the routes of both. `show network instance red
+rib static` lists those of the instance only.
 <!-- source: internal/plugins/static/instance.go -- parseInstanceStaticRoutes, refuseInstanceBFD -->
 <!-- source: internal/plugins/static/register_interface_use.go -- init, inEachInstance -->
 <!-- source: internal/core/networkinstance/interface_use.go -- deviceInInstanceRefusal -->

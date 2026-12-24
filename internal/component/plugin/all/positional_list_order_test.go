@@ -275,6 +275,7 @@ var sharedListSlots = map[string]string{
 	"ospf/areas/area/virtual-link":                               ospfVirtualLinkSlots,
 	"ospf/interfaces/interface":                                  ospfInterfaceSlots,
 	"ospf/key-chains/key":                                        "algorithm secret",
+	"network/instance/redistribute/destination/import":           "filters last:final",
 	"redistribute/destination/import":                            "filters last:final",
 	"routing/table/static/route/next/hop":                        staticHopSlots,
 	"static/table/route/next/hop":                                staticHopSlots,

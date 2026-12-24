@@ -350,6 +350,7 @@ var sharedListSlots = map[string]string{
 	"interface/wireguard/unit":                          interfaceUnitSlots,
 	"interface/xfrm/unit":                               interfaceUnitSlots,
 	"isis/key-chains/key":                               "algorithm secret",
+	"network/instance/redistribute/destination/import":  "filters last:final",
 	"redistribute/destination/import":                   "filters last:final",
 	"system/authentication/radius/server":               "port key require-message-authenticator last:source-address",
 }

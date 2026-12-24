@@ -1,6 +1,6 @@
 # Redistribute Orchestrator Plugin (internal/plugins/redistribute)
 
-Implements the `redistribute-orchestrator` plugin: the single EventBus subscriber that receives `redistevents.RouteChangeBatch` updates from registered protocol producers, evaluates per-destination import rules and policy chains (`internal/component/config/redistribute/`), tracks per-episode held routes and withdrawals, and coordinates late-join peer and consumer replays. Does not own protocol-specific producers or consumers, nor Loc-RIB selection (`internal/core/rib/locrib/`).
+Implements the `redistribute-orchestrator` plugin: the single EventBus subscriber that receives `redistevents.RouteChangeBatch` updates from registered protocol producers, evaluates per-destination import rules and policy chains (`internal/component/config/redistribute/`) of the top-level `redistribute` block and of the one of each network instance, each for its own route table, tracks per-episode held routes and withdrawals, and coordinates late-join peer and consumer replays. Does not own protocol-specific producers or consumers, nor Loc-RIB selection (`internal/core/rib/locrib/`).
 
 ## Primary design document (read first)
 

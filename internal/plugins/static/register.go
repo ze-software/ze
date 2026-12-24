@@ -131,9 +131,10 @@ func (p *pendingSection) takeWithDataPlane() ([]staticRoute, string, bool) {
 func registerStaticSources() {
 	sourcesOnce.Do(func() {
 		_ = redistribute.RegisterSource(redistribute.RouteSource{
-			Name:        pluginName,
-			Protocol:    pluginName,
-			Description: "static routes",
+			Name:           pluginName,
+			Protocol:       pluginName,
+			Description:    "static routes",
+			InstanceRoutes: true,
 		})
 	})
 }

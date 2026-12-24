@@ -22,10 +22,15 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// peerRouteTable is the route table of the peers judged here, which are all in the
+// default network instance.
+const peerRouteTable = networkinstance.DefaultTableID
 
 const (
 	redistributeConfigRoot = "redistribute"
@@ -637,6 +642,10 @@ func checkRedistributionRequirements(tree *config.Tree, settings []*reactor.Peer
 	}
 	hasSourceBGP, hasDestBGP := false, false
 	for i := range rules {
+		// A rule of a named network instance needs nothing of these peers.
+		if rules[i].Table != peerRouteTable {
+			continue
+		}
 		if bgpredist.SourceIsBGP(rules[i].Source) {
 			hasSourceBGP = true
 		}

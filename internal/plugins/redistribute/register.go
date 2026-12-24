@@ -67,7 +67,7 @@ func init() {
 	reg := registry.Registration{
 		Name:        Name,
 		Description: "Redistribute orchestrator: dispatches protocol route events to registered consumers",
-		ConfigRoots: []string{configRoot},
+		ConfigRoots: []string{configRoot, instanceRoot},
 		// policy: each import's chain names instances under the policy root,
 		// which this plugin compiles itself (compileRuleChains).
 		ConfigReads: []string{policy.RootName},
@@ -104,6 +104,7 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + " registration failed: " + err.Error())
 	}
+	registerInstanceNeed()
 }
 
 func runPlugin(conn net.Conn) int {
@@ -210,7 +211,7 @@ func runPlugin(conn net.Conn) int {
 	})
 
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRoot, policy.RootName},
+		WantsConfig: []string{configRoot, instanceRoot, policy.RootName},
 		Sends:       redistributeSends(),
 		Receives:    redistributeReceives(),
 	}); err != nil {

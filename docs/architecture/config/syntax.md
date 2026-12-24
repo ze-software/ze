@@ -1558,6 +1558,9 @@ network {
         static {
             route <prefix> { ... }
         }
+        redistribute {
+            destination <protocol> { import <source>; }
+        }
     }
 }
 ```
@@ -1568,6 +1571,7 @@ network {
 | `table` | Mandatory, 1000 to 1999, and used by one instance only |
 | `interface` | Interfaces this config declares. An interface belongs to one instance only |
 | `static` | The routes of the instance, as in `static { table default { ... } }` and with no `table` around them. The static plugin owns the block. A `bfd-profile` and an interface outside the instance are refused |
+| `redistribute` | The import rules of the instance, as in the top-level block. The redistribute orchestrator owns the block. No protocol block can be written in an instance yet, so each rule is refused for its destination ([Redistribute Block](#redistribute-block)) |
 
 A block that breaks a rule is refused for that rule. A correct one is accepted on
 Linux with the kernel data plane. On another system the last check of the block
@@ -2265,6 +2269,23 @@ The rules are installed by the redistribute orchestrator, the plugin that owns
 the `redistribute` root, from its own config section at startup and at each
 reload. The block needs no `bgp` block: redistribution between IS-IS, OSPF,
 static and connected runs on a router with no BGP.
+
+`network { instance <name> { redistribute { ... } } }` holds the same list. Each
+rule states a table: 254 for the top-level block, and the `table` of the instance
+for the block of an instance. A route matches only a rule of its own table. The
+orchestrator gets one section for each block, and an instance's block alone loads
+it. The five shapes above fail in an instance too, with its config path in the
+message. Two checks differ there, and the source is judged before the destination:
+
+| Statement | Refused in an instance when |
+|-----------|-----------------------------|
+| `import <source>` | the source does not state `RouteSource.InstanceRoutes`. `connected` and `static` do |
+| `destination <protocol>` | the instance itself has no block named by `Destination.ConfigRoot`. A top-level block does not count, and a destination that declares no `ConfigRoot` is refused, because nothing shows that it runs in the instance |
+<!-- source: internal/component/config/loader_redistribute.go -- redistributeBlocks, refuse, refuseSource, refuseDestination -->
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- augment of /network/instance -->
+<!-- source: internal/plugins/redistribute/config.go -- rulesFromSections -->
+<!-- source: internal/plugins/redistribute/instance.go -- registerInstanceNeed -->
+<!-- test: internal/component/plugin/server/instance_redistribute_test.go TestInstanceRedistributeLoadsOrchestrator -->
 
 The refusal replaced a warning. The warning left the global evaluator nil, which
 disabled every redistribution rule in the file rather than the one line that was
