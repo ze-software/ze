@@ -1,6 +1,7 @@
 // Design: docs/architecture/static-routes.md -- BFD integration and active NH tracking
 // Related: doctor.go -- checkRouteSkipped reads routeManager.skipped + activeRouteManager
 // Related: restored.go -- the named-table routes after a VPP restart
+// Related: unanswered.go -- what a VPP that does not answer leaves open
 
 package static
 
@@ -100,6 +101,7 @@ type routeManager struct {
 	issues       *issuequeue.Queue
 	routes       map[routeKey]*routeState
 	skipped      map[routeKey]skippedRoute
+	unanswered   unansweredRoutes
 	bfd          bfdapi.Service
 
 	// loc and remote are where a MAIN-table route is installed: the shared
@@ -124,6 +126,9 @@ func newRouteManager(backend routeBackend) *routeManager {
 		skipped: make(map[routeKey]skippedRoute),
 		links:   ifaceLinks{},
 		watches: make(map[string]*linkWatch),
+		unanswered: unansweredRoutes{
+			routes: make(map[routeKey]staticRoute),
+		},
 	}
 }
 
@@ -182,6 +187,8 @@ func (rm *routeManager) setBFD(svc bfdapi.Service) {
 func (rm *routeManager) applyRoutes(routes []staticRoute) error {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
+	rm.beginPassLocked()
+	defer rm.endPassLocked()
 	return rm.applyRoutesLocked(routes)
 }
 
@@ -191,6 +198,8 @@ func (rm *routeManager) applyRoutes(routes []staticRoute) error {
 func (rm *routeManager) applyRoutesForDataPlane(routes []staticRoute, dataPlane string) error {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
+	rm.beginPassLocked()
+	defer rm.endPassLocked()
 	rm.switchDataPlaneLocked(dataPlane)
 	return rm.applyRoutesLocked(routes)
 }
@@ -228,6 +237,8 @@ func (rm *routeManager) switchDataPlaneLocked(newPlane string) {
 				delete(rm.skipped, key)
 			}
 		}
+		rm.withdrawUnansweredLocked()
+		rm.abandonUnansweredLocked()
 		if rm.backend != nil {
 			_ = rm.backend.close() //nolint:errcheck // best-effort cleanup when switching data planes
 			rm.backend = nil
@@ -309,8 +320,8 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 			delete(rm.routes, key)
 		}
 	}
-	// A previously-skipped route that is no longer in the config is dropped: it
-	// was never programmed, so there is nothing to remove from the FIB.
+	// A previously-skipped route that is no longer in the config is dropped. One
+	// VPP did not answer for can be in VPP: withdrawUnansweredLocked removes it.
 	for key := range rm.skipped {
 		if _, keep := newMap[key]; !keep {
 			delete(rm.skipped, key)
@@ -320,7 +331,7 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 	for _, r := range routes {
 		key := routeKey{table: r.Table, prefix: r.Prefix}
 		existing := rm.routes[key]
-		if existing != nil && routesEqual(existing.route, r) {
+		if rm.installedLocked(key, r) {
 			// A routing table renamed with its ID kept changes no install, so
 			// the route is not reprogrammed; only the name show rib static
 			// answers follows the config.
@@ -332,12 +343,25 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 				"prefix", r.Prefix, "table", r.Table, "reason", err)
 		}
 	}
+	rm.withdrawUnansweredLocked()
 
 	// The link watches follow the committed set: a name no held route uses
 	// any more stops being watched (Data Flow step 10). A rollback re-applies
 	// the previous set through here too, so it re-derives them.
 	rm.pruneLinksLocked()
 	return nil
+}
+
+// installedLocked reports whether r is the route static already holds for key
+// and the data plane confirmed it, so an apply has nothing to send.
+//
+// REQUIRES: the caller holds rm.mu.
+func (rm *routeManager) installedLocked(key routeKey, r staticRoute) bool {
+	existing := rm.routes[key]
+	if existing == nil {
+		return false
+	}
+	return rm.confirmedLocked(key) && routesEqual(existing.route, r)
 }
 
 func (rm *routeManager) applyRouteLocked(r staticRoute) error {
@@ -567,7 +591,9 @@ func (rm *routeManager) watchBFD(key routeKey, nhIdx int, handle bfdapi.SessionH
 			nhs.bfdUp = sc.State == bfdapi.StateUp
 
 			if nhs.refresh() {
+				rm.beginPassLocked()
 				_ = rm.programRouteLocked(rs)
+				rm.endPassLocked()
 				logger().Info("static: BFD state change",
 					"prefix", key.prefix,
 					"table", key.table,
@@ -624,6 +650,8 @@ func (rm *routeManager) endVanishedBFDSession(key routeKey, nhIdx int, handle bf
 	if !nhs.refresh() {
 		return
 	}
+	rm.beginPassLocked()
+	defer rm.endPassLocked()
 	if err := rm.programRouteLocked(rs); err != nil {
 		logger().Warn("static: reprogramming after the BFD engine stopped failed",
 			"prefix", key.prefix, "table", key.table, "error", err)
@@ -659,12 +687,18 @@ func (rm *routeManager) releaseBFDLocked(rs *routeState) {
 // shutdown withdraws every route and ends every link watch, then waits for
 // the watchers outside mu: a watcher that holds an event is blocked on mu,
 // and exits on its done channel once it takes it.
+//
+// A VPP that does not answer costs the stop one reply timeout, not one for each
+// route. The routes it did not confirm stay in VPP, and the log names them.
 func (rm *routeManager) shutdown() {
 	rm.mu.Lock()
+	rm.beginPassLocked()
 	for key, rs := range rm.routes {
 		_ = rm.removeRouteLocked(rs)
 		delete(rm.routes, key)
 	}
+	rm.withdrawUnansweredLocked()
+	rm.endPassLocked()
 	for _, w := range rm.watches {
 		rm.cancelLinkLocked(w)
 	}

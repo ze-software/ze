@@ -6,6 +6,7 @@ package static
 
 import (
 	"errors"
+	"time"
 )
 
 var errStaticRoutesNotSupportedOnThis = errors.New("static routes: not supported on this platform (Linux required)")
@@ -31,3 +32,6 @@ func (n *unsupportedStaticBackend) listRoutes() ([]installedStaticRoute, error) 
 	return nil, errUnsupportedPlatform
 }
 func (n *unsupportedStaticBackend) close() error { return nil }
+
+// namedTableReplyWait is zero: no named table is programmed on this platform.
+func namedTableReplyWait() time.Duration { return 0 }

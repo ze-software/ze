@@ -389,6 +389,43 @@ routes need nothing here, because `fib-vpp` programs them from the Loc-RIB. Unde
 <!-- source: internal/plugins/static/restored.go -- reinstallAfterVPPRestart -->
 <!-- test: internal/plugins/static/restored_test.go TestStaticVPPRestartProgramsNamedTableRoutesAgain, TestStaticVPPRestartRecordsARouteItCouldNotProgram, TestStaticVPPRestartLeavesTheKernelPlaneAlone -->
 
+### A VPP that does not answer
+
+Every request to VPP waits at most `ze.vpp.reply-timeout`, 10 seconds by default.
+`vppStaticBackend` marks a missing answer with `errBackendReplyTimeout`, beside
+the GoVPP error it wraps, so the always-on code can tell it from a refusal and
+import no GoVPP package. A refusal, a non-zero `Retval` and an absent VPP never
+match it.
+
+**Static sends nothing more in a pass once VPP left one request unanswered.** A
+pass is one hold of `routeManager.mu`: a commit, a VPP reconnect, a BFD or device
+event, or the plugin stop. The other named-table routes of the pass fail at once
+with `errBackendNotAsked`. 100 routes would otherwise hold the lock for 1000
+seconds, and `show rib static`, every BFD event and every commit would wait for
+it. The apply budget static declares is 2 seconds plus one reply timeout
+(`applyBudgetSeconds`), so a commit outlives that one wait. A pass with an
+answering VPP is not affected, and main-table routes never are.
+
+**A missing answer leaves the state of the route unknown**, because VPP can act
+on the request later. `unansweredRoutes.routes` holds each such route until VPP
+confirms it. The next pass that applies the configuration, or follows a
+reconnect, sends the route again even when its configuration did not change, and
+withdraws one that left the configuration or is skipped. A change of the
+interface backend away from VPP forgets them, with a log line that names them.
+
+While a route is open, `doctor-static-vpp-timeout` is an active warning on the
+report bus. It is raised through the SDK report queue, so a forked static raises
+it too, and it clears when the last route is confirmed.
+`ze_static_vpp_reply_timeouts_total` counts the requests VPP left unanswered, not
+the routes static then did not send. No timer sends the routes again.
+<!-- source: internal/plugins/static/unanswered.go -- sendLocked, withdrawUnansweredLocked, reportUnansweredLocked -->
+<!-- source: internal/plugins/static/backend_vpp_linux.go -- asReplyTimeout -->
+<!-- source: internal/plugins/static/register.go -- applyBudgetSeconds -->
+<!-- test: internal/plugins/static/unanswered_test.go TestStaticStopsAskingASilentVPP, TestStaticRemovesARouteVPPDidNotConfirm, TestStaticSendsAgainAfterAnUnansweredBFDChange -->
+<!-- test: internal/plugins/static/backend_vpp_linux_test.go TestStaticReportsWedgedDataplaneAndKeepsIsolation, TestRejectionIsNotAWedgedDataplane -->
+
+### A path with no next-hop address
+
 **A zero `netip.Addr` reports `Is4() == false`.** An address-less path was
 therefore encoded as `PROTO_IP6` with an all-zero IPv6 next hop, even for an
 IPv4 route. `toFibPath` takes the route prefix and derives the family from the
@@ -405,7 +442,8 @@ programmed.
 
 Which failures a route can still be skipped for depends on where it is installed.
 A named-table route is skipped for anything its backend refuses, netlink errors
-included. A main-table route is skipped for anything `staticPath` refuses -- an
+included, and when VPP does not answer
+([A VPP that does not answer](#a-vpp-that-does-not-answer)). A main-table route is skipped for anything `staticPath` refuses -- an
 unresolvable next-hop device, a next-hop naming neither an address nor a device, a
 metric this build cannot program -- because the Loc-RIB accepts every path it is
 given. A next hop the candidate declares dynamic is never one of those: it waits

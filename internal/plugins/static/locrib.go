@@ -1,5 +1,6 @@
 // Design: docs/architecture/static-routes.md -- main-table routes reach the FIB through the Loc-RIB
 // Related: inject.go -- routeManager, which calls applyProgrammed and withdrawProgrammed
+// Related: unanswered.go -- sendLocked, the one way a named-table route reaches the data plane
 // Related: internal/core/rib/locrib/entry.go -- selectBest, the arbitration a static Path enters
 
 package static
@@ -65,11 +66,7 @@ func (r staticRoute) inMainTable() bool { return r.Table == 0 }
 // straight to the data plane, unchanged.
 func (rm *routeManager) applyProgrammed(r staticRoute) error {
 	if !r.inMainTable() {
-		be, err := rm.ensureBackendLocked()
-		if err != nil {
-			return err
-		}
-		return be.applyRoute(r)
+		return rm.sendLocked(r, false)
 	}
 	return rm.insertPathLocked(r)
 }
@@ -77,11 +74,7 @@ func (rm *routeManager) applyProgrammed(r staticRoute) error {
 // withdrawProgrammed removes one route from wherever applyProgrammed put it.
 func (rm *routeManager) withdrawProgrammed(r staticRoute) error {
 	if !r.inMainTable() {
-		be, err := rm.ensureBackendLocked()
-		if err != nil {
-			return err
-		}
-		return be.removeRoute(r)
+		return rm.sendLocked(r, true)
 	}
 	rm.removePathLocked(r)
 	return nil

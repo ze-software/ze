@@ -3,6 +3,7 @@
 package static
 
 import (
+	"errors"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -16,6 +17,17 @@ const (
 	dataPlaneVPP        = "vpp"
 	staticVPPChannelFix = "ze show doctor"
 )
+
+// errBackendReplyTimeout marks a request that VPP accepted and did not answer
+// in time. VPP can still act on it later, so the state of the route is unknown.
+// Only the VPP backend answers it, never for a refusal or an absent VPP. It
+// exists because this package builds without GoVPP, whose own error the VPP
+// backend wraps beside it.
+var errBackendReplyTimeout = errors.New("VPP did not answer, so Ze does not know if VPP has this route")
+
+// errBackendNotAsked marks a request static did not send, because VPP left an
+// earlier one of the same pass unanswered (unansweredRoutes.silent).
+var errBackendNotAsked = errors.New("VPP did not answer the request for another route, so Ze did not send this one")
 
 type routeBackend interface {
 	applyRoute(r staticRoute) error

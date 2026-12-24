@@ -4,7 +4,10 @@
 
 package static
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 var errStaticVPPNotBuilt = errors.New("this build was compiled without VPP support (missing ze_vpp build tag)")
 
@@ -15,3 +18,6 @@ var errStaticVPPNotBuilt = errors.New("this build was compiled without VPP suppo
 func newVPPStaticBackend() (routeBackend, error) {
 	return nil, staticVPPChannelError(errStaticVPPNotBuilt)
 }
+
+// namedTableReplyWait is zero: this build has no VPP, and the kernel answers at once.
+func namedTableReplyWait() time.Duration { return 0 }

@@ -451,6 +451,19 @@ fall back to the kernel when `vpp` is selected. See
 <!-- source: internal/plugins/static/backend_linux.go -- newStaticBackendForDataPlane -->
 <!-- source: internal/component/config/dataplane_verdict.go -- evaluateFIBWriters -->
 
+**When VPP does not answer**, Ze waits 10 seconds for the first named-table route
+and then sends no other one in that commit. The commit succeeds, and main-table
+routes are not affected. `ze show warnings` lists `doctor-static-vpp-timeout`
+with the routes, and `show rib static | skipped` gives a `skip-reason` that says
+VPP did not answer. VPP may or may not have the first route, because it can act
+on the request later. Ze sends the routes again at the next commit that changes a
+static route or an interface, and when VPP reconnects. To send them now, check
+that VPP answers (`vppctl show version`), then run
+`ze request plugin restart static`. The warning goes away when VPP confirms the
+routes. `ze.vpp.reply-timeout` changes the 10 seconds
+([environment variables](environment-variables.md)).
+<!-- source: internal/plugins/static/unanswered.go -- sendLocked, reportUnansweredLocked -->
+
 When your config selects a data plane no plugin programs, or one this build
 was compiled without, ze refuses to start or reload it, and `ze doctor` reports
 `doctor-plugin-no-dataplane-writer` at error severity beforehand, in the same

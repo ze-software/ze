@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"strings"
 	"sync"
@@ -224,6 +225,7 @@ func init() {
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
+		ConfigureMetrics: SetMetricsRegistry,
 		ConfigureEventBus: func(eb ze.EventBus) {
 			setEventBus(eb)
 		},
@@ -598,7 +600,7 @@ func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB fu
 		WantsConfig:        []string{pluginName, "interface"},
 		RoutingDistanceKey: pluginName,
 		VerifyBudget:       1,
-		ApplyBudget:        2,
+		ApplyBudget:        applyBudgetSeconds(),
 		Commands:           commandDecls(),
 		Sends:              staticSends(),
 	})
@@ -608,6 +610,17 @@ func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB fu
 	}
 
 	return 0
+}
+
+// applyWorkSeconds is what an apply takes when the data plane answers.
+const applyWorkSeconds = 2
+
+// applyBudgetSeconds is how long static asks a commit to give its apply. It
+// leaves room for one request VPP does not answer, which is the most an apply
+// waits for (sendLocked). With less, the commit would miss its deadline and be
+// undone, although static keeps the good routes and skips the others.
+func applyBudgetSeconds() int {
+	return applyWorkSeconds + int(math.Ceil(namedTableReplyWait().Seconds()))
 }
 
 // registerStaticCallbacks installs the configuration and startup handlers for one

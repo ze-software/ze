@@ -299,6 +299,7 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_plugin_filter_slot_routes_total` | Counter | | plugin (ipc): routes for which the typed in-process filter slot returned a non-nil verdict without an error; closed slots and evaluator errors do not count. The batch histogram's `_sum` counts routes sent through the encoded transport instead |
 | `ze_plugin_filter_route_enqueues_total` | Counter | | plugin (ipc): routes successfully sent to the encoded filter-update queue, including routes whose later exchange fails. Closed connections and canceled waits that enqueue nothing do not count. Unlike the batch histogram, this advances while an earlier exchange is still in flight |
 | `ze_policy_route_set_refusals_total` | CounterVec | filter | bgp library chains (policychain): one per route a plugin filter failed by answering a set Ze refused (undeclared, not settable at the attachment, unknown, or of the wrong shape), whichever `on-error` then decided the route. `filter` is the chain reference, `<plugin>:<filter>` |
+| `ze_static_vpp_reply_timeouts_total` | Counter | | static: requests for a named-table route that VPP did not answer in time; a route static then did not send is not counted <!-- source: internal/plugins/static/metrics.go -- SetMetricsRegistry --> |
 | `ze_iface_owned_devices` | GaugeVec | owner | iface (owned-device registry) |
 | `ze_iface_link_events_coalesced_total` | CounterVec | name | iface (link event queue) |
 | `ze_iface_carrier_resyncs_total` | CounterVec | name | iface (carrier resync) |

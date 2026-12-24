@@ -33,6 +33,11 @@ const doctorCodeRouteSkipped = "doctor-static-route-skipped"
 // describe it.
 const doctorCodeVPPChannel = "doctor-static-vpp-channel"
 
+// doctorCodeVPPTimeout is the report-bus warning that is active while VPP has
+// not confirmed the last change of a named-table route, because it did not
+// answer in time (unanswered.go). Registered in register_doctor_codes.go.
+const doctorCodeVPPTimeout = "doctor-static-vpp-timeout"
+
 // staticDoctorChecks declares the static plugin's doctor readiness checks. The
 // interface-only next-hop check is the config-time backstop for the runtime
 // dependency an interface next-hop has on a loaded iface backend

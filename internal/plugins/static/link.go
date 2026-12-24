@@ -139,6 +139,8 @@ func (rm *routeManager) onLinkEvent(w *linkWatch, ev iface.LinkEvent) {
 	if isDone(w.done) {
 		return
 	}
+	rm.beginPassLocked()
+	defer rm.endPassLocked()
 	switch ev.Kind {
 	case iface.LinkUp:
 		rm.setLinkLocked(w, true, ev.Index)

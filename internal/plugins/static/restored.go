@@ -1,5 +1,6 @@
 // Design: docs/architecture/static-routes.md -- named-table routes after a VPP restart
 // Related: inject.go -- routeManager, programRouteLocked and applyRouteLocked
+// Related: unanswered.go -- the routes a silent VPP leaves open
 
 package static
 
@@ -13,13 +14,16 @@ const reinstallFix = "ze request plugin restart static"
 // the connection that ended. Main-table routes need nothing here: fib-vpp
 // programs them again from the Loc-RIB. A manager on the kernel data plane does
 // nothing. A route VPP refuses is logged and recorded as skipped, as at a
-// commit, and a route skipped before is tried again.
+// commit, and a route skipped before is tried again. When VPP does not answer,
+// it stops asking, as at a commit (sendLocked).
 func (rm *routeManager) reinstallAfterVPPRestart() {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	if rm.dataPlane != dataPlaneVPP {
 		return
 	}
+	rm.beginPassLocked()
+	defer rm.endPassLocked()
 	if rm.openBackend != nil && rm.backend != nil {
 		if err := rm.backend.close(); err != nil {
 			logger().Warn("static: close the route channel of the previous VPP connection",
@@ -56,4 +60,6 @@ func (rm *routeManager) reinstallAfterVPPRestart() {
 				"error", err, "fix", reinstallFix)
 		}
 	}
+	// A reconnect to a VPP that did not restart finds the routes it had.
+	rm.withdrawUnansweredLocked()
 }

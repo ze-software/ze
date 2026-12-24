@@ -7,8 +7,10 @@ package static
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/core"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
@@ -61,14 +63,28 @@ func newVPPStaticBackend() (routeBackend, error) {
 func (v *vppStaticBackend) applyRoute(r staticRoute) error {
 	route, err := toVPPRoute(r)
 	if err != nil {
-		return err
+		return asReplyTimeout(err)
 	}
-	return staticvpp.NewBackend(v.ch, r.Table).ApplyRoute(route)
+	return asReplyTimeout(staticvpp.NewBackend(v.ch, r.Table).ApplyRoute(route))
 }
 
 func (v *vppStaticBackend) removeRoute(r staticRoute) error {
-	return staticvpp.NewBackend(v.ch, r.Table).RemoveRoute(r.Prefix)
+	return asReplyTimeout(staticvpp.NewBackend(v.ch, r.Table).RemoveRoute(r.Prefix))
 }
+
+// asReplyTimeout adds errBackendReplyTimeout to an error that means VPP did not
+// answer in time, and returns every other error, and nil, as it is. The lookup
+// of a next-hop interface asks VPP too, so its error comes through here as well.
+func asReplyTimeout(err error) error {
+	if errors.Is(err, core.ErrReplyTimeout) {
+		return fmt.Errorf("%w: %w", errBackendReplyTimeout, err)
+	}
+	return err
+}
+
+// namedTableReplyWait is the longest wait for one answer of the data plane that
+// holds the named tables.
+func namedTableReplyWait() time.Duration { return vppcomp.ReplyTimeout() }
 
 func (v *vppStaticBackend) listRoutes() ([]installedStaticRoute, error) {
 	// VPP FIB enumeration is not wired; the RIB/config is authoritative for the

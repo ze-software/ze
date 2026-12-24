@@ -10,6 +10,7 @@
 package static
 
 import (
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -17,8 +18,11 @@ import (
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/ip"
+	"go.fd.io/govpp/core"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 	staticvpp "github.com/ze-software/ze/internal/plugins/static/vpp"
 )
 
@@ -240,5 +244,193 @@ func TestVPPStaticBackendCloseClosesChannel(t *testing.T) {
 	}
 	if !ch.closed {
 		t.Error("channel not closed")
+	}
+}
+
+// scriptedChannel answers each route request with what outcome returns for its
+// prefix: a Retval, or an error of ReceiveReply.
+type scriptedChannel struct {
+	fakeChannel
+	outcome func(prefix string) (retval int32, err error)
+	sent    []string
+}
+
+type scriptedRequestCtx struct {
+	ch     *scriptedChannel
+	prefix string
+}
+
+func (r *scriptedRequestCtx) ReceiveReply(msg api.Message) error {
+	retval, err := r.ch.outcome(r.prefix)
+	if err != nil {
+		return err
+	}
+	if reply, ok := msg.(*ip.IPRouteAddDelReply); ok {
+		reply.Retval = retval
+	}
+	return nil
+}
+
+func (c *scriptedChannel) SendRequest(msg api.Message) api.RequestCtx {
+	prefix := ""
+	if req, ok := msg.(*ip.IPRouteAddDel); ok {
+		prefix = req.Route.Prefix.String()
+	}
+	c.sent = append(c.sent, prefix)
+	return &scriptedRequestCtx{ch: c, prefix: prefix}
+}
+
+// VALIDATES: AC-2, AC-5 and AC-10 for static. When VPP leaves the second of
+// three named-table routes unanswered, applyRoutes returns nil, the first route
+// and the main-table route stay programmed, the second and the third are
+// skipped with a reason that says VPP did not answer, the counter moves by one
+// and doctor-static-vpp-timeout is raised. The next apply sends only the two
+// skipped routes on the same channel and clears the skips and the warning.
+// PREVENTS: a silent VPP that fails the section, that looks like a refusal, or
+// that leaves its warning active after it recovered.
+func TestStaticReportsWedgedDataplaneAndKeepsIsolation(t *testing.T) {
+	const good, wedged, waiting = "10.0.0.0/24", "10.0.1.0/24", "10.0.2.0/24"
+	timeouts := countTimeouts(t)
+	silent := true
+	ch := &scriptedChannel{outcome: func(prefix string) (int32, error) {
+		if silent && prefix == wedged {
+			return 0, core.ErrReplyTimeout
+		}
+		return 0, nil
+	}}
+	rm := newRouteManager(&vppStaticBackend{ch: ch})
+	loc := locrib.NewRIB()
+	rm.setLocRIB(loc, nil)
+	reports := newReportRig(t, rm)
+	main := fwd("10.20.0.0/24", "192.0.2.2")
+	routes := []staticRoute{lnsRoute(good), lnsRoute(wedged), lnsRoute(waiting), main}
+
+	if err := rm.applyRoutes(routes); err != nil {
+		t.Fatalf("applyRoutes = %v, want nil", err)
+	}
+	if len(ch.sent) != 2 {
+		t.Fatalf("VPP received %v, want only %s and %s", ch.sent, good, wedged)
+	}
+	if rm.routes[routeKey{table: isolationTable, prefix: netip.MustParsePrefix(good)}] == nil {
+		t.Errorf("%s is not programmed any more", good)
+	}
+	if _, ok := loc.Best(familyOf(main.Prefix), main.Prefix); !ok {
+		t.Error("the main-table route is not in the Loc-RIB")
+	}
+	reasons := skippedReasons(rm)
+	if len(reasons) != 2 {
+		t.Fatalf("skipped = %v, want %s and %s", reasons, wedged, waiting)
+	}
+	if !strings.HasPrefix(reasons[wedged], errBackendReplyTimeout.Error()) {
+		t.Errorf("skip reason of %s = %q", wedged, reasons[wedged])
+	}
+	if reasons[waiting] != errBackendNotAsked.Error() {
+		t.Errorf("skip reason of %s = %q", waiting, reasons[waiting])
+	}
+	if timeouts.count != 1 {
+		t.Errorf("timeout counter = %v, want 1", timeouts.count)
+	}
+	if _, active := reports.timeoutWarning(); !active {
+		t.Errorf("no active warning %s", doctorCodeVPPTimeout)
+	}
+
+	silent = false
+	ch.sent = nil
+	if err := rm.applyRoutes(routes); err != nil {
+		t.Fatalf("applyRoutes with a healthy VPP: %v", err)
+	}
+	if len(ch.sent) != 2 {
+		t.Errorf("the healthy apply sent %v, want only %s and %s", ch.sent, wedged, waiting)
+	}
+	if left := skippedReasons(rm); len(left) != 0 {
+		t.Errorf("still skipped: %v", left)
+	}
+	if _, active := reports.timeoutWarning(); active {
+		t.Error("the warning is still active after VPP took every route")
+	}
+}
+
+// VALIDATES: AC-9 for static. A non-zero Retval, an API error and an absent VPP
+// match neither timeout error, count nothing and raise no timeout warning, and
+// after a refusal static still sends the next route. A missing answer matches
+// both errors, on the add and on the removal.
+// PREVENTS: an operator told that VPP is silent when it refused the route, and
+// one refusal stopping the rest of the routes.
+func TestRejectionIsNotAWedgedDataplane(t *testing.T) {
+	route, next := lnsRoute("10.0.0.0/24"), lnsRoute("10.0.1.0/24")
+	for name, outcome := range map[string]func(string) (int32, error){
+		"non-zero retval": func(string) (int32, error) { return -2, nil },
+		"api error":       func(string) (int32, error) { return 0, api.RetvalToVPPApiError(-2) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			timeouts := countTimeouts(t)
+			ch := &scriptedChannel{outcome: outcome}
+			backend := &vppStaticBackend{ch: ch}
+			assertNoTimeout(t, backend.applyRoute(route))
+			assertNoTimeout(t, backend.removeRoute(route))
+
+			ch.sent = nil
+			rm := newRouteManager(backend)
+			reports := newReportRig(t, rm)
+			if err := rm.applyRoutes([]staticRoute{route, next}); err != nil {
+				t.Fatalf("applyRoutes = %v, want nil", err)
+			}
+			if len(ch.sent) != 2 {
+				t.Errorf("VPP received %v, want both routes", ch.sent)
+			}
+			if got := len(rm.skippedRoutes()); got != 2 {
+				t.Errorf("%d routes are skipped, want 2", got)
+			}
+			if timeouts.count != 0 {
+				t.Errorf("timeout counter = %v, want 0", timeouts.count)
+			}
+			if got := reports.reports(); got != 0 {
+				t.Errorf("%d reports reached the daemon, want 0", got)
+			}
+		})
+	}
+
+	t.Run("absent VPP", func(t *testing.T) {
+		previous := vppChannelOpener
+		t.Cleanup(func() { vppChannelOpener = previous })
+		vppChannelOpener = func() (api.Channel, error) { return nil, errNoActiveVPPConnector }
+		_, err := newVPPStaticBackend()
+		assertNoTimeout(t, err)
+	})
+
+	t.Run("missing answer", func(t *testing.T) {
+		backend := &vppStaticBackend{ch: &scriptedChannel{
+			outcome: func(string) (int32, error) { return 0, core.ErrReplyTimeout },
+		}}
+		for _, err := range []error{backend.applyRoute(route), backend.removeRoute(route)} {
+			if !errors.Is(err, errBackendReplyTimeout) {
+				t.Errorf("%v does not match errBackendReplyTimeout", err)
+			}
+			if !errors.Is(err, core.ErrReplyTimeout) {
+				t.Errorf("%v does not match core.ErrReplyTimeout", err)
+			}
+		}
+	})
+}
+
+func assertNoTimeout(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("no error, want a refusal")
+	}
+	if errors.Is(err, errBackendReplyTimeout) {
+		t.Errorf("%v matches errBackendReplyTimeout", err)
+	}
+	if errors.Is(err, core.ErrReplyTimeout) {
+		t.Errorf("%v matches core.ErrReplyTimeout", err)
+	}
+}
+
+// VALIDATES: static asks a commit for more time than one VPP answer can take.
+// PREVENTS: a commit undone at its deadline because VPP was silent, although
+// static skips the routes and succeeds.
+func TestStaticApplyBudgetCoversOneMissingAnswer(t *testing.T) {
+	if budget := time.Duration(applyBudgetSeconds()) * time.Second; budget <= vppcomp.ReplyTimeout() {
+		t.Errorf("apply budget = %v, want more than the reply timeout %v", budget, vppcomp.ReplyTimeout())
 	}
 }
