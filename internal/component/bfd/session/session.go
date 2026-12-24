@@ -116,7 +116,8 @@ type Machine struct {
 	// rcvAuthSeq tracks bfd.RcvAuthSeq for the receive-side replay
 	// protection. Seeded by Verify from the first packet's Sequence Number
 	// before the digest step (RFC 5880 Section 6.7.3), then advanced by
-	// Verify on successful authentication.
+	// Verify on successful authentication. ForgetSilentPeer clears it after
+	// twice the Detection Time with no accepted packet (Section 6.8.1).
 	rcvAuthSeq auth.SeqState
 
 	// State (mutable, owned by the express-loop goroutine)

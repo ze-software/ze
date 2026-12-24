@@ -239,8 +239,9 @@ func passesTTLGate(in transport.Inbound, minTTL uint8) bool {
 }
 
 // tick runs the timer-driven half of the express loop. For every active
-// session it: (1) checks the detection-time deadline; (2) decides whether
-// the periodic-TX timer is due and sends a packet if so.
+// session it: (1) checks the detection-time deadline; (2) forgets the sequence
+// number of a peer that has been silent for twice the Detection Time;
+// (3) decides whether the periodic-TX timer is due and sends a packet if so.
 //
 // RFC 5880 Section 6.8.7: the next transmission deadline is set with a
 // per-packet jitter reduction via applyJitter. The reduction is drawn
@@ -277,6 +278,9 @@ func (l *Loop) tick() {
 			}
 		}
 		entry.machine.CheckDetection(now)
+		// RFC 5880 Section 6.8.1: bfd.AuthSeqKnown MUST be set to zero after
+		// twice the Detection Time with no packet received.
+		entry.machine.ForgetSilentPeer(now)
 		expireQuietWarnings(entry, now)
 
 		if entry.machine.State() == packet.StateAdminDown {

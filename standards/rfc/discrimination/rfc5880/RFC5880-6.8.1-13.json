@@ -1,0 +1,35 @@
+[
+  {
+    "rid": "RFC5880-6.8.1-13",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/engine/rfc5880_silent_peer_test.go::TestAuthSeqKnownEndsAfterSilence",
+    "unit-sha": "a8efa2716b552143",
+    "claim-sha": "c35aea71e5e3a388",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::ForgetSilentPeer",
+    "producer-sha": "4a5560443f989cc7",
+    "break": "line 346: \"m.rcvAuthSeq.Forget()\" -\u003e \"_ = m.rcvAuthSeq.Last()\""
+  },
+  {
+    "rid": "RFC5880-6.8.1-13",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/engine/rfc5880_silent_peer_test.go::TestAuthSeqKnownHoldsBeforeTwoDetectionTimes",
+    "unit-sha": "64b5b3dc19ff2242",
+    "claim-sha": "7721076241de1207",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::ForgetSilentPeer",
+    "producer-sha": "4a5560443f989cc7",
+    "break": "line 343: \"2 * m.DetectionInterval()\" -\u003e \"1 * m.DetectionInterval()\""
+  },
+  {
+    "rid": "RFC5880-6.8.1-13",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/engine/rfc5880_silent_peer_test.go::TestDroppedPacketsDoNotHoldTheWindow",
+    "unit-sha": "5fa12e9d8ec55d2d",
+    "claim-sha": "c60756d0aa4bda66",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::ForgetSilentPeer",
+    "producer-sha": "4a5560443f989cc7",
+    "break": "line 346: \"m.rcvAuthSeq.Forget()\" -\u003e \"_ = m.rcvAuthSeq.Last()\""
+  }
+]

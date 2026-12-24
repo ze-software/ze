@@ -1,5 +1,6 @@
 // Design: docs/architecture/bfd.md -- the BFD surface the test/bfd suite drives
 // Overview: bfd_fixture.go -- the scenarios this file names
+// Related: bfd_fixture_silent_peer.go -- the scenario of a silent peer
 
 package fixture
 
@@ -16,9 +17,11 @@ func init() {
 		bfdObserver("bfd-first-packet-pktinfo-test", bfdFirstPacketPktinfoScenario), StopsDaemon)
 	Register("bfd/bfd-first-packet-pktinfo-v6",
 		bfdObserver("bfd-first-packet-pktinfo-v6-test", bfdFirstPacketPktinfoV6Scenario), StopsDaemon)
+	Register("plugin/bfd-auth-silent-peer",
+		bfdObserver("bfd-auth-silent-peer", bfdAuthSilentPeerScenario), StopsDaemon)
 }
 
-// bfdObserver builds the driver a test/bfd `.ci` names in its
+// bfdObserver builds the driver a BFD `.ci` names in its
 // `bus { endpoint <name> { external { ... } } }` block. The name MUST be that block's name: it is
 // what the daemon calls the plugin back on.
 func bfdObserver(name string, scenario ObserverScenario) Driver {

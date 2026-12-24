@@ -326,6 +326,26 @@ func (m *Machine) CheckDetection(now time.Time) bool {
 	return true
 }
 
+// ForgetSilentPeer clears bfd.AuthSeqKnown once twice the Detection Time has
+// passed since the last accepted packet, or since Init when no packet was ever
+// accepted. A dropped packet does not count, so forged packets cannot hold the
+// window shut. Call it on every tick: while the silence lasts, it also clears
+// the number that a forged first packet set after the previous call. It does
+// nothing to a session that has no sequence number, and it allocates nothing.
+//
+// RFC 5880 Section 6.8.1: "This variable MUST be set to zero after no packets
+// have been received on this session for at least twice the Detection Time."
+func (m *Machine) ForgetSilentPeer(now time.Time) {
+	heardAt := m.lastRxTime
+	if heardAt.IsZero() {
+		heardAt = m.createdAt
+	}
+	if now.Before(heardAt.Add(2 * m.DetectionInterval())) {
+		return
+	}
+	m.rcvAuthSeq.Forget()
+}
+
 // NextTxDeadline returns the time at which the next periodic Control
 // packet should be transmitted, or zero if no periodic TX is currently
 // scheduled (passive role waiting for first packet).

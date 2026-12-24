@@ -206,9 +206,23 @@ ahead of the last one accepted, and strictly ahead of it for the meticulous
 types; a packet outside that window is discarded as a replay. The first
 packet of a session sets that floor from its Sequence Number before its
 digest is checked, in the order RFC 5880 §6.7.3 gives, so a first packet that
-fails authentication is discarded and has still set the floor. Ze does not
-yet clear the floor after two Detection Times without a packet (RFC 5880
-§6.8.1), so such a floor stays until the session is recreated.
+fails authentication is discarded and has still set the floor.
+
+Ze forgets the floor when it has accepted no packet of the peer for twice the
+Detection Time (RFC 5880 §6.8.1). Three things follow:
+
+- A peer that restarts its Sequence Numbers, or counts on while its path is cut,
+  comes back by itself after that silence. You do not have to restart Ze.
+- Once the peer is silent, somebody who recorded its packets can bring the
+  session up by sending them again. The window protects a peer that is heard.
+- Forged packets can delay the return. They do not keep the floor alive, but
+  after the silence each one sets a new floor, which Ze forgets at its next tick,
+  5 ms later. Until then a packet of the real peer outside that window is
+  discarded, so a steady flood of forged packets can hold the session down for as
+  long as it lasts.
+
+<!-- source: internal/component/bfd/session/timers.go — Machine.ForgetSilentPeer -->
+<!-- source: internal/component/bfd/engine/loop.go — Loop.tick calls ForgetSilentPeer -->
 <!-- source: internal/component/bfd/auth/signer.go — Signer/Verifier + Settings -->
 <!-- source: internal/component/bfd/auth/sha1.go — digestSigner/digestVerifier -->
 <!-- source: internal/component/bfd/auth/simple.go — simpleSigner/simpleVerifier -->

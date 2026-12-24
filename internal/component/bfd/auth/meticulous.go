@@ -15,6 +15,9 @@
 // as Section 6.7.3 orders, and afterwards only once the digest has
 // matched, so once bfd.AuthSeqKnown is 1 a packet that fails
 // authentication never moves bfd.RcvAuthSeq.
+//
+// Forget sets bfd.AuthSeqKnown back to 0, for a peer that has been
+// silent for twice the Detection Time (Section 6.8.1).
 package auth
 
 import "sync/atomic"
@@ -25,16 +28,17 @@ import "sync/atomic"
 // defensive rather than performance-critical.
 type SeqState struct {
 	last atomic.Uint32
-	// initialized is bfd.AuthSeqKnown: whether the first packet has
-	// reached the Sequence Number step. Before it, any value is
-	// acceptable and Advance records it.
+	// initialized is bfd.AuthSeqKnown: whether a packet has reached the
+	// Sequence Number step since the session was created or since the last
+	// Forget. While it is false any value is acceptable, Advance records
+	// it, and last means nothing.
 	initialized atomic.Bool
 }
 
 // Check reports whether seq lies in the replay window above
 // bfd.RcvAuthSeq. detectMult is the Detect Mult field of the received
-// packet. Before the first accepted packet (bfd.AuthSeqKnown 0) every
-// sequence passes.
+// packet. While bfd.AuthSeqKnown is 0, before the first packet and after
+// Forget, every sequence passes.
 //
 // RFC 5880 Section 6.7.3: "For Keyed MD5, if the sequence number lies
 // outside of the range of bfd.RcvAuthSeq to bfd.RcvAuthSeq+(3*Detect Mult)
@@ -74,9 +78,20 @@ func (s *SeqState) Advance(seq uint32) {
 	s.initialized.Store(true)
 }
 
-// Last returns the most recent sequence number accepted by Advance,
-// or zero before any packet has been accepted.
+// Forget sets bfd.AuthSeqKnown to 0, so the next packet passes Check with
+// any sequence number and sets bfd.RcvAuthSeq. Only the timer pass of the
+// session may call it: a packet, accepted or not, never does.
+//
+// RFC 5880 Section 6.8.1: "This variable MUST be set to zero after no
+// packets have been received on this session for at least twice the
+// Detection Time."
+func (s *SeqState) Forget() { s.initialized.Store(false) }
+
+// Last returns the sequence number Advance stored last, or zero before
+// the first call. Forget leaves it in place; it bounds nothing while
+// Initialized answers false.
 func (s *SeqState) Last() uint32 { return s.last.Load() }
 
-// Initialized reports whether Advance has been called at least once.
+// Initialized reports bfd.AuthSeqKnown: whether Advance has been called
+// since the session was created or since the last Forget.
 func (s *SeqState) Initialized() bool { return s.initialized.Load() }

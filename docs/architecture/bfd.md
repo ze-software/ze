@@ -691,6 +691,25 @@ when a Detection Time passes without a valid packet, in every state. From
 the discriminator, because the peer is still reachable, and `CheckDetection`
 clears it only if the peer then stays silent for a Detection Time.
 
+`ForgetSilentPeer` clears `bfd.AuthSeqKnown` when no packet was accepted for
+twice the Detection Time (RFC 5880 §6.8.1), so the next packet may carry any
+Sequence Number. `tick` calls it for every session, in every state. Three rules
+hold:
+
+- The silence is counted from the last packet that `Receive` accepted, or from
+  the creation of the session when there is none. A packet that fails
+  authentication or lies outside the window does not count. If it did, a peer
+  that counted on over a cut path would hold its own window shut.
+- Only `tick` clears the number. `Verify` keeps the number that a first packet
+  sets, also when the digest of that packet is wrong (RFC 5880 §6.7.3).
+- `tick` clears it again at every pass while the silence lasts. A forged packet
+  after the silence therefore holds a window for one `PollInterval` at most.
+
+<!-- source: internal/component/bfd/session/timers.go -- Machine.ForgetSilentPeer -->
+<!-- source: internal/component/bfd/auth/meticulous.go -- SeqState.Forget -->
+<!-- source: internal/component/bfd/engine/loop.go -- Loop.tick -->
+<!-- source: internal/component/bfd/engine/rfc5880_silent_peer_test.go -- TestAuthSeqKnownEndsAfterSilence, TestDroppedPacketsDoNotHoldTheWindow -->
+
 A Passive session transmits only while `bfd.RemoteDiscr` is nonzero (RFC 5880
 §6.8.7). `transmitPermitted` gates every place that arms the TX deadline, so
 a Passive session whose discriminator was cleared falls silent until the peer

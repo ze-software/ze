@@ -1,0 +1,68 @@
+# Test: a BFD session comes back when its authenticated peer counted on over a
+#       cut path
+#
+# QUESTION: the peer of a running daemon is silent for more than twice the
+# Detection Time and resumes with a Sequence Number far outside the window. Does
+# the session come up again with no restart, and does Ze still refuse such a
+# number while it hears the peer?
+# WHY NOT A UNIT TEST: TestAuthSeqKnownEndsAfterSilence (bfd/engine) moves a
+# clock of its own and calls the tick itself. Only the daemon shows that its loop
+# does this in real time, on packets that came through the kernel.
+#
+# VALIDATES: spec-vrf-4d-bfd AC-22 in the default instance. RFC 5880 Section
+#            6.8.1: "This variable MUST be set to zero after no packets have been
+#            received on this session for at least twice the Detection Time."
+# PREVENTS:  an authenticated session that stays down until Ze restarts, after a
+#            peer that restarted its numbers or counted on while it was not heard.
+#
+# The fixture is the peer and the observer. It signs with a SHA-1 of its own. It
+# starts to send again as soon as the session is down, one Detection Time into
+# the silence, so its first packets are refused and may not hold the window shut.
+
+option=env:var=ze.bfd.test-parallel:value=true
+# BFD binds the RFC 5881 fixed port, so this shares the group every other BFD
+# test uses; see bfd-echo-handshake.ci for why a unique address cannot partition
+# a fixed port number.
+option=exclusive:group=bfd-ports
+# RFC 5881 Section 5 wants a received TTL of 255. Only the Linux transport reads
+# it (udp_other.go answers 0), so on darwin Ze drops every packet.
+option=skip-os:value=darwin
+
+stdin=ze-bfd:terminator=EOF_CONF
+bus {
+	endpoint bfd-auth-silent-peer {
+		external {
+			run "le test fixture plugin/bfd-auth-silent-peer";
+		}
+		encoding json;
+	}
+}
+
+environment {
+	log {
+		bfd debug
+	}
+}
+
+bfd {
+	enabled true;
+	profile silent {
+		detect-multiplier 3
+		desired-min-tx 500000
+		required-min-rx 500000
+		auth {
+			type meticulous-keyed-sha1
+			key-id 7
+			secret "BFD-SILENT-PEER"
+		}
+	}
+	single-hop-session 127.0.0.2 {
+		local 127.0.0.1;
+		profile silent;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-bfd:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: the session of a silent peer came back on a number outside its old window
