@@ -36,11 +36,11 @@ func (k instanceKernel) linkByIndex(index int) (netlink.Link, error) {
 }
 
 func vrfDevice(index int, name string, table uint32, alias string) netlink.Link {
-	return &netlink.Vrf{LinkAttrs: netlink.LinkAttrs{Name: name, Index: index, Alias: alias}, Table: table}
+	return &netlink.Vrf{Name: name, Index: index, Alias: alias, Table: table}
 }
 
 func memberLink(master int) netlink.Link {
-	return &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "member0", Index: memberIndex, MasterIndex: master}}
+	return &netlink.Dummy{Name: "member0", Index: memberIndex, MasterIndex: master}
 }
 
 // newInstanceMonitor answers a monitor over a kernel that holds red (table 1001) and
@@ -107,7 +107,7 @@ func TestAddressEventsOfMember(t *testing.T) {
 	t.Run("the first announcement of a new member names its table", func(t *testing.T) {
 		m, bus, _ := newInstanceMonitor(redIndex)
 		// No link message was read yet: neither red nor the join is known.
-		m.handleAddrUpdate(gatewayAddr(memberIndex))
+		m.handleAddrUpdate(gatewayAddr())
 		requireAddressEvents(t, bus, "instance-addr-added "+address+" 1001")
 
 		// The messages then arrive in the order the kernel sent them, the first from
@@ -124,7 +124,7 @@ func TestAddressEventsOfMember(t *testing.T) {
 		tellLink(m, unix.RTM_NEWLINK, kernel[redIndex])
 		tellLink(m, unix.RTM_NEWLINK, kernel[blueIndex])
 		tellLink(m, unix.RTM_NEWLINK, kernel[memberIndex])
-		m.handleAddrUpdate(gatewayAddr(memberIndex))
+		m.handleAddrUpdate(gatewayAddr())
 
 		kernel[memberIndex] = memberLink(blueIndex)
 		tellLink(m, unix.RTM_NEWLINK, kernel[memberIndex])
@@ -144,9 +144,9 @@ func TestAddressEventsOfMember(t *testing.T) {
 
 	t.Run("a removal names the table of its addition", func(t *testing.T) {
 		m, bus, kernel := newInstanceMonitor(redIndex)
-		m.handleAddrUpdate(gatewayAddr(memberIndex))
+		m.handleAddrUpdate(gatewayAddr())
 		kernel[memberIndex] = memberLink(blueIndex)
-		removal := gatewayAddr(memberIndex)
+		removal := gatewayAddr()
 		removal.NewAddr = false
 		m.handleAddrUpdate(removal)
 		requireAddressEvents(t, bus,
@@ -158,9 +158,9 @@ func TestAddressEventsOfMember(t *testing.T) {
 	t.Run("a failed lookup keeps no address that is gone", func(t *testing.T) {
 		m, bus, kernel := newInstanceMonitor(redIndex)
 		tellLink(m, unix.RTM_NEWLINK, kernel[redIndex])
-		m.handleAddrUpdate(gatewayAddr(memberIndex))
+		m.handleAddrUpdate(gatewayAddr())
 		m.linkByIndex = func(int) (netlink.Link, error) { return nil, unix.ENOBUFS }
-		removal := gatewayAddr(memberIndex)
+		removal := gatewayAddr()
 		removal.NewAddr = false
 		m.handleAddrUpdate(removal)
 		requireAddressEvents(t, bus,
@@ -174,9 +174,9 @@ func TestAddressEventsOfMember(t *testing.T) {
 
 	t.Run("an address announced again after an unread move leaves its old table", func(t *testing.T) {
 		m, bus, kernel := newInstanceMonitor(redIndex)
-		m.handleAddrUpdate(gatewayAddr(memberIndex))
+		m.handleAddrUpdate(gatewayAddr())
 		kernel[memberIndex] = memberLink(blueIndex)
-		m.handleAddrUpdate(gatewayAddr(memberIndex))
+		m.handleAddrUpdate(gatewayAddr())
 		tellLink(m, unix.RTM_NEWLINK, kernel[memberIndex])
 		requireAddressEvents(t, bus,
 			"instance-addr-added "+address+" 1001",
@@ -187,7 +187,7 @@ func TestAddressEventsOfMember(t *testing.T) {
 
 	t.Run("a deleted member withdraws in its table", func(t *testing.T) {
 		m, bus, kernel := newInstanceMonitor(redIndex)
-		m.handleAddrUpdate(gatewayAddr(memberIndex))
+		m.handleAddrUpdate(gatewayAddr())
 		member := kernel[memberIndex]
 		delete(kernel, memberIndex)
 		tellLink(m, unix.RTM_DELLINK, member)
@@ -202,7 +202,7 @@ func TestAddressEventsOfMember(t *testing.T) {
 		kernel[redIndex] = vrfDevice(redIndex, "red", 1001, "made by hand")
 		tellLink(m, unix.RTM_NEWLINK, kernel[redIndex])
 		tellLink(m, unix.RTM_NEWLINK, kernel[memberIndex])
-		m.handleAddrUpdate(gatewayAddr(memberIndex))
+		m.handleAddrUpdate(gatewayAddr())
 		requireAddressEvents(t, bus, "addr-added "+address+" 0")
 
 		kernel[redIndex] = vrfDevice(redIndex, "red", 1001, vrfnet.OwnedAliasPrefix+"red")
@@ -216,7 +216,7 @@ func TestAddressEventsOfMember(t *testing.T) {
 
 	t.Run("a payload of the default instance names no table", func(t *testing.T) {
 		m, bus, _ := newInstanceMonitor(0)
-		m.handleAddrUpdate(gatewayAddr(memberIndex))
+		m.handleAddrUpdate(gatewayAddr())
 		raw, ok := bus.snapshot()[0].Payload.(string)
 		if !ok || strings.Contains(raw, "table-id") {
 			t.Fatalf("payload = %q, want the fields of today and no table-id", raw)
@@ -234,7 +234,7 @@ func TestAddressReplayOfMember(t *testing.T) {
 	kernel := instanceKernel{
 		redIndex:    vrfDevice(redIndex, "red", 1001, vrfnet.OwnedAliasPrefix+"red"),
 		memberIndex: memberLink(redIndex),
-		7:           &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "xe0", Index: 7}},
+		7:           &netlink.Dummy{Name: "xe0", Index: 7},
 	}
 	m.linkByIndex = kernel.linkByIndex
 	addresses := make(chan netlink.AddrUpdate)
@@ -242,7 +242,7 @@ func TestAddressReplayOfMember(t *testing.T) {
 	go m.run(make(chan netlink.LinkUpdate), addresses, make(chan netlink.NeighUpdate))
 	t.Cleanup(m.stop)
 
-	addresses <- gatewayAddr(memberIndex)
+	addresses <- gatewayAddr()
 	awaitReplayEvent(t, bus.observed, ifaceevents.EventInstanceAddrAdded)
 	addresses <- replayAddr("192.0.2.7/24", true)
 	awaitReplayEvent(t, bus.observed, ifaceevents.EventAddrAdded)

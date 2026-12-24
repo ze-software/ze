@@ -186,7 +186,7 @@ func TestStartMovesTheVLANFirst(t *testing.T) {
 	links := map[string]netlink.Link{
 		"red":  vrfDevice(redIndex, "red", 1001, ""),
 		"blue": vrfDevice(blueIndex, "blue", 1003, ""),
-		"br0":  &netlink.Bridge{LinkAttrs: netlink.LinkAttrs{Name: "br0", Index: 77}},
+		"br0":  &netlink.Bridge{Name: "br0", Index: 77},
 	}
 	for _, tc := range []struct {
 		name     string
@@ -222,7 +222,7 @@ func TestStartMovesTheVLANFirst(t *testing.T) {
 				},
 				up: func(netlink.Link) error { calls = append(calls, "up"); return nil },
 			}}
-			vlan := &netlink.Vlan{LinkAttrs: netlink.LinkAttrs{Name: "par0.7", Index: 7, MasterIndex: tc.master}}
+			vlan := &netlink.Vlan{Name: "par0.7", Index: 7, MasterIndex: tc.master}
 			err := resources.startLocked(vlan, func(string) string { return tc.instance })
 			if (err != nil) != tc.refused {
 				t.Errorf("error %v, want one: %v", err, tc.refused)

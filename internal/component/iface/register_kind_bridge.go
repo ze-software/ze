@@ -47,7 +47,8 @@ func init() {
 			return out
 		},
 		DesiredManaged: func(cfg *ifaceConfig, addIfaceAddrs func(string, []unitEntry), managed map[string]bool) {
-			for _, e := range cfg.Bridge {
+			for i := range cfg.Bridge {
+				e := &cfg.Bridge[i]
 				if e.Disable {
 					continue
 				}
@@ -64,7 +65,8 @@ func init() {
 			return nil
 		},
 		ValidateVPPQoS: func(cfg *ifaceConfig, check func(string, []unitEntry) error) error {
-			for _, e := range cfg.Bridge {
+			for i := range cfg.Bridge {
+				e := &cfg.Bridge[i]
 				if err := check(e.Name, e.Units); err != nil {
 					return err
 				}
@@ -72,7 +74,8 @@ func init() {
 			return nil
 		},
 		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, _ Backend, creator DeviceCreator) (bool, error) {
-			for _, e := range cfg.Bridge {
+			for i := range cfg.Bridge {
+				e := &cfg.Bridge[i]
 				if !e.Disable && e.Name == name {
 					return true, creator.CreateBridge(e.Name)
 				}
@@ -88,7 +91,8 @@ func init() {
 			return false
 		},
 		CheckOffload: func(cfg *ifaceConfig, check func(*offloadConfig)) {
-			for _, e := range cfg.Bridge {
+			for i := range cfg.Bridge {
+				e := &cfg.Bridge[i]
 				if e.Disable {
 					continue
 				}

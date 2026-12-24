@@ -29,9 +29,9 @@ func number(value uint32) []byte { return binary.NativeEndian.AppendUint32(nil, 
 
 // routeMessage builds a default route of the kind the kernel reports.
 func routeMessage(protocol uint8, flags uint32, attrs ...testAttr) []byte {
-	header := &nl.RtMsg{RtMsg: unix.RtMsg{
+	header := &nl.RtMsg{
 		Family: unix.AF_INET, Table: unix.RT_TABLE_MAIN, Protocol: protocol, Type: unix.RTN_UNICAST, Flags: flags,
-	}}
+	}
 	message := slices.Clone(header.Serialize())
 	for _, attr := range attrs {
 		message = append(message, nl.NewRtAttr(attr.kind, attr.value).Serialize()...)

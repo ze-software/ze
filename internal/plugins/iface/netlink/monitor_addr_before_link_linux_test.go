@@ -20,9 +20,9 @@ import (
 
 // gatewayAddr is the RTM_NEWADDR the rib-import daemon fixtures produce with
 // `ip addr add 198.51.100.0/31 dev zeimpgw` on a dummy link created just before.
-func gatewayAddr(index int) netlink.AddrUpdate {
+func gatewayAddr() netlink.AddrUpdate {
 	return netlink.AddrUpdate{
-		LinkIndex:   index,
+		LinkIndex:   memberIndex,
 		LinkAddress: net.IPNet{IP: net.ParseIP("198.51.100.0").To4(), Mask: net.CIDRMask(31, 32)},
 		Flags:       unix.IFA_F_PERMANENT,
 		NewAddr:     true,
@@ -44,7 +44,7 @@ func TestHandleAddrUpdate_AddressBeforeItsLink(t *testing.T) {
 		return &netlink.Dummy{Name: "zeimpgw", Index: index, MTU: 1500}, nil
 	}
 
-	m.handleAddrUpdate(gatewayAddr(9))
+	m.handleAddrUpdate(gatewayAddr())
 
 	events := bus.snapshot()
 	if len(events) != 1 {
@@ -108,7 +108,7 @@ func TestHandleAddrUpdate_AddressOfUnresolvableLink(t *testing.T) {
 			m, bus := newTestMonitor()
 			m.linkByIndex = func(int) (netlink.Link, error) { return nil, tc.err }
 
-			m.handleAddrUpdate(gatewayAddr(9))
+			m.handleAddrUpdate(gatewayAddr())
 
 			if events := bus.snapshot(); len(events) != 0 {
 				t.Fatalf("unresolvable link emitted %+v, want nothing", events)

@@ -72,13 +72,13 @@ func TestUnreadInstanceOfAddressIsReported(t *testing.T) {
 	tellLink(m, unix.RTM_NEWLINK, kernel[memberIndex])
 
 	m.linkByIndex = func(int) (netlink.Link, error) { return nil, netlink.LinkNotFoundError{} }
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
+	m.handleAddrUpdate(gatewayAddr())
 	if reads := netlinkReads(); len(reads) != 0 {
 		t.Fatalf("a deleted link raised %+v", reads)
 	}
 
 	m.linkByIndex = func(int) (netlink.Link, error) { return nil, unix.ENOBUFS }
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
+	m.handleAddrUpdate(gatewayAddr())
+	m.handleAddrUpdate(gatewayAddr())
 	requireOneNetlinkRead(t, readSubjectAddressInstance, unix.ENOBUFS.Error())
 }

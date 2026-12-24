@@ -80,7 +80,7 @@ func routerUpdate(ip string) netlink.NeighUpdate {
 }
 
 func routerLink(state netlink.LinkOperState) netlink.Link {
-	return &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "eth0", Index: routerLinkIndex, OperState: state}}
+	return &netlink.Dummy{Name: "eth0", Index: routerLinkIndex, OperState: state}
 }
 
 func wantRouterEvents(t *testing.T, bus *collectingEventBus, when string, wantDiscovered, wantLost int) {

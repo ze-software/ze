@@ -36,7 +36,7 @@ func TestNetlinkLooseVLANStaysDown(t *testing.T) {
 		if err := b.SetAdminUp("zer0"); err != nil {
 			t.Fatal(err)
 		}
-		vlan := &netlink.Vlan{LinkAttrs: netlink.LinkAttrs{Name: "cust7", ParentIndex: readLink(t, "zer0").Attrs().Index}, VlanId: 7}
+		vlan := &netlink.Vlan{Name: "cust7", ParentIndex: readLink(t, "zer0").Attrs().Index, VlanId: 7}
 		if err := netlink.LinkAdd(vlan); err != nil {
 			t.Fatal(err)
 		}

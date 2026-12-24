@@ -296,7 +296,7 @@ func TestLinkToInfoAdminStateIsNotOperState(t *testing.T) {
 //
 // MUTATION: drop the test of NetNsID from linkToInfo.
 func TestLinkToInfoReportsTheVethPeer(t *testing.T) {
-	veth := &netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "veth0", Index: 7, ParentIndex: 8, NetNsID: -1}}
+	veth := &netlink.Veth{Name: "veth0", Index: 7, ParentIndex: 8, NetNsID: -1}
 	assert.Equal(t, 8, linkToInfo(veth).PeerIndex)
 
 	veth.NetNsID = 0

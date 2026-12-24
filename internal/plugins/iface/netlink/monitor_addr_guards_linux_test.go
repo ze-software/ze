@@ -79,7 +79,7 @@ func TestHandleAddrUpdate_RefusesUnusableAddresses(t *testing.T) {
 			}
 
 			// The same monitor still announces a usable address.
-			m.handleAddrUpdate(gatewayAddr(9))
+			m.handleAddrUpdate(gatewayAddr())
 			events := bus.snapshot()
 			if len(events) != 1 || events[0].EventType != ifaceevents.EventAddrAdded {
 				t.Fatalf("control update emitted %+v, want one %s", events, ifaceevents.EventAddrAdded)

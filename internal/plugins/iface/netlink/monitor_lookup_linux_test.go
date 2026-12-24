@@ -40,8 +40,9 @@ func countLookups(m *monitor) *[]int {
 // unattributed counts the errors that tell the operator an address was not announced.
 func unattributed() int {
 	count := 0
-	for _, issue := range report.Errors(0) {
-		if issue.Code == reportCodeIfaceAddressUnattributed {
+	issues := report.Errors(0)
+	for i := range issues {
+		if issues[i].Code == reportCodeIfaceAddressUnattributed {
 			count++
 		}
 	}
@@ -68,7 +69,7 @@ func TestAddressOfKnownLinkAsksKernelOnlyWithInstance(t *testing.T) {
 			m.use = testInstanceUse(tc.inUse)
 			m.linkNames.Store(memberIndex, "member0")
 			asked := countLookups(m)
-			m.handleAddrUpdate(gatewayAddr(memberIndex))
+			m.handleAddrUpdate(gatewayAddr())
 			if !slices.Equal(*asked, tc.asked) {
 				t.Errorf("asked the kernel for %v, want %v", *asked, tc.asked)
 			}
@@ -96,7 +97,7 @@ func TestMonitorLearnsOfInstance(t *testing.T) {
 
 	m, _, _ = newInstanceMonitor(redIndex)
 	m.use = testInstanceUse(false)
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
+	m.handleAddrUpdate(gatewayAddr())
 	if !m.use.inUse() {
 		t.Error("a lookup that found a marked VRF device was not taken for an instance")
 	}
@@ -112,7 +113,7 @@ func TestAddressReadBeforeFirstInstanceMoves(t *testing.T) {
 	m, bus, kernel := newInstanceMonitor(0)
 	m.use = testInstanceUse(false)
 	tellLink(m, unix.RTM_NEWLINK, kernel[memberIndex])
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
+	m.handleAddrUpdate(gatewayAddr())
 	tellLink(m, unix.RTM_NEWLINK, kernel[redIndex])
 	kernel[memberIndex] = memberLink(redIndex)
 	tellLink(m, unix.RTM_NEWLINK, kernel[memberIndex])
@@ -131,7 +132,7 @@ func TestAddressReadBeforeFirstInstanceMoves(t *testing.T) {
 func TestJoinOfInstanceTheMonitorWasNotToldOf(t *testing.T) {
 	m, bus, kernel := newInstanceMonitor(0)
 	m.use = testInstanceUse(false)
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
+	m.handleAddrUpdate(gatewayAddr())
 	kernel[memberIndex] = memberLink(redIndex)
 	tellLink(m, unix.RTM_NEWLINK, kernel[memberIndex])
 	requireAddressEvents(t, bus,
@@ -172,7 +173,7 @@ func TestAddressOfKnownLinkSurvivesFailedLookup(t *testing.T) {
 				tellLink(m, unix.RTM_NEWLINK, memberLink(0))
 			}
 			m.linkByIndex = func(int) (netlink.Link, error) { return nil, tc.err }
-			m.handleAddrUpdate(gatewayAddr(memberIndex))
+			m.handleAddrUpdate(gatewayAddr())
 			requireAddressEvents(t, bus, tc.expect)
 			if got := unattributed(); got != 0 {
 				t.Errorf("the operator was told %d times that the address was not announced", got)
@@ -196,7 +197,7 @@ func TestAddressSurvivesFailedLookupOfMaster(t *testing.T) {
 		}
 		return kernel.linkByIndex(index)
 	}
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
+	m.handleAddrUpdate(gatewayAddr())
 	requireAddressEvents(t, bus, "addr-added "+memberAddress+" 0")
 	if got := unattributed(); got != 0 {
 		t.Errorf("the operator was told %d times that the address was not announced", got)
@@ -211,7 +212,7 @@ func TestAddressSurvivesFailedLookupOfMaster(t *testing.T) {
 		}
 		return kernel.linkByIndex(index)
 	}
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
+	m.handleAddrUpdate(gatewayAddr())
 	requireAddressEvents(t, bus, "instance-addr-added "+memberAddress+" 1001")
 }
 
@@ -222,9 +223,9 @@ func TestAddressSurvivesFailedLookupOfMaster(t *testing.T) {
 // MUTATION: make lastTable answer toldTable alone.
 func TestHeldAddressStaysOnFailedLookup(t *testing.T) {
 	m, bus, _ := newInstanceMonitor(redIndex)
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
+	m.handleAddrUpdate(gatewayAddr())
 	m.linkByIndex = func(int) (netlink.Link, error) { return nil, unix.ENOBUFS }
-	m.handleAddrUpdate(gatewayAddr(memberIndex))
+	m.handleAddrUpdate(gatewayAddr())
 	requireAddressEvents(t, bus,
 		"instance-addr-added "+memberAddress+" 1001",
 		"instance-addr-added "+memberAddress+" 1001",
@@ -241,7 +242,7 @@ func TestUnattributedRemovalIsNoLostAddress(t *testing.T) {
 	t.Cleanup(report.ResetForTest)
 	m, bus, _ := newInstanceMonitor(0)
 	m.linkByIndex = func(int) (netlink.Link, error) { return nil, unix.ENOBUFS }
-	removal := gatewayAddr(memberIndex)
+	removal := gatewayAddr()
 	removal.NewAddr = false
 	m.handleAddrUpdate(removal)
 	requireAddressEvents(t, bus)

@@ -426,7 +426,8 @@ func carrierContradicted(ifaceName string, up bool, active map[dhcpUnitKey]dhcpE
 	if !up {
 		contradiction = routeMetricBase
 	}
-	for key, entry := range active {
+	for key := range active {
+		entry := active[key]
 		if key.ifaceName == ifaceName && entry.gateway != "" && entry.metricState == contradiction {
 			return true
 		}
