@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/test/commandflag"
+	"github.com/ze-software/ze/internal/test/layout"
 	"github.com/ze-software/ze/internal/test/peer"
 	"github.com/ze-software/ze/internal/test/runner"
 	"github.com/ze-software/ze/internal/test/sessionpath"
@@ -39,42 +39,17 @@ const (
 // packageZe is the Go package every binary this runner builds comes from.
 const packageZe = "./cmd/ze"
 
-// bgpCIRunnerDirs is the set of "le test bgp <sub>" subcommands. Each name is
-// also the test/<name> directory that subcommand walks (see zeTestRunEncodingOrAPI
-// and zeTestRunSimpleTests), so it is the single source of truth for both argument
-// validation (the `if !bgpCIRunnerDirs[command]` gate below) and the orphaned-suite
-// guard (TestCIRootsRegistered in internal/le): those dirs are covered by a big
-// runner, not by a suite command of their own (harnesstool.SuiteAnswer).
-var bgpCIRunnerDirs = map[string]bool{
-	cmdEncode:    true,
-	cmdPlugin:    true,
-	cmdDecode:    true,
-	cmdParse:     true,
-	cmdReload:    true,
-	cmdChaosIntg: true,
-	cmdChaosWeb:  true,
-}
+// isBgpRunnerDir delegates to internal/test/layout so dev tooling can query
+// the same set without importing internal/test/cli (and plugin/all).
+func isBgpRunnerDir(dir string) bool { return layout.BgpRunnerDir(dir) }
 
 // BigRunnerCIDirs answers the test/<dir> subdirectories the big runners walk
 // as subcommands rather than as suites of their own: the `le test bgp <sub>`
-// directories (bgpCIRunnerDirs) and the predecessor directory `le test exabgp`
-// walks (predecessorTestDir). The orphaned-suite guard in internal/le reads it,
-// so neither source is spelled a second time.
-func BigRunnerCIDirs() []string {
-	names := make([]string, 0, len(bgpCIRunnerDirs)+1)
-	for name := range bgpCIRunnerDirs {
-		names = append(names, name)
-	}
-	names = append(names, predecessorTestDir)
-	slices.Sort(names)
-	return names
-}
+// directories and the predecessor directory `le test exabgp` walks.
+func BigRunnerCIDirs() []string { return layout.BigRunnerCIDirs() }
 
-// BgpRunnerDir reports whether `le test bgp <dir>` walks test/<dir>, the
-// question bgpCIRunnerDirs answers for this runner's own argument check.
-func BgpRunnerDir(dir string) bool {
-	return bgpCIRunnerDirs[dir]
-}
+// BgpRunnerDir reports whether `le test bgp <dir>` walks test/<dir>.
+func BgpRunnerDir(dir string) bool { return layout.BgpRunnerDir(dir) }
 
 // CmdBgp is the harness command `le test bgp`, registered by
 // internal/le/test/bgp. It answers the process exit code.
@@ -599,7 +574,7 @@ func zeTestParseRunCLI(args []string) (*zeTestRunCLIFlags, error) {
 		return nil, nil //nolint:nilnil // Help was rendered successfully; zeTestBgpMain uses nil flags to stop without running a suite.
 	}
 
-	if !bgpCIRunnerDirs[command] {
+	if !isBgpRunnerDir(command) {
 		zeTestPrintRunUsage()
 		return nil, fmt.Errorf("unknown suite command %q; run ./le test bgp help to list supported suites", command)
 	}

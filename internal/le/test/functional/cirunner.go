@@ -14,7 +14,7 @@ package testfunctional
 
 import (
 	leroot "github.com/ze-software/ze/internal/le/le/root"
-	testcli "github.com/ze-software/ze/internal/test/cli"
+	"github.com/ze-software/ze/internal/test/layout"
 )
 
 // testWord is the le command every functional runner is filed under, and the
@@ -32,7 +32,7 @@ func CIRunnerWords(dir string) ([]string, bool) {
 	if suite, held := SuiteNamed(dir); held {
 		return suite.OneTestWords(), true
 	}
-	if testcli.BgpRunnerDir(dir) {
+	if layout.BgpRunnerDir(dir) {
 		return []string{"bgp", dir}, true
 	}
 	if leroot.LookupCommand(testWord+" "+dir) != nil {

@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	testfunctional "github.com/ze-software/ze/internal/le/test/functional"
-	testcli "github.com/ze-software/ze/internal/test/cli"
+	"github.com/ze-software/ze/internal/test/layout"
 )
 
 // ciSuffix is the suffix of a file the .ci runners discover.
@@ -54,20 +54,20 @@ func runnerOf(rel string) (testRunner, string) {
 	}
 	dir := parts[1]
 	switch path.Ext(rel) {
-	case testcli.EditorTestSuffix:
+	case layout.EditorTestSuffix:
 		return editorRunnerOf(rel, dir)
 	case ciSuffix:
 		return ciRunnerOf(rel, dir, len(parts))
 	}
 	return testRunner{}, "'" + rel + "' is neither a Go test (file.go::TestName), a " + ciSuffix +
-		" nor a " + testcli.EditorTestSuffix
+		" nor a " + layout.EditorTestSuffix
 }
 
 // editorRunnerOf answers the editor runner, which walks test/<EditorSuiteDir>/
 // recursively and selects a file by its repository-relative path.
 func editorRunnerOf(rel, dir string) (testRunner, string) {
-	if dir != testcli.EditorSuiteDir {
-		return testRunner{}, "'" + rel + "': the editor runner walks only test/" + testcli.EditorSuiteDir + "/"
+	if dir != layout.EditorSuiteDir {
+		return testRunner{}, "'" + rel + "': the editor runner walks only test/" + layout.EditorSuiteDir + "/"
 	}
 	suite, held := testfunctional.SuiteNamed(dir)
 	if !held {

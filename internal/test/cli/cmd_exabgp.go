@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	interopbgp "github.com/ze-software/ze/internal/le/interoplab/bgp"
 	"github.com/ze-software/ze/internal/test/commandflag"
+	"github.com/ze-software/ze/internal/test/layout"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -59,8 +60,7 @@ const exabgpAllowedErrorOption = "option=allowed-error:"
 // that holds from the daemon's start.
 const exabgpEnvOption = "option=env:"
 
-const predecessorPrefix = "exabgp-"
-const predecessorTestDir = predecessorPrefix + "compat"
+const predecessorTestDir = layout.PredecessorTestDir
 
 var (
 	errExaBGPPortTimeout = errors.New("timed out waiting for mock BGP port")

@@ -100,10 +100,10 @@ each runner's own declaration answers, never a list kept by the check
 (`runnerOf` in `internal/le/feature/runner.go`). A `.ci` is
 `test/<dir>/<name>.ci` and is accepted when a functional suite is named `<dir>`
 (`testfunctional.SuiteNamed`), when `le test bgp <dir>` walks it
-(`cli.BgpRunnerDir`, which is how `test/chaos-web/` runs), or when a harness
+(`layout.BgpRunnerDir`, which is how `test/chaos-web/` runs), or when a harness
 package registers a `le test <dir>` command (how `test/pppoe/` runs). An `.et`
 sits anywhere under the directory the editor runner walks
-(`cli.EditorSuiteDir`, `cli.EditorTestSuffix`). A file none of them walks runs
+(`layout.EditorSuiteDir`, `layout.EditorTestSuffix`). A file none of them walks runs
 nowhere, so it is refused even though it exists. A Docs or Page path that a
 registered derived artifact produces (`derived.All`) resolves even when the
 checkout has not rendered it yet. An Interop entry is

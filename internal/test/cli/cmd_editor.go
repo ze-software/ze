@@ -17,6 +17,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
 	"github.com/ze-software/ze/internal/test/commandflag"
 	"github.com/ze-software/ze/internal/test/editorcase"
+	"github.com/ze-software/ze/internal/test/layout"
 	"github.com/ze-software/ze/internal/test/runner"
 	"github.com/ze-software/ze/internal/test/sessionpath"
 	"github.com/ze-software/ze/internal/test/trace"
@@ -26,12 +27,11 @@ import (
 // internal/le/test/editor. It answers the process exit code.
 
 // EditorSuiteDir is the directory under test/ the editor runner walks, and
-// EditorTestSuffix the suffix of the files it discovers there, recursively. The
-// runner reads both, so a reader outside it (internal/le/feature) asks here
-// which files this runner runs.
+// EditorTestSuffix the suffix of the files it discovers there, recursively.
+// Re-exported from internal/test/layout, the single declaration.
 const (
-	EditorSuiteDir   = "editor"
-	EditorTestSuffix = ".et"
+	EditorSuiteDir   = layout.EditorSuiteDir
+	EditorTestSuffix = layout.EditorTestSuffix
 )
 
 func CmdEditor(args []string) int {

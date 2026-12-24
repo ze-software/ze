@@ -49,6 +49,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `kernelfeature` — Reports missing Linux kernel options (nft flowtable, tc actions) in kernel-test failure messages.
 - `labconfig` — Placeholder grammar renderer, shared browser/auth fixtures for interop labs, and the name of the scenario file that belongs to another router.
 - `labconfig/homecpe` — Renders the converted home-CPE lab topology for config validation and interop tests.
+- `layout` — Suite layout constants (`EditorSuiteDir`, `EditorTestSuffix`, `PredecessorTestDir`, `BgpRunnerDir`, `BigRunnerCIDirs`) shared between runners and `internal/le` without pulling `internal/test/cli`.
 - `localdatacoverage` — End-to-end entry-to-pipe coverage helpers for local-data and `doctor` CLI commands.
 - `markupcheck` — Static checks ensuring web markup stays in `.templ` rather than Go code.
 - `mock/cymru` — Deterministic Team Cymru DNS mock server for functional tests.
