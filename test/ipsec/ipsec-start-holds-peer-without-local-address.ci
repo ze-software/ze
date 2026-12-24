@@ -109,7 +109,6 @@ bgp {
 vpn {
 	ipsec {
 		unmatched bypass;
-		interface ze-absent-hold0;
 		esp-group esp-default {
 			lifetime 3600
 			proposal 1 {

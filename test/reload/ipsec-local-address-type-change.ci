@@ -21,10 +21,12 @@ option=timeout:value=120s
 
 # Background peer daemon: serves peer-live (responder on 127.0.0.2) and dials peer-switch
 # (initiator from 127.0.0.3 toward 127.0.0.1) so peer-switch is up before AC-17 edits it.
+# Setting interface lo enables per-literal sockets so 127.0.0.2 and 127.0.0.3 each bind their own pair.
 stdin=remote:terminator=EOF_REMOTE
 vpn {
 	ipsec {
 		unmatched bypass;
+		interface lo;
 		esp-group esp-default {
 			lifetime 3600
 			proposal 1 {
