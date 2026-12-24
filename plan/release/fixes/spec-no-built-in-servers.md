@@ -8,7 +8,7 @@
 | Subsystem | config-cli |
 | Release reason | Ze today sends traffic to outside servers that the operator never named. The people who run those servers can complain, and removing a default needs no conversion code only before the first release |
 | RFC gaps | - |
-| Depends | `spec-outbound-source-address-explicit`. It makes the `source-address` type, the closed block on one leaf below a list entry, the shared dialer and UDP helper, and the `system name-server` list. It lands first. `spec-start-from-an-accepted-configuration` replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value (section 2 and section 5); this spec has no phase-ordering dependency on it and may land before or after it |
+| Depends | `spec-outbound-source-address-explicit`. It makes the `source-address` type, the closed block on one leaf below a list entry, the shared dialer and UDP helper, and the `system name-server` list. It lands first. `plan/release/fixes/spec-start-from-an-accepted-configuration.md` replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value (section 2 and section 5); this spec has no phase-ordering dependency on it and may land before or after it |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -158,6 +158,8 @@ Names resolved through the host's `resolv.conf` belong to
 | docs/architecture/resolve.md | Where the files are read from | resolve | "A registry with no block is read from the file it publishes" | departs | A registry with no entry is read from nowhere, and the refresh is refused |
 | docs/architecture/address-group-owner.md | Member sources | addressgroup | "`irr.PublishedDelegationURLs()`" | departs | The published addresses become suggestions. A country group reads what the configuration names |
 | docs/architecture/container/image-store.md | The fetch | container | "A registry with no entry is reached over verified TLS through the system roots" | departs | A registry with no entry is not reached, and the fetch gives the line to type |
+| docs/architecture/container/image-store.md | Design decisions | container | "`ze doctor` warns when a container's writable layer or volume reaches 90% of its storage cap" | agrees | Not touched |
+| docs/architecture/container/image-store.md | Design decisions | container | "For a container's writable layer near its cap, `ze doctor` proposes a larger cap first" | agrees | Not touched |
 | docs/architecture/web-interface.md | LG AS names | lg | "Three answers (and graceful RBAC degradation)." | departs | A fourth answer is added: no lookup is configured. The number stands alone, with no warning |
 | docs/guide/health-checks.md | Checks | ntp | "System clock vs `pool.ntp.org` (>5 min)" | departs | The check compares with the configured time servers, or asks nobody |
 | docs/architecture/config/yang-config-design.md | Design decisions | config/system | "we should use/store the hash of the yang we pre-compiled" | agrees | The changed YANG has a new hash, so the old cache is not used |
@@ -414,7 +416,7 @@ Names resolved through the host's `resolv.conf` belong to
 - `NewIRR`, `NewPeeringDB`, `cymru.New` - take what the configuration says, and an empty server is an error.
 - `plan/release/fixes/spec-bgp-peer-waits-for-filter-data.md` - decides what a peer does while its list is absent.
 - `plan/release/fixes/spec-names-never-through-resolv-conf.md` - lands after this spec. The order is `spec-outbound-source-address-explicit.md`, then this spec, then `spec-env-cli-layering-and-system-log.md`, then `spec-names-never-through-resolv-conf.md` (which moves offline `ze resolve` DNS to local `ze.conf` / `--system-name-server`). So this spec prints the lines of `ze resolve irr` and `ze resolve peeringdb` without `--system-name-server`, and they work when it lands. The names spec then changes both lines (its section 4) and the test `resolve-offline-needs-server`.
-- `spec-start-from-an-accepted-configuration` - replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value: `parseTreeWithYANG` refuses it before service blocks run, leading to the rescue (`doctor-config-rescue`) when an earlier accepted configuration exists, or exiting 1 when no earlier version is in the store.
+- `plan/release/fixes/spec-start-from-an-accepted-configuration.md` - replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value: `parseTreeWithYANG` refuses it before service blocks run, leading to the rescue (`doctor-config-rescue`) when an earlier accepted configuration exists, or exiting 1 when no earlier version is in the store.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -652,7 +654,7 @@ empty `api-base`.
 YANG type refuses in a server, source, zone or `country` leaf, such as
 `system irr source-address here` or a `country` value over 16 characters, are
 refused by `parseTreeWithYANG` before service blocks run. Under
-`spec-start-from-an-accepted-configuration` (which replaces
+`plan/release/fixes/spec-start-from-an-accepted-configuration.md` (which replaces
 AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md`,
 matching the parent spec's section 5 and AC-30), that refusal leads to the rescue
 (`doctor-config-rescue`) when an earlier accepted configuration exists, or exits
