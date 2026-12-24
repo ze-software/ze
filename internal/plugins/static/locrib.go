@@ -203,8 +203,9 @@ func staticPath(r staticRoute) (locrib.Path, error) {
 // only the members programRouteLocked kept active, so a next-hop the candidate
 // declared dynamic (nextHop.Dynamic) never reaches it while it waits for its
 // device. The FIB plugin resolves the name again when it programs the route,
-// because an ifindex is not stable across a device replacement; both ask
-// iface.ResolveIndex, so they cannot disagree about what resolves.
+// because an ifindex is not stable across a device replacement. Each resolves
+// the name through the same resolver. The kernel one also needs the Linux device
+// of the interface, which one of VPP can lack.
 func checkNextHopResolvable(nh nextHop) error {
 	if nh.Interface == "" {
 		if !nh.Address.IsValid() {

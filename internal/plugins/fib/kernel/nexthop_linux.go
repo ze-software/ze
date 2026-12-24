@@ -199,7 +199,7 @@ func buildRichRoute(r RichRoute) (*netlink.Route, error) {
 		// Without the index the kernel gets a route with no next-hop at all and
 		// refuses it, which is how an interface-only route disappears.
 		if r.Interface != "" {
-			idx, ifErr := iface.ResolveIndex(r.Interface)
+			idx, ifErr := iface.ResolveLinuxIndex(r.Interface)
 			if ifErr != nil {
 				return nil, ifErr
 			}
@@ -329,7 +329,7 @@ func buildNexthopInfo(prefix netip.Prefix, addr netip.Addr, ifaceName string, we
 		nhi.Flags |= unix.RTNH_F_ONLINK
 	}
 	if ifaceName != "" {
-		idx, err := iface.ResolveIndex(ifaceName)
+		idx, err := iface.ResolveLinuxIndex(ifaceName)
 		if err != nil {
 			return nil, err
 		}

@@ -33,6 +33,16 @@ import (
 
 var _ iface.HostSideBackend = (*vppBackendImpl)(nil)
 
+var _ iface.LinuxIndexBackend = (*vppBackendImpl)(nil)
+
+// errNoLinuxDevice is an interface that VPP forwards on and Linux does not have.
+var errNoLinuxDevice = errors.New("VPP has this interface, and the network namespace of Ze has no Linux device for it (see: ze show doctor)")
+
+// LinuxIndex implements iface.LinuxIndexBackend from the records of the pairs.
+func (b *vppBackendImpl) LinuxIndex(index int) (int, error) {
+	return b.hostSides.ownLinuxIndex(interface_types.InterfaceIndex(index))
+}
+
 // syncLCPPairs makes VPP copy the addresses of every paired interface to its
 // Linux device. A var, because a unit test has no connector.
 var syncLCPPairs = func(ctx context.Context) error {

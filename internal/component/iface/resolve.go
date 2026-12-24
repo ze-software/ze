@@ -1,6 +1,7 @@
 // Design: docs/architecture/iface/logical-name-resolution.md -- shared logical-name resolver
 // Overview: iface.go -- Binding / LinkEvent value types
 // Related: dispatch.go -- GetLink / GetInterface backend dispatch this builds on
+// Related: resolve_kernel.go -- ResolveLinuxIndex, for a caller that programs the kernel
 // Related: package internal/core/iface/events -- monitor event namespace and constants
 
 package iface
@@ -74,9 +75,11 @@ var globalResolver = &resolver{
 // is absent. The result is cached until a monitor link event invalidates it.
 func Resolve(name string) (Binding, error) { return globalResolver.resolve(name) }
 
-// ResolveIndex returns the kernel ifindex of the logical interface name, for a
-// caller that programs a route out of a named device. It is Resolve plus the one
-// error message that tells an operator which of the two failures happened.
+// ResolveIndex returns the index that the active backend gives the logical
+// interface name. It is Resolve plus the one error message that tells an operator
+// which of the two failures happened. The index is a kernel ifindex only when the
+// interfaces of the backend are Linux devices: a caller that programs the kernel
+// MUST use ResolveLinuxIndex.
 //
 // The two read the same to a caller and mean different things to an operator. No
 // backend loaded means the configuration carries no `interface { backend ... }`

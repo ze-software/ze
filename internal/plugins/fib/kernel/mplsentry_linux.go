@@ -210,7 +210,7 @@ func (n *netlinkBackend) mplsZoneIndex(zone string) (int, error) {
 		return link.Attrs().Index, nil
 	}
 	if iface.GetBackend() != nil {
-		return iface.ResolveIndex(zone)
+		return iface.ResolveLinuxIndex(zone)
 	}
 	link, err := n.handle.LinkByName(zone)
 	if err != nil {

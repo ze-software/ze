@@ -51,6 +51,17 @@ so a caller does not pair a binding with a separate active-backend observation.
 <!-- source: internal/component/iface/backend.go -- loadBackendLocked, CloseBackend -->
 <!-- source: internal/component/iface/resolve.go -- selectedDeviceFor, matchByMACFrom -->
 
+`ResolveIndex` answers an index of the active backend. With `backend vpp` that is
+VPP's number, and in Linux the same number is another device, often the loopback.
+A caller that programs the Linux kernel therefore uses `ResolveLinuxIndex`. It
+asks a backend whose interfaces live outside Linux (`LinuxIndexBackend`) for the
+index of the Linux device of the interface. An interface with no Linux device in
+Ze's network namespace is an error, and `ze show doctor` says why it has none.
+`fib kernel`, which can run beside `fib vpp`, needs this for each next hop.
+
+<!-- source: internal/component/iface/resolve_kernel.go -- ResolveLinuxIndex, LinuxIndexBackend -->
+<!-- source: internal/plugins/iface/vpp/host_side_state.go -- ownLinuxIndex -->
+
 ## The config apply path translates, and does not go through the resolver
 
 The apply path is the one consumer that does NOT call `Resolve`. It takes one

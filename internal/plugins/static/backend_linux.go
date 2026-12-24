@@ -185,11 +185,11 @@ func (b *netlinkStaticBackend) listRoutes() ([]installedStaticRoute, error) {
 // For the common case (name == kernel device) the resolver returns the same
 // index a direct LinkByName would, so existing configs are unaffected.
 //
-// The two failure messages an operator needs live in iface.ResolveIndex, which
+// The two failure messages an operator needs live in iface.ResolveLinuxIndex, which
 // the FIB plugin calls for the same job on the main-table path
 // (spec-fixit-static-interface-nexthops C-2).
 func resolveNexthopIndex(name string) (int, error) {
-	return iface.ResolveIndex(name)
+	return iface.ResolveLinuxIndex(name)
 }
 
 func (b *netlinkStaticBackend) close() error {

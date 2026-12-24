@@ -72,6 +72,9 @@ type hostSideState struct {
 	mu sync.Mutex
 	// place is where a new pair goes. It is undecided until somebody asks.
 	place pairPlace
+	// settled is the last place an apply settled. begin keeps it, for a reader
+	// beside an apply.
+	settled pairPlace
 	// noPlugin is the answer that this VPP has no request for a pair, or nil.
 	noPlugin error
 	records  pairRecords
@@ -100,7 +103,28 @@ func (s *hostSideState) currentPlace() pairPlace {
 func (s *hostSideState) setPlace(place pairPlace) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.place = place
+	s.place, s.settled = place, place
+}
+
+// ownLinuxIndex answers the index of the Linux device of the interface at index,
+// and an error when Ze knows of none in the network namespace it runs in.
+func (s *hostSideState) ownLinuxIndex(index interface_types.InterfaceIndex) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pair, held := s.pairs[index]
+	if !held {
+		return 0, errNoLinuxDevice
+	}
+	if s.settled.kind != placeOwn {
+		return 0, errNoLinuxDevice
+	}
+	if pair.netns != s.settled.netns {
+		return 0, errNoLinuxDevice
+	}
+	if pair.linuxIndex == 0 {
+		return 0, errNoLinuxDevice
+	}
+	return pair.linuxIndex, nil
 }
 
 func (s *hostSideState) pluginAbsent() bool {
@@ -120,7 +144,7 @@ func (s *hostSideState) setNoPlugin(answer error) {
 func (s *hostSideState) setUnread() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.records = recordsOwed
+	s.records, s.settled = recordsOwed, pairPlace{}
 }
 
 func (s *hostSideState) isUnread() bool {
