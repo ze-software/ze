@@ -113,7 +113,7 @@ func validNTPResponse(offset time.Duration) *ntp.Response {
 // PREVENTS: NTP config silently ignored.
 func TestParseNTPConfigEnabled(t *testing.T) {
 	t.Parallel()
-	data := `{"environment":{"ntp":{"enabled":"true","interval":"300","server":{"pool0":{"address":"0.pool.ntp.org"},"pool1":{"address":"1.pool.ntp.org"}}}}}`
+	data := `{"environment":{"ntp":{"enabled":"true","interval":"300","server":{"pool0":{"address":"0.pool.ntp.org","source-address":"auto"},"pool1":{"address":"1.pool.ntp.org","source-address":"auto"}}}}}`
 	cfg, err := parseNTPConfig(data)
 	require.NoError(t, err)
 	assert.True(t, cfg.Enabled)

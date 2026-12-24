@@ -53,6 +53,9 @@ func newMetadataServer(t *testing.T, cfg OAuthConfig) *Streamable {
 	t.Helper()
 	as := newTestAS(t)
 	cfg.AuthorizationServer = as.Issuer()
+	if cfg.SourceAddress == "" {
+		cfg.SourceAddress = "auto"
+	}
 	s, err := NewStreamable(StreamableConfig{AuthMode: AuthOAuth, OAuth: cfg})
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)
@@ -400,6 +403,7 @@ func TestRFC9728AuthorizationServersAreIssuerIdentifiers(t *testing.T) {
 		srv, err := NewStreamable(StreamableConfig{AuthMode: AuthOAuth, OAuth: OAuthConfig{
 			AuthorizationServer: bad,
 			Audience:            "https://mcp.example/mcp",
+			SourceAddress:       "auto",
 		}})
 		if err == nil {
 			srv.Close()

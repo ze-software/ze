@@ -319,7 +319,7 @@ func selfUpdateDaemonConfig(url, trustedKey string, autoApply bool) string {
 	var tb textbuf.Buffer
 	tb.Str("system {\n\tauthentication { user ").Str(valueTestUser).
 		Str(" { password \"").Str(extra1AdminHash).Str("\"; } }\n\tupdate-check {\n\t\turl ").
-		Str(strconv.Quote(url)).Str(";\n")
+		Str(strconv.Quote(url)).Str(";\n\t\tsource-address auto;\n")
 	if trustedKey != "" {
 		tb.Str("\t\ttrusted-key ").Str(strconv.Quote(trustedKey)).Str(";\n")
 	}

@@ -136,9 +136,21 @@ environment {
         level info
         backend syslog
         destination 192.0.2.100:514
+        source-address auto
     }
 }
 ```
+
+A host `destination` (anything other than empty, a Unix socket path starting
+with `/`, `stdout`, `stderr`, or `syslog`) requires `source-address` (an IP
+address or `auto`). A local syslog daemon (empty `destination`) and a Unix
+socket need no `source-address`. The `stdout`, `stderr`, and `syslog`
+destination values open no network socket and fall back to stderr.
+
+The `ze.log.source-address` environment variable sets or overrides this value
+for both `slogutil` and `crashlog`, and an already-set OS environment variable
+wins on reload. With a host destination and an absent, `0.0.0.0`, `::`,
+invalid, or `listener` source, Ze opens no network socket and writes to stderr.
 
 ### Syslog facility and severity
 
@@ -169,6 +181,7 @@ environment {
         bgp debug
         backend syslog
         destination 192.0.2.100:514
+        source-address auto
         syslog {
             bgp local7
         }

@@ -10,6 +10,9 @@
 package archive
 
 import (
+	"net/url"
+	"strings"
+
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
@@ -40,10 +43,41 @@ func init() {
 	if err := config.RegisterServiceBlock("system/archive[*]", "config archive"); err != nil {
 		panic("BUG: archive service block registration refused: " + err.Error())
 	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "system-archive-source-address",
+		Path:    "system/archive[*]",
+		Service: "config archive",
+		Feature: "config archive uploads",
+		Effect:  "keeps this archive entry in the configuration without uploading to it",
+		Target: func(node *config.Tree, _ string) string {
+			loc, _ := node.Get("location")
+			return archiveURLHost(loc)
+		},
+		Required: func(node *config.Tree, _ string) bool {
+			loc, _ := node.Get("location")
+			return loc != "" && !strings.HasPrefix(loc, config.ArchiveSchemeFile+"://")
+		},
+	}); err != nil {
+		panic("BUG: archive source-address registration refused: " + err.Error())
+	}
 
 	// Register the config:archive event emitted after every successful manual
 	// or scheduled archive delivery so subscribers receive the archived bytes.
 	if err := events.RegisterNamespace("config", "archive"); err != nil {
 		panic("BUG: archive event namespace registration refused: " + err.Error())
 	}
+}
+
+func archiveURLHost(rawURL string) string {
+	if rawURL == "" {
+		return ""
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	if parsed.Scheme == config.ArchiveSchemeFile {
+		return ""
+	}
+	return parsed.Hostname()
 }

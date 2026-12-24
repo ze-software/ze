@@ -71,7 +71,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorNTPNoServerSource,
 		Title:       "NTP has no way to learn a server",
-		Description: "The NTP client is enabled and runs as a separate process, where it receives no DHCP lease events, and no server is configured. It never sets the clock. Add a server with `set environment ntp server <name> address <address>`.",
+		Description: "The NTP client is enabled and runs as a separate process, where it receives no DHCP lease events, and no server is configured. It never sets the clock. Add a server with `set environment ntp server <name> address <address> source-address auto`.",
 		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorNTPNoServerSource},
 	},
 	{

@@ -334,7 +334,7 @@ const (
 	labEnabled  = `{"environment":{"ntp":{"enabled":"true","interval":"3600"}}}`
 	labLonger   = `{"environment":{"ntp":{"enabled":"true","interval":"7200"}}}`
 	labDisabled = `{"environment":{"ntp":{"enabled":"false"}}}`
-	labServer   = `{"environment":{"ntp":{"enabled":"true","interval":"3600","server":{"a":{"address":"192.0.2.1"}}}}}`
+	labServer   = `{"environment":{"ntp":{"enabled":"true","interval":"3600","server":{"a":{"address":"192.0.2.1","source-address":"auto"}}}}}`
 )
 
 // newNTPLab replaces the seams of the package. It starts no plugin.

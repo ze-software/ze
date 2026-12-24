@@ -3,7 +3,7 @@
     "rid": "RFC9728-2-1",
     "polarity": "positive",
     "unit": "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_MetadataEndpoint",
-    "unit-sha": "6a0500fb237ba724",
+    "unit-sha": "e840b43cc1133d18",
     "claim-sha": "9ac0a1a2ffeb6e8b",
     "route": "mutant",
     "producer": "internal/component/mcp/oauth.go::writeResourceMetadata",

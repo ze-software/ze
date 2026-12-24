@@ -108,7 +108,7 @@ func TestStageVersionDirectoryBlocksIncompatibleConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{
+	su := mustNewSelfUpdater(t, "http://localhost/version.json", SelfUpdateConfig{}, BackendOptions{
 		ConfigFilePath: cfgPath,
 		ConfigDir:      configDir,
 	})
@@ -183,7 +183,7 @@ func TestStageVersionDirectoryClearsWarningOnPass(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{
+	su := mustNewSelfUpdater(t, "http://localhost/version.json", SelfUpdateConfig{}, BackendOptions{
 		ConfigFilePath: cfgPath,
 		ConfigDir:      configDir,
 	})
@@ -228,7 +228,7 @@ func TestDefaultValidateStagedConfigStoredStdin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{
+	su := mustNewSelfUpdater(t, "http://localhost/version.json", SelfUpdateConfig{}, BackendOptions{
 		ReadConfigBytes: func() ([]byte, error) { return wantBytes, nil },
 		ConfigDir:       configDir,
 	})
@@ -287,7 +287,7 @@ func TestDefaultValidateStagedConfigForwardsPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{
+	su := mustNewSelfUpdater(t, "http://localhost/version.json", SelfUpdateConfig{}, BackendOptions{
 		ConfigFilePath: cfgPath,
 		ConfigDir:      configDir,
 		CLIPlugins:     []string{"/opt/ext-a", "/opt/ext-b"},
@@ -330,7 +330,7 @@ func TestDefaultValidateStagedConfigTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{
+	su := mustNewSelfUpdater(t, "http://localhost/version.json", SelfUpdateConfig{}, BackendOptions{
 		ConfigFilePath: cfgPath,
 		ConfigDir:      configDir,
 	})

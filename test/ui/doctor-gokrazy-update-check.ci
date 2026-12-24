@@ -6,6 +6,7 @@ tmpfs=gokrazy-update-check.conf:terminator=EOF_CONF
 system {
     update-check {
         url https://198.51.100.99/version.json
+        source-address auto
         auto-apply true
     }
 }

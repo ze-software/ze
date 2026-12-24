@@ -13,6 +13,7 @@ tmpfs=update-unverified.conf:terminator=EOF_CONF
 system {
     update-check {
         url "https://updates.example.com/version.json";
+        source-address auto;
     }
 }
 environment {

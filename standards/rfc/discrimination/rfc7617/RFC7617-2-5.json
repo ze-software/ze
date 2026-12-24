@@ -25,7 +25,7 @@
     "rid": "RFC7617-2-5",
     "polarity": "negative",
     "unit": "test/parse/cli-config-archive-invalid-refused.ci",
-    "unit-sha": "ba6fc13e41ace241",
+    "unit-sha": "dcb7e190f20b8b61",
     "claim-sha": "c466bedd125dc330",
     "route": "mutant",
     "producer": "internal/component/config/validators_archive.go::validateArchiveUsername",

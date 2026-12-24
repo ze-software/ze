@@ -4,12 +4,17 @@
 package ntp
 
 import (
+	"errors"
+	"net"
+	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // ntpTree builds the smallest ENABLED config that carries an environment/ntp
@@ -23,6 +28,7 @@ func ntpTree(servers ...string) *config.Tree {
 	for _, addr := range servers {
 		server := config.NewTree()
 		server.Set("address", addr)
+		server.Set("source-address", "auto")
 		ntp.AddListEntry("server", addr, server)
 	}
 	return tree
@@ -33,7 +39,12 @@ func ntpTree(servers ...string) *config.Tree {
 func withServerProbe(t *testing.T, reachable bool) {
 	t.Helper()
 	previous := ntpServerReachable
-	ntpServerReachable = func(string, time.Duration) bool { return reachable }
+	ntpServerReachable = func(string, network.SourceAddress, time.Duration) error {
+		if reachable {
+			return nil
+		}
+		return errors.New("unreachable")
+	}
 	t.Cleanup(func() { ntpServerReachable = previous })
 }
 
@@ -126,6 +137,88 @@ func TestCheckNTPClientIsSilentWhenAServerAnswers(t *testing.T) {
 	if diags := checkNTPClient(diagnostic.DoctorCheckContext{Platform: platform(host.PlatformGokrazy)}); len(diags) != 0 {
 		t.Fatalf("nil tree: diagnostics = %d, want 0: %+v", len(diags), diags)
 	}
+}
+
+// TestDoctorProbeSource proves AC-33 for NTP: probes bind the configured
+// source IP and servers lacking a usable source emit doctor-service-not-started
+// without sending any UDP packet.
+//
+// VALIDATES: AC-33 -- probeNTPServer binds 127.0.0.2; checkNTPClient skips
+// missing/unspecified sources with no probe and prints the exact fix line.
+// PREVENTS: doctor NTP probes choosing an OS source IP or calling missing-source
+// servers unreachable.
+func TestDoctorProbeSource(t *testing.T) {
+	t.Run("missing and unspecified skip probe", func(t *testing.T) {
+		var calls atomic.Int32
+		prev := ntpServerReachable
+		ntpServerReachable = func(string, network.SourceAddress, time.Duration) error {
+			calls.Add(1)
+			return nil
+		}
+		t.Cleanup(func() { ntpServerReachable = prev })
+
+		tree := config.NewTree()
+		ntp := tree.GetOrCreateContainer(configRootEnvironment).GetOrCreateContainer("ntp")
+		ntp.Set("enabled", "true")
+		missing := config.NewTree()
+		missing.Set("address", "192.0.2.123")
+		ntp.AddListEntry("server", "missing", missing)
+		zero := config.NewTree()
+		zero.Set("address", "192.0.2.124")
+		zero.Set("source-address", "0.0.0.0")
+		ntp.AddListEntry("server", "zero", zero)
+
+		diags := checkNTPClient(diagnostic.DoctorCheckContext{Tree: tree, Platform: platform(host.PlatformPlainLinux)})
+		if calls.Load() != 0 {
+			t.Fatalf("probe called %d times, want 0", calls.Load())
+		}
+		if len(diags) != 2 {
+			t.Fatalf("diagnostics = %d, want 2: %+v", len(diags), diags)
+		}
+		if diags[0].Code != codeDoctorServiceNotStarted || diags[0].Fix != "set environment ntp server missing source-address auto" {
+			t.Fatalf("missing diag = %+v", diags[0])
+		}
+		if diags[1].Code != codeDoctorServiceNotStarted || diags[1].Fix != "set environment ntp server zero source-address auto" {
+			t.Fatalf("zero diag = %+v", diags[1])
+		}
+	})
+
+	t.Run("probe binds configured source", func(t *testing.T) {
+		var lc net.ListenConfig
+		pc, err := lc.ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen udp: %v", err)
+		}
+		t.Cleanup(func() { _ = pc.Close() })
+
+		gotHost := make(chan string, 1)
+		go func() {
+			buf := make([]byte, sntpPacketLen)
+			n, raddr, readErr := pc.ReadFrom(buf)
+			if readErr != nil || n == 0 {
+				return
+			}
+			host, _, _ := net.SplitHostPort(raddr.String())
+			gotHost <- host
+			_, _ = pc.WriteTo(buf[:n], raddr)
+		}()
+
+		src, err := network.SourceAddressFromAddr(netip.MustParseAddr("127.0.0.2"))
+		if err != nil {
+			t.Fatalf("SourceAddressFromAddr: %v", err)
+		}
+		if err := probeNTPServer(pc.LocalAddr().String(), src, time.Second); err != nil {
+			t.Fatalf("probeNTPServer returned error for loopback server: %v", err)
+		}
+		select {
+		case h := <-gotHost:
+			if h != "127.0.0.2" {
+				t.Fatalf("server saw remote host %q, want 127.0.0.2", h)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for probe packet")
+		}
+	})
 }
 
 // TestNTPDoctorChecksRegistered asks the registry the doctor runner reads

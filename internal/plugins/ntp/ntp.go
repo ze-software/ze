@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -32,6 +33,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	ntpevents "github.com/ze-software/ze/internal/plugins/ntp/events"
 	"github.com/ze-software/ze/pkg/ze"
@@ -70,10 +73,11 @@ var loggerPtr atomic.Pointer[slog.Logger]
 // Settimeofday. Matches the radiusAdminProbe seam convention in the radius
 // component. Production code leaves them at their real implementations.
 var (
-	ntpQueryFn  = queryServer
-	setClockFn  = setClock
-	slewClockFn = slewClock
-	setRTCFn    = setRTC
+	ntpQueryFn     = queryServer
+	ntpQueryFromFn = queryServerFrom
+	setClockFn     = setClock
+	slewClockFn    = slewClock
+	setRTCFn       = setRTC
 
 	// clientClock is the clock a new worker and the plugin's list of learned
 	// servers start with.
@@ -84,9 +88,69 @@ var (
 type ntpConfig struct {
 	Enabled         bool
 	Servers         []string
+	ServerSources   map[string]network.SourceAddress
+	ServerErrs      map[string]error
+	ServerNames     map[string]string
 	IntervalSec     int // sync interval in seconds (default 3600)
 	MaxStepSec      int // max accepted clock step in seconds; 0 means unlimited
 	SlewThresholdMs int // max offset in ms for slew (Adjtimex); 0 = always step
+}
+
+// firstSourceErr returns the first configured server source-address error, if
+// any, in sorted server order.
+func firstSourceErr(cfg ntpConfig) error {
+	if len(cfg.ServerErrs) == 0 {
+		return nil
+	}
+	for _, addr := range cfg.Servers {
+		if err, ok := cfg.ServerErrs[addr]; ok && err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// parseNTPServerSource parses and validates rawSrc for server entry name and
+// target address addr.
+func parseNTPServerSource(name, addr, rawSrc string) (network.SourceAddress, error) {
+	cliPath := "environment ntp server " + name
+	if rawSrc == "" {
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": source-address is not set",
+			"Ze opens this connection, so the configuration states the address it sends from",
+			"set "+cliPath+" source-address auto",
+		)
+	}
+	src, err := network.ParseSourceAddress(rawSrc)
+	if err != nil {
+		if errors.Is(err, network.ErrUnspecifiedSource) {
+			return network.SourceAddress{}, opererr.New(
+				cliPath+": source-address "+rawSrc+" is not an address Ze can send from",
+				"it means any address, and the word for that is auto",
+				"set "+cliPath+" source-address auto, or give an address of this router",
+			)
+		}
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": source-address "+rawSrc+" is not a valid source address",
+			err.Error(),
+			"set "+cliPath+" source-address auto, or give an address of this router",
+		)
+	}
+	if src.IsListener() {
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": source-address listener is not supported on NTP",
+			"NTP binds no listener of its own to reuse as an outbound source address",
+			"set "+cliPath+" source-address auto, or give an address of this router",
+		)
+	}
+	if err := network.CheckSourceFamily(src, addr); err != nil {
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": "+err.Error(),
+			"source-address and target must use the same IP address family",
+			"set "+cliPath+" source-address auto, or give an address of the same family as "+addr,
+		)
+	}
+	return src, nil
 }
 
 // defaultConfig returns an ntpConfig with sensible defaults.
@@ -394,6 +458,18 @@ func (w *syncWorker) doSync(logger *slog.Logger) bool {
 			}
 			continue
 		}
+		if srcErr, hasErr := w.cfg.ServerErrs[addr]; hasErr && srcErr != nil {
+			ps.LastError = srcErr.Error()
+			ps.Reach = reachShift(ps.Reach, false)
+			name := w.cfg.ServerNames[addr]
+			if name == "" {
+				name = addr
+			}
+			logger.Warn("ntp: server source-address is not usable; skipping server",
+				"server", name, "address", addr, "err", srcErr,
+				"code", codeDoctorServiceNotStarted, "fix", "set environment ntp server "+name+" source-address auto")
+			continue
+		}
 		asked = true
 		// A name that does not resolve sent nothing to the server, so the pace of
 		// that server does not change.
@@ -413,7 +489,12 @@ func (w *syncWorker) doSync(logger *slog.Logger) bool {
 		ps.LastQuery = now
 		sent := w.clock.Now()
 
-		resp, err := ntpQueryFn(target)
+		var resp *ntp.Response
+		if src, ok := w.cfg.ServerSources[addr]; ok && src.IsAddr() {
+			resp, err = ntpQueryFromFn(target, src)
+		} else {
+			resp, err = ntpQueryFn(target)
+		}
 		replied := w.clock.Now() // or the moment Ze stopped waiting
 		if err == nil && !isRateKiss(resp) && steppedBetween(sent, replied) {
 			err = errClockSteppedInQuery
@@ -877,20 +958,42 @@ func parseNTPConfig(data string) (ntpConfig, error) {
 	}
 
 	if serverMap, ok := ntpMap["server"].(map[string]any); ok {
-		for name, sv := range serverMap {
-			sm, _ := sv.(map[string]any)
+		cfg.ServerSources = make(map[string]network.SourceAddress, len(serverMap))
+		cfg.ServerErrs = make(map[string]error)
+		cfg.ServerNames = make(map[string]string, len(serverMap))
+		for _, name := range slices.Sorted(maps.Keys(serverMap)) {
+			sm, _ := serverMap[name].(map[string]any)
 			if sm == nil {
 				continue
 			}
-			if addr, ok := sm["address"].(string); ok && addr != "" {
-				if err := validateServerAddress(addr); err != nil {
-					return cfg, fmt.Errorf("ntp config: server %q: %w", name, err)
+			addr, ok := sm["address"].(string)
+			if !ok {
+				continue
+			}
+			if addr == "" {
+				continue
+			}
+			if err := validateServerAddress(addr); err != nil {
+				return cfg, fmt.Errorf("ntp config: server %q: %w", name, err)
+			}
+			rawSrc, _ := sm["source-address"].(string)
+			src, srcErr := parseNTPServerSource(name, addr, rawSrc)
+			// Two entries can name one address. Keep a usable source when present,
+			// and keep unusable entries in Servers so DHCP-offered servers stay held off (AC-24).
+			if slices.Contains(cfg.Servers, addr) {
+				if _, hasValid := cfg.ServerSources[addr]; !hasValid && srcErr == nil {
+					cfg.ServerSources[addr] = src
+					delete(cfg.ServerErrs, addr)
+					cfg.ServerNames[addr] = name
 				}
-				// Two entries can name one address. Each round asks a server once.
-				if slices.Contains(cfg.Servers, addr) {
-					continue
-				}
-				cfg.Servers = append(cfg.Servers, addr)
+				continue
+			}
+			cfg.Servers = append(cfg.Servers, addr)
+			cfg.ServerNames[addr] = name
+			if srcErr != nil {
+				cfg.ServerErrs[addr] = srcErr
+			} else {
+				cfg.ServerSources[addr] = src
 			}
 		}
 	}

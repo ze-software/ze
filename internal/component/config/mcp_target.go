@@ -173,7 +173,8 @@ func (c MCPListenConfig) KeepCredentialFix() string {
 	case mcpAuthOAuth:
 		return "keep the authorization server: set environment mcp auth-mode oauth and " +
 			"set environment mcp oauth authorization-server <url> and " +
-			"set environment mcp oauth audience <url>"
+			"set environment mcp oauth audience <url> and " +
+			"set environment mcp oauth source-address auto"
 	default:
 		return "keep the secret MCP checks now: set environment mcp auth-mode secret and " +
 			"set environment mcp secret <secret>"

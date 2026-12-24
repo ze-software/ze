@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/net/idna"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -44,13 +45,34 @@ func buildAuthForMode(mode AuthMode, cfg StreamableConfig) (authBuildResult, err
 	if metadataURL == "" {
 		return authBuildResult{}, errors.New("mcp oauth: resource identifier must be an HTTPS URL without userinfo or fragment")
 	}
+	src, err := network.ParseSourceAddress(cfg.OAuth.SourceAddress)
+	if err != nil {
+		return authBuildResult{}, fmt.Errorf("mcp oauth: source-address: %w", err)
+	}
+	if src.IsListener() {
+		return authBuildResult{}, fmt.Errorf("mcp oauth: source-address: %w", network.ErrListenerSourceUnresolved)
+	}
+	if err := network.CheckSourceFamily(src, oauthTargetHost(cfg.OAuth.AuthorizationServer)); err != nil {
+		return authBuildResult{}, fmt.Errorf("mcp oauth: authorization-server: %w", err)
+	}
+	asClient, err := oauthHTTPClientWithSource(defaultASMetadataTimeout, src)
+	if err != nil {
+		return authBuildResult{}, fmt.Errorf("mcp oauth: %w", err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), defaultASMetadataTimeout)
 	defer cancel()
-	md, err := fetchASMetadata(ctx, nil, cfg.OAuth.AuthorizationServer)
+	md, err := fetchASMetadata(ctx, asClient, cfg.OAuth.AuthorizationServer)
 	if err != nil {
 		return authBuildResult{}, fmt.Errorf("mcp oauth: AS metadata: %w", err)
 	}
-	cache := newJWKSCache(md.JWKSURI, nil, 0, 0)
+	if err := network.CheckSourceFamily(src, oauthTargetHost(md.JWKSURI)); err != nil {
+		return authBuildResult{}, fmt.Errorf("mcp oauth: jwks_uri: %w", err)
+	}
+	jwksClient, err := oauthHTTPClientWithSource(defaultJWKSFetchTimeout, src)
+	if err != nil {
+		return authBuildResult{}, fmt.Errorf("mcp oauth: %w", err)
+	}
+	cache := newJWKSCache(md.JWKSURI, jwksClient, 0, 0)
 	// Warm the cache up-front so the first verify does not double-round-trip.
 	if err := cache.Refresh(); err != nil {
 		return authBuildResult{}, fmt.Errorf("mcp oauth: prime JWKS: %w", err)
@@ -221,6 +243,7 @@ func canonicalOrigin(raw string) (string, error) {
 // who explicitly needs "null" must list it in AllowedOrigins.
 func isLoopbackOrigin(origin string) bool {
 	key, err := canonicalOrigin(origin)
+	// refuse-by-default: guards Streamable.originAllowed -- an unparseable Origin is never loopback and is denied.
 	if err != nil {
 		return false
 	}

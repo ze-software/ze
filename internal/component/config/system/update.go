@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/fetch"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/report"
@@ -63,25 +65,115 @@ type UpdateChecker struct {
 
 // newUpdateChecker creates a checker. Call Start to begin periodic checks.
 // URL must use HTTPS; HTTP is accepted only for localhost (testing).
-func newUpdateChecker(url string, intervalSecs uint32, trustedKeys []string) *UpdateChecker {
+// sourceAddress must be an IP address or "auto" matching the URL host family.
+func newUpdateChecker(url, sourceAddress string, intervalSecs uint32, trustedKeys []string) (*UpdateChecker, error) {
+	client, err := newUpdateClientFrom(url, sourceAddress)
+	if err != nil {
+		return nil, err
+	}
 	return &UpdateChecker{
 		url:         url,
 		interval:    time.Duration(intervalSecs) * time.Second,
-		client:      newUpdateClient(),
+		client:      client,
 		trustedKeys: slices.Clone(trustedKeys),
 		done:        make(chan struct{}),
+	}, nil
+}
+
+// urlTargetHost returns the hostname or IP literal of rawURL for family
+// checking, or empty string for empty, unparseable, or file:// URLs.
+func urlTargetHost(rawURL string) string {
+	if rawURL == "" {
+		return ""
 	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	if parsed.Scheme == config.ArchiveSchemeFile {
+		return ""
+	}
+	return parsed.Hostname()
+}
+
+// parseUpdateCheckSource parses and validates rawSource against rawURL.
+func parseUpdateCheckSource(rawURL, rawSource string) (network.SourceAddress, error) {
+	const cliPath = "system update-check"
+	if rawSource == "" {
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": source-address is not set",
+			"Ze opens this connection, so the configuration states the address it sends from",
+			"set "+cliPath+" source-address auto",
+		)
+	}
+	src, err := network.ParseSourceAddress(rawSource)
+	if err != nil {
+		if errors.Is(err, network.ErrUnspecifiedSource) {
+			return network.SourceAddress{}, opererr.New(
+				cliPath+": source-address "+rawSource+" is not an address Ze can send from",
+				"it means any address, and the word for that is auto",
+				"set "+cliPath+" source-address auto, or give an address of this router",
+			)
+		}
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": source-address "+rawSource+" is not a valid source address",
+			err.Error(),
+			"set "+cliPath+" source-address auto, or give an address of this router",
+		)
+	}
+	if src.IsListener() {
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": source-address listener is not supported on update-check",
+			"update-check binds no listener of its own to reuse as an outbound source address",
+			"set "+cliPath+" source-address auto, or give an address of this router",
+		)
+	}
+	target := urlTargetHost(rawURL)
+	if err := network.CheckSourceFamily(src, target); err != nil {
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": "+err.Error(),
+			"source-address and target must use the same IP address family",
+			"set "+cliPath+" source-address auto, or give an address of the same family as "+target,
+		)
+	}
+	return src, nil
+}
+
+// newUpdateClientFrom validates rawSource against rawURL and returns an HTTP
+// client bound to that source address.
+func newUpdateClientFrom(rawURL, rawSource string) (*http.Client, error) {
+	src, err := parseUpdateCheckSource(rawURL, rawSource)
+	if err != nil {
+		return nil, err
+	}
+	return newUpdateClient(src)
 }
 
 // newUpdateClient builds the HTTP client every update request goes through:
 // the version check's manifest, and the self-updater's manifest and binary
-// (selfupdate.go). It follows a redirect only within the scheme and host of
-// the first request (fetch.SameOrigin). The default client follows one to any
-// host and from https to http, so a server, or anyone able to answer for it,
-// could send the request with the userinfo of the configured url to a host
-// nobody configured, or take the TLS away from the manifest and the binary.
-func newUpdateClient() *http.Client {
-	return &http.Client{Timeout: updateFetchTimeout, CheckRedirect: fetch.SameOrigin}
+// (selfupdate.go). It binds outbound TCP connections according to src and
+// refuses unstated, listener, invalid, and unspecified values. It follows a
+// redirect only within the scheme and host of the first request
+// (fetch.SameOrigin). The default client follows one to any host and from
+// https to http, so a server, or anyone able to answer for it, could send the
+// request with the userinfo of the configured url to a host nobody configured,
+// or take the TLS away from the manifest and the binary.
+func newUpdateClient(src network.SourceAddress) (*http.Client, error) {
+	var dialer network.RealDialer
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return nil, err
+	}
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, errors.New("default HTTP transport is not *http.Transport")
+	}
+	cloned := base.Clone()
+	cloned.DialContext = dialer.DialContext
+	return &http.Client{
+		Timeout:       updateFetchTimeout,
+		CheckRedirect: fetch.SameOrigin,
+		Transport:     cloned,
+	}, nil
 }
 
 // manifestFetchError is the error a failed manifest request answers. A
@@ -239,10 +331,11 @@ func (uc *UpdateChecker) check(ctx context.Context) {
 
 // UpdateCheckConfig holds the extracted update-check config from a map tree.
 type UpdateCheckConfig struct {
-	URL         string
-	Interval    uint32
-	TrustedKeys []string
-	SelfUpdate  SelfUpdateConfig
+	URL           string
+	SourceAddress string
+	Interval      uint32
+	TrustedKeys   []string
+	SelfUpdate    SelfUpdateConfig
 }
 
 // ExtractUpdateCheckFromMap extracts update-check config from a map tree
@@ -259,6 +352,9 @@ func ExtractUpdateCheckFromMap(tree map[string]any) UpdateCheckConfig {
 	cfg := UpdateCheckConfig{Interval: 86400}
 	if url, _ := uc["url"].(string); url != "" {
 		cfg.URL = url
+	}
+	if src, _ := uc["source-address"].(string); src != "" {
+		cfg.SourceAddress = src
 	}
 	if v, _ := uc["interval"].(string); v != "" {
 		var n int

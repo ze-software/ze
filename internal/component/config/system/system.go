@@ -56,9 +56,10 @@ type SystemConfig struct {
 	ConsoleDevices []ConsoleDeviceEntry
 
 	// Update check (from system { update-check {} }).
-	UpdateCheckURL      string
-	UpdateCheckInterval uint32
-	UpdateSelfUpdate    SelfUpdateConfig
+	UpdateCheckURL           string
+	UpdateCheckSourceAddress string
+	UpdateCheckInterval      uint32
+	UpdateSelfUpdate         SelfUpdateConfig
 
 	// Connection tracking (from system { conntrack {} }).
 	Conntrack ConntrackConfig
@@ -274,6 +275,9 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 	if uc := sys.GetContainer("update-check"); uc != nil {
 		if url, ok := uc.Get("url"); ok {
 			sc.UpdateCheckURL = url
+		}
+		if src, ok := uc.Get("source-address"); ok {
+			sc.UpdateCheckSourceAddress = src
 		}
 		sc.UpdateCheckInterval = 86400
 		if v, ok := uc.Get("interval"); ok {

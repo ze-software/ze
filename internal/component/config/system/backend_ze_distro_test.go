@@ -19,7 +19,7 @@ import (
 )
 
 func testConfig() UpdateCheckConfig {
-	return UpdateCheckConfig{URL: "http://localhost/version.json", Interval: 60}
+	return UpdateCheckConfig{URL: "http://localhost/version.json", SourceAddress: "auto", Interval: 60}
 }
 
 func TestBackendSelectionGokrazy(t *testing.T) {

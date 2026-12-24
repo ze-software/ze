@@ -837,6 +837,16 @@ module ze-system-conf {
                 ze:help "HTTPS URL serving a signed binary update manifest.";
             }
 
+            uses zt:source-address {
+                refine source-address {
+                    mandatory false;
+                    description "Outbound source address for update-check and self-update
+                                 HTTP(S) requests: an IP address or auto. Required when
+                                 url is set.";
+                    ze:help "Source IP address or auto for update-check requests.";
+                }
+            }
+
             leaf-list trusted-key {
                 type string {
                     length "1..8192";
@@ -1033,6 +1043,16 @@ module ze-system-conf {
                              config did not change since the last one. The leaf changes
                              nothing for the commit trigger and the manual trigger.";
                 ze:help "Time-based only: skip if config unchanged since last archive.";
+            }
+
+            uses zt:source-address {
+                refine source-address {
+                    mandatory false;
+                    description "Outbound source address for HTTP(S) archive uploads: an
+                                 IP address or auto. Required unless location starts with
+                                 file://.";
+                    ze:help "Source IP address or auto for HTTP(S) archive uploads.";
+                }
             }
         }
     }

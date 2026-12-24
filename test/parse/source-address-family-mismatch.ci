@@ -87,3 +87,35 @@ cmd=foreground:seq=5:exec=ze config validate -:stdin=dnsresolver-mismatch
 expect=exit:code=1
 expect=stdout:contains=2001:db8::1
 expect=stdout:contains=198.51.100.53
+
+stdin=ntp-mismatch:terminator=EOF_NTPMM
+environment {
+	ntp {
+		enabled true;
+		server t1 {
+			address 192.0.2.123;
+			source-address 2001:db8::1;
+		}
+	}
+}
+EOF_NTPMM
+
+stdin=syslog-mismatch:terminator=EOF_SLMM
+environment {
+	log {
+		backend syslog;
+		destination 192.0.2.60:514;
+		source-address 2001:db8::1;
+	}
+}
+EOF_SLMM
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=ntp-mismatch
+expect=exit:code=1
+expect=stdout:contains=2001:db8::1
+expect=stdout:contains=192.0.2.123
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=syslog-mismatch
+expect=exit:code=1
+expect=stdout:contains=2001:db8::1
+expect=stdout:contains=192.0.2.60

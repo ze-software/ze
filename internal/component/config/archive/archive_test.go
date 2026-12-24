@@ -148,9 +148,10 @@ func TestToHTTP(t *testing.T) {
 
 	content := []byte("bgp { local-as 65000; }")
 	err := archive.ToHTTP(content, &archive.ArchiveConfig{
-		Name:     "backup",
-		Location: server.URL,
-		Timeout:  5 * time.Second,
+		Name:          "backup",
+		Location:      server.URL,
+		SourceAddress: "auto",
+		Timeout:       5 * time.Second,
 	}, "test-router1-20260309-143045.conf")
 	require.NoError(t, err)
 
@@ -171,9 +172,10 @@ func TestToHTTP_ServerError(t *testing.T) {
 	defer server.Close()
 
 	err := archive.ToHTTP([]byte("data"), &archive.ArchiveConfig{
-		Name:     "backup",
-		Location: server.URL,
-		Timeout:  5 * time.Second,
+		Name:          "backup",
+		Location:      server.URL,
+		SourceAddress: "auto",
+		Timeout:       5 * time.Second,
 	}, "test.conf")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "500")
@@ -185,9 +187,10 @@ func TestToHTTP_ServerError(t *testing.T) {
 // PREVENTS: Hanging on unreachable servers.
 func TestToHTTP_Unreachable(t *testing.T) {
 	err := archive.ToHTTP([]byte("data"), &archive.ArchiveConfig{
-		Name:     "backup",
-		Location: "https://192.0.2.1:9999/archive",
-		Timeout:  100 * time.Millisecond,
+		Name:          "backup",
+		Location:      "https://192.0.2.1:9999/archive",
+		SourceAddress: "auto",
+		Timeout:       100 * time.Millisecond,
 	}, "test.conf")
 	assert.Error(t, err)
 }
@@ -258,9 +261,10 @@ func TestToHTTP_RefusesRedirect(t *testing.T) {
 			wantTarget = archive.RedactURL(wantTarget)
 
 			err := archive.ToHTTP(content, &archive.ArchiveConfig{
-				Name:     "backup",
-				Location: origin.URL + "/upload",
-				Timeout:  5 * time.Second,
+				Name:          "backup",
+				Location:      origin.URL + "/upload",
+				SourceAddress: "auto",
+				Timeout:       5 * time.Second,
 			}, "test.conf")
 			require.Error(t, err, "a redirect must refuse the upload, never follow it")
 
@@ -981,9 +985,10 @@ func TestRedactURL_InvalidURL(t *testing.T) {
 func TestToHTTP_RedactsCredentials(t *testing.T) {
 	start := time.Now()
 	err := archive.ToHTTP([]byte("data"), &archive.ArchiveConfig{
-		Name:     "backup",
-		Location: "https://admin:s3cret@192.0.2.1:9999/archive",
-		Timeout:  5 * time.Second,
+		Name:          "backup",
+		Location:      "https://admin:s3cret@192.0.2.1:9999/archive",
+		SourceAddress: "auto",
+		Timeout:       5 * time.Second,
 	}, "test.conf")
 	elapsed := time.Since(start)
 	require.Error(t, err)
@@ -1096,11 +1101,12 @@ func TestToHTTP_BasicAuth(t *testing.T) {
 			defer srv.Close()
 
 			ac := &archive.ArchiveConfig{
-				Name:     "offsite",
-				Location: srv.URL + "/upload",
-				Username: tt.username,
-				Password: tt.password,
-				Timeout:  5 * time.Second,
+				Name:          "offsite",
+				Location:      srv.URL + "/upload",
+				SourceAddress: "auto",
+				Username:      tt.username,
+				Password:      tt.password,
+				Timeout:       5 * time.Second,
 			}
 			err := archive.ToHTTP([]byte("system host r1\n"), ac, "r1.conf")
 			require.NoError(t, err)
@@ -1144,11 +1150,12 @@ func TestToHTTP_TLSWithBasicAuth(t *testing.T) {
 
 	payload := []byte("system host tls-router\n")
 	ac := &archive.ArchiveConfig{
-		Name:     "tls-offsite",
-		Location: srv.URL + "/configs",
-		Username: "tls-user",
-		Password: "tls:password",
-		Timeout:  5 * time.Second,
+		Name:          "tls-offsite",
+		Location:      srv.URL + "/configs",
+		SourceAddress: "auto",
+		Username:      "tls-user",
+		Password:      "tls:password",
+		Timeout:       5 * time.Second,
 	}
 	err := archive.ToHTTP(payload, ac, "tls-router.conf")
 	require.NoError(t, err)
@@ -1193,11 +1200,12 @@ func TestToHTTP_RedirectDoesNotForwardAuth(t *testing.T) {
 			defer origin.Close()
 
 			ac := &archive.ArchiveConfig{
-				Name:     "offsite",
-				Location: origin.URL + "/upload",
-				Username: "backup",
-				Password: "s3cret",
-				Timeout:  5 * time.Second,
+				Name:          "offsite",
+				Location:      origin.URL + "/upload",
+				SourceAddress: "auto",
+				Username:      "backup",
+				Password:      "s3cret",
+				Timeout:       5 * time.Second,
 			}
 			err := archive.ToHTTP([]byte("system host r1\n"), ac, "r1.conf")
 			require.Error(t, err)
@@ -1270,9 +1278,10 @@ func TestArchiveRedirectTargetRedacted(t *testing.T) {
 			defer origin.Close()
 
 			ac := &archive.ArchiveConfig{
-				Name:     "offsite",
-				Location: origin.URL + "/upload",
-				Timeout:  5 * time.Second,
+				Name:          "offsite",
+				Location:      origin.URL + "/upload",
+				SourceAddress: "auto",
+				Timeout:       5 * time.Second,
 			}
 			err := archive.ToHTTP([]byte("system host r1\n"), ac, "r1.conf")
 			require.Error(t, err)
@@ -1303,22 +1312,27 @@ func TestLoadConfigForStartExcludesInvalidArchiveBlock(t *testing.T) {
 	host edge-01
 	archive healthy {
 		location "https://archive.example.com/configs"
+		source-address auto
 		username "backup"
 		password "` + goodPassEncoded + `"
 		trigger commit
 	}
 	archive legacy-http {
 		location "http://archive.example.com/configs"
+		source-address auto
 	}
 	archive legacy-userinfo {
 		location "https://admin:urlsecret99@archive.example.com/configs"
+		source-address auto
 	}
 	archive bad-user {
 		location "https://archive.example.com/u"
+		source-address auto
 		username "bad:user"
 	}
 	archive bad-pass {
 		location "https://archive.example.com/p"
+		source-address auto
 		password "` + badPassEncoded + `"
 	}
 }
@@ -1455,7 +1469,7 @@ set system archive enc-dst password ` + storedPass + `
 			sys := system.SystemConfig{Host: "edge-01"}
 			configs := []archive.ArchiveConfig{
 				{Name: "local", Location: "file://" + destDir, Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
-				{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
+				{Name: "http", Location: srv.URL + "/upload", SourceAddress: "auto", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
 			}
 
 			errs := archive.NewNotifier("ze.conf", configs, &sys, eventFn)([]byte(tc.raw))
@@ -1514,7 +1528,7 @@ set system archive enc-dst password ` + storedPass + `
 		sys := system.SystemConfig{Host: "edge-01"}
 		configs := []archive.ArchiveConfig{
 			{Name: "local", Location: "file://" + destDir, Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
-			{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
+			{Name: "http", Location: srv.URL + "/upload", SourceAddress: "auto", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
 		}
 
 		errs := archive.NewNotifier("ze.conf", configs, &sys, eventFn)([]byte("not-a-valid-keyword { broken"))

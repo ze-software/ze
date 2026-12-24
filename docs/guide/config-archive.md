@@ -20,6 +20,7 @@ system {
 
     archive offsite {
         location https://archive.example.com/configs;
+        source-address auto;
         trigger daily;
         on-change true;
         timeout 10s;
@@ -34,6 +35,7 @@ system {
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `location` | string | (required) | Destination URL (`file://`, `https://`, or loopback `http://`; credentials are never placed in the URL) |
+| `source-address` | `auto` or IP address | (required for HTTP(S)) | Outbound source address for `http://` and `https://` uploads. Not needed for `file://` destinations |
 | `username` | string | (none) | Optional HTTP Basic username (1..255 characters; no colon or control characters, RFC 7617 Section 2). Stored, shown, and archived in clear; put a single secret in `password` instead. Ignored on `file://` destinations |
 | `password` | string (`ze:sensitive`) | (none) | Optional HTTP Basic password or secret (1..4096 characters; no control characters, RFC 7617 Section 2; colons allowed). Stored `$9$`-encoded on disk, in `ze config fmt`, gNMI Get, and archived copies; masked as `/* SECRET-DATA */` in `ze config show`, `show config running`, and the web UI. Ignored on `file://` destinations |
 | `trigger` | enum | `manual` | When to archive: `commit`, `manual`, `daily`, `hourly` |
@@ -69,7 +71,9 @@ Run that command only when you trust the server the redirect names. `ze doctor`
 probes each valid HTTP or HTTPS location the same way (sending unauthenticated
 `HEAD` requests) and reports one that redirects as `doctor-archive-redirected`,
 with the same fix. Invalid archive entries are reported individually as
-`doctor-archive-invalid` without probing them, while valid sibling destinations
+`doctor-archive-invalid` without probing them, and HTTP(S) archive entries
+missing or using an unusable `source-address` are skipped without probing and
+reported under `doctor-service-not-started`, while valid sibling destinations
 continue to be probed.
 <!-- source: internal/component/config/archive/archive.go -- archiveClient, redirectOf, uploadRedirect.refusal -->
 <!-- source: internal/component/config/archive/doctor.go -- probeArchiveDestination, checkArchiveDestinations -->
@@ -301,6 +305,7 @@ system {
     domain dc1.example.com;
     archive offsite {
         location https://archive.example.com/upload;
+        source-address auto;
         trigger daily;
         on-change true;
         timeout 10s;
@@ -318,6 +323,7 @@ system {
     host router1;
     archive offsite {
         location "https://archive.example.com/configs";
+        source-address auto;
         username "backup";
         password "s3cret";
         trigger commit;
@@ -344,6 +350,7 @@ system {
     }
     archive central {
         location https://hub.example.com/configs;
+        source-address auto;
         trigger hourly;
         on-change true;
     }

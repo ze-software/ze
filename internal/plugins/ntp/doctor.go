@@ -24,12 +24,16 @@ package ntp
 
 import (
 	"context"
+	"errors"
 	"net"
+	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -47,6 +51,12 @@ const codeNTPServerUnreachable = "doctor-ntp-server-unreachable"
 
 // codeNTPClockPrivilege names a process without CAP_SYS_TIME.
 const codeNTPClockPrivilege = "doctor-ntp-clock-privilege"
+
+// codeDoctorServiceNotStarted matches the code cmd/ze/hub/doctor_codes.go
+// registers for services and entries kept out of use at start. It is omitted
+// from ntpDoctorChecks.Codes because internal/component/doctor's metadata
+// test does not link cmd/ze/hub.
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
 
 // doctorComponentNTP names this plugin as the owner of the checks it registers.
 const doctorComponentNTP = "ntp"
@@ -152,6 +162,7 @@ func checkNTPClient(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 		return nil
 	}
 
+	var diags []diagnostic.Diagnostic
 	reachable := false
 	checked := false
 	for _, s := range ntp.GetListOrdered("server") {
@@ -159,20 +170,33 @@ func checkNTPClient(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 		if !ok || addr == "" {
 			continue
 		}
+		name := ntp.ListEntryKey("server", s.Key)
+		rawSrc, _ := s.Value.Get("source-address")
+		src, srcErr := parseNTPServerSource(name, addr, rawSrc)
+		if srcErr != nil {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeDoctorServiceNotStarted,
+				Severity: diagnostic.SeverityWarning,
+				Message:  "environment ntp server " + name + ": " + srcErr.Error() + ", so no probe was sent",
+				Path:     "environment/ntp/server/" + name + "/source-address",
+				Fix:      "set environment ntp server " + name + " source-address auto",
+			})
+			continue
+		}
 		checked = true
-		if ntpServerReachable(net.JoinHostPort(addr, ntpPort), diagnostic.DoctorProbeTimeout(ntpServerProbeTimeout)) {
+		if ntpServerReachable(net.JoinHostPort(addr, ntpPort), src, diagnostic.DoctorProbeTimeout(ntpServerProbeTimeout)) == nil {
 			reachable = true
-			break
 		}
 	}
 	if checked && !reachable {
-		return []diagnostic.Diagnostic{{
+		diags = append(diags, diagnostic.Diagnostic{
 			Code:     codeNTPServerUnreachable,
 			Severity: diagnostic.SeverityWarning,
 			Message:  "none of the configured NTP servers are reachable",
-		}}
+			Fix:      "check routes and UDP port 123 reachability to the configured environment ntp server entries",
+		})
 	}
-	return nil
+	return diags
 }
 
 // clockNoSyncSeverity answers how a disabled client is reported on platform:
@@ -207,28 +231,70 @@ func clockNoSyncMessage(platform *host.PlatformInfo) string {
 	return "Ze NTP is disabled; verify external clock synchronization or enable environment/ntp"
 }
 
-// probeNTPServer sends one SNTP client request to addr and reports whether
-// anything came back. It reads no timestamp: the question is reachability,
-// and the clock-skew check (doctor_clock_skew.go) is the one that reads the
-// answer.
-func probeNTPServer(addr string, timeout time.Duration) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	d := net.Dialer{Timeout: timeout}
-	conn, err := d.DialContext(ctx, "udp", addr)
+// probeNTPServer sends one SNTP client request to addr from src and returns
+// nil when anything came back. It reads no timestamp: the question is
+// reachability, and the clock-skew check (doctor_clock_skew.go) is the one
+// that reads the answer.
+func probeNTPServer(addr string, src network.SourceAddress, timeout time.Duration) error {
+	if !src.IsStated() {
+		return network.ErrUnstatedSource
+	}
+	if src.IsListener() {
+		return network.ErrListenerSourceUnresolved
+	}
+	host, port, splitErr := net.SplitHostPort(addr)
+	if splitErr != nil {
+		return splitErr
+	}
+	var conn net.Conn
+	var err error
+	if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
+		portNum, portErr := strconv.Atoi(port)
+		if portErr != nil {
+			return portErr
+		}
+		unmapped := ip.Unmap()
+		raddr := &net.UDPAddr{IP: unmapped.AsSlice(), Port: portNum}
+		nw := "udp4"
+		if !unmapped.Is4() {
+			nw = "udp6"
+		}
+		conn, err = network.DialUDP(nw, src, raddr)
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		d := net.Dialer{Timeout: timeout}
+		nw := "udp"
+		if src.IsAddr() {
+			unmapped := src.Addr().Unmap()
+			d.LocalAddr = &net.UDPAddr{IP: unmapped.AsSlice()}
+			if unmapped.Is4() {
+				nw = "udp4"
+			} else {
+				nw = "udp6"
+			}
+		}
+		conn, err = d.DialContext(ctx, nw, addr)
+	}
 	if err != nil {
-		return false
+		return err
 	}
 	defer func() { _ = conn.Close() }()
 	if deadlineErr := conn.SetDeadline(time.Now().Add(timeout)); deadlineErr != nil {
-		return false
+		return deadlineErr
 	}
 	req := make([]byte, sntpPacketLen)
 	req[0] = sntpClientRequest
 	if _, writeErr := conn.Write(req); writeErr != nil {
-		return false
+		return writeErr
 	}
 	resp := make([]byte, sntpPacketLen)
-	_, readErr := conn.Read(resp)
-	return readErr == nil
+	n, readErr := conn.Read(resp)
+	if readErr != nil {
+		return readErr
+	}
+	if n == 0 {
+		return errors.New("empty SNTP reply")
+	}
+	return nil
 }

@@ -88,6 +88,7 @@ func TestHandleArchiveTrigger_InvalidEntryKeepsHealthySiblings(t *testing.T) {
 			name: "invalid location with userinfo",
 			invalidBlock: `	archive broken {
 		location "http://ops:topsecret-pass@archive.example.com/configs";
+		source-address auto;
 	}`,
 			wantErrContain: "archive.example.com",
 			forbiddenText:  "topsecret-pass",
@@ -96,6 +97,7 @@ func TestHandleArchiveTrigger_InvalidEntryKeepsHealthySiblings(t *testing.T) {
 			name: "malformed timeout",
 			invalidBlock: `	archive broken {
 		location "https://archive.example.com/configs";
+		source-address auto;
 		timeout "not-a-duration";
 	}`,
 			wantErrContain: "not-a-duration",
@@ -201,6 +203,7 @@ func TestHandleArchiveTrigger_ExcludedBootSnapshot(t *testing.T) {
 	}
 	archive legacy {
 		location "http://admin:legacy-secret@archive.example.com/configs";
+		source-address auto;
 	}
 }
 `

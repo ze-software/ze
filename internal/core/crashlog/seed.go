@@ -62,6 +62,7 @@ func InitSeed(root *os.Root) (*SeedCapture, error) {
 		startTime = time.Now()
 		origStderr = os.Stderr
 		syslogAddr = env.Get("ze.log.destination")
+		syslogSource = env.Get("ze.log.source-address")
 		seedCrash = file
 		env.SetFatalOutput(origStderr)
 	})
@@ -72,7 +73,7 @@ func InitSeed(root *os.Root) (*SeedCapture, error) {
 		return nil, errors.Join(err, file.Close(), held.Remove(name), held.Close())
 	}
 	capture := &SeedCapture{root: held, file: file, name: name, header: int64(len(header))}
-	if err := redirectStderr(syslogAddr, ""); err != nil {
+	if err := redirectStderr(syslogAddr, syslogSource, ""); err != nil {
 		return nil, errors.Join(err, capture.Close())
 	}
 	return capture, nil

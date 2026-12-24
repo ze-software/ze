@@ -1,0 +1,232 @@
+# Test: MCP OAuth authorization-server source-address and Option A listener reuse.
+#
+# VALIDATES: AC-1, AC-3, AC-4, AC-28, AC-43 -- environment mcp oauth
+# authorization-server requires source-address (<ip | auto | listener>) or
+# source-listener <name>, refuses missing/0.0.0.0/both/dangling/ambiguous,
+# honors bind-remote false loopback clamp, and accepts valid configurations.
+# PREVENTS: MCP OAuth contacting an authorization server from an unstated,
+# unspecified, ambiguous, or dangling listener address.
+
+stdin=missing:terminator=EOF_MISSING
+environment {
+	mcp {
+		enabled true;
+		bind-remote true;
+		auth-mode oauth;
+		oauth {
+			authorization-server https://as.example/;
+			audience https://mcp.example/;
+		}
+		tls {
+			cert /etc/ze/mcp.pem;
+			key /etc/ze/mcp.key;
+		}
+		server main {
+			ip 192.0.2.1;
+			port 8443;
+		}
+	}
+}
+EOF_MISSING
+
+stdin=unspecified:terminator=EOF_UNSPEC
+environment {
+	mcp {
+		enabled true;
+		bind-remote true;
+		auth-mode oauth;
+		oauth {
+			authorization-server https://as.example/;
+			audience https://mcp.example/;
+			source-address 0.0.0.0;
+		}
+		tls {
+			cert /etc/ze/mcp.pem;
+			key /etc/ze/mcp.key;
+		}
+		server main {
+			ip 192.0.2.1;
+			port 8443;
+		}
+	}
+}
+EOF_UNSPEC
+
+stdin=auto:terminator=EOF_AUTO
+environment {
+	mcp {
+		enabled true;
+		bind-remote true;
+		auth-mode oauth;
+		oauth {
+			authorization-server https://as.example/;
+			audience https://mcp.example/;
+			source-address auto;
+		}
+		tls {
+			cert /etc/ze/mcp.pem;
+			key /etc/ze/mcp.key;
+		}
+		server main {
+			ip 192.0.2.1;
+			port 8443;
+		}
+	}
+}
+EOF_AUTO
+
+stdin=listener-ok:terminator=EOF_LISTENER_OK
+environment {
+	mcp {
+		enabled true;
+		bind-remote true;
+		auth-mode oauth;
+		oauth {
+			authorization-server https://as.example/;
+			audience https://mcp.example/;
+			source-address listener;
+		}
+		tls {
+			cert /etc/ze/mcp.pem;
+			key /etc/ze/mcp.key;
+		}
+		server main {
+			ip 192.0.2.1;
+			port 8443;
+		}
+	}
+}
+EOF_LISTENER_OK
+
+stdin=listener-ambiguous:terminator=EOF_LISTENER_AMB
+environment {
+	mcp {
+		enabled true;
+		bind-remote true;
+		auth-mode oauth;
+		oauth {
+			authorization-server https://as.example/;
+			audience https://mcp.example/;
+			source-address listener;
+		}
+		tls {
+			cert /etc/ze/mcp.pem;
+			key /etc/ze/mcp.key;
+		}
+		server main {
+			ip 192.0.2.1;
+			port 8443;
+		}
+		server alt {
+			ip 192.0.2.2;
+			port 8443;
+		}
+	}
+}
+EOF_LISTENER_AMB
+
+stdin=source-listener-ok:terminator=EOF_SRC_LISTENER_OK
+environment {
+	mcp {
+		enabled true;
+		bind-remote true;
+		auth-mode oauth;
+		oauth {
+			authorization-server https://as.example/;
+			audience https://mcp.example/;
+			source-listener alt;
+		}
+		tls {
+			cert /etc/ze/mcp.pem;
+			key /etc/ze/mcp.key;
+		}
+		server main {
+			ip 192.0.2.1;
+			port 8443;
+		}
+		server alt {
+			ip 192.0.2.2;
+			port 8443;
+		}
+	}
+}
+EOF_SRC_LISTENER_OK
+
+stdin=source-listener-dangling:terminator=EOF_SRC_LISTENER_DANGLING
+environment {
+	mcp {
+		enabled true;
+		bind-remote true;
+		auth-mode oauth;
+		oauth {
+			authorization-server https://as.example/;
+			audience https://mcp.example/;
+			source-listener missing;
+		}
+		tls {
+			cert /etc/ze/mcp.pem;
+			key /etc/ze/mcp.key;
+		}
+		server main {
+			ip 192.0.2.1;
+			port 8443;
+		}
+	}
+}
+EOF_SRC_LISTENER_DANGLING
+
+stdin=both-set:terminator=EOF_BOTH
+environment {
+	mcp {
+		enabled true;
+		bind-remote true;
+		auth-mode oauth;
+		oauth {
+			authorization-server https://as.example/;
+			audience https://mcp.example/;
+			source-address auto;
+			source-listener main;
+		}
+		tls {
+			cert /etc/ze/mcp.pem;
+			key /etc/ze/mcp.key;
+		}
+		server main {
+			ip 192.0.2.1;
+			port 8443;
+		}
+	}
+}
+EOF_BOTH
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=missing
+expect=exit:code=1
+expect=stdout:contains=source-address is not set
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=unspecified
+expect=exit:code=1
+expect=stdout:contains=not an address Ze can send from
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=listener-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=listener-ambiguous
+expect=exit:code=1
+expect=stdout:contains=source-listener
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=source-listener-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=source-listener-dangling
+expect=exit:code=1
+expect=stdout:contains=does not exist
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=both-set
+expect=exit:code=1
+expect=stdout:contains=both source-address and source-listener

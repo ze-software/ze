@@ -13,9 +13,11 @@ tmpfs=update-archive.conf:terminator=EOF_CONF
 system {
     update-check {
         url https://198.51.100.99/version.json
+        source-address auto
     }
     archive remote {
         location https://198.51.100.99/archive
+        source-address auto
     }
 }
 # NTP is enabled so the exit code is not set by doctor-clock-no-sync, an ERROR

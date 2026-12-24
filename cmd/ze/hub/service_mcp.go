@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"sync"
@@ -166,6 +167,33 @@ func mcpConfigToStreamable(cfg zeconfig.MCPListenConfig, base zemcp.StreamableCo
 	}
 	if len(base.OAuth.RequiredScopes) == 0 {
 		base.OAuth.RequiredScopes = cfg.OAuth.RequiredScopes
+	}
+	if base.OAuth.SourceAddress == "" && (cfg.OAuth.SourceAddress != "" || cfg.OAuth.SourceListener != "") {
+		target := cfg.OAuth.AuthorizationServer
+		if u, err := url.Parse(target); err == nil && u.Hostname() != "" {
+			target = u.Hostname()
+		}
+		src, err := zeconfig.ResolveListenerSource(
+			"environment mcp oauth",
+			cfg.OAuth.SourceAddress,
+			cfg.OAuth.SourceListener,
+			target,
+			zeconfig.ListenerSourceSpec{ServicePath: "environment mcp"},
+			cfg.ListenerCandidates,
+		)
+		if err != nil {
+			opErr, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				opErr = opererr.New(
+					"MCP OAuth source-address is not usable",
+					err.Error(),
+					"set environment mcp oauth source-address auto",
+				)
+			}
+			fmt.Fprintln(os.Stderr, opErr.Error())
+		} else {
+			base.OAuth.SourceAddress = src.String()
+		}
 	}
 	return base
 }

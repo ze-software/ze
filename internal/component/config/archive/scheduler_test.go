@@ -399,7 +399,7 @@ func TestArchiveContentAcrossTriggers_Scheduler(t *testing.T) {
 
 		configs := []archive.ArchiveConfig{
 			{Name: "local", Location: "file://" + destDir, Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
-			{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
+			{Name: "http", Location: srv.URL + "/upload", SourceAddress: "auto", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
 		}
 
 		s := archive.NewScheduler(configs, "ze.conf", func() ([]byte, *config.Tree, error) {
@@ -454,7 +454,7 @@ func TestArchiveContentAcrossTriggers_Scheduler(t *testing.T) {
 		eventFn := func(_, _ string, _ []byte) { eventHits.Add(1) }
 
 		configs := []archive.ArchiveConfig{
-			{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
+			{Name: "http", Location: srv.URL + "/upload", SourceAddress: "auto", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
 		}
 		s := archive.NewScheduler(configs, "ze.conf", func() ([]byte, *config.Tree, error) {
 			return rawConfig, tree, nil
@@ -560,7 +560,7 @@ func TestArchiveContentAcrossTriggers_Scheduler(t *testing.T) {
 
 		var eventBody []byte
 		configs := []archive.ArchiveConfig{
-			{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
+			{Name: "http", Location: srv.URL + "/upload", SourceAddress: "auto", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
 		}
 		s := archive.NewSnapshotScheduler(configs, "ze.conf", prepared, tree, func(_, _ string, content []byte) {
 			eventBody = append([]byte(nil), content...)

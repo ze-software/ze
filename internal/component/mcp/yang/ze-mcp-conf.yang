@@ -9,6 +9,10 @@ module ze-mcp-conf {
 
     description "MCP (Model Context Protocol) server configuration for Ze";
 
+    revision 2026-12-24 {
+        description "Add listener-aware source-address and source-listener under environment mcp oauth.";
+    }
+
     revision 2026-12-22 {
         description "Remove auth-mode value none: MCP serves nobody who did not log in.";
     }
@@ -152,6 +156,8 @@ Changing this setting on a running listener requires a restart.";
 list. An empty leaf-list accepts any valid token.";
                     ze:help "Scopes an accepted token MUST carry.";
                 }
+
+                uses zt:listener-source-address;
             }
 
             container tls {

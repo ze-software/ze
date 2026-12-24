@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 func setEnv(t *testing.T, key, value string) {
@@ -204,20 +205,20 @@ func TestParseCrashKeepClampHigh(t *testing.T) {
 
 func TestParseSyslogAddr(t *testing.T) {
 	tests := []struct {
-		addr    string
-		network string
-		raddr   string
+		addr string
+		want slogutil.SyslogDestinationKind
 	}{
-		{"", "", ""},
-		{"/dev/log", "unix", "/dev/log"},
-		{"localhost:514", "udp", "localhost:514"},
+		{"", slogutil.SyslogDestLocal},
+		{"/dev/log", slogutil.SyslogDestUnix},
+		{"stdout", slogutil.SyslogDestIgnore},
+		{"stderr", slogutil.SyslogDestIgnore},
+		{"syslog", slogutil.SyslogDestIgnore},
+		{"localhost:514", slogutil.SyslogDestHost},
 	}
 
 	for _, tt := range tests {
-		network, raddr := parseSyslogAddr(tt.addr)
-		if network != tt.network || raddr != tt.raddr {
-			t.Errorf("parseSyslogAddr(%q) = (%q, %q), want (%q, %q)",
-				tt.addr, network, raddr, tt.network, tt.raddr)
+		if got := slogutil.ClassifySyslogDestination(tt.addr); got != tt.want {
+			t.Errorf("ClassifySyslogDestination(%q) = %v, want %v", tt.addr, got, tt.want)
 		}
 	}
 }

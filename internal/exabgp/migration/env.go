@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/exabgp/bridge"
 	"github.com/ze-software/ze/internal/exabgp/topics"
@@ -157,6 +158,9 @@ func MapEnvToZe(entries []ExaEnvEntry) string {
 		}
 		if logDestination != "" {
 			b.Str("        destination ").Str(logDestination).Str(";\n")
+			if slogutil.ClassifySyslogDestination(unquoteEnvValue(logDestination)) == slogutil.SyslogDestHost {
+				b.Str("        source-address auto;\n")
+			}
 		}
 		for _, sub := range sortedMapKeys(subsystems) {
 			b.Str("        ").Str(sub).Byte(' ').Str(subsystems[sub]).Str(";\n")
@@ -269,6 +273,21 @@ func isSectionTrailingComment(trailing string) bool {
 func isEnvLogTopic(key string) bool {
 	_, ok := envTopicToSubsystem[key]
 	return ok
+}
+
+// unquoteEnvValue strips one pair of matching surrounding single or double
+// quotes so log.destination is classified the same way configuration reads it.
+func unquoteEnvValue(s string) string {
+	if len(s) >= 2 {
+		first, last := s[0], s[len(s)-1]
+		if first == '"' && last == '"' {
+			return s[1 : len(s)-1]
+		}
+		if first == '\'' && last == '\'' {
+			return s[1 : len(s)-1]
+		}
+	}
+	return s
 }
 
 // sortedMapKeys returns map keys in sorted order.

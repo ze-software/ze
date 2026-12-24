@@ -41,6 +41,50 @@ const (
 	relayLineOctetsMax = 256 * 1024
 )
 
+// syslogLineWriter is implemented by both *syslog.Writer and *slogutil.SyslogUDPWriter.
+type syslogLineWriter interface {
+	Warning(m string) error
+	Crit(m string) error
+	Close() error
+}
+
+// dialCrashSyslog opens the syslog writer for a crashlog destination.
+// Empty, stdout, stderr, and syslog open no socket. A host destination
+// requires a usable ze.log.source-address; when unusable, it opens no socket
+// and writes one line naming ze.log.source-address to warnOut when non-nil.
+func dialCrashSyslog(addr, rawSrc string, prio syslog.Priority, warnOut io.Writer) syslogLineWriter {
+	switch slogutil.ClassifySyslogDestination(addr) {
+	case slogutil.SyslogDestLocal, slogutil.SyslogDestIgnore:
+		return nil
+	case slogutil.SyslogDestUnix:
+		w, err := syslog.Dial("unix", addr, prio, "ze")
+		// refuse-by-default: guards redirectStderr -- a failed Unix syslog dial disables forwarding while real stderr and the crash file keep every record.
+		if err != nil {
+			return nil
+		}
+		return w
+	case slogutil.SyslogDestHost:
+		src, err := slogutil.ParseSyslogSource(rawSrc)
+		// refuse-by-default: guards redirectStderr -- an unusable source opens no socket, warns once on warnOut naming ze.log.source-address, and keeps real stderr and the crash file intact.
+		if err != nil {
+			if warnOut != nil {
+				writeMsg(warnOut, "warning: crash capture: syslog destination "+addr+
+					" requires a usable ze.log.source-address ("+err.Error()+
+					"); syslog forwarding disabled\n")
+			}
+			return nil
+		}
+		w, err := slogutil.DialSyslogUDP(addr, src, prio, "ze")
+		// refuse-by-default: guards redirectStderr -- a failed host syslog dial disables forwarding while real stderr and the crash file keep every record.
+		if err != nil {
+			return nil
+		}
+		return w
+	default:
+		return nil
+	}
+}
+
 // redirectStderr points os.Stderr at a pipe and starts the relay that copies it
 // to the original stderr and to syslog.
 //
@@ -51,20 +95,13 @@ const (
 // dump blocked for ever, so `kill -QUIT` hung the daemon, and a panic trace
 // never reached anyone. The runtime therefore keeps the real descriptor 2, and
 // armCrashOutput gives it a crash file of its own.
-func redirectStderr(syslogAddress, crashDirPath string) error {
+func redirectStderr(syslogAddress, syslogSrc, crashDirPath string) error {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return err
 	}
 
-	var syslogW *syslog.Writer
-	if syslogAddress != "" {
-		network, raddr := parseSyslogAddr(syslogAddress)
-		w, dialErr := syslog.Dial(network, raddr, syslog.LOG_WARNING|syslog.LOG_DAEMON, "ze")
-		if dialErr == nil {
-			syslogW = w
-		}
-	}
+	syslogW := dialCrashSyslog(syslogAddress, syslogSrc, syslog.LOG_WARNING|syslog.LOG_DAEMON, origStderr)
 
 	os.Stderr = pw
 	slogutil.SetStderrRelay(pw, origStderr)
@@ -77,7 +114,7 @@ func redirectStderr(syslogAddress, crashDirPath string) error {
 // pump, which moves the pipe into a stderrQueue as fast as the writers fill it,
 // and the relay, which copies the queue to out and to syslog at whatever pace
 // they take. The returned channel closes when the relay has seen the end of r.
-func startRelay(r io.Reader, out io.Writer, syslogW *syslog.Writer, crashDirPath string) chan struct{} {
+func startRelay(r io.Reader, out io.Writer, syslogW syslogLineWriter, crashDirPath string) chan struct{} {
 	queue := newStderrQueue(relayQueueLimit)
 	done := make(chan struct{})
 	go pumpStderr(r, queue)
@@ -121,7 +158,7 @@ func Flush() {
 	})
 }
 
-func stderrReader(r io.Reader, out io.Writer, syslogW *syslog.Writer, crashDirPath string, done chan struct{}) {
+func stderrReader(r io.Reader, out io.Writer, syslogW syslogLineWriter, crashDirPath string, done chan struct{}) {
 	defer close(done)
 
 	panicBuf, inPanic, err := relayStderr(r, out, syslogW)
@@ -160,7 +197,7 @@ func stderrReader(r io.Reader, out io.Writer, syslogW *syslog.Writer, crashDirPa
 // A crash file that ends because the read failed holds a TRUNCATED trace, and a
 // reader takes the last frame in it for the last frame there was, so the
 // truncation is written into the trace itself.
-func relayStderr(r io.Reader, out io.Writer, syslogW *syslog.Writer) ([]byte, bool, error) {
+func relayStderr(r io.Reader, out io.Writer, syslogW syslogLineWriter) ([]byte, bool, error) {
 	relay := lineRelay{
 		syslogW:   syslogW,
 		line:      make([]byte, 0, relayLineOctetsMax),
@@ -202,7 +239,7 @@ func relayStderr(r io.Reader, out io.Writer, syslogW *syslog.Writer) ([]byte, bo
 // It owns the partial line, so write frames the input and flush ends it.
 // Not safe for concurrent use; relayStderr owns it.
 type lineRelay struct {
-	syslogW  *syslog.Writer
+	syslogW  syslogLineWriter
 	line     []byte
 	panicBuf []byte
 	inPanic  bool

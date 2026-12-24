@@ -123,13 +123,18 @@ type selfUpdater struct {
 }
 
 // newSelfUpdater creates a self-updater. Call Start to begin.
+// sourceAddress must be an IP address or "auto" matching the URL host family.
 // The opts parameter supplies optional identity storage and active
 // configuration authority for pre-upgrade validation.
-func newSelfUpdater(url string, intervalSecs uint32, cfg SelfUpdateConfig, opts BackendOptions) *selfUpdater {
+func newSelfUpdater(url, sourceAddress string, intervalSecs uint32, cfg SelfUpdateConfig, opts BackendOptions) (*selfUpdater, error) {
+	client, err := newUpdateClientFrom(url, sourceAddress)
+	if err != nil {
+		return nil, err
+	}
 	return &selfUpdater{
 		url:              url,
 		interval:         time.Duration(intervalSecs) * time.Second,
-		client:           newUpdateClient(),
+		client:           client,
 		cfg:              cfg,
 		done:             make(chan struct{}),
 		spreadDelay:      make(map[string]time.Duration),
@@ -145,7 +150,7 @@ func newSelfUpdater(url string, intervalSecs uint32, cfg SelfUpdateConfig, opts 
 			cliPlugins:      slices.Clone(opts.CLIPlugins),
 		},
 		restartDrainDelay: drainDelay,
-	}
+	}, nil
 }
 
 func defaultRestart(launcherPath string, environ []string) error {

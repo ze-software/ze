@@ -15,6 +15,7 @@ environment {
 		oauth {
 			authorization-server https://as.example/;
 			audience https://mcp.example/;
+			source-address auto;
 		}
 		server main {
 			ip 192.0.2.1;

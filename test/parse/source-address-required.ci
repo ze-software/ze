@@ -376,3 +376,180 @@ expect=stdout:contains=configuration valid
 cmd=foreground:seq=22:exec=ze config validate -:stdin=dnsresolver-ambiguous
 expect=exit:code=1
 expect=stdout:contains=source-listener
+
+stdin=ntp-missing:terminator=EOF_NTPM
+environment {
+	ntp {
+		enabled true;
+		server t1 {
+			address 192.0.2.123;
+		}
+	}
+}
+EOF_NTPM
+
+stdin=ntp-auto:terminator=EOF_NTPA
+environment {
+	ntp {
+		enabled true;
+		server t1 {
+			address 192.0.2.123;
+			source-address auto;
+		}
+	}
+}
+EOF_NTPA
+
+stdin=ntp-listener-refused:terminator=EOF_NTPLR
+environment {
+	ntp {
+		enabled true;
+		server t1 {
+			address 192.0.2.123;
+			source-address listener;
+		}
+	}
+}
+EOF_NTPLR
+
+stdin=syslog-missing:terminator=EOF_SLM
+environment {
+	log {
+		backend syslog;
+		destination 192.0.2.60:514;
+	}
+}
+EOF_SLM
+
+stdin=syslog-auto:terminator=EOF_SLA
+environment {
+	log {
+		backend syslog;
+		destination 192.0.2.60:514;
+		source-address auto;
+	}
+}
+EOF_SLA
+
+stdin=archive-missing:terminator=EOF_ARM
+system {
+	archive offsite {
+		location "https://backup.example.net/ze";
+	}
+}
+EOF_ARM
+
+stdin=archive-auto:terminator=EOF_ARA
+system {
+	archive offsite {
+		location "https://backup.example.net/ze";
+		source-address auto;
+	}
+}
+EOF_ARA
+
+stdin=update-missing:terminator=EOF_UPM
+system {
+	update-check {
+		url "https://updates.example.net/ze.json";
+	}
+}
+EOF_UPM
+
+stdin=update-auto:terminator=EOF_UPA
+system {
+	update-check {
+		url "https://updates.example.net/ze.json";
+		source-address auto;
+	}
+}
+EOF_UPA
+
+stdin=mcp-missing:terminator=EOF_MCPM
+environment {
+	mcp {
+		enabled true;
+		auth-mode oauth;
+		server main { ip 127.0.0.1; port 9000; }
+		oauth {
+			authorization-server "https://as.example.net";
+			audience "https://mcp.example.net";
+		}
+	}
+}
+EOF_MCPM
+
+stdin=mcp-listener:terminator=EOF_MCPL
+environment {
+	mcp {
+		enabled true;
+		auth-mode oauth;
+		server main { ip 127.0.0.1; port 9000; }
+		oauth {
+			authorization-server "https://as.example.net";
+			audience "https://mcp.example.net";
+			source-address listener;
+		}
+	}
+}
+EOF_MCPL
+
+stdin=mcp-source-listener:terminator=EOF_MCPSL
+environment {
+	mcp {
+		enabled true;
+		auth-mode oauth;
+		server main { ip 127.0.0.1; port 9000; }
+		oauth {
+			authorization-server "https://as.example.net";
+			audience "https://mcp.example.net";
+			source-listener main;
+		}
+	}
+}
+EOF_MCPSL
+
+cmd=foreground:seq=23:exec=ze config validate -:stdin=ntp-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set environment ntp server t1 source-address auto
+cmd=foreground:seq=24:exec=ze config validate -:stdin=ntp-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=25:exec=ze config validate -:stdin=ntp-listener-refused
+expect=exit:code=1
+
+cmd=foreground:seq=26:exec=ze config validate -:stdin=syslog-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set environment log source-address auto
+cmd=foreground:seq=27:exec=ze config validate -:stdin=syslog-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=28:exec=ze config validate -:stdin=archive-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set system archive offsite source-address auto
+cmd=foreground:seq=29:exec=ze config validate -:stdin=archive-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=30:exec=ze config validate -:stdin=update-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set system update-check source-address auto
+cmd=foreground:seq=31:exec=ze config validate -:stdin=update-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=32:exec=ze config validate -:stdin=mcp-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set environment mcp oauth source-address auto
+cmd=foreground:seq=33:exec=ze config validate -:stdin=mcp-listener
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=34:exec=ze config validate -:stdin=mcp-source-listener
+expect=exit:code=0
+expect=stdout:contains=configuration valid

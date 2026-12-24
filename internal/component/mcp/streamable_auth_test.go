@@ -122,6 +122,7 @@ func TestMCPStreamableLoginServiceGate(t *testing.T) {
 			OAuth: OAuthConfig{
 				AuthorizationServer: as.Issuer(),
 				Audience:            "https://mcp.example/",
+				SourceAddress:       "auto",
 			},
 			AuditRecorder: recorder,
 			Dispatch: func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {

@@ -3,12 +3,16 @@
 package diagnostic
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network/source"
 )
 
 // TestDoctorProbeTimeout verifies the DoctorProbeTimeoutEnv override only ever
@@ -95,5 +99,49 @@ func TestDoctorHTTPReachable(t *testing.T) {
 	srv.Close()
 	if err := DoctorHTTPReachable(closed, time.Second); err == nil {
 		t.Fatal("closed port: reported reachable")
+	}
+}
+
+// TestDoctorHTTPReachableFrom verifies source-address binding and refusal of
+// unstated sources before any TCP socket opens.
+//
+// VALIDATES: DoctorHTTPReachableFrom binds the configured loopback source IP,
+// accepts SourceAuto, and refuses SourceUnstated without contacting the server.
+// PREVENTS: doctor HTTP HEAD probes falling back to OS-chosen source addresses.
+func TestDoctorHTTPReachableFrom(t *testing.T) {
+	var seen atomic.Value
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		seen.Store(r.RemoteAddr)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	if err := DoctorHTTPReachableFrom(srv.URL+"/version.json", source.SourceAddress{}, time.Second); err == nil {
+		t.Fatal("unstated source: expected refusal")
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("unstated source sent %d probes, want 0", hits.Load())
+	}
+
+	if err := DoctorHTTPReachableFrom(srv.URL+"/version.json", source.SourceAddressAuto(), time.Second); err != nil {
+		t.Fatalf("auto source: %v", err)
+	}
+
+	src, err := source.SourceAddressFromAddr(netip.MustParseAddr("127.0.0.2"))
+	if err != nil {
+		t.Fatalf("SourceAddressFromAddr: %v", err)
+	}
+	if err := DoctorHTTPReachableFrom(srv.URL+"/version.json", src, time.Second); err != nil {
+		t.Fatalf("127.0.0.2 source: %v", err)
+	}
+	remote, _ := seen.Load().(string)
+	host, _, splitErr := net.SplitHostPort(remote)
+	if splitErr != nil {
+		t.Fatalf("SplitHostPort(%q): %v", remote, splitErr)
+	}
+	if host != "127.0.0.2" {
+		t.Fatalf("server saw remote host %q, want 127.0.0.2", host)
 	}
 }

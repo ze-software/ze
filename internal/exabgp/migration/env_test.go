@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config"
 )
 
 // TestParseExaBGPEnv verifies INI file parsed into section/key/value triples.
@@ -283,6 +285,61 @@ func TestEnvLogDestination(t *testing.T) {
 	output := MapEnvToZe(entries)
 	assert.Contains(t, output, "destination")
 	assert.Contains(t, output, "syslog")
+}
+
+// TestExaBGPDestinationStatesSource checks AC-37 across all seven log.destination
+// shapes and verifies the emitted Ze config parses cleanly under the compiled
+// YANG schema.
+//
+// VALIDATES: AC-37 -- only a host log.destination receives source-address auto;
+// local, path, quoted/unquoted stream names, syslog, and empty values do not.
+// PREVENTS: migrated env files failing commit on host destinations or emitting
+// spurious source-address lines on non-network destinations.
+func TestExaBGPDestinationStatesSource(t *testing.T) {
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	cases := []struct {
+		name       string
+		value      string
+		wantDest   bool
+		wantSource bool
+	}{
+		{name: "host port", value: "192.0.2.60:514", wantDest: true, wantSource: true},
+		{name: "file path", value: "/var/log/exabgp.log", wantDest: true, wantSource: false},
+		{name: "stdout", value: "stdout", wantDest: true, wantSource: false},
+		{name: "quoted stdout", value: "'stdout'", wantDest: true, wantSource: false},
+		{name: "stderr", value: "stderr", wantDest: true, wantSource: false},
+		{name: "syslog", value: "syslog", wantDest: true, wantSource: false},
+		{name: "empty", value: "", wantDest: false, wantSource: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			output := MapEnvToZe([]ExaEnvEntry{
+				{Section: "log", Key: "destination", Value: tc.value},
+			})
+			if tc.wantDest {
+				assert.Contains(t, output, "destination "+tc.value+";")
+			} else {
+				assert.NotContains(t, output, "destination ")
+			}
+			if tc.wantSource {
+				assert.Contains(t, output, "source-address auto;")
+			} else {
+				assert.NotContains(t, output, "source-address ")
+			}
+			if output == "" {
+				return
+			}
+			tree, parseErr := config.NewParser(schema).Parse(output)
+			require.NoError(t, parseErr, "output:\n%s", output)
+			assert.Empty(t, config.ValidateSemantics(tree), "output:\n%s", output)
+			secErrs, customErr := config.ValidateCustomSections(tree)
+			assert.NoError(t, customErr, "output:\n%s", output)
+			assert.Empty(t, secErrs, "output:\n%s", output)
+		})
+	}
 }
 
 // TestEnvFullFile verifies a complete env file produces valid output.

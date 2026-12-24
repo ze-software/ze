@@ -349,6 +349,7 @@ func (r *Runner) runTest(ctx context.Context, rec *Record, opts *RunOptions) (pa
 		clientEnv = append(clientEnv,
 			"ze.log.backend=syslog",
 			textbuf.StrInt("ze.log.destination=127.0.0.1:", int64(syslogSrv.Port())),
+			"ze.log.source-address=auto",
 		)
 	}
 
@@ -977,6 +978,7 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 			proc.Env = append(proc.Env,
 				"ze.log.backend=syslog",
 				textbuf.StrInt("ze.log.destination=127.0.0.1:", int64(syslogSrv.Port())),
+				"ze.log.source-address=auto",
 			)
 		}
 		// Fix B (R-2 gate): tell ze which netns inode is the HOST so it refuses to

@@ -87,6 +87,7 @@ environment {
 		enabled true;
 		server clock {
 			address fe80::1%eth0;
+			source-address auto;
 		}
 	}
 }

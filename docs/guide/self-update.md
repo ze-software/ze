@@ -170,6 +170,7 @@ keys, your `trusted-key` entries replace them.
 system {
     update-check {
         url https://update.example.com/version.json
+        source-address auto
         trusted-key "ecdsa-sha2-nistp384 <base64> ops@example.com"
     }
 }
@@ -184,6 +185,7 @@ Daily signed check, report via `show system update` (including
 system {
     update-check {
         url https://update.example.com/version.json
+        source-address auto
         trusted-key "ecdsa-sha2-nistp384 <base64> ops@example.com"
         interval 3600
         auto-apply true
@@ -209,6 +211,7 @@ restart at 03:00.
 system {
     update-check {
         url https://update.example.com/version.json
+        source-address auto
         trusted-key "ecdsa-sha2-nistp384 <base64> ops@example.com"
         interval 300
         auto-apply true
@@ -317,6 +320,7 @@ can reach the target release.
 | Symptom | Check |
 |---------|-------|
 | "not configured" | No `url` in `update-check` config |
+| "source-address" / `doctor-service-not-started` | `update-check` with `url` requires explicit `source-address` (`auto` or an IP address matching the URL's family); set `set system update-check source-address auto` |
 | "sent no signature" | Server manifest lacks `statement` or `signature`; sign with `ze appliance sign binary <path> version <v>` |
 | "which this router does not trust" | Signing key fingerprint is not in `trusted-key`; add it with `set system update-check trusted-key "<key line>"` |
 | "no update key is trusted" | No `trusted-key` is configured, and current builds contain no release key; configure `set system update-check trusted-key "<key line>"` |

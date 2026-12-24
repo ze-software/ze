@@ -191,3 +191,88 @@ expect=exit:code=1
 expect=stdout:contains=0.0.0.0
 expect=stdout:contains=auto
 expect=stdout:contains=set service dns-resolver forward server 198.51.100.53 source-address auto
+
+stdin=ntp:terminator=EOF_NTP
+environment {
+	ntp {
+		enabled true;
+		server t1 {
+			address 192.0.2.123;
+			source-address 0.0.0.0;
+		}
+	}
+}
+EOF_NTP
+
+stdin=syslog:terminator=EOF_SL
+environment {
+	log {
+		backend syslog;
+		destination 192.0.2.60:514;
+		source-address 0.0.0.0;
+	}
+}
+EOF_SL
+
+stdin=archive:terminator=EOF_AR
+system {
+	archive offsite {
+		location "https://backup.example.net/ze";
+		source-address 0.0.0.0;
+	}
+}
+EOF_AR
+
+stdin=update:terminator=EOF_UP
+system {
+	update-check {
+		url "https://updates.example.net/ze.json";
+		source-address 0.0.0.0;
+	}
+}
+EOF_UP
+
+stdin=mcp:terminator=EOF_MCP
+environment {
+	mcp {
+		enabled true;
+		auth-mode oauth;
+		server main { ip 127.0.0.1; port 9000; }
+		oauth {
+			authorization-server "https://as.example.net";
+			audience "https://mcp.example.net";
+			source-address 0.0.0.0;
+		}
+	}
+}
+EOF_MCP
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=ntp
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set environment ntp server t1 source-address auto
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=syslog
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set environment log source-address auto
+
+cmd=foreground:seq=13:exec=ze config validate -:stdin=archive
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set system archive offsite source-address auto
+
+cmd=foreground:seq=14:exec=ze config validate -:stdin=update
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set system update-check source-address auto
+
+cmd=foreground:seq=15:exec=ze config validate -:stdin=mcp
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set environment mcp oauth source-address auto

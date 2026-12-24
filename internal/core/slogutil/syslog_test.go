@@ -15,7 +15,7 @@ import (
 // syslogEnvKeys are the keys the syslog tests set, cleared before each one so
 // a developer's own environment cannot decide the answer.
 var syslogEnvKeys = []string{
-	"ze.log", "ze.log.backend", "ze.log.destination", envKeySyslogFacility,
+	"ze.log", "ze.log.backend", "ze.log.destination", "ze.log.source-address", envKeySyslogFacility,
 	"ze.log.syslog.bgp", "ze.log.syslog.bgp.server", "ze.log.syslog.web", "ze.log.bgp.server",
 }
 
@@ -93,6 +93,7 @@ func TestSyslogBackendFacilityAndSeverity(t *testing.T) {
 	t.Setenv("ze.log.bgp.server", "debug")
 	t.Setenv("ze.log.backend", "syslog")
 	t.Setenv("ze.log.destination", conn.LocalAddr().String())
+	t.Setenv("ze.log.source-address", "auto")
 	t.Setenv("ze.log.syslog.bgp", "local7")
 	resetEnvCache(t)
 	t.Cleanup(ResetLevelRegistry)

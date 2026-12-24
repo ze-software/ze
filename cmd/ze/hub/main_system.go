@@ -344,9 +344,10 @@ func setUpdateConfigAuthority(store configstorage.Storage, configPath, configDir
 
 func startUpdateChecker(sc *system.SystemConfig) system.UpdateBackend {
 	cfg := system.UpdateCheckConfig{
-		URL:        sc.UpdateCheckURL,
-		Interval:   sc.UpdateCheckInterval,
-		SelfUpdate: sc.UpdateSelfUpdate,
+		URL:           sc.UpdateCheckURL,
+		SourceAddress: sc.UpdateCheckSourceAddress,
+		Interval:      sc.UpdateCheckInterval,
+		SelfUpdate:    sc.UpdateSelfUpdate,
 	}
 	return startBackend(cfg, "started")
 }

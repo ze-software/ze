@@ -20,6 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -39,6 +40,12 @@ const codeArchiveRedirected = "doctor-archive-redirected"
 // probing it and continues probing valid siblings.
 const codeArchiveInvalid = "doctor-archive-invalid"
 
+// codeDoctorServiceNotStarted matches the code cmd/ze/hub/doctor_codes.go
+// registers for services and entries kept out of use at start. It is omitted
+// from archiveDoctorCheck.Codes because internal/component/doctor's metadata
+// test does not link cmd/ze/hub.
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
+
 // archiveProbeTimeout bounds one destination probe. DoctorProbeTimeout can
 // only shorten it.
 const archiveProbeTimeout = 5 * time.Second
@@ -49,6 +56,13 @@ const archiveDiagPrefix = "archive "
 // so a test can stand in an unreachable destination; nothing else assigns it.
 var archiveHTTPHead = probeArchiveDestination
 
+func isHTTPArchiveLocation(location string) bool {
+	if strings.HasPrefix(location, config.ArchiveSchemeHTTP+"://") {
+		return true
+	}
+	return strings.HasPrefix(location, config.ArchiveSchemeHTTPS+"://")
+}
+
 // probeArchiveDestination sends an HTTP HEAD to location inside timeout,
 // through archiveClient, which follows no redirect, the same as the upload.
 // Any answer counts as reachable, whatever its status, except a redirect: the
@@ -56,14 +70,18 @@ var archiveHTTPHead = probeArchiveDestination
 // A 404 from a live server is a fact about the path rather than about
 // reachability (diagnostic.DoctorHTTPReachable, which follows redirects, makes
 // the same call for every other destination).
-func probeArchiveDestination(location string, timeout time.Duration) error {
+func probeArchiveDestination(location string, src network.SourceAddress, timeout time.Duration) error {
+	client, err := archiveHTTPClientForSource(src)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, location, http.NoBody)
 	if err != nil {
 		return redact.URLError(err)
 	}
-	resp, err := archiveClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return redact.URLError(err)
 	}
@@ -136,10 +154,21 @@ func checkArchiveDestinations(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 		if ac.Location == "" {
 			continue
 		}
-		if !strings.HasPrefix(ac.Location, config.ArchiveSchemeHTTP+"://") && !strings.HasPrefix(ac.Location, config.ArchiveSchemeHTTPS+"://") {
+		if !isHTTPArchiveLocation(ac.Location) {
 			continue
 		}
-		err := archiveHTTPHead(ac.Location, diagnostic.DoctorProbeTimeout(archiveProbeTimeout))
+		src, srcErr := parseArchiveSource(&ac)
+		if srcErr != nil {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeDoctorServiceNotStarted,
+				Severity: diagnostic.SeverityWarning,
+				Message:  archiveDiagPrefix + ac.Name + ": " + srcErr.Error() + ", so no probe was sent",
+				Path:     "system/archive/" + ac.Name + "/source-address",
+				Fix:      "set system archive " + ac.Name + " source-address auto",
+			})
+			continue
+		}
+		err := archiveHTTPHead(ac.Location, src, diagnostic.DoctorProbeTimeout(archiveProbeTimeout))
 		if err == nil {
 			continue
 		}

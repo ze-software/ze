@@ -25,6 +25,9 @@ func newStrippedZeBackend(cfg UpdateCheckConfig, _ BackendOptions) (UpdateBacken
 	if err := ValidateUpdateCheckURL(cfg.URL); err != nil {
 		return nil, err
 	}
+	if _, err := parseUpdateCheckSource(cfg.URL, cfg.SourceAddress); err != nil {
+		return nil, err
+	}
 	if err := validateSelfUpdateConfig(cfg.SelfUpdate); err != nil {
 		return nil, err
 	}

@@ -220,7 +220,7 @@ func TestAStopDuringTheLastQueryEndsTheRound(t *testing.T) {
 // PREVENTS: each round asking that server twice in a row.
 func TestTwoEntriesWithOneAddressAreOneServer(t *testing.T) {
 	cfg, err := parseNTPConfig(`{"environment":{"ntp":{"enabled":"true","server":{
-		"a":{"address":"192.0.2.1"},"b":{"address":"192.0.2.2"},"c":{"address":"192.0.2.1"}}}}}`)
+		"a":{"address":"192.0.2.1","source-address":"auto"},"b":{"address":"192.0.2.2","source-address":"auto"},"c":{"address":"192.0.2.1","source-address":"auto"}}}}}`)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"192.0.2.1", "192.0.2.2"}, cfg.Servers)
 }

@@ -2120,7 +2120,7 @@ expect=stderr:contains=refusing to start as an external plugin process -- the ad
 expect=syslog:pattern=<regex>
 ```
 
-Validates that captured syslog output matches the regex pattern. When any `expect=syslog:` line is present, the test runner automatically starts a UDP syslog server and injects `ze.log.backend=syslog` and `ze.log.destination=127.0.0.1:<port>` into the test environment.
+Validates that captured syslog output matches the regex pattern. When any `expect=syslog:` line is present, the test runner automatically starts a UDP syslog server and injects `ze.log.backend=syslog`, `ze.log.destination=127.0.0.1:<port>`, and `ze.log.source-address=auto` into the test environment.
 <!-- source: internal/test/syslog/testsyslog.go -- UDP syslog server for tests -->
 
 ### File Expectations

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network/source"
 )
 
 // DoctorProbeTimeoutEnv caps every external-service reachability probe timeout.
@@ -76,6 +77,51 @@ func DoctorHTTPReachable(url string, timeout time.Duration) error {
 		return err
 	}
 	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	return nil
+}
+
+// DoctorHTTPReachableFrom reports whether url answers an HTTP HEAD inside
+// timeout using a TCP connection bound according to src. SourceUnstated,
+// SourceListener, invalid, unspecified, and family-mismatched values return an
+// error without opening a socket.
+func DoctorHTTPReachableFrom(url string, src source.SourceAddress, timeout time.Duration) error {
+	laddr, err := src.LocalTCPAddr()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, http.NoBody)
+	if err != nil {
+		return err
+	}
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return errors.New("default HTTP transport is not *http.Transport")
+	}
+	cloned := transport.Clone()
+	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second, LocalAddr: laddr}
+	cloned.DialContext = func(dialCtx context.Context, nw, addr string) (net.Conn, error) {
+		if laddr != nil {
+			if famErr := source.CheckSourceFamily(src, addr); famErr != nil {
+				return nil, famErr
+			}
+			if nw == "tcp" {
+				if laddr.IP.To4() != nil {
+					nw = "tcp4"
+				} else {
+					nw = "tcp6"
+				}
+			}
+		}
+		return dialer.DialContext(dialCtx, nw, addr)
+	}
+	client := &http.Client{Transport: cloned}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

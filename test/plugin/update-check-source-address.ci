@@ -1,0 +1,71 @@
+# Test: system update-check requires an explicit outbound source-address when url is set
+# VALIDATES: AC-1, AC-3, AC-4, AC-6, AC-28 -- update-check with url set refuses
+#   missing, unspecified, and wrong-family source-address values; auto, matching
+#   explicit IP, and url-absent blocks are accepted.
+# PREVENTS: update-check HTTP requests opening sockets with an unstated source address.
+
+stdin=auto:terminator=EOF_AUTO
+system {
+    update-check {
+        url "https://updates.example.net/ze.json";
+        source-address auto;
+    }
+}
+EOF_AUTO
+
+stdin=explicit:terminator=EOF_EXPLICIT
+system {
+    update-check {
+        url "http://127.0.0.1:8080/ze.json";
+        source-address 127.0.0.2;
+    }
+}
+EOF_EXPLICIT
+
+stdin=no_url:terminator=EOF_NO_URL
+system {
+    update-check {
+        interval 3600;
+    }
+}
+EOF_NO_URL
+
+stdin=missing:terminator=EOF_MISSING
+system {
+    update-check {
+        url "https://updates.example.net/ze.json";
+    }
+}
+EOF_MISSING
+
+stdin=unspecified:terminator=EOF_UNSPEC
+system {
+    update-check {
+        url "https://updates.example.net/ze.json";
+        source-address 0.0.0.0;
+    }
+}
+EOF_UNSPEC
+
+stdin=mismatch:terminator=EOF_MISMATCH
+system {
+    update-check {
+        url "http://127.0.0.1:8080/ze.json";
+        source-address 2001:db8::1;
+    }
+}
+EOF_MISMATCH
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=auto:exit=0
+cmd=foreground:seq=2:exec=ze config validate -:stdin=explicit:exit=0
+cmd=foreground:seq=3:exec=ze config validate -:stdin=no_url:exit=0
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=missing:exit=1
+expect=stdout:contains=set system update-check source-address auto
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=unspecified:exit=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=set system update-check source-address auto
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=mismatch:exit=1
+expect=stdout:contains=source-address

@@ -93,7 +93,7 @@ const (
 // nothing else assigns them.
 var (
 	dnsResolverResponds  = dnsServerResponds
-	updateCheckHTTPHead  = diagnostic.DoctorHTTPReachable
+	updateCheckHTTPHead  = diagnostic.DoctorHTTPReachableFrom
 	gokrazyFeaturesProbe = probeGokrazyFeatures
 	probeZeHomeWritable  = defaultProbeZeHomeWritable
 )
@@ -340,8 +340,19 @@ func checkUpdateCheckURL(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 	if !ok || url == "" {
 		return nil
 	}
+	rawSrc, _ := uc.Get("source-address")
+	src, srcErr := parseUpdateCheckSource(url, rawSrc)
+	if srcErr != nil {
+		return []diagnostic.Diagnostic{{
+			Code:     codeDoctorServiceNotStarted,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "system update-check: " + srcErr.Error() + ", so no probe was sent",
+			Path:     "system/update-check/source-address",
+			Fix:      "set system update-check source-address auto",
+		}}
+	}
 
-	if err := updateCheckHTTPHead(url, diagnostic.DoctorProbeTimeout(updateCheckProbeTimeout)); err != nil {
+	if err := updateCheckHTTPHead(url, src, diagnostic.DoctorProbeTimeout(updateCheckProbeTimeout)); err != nil {
 		var tb textbuf.Buffer
 		return []diagnostic.Diagnostic{{
 			Code:     codeUpdateCheckUnreachable,

@@ -152,6 +152,15 @@ func TestUpdateCheckConfigParse(t *testing.T) {
 	})
 }
 
+func mustNewUpdateChecker(t *testing.T, url string, intervalSecs uint32, trustedKeys []string) *UpdateChecker {
+	t.Helper()
+	uc, err := newUpdateChecker(url, "auto", intervalSecs, trustedKeys)
+	if err != nil {
+		t.Fatalf("newUpdateChecker: %v", err)
+	}
+	return uc
+}
+
 func TestUpdateCheckFetch(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -159,7 +168,7 @@ func TestUpdateCheckFetch(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400, []string{pub.AuthorizedKey()})
+	uc := mustNewUpdateChecker(t, srv.URL, 86400, []string{pub.AuthorizedKey()})
 	uc.flavor = updatesig.FlavorDistro
 	ver, err := uc.fetchVersion(context.Background())
 	if err != nil {
@@ -179,7 +188,7 @@ func TestUpdateCheckFetchError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400, nil)
+	uc := mustNewUpdateChecker(t, srv.URL, 86400, nil)
 	_, err := uc.fetchVersion(context.Background())
 	if err == nil {
 		t.Fatal("fetchVersion() expected error for 500 response with invalid JSON")
@@ -194,7 +203,7 @@ func TestUpdateCheckFetchInvalidJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400, nil)
+	uc := mustNewUpdateChecker(t, srv.URL, 86400, nil)
 	_, err := uc.fetchVersion(context.Background())
 	if err == nil {
 		t.Fatal("fetchVersion() expected error for invalid JSON")
@@ -210,7 +219,7 @@ func TestUpdateCheckEvent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400, []string{pub.AuthorizedKey()})
+	uc := mustNewUpdateChecker(t, srv.URL, 86400, []string{pub.AuthorizedKey()})
 	uc.running = "26.20.71"
 	uc.flavor = updatesig.FlavorDistro
 	uc.check(context.Background())
@@ -248,7 +257,7 @@ func TestUpdateCheckNoEvent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400, []string{pub.AuthorizedKey()})
+	uc := mustNewUpdateChecker(t, srv.URL, 86400, []string{pub.AuthorizedKey()})
 	uc.running = "26.20.71"
 	uc.flavor = updatesig.FlavorDistro
 	uc.check(context.Background())
@@ -273,7 +282,7 @@ func TestUpdateCheckStartStop(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 1, []string{pub.AuthorizedKey()})
+	uc := mustNewUpdateChecker(t, srv.URL, 1, []string{pub.AuthorizedKey()})
 	uc.flavor = updatesig.FlavorDistro
 	ctx, cancel := context.WithCancel(context.Background())
 	uc.Start(ctx)
@@ -337,7 +346,7 @@ func TestCheckerIgnoresUnsignedNewerVersion(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	uc := newUpdateChecker(srv.URL, 86400, []string{pub.AuthorizedKey()})
+	uc := mustNewUpdateChecker(t, srv.URL, 86400, []string{pub.AuthorizedKey()})
 	uc.running = "26.20.71"
 	uc.flavor = updatesig.FlavorDistro
 
@@ -447,14 +456,14 @@ func TestTrustedKeyLeafValidated(t *testing.T) {
 	}
 	cfgPath := filepath.Join(t.TempDir(), "trusted-key.conf")
 
-	validCfg := fmt.Sprintf("system {\n\tupdate-check {\n\t\turl \"https://updates.example.com/version.json\";\n\t\ttrusted-key %q;\n\t\ttrusted-key %q;\n\t}\n}\n", pub.AuthorizedKey(), mldsaPub.AuthorizedKey())
+	validCfg := fmt.Sprintf("system {\n\tupdate-check {\n\t\turl \"https://updates.example.com/version.json\";\n\t\tsource-address auto;\n\t\ttrusted-key %q;\n\t\ttrusted-key %q;\n\t}\n}\n", pub.AuthorizedKey(), mldsaPub.AuthorizedKey())
 	if _, err := config.LoadConfig(validCfg, cfgPath, nil); err != nil {
 		t.Fatalf("LoadConfig refused valid P-384 and ML-DSA-87 trusted-keys: %v", err)
 	}
 
 	// Boundary test: 16 entries accepted, 17 entries refused (max-elements 16).
 	var b16 strings.Builder
-	b16.WriteString("system {\n\tupdate-check {\n\t\turl \"https://updates.example.com/version.json\";\n")
+	b16.WriteString("system {\n\tupdate-check {\n\t\turl \"https://updates.example.com/version.json\";\n\t\tsource-address auto;\n")
 	for range 16 {
 		k, _ := testSigningKeyPair(t)
 		fmt.Fprintf(&b16, "\t\ttrusted-key %q;\n", k.AuthorizedKey())
@@ -512,6 +521,7 @@ func TestInvalidTrustedKeyExcludedAtStartRefusedAtValidate(t *testing.T) {
 	host router1;
 	update-check {
 		url "https://updates.example.com/version.json";
+		source-address auto;
 		trusted-key "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ bad-rsa-key";
 	}
 }
@@ -642,7 +652,7 @@ func TestUpdateCheckRedirectLeavingOriginRefused(t *testing.T) {
 				http.Redirect(w, r, target.URL+"/version.json", http.StatusFound)
 			})
 
-			uc := newUpdateChecker(origin.URL+"/version.json", 86400, []string{pub.AuthorizedKey()})
+			uc := mustNewUpdateChecker(t, origin.URL+"/version.json", 86400, []string{pub.AuthorizedKey()})
 			uc.flavor = updatesig.FlavorDistro
 			uc.client.Transport = origin.Client().Transport
 			_, err := uc.fetchVersion(context.Background())
@@ -675,7 +685,7 @@ func TestUpdateCheckRedirectWithinOriginFollowed(t *testing.T) {
 		}
 		writeSignedVersionJSON(t, w, "26.23.11", priv)
 	})
-	uc := newUpdateChecker(origin.URL+"/version.json", 86400, []string{pub.AuthorizedKey()})
+	uc := mustNewUpdateChecker(t, origin.URL+"/version.json", 86400, []string{pub.AuthorizedKey()})
 	uc.flavor = updatesig.FlavorDistro
 	uc.client.Transport = origin.Client().Transport
 	ver, err := uc.fetchVersion(context.Background())

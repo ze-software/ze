@@ -293,6 +293,8 @@ type MCPOAuthConfig struct {
 	AuthorizationServer string
 	Audience            string
 	RequiredScopes      []string
+	SourceAddress       string
+	SourceListener      string
 }
 
 // MCPTLSConfig holds TLS cert/key paths. Empty cert means plaintext HTTP.
@@ -308,15 +310,16 @@ type MCPTLSConfig struct {
 // Server entry is forced to 127.0.0.1. With BindRemote=true the
 // operator-configured ip is preserved.
 type MCPListenConfig struct {
-	Servers    []ServerEndpoint
-	BindRemote bool
-	AuthMode   string // Raw YANG value ("", "secret", "secret-list", "oauth"); typed in mcp package
-	Secret     string // Single-secret path; used when AuthMode=="secret"
-	Identities []MCPIdentity
-	OAuth      MCPOAuthConfig
-	TLS        MCPTLSConfig
-	AllowFrom  []string // Source-access allow-from members (nil = absent)
-	DenyFrom   []string // Source-access deny-from members (nil = absent)
+	Servers            []ServerEndpoint
+	ListenerCandidates []ListenerCandidate // Entry names paired with post-clamp binding IPs.
+	BindRemote         bool
+	AuthMode           string // Raw YANG value ("", "secret", "secret-list", "oauth"); typed in mcp package
+	Secret             string // Single-secret path; used when AuthMode=="secret"
+	Identities         []MCPIdentity
+	OAuth              MCPOAuthConfig
+	TLS                MCPTLSConfig
+	AllowFrom          []string // Source-access allow-from members (nil = absent)
+	DenyFrom           []string // Source-access deny-from members (nil = absent)
 }
 
 // anyEndpointNonLoopback reports whether at least one endpoint binds to a
@@ -600,7 +603,10 @@ func extractMCPBlock(tree *Tree) (MCPListenConfig, bool, bool) {
 	enabledLeaf, _ := mcp.Get("enabled")
 	enabled := enabledLeaf == configTrue
 
-	cfg := MCPListenConfig{Servers: extractServerList(mcp, "environment/mcp/server")}
+	cfg := MCPListenConfig{
+		Servers:            extractServerList(mcp, "environment/mcp/server"),
+		ListenerCandidates: extractListenerCandidates(mcp, "environment/mcp/server"),
+	}
 
 	if bindRemote, ok := mcp.Get("bind-remote"); ok && bindRemote == configTrue {
 		cfg.BindRemote = true
@@ -629,6 +635,12 @@ func extractMCPBlock(tree *Tree) (MCPListenConfig, bool, bool) {
 			cfg.OAuth.Audience = v
 		}
 		cfg.OAuth.RequiredScopes = extractLeafList(oauth, "required-scopes")
+		if v, ok := oauth.Get("source-address"); ok {
+			cfg.OAuth.SourceAddress = v
+		}
+		if v, ok := oauth.Get("source-listener"); ok {
+			cfg.OAuth.SourceListener = v
+		}
 	}
 
 	if tls := mcp.GetContainer("tls"); tls != nil {
@@ -651,12 +663,33 @@ func extractMCPBlock(tree *Tree) (MCPListenConfig, bool, bool) {
 				cfg.Servers[i].Host = loopbackIP
 			}
 		}
+		for i := range cfg.ListenerCandidates {
+			cfg.ListenerCandidates[i].IP = loopbackIP
+		}
 	}
 
 	// The `enabled` gate lives in ExtractMCPConfig, not here. A block that does
 	// not ask for a listener is still the operator's authentication instruction
 	// for a listener another mechanism starts.
 	return cfg, enabled, true
+}
+
+// extractListenerCandidates returns each declared server entry's name and
+// completed binding IP (without synthesizing an unnamed default entry).
+func extractListenerCandidates(svc *Tree, listPath string) []ListenerCandidate {
+	entries := svc.GetListOrdered("server")
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]ListenerCandidate, 0, len(entries))
+	for _, entry := range entries {
+		ep, usable := completeServerEntry(entry.Key, entry.Value, listPath)
+		if !usable {
+			continue
+		}
+		out = append(out, ListenerCandidate{Name: entry.Key, IP: ep.Host})
+	}
+	return out
 }
 
 // extractMCPIdentities reads the environment.mcp.identity list.

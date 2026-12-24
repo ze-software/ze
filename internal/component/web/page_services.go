@@ -447,6 +447,20 @@ func buildMCPFormData(tree *config.Tree, schema *config.Schema) WorkbenchFormDat
 				Description: "HTTPS URL of the authorization server",
 			},
 			{
+				Name:        "oauth-source-address",
+				Label:       "OAuth Source Address",
+				Type:        wbFormTextType,
+				Value:       getConfigValue(tree, "environment/mcp/oauth/source-address"),
+				Description: "Outbound source address for OAuth requests: <ip | auto | listener> (required when authorization-server is set unless source-listener is set)",
+			},
+			{
+				Name:        "oauth-source-listener",
+				Label:       "OAuth Source Listener",
+				Type:        wbFormTextType,
+				Value:       getConfigValue(tree, "environment/mcp/oauth/source-listener"),
+				Description: "Optional environment mcp server listener name to reuse as the OAuth outbound source address (mutually exclusive with source-address)",
+			},
+			{
 				Name:        "oauth-audience",
 				Label:       "OAuth Audience",
 				Type:        wbFormTextType,

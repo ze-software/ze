@@ -3,8 +3,13 @@ module ze-hub-conf {
     prefix hub;
 
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
 
     description "Hub/core configuration for ZeBGP";
+
+    revision 2026-12-24 {
+        description "Add source-address under environment log for host syslog destinations.";
+    }
 
     revision 2026-01-01 {
         description "Initial revision";
@@ -129,10 +134,24 @@ module ze-hub-conf {
                 type string;
                 default "stdout";
                 description "An empty value reaches the local syslog daemon. A value that starts with /
-                    names a Unix socket. Any other value is a UDP address, so 127.0.0.1:514 sends to a
-                    collector on this host. Ze writes to stderr when the dial fails. The crash log reads
-                    the same address, and it reads it once at startup.";
-                ze:help "Syslog address used when backend is syslog: empty, a socket path, or host:port";
+                    names a Unix socket. stdout, stderr, and syslog open no network socket. Any other
+                    value is a host UDP address (such as 127.0.0.1:514) and requires source-address.
+                    Ze writes to stderr when the dial fails or when a host destination lacks a usable
+                    source-address. The crash log reads the same address once at startup.";
+                ze:help "Syslog address when backend is syslog: empty, socket path, or host:port.";
+            }
+
+            // Outbound source address for a host syslog destination (ze.log.source-address)
+            uses zt:source-address {
+                refine source-address {
+                    mandatory false;
+                    description "Outbound source address for a host syslog destination (an IP address or auto).
+                        Required when destination names a host (anything other than empty, a path starting
+                        with /, stdout, stderr, or syslog). Ignored for a local daemon, a Unix socket, or
+                        stdout, stderr, and syslog. The ze.log.source-address environment variable overrides
+                        this leaf, and the crash log reads it alongside destination once at startup.";
+                    ze:help "Source address for host syslog destinations (IP address or auto).";
+                }
             }
 
             // Syslog facility per subsystem (any key allowed besides facility)

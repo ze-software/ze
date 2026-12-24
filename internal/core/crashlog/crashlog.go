@@ -32,6 +32,7 @@ var (
 	crashDir       string
 	crashKeep      int
 	syslogAddr     string
+	syslogSource   string
 	origStderr     *os.File
 	initOnce       sync.Once
 	skipPredicates []func(binary string, args []string) bool
@@ -64,6 +65,7 @@ func Init() {
 		startTime = time.Now()
 		origStderr = os.Stderr
 		syslogAddr = env.Get("ze.log.destination")
+		syslogSource = env.Get("ze.log.source-address")
 		crashDir = resolveCrashDir()
 		crashKeep = parseCrashKeep()
 
@@ -74,7 +76,7 @@ func Init() {
 			}
 		}
 
-		if err := redirectStderr(syslogAddr, crashDir); err != nil {
+		if err := redirectStderr(syslogAddr, syslogSource, crashDir); err != nil {
 			writeMsg(origStderr, "warning: crash capture: "+err.Error()+"\n")
 		}
 
@@ -122,7 +124,7 @@ func HandlePanic(r any) {
 		var msg []byte
 		msg = append(msg, "PANIC: "...)
 		msg = appendValue(msg, r)
-		writeSyslogCrash(syslogAddr, string(msg))
+		writeSyslogCrash(syslogAddr, syslogSource, string(msg))
 	}
 
 	writeMsg(origStderr, report)
@@ -147,7 +149,7 @@ func HandleCaughtPanic(err error) {
 		msg := make([]byte, 0, len("PANIC (caught): ")+len(errStr))
 		msg = append(msg, "PANIC (caught): "...)
 		msg = append(msg, errStr...)
-		writeSyslogCrash(syslogAddr, string(msg))
+		writeSyslogCrash(syslogAddr, syslogSource, string(msg))
 	}
 }
 
@@ -287,10 +289,9 @@ func buildCrashReport(panicValue any, stack []byte) string {
 	return string(b)
 }
 
-func writeSyslogCrash(addr, msg string) {
-	network, raddr := parseSyslogAddr(addr)
-	w, dialErr := syslog.Dial(network, raddr, syslog.LOG_CRIT|syslog.LOG_DAEMON, "ze")
-	if dialErr != nil {
+func writeSyslogCrash(addr, rawSrc, msg string) {
+	w := dialCrashSyslog(addr, rawSrc, syslog.LOG_CRIT|syslog.LOG_DAEMON, nil)
+	if w == nil {
 		return
 	}
 	if err := w.Crit(msg); err != nil {
@@ -299,14 +300,4 @@ func writeSyslogCrash(addr, msg string) {
 	if err := w.Close(); err != nil {
 		writeMsg(origStderr, "crash syslog close failed: "+err.Error()+"\n")
 	}
-}
-
-func parseSyslogAddr(addr string) (string, string) {
-	if addr == "" {
-		return "", ""
-	}
-	if addr[0] == '/' {
-		return "unix", addr
-	}
-	return "udp", addr
 }

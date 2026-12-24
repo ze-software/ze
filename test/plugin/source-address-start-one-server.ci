@@ -87,6 +87,48 @@ flow-export {
 		agent-address 127.0.0.1
 	}
 }
+system {
+	archive good {
+		location "https://backup.example.net/good";
+		source-address auto;
+	}
+	archive bad {
+		location "https://backup.example.net/bad";
+		source-address 0.0.0.0;
+	}
+	update-check {
+		url "https://updates.example.net/ze.json";
+		source-address 0.0.0.0;
+	}
+}
+environment {
+	ntp {
+		enabled true;
+		server good {
+			address 192.0.2.123;
+			source-address auto;
+		}
+		server bad {
+			address 198.51.100.123;
+			source-address 0.0.0.0;
+		}
+	}
+	log {
+		backend syslog;
+		destination 198.51.100.60:514;
+		source-address 0.0.0.0;
+	}
+	mcp {
+		enabled true;
+		auth-mode oauth;
+		server main { ip 127.0.0.1; port 9000; }
+		oauth {
+			authorization-server "https://as.example.net";
+			audience "https://mcp.example.net";
+			source-address 0.0.0.0;
+		}
+	}
+}
 EOF_OM
 
 cmd=foreground:seq=1:exec=ze --plugin ze.bgp-rpki --plugin ze.bgp-bmp -:stdin=one-missing:timeout=20s
@@ -96,4 +138,8 @@ await=stderr:contains=198.51.100.30
 await=stderr:contains=unspec
 await=stderr:contains=198.51.100.53
 await=stderr:contains=198.51.100.54
+await=stderr:contains=bad
+await=stderr:contains=update-check
+await=stderr:contains=syslog
+await=stderr:contains=mcp
 await=stderr:contains=missing:timeout=20s:then=stop

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
@@ -28,7 +29,7 @@ func withDestinationProbe(t *testing.T, err error) *[]string {
 	t.Helper()
 	previous := archiveHTTPHead
 	var asked []string
-	archiveHTTPHead = func(location string, _ time.Duration) error {
+	archiveHTTPHead = func(location string, _ network.SourceAddress, _ time.Duration) error {
 		asked = append(asked, location)
 		return err
 	}
@@ -41,6 +42,9 @@ func archiveTree(name, location string) *config.Tree {
 	tree := config.NewTree()
 	block := config.NewTree()
 	block.Set("location", location)
+	if isHTTPArchiveLocation(location) {
+		block.Set("source-address", "auto")
+	}
 	tree.GetOrCreateContainer("system").AddListEntry("archive", name, block)
 	return tree
 }
@@ -182,10 +186,12 @@ func TestDoctorArchiveDestinations_InvalidLocation(t *testing.T) {
 
 				first := config.NewTree()
 				first.Set("location", "https://first.example.invalid/configs")
+				first.Set("source-address", "auto")
 				sys.AddListEntry("archive", "first-valid", first)
 
 				broken := config.NewTree()
 				broken.Set("location", tc.location)
+				broken.Set("source-address", "auto")
 				if tc.timeout != "" {
 					broken.Set("timeout", tc.timeout)
 				}
@@ -193,6 +199,7 @@ func TestDoctorArchiveDestinations_InvalidLocation(t *testing.T) {
 
 				second := config.NewTree()
 				second.Set("location", "https://second.example.invalid/configs")
+				second.Set("source-address", "auto")
 				sys.AddListEntry("archive", "second-valid", second)
 
 				diags := checkArchiveDestinations(diagnostic.DoctorCheckContext{Tree: tree})
@@ -260,4 +267,60 @@ func TestArchiveRedirectTargetRedacted(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDoctorProbeSource proves AC-33 for config archive: HTTP(S) destinations
+// lacking a usable source-address emit doctor-service-not-started without
+// probing, while a configured loopback source IP binds the probe socket.
+//
+// VALIDATES: AC-33 -- checkArchiveDestinations skips missing/unspecified
+// sources with no probe and binds 127.0.0.2 on live HEAD probes.
+// PREVENTS: doctor archive probes falling back to OS-chosen source addresses or
+// misreporting missing-source archives as unreachable.
+func TestDoctorProbeSource(t *testing.T) {
+	t.Run("missing and unspecified skip probe", func(t *testing.T) {
+		var calls atomic.Int32
+		prev := archiveHTTPHead
+		archiveHTTPHead = func(string, network.SourceAddress, time.Duration) error {
+			calls.Add(1)
+			return nil
+		}
+		t.Cleanup(func() { archiveHTTPHead = prev })
+
+		for _, rawSrc := range []string{"", "0.0.0.0"} {
+			tree := config.NewTree()
+			block := config.NewTree()
+			block.Set("location", "https://archive.example.invalid/configs")
+			if rawSrc != "" {
+				block.Set("source-address", rawSrc)
+			}
+			tree.GetOrCreateContainer("system").AddListEntry("archive", "offsite", block)
+
+			diags := checkArchiveDestinations(diagnostic.DoctorCheckContext{Tree: tree})
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeDoctorServiceNotStarted, diags[0].Code)
+			assert.Contains(t, diags[0].Fix, "set system archive offsite source-address auto")
+		}
+		assert.Zero(t, calls.Load())
+	})
+
+	t.Run("probe binds configured source", func(t *testing.T) {
+		var seen atomic.Value
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen.Store(r.RemoteAddr)
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(srv.Close)
+
+		tree := config.NewTree()
+		block := config.NewTree()
+		block.Set("location", srv.URL+"/configs")
+		block.Set("source-address", "127.0.0.2")
+		tree.GetOrCreateContainer("system").AddListEntry("archive", "offsite", block)
+
+		diags := checkArchiveDestinations(diagnostic.DoctorCheckContext{Tree: tree})
+		assert.Empty(t, diags)
+		remote, _ := seen.Load().(string)
+		assert.Contains(t, remote, "127.0.0.2:")
+	})
 }

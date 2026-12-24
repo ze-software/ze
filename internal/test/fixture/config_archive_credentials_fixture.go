@@ -226,7 +226,7 @@ func verifyArchiveFmtEncoding(ctx context.Context, cliEnv []string, configPath s
 
 func verifyArchiveValidateRefusals(ctx context.Context, cliEnv []string) error {
 	const leakMarker = "s3cret-leak"
-	userinfoCfg := "system {\n\tarchive offsite {\n\t\tlocation \"https://backup:" + leakMarker + "@archive.example.com/configs\";\n\t}\n}\n"
+	userinfoCfg := "system {\n\tarchive offsite {\n\t\tlocation \"https://backup:" + leakMarker + "@archive.example.com/configs\";\n\t\tsource-address auto;\n\t}\n}\n"
 	code, stdout, stderr, runErr := runCaptured(ctx, cliEnv, userinfoCfg, "ze", "config", "validate", "-")
 	if runErr != nil {
 		return fmt.Errorf("ze config validate (userinfo) failed to run: %w\n%s%s", runErr, stdout, stderr)
@@ -244,7 +244,7 @@ func verifyArchiveValidateRefusals(ctx context.Context, cliEnv []string) error {
 		}
 	}
 
-	remoteHTTPCfg := "system {\n\tarchive offsite {\n\t\tlocation \"http://archive.example.com/configs\";\n\t}\n}\n"
+	remoteHTTPCfg := "system {\n\tarchive offsite {\n\t\tlocation \"http://archive.example.com/configs\";\n\t\tsource-address auto;\n\t}\n}\n"
 	code, stdout, stderr, runErr = runCaptured(ctx, cliEnv, remoteHTTPCfg, "ze", "config", "validate", "-")
 	if runErr != nil {
 		return fmt.Errorf("ze config validate (remote http) failed to run: %w\n%s%s", runErr, stdout, stderr)
@@ -266,6 +266,7 @@ func configArchiveCredentialsConfig(uploadURL string) string {
     host ` + archiveFixtureHost + `
     archive ` + archiveCredsName + ` {
         location "` + uploadURL + `";
+        source-address auto;
         username "` + archiveCredsUser + `";
         password "` + archiveCredsPass + `";
     }

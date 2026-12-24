@@ -49,6 +49,15 @@ also remains for operators testing a script by hand.
 | A key that ExaBGP's environment file does not hold keeps its default: `log.enable` is true, and `log.destination` is `stdout`. A key with nothing after the `=`, or with quotes alone, is an empty value and not the default. A boolean is true for `1`, `yes`, `on`, `enable` and `true`, in any letter case, and false for every other text, the empty one included. | https://github.com/Exa-Networks/exabgp b2ae4b7a9cfdf91e08c88b90929c23e8adba1649 lib/exabgp/configuration/environment.py _env environment.boolean, https://github.com/Exa-Networks/exabgp b2ae4b7a9cfdf91e08c88b90929c23e8adba1649 lib/exabgp/configuration/setup.py, https://github.com/Exa-Networks/exabgp f53e362b92e65bb7f6d428af8f03630b9cc93ea2 src/exabgp/environment/parsing.py boolean, https://github.com/Exa-Networks/exabgp f53e362b92e65bb7f6d428af8f03630b9cc93ea2 src/exabgp/environment/setup.py, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/environment/config.py ConfigOption.parse, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/environment/parsing.py | verified: read the defaults and the boolean reader of each version, 4.2 and 5.0 at those commits and 6.0 at the main branch commit 0c8883e95c34128396e9781e57022ad9c18889fb. ExaBGP itself was not run | 2026-12-23 |
 | Only `log.enable` turns ExaBGP's log off. With it false, 4.2 opens no destination, and still prints the lines of the sources that have no topic key to its standard output. 5.0 and 6.0 open it, 6.0 sends nothing its programs log, and 5.0 still sends the lines of the sources that have no topic key. `log.all`, `log.level` and the topic keys choose lines and never turn the whole log off, and `log.all` does not bring back a log that `log.enable` turned off. | https://github.com/Exa-Networks/exabgp b2ae4b7a9cfdf91e08c88b90929c23e8adba1649 lib/exabgp/logger.py Logger.__init__ Logger.restart Logger._report, https://github.com/Exa-Networks/exabgp f53e362b92e65bb7f6d428af8f03630b9cc93ea2 src/exabgp/logger/option.py option.load option.setup option.log_enabled, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/logger/option.py option.load | verified: read which keys each version consults before it writes a line, 4.2 and 5.0 at those commits and 6.0 at the main branch commit 0c8883e95c34128396e9781e57022ad9c18889fb. ExaBGP itself was not run | 2026-12-23 |
 
+As an interim step while keeping migrated output valid under Ze's explicit
+source-address rule, `ze exabgp migrate --env` continues to copy
+`log.destination` and emits `source-address auto;` only when the unquoted
+value is a host destination (non-empty, not starting with `/`, and not
+`stdout`, `stderr`, or `syslog`). What each value means in ExaBGP and the
+final translation belong to `spec-names-never-through-resolv-conf.md`.
+<!-- source: internal/exabgp/migration/env.go -- MapEnvToZe, unquoteEnvValue -->
+<!-- test: internal/exabgp/migration/env_test.go TestExaBGPDestinationStatesSource -->
+
 ## The bridge translates in two directions
 
 An ExaBGP script writes text commands down to ze, and ze sends events up to the
@@ -927,7 +936,10 @@ events (`internal/component/bgp/format/text_update.go`) so `overlayASPath`
 needs no hidden `bgp:negotiated` subscription. The engine emits `negotiated` on entry to OpenConfirm, before the
 KEEPALIVE that answers the peer's OPEN (`Peer.announceNegotiated`), so both
 OpenConfirm KEEPALIVE lines carry the session's block, as the pin writes them,
-and the OPEN lines of a first session carry the empty session. `Event.ForGrant`
+and the OPEN lines of a first session carry the empty session. A session that
+waited for BFD strict mode differs: the KEEPALIVE that BFD releases goes out
+before the event, and a release that goes from OpenSent straight to Established
+emits the event there, before the up. `Event.ForGrant`
 then follows whether the endpoint's compiled filter admits `bgp:negotiated` for
 that peer, for both API versions: admitted, every line that carries the block
 carries it (the empty session where none has arrived yet); omitted, no line
@@ -1141,8 +1153,10 @@ multi-segment `*attribute.ASPath` and marking only batches carrying an `AS_SET`
 with internal-only `AllowASSet`. Non-bridge callers are refused naming RFC 9774
 Section 3. In the reactor, `Session.writeUpdateBody`
 (`writeUpdateBodyWithOptions`) exempts only originated bridge routes carrying
-that grant, keeping every relayed, static, non-bridge API/plugin, and RIB
-replay `AS_SET` withdrawn (`standards/rfc/short/rfc9774.md`).
+that grant, keeping every relayed, static and non-bridge API/plugin `AS_SET`
+withdrawn, on first send and on replay. The grant is stored with the
+bridge-originated route, so a replay of that route keeps its `AS_SET`
+(`standards/rfc/short/rfc9774.md`).
 
 <!-- source: internal/exabgp/bridge/bridge_attribute.go -- takeASPathValue, takeASPathSegments, takeASPathDelimited -->
 <!-- source: internal/component/plugin/process/process.go -- Process.AllowsASSetOrigination, isVerifiedExaBGPPluginCommand -->
@@ -1344,9 +1358,10 @@ Hex is ExaBGP's `hexstring`, `0x` and uppercase. ze's OPEN event carries each
 capability as a code, a name and a value, and the translator rebuilds ExaBGP's
 body per code from it: the value ze structures for six capabilities, the
 payload in hex for every other one. `asn` is the two-octet My AS field, so a
-four-octet AS reads 23456, AS_TRANS, as in ExaBGP. ze's event omits an ADD-PATH
-family whose mode RFC 7911 does not define, which ExaBGP shows as `disabled` or
-`invalid (<n>)`.
+four-octet AS reads 23456, AS_TRANS, as in ExaBGP. An ADD-PATH capability with a
+mode RFC 7911 does not define reaches the event as its octets, because ze ignores
+it. The translator reads them and shows each family in ExaBGP's words,
+`disabled` for 0 and `invalid (<n>)` past 3 (`addPathEntries`).
 
 A `--encoder` value that names neither `text` nor `json` is REFUSED by the
 wrapper and by `ze exabgp migrate`.

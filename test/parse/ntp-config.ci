@@ -12,9 +12,11 @@ environment {
         max-step 120
         server pool0 {
             address 0.pool.ntp.org
+            source-address auto
         }
         server pool1 {
             address 1.pool.ntp.org
+            source-address auto
         }
     }
 }
@@ -35,9 +37,11 @@ environment {
         max-step 120
         server pool0 {
             address 0.pool.ntp.org
+            source-address auto
         }
         server pool1 {
             address 1.pool.ntp.org
+            source-address auto
         }
     }
 }

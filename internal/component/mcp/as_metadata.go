@@ -32,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
@@ -200,6 +201,34 @@ func oauthHTTPClient(client *http.Client, timeout time.Duration) *http.Client {
 		return nil
 	}
 	return &secured
+}
+
+// oauthHTTPClientWithSource builds an HTTPS-checking client whose DialContext
+// binds outbound OAuth metadata and JWKS connections through network.RealDialer
+// using src. It refuses unstated, unresolved listener, unspecified, or invalid
+// source addresses before creating a transport.
+func oauthHTTPClientWithSource(timeout time.Duration, src network.SourceAddress) (*http.Client, error) {
+	dialer := &network.RealDialer{}
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return nil, err
+	}
+	baseClient := http.Client{Timeout: timeout}
+	var tr *http.Transport
+	switch t := baseClient.Transport.(type) {
+	case *http.Transport:
+		tr = t.Clone()
+	case nil:
+		if def, ok := http.DefaultTransport.(*http.Transport); ok {
+			tr = def.Clone()
+		} else {
+			tr = &http.Transport{}
+		}
+	default:
+		return nil, fmt.Errorf("oauth: cannot bind source-address on custom transport %T", baseClient.Transport)
+	}
+	tr.DialContext = dialer.DialContext
+	baseClient.Transport = tr
+	return oauthHTTPClient(&baseClient, timeout), nil
 }
 
 // stringField returns the string value for key in m, or "" if the key is

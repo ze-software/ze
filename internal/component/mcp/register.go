@@ -11,13 +11,44 @@
 package mcp
 
 import (
+	"net/url"
+
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
+const mcpLoopbackIP = "127.0.0.1"
+
+// mcpListenerSourceSpec resolves Option A (source-address listener and
+// source-listener <name>) against declared environment mcp server entries,
+// honoring the bind-remote false loopback clamp.
+var mcpListenerSourceSpec = config.ListenerSourceSpec{
+	ServicePath: "environment mcp",
+	Listeners:   mcpListenerCandidatesFromTree,
+}
+
 func init() {
 	if err := config.RegisterServiceBlock("environment/mcp", "MCP server"); err != nil {
 		panic("BUG: mcp: service block registration: " + err.Error())
+	}
+
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "mcp-oauth-source-address",
+		Path:    "environment/mcp/oauth",
+		Service: "MCP server",
+		Feature: "an outbound connection to the MCP OAuth authorization server",
+		Target: func(node *config.Tree, _ string) string {
+			target, _ := node.Get("authorization-server")
+			return oauthTargetHost(target)
+		},
+		Required: func(node *config.Tree, _ string) bool {
+			target, _ := node.Get("authorization-server")
+			return target != ""
+		},
+		Listener:   &mcpListenerSourceSpec,
+		WholeBlock: true,
+	}); err != nil {
+		panic("BUG: mcp: source-address registration: " + err.Error())
 	}
 
 	// A refusal is a programmer error in the declaration beside it -- a
@@ -28,4 +59,56 @@ func init() {
 		panic("BUG: mcp doctor check registration refused: " + err.Error())
 	}
 	registerMCPMetrics()
+}
+
+// mcpListenerCandidatesFromTree returns each declared environment mcp server
+// entry's name and effective binding IP, clamping to 127.0.0.1 when bind-remote
+// is false (matching config.extractMCPBlock).
+func mcpListenerCandidatesFromTree(root *config.Tree) []config.ListenerCandidate {
+	if root == nil {
+		return nil
+	}
+	envBlock := root.GetContainer("environment")
+	if envBlock == nil {
+		return nil
+	}
+	mcpBlock := envBlock.GetContainer("mcp")
+	if mcpBlock == nil {
+		return nil
+	}
+	bindRemoteLeaf, _ := mcpBlock.Get("bind-remote")
+	bindRemote := bindRemoteLeaf == "true"
+	servers := mcpBlock.GetListOrdered("server")
+	if len(servers) == 0 {
+		return nil
+	}
+	out := make([]config.ListenerCandidate, 0, len(servers))
+	for _, srv := range servers {
+		ip := mcpLoopbackIP // YANG default for environment mcp server ip
+		if v, ok := srv.Value.Get("ip"); ok && v != "" {
+			ip = v
+		}
+		if !bindRemote {
+			ip = mcpLoopbackIP
+		}
+		out = append(out, config.ListenerCandidate{Name: srv.Key, IP: ip})
+	}
+	return out
+}
+
+// oauthTargetHost extracts the host (without port or brackets) from an OAuth
+// URL so family checks compare IP literals directly and leave hostnames to
+// dial time.
+func oauthTargetHost(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	if host := u.Hostname(); host != "" {
+		return host
+	}
+	return raw
 }

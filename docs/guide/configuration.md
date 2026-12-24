@@ -2441,6 +2441,11 @@ Ze loads `redistribute-orchestrator` automatically. The `bgp` source selects
 best paths from the Loc-RIB. Use `ibgp` or `ebgp` to select only the paths
 learned from that class of peer. To filter UPDATEs as they arrive, use a BGP
 import policy. Redistribution applies after route selection.
+
+A rule at the top level moves routes of the default network instance only. For a
+`redistribute` block in a named instance, see
+[Rules in a network instance](redistribution.md#rules-in-a-network-instance).
+<!-- source: internal/component/config/loader_redistribute.go -- redistributeBlocks -->
 <!-- source: internal/component/config/redistribute/evaluator.go -- shared Global evaluator -->
 <!-- source: internal/component/config/redistribute/consumer.go -- consumer registry -->
 <!-- source: internal/component/plugin/all/ingress_redistribution_test.go -- no registered ingress filter drops an UPDATE for the redistribute block -->
@@ -5620,6 +5625,7 @@ Configure periodic version checks and optional automated self-update under `syst
 system {
     update-check {
         url https://update.example.com/version.json
+        source-address auto
     }
 }
 ```
@@ -5632,6 +5638,7 @@ Daily check, report only. No download, no staging, no restart.
 system {
     update-check {
         url https://update.example.com/version.json
+        source-address auto
         interval 3600
         auto-apply true
         spread 1800
@@ -5655,6 +5662,7 @@ replace binary only between 2 AM and 6 AM, restart at 3 AM.
 system {
     update-check {
         url https://update.example.com/version.json
+        source-address auto
         interval 300
         auto-apply true
         spread 0
@@ -5670,6 +5678,7 @@ Check every 5 minutes, no spread, no maintenance window, restart as soon as stag
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
 | `url` | string | (none) | HTTPS URL serving a signed binary update manifest JSON envelope. HTTP allowed only for localhost. |
+| `source-address` | `auto` or IP address | (required when `url` is set) | Outbound source address for manifest and binary requests. |
 | `trusted-key` | leaf-list string | (none) | Up to 16 plain OpenSSH `ecdsa-sha2-nistp384` or `ssh-mldsa-87` public key lines used to verify update statements. Configure at least one: current builds contain no Ze release key, so Ze refuses every update without it. When configured, replaces compiled-in Ze release keys. |
 | `interval` | uint32 | `86400` | Check interval in seconds. Range: 60-604800. |
 | `auto-apply` | boolean | `false` | When true, automatically download, verify, and stage updates. When false, only check and report. |
@@ -5743,6 +5752,7 @@ environment {
         max-step 3600
         server pool0 {
             address 0.pool.ntp.org
+            source-address auto
         }
     }
 }
@@ -5755,6 +5765,7 @@ environment {
 | `max-step` | uint32 | `3600` | Maximum accepted NTP clock step in seconds. `0` explicitly allows unlimited steps. |
 | `slew-threshold` | uint32 | `128` | Largest offset, in milliseconds, that Ze corrects gradually. Ze steps the clock for a larger one. Range: 0-1000. `0` always steps. |
 | `server <name>.address` | string | (none) | NTP server hostname or IP address. Configured servers take priority over DHCP option 42 servers. |
+| `server <name>.source-address` | `auto` or IP address | (required) | Outbound source address for NTP queries to this server. |
 
 NTP responses are validated and timestamps outside years 2020-2100 are
 rejected. `max-step` is checked before `settimeofday`; responses whose clock

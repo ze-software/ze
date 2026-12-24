@@ -9,6 +9,7 @@
 //   - ze.log.bgp.fsm=<level> - level for specific subsystem
 //   - ze.log.backend=<backend> - log output (stderr/stdout/syslog/kmsg)
 //   - ze.log.destination=<addr> - syslog address (when backend=syslog)
+//   - ze.log.source-address=<addr|auto> - outbound source address for host syslog destination
 //   - ze.log.syslog.facility=<facility> - syslog facility (default daemon)
 //   - ze.log.syslog.<subsystem>=<facility> - syslog facility for one subsystem
 //   - ze.log.relay=<level> - plugin stderr relay level
@@ -59,6 +60,7 @@ var (
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.<subsystem>", Type: envTypeString, Description: "Log level for specific subsystem (e.g. ze.log.bgp.fsm)", Private: true})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.backend", Type: envTypeString, Default: "stderr", Description: "Log output, one of " + strings.Join(BackendNames(), ", ") + ", or a comma-separated list of them (syslog requires ze.log.destination)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.destination", Type: envTypeString, Description: "Syslog address when backend=syslog (e.g. localhost:514, /dev/log)"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.source-address", Type: envTypeString, Description: "Outbound source address for a host syslog destination (IP address or auto)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.relay", Type: envTypeString, Description: "Plugin stderr relay level (disabled/debug/info/warn/err)"})
 )
 
@@ -464,6 +466,7 @@ func LazyLogger(subsystem string) func() *slog.Logger {
 //   - "bgp.routes" → ze.log.bgp.routes (specific subsystem)
 //   - "backend" → ze.log.backend (output destination)
 //   - "destination" → ze.log.destination (syslog address)
+//   - "source-address" → ze.log.source-address (outbound source for host syslog destination)
 //   - "relay" → ze.log.relay (plugin stderr relay level)
 //   - section "log.syslog": "facility" → ze.log.syslog.facility, and any
 //     other key, a subsystem, → ze.log.syslog.<subsystem> (its facility)
@@ -525,6 +528,8 @@ func logConfigEntries(configValues map[string]map[string]string, warnWriter io.W
 			}
 			envKey = tb.Reset().Str("ze.log.").Str(key).String()
 		case "destination":
+			envKey = tb.Reset().Str("ze.log.").Str(key).String()
+		case "source-address":
 			envKey = tb.Reset().Str("ze.log.").Str(key).String()
 		case "relay":
 			envKey = tb.Reset().Str("ze.log.").Str(key).String()

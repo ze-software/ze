@@ -1,0 +1,76 @@
+# Test: configurations that need no outbound source-address are accepted (AC-2, AC-16).
+#
+# Question: does `ze config validate` accept a config using no outbound server
+# features, a `file://` archive, a Unix-socket syslog destination, and
+# `backend syslog` with no destination, all without `source-address`?
+#
+# VALIDATES: AC-2, AC-16 -- no source-address required where Ze contacts no server.
+# PREVENTS: over-broad mandatory source-address refusals on local-only configs.
+
+stdin=no-outbound-features:terminator=EOF_NOF
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65001;
+		}
+	}
+	peer p1 {
+		session {
+			asn {
+				local 65001;
+				remote 65002;
+			}
+		}
+		connection {
+			local {
+				ip 192.0.2.1;
+			}
+			remote {
+				ip 192.0.2.2;
+			}
+		}
+	}
+}
+EOF_NOF
+
+stdin=archive-file-uri:terminator=EOF_AFU
+system {
+	archive local {
+		location "file:///var/backups/ze";
+	}
+}
+EOF_AFU
+
+stdin=syslog-unix-socket:terminator=EOF_SUS
+environment {
+	log {
+		backend syslog;
+		destination "/run/ze-syslog.sock";
+	}
+}
+EOF_SUS
+
+stdin=syslog-local-daemon:terminator=EOF_SLD
+environment {
+	log {
+		backend syslog;
+	}
+}
+EOF_SLD
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=no-outbound-features
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=archive-file-uri
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=syslog-unix-socket
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=syslog-local-daemon
+expect=exit:code=0
+expect=stdout:contains=configuration valid

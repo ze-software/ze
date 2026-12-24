@@ -46,6 +46,11 @@ func TestServerFixLinesStateSource(t *testing.T) {
 		"bus hub client ",
 		"system name-server ",
 		"service dns-resolver forward server ",
+		"environment ntp server ",
+		"environment log source-address",
+		"system archive ",
+		"system update-check ",
+		"environment mcp oauth ",
 	}
 	entries := []serverFixLineEntry{
 		{
@@ -157,6 +162,71 @@ func TestServerFixLinesStateSource(t *testing.T) {
 			fileContains: "internal/plugins/dnsresolver/doctor.go",
 			lineContains: "source-address auto",
 			commitLines:  []string{"set service dns-resolver forward server 192.0.2.53 source-address auto"},
+		},
+		{
+			fileContains: "internal/component/config/archive/archive.go",
+			lineContains: "location <arg>",
+			skipReason:   "corrects location on an existing archive entry after a refused redirect",
+		},
+		{
+			fileContains: "internal/component/config/archive/cmd/archive.go",
+			lineContains: "location <url>",
+			commitLines:  []string{"set system archive offsite location https://backup.example.net/ze", "set system archive offsite source-address auto"},
+		},
+		{
+			fileContains: "internal/component/config/archive/doctor.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system archive offsite location https://backup.example.net/ze", "set system archive offsite source-address auto"},
+		},
+		{
+			fileContains: "internal/component/config/archive/doctor.go",
+			lineContains: "location <arg>",
+			skipReason:   "corrects location on an existing archive entry",
+		},
+		{
+			fileContains: "internal/component/config/archive/scheduler.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system archive offsite location https://backup.example.net/ze", "set system archive offsite source-address auto"},
+		},
+		{
+			fileContains: "internal/component/config/mcp_target.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set environment mcp auth-mode oauth", "set environment mcp oauth authorization-server https://as.example.net", "set environment mcp oauth audience https://mcp.example.net", "set environment mcp oauth source-address auto"},
+		},
+		{
+			fileContains: "internal/component/config/system/update.go",
+			lineContains: "url <arg>",
+			skipReason:   "corrects url on an existing update-check block after a refused redirect",
+		},
+		{
+			fileContains: "internal/component/config/system/update_verify.go",
+			lineContains: "trusted-key",
+			skipReason:   "sets trusted-key on an existing update-check block",
+		},
+		{
+			fileContains: "internal/component/config/validators_update.go",
+			lineContains: "trusted-key",
+			skipReason:   "corrects trusted-key format on an existing update-check block",
+		},
+		{
+			fileContains: "internal/plugins/ntp/doctor.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set environment ntp enabled true", "set environment ntp server t1 address 192.0.2.123", "set environment ntp server t1 source-address auto"},
+		},
+		{
+			fileContains: "internal/plugins/ntp/ntp.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set environment ntp enabled true", "set environment ntp server t1 address 192.0.2.123", "set environment ntp server t1 source-address auto"},
+		},
+		{
+			fileContains: "internal/plugins/ntp/register.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set environment ntp enabled true", "set environment ntp server t1 address 192.0.2.123", "set environment ntp server t1 source-address auto"},
+		},
+		{
+			fileContains: "internal/plugins/ntp/register_doctor_codes.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set environment ntp enabled true", "set environment ntp server t1 address 192.0.2.123", "set environment ntp server t1 source-address auto"},
 		},
 	}
 

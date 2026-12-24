@@ -48,7 +48,7 @@ func RecordRecoveredPanic(origin string, value any, stack []byte) (string, error
 		msg = append(msg, origin...)
 		msg = append(msg, ": "...)
 		msg = appendValue(msg, value)
-		writeSyslogCrash(syslogAddr, string(msg))
+		writeSyslogCrash(syslogAddr, syslogSource, string(msg))
 	}
 
 	if crashDir == "" {

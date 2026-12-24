@@ -38,6 +38,19 @@ flow-export {
 		agent-address 127.0.0.1
 	}
 }
+environment {
+	ntp {
+		enabled true;
+		server t1 {
+			address 198.51.100.123;
+		}
+	}
+}
+system {
+	archive offsite {
+		location "https://backup.example.net/ze";
+	}
+}
 EOF_NU
 
 cmd=foreground:seq=1:exec=ze --plugin ze.bgp-rpki -:stdin=none-usable:timeout=20s
@@ -45,4 +58,6 @@ await=stderr:contains=192.0.2.30
 await=stderr:contains=source-address
 await=stderr:contains=198.51.100.53
 await=stderr:contains=198.51.100.54
+await=stderr:contains=t1
+await=stderr:contains=offsite
 await=stderr:contains=c1:timeout=20s:then=stop

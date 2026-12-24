@@ -544,6 +544,7 @@ ze env get ze.log              # details for one var
 | `ze.log.<subsystem>` | -- | Per-subsystem log level |
 | `ze.log.backend` | `stderr` | Log output: stderr, stdout, syslog, kmsg, or a comma-separated list of them |
 | `ze.log.destination` | -- | Syslog address (when backend=syslog) |
+| `ze.log.source-address` | -- | Outbound source address (IP or `auto`) for a host `ze.log.destination` |
 | `ze.log.syslog.facility` | `daemon` | Syslog facility of every subsystem not mapped by the next key |
 | `ze.log.syslog.<subsystem>` | -- | Syslog facility of one subsystem and its children |
 | `ze.log.relay` | `warn` | Plugin stderr relay threshold |
@@ -1070,7 +1071,9 @@ Crash dir autodetection probes in order: `/perm/ze/crash/` (gokrazy),
 `<config-dir>/crash/`, `/var/lib/ze/crash/`, `/tmp/ze-crash/`. The resolved
 path is printed at startup.
 
-Syslog forwarding uses `ze.log.destination` (no separate config). Crash
+Syslog forwarding uses `ze.log.destination` and `ze.log.source-address`
+(no separate config). A host destination requires a usable source address;
+otherwise crashlog opens no socket and warns once on real stderr. Crash
 summaries use the `daemon` facility and `crit` severity.
 
 **CLI (online, daemon running):**

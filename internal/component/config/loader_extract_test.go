@@ -1145,6 +1145,7 @@ environment {
 			authorization-server https://as.example/;
 			audience https://mcp.example/;
 			required-scopes [ mcp.admin mcp.read ];
+			source-address auto;
 		}
 		tls {
 			cert /etc/ze/mcp.pem;
@@ -1170,6 +1171,7 @@ environment {
 	assert.Equal(t, "https://as.example/", cfg.OAuth.AuthorizationServer)
 	assert.Equal(t, "https://mcp.example/", cfg.OAuth.Audience)
 	assert.Equal(t, []string{"mcp.admin", "mcp.read"}, cfg.OAuth.RequiredScopes)
+	assert.Equal(t, "auto", cfg.OAuth.SourceAddress)
 	assert.Equal(t, "/etc/ze/mcp.pem", cfg.TLS.Cert)
 	assert.Equal(t, "/etc/ze/mcp.key", cfg.TLS.Key)
 	require.NoError(t, cfg.Validate())
@@ -1349,6 +1351,7 @@ environment {
 		oauth {
 			authorization-server https://as.example/;
 			audience https://mcp.example/;
+			source-address auto;
 		}
 	}
 }
@@ -1358,6 +1361,7 @@ environment {
 		assert.Equal(t, "oauth", cfg.AuthMode)
 		assert.Equal(t, "https://as.example/", cfg.OAuth.AuthorizationServer)
 		assert.Equal(t, "https://mcp.example/", cfg.OAuth.Audience)
+		assert.Equal(t, "auto", cfg.OAuth.SourceAddress)
 	})
 }
 

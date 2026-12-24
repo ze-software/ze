@@ -5,15 +5,22 @@ package slogutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"log/syslog"
 	"maps"
+	"net"
+	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network/source"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -121,33 +128,273 @@ func facilityFromEnv(key string) (syslog.Priority, bool) {
 	return facility, ok
 }
 
-// newSyslogHandler creates the syslog handler for one subsystem. It reads
-// ze.log.destination for the address and facilityFor for the facility, and
-// gives each record the syslog severity of its slog level. It falls back to
-// stderr when the syslog connection fails.
-func newSyslogHandler(opts *slog.HandlerOptions, subsystem string) slog.Handler {
-	addr := getSpecialEnv("destination")
+// SyslogDestinationKind classifies a configured syslog destination string.
+type SyslogDestinationKind uint8
 
-	// Determine network and address based on addr format
-	var network, raddr string
-	switch {
-	case addr == "":
-		// Use local syslog (empty network/raddr = default)
-		network = ""
-		raddr = ""
-	case addr[0] == '/':
-		// Unix socket path
-		network = "unix"
-		raddr = addr
+const (
+	// SyslogDestLocal selects the local syslog daemon over its default Unix socket.
+	SyslogDestLocal SyslogDestinationKind = iota
+	// SyslogDestUnix selects an explicit Unix socket path starting with '/'.
+	SyslogDestUnix
+	// SyslogDestIgnore names a stream or keyword (stdout, stderr, syslog) that opens no socket.
+	SyslogDestIgnore
+	// SyslogDestHost selects a remote or loopback host:port destination requiring a source address.
+	SyslogDestHost
+)
+
+// ClassifySyslogDestination classifies addr without dialing.
+// Empty selects the local daemon, a leading '/' selects a Unix socket,
+// "stdout", "stderr", and "syslog" open no socket, and everything else is a
+// host destination requiring ze.log.source-address.
+func ClassifySyslogDestination(addr string) SyslogDestinationKind {
+	if addr == "" {
+		return SyslogDestLocal
+	}
+	if addr[0] == '/' {
+		return SyslogDestUnix
+	}
+	switch addr {
+	case backendStdout, backendStderr, backendSyslog:
+		return SyslogDestIgnore
 	default:
-		// UDP address (host:port)
-		network = "udp"
-		raddr = addr
+		return SyslogDestHost
+	}
+}
+
+// ParseSyslogSource parses raw as an outbound source address for a host syslog
+// destination. It rejects unstated, unspecified, invalid, and listener values.
+func ParseSyslogSource(raw string) (source.SourceAddress, error) {
+	src, err := source.ParseSourceAddress(raw)
+	if err != nil {
+		return source.SourceAddress{}, err
+	}
+	if src.IsListener() {
+		return source.SourceAddress{}, errors.New("syslog has no listener to reuse; use an IP address or auto")
+	}
+	return src, nil
+}
+
+// SyslogUDPWriter sends syslog datagrams to a host destination using a socket
+// bound through source.DialUDP with an explicit SourceAddress. It reconnects
+// once after a failed write using the same source. Safe for concurrent use.
+type SyslogUDPWriter struct {
+	addr     string
+	src      source.SourceAddress
+	priority syslog.Priority
+	tag      string
+	hostname string
+	pid      int
+	dial     func(addr string, src source.SourceAddress) (net.Conn, error)
+
+	mu   sync.Mutex
+	conn net.Conn
+}
+
+// DialSyslogUDP opens a UDP syslog writer bound according to src. It returns
+// an error without opening a socket when src is unstated, invalid, unspecified,
+// listener, or incompatible with addr's family.
+func DialSyslogUDP(addr string, src source.SourceAddress, priority syslog.Priority, tag string) (*SyslogUDPWriter, error) {
+	if !src.IsStated() {
+		return nil, source.ErrUnstatedSource
+	}
+	if src.IsListener() {
+		return nil, source.ErrListenerSourceUnresolved
+	}
+	conn, err := dialSyslogUDPConn(addr, src)
+	if err != nil {
+		return nil, err
+	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		hostname = "localhost"
+	}
+	return &SyslogUDPWriter{
+		addr:     addr,
+		src:      src,
+		priority: priority,
+		tag:      tag,
+		hostname: hostname,
+		pid:      os.Getpid(),
+		dial:     dialSyslogUDPConn,
+		conn:     conn,
+	}, nil
+}
+
+// Debug sends a debug-severity syslog datagram.
+func (w *SyslogUDPWriter) Debug(m string) error {
+	return w.write(syslog.LOG_DEBUG, m)
+}
+
+// Info sends an info-severity syslog datagram.
+func (w *SyslogUDPWriter) Info(m string) error {
+	return w.write(syslog.LOG_INFO, m)
+}
+
+// Warning sends a warning-severity syslog datagram.
+func (w *SyslogUDPWriter) Warning(m string) error {
+	return w.write(syslog.LOG_WARNING, m)
+}
+
+// Err sends an error-severity syslog datagram.
+func (w *SyslogUDPWriter) Err(m string) error {
+	return w.write(syslog.LOG_ERR, m)
+}
+
+// Crit sends a critical-severity syslog datagram.
+func (w *SyslogUDPWriter) Crit(m string) error {
+	return w.write(syslog.LOG_CRIT, m)
+}
+
+// Close closes the underlying UDP socket if open.
+func (w *SyslogUDPWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.conn == nil {
+		return nil
+	}
+	err := w.conn.Close()
+	w.conn = nil
+	return err
+}
+
+func (w *SyslogUDPWriter) write(severity syslog.Priority, msg string) error {
+	pri := (w.priority &^ 7) | (severity & 7)
+	var tb textbuf.Buffer
+	tb.Byte('<').Int(int64(pri)).Byte('>').
+		Str(time.Now().Format(time.Stamp)).Byte(' ').
+		Str(w.hostname).Byte(' ').
+		Str(w.tag).Byte('[').Int(int64(w.pid)).Str("]: ").
+		Str(msg)
+	if !strings.HasSuffix(msg, "\n") {
+		tb.Byte('\n')
+	}
+	packet := []byte(tb.String())
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.conn != nil {
+		if _, err := w.conn.Write(packet); err == nil {
+			return nil
+		}
+		_ = w.conn.Close()
+		w.conn = nil
+	}
+	conn, err := w.dial(w.addr, w.src)
+	if err != nil {
+		return err
+	}
+	w.conn = conn
+	if _, err := w.conn.Write(packet); err != nil {
+		_ = w.conn.Close()
+		w.conn = nil
+		return err
+	}
+	return nil
+}
+
+func dialSyslogUDPConn(addr string, src source.SourceAddress) (net.Conn, error) {
+	host, portText, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("syslog destination %q: %w", addr, err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		var r net.Resolver
+		port, err = r.LookupPort(context.Background(), "udp", portText)
+		if err != nil {
+			return nil, fmt.Errorf("syslog destination %q: invalid port %q: %w", addr, portText, err)
+		}
+	}
+	if port < 1 {
+		return nil, fmt.Errorf("syslog destination %q: port %d out of range", addr, port)
+	}
+	if port > 65535 {
+		return nil, fmt.Errorf("syslog destination %q: port %d out of range", addr, port)
 	}
 
-	w, err := syslog.Dial(network, raddr, syslog.LOG_INFO|facilityFor(subsystem), "ze")
+	if dst, parseErr := netip.ParseAddr(host); parseErr == nil {
+		unmapped := dst.Unmap()
+		if err := source.CheckSourceFamily(src, unmapped.String()); err != nil {
+			return nil, err
+		}
+		nw := "udp4"
+		if unmapped.Is6() {
+			nw = "udp6"
+		}
+		return source.DialUDP(nw, src, &net.UDPAddr{IP: unmapped.AsSlice(), Port: port})
+	}
+
+	ips, err := net.DefaultResolver.LookupIPAddr(context.Background(), host)
 	if err != nil {
-		// Fall back to stderr on error
+		return nil, fmt.Errorf("syslog destination %q: resolve %q: %w", addr, host, err)
+	}
+	var lastErr error
+	matched := 0
+	for _, resolved := range ips {
+		dst, ok := netip.AddrFromSlice(resolved.IP)
+		if !ok {
+			continue
+		}
+		unmapped := dst.Unmap()
+		if err := source.CheckSourceFamily(src, unmapped.String()); err != nil {
+			continue
+		}
+		matched++
+		nw := "udp4"
+		if unmapped.Is6() {
+			nw = "udp6"
+		}
+		conn, dialErr := source.DialUDP(nw, src, &net.UDPAddr{IP: unmapped.AsSlice(), Port: port})
+		if dialErr == nil {
+			return conn, nil
+		}
+		lastErr = dialErr
+	}
+	if matched == 0 {
+		return nil, fmt.Errorf("%w: syslog destination %q resolved no addresses matching source-address %s",
+			source.ErrSourceFamilyMismatch, addr, src)
+	}
+	return nil, lastErr
+}
+
+// syslogSeverityWriter is implemented by both *syslog.Writer and *SyslogUDPWriter.
+type syslogSeverityWriter interface {
+	Debug(m string) error
+	Info(m string) error
+	Warning(m string) error
+	Err(m string) error
+}
+
+// newSyslogHandler creates the syslog handler for one subsystem. It reads
+// ze.log.destination for the address, ze.log.source-address for a host
+// destination, and facilityFor for the facility, and gives each record the
+// syslog severity of its slog level. It opens no network socket for a host
+// destination without a usable source and falls back to stderr when dialing
+// fails or the source is unusable.
+func newSyslogHandler(opts *slog.HandlerOptions, subsystem string) slog.Handler {
+	addr := getSpecialEnv("destination")
+	prio := syslog.LOG_INFO | facilityFor(subsystem)
+
+	var w syslogSeverityWriter
+	var err error
+	switch ClassifySyslogDestination(addr) {
+	case SyslogDestLocal:
+		w, err = syslog.Dial("", "", prio, "ze")
+	case SyslogDestUnix:
+		w, err = syslog.Dial("unix", addr, prio, "ze")
+	case SyslogDestIgnore:
+		return slog.NewTextHandler(os.Stderr, opts)
+	case SyslogDestHost:
+		rawSrc := getSpecialEnv("source-address")
+		src, srcErr := ParseSyslogSource(rawSrc)
+		if srcErr != nil {
+			writeWarn(os.Stderr, "warning: syslog destination %q requires a usable ze.log.source-address (%v); falling back to stderr\n", addr, srcErr)
+			return slog.NewTextHandler(os.Stderr, opts)
+		}
+		w, err = DialSyslogUDP(addr, src, prio, "ze")
+	}
+	if err != nil {
+		// Fall back to stderr on error.
 		return slog.NewTextHandler(os.Stderr, opts)
 	}
 
@@ -170,7 +417,7 @@ type severityHandler struct {
 }
 
 // newSeverityHandler builds the four text handlers over w.
-func newSeverityHandler(w *syslog.Writer, opts *slog.HandlerOptions) severityHandler {
+func newSeverityHandler(w syslogSeverityWriter, opts *slog.HandlerOptions) severityHandler {
 	return severityHandler{
 		debug: slog.NewTextHandler(severityWriter(w.Debug), opts),
 		info:  slog.NewTextHandler(severityWriter(w.Info), opts),

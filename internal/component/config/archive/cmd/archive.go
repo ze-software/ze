@@ -252,7 +252,7 @@ func selectArchiveEntry(tree *iconfig.Tree, archiveName, configPath string) (*ar
 		return nil, plugin.OperatorErrorResponse(opererr.New(
 			"no archive blocks configured in system { archive { } }",
 			"there is no valid archive destination named "+archiveName+" to upload to",
-			"set system archive "+archiveName+" location <url>",
+			"set system archive "+archiveName+" location <url>\nset system archive "+archiveName+" source-address auto (unless the location begins with file://)",
 		))
 	}
 

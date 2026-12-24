@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/system"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -47,14 +48,15 @@ const (
 
 // ArchiveConfig is the runtime representation of one named archive block.
 type ArchiveConfig struct {
-	Name     string
-	Location string
-	Username string
-	Password string //nolint:gosec // G117: config field, masked via ze:sensitive, never logged
-	Filename string // Format string with tokens
-	Timeout  time.Duration
-	Trigger  string
-	OnChange bool
+	Name          string
+	Location      string
+	SourceAddress string
+	Username      string
+	Password      string //nolint:gosec // G117: config field, masked via ze:sensitive, never logged
+	Filename      string // Format string with tokens
+	Timeout       time.Duration
+	Trigger       string
+	OnChange      bool
 }
 
 // InvalidArchiveEntry records one named archive entry that failed validation
@@ -359,6 +361,14 @@ func ToHTTP(content []byte, ac *ArchiveConfig, filename string) error {
 	if err := validateArchiveCredentials(ac.Name, ac.Username, ac.Password); err != nil {
 		return err
 	}
+	src, err := parseArchiveSource(ac)
+	if err != nil {
+		return err
+	}
+	client, err := archiveHTTPClientForSource(src)
+	if err != nil {
+		return err
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), ac.Timeout)
 	defer cancel()
@@ -375,7 +385,7 @@ func ToHTTP(content []byte, ac *ArchiveConfig, filename string) error {
 		req.SetBasicAuth(ac.Username, ac.Password)
 	}
 
-	resp, err := archiveClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("archive HTTP upload to %s: %w", RedactURL(ac.Location), redact.URLError(err))
 	}
@@ -410,6 +420,83 @@ func ToHTTP(content []byte, ac *ArchiveConfig, filename string) error {
 // The timeout is the caller's, through the request context. Safe for
 // concurrent use.
 var archiveClient = &http.Client{CheckRedirect: refuseArchiveRedirect}
+
+// parseArchiveSource validates ac.SourceAddress against ac.Location for an
+// HTTP(S) archive upload. Unstated, listener, invalid, unspecified, and
+// family-mismatched values are refused without opening any socket.
+func parseArchiveSource(ac *ArchiveConfig) (network.SourceAddress, error) {
+	cliPath := "system archive " + ac.Name
+	if ac.SourceAddress == "" {
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": source-address is not set",
+			"Ze opens this connection, so the configuration states the address it sends from",
+			"set "+cliPath+" source-address auto",
+		)
+	}
+	src, err := network.ParseSourceAddress(ac.SourceAddress)
+	if err != nil {
+		if errors.Is(err, network.ErrUnspecifiedSource) {
+			return network.SourceAddress{}, opererr.New(
+				cliPath+": source-address "+ac.SourceAddress+" is not an address Ze can send from",
+				"it means any address, and the word for that is auto",
+				"set "+cliPath+" source-address auto, or give an address of this router",
+			)
+		}
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": source-address "+ac.SourceAddress+" is not a valid source address",
+			err.Error(),
+			"set "+cliPath+" source-address auto, or give an address of this router",
+		)
+	}
+	if src.IsListener() {
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": source-address listener is not supported on config archive",
+			"config archive binds no listener of its own to reuse as an outbound source address",
+			"set "+cliPath+" source-address auto, or give an address of this router",
+		)
+	}
+	target := archiveURLHost(ac.Location)
+	if err := network.CheckSourceFamily(src, target); err != nil {
+		return network.SourceAddress{}, opererr.New(
+			cliPath+": "+err.Error(),
+			"source-address and target must use the same IP address family",
+			"set "+cliPath+" source-address auto, or give an address of the same family as "+target,
+		)
+	}
+	return src, nil
+}
+
+// archiveHTTPClientForSource returns a copy of archiveClient whose transport
+// dials outbound TCP connections through network.RealDialer bound to src,
+// preserving refuseArchiveRedirect and any TLS settings installed via
+// WithArchiveClientForTest.
+func archiveHTTPClientForSource(src network.SourceAddress) (*http.Client, error) {
+	var dialer network.RealDialer
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return nil, err
+	}
+	base := archiveClient
+	var baseTransport *http.Transport
+	if base.Transport != nil {
+		t, ok := base.Transport.(*http.Transport)
+		if !ok {
+			cp := *base
+			cp.CheckRedirect = refuseArchiveRedirect
+			return &cp, nil
+		}
+		baseTransport = t
+	} else if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		baseTransport = t
+	} else {
+		return nil, errors.New("default HTTP transport is not *http.Transport")
+	}
+	cloned := baseTransport.Clone()
+	cloned.DialContext = dialer.DialContext
+	cp := *base
+	cp.Transport = cloned
+	cp.CheckRedirect = refuseArchiveRedirect
+	return &cp, nil
+}
 
 // refuseArchiveRedirect answers http.ErrUseLastResponse, so the client hands
 // back the 3xx answer unfollowed and redirectOf reads its Location.
@@ -550,6 +637,9 @@ func ExtractArchiveEntries(tree *config.Tree) ArchiveEntries {
 
 		if loc, ok := entry.Value.Get("location"); ok {
 			ac.Location = loc
+		}
+		if src, ok := entry.Value.Get("source-address"); ok {
+			ac.SourceAddress = src
 		}
 		if user, ok := entry.Value.Get("username"); ok {
 			ac.Username = user

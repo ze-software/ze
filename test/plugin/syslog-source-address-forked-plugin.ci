@@ -1,0 +1,34 @@
+# Test: forked plugin receives ze.log.source-address alongside ze.log.destination.
+#
+# VALIDATES: AC-32 -- ApplyLogConfig and LogConfigEntries pass
+# ze.log.source-address into the environment of a daemon and any plugin it
+# forks, and neither treats source-address as a subsystem log level.
+# PREVENTS: forked plugins dropping source-address or failing to forward logs
+# to a host syslog collector while warning that source-address is not a level.
+
+option=timeout:value=15s
+
+stdin=ze-conf:terminator=EOF_CONF
+environment {
+	log {
+		level info;
+		backend syslog;
+		source-address 127.0.0.1;
+	}
+}
+
+bus {
+	endpoint gr {
+		internal bgp-gr;
+	}
+}
+
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=10s
+expect=syslog:pattern=.*subsystem=
+reject=stderr:contains=invalid log level

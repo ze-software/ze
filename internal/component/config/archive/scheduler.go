@@ -179,6 +179,9 @@ func (s *Scheduler) fireAll(ctx context.Context) {
 			return
 		}
 		ac := &s.configs[i]
+		if !skipUnusableArchiveSource(ac, runBoot) {
+			continue
+		}
 		filename := FormatFilename(ac.Filename, s.configPath, &sys, ac.Name, ts)
 		if archErr := archiveToLocation(prepared, ac, filename); archErr != nil {
 			reportScheduled(scheduledFailure{
@@ -219,6 +222,9 @@ func (s *Scheduler) fireByTrigger(ctx context.Context, trigger string) {
 			continue
 		}
 		if ac.OnChange && !s.tracker.IsChanged(ac.Name, sourceBytes) {
+			continue
+		}
+		if !skipUnusableArchiveSource(ac, trigger) {
 			continue
 		}
 
@@ -286,6 +292,24 @@ func reportScheduled(f scheduledFailure, err error) {
 // its cause is not yet corrected.
 func archiveFix(name string) string {
 	return "ze config archive " + name
+}
+
+// skipUnusableArchiveSource returns true when ac may be delivered, or false
+// after logging a doctor-service-not-started warning for an HTTP(S) archive
+// lacking a usable source-address (AC-27).
+func skipUnusableArchiveSource(ac *ArchiveConfig, run string) bool {
+	if !isHTTPArchiveLocation(ac.Location) {
+		return true
+	}
+	_, err := parseArchiveSource(ac)
+	if err == nil {
+		return true
+	}
+	slog.Warn("archive scheduler: skipping archive without usable source-address",
+		"archive", ac.Name, "run", run, "error", err,
+		"code", codeDoctorServiceNotStarted,
+		"fix", "set system archive "+ac.Name+" source-address auto")
+	return false
 }
 
 // ReadConfigFromPath returns a function that reads and parses config from a file path.

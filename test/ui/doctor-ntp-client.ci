@@ -7,6 +7,7 @@ environment {
         enabled true
         server unreachable {
             address 198.51.100.1
+            source-address auto
         }
     }
 }

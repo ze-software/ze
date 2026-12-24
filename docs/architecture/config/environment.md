@@ -133,6 +133,12 @@ Promoted vars are **deprecated**. Use YANG `environment { reactor { } }` instead
 See [logging.md](../../guide/logging.md) for the full list. Config-block
 `environment { log { level X; <subsystem> Y; } }` is plumbed to
 `ze.log.*` env vars by `slogutil.ApplyLogConfig`.
+
+`ze.log.source-address` (IP address or `auto`) carries the outbound source
+address for a host `ze.log.destination`, shared by `slogutil` and `crashlog`.
+It is registered beside `ze.log.destination` under an approved temporary
+departure from automatic CLI-option derivation (`env > config`, no hand-wired
+CLI flag).
 <!-- source: internal/core/slogutil/slogutil.go -- ApplyLogConfig -->
 
 ---

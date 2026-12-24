@@ -40,6 +40,7 @@ stdin=ftp:terminator=EOF_FTP
 system {
 	archive offsite {
 		location "ftp://archive.example.com/configs";
+		source-address auto;
 		trigger commit;
 	}
 }
@@ -49,6 +50,7 @@ stdin=words:terminator=EOF_WORDS
 system {
 	archive offsite {
 		location "https://archive.example.com/configs";
+		source-address auto;
 		timeout "5 minutes";
 	}
 }
@@ -58,6 +60,7 @@ stdin=zero:terminator=EOF_ZERO
 system {
 	archive offsite {
 		location "https://archive.example.com/configs";
+		source-address auto;
 		timeout 0s;
 	}
 }
@@ -67,6 +70,7 @@ stdin=valid:terminator=EOF_VALID
 system {
 	archive offsite {
 		location "https://archive.example.com/configs";
+		source-address auto;
 		timeout 2m;
 		trigger commit;
 	}
@@ -77,6 +81,7 @@ stdin=userinfo:terminator=EOF_USERINFO
 system {
 	archive offsite {
 		location "https://backup:s3cret@archive.example.com/configs";
+		source-address auto;
 	}
 }
 EOF_USERINFO
@@ -85,6 +90,7 @@ stdin=bare_token:terminator=EOF_BARE_TOKEN
 system {
 	archive offsite {
 		location "https://tok3n@archive.example.com/configs";
+		source-address auto;
 	}
 }
 EOF_BARE_TOKEN
@@ -93,6 +99,7 @@ stdin=remote_http:terminator=EOF_REMOTE_HTTP
 system {
 	archive offsite {
 		location "http://archive.example.com/configs";
+		source-address auto;
 	}
 }
 EOF_REMOTE_HTTP
@@ -101,6 +108,7 @@ stdin=loopback_http:terminator=EOF_LOOPBACK_HTTP
 system {
 	archive offsite {
 		location "http://127.0.0.1:8080/configs";
+		source-address auto;
 		username "backup";
 		password "s3cret:val";
 	}
@@ -111,6 +119,7 @@ stdin=user_colon:terminator=EOF_USER_COLON
 system {
 	archive offsite {
 		location "https://archive.example.com/configs";
+		source-address auto;
 		username "backup:ops";
 	}
 }
@@ -120,6 +129,7 @@ stdin=user_ctrl:terminator=EOF_USER_CTRL
 system {
 	archive offsite {
 		location "https://archive.example.com/configs";
+		source-address auto;
 		username "back\tup";
 	}
 }
@@ -129,6 +139,7 @@ stdin=pass_ctrl:terminator=EOF_PASS_CTRL
 system {
 	archive offsite {
 		location "https://archive.example.com/configs";
+		source-address auto;
 		password "p4ssw0rd\tmarker";
 	}
 }

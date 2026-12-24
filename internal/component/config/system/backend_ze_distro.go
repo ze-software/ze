@@ -39,10 +39,18 @@ func newZeBackend(cfg UpdateCheckConfig, opts BackendOptions) (UpdateBackend, er
 	cfg.SelfUpdate.TrustedKeys = trustedKeys
 
 	if cfg.SelfUpdate.AutoApply || cfg.SelfUpdate.RestartImmediate || cfg.SelfUpdate.RestartTime != "" {
-		backend.updater = newSelfUpdater(cfg.URL, cfg.Interval, cfg.SelfUpdate, opts)
+		updater, err := newSelfUpdater(cfg.URL, cfg.SourceAddress, cfg.Interval, cfg.SelfUpdate, opts)
+		if err != nil {
+			return nil, err
+		}
+		backend.updater = updater
 		return backend, nil
 	}
-	backend.checker = newUpdateChecker(cfg.URL, cfg.Interval, trustedKeys)
+	checker, err := newUpdateChecker(cfg.URL, cfg.SourceAddress, cfg.Interval, trustedKeys)
+	if err != nil {
+		return nil, err
+	}
+	backend.checker = checker
 	return backend, nil
 }
 

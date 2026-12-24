@@ -1,0 +1,72 @@
+# Test: non-file:// archive entries require an explicit outbound source-address
+# VALIDATES: AC-1, AC-3, AC-4, AC-6, AC-16, AC-28 -- HTTP(S) archive entries
+#   require an explicit IP or auto matching the target family; file:// archives
+#   need no source-address.
+# PREVENTS: HTTP(S) archive uploads choosing a source IP implicitly or forcing
+#   file:// backups to declare an unused source-address.
+
+stdin=auto:terminator=EOF_AUTO
+system {
+    archive offsite {
+        location "https://backup.example.net/ze";
+        source-address auto;
+    }
+}
+EOF_AUTO
+
+stdin=explicit:terminator=EOF_EXPLICIT
+system {
+    archive offsite {
+        location "http://127.0.0.1:8080/ze";
+        source-address 127.0.0.2;
+    }
+}
+EOF_EXPLICIT
+
+stdin=file_only:terminator=EOF_FILE
+system {
+    archive local {
+        location "file:///var/backups/ze";
+    }
+}
+EOF_FILE
+
+stdin=missing:terminator=EOF_MISSING
+system {
+    archive offsite {
+        location "https://backup.example.net/ze";
+    }
+}
+EOF_MISSING
+
+stdin=unspecified:terminator=EOF_UNSPEC
+system {
+    archive offsite {
+        location "https://backup.example.net/ze";
+        source-address 0.0.0.0;
+    }
+}
+EOF_UNSPEC
+
+stdin=mismatch:terminator=EOF_MISMATCH
+system {
+    archive offsite {
+        location "http://127.0.0.1:8080/ze";
+        source-address 2001:db8::1;
+    }
+}
+EOF_MISMATCH
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=auto:exit=0
+cmd=foreground:seq=2:exec=ze config validate -:stdin=explicit:exit=0
+cmd=foreground:seq=3:exec=ze config validate -:stdin=file_only:exit=0
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=missing:exit=1
+expect=stdout:contains=set system archive offsite source-address auto
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=unspecified:exit=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=set system archive offsite source-address auto
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=mismatch:exit=1
+expect=stdout:contains=source-address

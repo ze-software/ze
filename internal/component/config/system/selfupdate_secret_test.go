@@ -28,7 +28,10 @@ func TestSelfUpdateNeverPublishesTheURLUserinfo(t *testing.T) {
 	}))
 	defer refusing.Close()
 
-	updater := newSelfUpdater(withUserinfo(refusing.URL+"/version.json"), 86400, SelfUpdateConfig{}, BackendOptions{})
+	updater, err := newSelfUpdater(withUserinfo(refusing.URL+"/version.json"), "auto", 86400, SelfUpdateConfig{}, BackendOptions{})
+	if err != nil {
+		t.Fatalf("newSelfUpdater: %v", err)
+	}
 	updater.running = "26.01.41"
 
 	logged := captureStderr(t, func() { updater.check(context.Background()) })
@@ -48,7 +51,10 @@ func TestSelfUpdateStillNamesAURLWithNoUserinfo(t *testing.T) {
 	}))
 	defer refusing.Close()
 
-	updater := newSelfUpdater(refusing.URL+"/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
+	updater, err := newSelfUpdater(refusing.URL+"/version.json", "auto", 86400, SelfUpdateConfig{}, BackendOptions{})
+	if err != nil {
+		t.Fatalf("newSelfUpdater: %v", err)
+	}
 	updater.running = "26.01.41"
 
 	updater.check(context.Background())

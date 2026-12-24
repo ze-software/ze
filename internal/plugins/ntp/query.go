@@ -11,9 +11,12 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/beevik/ntp"
+
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // Where the fields kissTimes reads and writes stand in an NTP packet.
@@ -90,33 +93,90 @@ func steppedBetween(sent, replied time.Time) bool {
 // name up first (lookup.go).
 var errNotAnAddress = errors.New("BUG: ntp: a server name reached the query without a lookup")
 
-// queryServer asks one server for the time. It takes an address, with or without a
-// port, and refuses a name: the dialer below would look that up at the DNS servers of
-// the host, which Ze does not use.
+// queryServer asks one server for the time using auto source selection. It
+// takes an address, with or without a port, and refuses a name: the dialer
+// below would look that up at the DNS servers of the host, which Ze does not
+// use.
 func queryServer(address string) (*ntp.Response, error) {
+	return queryServerFrom(address, network.SourceAddressAuto())
+}
+
+// queryServerFrom asks one server for the time from src. It takes an address,
+// with or without a port, and refuses a name or an unstated/unresolved source
+// before opening any socket.
+func queryServerFrom(address string, src network.SourceAddress) (*ntp.Response, error) {
+	if !src.IsStated() {
+		return nil, network.ErrUnstatedSource
+	}
+	if src.IsListener() {
+		return nil, network.ErrListenerSourceUnresolved
+	}
 	host, _ := splitServer(address)
 	if _, err := netip.ParseAddr(host); err != nil {
 		return nil, errNotAnAddress
 	}
-	return queryWithin(address, queryPartTimeout)
+	return queryWithinFrom(address, src, queryPartTimeout)
 }
 
-// queryWithin asks one server for the time. partTimeout bounds the name
-// resolution and then, on its own, the wait for the reply.
+// queryWithin asks one server for the time using auto source selection.
+// partTimeout bounds the name resolution and then, on its own, the wait for
+// the reply.
 //
 // The library's own dialer resolves a name with no time limit. Like it, this one
 // prefers IPv4: a host can have an IPv6 route that leads nowhere, and a UDP
 // socket does not show that when it opens.
 func queryWithin(address string, partTimeout time.Duration) (*ntp.Response, error) {
+	return queryWithinFrom(address, network.SourceAddressAuto(), partTimeout)
+}
+
+// queryWithinFrom asks one server for the time bound to src. SourceUnstated
+// and SourceListener return an error without opening a socket or resolving any
+// name.
+func queryWithinFrom(address string, src network.SourceAddress, partTimeout time.Duration) (*ntp.Response, error) {
+	if !src.IsStated() {
+		return nil, network.ErrUnstatedSource
+	}
+	if src.IsListener() {
+		return nil, network.ErrListenerSourceUnresolved
+	}
+	host, _ := splitServer(address)
+	if err := network.CheckSourceFamily(src, host); err != nil {
+		return nil, err
+	}
 	return ntp.QueryWithOptions(address, ntp.QueryOptions{
 		Timeout: partTimeout,
 		// RFC 5905 Section 7.4: the times of a kiss-o'-death are discarded unread.
 		Extensions: []ntp.Extension{kissTimes{}},
 		Dialer: func(_, remoteAddress string) (net.Conn, error) {
+			rhost, rport, err := net.SplitHostPort(remoteAddress)
+			if err != nil {
+				return nil, err
+			}
+			if ip, parseErr := netip.ParseAddr(rhost); parseErr == nil {
+				portNum, portErr := strconv.Atoi(rport)
+				if portErr != nil {
+					return nil, portErr
+				}
+				unmapped := ip.Unmap()
+				raddr := &net.UDPAddr{IP: unmapped.AsSlice(), Port: portNum}
+				if unmapped.Is4() {
+					return network.DialUDP("udp4", src, raddr)
+				}
+				return network.DialUDP("udp6", src, raddr)
+			}
+			// Hostname target (used by clock-skew doctor check with auto).
 			ctx, cancel := context.WithTimeout(context.Background(), partTimeout)
 			defer cancel()
 			var dialer net.Dialer
-			if conn, err := dialer.DialContext(ctx, "udp4", remoteAddress); err == nil {
+			if src.IsAddr() {
+				unmapped := src.Addr().Unmap()
+				dialer.LocalAddr = &net.UDPAddr{IP: unmapped.AsSlice()}
+				if unmapped.Is4() {
+					return dialer.DialContext(ctx, "udp4", remoteAddress)
+				}
+				return dialer.DialContext(ctx, "udp6", remoteAddress)
+			}
+			if conn, derr := dialer.DialContext(ctx, "udp4", remoteAddress); derr == nil {
 				return conn, nil
 			}
 			return dialer.DialContext(ctx, "udp", remoteAddress)

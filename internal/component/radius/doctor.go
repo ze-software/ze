@@ -111,6 +111,7 @@ func checkRadiusAdminServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 		Code:     doctorCodeAdminUnreachable,
 		Severity: diagnostic.SeverityWarning,
 		Message:  "none of the configured RADIUS admin servers are reachable",
+		Fix:      "check routes, shared secrets, and UDP port 1812 reachability to the configured system authentication radius server entries",
 	})
 }
 

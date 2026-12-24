@@ -194,6 +194,9 @@ default page, rather than one flat switch in the workbench handler.
   list description directs operators to `/show/system/authentication/tacacs/server/<address>/`.
   `TestServiceFormFieldsResolve` renders every workbench form and verifies each
   posted `field:` name resolves in the compiled schema.
+- The MCP form (`buildMCPFormData`) includes `oauth-source-address`
+  (`<ip | auto | listener>`) and `oauth-source-listener` beside
+  `oauth-authorization-server` for the authorization server's outbound source.
 - The resources page reads `runtime.ReadMemStats` directly, because the page
   runs in the web server process.
 

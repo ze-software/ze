@@ -1,0 +1,92 @@
+# Test: NTP server entries require an explicit outbound source-address
+# VALIDATES: AC-1, AC-3, AC-4, AC-6, AC-28 -- missing, unspecified, listener,
+#   and family-mismatched source-address values on environment ntp server entries
+#   are refused by ze config validate; auto and matching explicit IP are accepted.
+# PREVENTS: NTP queries opening sockets with an unstated OS-chosen source address.
+
+stdin=auto:terminator=EOF_AUTO
+environment {
+    ntp {
+        enabled true;
+        server time1 {
+            address 192.0.2.123;
+            source-address auto;
+        }
+    }
+}
+EOF_AUTO
+
+stdin=explicit:terminator=EOF_EXPLICIT
+environment {
+    ntp {
+        enabled true;
+        server time1 {
+            address 127.0.0.1;
+            source-address 127.0.0.2;
+        }
+    }
+}
+EOF_EXPLICIT
+
+stdin=missing:terminator=EOF_MISSING
+environment {
+    ntp {
+        enabled true;
+        server time1 {
+            address 192.0.2.123;
+        }
+    }
+}
+EOF_MISSING
+
+stdin=unspecified:terminator=EOF_UNSPEC
+environment {
+    ntp {
+        enabled true;
+        server time1 {
+            address 192.0.2.123;
+            source-address 0.0.0.0;
+        }
+    }
+}
+EOF_UNSPEC
+
+stdin=listener:terminator=EOF_LISTENER
+environment {
+    ntp {
+        enabled true;
+        server time1 {
+            address 192.0.2.123;
+            source-address listener;
+        }
+    }
+}
+EOF_LISTENER
+
+stdin=mismatch:terminator=EOF_MISMATCH
+environment {
+    ntp {
+        enabled true;
+        server time1 {
+            address 192.0.2.123;
+            source-address 2001:db8::1;
+        }
+    }
+}
+EOF_MISMATCH
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=auto:exit=0
+cmd=foreground:seq=2:exec=ze config validate -:stdin=explicit:exit=0
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=missing:exit=1
+expect=stdout:contains=source-address
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=unspecified:exit=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=set environment ntp server time1 source-address auto
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=listener:exit=1
+expect=stdout:contains=listener
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=mismatch:exit=1
+expect=stdout:contains=source-address

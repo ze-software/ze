@@ -4724,7 +4724,7 @@ expect=syslog:pattern=subsystem=server
 
 When `expect=syslog:` is present, the test runner automatically:
 1. Starts a test-syslog UDP server on a dynamic port
-2. Sets `ze.log.backend=syslog` and `ze.log.destination=127.0.0.1:<port>`
+2. Sets `ze.log.backend=syslog`, `ze.log.destination=127.0.0.1:<port>`, and `ze.log.source-address=auto`
 3. Validates patterns against captured syslog messages after test
 
 #### Syslog Testing Architecture
@@ -4740,9 +4740,10 @@ When `expect=syslog:` is present, the test runner automatically:
 │     └── syslog.New(0).Start(ctx) → port 54321                 │
 │                                                                   │
 │  3. Auto-inject env vars for ze-bgp:                               │
-│     └── ze.bgp.log.backend=syslog                                  │
-│     └── ze.bgp.log.destination=127.0.0.1:54321                     │
-│     └── ze.bgp.log.server=debug  (from option:env:)                │
+│     └── ze.log.backend=syslog                                      │
+│     └── ze.log.destination=127.0.0.1:54321                         │
+│     └── ze.log.source-address=auto                                 │
+│     └── ze.log.server=debug  (from option:env:)                    │
 │                                                                   │
 │  4. Start ze bgp with config                                       │
 └──────────────────────────────────────────────────────────────────┘
@@ -4791,7 +4792,7 @@ When `expect=syslog:` is present, the test runner automatically:
 | `syslog.Server` | `internal/test/syslog/` | UDP server capturing syslog messages |
 | `option:env:` | `.ci` file | Sets env vars (e.g., `ze.bgp.log.server=debug`) |
 | `expect:syslog:` | `.ci` file | Regex pattern to match in captured messages |
-| Auto-injection | `runner.go` | Adds `backend=syslog` + `destination=host:port` |
+| Auto-injection | `runner_exec.go` | Adds `backend=syslog`, `destination=host:port`, and `source-address=auto` |
 | `validateLogging()` | `runner.go` | Checks patterns after test completes |
 
 <!-- source: internal/test/syslog/testsyslog.go -- syslog UDP server -->

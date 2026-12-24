@@ -116,6 +116,10 @@ type OAuthConfig struct {
 	AuthorizationServer string
 	Audience            string
 	RequiredScopes      []string
+	// SourceAddress is the resolved outbound source address (IP literal or "auto")
+	// used for OAuth authorization-server metadata discovery and JWKS fetches.
+	// Unstated, unresolved "listener", unspecified, and invalid values are refused.
+	SourceAddress string
 	// MetadataResource is the absolute URL (with scheme + host + path) the
 	// RFC 9728 metadata handler returns as the `resource` field, and the
 	// identifier the well-known suffix is inserted into to locate the

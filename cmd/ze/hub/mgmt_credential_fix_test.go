@@ -149,7 +149,8 @@ func TestMCPReloadKeepCredentialFixNamesTheRunningMode(t *testing.T) {
 			}},
 			fix: "keep the authorization server: set environment mcp auth-mode oauth and " +
 				"set environment mcp oauth authorization-server <url> and " +
-				"set environment mcp oauth audience <url>",
+				"set environment mcp oauth audience <url> and " +
+				"set environment mcp oauth source-address auto",
 		},
 	} {
 		t.Run(mode, func(t *testing.T) {

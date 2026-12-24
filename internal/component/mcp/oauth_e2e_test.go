@@ -153,6 +153,7 @@ func TestNewStreamable_OAuth_RejectsIssuerMismatch(t *testing.T) {
 		OAuth: OAuthConfig{
 			AuthorizationServer: badSrv.URL,
 			Audience:            "https://mcp.example/",
+			SourceAddress:       "auto",
 		},
 	})
 	if err == nil {
@@ -176,6 +177,7 @@ func TestNewStreamable_OAuth_AcceptsValidToken(t *testing.T) {
 		OAuth: OAuthConfig{
 			AuthorizationServer: as.Issuer(),
 			Audience:            "https://mcp.example/",
+			SourceAddress:       "auto",
 		},
 	})
 	if err != nil {
@@ -219,6 +221,7 @@ func TestNewStreamable_OAuth_RejectsMissingBearer(t *testing.T) {
 		OAuth: OAuthConfig{
 			AuthorizationServer: as.Issuer(),
 			Audience:            "https://mcp.example/",
+			SourceAddress:       "auto",
 		},
 	})
 	if err != nil {
@@ -261,6 +264,7 @@ func TestNewStreamable_OAuth_RejectsWrongAudience(t *testing.T) {
 		OAuth: OAuthConfig{
 			AuthorizationServer: as.Issuer(),
 			Audience:            "https://mcp.example/",
+			SourceAddress:       "auto",
 		},
 	})
 	if err != nil {
@@ -299,6 +303,7 @@ func TestNewStreamable_OAuth_MetadataEndpoint(t *testing.T) {
 			AuthorizationServer: as.Issuer(),
 			Audience:            "https://mcp.example/",
 			RequiredScopes:      []string{"mcp.admin"},
+			SourceAddress:       "auto",
 		},
 	})
 	if err != nil {
@@ -365,6 +370,7 @@ func TestOAuthAudienceIdentity(t *testing.T) {
 		OAuth: OAuthConfig{
 			AuthorizationServer: as.Issuer(),
 			Audience:            "https://mcp.example/\u00e9",
+			SourceAddress:       "auto",
 		},
 	})
 	if err != nil {
@@ -808,6 +814,7 @@ func TestNewStreamable_OAuth_MetadataCORS(t *testing.T) {
 		OAuth: OAuthConfig{
 			AuthorizationServer: as.Issuer(),
 			Audience:            "https://mcp.example/",
+			SourceAddress:       "auto",
 		},
 	})
 	if err != nil {
@@ -915,7 +922,7 @@ func TestOAuthRejectsIssuerAliases(t *testing.T) {
 			issuer = srv.URL
 			s, err := NewStreamable(StreamableConfig{
 				AuthMode: AuthOAuth,
-				OAuth:    OAuthConfig{AuthorizationServer: issuer, Audience: "https://mcp.example/"},
+				OAuth:    OAuthConfig{AuthorizationServer: issuer, Audience: "https://mcp.example/", SourceAddress: "auto"},
 			})
 			if s != nil {
 				s.Close()
@@ -988,7 +995,7 @@ func TestRFC8414JWKSMetadataSecurity(t *testing.T) {
 			}
 			s, err := NewStreamable(StreamableConfig{
 				AuthMode: AuthOAuth,
-				OAuth:    OAuthConfig{AuthorizationServer: issuer, Audience: "https://mcp.example/mcp"},
+				OAuth:    OAuthConfig{AuthorizationServer: issuer, Audience: "https://mcp.example/mcp", SourceAddress: "auto"},
 			})
 			if scenario != "labeled keys" {
 				if s != nil {

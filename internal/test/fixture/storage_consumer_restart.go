@@ -239,7 +239,7 @@ func storageHistoryRestart(ctx context.Context, dir string) error {
 	defer server.Close() //nolint:errcheck // fixture server
 	var updateBlock textbuf.Buffer
 	updateBlock.Str("system { update-check { url ").Str(strconv.Quote("http://" + listener.Addr().String())).
-		Str("; trusted-key ").Str(strconv.Quote(pub.AuthorizedKey())).
+		Str("; source-address auto; trusted-key ").Str(strconv.Quote(pub.AuthorizedKey())).
 		Str("; auto-apply true; spread 0; interval 86400; }")
 	config := strings.Replace(resolveRIRConfig(""), "system {", updateBlock.String(), 1)
 	// The suite's daemon is an unstamped development build, which the updater
@@ -363,7 +363,11 @@ func storageNTPRestart(ctx context.Context, dir string) (err error) {
 	}
 	defer conn.Close() //nolint:errcheck // fixture server
 	go storageNTPServer(conn)
-	config := strings.Replace(resolveRIRConfig(""), "environment {", fmt.Sprintf("environment { ntp { enabled true; slew-threshold 0; interval 86400; server local { address %q; } }", conn.LocalAddr().String()), 1)
+	var ntpBlock textbuf.Buffer
+	ntpBlock.Str("environment { ntp { enabled true; slew-threshold 0; interval 86400; server local { address ").
+		Str(strconv.Quote(conn.LocalAddr().String())).
+		Str("; source-address auto; } }")
+	config := strings.Replace(resolveRIRConfig(""), "environment {", ntpBlock.String(), 1)
 	first, _, err := storageConsumerDaemon(ctx, dir, config, "first.log")
 	if err != nil {
 		return err

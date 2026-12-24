@@ -156,27 +156,13 @@ func (d *RealDialer) DialContext(ctx context.Context, nw, address string) (net.C
 // is rejected. SourceAuto clears LocalAddr so the OS selects the source.
 // Every service configuring an outbound source-address routes it through here
 // for uniform validation.
-func (d *RealDialer) SetSourceAddress(source SourceAddress) error {
-	switch source.kind {
-	case SourceUnstated:
-		return ErrUnstatedSource
-	case SourceAuto:
-		d.LocalAddr = nil
-		return nil
-	case SourceListener:
-		return ErrListenerSourceUnresolved
-	case SourceAddr:
-		if !source.addr.IsValid() {
-			return fmt.Errorf("invalid source-address")
-		}
-		if source.addr.Unmap().IsUnspecified() {
-			return unspecifiedSourceErr(source.addr.String())
-		}
-		d.LocalAddr = &net.TCPAddr{IP: source.addr.Unmap().AsSlice()}
-		return nil
-	default:
-		return fmt.Errorf("unknown source-address kind %d", source.kind)
+func (d *RealDialer) SetSourceAddress(src SourceAddress) error {
+	laddr, err := src.LocalTCPAddr()
+	if err != nil {
+		return err
 	}
+	d.LocalAddr = laddr
+	return nil
 }
 
 func controlAddressIP(address string, fallback net.IP) net.IP {

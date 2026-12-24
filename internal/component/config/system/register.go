@@ -40,6 +40,23 @@ func init() {
 	if err := config.RegisterServiceBlock("system/update-check", "system update-check"); err != nil {
 		panic("BUG: system update-check service block registration refused: " + err.Error())
 	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:       "system-update-check-source-address",
+		Path:       "system/update-check",
+		Service:    "system update-check",
+		Feature:    "the system update check",
+		WholeBlock: true,
+		Target: func(node *config.Tree, _ string) string {
+			rawURL, _ := node.Get("url")
+			return urlTargetHost(rawURL)
+		},
+		Required: func(node *config.Tree, _ string) bool {
+			rawURL, _ := node.Get("url")
+			return rawURL != ""
+		},
+	}); err != nil {
+		panic("BUG: system update-check source-address registration refused: " + err.Error())
+	}
 	// system/name-server[*] carries per-server outbound source-address: the
 	// shared check refuses unspecified addresses and family mismatches, the
 	// closed leaf keeps offending entries in the tree at start so configured

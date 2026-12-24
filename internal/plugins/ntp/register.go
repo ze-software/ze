@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -120,6 +121,19 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: ntp: registration failed: " + err.Error())
 	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "ntp-server-source-address",
+		Path:    "environment/ntp/server[*]",
+		Service: "NTP",
+		Feature: "the NTP client",
+		Effect:  "keeps this server in the configuration without asking it; DHCP-offered servers are not asked either",
+		Target: func(node *config.Tree, _ string) string {
+			addr, _ := node.Get("address")
+			return addr
+		},
+	}); err != nil {
+		panic("BUG: ntp: source-address registration refused: " + err.Error())
+	}
 
 	// The client reads environment/ntp and adjusts the clock, so this plugin
 	// owns the readiness checks that probe its servers and its CAP_SYS_TIME
@@ -132,8 +146,15 @@ func verifyNTPConfig(sections []sdk.ConfigSection) error {
 		if s.Root != configRootEnvironment {
 			continue
 		}
-		if _, err := parseNTPConfig(s.Data); err != nil {
+		cfg, err := parseNTPConfig(s.Data)
+		if err != nil {
 			return fmt.Errorf("ntp: %w", err)
+		}
+		if err := firstSourceErr(cfg); err != nil {
+			if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+				return opErr
+			}
+			return opererr.New("ntp source-address is invalid", err.Error(), "set environment ntp server <name> source-address auto")
 		}
 	}
 	return nil
@@ -346,6 +367,12 @@ func runNTPPlugin(conn net.Conn) int {
 			if err != nil {
 				return fmt.Errorf("ntp: %w", err)
 			}
+			if err := firstSourceErr(cfg); err != nil {
+				if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+					return opErr
+				}
+				return opererr.New("ntp source-address is invalid", err.Error(), "set environment ntp server <name> source-address auto")
+			}
 			pending.stage(cfg)
 			return nil
 		}
@@ -485,7 +512,7 @@ func runNTPPlugin(conn net.Conn) int {
 func warnNoServerSource(issues *issuequeue.Queue) {
 	const (
 		problem = "NTP runs as a separate process, so it cannot learn servers from DHCP, and no server is configured: it will never set the clock"
-		fix     = "set environment ntp server <name> address <address>"
+		fix     = "set environment ntp server <name> address <address> source-address auto"
 	)
 	log := loggerPtr.Load()
 	failed := func(err error) {

@@ -9,8 +9,13 @@ package system
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -52,7 +57,7 @@ func withDNSProbe(t *testing.T, responds bool) *[]dnsProbeCall {
 func withUpdateCheckProbe(t *testing.T, err error) {
 	t.Helper()
 	previous := updateCheckHTTPHead
-	updateCheckHTTPHead = func(string, time.Duration) error { return err }
+	updateCheckHTTPHead = func(string, network.SourceAddress, time.Duration) error { return err }
 	t.Cleanup(func() { updateCheckHTTPHead = previous })
 }
 
@@ -82,7 +87,9 @@ func nameServerEntriesTree(entries ...NameServer) *config.Tree {
 
 func updateCheckTree(url string) *config.Tree {
 	tree := config.NewTree()
-	tree.GetOrCreateContainer("system").GetOrCreateContainer("update-check").Set("url", url)
+	uc := tree.GetOrCreateContainer("system").GetOrCreateContainer("update-check")
+	uc.Set("url", url)
+	uc.Set("source-address", "auto")
 	return tree
 }
 
@@ -208,6 +215,67 @@ func TestDoctorUpdateCheckURL_GokrazySkipsTheProbe(t *testing.T) {
 		Tree:     updateCheckTree("https://update.example.invalid/version.json"),
 		Platform: testPlatform(host.PlatformGokrazy),
 	}))
+}
+
+// TestDoctorProbeSourceUpdateCheck proves AC-33 for system update-check: missing or
+// unspecified source-address emits doctor-service-not-started without calling
+// the probe, and a concrete loopback source IP reaches the server.
+//
+// VALIDATES: AC-33 -- checkUpdateCheckURL skips unusable sources with no probe
+// and binds 127.0.0.2 on live HEAD probes.
+// PREVENTS: doctor update-check probes falling back to OS-chosen addresses or
+// misreporting missing sources as unreachable.
+func TestDoctorProbeSourceUpdateCheck(t *testing.T) {
+	t.Run("missing and unspecified skip probe", func(t *testing.T) {
+		var calls atomic.Int32
+		prev := updateCheckHTTPHead
+		updateCheckHTTPHead = func(string, network.SourceAddress, time.Duration) error {
+			calls.Add(1)
+			return nil
+		}
+		t.Cleanup(func() { updateCheckHTTPHead = prev })
+
+		for _, rawSrc := range []string{"", "0.0.0.0"} {
+			tree := config.NewTree()
+			uc := tree.GetOrCreateContainer("system").GetOrCreateContainer("update-check")
+			uc.Set("url", "https://update.example.invalid/version.json")
+			if rawSrc != "" {
+				uc.Set("source-address", rawSrc)
+			}
+			diags := checkUpdateCheckURL(diagnostic.DoctorCheckContext{
+				Tree:     tree,
+				Platform: testPlatform(host.PlatformPlainLinux),
+			})
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeDoctorServiceNotStarted, diags[0].Code)
+			assert.Contains(t, diags[0].Fix, "set system update-check source-address auto")
+		}
+		assert.Zero(t, calls.Load())
+	})
+
+	t.Run("probe binds configured source", func(t *testing.T) {
+		var seen atomic.Value
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen.Store(r.RemoteAddr)
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(srv.Close)
+
+		tree := config.NewTree()
+		uc := tree.GetOrCreateContainer("system").GetOrCreateContainer("update-check")
+		uc.Set("url", srv.URL+"/version.json")
+		uc.Set("source-address", "127.0.0.2")
+
+		diags := checkUpdateCheckURL(diagnostic.DoctorCheckContext{
+			Tree:     tree,
+			Platform: testPlatform(host.PlatformPlainLinux),
+		})
+		assert.Empty(t, diags)
+		remote, _ := seen.Load().(string)
+		assert.True(t, strings.HasPrefix(remote, "127.0.0.2:"), "got remote %q, want 127.0.0.2:*", remote)
+		_, err := network.SourceAddressFromAddr(netip.MustParseAddr("127.0.0.2"))
+		require.NoError(t, err)
+	})
 }
 
 func TestDoctorGokrazyWarnsIgnoredConfig(t *testing.T) {

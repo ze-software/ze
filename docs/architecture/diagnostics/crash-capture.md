@@ -101,8 +101,16 @@ panic detection, not continuously.** A continuous
 `current.log` needs a clean-shutdown marker, which conflicts with the many
 `os.Exit` paths in `main()`.
 
-**Crash syslog reuses `ze.log.destination`.** A separate `ze.crash.syslog`
-setting would let the two diverge.
+**Crash syslog reuses `ze.log.destination` and `ze.log.source-address`.**
+Separate `ze.crash.syslog` settings would let the two diverge. Both `Init` and
+`InitSeed` read `ze.log.source-address` beside `ze.log.destination`. Host
+destinations dial through `slogutil.DialSyslogUDP` (using `source.DialUDP`,
+reconnecting with the same source after a failed write). When a host destination
+has no usable source (absent, `0.0.0.0`, `::`, invalid, or `listener`),
+crashlog opens no network socket, writes one line naming
+`ze.log.source-address` to the real stderr, and keeps both real stderr and the
+crash file intact. Empty, `stdout`, `stderr`, and `syslog` destinations open
+no socket.
 
 **The crash directory is autodetected. `ze.crash.dir` is an override, not a
 requirement.** The probe order is the explicit override, then the config
@@ -139,8 +147,9 @@ is written. A crash file from the runtime carries no log ring for the same
 reason. `HandlePanic`, which runs in a recover, still writes both.
 
 **Everything Go code writes to `os.Stderr` is forwarded** to syslog whenever
-`ze.log.destination` is configured, a stray `fmt.Fprintf` included. A raw write
-to descriptor 2 is not, because descriptor 2 is the real stderr.
+`ze.log.destination` is a Unix socket or a host destination with a usable
+`ze.log.source-address`, a stray `fmt.Fprintf` included. A raw write to
+descriptor 2 is not, because descriptor 2 is the real stderr.
 
 **A crash file carries the last 64 log ring entries** for context.
 

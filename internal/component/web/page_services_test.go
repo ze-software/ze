@@ -201,16 +201,27 @@ func TestBuildMCPFormData(t *testing.T) {
 	mcp := env.GetOrCreateContainer("mcp")
 	mcp.Set("enabled", "true")
 	mcp.Set("auth-mode", "secret")
+	oauth := mcp.GetOrCreateContainer("oauth")
+	oauth.Set("authorization-server", "https://as.example/")
+	oauth.Set("source-address", "auto")
+	oauth.Set("source-listener", "main")
 
 	schema, err := config.YANGSchema()
 	require.NoError(t, err, "the YANG schema must load")
 
 	form := buildMCPFormData(tree, schema)
 	assert.Equal(t, "MCP Configuration", form.Title)
-	require.Len(t, form.Fields, 10)
+	require.Len(t, form.Fields, 12)
 	assert.Equal(t, "true", form.Fields[0].Value)
 	assert.Equal(t, "secret", form.Fields[2].Value)
 	assert.Equal(t, "dropdown", form.Fields[2].Type)
+	assert.Equal(t, "oauth-authorization-server", form.Fields[6].Name)
+	assert.Equal(t, "oauth-source-address", form.Fields[7].Name)
+	assert.Equal(t, "auto", form.Fields[7].Value)
+	assert.Equal(t, "text", form.Fields[7].Type)
+	assert.Equal(t, "oauth-source-listener", form.Fields[8].Name)
+	assert.Equal(t, "main", form.Fields[8].Value)
+	assert.Equal(t, "text", form.Fields[8].Type)
 
 	// The dropdown offers what the leaf declares, read from the loaded model
 	// rather than from a second copy of the list.
@@ -224,8 +235,10 @@ func TestBuildMCPFormData_SensitiveFields(t *testing.T) {
 	form := buildMCPFormData(nil, nil)
 	tokenField := form.Fields[3]
 	assert.Equal(t, "password", tokenField.Type)
-	tlsKeyField := form.Fields[9]
+	assert.Equal(t, "secret", tokenField.Name)
+	tlsKeyField := form.Fields[11]
 	assert.Equal(t, "password", tlsKeyField.Type)
+	assert.Equal(t, "tls-key", tlsKeyField.Name)
 }
 
 func TestBuildLookingGlassFormDataListsServerEntries(t *testing.T) {
