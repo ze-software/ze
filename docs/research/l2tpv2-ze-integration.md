@@ -7,6 +7,12 @@ and registration patterns.
 
 Linux-only. No platform abstraction needed.
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The rate of a subscriber has one setting for every backend. In Thomas's words (voice-transcribed): "We shouldn't have VPP-specific settings if we can express it generically for all backends" | A rate setting that only one backend reads or that names VPP, while a generic one can express it | plan/records/ruling-vpp-control-and-recovery.md | 2026-12-24 |
+
 ---
 
 ## Table of Contents
