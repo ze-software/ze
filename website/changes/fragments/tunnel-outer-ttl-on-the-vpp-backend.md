@@ -16,7 +16,7 @@ A configuration with two GRE tunnels, or two IPIP tunnels, failed to apply. A co
 
 Ze writes the name of each interface it makes in VPP's interface tag, and finds its interfaces by that tag after a restart. A tunnel with the same endpoints stays in place. A tunnel whose endpoints changed, or a WireGuard interface whose key or port changed, is deleted and made again. Ze does not replace an interface that it did not make.
 
-A configuration can hold several GRE and several IPIP tunnels. Removed tunnels and WireGuard interfaces leave VPP. Requests to VPP no longer take each other's replies.
+A configuration can hold several GRE and several IPIP tunnels. Removed tunnels and WireGuard interfaces leave VPP, also when an earlier Ze made them. Requests to VPP no longer take each other's replies.
 
 Two limits remain. An interface removed from the configuration while Ze is stopped stays in VPP. A tunnel renamed while Ze is stopped, with the same endpoints, is refused by VPP. The VPP guide gives the steps for both.
 
