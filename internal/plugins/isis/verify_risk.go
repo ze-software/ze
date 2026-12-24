@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	isistypes "github.com/ze-software/ze/internal/plugins/isis/types"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -95,7 +96,7 @@ func isisRiskWarnings(active, candidate *Config, origin *rpc.VerifyOrigin) []rpc
 
 	var warnings []rpc.VerifyWarning
 
-	if active.SystemID != candidate.SystemID || !slices.Equal(active.NETs, candidate.NETs) {
+	if active.SystemID != candidate.SystemID || !slices.EqualFunc(active.NETs, candidate.NETs, isistypes.NET.Equal) {
 		warnings = append(warnings, rpc.VerifyWarning{
 			Code:     isisWarnProcess,
 			Severity: rpc.VerifyWarningSeverityRisk,

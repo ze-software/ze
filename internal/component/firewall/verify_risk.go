@@ -44,8 +44,8 @@ func firewallRiskWarnings(active, candidate *firewallConfig, origin *rpc.VerifyO
 		activeTables = active.Tables
 	}
 
-	activeByKey := indexFirewallTables(activeTables)
-	candByKey := indexFirewallTables(candidate.Tables)
+	activeByKey := indexFirewallTablesByKey(activeTables)
+	candByKey := indexFirewallTablesByKey(candidate.Tables)
 	var warnings []rpc.VerifyWarning
 
 	for key, nextTable := range candByKey {
@@ -61,7 +61,7 @@ type fwTableKey struct {
 	family TableFamily
 }
 
-func indexFirewallTables(tables []Table) map[fwTableKey]Table {
+func indexFirewallTablesByKey(tables []Table) map[fwTableKey]Table {
 	out := make(map[fwTableKey]Table, len(tables))
 	for i := range tables {
 		t := tables[i]
@@ -305,9 +305,9 @@ func inputReachableChains(chains []Chain, byName map[string]Chain) map[string]bo
 				target := ""
 				switch a := act.(type) {
 				case Jump:
-					target = a.Chain
+					target = a.Target
 				case Goto:
-					target = a.Chain
+					target = a.Target
 				default:
 					continue
 				}
