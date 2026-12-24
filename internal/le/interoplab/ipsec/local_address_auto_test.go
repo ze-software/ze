@@ -11,16 +11,16 @@ import (
 
 const (
 	localAddressAutoInitialSA = "ze: #1, ESTABLISHED, IKEv2, 1111111111111111_i 2222222222222222_r*\n" +
-		"  local  '172.28.0.3' @ 172.28.0.3[500]\n" +
-		"  remote '172.28.0.2' @ 172.28.0.2[500]\n" +
+		"  local  '172.28.0.3' @ 172.28.0.3[4500]\n" +
+		"  remote '172.28.0.2' @ 172.28.0.2[4500]\n" +
 		"  ze-child: #1, reqid 1, INSTALLED, TUNNEL, ESP:AES_GCM_16-256\n"
 	localAddressAutoRenewedInterfaceSA = "ze: #2, ESTABLISHED, IKEv2, 3333333333333333_i 4444444444444444_r*\n" +
-		"  local  '172.28.0.3' @ 172.28.0.3[500]\n" +
-		"  remote '172.28.0.2' @ 172.28.0.2[500]\n" +
+		"  local  '172.28.0.3' @ 172.28.0.3[4500]\n" +
+		"  remote '172.28.0.2' @ 172.28.0.2[4500]\n" +
 		"  ze-child: #2, reqid 1, INSTALLED, TUNNEL, ESP:AES_GCM_16-256\n"
 	localAddressAutoRenewedRouteSA = "ze: #2, ESTABLISHED, IKEv2, 3333333333333333_i 4444444444444444_r*\n" +
-		"  local  '172.28.0.3' @ 172.28.0.3[500]\n" +
-		"  remote '172.28.0.2' @ 172.28.0.8[500]\n" +
+		"  local  '172.28.0.3' @ 172.28.0.3[4500]\n" +
+		"  remote '172.28.0.2' @ 172.28.0.8[4500]\n" +
 		"  ze-child: #2, reqid 1, INSTALLED, TUNNEL, ESP:AES_GCM_16-256\n"
 	localAddressAutoRoutePreferred = "172.28.0.3 dev eth0 src 172.28.0.8 uid 0\n    cache\n"
 )

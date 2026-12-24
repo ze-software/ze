@@ -15,7 +15,7 @@ import (
 
 const (
 	localAddressAutoRouteSource = mobikeZeMoved
-	localAddressAutoIKEPort     = "500"
+	localAddressAutoIKEPort     = "4500"
 	localAddressAutoClearSA     = "clear vpn ipsec sa all"
 )
 
@@ -32,14 +32,16 @@ type swanIKERecord struct {
 //
 // Method, in order:
 //
-//  1. Establish with MOBIKE off and record the initial IKE SA initiator SPI,
-//     verifying strongSwan sees Ze at 172.28.0.2[500].
+//  1. Establish with MOBIKE disabled on strongSwan and record the initial IKE
+//     SA initiator SPI, verifying strongSwan sees Ze at 172.28.0.2[4500]
+//     (Ze always offers MOBIKE in IKE_AUTH, so IKE floats to UDP 4500 even
+//     when strongSwan refuses MOBIKE).
 //  2. Add 172.28.0.8/24 to eth0 on Ze and replace the host route to
 //     strongSwan with `src 172.28.0.8`.
 //  3. Read `ip route get 172.28.0.3` on Ze and require `src 172.28.0.8`.
 //  4. Clear the SA in Ze and wait for strongSwan to report an ESTABLISHED IKE
 //     SA whose initiator SPI differs from step 1.
-//  5. Require strongSwan's new IKE SA to report Ze at 172.28.0.2[500], and
+//  5. Require strongSwan's new IKE SA to report Ze at 172.28.0.2[4500], and
 //     explicitly reject 172.28.0.8.
 func checkLocalAddressAutoUsesInterface(ctx context.Context, lab *scenarioLab) error {
 	if err := establish(ctx, lab); err != nil {
