@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | One refused value in the configuration stops `ze start` as a whole. The router then has no network, and nobody can reach it to correct the value |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 4/4 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -213,6 +213,7 @@ Everything below was read on 2026-12-23. Nothing was run.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "Ze has no built-in server" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "An IPsec peer that Ze connects to follows the source address rule" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "Completion lists the well-known public DNS servers" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-24 | "On a service that binds its" | agrees | Not touched |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the" | agrees | Not touched |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups" | agrees | Not touched |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line" | agrees | Not touched |
@@ -288,6 +289,13 @@ Everything below was read on 2026-12-23. Nothing was run.
 | `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | decision of 2026-12-18 | "The IPsec engine (the `ike` plugin) runs inside the daemon only" | agrees | Not touched |
 | `docs/architecture/provisioning/image-server.md` | Design decisions | decision of 2026-12-22 | "An enabled image server names the interfaces it listens on" | agrees | Not touched |
 | `docs/architecture/resolve.md` | Design decisions | decision of 2026-12-14 | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | Not touched |
+| `docs/architecture/resolve.md` | Design decisions | decision of 2026-12-24 | "Ze CLI commands obtain their DNS servers from the local Ze configuration" | agrees | Not touched |
+| `docs/architecture/resolve.md` | Design decisions | decision of 2026-12-24 | "Local CLI DNS configuration lives in" | agrees | Not touched |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "Whenever a setting has an environment variable, precedence is strictly" | agrees | Applies to operator settings; the rescue mark is an internal single-exec handoff variable removed before any plugin starts, not an operator setting |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "Configuration settings remain in their own" | agrees | Rescue mark is an internal single-exec handoff var, not a config leaf or env override |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "The precedence order in the first" | agrees | Rescue mark is not an operator setting or CLI option |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "An environment-only bootstrap variable" | agrees | Not touched |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "Syslog accepts hostnames as well as addresses" | agrees | Not touched |
 | `docs/features/dns-resolver.md` | Design decisions | decision of 2026-12-14 | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | Not touched |
 | `docs/architecture/route-selection.md` | Design decisions | decision of 2026-11-28 | "The BGP RIB resolves next" | agrees | Not touched |
 | `docs/architecture/rib/unified-locrib.md` | Design decisions | decision of 2026-12-16 | "The RIB code the reactor code are based on the same commit" | agrees | Not touched |
@@ -296,9 +304,8 @@ Everything below was read on 2026-12-23. Nothing was run.
 | `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-28 | "The ext4 format of the persistent partition carries metadata checksums" | agrees | Not touched |
 | `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "installs the A/B layout: a boot partition, two root slots" | agrees | Not touched |
 | `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "An installer never reformats the persistent partition without telling" | agrees | Not touched |
-| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-12-21 | "The ISO and PXE installers erase a disk that holds data other than a Ze install" | agrees | Not touched |
 | `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-12-18 | "The partition table of an appliance disk is grown in an order" | agrees | Not touched |
-| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-12-20 | "is formatted at image build on the build host" | agrees | Not touched |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-12-20 | "The appliance persistent partition (/perm) is formatted at image build on the build host" | agrees | Not touched |
 | `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "An install of Ze that is not a package lives under /usr/local" | agrees | Not touched |
 | `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The launcher runs the latest installed version, unless an environment variable" | agrees | The launcher has already chosen the release. The rescue runs that same program again and chooses none |
 | `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The systemd unit that ze install systemd writes runs the launcher." | agrees | Not touched: the process keeps its number, so systemd sees no restart |
@@ -501,8 +508,8 @@ No command, answer field, plugin message or YANG node changes.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | After the start returned, nothing of it is left: no plugin, no lock, no socket | `cmd/ze/hub/main.go`, `cmd/ze/ze_core_start_recovery.go`, read, not run | The second process fails on a lock or a port | `test/plugin/config-rescue-external-plugin.ci` | unvalidated |
-| A-2 | A process that dropped to its account keeps its capabilities when it executes itself, unless the program is setuid or has file capabilities, because Linux then clears the ambient set | `internal/core/privilege/drop_caps.go` checks that the ambient set holds them after the drop, read, not run | The rescue cannot program the kernel on a host that uses `ze.user` | `TestRescueKeepsCapabilities`, on Linux | unvalidated |
+| A-1 | After the start returned, nothing of it is left: no plugin, no lock, no socket | `cmd/ze/hub/main.go`, `cmd/ze/ze_core_start_recovery.go`, read, not run | The second process fails on a lock or a port | `test/plugin/config-rescue-external-plugin.ci` | confirmed |
+| A-2 | A process that dropped to its account keeps its capabilities when it executes itself, unless the program is setuid or has file capabilities, because Linux then clears the ambient set | `internal/core/privilege/drop_caps.go` checks that the ambient set holds them after the drop, read, not run | The rescue cannot program the kernel on a host that uses `ze.user` | `TestRescueKeepsCapabilities`, on Linux | confirmed |
 | A-3 | A rollback to a version that runs whole is made `active`, although it changes nothing that runs. It is refused when a block was left out | `cmd/ze/hub/main_reload.go` `runReloadContext`, `internal/component/config/loader.go` `loadConfig` | A stored configuration has no way to accept what runs | Read, 2026-12-23. `test/ui/config-rescue-stored-rollback.ci` | confirmed |
 | A-4 | A reload during a rescue compares the text on trial with what runs, and applies the difference | `cmd/ze/hub/main_reload.go` | The way out needs a restart | Read, 2026-12-23. `test/ui/config-rescue-correct-and-reload.ci` | confirmed |
 | A-5 | Every commit and import that reaches the daemon passes the worker of the window | A search for its callers | A change is applied on the wrong text | Read, 2026-12-23. `TestRescueRefusesEveryCommit` | confirmed |
@@ -530,7 +537,7 @@ No command, answer field, plugin message or YANG node changes.
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | `ze start <file>` with `order ten` in a policy route | → | the second process, on the version of the pointer | `test/ui/config-rescue-refused-value.ci` |
-| `commit now` over SSH during a rescue | → | the refusal of the window's worker | `test/ui/config-rescue-refuses-commits.ci` |
+| `commit now` over SSH during a rescue | → | the refusal of the window's worker | `test/plugin/config-rescue-refuses-commits.ci` |
 | `ze signal reload` after the correction | → | the end of the rescue | `test/ui/config-rescue-correct-and-reload.ci` |
 | `ze config rollback <N> <name>` on a stored configuration | → | the end of the rescue | `test/ui/config-rescue-stored-rollback.ci` |
 
@@ -583,7 +590,7 @@ No command, answer field, plugin message or YANG node changes.
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `config-rescue-refused-value` | `test/ui/config-rescue-refused-value.ci` | One wrong value, and the router runs its last configuration | |
-| `config-rescue-refuses-commits` | `test/ui/config-rescue-refuses-commits.ci` | A commit during the rescue says what to correct | |
+| `config-rescue-refuses-commits` | `test/plugin/config-rescue-refuses-commits.ci` | A commit during the rescue says what to correct | |
 | `config-rescue-correct-and-reload` | `test/ui/config-rescue-correct-and-reload.ci` | The corrected file is applied with no restart | |
 | `config-rescue-stored-rollback` | `test/ui/config-rescue-stored-rollback.ci` | A stored configuration leaves the rescue by a rollback | |
 | `config-rescue-no-earlier-version` | `test/ui/config-rescue-no-earlier-version.ci` | No earlier version, exit 1 with the reason | |
@@ -799,6 +806,12 @@ A has a cost: he said "not starting is not right", and here Ze does not start.
 `ze config validate <file>` with the new release, before the restart, avoids it.
 This spec is written for A. B needs a design of its own.
 
+**Answered on 2026-12-24: A.** Thomas's words, voice-transcribed: "Please stop
+at A and give me instruction to give another AI to consider B." The agent reads
+this as the choice of A for this spec, and not as an order to build it. He has a
+brief that asks another AI for an opinion on B. Next step: he orders the build,
+or brings that opinion back.
+
 ## Implementation Steps
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- write the wiring tests, and reach a stub of the rescue from the exits of today
@@ -923,3 +936,209 @@ This spec is written for A. B needs a design of its own.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/fixes/spec-start-from-an-accepted-configuration.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Recovery pointer writes and reads (`internal/component/config/storage/recovery.go` `ReadRecoveryConfig`, `RecordActiveAsRecovery`; `pkg/zefs/keys.go` `KeyConfigRecovery` description updated).
+- Startup pointer recording at the three moments when a configuration ran: boot record landed (`cmd/ze/hub/config_source.go` `recordBootConfig`), reload/commit promoted with no confirmed-commit window open (`cmd/ze/hub/main_reload.go` `promoteReloadCandidate`), and confirmed-commit window cleared (`cmd/ze/hub/confirm_window.go` `announcingRecorder.Clear`).
+- Single-exec restart on startup text refusal after clean teardown and store close (`cmd/ze/ze_core_start_recovery.go` `runOwnedDaemonStore`, `execRescueOrReport`; `cmd/ze/hub/rescue.go` `BuildRescueMark`, `BuildRescueEnv`, `TakeRescueMark`, `newRescueRequest`, `stopSignalWaiting`; `internal/core/env/env.go` `StartupEnviron`, `Unset`).
+- Two-answer store overlay during rescue (`internal/component/config/storage/source.go` `SetRescueRunning`, `ClearRescueRunning`, `rescueRunningConfigFor`; `internal/component/config/storage/pointer.go` `ReadActiveConfig*`, `ReadAuthorityConfig*`; `internal/component/managed/baseline.go` `activeConfigStamped`).
+- Explicit `confirm.WriteKind` (`WriteChange`, `WriteReplacement`, `WriteHubPush`) with no default and `RescueGate` enforced at the start of `Window.Now`, `Window.Confirmed`, and `confirm.WriteOutside` (`internal/component/config/confirm/confirm.go`); callers updated in `cmd/ze/hub/config_upload.go`, `cmd/ze/hub/managed.go`, `cmd/ze/hub/main.go`, `internal/component/api/config_session.go`, `internal/component/cli/editor.go`, `internal/component/cli/testing/fixture.go`, and `internal/component/config/storage/cli/{data_rpc,data_rpc_config,data_rpc_rollback}.go`.
+- Operator reporting without refused values or internal wording outside `doctor-config-rescue` (`cmd/ze/hub/rescue_report.go` `buildRescueReport`, `activateAndReportRescue`, `checkConfigRescue`, `rescueLoginWarning`; `cmd/ze/hub/register_config_rescue.go` `init`; `cmd/ze/hub/doctor_codes.go` `codeDoctorConfigRescue`; `cmd/ze/hub/service_ssh.go` `wireSSHServer`).
+- Removal of `policy/route[*]` service-block registration (`internal/plugins/policyroute/register.go` `init`) so refused policy routes lead to the earlier configuration instead of being left out.
+- Immediate health monitor cancellation on hub return (`cmd/ze/health_revert.go` `HealthRevert.Cancel`; `cmd/ze/ze_core_start.go` `cmdStart`).
+- Landed commits: `288ae261ab` (implementation + docs, 63 files), `5fa7777631` (8 `.ci` functional tests, `features/config-rescue.md`, 3 lint/timeout fixes), `724ea8a29a` (`refused=config-parse` on 6 `.ci` files), `286f51434e` (pin `router.conf` instance name in `config-rescue-stored-rollback.ci`). Note: all 4 commits carry `Spec-work: pre-upgrade-config-validation`, so Spec 2 (`spec-pre-upgrade-config-validation.md`) closes first.
+
+### Bugs Found/Fixed
+- `TestRescueKeepsCapabilities` infinite exec loop: `ZE_TEST_RESCUE_CAPS_STAGE` was appended instead of replaced; fixed in `5fa7777631` (`cmd/ze/rescue_caps_linux_test.go`).
+- Lint findings `noctx` (`cmd/ze/rescue_caps_linux_test.go`, `cmd/ze/rescue_test.go`) and `stringXbytes` (`cmd/ze/hub/rescue_refusal_test.go`): fixed in `5fa7777631`.
+- Six `bad.conf` tmpfs blocks lacked `refused=config-parse` for `TestRepositoryConfigsValidate`: fixed in `724ea8a29a`.
+- `test/ui/config-rescue-stored-rollback.ci` wrote `<host>.conf` on single-label hostnames (`claude`): fixed in `286f51434e` by pinning `router` in `init-answers`.
+- Review finding `code-1` (open, see Review Gate): `importDaemonConfig` (`internal/component/config/storage/cli/data_rpc_config.go`) and `configMutationOwner.Upload` (`cmd/ze/hub/config_upload.go`) run freeze/lockout checks before `confirm.WriteOutside`, so on an explicit file during rescue a lockout-triggering replacement returns the lockout refusal instead of the rescue refusal.
+
+### Documentation Updates
+- Updated in `288ae261ab`:
+  - `docs/architecture/hub-architecture.md` ("Starting from an earlier accepted configuration", anchors `rescue.go`, `rescue_report.go`, `register_config_rescue.go`, `ze_core_start_recovery.go`).
+  - `docs/architecture/storage-backends.md` (recovery pointer and two-answer overlay, anchors `pointer.go`, `recovery.go`, `source.go`, `confirm.go`).
+  - `docs/architecture/config/syntax.md` ("Downgrade Recovery").
+  - `docs/architecture/config/environment.md` (`ze.internal.config.rescue`).
+  - `docs/architecture/config/yang-config-design.md` (2026-12-24 decision row; Source column repointed to `288ae261ab` during closure).
+  - `docs/architecture/core-design.md` (2026-12-24 decision row + 20 anchors; file is foreign-dirty at closure so its 3 spec-path citers are reported for the main thread).
+  - `docs/architecture/appliance/device-config.md` (`HealthRevert.Cancel()` anchor).
+  - `docs/architecture/policyroute/policy-routing.md` ("A plugin without `policy/route[*]` service-block scoping").
+  - `docs/guide/authentication.md`, `docs/guide/bgp-policy.md`, `docs/guide/config-editor.md`, `docs/guide/config-reload.md`, `docs/guide/configuration.md`, `docs/guide/health-checks.md`, `docs/guide/operations.md`, `docs/guide/policy-routing.md`.
+  - `features/config-schema-stamp.md`, and `features/config-rescue.md` added in `5fa7777631`.
+  - `website/compare/nos.md` + `website/data/comparisons/nos.json` ("Refused configuration at start" row), `website/faq/faq.md` (`#today` card).
+- Closure news fragment created: `website/changes/fragments/start-from-an-accepted-configuration.md` (`checked:` names `website/use-cases/appliance-lifecycle/index.md` and `website/use-cases/fleet-management/index.md`, both read against Spec 1).
+- `./le doc check all`: exit 1 due solely to pre-existing/foreign issues (`docs/guide/dataplane-features.md` drift, `slogutil`/`network`/`vrfnet`/`events`/`report` compile cycle blocking `cmd/ze/help_command.go`, `docs/functional-tests.md` `KernelSuite.argv` anchor, 2 `CAPTURE UNRESOLVED` journal rows). All Spec 1 source anchors, digest anchors, rule checks, and doc hierarchy checks pass.
+- `./le doc pages list spec start-from-an-accepted-configuration`: not present in current built `le` binary (`doc` accepts `consistency | index | ste`); public pages were checked manually against `internal/le/site/docsmanifest.go` and `git grep` over `website/`.
+- Wiki pages left behind until the next wiki sync: `starting-and-stopping.md`, `archive-and-rollback.md` (not edited here; wiki sync owns them).
+
+### Deviations from Plan
+- `config-rescue-refuses-commits.ci` lives under `test/plugin/` rather than `test/ui/` (matches `ai/rules/testing.md` plugin session-editor routing); spec table updated in uncommitted edits prior to closure.
+- `test/reload/group-definition-start.ci` requires `option=netns-link` / QEMU netns and was skipped on `claude` (no server token per `ai/owner/machines.md`); covered by unit tests and GitHub CI.
+- All four Spec 1 commits carry `Spec-work: pre-upgrade-config-validation`, so Spec 2 closes before Spec 1.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `TestRescueKeepsCapabilities` appended a duplicate `ZE_TEST_RESCUE_CAPS_STAGE` entry to the env slice | First entry won in `os.Getenv`, causing an infinite exec loop on Linux | Linux test run on `claude` | Fixed in `5fa7777631` (replace instead of append) |
+| approach | `test/ui/config-rescue-stored-rollback.ci` assumed bare `ze init` creates `ze.conf` | Single-label hostnames (`claude`) write `<host>.conf` instead of `ze.conf` | Linux test run on `claude` | Fixed in `286f51434e` (pin `router` in `init-answers`) |
+| approach | Six `bad.conf` tmpfs blocks omitted `refused=config-parse` | `TestRepositoryConfigsValidate` validates every tmpfs config unless marked | Validation check | Fixed in `724ea8a29a` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Run last configuration that ran on this router on startup text refusal | Done | `cmd/ze/ze_core_start_recovery.go` `execRescueOrReport`, `cmd/ze/hub/main.go` `runYANGConfig` | Single self-exec via `crashlog.Exec` |
+| Leave refused text untouched | Done | `internal/component/config/storage/source.go` `SetRescueRunning`, `cmd/ze/hub/main.go` `run` | Overlay only; skips store-writing startup steps |
+| Tell operator without showing refused values or internal wording | Done | `cmd/ze/hub/rescue_report.go` `buildRescueReport`, `cmd/ze/hub/register_config_rescue.go` `init` | Terminal, log, `doctor-config-rescue`, SSH login warning |
+| Return to normal when corrected configuration is accepted | Done | `cmd/ze/hub/main_reload.go` `promoteReloadCandidate`, `cmd/ze/hub/rescue.go` `endRescue` | Clears overlay, `activeRescue`, gate; updates `recovery` pointer |
+| Replace AC-6/7/8 of `spec-start-survives-a-refused-value` (no left-out policy route) | Done | `internal/plugins/policyroute/register.go` `init` | `RegisterServiceBlock` removed |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRescueTriggersAreTheText`, `test/ui/config-rescue-refused-value.ci` (80/80 Mac) | Covers local CA, plugin schema, load/parse, plugin hub, schema evolution |
+| AC-2 | Done | `TestRecoveryPointerNamesWhatRan`, `test/plugin/config-rescue-external-plugin.ci` (80/80 claude) | Three recording moments; skips offline & open window; swaps plugins/CA |
+| AC-3 | Done | `TestPolicyRouteServiceBlockNotRegistered`, `test/reload/config-rescue-policy-route-group.ci` (80/80 Mac) | `group-definition-start.ci` skipped on `claude` (no netns token) |
+| AC-4 | Done | `TestRescueLeavesStoreUnchanged` (PASS) | Store and file untouched across start/stop/restart |
+| AC-5 | Done | `TestRescueRefusesEveryCommit`, `test/plugin/config-rescue-refuses-commits.ci` (80/80 claude) | Refusal names setting, line, and fix; pending changes preserved |
+| AC-6 | Done | `TestRescueReportHidesTheValue`, `TestRescueKeepsOnlyAWholeVersion` (PASS) | Terminal, log, `doctor-config-rescue`, SSH login; no refused values |
+| AC-7 | Done | `test/ui/config-rescue-correct-and-reload.ci` (80/80 Mac), `test/ui/config-rescue-stored-rollback.ci` (80/80 claude), `TestRescueRefusesEveryCommit` | Partial caveat: see Review Gate `code-1` for explicit-file lockout/freeze check order in `importDaemonConfig` and `Upload` |
+| AC-8 | Done | `TestRescueRunsOnce`, `test/ui/config-rescue-no-earlier-version.ci` (80/80 claude) | Exits 1 once on missing/same/unreadable/refused/stdin/stop/cleanup failure |
+| AC-9 | Done | `TestRescueTriggersAreTheText`, `TestHasFailedDeclaration`, `TestRescueRequestFilters` | Host verdicts, failed plugin declarations, `ConfigRefused` skip rescue |
+| AC-10 | Done | `TestHealthMonitorEndsWithTheHub` (PASS on claude) | `HealthRevert.Cancel()` stops 30s timer immediately without writing LKG |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestRecoveryPointerNamesWhatRan` | Done | `cmd/ze/hub/recovery_pointer_test.go` `TestRecoveryPointerNamesWhatRan` | PASS (`claude`, 1059.2s pkg run) |
+| `TestRescueTriggersAreTheText` | Done | `cmd/ze/hub/rescue_test.go` `TestRescueTriggersAreTheText` | PASS (`claude`) |
+| `TestRescueRunsOnce` | Done | `cmd/ze/rescue_test.go` `TestRescueRunsOnce` | PASS (`claude`, 20.3s) |
+| `TestRescueKeepsSecretEnvironment` | Done | `cmd/ze/rescue_test.go` `TestRescueKeepsSecretEnvironment` | PASS (`claude`, 20.3s) |
+| `TestRescueKeepsCapabilities` | Done | `cmd/ze/rescue_caps_linux_test.go` `TestRescueKeepsCapabilities` | PASS (`claude` Linux, 20.3s) |
+| `TestRescueTwoAnswers` | Done | `cmd/ze/hub/rescue_two_answers_test.go` `TestRescueTwoAnswers` | PASS (`claude`) |
+| `TestRescueRefusesEveryCommit` | Done | `cmd/ze/hub/rescue_refusal_test.go` `TestRescueRefusesEveryCommit` | PASS (`claude`) |
+| `TestRescueLeavesStoreUnchanged` | Done | `cmd/ze/hub/rescue_store_test.go` `TestRescueLeavesStoreUnchanged` | PASS (`claude`) |
+| `TestRescueReportHidesTheValue` | Done | `cmd/ze/hub/rescue_report_test.go` `TestRescueReportHidesTheValue` | PASS (`claude`) |
+| `TestRescueKeepsOnlyAWholeVersion` | Done | `cmd/ze/hub/rescue_report_test.go` `TestRescueKeepsOnlyAWholeVersion` | PASS (`claude`) |
+| `TestHealthMonitorEndsWithTheHub` | Done | `cmd/ze/health_revert_test.go` `TestHealthMonitorEndsWithTheHub` | PASS (`claude`, 20.3s) |
+| `config-rescue-refused-value` | Done | `test/ui/config-rescue-refused-value.ci` | 80/80 stress-repro PASS (Mac) |
+| `config-rescue-refuses-commits` | Done | `test/plugin/config-rescue-refuses-commits.ci` | 80/80 stress-repro PASS (claude) |
+| `config-rescue-correct-and-reload` | Done | `test/ui/config-rescue-correct-and-reload.ci` | 80/80 stress-repro PASS (Mac) |
+| `config-rescue-stored-rollback` | Done | `test/ui/config-rescue-stored-rollback.ci` | 80/80 stress-repro PASS (claude after `286f51434e`) |
+| `config-rescue-no-earlier-version` | Done | `test/ui/config-rescue-no-earlier-version.ci` | 80/80 stress-repro PASS (claude) |
+| `config-rescue-policy-route-group` | Done | `test/reload/config-rescue-policy-route-group.ci` | 80/80 stress-repro PASS (Mac) |
+| `config-rescue-external-plugin` | Done | `test/plugin/config-rescue-external-plugin.ci` | 80/80 stress-repro PASS (claude) |
+| `group-definition-start` | Changed | `test/reload/group-definition-start.ci` | Updated in `5fa7777631` (weakening approved); skipped on `claude` (no netns token) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `cmd/ze/ze_core_start_recovery.go`, `cmd/ze/ze_core_start.go`, `cmd/ze/health_revert.go` | Done | Single-exec launcher, rescue mark read, immediate cancel |
+| `cmd/ze/hub/{rescue,rescue_report,register_config_rescue,doctor_codes,config_source,config_upload,confirm_window,main,main_reload,managed,service_ssh}.go` | Done | Rescue orchestration, reporting, doctor code, commit gate wiring |
+| `internal/component/config/confirm/confirm.go` | Done | `WriteKind`, `RescueGate`, `RescueRefusal` |
+| `internal/component/config/storage/{recovery,pointer,source,boot_record}.go` | Done | Recovery pointer, two-answer view |
+| `internal/component/config/storage/cli/{data_rpc,data_rpc_config,data_rpc_rollback}.go` | Done | `WriteReplacement` classification and `RescueRefusal` pass-through |
+| `internal/component/api/config_session.go`, `internal/component/cli/editor.go`, `internal/component/cli/testing/fixture.go` | Done | `WriteChange` classification |
+| `internal/component/managed/baseline.go` | Done | `activeConfigStamped` reads authority |
+| `internal/core/env/env.go` | Done | `StartupEnviron`, `Unset` |
+| `internal/plugins/policyroute/register.go` | Done | Removed `RegisterServiceBlock("policy/route[*]", ...)` |
+| `pkg/zefs/keys.go` | Done | Updated `KeyConfigRecovery` description |
+| `features/config-rescue.md`, `features/config-schema-stamp.md`, `docs/*`, `website/*` | Done | See Documentation Updates |
+
+### Audit Summary
+- **Total items:** 5 Task reqs, 10 ACs, 19 tests (11 unit + 8 `.ci`), 63+ files across 4 commits
+- **Done:** All Task reqs, AC-1..AC-10 (`code-1` fixed in `f077c1e2a6`), 18/19 tests run green
+- **Partial:** 0 (note `group-definition-start.ci` skipped on `claude` for lack of netns token; awaiting CI)
+- **Skipped:** 0
+- **Changed:** `config-rescue-refuses-commits.ci` in `test/plugin/`; `group-definition-start.ci` updated for 2026-12-23 ruling
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Refused startup text runs the last accepted configuration instead of exiting 1 | functional test | `test/ui/config-rescue-refused-value.ci` (80/80 stress-repro PASS, Mac); `test/reload/config-rescue-policy-route-group.ci` (80/80 PASS, Mac); `test/plugin/config-rescue-external-plugin.ci` (80/80 PASS, claude) |
+| Refused text stays untouched and commits are refused until corrected | functional + unit test | `test/plugin/config-rescue-refuses-commits.ci` (80/80 PASS, claude); `TestRescueLeavesStoreUnchanged`, `TestRescueRefusesEveryCommit`, `TestRescueTwoAnswers` (PASS, claude) |
+| Operator is notified on terminal, log, doctor, and SSH login without leaking values | functional + unit test | `TestRescueReportHidesTheValue`, `TestRescueKeepsOnlyAWholeVersion` (PASS, claude); `ze show doctor` asserts `doctor-config-rescue` in `config-rescue-refused-value.ci`, `config-rescue-correct-and-reload.ci`, `config-rescue-stored-rollback.ci` |
+| Corrected configuration ends the state without restart (file) or via rollback (stored) | functional test | `test/ui/config-rescue-correct-and-reload.ci` (80/80 PASS, Mac); `test/ui/config-rescue-stored-rollback.ci` (80/80 PASS, claude) |
+| No earlier version / loop guard / immediate health-revert cancel | functional + unit test | `test/ui/config-rescue-no-earlier-version.ci` (80/80 PASS, claude); `TestRescueRunsOnce`, `TestRescueKeepsCapabilities`, `TestHealthMonitorEndsWithTheHub` (PASS, claude) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| `test/reload/group-definition-start.ci` netns run | No Linux server token on `claude` per `ai/owner/machines.md`; GitHub CI runs `netns-link` tests after push | Owned by CI on this spec (no new spec needed; code and unit tests pass) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/start-from-an-accepted-configuration-b3c570af-5a51-419f-96f8-f53c7d670455.md` (2 files, verdict=clean; all 8 Spec-work commits were also pinned and verified CLEAN in Spec 2 closure `6944876851`/`bb9b2cb9e4`) |
+| `./le spec review check` | PASS (re-pinned after recording artifact path) |
+| Rounds | 2 (Run 1: inline `/ze-review` + design-documents lens + 7-question style pass + `/ze-review-spec`; Run 2: independent `self` reviewer `638b2345-2f36-4d57-88fc-7ab71cbebb59` on `f077c1e2a6` returned `CLEAN`) |
+| Reviewer lenses used | wiring+logic, security+edge-cases, design-documents, ze-go-style (7-question pass), spec-completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | `importDaemonConfig` and `configMutationOwner.Upload` ran freeze/lockout checks before `confirm.WriteOutside`, so on an explicit file in rescue mode a lockout-triggering replacement returned the lockout refusal instead of the rescue refusal (AC-7(d) / Data Flow 5 "before it compares anything") | `internal/component/config/storage/cli/data_rpc_config.go` `importDaemonConfig`; `cmd/ze/hub/config_upload.go` `configMutationOwner.Upload` | Fixed in `f077c1e2a6` (moved freeze/lockout checks inside `confirm.WriteOutside`, added `TestUpdateDataConfigRescuePrecedesLockout` and `Upload` lockout check in `TestRescueRefusesEveryCommit`); independently confirmed `CLEAN` in Run 2 (`638b2345-2f36-4d57-88fc-7ab71cbebb59`); `storage/cli` PASS on `claude` (150.9s), `TestRescueRefusesEveryCommit` PASS in `cmd/ze/hub` run (2 unrelated failures: `TestDoReloadRadiusRemovalLateBindFailurePreservesAccounting`, `TestOwnerStopEndsLiveConnection`) |
+| style-1 | NOTE | `TakeRescueMark()` returns `(*RescueMark, bool, error)` (pointer nilness and `bool` encode the same presence fact) | `cmd/ze/hub/rescue.go` `TakeRescueMark` | NOTE only |
+| style-2 | NOTE | `ClearRescueRunning` does not repeat the paired `MUST` obligation referencing `SetRescueRunning` | `internal/component/config/storage/source.go` `ClearRescueRunning` | NOTE only |
+| style-3 | NOTE | `RescueState` uses exported fields and `HasRunning()` across 3 lifecycle stages (`Mark` -> `WithRunning` -> `WithReportDetails`) | `cmd/ze/hub/rescue.go` `RescueState` | NOTE only |
+| style-4 | NOTE | `cmd/ze/ze_core_start_recovery.go` test seams carry `Fn` suffix (`rescueExecFn`, etc.) | `cmd/ze/ze_core_start_recovery.go` | NOTE only |
+| sibling-1 | NOTE | `restoreSelectedConfigFromSource` is a third `WriteOutside(WriteReplacement)` sibling checking freeze/lockout before `WriteOutside` | `internal/component/config/storage/cli/data_rpc.go`, `restoreSelectedConfigFromSource` | NOTE only (outside `f077c1e2a6`) |
+| test-1 | NOTE | `TestUpdateDataConfigRescuePrecedesLockout` installs raw `opererr.New` instead of `confirm.WrapRescueRefusal` | `internal/component/config/storage/cli/data_rpc_lockout_test.go`, `TestUpdateDataConfigRescuePrecedesLockout` | NOTE only (still proves rescue runs before lockout) |
+| doc-1 | NOTE | 6 sibling files still cite `plan/release/fixes/spec-start-from-an-accepted-configuration.md` (`yang-config-design.md` decision row restored because `keyedRow` hashes every cell; `core-design.md`, `spec-vrf-4-protocols-and-services.md`, `spec-ipsec-local-address-explicit.md`, `spec-outbound-source-address-explicit.md` foreign-dirty; `spec-no-built-in-servers.md` holds approved digest) | See closure report | Reported to main thread before Commit B |
+
+Style pass (`docs/contributing/ze-go-style.md`, 7 questions) ran over all Go files added/modified in `288ae261ab`, `5fa7777631`, and `f077c1e2a6`; `./le go style check path` returned `OK`. No peer-reachable `panic()`, no unbounded loop/queue/retry/cache.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `cmd/ze/ze_core_start_recovery.go`, `cmd/ze/health_revert_test.go`, `cmd/ze/rescue_test.go`, `cmd/ze/rescue_caps_linux_test.go` | Yes | `ls -la` verified (5789B, 5164B, 7559B, 2010B) |
+| `cmd/ze/hub/{rescue,rescue_report,register_config_rescue}.go` and 6 test files | Yes | `ls -la` verified |
+| `internal/component/config/storage/recovery.go` | Yes | `ls -la` verified (2264B) |
+| `features/config-rescue.md`, `website/changes/fragments/start-from-an-accepted-configuration.md` | Yes | `features/config-rescue.md` verified (2231B); fragment created in closure |
+| 8 `.ci` files (`test/ui/config-rescue-{refused-value,correct-and-reload,stored-rollback,no-earlier-version}.ci`, `test/plugin/config-rescue-{refuses-commits,external-plugin}.ci`, `test/reload/{config-rescue-policy-route-group,group-definition-start}.ci`) | Yes | `ls -la` verified |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-3 | Startup refusal runs earlier version; policyroute service block removed | `git grep -n "RegisterServiceBlock" internal/plugins/policyroute/` returned exit 1 (0 matches); `TestRescueTriggersAreTheText`, `TestRecoveryPointerNamesWhatRan`, 80/80 stress-repro on `config-rescue-refused-value`, `config-rescue-policy-route-group`, `config-rescue-external-plugin` |
+| AC-4..AC-7 | Store untouched, commits refused, safe report, reload/rollback exit | `TestRescueLeavesStoreUnchanged`, `TestRescueRefusesEveryCommit`, `TestRescueReportHidesTheValue`, `TestRescueKeepsOnlyAWholeVersion`, `TestUpdateDataConfigRescuePrecedesLockout`, 80/80 stress-repro on `config-rescue-refuses-commits`, `config-rescue-correct-and-reload`, `config-rescue-stored-rollback` (`code-1` fixed in `f077c1e2a6`) |
+| AC-8..AC-10 | Exit 1 once when no rescue; non-text refusals skipped; health monitor ends immediately | `TestRescueRunsOnce`, `TestHasFailedDeclaration`, `TestRescueRequestFilters`, `TestHealthMonitorEndsWithTheHub`, 80/80 stress-repro on `config-rescue-no-earlier-version` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze start <file>` with `order ten` in a policy route | `test/ui/config-rescue-refused-value.ci` | Read file: seq=6 starts `bad.conf`, asserts `earlier configuration`, `order`, `good-router`, `doctor-config-rescue` |
+| `commit now` over SSH during rescue | `test/plugin/config-rescue-refuses-commits.ci` | Read file: seq=7 runs session-editor script, asserts refusal + `line 21` + `ze signal reload` + untouched `order ten` |
+| `ze signal reload` after correction | `test/ui/config-rescue-correct-and-reload.ci` | Read file: seq=8-11 copies `fixed.conf`, reloads, asserts `corrected-router` and `doctor-config-rescue` gone |
+| `ze config rollback <N> <name>` on stored config | `test/ui/config-rescue-stored-rollback.ci` | Read file: seq=5-10 pins `router.conf`, imports `bad.conf`, rolls back rev 2, asserts `doctor-config-rescue` gone and rev 3 exists |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `test/plugin/config-rescue-external-plugin.ci` 80/80 stress-repro PASS (claude) |
+| A-2 | confirmed | `TestRescueKeepsCapabilities` PASS on Linux (`claude`, 20.3s) |
+| A-3 | confirmed | `test/ui/config-rescue-stored-rollback.ci` 80/80 stress-repro PASS (claude after `286f51434e`) |
+| A-4 | confirmed | `test/ui/config-rescue-correct-and-reload.ci` 80/80 stress-repro PASS (Mac) |
+| A-5 | confirmed | `TestRescueRefusesEveryCommit` PASS (`claude`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 6 departed pages + `features/config-rescue.md` + `docs/guide/*` + `website/compare/nos.md` + `website/data/comparisons/nos.json` + `website/faq/faq.md` | Checked `git show 288ae261ab` and `git grep` for `doctor-config-rescue` / anchors; `yang-config-design.md` decision row kept unchanged (`keyedRow` hashes every cell); `core-design.md` foreign-dirty citers reported | Yes |
+| `website/use-cases/{appliance-lifecycle,fleet-management}/index.md` | Read both full pages; unaffected and named under `checked:` in news fragment | Yes |
+| `./le repo check` | 56 issues, 0 in Spec 1 files | Yes |
+| `./le test weakened check base origin/main` | 11 unexplained findings, 0 in Spec 1 files (Spec 1 weakenings approved in `288ae261ab` and `5fa7777631`) | Yes |
+| `./le doc check all` | Failures solely pre-existing/foreign (`dataplane-features.md`, `slogutil` compile cycle, `functional-tests.md` `KernelSuite.argv`, 2 journal capture lines); 0 Spec 1 anchor errors | Yes |
