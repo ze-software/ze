@@ -26,8 +26,8 @@ type Peer interface {
 
 // AnswerFunc builds the reply for one query by mutating msg, which
 // Authoritative has already shaped (SetReply plus shapeAuthoritative:
-// Compress=false, RecursionAvailable=false, and AA set unless the func chooses
-// RCODE 5). p is a
+// Compress=false, RecursionAvailable=false, CD copied from the query, and AA
+// set unless the func chooses RCODE 5). p is a
 // read-only view of the transport peer; resolve the packet source lazily with
 // RemoteAddr(p) only on the paths whose answer depends on it (combine it with
 // ClientIP for source-based selection) so a path that refuses or drops pays
@@ -83,16 +83,16 @@ func Authoritative(log *slog.Logger, fn AnswerFunc) dns.HandlerFunc {
 		msg := new(dns.Msg)
 		if r.Opcode != dns.OpcodeQuery {
 			msg.SetRcode(r, dns.RcodeNotImplemented)
-			shapeAuthoritative(msg)
+			shapeAuthoritative(msg, r)
 			send(w, msg, udpReplyLimit(r), log)
 			return
 		}
 		msg.SetReply(r)
-		shapeAuthoritative(msg)
+		shapeAuthoritative(msg, r)
 		if !fn(msg, r, w) {
 			return
 		}
-		shapeAuthoritative(msg)
+		shapeAuthoritative(msg, r)
 		send(w, msg, udpReplyLimit(r), log)
 	}
 }
@@ -204,19 +204,30 @@ func udpReplyLimit(r *dns.Msg) int {
 //
 // AD is the second of Z's three bits, reassigned by RFC 4035 Section 3.1.6,
 // which permits it only on data the server has verified. Ze verifies nothing,
-// so the whole field goes out zero apart from CD, which SetReply copies from
-// the query for the resolver that asked. Both bits are held here rather than
-// trusted to each answer func, which is the same reason AA and RA are.
+// so AD goes out clear. It is held here rather than trusted to each answer
+// func, which is the same reason AA and RA are.
+//
+// CD is the third, and it is the resolver's bit. RFC 4035 Section 3: "The CD bit
+// is controlled by resolvers; a security-aware name server MUST copy the CD bit
+// from a query into the corresponding response." SetReply copies CD for a
+// standard query only, and an answer func could change it, so CD is copied from
+// r here on every reply, the Not Implemented one included.
+//
+// RFC 4035 Section 3.1.6 says of the same bit: "A security-aware name server
+// SHOULD clear the CD bit when composing an authoritative response." The two
+// cannot both hold for a query with CD set, and the MUST is the one kept.
 //
 // One step runs after the last call: send truncates an oversized datagram
 // reply, and Msg.Truncate turns compression back on for exactly those replies
 // because its octet budget is measured against the compressed form. That is the
 // harness's own decision on a reply it must shorten, so what this function
 // guarantees is unchanged -- no answer func can put compression on the wire.
-func shapeAuthoritative(msg *dns.Msg) {
+func shapeAuthoritative(msg, r *dns.Msg) {
 	msg.Authoritative = msg.Rcode != dns.RcodeRefused
 	msg.RecursionAvailable = false
 	msg.Zero = false
 	msg.AuthenticatedData = false
+	// RFC 4035 Section 3
+	msg.CheckingDisabled = r.CheckingDisabled
 	msg.Compress = false
 }

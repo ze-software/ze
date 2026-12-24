@@ -113,6 +113,25 @@ func (e *cacheEntry) remaining(now time.Time) (uint32, bool) {
 	return e.ttl - uint32(elapsed), true
 }
 
+// aged returns copies of the entry's records at the moment left, the TTL
+// remaining answered, was read: each record's stored TTL less the time the
+// entry has been held.
+//
+// The records of an RRset all carry the entry's TTL, so each comes back with
+// left. The records of an RRSIG entry carry the TTL of the type each covers
+// (trustedSignatures), and the entry's TTL is the lowest of them, so the time
+// taken off never exceeds a record's own TTL.
+func (e *cacheEntry) aged(left uint32) []dns.RR {
+	held := e.ttl - left
+	out := make([]dns.RR, len(e.rrs))
+	for i, rr := range e.rrs {
+		c := dns.Copy(rr)
+		c.Header().Ttl -= held
+		out[i] = c
+	}
+	return out
+}
+
 // lru is one bounded cache with least-recently-used eviction. A limit of
 // zero stores nothing. Safe for concurrent use.
 type lru struct {
@@ -281,7 +300,7 @@ func (r *resolver) lookup(q dns.Question, now time.Time) (result, bool) {
 	name := q.Name
 	for range restartsMax + 1 {
 		if e, ttl, ok := r.answers.get(keyOf(name, q.Qtype, q.Qclass), now); ok {
-			res.answer = append(res.answer, withTTL(e.rrs, ttl)...)
+			res.answer = append(res.answer, e.aged(ttl)...)
 			res.rcode = dns.RcodeSuccess
 			return res, true
 		}

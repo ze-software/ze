@@ -327,8 +327,9 @@ another chain: its records, its RCODE and its SOA are not used, and the
 resolver asks for the held target.
 
 An ANY query is answered with every answer-section RRset the question name
-owns, in the order the reply carries them, a whole RRSIG RRset included (RFC
-2181 Section 5.3.1). A CNAME matches ANY as any other type at the node does, so
+owns, in the order the reply carries them, every RRSIG record of the name
+included (RFC 2181 Section 5.3.1), each with the lowest TTL among the signatures
+over the same type. A CNAME matches ANY as any other type at the node does, so
 an ANY query follows no alias (RFC 1034 Section 4.3.2). Each RRset is cached
 under its own type, where a later query for that type finds it, except the
 RRSIG records: an ANY answer need not carry every signature the node holds, so
@@ -347,8 +348,9 @@ ANY reply as one message instead.
 |----------|----------|
 | Key | owner name (lower-cased), type and class; the records keep the case they arrived with |
 | TTL | the lowest TTL of the RRset, capped by `cache max-ttl`; a TTL with the most significant bit set counts as 0 (RFC 2181 Section 8) |
+| TTL of RRSIG records | each signature carries the lowest TTL among the signatures over the same type, capped the same way, because the RRSIG records of a name are not one RRset (RFC 4035 Section 2.2) and each has the TTL of the RRset it covers (RFC 4034 Section 3). They are cached as one entry that expires at the lowest of those TTLs, so a hit always returns every signature the reply held |
 | TTL 0 | not cached |
-| Aging | a hit returns the records with the TTL left, in whole seconds; an expired entry is a miss |
+| Aging | a hit returns each record with its own TTL less the whole seconds the entry has been held; an expired entry is a miss |
 | Replace | a new RRset replaces the cached one whole, and is never merged with it (RFC 2181 Section 5.4) |
 | Rank | the RRset owned by the name a reply was sought for, in a reply with AA set, outranks every other answer-section RRset; in an authoritative reply to an alias only the CNAME is authoritative, and the data at its target ranks as a non-authoritative answer; a live entry of the higher rank is kept and the lower-ranked RRset ignored (RFC 2181 Section 5.4.1), and the client is answered with the kept RRset at its remaining TTL, never the ignored copy |
 | Bound | `cache size` entries; the least recently used entry is evicted to make room; 0 caches nothing |
@@ -362,7 +364,9 @@ A cache lookup follows cached CNAMEs within the restart bound. When any link
 of the chain is missing, the whole question is resolved again from the start.
 
 <!-- source: internal/plugins/dnsresolver/cache.go -- keyOf, rankOf, lru.put, lru.store, lru.get, receivedTTL, resolver.lookup -->
-<!-- source: internal/plugins/dnsresolver/resolve.go -- resolver.storeRRset -->
+<!-- source: internal/plugins/dnsresolver/cache.go -- cacheEntry.aged -->
+<!-- source: internal/plugins/dnsresolver/resolve.go -- resolver.storeRRset, trustedRecords, trustedSignatures -->
+<!-- test: internal/plugins/dnsresolver/rrsig_ttl_test.go -- TestRRSIGTTLIsPerTypeCovered, TestRRSIGCachedTTLsAgeSeparately, TestRRSIGAnyTTLMatchesCoveredSet, TestRRSIGMaxTTLCapsEachType -->
 <!-- test: internal/plugins/dnsresolver/resolve_test.go -- TestRefusedLowerRankAnswersCachedSet -->
 <!-- test: internal/plugins/dnsresolver/cache_test.go -- TestCacheTTLDecrement, TestCacheCaseFold, TestCacheReplaceNotMerge, TestTTLHighBit, TestCacheMaxTTL, TestTrustRanking -->
 <!-- test: internal/plugins/dnsresolver/rfc2181_resolver_test.go -- TestRFC2181LowerTrustNeverDisplacesHigher, TestRFC2181HigherTrustReplacesLower, TestRFC2181AliasTargetNotAuthoritative, TestRFC2181WholeSIGRRSet, TestRFC2181SectionSIGNotTheRRSet, TestRFC2181SectionSIGNotCached -->

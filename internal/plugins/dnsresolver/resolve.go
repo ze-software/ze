@@ -405,7 +405,9 @@ func (r *resolver) storeOwned(pol *policy, reply *dns.Msg, sets map[cacheKey][]d
 			// An ANY answer need not carry every signature the node holds,
 			// so its RRSIG records are returned, never cached where an RRSIG
 			// query would read them as the node's whole RRSIG set.
-			answer = append(answer, withTTL(rrs, trustedTTL(pol, rrs))...)
+			// RFC 4034 Section 3
+			sigs, _ := trustedSignatures(pol, rrs)
+			answer = append(answer, sigs...)
 			continue
 		}
 		// RFC 2181 Section 5.4.1
@@ -414,8 +416,10 @@ func (r *resolver) storeOwned(pol *policy, reply *dns.Msg, sets map[cacheKey][]d
 	return answer
 }
 
-// groupAnswer groups the answer section's records of class qclass into
-// RRsets by owner and type.
+// groupAnswer groups the answer section's records of class qclass by owner
+// and type: the RRsets of the answer, and every RRSIG record of a name as one
+// group, which is what an RRSIG query is answered with. An RRSIG group is not
+// an RRset, so its TTLs are read by type covered (trustedSignatures).
 func groupAnswer(rrs []dns.RR, qclass uint16) map[cacheKey][]dns.RR {
 	sets := make(map[cacheKey][]dns.RR, len(rrs))
 	for _, rr := range rrs {
@@ -447,8 +451,9 @@ func findSOA(ns []dns.RR, name string, qclass uint16) *dns.SOA {
 	return nil
 }
 
-// storeRRset caches one RRset under the TTL it is trusted for and returns
-// the copies the reply carries. When the cache keeps a live higher-ranked
+// storeRRset caches one RRset, or the RRSIG records of one name, under the
+// TTL it is trusted for (trustedRecords) and returns the copies the reply
+// carries. When the cache keeps a live higher-ranked
 // RRset under the same key, that RRset is returned instead, at its
 // remaining TTL: the client is given the data the resolver trusts, never the
 // lower-ranked copy the cache refused.
@@ -462,8 +467,7 @@ func findSOA(ns []dns.RR, name string, qclass uint16) *dns.SOA {
 // one, or more, particular servers should treat those servers as
 // authoritative for this purpose."
 func (r *resolver) storeRRset(pol *policy, rrs []dns.RR, rk rank, now time.Time) []dns.RR {
-	ttl := trustedTTL(pol, rrs)
-	stored := withTTL(rrs, ttl)
+	stored, ttl := trustedRecords(pol, rrs)
 	h := rrs[0].Header()
 	e := &cacheEntry{key: keyOf(h.Name, h.Rrtype, h.Class), rrs: stored, rank: rk, stored: now, ttl: ttl}
 	held := r.answers.store(e, now)
@@ -477,10 +481,69 @@ func (r *resolver) storeRRset(pol *policy, rrs []dns.RR, rk rank, now time.Time)
 	if !live {
 		panic("BUG: dnsresolver: the cache kept an expired entry over a new one")
 	}
-	return withTTL(held.rrs, left)
+	return held.aged(left)
 }
 
-// trustedTTL is the one TTL every record of rrs is given: the lowest
+// trustedRecords returns copies of rrs, the records of one owner, type and
+// class, each carrying the TTL it is trusted for, and the lowest of those
+// TTLs, which is how long the records may be cached together. The records of
+// an RRset share one TTL (RFC 2181 Section 5.2, quoted at storeRRset); RRSIG
+// records do not form an RRset.
+func trustedRecords(pol *policy, rrs []dns.RR) ([]dns.RR, uint32) {
+	if rrs[0].Header().Rrtype == dns.TypeRRSIG {
+		return trustedSignatures(pol, rrs)
+	}
+	ttl := trustedTTL(pol, rrs)
+	return withTTL(rrs, ttl), ttl
+}
+
+// trustedSignatures is trustedRecords for the RRSIG records of one name. The
+// signatures over one type share the lowest TTL among them, and that TTL says
+// nothing about the signatures over another type.
+//
+// RFC 4035 Section 2.2: "Note that as RRSIG RRs are closely tied to the RRsets
+// whose signatures they contain, RRSIG RRs, unlike all other DNS RR types, do
+// not form RRsets.  In particular, the TTL values among RRSIG RRs with a common
+// owner name do not follow the RRset rules described in [RFC2181]."
+//
+// RFC 4034 Section 3: "The TTL value of an RRSIG RR MUST match the TTL value of
+// the RRset it covers."
+//
+// The records stay together, in the order received: RFC 2181 Section 5.3.1 has
+// an RRSIG query answered with every signature of the name (storeOwned).
+func trustedSignatures(pol *policy, rrs []dns.RR) ([]dns.RR, uint32) {
+	lowest := make(map[uint16]uint32, len(rrs))
+	entry := receivedTTL(rrs[0].Header().Ttl, pol.maxTTL)
+	for _, rr := range rrs {
+		ttl := receivedTTL(rr.Header().Ttl, pol.maxTTL)
+		entry = min(entry, ttl)
+		covered := typeCovered(rr)
+		if held, ok := lowest[covered]; ok {
+			ttl = min(ttl, held)
+		}
+		lowest[covered] = ttl
+	}
+	out := withTTL(rrs, entry)
+	for _, rr := range out {
+		rr.Header().Ttl = lowest[typeCovered(rr)]
+	}
+	return out, entry
+}
+
+// typeCovered is the type of the RRset the signature rr was made over, and
+// TypeNone for a record that is no RRSIG.
+//
+// RFC 4034 Section 3.1.1: "The Type Covered field identifies the type of the
+// RRset that is covered by this RRSIG record."
+func typeCovered(rr dns.RR) uint16 {
+	sig, ok := rr.(*dns.RRSIG)
+	if !ok {
+		return dns.TypeNone
+	}
+	return sig.TypeCovered
+}
+
+// trustedTTL is the one TTL every record of an RRset is given: the lowest
 // received TTL, bounded by the configured maximum (RFC 2181 Section 5.2,
 // quoted at storeRRset).
 func trustedTTL(pol *policy, rrs []dns.RR) uint32 {

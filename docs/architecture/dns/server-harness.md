@@ -72,9 +72,16 @@ authority over a namespace Ze holds no zone for. The decision sits in
 `shapeAuthoritative`, not at either plugin's call site.
 
 The wrapper also owns the RFC 4035 header bits: it copies CD from the query,
-ignores AD on the query, and never asserts AD on the reply.
+ignores AD on the query, and never asserts AD on the reply. CD is copied in
+`shapeAuthoritative` for every opcode, because miekg's `SetReply` copies it for a
+standard query only and a NOTIFY answered Not Implemented would lose it. NOTIFY is
+the only opcode Ze does not serve that reaches `shapeAuthoritative`: miekg's
+default header filter, described below, answers the others itself. RFC 4035
+Section 3 makes the copy a MUST, and Section 3.1.6 says an authoritative
+response SHOULD clear the same bit: Ze keeps the MUST.
 
 <!-- source: internal/core/dnsserver/rfc4035_test.go -- header bits of the authoritative reply -->
+<!-- test: internal/core/dnsserver/rfc4035_cd_opcode_test.go -- TestRFC4035_CDCopiedOnNotImplementedNotify, TestRFC4035_AnswerFuncCannotChangeCD -->
 
 The first shipped design passed the full `dns.ResponseWriter` and left the
 guard as a convention each consumer had to remember. Two review rounds replaced
@@ -97,7 +104,7 @@ the answer function receives `Peer`, the wrapper owns the single write, and
 | AA | set, unless RCODE 5 | always clear: a forwarder holds no zone |
 | RA | always clear | always set, refusals included |
 | Z, AD | clear | clear: the resolver validates nothing |
-| CD | copied by `SetReply` | copied from the query on every reply |
+| CD | copied from the query on every reply | copied from the query on every reply |
 | OPT | whatever the answer function adds | exactly one when the query carried one, advertising `RecursiveUDPSize` (1232) with DO clear; none otherwise |
 | Datagram bound | the requestor's offer, never below 512 | the requestor's offer held to 1232, never below 512 |
 
