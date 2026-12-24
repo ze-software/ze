@@ -29,16 +29,14 @@ hold the exact commands, judge texts and record lines. The commit namespace is
 2. Have a judge compare the applied test texts with the approved ones.
 3. Take the owed records and audit stamps, then `./le rfc update`,
    `./le rfc check` and `./le doc check all`.
-4. Commit in coherent pieces, without a push. The aggregate fix waits for
-   Thomas's answer (below). `routerefresh_test.go` moves in a commit of its own
-   before its tags change.
+4. Commit in coherent pieces, without a push. `routerefresh_test.go` moves in a
+   commit of its own before its tags change.
 5. Write the journal rows owed (the list is in `owed.md`), each owned by a spec.
 6. Continue with the next profiles in the order `./le rfc next` favours. The
    reviews of RFC 1661, 1570, 4638, 2385, 5082 and 5925 were started.
 
-Two questions to Thomas are open: whether the aggregate fix stays as it is under
-the clean-room rule, and whether the edit hook may let through a YANG change
-that touches only description or help text.
+One question to Thomas is open: whether the edit hook may let through a YANG
+change that touches only description or help text.
 
 ## Standing limits
 
@@ -132,9 +130,10 @@ send-hold-time leaves:
 | `ze-bgp-conf.yang`, `brief-origin-as` and `list aggregate` | old description | text in `reports/a611fc22738f9fbbf.md` |
 | `ze-bgp-conf.yang`, BFD `hold-down` | last sentence | text in `reports/aaaa5b7d8585f5a29.md`, item 3 |
 
-Held: the aggregate fix (`internal/component/bgp/plugins/rib`,
-`internal/core/rib/locrib`, `internal/component/sysrib`) is not committed until
-its tests have run and Thomas has answered the clean-room question.
+The aggregate fix (`internal/component/bgp/plugins/rib`,
+`internal/core/rib/locrib`, `internal/component/sysrib`) stays as it is: Thomas
+answered "keep it" on 2026-12-23 to the clean-room question. It is committed to
+local `main` once its tests have run.
 
 ## Remaining
 
