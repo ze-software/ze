@@ -632,7 +632,7 @@ See [Route Injection guide](route-injection.md) for UPDATE syntax details.
 
 ## System RIB Commands
 
-`show rib` reads the Loc-RIB, every protocol's paths in one table, and its
+`show rib` reads the Loc-RIB, the paths of every protocol in one list, and its
 answer is `{"routes": [...], "routes-total", "prefixes-total",
 "routes-selected"}`, one flat row per path and per equal-cost next hop.
 

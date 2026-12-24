@@ -4,8 +4,8 @@
 // plane directly and never enters the Loc-RIB.
 // PREVENTS: `rib { distance { static N } }` staying inert because the producer
 // stamps a constant; a weighted or device-named next-hop losing its weight or its
-// device on the way to the FIB; and a named-table route colliding in a Loc-RIB
-// that has no table dimension.
+// device on the way to the FIB; and a named-table route competing with the
+// main-table route for the same prefix.
 
 package static
 
@@ -148,9 +148,9 @@ func bestOfStaticAndEBGP(t *testing.T, ebgpDistance uint8) locrib.Path {
 }
 
 // TestNamedTableStaticRouteNeverReachesTheLocRIB guards the main-table boundary
-// (AC-10, R-5). The Loc-RIB is keyed by (family, prefix) with no table, so a
-// named-table route inserted there would collide with the main-table route for
-// the same prefix and one of the two would be lost.
+// (AC-10, R-5). Static inserts into the Loc-RIB of the main table, so a named-table
+// route inserted there would compete with the main-table route for the same prefix
+// and one of the two would be lost.
 func TestNamedTableStaticRouteNeverReachesTheLocRIB(t *testing.T) {
 	mb := &mockStaticBackend{}
 	rm := newTestRouteManager(mb)

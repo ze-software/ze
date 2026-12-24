@@ -44,16 +44,12 @@ func (rm *routeManager) setLocRIB(loc *locrib.RIB, remote routeSink) {
 	rm.remote = remote
 }
 
-// inMainTable reports whether the route belongs to the kernel main table, which
-// is the table static spells 0 and the only one the Loc-RIB arbitrates.
+// inMainTable reports whether the route belongs to the kernel main table, which static
+// spells 0. Its Path goes into the Loc-RIB of that table.
 //
-// The Loc-RIB is keyed by (family, prefix) and carries no table, so a route in a
-// NAMED table cannot enter it without colliding with the main-table route for the
-// same prefix. A named table also has exactly one writer by construction, so
-// there is nothing there for an administrative distance to decide. Named-table
-// routes therefore keep the direct data-plane write. The table dimension belongs
-// to plan/immediate/spec-fib-nexthop-objects-vpp-metric.md, which owns the
-// BestChangeEntry.TableID production.
+// A route in a NAMED table does not go through a Loc-RIB. Only static writes routes to
+// such a table, so there is nothing for an administrative distance to decide, and the
+// route keeps the direct data-plane write.
 func (r staticRoute) inMainTable() bool { return r.Table == 0 }
 
 // applyProgrammed installs one route as the operator declared it, with the
