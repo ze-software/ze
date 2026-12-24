@@ -38,6 +38,9 @@ const (
 	// lineRangePrefix opens an explicit 1-based line-range section citation
 	// ("lines S-E") on a plain-text standard file.
 	lineRangePrefix = "lines "
+	// utf8BOM is the UTF-8 byte order mark stripped from line 1 when comparing
+	// tool transcripts against files on disk.
+	utf8BOM = "\ufeff"
 )
 
 // presentationSubsections are the subsections ## Design presentation owes,
@@ -681,8 +684,10 @@ func parseLineRangeHeading(heading string) (start, through int, ok bool) {
 }
 
 // splitDiskLines splits text into lines normalized like readrecord.pageLines:
-// trailing final-newline element dropped and trailing carriage returns trimmed.
+// leading UTF-8 BOM stripped, trailing final-newline element dropped, and
+// trailing carriage returns trimmed.
 func splitDiskLines(text string) []string {
+	text = strings.TrimPrefix(text, utf8BOM)
 	lines := strings.Split(text, "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]

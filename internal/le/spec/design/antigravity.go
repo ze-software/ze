@@ -738,6 +738,19 @@ func relativeToCheckout(root, canonicalRoot, rawPath string) (string, bool) {
 	return filepath.ToSlash(rel), true
 }
 
+// wholeDigestMatched reports whether digests holds a WholeDigest matching body
+// either verbatim or with a single leading UTF-8 BOM stripped.
+func wholeDigestMatched(digests map[string]bool, body string) bool {
+	if digests[readrecord.WholeDigest(body)] {
+		return true
+	}
+	trimmed, hadBOM := strings.CutPrefix(body, utf8BOM)
+	if !hadBOM {
+		return false
+	}
+	return digests[readrecord.WholeDigest(trimmed)]
+}
+
 // doorRead reports whether reads holds a whole-file read of door matching its
 // current content on disk. A door that cannot be read from disk is an error,
 // never counted as read.
@@ -753,7 +766,7 @@ func (r antigravityReads) doorRead(root, door string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read door %s: %w", door, err)
 	}
-	return digests[readrecord.WholeDigest(string(body))], nil
+	return wholeDigestMatched(digests, string(body)), nil
 }
 
 // sectionRead reports whether reads holds a verified read of section on page:
@@ -779,7 +792,7 @@ func (r antigravityReads) sectionRead(root, page string, section readrecord.Sect
 		return false, fmt.Errorf("read %s: %w", page, err)
 	}
 	if hasWhole {
-		if r.wholeDigests[page][readrecord.WholeDigest(string(body))] {
+		if wholeDigestMatched(r.wholeDigests[page], string(body)) {
 			return true, nil
 		}
 	}
@@ -800,6 +813,9 @@ func (r antigravityReads) sectionRead(root, page string, section readrecord.Sect
 		got, seen := recordedLines[lineNum]
 		if !seen {
 			return false, nil
+		}
+		if lineNum == 1 {
+			got = strings.TrimPrefix(got, utf8BOM)
 		}
 		if got != diskLines[lineNum-1] {
 			return false, nil

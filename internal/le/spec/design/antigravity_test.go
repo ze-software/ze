@@ -747,3 +747,122 @@ func TestAntigravityJudgeUnnumberedReadFileOutput(t *testing.T) {
 		requireAbsent(t, root, judgedRecord)
 	})
 }
+
+// TestAntigravityReadBOMPrefixedFile proves that a UTF-8 BOM-prefixed file read
+// through Antigravity's read_file (which strips the leading BOM from line 1)
+// verifies both line-range sectionRead and whole-file doorRead/sectionRead,
+// while preserving BOM-intact transcript matching and refusing a mismatched
+// line 1.
+func TestAntigravityReadBOMPrefixedFile(t *testing.T) {
+	const (
+		bom         = "\ufeff"
+		rfcPath     = "standards/rfc/full/rfc8945.txt"
+		rfcLine1    = "Network Working Group RFC 8945 sample."
+		rfcPlain    = rfcLine1 + "\nLine two of the standard.\nLine three of the standard.\nLine four trailing text.\n"
+		rfcWithBOM  = bom + rfcPlain
+		rfcLineRow  = "| `" + rfcPath + "` | lines 1-3 | cited standard | \"" + rfcLine1 + "\" | agrees | Matches RFC 8945 |\n"
+		rfcWholeRow = "| `" + rfcPath + "` | Whole | cited standard | \"" + rfcLine1 + "\" | agrees | Matches RFC 8945 |\n"
+	)
+
+	setupBOMRoot := func(t *testing.T, row string) (string, string) {
+		t.Helper()
+		root := widgetRoot(t)
+		doorRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(widgetDoor)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		doorPlain := "\n" + string(doorRaw)
+		writeTree(t, root, map[string]string{
+			widgetDoor: bom + doorPlain,
+			rfcPath:    rfcWithBOM,
+			widgetSpec: withRow(completeSpecText, row),
+		})
+		return root, doorPlain
+	}
+
+	t.Run("BOM-stripped line-range and whole door read approve", func(t *testing.T) {
+		root, doorPlain := setupBOMRoot(t, rfcLineRow)
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(doorPlain)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatWholeUnnumbered(widgetPageText)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(rfcPath)), content: agyFormatShowingUnnumbered(rfcPlain, 1, 3, 4)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "BOM-stripped reads verify")
+		if code != 0 {
+			t.Fatalf("BOM-stripped line-range and door read answered %d, want 0:\n%s", code, text)
+		}
+	})
+
+	t.Run("BOM-stripped whole standard read approves", func(t *testing.T) {
+		root, doorPlain := setupBOMRoot(t, rfcWholeRow)
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(doorPlain)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatWholeUnnumbered(widgetPageText)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(rfcPath)), content: agyFormatWholeUnnumbered(rfcPlain)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "BOM-stripped whole standard read verifies")
+		if code != 0 {
+			t.Fatalf("BOM-stripped whole standard read answered %d, want 0:\n%s", code, text)
+		}
+	})
+
+	t.Run("BOM-preserved line-range and whole door read approve", func(t *testing.T) {
+		root, doorPlain := setupBOMRoot(t, rfcLineRow)
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(bom + doorPlain)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatWholeUnnumbered(widgetPageText)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(rfcPath)), content: agyFormatShowingUnnumbered(rfcWithBOM, 1, 3, 4)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "BOM-preserved reads verify")
+		if code != 0 {
+			t.Fatalf("BOM-preserved reads answered %d, want 0:\n%s", code, text)
+		}
+	})
+
+	t.Run("mismatched line 1 on BOM-prefixed standard is refused", func(t *testing.T) {
+		root, doorPlain := setupBOMRoot(t, rfcLineRow)
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		wrongRFC := strings.Replace(rfcPlain, rfcLine1, "Wrong first line of RFC 8945.", 1)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(doorPlain)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatWholeUnnumbered(widgetPageText)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(rfcPath)), content: agyFormatShowingUnnumbered(wrongRFC, 1, 3, 4)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "should refuse mismatched line 1")
+		if code != 2 {
+			t.Fatalf("mismatched line 1 on BOM-prefixed standard answered %d, want 2:\n%s", code, text)
+		}
+		requireContains(t, "standard line 1 refusal", text, rfcPath)
+		requireAbsent(t, root, judgedRecord)
+	})
+
+	t.Run("mismatched line 1 on BOM-prefixed door is refused", func(t *testing.T) {
+		root, doorPlain := setupBOMRoot(t, rfcLineRow)
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		wrongDoor := "Altered first line" + doorPlain
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(wrongDoor)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatWholeUnnumbered(widgetPageText)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(rfcPath)), content: agyFormatShowingUnnumbered(rfcPlain, 1, 3, 4)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "should refuse mismatched door line 1")
+		if code != 2 {
+			t.Fatalf("mismatched line 1 on BOM-prefixed door answered %d, want 2:\n%s", code, text)
+		}
+		requireContains(t, "door line 1 refusal", text, widgetDoor+": Read the whole door")
+		requireAbsent(t, root, judgedRecord)
+	})
+}
