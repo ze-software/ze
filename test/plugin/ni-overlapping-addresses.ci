@@ -1,7 +1,5 @@
 # Test: one address on three interfaces, in the default instance, in red and in blue
 #
-# STATE: not run yet.
-#
 # QUESTION: three customers use 10.0.0.0/24, and the router is 10.0.0.1 on each segment.
 # Does the host of each segment reach the router address of its own segment, and does the
 # answer leave by that segment?

@@ -1,7 +1,5 @@
 # Test: an SRv6 route in the table of an instance is installed on Ze's kernel
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: the kernel has Ze's patch 0014. Does a route with an SRv6 SID reach table 1001?
 # WHY NOT A UNIT TEST: the daemon asks the running kernel, and the kernel accepts or refuses
 # the encapsulation.

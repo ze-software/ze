@@ -1,7 +1,5 @@
 # Test: a router on VPP refuses a named network instance
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: does `interface backend vpp` with a network instance fail `ze config validate`, a
 # commit of a running Ze and a start, each with the reason and the fix?
 # WHY NOT A UNIT TEST: each of the three reaches the check on its own way, and only a start

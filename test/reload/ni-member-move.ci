@@ -1,8 +1,6 @@
 # Test: an interface moves between network instances under traffic, and no packet and no
 #       address of it is seen in a wrong instance
 #
-# STATE: not run yet.
-#
 # QUESTION: eth0 goes from the default instance to red and back, and eth1 from red to blue,
 # while a host on each sends all the time. Does a packet leave by the uplink of an instance
 # that its interface was never in? Does the main table hold a route of eth1 for a moment?

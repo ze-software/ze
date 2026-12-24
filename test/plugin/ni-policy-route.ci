@@ -1,8 +1,5 @@
 # Test: a policy next hop inside a network instance leaves by the member
 #
-# STATE: red in a guest at commit 91c1c8867f, because it set the VLAN down before Ze had
-# seen it once. Not run since the wait of seq 6 was added.
-#
 # QUESTION: a policy on a member of `red` names a next hop that the main table
 # also reaches, by another interface. Which interface does the kernel use, and
 # does the route come back after the link of the member went down and up?

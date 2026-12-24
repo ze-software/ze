@@ -1,8 +1,5 @@
 # Test: a cross-connect joins two network instances inside the router
 #
-# STATE: step 7, piece A of plan/post-release/features/spec-vrf-3-linux-instances.md
-# creates the pair. This draft has not run since.
-#
 # QUESTION: does `interface { cross-connect x { port a { } port b { } } }` make
 # one link with an end in each instance, and does the link go with the entry?
 # WHY NOT A UNIT TEST: the two ports are one kernel link, and each instance has

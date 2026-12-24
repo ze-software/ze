@@ -1,7 +1,5 @@
 # Test: a cross-connect between two instances is changed, survives a restart and is deleted
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: a commit gives one port of the pair another name. Is there one pair afterwards,
 # with each port in its instance, and does it pass packets? Does the pair stay as it is when
 # Ze starts again? And does a commit that deletes the entry end the link?

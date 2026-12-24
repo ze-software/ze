@@ -1,9 +1,5 @@
 # Test: each door of a config names the kernel option a network instance needs
 #
-# STATE: not run yet since ni-kernel-refused-live.ci joined it, and expected
-# green: Ze accepts a named instance since piece 6I of
-# spec-vrf-3-linux-instances, so only the kernel refuses this one.
-#
 # QUESTION: on a kernel without VRF support, do `ze config validate`, `ze doctor`,
 # a commit in a session, a reload and a start each refuse an instance and name
 # CONFIG_NET_VRF? Does a refused commit or reload leave the router as it was, and

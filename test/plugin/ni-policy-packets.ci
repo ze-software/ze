@@ -1,7 +1,5 @@
 # Test: a policy sends the packets of a member out of its own instance's interface
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: a policy on eth0 of `red` names the next hop 192.0.2.9. The networks of eth1
 # (`red`), eth2 (default) and eth3 (`blue`) all have that prefix, each with a host of that
 # address. Which host gets the packet, and which one when only `red` has the prefix?

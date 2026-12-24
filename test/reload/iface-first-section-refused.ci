@@ -1,7 +1,5 @@
 # Test: a refused commit leaves the address that the router had before Ze
 #
-# STATE: draft, never run.
-#
 # QUESTION: eth0 has 192.0.2.10/24 from the host, and the running config has no
 # `interface` section. A commit adds one that names that address, and another
 # plugin refuses the commit. Is the address still there, is what Ze made gone, and

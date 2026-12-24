@@ -1,8 +1,5 @@
 # Test: a tunnel in a network instance, with its outer packets in the default instance
 #
-# STATE: not run yet. This file is what assumption A-4 of the spec waits for: a kind that
-# fails here is a kind that Ze then refuses as a member.
-#
 # QUESTION: for each tunnel kind and for WireGuard, is the inner packet in red and the outer
 # one in the default instance?
 # WHY NOT A UNIT TEST: the kernel looks the outer packet up. Ze only puts the device in red.

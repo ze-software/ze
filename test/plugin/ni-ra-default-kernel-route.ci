@@ -1,7 +1,5 @@
 # Test: the default route the kernel learns goes to the instance of its interface
 #
-# STATE: not run yet.
-#
 # QUESTION: eth1 is in red, writes no route-priority, and learns a router. The kernel owns
 # the default route then. Is `::/0` in table 1001 and never in the main table, and does it go
 # when the router says goodbye? Does a host of red use it, and a host of the default

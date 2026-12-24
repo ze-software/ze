@@ -1,7 +1,5 @@
 # Test: a host that sends all the time follows its policy through each change of instance
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: eth0.100 has a policy with a next hop, and its host sends without a pause. One
 # commit puts eth0.100 in the first instance of the router, the next one in another
 # instance, one gives that instance another table, and the last one takes eth0.100 back.

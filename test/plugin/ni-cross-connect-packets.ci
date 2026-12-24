@@ -1,7 +1,5 @@
 # Test: packets go from one network instance to another over a cross-connect
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: a cross-connect has a port in `red` and one in `blue`. Do a host of `red` and one
 # of `blue` reach each other over it? And does a packet that a policy of `red` sends over it
 # arrive as a new packet, which follows the routes of `blue`, reaches the router's own

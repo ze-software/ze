@@ -1,9 +1,6 @@
 # Test: `ze config validate` keeps a feature of the default network instance
 # off the interfaces of a named one, and says which setting and how to fix it
 #
-# STATE: not run yet since piece 6I of spec-vrf-3-linux-instances, and expected
-# green.
-#
 # The last command (seq=7) is a correct config with an instance, so it is accepted
 # on Linux only, and only when the kernel has VRF. The answer of the kernel is
 # forced to present: this file makes no device.

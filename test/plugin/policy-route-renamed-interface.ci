@@ -1,9 +1,5 @@
 # Test: a policy on an interface with os-name takes the packets of its kernel device
 #
-# STATE: a draft, not run yet. It belongs to
-# plan/post-release/features/spec-vrf-3-linux-instances.md, whose refusal of a policy on
-# the device tells the operator to write the interface.
-#
 # QUESTION: `ethernet wan` has `os-name eth1`, and a policy on `wan` drops telnet. Does the
 # kernel, which has no device called wan, drop a telnet packet that arrives on eth1?
 # WHY NOT A UNIT TEST: a unit test sees the name in the rule Ze asks for. Only the kernel

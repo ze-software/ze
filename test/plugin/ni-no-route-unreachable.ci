@@ -1,7 +1,5 @@
 # Test: a packet with no route in its instance does not take the default route of the router
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: `red` has no route for a packet, and the default instance has a default route.
 # Does the sender get an ICMP unreachable, for IPv4 and IPv6, and does no host get the
 # packet? And does a default route of `red` win over the unreachable one?

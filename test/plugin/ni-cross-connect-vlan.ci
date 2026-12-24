@@ -1,7 +1,5 @@
 # Test: a VLAN over a cross-connect joins two network instances
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: the ports `a` and `b` have a unit with `vlan-id 100` each, `a.100` is in `red`
 # and `b.100` in `blue`. Does a packet go from one instance to the other over the VLAN?
 # WHY NOT A UNIT TEST: the VLAN devices are made over a pair that is in no instance, and

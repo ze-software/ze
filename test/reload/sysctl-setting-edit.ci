@@ -1,7 +1,5 @@
 # Test: a reload that edits one sysctl setting writes it and keeps the other one
 #
-# STATE: draft, never run.
-#
 # QUESTION: two settings are configured and a reload changes one. Does the kernel
 # get the new value, and does the config still own both keys?
 # WHY NOT A UNIT TEST: the engine makes the diff of the commit and delivers the

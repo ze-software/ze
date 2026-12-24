@@ -1,7 +1,5 @@
 # Test: a BGP peer cannot use a local address that a network instance holds
 #
-# STATE: not run yet.
-#
 # QUESTION: a peer has the address of eth0 as its local ip. Is a commit that puts eth0 in
 # red refused, with a text that names the peer, the address, the interface and the
 # instance? Is it accepted when the same commit gives the peer the address of eth1?

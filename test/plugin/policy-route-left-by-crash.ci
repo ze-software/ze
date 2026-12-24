@@ -1,8 +1,5 @@
 # Test: a start with no policy removes the policy routing a killed Ze left
 #
-# STATE: a draft of step 3 of plan/post-release/features/spec-vrf-3-linux-instances.md,
-# not run yet.
-#
 # QUESTION: Ze is killed while a policy is installed, and starts again with a
 # config that has none. Are the table, the rule and the route gone when it runs,
 # and does its log name each of them? And after a stop with `flush-on-shutdown

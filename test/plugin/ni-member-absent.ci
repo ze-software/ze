@@ -1,8 +1,5 @@
 # Test: a member whose card is missing joins its instance when the card appears
 #
-# STATE: not run yet, and expected green: Ze accepts a named instance since piece
-# 6I of spec-vrf-3-linux-instances.
-#
 # QUESTION: the config puts eth3 in `red`, and the machine has no eth3. Does the
 # router start, does it say what is missing, and does eth3 join `red` with no
 # commit when it appears, and again after it was taken out?

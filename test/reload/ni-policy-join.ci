@@ -1,8 +1,5 @@
 # Test: a reload puts an interface that a policy names in a network instance
 #
-# STATE: not run yet, and expected green: Ze accepts a named instance since piece
-# 6I of spec-vrf-3-linux-instances.
-#
 # QUESTION: eth0.100 has a policy with a next hop in the default instance. One
 # reload puts it in `red` and gives the policy a next hop there. Does the policy
 # send to the new next hop afterwards, and is nothing of the old one left?

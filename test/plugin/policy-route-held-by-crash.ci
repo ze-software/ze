@@ -1,7 +1,5 @@
 # Test: a start with no policy ends the hold that a killed Ze left
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: Ze is killed in the middle of a commit, while a policy is held and its interface
 # is already in `red`. It starts again with a config that has neither. Does the host reach the
 # router and pass through it, and is nothing of the hold left?

@@ -1,7 +1,5 @@
 # Test: a second Ze with no policy takes the policy routing of a running one, and says so
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: a Ze with a policy runs, and another Ze with no policy starts in the same
 # network namespace. Does it remove the policy routing, and does its log say that the
 # first one has lost it?

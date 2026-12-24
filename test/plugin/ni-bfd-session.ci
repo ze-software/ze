@@ -1,9 +1,6 @@
 # Test: a BFD session of a network instance comes up, and comes up again after
 #       the VRF device of the instance is made again
 #
-# STATE: not run yet, and expected green: Ze accepts a named instance since piece
-# 6I of spec-vrf-3-linux-instances.
-#
 # QUESTION: does a session with `vrf red` reach a peer behind a member of `red`,
 # and does it do so again, with no restart, once the device is a new one? Is a
 # `vrf` that no instance has refused, although a VRF device of that name exists?

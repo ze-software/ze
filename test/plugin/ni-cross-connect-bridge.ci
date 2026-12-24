@@ -1,7 +1,5 @@
 # Test: a port of a cross-connect can be a bridge port, and then the bridge is the member
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: port `a` of a cross-connect is a port of the bridge `br0`, `br0` is in `red` and
 # the other port in `blue`. Does a packet go from one instance to the other? And is `a`
 # refused as a member of `red` itself?

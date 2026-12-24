@@ -1,7 +1,5 @@
 # Test: a PPPoE session in a network instance is the way out of that instance alone
 #
-# STATE: not run yet.
-#
 # QUESTION: the client wan0 is in red. Is its device in red and its default route in table
 # 1001, in a first session and in a second one? Does a host of red reach the ISP, and a host
 # of the default instance not? Can a commit change another interface while the session is

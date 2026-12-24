@@ -1,7 +1,5 @@
 # Test: a socket of the default instance gets no packet of a named one
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: a program opens UDP, TCP and raw sockets and binds them to no interface.
 # Does it still get the packets of the default instance, and none of `red`, for IPv4 and
 # IPv6?

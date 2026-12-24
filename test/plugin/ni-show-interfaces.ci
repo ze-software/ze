@@ -1,8 +1,5 @@
 # Test: `show network instance` lists the interfaces of each network instance
 #
-# STATE: not run yet since ni-show-interfaces-named.ci joined it, and expected
-# green: Ze accepts a named instance since piece 6I of spec-vrf-3-linux-instances.
-#
 # QUESTION: do the two programs that answer the command, the daemon itself and
 # the network-instance plugin, list the interfaces of the running config, and
 # does the list follow a reload? When eth0.100 joins `red`, does it leave the

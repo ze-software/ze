@@ -1,7 +1,5 @@
 # Test: a member gets addresses, and one commit makes interfaces with addresses in an instance
 #
-# STATE: not run yet.
-#
 # QUESTION: does an address that a reload adds to a member of red answer in red, in both
 # families, and never exist in the main table? Does one commit that makes a dummy and a
 # VLAN with addresses, and puts them in an instance, do the same? Does its rollback take

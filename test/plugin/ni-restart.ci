@@ -1,7 +1,5 @@
 # Test: Ze stops, is killed and starts again, and its network instance does not move
 #
-# STATE: not run yet.
-#
 # QUESTION: red holds eth0. Ze stops and starts, then dies and starts. Does the interface
 # stay up in red with its addresses, and does its host get an answer with no Ze running?
 # Does Ze then say so when somebody deletes a rule by hand, and does it refuse an instance

@@ -1,7 +1,5 @@
 # Test: an SRv6 route in the table of an instance is refused when the kernel does not answer for the patch
 #
-# STATE: a draft of plan/post-release/features/spec-vrf-3-linux-instances.md, not run yet.
-#
 # QUESTION: a plugin installs a route with an SRv6 SID in table 1001, and the kernel does not
 # answer that it has Ze's patch 0014. Is the route left out of the kernel, and do the log and
 # the warnings say why? And does the warning go with the route?
