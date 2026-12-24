@@ -1,105 +1,1158 @@
-# Spec: vrf-4-protocols-and-services -- Per-instance routing protocols, outbound clients, and feature gates
+# Spec: vrf-4-protocols-and-services -- Routing protocols, static routes and services inside a network instance
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | design |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
-| Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 4 runs routing protocols and outbound clients inside non-default instances after Phase 3 creates devices, tables, and `vrfnet`. |
+| Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 4 runs routing protocols, static routes and the services of the router inside named instances, after Phase 3 made the devices, the tables and `vrfnet`. |
 | RFC gaps | - |
-| Depends | spec-vrf.md |
+| Depends | spec-vrf-3-linux-instances.md |
 | Phase | 4 |
 | Handoff | - |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Phase 4 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Companion to `spec-vrf-management-listeners.md` (inbound `zt:listener` services). Owns **nested list config delivery** AND **list-nested `DataPlaneFeature` / selector verdict walking + `dataplane_start_exclude.go` wildcard removal paths** (both moved from Phase 1 because routing protocols are their first reachable consumer) and augments `bgp`, `ospf`, `isis`, and `static` onto `/ni:network/ni:instance`:
+Phase 4 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. After Phase 3 a network instance (VRF) has a Linux device, a routing table, interfaces and connected routes. Nothing of Ze runs in it: no static route, no protocol, no service. This phase puts them there:
 
-- **Nested list config delivery & YANG `import` reuse:** extend the config loader to walk inside `network { instance <name> }` list entries and deliver nested `bgp`, `ospf`, `isis`, and `static` subtrees to per-instance protocols and shared components. When augmenting `bgp`, `ospf`, `isis`, and `static` onto `/ni:network/ni:instance`, factor shared subtrees into reusable YANG `grouping`s and reuse them via `import` + `uses` (per the 2026-12-21 `docs/architecture/config/yang-config-design.md` ruling) rather than duplicating YANG.
-- **List-nested `DataPlaneFeature` / selector walk & start exclusion (moved from Phase 1):** extend `internal/component/config/dataplane_verdict.go` (`presentPathSet`, keeping `CollectContainerPaths` unchanged for auto-loading) and `internal/component/config/backend_gate.go` (`walkSubtreeWithSelectors` descending `ListNode` / `InlineListNode` for `registry.AnyEntry` `"*"` segments with concrete `[key]` removal paths), AND extend `internal/component/config/dataplane_start_exclude.go` so `disablePaths` / removal paths understand wildcard `"*"` ("any instance") and exclude a single mismatched nested feature at `LoadConfigForStart` instead of refusing daemon startup.
-- **Per-instance routing protocols:** instantiate `bgp`, `ospf`, and `isis` separately per `network { instance }` using valid plugin identifiers without `:` colons (`bgp:<name>` is invalid), passing each instance's `TableID` over both in-process and forked-plugin RPC paths (`spec-vrf-2-route-tables.md`).
-- **Instance-first CLI handlers:** own `show network instance <name> <command>` (e.g., `show network instance red route`, `show network instance red bgp ...`), `clear network instance <name> <command>`, and `request network instance <name> <command>` (e.g., clearing a BGP peer in `red` leaves `default`'s identical peer address untouched).
-- **Shared VRF-aware components:** extend `static`, `sysctl`, `policy route` (`then { network-instance }`), and metrics labels (`network_instance="..."`).
-- **BFD rename:** rename `leaf vrf` in `internal/component/bfd/yang/ze-bfd-conf.yang` to `network-instance` (binding via Phase 3's `internal/core/vrfnet`). Verify refusals for `VRRP`, `DHCP`, `LDP`, `RSVP-TE`, and `IPsec` on enslaved units already land in Phase 3 (`spec-vrf.md`).
-- **Outbound clients:** add `network-instance <name>;` per server/profile entry (defaulting to `default`) on `TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, and `syslog`, dialing via Phase 3's `internal/core/vrfnet`.
-- **The table of `inject-wire-route` and of `route-metrics` (AC-5, AC-6):** both serve the BGP RIB, which has one instance until this phase. Phase 2 therefore leaves both answering for the main table, `254`, and `route-metrics` refuses another. This phase gives both a table, with per-instance BGP. Thomas agreed to this on 2026-12-22: choice C-2 of `spec-vrf-2-route-tables.md`.
-- **`show rib rpf` of an instance (AC-7):** the command answers for a protocol's view of an instance, so it belongs to this phase and not to Phase 3 (decision of the main session, 2026-12-22). Until then it answers for the main table.
-- **Other readers the Phase 3 design leaves answering for the default instance only:** the `show ip route` commands, with the support bundle and the web route page that read the same list; the route lookup; `show mtu`; and the DDoS check for local addresses. `spec-vrf-3-linux-instances.md` ("Known Limitations") names this spec as their owner. Thomas has not answered that design yet, so the design of this spec writes their acceptance criteria.
+- **Static routes** in an instance, in its own table.
+- **BGP, OSPF and IS-IS** in an instance, one engine for each instance that has the block.
+- **Services that listen** (SSH, web, APIs and the other users of the shared `listener` grouping) in an instance. The companion spec `plan/post-release/features/spec-vrf-management-listeners.md` has their acceptance criteria.
+- **Connections that the router opens** (RADIUS, TACACS+, NTP, syslog, DNS, RPKI, BMP) from an instance.
+- **BFD** sessions that follow the instance of the protocol that asks for them.
+- **Commands** in the form `show|clear|request network instance <name> <command>`.
+- **The table** of `inject-wire-route` and `route-metrics`. Thomas agreed on 2026-12-22: choice C-2 of `spec-vrf-2-route-tables.md`.
+- **The readers that Phase 3 leaves on the default instance:** `show rib rpf`, the `show route` commands with the support bundle and the web route page, the route lookup, `show mtu`, and the DDoS check for local addresses.
+- **The data plane check of a feature inside a list entry**, moved here from Phase 1: the refusal at commit and at start, with the full path of the block. The outline also asked for a start that leaves out only that feature. The ruling of 2026-11-29 refuses that (`### Correction of the umbrella`).
+
+This spec is the design of the whole phase. It proposes seven child specs, 4a to 4g (`## Implementation Steps`). No child file exists yet.
+
+Words used here: an **instance** is one entry of `network { instance <name> }`. The **default instance** is the router without it. An **engine** is one running copy of a protocol. An **engine set** is the engine of one instance with the plugins that serve it, for example the BGP reactor and the BGP RIB.
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `plan/post-release/features/spec-vrf-0-umbrella.md` - unowned features matrix and Phase 4 scope
-- [ ] `plan/post-release/features/spec-vrf-management-listeners.md` - inbound management listeners companion
-- [ ] `docs/architecture/cli/command-namespacing.md` - instance-first `show`/`clear`/`request network instance`
+- [ ] `plan/post-release/features/spec-vrf-0-umbrella.md` - the rulings on instances and the phases
+  → Decision: shared components have one copy that knows the instances; only `bgp`, `ospf` and `isis` have a separate instance for each VRF, with plugin names that hold no colon (owner choice, 2026-12-21).
+  → Constraint: tables are 1000 to 1999, a miss never falls back to the main table, no network namespace.
+- [ ] `plan/post-release/features/spec-vrf-management-listeners.md` - services that listen
+  → Decision: `leaf network-instance` in the shared `listener` grouping, default `default` (owner choice, 2026-12-21).
+- [ ] `docs/architecture/cli/command-namespacing.md` - instance-first commands
+  → Decision: `show network instance <name> <object>`, and the family stays a trailing filter.
+- [ ] `docs/architecture/config/yang-config-design.md` - where a setting lives, YANG reuse, source addresses, lockout
+  → Decision: a feature adds its block to another module's tree with `augment`; the same YANG in two places is a grouping with `import`.
+  → Decision: each server that Ze contacts states its source address, or `auto` (2026-12-22).
+- [ ] `docs/architecture/config/environment.md` - the order of the layers
+  → Decision: command-line option, then environment variable, then configuration; an override is logged as information, never as a warning (2026-12-24).
+- [ ] `docs/architecture/core-design.md`, `docs/architecture/hub-architecture.md` - what holds the start, and the apply order
+  → Decision: static routes, BGP, OSPF and IS-IS hold the start. Interfaces apply first, then SSH, then the protocols by `rib distance`, one second apart.
+- [ ] `docs/architecture/plugin/plugin-system.md` - registration, configuration delivery, dependencies
+  → Constraint: `ConfigRoots` loads a plugin, `ConfigReads` never does. An external plugin differs from a compiled-in one only for a reason of its transport.
+- [ ] `docs/architecture/bfd.md` - one loop for each instance, and the loop that opens again
+- [ ] `docs/architecture/static-routes.md` - tables and the Loc-RIB
+- [ ] `docs/architecture/bgp/README.md`, `docs/architecture/ospf/README.md`, `docs/architecture/ospf/ospf-ext-12-multi-instance.md`, `docs/architecture/isis/README.md`
+  → Constraint: OSPF opaque consumers and redistribution bind to the base engine only.
 
-### RFC Summaries
-- [ ] N/A - orchestration and socket binding.
+### RFC Summaries (Scope: protocol)
+- [ ] N/A for this parent - the wire format of no protocol changes. Child 4e, 4f and 4g list the summaries they touch.
 
-## Current Behavior
+**Key insights:** (minimal context to resume after compaction)
+- The Loc-RIB, the system RIB, the FIB and the forked route RPCs already carry a table. The protocols, the static plugin, the command dispatcher and the redistribution do not carry an instance.
+- BGP is the large part. The coordinator holds one BGP reactor, and the BGP plugins hold process-wide state.
+- `vrfnet`, and the `Device` field of the shared dialer and listener, exist. No shipped caller of them sets a named instance.
 
-**Source files verified / to read at design time:**
-- [x] `internal/component/bfd/yang/ze-bfd-conf.yang` - carries `leaf vrf` (to rename to `network-instance`).
-- [x] `internal/component/plugin/server/dispatch_route_metrics.go` (`opRouteMetrics`) - resolves every address in the one Loc-RIB (`locrib.Default`).
-- [x] `pkg/plugin/rpc/types.go` - `InjectWireRouteInput` and `RouteInstallEntry`, which `route-metrics` reuses, have no table field.
-- [x] `internal/component/sysrib/show_rib_children.go` (`showRIBRPF`) - looks the address up in the one Loc-RIB and takes no table.
-- [x] `internal/component/iface/dispatch.go` - `ListKernelRoutes`, `RouteLookup`, and `AddressIsLocal` take no table.
-- [ ] Outbound client dialers for `TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog` - read at design time.
+## Current Behavior (MANDATORY)
 
-## Existing Mechanisms
+**Source files read:**
+- [ ] `internal/plugins/networkinstance/yang/ze-network-instance-conf.yang` - `network { instance <name> { table; interface } }`; module prefix `network-instance`. Its text invites other modules to augment `/network/instance`.
+- [ ] `internal/plugins/networkinstance/register.go`, `dataplane.go` - `network/instance` holds the start (`BootHoldRoots`), so nothing under it is left out at a start.
+- [ ] `internal/component/config/plugin_verify.go` (`ExtractConfigSubtree`) - walks plain keys. A plugin can receive `network` or `network/instance`, and not one block of each entry.
+- [ ] `internal/component/plugin/registry/registry.go`, `config_need.go` (`AddConfigNeed`, `ConfigNeed`, `AnyEntry`) - a need can cross a list and load its provider. `AddConfigNeed` refuses an owner that is not registered yet.
+- [ ] `internal/plugins/routingtable/register.go` - the precedent: a `static` block in `routing { table <name> }` loads the static plugin through such a need.
+- [ ] `internal/component/plugin/coordinator.go` (`AttachReactor`) - refuses a second BGP reactor: "reactor already attached". The coordinator methods address a peer by its IP address alone.
+- [ ] `internal/component/plugin/server/command_registry.go` (`commandNameRefusal`) - refuses a command name that another process holds.
+- [ ] `internal/component/bgp/plugin/register.go` (`runBGPEngine`) - one run makes one reactor from the top-level `bgp` block, and sets the process-wide reload hook `registry.SetPeerDeclarationsChanged`.
+- [ ] `internal/component/bgp/reactor/reactor.go` (`newListenerFactory`, `startListenerForAddressPort`), `session.go`, `peer.go` - sockets name no device. `newListenerFactory` builds a listener without the `Device` field when a peer has MD5 or GTSM.
+- [ ] `internal/component/bgp/plugins/rib/rib.go`, `rib_mrt.go` - `activeManager`, the RIB dump callback, the FlowSpec lookups and the route injector are process-wide; the RIB selects from the main table's Loc-RIB.
+- [ ] `internal/plugins/ospf/multi_instance.go`, `register.go`, `spf_wiring.go` - several engines for RFC 6549 instance IDs in one process; the routes go to the main table; `routeInstallPtr` is process-wide.
+- [ ] `internal/plugins/isis/register.go`, `spf_wiring.go` - one engine; the same process-wide pointers; the main table.
+- [ ] `internal/plugins/static/yang/ze-static-conf.yang`, `inject.go` (`emitRouteChangeID`) - the grouping `static-routes` already serves two places; a route outside the main table reaches neither the Loc-RIB nor redistribution.
+- [ ] `internal/plugins/redistribute/redistribute.go`, `internal/core/redistevents/events.go` (`RouteChangeEntry`) - the event has a `Table`, and the orchestrator selects a consumer by name only.
+- [ ] `internal/component/bfd/yang/ze-bfd-conf.yang`, `reopen.go` - sessions carry `vrf`; a loop opens again when the device is made again.
+- [ ] `internal/component/plugin/server/dispatch_route_metrics.go` (`opRouteMetrics`, `checkMetricsTables`) - reads the main table's Loc-RIB, and refuses a proposed route of another table. The proposed routes already carry `table-id`; the request itself does not.
+- [ ] `pkg/plugin/rpc/types.go` (`InjectWireRouteInput`, `RouteMetricsInput`, `ExecuteCommandInput`, `DeclareRegistrationInput`) - no table on the first two, no instance on the last two.
+- [ ] `internal/component/sysrib/show_rib_children.go` (`showRIBRPF`) - one resolver for each table exists; the command reads the main one.
+- [ ] `internal/component/iface/dispatch.go` (`RouteLookup`, `AddressIsLocal`, `ListKernelRoutes`) - take no table.
+- [ ] `cmd/ze/hub/listener_migrate.go` (`serviceChange`, `listenerDiff`) - compares listeners by address alone.
+- [ ] `internal/core/network/network.go` (`RealDialer`, `RealListenerFactory`), `internal/core/vrfnet/vrfnet.go` (`Listen`, `Dial`) - can bind to the device of an instance.
+- [ ] Clients: `internal/component/radius/client.go` (one UDP socket for all servers), `internal/component/tacacs/client.go`, `internal/plugins/ntp/query.go`, `lookup.go`, `doctor.go`, `internal/core/slogutil/syslog.go`, `internal/component/resolve/dns/resolver.go`, `internal/plugins/dnsresolver/forward.go`, `internal/component/bgp/plugins/rpki/rtr_session.go`, `internal/component/bgp/plugins/bmp/sender.go`, `internal/component/resolve/irr/client.go` - none names an instance.
+- [ ] `internal/component/config/dataplane_verdict.go` (`presentPathSet`), `tree.go` (`CollectContainerPaths`) - a list is one path, and its entries are not walked.
+- [ ] `internal/component/config/dataplane_start_exclude.go` (`leavesOutBootHolder`, `pathUnderRoot`) - an exclusion under a root that holds the start refuses the start, with the message of the commit.
 
-| Mechanism | Where | What it does today | This spec |
-|-----------|-------|--------------------|-----------|
-| `internal/core/vrfnet/` | Phase 3 (`spec-vrf.md`) | `SO_BINDTODEVICE` helper | Reused by protocols, BFD, and outbound clients |
-| Config loader | `internal/component/config/` | Does not walk inside list entries | Extends: delivers nested `bgp`/`ospf`/`isis`/`static` subtrees from `network { instance <name> }` |
-| Data-plane verdict, backend gate & start exclusion | `internal/component/config/dataplane_verdict.go`, `backend_gate.go`, `dataplane_start_exclude.go` | Does not descend lists for selectors/`DataPlaneFeature`; `dataplane_start_exclude.go` does not understand `"*"` any-instance removal paths | Extends: list-nested verdict walk with concrete `[key]` paths + wildcard `"*"` start-time exclusion (moved from Phase 1) |
-| Forked-plugin RPC `TableID` | Phase 2 (`spec-vrf-2-route-tables.md`) | Carries explicit `TableID` | Reused by per-instance OSPF/IS-IS |
-| BFD `leaf vrf` | `internal/component/bfd/yang/ze-bfd-conf.yang` | Names VRF | Renamed to `network-instance` |
-| `inject-wire-route` | `internal/component/plugin/server/dispatch_registry.go` (`injectWireRoute`) | Hands an UPDATE to the one BGP RIB, inside the daemon or forked | Extends: the request names a table, and the BGP RIB of that instance gets the UPDATE |
-| `route-metrics` | `internal/component/plugin/server/dispatch_route_metrics.go` (`opRouteMetrics`) | Answers next-hop costs from the one Loc-RIB; from Phase 2, from the main table's | Extends: the request names a table, and that table's Loc-RIB answers |
-| `show rib rpf` | `internal/component/sysrib/show_rib_children.go` (`showRIBRPF`) | Longest-prefix match in the one Loc-RIB; from Phase 2, in the main table's | Extends: the per-instance form reads the instance's Loc-RIB |
+**Behavior to preserve:**
+- A configuration with no `network` block: the same sockets, routes, command names and output, except the BFD word of choice C-3 and the metrics label.
+- Bare commands answer for the default instance.
+- `CollectContainerPaths` stays as it is. A block inside an instance never loads a plugin through it.
+- The refusals of VRRP, DHCP, LDP, RSVP-TE and IPsec on an interface of an instance (Phase 3).
+
+**Behavior to change:**
+- What `## Task` lists. `docs/guide/network-instances.md` ("What runs in the default instance only") loses the entries that move.
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| A need that crosses a list | `internal/component/plugin/registry/config_need.go`, `ConfigNeed`, `AnyEntry` | Loads a provider when any list entry holds a block | Reused: `network instance * bgp` loads BGP, and an instance without it loads nothing |
+| Configuration sections | `internal/component/config/plugin_verify.go`, `ExtractConfigSubtree` | Delivers a subtree named by plain keys | Extends: a path may cross a list with `*`, so a protocol receives its own block of each entry |
+| Static routes in two places | `internal/plugins/static/yang/ze-static-conf.yang`, grouping `static-routes` | Serves `static { table default }` and `routing { table <name> { static } }` | Reused for the third place, with the same direct form as the second. The case `local` of a named table is not part of it |
+| One Loc-RIB for each table | `internal/core/rib/locrib/table_set.go`, `TableSet.Table` | Holds the routes of each table | Reused by each protocol and by static |
+| Route RPCs with a table | `internal/core/rib/routeinstall/sink.go`, `NewForTable` | A forked plugin installs in a named table; only `connected` uses it | Reused by forked OSPF, IS-IS, BGP RIB and static |
+| Socket bind to an instance | `internal/core/vrfnet`; `internal/core/network/network.go`, `Device` | Binds with `SO_BINDTODEVICE` | Reused by BGP, the services and the clients |
+| Loop that opens again | `internal/component/bfd/reopen.go`, `startReopener` | Replaces a BFD loop when the VRF device returns with another index | Extends: the part that follows the device moves to `vrfnet`, and BGP, the services and the long-lived clients use it |
+| Interfaces in the wrong instance | `internal/core/networkinstance/interface_use.go`, `InterfaceUse.InInstance` | Refuses, at commit, an interface outside the instance of the feature | Reused: each block registers its interfaces |
+| Several OSPF engines | `internal/plugins/ospf/multi_instance.go`, `instanceManager` | One engine for each RFC 6549 instance ID | Kept inside each engine set. The instance ID is a number on the wire, and is not a VRF |
+| BGP reactor owner | `internal/component/plugin/coordinator.go`, `Coordinator` | Holds one BGP reactor | Extends: one coordinator scope for each instance |
+| Command registry | `internal/component/plugin/server/command_registry.go`, `CommandRegistry` | One owner for each command name | Extends: the owner is found by instance and name |
+| Protocol apply order | `docs/architecture/hub-architecture.md`, "Design decisions"; `internal/component/bgp/plugin/register.go`, `OnRoutingActivate` | Applies the protocols by distance, one second apart | Extends: one step has the engine sets of each instance (K-13) |
+| Redistribution | `internal/plugins/redistribute/redistribute.go`; `internal/core/redistevents` | Moves routes between protocols of the router | Extends: a route goes only to a consumer of its own table |
+| Peer changes on a live router | `internal/component/bgp/reactor/reactor.go`, `ReconcilePeersWithJournal` | Adds and removes peers, and leaves the others up | Reused by the reactor of each instance |
+| Listener move on reload | `cmd/ze/hub/listener_migrate.go`, `serviceChange` | Opens the added address, closes the removed one | Extends: the key is the instance and the address |
+| Refusal of a feature on the wrong data plane | `internal/component/config/dataplane_verdict.go`, `backend_gate.go` | Judges paths that cross no list | Extends: judges each list entry and names it |
+| Exclusion at start | `internal/component/config/dataplane_start_exclude.go`, `leavesOutBootHolder` | Leaves out a mismatched feature, except under a root that holds the start | Does not change: `network/instance` is such a root, so the start is refused (K-14) |
+| Lockout check at commit | `internal/core/sourceaccess/commit_guard.go`, `CheckCommitLockout`; `internal/component/iface/instance_lockout.go` | Refuses a plain commit that would end the session that makes it | Extends: a service can listen in an instance (4b) |
+| `route-metrics`, `inject-wire-route` | `internal/component/plugin/server/dispatch_route_metrics.go`, `dispatch_registry.go` | Serve the main table | Extends: the request names a table |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `internal/component/plugin` | "a command that parses a config starts each declared external program in query mode" | agrees | The new Stage 1 statement (K-15) is part of the declaration that query mode reads |
+| `docs/architecture/cli/command-namespacing.md` | Why the shipped CLI isn't `router`-rooted, and what VRF changes | `internal/plugins/networkinstance` | "Because the protocols and services of Ze run in the default instance only." | departs | They run in each instance that has their block |
+| `docs/architecture/static-routes.md` | Table selection and interface-only next hops | `internal/plugins/static` | "Routes in a non-default table are not redistributed into BGP: the emit path" | departs | Stays true for a `routing table`. A route of an instance goes to the consumers of that instance (K-9) |
+| `docs/architecture/forked-route-install.md` | Scope | `internal/component/plugin` | "The metrics answer for the main table alone: a prospective entry that names" | departs | They answer for the table that the request names (AC-6) |
+| `docs/architecture/api/process-protocol.md` | Forked route install (`route-install` / `route-remove`) | `internal/component/plugin` | "current-table behavior. Metrics answer for the main table alone, so each" | departs | The same change (AC-6) |
+| `docs/architecture/route-selection.md` | Phase 2: Best-Path Selection (RFC 4271 Section 9.1.2) | `internal/component/bgp` | "a next hop up in the main route table alone. A forked RIB asks the engine through" | departs | Each BGP RIB looks a next hop up in the table of its instance (AC-6) |
+| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "routes name no VRF, so their sessions run in the default instance, whose loops" | departs | The sessions follow the instance of the client (AC-18) |
+| `docs/architecture/gtsm.md` | Entry point and data-plane registration | `internal/component/bgp` | "One reactor at a time publishes, because the kernel state belongs to the process." | departs | One publisher holds the peers of all reactors (K-16, AC-26) |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "we should use/store the hash of the yang we pre-compiled" | agrees | The new modules go through the same cache |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "A fresh download generates the built-in YANG cache on its first build." | agrees | Git gets the YANG source of the new blocks, and no generated file |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The interactive CLI and config editor follow shell key conventions" | agrees | No key changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The settings a client gives feature X" | agrees | The BFD module adds its leaves to the peers of an instance too, and a build without BFD has none |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | The augment for an instance has the same gate |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Standardize all BFD clients on the BGP form" | agrees | Example 2 uses that form, and no instance is named at the client |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "offers adoption when it opens" | agrees | Editing sessions do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The adoption offer is by identity (account and origin)." | agrees | Editing sessions do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Adopting requires the `config set` permission" | agrees | Editing sessions do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Only the sessions of the same user and the same origin are offered for adoption" | agrees | Editing sessions do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The config editor's session verbs are verb first" | agrees | No session verb changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The allow and deny source lists of a service are checked by the service itself" | agrees | A service in an instance checks its lists the same way, on its own socket |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "WireGuard, whose socket the kernel holds, offers the same allow and deny source lists" | agrees | WireGuard is not part of this phase |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "is Ze's one named list of addresses and prefixes" | agrees | The blocks of an instance use the global groups by name |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "a deny, drop or reject rule that names an empty address group is refused at commit" | agrees | No firewall rule changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "may stand alone in any address list and means nobody" | agrees | The lists of a service keep the word and its meaning in an instance |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "is accepted and blocks nobody: writing `none` is explicit" | agrees | No firewall rule changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "is superseded where it refuses a blocking rule naming a group that holds `none`" | agrees | No firewall rule changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Every named definition a config references by `@name` lives under `policy`" | agrees | `policy` stays global. An instance has no `policy` block |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "An address group names each source of its members by the form of its entries" | agrees | The groups do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "A list may name a defined empty group alongside other members." | agrees | The groups do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Keep `address-group` with `cidr`, `port-group` with `port`" | agrees | The groups do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "A nonempty group with no address of the table’s family is refused" | agrees | No firewall rule changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The longest matching prefix wins across service `allow-from` and `deny-from`." | agrees | A service in an instance uses the same match |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Equal-length matches on both service lists deny access." | agrees | A service in an instance uses the same match |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback." | agrees | AC-15 applies it to a service and an interface that move into an instance |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Protect the entire `policy` root against data-plane pruning at startup." | agrees | `policy` is not touched, and a block of an instance gets the same protection (K-14) |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Investigate chained set lookups and XFRM marks" | agrees | IPsec is not part of this phase |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "An address group has at most one membership source" | agrees | The groups do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "An address group `url` accepts HTTP and HTTPS without a scheme warning." | agrees | The download of a group stays in the default instance |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Use the group-level `invert yes` modifier for the complement of membership." | agrees | The groups do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Refuse inversion on an empty placeholder or explicit `none`." | agrees | The groups do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "refuse `invert yes` on `dynamic` address groups at commit" | agrees | The groups do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "as a 6th mutually exclusive firewall-augmented membership source" | agrees | The groups do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The two 2026-12-18 rows above are superseded" | agrees | The groups do not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "beside `address-group`, `port-group`, `interface-group`, `mark-group` and `mac-group`, referenced as" | agrees | The row is superseded, and no group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "factor it into a reusable grouping or typedef and reach it through YANG import" | agrees | Each protocol exports a grouping, and the instance uses it. A-5 is the part not proven yet |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "for IS-IS and OSPF key references" | agrees | The blocks of an instance come from the same grouping, with `key-chain` |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Every service that contacts a configured server states the source address of its packets" | agrees | Example 3 states it on each entry |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "The source address of the row above is set on each server, not once for the service" | agrees | The instance is set on each server too, beside the address |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Ze has no built-in server." | agrees | No server is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "An IPsec peer that Ze connects to follows the source address rule of a server" | agrees | IPsec is not part of this phase |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "Completion lists the well-known public DNS servers" | agrees | The completion of servers does not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config` | "On a service that binds its own listeners" | agrees | 4c reads the listener of the same instance as the server entry |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/plugins/networkinstance` | "The token-position rule for operational commands stays unchanged." | agrees | The command after the instance name is the bare command, word for word |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/plugins/networkinstance` | "configuration paths are `bgp epe` and `bgp ls-export`" | agrees | Both stay at the top level, and an instance refuses them (C-1) |
+| `docs/architecture/rib/unified-locrib.md` | Design decisions | `internal/component/sysrib` | "The RIB code the reactor code are based on the same commit compile" | agrees | Each set has the reactor and the RIB of one build. The set of families is the same in both |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start interfaces first, then configured SSH independently of BGP" | agrees | K-13 and AC-25 keep it with SSH in an instance |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start eligible routing protocols in ascending order of configured `rib distance`." | agrees | K-13 |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start configured SSH without waiting for VPP firewall programming." | agrees | SSH in an instance waits for its device only |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Stagger eligible routing protocol starts by one second, starting the first immediately." | agrees | One second between two distances, and none between the sets of one distance (P-10) |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Measure one second between the beginnings of successive protocol applies." | agrees | The sets of one protocol and distance are one apply (P-10) |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "when any eBGP peer is configured, and by `rib distance ibgp`" | agrees | Each set reads its own peers (P-10) |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | `internal/component/tacacs` | "A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handles it" | agrees | A server whose device is absent counts as one that does not answer (4c) |
+| `docs/architecture/resolve.md` | Design decisions | `internal/component/resolve` | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | Names go through the resolver of Ze, in the default instance |
+| `docs/architecture/resolve.md` | Design decisions | `internal/component/resolve` | "Ze CLI commands obtain their DNS servers from the local Ze configuration" | agrees | The CLI does not change |
+| `docs/architecture/resolve.md` | Design decisions | `internal/component/resolve` | "Local CLI DNS configuration lives in the standard `ze.conf`" | agrees | The CLI does not change |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "modifies an existing config line (such as inserting automatic members into a" | agrees | The view is the same for a list inside an instance |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "Everything on the bus is a participant named by its configuration path." | agrees | K-18 |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "replaces the destinations its messages have by registration" | agrees | The rule holds for the participant of an engine set |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "limits who may address a participant. Absent means everybody" | agrees | It holds inside the event scope of one set (K-5) |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "exist on every participant: absent means everything declared, empty means nothing" | agrees | The rule holds for the participant of an engine set |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "compile into one filter per participant" | agrees | One filter for each engine set |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "The bus does not arbitrate between participants" | agrees | The scope of a set separates messages, and gives nobody a priority |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "One display shows every registered default beside what the operator wrote" | agrees | The display lists the participants of the instances too |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "Keep allowing plaintext gNMI on loopback" | agrees | The instance does not change which listeners need TLS |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "REST, gRPC and gNMI give no access to a caller that did not log in" | agrees | The same in an instance |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "Route distribution that is not normal BGP distribution is controlled on the bus only" | agrees | No peer of an instance gets such a setting |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "goes to a destination peer on the direct rail" | agrees | The rail runs inside one set |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "The dissemination role graph is compiled once per input generation" | agrees | One graph for each set, compiled once for each generation |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin` | "commits its recorded changes (delta against its starting configuration)" | agrees | The commit of API sessions does not change |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "The short form at the edge of the tree is a screen display only." | agrees | The printer does not change |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A list the printer groups into one multi-entry block" | agrees | The printer does not change |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A validation hint whose line is the line that opens a context" | agrees | The view does not change |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A deactivated list entry never shares its key with another entry of the same list." | agrees | It holds for the entries of an instance, and an inactive block starts nothing |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "refuses a config name the folder's store holds as a stored config" | agrees | The editor does not change |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "The password of a configured peer is always bound to the peer's own address" | agrees | The key is bound on the listener of the instance, so two instances can have two keys for one address (A-2) |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A BGP configuration where the address of a single peer is inside the `range` of a dynamic group is refused" | agrees | The check runs inside each instance. That a peer and a group of two instances do not overlap is a reading of agents (K-5) |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/component/config` | "Every registered environment setting automatically exposes a matching command-line option" | agrees | AC-16 tests the option and the variable. The order in this row is superseded |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/component/config` | "Configuration settings remain in their own configuration blocks" | agrees | `network-instance` stays in the entry it belongs to, and its variable is `ze.` with the path of the leaf, as the row says (C-4) |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/component/config` | "precedence is strictly (1) command-line option, (2) environment variable, (3) configuration" | agrees | AC-16. Options (a) and (b) of C-4 keep it, and (c) does not |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/component/config` | "selects which configuration file Ze uses by default" | agrees | Not touched |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/component/config` | "Ze writes logs to a bounded in-memory buffer accessible from the CLI" | agrees | AC-17 uses that buffer |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/component/config` | "organized by output type (`stderr`, `stdout`, `kmsg`, `syslog`), with per-subsystem overrides" | agrees | The leaf of the instance follows the syslog settings to `system { log }`. Example 3 shows the form of today |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/component/config` | "supports multiple syslog hosts (each with its own address or hostname and `source-address`)" | agrees | Each host then has its own `network-instance`, beside its `source-address` |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "The pipe wins: a command path names the subject and stops" | agrees | The instance is the first part of the subject, by the owner choice of 2026-12-21. Nothing is added after the command |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "A pipe operation works on the answer of the command before it." | agrees | The pipes work on the answer of the engine set |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "reserve storage for its restart marker before it is needed" | agrees | The reserved record has room for each set that a router can have (K-17) |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "a record holding scalar keys beside a nested list renders" | agrees | The renderers do not change. Example 4 shows both forms: a list with two rows in columns, and the one record of `rib rpf` as key-value rows |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "`show bgp peer` and `show bgp family` are retired into `show bgp`" | agrees | The later row of 2026-12-14 brings `show bgp peer` back, and the design uses it |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` command" | agrees | An interface moves between instances by commit |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay" | agrees | Not touched |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "Each operational subject owns one rich, logically nested data tree." | agrees | The instance form answers the same tree for one instance |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "are standard pipe commands across subjects" | agrees | They work after the instance form |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "fits the terminal horizontally" | agrees | The renderers do not change |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "Identity-keyed maps no longer exist in" | agrees | The answers are lists of rows. `show bfd` names the instance in each row |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "Carry both fields with distinct meanings on all five commands" | agrees | The peer rows keep the name and the address as two fields |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "Uniform route payload shape and pipe lookup" | agrees | The rows keep the fourteen core keys. `table` gets the instance name |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "keys declares one default selector" | agrees | The bare command keeps its declaration, and the instance form uses it |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "When the one word typed after a command names a view that command registers" | agrees | The rewrite runs on the command after the instance name |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "A word left over after a command's declared grammar" | agrees | It is refused after the instance form too |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "a word typed after the command is the value of that default key, judged by that key's type" | agrees | The same after the instance form |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "the value is a registered BGP address-family name only" | agrees | Not touched |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "Before the first release Ze owes no backward compatibility to its own earlier command spellings." | agrees | The former BFD word gets the refusal of any unknown word (C-3) |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "whose name is the name of one of that command's child commands" | agrees | No view is added |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "A configured object whose name is the word of a child command" | agrees | The instance name has its own position. 4a gives the same warning for the peers of an instance |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "is an IP form and only an IP form, as on other routers" | agrees | The same after the instance form |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "is pre-processing: it narrows the command's own data" | agrees | The engine set of the instance narrows its own data |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "The BGP peers are their own subject, `show bgp peer`" | agrees | Example 4 uses `show network instance red bgp peer` |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "answers the peer rows themselves, a list, not the overview record" | agrees | Example 4 selects columns of these rows |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "answers the BGP summary as the summary command of the other NOSes does" | agrees | The header is the one of the engine set |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "form: the session state name when the session is not established" | agrees | Not touched |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "names the configured peer in `name`, not `peer`, as the peer rows do" | agrees | Not touched |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "Every operational JSON key and every displayed CLI table heading is plain English" | agrees | The new key is `network-instance` |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "On `show bgp peer`, the default key is `name`." | agrees | The same after the instance form |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "matching one remote IPv4 or IPv6 address" | agrees | The match runs in one instance, where an address is unique |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "selects peers in remote AS 65001" | agrees | The same after the instance form |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "selects a configured name only. A remote address, list or address pattern belongs to `ip`" | agrees | The same after the instance form |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin` | "A named commit holds announcements through its own action" | agrees | The commit belongs to the BGP set that the command names |
+| `docs/architecture/web-interface.md` | Design decisions | `cmd/ze/hub` | "No default: refuse to start Looking Glass unless auth-mode" | agrees | The leaf of the instance does not change `auth-mode` |
+| `docs/architecture/web-interface.md` | Design decisions | `cmd/ze/hub` | "Login form + session cookie (matching the web UI)" | agrees | Login does not change |
+| `docs/architecture/web-interface.md` | Design decisions | `cmd/ze/hub` | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Login does not change |
+| `docs/architecture/web-interface.md` | Design decisions | `cmd/ze/hub` | "Enforce each authenticated user's RBAC profile against the underlying show commands" | agrees | The instance form is judged as the bare command (K-8) |
+| `docs/architecture/web-interface.md` | Design decisions | `cmd/ze/hub` | "is sent to the login page and returned to the page it asked for after login" | agrees | Login does not change |
+| `docs/architecture/web-interface.md` | Design decisions | `cmd/ze/hub` | "The shared-secret authentication mode, and the leaf that holds its value, are both named `secret`" | agrees | No leaf changes its name. The rule against aliases is followed for the BFD word |
+| `docs/architecture/web-interface.md` | Design decisions | `cmd/ze/hub` | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | An instance does not make an address a loopback address, so the TLS rule holds |
+| `docs/architecture/web-interface.md` | Design decisions | `cmd/ze/hub` | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | It answers on the listeners of the entry, in their instance |
+| `docs/architecture/storage-backends.md` | Design decisions | `internal/component/config` | "Configuration restore uses the active saved filter records in an existing backup." | agrees | Restore does not change |
+| `docs/architecture/storage-backends.md` | Design decisions | `internal/component/config` | "Hold affected BGP evaluations while the firewall switches the complete rules and sets." | agrees | 4e holds the evaluations of each BGP set |
+| `docs/architecture/storage-backends.md` | Design decisions | `internal/component/config` | "Keep the BGP graceful-restart marker beside the database" | agrees | One marker at the same place, which serves each set (K-17) |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP" | agrees | AC-4 applies it inside an instance |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "by one verdict that is the same at each" | agrees | AC-4: the start gives the message of the commit |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | The firewall does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Every data-plane selector names the plane it programs" | agrees | No selector is added |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | The peers of an instance use the same grouping and chain |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Egress export chains configure next-hop rewriting through one underlying" | agrees | The same chain in each set |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "are BGP engine steps compiled into `policychain.Chain` (parallel to `loop-detection`)" | agrees | The same chain in each set |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "use standard last-write-wins folding" | agrees | The same chain in each set |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | The same chain in each set |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | The same chain in each set |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Every automatic filter-chain member Ze inserts" | agrees | The query answers for the engine set that is asked |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "The configuration of one service never makes `ze start` exit or refuse to start" | agrees | At a start, a listener whose device is absent stays down and waits, and the others serve. A commit that cannot open its listener is refused, as the same row says for a reload (K-10, AC-10, AC-29) |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "is superseded for the start: ze starts, that feature stays off" | agrees | The row of 2026-11-29 limits it to the additional services. A block of an instance is not one (K-14) |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "The two rows of 2026-11-26 above hold for the additional services only." | agrees | K-14 and AC-4 apply it to the blocks of an instance |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Each plugin registers its own implied entry in" | agrees | Superseded on 2026-12-14. No such entry is added |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "ze keeps only the management plane running" | agrees | Superseded on 2026-12-14. No such mode is added |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Keep existing plugin failure handling." | agrees | AC-22 applies the policy of the plugin to the set of the instance |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "reaches the peers without the reactor lock" | agrees | Each reactor publishes its own peer list |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "The two reactor commands that write to a peer's session under the reactor lock" | agrees | Each reactor has its own lock |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "is reported for the affected peers. Ze remains in service" | agrees | "Live changes" states it for a set |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "An accepted configuration commit retries every BGP neighbour" | agrees | Each reactor retries its own peers |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | The firewall does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Table-0 MPLS ingress pushes flow through" | agrees | They stay in the main table, so segment routing is refused in an instance (P-11, AC-28) |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | A profile judges the instance form as the bare command (K-8) |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "A BGP prefix-list entry may name an address group" | agrees | Prefix lists are global and used by name |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Ze accepts by default a second BGP session whose neighbor presents a router-id" | agrees | The comparison runs inside one set, because two instances never share a neighbor |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Ze never starts with a policy route" | agrees | Policy routes do not change here (C-5) |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | `internal/component/iface` | "runs inside the daemon only, for now" | agrees | IPsec is not part of this phase |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/plugin` | "Every engine operation names the message it carries or `none` with a reason" | agrees | No operation is added. Two requests get a table, and one gets an instance |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/plugin` | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Each set has its own queues with that rule |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/plugin` | "a plugin that only an optional dependency edge loads" | agrees | The need of an instance block is a written block, so it stays strict |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/plugin` | "mints one internal, non-wire boolean grant" | agrees | An ExaBGP script serves the default instance only |
+| `docs/architecture/cli/command-completion.md` | Design decisions | `internal/component/plugin` | "key that declares a value check completes its value from that declaration" | agrees | The completion runs on the command after the instance name |
+| `docs/architecture/fleet-config.md` | Design decisions | `cmd/ze/hub` | "A reload that changes the certificate a serving hub's managed listener presents" | agrees | The listener keeps its socket when its instance and address stay |
+| `docs/architecture/fleet-config.md` | Design decisions | `cmd/ze/hub` | "An authorized operator can commit the first or a later version of a declared device" | agrees | Fleet does not change |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/component/bgp` | "checks only the kernel capabilities it actually requires" | agrees | The three `ni-*` scenarios require the VRF capability, and no other scenario does |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/component/bgp` | "End the historical 4.2 api-flow comparison" | agrees | Not touched |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/component/bgp` | "Repair the scoped VPN helper startup race in spec #4." | agrees | Not touched |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | `internal/component/plugin` | "`ze_exabgp` is a dependent gate of `ze_bgp`" | agrees | Not touched |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | `internal/component/plugin` | "Every shipped optional feature is default-on and compile-out-able" | agrees | The block of a protocol leaves with its tag (A-6) |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | `cmd/ze/hub` | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | The same in an instance |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | `cmd/ze/hub` | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | Certificates do not depend on the instance |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | `cmd/ze/hub` | "A certificate that cannot be presented never stops ze from starting." | agrees | The same in an instance |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | `cmd/ze/hub` | "answers on every listener the operator configures, HTTP or HTTPS, and the people calling it choose which to use" | agrees | The same in an instance |
+| `docs/architecture/route-selection.md` | Design decisions | `internal/component/bgp` | "The BGP RIB resolves next hops against directly connected networks" | agrees | Phase 3 puts the connected routes of an instance in its table, and the RIB of the set loads the same source |
+| `docs/architecture/fleet-alarms.md` | Design decisions | `cmd/ze/hub` | "After the configured offline grace period from declaration" | agrees | Fleet does not change |
+| `docs/architecture/mcp/overview.md` | Design decisions | `cmd/ze/hub` | "MCP gives no access to a caller that did not log in." | agrees | The same in an instance |
+| `docs/architecture/address-group-owner.md` | Design decisions | `internal/component/config` | "Replace `firewall domain-group` with an address group" | agrees | The groups do not change |
+| `docs/architecture/address-group-owner.md` | Design decisions | `internal/component/config` | "Move the bounded change log for sourced address groups" | agrees | The groups do not change |
+| `docs/architecture/provisioning/image-server.md` | Design decisions | `cmd/ze/hub` | "An enabled image server names the interfaces it listens on" | agrees | The image server stays in the default instance, and Phase 3 refuses an interface of an instance there |
+| `docs/architecture/config/system-update.md` | Design decisions | `internal/component/config` | "A Ze release is named YY.WW.DR" | agrees | Not touched |
+| `docs/architecture/config/system-update.md` | Design decisions | `internal/component/config` | "R in YY.WW.DR is the build's number within its UTC day" | agrees | Not touched |
+| `docs/features/dns-resolver.md` | Design decisions | `internal/component/resolve` | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | The same row as in `resolve.md` |
+| `docs/architecture/appliance/self-update.md` | Design decisions | `internal/component/plugin` | "The automatic update is for Linux only." | agrees | Not touched |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "An install of Ze that is not a package lives under /usr/local" | agrees | Installation does not change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "The launcher runs the latest installed version" | agrees | Installation does not change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "The systemd unit that ze install systemd writes runs the launcher." | agrees | Installation does not change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "Old versions are kept: installing a version removes no other." | agrees | Installation does not change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "The version commands take the spelling the CLI grammar requires" | agrees | Installation does not change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "There is no install.sh." | agrees | Installation does not change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "Ze does not require root to run." | agrees | The bind to a device needs the network capabilities that Phase 3 already needs to make it |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "A first-release version directory holds ze alone" | agrees | Installation does not change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | Phase 3 owns the loading of the module `vrf` |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "answers a route refresh the way ExaBGP does" | agrees | A migrated script serves the default instance |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Not touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | It follows K-15 as each plugin does, and declares no support |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "The routes of a migrated ExaBGP script skip the RIB, and the switch is on the bus" | agrees | Not touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "UPDATE delivery at Stage 5 `ready` using Ze's positional wire grammar" | agrees | The line gets no field, because a script serves the default instance |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | `internal/component/bgp` | "The RIB owes no order between different prefixes it sends together" | agrees | The tests compare sets of routes, and no order |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/plugin` | "Static policy groups hold values without per-entry expiry." | agrees | The firewall does not change |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/plugin` | "All firewall tables referencing a dynamic policy group share its learned addresses." | agrees | The firewall does not change |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/plugin` | "Refresh the shared expiry of a learned address on each successful insertion." | agrees | The firewall does not change |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/plugin` | "restrict each `dynamic` address group to at most one firewall table" | agrees | The firewall does not change |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/plugin` | "Preserve learned `dynamic` group entries and remaining timeouts" | agrees | The firewall does not change |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | `internal/component/bgp` | "Record the exact count, latest reason and time for each peer and route refusal class." | agrees | Each set keeps the record of its own peers |
+| `docs/architecture/meta/role.md` | Design decisions | `internal/component/bgp` | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge" | agrees | The role plugin acts the same in a set |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/iface` | "`ze init` claims every discovered device by default" | agrees | Not touched |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/iface` | "`ze init --confirm` takes only an explicit answer" | agrees | Not touched |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/iface` | "no `request interface` mutation command" | agrees | An interface moves between instances by commit |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | `internal/component/bgp` | "A peer filtered by IRR does not start until its list is downloaded." | agrees | It holds for a peer of an instance. The one IRR store serves all sets |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | `internal/component/bgp` | "Lists refresh at the configured interval." | agrees | The one IRR store serves all sets |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp` | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support." | agrees | None is added |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp` | "runs the first flip immediately, then coalesces bursts" | agrees | Each reactor does it for its own peers |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp` | "is the candidate family toward the peer whose answer changed" | agrees | Each reactor does it for its own peers |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp` | "A peer's link scope is published by the watch fan-out" | agrees | A set reads the addresses of its own instance, from the instance events of Phase 3 |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Ze refuses to run VPP unmanaged." | agrees | VPP refuses an instance in this phase, so no row on VPP is touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "through a systemd unit, or by starting the binary directly, as it does with the embedded runtime" | agrees | VPP is not touched |
+| `standards/rfc/short/rfc5082.md` | Compliance Checklist | `internal/component/bgp` | "[RFC5082-3-2] [MUST] RFC 3682 [RFC3682] did not specify how to handle" | agrees | The host route that gives ICMP errors their TTL goes into the table of the instance of the peer (K-16, AC-26) |
+| `standards/rfc/short/rfc5082.md` | Compliance Checklist | `internal/component/bgp` | "[RFC5082-3-4] [MUST NOT] + MUST NOT drop (as part of GTSM processing) packets classified as Trusted or Unknown. (§3)" | agrees | Each rule judges the packets of one instance only. A peer with GTSM in one instance drops nothing of the same address in the other, in both directions (K-16, AC-26 cases (b) and (c)) |
+| `standards/rfc/short/rfc4724.md` | Compliance Checklist | `internal/component/bgp` | "[RFC4724-4.1-4] [MUST] To re-establish the session with its peer, the Restarting Speaker MUST" | agrees | Each set that the restart recorded sets the bit, also when several sets restart together (K-17, AC-27 case (b)) |
+| `standards/rfc/short/rfc4724.md` | Compliance Checklist | `internal/component/bgp` | "[RFC4724-4.2-6] [MUST NOT] In re-establishing the session, the" | agrees | A set with no record does not set the bit, also when another set has one, and no set sets it at a start that follows no planned restart (K-17, AC-27 cases (a) and (d)) |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "After a failure, when the VPP process is alive, forwarding continued" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Ze reflects it in its own model and makes sure IGP and BGP peers are updated" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "One timer: the alive test and the loss declaration use the same time" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "As soon as a loss is declared, Ze makes sure the process is terminal" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Inside the single timer Ze reconnects to the same pidfd-proven process" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Blackholing during the restart is accepted." | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Ze cannot be sure that an OS update will not change the unit's settings" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "A second, separate limit then bounds the reconnect-and-verify attempt" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Form (1) adopts on the presence of data" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "A recovery deadline and a crash-loop limit (N restarts inside a window) bound recovery." | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "After a withdrawal Ze keeps retrying recovery with a growing backoff." | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "The VPP loss itself triggers no withdrawal" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "A process on VPP's API socket whose pidfd does not resolve" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Ze's own VPP build is always installed with Ze: no installation of Ze is without it." | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Ze starts only its own VPP, the one installed with Ze." | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Every Ze patch is ported to VPP version 26" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Every appliance image carries Ze's VPP, test images included" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "nFPM stays the tool that assembles the package" | agrees | VPP is not touched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "The first release ships the Linux kernel data plane and carries no VPP" | agrees | The VPP half of each child waits for `spec-vrf.md` |
+| `docs/architecture/update-building.md` | Design decisions | `internal/component/bgp` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission" | agrees | FlowSpec is refused in an instance (C-1) |
+| `docs/architecture/update-building.md` | Design decisions | `internal/component/bgp` | "is a same-session write that carries the stored sent receipt" | agrees | Each set has its own RIB and receipts |
+| `docs/architecture/fleet-interface.md` | Design decisions | `cmd/ze/hub` | "The proposed alarm defaults apply together." | agrees | Fleet does not change |
+| `docs/architecture/fleet-interface.md` | Design decisions | `cmd/ze/hub` | "Show a new alarm only if fresh samples qualify." | agrees | Fleet does not change |
+| `docs/architecture/fleet-interface.md` | Design decisions | `cmd/ze/hub` | "When a critical alarm becomes visible again after its cause clears" | agrees | Fleet does not change |
+| `docs/architecture/fleet-interface.md` | Design decisions | `cmd/ze/hub` | "Leave unstarted devices on their prior version" | agrees | Fleet does not change |
+| `docs/architecture/fleet-interface.md` | Design decisions | `cmd/ze/hub` | "Add the device Alarms tab" | agrees | Fleet does not change |
+| `docs/architecture/fleet-interface.md` | Design decisions | `cmd/ze/hub` | "Do not build the fleet interface in ze by default" | agrees | Fleet does not change |
+| `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp` | "Graceful Restart and Long-Lived Graceful Restart use symmetric" | agrees | The peers of an instance use the same containers |
+| `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp` | "Preserve LLGR_STALE on every further advertisement of a route" | agrees | The same code runs in each set |
+| `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp` | "the Section 4.6 NO_EXPORT the GR egress filter adds is not dropped by the Suppress" | agrees | The same code runs in each set |
+| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | `internal/plugins/ospf` | "fib-kernel itself rewrites each protected kernel route to its precomputed LFA or TI-LFA backup" | agrees | A repair without labels works in the table of the route. One that pushes labels needs segment routing, which an instance refuses (P-11) |
+| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | `internal/plugins/ospf` | "Fast-reroute metrics are split by layer" | agrees | The metrics of OSPF get the label of the instance (P-5) |
+
+## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+
+### Diagram
+
+```text
+  network { instance red { table 1001; interface [ eth1 ]; static {} bgp {} redistribute {} } }
+                                     |
+                              commit / start
+                                     |
+          +--------------------------+---------------------------+
+          | config: judge each block, name its full path         |
+          | need "network instance * bgp" loads the BGP plugins  |
+          +----+-------------------+-----------------------+-----+
+               |                   |                       |
+     whole section of        block of each entry,    network { instance }
+     its own (shared)        with table + members          |
+               |                   |                       |
+        +------+-----+   +---------+-----------+    +------+-------+
+        | static     |   | BGP set of default  |    | interface    |
+        | (one, all  |   |  reactor, RIB, ...  |    | makes device |
+        |  tables)   |   +---------------------+    | red, table   |
+        +--+------+--+   | BGP set of red      |    | 1001         |
+           |      |      |  reactor, RIB, ...  |    +------+-------+
+           |      |      +----+-----------+----+           |
+           |      |           |           |          device made again
+           |      |           |      sockets bound         |
+           |      |           |      to device red <-------+
+           |      |           |      (BGP, BFD, SSH, RADIUS ...)
+           v      v           v
+     Loc-RIB 254      Loc-RIB 1001 ----> redistribution inside red only
+           |                  |
+           +------ sysrib ----+          show network instance red bgp peer
+                     |                            |
+              FIB: table main, table 1001   dispatcher: instance red,
+                                            command "show bgp peer" --> BGP set of red
+```
+
+### Entry Point
+- Configuration: `network { instance <name> { static | bgp | ospf | isis | redistribute } }`, and `network-instance <name>` on a service or client entry.
+- Commands: `show|clear|request network instance <name> <command>`.
+- Kernel: the interface monitor reports that the VRF device appeared or left.
+
+### Transformation Path
+1. The parser reads the block through a grouping that the owner of the feature exports. A feature that has no `augment` for an instance does not exist there.
+2. Validation runs the same checks as for the top-level block, for each entry, and names the full path.
+3. A held need loads the provider. The provider receives its own block of each entry, with the table and the interfaces.
+4. The plugin server starts one engine set for each instance that has the block. A shared component gets one delivery with all entries.
+5. Each engine opens its sockets on the device, and writes its routes to the Loc-RIB of its table.
+6. The system RIB and the FIB carry the table to the kernel, as today.
+
+### Boundaries Crossed
+| Boundary | How | Verified |
+|----------|-----|----------|
+| Config ↔ plugin | Configure and commit sections; the path may cross a list | No |
+| Plugin ↔ engine, Stage 1 | The declaration says that the plugin runs once for each instance | No |
+| Engine ↔ plugin, commands | `execute-command` gains the instance | No |
+| Engine ↔ plugin, routes | `route-metrics` and `inject-wire-route` gain a table; `route-install` has it | No |
+| Ze ↔ kernel | `SO_BINDTODEVICE`; VRF device events | No |
+
+### Contracts
+
+| # | Contract | Checked at | What the code does today |
+|---|----------|-----------|--------------------------|
+| K-1 | A block inside an instance reaches the plugin that owns it, with the table and the interfaces of that entry, and with no block of another feature. A change to the OSPF block of `red` is no change for BGP, and the BGP passwords of `red` do not reach OSPF | `ExtractConfigSubtree` | Would deliver all of `network` to each reader. The `*` path is new |
+| K-2 | A protocol loads only when its own block is present. An instance with only `static` starts no BGP, OSPF or IS-IS | `ConfigNeed`, `CollectContainerPaths` | Holds with a need. It would break if `CollectContainerPaths` walked entries or a protocol listed `network` in `ConfigRoots` |
+| K-3 | The need is declared by the protocol itself, from its own `init`, and does not depend on the order of package `init` | `AddConfigNeed` | Refuses an owner that is not registered yet. 4a makes the declaration independent of the order |
+| K-4 | One engine set runs for each pair (protocol, instance). The pair is two values in each message, log line and report, and is never joined into one name | `runBGPEngine`; umbrella, "Shared components, per-instance protocols" | One run for each plugin |
+| K-5 | A peer address is unique inside an instance, and can repeat in another. A message of one BGP set never reaches a plugin of another set. The refusal of a peer inside the range of a dynamic group applies inside one instance | `Coordinator`, `rpc.StoredRoute.SourcePeer`, `EmitEventInput.PeerAddress` | A peer is found by address alone. One coordinator and one event scope for each set keep these messages as they are |
+| K-6 | State of one engine is not process-wide | `activeManager`, `rpc.RegisterRouteInjector`, `SetPeerDeclarationsChanged`, `routeInstallPtr`, `ReregisterConsumer`, `SetLocalOriginAS`, `gtsmPublisher` | Process-wide. The second engine would replace the first. K-9, K-16 and K-17 say what the last three and the restart marker become |
+| K-7 | A command reaches one engine set. The instance is a value of the request, and the command name stays the same | `commandNameRefusal` | A second process with the same command is refused |
+| K-8 | The right to run a command does not depend on the instance form: what forbids `clear bgp rib out` also forbids `clear network instance red bgp rib out` | authorization, child 4a | No such command exists today |
+| K-9 | An engine gives routes only to its own table, and redistribution gives them only to consumers of the same table. (1) A consumer is found by its table and its destination name, so the `bgp` of `red` and the `bgp` of the default instance are two consumers, and neither replaces the other. (2) The main table has one number, 254, as the Phase 2 ruling says for the wires. Each producer states its table, and 4a changes them all. A route with table 0 states none: it is dropped and reported, so 0 and 254 are never two tables. (3) The origin AS that a redistribution filter reads for a local route is the AS of the BGP of that table. A table with no BGP has none, and the route is then not validated | `RouteChangeEntry.Table`, `handleBatch`; `internal/component/config/redistribute/consumer.go`, `RegisterConsumer`, `ReregisterConsumer`; `internal/core/rib/policy/rpki.go`, `LocalOriginAS`; `internal/plugins/static/inject.go`, `emitRouteChangeID` | The consumer is chosen by name, so a route of `red` would reach the OSPF of the default instance. `RegisterConsumer` refuses a second consumer of one name. BGP, OSPF and IS-IS call `ReregisterConsumer`, which replaces the first with a debug line only. `LocalOriginAS` is one AS for the process. Static sends table 0 for the main table, and the other producers set no table, which is 0 too, while `networkinstance.DefaultTableID` is 254 |
+| K-10 | The missing device of an instance is a state. At a start, and when a device goes away, each engine, listener and long-lived client waits, `show doctor` names the device and the fix, and it opens when the device appears. A device that is made again gets new sockets. One case is a refusal: a commit that opens a listener in an instance, or moves one into it, while the device is absent. The commit then fails and names the device, and the running listeners stay. In a commit the interfaces apply first, so this happens only when something outside Ze removed the device | `reopen.go`, `startReopener`; `docs/architecture/core-design.md`, "Design decisions", the row of 2026-11-26 that begins "Ze always starts" | Only BFD waits and opens again. The ruling: at a start only the endpoint that cannot be served stays down, and a reload whose configuration cannot be served stays refused |
+| K-11 | A name is judged from the configuration, never by a look at the kernel | `spec-vrf-management-listeners.md` | As the listener spec says |
+| K-12 | A socket with an instance never falls back to the default instance | `vrfnet.Bind` | Fails when the device is absent |
+| K-13 | The apply order of the router holds with instances: interfaces, then SSH, also an SSH server in an instance, then the protocols by `rib distance`. One step has the engine sets of each instance with the same protocol and distance, so ten customer VRFs add no ten seconds. A BGP set with an eBGP peer uses the `ebgp` distance, and a set with only iBGP peers uses the `ibgp` distance. P-10 says which part of this is ruled | `hub-architecture.md`, "Design decisions"; `OnRoutingActivate` | One step for each protocol of the default instance |
+| K-14 | A block in an instance is never left out in silence. A start whose data plane cannot run it is refused with the message of the commit | `leavesOutBootHolder`, `BootHoldRoots` of the network instance plugin | Holds for each path under `network/instance` |
+| K-15 | A compiled-in plugin and an external plugin follow one rule: a plugin serves the engine sets of named instances only when it declares that it runs once for each instance | `registry.Registration`, `DeclareRegistrationInput` | No such statement exists |
+| K-16 | Kernel state that belongs to the whole process has one publisher for all BGP sets. The GTSM filter and host routes are the case that exists. (1) The publisher holds the peers and ranges of each set with their instance, and a set that starts or stops changes its own part only. (2) Each rule judges the packets of one instance only. Linux gives a packet of `red` to the same input hook as a packet of the default instance, with the VRF device as its input interface (`iifname`). A rule of `red` therefore matches the input interface `red`. A rule of the default instance would also match the packets of `red`, so the order in the table is: the rules of the named instances, then one rule that accepts each packet whose input interface is a VRF device, then the rules of the default instance. That accept ends the GTSM chain and no other. (3) The host route of a peer is in the table of its instance | `docs/architecture/gtsm.md`; `internal/component/bgp/reactor/gtsm_publisher.go`, `takeOverGTSMPublications`; `internal/component/gtsm/gtsm.go`, `FilterTables` | A reactor that starts closes the publications of the one before it, so a BGP in `red` would end the GTSM protection of the default instance. The rules match no interface, except for link-local peers. The host routes are in the main table. The data plane check of GTSM reads the top-level `bgp` only |
+| K-17 | The one graceful-restart marker beside the database serves all BGP sets. (1) `request restart` prepares it once, after it has the restart time of each set. A start consumes it once, before the first set applies, and gives each set its own part, once. (2) A set with a part sends the Restart State bit until its time ends. A set without one does not, whatever the others have. (3) The record keeps its size and gets a new layout: the time of the restart, and two bytes for each table that an instance can have, 254 and 1000 to 1999. The two bytes are the restart time of that set, at most 4095 seconds, and 0 means no restart. That is 2002 bytes of the 3992 that are free, so each possible set fits and no limit is met. (4) The Forwarding State bit of a set is true when the answer of today is true, and the start found the VRF device of the instance with its table. If the start had to make the device, the kernel had dropped its routes, and the bit is clear for that set | `docs/architecture/storage-backends.md`, "BGP graceful-restart permission"; `internal/component/config/storage/restart_marker.go`, `PrepareRestartMarker`, `ConsumeRestartMarker`; `restart_record.go`; `internal/component/plugin/registry/registry.go`, `ForwardingStatePreserved` | One record for the one BGP. A second `PrepareRestartMarker` overwrites the first, and the first `ConsumeRestartMarker` leaves nothing for a second, so two sets that did it alone would lose one record. The record is 4096 bytes: 72 are used, and 32 are the checksum. With a name and a time for each set, 166 sets would fit. `ForwardingStatePreserved(tree)` is one answer for the process, from `fib kernel` and `flush-on-stop`. By the code it is also true for the table of `red`: `startupSweep` keeps the routes that Ze left in each table, and a stop does not delete a VRF device (`deleteOwnedDevicesOnStop`). It does not see a device that was lost while Ze was down |
+| K-18 | On the bus, an engine set is the participant of its configuration path, `network instance red bgp`, as each participant is named by its path. No reader splits that name to find the instance: the instance is a value of its own (K-4) | `docs/architecture/api/architecture.md`, "Design decisions" | The BGP participant is `bgp` |
+
+**Live changes.** Adding a peer, an area, a circuit, a static route or a server entry in a running instance uses the same path as in the default instance, and the unaffected sessions stay up. A peer that cannot be built is reported for that peer, and the set runs with the others. A commit that adds a `bgp` block to an instance starts its set, and one that removes the block stops it, as for the top-level block. Phase 5 (`spec-vrf-5-dynamic.md`) keeps the graceful drain before an instance is deleted, and the change of `table` under a running protocol without loss.
+
+**Text that `spec-vrf-management-listeners.md` needs.** Its AC-5 says that the bind fails when the device is absent. That holds for a commit, and not for a start (K-10). The row becomes two:
+
+| Input / Condition | Expected Behavior |
+|-------------------|-------------------|
+| The configuration is valid, and the device of the instance is absent at a start, or goes away while the listener runs | The listener waits, and the other listeners serve. `show doctor` names the listener, the device and the fix. The listener opens when the device appears, with no commit |
+| A commit or reload opens a listener in an instance, or moves one into it, while the device is absent | The commit is refused, the message names the listener and the device, and the running listeners stay as they were |
+
+### Changed-Wire Census
+
+**Search evidence:** `grep` over `pkg`, `internal` and `cmd` for `RouteMetricsInput`, `MethodRouteMetrics`, `InjectWireRouteInput`, `MethodInjectWireRoute`, `ExecuteCommandInput`, `MethodDeclareRegistration`, and for `route-metrics` and `inject-wire-route` in `.yang` and `.md` files; `grep` over `internal`, `test` and `docs` for the BFD `vrf` key. Positive control: the search finds the known pair `Plugin.RouteMetrics` and `opRouteMetrics`. Each child repeats the search before it changes a wire.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| `route-metrics` request | writer | `pkg/plugin/sdk/sdk_engine.go`, `RouteMetrics`, `routeMetrics` | Encodes `RouteMetricsInput` | Adds a mandatory `table-id` (4e) |
+| `route-metrics` request | reader | `internal/component/plugin/server/dispatch_route_metrics.go`, `opRouteMetrics` | Decodes it and reads `locrib.Default` | Reads the Loc-RIB of the table, refuses a request with none |
+| `route-metrics` request | reader | `internal/core/ipc/yang/ze-plugin-engine.yang` | Describes the RPC | Adds the leaf |
+| `route-metrics` request | writer | Third-party plugins, outside the repository | `docs/plugin-development/protocol.md` documents the RPC | The refusal names the missing field. No compatibility form: Ze is not released |
+| `inject-wire-route` request | writer | `pkg/plugin/sdk/sdk_engine.go`, `InjectWireRoute`; `pkg/plugin/rpc/bridge.go`, `DirectBridge.InjectWireRoute` | JSON form and direct form | Both add the table (4e) |
+| `inject-wire-route` request | reader | `internal/component/plugin/server/dispatch_registry.go`, `opInjectWireRoute`; `internal/component/bgp/plugins/rib/rib.go`, `handleInjectWireRoute` | Hands the UPDATE to the one registered RIB | Finds the RIB of the table |
+| `execute-command` request | writer | `internal/component/plugin/server/command.go`, `subsystem.go` | Builds `ExecuteCommandInput` | Adds `network-instance`, absent for the default instance (4a) |
+| `execute-command` request | reader | `pkg/plugin/sdk/sdk.go`, `sdk_callbacks.go`; `internal/component/plugin/ipc/rpc.go` | Decode it for the handler | A handler that did not declare support never receives a named instance |
+| `declare-registration` request | writer | `pkg/plugin/sdk/sdk.go`; `pkg/plugin/rpc/declaration.go` | Encode `DeclareRegistrationInput` | Adds the statement of K-15 (4e). Absent means the default instance only, so a plugin of today works as before |
+| `declare-registration` request | reader | `internal/component/plugin/declarations.go`; `internal/core/ipc/yang/ze-plugin-engine.yang` | Decodes it, and describes the RPC | Reads the statement, for the daemon and for query mode |
+| BFD session row, key `vrf` | writer | `internal/component/bfd/api/snapshot.go`; `internal/component/bfd/cmd/bfd.go` | Writes `vrf` | Renamed with choice C-3 (4d) |
+| BFD session row, key `vrf` | reader | `internal/test/fixture/plugin_fixture_03_bfd.go` | Reads `vrf` | Renamed in the same change |
+| BFD configuration, leaf `vrf` | reader | `internal/component/bfd/config.go` | Reads `vrf` for both session lists | Renamed with choice C-3 (4d) |
+| BFD configuration, leaf `vrf` | writer | Operator files; `docs/guide/bfd.md`, `docs/guide/network-instances.md` | Show `vrf red` | Pages change with the leaf. The old word gets the refusal of any unknown word |
+
+### Integration Points
+- `registry.Registration` and `DeclareRegistrationInput` - one new statement: this plugin runs once for each instance. The BGP, OSPF and IS-IS plugins, and the BGP plugins that support an instance, make it. All others are shared, or serve the default instance only.
+- `networkinstance.InterfaceUse` - each protocol registers the interfaces of its block.
+- `sourceaccess` commit guard - learns that a service can listen in an instance (4b).
+
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | No | Judged in each child |
+| No unintended coupling (components stay isolated) | No | The network instance plugin names no protocol: the protocol declares its need and its augment |
+| No duplicated functionality (extends existing, does not recreate) | No | `## Existing Mechanisms` |
+| Zero-copy preserved where applicable (refs, not copies) | No | The UPDATE path of a reactor does not change |
+| Registration over hardcoding, outbound | No | No list of protocols in the dispatcher, the config loader or the instance plugin |
+| Registration over hardcoding, inbound | No | 4e lists each reader of the top-level `bgp` root before it starts |
+
+## Risks & Assumptions
+
+### Assumptions
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | A second run of a compiled-in plugin in one process is possible once its state is not process-wide | `RunEngine` takes its own connection | 4e, 4f and 4g need one process for each instance | First step of 4e: two BGP sets, no operator change | unvalidated |
+| A-2 | A TCP MD5 key on a listener bound to the device serves only that instance | FRR sets the keys on the listener of the VRF | Two peers with the same address and different keys clash | Interop test of 4e with FRR | unvalidated |
+| A-3 | Raw OSPF sockets and IS-IS packet sockets need no change, because each is bound to one interface | `internal/plugins/ospf/transport/backend_linux.go`, `internal/plugins/isis/transport/backend_linux.go` | 4f and 4g bind to the device too | Interop tests of 4f and 4g | unvalidated |
+| A-4 | No sysctl needs a value for each instance | Linux has the settings for each interface, and the VRF device is an interface | 4a adds a setting | Research of 4a | unvalidated |
+| A-5 | The `augment` and `leafref` lines of the BGP modules can be written a second time for the instance path through groupings, without a second copy of the YANG | `static-routes` does it with one `augment` inside `uses` | The YANG compiler needs work first | First step of 4e, `./le yang duplicates check` | unvalidated |
+| A-6 | The `network` block and the protocols can be compiled separately | `yang-config-design.md`: the settings of a feature come from its own module, and a build without it does not have them | A build without instances still carries the augment | 4a, build without the tag | unvalidated |
+| A-7 | A GTSM rule for a link-local peer of `red` can find the port that the packet came in on. `iifname` is `red` there, and not the port | None yet. `docs/architecture/gtsm.md` ("VRF") says that a rule with the name of the port would match nothing | Two link-local peers with one address on two ports of `red` cannot be told apart. 4e then refuses GTSM on a link-local peer of a named instance, by name | Research of 4e, then a test on a real kernel | unvalidated |
+| A-8 | The routes of table 1001 stay in the kernel while Ze restarts | Read in the code, not run: `startupSweep` lists each table, `deleteOwnedDevicesOnStop` leaves a VRF device, and a start takes over a device with the same table | The Forwarding State bit of an instance stays clear, and the peers drop the routes during a restart | AC-27, case (b) | unvalidated |
+
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-1 | A reader of the top-level `bgp` root is missed, and a check does not run for the BGP of an instance | A fault that the default instance refuses is accepted in `red` | About 40 shipped files read the root. 4e moves them to one walk that yields each BGP block, and a test runs each refusal in both places |
+| R-2 | BGP state stays process-wide, and routes of one instance appear in another | Same prefix with two next hops in the two-set test | About 40 BGP files hold a package variable. The first step of 4e judges each one |
+| R-3 | Memory and start time grow with each BGP set | Measure with 1, 10 and 50 instances | Sets hold only the plugins that the block needs; attribute pools stay shared; one apply step serves all sets of one distance (K-13) |
+| R-4 | A management service moved into an instance locks the operator out | The session of the commit ends | The commit needs `commit confirmed`, by the ruling of 2026-12-12 (AC-15) |
+| R-5 | A redistributed route of `red` reaches the default instance | A route in the default OSPF database with a next hop of `red` | K-9 lands in 4a, before any protocol |
+
+## Blast Radius
+
+| Question | Answer |
+|----------|--------|
+| What breaks if this is wrong? | Routes of a customer reach another customer, or a management service answers outside its instance. A mistake in 4e can also stop the BGP of the default instance |
+| How is it reverted? | Each child reverts alone. A configuration that uses the new blocks is then refused with the path of each block |
+| Who else touches this path? | `plan/release/fixes/spec-outbound-source-address-explicit.md` (the same client entries, lands first), `plan/release/fixes/spec-names-never-through-resolv-conf.md` (the lookups), `spec-vrf-5-dynamic.md`, `spec-vrf-6-redistribution.md`, `spec-vrf-8b-l3vpn-pe.md` |
+
+## Wiring Test (MANDATORY -- NOT deferrable)
+
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| `network { instance red { static { } } }` | → | the need loads static; the route is in Loc-RIB 1001 and in the kernel | `test/plugin/ni-static.ci` |
+| `show network instance red rib rpf` | → | dispatcher, system RIB resolver of table 1001 | `test/plugin/ni-cli.ci` |
+| `environment { ssh { server x { network-instance mgmt } } }` | → | listener bound to the device | `test/plugin/vrf-mgmt-listener.ci` |
+| `radius { server <address> { network-instance mgmt } }` | → | client socket bound to the device | `test/plugin/ni-clients.ci` |
+| `network { instance red { bgp { } } }` | → | BGP set of `red` | `test/plugin/ni-basic.ci` |
+| `network { instance red { ospf { } } }` | → | OSPF engine of `red` | `test/plugin/ni-ospf.ci` |
+| `network { instance red { isis { } } }` | → | IS-IS engine of `red` | `test/plugin/ni-isis.ci` |
 
 ## Acceptance Criteria
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-----------|
-| AC-1 | Two `network { instance }` blocks with `bgp`/`ospf`/`isis`/`static` | Config loader delivers each nested subtree; each protocol runs independently with valid plugin names (no `:`) and installs routes only in its own table |
-| AC-2 | `show`/`clear`/`request network instance red ...` (e.g., `show network instance red route`) with same peer IP in `default` | Operates on `red` only; `default` untouched |
-| AC-3 | Outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) and `BFD` with `network-instance mgmt` | Dial via `vrfnet` inside `mgmt`; BFD `leaf vrf` renamed to `network-instance` |
-| AC-4 | Kernel-only `DataPlaneFeature` or secondary selector nested inside `network { instance <name> }` under `interface backend vpp` | Refused at commit/reload/validate with concrete `network/instance[<name>]/...` path; `LoadConfigForStart` excludes the single mismatched nested feature via wildcard `"*"` removal paths instead of refusing daemon startup; `CollectContainerPaths` stays unchanged |
-| AC-5 | BGP runs in `default` and in `red` (table `1001`). A plugin calls `inject-wire-route` with the same protocol, peer key and prefix for table `254` and for table `1001`, then withdraws the one for `1001`. The same is done with the plugin forked, and with the BGP RIB forked | Each BGP RIB holds only the route injected for its table, and the route for `254` stays after the withdrawal. A call that names no table, or a table in which no BGP instance runs, is refused with an error that says which, and no BGP RIB changes |
-| AC-6 | `192.0.2.1` has a cover of metric 10 in table `254` and of metric 20 in table `1001`. The forked BGP RIB of `default` and of `red` each asks `route-metrics` for it, with and without a prospective route. The cover in `1001` then changes | `default` gets the cost from table `254` and `red` the cost from table `1001`; a prospective route counts in the table asked for and in no other. After the change `red` selects again and the cost for `default` is the same. A request that names no table is refused. This lifts the Phase 2 refusal of a table other than main |
-| AC-7 | `10.0.0.0/8` is in table `254` through one next hop and in table `1001` through another, and `172.16.0.0/12` is in table `254` alone. The operator runs `show network instance red rib rpf family ipv4/unicast address 10.0.0.1`, the same for `172.16.0.1`, and the bare `show rib rpf` for each, with the system RIB in the daemon and forked | The first names the next hop of table `1001`. The second answers `found` false, with every lookup field null, and does not use the main table's route. The bare command answers from table `254`, as today |
+AC-1 to AC-7 keep the numbers they had in the outline. The child that owns a row stands first in its condition.
 
-## TDD Test Plan
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | (4e, 4f, 4g) `red` and `blue` each hold `static` and one protocol block, then all of them | Each engine receives its own block, forms its sessions on the interfaces of its instance, and installs its routes in the table of that instance alone. Names in logs and reports show the plugin and the instance as two values | The shared components serve both, by the ruling of 2026-12-21 |
+| AC-2 | (4a, 4e) The peer `192.0.2.2` exists in the default instance and in `red`. The operator runs `request network instance red peer 192.0.2.2 teardown 4`, `clear network instance red bgp rib out 192.0.2.2`, then `show network instance red bgp peer` | The session in `red` closes and comes up again, and the routes are sent again in `red` only. The one in the default instance keeps its uptime and counters. The `show` answer holds the rows of `red` | Bare commands keep the default instance, by the ruling on commands |
+| AC-3 | (4c, 4d) RADIUS, TACACS+, NTP, DNS, RPKI, BMP and syslog each name `network-instance mgmt`, and the server is reachable only through `mgmt` | Each one gets its answer, and a capture shows the packets on the interface of `mgmt` | A client without the leaf uses the default instance |
+| AC-4 | (4a) A kernel-only feature, or a secondary backend selector, stands inside `instance red` with `interface backend vpp` | Commit, reload and `ze config validate` refuse it, and the message names `network/instance[red]/...`. The start is refused with the same message, and no block of `red` is left out | `CollectContainerPaths` stays as it is, because it decides which plugins load |
+| AC-5 | (4e) BGP runs in the default instance and in `red`. A plugin sends `inject-wire-route` with the same protocol, peer key and prefix for table `254` and for `1001`, then withdraws the one for `1001`. Repeated with the plugin forked, and with the BGP RIB forked | Each BGP RIB holds the route injected for its table, and the one for `254` stays. A request with no table, or for a table where no BGP runs, is refused with an error that says which, and each RIB keeps its content | None: a default for a missing table would hide a wrong plugin |
+| AC-6 | (4e) `192.0.2.1` has a cover of metric 10 in `254` and of 20 in `1001`. The BGP RIB of each instance asks `route-metrics`, with and without a proposed route. The cover in `1001` then changes | The default instance gets the cost from `254`, `red` the cost from `1001`. A proposed route counts in the table asked for. After the change `red` selects again and the default instance keeps its selection. A request with no table is refused | None. This lifts the Phase 2 refusal of another table |
+| AC-7 | (4a) `10.0.0.0/8` is in `254` and in `1001` with different next hops, `172.16.0.0/12` in `254` only, and `red` has no default route. The operator runs `show network instance red rib rpf family ipv4/unicast address 10.0.0.1`, the same for `172.16.0.1`, and both bare forms, with the system RIB in the daemon and forked. Then `red` gets a static `0.0.0.0/0`, and the operator asks for `172.16.0.1` again | The first names the next hop of `1001`. The second answers `found` false with each lookup field null. The bare forms answer from `254`. With the default route the answer is `found` true, with `0.0.0.0/0` as the matched prefix and its next hop | The bare form keeps the main table. The unreachable default of Phase 3 is not in the Loc-RIB, so it is never the matched prefix |
+| AC-8 | (4a) `red` holds `static { route 0.0.0.0/0 { next { hop 192.0.2.254 { } } } }`, with a next hop on the network of its interface | Kernel table 1001 holds the route, a host behind `red` reaches an address beyond the next hop, and `show network instance red rib static` lists the route as selected | The unreachable default of Phase 3 stays below it with a high metric |
+| AC-9 | (4a) A commit adds one static route to `red`, changes the next hop of another, and removes a third, while traffic uses a fourth | The table holds the new state, and the traffic of the fourth route has no loss | None: the other routes are not part of the change |
+| AC-10 | (4a, 4b, 4c, 4d, 4e, 4f, 4g) The device of `red` is absent at start, appears, and is later made again with another index | The router starts and reports the wait under `show doctor`. Each engine, listener and long-lived client opens when the device appears, and opens again after the second change, with no commit | Sessions through the old device end, because Linux removed it |
+| AC-11 | (4a) The configuration has `network { instance red { table; interface; static } }` and no protocol | The static plugin runs. `show plugin list` has no BGP, OSPF or IS-IS plugin | The network instance and interface plugins run, as in Phase 3 |
+| AC-12 | (4a) `show network instance red route`, the support bundle, the web route page, the route lookup and `show mtu` for an address in both tables; a DDoS event for an address that only an interface of `red` holds | Each view answers from the table asked for, and the bundle and the page name the instance of each table. The DDoS check calls the address local and names `red` | The bare forms keep the default instance |
+| AC-13 | (4a) A user profile denies `clear bgp`. The user types `clear network instance red bgp rib out 192.0.2.2` | The command is refused as `clear bgp rib out` is, and the audit log records the full line | A profile can still allow or deny one instance by the full line |
+| AC-14 | (4a) The operator types a command that has no answer for an instance: `show network instance red ldp` | The refusal names the command and the instance, and completion after `red` offers the commands that answer | The bare command keeps its answer |
+| AC-15 | (4b) An SSH session through `eth0` commits a move of `eth0` into `mgmt`, first with no SSH server in `mgmt`, then with one in the same commit | Both need `commit confirmed`. After the second, a new SSH session through `eth0` works before the deadline | A plain commit from the console, which the move does not end |
+| AC-16 | (4b) `ze.web.listen` is set in the environment, then as a command-line option, and the configuration has a web server in `mgmt` | The option wins over the variable, and the variable over the configuration. The instance is as choice C-4 decides. One line at information level names what was replaced, with its instance. With option (a) of C-4: the web server stays in `mgmt` at the new address, `ze.environment.web.server.mgmt.network-instance=default` moves it, and with servers in two instances `ze.web.listen` changes nothing: the servers run as configured, and one warning, also in `show doctor`, names the variable of each entry | None |
+| AC-17 | (4c) Syslog names `mgmt`, and the device appears after the first log lines | The lines before it wait in the memory buffer that the ruling of 2026-12-24 asks for, one report names the wait, and all lines reach the collector in order once the device is there | Lines that the buffer dropped because it was full |
+| AC-18 | (4d) A BGP peer, an OSPF interface and a static next hop in `red` each ask for BFD with a profile. The same peer address has a session in the default instance | Each session runs in `red` with no instance named at the client. `show bfd` lists both sessions with their instance. A fault in `red` ends the session of `red`, and the one of the default instance stays up | Profiles stay in one global list, used by name |
+| AC-19 | (4e) A commit adds a peer to `red` while three peers of `red` and two of the default instance are up; another commit removes it | The new session comes up, and the five others keep their uptime | None: no unaffected session may restart |
+| AC-20 | (4e) `red` holds a BGP block with a family or a feature outside the supported set of choice C-1, or a peer that names a plugin without the statement of K-15 | The commit is refused, and the message names the path, the feature or plugin, and that it runs in the default instance only. The answer is the same for a compiled-in and an external plugin | The same block at the top level is accepted |
+| AC-21 | (4a, 4e, 4f, 4g) `red` redistributes static into BGP. The same prefix is a static route of the default instance, where BGP and OSPF redistribute static. The two BGP sets have different local AS numbers, the import of each has a filter on the RPKI state, and the prefix is valid for the AS of `red` only. The BGP of `red` starts second, then first | The BGP of `red` announces the route of `red`, and the OSPF of the default instance announces its own. The BGP of the default instance does not announce it, because its own AS is not valid for the prefix. A replay to a new peer keeps this, and the order of the starts changes nothing | Leaking between instances belongs to Phase 6 |
+| AC-22 | (4e) The BGP set of `red` stops with a fault | The BGP of the default instance keeps its sessions, `show doctor` names the plugin and `red`, and the failure policy of the plugin applies to `red` | A fault that ends the whole daemon process ends both, as today for each compiled-in plugin |
+| AC-23 | (4f) `red` runs OSPFv2 and OSPFv3 with no `router-id`, next to an OSPF in the default instance | The router ID comes from the interfaces of `red`, the neighbors reach `full`, and the routes are in 1001 | A stated `router-id` wins |
+| AC-24 | (4g) `red` runs IS-IS on level 1 and 2 with its own `net` | The adjacencies come up on the interfaces of `red`, and the routes are in 1001 | The default instance can use the same system ID, because the two never share a link |
+| AC-25 | (4e, 4f, 4g) The router starts with SSH in `mgmt`, OSPF in the default instance and in `red`, and an eBGP peer in ten instances | SSH in `mgmt` answers before the first protocol applies. The ten BGP sets apply in one step, and the OSPF engines in one step, one second or more after it | A set whose device is absent waits alone (AC-10) |
+| AC-26 | (4e) The peer address `192.0.2.2` is in the default instance and in `red`. The BGP of `red` starts second. (a) Both peers have GTSM. (b) Only the peer of the default instance has it. (c) Only the peer of `red` has it. In each case a SYN with a low TTL from `192.0.2.2` arrives in each instance. Then a commit removes the `bgp` block of `red` | The SYN is dropped in an instance whose peer has GTSM. In (b) the same SYN in `red` is not dropped and gets its SYN-ACK, and in (c) the same holds in the default instance. The host route of each GTSM peer is in the table of its instance. After the commit the default instance still drops the SYN in (a) and (b), and keeps its host route | None: a set that stops takes away its own part only |
+| AC-27 | (4e) Both BGP sets have graceful restart, and the operator runs `request restart`. (a) `restart-time` is 120 in `red` and 0 in the default instance, so only `red` has a record. (b) It is 120 in both. (c) As (b), and the device of `red` is deleted by hand while Ze is down. (d) After (b), Ze stops and starts with no `request restart` | (a) The OPEN of each peer in `red` has the Restart State bit. The OPEN of the default instance has the capability without the bit. (b) Both have the Restart State and Forwarding State bits, and the routes of table 1001 stay in the kernel during the restart. (c) Both have the Restart State bit, and only the default instance has the Forwarding State bit. (d) No OPEN has the Restart State bit | None |
+| AC-28 | (4f) `red` holds OSPF with `segment-routing` | The commit is refused, and the message names the path and that segment routing runs in the default instance only | The same block at the top level is accepted |
+| AC-29 | (4b) The device of `mgmt` was deleted by hand. A commit moves the SSH server from the default instance into `mgmt`. Then the device is back, and the same commit runs again | The first commit is refused and names the SSH server and the device, and SSH still answers in the default instance. The second one moves it | At a start with the same configuration and no device, the SSH server waits (AC-10) |
+
+The companion spec has the criteria of the listeners: its AC-1 to AC-10 belong to child 4b.
+
+## End-to-End User Stories
+
+| # | User does | Path through system | Test proving it works |
+|---|-----------|--------------------|-----------------------|
+| 1 | Gives a customer VRF a default route | config -> static -> Loc-RIB 1001 -> kernel | `ni-static` |
+| 2 | Adds a BGP customer with BFD to a VRF | config -> BGP set of `red` -> socket on `red` -> RIB -> table 1001 | `ni-basic`, interop `ni-bgp-frr` |
+| 3 | Moves the management of the router into a VRF | listeners and clients bound to `mgmt` | `vrf-mgmt-listener`, `ni-clients` |
+| 4 | Asks for the state of one VRF | dispatcher -> engine set of the instance | `ni-cli` |
+
+## 🧪 TDD Test Plan
 
 ### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| `TestNestedInstanceConfigDelivery` | `internal/component/config/network_instance_test.go` | AC-1 | |
-| `TestPerInstanceProtocolPluginNames` | `internal/component/config/network_instance_test.go` | AC-1 | |
-| `TestDataPlaneVerdictListNestedWiring` | `internal/component/config/dataplane_verdict_test.go` | AC-4 | |
-| `TestDataPlaneStartExcludeListNestedWildcard` | `internal/component/config/dataplane_start_exclude_test.go` | AC-4 | |
-| `TestInjectWireRoutePerTable` | `internal/component/plugin/server/dispatch_registry_test.go` | AC-5 | |
-| `TestRouteMetricsPerTable` | `internal/component/plugin/server/dispatch_route_metrics_test.go` | AC-6 | |
-| `TestShowRIBRPFAnswersInstanceTable` | `internal/component/sysrib/show_rib_children_test.go` | AC-7 | |
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestNestedInstanceConfigDelivery` | AC-1, AC-11, K-1: own block, table and interfaces, and no other block | |
+| `TestPerInstanceProtocolPluginNames` | AC-1, K-4: the pair stays two values | |
+| `TestInstanceNeedIndependentOfInitOrder` | K-3 | |
+| `TestDataPlaneVerdictListNestedWiring` | AC-4 | |
+| `TestDataPlaneStartRefusesInstanceBlock` | AC-4, K-14 | |
+| `TestInstanceCommandUsesBareAuthorization` | AC-13 | |
+| `TestInstanceCommandRefusedWithoutSupport` | AC-14 | |
+| `TestRedistributionStaysInTable` | AC-21 | |
+| `TestRedistributionConsumerPerTable` | AC-21, K-9 (1): two consumers of one name, registered in both orders | |
+| `TestRedistributionMainTableIsOneTable` | K-9 (2): each producer sends 254 for the main table, and a route with table 0 is dropped and reported | |
+| `TestLocalOriginASPerTable` | AC-21, K-9 (3) | |
+| `TestGTSMRulesJudgeOneInstance` | AC-26, RFC5082-3-4: one address in two instances with GTSM in one, both ways round, over a real kernel | |
+| `TestRestartMarkerServesEachSet` | AC-27, K-17, RFC4724-4.1-4, RFC4724-4.2-6: one prepare and one consume for all sets, a set without a part, and the 1001 tables of the largest router | |
+| `TestForwardingStatePerInstance` | AC-27 case (c), K-17 (4) | |
+| `TestInjectWireRoutePerTable` | AC-5 | |
+| `TestRouteMetricsPerTable` | AC-6 | |
+| `TestShowRIBRPFAnswersInstanceTable` | AC-7 | |
+| `TestBGPChecksRunForInstanceBlocks` | AC-20, R-1: each BGP refusal in both places | |
+| `TestPluginWithoutInstanceSupportRefused` | AC-20, K-15: compiled-in and external | |
+| `TestTwoBGPSetsShareNoState` | AC-1, AC-22, R-2 | |
+| `TestRoutingApplyOrderWithInstances` | AC-25, K-13 | |
+| `TestClientSessionFollowsInstance` | AC-18 | |
+
+### Boundary Tests (numeric inputs)
+| Field | Range | Last Valid | Invalid Below | Invalid Above |
+|-------|-------|------------|---------------|---------------|
+| `table-id` of `route-metrics` and `inject-wire-route` | 254, 1000 to 1999 | 1999 | 999, and 0 for absent | 2000 |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `ni-basic` | `test/plugin/ni-basic.ci` | AC-1 | |
-| `ni-cli` | `test/plugin/ni-cli.ci` | AC-2, AC-7 | |
+| `ni-static` | `test/plugin/ni-static.ci` | AC-8, AC-9, AC-10, AC-11 | |
+| `ni-cli` | `test/plugin/ni-cli.ci` | AC-2, AC-7, AC-12, AC-13, AC-14 | |
+| `vrf-mgmt-listener`, `vrf-listener-missing` | `test/plugin/` | Companion spec, AC-15, AC-16, AC-29 | |
+| `ni-clients` | `test/plugin/ni-clients.ci` | AC-3, AC-17 | |
+| `ni-bfd-clients` | `test/plugin/ni-bfd-clients.ci` | AC-18 | |
+| `ni-basic` | `test/plugin/ni-basic.ci` | AC-1, AC-19, AC-20, AC-21, AC-22, AC-25, AC-26, AC-27. AC-28 is in `ni-ospf` | |
 | `ni-bgp-route-tables` | `test/plugin/ni-bgp-route-tables.ci` | AC-5, AC-6, with the BGP RIB in the daemon and forked | |
+| `ni-ospf` | `test/plugin/ni-ospf.ci` | AC-23 | |
+| `ni-isis` | `test/plugin/ni-isis.ci` | AC-24 | |
 
-## Files to Modify
-- `internal/component/config/` (nested list config delivery loader, `dataplane_verdict.go`, `backend_gate.go`, `dataplane_start_exclude.go`)
-- `internal/component/bfd/yang/ze-bfd-conf.yang`
-- Protocol plugin instantiation (`import` + `grouping`/`uses` augments onto `/ni:network/ni:instance`), `static`, `sysctl`, `policyroute`, metrics, outbound clients, CLI `show`/`clear`/`request` per-instance handlers
+### Interop Tests (Scope: protocol)
+| Scenario | Directory | Peer Daemon | What It Proves | Status |
+|----------|-----------|-------------|----------------|--------|
+| `ni-bgp-frr` | `test/interop/scenarios/` | FRR | Same peer address in two instances, with MD5 keys that differ, and BFD (AC-2, AC-18, A-2) | |
+| `ni-ospf-frr` | `test/interop/scenarios/` | FRR | OSPFv2 and OSPFv3 in an instance (AC-23, A-3) | |
+| `ni-isis-frr` | `test/interop/scenarios/` | FRR | IS-IS in an instance (AC-24, A-3) | |
+
+## Subsystems changed
+- `internal/component/config` - path through a list, checks for each entry, data plane verdict, consumers of redistribution by table (4a); layout of the restart marker (4e)
+- `internal/component/plugin` - needs, one engine set for each instance, coordinator scope, command routing (4a, 4e)
+- `pkg/plugin` - instance and table on three requests, the Stage 1 statement (4a, 4e)
+- `internal/plugins/networkinstance` - the command prefix (4a)
+- `internal/core/networkinstance` - interfaces of each block (4a)
+- `internal/core/vrfnet` - the follower of the device (4a)
+- `internal/plugins/static` - routes of an instance (4a)
+- `internal/plugins/redistribute` - consumers of one table (4a)
+- `internal/component/sysrib` - `show rib rpf` of an instance (4a)
+- `internal/component/iface` - table of the route list, the lookup and the local address check (4a); lockout check (4b)
+- `cmd/ze/hub` - listeners by instance and address (4b)
+- `internal/component/radius` - instance of each server (4c)
+- `internal/component/tacacs` - instance of each server (4c)
+- `internal/plugins/ntp` - instance of each server (4c)
+- `internal/core/slogutil` - instance of the syslog destination (4c)
+- `internal/component/resolve` - instance of the DNS and IRR servers (4c)
+- `internal/plugins/dnsresolver` - instance of each forward server (4c)
+- `internal/component/bfd` - rename, sessions of clients (4d)
+- `internal/component/bgp` - groupings, engine set, sockets, RIB, RPKI, BMP (4c, 4e)
+- `internal/component/gtsm` - peers, rules and host routes of each instance (4e)
+- `internal/core/rib` - the origin AS of each table (4a)
+- `internal/core/env` - the variables of a listener entry, with choice C-4 (a) (4b)
+- `internal/plugins/ospf` - engine for each instance (4f)
+- `internal/plugins/isis` - engine for each instance (4g)
+
+### Integration Checklist
+| Integration Point | Applies? | File / reason |
+|-------------------|----------|---------------|
+| YANG schema (new RPCs/config) | Yes | Each owner's `yang/`: an augment of `/network/instance`, and the leaf on service and client entries |
+| YANG validation constraints | Yes | `network-instance-name` for each leaf that names an instance |
+| YANG custom validators | Yes | The BGP checks run for each block (4e) |
+| CLI commands/flags | Yes | `show`, `clear` and `request network instance <name>` |
+| CLI grammar (keyword before value) | Yes | The ruled form of `command-namespacing.md` |
+| Editor autocomplete | Yes | Comes with the grouping; the instance name completes from the reference source of Phase 3 |
+| Functional test for new RPC/API | Yes | `ni-bgp-route-tables` |
+| Pipe completeness | Yes | The inner command keeps its own pipes |
+| Env var registration | Yes | Choice C-4, and the syslog instance. Each variable has its matching command-line option |
+| Doctor check for runtime dependencies | Yes | An engine, listener or client that waits for its device |
+| Doctor code per problem class | Yes | One code for each class: waiting for the device, bind refused, engine set failed. Names in each child |
+| Prometheus counters/metrics | Yes | Label `network_instance` on the metrics of each engine (proposal P-5) |
+| BGP family surface (new SAFI / capability / attribute) | No | No new family |
+
+### Documentation Update Checklist (BLOCKING)
+| # | Question | Applies? | File to update |
+|---|----------|----------|---------------|
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/network-instance.md`, `features/bfd-liveness-detection.md` |
+| 2 | Config syntax changed? | Yes | `docs/guide/configuration.md`, `docs/architecture/config/syntax.md` |
+| 3 | CLI command added/changed? | Yes | `docs/guide/command-reference.md`, `docs/architecture/cli/command-namespacing.md` |
+| 4 | API/RPC added/changed? | Yes | `docs/architecture/api/commands.md` |
+| 5 | Plugin added/changed? | Yes | `docs/guide/plugins.md` |
+| 6 | Has a user guide page? | Yes | `docs/guide/network-instances.md` |
+| 7 | Wire format changed? | No | No protocol packet changes |
+| 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md` |
+| 9 | RFC behavior implemented, changed, or newly proven? | No | The protocols keep their behavior |
+| 10 | Test infrastructure changed? | No | The existing suites run the tests |
+| 11 | Adds, completes or removes something a comparison with other router software lists? | Yes | `### Public Pages` |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/plugin/plugin-system.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/bgp/README.md`, `docs/architecture/bfd.md`, `docs/architecture/static-routes.md`, `docs/architecture/forked-route-install.md` |
+| 13 | Route metadata keys added/changed? | No | None |
+| 14 | Prometheus counters added/changed? | Yes | `docs/plugin-development/metrics.md` |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/plugin-overview.md`, `docs/guide/status.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Each child runs `./le spec citation anchors` |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | The BFD examples with `vrf` |
+
+### Public Pages (BLOCKING when an operator sees the change)
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/network-instance.md`, `features/bfd-liveness-detection.md` | Protocols, static and services run in the default instance only | each child |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/network-instances.md`, `bfd.md`, `static-routes.md`, `configuration.md`, `redistribution.md`, `radius.md`, `tacacs.md`, `logging.md` | "What runs in the default instance only", `vrf red`, and no word on instances for the clients | each child |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/guides/index.md` | Names network instances; read it for the scope | 4a, 4e |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | all three | VRF support for each protocol | 4a, 4e, 4f, 4g |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `bfd.md`, `cli.md`, `command-reference.md`, `comparison.md`, `configuration-reference.md` | Follow the pages above | wiki sync |
+
+## Design presentation
+
+### What changes
+
+The operator writes the static routes and the protocols of a VRF inside its `network { instance <name> }` block, with the words of the top level. The services and the clients of the router stay where they are today, and each entry can name an instance. The commands of a VRF are the usual ones after `show network instance <name>`. Each VRF has its own BGP, OSPF and IS-IS engine with its own peers, routes and table, so two customers can use the same addresses. A bare command and a block without an instance keep the default instance.
+
+The leaves, commands, outputs and messages below are the design. None exists today, except where the text says so.
+
+### Before and after
+
+**1. A customer VRF with a static default route (4a).** Today the `static` block is refused: `instance` knows only `table` and `interface`.
+
+```text
+interface {
+    ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ] } } }
+}
+network {
+    instance red {
+        table 1001;
+        interface [ eth1 ];
+        static {
+            route 0.0.0.0/0 {
+                next { hop 192.0.2.254 { interface eth1; } }
+            }
+        }
+    }
+}
+```
+
+`static` holds `route` directly, as it does in `routing { table <name> { static { route ... } } }` today.
+
+**2. The same VRF with a second route, two BGP customers and BFD (4d, 4e).** The default instance can have a peer with the same address.
+
+```text
+bfd {
+    enabled true;
+    profile fast { }
+}
+network {
+    instance red {
+        table 1001;
+        interface [ eth1 ];
+        static {
+            route 0.0.0.0/0 {
+                next { hop 192.0.2.254 { interface eth1; } }
+            }
+            route 203.0.113.0/24 { blackhole { } }
+        }
+        bgp {
+            router-id 192.0.2.1;
+            session { asn { local 65000; } }
+            peer customer-a {
+                connection {
+                    local { ip 192.0.2.1; }
+                    remote { ip 192.0.2.2; }
+                    bfd { profile fast; }
+                }
+                session {
+                    asn { remote 65010; }
+                    family { ipv4/unicast { prefix { maximum 1000; } } }
+                }
+                filter { import { final accept; } export { final accept; } }
+            }
+            peer customer-b {
+                connection {
+                    local { ip 192.0.2.1; }
+                    remote { ip 192.0.2.3; }
+                }
+                session {
+                    asn { remote 65020; }
+                    family { ipv4/unicast { prefix { maximum 1000; } } }
+                }
+                filter { import { final accept; } export { final accept; } }
+            }
+        }
+        redistribute {
+            destination bgp { import static; }
+        }
+    }
+}
+```
+
+`router-id` and the local AS are written in the block. Nothing comes from the top-level `bgp`. `filter` is there because an eBGP peer with no policy exchanges no routes (RFC 8212), as at the top level. The BFD session runs in `red`, because the peer does. `profile`, filters and `policy` groups are global, and the block uses them by name. The place of `redistribute` is choice C-2.
+
+**3. A management VRF (4b, 4c).**
+
+```text
+network {
+    instance mgmt {
+        table 1000;
+        interface [ eth0 ];
+        static { route 0.0.0.0/0 { next { hop 10.0.0.254 { } } } }
+    }
+}
+environment {
+    ssh {
+        enabled true;
+        server mgmt { ip 0.0.0.0; port 22; network-instance mgmt; }
+    }
+    web {
+        enabled true;
+        server mgmt { ip 10.0.0.1; port 8443; network-instance mgmt; }
+    }
+    ntp {
+        enabled true;
+        server time1 { address 10.0.0.20; source-address auto; network-instance mgmt; }
+    }
+    log {
+        backend syslog;
+        destination 10.0.0.30:514;
+        source-address auto;
+        network-instance mgmt;
+    }
+}
+system {
+    authentication {
+        radius {
+            server 10.0.0.10 { port 1812; key "secret"; source-address auto; network-instance mgmt; }
+        }
+    }
+}
+```
+
+`0.0.0.0` in `mgmt` is each address of `mgmt`, and no other. The `log` block is the one of today, with one syslog destination. The rulings of 2026-12-24 move it to `system { log }` and allow several syslog hosts. Each host then has its own `network-instance`. `source-address` comes from `spec-outbound-source-address-explicit.md`, which lands first. With `auto`, Linux chooses an address of `mgmt`.
+
+**4. Commands (4a, 4e).** They run on the `red` of example 2. The keys are those of the bare command.
+
+```text
+ze> show network instance red rib static | select prefix next-hop interface selected table
+prefix           next-hop      interface   selected   table
+0.0.0.0/0        192.0.2.254   eth1        true       red
+203.0.113.0/24                             true       red
+
+ze> show network instance red bgp peer | select name address remote-as state
+name         address     remote-as   state
+customer-a   192.0.2.2   65010       established
+customer-b   192.0.2.3   65020       established
+
+ze> show network instance red rib rpf family ipv4/unicast address 172.16.0.1
+source           172.16.0.1
+family           ipv4/unicast
+found            true
+matched-prefix   0.0.0.0/0
+next-hop         192.0.2.254
+distance         10
+metric           0
+
+ze> request network instance red peer 192.0.2.2 teardown 4
+
+ze> show bfd | select peer network-instance state profile
+peer        network-instance   state   profile
+192.0.2.2   red                up      fast
+192.0.2.2   default            up      fast
+```
+
+`show bfd` lists all instances with a column, as `show rib connected` does today. The name of the column is choice C-3. The rows of `show rib` have a `table` key today, and it is empty for a route of an instance. 4a writes the instance name there, as `show rib connected` does.
+
+**5. Refusals.** Each is refused at commit, and the last line is the fix.
+
+| The operator writes | The answer |
+|---------------------|-----------|
+| `instance red { bgp { bmp { ... } } }` | `network instance red bgp bmp: BMP runs in the default instance only` / `fix: delete network instance red bgp bmp` |
+| a peer of `red` that names the plugin `my-filter`, which does not declare support | `network instance red bgp peer customer-a process my-filter: the plugin runs in the default instance only` / `fix: delete network instance red bgp peer customer-a process my-filter` |
+| `instance red { ldp { ... } }` | `network instance red ldp: LDP runs in the default instance only` / `fix: delete network instance red ldp` |
+| `instance red { bgp { } }` with no router ID | `network instance red bgp router-id: missing, and every peer needs one` / `fix: set network instance red bgp router-id <address>` |
+| an OSPF interface `eth2` in `red`, and `eth2` is not in `red` | `network instance red ospf interface eth2: the interface is in the default instance` / `fix: set network instance red interface eth2` |
+| `server mgmt { network-instance mgnt; }` | `environment ssh server mgmt: no network instance has the name mgnt` / `fix: set environment ssh server mgmt network-instance mgmt` |
+| `show network instance red ldp` | `show ldp has no answer for a network instance` / `fix: show ldp` |
+| `show network instance green bgp` | `no network instance has the name green` / `fix: show network instance` |
+| `bfd { single-hop-session 192.0.2.2 { vrf red; } }`, with choice C-3 (b) | The refusal that each unknown word gets, with the words that the entry accepts, `network-instance` among them. Ze recognizes no former word, by the rulings of 2026-11-30 and 2026-12-13 |
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| One BGP process and one set of BGP plugins for all instances, with the instance on each message | The ruling of 2026-12-21 asks for separate instances of the protocols. The plugin messages also name a peer by address alone, so each plugin, those of other people too, would need the instance to be correct |
+| A name such as `bgp-red` for the plugin of an instance | It can clash with a real plugin name, and each reader would have to split it. The pair is two values |
+| Give each protocol all of `network` | Works today with no change, and gives OSPF the BGP passwords, and each protocol a commit for each change of another |
+| A second copy of the protocol YANG for the instance | Refused by `yang-config-design.md` and by `./le yang duplicates check` |
+| Take `router-id` and the AS from the default instance when they are missing | A hidden value. FRR also takes nothing from the default VRF |
+| Static routes of an instance in the form `static { table default { route } }` | `default` would name another table than it says |
+| A forwarder that sends any command to any plugin with the instance | A command that ignores the instance would answer for the default one, and the operator would not know |
+| A start that leaves out one block of an instance on the wrong data plane | Static routes and the protocols hold the start by ruling, and the rest of `red` would forward without what the operator wrote |
+
+### Documents departed from
+
+No ruling is departed from. Seven pages describe the state of today, and the child that changes the behavior changes the page:
+
+| Page | It says today | After | Child |
+|------|---------------|-------|-------|
+| `docs/architecture/cli/command-namespacing.md` | "Because the protocols and services of Ze run in the default instance only." | They run in each instance that has their block | 4a to 4g |
+| `docs/architecture/static-routes.md` | "Routes in a non-default table are not redistributed into BGP" | True for a `routing table`. A route in the table of an instance goes to the consumers of that instance | 4a |
+| `docs/architecture/forked-route-install.md`, `docs/architecture/api/process-protocol.md` | The metrics answer "for the main table alone" | They answer for the table that the request names | 4e |
+| `docs/architecture/route-selection.md` | BGP looks a next hop up "in the main route table alone" | In the table of its instance | 4e |
+| `docs/architecture/bfd.md` | "routes name no VRF, so their sessions run in the default instance, whose loops" the worker never touches | The sessions follow the instance of the client, and the client asks again when the loop is replaced, as the page already demands | 4d |
+| `docs/architecture/gtsm.md` | "One reactor at a time publishes" | One publisher for the reactors of all instances (K-16) | 4e |
+
+### What the rulings already answer
+
+| Question | Answer | Source |
+|----------|--------|--------|
+| Where do the protocols of a VRF stand? | Inside `network { instance <name> }` | Umbrella, owner choice 2026-12-21 |
+| Where do services and clients stand? | Where they are, with `network-instance <name>` on each entry, default `default` | Umbrella and listener spec, owner choice 2026-12-21 |
+| One protocol process for all VRFs? | No: separate protocol instances, one copy of each shared component | Umbrella, owner choice 2026-12-21 |
+| Do router ID and AS come from the default instance? | No. BGP states them, as at the top level. OSPF derives the router ID from the interfaces of its instance, IS-IS has its `net` | No hidden values (`ai/META-DECISIONS.md`); FRR 10.7.1 does the same for VRFs |
+| One copy of filters, `policy` groups and BFD profiles? | Yes, global, used by name | `yang-config-design.md`; FRR and BIRD do the same |
+| Does the BFD session of a peer name its instance? | No, it follows the peer | FRR and BIRD do the same; a second leaf could only be wrong |
+| Can two instances listen on the same address and port? | Yes | Umbrella, owner choice 2026-12-21 |
+| Does a peer added to a VRF restart others? | No | `ai/META-DECISIONS.md`: peers are added live |
+| Can a route go from one VRF to another? | Not in this phase | Phase 6 |
+| Where is the name of a server resolved? | In the default instance | `spec-names-never-through-resolv-conf.md` |
+| Which layer wins for a listen address? | Command-line option, then environment, then configuration. An override is information, not a warning | `environment.md`, 2026-12-24 |
+| Does a commit that would end its own session need `commit confirmed`? | Yes | `yang-config-design.md`, 2026-12-12 |
+| Does each client entry state a source address? | Yes, an address or `auto` | `yang-config-design.md`, 2026-12-22 |
+| Do static routes, BGP and the IGPs of the router hold the start? | Yes | `core-design.md`, 2026-11-29. `### Correction of the umbrella` applies it to the blocks of an instance |
+| In which order do the protocols apply? | By `rib distance`, one second apart, after the interfaces and SSH. BGP uses `ebgp` when it has an eBGP peer, and `ibgp` when it has none | `hub-architecture.md`, 2026-12-13 and 2026-12-14 |
+
+### Correction of the umbrella
+
+The umbrella says that a start leaves out one feature inside an instance when the data plane cannot run it, and that the rest of the instance runs (its Phase 4 row and its AC-2). Your ruling of 2026-11-29 refuses that: static routes, BGP, OSPF and IS-IS are essential, and Ze does not start in service without them. Example: `instance red` holds a kernel-only feature, and the interfaces run on VPP. Ze refuses the start with the message of the commit, and does not run `red` with a part missing. Phase 3 already does this for each path under `network/instance`.
+
+This is no new decision. The umbrella needs this text when the design is approved:
+
+| Place | It says today | It becomes |
+|-------|---------------|------------|
+| Phase 4 row | "`dataplane_start_exclude.go` wildcard (`"*"`) removal paths" | Removed. The start refuses a mismatch inside an instance |
+| AC-2 | "excludes mismatched nested features via `dataplane_start_exclude.go` wildcard `"*"` removal paths" | "refuses the start with the message of the commit" |
+
+### Proposals that Thomas never confirmed
+
+Agents wrote these in the umbrella, in the outline of this spec, or here. They are not rulings. Approval of the design approves them. P-3 is now the correction above, and P-12 is now K-16 and K-17, because rulings and RFCs already decide both.
+
+| # | Statement |
+|---|-----------|
+| P-1 | The refusals of VRRP, DHCP, LDP, RSVP-TE and IPsec in an instance stay for this phase |
+| P-2 | `show rib rpf` answers for an instance through the instance-first form |
+| P-4 | A listener moves on reload by the pair of instance and address |
+| P-5 | Metrics of an engine carry the label `network_instance`, with the value `default` for the default instance |
+| P-6 | A block added to a running instance starts its engine at commit. Phase 5 keeps the graceful drain, and the change of `table` without loss |
+| P-7 | A deny of a bare command also denies its instance form (K-8) |
+| P-8 | A plugin, compiled-in or external, serves the peers of a named instance only when it declares that it runs once for each instance. Ze then starts one copy for each instance. A peer of `red` that names another plugin is refused (K-15) |
+| P-9 | The split into 4a to 4g, and the order |
+| P-10 | Your rulings order the protocols by distance, one second apart, and speak of one BGP. The new part is how that reads with several VRFs. (1) The BGP of ten VRFs with the same distance counts as one step, so it starts at one time and not over ten seconds. (2) Each VRF looks at its own peers: a VRF with an eBGP peer starts its BGP at the `ebgp` distance, and a VRF with only iBGP peers at the `ibgp` distance (K-13) |
+| P-11 | Segment routing of OSPF, the SRv6 locators of IS-IS and the OSPF opaque consumers stay in the default instance, because Ze has MPLS labels and service SIDs for the main table only |
+
+### Choices for Thomas
+
+Each choice is explained below the table. A VRF is one `network { instance <name> }` block. The default instance is the router without it.
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | Which part of BGP runs in a VRF first? | (a) Internet routes with their filters, **recommended**. (b) All of BGP. (c) Internet routes without RPKI and IRR | |
+| C-2 | Where does the operator write redistribution inside a VRF? | (a) In a `redistribute` block of the VRF, **recommended**. (b) In the top-level `redistribute`. (c) Inside each protocol | |
+| C-3 | Which word names the VRF of a BFD session? | (a) `vrf`, as today. (b) `network-instance`, **recommended**. (c) No word: the sessions move into the VRF block | |
+| C-4 | What does `ze.web.listen` do to a web server that the configuration puts in a VRF? | (a) It changes the address, and another variable changes the VRF, **recommended**. (b) Its value names the VRF. (c) Ze refuses to start | |
+| C-5 | Is sending selected traffic into a VRF with a policy route part of this phase? | (a) No, it moves to Phase 6, **recommended**. (b) Yes | |
+| C-6 | After static routes and commands, which part is built first? | (a) The management VRF. (b) BGP for customers, **recommended** | |
+
+#### C-1. Which part of BGP runs in a VRF first?
+
+A customer VRF needs IPv4 and IPv6 routes from its peers. BGP in Ze does more than that: VPN, EVPN, flowspec, monitoring (BMP) and link-state export. Most of these are functions of the provider network, which is the default instance. FRR refuses the VPN, labeled unicast and flowspec families in a VRF, and runs link-state export in the default VRF only.
+
+| Option | Example | What it rules out |
+|--------|---------|-------------------|
+| (a) IPv4 and IPv6 unicast, with policy, communities, graceful restart, role, RPKI, IRR filters, route server and dynamic groups. **Recommended** | `instance red { bgp { peer x { session { family { ipv4/unicast { } } } } } }` works. `l2vpn/evpn` in the same place is refused with "EVPN runs in the default instance only" | VPN, EVPN, flowspec, the other families, `bmp`, `ls-export`, `epe` and `healthcheck` in a VRF, until a later spec adds them |
+| (b) All of BGP | `l2vpn/evpn` works in `red` too | A small first step. Some parts have no meaning in a VRF and need a design first |
+| (c) IPv4 and IPv6 unicast, with no RPKI and no IRR filters | A peer in `red` with an RPKI filter is refused | Filtering a customer in a VRF as you filter one outside it |
+
+Recommendation: (a). It is what a customer VRF needs, and each part can be added later without a change to a working configuration. Graceful restart keeps its full meaning in a VRF: the routes of the VRF stay in the kernel while Ze restarts. If the Linux device of a VRF was deleted while Ze was down, its routes are gone, and Ze tells the peers of that VRF so. This is read in the code and not yet run (A-8).
+
+#### C-2. Where does the operator write redistribution inside a VRF?
+
+Redistribution announces the routes of one protocol through another, for example the static routes of `red` to the BGP peers of `red`. Your list of blocks for a VRF has the protocols and not this one. FRR writes it inside the protocol of the VRF. BIRD connects tables.
+
+| Option | Example | What it rules out |
+|--------|---------|-------------------|
+| (a) A block of the VRF. **Recommended** | `network { instance red { redistribute { destination bgp { import static; } } } }` | Nothing. It adds one block to your list |
+| (b) The top-level block, with the name of the VRF | `redistribute { network-instance red { destination bgp { import static; } } }` | Reading all of `red` in one place |
+| (c) Inside the protocol, as FRR | `network { instance red { bgp { redistribute static; } } }` | One form of redistribution in Ze: the top level would keep the other |
+
+Recommendation: (a). It is the block of today with the same words, and all of `red` stays in one place.
+
+#### C-3. Which word names the VRF of a BFD session?
+
+A BFD session that the operator writes by hand names its VRF with `vrf`. Services and clients will name it with `network-instance`, by your choice of 2026-12-21. The umbrella has the rename of the BFD word, and you never confirmed it. FRR writes `vrf`.
+
+| Option | Example | What it rules out |
+|--------|---------|-------------------|
+| (a) Keep `vrf` | `bfd { single-hop-session 192.0.2.2 { vrf red; } }` | One word for one thing: an SSH server says `network-instance mgmt` |
+| (b) `network-instance`. **Recommended** | `bfd { single-hop-session 192.0.2.2 { network-instance red; } }` | Loading a configuration that writes `vrf` |
+| (c) No word: the sessions move into the VRF | `network { instance red { bfd { single-hop-session 192.0.2.2 { } } } }` | One list of all BFD sessions beside their profiles |
+
+What (b) costs: `vrf` is part of the key of both session lists, so each entry that writes `vrf red` today is refused after the change, until the operator writes the new word. Ze has no converter, because it is not released. An entry with no `vrf` does not change. The column of `show bfd` gets the new word too.
+
+Recommendation: (b). The change is cheap only before the first release.
+
+#### C-4. What does `ze.web.listen` do to a web server that the configuration puts in a VRF?
+
+`ze.web.listen=0.0.0.0:3443` is an environment variable, with a command-line option of the same meaning. By your ruling of 2026-12-24 both win over the configuration. The value holds an address and a port, and no VRF. The configuration here is `web { server mgmt { ip 10.0.0.1; port 8443; network-instance mgmt; } }`.
+
+| Option | Example | What it rules out |
+|--------|---------|-------------------|
+| (a) It changes the address and the port only. The VRF has its own variable, made from its path as you ruled for each setting. **Recommended** | `ze.web.listen=0.0.0.0:3443` listens on port 3443 in `mgmt`. To leave `mgmt`: `ze.environment.web.server.mgmt.network-instance=default` | One short variable for a router with web servers in two VRFs. It cannot say which one it means, so it changes nothing, and Ze warns and names the variable of each server |
+| (b) The value names the VRF | `ze.web.listen=mgmt/0.0.0.0:3443`. Without `mgmt/` the server listens in the default instance | Protection against a slip: a person who forgets the name opens the web server outside the management VRF |
+| (c) Ze refuses to start when the variable and the configuration differ | `ze.web.listen=0.0.0.0:3443` stops the start | Your rulings that Ze always starts and that the variable wins. The variable can then not rescue a router |
+
+Recommendation: (a). It needs no new way to write a value, the web server never leaves `mgmt` by accident, and a rescue is still possible. Its cost: variables made from a path are ruled and not built, and no spec has them yet, so 4b builds them for the entries of the listeners. A dot, a dash and an underscore are the same in such a name, so two servers named `web-1` and `web.1` have one variable. Ze then warns and applies it to neither.
+
+#### C-5. Is sending selected traffic into a VRF with a policy route part of this phase?
+
+A policy route picks packets, for example by source address, and sends them another way. With a VRF as the target, a packet that arrives in the default instance leaves through the table of `red`. The umbrella lists this here, and you never confirmed it.
+
+| Option | Example | What it rules out |
+|--------|---------|-------------------|
+| (a) Move it to Phase 6. **Recommended** | `policy { route x { ... then { network-instance red; } } }` stays refused until Phase 6 | Steering traffic into a VRF before Phase 6 |
+| (b) Build it in 4a | The same lines work after 4a | One design for traffic that crosses VRFs: Phase 6 designs the same rules again for `next-table` |
+
+Recommendation: (a). The packet crosses from one VRF to another, and the answer has to find its way back. Phase 6 designs that way back.
+
+#### C-6. After static routes and commands, which part is built first?
+
+The first part (4a) gives a VRF static routes and commands. Two parts can come next, and neither needs the other.
+
+| Option | Example | What it rules out |
+|--------|---------|-------------------|
+| (a) The management VRF first | SSH, web, RADIUS, time and logs in `mgmt`. BGP after it | Learning early whether several BGP engines can run in one Ze |
+| (b) BGP for customers first, with its BFD. **Recommended** | A customer in `red` has a BGP session. RADIUS, time and logs in `mgmt` come later | The full management VRF as the first result. SSH and web in `mgmt` can still be built at the same time |
+
+Recommendation: (b). BGP has the largest risk: about 40 files hold state for the whole process. OSPF and IS-IS reuse what it builds.
+
+## Implementation Steps
+
+Each step is a child spec with its own design check. The VPP half of each child waits for `spec-vrf.md` and `spec-bgp-netns.md`, and VPP refuses the block until then.
+
+| Child | Content | Needs | Criteria | The operator gets |
+|-------|---------|-------|----------|-------------------|
+| 4a | Delivery of a block in an instance, needs, data plane check, command prefix, device follower, redistribution by table (K-9), static routes, the readers of the default table | `spec-vrf-3-linux-instances.md` | AC-4, AC-7 to AC-14 | A VRF with static routes, and its commands |
+| 4b | Listeners: `spec-vrf-management-listeners.md`, with the lockout check, the environment variables and their options. With C-4 (a), the variables made from the path of a listener entry | Phase 3; device follower of 4a; C-4 | AC-10, AC-15, AC-16, AC-29, and AC-1 to AC-10 of that spec | SSH, web and APIs in a management VRF |
+| 4c | Clients: RADIUS, TACACS+, NTP, DNS, syslog, RPKI, BMP. A RADIUS or TACACS+ server whose device is absent counts as a server that does not answer | Phase 3; device follower of 4a; `spec-outbound-source-address-explicit.md` | AC-3, AC-10, AC-17 | Authentication, time and logs through it |
+| 4d | BFD word, and sessions that follow their client | 4a; C-3 | AC-3, AC-10, AC-18 | BFD for static next hops of a VRF |
+| 4e | BGP: first the state of one set and two sets in a test, with no operator change; then the block, the Stage 1 statement, sockets, the GTSM publisher, the restart marker, RIB, the two RPC tables, apply order, redistribution, commands | 4a, 4d; C-1, C-2 | AC-1, AC-2, AC-5, AC-6, AC-10, AC-19 to AC-22, AC-25 to AC-27 | BGP customers in a VRF |
+| 4f | OSPFv2 and OSPFv3, without segment routing | 4a, 4d, the engine set of 4e | AC-1, AC-10, AC-21, AC-23, AC-25, AC-28 | OSPF in a VRF |
+| 4g | IS-IS | 4a, the engine set of 4e | AC-1, AC-10, AC-21, AC-24, AC-25 | IS-IS in a VRF |
+
+Order: 4a first. Then choice C-6. 4f and 4g come after 4e, and can run side by side.
+
+1. **Phase: Wiring (MANDATORY FIRST)** -- in each child, the entry point and its failing `.ci` test
+   - Tests: the row of the child in `## Wiring Test`
+   - Verify: the entry point is reachable, and the test fails because the feature is a stub
+2. **Phase: Content** -- the rows of the child above, in the order written
+   - Tests: the tests that name its criteria
+   - Verify: tests fail → implement → tests pass
+
+### Critical Review Checklist
+| Check | What to verify for this spec |
+|-------|------------------------------|
+| Completeness | Each AC has a child that owns it |
+| Correctness | Each test uses the same address in two instances. A test with different addresses does not prove the separation |
+| Naming | `network-instance` in configuration and JSON, `network_instance` in metrics |
+| Data flow | No engine reads the main table's Loc-RIB when it runs in an instance |
+| Operator errors and doctor codes | Each refusal names the full path with the instance, and its fix |
+| Rule: features register themselves | The network instance plugin and the dispatcher name no protocol |
+
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Seven child specs after approval | `ls plan/post-release/features/spec-vrf-4*` |
+| Guide without the moved entries | `grep -n "default instance only" docs/guide/network-instances.md` |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Authorization | The instance form goes round no deny rule (AC-13) |
+| Exposure | A service with an instance never listens in the default one, also when the device is absent |
+| Secrets | A plugin receives the passwords of its own block only (K-1) |
+| Separation | No event, metric or answer of one instance reaches a peer or a plugin set of another |
+
+### Failure Routing
+| Failure | Route To |
+|---------|----------|
+| Test fails on behavior mismatch | Read the source in Current Behavior again. If misunderstood → RESEARCH |
+| A process-wide variable cannot move into the set | DESIGN of 4e: a process for each instance |
+| Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
+| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+
+## Design Insights
+- A grouping does not carry the `augment` lines that other modules add to its target. The search for BGP, OSPF and IS-IS targets finds 71 lines in 22 modules, all for BGP, one of them a test module. A BGP feature is therefore absent in an instance until its owner adds it there. This is the refusal list of choice C-1, and it needs no central list.
+
+## Owned journal rows
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+
+## Key Design Decisions
+| Decision | Alternatives Considered | Rationale |
+|----------|------------------------|-----------|
+| One engine set for each instance | One set that knows the instances | The ruling, and peer addresses stay unique inside a set |
+| The need and the augment stand in the module of the protocol | A list in the network instance plugin | A build without a protocol has no trace of it |
+| The device follower stands in `vrfnet` | One in each protocol | BFD already has the only correct one |
+| One statement for compiled-in and external plugins | No external plugin in an instance | `plugin-system.md` calls a difference with no reason of the transport a defect |
+
+## Known Limitations
+- The names of servers are resolved in the default instance (`spec-names-never-through-resolv-conf.md`).
+- `radius` and `tacacs` key a server by its address, so one address cannot be a server in two instances.
+- LDP, RSVP-TE, VRRP, DHCP and IPsec stay in the default instance. The umbrella has them in its matrix of features that no phase owns.
+- Routes between instances: `spec-vrf-6-redistribution.md`. L3VPN: `spec-vrf-8a-l3vpn-dataplane.md`, `spec-vrf-8b-l3vpn-pe.md`.
+- `show ping` and `show traceroute` send from the default instance. No spec owns this yet.
 
 ## Checklist
-- [ ] Full `/ze-spec` DESIGN completed (including `## Design documents` verdicts) before promotion to `ready`
-- [ ] Unit and functional tests pass
+
+### Goal Gates (MUST pass)
+- [ ] Each AC demonstrated by the child that owns it
+- [ ] Every A-N confirmed or broken, none `unvalidated`
+- [ ] Every item this spec did not do is a spec of its own, named here
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS: `./le test unit pkg path <package>` for each directory of `## Subsystems changed` that the child edits, `./le test functional plugin` for the `ni-*` and `vrf-*` tests, and the interop scenarios `ni-bgp-frr`, `ni-ospf-frr` and `ni-isis-frr`
+
+### Closure
+- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it

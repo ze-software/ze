@@ -877,6 +877,14 @@ asserts the Poll Sequence terminates and the configured fast TX interval
 takes over from the slow-start floor. `TestUDPLoopback` exercises the real
 kernel UDP path on `127.0.0.1`.
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| FRR 10.7.1 names the VRF of a BFD session that the operator writes with the word `vrf` of its `peer` command. | https://github.com/FRRouting/frr frr-10.7.1 bfdd/bfdd_cli.c bfd_peer_enter | verified: read at the frr-10.7.1 tag, not run | 2026-12-24 |
+| FRR 10.7.1 has one list of BFD profiles for all VRFs, and finds a profile by its name. | https://github.com/FRRouting/frr frr-10.7.1 bfdd/bfd.c bfd_profile_lookup | verified: read at the frr-10.7.1 tag, not run | 2026-12-24 |
+| The BFD session that a BGP peer asks for gets the VRF of its BGP: FRR 10.7.1 takes it from the BGP instance of the peer, and BIRD 3.4.1 from the BGP protocol. | https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_bfd.c bgp_peer_configure_bfd, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_update_bfd | verified: read both functions at the frr-10.7.1 and v3.4.1 tags, not run | 2026-12-24 |
+
 ## Reference
 
 - RFC 5880 — base protocol (`standards/rfc/short/rfc5880.md`)
