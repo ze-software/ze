@@ -36,12 +36,12 @@ func TestExecuteCommandHandlerReceivesPipeFromTheWire(t *testing.T) {
 
 	params := json.RawMessage(`{"serial":"1","command":"show x","args":["alpha"],` +
 		`"pipe":[{"name":"top-talkers","args":["5"]},{"name":"histogram"}]}`)
-	_, err := executeCommandAnswer(handler, params, nil, 0)
+	_, err := executeCommandAnswer(refuseInstance(handler), params, nil, 0)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"alpha"}, gotArgs, "no operation word reaches the arguments")
 	assert.Equal(t, []PipeOperation{{Name: "top-talkers", Args: []string{"5"}}, {Name: "histogram"}}, gotPipe)
 
-	_, err = executeCommandAnswer(handler, json.RawMessage(`{"serial":"2","command":"show x"}`), nil, 0)
+	_, err = executeCommandAnswer(refuseInstance(handler), json.RawMessage(`{"serial":"2","command":"show x"}`), nil, 0)
 	require.NoError(t, err)
 	assert.Nil(t, gotPipe, "a line that declared none hands the handler nil")
 }

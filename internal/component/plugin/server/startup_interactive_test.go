@@ -54,6 +54,18 @@ func TestStage1RefusesInteractiveWithoutOneShot(t *testing.T) {
 			wantErr: `command "show container status": interactive-one-shot "bounded" is only valid when interactive is true`,
 		},
 		{
+			// MUTATION: remove the c.Instance refusal of validateInteractiveDecls,
+			// and a session typed for one instance is the one of the bare command.
+			name: "instance-on-interactive",
+			commands: []rpc.CommandDecl{{
+				Name:               "request container shell",
+				Interactive:        true,
+				InteractiveOneShot: rpc.InteractiveOneShotBounded,
+				Instance:           true,
+			}},
+			wantErr: `command "request container shell": instance is not valid when interactive is true: the session handler of a plugin gets no network instance, so it would open the session of the bare command; remove instance from this command's declaration`,
+		},
+		{
 			name: "valid-bounded-interactive",
 			commands: []rpc.CommandDecl{{
 				Name:               "request container shell",

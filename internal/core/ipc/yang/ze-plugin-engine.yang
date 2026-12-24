@@ -950,6 +950,15 @@ module ze-plugin-engine {
                          answer is empty and the plugin is not asked.";
                     ze:help "Supports tab completion";
                 }
+                leaf instance {
+                    type boolean;
+                    default false;
+                    description
+                        "When true, the command answers in a network instance: the plugin reads the
+                         leaf instance of execute-command and answers for that instance alone. When
+                         false, the engine refuses the command typed for a network instance.";
+                    ze:help "Answers in a network instance";
+                }
                 list failures {
                     ordered-by user;
                     max-elements 64;

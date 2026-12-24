@@ -821,6 +821,13 @@ type CommandDecl struct {
 	Name        string `json:"name"`
 	Completable bool   `json:"completable,omitempty"`
 
+	// Instance declares that the command answers in a network instance: it
+	// reads ExecuteCommandInput.Instance and answers for that instance alone.
+	// The engine refuses `<verb> network instance <name> <rest>` on a command
+	// that does not declare it, so a handler that ignores the instance is never
+	// asked for one.
+	Instance bool `json:"instance,omitempty"`
+
 	// Shape is the wire spelling of what the answer holds: "doc" for one
 	// document or one value, "map" for rows that carry their own keys, "tab"
 	// for rows read against column names, "blob" for text or bytes read as
@@ -1322,12 +1329,35 @@ type DecodeUpdateOutput struct {
 // operation of the chain over the answer, so the handler computes with this
 // list and answers data. It is never folded into Args. Absent (nil) means the
 // line declared none: `"pipe":[{"name":"top-talkers","args":["5"]}]`.
+//
+// Instance is the network instance the operator named, taken out of the line
+// (`show network instance red rib` runs the command `show rib` with Instance
+// red). Absent means the bare command. Only a command that declares
+// CommandDecl.Instance is sent one, and its handler MUST answer for it alone.
+// InstanceTable is the number of that instance's route table, because a plugin
+// in a process of its own holds no list of the instances.
 type ExecuteCommandInput struct {
-	Serial  string          `json:"serial"`
-	Command string          `json:"command"`
-	Args    []string        `json:"args,omitempty"`
-	Peer    string          `json:"peer,omitempty"`
-	Pipe    []PipeOperation `json:"pipe,omitempty"`
+	Serial   string          `json:"serial"`
+	Command  string          `json:"command"`
+	Args     []string        `json:"args,omitempty"`
+	Peer     string          `json:"peer,omitempty"`
+	Pipe     []PipeOperation `json:"pipe,omitempty"`
+	Instance string          `json:"instance,omitempty"`
+
+	InstanceTable uint32 `json:"instance-table,omitempty"`
+}
+
+// CommandInstance is the network instance a command runs for: the name the
+// operator typed and the number of its route table. The zero value is the bare
+// command.
+type CommandInstance struct {
+	Name    string
+	TableID uint32
+}
+
+// NamedInstance answers the network instance the request names.
+func (in *ExecuteCommandInput) NamedInstance() CommandInstance {
+	return CommandInstance{Name: in.Instance, TableID: in.InstanceTable}
 }
 
 // PipeOperation is one declared pipe operation handed to a command's handler:

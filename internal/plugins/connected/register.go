@@ -53,6 +53,7 @@ func commandDecls() []rpc.CommandDecl {
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       ribrows.CoreColumns(),
 			AddressFields: []string{ribrows.KeyPrefix, ribrows.KeyNextHop},
+			Instance:      true,
 		},
 	}
 }

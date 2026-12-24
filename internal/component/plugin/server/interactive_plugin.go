@@ -54,7 +54,7 @@ func RegisterPluginInteractiveProxy(pluginName, commandPrefix string, oneShot In
 		return fmt.Errorf("plugin %q: interactive command prefix is empty", owner)
 	}
 	return registerInteractive(prefix, oneShot, prefix, owner, func(ctx context.Context, srv *Server, req InteractiveRequest, ioSink InteractiveSessionIO) (InteractiveSessionHandle, error) {
-		return openPluginInteractiveSession(ctx, srv, owner, prefix, req, ioSink)
+		return openPluginInteractiveSession(ctx, srv, owner, prefix, &req, ioSink)
 	})
 }
 
@@ -163,6 +163,7 @@ func (m *SessionManager) IsInteractiveCommand(input string) bool {
 	if m == nil {
 		return IsInteractiveCommand(input)
 	}
+	input, _ = command.BareLine(input)
 	commandPart := input
 	if _, pipeAt, err := command.ScanExecution(input); err == nil && pipeAt >= 0 {
 		commandPart = input[:pipeAt]
@@ -196,7 +197,7 @@ func (m *SessionManager) lookupInteractive(matchedPrefix, commandPart string) (i
 		oneShot:       entry.oneShot,
 		pluginCommand: pluginCmd,
 		handler: func(ctx context.Context, srv *Server, req InteractiveRequest, ioSink InteractiveSessionIO) (InteractiveSessionHandle, error) {
-			return openPluginInteractiveSession(ctx, srv, pluginName, pluginCmd, req, ioSink)
+			return openPluginInteractiveSession(ctx, srv, pluginName, pluginCmd, &req, ioSink)
 		},
 	}, key
 }
@@ -450,7 +451,7 @@ func openPluginInteractiveSession(
 	ctx context.Context,
 	srv *Server,
 	pluginName, pluginCmd string,
-	req InteractiveRequest,
+	req *InteractiveRequest,
 	ioSink InteractiveSessionIO,
 ) (InteractiveSessionHandle, error) {
 	proc := lookupPluginProcessForInteractive(srv, pluginName, pluginCmd)
@@ -522,6 +523,7 @@ func openPluginInteractiveSession(
 		Caller:        caller,
 		Surface:       surface,
 		RemoteAddress: req.RemoteAddr,
+		Instance:      req.Instance,
 	}
 	if req.Terminal != nil {
 		openIn.Terminal = &rpc.InteractiveTerminalDecl{
@@ -551,9 +553,10 @@ func openPluginInteractiveSession(
 // selectors extracted by matchCommandTokens before ValidateCommandArgs runs)
 // by rescanning req.CommandLine when present, falling back to req.Args.Tokens()
 // for direct callers that populate only req.Args.
-func interactiveOpenArgs(req InteractiveRequest, pluginCmd string) []string {
+func interactiveOpenArgs(req *InteractiveRequest, pluginCmd string) []string {
 	if req.CommandLine != "" {
 		if tokens, _, err := command.ScanExecution(req.CommandLine); err == nil {
+			tokens, _ = command.SplitInstance(tokens)
 			return interactiveArgWords(tokens, pluginCmd)
 		}
 	}

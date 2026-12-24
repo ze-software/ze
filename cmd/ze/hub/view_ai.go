@@ -258,7 +258,9 @@ func classifyAIExecuteCommand(cmdline string) (aiExecuteClass, error) {
 		return aiExecuteUnspecified, err
 	}
 	base, rest := words.SplitPipe()
-	baseTokens := base.Tokens()
+	// The class is the bare command's, so a command that is never executed is
+	// refused in the instance form too.
+	baseTokens, _ := command.SplitInstance(base.Tokens())
 	if len(baseTokens) == 0 {
 		return aiExecuteUnspecified, opererr.New(
 			"ze_execute command is empty",

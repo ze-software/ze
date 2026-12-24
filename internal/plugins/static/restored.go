@@ -55,7 +55,8 @@ func (rm *routeManager) reinstallAfterVPPRestart() {
 				"error", err, "fix", reinstallFix)
 		}
 	}
-	for _, sk := range skipped {
+	for key := range skipped {
+		sk := skipped[key]
 		if sk.route.throughLocRIB() {
 			continue
 		}

@@ -11,9 +11,18 @@ import "testing"
 // lines, a peer selector and a read-only pipe stay read-only.
 // PREVENTS: an mcp.read identity running a mutating command by spelling a path
 // word in capitals, or by putting a value inside a longer path, both of which
-// the classifier matched to the shorter read-only command.
+// the classifier matched to the shorter read-only command. The same for a line
+// of the instance form, which matched `show network instance`.
+//
+// MUTATION: remove the SplitInstance call of isCommandReadOnly. `show network
+// instance red key` turns read-only, and `monitor network instance red bgp` is
+// no longer.
 func TestIsCommandReadOnlyFollowsTheDispatcherMatch(t *testing.T) {
 	infos := []CommandInfo{
+		{Name: "show network instance", ReadOnly: true},
+		{Name: "show key", ReadOnly: false},
+		{Name: "monitor bgp", ReadOnly: true},
+		{Name: "clear key", ReadOnly: false},
 		{Name: "show config", ReadOnly: true},
 		{Name: "show config migrate", ReadOnly: false},
 		{Name: "show interface", ReadOnly: true},
@@ -37,6 +46,12 @@ func TestIsCommandReadOnlyFollowsTheDispatcherMatch(t *testing.T) {
 		// An unfinished quote is refused by the dispatcher's scanner too.
 		{`show config "unfinished`, false},
 		{"show mystery", false},
+		{"show network instance red", true},
+		{"show network instance red config", true},
+		{"monitor network instance red bgp", true},
+		{"show network instance red key", false},
+		{"show Network INSTANCE red key", false},
+		{"clear network instance red key", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.line, func(t *testing.T) {

@@ -528,6 +528,8 @@ The engine sends these fields in the `execute-command` RPC:
 | `args` | []string | The words after the command path, as the operator typed them, once Ze accepted them (may be empty) |
 | `peer` | string | Peer selector (may be empty) |
 | `pipe` | []PipeOperation | The pipe operations your command declares, in the order typed, each a `name` and its decoded `args`; absent when the line names none. The handler receives it as its `pipe` parameter |
+| `instance` | string | The network instance the operator named; absent for the bare command. See "Answering for One Network Instance" |
+| `instance-table` | uint32 | The number of the route table of that instance; absent when `instance` is |
 
 ## Naming Conventions
 
@@ -562,6 +564,7 @@ needs: the module carries the help and the arguments.
 | `Examples` | []CommandExampleDecl | No | Canonical example invocations (`Command` without a leading `ze ` prefix and single-line `Summary`), at most 16 entries per command |
 | `DefaultSelector` | string | Yes, when the command's `limit` operation has `Keys`, unless `DefaultSelectorChoices` is set | What one word typed after the command stands for: one of those keys, or `first` for the count of `\| first <n>`. Wire key `default-selector`. See "Typing Your `limit` Keys and the One-Word Spelling" |
 | `DefaultSelectorChoices` | []SelectorChoiceDecl | No | In place of `DefaultSelector`, two or more keys one word may be the value of, each `{Key, Kind}`, tried in order. Wire key `default-selector-choices`. Same section |
+| `Instance` | bool | No | Whether the command answers in a network instance. See "Answering for One Network Instance" |
 
 A command's help, visibility and arguments live on its command node
 (`ze:help`, `description`, `ze:hidden true`, and a typed leaf for each
@@ -1107,6 +1110,69 @@ name the command already holds. `docs/architecture/api/process-protocol.md`,
 <!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl, providerBoundsRefusal, providerArrivalRefusal, providerHiddenCommandRefusal, registerPluginProtocolProviders -->
 <!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
+
+## Answering for One Network Instance
+
+An operator asks for the answer of one
+[network instance](../guide/network-instances.md) with `network instance <name>`
+after the first word of a command. `show network instance red acme-monitor routes`
+is your command `show acme-monitor routes` for the instance `red`. Ze takes these
+words out of the line, so your `-cmd` module declares no second path.
+
+Ze refuses that line until your command declares that it answers in an instance. Set
+`Instance` on its declaration, and register `OnExecuteInstanceCommand` in place of
+`OnExecuteCommand`:
+
+```go
+p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
+    if command != "show acme-monitor routes" {
+        return "", nil, fmt.Errorf("acme-monitor does not serve %q", command)
+    }
+    if instance.Name == "" {
+        return "done", allRoutes(), nil // the bare command
+    }
+    return "done", routesOfTable(instance.TableID), nil
+})
+```
+
+```go
+Commands: []sdk.CommandDecl{
+    {Name: "show acme-monitor routes", Instance: true},
+},
+```
+
+`sdk.CommandInstance` holds the name and the number of the route table, so your plugin
+needs no list of the instances. It is the zero value for the bare command. The instance
+`default` can be named too, and arrives as any other.
+
+- **Answer a named instance with the data of that instance alone.** Where you cannot,
+  return an error, and never the answer of the bare command.
+- Ze refuses a name that no instance has before your handler runs.
+- A plugin that declares `Instance` and keeps `OnExecuteCommand` answers each named
+  instance with an error: the SDK refuses the request before your handler.
+- The completion request of a `Completable` command names the instance in the same way.
+- For a protocol provider, declare `Instance` on the hidden command. The shared command
+  must declare it too.
+- Ze refuses the declaration on an interactive command at Stage 1 and names the command.
+  The `sdk.InteractiveRequest` your handler gets has no instance, so the session would be
+  that of the bare command.
+
+In another language, send `"instance":true` in the entry of the command, and read
+`instance` and `instance-table` in the request.
+
+The operator's profile is compared with the bare command, `show acme-monitor routes`. A
+`deny` entry for the full line can then refuse one instance
+([Commands for one network instance](../guide/authorization.md#commands-for-one-network-instance)).
+A line you send with `DispatchCommand` can name an instance too, and the message your
+plugin must be allowed to send is that of the bare command.
+<!-- source: pkg/plugin/rpc/types.go -- CommandDecl.Instance, ExecuteCommandInput.Instance, CommandInstance -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnExecuteInstanceCommand, refuseInstance -->
+<!-- source: pkg/plugin/sdk/sdk_types.go -- CommandInstance, InteractiveRequest -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
+<!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal, instanceTableOf, deniesInstance -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- providerAnswer -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponse, dispatchCommandArgsResponse -->
+<!-- test: pkg/plugin/sdk/sdk_execute_instance_test.go TestExecuteCommandInstanceReachesOnlyAHandlerThatTakesOne -->
 
 ## Complex Responses
 

@@ -165,8 +165,9 @@ func lnsRoute(prefix string) staticRoute {
 
 func skippedReasons(rm *routeManager) map[string]string {
 	reasons := make(map[string]string)
-	for _, sk := range rm.skippedRoutes() {
-		reasons[sk.route.Prefix.String()] = sk.reason
+	skipped := rm.skippedRoutes()
+	for i := range skipped {
+		reasons[skipped[i].route.Prefix.String()] = skipped[i].reason
 	}
 	return reasons
 }

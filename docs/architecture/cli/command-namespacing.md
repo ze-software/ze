@@ -177,6 +177,18 @@ object-rooted form so the single-instance case pays no verbosity tax. Plugin
 self-containment holds because the `network instance` node wraps or filters
 child trees without children reaching up into it.
 
+The form is built, for every verb. `SplitInstance` takes the three words out of the
+line in one place, so no command declares a second path: the dispatcher, the streams,
+the interactive sessions and completion all work on the bare command and carry the
+name beside it. A command answers in an instance only when it declares it
+(`CommandDecl.Instance`, or `RegisterInstanceCommand` for a builtin or a stream). Any
+other is refused by name, never answered with the data of the default instance. Today
+`show rib`, `show rib connected`, `show rib static` and `show rib rpf` declare it. `show
+network instance red`, with no word after the name, stays the command that shows one
+instance.
+<!-- source: internal/component/command/instance_line.go -- SplitInstance, RegisterInstanceCommand, AnswersInInstance -->
+<!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal -->
+
 The `network-instance` plugin owns the `network` block and `show network
 instance`, which lists the interfaces of each instance. A named instance runs on
 Linux with the kernel data plane. The check of the block refuses a correct one on

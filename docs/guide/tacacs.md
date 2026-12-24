@@ -302,6 +302,16 @@ itself: Ze sends an AUTHOR REQUEST per command, and the profiles above apply onl
 as the fallback when the server is unreachable, unless `strict-fallback true`
 makes that case deny.
 
+A command typed for one [network instance](network-instances.md) is the exception. For
+`show network instance red rib` the server gets one request, about `show rib`, so your
+server policy covers every instance and never sees the name. When the server permits the
+command, Ze also reads the mapped profiles for a `deny` entry on that instance, and
+refuses the command when it finds one. See
+[Commands for one network instance](authorization.md#commands-for-one-network-instance).
+The accounting record has the full line.
+<!-- source: internal/component/tacacs/full_line.go -- tacacsAuthorizer.DeniesFullLine -->
+<!-- test: internal/component/tacacs/full_line_test.go TestTacacsJudgesTheBareCommandOfAnInstanceLine -->
+
 PASS_ADD retains the requested command arguments and applies response attributes.
 PASS_REPL uses only the response attributes. The complete effective `service`,
 `cmd` and ordered `cmd-arg` values must still describe the command Ze will execute.

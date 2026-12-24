@@ -77,6 +77,9 @@ type ValidatedArgs struct {
 	// chain held none. Only the route that partitioned the chain
 	// (partitionPipeChain) attaches it, through WithPipeOperations.
 	pipeOperations []PipeOperation
+	// instance is the network instance a line of the instance form names
+	// (WithInstance), and "" for a bare command.
+	instance string
 	// chain is the residual pipe chain the operator typed on the `ze <verb>`
 	// route, which that route renders a data handler's answer through
 	// (judgeLocalLine, plainLocalData). It is nil when no chain was typed, and
@@ -91,6 +94,21 @@ type ValidatedArgs struct {
 func (v ValidatedArgs) WithPipeOperations(operations []PipeOperation) ValidatedArgs {
 	v.pipeOperations = slices.Clone(operations)
 	return v
+}
+
+// WithInstance answers v carrying the network instance the line names, for a
+// handler that receives no other carrier of it: a streaming command, a live
+// session. The route that read the line calls it once.
+func (v ValidatedArgs) WithInstance(instance string) ValidatedArgs {
+	v.instance = instance
+	return v
+}
+
+// Instance answers the network instance the line names, and "" for a bare
+// command. A command that declares the instance form (RegisterInstanceCommand)
+// MUST answer for this instance alone.
+func (v ValidatedArgs) Instance() string {
+	return v.instance
 }
 
 // PipeOperation is one operation of the typed pipe chain that the command

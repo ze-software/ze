@@ -65,6 +65,13 @@ type DecodeNLRIHandler func(family string, hex string, addPath, withdraw bool) (
 // value in ExecuteCommandOutput.Data, byte for byte.
 type ExecuteCommandHandler func(serial, command string, args []string, peer string, pipe []PipeOperation) (string, any, error)
 
+// ExecuteInstanceCommandHandler is ExecuteCommandHandler for a plugin that
+// declares commands which answer in a network instance (CommandDecl.Instance).
+// instance is the one the operator named, and the zero value for the bare command. The
+// handler MUST answer a named instance with the data of that instance alone,
+// and MUST answer an error where it cannot, never the bare command's data.
+type ExecuteInstanceCommandHandler func(instance CommandInstance, serial, command string, args []string, peer string, pipe []PipeOperation) (string, any, error)
+
 // ConfigVerifyHandler handles config verification in the reload pipeline.
 // Return nil to accept the candidate config, error to reject.
 type ConfigVerifyHandler func([]ConfigSection) error
@@ -362,12 +369,38 @@ func (p *Plugin) OnInteractiveOpen(fn InteractiveOpenHandler) {
 // event loop reaches the same code with an answer writer, and every answer it
 // writes there is a head, its records and a terminator
 // (Plugin.answerExecuteCommand, sdk_dispatch.go).
+//
+// The handler is never handed a network instance: a request that names one is
+// refused before it. A plugin whose commands answer in an instance sets
+// OnExecuteInstanceCommand in place of this.
 func (p *Plugin) OnExecuteCommand(fn ExecuteCommandHandler) {
+	p.OnExecuteInstanceCommand(refuseInstance(fn))
+}
+
+// OnExecuteInstanceCommand sets the handler for command execution requests of a
+// plugin that declares CommandDecl.Instance on a command. It replaces any
+// handler OnExecuteCommand set, and answers as that one does.
+func (p *Plugin) OnExecuteInstanceCommand(fn ExecuteInstanceCommandHandler) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.onExecuteCommand = fn
 	p.callbacks[callbackExecuteCommand] = func(params json.RawMessage) (json.RawMessage, error) {
 		return executeCommandAnswer(fn, params, nil, 0)
+	}
+}
+
+// refuseInstance adapts fn, which takes no network instance, so it never
+// answers a request for one with the data of the bare command. It answers nil
+// for a nil fn, which is no handler.
+func refuseInstance(fn ExecuteCommandHandler) ExecuteInstanceCommandHandler {
+	if fn == nil {
+		return nil
+	}
+	return func(instance CommandInstance, serial, command string, args []string, peer string, pipe []PipeOperation) (string, any, error) {
+		if instance.Name != "" {
+			return "", nil, fmt.Errorf("the plugin of %q does not answer in a network instance: run the command without network instance %s", command, instance.Name)
+		}
+		return fn(serial, command, args, peer, pipe)
 	}
 }
 
@@ -381,8 +414,8 @@ var errNoCommandHandler = rpc.NewCodedError(rpc.CodeNoHandler, "execute-command 
 // fn returned, and the failure of the value or walk fn answered with. The
 // engine then tells it from a failure of the bridge, which can be the same Go
 // error.
-func executeCommandValue(fn ExecuteCommandHandler, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
-	status, data, err := fn(input.Serial, input.Command, input.Args, input.Peer, input.Pipe)
+func executeCommandValue(fn ExecuteInstanceCommandHandler, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
+	status, data, err := fn(input.NamedInstance(), input.Serial, input.Command, input.Args, input.Peer, input.Pipe)
 	if err != nil {
 		return nil, rpc.NewCommandHandlerError(err)
 	}
@@ -420,7 +453,7 @@ func executeCommandValue(fn ExecuteCommandHandler, input *rpc.ExecuteCommandInpu
 //
 // With no handler set it answers errNoCommandHandler.
 func executeCommandAnswer(
-	fn ExecuteCommandHandler,
+	fn ExecuteInstanceCommandHandler,
 	params json.RawMessage,
 	answer io.Writer,
 	id uint64,
@@ -439,7 +472,7 @@ func executeCommandAnswer(
 		}
 		return json.Marshal(out)
 	}
-	status, data, err := fn(input.Serial, input.Command, input.Args, input.Peer, input.Pipe)
+	status, data, err := fn(input.NamedInstance(), input.Serial, input.Command, input.Args, input.Peer, input.Pipe)
 	if err != nil {
 		return nil, err
 	}

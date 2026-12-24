@@ -917,6 +917,9 @@ func (s *Server) dispatchCommandArgsResponse(ctx context.Context, proc *process.
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return nil, err
 	}
+	// The bare command is what the bus permission of the plugin names, what the
+	// authorizer judges first and what runs. full is what is accounted.
+	command, instance := splitInstanceName(command)
 	matchMsg, reportMsg := cliMessagesForCommandArgs(command, args)
 	if err := checkEngineOpBusSendCLI(s, proc, matchMsg, reportMsg); err != nil {
 		return nil, err
@@ -926,6 +929,7 @@ func (s *Server) dispatchCommandArgsResponse(ctx context.Context, proc *process.
 	if s.dispatcher != nil {
 		command = s.dispatcher.commandSpelling(command)
 	}
+	full := instanceCommandName(command, instance)
 	if peer == "" {
 		peer = "*"
 	}
@@ -938,18 +942,22 @@ func (s *Server) dispatchCommandArgsResponse(ctx context.Context, proc *process.
 		Sender:              plugin.ProcessSender(proc.Name()),
 		BusCLIMessage:       matchMsg,
 		BusCLIReportMessage: reportMsg,
+		Instance:            instance,
 	}
 	// The typed path bypasses Dispatch. Only the accounting copy is rendered;
 	// policy and forwarding continue to receive the original argument slice.
 	if s.dispatcher != nil {
-		defer s.dispatcher.beginAccountingArgs(cmdCtx, command, args, peer)()
+		defer s.dispatcher.beginAccountingArgs(cmdCtx, full, args, peer)()
 	}
 
-	if s.dispatcher != nil && !s.dispatcher.isAuthorizedCommandArgs(cmdCtx, command, args, peer, false) {
+	if s.dispatcher != nil && !s.dispatcher.isAuthorizedCommandArgs(cmdCtx, full, args, peer, false) {
 		return &plugin.Response{
 			Status: plugin.StatusError,
-			Error:  unauthorizedError(aaa.CanonicalCommand(command, args, peer)),
+			Error:  unauthorizedError(aaa.CanonicalCommand(full, args, peer)),
 		}, ErrUnauthorized
+	}
+	if refusal := s.dispatcher.instanceRefusal(cmdCtx, instance, command, aaa.CanonicalCommand(command, args, "")); refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
 	resp, dispatchErr := s.dispatcher.ForwardToPlugin(cmdCtx, command, args, peer)
@@ -957,7 +965,7 @@ func (s *Server) dispatchCommandArgsResponse(ctx context.Context, proc *process.
 		if errors.Is(dispatchErr, ErrSilent) {
 			return &plugin.Response{Status: plugin.StatusDone}, nil
 		}
-		authInput := config.DisplayCommand(aaa.CanonicalCommand(command, args, peer))
+		authInput := config.DisplayCommand(aaa.CanonicalCommand(full, args, peer))
 		if s.ctx.Err() != nil {
 			logger().Debug("dispatch-command-args failed (shutting down)", "plugin", proc.Name(), "command", authInput, "error", dispatchErr)
 		} else {
@@ -1018,7 +1026,9 @@ func (s *Server) dispatchCommandPeerResponse(ctx context.Context, proc *process.
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return nil, err
 	}
-	cliMsg := busCLIPrefix + normalizeBusCommandPath(command)
+	// A bus permission names the bare command of an instance form.
+	bare, _ := splitInstanceLine(command)
+	cliMsg := busCLIPrefix + normalizeBusCommandPath(bare)
 	if err := checkEngineOpBusSend(s, proc, cliMsg); err != nil {
 		return nil, err
 	}

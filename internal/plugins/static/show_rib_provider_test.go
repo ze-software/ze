@@ -78,7 +78,13 @@ func providerTestManager() *routeManager {
 // routes envelope it built.
 func providerRoutes(t *testing.T, rm *routeManager, pipes ...sdk.PipeOperation) ribrows.Routes[ribRowAttributes] {
 	t.Helper()
-	status, answer, err := rm.showRIBProvider(pipes)
+	return providerRoutesOf(t, rm, sdk.CommandInstance{}, pipes...)
+}
+
+// providerRoutesOf is providerRoutes for a line that names a network instance.
+func providerRoutesOf(t *testing.T, rm *routeManager, instance sdk.CommandInstance, pipes ...sdk.PipeOperation) ribrows.Routes[ribRowAttributes] {
+	t.Helper()
+	status, answer, err := rm.answerShowRIB(instance, pipes)
 	require.NoError(t, err)
 	require.Equal(t, rpc.StatusDone, status)
 	routes, ok := answer.(ribrows.Routes[ribRowAttributes])

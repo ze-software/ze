@@ -825,7 +825,9 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	}
 	// The lookups below ignore case, so the authorizer reads the command as it
 	// is registered, whatever letters the caller typed.
+	cmdName, instance := splitInstanceName(cmdName)
 	cmdName = ctx.Dispatcher().commandSpelling(cmdName)
+	fullName := instanceCommandName(cmdName, instance)
 	readOnly := false
 	builtin := ctx.Dispatcher().Lookup(cmdName)
 	if builtin != nil {
@@ -833,22 +835,36 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	}
 	var authorized bool
 	if builtin != nil && builtin.RequireExplicitAuthz {
-		typedTokens := aaa.CanonicalCommandTokens(builtin.Name, completedArgs, "*")
+		typedTokens := aaa.CanonicalCommandTokens(instanceCommandName(builtin.Name, instance), completedArgs, "*")
 		authorized = ctx.Dispatcher().isAuthorizedExplicit(ctx, builtin.Name, typedTokens, readOnly)
 	} else {
-		authorized = ctx.Dispatcher().isAuthorizedCommandArgs(ctx, cmdName, completedArgs, "*", readOnly)
+		authorized = ctx.Dispatcher().isAuthorizedCommandArgs(ctx, fullName, completedArgs, "*", readOnly)
 	}
 	if !authorized {
 		refusal := opererr.Wrap(ErrUnauthorized,
-			"argument completion is not permitted for "+cmdName,
+			"argument completion is not permitted for "+fullName,
 			"your session cannot access this command's runtime values",
 			"show authz",
 		)
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
+	if refusal := ctx.Dispatcher().instanceRefusal(ctx, instance, cmdName, cmdName); refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+	instanceTable, refusal := ctx.Dispatcher().instanceTableOf(ctx, instance, cmdName)
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
+
 	// A builtin that declares an argument completer answers from the daemon's
-	// own state (arg_completion.go).
+	// own state (arg_completion.go). It takes no instance, so it has no value to
+	// offer for one.
+	if instance != "" {
+		if builtin != nil && builtin.Complete != nil {
+			return emptyResult, nil
+		}
+	}
 	if candidates, ok := ctx.Dispatcher().builtinArgCompletions(ctx.Server, cmdName, completedArgs, partial); ok {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
@@ -907,7 +923,7 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	if conn != nil {
 		rpcCtx, cancel := context.WithTimeout(ctx.Context(), CompletionTimeout)
 		defer cancel()
-		input := &rpc.ExecuteCommandInput{Serial: serial, Command: cmd.Name, Args: completedArgs, Peer: partial}
+		input := &rpc.ExecuteCommandInput{Serial: serial, Command: cmd.Name, Args: completedArgs, Peer: partial, Instance: instance, InstanceTable: instanceTable}
 		rpcOut, rpcErr := conn.SendExecuteCommand(rpcCtx, input)
 		switch {
 		case rpcErr != nil:

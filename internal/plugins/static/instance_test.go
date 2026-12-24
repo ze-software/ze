@@ -127,7 +127,7 @@ func TestStaticInstanceRouteUsesItsLocRIB(t *testing.T) {
 		return actions
 	}
 	rows := func() string {
-		_, answer, err := rm.showRIBProvider(nil)
+		_, answer, err := rm.answerShowRIB(sdk.CommandInstance{}, nil)
 		require.NoError(t, err)
 		text, err := json.Marshal(answer)
 		require.NoError(t, err)

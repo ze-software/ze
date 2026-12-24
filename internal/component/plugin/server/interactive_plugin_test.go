@@ -335,7 +335,7 @@ func TestPluginInteractiveRoundTripSocket(t *testing.T) {
 		Surface:   "ssh",
 		Terminal:  &InteractiveTerminal{Term: "xterm-256color", Cols: 80, Rows: 24},
 	}
-	handle, err := openPluginInteractiveSession(context.Background(), srv, proc.Name(), cmdPrefix, req, ioSink)
+	handle, err := openPluginInteractiveSession(context.Background(), srv, proc.Name(), cmdPrefix, &req, ioSink)
 	require.NoError(t, err)
 	assert.Equal(t, InteractiveLimits{IdleTimeout: 60 * time.Second, AbsoluteTimeout: 120 * time.Second}, handle.Limits())
 

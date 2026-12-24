@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/routingtable"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -54,8 +55,9 @@ const keyOtherTablesTotal = "other-tables-total"
 // ShowRIB answers show rib: every Loc-RIB candidate path of one route table,
 // main unless the line names another by number, as the daemon scans it,
 // in both placements the route-view worker's, joined with this consumer's
-// selected forwarding state, narrowed by the line's own pipe operations.
-func (client *routeViewClient) ShowRIB(ctx context.Context, pipes []sdk.PipeOperation) (any, error) {
+// selected forwarding state, narrowed by the line's own pipe operations. A line
+// that names a network instance lists the table of that instance.
+func (client *routeViewClient) ShowRIB(ctx context.Context, instance sdk.CommandInstance, pipes []sdk.PipeOperation) (any, error) {
 	query, err := parseShowRIBQuery(pipes)
 	if err != nil {
 		return nil, err
@@ -63,6 +65,14 @@ func (client *routeViewClient) ShowRIB(ctx context.Context, pipes []sdk.PipeOper
 	// A command line that names no table asks for the main table. The request to
 	// the daemon names it.
 	table := query.TableID()
+	if instance.Name != "" {
+		if table != 0 {
+			if table != instance.TableID {
+				return nil, otherTableRefusal(instance, table)
+			}
+		}
+		table = instance.TableID
+	}
 	if table == 0 {
 		table = networkinstance.DefaultTableID
 	}
@@ -78,6 +88,16 @@ func (client *routeViewClient) ShowRIB(ctx context.Context, pipes []sdk.PipeOper
 		}
 	}
 	return client.rib.showRIBAnswer(entries, &query, scan.otherTables), nil
+}
+
+// otherTableRefusal refuses a line that names a network instance and the number
+// of a table that is not its own.
+func otherTableRefusal(instance sdk.CommandInstance, table uint32) error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("show rib cannot list table ").Uint32(table).Str(" in network instance ").Str(instance.Name)
+	why.Str("The routes of the instance are in table ").Uint32(instance.TableID).Str(" only")
+	fix.Str("ze show rib | limit table-id ").Uint32(table)
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
 // parseShowRIBQuery reads the operations the dispatcher handed show rib, only

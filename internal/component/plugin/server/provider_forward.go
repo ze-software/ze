@@ -45,18 +45,31 @@ const (
 // (finishProviderAnswer, provider_finish.go) before any caller reads it.
 // Nothing here names a command or a protocol.
 func (d *Dispatcher) forwardToProvider(ctx *CommandContext, name, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
-	resp, err := d.providerAnswer(ctx, protocol, hidden, declared)
+	resp, err := d.providerAnswer(ctx, name, protocol, hidden, declared)
 	finishProviderAnswer(name, resp, err)
 	return resp, err
 }
 
 // providerAnswer is the answer of the provider's hidden command as it came,
 // from either route of forwardToProvider.
-func (d *Dispatcher) providerAnswer(ctx *CommandContext, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
+//
+// The provider answers in the instance of the line when its hidden command
+// declares that it does, and refuses the line otherwise.
+func (d *Dispatcher) providerAnswer(ctx *CommandContext, name, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
 	if ctx == nil {
 		// The context carries the operations to the hidden command; without
 		// one the provider would answer an unnarrowed table with no error.
 		return nil, errors.New("a command line that selects a protocol provider needs a command context to carry its operations")
+	}
+	if ctx.Instance != "" {
+		if !command.AnswersInInstance(hidden) {
+			var bare textbuf.Buffer
+			bare.Str(name).Str(" | ").Str(providerSelectOperation).Byte(' ').Str(providerSelectKey).Byte(' ').Str(protocol)
+			// String empties the buffer, so the line is taken once.
+			bareLine := bare.String()
+			refusal := instanceUnsupported(ctx.Instance, bareLine, bareLine)
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
 	}
 	operations := withoutProviderSelection(declared, protocol)
 	ctx.pipeOperations = operations

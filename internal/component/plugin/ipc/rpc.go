@@ -446,9 +446,15 @@ func (pc *PluginConn) SendExecuteCommandAnswer(ctx context.Context, input *rpc.E
 // value as an answer. The bridge replaced the pipe, so there is no line to
 // carry a record on and no frame to read: the typed slot answers a built value,
 // and a bridge that has no such slot yet reaches the same handler through the
-// generic callback path.
+// generic callback path. The typed slot has no place for a network instance, so
+// a request that names one takes the generic path, which carries the whole
+// input: the slot would run the bare command in its place.
 func bridgeAnswer(ctx context.Context, bridge *rpc.DirectBridge, input *rpc.ExecuteCommandInput) (*rpc.Answer, error) {
-	if bridge.HasExecuteCommand() {
+	typed := bridge.HasExecuteCommand()
+	if input.Instance != "" {
+		typed = false
+	}
+	if typed {
 		out, err := bridge.ExecuteCommand(ctx, input.Serial, input.Command, input.Args, input.Peer, input.Pipe)
 		if err != nil {
 			return nil, err

@@ -657,11 +657,18 @@ func JudgeDeclaration(name string, declaration *rpc.DeclareRegistrationInput) pl
 }
 
 // validateInteractiveDecls refuses any interactive command without a supported
-// one-shot form and any non-interactive command carrying a stray one-shot form.
+// one-shot form, any non-interactive command carrying a stray one-shot form, and
+// an interactive command that declares the instance form: the open handler of a
+// plugin is given no network instance (sdk.InteractiveRequest), so its session
+// would be the one of the bare command, and nothing would say so.
 func validateInteractiveDecls(commands []rpc.CommandDecl) error {
 	for i := range commands {
 		c := &commands[i]
 		if c.Interactive {
+			if c.Instance {
+				return fmt.Errorf("command %q: instance is not valid when interactive is true: the session handler of a plugin gets no network instance, so it would open the session of the bare command; remove instance from this command's declaration",
+					clampDeclared(c.Name))
+			}
 			if err := rpc.ValidateInteractiveOneShot(c.InteractiveOneShot); err != nil {
 				return fmt.Errorf("command %q: %w", clampDeclared(c.Name), err)
 			}

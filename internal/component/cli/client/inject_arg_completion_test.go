@@ -7,6 +7,43 @@ import (
 	cmd "github.com/ze-software/ze/internal/component/command"
 )
 
+// TestClientAsksTheDaemonForInstanceNames proves `ze cli` offers the instance
+// names the daemon answers, after a verb that has a command for an instance,
+// though this process knows none of them.
+//
+// VALIDATES: the names come from `system command complete args "show network
+// instance"`, which the daemon authorizes for the user.
+// PREVENTS: a client that offers `default` alone.
+//
+// MUTATION: in instanceNames of the command package, answer NetworkInstances in
+// place of the query.
+func TestClientAsksTheDaemonForInstanceNames(t *testing.T) {
+	t.Cleanup(cmd.EmptyInstanceCommandsForTest())
+	t.Cleanup(cmd.ReplaceNetworkInstancesForTest(nil))
+	cmd.RegisterInstanceCommand("clear testproto")
+	tree := &cmd.Node{Children: map[string]*cmd.Node{
+		"show": {Name: "show", Children: map[string]*cmd.Node{
+			"network": {Name: "network", Children: map[string]*cmd.Node{"instance": {Name: "instance"}}},
+		}},
+		"clear": {Name: "clear", Children: map[string]*cmd.Node{"testproto": {Name: "testproto"}}},
+	}}
+	var asked []string
+	wireDaemonArgCompletion(tree, []commandEntry{{Value: "show network instance", Completable: true}}, func(line string) (string, error) {
+		asked = append(asked, line)
+		return `{"completions":[{"value":"blue"},{"value":"red"}]}`, nil
+	})
+	offered, err := cmd.NewTreeCompleter(tree).CompleteChecked("clear network instance ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(offered) != 2 || offered[0].Text != "blue" || offered[1].Text != "red" {
+		t.Errorf("offered %+v, want blue and red", offered)
+	}
+	if len(asked) != 1 || asked[0] != `system command complete args "show network instance" ""` {
+		t.Errorf("asked %q, want one question for the argument of show network instance", asked)
+	}
+}
+
 // TestDaemonArgCompletionAsksTheDaemon proves the `ze cli` tree completes the
 // argument of a command the daemon marks completable by asking the daemon.
 //

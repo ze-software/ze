@@ -18,7 +18,8 @@ var addressFamilyBlocks = []string{
 // init declares the interfaces OSPF names. It runs in the default network
 // instance only, so a config that names an interface of another one is refused.
 func init() {
-	paths := []string{"ospf/interfaces/interface/name"}
+	paths := make([]string, 0, 1+len(addressFamilyBlocks))
+	paths = append(paths, "ospf/interfaces/interface/name")
 	for _, family := range addressFamilyBlocks {
 		paths = append(paths, "ospf/address-family/"+family+"/interfaces/interface/name")
 	}

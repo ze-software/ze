@@ -132,6 +132,29 @@ its views and the values its default selector's kinds enumerate, the
 protocols included. A command no owner opened completes as before.
 <!-- source: internal/component/command/completer.go -- judgedCompletionLine, completionOperations, completePipeKeyValue, appendSelectorWords -->
 
+### A command typed for one network instance
+
+After a verb that has a command answering in a network instance, Tab offers `network`,
+then `instance`, then the names of the instances of the running configuration, `default`
+included. After the name it offers only a word that leads to a command that answers in an
+instance. It offers a protocol, typed as a word or after `| limit protocol`, only when its
+provider does.
+
+The names are the values of the argument of `show network instance`, asked as any other
+live value, so each surface asks the daemon and the daemon authorizes the user for that
+command. A user it refuses gets the refusal and no name. A process that has no daemon to
+ask offers no name. The completer never offers the names its own process knows.
+
+The arguments, the other operations after a pipe and the text of `?` are those of the bare
+command. Live argument values are asked for the instance: the request to the plugin names
+it. A builtin's `ArgCompleter` takes no instance, so it offers no value there.
+<!-- source: internal/component/command/instance_completion.go -- instanceCandidates, instanceNames, completeInInstance, stageInInstance -->
+<!-- source: internal/plugins/networkinstance/register.go -- completeInstanceName -->
+<!-- source: internal/component/command/completer.go -- TreeCompleter.CompleteChecked, completeWords, TreeCompleter.Explain -->
+<!-- source: internal/component/plugin/server/system.go -- handleArgComplete -->
+<!-- test: internal/component/command/instance_line_test.go TestCompletionAfterInstance -->
+<!-- test: internal/component/plugin/server/instance_command_test.go TestInstanceNamesNeedTheRightToListThem -->
+
 ## What Tab and `?` reveal
 
 The browser's authenticated `/cli/complete` endpoint uses the same command

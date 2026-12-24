@@ -1,6 +1,7 @@
 // Design: docs/architecture/api/commands.md — the pipe chain: declared operations and the residual chain
 // Related: pipe_partition.go — the one split of a chain between the command and the engine
 // Related: invocation_scan.go — the one grammar the line is scanned with
+// Related: instance_line.go — the instance form, taken out of the line here
 //
 // dispatch_line.go is the command package's entry point for the daemon
 // dispatcher: a typed line read once, under the one grammar, into what
@@ -24,14 +25,19 @@ import (
 // is the partition of the expanded chain for the command part, and style is
 // the command's display settings for the answer step.
 //
+// instance is the network instance a line of the instance form names, and ""
+// for any other line. text and TypedTokens name it. words and part are those of
+// the bare command, so every declaration is read for the command that runs.
+//
 // A DispatchLine is read-only after ReadDispatchLine returns it, and safe for
 // concurrent use.
 type DispatchLine struct {
-	text  string
-	words []string
-	chain [][]string
-	part  pipePartition
-	style tableStyle
+	text     string
+	words    []string
+	chain    [][]string
+	part     pipePartition
+	style    tableStyle
+	instance string
 }
 
 // CommandResolution is the command a line's words name, as the route that runs
@@ -137,6 +143,9 @@ func ReadDispatchLineWith(input string, resolve CommandResolver) (DispatchLine, 
 // operator typed them in. A line the judgment leaves unchanged and nothing
 // moved is answered from that one scan; a rewritten or moved line is read
 // again, so every field of the answer describes the line as read.
+//
+// A line of the instance form (SplitInstance) loses the instance here, once,
+// and is read as the bare command. The answer keeps the instance beside it.
 // scanErr is the scanner's refusal of input, with the column; err is the
 // judgment's refusal of a word or value.
 func readDispatchLine(input string, resolve CommandResolver) (line DispatchLine, scanErr, err error) {
@@ -144,39 +153,73 @@ func readDispatchLine(input string, resolve CommandResolver) (line DispatchLine,
 	if scanErr != nil {
 		return DispatchLine{}, scanErr, nil
 	}
-	tail, err := judgeCommandTail(input, line.words, pipeAt, resolve)
+	bareWords, instance := SplitInstance(line.words)
+	if instance == "" {
+		line, err = judgeDispatchLine(input, &line, pipeAt, resolve)
+		return line, nil, err
+	}
+	bare := lineOfWords(bareWords, input, pipeAt)
+	line, pipeAt, err = scanDispatchLine(bare)
 	if err != nil {
 		return DispatchLine{}, nil, err
 	}
+	line, err = judgeDispatchLine(bare, &line, pipeAt, resolve)
+	if err != nil {
+		return DispatchLine{}, nil, err
+	}
+	return line.inInstance(instance), nil, nil
+}
+
+// judgeDispatchLine judges scanned, the scan of input, for readDispatchLine.
+// input names no instance.
+func judgeDispatchLine(input string, scanned *DispatchLine, pipeAt int, resolve CommandResolver) (DispatchLine, error) {
+	line := *scanned
+	tail, err := judgeCommandTail(input, line.words, pipeAt, resolve)
+	if err != nil {
+		return DispatchLine{}, err
+	}
 	// refuse-by-default: guards ReadDispatchLine -- a line naming no known command is refused as unknown by the route that resolves it, so no `| limit` of it is judged here.
 	if !tail.known {
-		return line, nil, nil
+		return line, nil
 	}
 	if tail.rewritten {
 		// The rewrite writes every word in the chain grammar, so a refusal of
 		// it here is a defect of the writer, answered rather than run.
 		line, _, err = scanDispatchLine(tail.text)
 		if err != nil {
-			return DispatchLine{}, nil, err
+			return DispatchLine{}, err
 		}
 	}
 	text, changed, err := judgeDeclaredLimits(tail.path, &line)
 	if err != nil {
-		return DispatchLine{}, nil, err
+		return DispatchLine{}, err
 	}
 	if changed {
 		line, _, err = scanDispatchLine(text)
 		if err != nil {
-			return DispatchLine{}, nil, err
+			return DispatchLine{}, err
 		}
 	}
 	if moved, protocolFirst := protocolFirstLine(tail.path, &line); protocolFirst {
 		line, _, err = scanDispatchLine(moved)
 		if err != nil {
-			return DispatchLine{}, nil, err
+			return DispatchLine{}, err
 		}
 	}
-	return line, nil, nil
+	return line, nil
+}
+
+// inInstance answers the line of the instance form whose bare command l is.
+func (l *DispatchLine) inInstance(instance string) DispatchLine {
+	line := *l
+	var tb textbuf.Buffer
+	writeLineWords(&tb, WithInstance(l.words, instance))
+	for _, operation := range l.chain {
+		writePipeStage(&tb, operation)
+	}
+	line.text = tb.String()
+	line.instance = instance
+	return line
 }
 
 // scanDispatchLine scans input once under the one grammar and partitions its
@@ -228,7 +271,14 @@ func (l *DispatchLine) Text() string {
 	return l.text
 }
 
-// Command answers the command part of the line as read, trimmed.
+// Instance answers the network instance the line names, and "" for a line that
+// is not in the instance form.
+func (l *DispatchLine) Instance() string {
+	return l.instance
+}
+
+// Command answers the command part of the line as read, trimmed, without the
+// instance (Instance).
 func (l *DispatchLine) Command() string {
 	return l.part.command
 }
@@ -238,7 +288,8 @@ func (l *DispatchLine) Command() string {
 // and the line is scanned again, so each field of the answer (Text, Words,
 // TypedTokens, the partition) describes the line it names. words MUST name the
 // same command: they are not judged again. The dispatcher calls it when it
-// moves a selector to the place the command's usage shows.
+// moves a selector to the place the command's usage shows. The instance of the
+// line stays.
 func (l *DispatchLine) WithCommandWords(words []string) (DispatchLine, error) {
 	var tb textbuf.Buffer
 	writeLineWords(&tb, words)
@@ -246,10 +297,17 @@ func (l *DispatchLine) WithCommandWords(words []string) (DispatchLine, error) {
 		writePipeStage(&tb, operation)
 	}
 	line, _, err := scanDispatchLine(tb.String())
-	return line, err
+	if err != nil {
+		return DispatchLine{}, err
+	}
+	if l.instance == "" {
+		return line, nil
+	}
+	return line.inInstance(l.instance), nil
 }
 
-// Words answers a copy of the command part's decoded words.
+// Words answers a copy of the command part's decoded words, without the
+// instance.
 func (l *DispatchLine) Words() []string {
 	return append([]string(nil), l.words...)
 }
@@ -272,7 +330,7 @@ func (l *DispatchLine) LeadingWords(count int) ([]string, bool) {
 // authorization only, which judge the line that runs; no handler receives a
 // chain token.
 func (l *DispatchLine) TypedTokens() []string {
-	return typedTokens(l.words, l.chain)
+	return typedTokens(WithInstance(l.words, l.instance), l.chain)
 }
 
 // typedTokens joins the command words and the chain operations into one
@@ -320,7 +378,11 @@ func (l *DispatchLine) DeclaredOperations() []PipeOperation {
 // part alone.
 func (l *DispatchLine) DeclaredLine() string {
 	var tb textbuf.Buffer
-	tb.Str(l.part.command)
+	if l.instance == "" {
+		tb.Str(l.part.command)
+	} else {
+		writeLineWords(&tb, WithInstance(l.words, l.instance))
+	}
 	for _, operation := range l.part.declared {
 		tb.Str(" | ").Str(operation.Name)
 		for _, word := range operation.Args {

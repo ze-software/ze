@@ -88,7 +88,8 @@ func checkRouteSkipped(_ registry.DoctorCheckContext) []rpc.DoctorCheckDiagnosti
 	}
 	var tb textbuf.Buffer
 	tb.Str("static routes skipped (rest of the section kept programmed): ")
-	for i, sk := range skipped {
+	for i := range skipped {
+		sk := &skipped[i]
 		if i > 0 {
 			tb.Str("; ")
 		}

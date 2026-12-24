@@ -663,7 +663,9 @@ Every row carries the fourteen core keys:
 A key the path holds no value for is JSON `null`. `age` is always `null`,
 because the Loc-RIB keeps no per-path age. The answer lists one route table: the
 main table, whose rows write `table` `default`, unless `| limit table-id` names
-another by number. A network instance's table has a number and no name, so its
+another by number or the line names a network instance. `show network instance red
+rib` lists the table of `red`, and refuses a `| limit table-id` of another table. A
+network instance's table has a number and no name, so its
 rows write `table` null and the number in `attributes.table-id`. A row of a
 protocol provider that sits in no table, such as a BMP station's, writes `table`
 null and no `table-id`. The envelope's `other-tables-total` counts the other
@@ -673,7 +675,7 @@ the field a `rib import` filter matches. `| limit` keys narrow the rows before
 any view runs. `| best`, `| hidden` and `| ecmp` keep the selected, hidden and
 equal-cost selected rows. `| totals` and `| histogram` replace the answer with
 the counters per protocol and family and the prefix count per prefix length.
-<!-- source: internal/component/sysrib/show_rib.go -- ShowRIB, showRIBAnswer, showRIBRowBuilder.prefixRows, parseShowRIBQuery -->
+<!-- source: internal/component/sysrib/show_rib.go -- ShowRIB, otherTableRefusal, showRIBAnswer, showRIBRowBuilder.prefixRows, placeRow, parseShowRIBQuery -->
 
 The row, its null encoding, the `| limit` keys and the views are declared once,
 in `internal/core/rib/ribrows`, a core package that names no protocol. The
@@ -817,7 +819,10 @@ whether it resolves, the directly connected next hop and the IGP metric of the
 way there, and the routes that depend on it, each a `prefix` and the `table-id`
 that holds it. One address in two tables is two rows. Rows are in address order
 and dependents in prefix order, a tie going to the lower table number, so both
-placements answer alike. `show rib rpf` reads the main table. Every row writes
+placements answer alike. `show rib rpf` reads the main table, and `show network
+instance red rib rpf` the table of `red`. A table the consumer has no reader for holds
+no route, so the lookup is a miss and never falls back to the main table. `show rib
+nexthop` lists every table and has no instance form. Every row writes
 all six keys: a resolved
 next hop writes its `direct-next-hop` and its `igp-metric`, a metric of zero
 included, and an unresolved one writes both as JSON `null`. Neither child takes the `| limit` keys or

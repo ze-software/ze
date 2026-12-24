@@ -78,7 +78,32 @@ To connect two instances inside the router, see
 | `show network instance red` | One instance |
 | `show interface \| limit type vrf` | The Linux device of each instance |
 | `show rib connected` | The connected networks. The column `table` has the name of the instance |
+| `show rib static \| limit table red` | The static routes of the instance |
 | `show doctor` | An interface that is not in its instance, and other faults, each with the command that repairs it |
+
+### Run a command in one instance
+
+Put `network instance <name>` after the first word of a command to get the answer of that
+instance alone:
+
+| Command | What it shows |
+|---------|---------------|
+| `show network instance red rib` | The routes in the table of `red` |
+| `show network instance red rib connected` | The connected networks of `red` |
+| `show network instance red rib static` | The static routes of `red`, also those Ze could not install |
+| `show network instance red rib rpf family ipv4/unicast address 192.0.2.1` | The route of `red` to that address |
+
+The same command without the words answers as before. Each command says whether it can
+answer for one instance, and Ze refuses the others with the command to use in place. Tab
+offers the instance names, and after a name only the commands that work there. To refuse
+an instance to a user, see
+[Commands for one network instance](authorization.md#commands-for-one-network-instance).
+<!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance -->
+<!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal -->
+<!-- source: internal/component/sysrib/register.go -- commandDecls -->
+<!-- source: internal/plugins/static/show_rib_provider.go -- routeManager.answerShowRIB -->
+
+### Interfaces and state
 
 The interfaces of a named instance come from the kernel, so an interface that did not join
 is not in the list. The state is `active`, or `failed` when the Linux device of the instance

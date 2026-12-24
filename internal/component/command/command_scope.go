@@ -224,9 +224,11 @@ func DefaultSelectorForCommand(command string) (DefaultSelector, bool) {
 // beside it, its leftover-word redirect (none is a command with no redirect),
 // the owner-keyed form of RegisterLeftoverRedirect. Every declared command
 // carries one, so the command's path is recorded for the
-// view-named-like-a-child check.
+// view-named-like-a-child check. Instance says the command answers in a network
+// instance (RegisterInstanceCommand).
 type PluginCommandDeclaration struct {
 	Command          string
+	Instance         bool
 	DefaultSelector  DefaultSelector
 	LeftoverRedirect []RedirectEntry
 }
@@ -240,6 +242,7 @@ func PluginCommandDeclarationsFromDecls(commands []rpc.CommandDecl) []PluginComm
 		c := &commands[i]
 		declaration := PluginCommandDeclaration{
 			Command:          c.Name,
+			Instance:         c.Instance,
 			DefaultSelector:  declaredSelector(c),
 			LeftoverRedirect: RedirectEntriesFromDecls(c.LeftoverRedirect),
 		}
@@ -317,6 +320,12 @@ func RegisterPluginCommandDeclarations(owner string, declared []PluginCommandDec
 			UnregisterPluginCommandDeclarations(owner)
 			return refusal
 		}
+		if declaration.Instance {
+			if err := instanceCommandRegistry.declareFor(owner, declaration.Command, instanceAnswerOne); err != nil {
+				UnregisterPluginCommandDeclarations(owner)
+				return err
+			}
+		}
 		// A selector is read by exact path and never inherited, so a command
 		// that declares none needs no floor: it stores nothing.
 		if declaration.DefaultSelector.kind != selectorUnspecified {
@@ -374,6 +383,9 @@ func RegisterDeclaredCommandDeclarations(commands []rpc.CommandDecl) error {
 	for i := range declared {
 		declaration := &declared[i]
 		paths := []string{declaration.Command}
+		if declaration.Instance {
+			RegisterInstanceCommand(declaration.Command)
+		}
 		if declaration.DefaultSelector.kind != selectorUnspecified {
 			defaultSelectorRegistry.declare(paths, declaration.DefaultSelector)
 		}
@@ -385,13 +397,14 @@ func RegisterDeclaredCommandDeclarations(commands []rpc.CommandDecl) error {
 }
 
 // UnregisterPluginCommandDeclarations takes back every command path, default
-// selector and leftover-word redirect the owner declared. It MUST be called on
+// selector, instance answer and leftover-word redirect the owner declared. It MUST be called on
 // every path that takes back the owner's answer shapes. It reports nothing.
 //
 // Safe for concurrent use.
 func UnregisterPluginCommandDeclarations(owner string) {
 	defaultSelectorRegistry.withdraw(owner)
 	leftoverRedirectRegistry.withdraw(owner)
+	instanceCommandRegistry.withdraw(owner)
 	unregisterPluginCommandPaths(owner)
 }
 

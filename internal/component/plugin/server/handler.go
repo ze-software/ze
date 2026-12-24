@@ -268,7 +268,9 @@ func (d *Dispatcher) LineResolver() command.CommandResolver {
 //
 // handler is nil when no prefix matches, and when an argument is refused: the
 // refusal is then err, and the caller MUST report it rather than run
-// anything. A caller MUST invoke the handler with the value answered.
+// anything. So is a line for a network instance the command does not answer in.
+// A caller that hands the line to a MonitorProvider in place of the handler MUST
+// hand it the instance too (command.ContextWithInstance). A caller MUST invoke the handler with the value answered.
 func GetStreamingHandlerRendered(line *command.StreamLine) (StreamingHandler, command.ValidatedArgs, error) {
 	producer, prefix := matchStreamingCommand(line.Command())
 	if producer == nil {
@@ -293,7 +295,16 @@ func GetStreamingHandlerRendered(line *command.StreamLine) (StreamingHandler, co
 	if err != nil {
 		return nil, command.ValidatedArgs{}, err
 	}
-	validated = validated.WithPipeOperations(line.DeclaredOperations())
+	if instance := line.Instance(); instance != "" {
+		bareLine, _ := command.BareLine(line.Text())
+		// This lookup is not told who asks, so the refusal of an unknown name
+		// lists no other (instanceTableOf).
+		var unknownCaller *Dispatcher
+		if refusal := unknownCaller.instanceRefusal(nil, instance, prefix, bareLine); refusal != nil {
+			return nil, command.ValidatedArgs{}, refusal
+		}
+	}
+	validated = validated.WithPipeOperations(line.DeclaredOperations()).WithInstance(line.Instance())
 	handler := func(ctx context.Context, s *Server, w io.Writer, username string, args command.ValidatedArgs) error {
 		return line.Run(w, func(output io.Writer) error {
 			return producer(ctx, s, output, username, args)
@@ -331,7 +342,10 @@ func matchStreamingCommand(commandPart string) (handler StreamingHandler, prefix
 // (command.ScanExecution); a line the scanner refuses is matched whole, so a
 // monitor line with an unfinished quote still reaches the streaming route,
 // which names the column.
+//
+// A line of the instance form is a streaming command when its bare command is.
 func IsStreamingCommand(input string) bool {
+	input, _ = command.BareLine(input)
 	commandPart := input
 	if _, pipeAt, err := command.ScanExecution(input); err == nil && pipeAt >= 0 {
 		commandPart = input[:pipeAt]

@@ -6161,6 +6161,7 @@ Batch operations: `send bgp <selector> cached <id1>,<id2>`.
 | `show rib static` | read-only | Every configured static route, main table, named tables, network instances and skipped routes, as `show rib` rows: one row per next hop and one for a blackhole, reject, or `local` route (a `local` route sets top-level `interface` and `attributes.forwarding-action` `"local"`), `selected` on each member static installed, `table` `default`, the routing-table name or the network-instance name, and the static fields (`forwarding-action`, `weight`, `bfd-profile`, `active`, `tag`, `description`, `table-id`, `skip-reason`) under `attributes` |
 | `show rib static \| skipped` | read-only | Only the routes static could not program, each with its `skip-reason` |
 | `show rib static \| limit table <name>` | read-only | The static routes of one routing table or network instance (`default` for the main table) |
+| `show network instance <name> rib static` | read-only | The static routes of one network instance |
 
 A static route of the main table or of a network instance reaches the FIB through the Loc-RIB, and a named-table route (configured inside `routing { table <name> { static { ... } } }`) is programmed directly to the kernel (netlink route multipath, or `RTN_LOCAL` for `local { interface <name>; }`) or VPP. Skipped and named-table routes are not in the Loc-RIB, so bare `show rib` does not list them: `show rib static` answers them from the static plugin. The plugin auto-loads when the config contains a top-level `static { }` section or a `static` block in a `routing { table <name> { ... } }` or `network { instance <name> { ... } }`. See [Static Routes Guide](static-routes.md).
 
@@ -6169,7 +6170,7 @@ ze show rib static                          # every static route, one row per ne
 ze show rib static '|' skipped              # the routes static could not program, with their reason
 ze show rib static '|' limit table lns      # the routes of routing table lns
 ```
-<!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, routeManager.showRIBProvider, ribRoute.appendRows -->
+<!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, routeManager.answerShowRIB, ribRoute.appendRows -->
 <!-- source: internal/plugins/static/cmd_show.go -- forwardShowRIBProvider -->
 
 ### Routing Rules
@@ -6197,6 +6198,7 @@ ze show routing rule '|' limit table tproxy  # rules targeting routing table tpr
 | `show network instance` | read-only | List the network instances (`name`, `table-id`, `state`, `interfaces`) |
 | `show network instance \| limit name <name>` | read-only | Show one instance by name (default selector: `show network instance <name>`) |
 | `show network instance \| limit table <id>` | read-only | Show the instance of a kernel routing table |
+| `<verb> network instance <name> <command>` | that of the command | Run a command in one instance: `show network instance red rib` is `show rib` for `red`. Today `show rib`, `show rib connected`, `show rib static` and `show rib rpf` answer in an instance, and any other command is refused with the line to use in place |
 
 The answer has one row for `default`, in kernel table 254, and one for each
 [network instance](network-instances.md) of the config. The `interfaces`

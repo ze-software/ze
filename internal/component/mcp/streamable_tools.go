@@ -630,6 +630,9 @@ func isCommandReadOnly(line string, infos []CommandInfo) bool {
 	if len(tokens) == 0 {
 		return false
 	}
+	// The class is the bare command's: `show network instance red <command>`
+	// runs <command>, and not the read-only `show network instance`.
+	tokens, _ = command.SplitInstance(tokens)
 	if len(infos) == 0 {
 		return command.IsReadOnlyVerb(tokens[0])
 	}

@@ -293,6 +293,48 @@ and `request reload` instead.
 <!-- source: internal/component/cli/client/verb_tree.go -- BuildVerbCommandTree, verbContextPath -->
 <!-- source: internal/plugins/signal/main.go -- Commands table ExecCommand column -->
 
+### Commands for one network instance
+
+`show network instance red rib` runs `show rib` in the
+[network instance](network-instances.md) `red`. Ze compares two lines with your
+entries:
+
+1. The command without the instance, `show rib`, decides the right, as if you had
+   typed it. An entry that allows or denies `show rib` therefore covers every
+   instance, and needs no change when you add one.
+2. The full line can then only refuse. Ze reads the entries again, in order. A `deny`
+   entry that matches the full line and not `show rib` refuses the command. An `allow`
+   entry that matches the full line ends the check. `default-action` is not used.
+
+To refuse one instance, put a `deny` entry on it beside the entry that allows the
+command:
+
+| Intended for | Entry |
+|--------------|-------|
+| deny every `show` command in `red` | `match "show network instance red"` |
+| deny `show rib` in `red` only | `match "show network instance red rib"` |
+| deny every command in `red` | `regex true`, `match "^[a-z]+ network instance red( \|$)"` |
+
+An `allow` entry for the full line grants nothing on its own, because the first
+comparison never reads it. To give a user one instance only, allow the command, allow
+the full line for that instance, and then deny the others:
+
+| Order | Action | `match` |
+|-------|--------|---------|
+| 10 | `allow` | `"show network instance red rib"` |
+| 20 | `deny` | `"show network instance"` |
+| 30 | `allow` | `"show rib"` |
+
+This user can still type `show rib`, which answers for the default instance. The
+entry at 20 also refuses the list of instances, `show network instance`. The names of
+instances keep the letters typed, and both kinds of entry ignore case.
+
+Ze gives the names of the instances only to a user who can run `show network instance`.
+For any other user, Tab offers no name, and the refusal of an unknown name lists none.
+<!-- source: internal/component/plugin/server/instance_command.go -- deniesInstance -->
+<!-- source: internal/component/authz/full_line.go -- Store.DeniesFullLine, Section.judgeFullLine -->
+<!-- test: cmd/ze/hub/aaa_full_line_test.go TestInstanceDenyThroughEachAuthorizer -->
+
 ### Configuration mode
 
 Ze checks entry into the interactive editor separately from each change. Each

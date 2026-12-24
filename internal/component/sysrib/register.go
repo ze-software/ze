@@ -236,7 +236,7 @@ func runRouteViewPlugin(ctx context.Context, p *sdk.Plugin) (err error) {
 		client = opened
 		p.OnStarted(opened.Start)
 		p.OnEvent(opened.HandleEvent)
-		p.OnExecuteCommand(routeViewCommandHandler(ctx, s, opened))
+		p.OnExecuteInstanceCommand(routeViewCommandHandler(ctx, s, opened))
 		install = func(cfg routeViewConfiguration) error {
 			return opened.applyConfiguration(ctx, cfg.distances, cfg.permitted)
 		}
@@ -262,13 +262,16 @@ func runRouteViewPlugin(ctx context.Context, p *sdk.Plugin) (err error) {
 	})
 }
 
-func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewClient) sdk.ExecuteCommandHandler {
+// routeViewCommandHandler answers the commands of the system RIB. show rib and
+// show rib rpf read the table of the network instance the line names, and the
+// main table for the bare command.
+func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewClient) sdk.ExecuteInstanceCommandHandler {
 	const cmdDone = "done"
 	const cmdError = "error"
-	return func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+	return func(instance sdk.CommandInstance, _, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		switch command {
 		case cmdShowRIB:
-			data, err := client.ShowRIB(ctx, pipes)
+			data, err := client.ShowRIB(ctx, instance, pipes)
 			if err != nil {
 				return cmdError, "", err
 			}
@@ -278,8 +281,9 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 			if err != nil {
 				return cmdError, "", err
 			}
+			lookup.instance = instance
 			data, err := readConsumer(s, client, lookup.line(), func(resolvers *nhResolvers) *rpfAnswer {
-				return showRIBRPF(resolvers.main.rib, lookup)
+				return resolvers.showRIBRPF(lookup)
 			})
 			if err != nil {
 				return cmdError, "", err
@@ -317,8 +321,9 @@ func commandDecls() []sdk.CommandDecl {
 	nextHopColumns, nextHopAddressFields := nextHopRowKeys()
 	return []sdk.CommandDecl{
 		{
-			Name:  cmdShowRIB,
-			Shape: rpc.AnswerTypeTable,
+			Name:     cmdShowRIB,
+			Instance: true,
+			Shape:    rpc.AnswerTypeTable,
 			// The core keys of every row of the routes envelope, in reading
 			// order, read from the row itself (ribrows.Core).
 			Columns:       ribrows.CoreColumns(),
@@ -329,8 +334,9 @@ func commandDecls() []sdk.CommandDecl {
 			DefaultSelectorChoices: showRIBSelectorChoices(),
 		},
 		{
-			Name:  cmdShowRIBRPF,
-			Shape: rpc.AnswerTypeDocument,
+			Name:     cmdShowRIBRPF,
+			Instance: true,
+			Shape:    rpc.AnswerTypeDocument,
 			// The lookup's one answer (rpfAnswer), in reading order.
 			Columns:       []string{"source", columnFamily, "found", "matched-prefix", columnNextHop, columnDistance, "metric"},
 			AddressFields: []string{"source", "matched-prefix", columnNextHop},

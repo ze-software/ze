@@ -13,10 +13,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // The leaves show rib rpf declares (yang/ze-sysrib-cmd.yang), each typed
@@ -187,6 +190,9 @@ type rpfAnswer struct {
 type rpfLookup struct {
 	family  family.Family
 	address netip.Addr
+	// instance is the network instance the line names, whose table the lookup
+	// reads; the zero value reads the main table.
+	instance sdk.CommandInstance
 }
 
 // rpfLookupOf judges the words the show rib rpf proxy forwards, so a line
@@ -216,7 +222,23 @@ func rpfLookupOf(args []string) (rpfLookup, error) {
 // consumer that has not started or is still reading its table offers to run
 // again.
 func (lookup rpfLookup) line() string {
-	return "ze " + cmdShowRIBRPF + " " + rpfLeafFamily + " " + lookup.family.String() + " " + rpfLeafAddress + " " + lookup.address.String()
+	words := command.WithInstance(strings.Fields(cmdShowRIBRPF), lookup.instance.Name)
+	return "ze " + strings.Join(words, " ") + " " + rpfLeafFamily + " " + lookup.family.String() + " " + rpfLeafAddress + " " + lookup.address.String()
+}
+
+// showRIBRPF answers lookup from the table of the instance the line names, and
+// from the main table for the bare command. A table this consumer has no reader
+// for holds no route, so the lookup misses: it never falls back to main.
+func (set *nhResolvers) showRIBRPF(lookup rpfLookup) *rpfAnswer {
+	table := lookup.instance.TableID
+	if lookup.instance.Name == "" {
+		table = networkinstance.DefaultTableID
+	}
+	resolver := set.of(table)
+	if resolver == nil {
+		return &rpfAnswer{Source: lookup.address, Family: lookup.family.String()}
+	}
+	return showRIBRPF(resolver.rib, lookup)
 }
 
 // showRIBRPF answers lookup from reader, the consumer's own LPM view of the

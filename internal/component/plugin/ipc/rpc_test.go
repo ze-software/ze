@@ -723,6 +723,50 @@ func TestEngineExecuteCommandDirectBridge(t *testing.T) {
 	assert.ErrorIs(t, readErr, context.DeadlineExceeded)
 }
 
+// VALIDATES: spec-vrf-4a AC-2: over the in-process bridge, a request that names
+// a network instance takes the generic callback, which carries the name and the
+// table, though the typed slot is set.
+// PREVENTS: the typed slot, which has no place for an instance, running the
+// bare command for a line that names one.
+//
+// MUTATION: remove `typed = false` from bridgeAnswer; the typed slot answers.
+func TestEngineExecuteInstanceCommandOverBridge(t *testing.T) {
+	t.Parallel()
+
+	engineConn, _ := newTestPluginConn(t)
+	bridge := rpc.NewDirectBridge()
+	bridge.SetExecuteCommand(func(string, string, []string, string, []rpc.PipeOperation) (*rpc.ExecuteCommandOutput, error) {
+		return &rpc.ExecuteCommandOutput{Status: rpc.StatusDone, Data: json.RawMessage(`"typed slot"`)}, nil
+	})
+	bridge.SetReady()
+	engineConn.SetBridge(bridge)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	received := make(chan json.RawMessage, 1)
+	go func() {
+		select {
+		case req := <-bridge.CallbackCh():
+			received <- req.Params
+			req.Result <- rpc.BridgeCallbackResult{Data: json.RawMessage(`{"status":"done","data":"generic"}`)}
+		case req := <-bridge.ExecuteCommandRequests():
+			out, err := bridge.RunExecuteCommand(req)
+			req.Result <- rpc.ExecuteCommandResult{Output: out, Err: err}
+		case <-ctx.Done():
+		}
+	}()
+
+	out, err := engineConn.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{
+		Serial: "1", Command: "show x", Instance: "red", InstanceTable: 1001,
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `"generic"`, string(out.Data))
+	var input rpc.ExecuteCommandInput
+	require.NoError(t, json.Unmarshal(<-received, &input))
+	assert.Equal(t, "show x", input.Command)
+	assert.Equal(t, rpc.CommandInstance{Name: "red", TableID: 1001}, input.NamedInstance())
+}
+
 // TestSendConfigVerifyOK verifies config-verify RPC with successful response.
 //
 // VALIDATES: Engine sends config-verify, plugin responds OK with status "ok".

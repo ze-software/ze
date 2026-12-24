@@ -48,12 +48,16 @@ func init() {
 		panic("BUG: network-instance: diagnostic code registration failed: " + err.Error())
 	}
 
+	// The names a command can be typed for (`show network instance red rib`).
+	command.RegisterNetworkInstances(runningInstances)
+
 	command.RegisterChildBoundary(cmdShowNetworkInstance)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod:    wireShowNetworkInstance,
 			Handler:       forwardShowNetworkInstance,
 			PluginCommand: cmdShowNetworkInstance,
+			Complete:      completeInstanceName,
 		},
 	)
 
@@ -102,6 +106,33 @@ func init() {
 	if err := command.RegisterDeclaredCommandDeclarations(commandDecls()); err != nil {
 		panic("BUG: network-instance: default selector: " + err.Error())
 	}
+}
+
+// runningInstances answers the instances of the running configuration, the
+// default one first. Safe for concurrent use.
+func runningInstances() []command.NetworkInstance {
+	held := ni.GetRegistry().Instances()
+	instances := make([]command.NetworkInstance, 0, len(held))
+	for i := range held {
+		instances = append(instances, command.NetworkInstance{Name: held[i].Name, TableID: held[i].TableID})
+	}
+	return instances
+}
+
+// completeInstanceName answers the names of the network instances for the one
+// argument of `show network instance`. Every surface that completes an instance
+// name asks for this argument, so the right to run the command is the right to
+// see the names. Safe for concurrent use.
+func completeInstanceName(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
+	if len(completed) > 0 {
+		return nil
+	}
+	known := command.NetworkInstances()
+	names := make([]pluginserver.Completion, 0, len(known))
+	for i := range known {
+		names = append(names, pluginserver.Completion{Value: known[i].Name, ShortHelp: "Network instance"})
+	}
+	return names
 }
 
 // parseNetworkInstanceSections reads the `network` and `interface` sections of

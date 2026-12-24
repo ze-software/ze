@@ -64,8 +64,9 @@ type ribRowAttributes struct {
 }
 
 // executeCommand answers the commands this plugin serves: only the hidden
-// command show rib connected is forwarded to.
-func (o *routeObserver) executeCommand(name string, pipes []sdk.PipeOperation) (string, any, error) {
+// command show rib connected is forwarded to. instance is the network instance
+// the line names, the zero value for the bare command.
+func (o *routeObserver) executeCommand(instance sdk.CommandInstance, name string, pipes []sdk.PipeOperation) (string, any, error) {
 	if !strings.EqualFold(name, cmdShowRIBProvider) {
 		return rpc.StatusError, "", opererr.New(
 			"unknown command: "+name,
@@ -77,7 +78,7 @@ func (o *routeObserver) executeCommand(name string, pipes []sdk.PipeOperation) (
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
-	return rpc.StatusDone, ribrows.Answer(o.ribRows(&query), &query), nil
+	return rpc.StatusDone, ribrows.Answer(o.ribRows(&query, instance), &query), nil
 }
 
 // parseRIBProviderQuery reads the operations the dispatcher forwarded through
@@ -96,7 +97,8 @@ func parseRIBProviderQuery(pipes []sdk.PipeOperation) (ribrows.Query, error) {
 // ribRows builds one row per covering address of each connected prefix the
 // query keeps, the default instance first and then each named instance by its
 // table number, IPv4 first in each, each family in prefix order, a prefix's addresses
-// by device then address, so a prefix's rows are contiguous.
+// by device then address, so a prefix's rows are contiguous. A line that names
+// an instance gets the rows of that instance's table alone.
 //
 // Every row is selected: the prefix's one Loc-RIB path is connected's choice,
 // and which protocol's path the system RIB chose is bare show rib's answer.
@@ -107,19 +109,38 @@ func parseRIBProviderQuery(pipes []sdk.PipeOperation) (ribrows.Query, error) {
 // device, so a prefix covered on two or more devices carries that count in
 // ecmp-paths on each of its rows. No row is hidden: connected hides no
 // prefix, and the Loc-RIB import gate's verdict is bare show rib's answer.
-func (o *routeObserver) ribRows(query *ribrows.Query) []ribRow {
+func (o *routeObserver) ribRows(query *ribrows.Query, instance sdk.CommandInstance) []ribRow {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	rows := appendTableRows(make([]ribRow, 0, len(o.prefixes)), query, o.prefixes, ribRow{Table: ribrows.Text(routingtable.MainTableName)})
+	rows := make([]ribRow, 0, len(o.prefixes))
+	if answersFor(instance, networkinstance.DefaultTableID) {
+		rows = appendTableRows(rows, query, o.prefixes, ribRow{Table: ribrows.Text(routingtable.MainTableName)})
+	}
 	names := instanceNames()
+	if instance.Name != "" {
+		// A forked process holds no names, and the line has the one it needs.
+		names[instance.TableID] = instance.Name
+	}
 	for _, table := range slices.Sorted(maps.Keys(o.members)) {
+		if !answersFor(instance, table) {
+			continue
+		}
 		// A table whose instance has no published name is told by its number.
 		place := ribRow{Table: ribrows.Text(names[table]), TableID: table}
 		place.Attributes.TableID = table
 		rows = appendTableRows(rows, query, o.members[table], place)
 	}
 	return rows
+}
+
+// answersFor reports whether a line for instance lists the rows of table: the
+// bare command lists every table.
+func answersFor(instance sdk.CommandInstance, table uint32) bool {
+	if instance.Name == "" {
+		return true
+	}
+	return instance.TableID == table
 }
 
 // instanceNames answers the name of each named network instance by its route table.

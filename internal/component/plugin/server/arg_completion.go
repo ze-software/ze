@@ -70,6 +70,9 @@ func wireArgumentPaths(tree *command.Node, paths []command.CommandEntry, query c
 		node.ArgumentHints = func(completed []string, partial string) ([]command.Suggestion, error) {
 			return command.ArgumentSuggestions(query, name, completed, partial)
 		}
+		node.InstanceArgumentHints = func(instance string, completed []string, partial string) ([]command.Suggestion, error) {
+			return command.ArgumentSuggestions(query, instanceCommandName(name, instance), completed, partial)
+		}
 	}
 }
 

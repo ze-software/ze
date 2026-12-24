@@ -58,16 +58,19 @@ const (
 // expanded chain for the command part. applied is what the daemon runs over
 // each event: the residual chain, less the presentation suffix a client
 // presents, with the default format appended where the rendering asks for
-// one. An empty applied passes the events unchanged.
+// one. An empty applied passes the events unchanged. instance is the network
+// instance the line names (DispatchLine.Instance): text names it, and words and
+// part are those of the bare command.
 //
 // A StreamLine is read-only after ReadStreamLine returns it, and safe for
 // concurrent use.
 type StreamLine struct {
-	text    string
-	words   []string
-	part    pipePartition
-	style   tableStyle
-	applied []pipeOp
+	text     string
+	words    []string
+	part     pipePartition
+	style    tableStyle
+	applied  []pipeOp
+	instance string
 }
 
 // ReadStreamLine reads input as the one-shot route does (readDispatchLine):
@@ -103,10 +106,11 @@ func ReadStreamLineWith(input string, rendering StreamRendering, resolve Command
 		return StreamLine{}, err
 	}
 	line := StreamLine{
-		text:  read.text,
-		words: read.words,
-		style: read.part.renderStyle(),
-		part:  read.part,
+		text:     read.text,
+		words:    read.words,
+		style:    read.part.renderStyle(),
+		part:     read.part,
+		instance: read.instance,
 	}
 	line.style = applyRenderOptions(line.style, RenderOptions{}, line.part.renderDepth)
 	applied, err := streamAppliedOperations(line.part, read.chain, rendering)
@@ -215,7 +219,14 @@ func (l *StreamLine) Text() string {
 	return l.text
 }
 
-// Command answers the command part of the line as read (Text), trimmed: the
+// Instance answers the network instance the line names, and "" for a line that
+// is not in the instance form.
+func (l *StreamLine) Instance() string {
+	return l.instance
+}
+
+// Command answers the command part of the line as read (Text), trimmed and
+// without the instance: the
 // words a view word or a default-selector value left, which the streaming
 // handler is looked up by.
 func (l *StreamLine) Command() string {
@@ -277,6 +288,8 @@ func (l *StreamLine) Run(output io.Writer, produce func(io.Writer) error) error 
 // write exactly the displayed bytes to it, then call Commit after stream
 // success or Abort after any failure.
 func PresentStreamSuffix(input string, defaultFn func(string) string) (format func(string) string, saves *StreamSaves, errMsg string) {
+	// The declarations read here are the bare command's.
+	input, _ = BareLine(input)
 	scanned, chain, err := scanExecution(input)
 	if err != nil {
 		return nil, nil, err.Error()

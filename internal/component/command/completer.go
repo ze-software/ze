@@ -467,12 +467,20 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 		// inside a value stays in its stage, and the stages typed before it
 		// are what the partition judges the candidates after.
 		commandPart, _ := ReadCommandPart(input)
+		commandPart, instance := BareLine(commandPart)
 		typed, stage, stageErr := typedPipeStage(input, pipeAt)
 		if stageErr != nil {
 			return nil, stageErr
 		}
 		commandPart, typed = judgedCompletionLine(commandPart, typed)
-		return completePipeForCommand(commandPart, typed, stage)
+		operations, completeErr := completePipeForCommand(commandPart, typed, stage)
+		if completeErr != nil {
+			return nil, completeErr
+		}
+		if instance == "" {
+			return operations, nil
+		}
+		return stageInInstance(commandPart, stage, operations), nil
 	}
 	if err != nil {
 		return nil, err
@@ -498,6 +506,24 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 		}
 	}
 
+	if bare, instance := splitInstanceStart(words); instance != "" {
+		return c.completeInInstance(bare, instance, partial)
+	}
+	suggestions, err := c.completeWords(words, "", partial)
+	if err != nil {
+		return nil, err
+	}
+	ofForm, err := c.instanceCandidates(words, partial)
+	if err != nil {
+		return nil, err
+	}
+	return appendUnoffered(suggestions, ofForm), nil
+}
+
+// completeWords answers the candidates for the word partial begins, after
+// words. instance is the network instance the live argument values are asked
+// for, and "" for the bare command.
+func (c *TreeCompleter) completeWords(words []string, instance, partial string) ([]Suggestion, error) {
 	current, arguments := c.resolve(words)
 	if current == nil {
 		return nil, nil
@@ -507,29 +533,41 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 		suggestions = c.matchChildren(current, partial)
 		suggestions = appendSelectorWords(suggestions, words, partial)
 	}
-	if current.ArgumentHints == nil {
-		return suggestions, nil
+	var live []Suggestion
+	var err error
+	if instance == "" {
+		if current.ArgumentHints == nil {
+			return suggestions, nil
+		}
+		live, err = current.ArgumentHints(arguments, partial)
+	} else {
+		if current.InstanceArgumentHints == nil {
+			return suggestions, nil
+		}
+		live, err = current.InstanceArgumentHints(instance, arguments, partial)
 	}
-	live, err := current.ArgumentHints(arguments, partial)
 	if err != nil {
 		return nil, err
 	}
+	matching := make([]Suggestion, 0, len(live))
 	for _, candidate := range live {
-		if !strings.HasPrefix(candidate.Text, partial) {
-			continue
-		}
-		found := false
-		for _, prior := range suggestions {
-			if prior.Text == candidate.Text {
-				found = true
-				break
-			}
-		}
-		if !found {
-			suggestions = append(suggestions, candidate)
+		if strings.HasPrefix(candidate.Text, partial) {
+			matching = append(matching, candidate)
 		}
 	}
-	return suggestions, nil
+	return appendUnoffered(suggestions, matching), nil
+}
+
+// appendUnoffered adds to suggestions each candidate whose text none of them
+// has.
+func appendUnoffered(suggestions, candidates []Suggestion) []Suggestion {
+	for _, candidate := range candidates {
+		if slices.ContainsFunc(suggestions, func(prior Suggestion) bool { return prior.Text == candidate.Text }) {
+			continue
+		}
+		suggestions = append(suggestions, candidate)
+	}
+	return suggestions
 }
 
 // appendSelectorWords adds to suggestions, on a command its owner opened to
@@ -627,6 +665,8 @@ func (c *TreeCompleter) Explain(input string) (string, bool) {
 		return "", false
 	}
 
+	// A line of the instance form is explained by its bare command.
+	words, _ = SplitInstance(words)
 	node, _ := c.resolve(words)
 	if node == nil {
 		return "", false

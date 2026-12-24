@@ -370,6 +370,9 @@ type InteractiveRequest struct {
 	RemoteAddr  string
 	Surface     string
 	Terminal    *InteractiveTerminal
+	// Instance is the network instance the line names, and "" for a bare
+	// command. Only a command that declares the instance form receives one.
+	Instance string
 }
 
 // InteractiveHandler opens a live interactive session against ioSink and
@@ -511,8 +514,10 @@ func matchInteractiveCommand(commandPart string) (interactiveRegistration, strin
 }
 
 // IsInteractiveCommand reports whether the command part of input matches any
-// registered interactive prefix.
+// registered interactive prefix. A line of the instance form is judged by its
+// bare command.
 func IsInteractiveCommand(input string) bool {
+	input, _ = command.BareLine(input)
 	commandPart := input
 	if _, pipeAt, err := command.ScanExecution(input); err == nil && pipeAt >= 0 {
 		commandPart = input[:pipeAt]
@@ -633,6 +638,7 @@ func (m *SessionManager) openWithDispatcher(ctx *CommandContext, srv *Server, d 
 			"remove the pipe chain from the interactive command, or use a one-shot surface for the bounded record",
 		)
 	}
+	cmdTokens, instance := command.SplitInstance(cmdTokens)
 	commandPart := strings.Join(cmdTokens, " ")
 
 	reg, prefix := m.lookupInteractive(opts.matchedPrefix, commandPart)
@@ -658,6 +664,13 @@ func (m *SessionManager) openWithDispatcher(ctx *CommandContext, srv *Server, d 
 		if !d.isAuthorized(ctx, input, tokens, false) {
 			recordSessionAudit(d, ctx, surface, audit.ActionSessionStart, input, audit.OutcomeDenied)
 			return nil, ErrUnauthorized
+		}
+	}
+
+	if instance != "" {
+		bareLine, _ := command.BareLine(input)
+		if refusal := d.instanceRefusal(ctx, instance, prefix, bareLine); refusal != nil {
+			return nil, refusal
 		}
 	}
 
@@ -729,6 +742,7 @@ func (m *SessionManager) openWithDispatcher(ctx *CommandContext, srv *Server, d 
 		RemoteAddr:  remoteAddr,
 		Surface:     surface,
 		Terminal:    opts.Terminal,
+		Instance:    instance,
 	}
 
 	// startGate prevents any output byte from leaving before ActionSessionStart

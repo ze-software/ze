@@ -468,8 +468,8 @@ func runConnectedPluginWithStores(ctx context.Context, conn net.Conn, resolveLoc
 
 	// The observer answers show rib connected from the prefixes it holds, the
 	// same state in-process and forked (show_rib_provider.go).
-	p.OnExecuteCommand(func(_, name string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
-		return obs.executeCommand(name, pipes)
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, name string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		return obs.executeCommand(instance, name, pipes)
 	})
 
 	if err := p.Run(ctx, &sdk.Registration{

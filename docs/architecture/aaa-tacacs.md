@@ -352,6 +352,24 @@ compares letters exactly sees one command. RFC 8907 Section 8.2 says of `cmd`:
 keeps this: a one-shot line, a monitor stream, a command one plugin runs on
 another, and argument completion.
 
+A line for one network instance is judged twice. The server, and every other
+authorizer, first judges the bare command: `show network instance red rib` reaches the
+server as `show rib`, once. That answer decides the right. The authorizer that allowed
+it is then asked for a second look at the full line (`aaa.FullLineDenier`), which reads
+the user's local profiles alone and can only refuse. So with TACACS+ authorization on,
+the local profiles are more than the fallback for this form. A `deny` entry that also
+matches the bare command is skipped, because the first look judged it. An `allow` entry
+for the full line ends the look, and a profile default is not read. A login with no local
+profile has no second look. An authorizer that does not implement `FullLineDenier`
+refuses the form, so a new wrapper cannot drop an entry without a sign.
+<!-- source: internal/component/aaa/full_line.go -- FullLineDenier, DeniesFullLine -->
+<!-- source: internal/component/tacacs/full_line.go -- tacacsAuthorizer.DeniesFullLine -->
+<!-- source: cmd/ze/hub/aaa_full_line.go -- the second look of each live authorizer -->
+<!-- test: cmd/ze/hub/aaa_full_line_test.go TestInstanceDenyThroughEachAuthorizer -->
+
+Accounting differs from authorization here: the START and STOP records, and the audit
+log, have the full line with the instance, because that is the command entered.
+
 Every other word arrives in the letters typed. That is right for a value, such as
 the peer name `Edge1`. It also holds for the keyword of an argument (`FAMILY` in
 `clear bgp rib out * FAMILY ipv4/unicast`) and for the name and the key of a pipe

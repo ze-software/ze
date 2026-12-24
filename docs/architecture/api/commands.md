@@ -1759,7 +1759,9 @@ larger event is refused without truncation. `| save` is refused before a
 producer starts, because the daemon never writes a caller's file. Each caller
 accounts and authorizes the line as read (`command.StreamLine.Text`), chain
 tokens included, as `Dispatch` does: `monitor interface rate eth0` is
-accounted and authorized as `monitor interface rate | limit name eth0`. A
+accounted and authorized as `monitor interface rate | limit name eth0`. A line for one
+network instance is accounted whole and authorized as the bare command ("A line for
+one network instance"). A
 line the read refuses is accounted as typed and refused before
 authorization, and no stream opens.
 `TestEveryPipeSplitGoesThroughThePartition` refuses a reader of the streaming
@@ -2937,7 +2939,8 @@ not started, after it failed, and while a forked one rebuilds its selected
 table (`docs/architecture/rib/unified-locrib.md`). The daemon serves the three
 commands through proxies that forward them to the system RIB plugin, in
 process or forked; the `show rib rpf` proxy forwards its two leaves, keyword
-before value.
+before value. `show rib` and `show rib rpf` declare that they answer in a network
+instance, and read its table in place of the main one.
 <!-- source: internal/component/sysrib/register.go -- init, commandDecls, routeViewCommandHandler -->
 <!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBSelectorChoices, showRIBKeyValues, showRIBPipeDecls -->
 <!-- source: internal/component/sysrib/show_rib_children.go -- consumerResolvers, showRIBRPF, rpfLooksUp, nhResolver.showRIBNexthop -->
@@ -4019,7 +4022,7 @@ nothing.
 |------|----------------------------------------|
 | Arguments | the words after the command the dispatcher runs are judged first, by the line reader every consumer reads through (`ReadDispatchLineWith` with the dispatcher's own resolver here, `command.CanonicalLine` on the other routes), before the chain is checked against the command's operations: a word a keyword of the model claims stays an argument; one word that names a view of the command (one of its pipe operations or pipe aliases) is rewritten into that pipe stage, so `show bmp peers` runs as `show bmp \| peers`; a pipe operation typed inside a longer line is refused, its fix the line in pipe form; and each `\| limit <key> <value>` the command declares, as the partition hands it to the command (one a pipe alias expands into included), whose key declares a value kind is judged by that kind, a refused value answered with the kind's problem, why and fix and an accepted typed one replaced by its canonical spelling. An empty value (`\| limit name ""`), which the partition refuses on every route, is judged by the key's kind too, in the order the operations were typed, so a typed key answers its kind's refusal rather than the partition's sentence; an untyped key, a `\| limit` typed after an operation that acts on the answer, and a kind that accepts the empty value keep the partition's refusal. The line is scanned once; only a line the judgment rewrote is read again. A client's invocation flag (`command.FlagShaped`) is no word of the command's grammar, and neither is its value: the word written after `=` (`--path=<store>`), or the word typed after the flag (`--path <store>`) only when the command path declares that flag as taking a value (`registry.RegisterCommandFlags`, by exact path, a `FlagSpec` whose `ValueHint` is not `FlagValueNone`; `show data list`, `show data cat` and `show data check` declare `--path`). The judgment leaves them out and keeps them on the line where they were typed, so `show data cat --path <store> <key>` keeps `--path <store>` for the daemon's flag refusal and the local route while `<key>` is judged. A flag the path does not declare as taking a value stands alone, and the word typed after it stays a word of the command, judged like any other; but when the line holds a flag the path does not declare at all and the judgment would refuse its other words, the line is kept as typed, so the flag is answered by name where it is read (the daemon's flag refusal, `unexpected flag "--limit"` for `show route --limit 50`, or the local handler that reads it) rather than refused as a line the operator never typed. Every command then has its leftover words (the words no keyword claimed and no open positional leaf took) judged: one word taken as its default selector's value when it declares one and the key's kind accepts it, and anything else refused, whatever the command declares: no word reaches `ValidateArgs` or the handler unless a leaf or a modifier group of the command takes it. The refusal of a command with no default selector names its views (its pipe operations that take no argument and its own pipe aliases, read from their registrations), so `show host bogus` lists `cpu`, `kernel` and the other sections, and its fix uses the `\| limit` form where the command has `\| limit` keys. A view fix keeps the view named by the first leftover word unless that word is a credential. Otherwise it suggests the first view in sorted order |
 | Accounting | starts on the line as read, the rewritten pipe form included, chain included, masked by `config.DisplayCommand` (a line the reader refused is accounted as typed); a typed accountant receives its tokens: the command's words, then a `\|` token, the name and the argument words of each operation |
-| Authorization | a string authorizer receives the line as read; a typed one the command, its arguments, then the chain tokens, for authorization only. Read-only is the command path's flag, and a chain never changes it |
+| Authorization | a string authorizer receives the line as read; a typed one the command, its arguments, then the chain tokens, for authorization only. Read-only is the command path's flag, and a chain never changes it. A line for one network instance is judged as the bare command first ("A line for one network instance") |
 | Handler | receives the operations the command declares, in the order typed, in `CommandContext.PipeOperations` and `ValidatedArgs.PipeOperations`, and never as arguments. An override's answer is held to its generic's shape (`command.CheckOverrideAnswer`). An answer the handler delivers as a generator of rows is judged without being read: it is rows, which a `count` override never answers, and its rows are not counted |
 | Answer | the residual chain runs over the answer through `ApplyPipes`, for every caller that does not render the chain itself. A format that prints text (`table`, `text`, `yaml`, `ndjson`) answers that text, carried as a JSON string: what `ze cli -c` prints for the line. `json` and `raw` answer the JSON document they print |
 
@@ -4173,6 +4176,39 @@ is data.
 <!-- source: internal/component/command/pipe.go -- parseExecutionPipeChain -->
 <!-- source: internal/component/command/arguments.go -- WriteInvocationValue -->
 <!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgs -->
+
+#### A line for one network instance
+
+`<verb> network instance <name> <rest>` asks the command `<verb> <rest>` for the answer
+of one network instance. The line reader takes the three words out once
+(`command.SplitInstance`), so no command declares a second path, and the words, the chain
+and the declarations are those of the bare command. The form needs a word after the
+name: `show network instance red` stays the command that shows one instance.
+
+| Step | What it reads |
+|------|---------------|
+| Authorization | The bare command, chain included, decides. Then the user's local profiles are read on the full line and can only refuse (`docs/architecture/aaa-tacacs.md`, "Authorization arguments are enforced") |
+| Accounting and audit | The full line |
+| Refusals | After authorization, a command that does not declare the form is refused with the bare line as the fix, and so is an unknown name. A caller who can run `show network instance` gets the names of the instances and that command as the fix instead (`mayListInstances`). A stream never lists them, because its lookup does not know the caller |
+| Handler | The name in `CommandContext.Instance`, `ValidatedArgs.Instance` for a stream, or `InteractiveRequest.Instance`. A plugin gets the name and the table number in `execute-command` |
+
+These rules hold on each route: a one-shot line, a stream, an interactive session, a
+command one plugin runs on another, argument completion, and an API or MCP call, which
+also takes its read-only decision from the bare command. A protocol provider answers in
+the instance when its hidden command declares the form, and the line is refused
+otherwise.
+
+A line is recognized as operational only when its command declares the form
+(`RecognizesCommand`), because the same words can be a configuration path: `delete
+network instance red interface eth0` stays the editor's.
+<!-- source: internal/component/command/instance_line.go -- SplitInstance, WithInstance, BareLine, InstanceLine -->
+<!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
+<!-- source: internal/component/plugin/server/instance_command.go -- deniesInstance, instanceRefusal, instanceTableOf -->
+<!-- source: internal/component/plugin/server/command.go -- isAuthorized, isAuthorizedExplicit, isAuthorizedCommandArgs, RecognizesCommand -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- providerAnswer -->
+<!-- source: internal/component/api/invocation.go -- prepareCommand -->
+<!-- source: internal/component/mcp/streamable_tools.go -- isCommandReadOnly -->
+<!-- test: internal/component/plugin/server/instance_command_test.go TestInstanceCommandUsesBareAuthorizationOnEachRoute -->
 
 #### The pipe chain takes the invocation's quote grammar
 
@@ -5471,7 +5507,7 @@ modes and canonical examples belong to one command and never inherit.
 | `RegisterFailures` | optional operational failure modes (`message`, optional `why`, `fix` without a leading `fix: ` prefix), matched by exact normalized command path with no prefix inheritance | `FailuresForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `failures`) and `DeclaredForCommand` (for `ze <verb> ... --help`, `ze help command '\|' json` and `--verbose`, `./le cli list`, `./le cli catalog`, and `./le site`) |
 | `RegisterExamples` | optional canonical example invocations (`command` without a leading `ze ` prefix, starting with the owning command path, and single-line `summary`), matched by exact normalized command path with no prefix inheritance | `ExamplesForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `examples`) and `DeclaredForCommand` / `ReadDeclarations().AllExamples()` (for `ze <verb> ... --help`, `ze help command '\|' json` and `--verbose`, `./le cli catalog`, `./le site`, and `./le cli dispatch check`) |
 
-Four more registries hold what the dispatcher reads to judge the words typed
+Five more registries hold what the dispatcher reads to judge the words typed
 after a command, each by exact path, never inherited:
 
 | Registry | Declares | Read by |
@@ -5481,6 +5517,7 @@ after a command, each by exact path, never inherited:
 | `RegisterLeftoverRedirect` | a command's ordered leftover-word redirect, beside its default selector: `RedirectEntry` values, each the `\| limit` key a word left over after the command is the value of (or none, for a mistyped form of the selector's own choices), the value kind that recognises the word (or none, the key's own type), and the sentence the refusal's why gives. `ValidateLeftoverRedirect` judges its shape on its own (each entry a key or a kind, keys and kinds lowercase tokens, no key named twice), for a compiled-in owner (a BUG panic) and a plugin owner alike; a plugin owner declares it in `PluginCommandDeclaration.LeftoverRedirect`, recorded under its name by `RegisterPluginCommandDeclarations` and withdrawn by `UnregisterPluginCommandDeclarations`. Whether each key is one of the command's `\| limit` keys and each kind is registered is judged by the registry walk (`TestProtocolProvidersWellFormed`) | `LeftoverRedirectForCommand` |
 | `RegisterProviderCommand`, `RegisterProtocolProvider` | the first opens a command to protocol providers, from its owner's `init()`; the second registers one protocol's provider on such a command, keyed by `(command, protocol)`: its hidden command, the `\| limit` keys (each with its value kind) and views it adds, the address families it answers, and its leftover-word redirect. The provider's keys and views are never written into the command's own operation set. `ValidateProtocolProvider` judges a declaration on its own (paths named, a protocol of 1 to 64 bytes as a lowercase token, keys, kinds and views a command may declare, nothing named twice, the redirect's shape); the registry then refuses a second provider of one `(command, protocol)` (the first keeps it), and a protocol or view named like a child command or a view of the command, a view shadowing a pipe alias, a key the command's own `\| limit` declares, each as an operator error, a BUG panic in-tree. `RegisterPluginProtocolProviders` is the plugin-owner entry: it also refuses a command not open to providers, records nothing of a refused batch, and `UnregisterPluginProtocolProviders` withdraws the owner's providers. A child command recorded after a provider and named like its protocol or a view is refused by the view-named-like-a-child check. What `init()` order hides from a compiled-in registration (a command not open, a clash with what registers later), a protocol `redistevents` does not name, a hidden command that is no recorded command path, an unregistered kind, a redirect key neither the command nor the provider declares, and a supported family the kind of the command's `\| limit family` key refuses are judged by the registry walk (`TestProtocolProvidersWellFormed`) | `ProtocolProviderFor`, `ProtocolProviders`, `IsProviderCommand`, `ProviderCommands` |
 | `RegisterProviderAnswerFinisher` | the finisher of a command its owner opened to providers, registered by that owner from `init()` after `RegisterProviderCommand`: it completes each provider's answer with what the command's envelope derives from the rows, as `show rib`'s does its counters. `FinishDocument` completes an answer built whole, `FinishRows` a streamed one, whose rows it reads as they pass and never holds, and either leaves alone an answer that is not the command's envelope. The dispatcher applies it to every provider's answer, on the engine-side and on the plugin route, before any caller or pipe operation reads it, and states nothing for a walk that did not run to its end. A path not open to providers and a second finisher of one command are BUG panics | `ProviderAnswerFinisherFor` |
+| `RegisterInstanceCommand` | that the command answers in a network instance ("A line for one network instance"). A builtin, a stream or an interactive command calls it from `init()`; a plugin sends `commands[].instance`, which Ze withdraws with its other declarations when the plugin stops. A command below a declared one does not inherit it | `AnswersInInstance` |
 
 A plugin declares the first through `commands[].default-selector` (one
 key or `first`) or `commands[].default-selector-choices` (the choices form,
@@ -5495,6 +5532,7 @@ converts into a `ProtocolProvider` and registers under the plugin's name with
 `RegisterPluginProtocolProviders` (`process-protocol.md`, "Protocol Provider
 Declaration (Stage 1)").
 <!-- source: internal/component/command/command_scope.go -- declaredSelector, SelectByFirstAccepting, RedirectEntriesFromDecls, PluginCommandDeclarationsFromDecls -->
+<!-- source: internal/component/command/instance_line.go -- RegisterInstanceCommand, AnswersInInstance -->
 <!-- source: internal/component/plugin/server/stage1_providers.go -- protocolProviderFromDecl, registerPluginProtocolProviders -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices -->
 

@@ -125,7 +125,8 @@ func prepareCanonicalDocumentPipes(input, sessionFormat string, saveAllowed bool
 	}
 	part := partitionPipeChain(plan.command, plan.ops)
 	plan.style = applyRenderOptions(part.renderStyle(), opts, part.renderDepth)
-	plan.command, plan.declared, plan.ops, plan.meta = part.command, part.declared, part.residual, part.meta
+	plan.command = commandInInstanceOf(input, part.command)
+	plan.declared, plan.ops, plan.meta = part.declared, part.residual, part.meta
 	if problem := validatePipesForSurfaceAfterReplace(part.renderCommand(), plan.ops, pipeSurfaceOneShot, saveAllowed, part.answerReplaced); problem != "" {
 		return plan, problem
 	}

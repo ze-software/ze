@@ -100,6 +100,10 @@ func wireDaemonArgCompletion(tree *cmd.Node, commands []commandEntry, query daem
 		node.ArgumentHints = func(completed []string, partial string) ([]cmd.Suggestion, error) {
 			return cmd.ArgumentSuggestions(cmd.ArgumentQuery(query), name, completed, partial)
 		}
+		node.InstanceArgumentHints = func(instance string, completed []string, partial string) ([]cmd.Suggestion, error) {
+			full := strings.Join(cmd.WithInstance(strings.Fields(name), instance), " ")
+			return cmd.ArgumentSuggestions(cmd.ArgumentQuery(query), full, completed, partial)
+		}
 	}
 }
 

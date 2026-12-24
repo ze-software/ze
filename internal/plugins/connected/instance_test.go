@@ -145,6 +145,45 @@ func TestConnectedRowNamesInstance(t *testing.T) {
 	assert.Len(t, named.Routes, 1)
 }
 
+// VALIDATES: spec-vrf-4a AC-7: `show network instance <name> rib connected` lists
+// the prefixes of the table of that instance alone, named as the line names it, and
+// the bare command lists every table.
+// PREVENTS: the rows of another instance in the answer for red, and a forked
+// process, which holds no names, leaving the name of red out.
+//
+// MUTATION: answer true from answersFor for every instance, or remove
+// `names[instance.TableID] = instance.Name` from ribRows.
+func TestConnectedAnswersOneInstance(t *testing.T) {
+	previous := networkinstance.GetRegistry()
+	t.Cleanup(func() { networkinstance.SetRegistry(previous) })
+	networkinstance.SetRegistry(nil)
+	o := newRouteObserver(nil)
+	o.setInstanceStores(localInstanceStores(locrib.NewTableSet()))
+	require.NoError(t, o.handleEvent(addressEvent(t, ifaceevents.EventAddrAdded, "eth0", 0)))
+	require.NoError(t, o.handleEvent(addressEvent(t, ifaceevents.EventInstanceAddrAdded, "eth1", 1001)))
+	require.NoError(t, o.handleEvent(addressEvent(t, ifaceevents.EventInstanceAddrAdded, "eth2", 1003)))
+
+	for _, tc := range []struct {
+		instance sdk.CommandInstance
+		want     []string
+	}{
+		{sdk.CommandInstance{}, []string{"default eth0", " eth1", " eth2"}},
+		{sdk.CommandInstance{Name: "red", TableID: 1001}, []string{"red eth1"}},
+		{sdk.CommandInstance{Name: "default", TableID: networkinstance.DefaultTableID}, []string{"default eth0"}},
+		{sdk.CommandInstance{Name: "green", TableID: 1004}, []string{}},
+	} {
+		_, answer, err := o.executeCommand(tc.instance, cmdShowRIBProvider, nil)
+		require.NoError(t, err, "instance %q", tc.instance.Name)
+		routes, ok := answer.(ribrows.Routes[ribRowAttributes])
+		require.True(t, ok, "the provider answered %T", answer)
+		got := make([]string, 0, len(routes.Routes))
+		for i := range routes.Routes {
+			got = append(got, string(routes.Routes[i].Table)+" "+string(routes.Routes[i].Interface))
+		}
+		assert.Equal(t, tc.want, got, "instance %q", tc.instance.Name)
+	}
+}
+
 // VALIDATES: an instance event that names the main table, or a table no route can name,
 // is refused with a warning that names the address and the table, and changes nothing.
 // The refusal is no error of the event, because an error drops the events behind it in

@@ -39,6 +39,7 @@ type InteractiveOpenInput struct {
 	SessionID     string                   `json:"session-id"`
 	Command       string                   `json:"command"`
 	Args          []string                 `json:"args,omitempty"`
+	Instance      string                   `json:"instance,omitempty"` // Network instance the operator named. Always absent today: Stage 1 refuses CommandDecl.Instance on an interactive command.
 	Caller        string                   `json:"caller"`
 	Surface       string                   `json:"surface"`
 	RemoteAddress string                   `json:"remote-address,omitempty"`

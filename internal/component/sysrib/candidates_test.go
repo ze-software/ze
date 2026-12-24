@@ -230,7 +230,7 @@ func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 		"two answers":                 {[]sdk.PipeOperation{{Name: ribrows.ViewTotals}, {Name: ribrows.ViewHistogram}}, "answers one of", "ze show rib | histogram"},
 	}
 	for name, tc := range cases {
-		_, err := client.ShowRIB(ctx, tc.pipes)
+		_, err := client.ShowRIB(ctx, sdk.CommandInstance{}, tc.pipes)
 		if err == nil {
 			t.Errorf("%s %v: accepted", name, tc.pipes)
 			continue
@@ -251,7 +251,7 @@ func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 		t.Fatalf("%d refused lines reached the daemon", n)
 	}
 	exact := netip.MustParsePrefix("10.0.0.0/24")
-	answer, err := client.ShowRIB(ctx, []sdk.PipeOperation{limit(ribrows.KeyExact, exact.String())})
+	answer, err := client.ShowRIB(ctx, sdk.CommandInstance{}, []sdk.PipeOperation{limit(ribrows.KeyExact, exact.String())})
 	if err != nil {
 		t.Fatalf("valid | limit exact refused: %v", err)
 	}
@@ -269,7 +269,7 @@ func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 	if _, held := family.LookupFamily(declaredFamily); held {
 		t.Fatalf("%s is registered in this process; the case needs a name it does not hold", declaredFamily)
 	}
-	answer, err = client.ShowRIB(ctx, []sdk.PipeOperation{limit(ribrows.KeyFamily, declaredFamily)})
+	answer, err = client.ShowRIB(ctx, sdk.CommandInstance{}, []sdk.PipeOperation{limit(ribrows.KeyFamily, declaredFamily)})
 	if err != nil {
 		t.Fatalf("| limit family %s, judged by the dispatcher, refused: %v", declaredFamily, err)
 	}

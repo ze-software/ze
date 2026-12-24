@@ -34,7 +34,7 @@ const (
 	instanceEngineNeeder = "instance-engine-needer"
 
 	ifaceOpPlace rpc.ConfigOperationType = "place-interfaces"
-	ifaceIDPlace                         = "interface-place-interfaces"
+	ifaceIDPlace string                  = "interface-place-interfaces"
 )
 
 // lostDeviceKernel is a kernel with dum0 and the VRF devices of devices. The planner makes only
@@ -100,7 +100,7 @@ func runInstancePlugin(name string, order *orderRecorder, roots []string, operat
 // protocol, whose block in an instance is named block. It defers its routing activation, as each
 // protocol of Ze does: the startup hands it the config, and the activation starts it. It records
 // its name when it starts with a block, and when it applies a change.
-func runInstanceEngine(order *orderRecorder, protocol registry.Registration, block string) func(net.Conn) int {
+func runInstanceEngine(order *orderRecorder, protocol *registry.Registration, block string) func(net.Conn) int {
 	return func(conn net.Conn) int {
 		p := sdk.NewWithConn(protocol.Name, conn)
 		var hasBlock atomic.Bool
@@ -160,7 +160,7 @@ func instanceEngineTree(block string) map[string]any {
 // Remove instanceRoot from the ConfigRoots of static, and no case of static has a record of it.
 func TestInstanceEngineAppliesAfterInterfaces(t *testing.T) {
 	t.Run("a protocol", func(t *testing.T) {
-		requireEngineAfterInterfaces(t, registry.Registration{
+		requireEngineAfterInterfaces(t, &registry.Registration{
 			Name: instanceEngine, Description: "engine of a protocol in an instance",
 			ConfigRoots: []string{instanceEngineRoot}, RoutingDistance: registry.RoutingDistanceDecl{Key: "ospf"},
 		}, instanceEngineBlock)
@@ -170,7 +170,7 @@ func TestInstanceEngineAppliesAfterInterfaces(t *testing.T) {
 		// data plane say nothing about the order under test, and need plugins that are not here.
 		static := registry.LookupWithoutYANG("static")
 		require.NotNil(t, static)
-		requireEngineAfterInterfaces(t, registry.Registration{
+		requireEngineAfterInterfaces(t, &registry.Registration{
 			Name: static.Name, Description: static.Description,
 			ConfigRoots: static.ConfigRoots, ConfigReads: static.ConfigReads,
 			OptionalDependencies: static.OptionalDependencies, StartAfter: static.StartAfter,
@@ -181,7 +181,7 @@ func TestInstanceEngineAppliesAfterInterfaces(t *testing.T) {
 
 // requireEngineAfterInterfaces runs the cases of TestInstanceEngineAppliesAfterInterfaces for
 // an engine with the registration protocol, whose block in an instance is named block.
-func requireEngineAfterInterfaces(t *testing.T, protocol registry.Registration, block string) {
+func requireEngineAfterInterfaces(t *testing.T, protocol *registry.Registration, block string) {
 	t.Helper()
 	for _, tc := range []struct {
 		name    string
@@ -232,7 +232,7 @@ func requireEngineAfterInterfaces(t *testing.T, protocol registry.Registration, 
 // registerInstancePlugins registers a stand-in for the interface component, the engine, and a
 // plugin that needs the engine once an instance has its block. The operations of the stand-in
 // come from the decomposer of the real component.
-func registerInstancePlugins(t *testing.T, order *orderRecorder, protocol registry.Registration, block string) {
+func registerInstancePlugins(t *testing.T, order *orderRecorder, protocol *registry.Registration, block string) {
 	t.Helper()
 	noCLI := func([]string) int { return 0 }
 	require.NoError(t, registry.Register(registry.Registration{
@@ -243,7 +243,7 @@ func registerInstancePlugins(t *testing.T, order *orderRecorder, protocol regist
 			Operations: []sdk.ConfigOperationType{ifaceOpPlace, ifaceOpConfigure},
 		}),
 	}))
-	engine := protocol
+	engine := *protocol
 	engine.CLIHandler = noCLI
 	engine.RunEngine = runInstanceEngine(order, protocol, block)
 	require.NoError(t, registry.Register(engine))

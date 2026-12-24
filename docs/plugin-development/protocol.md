@@ -326,6 +326,7 @@ Each `CommandDecl` has these fields:
 |-------|------|-------------|
 | `name` | `string` | Command path the plugin serves |
 | `completable` | `bool` | Whether the command supports tab completion |
+| `instance` | `bool` | Whether the command answers in a network instance. Ze then sends `instance` and `instance-table` in `execute-command` for a line that names one, and refuses the line when this is absent ([commands.md](commands.md#answering-for-one-network-instance)) |
 | `shape` | `string` | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `columns` | `[]string` | The answer's keys, in the order a person reads them. Needs a `shape` that has rows. Maximum 64 |
 | `address-fields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `shape`. Maximum 16 |
@@ -821,7 +822,7 @@ each wire method to its registered handler.
 |--------|-------------|-------|--------|---------|
 | `ze-plugin-callback:deliver-event` | `OnEvent` | `DeliverEventInput` | None | Deliver one event |
 | `ze-plugin-callback:deliver-batch` | `OnEvent` | `{"events":[]}` | None | Deliver an event batch |
-| `ze-plugin-callback:execute-command` | `OnExecuteCommand` | `ExecuteCommandInput` | a record answer | Run a command |
+| `ze-plugin-callback:execute-command` | `OnExecuteCommand`, or `OnExecuteInstanceCommand` for commands that answer in a network instance | `ExecuteCommandInput` | a record answer | Run a command |
 | `ze-plugin-callback:encode-nlri` | `OnEncodeNLRI` | `EncodeNLRIInput` | `EncodeNLRIOutput` | Encode NLRI |
 | `ze-plugin-callback:decode-nlri` | `OnDecodeNLRI` | `DecodeNLRIInput` | `DecodeNLRIOutput` | Decode NLRI |
 | `ze-plugin-callback:config-verify` | `OnConfigVerify` | `ConfigVerifyInput` | `ConfigVerifyOutput` | Verify candidate config |

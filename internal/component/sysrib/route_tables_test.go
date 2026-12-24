@@ -460,7 +460,7 @@ func TestRouteViewOutputEntrySizeCountsTables(t *testing.T) {
 // showTables runs show rib with the operations through the running consumer.
 func (f *tablesFixture) showTables(t *testing.T, pipes ...sdk.PipeOperation) map[string]any {
 	t.Helper()
-	data, err := f.client.ShowRIB(t.Context(), pipes)
+	data, err := f.client.ShowRIB(t.Context(), sdk.CommandInstance{}, pipes)
 	require.NoError(t, err)
 	var answer map[string]any
 	require.NoError(t, json.Unmarshal([]byte(encodedAnswer(t, data)), &answer))

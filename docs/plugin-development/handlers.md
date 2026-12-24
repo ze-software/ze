@@ -223,6 +223,18 @@ plugin nor the engine holds the whole answer. See
 [commands.md](commands.md), "Success with Rows".
 <!-- source: pkg/plugin/records.go -- Records, Records.WriteAnswer -->
 
+### OnExecuteInstanceCommand
+
+Register this in place of `OnExecuteCommand` when a command of the plugin answers in a
+[network instance](commands.md#answering-for-one-network-instance), which it declares
+with `CommandDecl.Instance`. The handler gets an `sdk.CommandInstance` before the
+parameters of `OnExecuteCommand`: the `Name` the operator typed and the `TableID` of its
+route table, both zero for the bare command. It returns the same values. The two calls
+set one handler, so the last one stands. A handler set with `OnExecuteCommand` is never
+handed an instance: the SDK answers such a request with an error.
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnExecuteInstanceCommand, OnExecuteCommand, refuseInstance -->
+<!-- source: pkg/plugin/rpc/types.go -- CommandInstance -->
+
 ### OnConfigVerify
 
 Called during config reload to validate a candidate config. The plugin receives

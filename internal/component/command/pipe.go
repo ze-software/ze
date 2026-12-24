@@ -267,7 +267,10 @@ func chainPipeOps(operations [][]string) []pipeOp {
 // A caller uses it instead of ParsePipe. An alias is a spelling of an operator
 // chain rather than a chain of its own. Expansion happens before partitionPipeChain.
 // The ops that reach classification are therefore ops the parser already knows.
+//
+// The command answered is the bare one when input is in the instance form.
 func parsePipeChain(input string) (command string, ops []pipeOp) {
+	input, _ = BareLine(input)
 	command, ops = ParsePipe(input)
 	return expandPipeChain(command, ops)
 }
@@ -275,10 +278,22 @@ func parsePipeChain(input string) (command string, ops []pipeOp) {
 // parseExecutionPipeChain refuses incomplete input before aliases, filters,
 // source work or stream-save files can turn it into an execution: an unfinished
 // quote in the command part or in the chain, with its column (scanExecution).
+//
+// The command answered is the bare one when input is in the instance form, so
+// every declaration is read for the command that runs. A caller that hands the
+// command on to be dispatched MUST put the instance back (commandInInstanceOf).
 func parseExecutionPipeChain(input string) (command string, ops []pipeOp, err error) {
 	scanned, chain, err := scanExecution(input)
 	if err != nil {
 		return "", nil, err
+	}
+	// The line as typed is judged first, so a refusal names its column.
+	if bare, instance := BareLine(input); instance != "" {
+		input = bare
+		scanned, chain, err = scanExecution(input)
+		if err != nil {
+			return "", nil, err
+		}
 	}
 	if scanned.pipeAt == -1 {
 		return strings.TrimSpace(input), nil, nil
@@ -2148,6 +2163,7 @@ func processPipesChecked(input string) (command string, format func(string) stri
 	part := partitionPipeChain(command, ops)
 	style := applyRenderOptions(part.renderStyle(), RenderOptions{}, part.renderDepth)
 	command, ops, meta := part.command, part.residual, part.meta
+	command = commandInInstanceOf(input, command)
 	if msg := validatePipesForSurfaceAfterReplace(part.renderCommand(), ops, pipeSurfaceOneShot, true, part.answerReplaced); msg != "" {
 		return command, nil, msg
 	}
@@ -2269,7 +2285,7 @@ func processStreamPipes(input, sessionFormat string, saveAllowed bool) (cmd stri
 	}
 	part := partitionPipeChain(cmd, ops)
 	style := applyRenderOptions(part.renderStyle(), RenderOptions{}, part.renderDepth)
-	cmd, ops, meta := part.command, part.residual, part.meta
+	cmd, ops, meta := commandInInstanceOf(input, part.command), part.residual, part.meta
 	// The caller MUST hand these to the handler it starts, as every route
 	// hands the declared list (ContextWithPipeOperations for a handler that
 	// takes a context, not a ValidatedArgs).

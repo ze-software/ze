@@ -160,6 +160,10 @@ type Node struct {
 	// return its failure. Static ValueHints win duplicate names on the first
 	// argument; later arguments use ArgumentHints alone.
 	ArgumentHints func(completed []string, partial string) ([]Suggestion, error)
+
+	// InstanceArgumentHints is ArgumentHints for the command typed for one
+	// network instance: the values are those of that instance.
+	InstanceArgumentHints func(instance string, completed []string, partial string) ([]Suggestion, error)
 	// completionCommand marks a registered completion-only command. Such a node
 	// has no WireMethod, but its argument tail still belongs to that command.
 	completionCommand bool

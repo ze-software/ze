@@ -112,6 +112,21 @@ func (rm *routeManager) storeLocked(r staticRoute) routeStore {
 	return rm.opened[r.Table]
 }
 
+// answersFor reports whether a `show rib static` line for instance lists row: the
+// bare command lists every table. No routing table has the number of an instance,
+// because routingtable.ValidateTableID refuses the range of those numbers, so the
+// number alone names the rows of the instance.
+func answersFor(instance sdk.CommandInstance, row *ribRow) bool {
+	if instance.Name == "" {
+		return true
+	}
+	table := row.TableID
+	if table == 0 {
+		table = ni.DefaultTableID
+	}
+	return table == instance.TableID
+}
+
 // staticBlock is the `static` block of one network instance.
 type staticBlock struct {
 	instance string

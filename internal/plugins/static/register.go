@@ -605,9 +605,9 @@ func runStaticPluginWithStores(ctx context.Context, conn net.Conn, resolveLocRIB
 
 	registerStaticCallbacksWithInit(p, rm, initRuntime)
 
-	p.OnExecuteCommand(func(_, command string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, command string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		if strings.EqualFold(command, cmdShowRIBProvider) {
-			return rm.showRIBProvider(pipes)
+			return rm.answerShowRIB(instance, pipes)
 		}
 		return rpc.StatusError, "", opererr.New(
 			"unknown command: "+command,
@@ -897,6 +897,7 @@ func commandDecls() []sdk.CommandDecl {
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       ribrows.CoreColumns(),
 			AddressFields: []string{ribrows.KeyPrefix, ribrows.KeyNextHop},
+			Instance:      true,
 		},
 	}
 }

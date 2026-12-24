@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // The control read is show rib through a running route-view worker: show rib
@@ -23,11 +24,11 @@ func TestRouteViewUnknownCommandNamesRecovery(t *testing.T) {
 	defer closeRuntimeFeedClient(t, ctx, client)
 
 	handler := routeViewCommandHandler(ctx, client.rib, client)
-	status, _, err := handler("", "show rib", nil, "", nil)
+	status, _, err := handler(sdk.CommandInstance{}, "", "show rib", nil, "", nil)
 	if err != nil || status != "done" {
 		t.Fatalf("registered read control: status=%q err=%v", status, err)
 	}
-	status, _, err = handler("", "show unknown-routing-view", nil, "", nil)
+	status, _, err = handler(sdk.CommandInstance{}, "", "show unknown-routing-view", nil, "", nil)
 	if status != "error" || err == nil {
 		t.Fatalf("unknown command was not refused: status=%q err=%v", status, err)
 	}
@@ -49,7 +50,7 @@ func TestRouteViewUnknownCommandNamesRecovery(t *testing.T) {
 // routeViewClient.enqueue) instead of an operator refusal.
 func TestRouteViewShowRIBWithoutConsumerRefused(t *testing.T) {
 	handler := routeViewCommandHandler(context.Background(), newSysRIB(), nil)
-	status, _, err := handler("", "show rib", nil, "", nil)
+	status, _, err := handler(sdk.CommandInstance{}, "", "show rib", nil, "", nil)
 	if status != "error" || err == nil {
 		t.Fatalf("show rib with no consumer: status=%q err=%v, want a refusal", status, err)
 	}

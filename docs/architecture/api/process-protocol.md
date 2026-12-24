@@ -2013,7 +2013,8 @@ and the stop hook (`command.UnregisterPluginProtocolProviders`).
 
 At run time, an operator line whose `| limit protocol <p>` selects the
 provider, typed or rewritten from `show rib <p>`, is authorized as read and
-then forwarded to the hidden command. A plugin's hidden command receives an
+then forwarded to the hidden command. For one network instance the bare line is
+authorized, and the request names the instance ("Command Execution"). A plugin's hidden command receives an
 ordinary `execute-command` with no `args`, whose `pipe` holds the operations
 the command and the provider declare, in typed order, without the stage that
 selected the provider:
@@ -6395,6 +6396,25 @@ The handler computes with the list and answers data; the engine runs every
 other operation of the chain over that answer. A plugin running in the daemon
 receives the same list through `DirectBridge.ExecuteCommand`.
 
+A command typed for one network instance keeps its bare name in `command`. The request
+names the instance in `instance` and the number of its route table in `instance-table`:
+`show network instance red rib` is `show rib` for `red`. Both keys are absent for the bare
+command. The number travels with the name because a forked plugin has no list of instances:
+
+```
+#7 ze-plugin-callback:execute-command {"serial":"abf","command":"show rib","instance":"red","instance-table":1001}
+```
+
+The engine sends an instance only to a command that declared `"instance":true` in its
+Stage 1 entry, and refuses the line otherwise. A line forwarded to a protocol provider
+needs the declaration on the shared command and on the hidden one. In the Go SDK, `OnExecuteInstanceCommand` receives the instance, and a
+plugin that set `OnExecuteCommand` refuses a request that names one. In the daemon the
+typed `DirectBridge.ExecuteCommand` slot has no place for an instance, so such a request
+takes the generic callback.
+<!-- source: pkg/plugin/rpc/types.go -- ExecuteCommandInput.Instance, CommandDecl.Instance, CommandInstance -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnExecuteInstanceCommand, refuseInstance -->
+<!-- source: internal/component/plugin/ipc/rpc.go -- bridgeAnswer -->
+
 **Plugin to Engine:** the answer is a head, its records and a terminator. Every
 plugin writes it. The frame is the same whatever the payload is, so a handler
 that built one value takes the same three lines as a handler that walked a
@@ -6642,7 +6662,8 @@ A plugin command that holds a live bidirectional session declares
 `"interactive": true` and `"interactive-one-shot": "bounded"` in its Stage 1
 `CommandDecl` (`ze-plugin-engine:declare-registration`). The Stage 1
 `interactive-commands` check (`validateInteractiveDecls`) refuses an interactive
-command without a supported `interactive-one-shot` form, and refuses
+command without a supported `interactive-one-shot` form, an interactive command
+that declares `instance` (the SDK's open handler is given none), and
 `interactive-one-shot` on a non-interactive command. When Stage 1 succeeds,
 `registerPluginInteractiveCommands` registers each interactive command on the
 server's `SessionManager` via `RegisterDynamicPluginInteractive`.

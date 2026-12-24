@@ -147,6 +147,7 @@ addresses, or report-bus warnings.
 | | Route table isolation | have | Each instance has a kernel table of its own, with its connected routes and the default route of its PPPoE session or IPv6 router. The router uses no DNS server learned there <!-- source: internal/component/iface/instance_route.go -- tableFor, InDefaultInstance --> |
 | | Per-VRF address assignment | have | The addresses of an interface go with it into its instance <!-- source: internal/component/iface/instance_place.go -- placeInterfaces --> |
 | | VRF-aware DHCP | missing | medium: a DHCP client on an interface of an instance is refused <!-- source: internal/component/iface/register_interface_use.go -- dhcpClientUses --> |
+| | Commands for one instance | have | `show network instance <name> rib` is `show rib` for that instance. A command that cannot answer for one is refused. See [Run a command in one instance](../guide/network-instances.md#run-a-command-in-one-instance) <!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance --> |
 | **Gateway Redundancy** | VRRP / keepalived | have | |
 | | Virtual MAC | have | |
 | | State monitoring/failover | missing | medium |

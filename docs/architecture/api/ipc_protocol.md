@@ -65,6 +65,12 @@ The engine validates the three fields against a closed set and a bound at
 registration. One wrong entry refuses the whole list. See
 `docs/architecture/api/process-protocol.md` for the fields and their bounds.
 
+An entry with `"instance":true` says that the command answers in a network instance.
+The engine then names the instance and its route table in `execute-command`, and
+refuses such a line for any other command. See
+`docs/architecture/api/process-protocol.md`, "Command Execution".
+<!-- source: pkg/plugin/rpc/types.go -- CommandDecl.Instance, ExecuteCommandInput.Instance -->
+
 The same message carries `failure-policy`, which is what the plugin asks the
 engine to do when the plugin fails: `restart`, `ignore` or `fatal`. Omitting it
 is read as `ignore`, and a fourth spelling fails the whole registration. See

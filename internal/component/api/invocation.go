@@ -24,7 +24,11 @@ func (e *APIEngine) prepareCommand(input string, params map[string]string, pipe 
 			return "", false, err
 		}
 	}
-	words, pipeAt, err := command.ScanExecution(input)
+	// The metadata and the read-only decision are the bare command's: `show
+	// network instance red <command>` runs <command>, and not the read-only
+	// `show network instance`. The instance is put back once the line is built.
+	bare, instance := command.BareLine(input)
+	words, pipeAt, err := command.ScanExecution(bare)
 	if err != nil {
 		return "", false, err
 	}
@@ -32,11 +36,15 @@ func (e *APIEngine) prepareCommand(input string, params map[string]string, pipe 
 	if err != nil {
 		return "", false, err
 	}
-	built, err := buildInvocation(input, params, words, pipeAt, meta)
+	built, err := buildInvocation(bare, params, words, pipeAt, meta)
 	if err != nil {
 		return "", false, err
 	}
 	built, err = appendPipeList(built, words, pipe, meta)
+	if err != nil {
+		return "", false, err
+	}
+	built, err = command.InstanceLine(built, instance)
 	if err != nil {
 		return "", false, err
 	}

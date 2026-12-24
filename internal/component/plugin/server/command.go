@@ -231,7 +231,7 @@ type CommandContext struct {
 	Process           *process.Process  // The API process (for session state)
 	RequestContext    context.Context   // Request-scoped context from the trusted transport.
 	Peer              string            // Peer selector: "*" for all, or specific peer selector value. Empty = "*"
-	Username          string            // Authenticated username (empty = no auth, full access)
+	Username          string            // Authenticated username; authz.Store denies an empty one.
 	RemoteAddr        string            // Remote address of the client (e.g., SSH peer IP:port)
 	Surface           string            // Trusted caller surface for audit attribution.
 	Authorizer        plugin.Authorizer // Request-carried policy generation; nil uses the dispatcher's live policy.
@@ -268,6 +268,12 @@ type CommandContext struct {
 	// value, is the guard: Dispatch applies that chain, so a caller that says
 	// nothing receives the answer the chain asked for.
 	RendersResidualChain bool
+
+	// Instance is the network instance the running line names, and "" for a
+	// bare command. The engine sets it once the line is read. Only a command
+	// that declares the instance form (command.RegisterInstanceCommand) runs
+	// with one, and its handler MUST answer for that instance alone.
+	Instance string
 
 	// pipeOperations is the declared list of the line Dispatch is running:
 	// the operations the command declares, in chain order. Only the engine
@@ -1347,6 +1353,10 @@ func headBoundLeaves(selectors map[string]string) []string {
 // recognition. Safe alongside registry publications;
 // builtin registration follows Dispatch's existing startup/freeze contract.
 func (d *Dispatcher) RecognizesCommand(input string) bool {
+	// A line of the instance form is this dispatcher's only when its command
+	// answers in an instance: the same words can be a configuration path
+	// (`delete network instance red interface eth0`), which stays the editor's.
+	input, instance := command.BareLine(input)
 	tokens, pipeAt, quoteOpen, err := command.ScanInvocation(input)
 	if pipeAt != noPipe {
 		// Recognition reads the command part alone. A recorded pipe remains
@@ -1364,6 +1374,13 @@ func (d *Dispatcher) RecognizesCommand(input string) bool {
 	}
 	if len(tokens) == 0 {
 		return false
+	}
+	if instance != "" {
+		resolved, resolveErr := d.lineCommand(tokens)
+		if resolveErr != nil {
+			return false
+		}
+		return command.AnswersInInstance(resolved.Path)
 	}
 	if _, _, _, found := d.matchBuiltinTokens(tokens); found {
 		return true
@@ -1539,6 +1556,9 @@ func (d *Dispatcher) beginAccounting(ctx *CommandContext, input string, tokens [
 // then the pipe chain as a pipe token, each operation's name and its argument
 // words. The chain tokens are for authorization only. readOnly is the
 // command path's own flag, which a chain never changes.
+//
+// The bare command of an instance form decides the right, and a deny entry for
+// the full line alone refuses it (deniesInstance).
 func (d *Dispatcher) isAuthorized(ctx *CommandContext, input string, tokens []string, readOnly bool) bool {
 	authorizer := d.authorizer
 	var username, remoteAddr string
@@ -1553,13 +1573,21 @@ func (d *Dispatcher) isAuthorized(ctx *CommandContext, input string, tokens []st
 	if authorizer == nil {
 		return true
 	}
+	var allowed bool
 	if typed, ok := authorizer.(aaa.CommandArgsAuthorizer); ok {
 		if len(tokens) == 0 {
 			return false
 		}
-		return typed.AuthorizeCommandArgs(username, remoteAddr, tokens[0], tokens[1:], "*", readOnly)
+		bare, _ := command.SplitInstance(tokens)
+		allowed = typed.AuthorizeCommandArgs(username, remoteAddr, bare[0], bare[1:], "*", readOnly)
+	} else {
+		bareInput, _ := command.BareLine(input)
+		allowed = authorizer.Authorize(username, remoteAddr, bareInput, readOnly)
 	}
-	return authorizer.Authorize(username, remoteAddr, input, readOnly)
+	if !allowed {
+		return false
+	}
+	return !deniesInstance(authorizer, username, tokens, readOnly)
 }
 
 // isAuthorizedExplicit evaluates a RequireExplicitAuthz command against the
@@ -1585,14 +1613,22 @@ func (d *Dispatcher) isAuthorizedExplicit(
 	if len(typedTokens) == 0 {
 		return false
 	}
-	allowed, supported := aaa.AuthorizeExplicit(authorizer, ctx.Username, ctx.RemoteAddr, canonicalPath, typedTokens, isReadOnly)
-	return supported && allowed
+	bare, _ := command.SplitInstance(typedTokens)
+	allowed, supported := aaa.AuthorizeExplicit(authorizer, ctx.Username, ctx.RemoteAddr, canonicalPath, bare, isReadOnly)
+	if !supported {
+		return false
+	}
+	if !allowed {
+		return false
+	}
+	return !deniesInstance(authorizer, ctx.Username, typedTokens, isReadOnly)
 }
 
 // isAuthorizedCommandArgs checks if the user is allowed to execute a typed
 // command dispatch. This must prefer aaa.CommandArgsAuthorizer when available,
 // so built-in policy sees the exact command, args, and selector scope.
-// aaa.CanonicalCommand is fallback only for legacy string authorizers.
+// aaa.CanonicalCommand is fallback only for legacy string authorizers. A command
+// name in the instance form is judged as isAuthorized judges a line.
 func (d *Dispatcher) isAuthorizedCommandArgs(ctx *CommandContext, command string, args []string, peer string, readOnly bool) bool {
 	authorizer := d.authorizer
 	var username, remoteAddr string
@@ -1607,10 +1643,17 @@ func (d *Dispatcher) isAuthorizedCommandArgs(ctx *CommandContext, command string
 	if authorizer == nil {
 		return true
 	}
+	bare, _ := splitInstanceName(command)
+	var allowed bool
 	if authzArgs, ok := authorizer.(aaa.CommandArgsAuthorizer); ok {
-		return authzArgs.AuthorizeCommandArgs(username, remoteAddr, command, args, peer, readOnly)
+		allowed = authzArgs.AuthorizeCommandArgs(username, remoteAddr, bare, args, peer, readOnly)
+	} else {
+		allowed = authorizer.Authorize(username, remoteAddr, aaa.CanonicalCommand(bare, args, peer), readOnly)
 	}
-	return authorizer.Authorize(username, remoteAddr, aaa.CanonicalCommand(command, args, peer), readOnly)
+	if !allowed {
+		return false
+	}
+	return !deniesInstance(authorizer, username, aaa.CanonicalCommandTokens(command, args, ""), readOnly)
 }
 
 // Dispatch parses and executes a command line, pipe chain included.
@@ -1794,8 +1837,16 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		if len(declared) > 0 {
 			return nil, errors.New("a command line with declared pipe operations needs a command context to carry them")
 		}
+		if line.Instance() != "" {
+			return nil, errInstanceNeedsContext
+		}
 	} else {
 		ctx.pipeOperations = declared
+		ctx.Instance = line.Instance()
+	}
+	bareInput := input
+	if line.Instance() != "" {
+		bareInput, _ = command.BareLine(input)
 	}
 
 	if ctx != nil {
@@ -1964,6 +2015,12 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		// An internal plugin-only plumbing command is reached through provider
 		// forwarding or cross-plugin dispatch, never typed directly by an operator.
 		if refusal := internalOnlyCommandRefusal(ctx, matchedCmd.Name); refusal != nil {
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
+
+		// The command answers in the instance the line names, or the line is
+		// refused: the bare answer is never given in its place.
+		if refusal := d.instanceRefusal(ctx, line.Instance(), matchedCmd.Name, bareInput); refusal != nil {
 			return plugin.OperatorErrorResponse(refusal), refusal
 		}
 
@@ -2137,6 +2194,14 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		if refusal := internalOnlyCommandRefusal(ctx, matchedPlugin.Name); refusal != nil {
 			return plugin.OperatorErrorResponse(refusal), refusal
 		}
+		if refusal := d.instanceRefusal(ctx, line.Instance(), matchedPlugin.Name, bareInput); refusal != nil {
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
+	} else if line.Instance() != "" {
+		// A subsystem receives its command as one string, which has no place
+		// for the instance.
+		refusal := instanceUnsupported(line.Instance(), subsystemHandler.matchCommand(commandPart), bareInput)
+		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 	if dynamicInteractivePrefix != "" {
 		argWords := interactiveArgWords(line.Words(), dynamicInteractivePrefix)
@@ -2689,6 +2754,15 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 		return &plugin.Response{Status: plugin.StatusError, Error: argErr.Error()}, argErr
 	}
 
+	var instance string
+	if cmdCtx != nil {
+		instance = cmdCtx.Instance
+	}
+	instanceTable, refusal := d.instanceTableOf(cmdCtx, instance, cmd.Name)
+	if refusal != nil {
+		return nil, refusal
+	}
+
 	proc := cmd.Process
 	if proc == nil || !proc.Running() {
 		return nil, stoppedPluginRefusal(cmdCtx, cmd)
@@ -2725,6 +2799,9 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 		Args:    sent,
 		Peer:    peerSelector,
 		Pipe:    pluginPipe(slices.Concat(staged, pipe)),
+
+		Instance:      instance,
+		InstanceTable: instanceTable,
 	}
 	answer, err := conn.SendExecuteCommandAnswer(rpcCtx, input)
 	// refuse-by-default: guards dispatchCommandArgsResponse -- the failure is an error Response, which that caller would drop beside a non-nil error

@@ -75,6 +75,11 @@ func TestHubAIToolBridgeExecuteReadOnlyAllowlist(t *testing.T) {
 		"REQUEST   AI  prompt nested",
 		"request commit",
 		"request data config commit",
+		// MUTATION: remove the SplitInstance call of classifyAIExecuteCommand;
+		// these three ask for a confirmation in place of the refusal.
+		"request network instance red commit",
+		"request network instance red ai prompt nested",
+		"request Network INSTANCE red data config commit",
 		"commit",
 		"top commit",
 		"set system host edge1",

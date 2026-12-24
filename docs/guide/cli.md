@@ -648,6 +648,7 @@ answer is `{"routes": [...], "routes-total", "prefixes-total",
 | `show rib \| ecmp` | The selected rows of equal-cost groups, one per member, `ecmp-paths` carrying the member count |
 | `show rib nexthop` | The next hops the resolver tracks and how each resolves, under `next-hops` |
 | `show rib rpf family <family> address <address>` | The selected path a reverse-path check of the address uses |
+| `show network instance <name> rib` | The rows of one [network instance](network-instances.md#run-a-command-in-one-instance); `rib rpf`, `rib connected` and `rib static` work after the name too |
 <!-- source: internal/component/sysrib/show_rib.go -- ShowRIB -->
 <!-- source: internal/component/sysrib/show_rib_children.go -- showRIBNexthop, showRIBRPF -->
 

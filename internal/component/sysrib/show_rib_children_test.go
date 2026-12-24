@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // rpfTestCover is the selected route the rpf and nexthop tests look up: a
@@ -87,7 +88,7 @@ func childHandler(reader igpcost.Reader) (*sysRIB, func(string, []string) (strin
 	s.resolvers.Store(newNHResolvers(reader, nil))
 	handler := routeViewCommandHandler(context.Background(), s, &routeViewClient{})
 	return s, func(name string, args []string) (string, any, error) {
-		return handler("", name, args, "", nil)
+		return handler(sdk.CommandInstance{}, "", name, args, "", nil)
 	}
 }
 
@@ -192,14 +193,14 @@ func TestShowRIBRPFRefusals(t *testing.T) {
 	}
 
 	noConsumer := routeViewCommandHandler(context.Background(), newSysRIB(), nil)
-	_, _, err = noConsumer("", cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "", nil)
+	_, _, err = noConsumer(sdk.CommandInstance{}, "", cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "", nil)
 	notStarted := refusalOf(t, err)
 	assert.Contains(t, notStarted.Problem(), "has not started", "no consumer")
 	assert.Equal(t, "ze show rib rpf family ipv4/unicast address 192.0.2.1", notStarted.Fix(),
 		"no consumer: the fix is the line the operator typed, which answers once the system RIB starts")
 
 	noReader := routeViewCommandHandler(context.Background(), newSysRIB(), &routeViewClient{})
-	_, _, err = noReader("", cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "", nil)
+	_, _, err = noReader(sdk.CommandInstance{}, "", cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "", nil)
 	noWorker := refusalOf(t, err)
 	assert.Contains(t, noWorker.Problem(), "has not started", "a consumer with no reader yet")
 	assert.Equal(t, "ze show rib rpf family ipv4/unicast address 192.0.2.1", noWorker.Fix(),
@@ -207,7 +208,7 @@ func TestShowRIBRPFRefusals(t *testing.T) {
 
 	failure := errors.New("routing view failed")
 	failed := routeViewCommandHandler(context.Background(), newSysRIB(), &routeViewClient{failure: failure})
-	_, _, err = failed("", cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "", nil)
+	_, _, err = failed(sdk.CommandInstance{}, "", cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "", nil)
 	assert.ErrorIs(t, err, failure, "a failed consumer answers its failure")
 
 	_, rebuilding := childHandler(&routeViewProjectionReader{projection: projectionFixture(t)})
@@ -322,7 +323,7 @@ func TestShowRIBChildrenRefuseWhileAResetRebuilds(t *testing.T) {
 	defer closeRuntimeFeedClient(t, ctx, client)
 	handler := routeViewCommandHandler(ctx, client.rib, client)
 	run := func(command string, args []string) error {
-		_, _, err := handler("", command, args, "", nil)
+		_, _, err := handler(sdk.CommandInstance{}, "", command, args, "", nil)
 		return err
 	}
 	refusalOf := func(command string, err error) *opererr.Error {
@@ -409,7 +410,7 @@ func TestShowRIBNexthopAnswersFromEachPlacement(t *testing.T) {
 	assert.Equal(t, answers["internal"], answers["forked"], "the forked system RIB answers show rib nexthop as the internal one does")
 
 	noReader := routeViewCommandHandler(context.Background(), newSysRIB(), &routeViewClient{})
-	_, _, err := noReader("", cmdShowRIBNexthop, nil, "", nil)
+	_, _, err := noReader(sdk.CommandInstance{}, "", cmdShowRIBNexthop, nil, "", nil)
 	refusal, refused := errors.AsType[*opererr.Error](err)
 	require.True(t, refused, "want an operator refusal, got %v", err)
 	assert.Contains(t, refusal.Problem(), "has not started")
@@ -728,7 +729,7 @@ func TestShowRibDeletedSpellingsUnknown(t *testing.T) {
 
 	handler := routeViewCommandHandler(context.Background(), newSysRIB(), &routeViewClient{})
 	for _, path := range deleted {
-		_, _, err := handler("", path, nil, "", nil)
+		_, _, err := handler(sdk.CommandInstance{}, "", path, nil, "", nil)
 		refusal, refused := errors.AsType[*opererr.Error](err)
 		if !assert.True(t, refused, "%s: want an operator refusal, got %v", path, err) {
 			continue

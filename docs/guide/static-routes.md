@@ -435,10 +435,14 @@ tag, so it never meets a `tag` condition; `tag 0` is a real tag.
 ze> show rib static
 ze> show rib static | skipped
 ze> show rib static | limit table lns
+ze> show network instance red rib static
 ```
 
-`show rib static` lists every configured static route, in the main table and in
-named tables, the routes Ze skipped included, as rows of `show rib`: one row per
+The last command lists the static routes of one
+[network instance](network-instances.md#run-a-command-in-one-instance).
+
+`show rib static` lists every configured static route, in the main table, in
+named tables and in network instances, the routes Ze skipped included, as rows of `show rib`: one row per
 next hop, and one for a blackhole, reject, or local route (a `local` route sets
 `attributes.forwarding-action` to `"local"` and top-level `interface` to its
 configured interface). A row is `selected` when

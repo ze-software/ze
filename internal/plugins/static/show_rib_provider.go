@@ -80,14 +80,17 @@ type ribRowAttributes struct {
 	skipped bool
 }
 
-// showRIBProvider answers the hidden command: every static route as the show
-// rib routes envelope, narrowed by the forwarded operations.
-func (rm *routeManager) showRIBProvider(pipes []sdk.PipeOperation) (string, any, error) {
+// answerShowRIB answers the hidden command: every static route as the show rib
+// routes envelope, narrowed by the forwarded operations. A line that names a
+// network instance gets the routes of that instance's table alone, and the
+// counters read those alone.
+func (rm *routeManager) answerShowRIB(instance sdk.CommandInstance, pipes []sdk.PipeOperation) (string, any, error) {
 	query, skipped, err := parseRIBProviderQuery(pipes)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
 	rows := rm.ribRows(&query)
+	rows = slices.DeleteFunc(rows, func(row ribRow) bool { return !answersFor(instance, &row) })
 	if skipped {
 		return rpc.StatusDone, ribrows.AnswerKeeping(rows, &query, rowSkipped), nil
 	}

@@ -158,6 +158,10 @@ type ExecuteCommandOutput = rpc.ExecuteCommandOutput
 // ExecuteCommandHandler (runtime).
 type PipeOperation = rpc.PipeOperation
 
+// CommandInstance is the network instance a command runs for, handed to its
+// ExecuteInstanceCommandHandler (runtime).
+type CommandInstance = rpc.CommandInstance
+
 // DispatchCommandOutput is the output for dispatch-command (runtime).
 type DispatchCommandOutput = rpc.DispatchCommandOutput
 

@@ -1,0 +1,88 @@
+# Test: `ze config validate` refuses a BFD profile on a static route of a network instance
+#
+# QUESTION: does the command an operator runs name the leaf and print the command that
+# deletes it? Is the same leaf still accepted in the main table and in a routing table?
+# WHY NOT A UNIT TEST: TestStaticInstanceBFDProfileRefused covers the check. Only the
+# command shows that the section of an instance reaches it, and what it prints.
+#
+# VALIDATES: spec-vrf-4a-instance-base-and-static AC-101.
+# PREVENTS:  a BFD session in the default instance that decides about a route of red.
+#
+# It runs on any machine. Another system than Linux also refuses the instance itself, in a
+# finding of its own.
+#
+# HOME: test/parse, when it is promoted.
+
+stdin=instance:refused=config-plugin-verify:terminator=EOF_INSTANCE
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+bfd {
+	profile fast {
+		detect-multiplier 3;
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 0.0.0.0/0 {
+				next {
+					hop 192.0.2.254 {
+						bfd-profile fast;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_INSTANCE
+
+stdin=default:terminator=EOF_DEFAULT
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+bfd {
+	profile fast {
+		detect-multiplier 3;
+	}
+}
+static {
+	table default {
+		route 0.0.0.0/0 {
+			next {
+				hop 192.0.2.254 {
+					bfd-profile fast;
+				}
+			}
+		}
+	}
+}
+routing {
+	table lab {
+		id 100;
+		static {
+			route 0.0.0.0/0 {
+				next {
+					hop 192.0.2.254 {
+						bfd-profile fast;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_DEFAULT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=instance
+expect=exit:code=1
+expect=stdout:contains=network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd-profile: a BFD session of a static route runs in the default instance only
+expect=stdout:contains=fix: delete network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd-profile
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=default
+expect=exit:code=0

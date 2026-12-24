@@ -183,6 +183,7 @@ func admitSSHAILiveView(d *pluginserver.Dispatcher, caller *pluginserver.Command
 // refuses.
 func startProviderMonitorSession(ctx context.Context, provider *pluginserver.MonitorProvider, stream *sshAdmittedStream) (*contract.MonitorSession, error) {
 	providerCtx := command.ContextWithPipeOperations(ctx, stream.args.PipeOperations())
+	providerCtx = command.ContextWithInstance(providerCtx, stream.args.Instance())
 	events, render, cancel, err := provider.CreateFn(providerCtx, stream.args.Tokens())
 	if err != nil {
 		stream.end()

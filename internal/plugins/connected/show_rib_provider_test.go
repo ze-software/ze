@@ -42,7 +42,7 @@ func providerTestObserver(t *testing.T) *routeObserver {
 // routes envelope it built.
 func connectedRoutes(t *testing.T, o *routeObserver, pipes ...sdk.PipeOperation) ribrows.Routes[ribRowAttributes] {
 	t.Helper()
-	status, answer, err := o.executeCommand(cmdShowRIBProvider, pipes)
+	status, answer, err := o.executeCommand(sdk.CommandInstance{}, cmdShowRIBProvider, pipes)
 	require.NoError(t, err)
 	require.Equal(t, rpc.StatusDone, status)
 	routes, ok := answer.(ribrows.Routes[ribRowAttributes])
@@ -122,7 +122,7 @@ func TestConnectedProviderRoutes(t *testing.T) {
 		assert.Equal(t, tc.want, connectedRowNames(got.Routes), "%s", name)
 	}
 
-	status, _, err := o.executeCommand("show connected", nil)
+	status, _, err := o.executeCommand(sdk.CommandInstance{}, "show connected", nil)
 	assert.Equal(t, rpc.StatusError, status)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown command")

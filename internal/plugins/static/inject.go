@@ -9,6 +9,7 @@ package static
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"net/netip"
 	"slices"
 	"sync"
@@ -244,11 +245,9 @@ func (rm *routeManager) switchDataPlaneLocked(newPlane string) {
 			}
 			delete(rm.routes, key)
 		}
-		for key, sk := range rm.skipped {
-			if !sk.route.throughLocRIB() {
-				delete(rm.skipped, key)
-			}
-		}
+		maps.DeleteFunc(rm.skipped, func(_ routeKey, sk skippedRoute) bool {
+			return !sk.route.throughLocRIB()
+		})
 		rm.withdrawUnansweredLocked()
 		rm.abandonUnansweredLocked()
 		if rm.backend != nil {
@@ -755,10 +754,7 @@ func activeNextHops(rs *routeState) []nextHop {
 func (rm *routeManager) skippedRoutes() []skippedRoute {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
-	out := make([]skippedRoute, 0, len(rm.skipped))
-	for _, sk := range rm.skipped {
-		out = append(out, sk)
-	}
+	out := slices.AppendSeq(make([]skippedRoute, 0, len(rm.skipped)), maps.Values(rm.skipped))
 	slices.SortFunc(out, func(a, b skippedRoute) int {
 		if c := cmp.Compare(a.route.Prefix.String(), b.route.Prefix.String()); c != 0 {
 			return c

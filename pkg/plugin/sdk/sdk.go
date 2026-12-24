@@ -120,7 +120,7 @@ type Plugin struct {
 	onEvent           EventHandler
 	onStructuredEvent StructuredEventHandler
 	onFilter          FilterEvaluator // installed as the bridge filter slot when internal (OnFilter)
-	onExecuteCommand  ExecuteCommandHandler
+	onExecuteCommand  ExecuteInstanceCommandHandler
 
 	// onDrain is the stop drain handler, run on the connection's drain
 	// worker (sdk_drain.go) and declared at Stage 1 as DrainHandler.
