@@ -1,7 +1,6 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**A spec that passes its Review Gate is not done until it is deleted from `plan/`, and the deletion MUST take two commits from one script: commit A carries the code, tests, docs and edited spec, plus any journal rows owed by the work; commit B removes the spec.** The spec accumulates design notes, corrected assumptions and audit evidence during implementation, and deleting it before that is committed loses them from history forever. Closure itself requires no lesson artifact; route any lesson under the lesson-routing rule.
-**Every citation of the spec MUST be repointed inside commit A. A `Work Not Done` row in a live spec that names it MUST be repointed there too.** Closure deletes the file those citations name, and no gate reads them. `docs/contributing/spec-workflow.md` carries the commit contents and the repoint procedure.
+**Close a spec in two commits from one script, and never leave a stopped spec `in-progress`.** Commit A lands code, tests, docs, journal rows, RFC discrimination records (authored during implementation, only verified at closure via `./le rfc check`), repointed citations (including live `Work Not Done` rows), and the edited spec so its notes enter git history; commit B removes the spec (`docs/contributing/spec-workflow.md`). A closure that cannot finish sets `| Status | blocked |` with the blocker and producing symbol, commits, and runs `./le spec release`.

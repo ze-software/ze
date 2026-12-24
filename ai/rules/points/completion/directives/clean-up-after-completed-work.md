@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**When the work a session finishes was handed over by a file in `plan/handover/`, the session MUST remove that handover file through `./le commit create ... remove <path>` once every item in it has landed, and MUST remove its own unused leftover temporary artifacts (session scratch under `tmp/session/<id>/scratch/`, spent `tmp/commit-*.sh` and `tmp/commit-msg-*.txt`, and spent or superseded `tmp/commit-*-approved-*.md` files) before claiming done.** Leave files another session owns, uncommitted user-requested files, and any artifact still in use untouched.
+**Finish what was asked without re-asking, drop unasked extras, and clean up only your own leftover artifacts.** Remove spent session scratch, commit scripts/messages, and approval ledgers, plus completed `plan/handover/` files via `./le commit create ... remove <path>`—leaving other sessions' and user files untouched.

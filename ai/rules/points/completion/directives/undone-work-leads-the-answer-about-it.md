@@ -1,9 +1,7 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 rationale: ai/rationale/completion.md
 ---
-**When the user asks why a number, a state or a result is not what they expect, and the reason is that work they asked for was not done, that sentence MUST come first and MUST NOT be preceded by mechanism.** "I have not started it" is the answer. How the number is derived, what the gate measures, why the backlog exists: each is true, each is relevant later, and each functions as cover when it stands where the admission belongs.
-**A correct explanation MUST NOT be offered in place of an admission.** This failure does not feel like lying from the inside: every sentence is accurate, the user learns something real, and the one fact they asked for is the one fact still missing at the end.
-**The same rule governs a status report nobody asked for.** Work that was ordered and not started MUST be reported as not started, in the report's first lines, before any account of work that was done. A report that opens with progress and reaches the omission at the end has buried it, whether or not the omission is eventually stated.
+**When asked why something is missing—or in a status report—put undone work in the first sentence, never behind mechanism.** Accurate explanations of gates or backlogs feel honest from the inside, yet read as cover when they bury the admission that the work has not started.
