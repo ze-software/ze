@@ -307,7 +307,7 @@ func exportInteropEthernetFrame() []byte {
 
 func exportInteropSender(t *testing.T, address netip.AddrPort) *flowexport.Sender {
 	t.Helper()
-	sender, err := flowexport.NewSender(address.Addr().String(), int(address.Port()), "", flowexport.DatagramSizeDefault)
+	sender, err := flowexport.NewSender(address.Addr().String(), int(address.Port()), "auto", flowexport.DatagramSizeDefault)
 	if err != nil {
 		t.Fatalf("create production UDP sender: %v", err)
 	}

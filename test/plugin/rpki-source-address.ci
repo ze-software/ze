@@ -1,0 +1,78 @@
+# Test: RPKI cache-server source-address validation and startup behavior.
+#
+# VALIDATES: AC-1, AC-3, AC-26, AC-28 -- cache-server requires source-address
+#            (an IP address or auto), refuses 0.0.0.0, and keeps the cache
+#            server uncontacted while origin validation stays on at start.
+# PREVENTS: an RTR cache server opening connections from an unstated address.
+# NOTE: Live packet-capture verification of the client source IP on a second
+#       loopback address requires a RemoteAddr-recording fixture under
+#       internal/test/fixture/.
+
+option=env:var=ze.log.bgp.rpki:value=info
+option=timeout:value=20s
+
+stdin=missing:terminator=EOF_MISSING
+bgp {
+	rpki {
+		cache-server 192.0.2.10 {
+			port 323;
+			trusted-network true;
+		}
+	}
+}
+EOF_MISSING
+
+stdin=unspecified:terminator=EOF_UNSPEC
+bgp {
+	rpki {
+		cache-server 192.0.2.10 {
+			port 323;
+			source-address 0.0.0.0;
+			trusted-network true;
+		}
+	}
+}
+EOF_UNSPEC
+
+stdin=auto:terminator=EOF_AUTO
+bgp {
+	rpki {
+		cache-server 192.0.2.10 {
+			port 323;
+			source-address auto;
+			trusted-network true;
+		}
+	}
+}
+EOF_AUTO
+
+stdin=explicit:terminator=EOF_EXPLICIT
+bgp {
+	rpki {
+		cache-server 192.0.2.10 {
+			port 323;
+			source-address 127.0.0.1;
+			trusted-network true;
+		}
+	}
+}
+EOF_EXPLICIT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set bgp rpki cache-server 192.0.2.10 source-address auto
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=unspecified
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set bgp rpki cache-server 192.0.2.10 source-address auto
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=explicit
+expect=exit:code=0
+expect=stdout:contains=configuration valid

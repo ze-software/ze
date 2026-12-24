@@ -3,11 +3,11 @@
     "rid": "DRAFT-IETF-SIDROPS-8210BIS-7-2",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRUnknownVersionErrorReportIsNotAnswered",
-    "unit-sha": "b1e76e9b34df6479",
+    "unit-sha": "f3038d63e9d0b9a1",
     "claim-sha": "ca83778f527f11ea",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.readLoop",
-    "producer-sha": "34c9af4700941da7",
+    "producer-sha": "73e3c5e136016f76",
     "break": "body of RTRSession.readLoop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

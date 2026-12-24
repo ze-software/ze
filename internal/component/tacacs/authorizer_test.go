@@ -62,7 +62,7 @@ func TestTacacsAuthorizerPassAdd(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	local := &fakeLocalAuthz{allow: false}
@@ -84,7 +84,7 @@ func TestTacacsAuthorizerAuthorizeCommandArgsPreservesOddArgs(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	local := &fakeLocalAuthz{allow: false}
@@ -120,7 +120,7 @@ func TestTacacsAuthorizerFail(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	local := &fakeLocalAuthz{allow: true}
@@ -139,7 +139,7 @@ func TestTacacsAuthorizerBoundLocalFallbackPreservesRemoteDenial(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	authorizer := newTacacsAuthorizer(client, &fakeLocalAuthz{allow: false})
@@ -183,7 +183,7 @@ func TestTacacsAuthorizerEmptyPassReplDenies(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	local := &fakeLocalAuthz{allow: false}
@@ -201,7 +201,7 @@ func TestTacacsAuthorizerErrorFallback(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	local := &fakeLocalAuthz{allow: true}
@@ -234,7 +234,7 @@ func TestTacacsAuthorizerLogsRedactedCommands(t *testing.T) {
 		if !unavailable {
 			server := newTestServer(t, sessionKey, authorReply(AuthorStatusFail))
 			t.Cleanup(server.close)
-			cfg.Servers = []TacacsServer{{Address: server.addr(), Key: sessionKey}}
+			cfg.Servers = []TacacsServer{{Address: server.addr(), Key: sessionKey, SourceAddress: "auto"}}
 		}
 		client := NewTacacsClient(cfg)
 		t.Cleanup(client.Close)

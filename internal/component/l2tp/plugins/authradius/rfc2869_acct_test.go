@@ -160,7 +160,7 @@ func TestRADIUSAcctStart(t *testing.T) {
 	defer client.Close() //nolint:errcheck // test cleanup
 
 	acct := newRADIUSAcct()
-	acct.setClient(client, "test-nas", 300*time.Second, addr, nil, "")
+	acct.setClient(client, "test-nas", 300*time.Second, addr, "")
 
 	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
 		Session: subscriber.Session{
@@ -202,7 +202,7 @@ func TestRADIUSAcctStop(t *testing.T) {
 	defer client.Close() //nolint:errcheck // test cleanup
 
 	acct := newRADIUSAcct()
-	acct.setClient(client, "test-nas", 300*time.Second, addr, nil, "")
+	acct.setClient(client, "test-nas", 300*time.Second, addr, "")
 
 	session := subscriber.Session{
 		ID: "l2tp-1-3", AccessType: subscriber.AccessL2TP,
@@ -240,7 +240,7 @@ func TestRADIUSAcctInterim(t *testing.T) {
 	defer client.Close() //nolint:errcheck // test cleanup
 
 	acct := newRADIUSAcct()
-	acct.setClient(client, "test-nas", 200*time.Millisecond, addr, nil, "") // short interval for testing
+	acct.setClient(client, "test-nas", 200*time.Millisecond, addr, "") // short interval for testing
 
 	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
 		Session: subscriber.Session{
@@ -460,7 +460,7 @@ func TestAcctSessionPppInterface(t *testing.T) {
 	defer client.Close() //nolint:errcheck // test cleanup
 
 	acct := newRADIUSAcct()
-	acct.setClient(client, "test-nas", 300*time.Second, addr, nil, "")
+	acct.setClient(client, "test-nas", 300*time.Second, addr, "")
 
 	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
 		Session: subscriber.Session{
@@ -679,7 +679,7 @@ func TestAcctStopCarriesEventCause(t *testing.T) {
 	defer client.Close() //nolint:errcheck // test cleanup
 
 	acct := newRADIUSAcct()
-	acct.setClient(client, "test-nas", 300*time.Second, addr, nil, "")
+	acct.setClient(client, "test-nas", 300*time.Second, addr, "")
 	session := subscriber.Session{
 		ID: "l2tp-42-7", AccessType: subscriber.AccessL2TP,
 		TunnelID: 42, SessionID: 7, Username: "grace",

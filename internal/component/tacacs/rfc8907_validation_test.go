@@ -52,7 +52,7 @@ func validationClient(t *testing.T, servers ...*testTacacsServer) *TacacsClient 
 	t.Helper()
 	cfg := TacacsClientConfig{Timeout: time.Second}
 	for _, server := range servers {
-		cfg.Servers = append(cfg.Servers, TacacsServer{Address: server.addr(), Key: sessionKey})
+		cfg.Servers = append(cfg.Servers, TacacsServer{Address: server.addr(), Key: sessionKey, SourceAddress: "auto"})
 		t.Cleanup(server.close)
 	}
 	client := NewTacacsClient(cfg)

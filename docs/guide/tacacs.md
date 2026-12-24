@@ -26,8 +26,8 @@ TACACS+ AAA is experimental.
 system {
     authentication {
         tacacs {
-            server 10.0.0.1 { port 49; key "unique-secret-for-the-first-server"; }
-            server 10.0.0.2 { port 49; key "unique-secret-for-the-backup-server"; }
+            server 10.0.0.1 { port 49; key "unique-secret-for-the-first-server"; source-address 192.0.2.1; }
+            server 10.0.0.2 { port 49; key "unique-secret-for-the-backup-server"; source-address auto; }
             timeout 5
         }
         tacacs-profile 15 { profile [ admin ]; }
@@ -45,8 +45,8 @@ system {
 | `tacacs.server <ip>` | list, ordered-by-user | - | Tried in declaration order on connection failure or ERROR. A server that is down is [skipped](#when-the-servers-are-silent) |
 | `tacacs.server <ip>.port` | uint16 | 49 | TCP |
 | `tacacs.server <ip>.key` | string (`ze:sensitive`) | required | Shared secret. A configuration with a server that has no key is refused |
+| `tacacs.server <ip>.source-address` | ip-address \| `auto` | required | Local source IP for outbound TACACS+ TCP to this server, or `auto` to let the kernel choose. `0.0.0.0` and `::` are refused; use `auto` instead. At `ze start`, a server without a usable source stays in the config and is never contacted |
 | `tacacs.timeout` | uint16 (1-300) | 5 | Per-server connection timeout in seconds |
-| `tacacs.source-address` | ip-address | none | Local source IP for outbound TACACS+ TCP. An address that does not parse is refused at load with the address named, rather than binding the wildcard |
 | `tacacs.authorization` | boolean | false | Enable per-command TACACS+ authorization |
 | `tacacs.strict-fallback` | boolean | false | Deny authorization when TACACS+ is unavailable instead of falling back to local RBAC |
 | `tacacs.accounting` | boolean | false | Enable START/STOP accounting records |
@@ -439,11 +439,7 @@ local bcrypt user accepted the credentials.
   binds them to no VRF. `source-address` sets the source IP address only.
   <!-- source: internal/component/tacacs/client.go -- TacacsClient.dialContext -->
 - **Single-connect mode** (RFC 8907 section 4.3) is tested via `tacacs-singleconnect.ci`.
-- **Operational tooling**: `ze tacacs show <config>` probes every TACACS+
-  server the config names and reports whether it answers, with no daemon
-  running. Runtime `ze show aaa accounting` counts the accounting records Ze
-  refused because the accountant had already stopped. A full queue drops
-  nothing: the command waits for space.
+- **Operational tooling**: `ze tacacs show <config>` probes every TACACS+ server the config names from that server's configured `source-address` and reports whether it answers, with no daemon running. Runtime `ze show aaa accounting` counts the accounting records Ze refused because the accountant had already stopped. A full queue drops nothing: the command waits for space.
   <!-- source: internal/component/tacacs/accounting.go -- enqueue, DropCount -->
 - **Transport security**: RFC 8907 section 10.5 requires privacy, integrity and
   separation from other traffic. The MD5 pseudo-pad does not provide these.

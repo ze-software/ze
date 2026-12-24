@@ -59,7 +59,7 @@ func holdClient(server string, access *BaselineAccess) (cfg ClientConfig, valida
 	validated = &atomic.Bool{}
 	applied = make(chan []byte, 4)
 	cfg = ClientConfig{
-		Name: "edge-01", Server: server, Token: testHubToken, CA: "fleet-hub",
+		Name: "edge-01", Server: server, Token: testHubToken, CA: "fleet-hub", SourceAddress: "auto",
 		Handler: &Handler{Validate: func([]byte) error {
 			validated.Store(true)
 			return nil

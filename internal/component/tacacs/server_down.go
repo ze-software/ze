@@ -21,11 +21,16 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// newServerMonitor builds the up and down state of the client's servers.
+// newServerMonitor builds the up and down state of the client's usable servers.
+// Servers with no usable source-address are never contacted and never checked
+// in the background.
 func (c *TacacsClient) newServerMonitor() *aaa.ServerMonitor {
-	addresses := make([]string, len(c.config.Servers))
-	for i, srv := range c.config.Servers {
-		addresses[i] = srv.Address
+	addresses := make([]string, 0, len(c.config.Servers))
+	for _, srv := range c.config.Servers {
+		if _, err := parseServerSource(srv); err != nil {
+			continue
+		}
+		addresses = append(addresses, srv.Address)
 	}
 	return aaa.NewServerMonitor(aaa.ServerMonitorConfig{
 		Protocol: backendName,
@@ -86,6 +91,10 @@ func downCause(err error) string {
 		return aaa.CauseNoAnswer
 	case failureBadSecret:
 		return "its answer does not decode with the configured key: check the shared secret"
+	case failureSource:
+		var cause textbuf.Buffer
+		cause.Str("its source-address is not usable (").Str(slogutil.BoundText(err.Error())).Str(")")
+		return cause.String()
 	case failureDown, failureOther:
 	}
 	// refuse-by-default: guards ServerMonitor.checkCause -- an empty cause has the monitor keep its own wording for a reply Ze refused.
@@ -126,7 +135,7 @@ func (c *TacacsClient) checkServer(ctx context.Context, address string) error {
 		return fmt.Errorf("generate session ID: %w", err)
 	}
 
-	conn, err := c.dialContext(ctx, address)
+	conn, err := c.dialContext(ctx, c.config.Servers[index])
 	if err != nil {
 		return fmt.Errorf("connect %s: %w", address, err)
 	}

@@ -1,0 +1,31 @@
+# Test: ze start with zero usable servers keeps the daemon up and contacts none.
+#
+# VALIDATES: AC-22, AC-26, AC-27 -- zero usable servers for L2TP RADIUS, RPKI,
+#            or flow export keeps ze running without dialing any server.
+# PREVENTS: missing source-address causing a fallback to auto or crashing startup.
+
+option=timeout:value=20s
+
+stdin=none-usable:terminator=EOF_NU
+bgp {
+	router-id 1.2.3.4
+	session { asn { local 65000; } }
+	rpki {
+		cache-server 192.0.2.30 {
+			trusted-network true
+		}
+	}
+}
+flow-export {
+	collector c1 {
+		address 192.0.2.50
+		protocol sflow
+		agent-address 127.0.0.1
+	}
+}
+EOF_NU
+
+cmd=foreground:seq=1:exec=ze --plugin ze.bgp-rpki -:stdin=none-usable:timeout=20s
+await=stderr:contains=192.0.2.30
+await=stderr:contains=source-address
+await=stderr:contains=c1:timeout=20s:then=stop

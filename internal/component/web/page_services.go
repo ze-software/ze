@@ -327,7 +327,7 @@ func buildTACACSFormData(tree *config.Tree) WorkbenchFormData {
 				Label:       "TACACS+ Servers",
 				Type:        wbFormListType,
 				Items:       getConfigListItems(tree, "system/authentication/tacacs", "server"),
-				Description: "TACACS+ servers, tried in configured order",
+				Description: "TACACS+ servers, tried in configured order. Set each server's source-address on its entry page (for example /show/system/authentication/tacacs/server/<address>/).",
 			},
 			{
 				Name:        wbFormTimeoutField,
@@ -335,13 +335,6 @@ func buildTACACSFormData(tree *config.Tree) WorkbenchFormData {
 				Type:        wbFormNumberType,
 				Value:       getConfigValue(tree, "system/authentication/tacacs/timeout"),
 				Description: "Per-server connection timeout in seconds (1-300, default 5)",
-			},
-			{
-				Name:        "source-address",
-				Label:       "Source Address",
-				Type:        "ip",
-				Value:       getConfigValue(tree, "system/authentication/tacacs/source-address"),
-				Description: "Source IP for outbound TACACS+ connections",
 			},
 			{
 				Name:        "authorization",

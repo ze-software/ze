@@ -54,7 +54,7 @@ func TestTacacsAuthorizerFleetScopeSingleRemoteCallFor4096Devices(t *testing.T) 
 	t.Cleanup(srv.close)
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	t.Cleanup(client.Close)
@@ -110,7 +110,7 @@ func TestTacacsAuthorizerLocalScopeFailClosedCases(t *testing.T) {
 	t.Cleanup(srv.close)
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	t.Cleanup(client.Close)
@@ -249,7 +249,7 @@ func TestTacacsAuthorizerAuthorizeExplicit(t *testing.T) {
 		t.Cleanup(passSrv.close)
 
 		passClient := NewTacacsClient(TacacsClientConfig{
-			Servers: []TacacsServer{{Address: passSrv.addr(), Key: key}},
+			Servers: []TacacsServer{{Address: passSrv.addr(), Key: key, SourceAddress: "auto"}},
 			Timeout: 2 * time.Second,
 		})
 		t.Cleanup(passClient.Close)
@@ -268,7 +268,7 @@ func TestTacacsAuthorizerAuthorizeExplicit(t *testing.T) {
 		t.Cleanup(failSrv.close)
 
 		failClient := NewTacacsClient(TacacsClientConfig{
-			Servers: []TacacsServer{{Address: failSrv.addr(), Key: key}},
+			Servers: []TacacsServer{{Address: failSrv.addr(), Key: key, SourceAddress: "auto"}},
 			Timeout: 2 * time.Second,
 		})
 		t.Cleanup(failClient.Close)
@@ -287,7 +287,7 @@ func TestTacacsAuthorizerAuthorizeExplicit(t *testing.T) {
 		deadSrv.close()
 
 		client := NewTacacsClient(TacacsClientConfig{
-			Servers: []TacacsServer{{Address: deadAddr, Key: key}},
+			Servers: []TacacsServer{{Address: deadAddr, Key: key, SourceAddress: "auto"}},
 			Timeout: 200 * time.Millisecond,
 		})
 		t.Cleanup(client.Close)

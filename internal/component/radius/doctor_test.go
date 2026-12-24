@@ -11,12 +11,13 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 func withRadiusProbe(t *testing.T, reachable bool) {
 	t.Helper()
 	prev := radiusAdminProbe
-	radiusAdminProbe = func(Server, net.IP, time.Duration) error {
+	radiusAdminProbe = func(Server, time.Duration) error {
 		if reachable {
 			return nil
 		}
@@ -40,6 +41,7 @@ func TestRadiusAdminDoctorUnreachable(t *testing.T) {
 	inner := config.NewTree()
 	srv := config.NewTree()
 	srv.Set("key", "secret")
+	srv.Set("source-address", "auto")
 	inner.AddListEntry("server", "10.0.0.1", srv)
 
 	diags := checkRadiusAdminServers(diagnostic.DoctorCheckContext{Tree: radiusTree(inner)})
@@ -55,6 +57,7 @@ func TestRadiusAdminDoctorReachable(t *testing.T) {
 	inner := config.NewTree()
 	srv := config.NewTree()
 	srv.Set("key", "secret")
+	srv.Set("source-address", "auto")
 	inner.AddListEntry("server", "10.0.0.1", srv)
 
 	diags := checkRadiusAdminServers(diagnostic.DoctorCheckContext{Tree: radiusTree(inner)})
@@ -92,6 +95,7 @@ func TestRadiusAdminDoctorProbeStaysPap(t *testing.T) {
 		entry := config.NewTree()
 		entry.Set("key", string(key))
 		entry.Set("port", port)
+		entry.Set("source-address", "auto")
 		inner.AddListEntry("server", host, entry)
 		inner.Set("auth-method", "chap")
 		cfg, err := ExtractConfig(radiusTree(inner))
@@ -105,14 +109,14 @@ func TestRadiusAdminDoctorProbeStaysPap(t *testing.T) {
 	rejecting := newReplyServer(t, key, CodeAccessReject, nil)
 	defer rejecting.close()
 	cfg := chapConfig(t, rejecting.addr)
-	assert.NoError(t, radiusAdminReachable(cfg.Servers[0], cfg.SourceAddress, 2*time.Second),
+	assert.NoError(t, radiusAdminReachable(cfg.Servers[0], 2*time.Second),
 		"a server that answers verifiably is reachable, whatever verdict it returns")
 
 	// The probe's own attributes: PAP, and the fixed ze-doctor credential.
 	capturing := newRequestCaptureServer(t, key, nil)
 	defer capturing.close()
 	cfg = chapConfig(t, capturing.addr)
-	assert.NoError(t, radiusAdminReachable(cfg.Servers[0], cfg.SourceAddress, 2*time.Second))
+	assert.NoError(t, radiusAdminReachable(cfg.Servers[0], 2*time.Second))
 
 	req := capturing.captured(t)
 	assert.Equal(t, []byte("ze-doctor"), req.FindAttr(AttrUserName))
@@ -128,12 +132,13 @@ func TestRadiusAdminDoctorProbeStaysPap(t *testing.T) {
 // PREVENTS: an operator reading "unreachable" for a server that answers.
 func TestDoctorRadiusAdminUnsignedResponse(t *testing.T) {
 	prev := radiusAdminProbe
-	radiusAdminProbe = func(srv Server, _ net.IP, _ time.Duration) error { return unsignedResponseError(srv) }
+	radiusAdminProbe = func(srv Server, _ time.Duration) error { return unsignedResponseError(srv) }
 	t.Cleanup(func() { radiusAdminProbe = prev })
 
 	inner := config.NewTree()
 	srv := config.NewTree()
 	srv.Set("key", "secret")
+	srv.Set("source-address", "auto")
 	inner.AddListEntry("server", "10.0.0.1", srv)
 
 	diags := checkRadiusAdminServers(diagnostic.DoctorCheckContext{Tree: radiusTree(inner)})
@@ -141,4 +146,57 @@ func TestDoctorRadiusAdminUnsignedResponse(t *testing.T) {
 	assert.Equal(t, doctorCodeAdminUnsignedResponse, diags[0].Code)
 	assert.Contains(t, diags[0].Message,
 		"'set system authentication radius server 10.0.0.1 require-message-authenticator false'")
+}
+
+// TestDoctorProbeSource verifies AC-33 for RADIUS admin probes.
+//
+// VALIDATES: a server without a usable source is never probed and reports the
+// missing-source fix; a concrete source sends NAS-IP-Address; auto sends
+// NAS-Identifier with no NAS-IP-Address.
+// PREVENTS: doctor probing from an OS-chosen address or reporting a missing
+// source-address as unreachable.
+func TestDoctorProbeSource(t *testing.T) {
+	t.Run("missing source sends no probe", func(t *testing.T) {
+		probed := false
+		prev := radiusAdminProbe
+		radiusAdminProbe = func(Server, time.Duration) error {
+			probed = true
+			return nil
+		}
+		t.Cleanup(func() { radiusAdminProbe = prev })
+
+		inner := config.NewTree()
+		srv := config.NewTree()
+		srv.Set("key", "secret")
+		inner.AddListEntry("server", "10.0.0.1", srv)
+
+		diags := checkRadiusAdminServers(diagnostic.DoctorCheckContext{Tree: radiusTree(inner)})
+		assert.False(t, probed, "a server with no source-address must not be probed")
+		require.Len(t, diags, 1)
+		assert.Contains(t, diags[0].Message, "source-address is not set")
+		assert.Contains(t, diags[0].Message, "set system authentication radius server 10.0.0.1 source-address auto")
+	})
+
+	t.Run("concrete source sends NAS-IP-Address", func(t *testing.T) {
+		key := []byte("testing123")
+		capturing := newRequestCaptureServer(t, key, nil)
+		defer capturing.close()
+		src, err := network.ParseSourceAddress("127.0.0.1")
+		require.NoError(t, err)
+		srv := Server{Address: capturing.addr, SharedKey: key, SourceAddress: src}
+		require.NoError(t, radiusAdminReachable(srv, 2*time.Second))
+		req := capturing.captured(t)
+		assert.Equal(t, net.IPv4(127, 0, 0, 1).To4(), net.IP(req.FindAttr(AttrNASIPAddress)))
+	})
+
+	t.Run("auto sends NAS-Identifier without NAS-IP-Address", func(t *testing.T) {
+		key := []byte("testing123")
+		capturing := newRequestCaptureServer(t, key, nil)
+		defer capturing.close()
+		srv := Server{Address: capturing.addr, SharedKey: key, SourceAddress: network.SourceAddressAuto()}
+		require.NoError(t, radiusAdminReachable(srv, 2*time.Second))
+		req := capturing.captured(t)
+		assert.Nil(t, req.FindAttr(AttrNASIPAddress))
+		assert.Equal(t, []byte("ze-doctor"), req.FindAttr(AttrNASIdentifier))
+	})
 }

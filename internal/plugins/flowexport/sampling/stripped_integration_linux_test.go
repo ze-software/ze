@@ -218,7 +218,7 @@ func strippedCollector(t *testing.T) (net.PacketConn, *flowexport.Sender) {
 	if !ok {
 		t.Fatalf("a UDP collector has address type %T", collector.LocalAddr())
 	}
-	sender, err := flowexport.NewSender("127.0.0.1", address.Port, "", flowexport.DatagramSizeDefault)
+	sender, err := flowexport.NewSender("127.0.0.1", address.Port, "auto", flowexport.DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

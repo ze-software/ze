@@ -56,7 +56,7 @@ func TestSenderChecksumObservationIsPerSocket(t *testing.T) {
 	if err := disableLoopbackUDPChecksum(control); err != nil {
 		t.Fatal(err)
 	}
-	sender, err := NewSender(addr.IP.String(), addr.Port, "", DatagramSizeDefault)
+	sender, err := NewSender(addr.IP.String(), addr.Port, "auto", DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

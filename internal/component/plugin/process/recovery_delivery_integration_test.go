@@ -681,6 +681,7 @@ func recoveryDeliveryRouter(t *testing.T, ctx context.Context, observers ...regi
 	if err != nil {
 		t.Fatal(err)
 	}
+	keepGTSMFromKernel(t)
 	r := reactor.New(&reactor.Config{Port: int(local.Port())})
 	for _, observer := range observers {
 		r.AddPeerLifecycleCallback(observer)

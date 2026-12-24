@@ -18,7 +18,7 @@ bus {
             ip 127.0.0.1;
             port 12790;
             secret abcdefghijklmnopqrstuvwxyz012345;
-            client edge-01 { secret 0123456789abcdef0123456789abcdef; }
+            client edge-01 { secret 0123456789abcdef0123456789abcdef;  source-address auto; }
         }
     }
 }

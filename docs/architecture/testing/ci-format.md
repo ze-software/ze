@@ -29,6 +29,8 @@ action=type:key=value:key=value:...
 <!-- source: test/ui -- CLI and UI functional .ci test suite -->
 <!-- source: test/parse -- config and schema parse .ci test suite -->
 <!-- source: test/reload -- live config reload .ci test suite -->
+<!-- source: test/flow-export -- flow-export functional .ci test suite -->
+<!-- source: test/managed -- managed hub-client functional .ci test suite -->
 <!-- source: test/draft/plugin -- draft plugin functional .ci tests -->
 <!-- source: test/draft/README.md -- where the drafts of every suite live -->
 

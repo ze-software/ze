@@ -23,7 +23,7 @@ import (
 // rather than skipping the stop in silence.
 func newHandlerRTRSession(t *testing.T, aspas *aSPACache) *RTRSession {
 	t.Helper()
-	s := newRTRSession("127.0.0.1", 3323, 100, "", newROACache(), aspas, make(chan struct{}))
+	s := newRTRSession("127.0.0.1", 3323, 100, "auto", newROACache(), aspas, make(chan struct{}))
 	t.Cleanup(func() {
 		if s.dataLease == nil {
 			return
@@ -143,7 +143,7 @@ func TestASPAWithdrawalRemovesTheWholeRecord(t *testing.T) {
 		})
 		overTCP := newASPACache()
 		overTCP.Set(64500, []uint32{100})
-		client := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), overTCP, make(chan struct{}))
+		client := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), overTCP, make(chan struct{}))
 		require.ErrorIs(t, client.syncOnce(), errASPAProviderList)
 		var report []byte
 		select {

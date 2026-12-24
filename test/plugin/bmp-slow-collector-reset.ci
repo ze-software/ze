@@ -81,6 +81,7 @@ bgp {
             collector slow-collector {
                 address 127.0.0.1;
                 port $PORT2;
+                source-address auto;
             }
             route-monitoring-policy all;
         }

@@ -31,6 +31,7 @@ bgp {
 				certificate rtr-router
 				server-name cache.example.net
 			}
+			source-address auto
 		}
 	}
 }
@@ -56,6 +57,7 @@ bgp {
 				certificate rtr-router
 				server-name cache.example.net
 			}
+			source-address auto
 		}
 	}
 }

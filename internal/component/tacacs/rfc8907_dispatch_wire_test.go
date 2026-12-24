@@ -167,7 +167,7 @@ func receiveDispatchWire(t *testing.T, records <-chan dispatchWireRecord, count 
 
 func dispatchWireClient(t *testing.T, address string) *TacacsClient {
 	t.Helper()
-	client := NewTacacsClient(TacacsClientConfig{Servers: []TacacsServer{{Address: address, Key: sessionKey}}, Timeout: time.Second})
+	client := NewTacacsClient(TacacsClientConfig{Servers: []TacacsServer{{Address: address, Key: sessionKey, SourceAddress: "auto"}}, Timeout: time.Second})
 	t.Cleanup(client.Close)
 	return client
 }

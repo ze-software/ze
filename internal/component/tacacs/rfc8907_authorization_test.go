@@ -40,7 +40,7 @@ func commandPolicyAuthorizer(t *testing.T, status uint8, args []string) (*tacacs
 	srv := newTestServer(t, key, authorReplyArgs(status, args))
 	t.Cleanup(srv.close)
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	t.Cleanup(client.Close)
@@ -157,7 +157,7 @@ func sessionPolicyAuthenticator(t *testing.T, status uint8, args []string, data 
 		return authorReplyArgs(status, args)(header, body)
 	})
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	t.Cleanup(client.Close)
@@ -251,7 +251,7 @@ func TestTacacsInvalidRequestCannotFallBack(t *testing.T) {
 		return baseReply(header, body)
 	})
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	t.Cleanup(client.Close)

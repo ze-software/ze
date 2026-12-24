@@ -1,0 +1,56 @@
+# Test: invalid source-address word and address-family mismatch refusals.
+#
+# VALIDATES: AC-5, AC-6 -- non-address word is refused with accepted forms;
+#            family mismatch names both addresses; hostname server is accepted.
+# PREVENTS: unparseable values or IPv4/IPv6 mismatches slipping past validation.
+
+stdin=bad-word:terminator=EOF_BW
+system {
+	authentication {
+		tacacs {
+			server 192.0.2.20 {
+				key "s3cret";
+				source-address any;
+			}
+		}
+	}
+}
+EOF_BW
+
+stdin=mismatch:terminator=EOF_MM
+system {
+	authentication {
+		tacacs {
+			server 192.0.2.20 {
+				key "s3cret";
+				source-address 2001:db8::1;
+			}
+		}
+	}
+}
+EOF_MM
+
+stdin=hostname-ok:terminator=EOF_HN
+bgp {
+	rpki {
+		cache-server rpki.example.invalid {
+			trusted-network true;
+			source-address 192.0.2.1;
+		}
+	}
+}
+EOF_HN
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=bad-word
+expect=exit:code=1
+expect=stdout:contains=any
+expect=stdout:contains=auto
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=mismatch
+expect=exit:code=1
+expect=stdout:contains=2001:db8::1
+expect=stdout:contains=192.0.2.20
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=hostname-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid

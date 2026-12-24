@@ -451,8 +451,9 @@ func TestPrimingPrecedesConcurrentRouteMonitoring(t *testing.T) {
 	recvOpen := makeBGPOpen(65001, 0x0A000001)
 
 	ss := newSenderSession("primed", collectorConfig{
-		Address: "127.0.0.1",
-		Port:    strconv.Itoa(addr.Port),
+		Address:       "127.0.0.1",
+		Port:          strconv.Itoa(addr.Port),
+		SourceAddress: "auto",
 	})
 	bp := &bmpPlugin{
 		senders: []*senderSession{ss},
@@ -633,8 +634,9 @@ func TestSenderReconnectReplaysInitiationPeerUpAndDump(t *testing.T) {
 	}
 
 	ss := newSenderSession("collector", collectorConfig{
-		Address: "127.0.0.1",
-		Port:    strconv.Itoa(addr.Port),
+		Address:       "127.0.0.1",
+		Port:          strconv.Itoa(addr.Port),
+		SourceAddress: "auto",
 	})
 	// Milliseconds instead of the production reconnectMin: this test drives a
 	// full disconnect -> reconnect cycle, which is the behavior under test.
@@ -700,7 +702,7 @@ func TestSyncSendersWiresSessionPriming(t *testing.T) {
 	})
 
 	bp.syncSenders(&senderConfig{Collectors: map[string]collectorConfig{
-		"c1": {Address: "127.0.0.1", Port: strconv.Itoa(addr.Port)},
+		"c1": {Address: "127.0.0.1", Port: strconv.Itoa(addr.Port), SourceAddress: "auto"},
 	}})
 
 	conn := acceptOne(t, ln)

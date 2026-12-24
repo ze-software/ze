@@ -28,7 +28,7 @@ func TestCacheGroupResyncsAfterSingleCacheRestart(t *testing.T) {
 	cache := newRestartableRTRCache(t)
 	roas, aspas := newROACache(), newASPACache()
 	stop := make(chan struct{})
-	session := newTestRTRSession(t, "127.0.0.1", cache.port, 100, "", roas, aspas, stop)
+	session := newTestRTRSession(t, "127.0.0.1", cache.port, 100, "auto", roas, aspas, stop)
 	group := newCacheGroup([]*RTRSession{session}, stop)
 	done := make(chan struct{})
 	go func() { defer close(done); group.Run() }()

@@ -44,8 +44,8 @@ func TestHubDoctorCheckUnreachable(t *testing.T) {
 	restoreHubProbe(t)
 
 	clients := []plugin.HubClientConfig{
-		{Name: "hub-a", Host: "203.0.113.9", Port: 8443},
-		{Name: "hub-b", Host: "203.0.113.10", Port: 8443},
+		{Name: "hub-a", Host: "203.0.113.9", Port: 8443, SourceAddress: "auto"},
+		{Name: "hub-b", Host: "203.0.113.10", Port: 8443, SourceAddress: "auto"},
 	}
 
 	t.Run("no client configured is a no-op", func(t *testing.T) {
@@ -110,11 +110,58 @@ func TestHubReachableProbe(t *testing.T) {
 	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	reachableAddr := ln.Addr().String()
-	assert.True(t, hubReachable(reachableAddr, ""), "live listener should be reachable")
+	assert.True(t, hubReachable(reachableAddr, "auto"), "live listener should be reachable")
+	assert.False(t, hubReachable(reachableAddr, ""), "empty source-address must not open a probe socket")
 
 	// Close the listener; the same address now refuses connections promptly.
 	require.NoError(t, ln.Close())
-	assert.False(t, hubReachable(reachableAddr, ""), "closed port should be unreachable")
+	assert.False(t, hubReachable(reachableAddr, "auto"), "closed port should be unreachable")
+}
+
+// TestDoctorProbeSource verifies diagnoseHubReachability forwards the client's
+// configured source-address to hubProbe, and reports a missing, unspecified,
+// or wrong-family source without sending any probe.
+//
+// VALIDATES: AC-33 -- hub client doctor probe uses source-address and skips unusable entries.
+// PREVENTS: probing from the OS default address or reporting missing source as unreachable.
+func TestDoctorProbeSource(t *testing.T) {
+	restoreHubProbe(t)
+
+	var gotAddr, gotSrc string
+	hubProbe = func(addr, src string) bool {
+		gotAddr, gotSrc = addr, src
+		return true
+	}
+	valid := []plugin.HubClientConfig{{
+		Name: "hub-a", Host: "127.0.0.1", Port: 8443, SourceAddress: "127.0.0.1",
+	}}
+	assert.Nil(t, diagnoseHubReachability(valid))
+	assert.Equal(t, "127.0.0.1:8443", gotAddr)
+	assert.Equal(t, "127.0.0.1", gotSrc)
+
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{name: "missing", src: ""},
+		{name: "unspecified", src: "0.0.0.0"},
+		{name: "family_mismatch", src: "2001:db8::1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			hubProbe = func(string, string) bool {
+				called = true
+				return true
+			}
+			diags := diagnoseHubReachability([]plugin.HubClientConfig{{
+				Name: "hub-a", Host: "203.0.113.9", Port: 8443, SourceAddress: tc.src,
+			}})
+			assert.False(t, called, "probe must not run when source-address is unusable")
+			require.Len(t, diags, 1)
+			assert.Equal(t, "doctor-service-not-started", diags[0].Code)
+			assert.Equal(t, "set bus hub client hub-a source-address auto", diags[0].Fix)
+		})
+	}
 }
 
 // TestHubClientDoctorCheck: a managed client whose configuration names no hub

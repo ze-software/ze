@@ -16,6 +16,7 @@ l2tp {
                 address 127.0.0.1
                 port $PORT2
                 key testing123
+                source-address auto
             }
             timeout 5
             retries 2

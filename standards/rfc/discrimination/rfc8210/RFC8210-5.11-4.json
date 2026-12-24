@@ -3,7 +3,7 @@
     "rid": "RFC8210-5.11-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire",
-    "unit-sha": "569dcc484c18ac54",
+    "unit-sha": "7716b25b6aaafd6f",
     "claim-sha": "43d84e75c2cd896c",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_pdu.go::writeErrorReport",

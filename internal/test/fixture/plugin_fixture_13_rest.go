@@ -274,15 +274,15 @@ func (r restLifecycle13) addPeer(ctx context.Context, sid, name, remoteIP string
 		path  []string
 		value string
 	}{
-		{[]string{namespaceBGP, "peer", name, containerConnection, "remote", "ip"}, remoteIP},
-		{[]string{namespaceBGP, "peer", name, containerConnection, "remote", leafPort}, r.peerPort},
-		{[]string{namespaceBGP, "peer", name, containerConnection, directionLocal, "ip"}, remoteIP},
-		{[]string{namespaceBGP, "peer", name, containerConnection, directionLocal, actionAccept}, valueFalse},
-		{[]string{namespaceBGP, "peer", name, configRefusalSessionContainer, "asn", directionLocal}, "65000"},
-		{[]string{namespaceBGP, "peer", name, configRefusalSessionContainer, "asn", "remote"}, strconv.Itoa(remoteAS)},
-		{[]string{namespaceBGP, "peer", name, configRefusalSessionContainer, fieldRouterID}, "1.2.3.4"},
-		{[]string{namespaceBGP, "peer", name, configRefusalSessionContainer, "family", "ipv4/unicast", columnPrefix, "maximum"}, "10000"},
-		{[]string{namespaceBGP, "peer", name, "behavior", "group-updates"}, valueFalse},
+		{[]string{namespaceBGP, fieldPeer, name, containerConnection, "remote", "ip"}, remoteIP},
+		{[]string{namespaceBGP, fieldPeer, name, containerConnection, "remote", leafPort}, r.peerPort},
+		{[]string{namespaceBGP, fieldPeer, name, containerConnection, directionLocal, "ip"}, remoteIP},
+		{[]string{namespaceBGP, fieldPeer, name, containerConnection, directionLocal, actionAccept}, valueFalse},
+		{[]string{namespaceBGP, fieldPeer, name, configRefusalSessionContainer, "asn", directionLocal}, "65000"},
+		{[]string{namespaceBGP, fieldPeer, name, configRefusalSessionContainer, "asn", "remote"}, strconv.Itoa(remoteAS)},
+		{[]string{namespaceBGP, fieldPeer, name, configRefusalSessionContainer, fieldRouterID}, "1.2.3.4"},
+		{[]string{namespaceBGP, fieldPeer, name, configRefusalSessionContainer, "family", "ipv4/unicast", columnPrefix, "maximum"}, "10000"},
+		{[]string{namespaceBGP, fieldPeer, name, "behavior", "group-updates"}, valueFalse},
 	}
 	for _, entry := range values {
 		if err := r.set(ctx, sid, entry.path, entry.value); err != nil {

@@ -37,6 +37,7 @@ var hubTrustConfig = `bus {
             address 10.0.0.1
             port 1790
             secret edge01-secret-that-is-at-least-32ch
+            source-address auto
             ca fleet-hub-root
         }
     }

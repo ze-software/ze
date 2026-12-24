@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- source-address auto before conversion
+// Design: docs/architecture/config/yang-config-design.md -- explicit outbound source-address
 
 package flowexport
 
@@ -9,25 +9,34 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 )
 
-// TestFlowExportSourceAutoBeforeConversion verifies flow export treats absent
-// and "auto" identically and refuses unspecified addresses and "listener".
+// TestFlowExportSourceAutoBeforeConversion verifies flow export refuses empty,
+// unspecified, and unresolved listener source addresses without opening a
+// socket, and accepts "auto".
 //
-// VALIDATES: Phase 1 -- flow export opens UDP sockets through network.DialUDP.
-// PREVENTS: auto failing as an invalid IP address or 0.0.0.0 binding silently.
+// VALIDATES: Phase 3 / AC-3, AC-27, AC-28 -- flow export opens UDP sockets only
+// with an explicit source-address.
+// PREVENTS: absent source-address or 0.0.0.0 binding silently.
 func TestFlowExportSourceAutoBeforeConversion(t *testing.T) {
-	for _, raw := range []string{"", "auto"} {
-		sender, err := NewSender("127.0.0.1", 6343, raw, DatagramSizeDefault)
-		if err != nil {
-			t.Fatalf("NewSender(%q): %v", raw, err)
-		}
-		if err := sender.Close(); err != nil {
-			t.Fatalf("Close(%q): %v", raw, err)
-		}
+	sender, err := NewSender("127.0.0.1", 6343, "auto", DatagramSizeDefault)
+	if err != nil {
+		t.Fatalf("NewSender(auto): %v", err)
 	}
-	if _, err := NewSender("127.0.0.1", 6343, "0.0.0.0", DatagramSizeDefault); !errors.Is(err, network.ErrUnspecifiedSource) {
-		t.Fatalf("NewSender(0.0.0.0) err = %v, want ErrUnspecifiedSource", err)
+	if err := sender.Close(); err != nil {
+		t.Fatalf("Close(auto): %v", err)
 	}
-	if _, err := NewSender("127.0.0.1", 6343, "listener", DatagramSizeDefault); !errors.Is(err, network.ErrListenerSourceUnresolved) {
-		t.Fatalf("NewSender(listener) err = %v, want ErrListenerSourceUnresolved", err)
+	for _, tc := range []struct {
+		name string
+		src  string
+		want error
+	}{
+		{name: "empty", src: "", want: network.ErrUnstatedSource},
+		{name: "unspecified", src: "0.0.0.0", want: network.ErrUnspecifiedSource},
+		{name: "listener", src: "listener", want: network.ErrListenerSourceUnresolved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := NewSender("127.0.0.1", 6343, tc.src, DatagramSizeDefault); !errors.Is(err, tc.want) {
+				t.Fatalf("NewSender(%q) err = %v, want %v", tc.src, err, tc.want)
+			}
+		})
 	}
 }

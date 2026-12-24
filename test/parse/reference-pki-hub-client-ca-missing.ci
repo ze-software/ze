@@ -23,6 +23,7 @@ bus {
 			port 1790
 			secret edge01-secret-that-is-at-least-32ch
 			ca fleet-rot
+			source-address auto
 		}
 	}
 }
@@ -42,6 +43,7 @@ bus {
 			port 1790
 			secret edge01-secret-that-is-at-least-32ch
 			ca fleet-root
+			source-address auto
 		}
 	}
 }

@@ -96,7 +96,8 @@ func TestConcurrentClientCloseJoinsOriginalReader(t *testing.T) {
 			// Join both Close workers as well, including every failure path.
 			synctest.Wait()
 		}()
-		deadlineSocket <- client.conn
+		sock := testSingleSocket(t, client)
+		deadlineSocket <- sock.conn
 		if err = <-deadlineResult; err != nil {
 			t.Fatalf("SetReadDeadline: %v", err)
 		}
@@ -107,7 +108,7 @@ func TestConcurrentClientCloseJoinsOriginalReader(t *testing.T) {
 		defer closeSilent(server)
 		secret := []byte("testing123")
 		request := &Packet{Code: CodeAccessRequest, Identifier: client.NextID()}
-		key := responseKey{server: server.LocalAddr().String(), id: request.Identifier}
+		key := responseKey{socket: sock, server: server.LocalAddr().String(), id: request.Identifier}
 		waiter, err := client.registerWaiter(key, request.Authenticator, secret, true, "")
 		if err != nil {
 			t.Fatalf("registerWaiter: %v", err)
@@ -122,9 +123,9 @@ func TestConcurrentClientCloseJoinsOriginalReader(t *testing.T) {
 		if len(answer) < MinPacketLen {
 			t.Fatal("unsigned EAP answer was not encoded")
 		}
-		local, ok := client.conn.LocalAddr().(*net.UDPAddr)
+		local, ok := sock.conn.LocalAddr().(*net.UDPAddr)
 		if !ok {
-			t.Fatalf("client socket address has type %T, want *net.UDPAddr", client.conn.LocalAddr())
+			t.Fatalf("client socket address has type %T, want *net.UDPAddr", sock.conn.LocalAddr())
 		}
 		destination := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: local.Port}
 		written, err := server.WriteToUDP(answer, destination)
@@ -136,7 +137,7 @@ func TestConcurrentClientCloseJoinsOriginalReader(t *testing.T) {
 		}
 		select {
 		case <-gate.entered:
-		case <-client.done:
+		case <-sock.done:
 			t.Fatal("actual reader ended before reaching the contained-panic log gate")
 		}
 		count, declared := guard.Panics(taskRead)
@@ -157,7 +158,7 @@ func TestConcurrentClientCloseJoinsOriginalReader(t *testing.T) {
 			t.Fatal("first Close did not fence requests while the reader was gated")
 		}
 		select {
-		case <-client.done:
+		case <-sock.done:
 			t.Fatal("actual reader ended before its gate was released")
 		default:
 		}
@@ -183,7 +184,7 @@ func TestConcurrentClientCloseJoinsOriginalReader(t *testing.T) {
 			t.Fatalf("second Close after reader release: %v", err)
 		}
 		select {
-		case <-client.done:
+		case <-sock.done:
 		default:
 			t.Fatal("Close returned without the original reader's completion")
 		}

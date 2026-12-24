@@ -37,7 +37,7 @@ func TestAccountingAddressFamiliesShareLifetime(t *testing.T) {
 			}
 			defer client.Close() //nolint:errcheck // test cleanup
 			acct := newRADIUSAcct()
-			acct.setClient(client, "lns1", 300*time.Second, addr, nil, "")
+			acct.setClient(client, "lns1", 300*time.Second, addr, "")
 			defer acct.Stop()
 
 			session := subscriber.Session{

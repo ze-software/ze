@@ -69,7 +69,7 @@ func TestRTRSessionStartsAtV2(t *testing.T) {
 	roas, aspas := newROACache(), newASPACache()
 	roas.Add(makeVRP("10.0.0.0/24", 24, 64500))
 	aspas.Set(64500, []uint32{100})
-	s := newTestRTRSession(t, "127.0.0.1", port, 100, "", roas, aspas, make(chan struct{}))
+	s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", roas, aspas, make(chan struct{}))
 	s.serial = 42
 	require.NoError(t, s.syncOnce())
 	require.NoError(t, <-replies)
@@ -104,7 +104,7 @@ func TestHandlePDUVersionDowngrade(t *testing.T) {
 		_, err := conn.Read(query)
 		closed <- err
 	})
-	s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+	s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 	require.Error(t, s.syncOnce())
 	require.ErrorIs(t, <-closed, io.EOF)
 }
@@ -134,7 +134,7 @@ func TestRTRSessionRejectsV0Advertisement(t *testing.T) {
 		_, err := conn.Read(query)
 		closed <- err
 	})
-	s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+	s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 	require.Error(t, s.syncOnce())
 	require.ErrorIs(t, <-closed, io.EOF)
 	require.Equal(t, byte(2), <-queries)
@@ -173,7 +173,7 @@ func TestASPAProviderListErrorOnWire(t *testing.T) {
 		serverErr <- err
 	})
 	cache := newASPACache()
-	s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), cache, make(chan struct{}))
+	s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), cache, make(chan struct{}))
 	require.ErrorIs(t, s.syncOnce(), errASPAProviderList)
 	require.NoError(t, <-serverErr)
 	report := <-reported
@@ -213,7 +213,7 @@ func TestRTRErrorReportIsNotAnswered(t *testing.T) {
 		_, err := io.ReadFull(cache, answer[:])
 		observed <- err
 	}()
-	s := newTestRTRSession(t, "cache.invalid", 323, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+	s := newTestRTRSession(t, "cache.invalid", 323, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 	require.Error(t, s.readLoop(client))
 	require.NoError(t, client.Close())
 	require.ErrorIs(t, <-observed, io.EOF)
@@ -268,7 +268,7 @@ func TestRTRUnknownNegotiationVersion(t *testing.T) {
 				_, err := conn.Read(query)
 				observed <- reply{report: report, err: err}
 			})
-			s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+			s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 			err := s.syncOnce()
 			if version == 2 {
 				require.NoError(t, err)
@@ -298,7 +298,7 @@ func TestRTRUnknownNegotiationVersion(t *testing.T) {
 func TestCacheResetTriggersResetQuery(t *testing.T) {
 	newSession := func() *RTRSession {
 		stopCh := make(chan struct{})
-		return newTestRTRSession(t, "192.0.2.1", 3323, 100, "", newROACache(), newASPACache(), stopCh)
+		return newTestRTRSession(t, "192.0.2.1", 3323, 100, "auto", newROACache(), newASPACache(), stopCh)
 	}
 
 	t.Run("cache reset clears serial for a reset query", func(t *testing.T) {
@@ -372,7 +372,7 @@ func TestNoDataAvailableKeepsResetQueryMode(t *testing.T) {
 		}
 	})
 	stop := make(chan struct{})
-	s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), stop)
+	s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), stop)
 	s.version = rtrVersionMin
 	s.retryInterval = time.Second
 	done := make(chan struct{})
@@ -416,7 +416,7 @@ func TestNoDataAvailableKeepsResetQueryMode(t *testing.T) {
 func TestSerialNotifyIgnoredDuringStartup(t *testing.T) {
 	newSession := func() *RTRSession {
 		stopCh := make(chan struct{})
-		return newTestRTRSession(t, "192.0.2.1", 3323, 100, "", newROACache(), newASPACache(), stopCh)
+		return newTestRTRSession(t, "192.0.2.1", 3323, 100, "auto", newROACache(), newASPACache(), stopCh)
 	}
 
 	t.Run("serial notify in the startup window is ignored", func(t *testing.T) {
@@ -481,7 +481,7 @@ func TestFirstPDUOnConnectionIsAQuery(t *testing.T) {
 		stopCh := make(chan struct{})
 		defer close(stopCh)
 
-		s := newTestRTRSession(t, "127.0.0.1", uint16(port), 100, "", newROACache(), newASPACache(), stopCh) //nolint:gosec // listener port fits uint16
+		s := newTestRTRSession(t, "127.0.0.1", uint16(port), 100, "auto", newROACache(), newASPACache(), stopCh) //nolint:gosec // listener port fits uint16
 		prepare(s)
 
 		done := make(chan error, 1)
@@ -552,7 +552,7 @@ func TestRTRErrorReportLogAttributes(t *testing.T) {
 
 	stopCh := make(chan struct{})
 	defer close(stopCh)
-	s := newTestRTRSession(t, "198.51.100.10", 3323, 100, "", newROACache(), newASPACache(), stopCh)
+	s := newTestRTRSession(t, "198.51.100.10", 3323, 100, "auto", newROACache(), newASPACache(), stopCh)
 
 	pdu := make([]byte, 16)
 	n := writeErrorReport(pdu, rtrVersionMax, errNoDataAvail, nil)

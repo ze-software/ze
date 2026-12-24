@@ -3,11 +3,11 @@
     "rid": "RFC8907-10-1",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_unencrypted_config_test.go::TestRFC8907UnencryptedModeIsNotReachableFromConfiguration",
-    "unit-sha": "924a386311f15b1a",
+    "unit-sha": "27b4fd20995b8372",
     "claim-sha": "ea72bbf27c125959",
     "route": "revert",
     "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
+    "producer-sha": "262b6fc37939e04d",
     "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

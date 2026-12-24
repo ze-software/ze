@@ -196,7 +196,7 @@ func managedConfig(routerID string, hubPort, pluginPort int, reject bool) string
 	var builder textbuf.Buffer
 	builder.Str("bus {\n  hub {\n")
 	builder.Str("    client ").Str(managedClientName).Str(" { address 127.0.0.1; port ")
-	builder.Int(int64(hubPort)).Str("; secret ").Quoted(managedToken).Str("; }\n")
+	builder.Int(int64(hubPort)).Str("; secret ").Quoted(managedToken).Str("; source-address auto; }\n")
 	if reject {
 		fmt.Fprintf(&builder, "    server local { ip 127.0.0.1; port %d; secret %q; }\n", pluginPort, managedServerSecret)
 	}

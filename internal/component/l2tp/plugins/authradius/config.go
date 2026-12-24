@@ -8,16 +8,15 @@ package l2tpauthradius
 
 import (
 	"fmt"
-	"net"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
-	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -41,7 +40,6 @@ type radiusConfig struct {
 	// that: it tells an absent leaf apart from a value an operator chose.
 	AcctInterval time.Duration
 
-	SourceAddress   net.IP // bind outbound RADIUS socket to this IP; nil = any
 	CoAPort         int    // RFC 5176 CoA/DM listener port; 0 = disabled
 	NASPortIDFormat string // RFC 2869 Section 5.17 template; "" = no attribute
 
@@ -69,6 +67,37 @@ func parseConfigFromTree(tree map[string]any) (*radiusConfig, error) {
 }
 
 func parseConfigFromTreeWithGroups(tree map[string]any, groups policygroup.Lookup) (*radiusConfig, error) {
+	listeners, err := l2tpListenerCandidatesFromMap(tree)
+	if err != nil {
+		return nil, err
+	}
+	return parseConfigFromTreeWithListeners(tree, groups, listeners)
+}
+
+func l2tpListenerCandidatesFromMap(root map[string]any) ([]config.ListenerCandidate, error) {
+	l2tpEnv := configvalue.Section("environment/l2tp", root)
+	if l2tpEnv == nil {
+		l2tpEnv = configvalue.Section("l2tp", root)
+	}
+	if l2tpEnv == nil {
+		return nil, nil
+	}
+	entries, err := configorder.Entries(l2tpEnv, "server", "name")
+	if err != nil {
+		return nil, fmt.Errorf("%s: environment l2tp server: %w", Name, err)
+	}
+	out := make([]config.ListenerCandidate, 0, len(entries))
+	for _, entry := range entries {
+		ip := "0.0.0.0" // YANG default for environment l2tp server ip
+		if v, ok := entry.Map["ip"].(string); ok && v != "" {
+			ip = v
+		}
+		out = append(out, config.ListenerCandidate{Name: entry.Key, IP: ip})
+	}
+	return out, nil
+}
+
+func parseConfigFromTreeWithListeners(tree map[string]any, groups policygroup.Lookup, listeners []config.ListenerCandidate) (*radiusConfig, error) {
 	l2tpBlock, ok := tree[configRootL2TP].(map[string]any)
 	if !ok {
 		return nil, errNoRADIUSConfig
@@ -116,23 +145,6 @@ func parseConfigFromTreeWithGroups(tree map[string]any, groups policygroup.Looku
 			return nil, fmt.Errorf("%s: nas-port-id-format: %w", Name, err)
 		}
 		cfg.NASPortIDFormat = format
-	}
-
-	// Empty stays auto until Phase 2 moves source-address onto each server entry.
-	if src, ok := radiusBlock["source-address"].(string); ok && src != "" {
-		parsed, err := network.ParseSourceAddress(src)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", Name, err)
-		}
-		if parsed.IsListener() {
-			return nil, fmt.Errorf("%s: source-address listener requires per-server configuration", Name)
-		}
-		if parsed.IsAddr() {
-			if !parsed.Addr().Is4() {
-				return nil, fmt.Errorf("%s: source-address must be IPv4, got %q", Name, src)
-			}
-			cfg.SourceAddress = parsed.IP()
-		}
 	}
 
 	if v, present, err := intFromAny(radiusBlock["timeout"]); err != nil {
@@ -232,12 +244,17 @@ func parseConfigFromTreeWithGroups(tree map[string]any, groups policygroup.Looku
 				return nil, fmt.Errorf("%s: server %s: require-message-authenticator: %w", Name, entry.Key, err)
 			}
 		}
+		configPath := "l2tp auth radius server " + entry.Key
+		sourceRaw, _ := m["source-address"].(string)
+		sourceListener, _ := m["source-listener"].(string)
+		src, srcErr := config.ResolveListenerSource(configPath, sourceRaw, sourceListener, address, l2tpListenerSourceSpec, listeners)
 		cfg.Servers = append(cfg.Servers, radius.Server{
-			Address:   serverAddress(address, port),
-			SharedKey: []byte(sharedKey),
-
+			Address:               serverAddress(address, port),
+			SharedKey:             []byte(sharedKey),
+			SourceAddress:         src,
+			SourceErr:             srcErr,
 			AllowUnsignedResponse: !requireResponseMA,
-			ConfigPath:            "l2tp auth radius server " + entry.Key,
+			ConfigPath:            configPath,
 		})
 		// RFC 2866 Section 3: "Exactly one RADIUS Accounting packet is
 		// encapsulated in the UDP Data field [4], where the UDP Destination Port
@@ -246,8 +263,11 @@ func parseConfigFromTreeWithGroups(tree map[string]any, groups policygroup.Looku
 		// Accounting-Request never goes to the authentication port unless the
 		// operator wrote that port into this leaf.
 		cfg.AccountingServers = append(cfg.AccountingServers, radius.Server{
-			Address:   serverAddress(address, accountingPort),
-			SharedKey: []byte(sharedKey),
+			Address:       serverAddress(address, accountingPort),
+			SharedKey:     []byte(sharedKey),
+			SourceAddress: src,
+			SourceErr:     srcErr,
+			ConfigPath:    configPath,
 		})
 	}
 
@@ -256,6 +276,20 @@ func parseConfigFromTreeWithGroups(tree map[string]any, groups policygroup.Looku
 	}
 
 	return cfg, nil
+}
+
+// firstSourceErr returns the first server source-address error in cfg, or nil
+// when every configured server has a usable source address.
+func firstSourceErr(cfg *radiusConfig) error {
+	if cfg == nil {
+		return nil
+	}
+	for _, srv := range cfg.Servers {
+		if srv.SourceErr != nil {
+			return srv.SourceErr
+		}
+	}
+	return nil
 }
 
 // The destination ports of a server entry when the operator writes neither

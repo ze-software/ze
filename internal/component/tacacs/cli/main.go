@@ -26,6 +26,7 @@ import (
 	tacacspkg "github.com/ze-software/ze/internal/component/tacacs"
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -220,10 +221,27 @@ func probeServers(cfg tacacspkg.ExtractedConfig) []probeResult {
 		}
 
 		r := probeResult{Address: srv.Address, Port: port}
+		src, srcErr := network.ParseSourceAddress(srv.SourceAddress)
+		if srcErr == nil && src.IsListener() {
+			srcErr = fmt.Errorf("source-address listener is not supported on TACACS+ servers")
+		}
+		if srcErr == nil {
+			srcErr = network.CheckSourceFamily(src, srv.Address)
+		}
+		if srcErr != nil {
+			r.Error = srcErr.Error()
+			results = append(results, r)
+			continue
+		}
+		dialer := &network.RealDialer{Timeout: timeout}
+		if setErr := dialer.SetSourceAddress(src); setErr != nil {
+			r.Error = setErr.Error()
+			results = append(results, r)
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		start := time.Now()
-		var d net.Dialer
-		conn, dialErr := d.DialContext(ctx, "tcp", srv.Address)
+		conn, dialErr := dialer.DialContext(ctx, "tcp", srv.Address)
 		r.RTT = time.Since(start).Round(time.Microsecond).String()
 		cancel()
 		if dialErr != nil {

@@ -81,7 +81,8 @@ func TestExporterTemplateFailureRetriesBeforeData(t *testing.T) {
 			}
 			exp, err := newExporter(&Config{Collectors: []CollectorConfig{{
 				Name: "c1", Address: "127.0.0.1", Port: collector.Port,
-				Protocol: "netflow9", PollingInterval: 1, TemplateRefresh: 600,
+				SourceAddress: "auto",
+				Protocol:      "netflow9", PollingInterval: 1, TemplateRefresh: 600,
 				MaxDatagramSize: DatagramSizeDefault,
 			}}})
 			if err != nil {

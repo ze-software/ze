@@ -50,7 +50,7 @@ func TestRFC7011CollectorPortConfigurable(t *testing.T) {
 	if c.Port != addr.Port {
 		t.Fatalf("port = %d, want %d", c.Port, addr.Port)
 	}
-	s, err := NewSender(c.Address, c.Port, "", DatagramSizeDefault)
+	s, err := NewSender(c.Address, c.Port, "auto", DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,9 +25,9 @@ linelog ze_request_log {
 	format = ""
 	reference = "messages.%{%{reply:Packet-Type}:-unknown}"
 	messages {
-		Access-Accept = "verdict=accept user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none}"
-		Access-Reject = "verdict=reject user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none}"
-		unknown = "verdict=unhandled user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none}"
+		Access-Accept = "verdict=accept user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
+		Access-Reject = "verdict=reject user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
+		unknown = "verdict=unhandled user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
 	}
 }
 
@@ -35,12 +35,12 @@ linelog ze_state_echo_log {
 	filename = ${logdir}/ze-request.log
 	escape_filenames = no
 	permissions = 0644
-	format = "verdict=state-echo user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none}"
+	format = "verdict=state-echo user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
 }
 
 linelog ze_silent_log {
 	filename = ${logdir}/ze-request.log
 	escape_filenames = no
 	permissions = 0644
-	format = "verdict=silent user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none}"
+	format = "verdict=silent user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
 }

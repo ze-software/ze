@@ -1,0 +1,39 @@
+# Test: Save TACACS+ service form without block-level source-address, then set per-server source-address and commit
+# VALIDATES: AC-35 -- TACACS+ form has no source-address field, its server list explains where
+#            to set each server's source-address, changing timeout saves, setting source-address
+#            on the server entry page works, and commit succeeds.
+# PREVENTS: the TACACS+ form posting a removed block-level source-address leaf and refusing saves.
+
+option=env:var=ze.web.ui-mode:value=workbench
+option=timeout:value=60s
+
+action=open:path=/cli
+expect=element:id=terminal-input
+action=fill:id=terminal-input:value=set system authentication tacacs server 192.0.2.20 key test-secret-value
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=open:path=/show/tacacs/
+expect=element:id=workbench-shell
+expect=element:id=field-timeout
+expect=html:not-contains=field-source-address
+expect=html:contains=/show/system/authentication/tacacs/server/
+
+action=fill:id=field-timeout:value=9
+action=click:id=workbench-form-save
+action=wait-until:path=/config/diff:contains=tacacs timeout 9
+
+action=open:path=/show/system/authentication/tacacs/server/192.0.2.20/
+expect=element:id=input-system-sauthentication-stacacs-sserver-s192-d0-d2-d20-ssource--address
+action=fill:id=input-system-sauthentication-stacacs-sserver-s192-d0-d2-d20-ssource--address:value=auto
+action=press:id=input-system-sauthentication-stacacs-sserver-s192-d0-d2-d20-ssource--address:key=Enter
+action=wait-until:path=/config/diff:contains=source-address auto
+
+action=open:path=/show/tacacs/
+expect=element:id=commit-review-btn
+action=click:id=commit-review-btn
+expect=html:contains=diff-modal open
+expect=html:contains=tacacs timeout 9
+expect=html:contains=source-address auto
+action=click:text=Confirm Commit
+action=wait-until:path=/config/diff:contains=Review changes (0)

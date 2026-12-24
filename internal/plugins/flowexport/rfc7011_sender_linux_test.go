@@ -50,7 +50,7 @@ func TestRFC7011UDPChecksumEnabledOnSenderSocket(t *testing.T) {
 	if !ok {
 		t.Fatal("unexpected address type")
 	}
-	s4, err := NewSender("127.0.0.1", addr4.Port, "", DatagramSizeDefault)
+	s4, err := NewSender("127.0.0.1", addr4.Port, "auto", DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestRFC7011UDPChecksumEnabledOnSenderSocket(t *testing.T) {
 	if !ok {
 		t.Fatal("unexpected address type")
 	}
-	s6, err := NewSender("::1", addr6.Port, "", DatagramSizeDefault)
+	s6, err := NewSender("::1", addr6.Port, "auto", DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

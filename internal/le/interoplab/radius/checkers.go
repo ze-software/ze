@@ -82,6 +82,7 @@ const (
 	cliStore      = "/var/lib/ze-cli-store"
 	cliExitMarker = "ZE-CLI-EXIT="
 	cliInitFailed = "ZE-CLI-INIT-FAILED"
+	catCommand    = "cat"
 
 	zeLogLines = 2000
 )
@@ -112,6 +113,7 @@ type serverRecord struct {
 	CHAPPassword  string
 	EAPMessage    string
 	NASIdentifier string
+	NASIPAddress  string
 }
 
 // recordWant is a fully specified expectation. Every field is compared, so a
@@ -123,6 +125,7 @@ type recordWant struct {
 	CHAPPassword  string
 	EAPMessage    string
 	NASIdentifier string
+	NASIPAddress  string
 }
 
 func (w recordWant) matches(record serverRecord) bool {
@@ -456,7 +459,7 @@ func (l *scenarioLab) assertServerRecord(ctx context.Context, want recordWant) e
 		Interval:    time.Second,
 		Description: description,
 	}, func(probe context.Context) (string, error) {
-		return l.lab.Query(probe, serverPeer, []string{"cat", serverLogPath}, nil)
+		return l.lab.Query(probe, serverPeer, []string{catCommand, serverLogPath}, nil)
 	}, func(text string) bool {
 		return serverRecorded(text, want)
 	})
@@ -618,6 +621,7 @@ func parseServerRecord(line string) (serverRecord, bool) {
 		CHAPPassword:  fields["chap-password"],
 		EAPMessage:    fields["eap-message"],
 		NASIdentifier: fields["nas-identifier"],
+		NASIPAddress:  fields["nas-ip-address"],
 	}
 	if record.Verdict == "" || record.User == "" || record.UserPassword == "" ||
 		record.CHAPPassword == "" || record.EAPMessage == "" || record.NASIdentifier == "" {

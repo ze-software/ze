@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -39,23 +40,22 @@ func checkRADIUSServers(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagno
 
 	timeout := doctorTimeout(radiusCfg, "timeout", 3)
 	nasID := doctorValueOrDefault(radiusCfg, "nas-identifier", "ze-doctor")
-	var sourceIP net.IP
-	if source, ok := radiusCfg.Get("source-address"); ok && source != "" {
-		sourceIP = net.ParseIP(source)
-	}
-	checked := false
+	listeners := l2tpListenerCandidatesFromTree(tree)
+	checked := 0
+	reachable := false
+	var issues []rpc.DoctorCheckDiagnostic
 	var unsigned []rpc.DoctorCheckDiagnostic
 	for _, s := range radiusCfg.GetListOrdered("server") {
 		address, ok := s.Value.Get("address")
 		if !ok || address == "" {
 			continue
 		}
-		checked = true
+		checked++
+		row := "l2tp auth radius server " + s.Key
 		require, err := radius.ParseRequireMessageAuthenticator(s.Value.Get("require-message-authenticator"))
 		if err != nil {
 			// The server was never probed, so "unreachable" would send the
 			// operator to the network. The fault is the leaf, and so is the fix.
-			row := "l2tp auth radius server " + s.Key
 			return []rpc.DoctorCheckDiagnostic{{
 				Code:     codeDoctorRADIUSInvalid,
 				Fix:      "set " + row + " require-message-authenticator true",
@@ -65,16 +65,33 @@ func checkRADIUSServers(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagno
 					"or false only for a server that cannot sign its answers",
 			}}
 		}
-		srv := radius.Server{
-			Address:   net.JoinHostPort(address, doctorValueOrDefault(s.Value, "port", "1812")),
-			SharedKey: []byte(doctorValueOrDefault(s.Value, "key", "")),
-
-			AllowUnsignedResponse: !require,
-			ConfigPath:            "l2tp auth radius server " + s.Key,
+		sourceRaw, _ := s.Value.Get("source-address")
+		sourceListener, _ := s.Value.Get("source-listener")
+		src, srcErr := config.ResolveListenerSource(row, sourceRaw, sourceListener, address, l2tpListenerSourceSpec, listeners)
+		if srcErr != nil {
+			fix := "set " + row + " source-address auto"
+			if oe, ok := errors.AsType[*opererr.Error](srcErr); ok && oe.Fix() != "" {
+				fix = oe.Fix()
+			}
+			issues = append(issues, rpc.DoctorCheckDiagnostic{
+				Code:     codeDoctorRADIUSInvalid,
+				Fix:      fix,
+				Severity: string(diagnostic.SeverityWarning),
+				Message:  "RADIUS server " + s.Key + " was not probed: " + srcErr.Error(),
+			})
+			continue
 		}
-		probeErr := udpReachable(srv, sourceIP, nasID, timeout)
+		srv := radius.Server{
+			Address:               net.JoinHostPort(address, doctorValueOrDefault(s.Value, "port", "1812")),
+			SharedKey:             []byte(doctorValueOrDefault(s.Value, "key", "")),
+			SourceAddress:         src,
+			AllowUnsignedResponse: !require,
+			ConfigPath:            row,
+		}
+		probeErr := udpReachable(srv, nasID, timeout)
 		if probeErr == nil {
-			return nil
+			reachable = true
+			continue
 		}
 		if errors.Is(probeErr, radius.ErrUnsignedResponse) {
 			unsigned = append(unsigned, rpc.DoctorCheckDiagnostic{
@@ -87,31 +104,50 @@ func checkRADIUSServers(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagno
 			})
 		}
 	}
-	if !checked {
+	if checked == 0 {
 		return nil
 	}
-	if len(unsigned) > 0 {
-		return unsigned
+	if reachable {
+		return issues
 	}
-	return []rpc.DoctorCheckDiagnostic{{
+	if len(unsigned) > 0 {
+		return append(issues, unsigned...)
+	}
+	if len(issues) == checked {
+		return issues
+	}
+	return append(issues, rpc.DoctorCheckDiagnostic{
 		Code:     codeDoctorRADIUSUnreachable,
 		Fix:      "ze show diagnostic doctor-radius-unreachable",
 		Severity: string(diagnostic.SeverityWarning),
 		Message:  "none of the configured RADIUS servers are reachable",
-	}}
+	})
 }
 
-// udpServerReachable sends an authenticated Access-Request and answers nil when
-// the server returned a verifiable response. Dial success alone is not enough:
-// an unbound UDP port or a wrong shared key is an error. An error wrapping
-// radius.ErrUnsignedResponse says the server answered, but only unsigned.
-func udpServerReachable(srv radius.Server, sourceIP net.IP, nasID string, timeout time.Duration) error {
+// udpServerReachable sends an authenticated Access-Request from srv's
+// configured source address and answers nil when the server returned a
+// verifiable response. A missing or unusable source returns its error without
+// opening a socket. Dial success alone is not enough: an unbound UDP port or a
+// wrong shared key is an error. An error wrapping radius.ErrUnsignedResponse
+// says the server answered, but only unsigned.
+func udpServerReachable(srv radius.Server, nasID string, timeout time.Duration) error {
+	if srv.SourceErr != nil {
+		return srv.SourceErr
+	}
+	if !srv.SourceAddress.IsStated() {
+		return errors.New("radius: source-address is not set for " + srv.Address)
+	}
 	if len(srv.SharedKey) == 0 {
 		return errors.New("radius: no shared secret")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	client, err := radius.NewClient(radius.ClientConfig{Timeout: timeout, Retries: 1, SourceAddress: sourceIP})
+	client, err := radius.NewClient(radius.ClientConfig{
+		Servers:       []radius.Server{srv},
+		Timeout:       timeout,
+		Retries:       1,
+		NASIdentifier: nasID,
+	})
 	if err != nil {
 		return err
 	}

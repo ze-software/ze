@@ -3,11 +3,11 @@
     "rid": "RFC8907-10-2",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientNeverSendsUnobfuscatedBody",
-    "unit-sha": "fe91dc1ea281bdae",
+    "unit-sha": "571fb75cc6bb8fe5",
     "claim-sha": "91841bb7608bbf3e",
     "route": "revert",
     "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
+    "producer-sha": "262b6fc37939e04d",
     "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

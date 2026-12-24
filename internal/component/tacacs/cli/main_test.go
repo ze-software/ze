@@ -14,16 +14,19 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	// The probe parses a config file, so the TACACS+ YANG module has to be
 	// registered for `system { authentication { tacacs ... } }` to parse. The
 	// shipped binaries get it through internal/component/plugin/all.
+	tacacspkg "github.com/ze-software/ze/internal/component/tacacs"
 	_ "github.com/ze-software/ze/internal/component/tacacs/yang"
 )
 
-// writeProbeConfig writes a config naming one TACACS+ server at host:port and
-// answers the config's path.
+// writeProbeConfig writes a config naming one TACACS+ server at host:port with
+// source-address auto and answers the config's path.
 //
 // One server per config, because the server list is keyed by address: two
 // entries on 127.0.0.1 collide and the second is stored under a disambiguated
@@ -37,12 +40,68 @@ func writeProbeConfig(t *testing.T, name, address string) string {
 	}
 	configPath := filepath.Join(t.TempDir(), name)
 	config := "system {\n\tauthentication {\n\t\ttacacs {\n" +
-		"\t\t\tserver " + host + " { port " + port + "; key \"probe\"; }\n" +
+		"\t\t\tserver " + host + " { port " + port + "; key \"probe\"; source-address auto; }\n" +
 		"\t\t\ttimeout 1;\n\t\t}\n\t}\n}\n"
 	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 	return configPath
+}
+
+// TestProbeBindsConfiguredSource verifies ze tacacs show dials from each
+// server's configured source-address and refuses missing source without dialing.
+//
+// VALIDATES: AC-20 -- ze tacacs show probes from the server's source-address.
+// PREVENTS: offline probes dialing from the kernel's choice instead of the
+// configured source.
+func TestProbeBindsConfiguredSource(t *testing.T) {
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	accepted := make(chan string, 1)
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			return
+		}
+		host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
+		accepted <- host
+		_ = conn.Close()
+	}()
+
+	// Explicit 127.0.0.1 source reaches the listener from 127.0.0.1.
+	results := probeServers(tacacspkg.ExtractedConfig{
+		Servers: []tacacspkg.TacacsServer{{Address: ln.Addr().String(), SourceAddress: "127.0.0.1"}},
+		Timeout: time.Second,
+	})
+	if len(results) != 1 || !results[0].Reachable {
+		t.Fatalf("explicit source probe = %#v, want reachable", results)
+	}
+	select {
+	case got := <-accepted:
+		if got != "127.0.0.1" {
+			t.Fatalf("peer saw source %q, want 127.0.0.1", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("listener did not accept probe")
+	}
+
+	// Missing source sends nothing and reports source-address error.
+	bad := probeServers(tacacspkg.ExtractedConfig{
+		Servers: []tacacspkg.TacacsServer{{Address: ln.Addr().String()}},
+		Timeout: 200 * time.Millisecond,
+	})
+	if len(bad) != 1 || bad[0].Reachable || !strings.Contains(bad[0].Error, "source-address") {
+		t.Fatalf("missing source probe = %#v, want unreachable with source-address error", bad)
+	}
+	select {
+	case got := <-accepted:
+		t.Fatalf("missing source probe dialed listener from %q", got)
+	case <-time.After(150 * time.Millisecond):
+	}
 }
 
 // listening answers the address of a listener this test owns, which a probe

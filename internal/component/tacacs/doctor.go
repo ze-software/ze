@@ -12,11 +12,14 @@
 package tacacs
 
 import (
-	"fmt"
+	"context"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // codeTACACSUnreachable names a configuration none of whose TACACS+ servers
@@ -27,9 +30,33 @@ const codeTACACSUnreachable = "doctor-tacacs-unreachable"
 // codeTACACSWeakSecret identifies a key below the RFC's recommended length.
 const codeTACACSWeakSecret = "doctor-tacacs-weak-secret" //nolint:gosec // a diagnostic code name, not a credential
 
-// tacacsTCPReachable is the probe checkTACACSServers runs. It is a variable so
-// a test can stand in an unreachable server; nothing else assigns it.
-var tacacsTCPReachable = diagnostic.DoctorTCPReachable
+// codeDoctorServiceNotStarted matches the code cmd/ze/hub/doctor_codes.go
+// registers for services and entries kept out of use at start. It is omitted
+// from tacacsDoctorCheck.Codes because internal/component/doctor's metadata test
+// does not link cmd/ze/hub.
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
+
+// tacacsTCPReachable is the probe checkTACACSServers runs. It dials from the
+// server's parsed source-address using the shared network.RealDialer. It is a
+// variable so a test can stand in an unreachable server; nothing else assigns it.
+var tacacsTCPReachable = defaultTACACSTCPReachable
+
+func defaultTACACSTCPReachable(addr string, src network.SourceAddress, timeout time.Duration) bool {
+	dialer := &network.RealDialer{Timeout: timeout}
+	// refuse-by-default: guards checkTACACSServers -- an unbindable source-address cannot open a probe socket, so reachability is false.
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	// refuse-by-default: guards checkTACACSServers -- a failed TCP dial reports the server unreachable.
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
 
 // tacacsDoctorCheck describes the check. register.go registers it.
 //
@@ -51,6 +78,8 @@ var tacacsDoctorCheck = diagnostic.DoctorCheck{
 // checkTACACSServers warns when the config names TACACS+ servers and none of
 // them accepts a TCP connection. One reachable server is enough: the client
 // takes the servers in failover order and needs only one to answer.
+// A server with no usable source-address is never probed and reports
+// doctor-service-not-started with its fix instead of unreachable (AC-33).
 //
 // The addresses and the timeout come from ExtractConfig, the same parse the
 // backend builds its client from, so the probe goes where the daemon will.
@@ -69,25 +98,47 @@ func checkTACACSServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 	}
 
 	var diagnostics []diagnostic.Diagnostic
+	var msg textbuf.Buffer
 	// RFC 8907 Section 10.5.1: "TACACS+ clients SHOULD NOT allow servers
 	// to be configured without a shared secret key or shared key that is
 	// less than 16 characters long." Existing short keys remain accepted,
 	// but readiness exposes the risk without displaying the credential.
 	for _, server := range cfg.Servers {
 		if utf8.RuneCount(server.Key) < 16 {
+			msg.Reset().Str("TACACS+ server ").Str(server.Address).
+				Str(": shared secret is shorter than the recommended 16 characters")
 			diagnostics = append(diagnostics, diagnostic.Diagnostic{
 				Code:     codeTACACSWeakSecret,
 				Severity: diagnostic.SeverityWarning,
-				Message:  fmt.Sprintf("TACACS+ server %s: shared secret is shorter than the recommended 16 characters", server.Address),
+				Message:  msg.String(),
+				Fix:      "set system authentication tacacs server " + serverHost(server.Address) + " key <shared-secret-at-least-16-chars>",
 			})
 		}
 	}
 
 	timeout := diagnostic.DoctorProbeTimeout(cfg.Timeout)
+	probed := false
 	for _, server := range cfg.Servers {
-		if tacacsTCPReachable(server.Address, timeout) {
+		src, err := parseServerSource(server)
+		if err != nil {
+			msg.Reset().Str("TACACS+ server ").Str(server.Address).Str(": ").Err(err).
+				Str(" (fix: set system authentication tacacs server ").Str(serverHost(server.Address)).
+				Str(" source-address auto)")
+			diagnostics = append(diagnostics, diagnostic.Diagnostic{
+				Code:     codeDoctorServiceNotStarted,
+				Severity: diagnostic.SeverityWarning,
+				Message:  msg.String(),
+				Fix:      "set system authentication tacacs server " + serverHost(server.Address) + " source-address auto",
+			})
+			continue
+		}
+		probed = true
+		if tacacsTCPReachable(server.Address, src, timeout) {
 			return diagnostics
 		}
+	}
+	if !probed {
+		return diagnostics
 	}
 	return append(diagnostics, diagnostic.Diagnostic{
 		Code:     codeTACACSUnreachable,

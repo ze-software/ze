@@ -69,7 +69,7 @@ func TestLiveRPKIValidation(t *testing.T) {
 	// Short retry for tests: stayrtr may need time to download RPKI data.
 	cache := newROACache()
 	stopCh := make(chan struct{})
-	session := newTestRTRSession(t, "127.0.0.1", port, 100, "", cache, newASPACache(), stopCh)
+	session := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", cache, newASPACache(), stopCh)
 	session.retryInterval = 5 * time.Second
 
 	// Run session in background.
@@ -233,7 +233,7 @@ func TestLiveASPAValidation(t *testing.T) {
 	roaCache := newROACache()
 	aspaC := newASPACache()
 	stopCh := make(chan struct{})
-	sess := newTestRTRSession(t, "127.0.0.1", rtrPort, 100, "", roaCache, aspaC, stopCh)
+	sess := newTestRTRSession(t, "127.0.0.1", rtrPort, 100, "auto", roaCache, aspaC, stopCh)
 	sess.retryInterval = 5 * time.Second
 
 	done := make(chan struct{})

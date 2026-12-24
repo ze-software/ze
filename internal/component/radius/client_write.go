@@ -51,7 +51,7 @@ func resolveRequestAddress(ctx context.Context, address string) (*net.UDPAddr, e
 // Every writer installs its own finite deadline and clears it while still under
 // c.mu, so a queued request cannot inherit another request's socket deadline.
 // The observer runs only after a real write attempt and outside that mutex.
-func (c *Client) writeRequest(ctx context.Context, data []byte, address *net.UDPAddr, observe func(RequestWrite)) error {
+func (c *Client) writeRequest(ctx context.Context, sock *clientSocket, data []byte, address *net.UDPAddr, observe func(RequestWrite)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -70,17 +70,17 @@ func (c *Client) writeRequest(ctx context.Context, data []byte, address *net.UDP
 			deadline = bound
 		}
 	}
-	if err := c.conn.SetWriteDeadline(deadline); err != nil {
+	if err := sock.conn.SetWriteDeadline(deadline); err != nil {
 		c.mu.Unlock()
 		return err
 	}
-	written, writeErr := c.conn.WriteToUDP(data, address)
+	written, writeErr := sock.conn.WriteToUDP(data, address)
 	if writeErr == nil {
 		if written != len(data) {
 			writeErr = io.ErrShortWrite
 		}
 	}
-	clearErr := c.conn.SetWriteDeadline(time.Time{})
+	clearErr := sock.conn.SetWriteDeadline(time.Time{})
 	c.mu.Unlock()
 	if observe != nil {
 		observe(RequestWrite{server: address.String(), bytes: written, failure: writeErr})

@@ -90,6 +90,7 @@ bgp {
         cache-server 127.0.0.1 {
             trusted-network true
             port $PORT3
+            source-address auto
         }
         validation-timeout 5
         action {

@@ -1,0 +1,45 @@
+# Test: local login succeeds when all TACACS+ servers lack source-address (even with strict-fallback true).
+#
+# VALIDATES: AC-12 -- zero usable TACACS+ servers at start still let local accounts
+#            log in and run commands to repair the configuration.
+# PREVENTS: locking out operators when TACACS+ has no usable source-address.
+
+option=timeout:value=30s
+
+stdin=ze-conf:terminator=EOF_CONF
+bgp {
+	router-id 203.0.113.253
+	peer peer1 {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session { asn { local 65533; remote 65533; } }
+	}
+}
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		tacacs {
+			authorization true
+			strict-fallback true
+			server 192.0.2.20 {
+				port 49
+				key "secret"
+			}
+		}
+	}
+	authorization {
+		profile admin { run { default-action allow; } edit { default-action allow; } }
+	}
+}
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+EOF_CONF
+
+cmd=background:seq=1:exec=ze -:stdin=ze-conf
+reject=stderr:pattern=source=tacacs
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+cmd=foreground:seq=2:exec=le test fixture plugin/aaa-local-failover $PORT2:timeout=30s
+expect=exit:code=0
+expect=stderr:pattern=auth success.*source=local
+expect=stderr:pattern=OK: the local account logged in and ran a command

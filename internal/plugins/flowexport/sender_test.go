@@ -100,7 +100,7 @@ func TestSenderUDP(t *testing.T) {
 		t.Fatal("unexpected address type")
 	}
 
-	s, err := NewSender("127.0.0.1", addr.Port, "", DatagramSizeDefault)
+	s, err := NewSender("127.0.0.1", addr.Port, "auto", DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

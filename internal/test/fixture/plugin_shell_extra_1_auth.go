@@ -38,7 +38,7 @@ func extra1RadiusAdmin(ctx context.Context, args []string) error {
 system {
 	authentication {
 		radius {
-			server %s { port %s; key "ze-mock-key"; }
+			server %s { port %s; key "ze-mock-key";  source-address auto; }
 			timeout 2;
 		}
 	}
@@ -102,7 +102,7 @@ system {
 	authentication {
 		user admin { password %q; profile [ admin ]; }
 		radius {
-			server 127.0.0.1 { port 1; key "ignored"; }
+			server 127.0.0.1 { port 1; key "ignored";  source-address auto; }
 			timeout 1;
 			retries 1;
 		}
@@ -228,7 +228,7 @@ func extra1RadiusChap(ctx context.Context, args []string) error {
 system {
 	authentication {
 		radius {
-			server %s { port %s; key "ze-mock-key"; }
+			server %s { port %s; key "ze-mock-key";  source-address auto; }
 			timeout 2;
 			auth-method chap;
 		}
@@ -315,7 +315,7 @@ func extra1RadiusEap(ctx context.Context, args []string) error {
 system {
 	authentication {
 		radius {
-			server %s { port %s; key "ze-mock-key"; }
+			server %s { port %s; key "ze-mock-key";  source-address auto; }
 			timeout 2;
 			auth-method eap-mschapv2;
 		}
@@ -392,7 +392,7 @@ system {
 	authentication {
 		user admin { password %q; profile [ admin ]; }
 		radius {
-			server %s { port %s; key "ze-mock-key";%s }
+			server %s { port %s; key "ze-mock-key";%s  source-address auto; }
 			timeout 1;
 			retries 1;
 		}

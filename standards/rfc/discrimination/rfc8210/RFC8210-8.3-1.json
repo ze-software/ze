@@ -3,22 +3,22 @@
     "rid": "RFC8210-8.3-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheGroupCacheResetFromPreferredReloadsIt",
-    "unit-sha": "e2d6b972f073d35e",
+    "unit-sha": "932fe253c2631a57",
     "claim-sha": "902a40db28cf1d20",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::load",
-    "producer-sha": "28b94524b5f5faf1",
+    "producer-sha": "f85fe410d73c6400",
     "break": "body of load replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8210-8.3-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheGroupCacheResetFromPreferredReloadsIt",
-    "unit-sha": "e2d6b972f073d35e",
+    "unit-sha": "932fe253c2631a57",
     "claim-sha": "648b1977d515b8e1",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::load",
-    "producer-sha": "28b94524b5f5faf1",
+    "producer-sha": "f85fe410d73c6400",
     "break": "body of load replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
@@ -47,22 +47,22 @@
     "rid": "RFC8210-8.3-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestCacheResetTriggersResetQuery",
-    "unit-sha": "196638b67454464c",
+    "unit-sha": "d7b8307e61b2734d",
     "claim-sha": "8b1c24e0817d9663",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
-    "producer-sha": "c113f1691b8f727a",
+    "producer-sha": "4afecba769172950",
     "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8210-8.3-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestCacheResetTriggersResetQuery",
-    "unit-sha": "196638b67454464c",
+    "unit-sha": "d7b8307e61b2734d",
     "claim-sha": "8265e04e2d5d1d3e",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
-    "producer-sha": "c113f1691b8f727a",
+    "producer-sha": "4afecba769172950",
     "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

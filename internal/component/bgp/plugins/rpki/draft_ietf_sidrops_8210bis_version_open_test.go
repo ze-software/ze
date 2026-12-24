@@ -80,12 +80,12 @@ func TestRTRSessionOpensAtTheHighestVersion(t *testing.T) {
 		sync := slices.Concat(cacheResponsePDU(), endOfDataPDU())
 
 		port, queries := serveRTRVersions(t, sync)
-		reset := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		reset := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		require.NoError(t, reset.syncOnce())
 		assert.Equal(t, [][2]byte{{2, pduResetQuery}}, takeQueryVersions(t, queries, 1))
 
 		port, queries = serveRTRVersions(t, sync)
-		serial := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		serial := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		serial.serial = 42
 		require.NoError(t, serial.syncOnce())
 		assert.Equal(t, [][2]byte{{2, pduSerialQuery}}, takeQueryVersions(t, queries, 1))
@@ -99,7 +99,7 @@ func TestRTRSessionOpensAtTheHighestVersion(t *testing.T) {
 			errorReportPDU(2, errNoDataAvail),
 			errorReportPDU(1, errUnsupportedVersion),
 			v1Sync)
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		require.ErrorIs(t, s.syncOnce(), errRtrNoDataAvailable)
 		require.NoError(t, s.syncOnce())
 		got := takeQueryVersions(t, queries, 3)

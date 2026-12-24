@@ -325,7 +325,7 @@ func (s *midExchangeCloser) counts() []int {
 func TestRFC8907ClosureMidSessionOnPooledConnectionIsAccommodated(t *testing.T) {
 	srv := newMidExchangeCloser(t, 3)
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.listener.Addr().String(), Key: sessionKey}},
+		Servers: []TacacsServer{{Address: srv.listener.Addr().String(), Key: sessionKey, SourceAddress: "auto"}},
 		Timeout: 5 * time.Second,
 	})
 	t.Cleanup(client.Close)
@@ -421,7 +421,7 @@ func (p *mismatchProbe) closed(t *testing.T) bool {
 func mismatchClient(t *testing.T, p *mismatchProbe, key []byte) *TacacsClient {
 	t.Helper()
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: p.listener.Addr().String(), Key: key}},
+		Servers: []TacacsServer{{Address: p.listener.Addr().String(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	t.Cleanup(client.Close)

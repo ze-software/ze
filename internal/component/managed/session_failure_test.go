@@ -109,7 +109,7 @@ func TestRunConnectionClassesCertificateFailure(t *testing.T) {
 	foreignAddr := startTLSRejectServer(t, foreignLeaf)
 	var got HubSessionFailure
 	cfg := &ClientConfig{
-		Name: "edge-01", Server: foreignAddr, Token: testHubToken, HubRoot: anchorCA,
+		Name: "edge-01", Server: foreignAddr, Token: testHubToken, HubRoot: anchorCA, SourceAddress: "auto",
 		ConnectTimeout:   2 * time.Second,
 		OnSessionFailure: func(f HubSessionFailure) { got = f },
 	}
@@ -124,7 +124,7 @@ func TestRunConnectionClassesCertificateFailure(t *testing.T) {
 	hostAddr := startTLSRejectServer(t, hostLeaf)
 	got = HubSessionFailure{}
 	cfg = &ClientConfig{
-		Name: "edge-01", Server: hostAddr, Token: testHubToken, HubRoot: hostCA,
+		Name: "edge-01", Server: hostAddr, Token: testHubToken, HubRoot: hostCA, SourceAddress: "auto",
 		ConnectTimeout:   2 * time.Second,
 		OnSessionFailure: func(f HubSessionFailure) { got = f },
 	}
@@ -140,7 +140,7 @@ func TestRunConnectionClassesCertificateFailure(t *testing.T) {
 	expAddr := startTLSRejectServer(t, expLeaf)
 	got = HubSessionFailure{}
 	cfg = &ClientConfig{
-		Name: "edge-01", Server: expAddr, Token: testHubToken, HubRoot: expCA,
+		Name: "edge-01", Server: expAddr, Token: testHubToken, HubRoot: expCA, SourceAddress: "auto",
 		ConnectTimeout:   2 * time.Second,
 		OnSessionFailure: func(f HubSessionFailure) { got = f },
 	}
@@ -156,7 +156,7 @@ func TestRunConnectionClassesCertificateFailure(t *testing.T) {
 	futAddr := startTLSRejectServer(t, futLeaf)
 	got = HubSessionFailure{}
 	cfg = &ClientConfig{
-		Name: "edge-01", Server: futAddr, Token: testHubToken, HubRoot: futCA,
+		Name: "edge-01", Server: futAddr, Token: testHubToken, HubRoot: futCA, SourceAddress: "auto",
 		ConnectTimeout:   2 * time.Second,
 		OnSessionFailure: func(f HubSessionFailure) { got = f },
 	}
@@ -199,7 +199,7 @@ func TestRunConnectionClassesHandshakeAndAuthFailure(t *testing.T) {
 	}()
 	var got HubSessionFailure
 	cfg := &ClientConfig{
-		Name: "edge-01", Server: closeLn.Addr().String(), Token: testHubToken, TLSInsecure: true,
+		Name: "edge-01", Server: closeLn.Addr().String(), Token: testHubToken, TLSInsecure: true, SourceAddress: "auto",
 		ConnectTimeout:   2 * time.Second,
 		OnSessionFailure: func(f HubSessionFailure) { got = f },
 	}
@@ -251,7 +251,7 @@ func TestRunConnectionClassesHandshakeAndAuthFailure(t *testing.T) {
 	}()
 	got = HubSessionFailure{}
 	cfg = &ClientConfig{
-		Name: "edge-01", Server: authLn.Addr().String(), Token: testHubToken, HubRoot: ca,
+		Name: "edge-01", Server: authLn.Addr().String(), Token: testHubToken, HubRoot: ca, SourceAddress: "auto",
 		ConnectTimeout:   2 * time.Second,
 		OnSessionFailure: func(f HubSessionFailure) { got = f },
 	}
@@ -310,7 +310,7 @@ func TestRunConnectionAuthenticatedClearsFailure(t *testing.T) {
 
 	// First attempt fails auth.
 	badCfg := &ClientConfig{
-		Name: "edge-01", Server: ln.Addr().String(), Token: "wrong-token-wrong-token-wrong-32", HubRoot: ca,
+		Name: "edge-01", Server: ln.Addr().String(), Token: "wrong-token-wrong-token-wrong-32", HubRoot: ca, SourceAddress: "auto",
 		ConnectTimeout: 2 * time.Second,
 		Baseline:       NewBaselineAccess(store),
 		OnSessionFailure: func(f HubSessionFailure) {

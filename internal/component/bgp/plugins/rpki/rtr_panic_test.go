@@ -124,10 +124,10 @@ func TestRTRReadPanicContained(t *testing.T) {
 			if tc.roaNil {
 				preferredCache = nil
 			}
-			preferred := newTestRTRSession(t, "127.0.0.1", preferredPort, 1, "", preferredCache, newASPACache(), stopCh)
+			preferred := newTestRTRSession(t, "127.0.0.1", preferredPort, 1, "auto", preferredCache, newASPACache(), stopCh)
 			tc.arm(preferred)
 			secondCache := newROACache()
-			second := newTestRTRSession(t, "127.0.0.1", secondPort, 2, "", secondCache, newASPACache(), stopCh)
+			second := newTestRTRSession(t, "127.0.0.1", secondPort, 2, "auto", secondCache, newASPACache(), stopCh)
 			group := newCacheGroup([]*RTRSession{preferred, second}, stopCh)
 
 			polled := make(chan time.Duration, 1)
@@ -216,7 +216,7 @@ func TestRTRReadPanicSkipsErrorReportForErrorReport(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			router, cache := net.Pipe()
-			s := newTestRTRSession(t, "127.0.0.1", 323, 1, "", newROACache(), newASPACache(), make(chan struct{}))
+			s := newTestRTRSession(t, "127.0.0.1", 323, 1, "auto", newROACache(), newASPACache(), make(chan struct{}))
 			received := make(chan []byte, 1)
 			go func() {
 				got, err := io.ReadAll(cache)

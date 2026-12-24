@@ -12,6 +12,7 @@
 package bmp
 
 import (
+	"context"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -20,7 +21,10 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -28,6 +32,8 @@ import (
 // accepts a TCP connection. internal/core/diagnostic/codes.go declares it, so
 // `ze show diagnostic doctor-bmp-unreachable` answers.
 const codeBMPUnreachable = "doctor-bmp-unreachable"
+
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
 
 // collectorDefaultPort is the port a collector entry that names none is sent
 // to. It MUST match the default of the collector port leaf in ze-bmp-conf.yang.
@@ -39,7 +45,29 @@ const collectorProbeTimeout = 3 * time.Second
 
 // bmpTCPReachable is the probe checkBMPCollectors runs. It is a variable so a
 // test can stand in an unreachable collector; nothing else assigns it.
-var bmpTCPReachable = diagnostic.DoctorTCPReachable
+var bmpTCPReachable = bmpProbeTCP
+
+func bmpProbeTCP(addr, sourceAddress string, timeout time.Duration) bool {
+	src, err := network.ParseSourceAddress(sourceAddress)
+	// refuse-by-default: guards checkBMPCollectors -- an unparseable or unstated source-address opens no probe socket.
+	if err != nil {
+		return false
+	}
+	dialer := &network.RealDialer{Timeout: timeout}
+	// refuse-by-default: guards checkBMPCollectors -- a source-address rejected by the dialer opens no probe socket.
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	// refuse-by-default: guards checkBMPCollectors -- TCP connect failure means the collector is unreachable.
+	if err != nil {
+		return false
+	}
+	_ = conn.Close() //nolint:errcheck // throwaway probe socket already proved reachability
+	return true
+}
 
 // bmpDoctorCheck describes the check. register.go registers it.
 //
@@ -85,30 +113,48 @@ func checkBMPCollectors(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 	}
 
 	timeout := diagnostic.DoctorProbeTimeout(collectorProbeTimeout)
-	checked := false
+	var diags []diagnostic.Diagnostic
+	probed := false
+	reachable := false
 	for _, collector := range sender.GetListOrdered("collector") {
 		addr, hasAddr := collector.Value.Get("address")
 		if !hasAddr || addr == "" {
 			continue
 		}
-		checked = true
+		sourceAddr, _ := collector.Value.Get("source-address")
+		src, srcErr := network.ParseSourceAddress(sourceAddr)
+		if srcErr == nil {
+			srcErr = network.CheckSourceFamily(src, addr)
+		}
+		if srcErr != nil {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeDoctorServiceNotStarted,
+				Severity: diagnostic.SeverityWarning,
+				Message: textbuf.New().
+					Str("BMP collector ").Str(collector.Key).
+					Str(": ").Err(srcErr).Str(", so no probe was sent").String(),
+				Fix: "set bgp bmp sender collector " + configtext.QuoteCommandWord(collector.Key) + " source-address auto",
+			})
+			continue
+		}
+		probed = true
 		port, hasPort := collector.Value.Get("port")
 		if !hasPort || port == "" {
 			port = collectorDefaultPort
 		}
-		if bmpTCPReachable(net.JoinHostPort(addr, port), timeout) {
-			return nil
+		if bmpTCPReachable(net.JoinHostPort(addr, port), sourceAddr, timeout) {
+			reachable = true
 		}
 	}
-	if !checked {
-		return nil
+	if probed && !reachable {
+		diags = append(diags, diagnostic.Diagnostic{
+			Code:     codeBMPUnreachable,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "none of the configured BMP collectors are reachable",
+			Fix:      fixShowBMPCollectors,
+		})
 	}
-	return []diagnostic.Diagnostic{{
-		Code:     codeBMPUnreachable,
-		Severity: diagnostic.SeverityWarning,
-		Message:  "none of the configured BMP collectors are reachable",
-		Fix:      fixShowBMPCollectors,
-	}}
+	return diags
 }
 
 // bmpLocRIBIdentityDoctorCheck checks that Loc-RIB monitoring has the local BGP

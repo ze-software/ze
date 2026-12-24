@@ -41,6 +41,7 @@ func TestRadiusBuildReturnsAuthenticatorWhenConfigured(t *testing.T) {
 	inner := config.NewTree()
 	srv := config.NewTree()
 	srv.Set("key", "secret")
+	srv.Set("source-address", "auto")
 	inner.AddListEntry("server", "127.0.0.1", srv)
 
 	contrib, err := radiusBackend{}.Build(buildParamsWithTree(radiusTree(inner), nil))
@@ -65,10 +66,10 @@ func TestRadiusBuildDegradesOnClientInitFailure(t *testing.T) {
 	inner := config.NewTree()
 	srv := config.NewTree()
 	srv.Set("key", "secret")
-	inner.AddListEntry("server", "10.0.0.1", srv)
 	// 198.51.100.1 (TEST-NET-2) is not assigned to the host, so binding the
 	// outbound socket to it fails inside NewClient.
-	inner.Set("source-address", "198.51.100.1")
+	srv.Set("source-address", "198.51.100.1")
+	inner.AddListEntry("server", "10.0.0.1", srv)
 
 	contrib, err := radiusBackend{}.Build(buildParamsWithTree(radiusTree(inner), nil))
 	require.NoError(t, err, "client-init failure must NOT fail the bundle build")
@@ -97,6 +98,7 @@ func TestRadiusAdminChapReachesTheWire(t *testing.T) {
 	server := config.NewTree()
 	server.Set("key", string(key))
 	server.Set("port", port)
+	server.Set("source-address", "auto")
 	inner.AddListEntry("server", host, server)
 	inner.Set("auth-method", "chap")
 
@@ -137,6 +139,7 @@ func TestRadiusAdminEapReachesTheWire(t *testing.T) {
 	server := config.NewTree()
 	server.Set("key", string(key))
 	server.Set("port", port)
+	server.Set("source-address", "auto")
 	inner.AddListEntry("server", host, server)
 	inner.Set("auth-method", "eap-mschapv2")
 

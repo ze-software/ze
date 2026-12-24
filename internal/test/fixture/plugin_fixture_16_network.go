@@ -78,8 +78,8 @@ func plugin16TacacsShow(ctx context.Context, _ []string) error {
 	config := fmt.Sprintf(`system {
 	 authentication {
 		tacacs {
-			server %s { port %d; key "ze-mock-key"; }
-			server 127.1.1.1 { port %d; key "never-up"; }
+			server %s { port %d; key "ze-mock-key";  source-address auto; }
+			server 127.1.1.1 { port %d; key "never-up";  source-address auto; }
 			timeout 1;
 		}
 	}

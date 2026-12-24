@@ -43,7 +43,7 @@ func TestRFC7011MaxDatagramSizeConfigured(t *testing.T) {
 	if c.MaxDatagramSize != 600 {
 		t.Fatalf("max-datagram-size = %d, want 600", c.MaxDatagramSize)
 	}
-	s, err := NewSender(c.Address, c.Port, "", c.MaxDatagramSize)
+	s, err := NewSender(c.Address, c.Port, "auto", c.MaxDatagramSize)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,11 +14,11 @@
     "rid": "RFC7854-3.2-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryNotBeforeBackoff",
-    "unit-sha": "aefc4f4e3a59d817",
+    "unit-sha": "fc98fe03dd985353",
     "claim-sha": "67ef6e9c962eea4d",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::run",
-    "producer-sha": "1e6505b36bf10daa",
-    "break": "body of run replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "21ffabbb1ff0b277",
+    "break": "body of run replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

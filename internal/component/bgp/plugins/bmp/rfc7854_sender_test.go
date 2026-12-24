@@ -36,8 +36,9 @@ func TestBMPSenderConnects(t *testing.T) {
 
 	addr, _ := ln.Addr().(*net.TCPAddr)
 	ss := newSenderSession("test", collectorConfig{
-		Address: "127.0.0.1",
-		Port:    strconv.Itoa(addr.Port),
+		Address:       "127.0.0.1",
+		Port:          strconv.Itoa(addr.Port),
+		SourceAddress: "auto",
 	})
 
 	// Accept connection from sender in background.
@@ -103,8 +104,9 @@ func TestBMPSenderInitiation(t *testing.T) {
 
 	addr, _ := ln.Addr().(*net.TCPAddr)
 	ss := newSenderSession("test", collectorConfig{
-		Address: "127.0.0.1",
-		Port:    strconv.Itoa(addr.Port),
+		Address:       "127.0.0.1",
+		Port:          strconv.Itoa(addr.Port),
+		SourceAddress: "auto",
 	})
 
 	connCh := make(chan net.Conn, 1)

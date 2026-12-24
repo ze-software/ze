@@ -3,22 +3,22 @@
     "rid": "RFC8210-12-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRFatalErrorReportDropsTheSession",
-    "unit-sha": "6b636ea71b3bd87f",
+    "unit-sha": "9db41ebb90f5d749",
     "claim-sha": "b0f338c2342a86fd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_pdu.go::isFatalError",
     "producer-sha": "a655892ec37e99bb",
-    "break": "body of isFatalError replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 206: \"return code != errNoDataAvail\" -\u003e \"return false\""
   },
   {
     "rid": "RFC8210-12-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRFatalErrorReportDropsTheSession",
-    "unit-sha": "6b636ea71b3bd87f",
+    "unit-sha": "9db41ebb90f5d749",
     "claim-sha": "296920ca097427e9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_pdu.go::isFatalError",
     "producer-sha": "a655892ec37e99bb",
-    "break": "body of isFatalError replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 206: \"return code != errNoDataAvail\" -\u003e \"return false\""
   }
 ]

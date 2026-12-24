@@ -92,6 +92,7 @@ flow-export {
         address 127.0.0.1
         port 2055
         protocol ipfix
+        source-address auto
     }
     enrichment {
         bgp true
@@ -105,6 +106,7 @@ flow-export {
         address 127.0.0.1
         port 2055
         protocol ipfix
+        source-address auto
     }
     enrichment {
         bgp false

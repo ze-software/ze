@@ -68,6 +68,7 @@ bgp {
 			collector test-collector {
 				address 127.0.0.1;
 				port $PORT2;
+				source-address auto;
 			}
 		}
 	}

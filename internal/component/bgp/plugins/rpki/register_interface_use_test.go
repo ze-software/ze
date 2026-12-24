@@ -95,14 +95,28 @@ func TestRPKIInterfaceUse(t *testing.T) {
 	}
 }
 
+// registeredRPKISourceValues returns the registered Values callback for
+// bgp/rpki/cache-server/source-address installed by config.RegisterSourceAddress.
+func registeredRPKISourceValues(t *testing.T) func(map[string]any) []ni.InterfaceUseValue {
+	t.Helper()
+	for _, use := range ni.InterfaceUses() {
+		if slices.Contains(use.SchemaPaths, "bgp/rpki/cache-server/source-address") {
+			return use.Values
+		}
+	}
+	t.Fatal("bgp/rpki/cache-server/source-address is not registered")
+	return nil
+}
+
 // VALIDATES: a config with no BGP, no cache server, no source address, or a
 // source that is no address gives the check no value.
 // PREVENTS: a panic on a router with no RPKI, and an empty text judged as an
 // address.
 //
-// MUTATION: in sourceAddressValues remove the ParseAddr check, and the last two
-// rows answer a value.
+// MUTATION: in sourceAddressInterfaceUses remove the IsAddr check, and the last
+// row answers a value.
 func TestRPKIInterfaceUseValues(t *testing.T) {
+	sourceAddressValues := registeredRPKISourceValues(t)
 	server := func(fields map[string]any) map[string]any {
 		return map[string]any{"bgp": map[string]any{"rpki": map[string]any{
 			"cache-server": map[string]any{"rtr.example.net": fields},

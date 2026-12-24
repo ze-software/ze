@@ -105,7 +105,7 @@ func takeQueries(t *testing.T, queries <-chan byte, count int) []byte {
 func startCacheGroup(t *testing.T, port uint16, roas *ROACache) {
 	t.Helper()
 	stop := make(chan struct{})
-	s := newTestRTRSession(t, "127.0.0.1", port, 100, "", roas, newASPACache(), stop)
+	s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", roas, newASPACache(), stop)
 	done := make(chan struct{})
 	go func() { defer close(done); newCacheGroup([]*RTRSession{s}, stop).Run() }()
 	t.Cleanup(func() {
@@ -162,7 +162,7 @@ func TestRTRFatalErrorReportDropsTheSession(t *testing.T) {
 				_, err := conn.Read(next[:])
 				closed <- err
 			})
-			s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+			s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 			require.Error(t, s.syncOnce(), "fatal code %d did not fail the sync", code)
 			require.ErrorIs(t, <-closed, io.EOF, "fatal code %d left the session open", code)
 		}
@@ -187,7 +187,7 @@ func TestRTRFatalErrorReportDropsTheSession(t *testing.T) {
 			_, _ = conn.Read(report[:1])
 		})
 		roas := newROACache()
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", roas, newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", roas, newASPACache(), make(chan struct{}))
 		require.Error(t, s.syncOnce())
 		assert.Equal(t, ValidationNotFound, roas.Validate("192.0.2.0/24", 64500), "the load after a fatal error was published")
 		assert.False(t, s.Snapshot().Synced)
@@ -224,7 +224,7 @@ func TestRTRUnknownVersionErrorReportIsNotAnswered(t *testing.T) {
 			_, err := io.ReadFull(conn, answer[:])
 			answered <- err
 		})
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		require.Error(t, s.syncOnce(), "code %d", code)
 		require.ErrorIs(t, <-answered, io.EOF, "an unknown-version Error Report with code %d was answered", code)
 	}
@@ -256,7 +256,7 @@ func TestRTRStartupSerialNotifyOfAnyVersionIsIgnored(t *testing.T) {
 			}
 			observed <- script(cache)
 		}()
-		return newTestRTRSession(t, "cache.invalid", 323, 100, "", newROACache(), newASPACache(), make(chan struct{})), client, observed
+		return newTestRTRSession(t, "cache.invalid", 323, 100, "auto", newROACache(), newASPACache(), make(chan struct{})), client, observed
 	}
 
 	t.Run("a Serial Notify of unexpected version 99 is ignored", func(t *testing.T) {
@@ -377,7 +377,7 @@ func TestRTRResetQueryWithoutFastResyncData(t *testing.T) {
 	}
 	heldSession := func(t *testing.T, port uint16) *RTRSession {
 		t.Helper()
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		s.serial, s.sessionID = 42, 7
 		return s
 	}
@@ -385,7 +385,7 @@ func TestRTRResetQueryWithoutFastResyncData(t *testing.T) {
 	t.Run("no remembered session", func(t *testing.T) {
 		// RFC requirement: RFC8210-8.1-3 positive -- a router that remembers no Session ID or serial for the cache opens with a Reset Query.
 		port, queries := recordQueries(t)
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		require.NoError(t, s.syncOnce())
 		assert.Equal(t, pduResetQuery, (<-queries)[1])
 	})
@@ -403,7 +403,7 @@ func TestRTRResetQueryWithoutFastResyncData(t *testing.T) {
 		// RFC requirement: RFC8210-8.1-3 positive -- when the preferred cache is down and the router moves its load to another cache, that cache is asked with a Reset Query even though its session still holds serial 42 over unexpired data.
 		port, queries := recordQueries(t)
 		stop := make(chan struct{})
-		dead := newTestRTRSession(t, "127.0.0.1", refusedPort(t), 10, "", newROACache(), newASPACache(), stop)
+		dead := newTestRTRSession(t, "127.0.0.1", refusedPort(t), 10, "auto", newROACache(), newASPACache(), stop)
 		standby := heldSession(t, port)
 		group := newCacheGroup([]*RTRSession{dead, standby}, stop)
 		setDataDeadline(standby, time.Now().Add(time.Hour))
@@ -448,7 +448,7 @@ func TestRTRResetQueryWithoutFastResyncData(t *testing.T) {
 		// RFC requirement: RFC8210-8.1-3 negative -- a router that holds unexpired data and the Session ID from the same cache opens with a Serial Query carrying that Session ID and serial, so the fallback applies only where the data is lacking.
 		port, queries := recordQueries(t)
 		stop := make(chan struct{})
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), stop)
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), stop)
 		s.serial, s.sessionID = 42, 7
 		group := newCacheGroup([]*RTRSession{s}, stop)
 		setDataDeadline(s, time.Now().Add(time.Hour))
@@ -470,7 +470,7 @@ func TestRTRReservedOctetsIgnoredOnReceipt(t *testing.T) {
 	t.Run("a Cache Reset with reserved octets set", func(t *testing.T) {
 		// RFC requirement: RFC8210-5-1 positive -- a Cache Reset whose reserved octets 2-3 are 0xFFFF is still a Cache Reset: the sync ends with the reset and the serial is cleared for a Reset Query.
 		port, queries := scriptRTRCache(t, cacheResetPDU(0xFFFF))
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		s.serial = 42
 		require.ErrorIs(t, s.syncOnce(), errRtrCacheResetReceivedWillDo)
 		assert.Equal(t, pduSerialQuery, <-queries)
@@ -479,7 +479,7 @@ func TestRTRReservedOctetsIgnoredOnReceipt(t *testing.T) {
 
 	t.Run("an IPv6 Prefix with reserved fields set", func(t *testing.T) {
 		roas := newROACache()
-		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "", roas, newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "auto", roas, newASPACache(), make(chan struct{}))
 		prefix := []byte{rtrVersionMax, pduIPv6Prefix, 0xFF, 0xFF, 0, 0, 0, 32, 0xFF, 32, 48, 0xFF,
 			0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xfb, 0xf4}
 		applyPDU(t, s, cacheResponsePDU(), false)
@@ -490,7 +490,7 @@ func TestRTRReservedOctetsIgnoredOnReceipt(t *testing.T) {
 
 	t.Run("octets 2-3 of a Cache Response are its Session ID", func(t *testing.T) {
 		// RFC requirement: RFC8210-5-1 negative -- only reserved fields are ignored: the same 0xFFFF in octets 2-3 of a Cache Response is its Session ID, and the router adopts it.
-		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		response := cacheResponsePDU()
 		binary.BigEndian.PutUint16(response[2:4], 0xFFFF)
 		applyPDU(t, s, response, false)
@@ -506,7 +506,7 @@ func TestRTRReservedOctetsIgnoredOnReceipt(t *testing.T) {
 // PREVENTS: a poll loop that stops after the first sync, or a default wait above one hour.
 func TestRTRPollsAtLeastHourly(t *testing.T) {
 	t.Run("an End of Data without intervals keeps the hourly wait", func(t *testing.T) {
-		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		applyPDU(t, s, cacheResponsePDU(), false)
 		applyPDU(t, s, endOfDataTimed(5, 0, 0), true)
 		assert.LessOrEqual(t, s.pollDelay(true), time.Hour)
@@ -539,8 +539,8 @@ func TestRTRValidationIgnoresWhichCacheSupplied(t *testing.T) {
 		t.Helper()
 		rp := newStatePlugin(t)
 		rp.startSessions(&rpkiConfig{CacheServers: []cacheServerConfig{
-			{Address: "127.0.0.1", Port: preferred, Preference: 10},
-			{Address: "127.0.0.1", Port: standby, Preference: 200},
+			{Address: "127.0.0.1", Port: preferred, Preference: 10, SourceAddress: "auto"},
+			{Address: "127.0.0.1", Port: standby, Preference: 200, SourceAddress: "auto"},
 		}})
 		requireSynced(t, rp, 1)
 		return [3]uint8{
@@ -589,7 +589,7 @@ func TestASPAEmptyAnnouncementDrawsErrorReport9(t *testing.T) {
 			answered <- err
 		})
 		aspas := newASPACache()
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), aspas, make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), aspas, make(chan struct{}))
 		require.NoError(t, s.syncOnce())
 		require.ErrorIs(t, <-answered, io.EOF, "the router sent a PDU after a valid announcement")
 		assert.Equal(t, HopProviderPlus, aspas.checkPair(100, 64500))
@@ -616,7 +616,7 @@ func TestASPAEmptyAnnouncementDrawsErrorReport9(t *testing.T) {
 			reported <- report
 		})
 		aspas := newASPACache()
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), aspas, make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), aspas, make(chan struct{}))
 		require.ErrorIs(t, s.syncOnce(), errASPAProviderList)
 		var report []byte
 		select {
@@ -642,7 +642,7 @@ func TestASPAProviderListOfZeroOrMoreUniqueAscending(t *testing.T) {
 		// RFC requirement: DRAFT-IETF-SIDROPS-8210BIS-5.12-3 positive -- a withdrawal with zero Provider AS fields is accepted and removes its customer's record, and an announcement of unique providers in increasing order is accepted whole.
 		aspas := newASPACache()
 		aspas.Set(64500, []uint32{100})
-		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "", newROACache(), aspas, make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "auto", newROACache(), aspas, make(chan struct{}))
 		withdraw := aspaPDU(64500)
 		withdraw[2] = 0
 		applyPDU(t, s, cacheResponsePDU(), false)
@@ -658,7 +658,7 @@ func TestASPAProviderListOfZeroOrMoreUniqueAscending(t *testing.T) {
 		// RFC requirement: DRAFT-IETF-SIDROPS-8210BIS-5.12-3 negative -- an announcement that repeats a provider, or lists providers in decreasing order, fails with the provider-list error and publishes nothing for its customer.
 		for _, bad := range [][]byte{aspaPDU(64501, 100, 100), aspaPDU(64501, 200, 100)} {
 			aspas := newASPACache()
-			s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "", newROACache(), aspas, make(chan struct{}))
+			s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "auto", newROACache(), aspas, make(chan struct{}))
 			applyPDU(t, s, cacheResponsePDU(), false)
 			hdr, err := parseHeader(bad[:pduHeaderLen])
 			require.NoError(t, err)
@@ -682,7 +682,7 @@ func TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess(t *testing.T) {
 	t.Run("a cache never queried successfully", func(t *testing.T) {
 		// RFC requirement: RFC8210-6-6 positive -- a cache that has refused every connection is tried again after the default Retry Interval, 600 seconds.
 		stop := make(chan struct{})
-		s := newTestRTRSession(t, "127.0.0.1", refusedPort(t), 100, "", newROACache(), newASPACache(), stop)
+		s := newTestRTRSession(t, "127.0.0.1", refusedPort(t), 100, "auto", newROACache(), newASPACache(), stop)
 		assert.Equal(t, 600*time.Second, newCacheGroup([]*RTRSession{s}, stop).poll())
 	})
 
@@ -690,7 +690,7 @@ func TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess(t *testing.T) {
 		// RFC requirement: RFC8210-6-6 negative -- once a query succeeded and its End of Data set a Retry Interval of 30 seconds, a later failed query waits those 30 seconds, not the default, so the default holds only before the first success.
 		port, _ := scriptRTRCache(t, slices.Concat(cacheResponsePDU(), endOfDataTimed(5, 3600, 30)))
 		stop := make(chan struct{})
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), stop)
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), stop)
 		group := newCacheGroup([]*RTRSession{s}, stop)
 		require.Equal(t, time.Hour, group.poll(), "the first query succeeds and waits the Refresh Interval")
 		assert.Equal(t, 30*time.Second, group.poll(), "the second query fails and waits the cache's Retry Interval")

@@ -130,10 +130,9 @@ over once it completes a full load.";
         }
         uses zt:source-address {
           refine source-address {
-            mandatory false;
-            description "Set this leaf when the RTR connection MUST leave the box from one
-specific local address.";
-            ze:help "Source IP address of an outbound RTR connection.";
+            description "Required local source IP address for the outbound RTR connection, or auto to let the
+operating system choose. 0.0.0.0 and :: are refused.";
+            ze:help "Source IP address of an outbound RTR connection, or auto.";
           }
         }
         leaf trusted-network {

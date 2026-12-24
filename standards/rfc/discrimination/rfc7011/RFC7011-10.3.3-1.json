@@ -3,7 +3,7 @@
     "rid": "RFC7011-10.3.3-1",
     "polarity": "positive",
     "unit": "internal/plugins/flowexport/rfc7011_datagram_test.go::TestRFC7011MaxDatagramSizeConfigured",
-    "unit-sha": "e7868bdb21f59def",
+    "unit-sha": "eb71b0609d678ecc",
     "claim-sha": "bf4b01e6a3f80925",
     "route": "revert",
     "producer": "internal/plugins/flowexport/config.go::ParseConfig",

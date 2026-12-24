@@ -48,6 +48,7 @@ bgp {
 		cache-server 127.0.0.1 {
 			trusted-network true
 			port $PORT2
+			source-address auto
 		}
 		aspa {
 			validation true;

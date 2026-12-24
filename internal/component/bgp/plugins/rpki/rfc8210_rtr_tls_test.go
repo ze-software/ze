@@ -297,7 +297,7 @@ func parsedRTRTLSSession(t *testing.T, address string, port uint16, leaves map[s
 	t.Helper()
 	config, err := json.Marshal(map[string]any{"rpki": map[string]any{
 		"cache-server": map[string]any{address: map[string]any{
-			"port": strconv.Itoa(int(port)), "tls": leaves,
+			"port": strconv.Itoa(int(port)), "source-address": "auto", "tls": leaves,
 		}},
 	}})
 	if err != nil {

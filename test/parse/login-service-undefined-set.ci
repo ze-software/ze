@@ -55,7 +55,7 @@ stdin=radius-missing:terminator=EOF_RADIUS_MISSING
 system {
 	authentication {
 		radius {
-			server 127.0.0.1 { port 1812; key "ze-mock-key"; }
+			server 127.0.0.1 { port 1812; key "ze-mock-key";  source-address auto; }
 			login-service no-such-set
 		}
 	}
@@ -83,7 +83,7 @@ system {
 			login-service ssh-only
 		}
 		radius {
-			server 127.0.0.1 { port 1812; key "ze-mock-key"; }
+			server 127.0.0.1 { port 1812; key "ze-mock-key";  source-address auto; }
 			login-service ssh-only
 		}
 	}

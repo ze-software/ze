@@ -1,0 +1,158 @@
+# Test: source-address 0.0.0.0 and :: are refused on Phase 2 and 3 services.
+#
+# Question: does `ze config validate` refuse unspecified source addresses and name auto?
+#
+# VALIDATES: AC-28 -- rejecting unspecified outbound source addresses across Phases 2-3.
+# PREVENTS: 0.0.0.0 or :: serving as a second spelling of auto.
+
+stdin=radius:terminator=EOF_R
+system {
+	authentication {
+		radius {
+			server 192.0.2.10 {
+				key "s3cret";
+				source-address 0.0.0.0;
+			}
+		}
+	}
+}
+EOF_R
+
+stdin=tacacs:terminator=EOF_T
+system {
+	authentication {
+		tacacs {
+			server 192.0.2.20 {
+				key "s3cret";
+				source-address 0.0.0.0;
+			}
+		}
+	}
+}
+EOF_T
+
+stdin=tacacs6:terminator=EOF_T6
+system {
+	authentication {
+		tacacs {
+			server 2001:db8::20 {
+				key "s3cret";
+				source-address ::;
+			}
+		}
+	}
+}
+EOF_T6
+
+stdin=l2tp:terminator=EOF_L
+l2tp {
+	enabled true;
+	auth {
+		radius {
+			server isp1 {
+				address 192.0.2.10;
+				key "s3cret";
+				source-address 0.0.0.0;
+			}
+		}
+	}
+}
+EOF_L
+
+stdin=rpki:terminator=EOF_RP
+bgp {
+	rpki {
+		cache-server 192.0.2.30 {
+			trusted-network true;
+			source-address 0.0.0.0;
+		}
+	}
+}
+EOF_RP
+
+stdin=bmp:terminator=EOF_B
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	bmp {
+		sender {
+			collector noc {
+				address 192.0.2.40;
+				port 11019;
+				source-address 0.0.0.0;
+			}
+		}
+	}
+}
+EOF_B
+
+stdin=flow:terminator=EOF_F
+flow-export {
+	collector c1 {
+		address 192.0.2.50;
+		protocol sflow;
+		agent-address 127.0.0.1;
+		source-address 0.0.0.0;
+	}
+}
+EOF_F
+
+stdin=hub:terminator=EOF_H
+bus {
+	hub {
+		client north {
+			address 192.0.2.60;
+			secret "abcdefghijklmnopqrstuvwxyz012345";
+			source-address 0.0.0.0;
+		}
+	}
+}
+EOF_H
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=radius
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set system authentication radius server 192.0.2.10 source-address auto
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=tacacs
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set system authentication tacacs server 192.0.2.20 source-address auto
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=tacacs6
+expect=exit:code=1
+expect=stdout:contains=::
+expect=stdout:contains=auto
+expect=stdout:contains=set system authentication tacacs server 2001:db8::20 source-address auto
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=l2tp
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set l2tp auth radius server isp1 source-address auto
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=rpki
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set bgp rpki cache-server 192.0.2.30 source-address auto
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=bmp
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set bgp bmp sender collector noc source-address auto
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=flow
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set flow-export collector c1 source-address auto
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=hub
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set bus hub client north source-address auto

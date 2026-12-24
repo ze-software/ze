@@ -52,7 +52,7 @@ func newTestExporter(t *testing.T, protocol string) *exporter {
 		t.Fatal("unexpected address type")
 	}
 	cfg := &Config{Collectors: []CollectorConfig{{
-		Name: "c1", Address: "127.0.0.1", Port: addr.Port,
+		Name: "c1", Address: "127.0.0.1", Port: addr.Port, SourceAddress: "auto",
 		Protocol: protocol, PollingInterval: 1, TemplateRefresh: 600, MaxDatagramSize: DatagramSizeDefault,
 	}}}
 	exp, err := newExporter(cfg)

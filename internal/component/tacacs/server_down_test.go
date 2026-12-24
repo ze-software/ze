@@ -146,7 +146,7 @@ func downTestClient(t *testing.T, servers ...*downServer) (*TacacsClient, *sim.F
 	clock := sim.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	config := TacacsClientConfig{Timeout: downTestTimeout, Clock: clock}
 	for _, server := range servers {
-		config.Servers = append(config.Servers, TacacsServer{Address: server.addr(), Key: downTestKey})
+		config.Servers = append(config.Servers, TacacsServer{Address: server.addr(), Key: downTestKey, SourceAddress: "auto"})
 	}
 	client := NewTacacsClient(config)
 	t.Cleanup(client.Close)
@@ -403,7 +403,7 @@ func TestTacacsRefusedConnectionIsItsCause(t *testing.T) {
 	address := listener.Addr().String()
 	require.NoError(t, listener.Close())
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: address, Key: downTestKey}},
+		Servers: []TacacsServer{{Address: address, Key: downTestKey, SourceAddress: "auto"}},
 		Timeout: downTestTimeout,
 		Clock:   sim.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 	})
@@ -450,7 +450,7 @@ func TestTacacsCloseEndsServerCheck(t *testing.T) {
 	server := newDownServer(t, downTestKey, nil)
 	// The timeout is longer than the wait below, so only Close can end the check.
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: server.addr(), Key: downTestKey}},
+		Servers: []TacacsServer{{Address: server.addr(), Key: downTestKey, SourceAddress: "auto"}},
 		Timeout: 4 * downTestWait,
 		Clock:   sim.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 	})

@@ -351,7 +351,7 @@ var sharedListSlots = map[string]string{
 	"interface/xfrm/unit":                               interfaceUnitSlots,
 	"isis/key-chains/key":                               "algorithm secret",
 	"redistribute/destination/import":                   "filters last:final",
-	"system/authentication/radius/server":               "port key last:require-message-authenticator",
+	"system/authentication/radius/server":               "port key require-message-authenticator last:source-address",
 }
 
 const (

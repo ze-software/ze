@@ -48,6 +48,7 @@ flow-export {
 		protocol sflow
 		agent-address 192.0.2.41
 		polling-interval 1
+		source-address auto
 	}
 }
 

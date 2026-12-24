@@ -21,7 +21,7 @@ import (
 // query) start at or below one hour.
 // PREVENTS: a default that lets an idle router go quiet for more than an hour.
 func TestRFC6810DefaultPollCadenceIsHourly(t *testing.T) {
-	s := newTestRTRSession(t, "192.0.2.1", 3323, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+	s := newTestRTRSession(t, "192.0.2.1", 3323, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 
 	assert.LessOrEqual(t, s.pollDelay(true), time.Hour, "the refresh wait exceeds one hour")
 	assert.LessOrEqual(t, s.pollDelay(false), time.Hour, "the retry wait exceeds one hour")
@@ -36,7 +36,7 @@ func TestRFC6810DefaultPollCadenceIsHourly(t *testing.T) {
 // PREVENTS: a receiver that rejects or misreads a PDU because of reserved bits.
 func TestRFC6810ReservedPrefixOctetsIgnored(t *testing.T) {
 	cache := newROACache()
-	s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "", cache, newASPACache(), make(chan struct{}))
+	s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "auto", cache, newASPACache(), make(chan struct{}))
 	s.version = rtrVersionMin
 	end := endOfDataPDU()
 	end[0] = rtrVersionMin
@@ -101,7 +101,7 @@ func TestRFC6810NoDataAvailableRepeatsResetQuery(t *testing.T) {
 		}
 	})
 	stop := make(chan struct{})
-	s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), stop)
+	s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), stop)
 	s.version = rtrVersionMin
 	s.retryInterval = time.Second
 	done := make(chan struct{})

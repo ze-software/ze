@@ -92,9 +92,9 @@ func TestTacacsAllServersFailedNamesEachCauseAndFix(t *testing.T) {
 	const clientKey = "ze-configured-secret-value"
 	client := NewTacacsClient(TacacsClientConfig{
 		Servers: []TacacsServer{
-			{Address: refused, Key: []byte(clientKey)},
-			{Address: silent, Key: []byte(clientKey)},
-			{Address: wrongKey.addr(), Key: []byte(clientKey)},
+			{Address: refused, Key: []byte(clientKey), SourceAddress: "auto"},
+			{Address: silent, Key: []byte(clientKey), SourceAddress: "auto"},
+			{Address: wrongKey.addr(), Key: []byte(clientKey), SourceAddress: "auto"},
 		},
 		Timeout: 200 * time.Millisecond,
 	})
@@ -235,7 +235,7 @@ func TestTacacsClientCloseErrorsPreserveResultAndChain(t *testing.T) {
 	t.Cleanup(srv.close)
 
 	retryClient := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: time.Second,
 		Logger:  warnLogger,
 	})
@@ -266,7 +266,7 @@ func TestTacacsClientCloseErrorsPreserveResultAndChain(t *testing.T) {
 	// becomes aaa.ErrAuthRejected, preserving AAA chain fallthrough.
 	unreachable := refusingAddress(t)
 	chainClient := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: unreachable, Key: key}},
+		Servers: []TacacsServer{{Address: unreachable, Key: key, SourceAddress: "auto"}},
 		Timeout: 200 * time.Millisecond,
 		Logger:  warnLogger,
 	})

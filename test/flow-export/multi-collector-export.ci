@@ -42,12 +42,14 @@ flow-export {
 		protocol sflow
 		agent-address 127.0.0.1
 		polling-interval 1
+		source-address auto
 	}
 	collector ipfix1 {
 		address 127.0.0.1
 		port $PORT
 		protocol ipfix
 		polling-interval 1
+		source-address auto
 	}
 }
 

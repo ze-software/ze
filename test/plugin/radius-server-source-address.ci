@@ -1,0 +1,183 @@
+# Test: RADIUS login per-server source-address and L2TP RADIUS Option A listener/source-listener
+#
+# VALIDATES: Phase 2a / AC-1, AC-3, AC-4, AC-28, AC-43f -- per-server IPv4
+# source-address on system authentication radius (concrete, auto, missing,
+# 0.0.0.0, old block-level refused, listener refused) and Option A
+# source-address listener / source-listener on l2tp auth radius.
+# PREVENTS: block-level source-address surviving, absent source accepted, or
+# ambiguous/dangling/conflicting listener selection passing validation.
+#
+# NOTE: Live packet-capture failover assertions (source IP + NAS-IP-Address on
+# the wire) require extending internal/test/mock/radius/ (--bind + logging from,
+# nas-ip-address, nas-identifier) and adding a fixture under
+# internal/test/fixture/, both outside Phase 2a's assigned directories.
+
+stdin=admin-two-sources:terminator=EOF_ADMIN_OK
+system {
+	authentication {
+		radius {
+			server 192.0.2.10 {
+				key "s3cret";
+				source-address 127.0.0.1;
+			}
+			server 198.51.100.10 {
+				key "s3cret";
+				source-address auto;
+			}
+		}
+	}
+}
+EOF_ADMIN_OK
+
+stdin=admin-block-level:terminator=EOF_ADMIN_BLOCK
+system {
+	authentication {
+		radius {
+			source-address 127.0.0.1;
+			server 192.0.2.10 {
+				key "s3cret";
+			}
+		}
+	}
+}
+EOF_ADMIN_BLOCK
+
+stdin=admin-listener-refused:terminator=EOF_ADMIN_LISTENER
+system {
+	authentication {
+		radius {
+			server 192.0.2.10 {
+				key "s3cret";
+				source-address listener;
+			}
+		}
+	}
+}
+EOF_ADMIN_LISTENER
+
+stdin=l2tp-listener-ok:terminator=EOF_L2TP_OK
+environment {
+	l2tp {
+		server main {
+			ip 127.0.0.1;
+			port 1701;
+		}
+	}
+}
+l2tp {
+	enabled true;
+	auth {
+		radius {
+			server isp1 {
+				address 192.0.2.30;
+				key "s3cret";
+				source-address listener;
+			}
+		}
+	}
+}
+EOF_L2TP_OK
+
+stdin=l2tp-listener-ambiguous:terminator=EOF_L2TP_AMB
+environment {
+	l2tp {
+		server a {
+			ip 127.0.0.1;
+			port 1701;
+		}
+		server b {
+			ip 127.0.0.2;
+			port 1701;
+		}
+	}
+}
+l2tp {
+	enabled true;
+	auth {
+		radius {
+			server isp1 {
+				address 192.0.2.30;
+				key "s3cret";
+				source-address listener;
+			}
+		}
+	}
+}
+EOF_L2TP_AMB
+
+stdin=l2tp-source-listener-ok:terminator=EOF_L2TP_NAMED_OK
+environment {
+	l2tp {
+		server a {
+			ip 127.0.0.1;
+			port 1701;
+		}
+		server b {
+			ip 127.0.0.2;
+			port 1701;
+		}
+	}
+}
+l2tp {
+	enabled true;
+	auth {
+		radius {
+			server isp1 {
+				address 192.0.2.30;
+				key "s3cret";
+				source-listener b;
+			}
+		}
+	}
+}
+EOF_L2TP_NAMED_OK
+
+stdin=l2tp-source-listener-both:terminator=EOF_L2TP_BOTH
+environment {
+	l2tp {
+		server main {
+			ip 127.0.0.1;
+			port 1701;
+		}
+	}
+}
+l2tp {
+	enabled true;
+	auth {
+		radius {
+			server isp1 {
+				address 192.0.2.30;
+				key "s3cret";
+				source-address auto;
+				source-listener main;
+			}
+		}
+	}
+}
+EOF_L2TP_BOTH
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=admin-two-sources
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=admin-block-level
+expect=exit:code=1
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=admin-listener-refused
+expect=exit:code=1
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=l2tp-listener-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=l2tp-listener-ambiguous
+expect=exit:code=1
+expect=stdout:contains=source-listener
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=l2tp-source-listener-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=l2tp-source-listener-both
+expect=exit:code=1
+expect=stdout:contains=both source-address and source-listener

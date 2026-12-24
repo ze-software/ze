@@ -3,12 +3,12 @@
     "rid": "RFC7011-10.1-1",
     "polarity": "positive",
     "unit": "internal/plugins/flowexport/rfc7011_config_test.go::TestRFC7011CollectorPortConfigurable",
-    "unit-sha": "b0718cb9cb26472f",
+    "unit-sha": "c608b6eec6dcd028",
     "claim-sha": "8231ddac2149e073",
     "route": "revert",
     "producer": "internal/plugins/flowexport/config.go::parseCollectorMap",
     "producer-sha": "1d76c614d09d1b8f",
-    "break": "body of parseCollectorMap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of parseCollectorMap replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7011-10.1-1",

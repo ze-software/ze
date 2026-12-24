@@ -19,6 +19,7 @@ flow-export {
 		address 10.0.0.50;
 		port 4739;
 		protocol ipfix;
+		source-address auto;
 	}
 	conntrack {
 		enabled true;

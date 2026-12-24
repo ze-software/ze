@@ -26,14 +26,19 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+type cacheProbeCall struct {
+	addr   string
+	source string
+}
+
 // withCacheProbe stands in the TCP probe for one test and records every
-// address it was asked about.
-func withCacheProbe(t *testing.T, reachable bool) *[]string {
+// address and source it was asked about.
+func withCacheProbe(t *testing.T, reachable bool) *[]cacheProbeCall {
 	t.Helper()
 	previous := rpkiTCPReachable
-	var asked []string
-	rpkiTCPReachable = func(addr string, _ time.Duration) bool {
-		asked = append(asked, addr)
+	var asked []cacheProbeCall
+	rpkiTCPReachable = func(addr, source string, _ time.Duration) bool {
+		asked = append(asked, cacheProbeCall{addr: addr, source: source})
 		return reachable
 	}
 	t.Cleanup(func() { rpkiTCPReachable = previous })
@@ -43,12 +48,19 @@ func withCacheProbe(t *testing.T, reachable bool) *[]string {
 // cacheServerTree builds a config with one RPKI cache at the given address,
 // with a port leaf when port is not empty.
 func cacheServerTree(addr, port string) *config.Tree {
+	return cacheServerTreeWithSource(addr, port, "auto")
+}
+
+func cacheServerTreeWithSource(addr, port, source string) *config.Tree {
 	tree := config.NewTree()
 	rpki := tree.GetOrCreateContainer("bgp").GetOrCreateContainer("rpki")
 	server := config.NewTree()
 	server.Set("trusted-network", "true")
 	if port != "" {
 		server.Set("port", port)
+	}
+	if source != "" {
+		server.Set("source-address", source)
 	}
 	rpki.AddListEntry("cache-server", addr, server)
 	return tree
@@ -70,7 +82,7 @@ func TestCheckRPKICacheServersReportsUnreachableCaches(t *testing.T) {
 	require.Len(t, diags, 1)
 	assert.Equal(t, codeRPKIUnreachable, diags[0].Code)
 	assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
-	assert.Equal(t, []string{"192.0.2.1:8282"}, *asked)
+	assert.Equal(t, []cacheProbeCall{{addr: "192.0.2.1:8282", source: "auto"}}, *asked)
 }
 
 // TestCheckRPKICacheServersProbesTheRTRDefaultPort drives a cache entry that
@@ -84,7 +96,7 @@ func TestCheckRPKICacheServersProbesTheRTRDefaultPort(t *testing.T) {
 	asked := withCacheProbe(t, true)
 
 	assert.Empty(t, checkRPKICacheServers(diagnostic.DoctorCheckContext{Tree: cacheServerTree("192.0.2.1", "")}))
-	assert.Equal(t, []string{"192.0.2.1:323"}, *asked)
+	assert.Equal(t, []cacheProbeCall{{addr: "192.0.2.1:323", source: "auto"}}, *asked)
 }
 
 // TestCheckRPKICacheServersIsSilentWithoutCaches is the negative half.
@@ -105,8 +117,42 @@ func TestCheckRPKICacheServersIsSilentWithoutCaches(t *testing.T) {
 	assert.Empty(t, checkRPKICacheServers(diagnostic.DoctorCheckContext{Tree: emptyRPKI}))
 	assert.Empty(t, *asked, "a config that names no cache probes nothing")
 
-	rpkiTCPReachable = func(string, time.Duration) bool { return true }
+	rpkiTCPReachable = func(string, string, time.Duration) bool { return true }
 	assert.Empty(t, checkRPKICacheServers(diagnostic.DoctorCheckContext{Tree: cacheServerTree("192.0.2.1", "323")}))
+}
+
+// TestDoctorProbeSource verifies AC-33 for RPKI cache servers: missing,
+// invalid, unspecified, or family-mismatched source-address skips probing and
+// reports doctor-service-not-started with the fix; a valid source probes with
+// that exact address.
+func TestDoctorProbeSource(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		addr   string
+		source string
+		want   []cacheProbeCall
+		code   string
+	}{
+		{name: "missing", addr: "192.0.2.1", source: "", code: codeDoctorServiceNotStarted},
+		{name: "unspecified", addr: "192.0.2.1", source: "0.0.0.0", code: codeDoctorServiceNotStarted},
+		{name: "family mismatch", addr: "192.0.2.1", source: "2001:db8::1", code: codeDoctorServiceNotStarted},
+		{name: "explicit", addr: "192.0.2.1", source: "192.0.2.10", want: []cacheProbeCall{{addr: "192.0.2.1:8282", source: "192.0.2.10"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asked := withCacheProbe(t, true)
+			diags := checkRPKICacheServers(diagnostic.DoctorCheckContext{
+				Tree: cacheServerTreeWithSource(tc.addr, "8282", tc.source),
+			})
+			assert.Equal(t, tc.want, *asked)
+			if tc.code == "" {
+				assert.Empty(t, diags)
+				return
+			}
+			require.Len(t, diags, 1)
+			assert.Equal(t, tc.code, diags[0].Code)
+			assert.Equal(t, "set bgp rpki cache-server "+tc.addr+" source-address auto", diags[0].Fix)
+		})
+	}
 }
 
 // TestRPKIDoctorCheckRegistered asks the registry the doctor runner reads

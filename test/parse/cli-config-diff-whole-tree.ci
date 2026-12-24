@@ -27,6 +27,7 @@ bus {
 			address 10.0.0.1
 			port 1790
 			secret whole-tree-secret-old-0123456789abcd
+			source-address auto
 		}
 	}
 }
@@ -39,6 +40,7 @@ bus {
 			address 10.0.0.2
 			port 1790
 			secret whole-tree-secret-new-0123456789abcd
+			source-address auto
 		}
 	}
 }

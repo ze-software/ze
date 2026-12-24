@@ -39,8 +39,8 @@ func TestCacheGroupLoadsFromTheMostPreferredCacheThatAnswers(t *testing.T) {
 		// preference contacts the wrong cache.
 		rp := newStatePlugin(t)
 		rp.startSessions(&rpkiConfig{CacheServers: []cacheServerConfig{
-			{Address: "127.0.0.1", Port: standbyPort, Preference: 200},
-			{Address: "127.0.0.1", Port: preferredPort, Preference: 10},
+			{Address: "127.0.0.1", Port: standbyPort, Preference: 200, SourceAddress: "auto"},
+			{Address: "127.0.0.1", Port: preferredPort, Preference: 10, SourceAddress: "auto"},
 		}})
 
 		waitAccept(t, preferredAccepts, "the most preferred cache server was never contacted")
@@ -60,8 +60,8 @@ func TestCacheGroupLoadsFromTheMostPreferredCacheThatAnswers(t *testing.T) {
 
 		rp := newStatePlugin(t)
 		rp.startSessions(&rpkiConfig{CacheServers: []cacheServerConfig{
-			{Address: "127.0.0.1", Port: deadPort, Preference: 10},
-			{Address: "127.0.0.1", Port: standbyPort, Preference: 200},
+			{Address: "127.0.0.1", Port: deadPort, Preference: 10, SourceAddress: "auto"},
+			{Address: "127.0.0.1", Port: standbyPort, Preference: 200, SourceAddress: "auto"},
 		}})
 
 		waitAccept(t, standbyAccepts,
@@ -79,7 +79,7 @@ func TestCacheGroupLoadsFromTheMostPreferredCacheThatAnswers(t *testing.T) {
 		cache := newROACache()
 		cache.Add(makeVRP("10.0.0.0/8", 24, 65001))
 
-		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "", cache, newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "auto", cache, newASPACache(), make(chan struct{}))
 		s.startFullSync()
 		applyPDU(t, s, cacheResponsePDU(), false)
 		applyPDU(t, s, endOfDataPDU(), true)
@@ -171,8 +171,8 @@ func TestRTRCacheSwitchKeepsSerialBasesSeparate(t *testing.T) {
 	roas, aspas := newROACache(), newASPACache()
 	stop := make(chan struct{})
 	group := newCacheGroup([]*RTRSession{
-		newTestRTRSession(t, "127.0.0.1", first, 10, "", roas, aspas, stop),
-		newTestRTRSession(t, "127.0.0.1", second, 20, "", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", first, 10, "auto", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", second, 20, "auto", roas, aspas, stop),
 	}, stop)
 	for _, selected := range []int{2, 3, 2} {
 		// RFC 8210 Section 6: a round does not ask a failed cache again before its Retry
@@ -281,8 +281,8 @@ func TestRTRCacheResetReturnsToPreferredCache(t *testing.T) {
 		endOfDataTimed(5, 3600, 600))
 	standbyPort, standbyQueries := scriptRTRCache(t, standbyLoad, cacheResetPDU(0))
 	roas, aspas := newROACache(), newASPACache()
-	preferred := newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "", roas, aspas, stop)
-	standby := newTestRTRSession(t, "127.0.0.1", standbyPort, 200, "", roas, aspas, stop)
+	preferred := newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "auto", roas, aspas, stop)
+	standby := newTestRTRSession(t, "127.0.0.1", standbyPort, 200, "auto", roas, aspas, stop)
 	group := newCacheGroup([]*RTRSession{preferred, standby}, stop)
 	t.Cleanup(func() { close(stop) })
 	states := func() [4]uint8 {
@@ -448,8 +448,8 @@ func TestCacheGroupCacheResetFromPreferredReloadsIt(t *testing.T) {
 	// The standby is written FIRST, so a pass that reads config order contacts the wrong cache.
 	rp := newStatePlugin(t)
 	rp.startSessions(&rpkiConfig{CacheServers: []cacheServerConfig{
-		{Address: "127.0.0.1", Port: standbyPort, Preference: 20},
-		{Address: "127.0.0.1", Port: preferredPort, Preference: 10},
+		{Address: "127.0.0.1", Port: standbyPort, Preference: 20, SourceAddress: "auto"},
+		{Address: "127.0.0.1", Port: preferredPort, Preference: 10, SourceAddress: "auto"},
 	}})
 
 	assert.Equal(t, []byte{pduResetQuery, pduSerialQuery, pduResetQuery}, takeQueries(t, preferredQueries, 3),
@@ -482,8 +482,8 @@ func TestCacheGroupRepeatedCacheResetMovesOn(t *testing.T) {
 	stop := make(chan struct{})
 	t.Cleanup(func() { close(stop) })
 	group := newCacheGroup([]*RTRSession{
-		newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "", roas, aspas, stop),
-		newTestRTRSession(t, "127.0.0.1", standbyPort, 20, "", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "auto", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", standbyPort, 20, "auto", roas, aspas, stop),
 	}, stop)
 
 	require.Equal(t, 3600*time.Second, group.poll())
@@ -521,8 +521,8 @@ func TestCacheGroupFailsBackAtPreferredRetryInterval(t *testing.T) {
 	roas, aspas := newROACache(), newASPACache()
 	stop := make(chan struct{})
 	group := newCacheGroup([]*RTRSession{
-		newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "", roas, aspas, stop),
-		newTestRTRSession(t, "127.0.0.1", standbyPort, 20, "", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "auto", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", standbyPort, 20, "auto", roas, aspas, stop),
 	}, stop)
 	done := make(chan struct{})
 	go func() { defer close(done); group.Run() }()
@@ -574,8 +574,8 @@ func TestCacheGroupFullRoundWaitsForRetryInterval(t *testing.T) {
 	stop := make(chan struct{})
 	t.Cleanup(func() { close(stop) })
 	group := newCacheGroup([]*RTRSession{
-		newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "", roas, aspas, stop),
-		newTestRTRSession(t, "127.0.0.1", standbyPort, 20, "", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "auto", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", standbyPort, 20, "auto", roas, aspas, stop),
 	}, stop)
 
 	require.Equal(t, time.Second, group.poll(), "the preference 10 cache's load ends the first round")
@@ -637,8 +637,8 @@ func TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData(t *testing.T) {
 	// RFC requirement: RFC8210-10-4 negative -- the new cache's staged announcements do not validate before its End of Data.
 	roas, aspas := newROACache(), newASPACache()
 	stop := make(chan struct{})
-	oldCache := newTestRTRSession(t, "127.0.0.1", 3323, 10, "", roas, aspas, stop)
-	newCache := newTestRTRSession(t, "127.0.0.1", 3324, 20, "", roas, aspas, stop)
+	oldCache := newTestRTRSession(t, "127.0.0.1", 3323, 10, "auto", roas, aspas, stop)
+	newCache := newTestRTRSession(t, "127.0.0.1", 3324, 20, "auto", roas, aspas, stop)
 	newCacheGroup([]*RTRSession{oldCache, newCache}, stop)
 
 	// The old cache's set: two VRPs, and two customers with one provider each.
@@ -725,8 +725,8 @@ func TestNoDataAvailableMovesToNextCacheInPreferenceOrder(t *testing.T) {
 	roas, aspas := newROACache(), newASPACache()
 	stop := make(chan struct{})
 	group := newCacheGroup([]*RTRSession{
-		newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "", roas, aspas, stop),
-		newTestRTRSession(t, "127.0.0.1", standbyPort, 20, "", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", preferredPort, 10, "auto", roas, aspas, stop),
+		newTestRTRSession(t, "127.0.0.1", standbyPort, 20, "auto", roas, aspas, stop),
 	}, stop)
 
 	require.Equal(t, 3600*time.Second, group.poll(), "the preference 10 cache's load ends the first round")

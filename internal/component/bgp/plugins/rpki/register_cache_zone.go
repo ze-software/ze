@@ -25,9 +25,10 @@ func init() {
 // cacheZoneUses answers the interface that the address of each cache server
 // names. The address is the key of the list.
 func cacheZoneUses(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
 	servers := configvalue.Section(configRootBGP+"/rpki", root)["cache-server"]
-	for _, server := range configvalue.ListEntries(servers) {
+	entries := configvalue.ListEntries(servers)
+	values := make([]ni.InterfaceUseValue, 0, len(entries))
+	for _, server := range entries {
 		path := "bgp rpki cache-server " + configtext.QuoteCommandWord(server.Key)
 		values = append(values, ni.ServerInterfaceUse(server.Key, path)...)
 	}

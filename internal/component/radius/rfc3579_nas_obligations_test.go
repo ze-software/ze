@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"log/slog"
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/core/eap"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // eapAuthenticatorWithLog is eapAuthenticator with the authenticator's log
@@ -297,10 +299,16 @@ func TestRadiusAdminEapAccessRequestNamesTheNAS(t *testing.T) {
 	srv := newEAPMockServer(t, secret, eap.TypeMSCHAPv2, "Hello",
 		[]Attr{{Type: AttrFilterID, Value: []byte("admin")}})
 
+	src, err := network.SourceAddressFromAddr(netip.MustParseAddr("127.0.0.1"))
+	require.NoError(t, err)
 	a := testAuthenticator(t, srv.addr, secret, ExtractedConfig{
-		ProfileAttr:   AttrFilterID,
-		AuthMethod:    AuthMethodEAPMSCHAPv2,
-		SourceAddress: net.IPv4(10, 1, 2, 3),
+		ProfileAttr: AttrFilterID,
+		AuthMethod:  AuthMethodEAPMSCHAPv2,
+		Servers: []Server{{
+			Address:       srv.addr,
+			SharedKey:     secret,
+			SourceAddress: src,
+		}},
 	})
 	res, err := a.Authenticate(aaa.AuthRequest{Username: "alice", Password: "Hello"})
 	require.NoError(t, err)
@@ -311,7 +319,7 @@ func TestRadiusAdminEapAccessRequestNamesTheNAS(t *testing.T) {
 	for index, pkt := range captured {
 		assert.Equalf(t, "ze-test", string(pkt.FindAttr(AttrNASIdentifier)),
 			"request %d names the NAS", index)
-		assert.Equalf(t, net.IPv4(10, 1, 2, 3).To4(), net.IP(pkt.FindAttr(AttrNASIPAddress)),
+		assert.Equalf(t, net.IPv4(127, 0, 0, 1).To4(), net.IP(pkt.FindAttr(AttrNASIPAddress)),
 			"request %d carries the configured source address", index)
 	}
 }

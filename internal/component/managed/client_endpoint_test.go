@@ -32,7 +32,7 @@ func endpointAt(config []byte) (Endpoint, error) {
 	if string(config) == "none" {
 		return Endpoint{}, ErrNoHubClient
 	}
-	return Endpoint{Name: "edge-01", Server: string(config), Token: testHubToken, CA: "fleet-hub"}, nil
+	return Endpoint{Name: "edge-01", Server: string(config), Token: testHubToken, SourceAddress: "auto", CA: "fleet-hub"}, nil
 }
 
 // applyOnce runs one fetch against a hub that serves config and returns what
@@ -63,7 +63,7 @@ func applyOnce(t *testing.T, cfg *ClientConfig, config []byte) (fleet.ConfigAck,
 func TestAppliedConfigChangesEndpoint(t *testing.T) {
 	access := appliedDevice(t)
 	cfg := &ClientConfig{
-		Name: "edge-01", Server: "192.0.2.1:1791", Token: testHubToken, CA: "fleet-hub",
+		Name: "edge-01", Server: "192.0.2.1:1791", Token: testHubToken, SourceAddress: "auto", CA: "fleet-hub",
 		Handler:    &Handler{Validate: func([]byte) error { return nil }},
 		CommitOver: stagedOver(access, func([]byte) error { return nil }),
 		Baseline:   access,
@@ -84,7 +84,7 @@ func TestAppliedConfigChangesEndpoint(t *testing.T) {
 func TestAppliedConfigKeepsEndpoint(t *testing.T) {
 	access := appliedDevice(t)
 	cfg := &ClientConfig{
-		Name: "edge-01", Server: "192.0.2.1:1791", Token: testHubToken, CA: "fleet-hub",
+		Name: "edge-01", Server: "192.0.2.1:1791", Token: testHubToken, SourceAddress: "auto", CA: "fleet-hub",
 		Handler:    &Handler{Validate: func([]byte) error { return nil }},
 		CommitOver: stagedOver(access, func([]byte) error { return nil }),
 		Baseline:   access,
@@ -104,7 +104,7 @@ func TestAppliedConfigKeepsEndpoint(t *testing.T) {
 func TestAppliedConfigWithoutHubClient(t *testing.T) {
 	access := appliedDevice(t)
 	cfg := &ClientConfig{
-		Name: "edge-01", Server: "192.0.2.1:1791", Token: testHubToken, CA: "fleet-hub",
+		Name: "edge-01", Server: "192.0.2.1:1791", Token: testHubToken, SourceAddress: "auto", CA: "fleet-hub",
 		Handler:    &Handler{Validate: func([]byte) error { return nil }},
 		CommitOver: stagedOver(access, func([]byte) error { return nil }),
 		Baseline:   access,
@@ -124,7 +124,7 @@ func TestRefusedConfigKeepsEndpoint(t *testing.T) {
 	consulted := false
 	access := appliedDevice(t)
 	cfg := &ClientConfig{
-		Name: "edge-01", Server: "192.0.2.1:1791", Token: testHubToken, CA: "fleet-hub",
+		Name: "edge-01", Server: "192.0.2.1:1791", Token: testHubToken, SourceAddress: "auto", CA: "fleet-hub",
 		Handler:    &Handler{Validate: func([]byte) error { return nil }},
 		CommitOver: stagedOver(access, func([]byte) error { return errors.New("verify rejected") }),
 		Baseline:   access,
@@ -172,6 +172,9 @@ func startServingHub(t *testing.T, root *pki.Root, config func() []byte) (addr s
 func runClient(t *testing.T, cfg *ClientConfig) <-chan struct{} {
 	t.Helper()
 	clientCfg := *cfg
+	if clientCfg.SourceAddress == "" {
+		clientCfg.SourceAddress = "auto"
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

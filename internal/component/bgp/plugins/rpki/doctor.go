@@ -12,6 +12,7 @@ package rpki
 
 import (
 	"cmp"
+	"context"
 	"net"
 	"net/netip"
 	"slices"
@@ -24,7 +25,9 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -34,6 +37,8 @@ import (
 // a TCP connection. internal/core/diagnostic/codes.go declares it, so
 // `ze show diagnostic doctor-rpki-unreachable` answers.
 const codeRPKIUnreachable = "doctor-rpki-unreachable"
+
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
 
 // rtrDefaultPort is the unprotected RTR TCP port (RFC 8210 Section 9).
 // A TLS cache with no explicit port uses 324 instead.
@@ -45,7 +50,29 @@ const rpkiCacheProbeTimeout = 3 * time.Second
 
 // rpkiTCPReachable is the probe checkRPKICacheServers runs. It is a variable so
 // a test can stand in an unreachable cache; nothing else assigns it.
-var rpkiTCPReachable = diagnostic.DoctorTCPReachable
+var rpkiTCPReachable = rpkiProbeTCP
+
+func rpkiProbeTCP(addr, sourceAddress string, timeout time.Duration) bool {
+	src, err := network.ParseSourceAddress(sourceAddress)
+	// refuse-by-default: guards checkRPKICacheServers -- an unparseable or unstated source-address opens no probe socket.
+	if err != nil {
+		return false
+	}
+	dialer := &network.RealDialer{Timeout: timeout}
+	// refuse-by-default: guards checkRPKICacheServers -- a source-address rejected by the dialer opens no probe socket.
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	// refuse-by-default: guards checkRPKICacheServers -- TCP connect failure means the cache server is unreachable.
+	if err != nil {
+		return false
+	}
+	_ = conn.Close() //nolint:errcheck // throwaway probe socket already proved reachability
+	return true
+}
 
 // rpkiDoctorCheck describes the check. register.go registers it.
 //
@@ -87,13 +114,31 @@ func checkRPKICacheServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 	}
 
 	timeout := diagnostic.DoctorProbeTimeout(rpkiCacheProbeTimeout)
-	checked := false
+	var diags []diagnostic.Diagnostic
+	probed := false
+	reachable := false
 	for _, server := range rpki.GetListOrdered("cache-server") {
 		// The list is keyed by the cache address.
 		if server.Key == "" {
 			continue
 		}
-		checked = true
+		sourceAddr, _ := server.Value.Get("source-address")
+		src, srcErr := network.ParseSourceAddress(sourceAddr)
+		if srcErr == nil {
+			srcErr = network.CheckSourceFamily(src, server.Key)
+		}
+		if srcErr != nil {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeDoctorServiceNotStarted,
+				Severity: diagnostic.SeverityWarning,
+				Message: textbuf.New().
+					Str("RPKI cache server ").Str(server.Key).
+					Str(": ").Err(srcErr).Str(", so no probe was sent").String(),
+				Fix: "set bgp rpki cache-server " + configtext.QuoteCommandWord(server.Key) + " source-address auto",
+			})
+			continue
+		}
+		probed = true
 		port, hasPort := server.Value.Get("port")
 		if !hasPort || port == "" {
 			port = rtrDefaultPort
@@ -101,19 +146,19 @@ func checkRPKICacheServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 				port = "324"
 			}
 		}
-		if rpkiTCPReachable(net.JoinHostPort(server.Key, port), timeout) {
-			return nil
+		if rpkiTCPReachable(net.JoinHostPort(server.Key, port), sourceAddr, timeout) {
+			reachable = true
 		}
 	}
-	if !checked {
-		return nil
+	if probed && !reachable {
+		diags = append(diags, diagnostic.Diagnostic{
+			Code:     codeRPKIUnreachable,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "none of the configured RPKI cache servers are reachable",
+			Fix:      fixShowRPKI,
+		})
 	}
-	return []diagnostic.Diagnostic{{
-		Code:     codeRPKIUnreachable,
-		Severity: diagnostic.SeverityWarning,
-		Message:  "none of the configured RPKI cache servers are reachable",
-		Fix:      fixShowRPKI,
-	}}
+	return diags
 }
 
 const (

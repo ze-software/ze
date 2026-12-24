@@ -47,24 +47,24 @@
     "rid": "RFC6811-4-1",
     "polarity": "positive",
     "unit": "test/plugin/rpki-revalidate-late-sync.ci",
-    "unit-sha": "e30ffe6cad73ce84",
+    "unit-sha": "98888db6cafa17dd",
     "claim-sha": "d00eec03d51c54c5",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rpki.go::handleROAChange",
     "producer-sha": "6dadf6efdaf0b691",
-    "break": "line 1420: \"if !c.decisionRequired {\" -\u003e \"if c.decisionRequired {\"",
+    "break": "line 1488: \"if !c.decisionRequired {\" -\u003e \"if c.decisionRequired {\"",
     "citation": "reject=stderr:pattern=ZE-OBSERVER-FAIL"
   },
   {
     "rid": "RFC6811-4-1",
     "polarity": "positive",
     "unit": "test/plugin/rpki-revalidate-selected-route.ci",
-    "unit-sha": "d24ca72a33fc3276",
+    "unit-sha": "fbd894b86ab4a56e",
     "claim-sha": "420ad4cb82c7df37",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange",
-    "producer-sha": "feb40008fdfa080f",
-    "break": "line 1096: \"r.removeLocRIB(fam, pfx)\" -\u003e \"if false { r.removeLocRIB(fam, pfx) }\"",
+    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::electRoute",
+    "producer-sha": "7af5a699852ae260",
+    "break": "line 1512: \"r.removeLocRIB(fam, pfx)\" -\u003e \"if false { r.removeLocRIB(fam, pfx) }\"",
     "citation": "expect=stderr:contains=OK: VRP addition removes the retained Invalid route from BGP best and Loc-RIB while the Valid control stays selected"
   }
 ]

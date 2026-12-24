@@ -242,9 +242,8 @@ func TestParseConfigSourceAddress(t *testing.T) {
 		"l2tp": map[string]any{
 			"auth": map[string]any{
 				"radius": map[string]any{
-					"source-address": "192.168.1.100",
 					"server": []any{
-						map[string]any{"name": "radius4", "address": "10.0.0.1", "key": "s"},
+						map[string]any{"name": "radius4", "address": "10.0.0.1", "key": "s", "source-address": "192.168.1.100"},
 					},
 				},
 			},
@@ -255,11 +254,11 @@ func TestParseConfigSourceAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.SourceAddress == nil {
-		t.Fatal("source-address: got nil, want 192.168.1.100")
+	if cfg.Servers[0].SourceErr != nil {
+		t.Fatalf("unexpected source error: %v", cfg.Servers[0].SourceErr)
 	}
-	if cfg.SourceAddress.String() != "192.168.1.100" {
-		t.Errorf("source-address: got %q, want %q", cfg.SourceAddress, "192.168.1.100")
+	if !cfg.Servers[0].SourceAddress.IsAddr() || cfg.Servers[0].SourceAddress.Addr().String() != "192.168.1.100" {
+		t.Errorf("source-address: got %q, want %q", cfg.Servers[0].SourceAddress.String(), "192.168.1.100")
 	}
 }
 
@@ -268,18 +267,20 @@ func TestParseConfigBadSourceAddress(t *testing.T) {
 		"l2tp": map[string]any{
 			"auth": map[string]any{
 				"radius": map[string]any{
-					"source-address": "not-an-ip",
 					"server": []any{
-						map[string]any{"name": "radius5", "address": "10.0.0.1", "key": "s"},
+						map[string]any{"name": "radius5", "address": "10.0.0.1", "key": "s", "source-address": "not-an-ip"},
 					},
 				},
 			},
 		},
 	}
 
-	_, err := parseConfigFromTree(tree)
-	if err == nil {
-		t.Fatal("expected error for invalid source-address")
+	cfg, err := parseConfigFromTree(tree)
+	if err != nil {
+		t.Fatalf("parseConfigFromTree should keep entry with SourceErr: %v", err)
+	}
+	if cfg.Servers[0].SourceErr == nil {
+		t.Fatal("expected SourceErr for invalid source-address")
 	}
 }
 
@@ -288,18 +289,20 @@ func TestParseConfigIPv6SourceAddress(t *testing.T) {
 		"l2tp": map[string]any{
 			"auth": map[string]any{
 				"radius": map[string]any{
-					"source-address": "::1",
 					"server": []any{
-						map[string]any{"name": "radius6", "address": "10.0.0.1", "key": "s"},
+						map[string]any{"name": "radius6", "address": "10.0.0.1", "key": "s", "source-address": "::1"},
 					},
 				},
 			},
 		},
 	}
 
-	_, err := parseConfigFromTree(tree)
-	if err == nil {
-		t.Fatal("expected error for IPv6 source-address")
+	cfg, err := parseConfigFromTree(tree)
+	if err != nil {
+		t.Fatalf("parseConfigFromTree should keep entry with SourceErr: %v", err)
+	}
+	if cfg.Servers[0].SourceErr == nil {
+		t.Fatal("expected SourceErr for IPv6 source-address")
 	}
 }
 
@@ -318,10 +321,13 @@ func TestParseConfigNoSourceAddress(t *testing.T) {
 
 	cfg, err := parseConfigFromTree(tree)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("parseConfigFromTree should keep entry with SourceErr: %v", err)
 	}
-	if cfg.SourceAddress != nil {
-		t.Errorf("source-address: got %v, want nil", cfg.SourceAddress)
+	if cfg.Servers[0].SourceErr == nil {
+		t.Fatal("expected SourceErr when source-address and source-listener are both absent")
+	}
+	if cfg.Servers[0].SourceAddress.IsStated() {
+		t.Errorf("source-address: got %v, want unstated", cfg.Servers[0].SourceAddress)
 	}
 }
 

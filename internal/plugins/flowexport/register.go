@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -181,6 +182,16 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: flow-export: registration failed: " + err.Error())
+	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "flow-export-collector-source-address",
+		Path:    "flow-export/collector[*]",
+		Service: "flow export collector",
+		Feature: "the export to a flow collector",
+		Effect:  "collector stays in the configuration and receives no datagrams",
+		Target:  func(node *config.Tree, _ string) string { addr, _ := node.Get("address"); return addr },
+	}); err != nil {
+		panic("BUG: flow-export: source-address registration: " + err.Error())
 	}
 
 	RegisterHealthCheck()

@@ -49,7 +49,7 @@ func TestTACACSClientPanicContained(t *testing.T) {
 	}
 	waitClosed(t, conns[0])
 
-	client.config.Servers = []TacacsServer{{Address: healthy.addr(), Key: sessionKey}}
+	client.config.Servers = []TacacsServer{{Address: healthy.addr(), Key: sessionKey, SourceAddress: "auto"}}
 	authenticatePass(t, client)
 
 	if count, _ := requestGuard.Panics(taskRequest); count != before+1 {

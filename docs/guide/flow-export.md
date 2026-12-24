@@ -44,7 +44,7 @@ configure several collectors at once (for example one sFlow and one IPFIX).
 | `sub-agent-id` | 0 | sFlow sub-agent identifier. Every sflow collector exports every interface, so all sflow collectors MUST name the same value |
 | `observation-domain` | 0 | IPFIX / NetFlow v9 observation domain ID |
 | `agent-address` | - | sFlow agent address (the device's own stable IP, for example a loopback). Mandatory for `sflow`. `0.0.0.0` and `::` are refused, and all sflow collectors MUST name the same address. Ze compares the parsed addresses, so `2001:db8::1` and `2001:DB8:0::1` are one address. Ze logs a warning when no interface of the default network instance holds the address, or when the router has more than one routed interface and the address is not on a loopback or dummy interface |
-| `source-address` | - | Local source IP for the collector's UDP socket |
+| `source-address` | (required) | Local source IP for the collector's UDP socket, or `auto` (`0.0.0.0` and `::` are refused) |
 | `max-datagram-size` | 464 | Maximum UDP payload bytes, including protocol padding (464-1400) |
 <!-- source: internal/plugins/flowexport/yang/ze-flowexport-conf.yang -- collector -->
 
@@ -66,6 +66,7 @@ flow-export {
     collector edge-sflow {
         address 192.0.2.10;
         port 6343;
+        source-address auto;
         protocol sflow;
         polling-interval 20;
         sub-agent-id 0;
@@ -97,6 +98,7 @@ flow-export {
     collector nf9 {
         address 192.0.2.20;
         port 2055;
+        source-address auto;
         protocol netflow9;
         polling-interval 30;
         template-refresh 600;
@@ -105,6 +107,7 @@ flow-export {
     collector ipfix {
         address 192.0.2.21;
         port 4739;
+        source-address auto;
         protocol ipfix;
         polling-interval 30;
         template-refresh 600;

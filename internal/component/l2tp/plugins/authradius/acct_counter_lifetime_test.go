@@ -174,7 +174,7 @@ func newNamedAccounting(t *testing.T, interval time.Duration, nasID, portIDForma
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	acct := newRADIUSAcct()
-	acct.setClient(client, nasID, interval, addr, nil, portIDFormat)
+	acct.setClient(client, nasID, interval, addr, portIDFormat)
 	t.Cleanup(acct.Stop)
 	return acct, capture
 }

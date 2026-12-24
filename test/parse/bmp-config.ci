@@ -45,6 +45,7 @@ bgp {
             collector station1 {
                 address 10.0.0.100;
                 port 11019;
+                source-address auto;
             }
             route-monitoring-policy pre-policy;
             statistics-timeout 60;

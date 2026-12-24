@@ -253,7 +253,7 @@ func authorRequests(t *testing.T) (command, session []string) {
 		return passReply()(hdr, body)
 	})
 	loginClient := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: login.addr(), Key: sessionKey}},
+		Servers: []TacacsServer{{Address: login.addr(), Key: sessionKey, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	t.Cleanup(loginClient.Close)
@@ -429,7 +429,7 @@ func requestServices(t *testing.T) map[string]uint8 {
 		return passReply()(hdr, body)
 	})
 	loginClient := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: login.addr(), Key: sessionKey}},
+		Servers: []TacacsServer{{Address: login.addr(), Key: sessionKey, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	t.Cleanup(loginClient.Close)

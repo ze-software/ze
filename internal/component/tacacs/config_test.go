@@ -37,15 +37,16 @@ func TestExtractConfigServers(t *testing.T) {
 	srv1 := config.NewTree()
 	srv1.Set("port", "49")
 	srv1.Set("key", "secret-one")
+	srv1.Set("source-address", "192.168.1.1")
 	tac.AddListEntry("server", "10.0.0.1", srv1)
 
 	srv2 := config.NewTree()
 	srv2.Set("port", "4949")
 	srv2.Set("key", "secret-two")
+	srv2.Set("source-address", "auto")
 	tac.AddListEntry("server", "10.0.0.2", srv2)
 
 	tac.Set("timeout", "10")
-	tac.Set("source-address", "192.168.1.1")
 	tac.Set("authorization", "true")
 	tac.Set("accounting", "true")
 
@@ -59,10 +60,11 @@ func TestExtractConfigServers(t *testing.T) {
 	require.Len(t, cfg.Servers, 2)
 	assert.Equal(t, "10.0.0.1:49", cfg.Servers[0].Address)
 	assert.Equal(t, []byte("secret-one"), cfg.Servers[0].Key)
+	assert.Equal(t, "192.168.1.1", cfg.Servers[0].SourceAddress)
 	assert.Equal(t, "10.0.0.2:4949", cfg.Servers[1].Address)
 	assert.Equal(t, []byte("secret-two"), cfg.Servers[1].Key)
+	assert.Equal(t, "auto", cfg.Servers[1].SourceAddress)
 	assert.Equal(t, 10*time.Second, cfg.Timeout)
-	assert.Equal(t, "192.168.1.1", cfg.SourceAddress)
 	assert.True(t, cfg.Authorization)
 	assert.True(t, cfg.Accounting)
 }

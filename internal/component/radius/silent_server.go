@@ -132,11 +132,16 @@ func downCause(err error) string {
 	return ""
 }
 
-// newServerMonitor builds the up and down state of the client's servers.
+// newServerMonitor builds the up and down state of the client's usable servers.
+// A server without a usable source address is excluded so Ze never sends a
+// background check to it or reports it as silent.
 func (c *Client) newServerMonitor() *aaa.ServerMonitor {
-	addresses := make([]string, len(c.config.Servers))
-	for i, srv := range c.config.Servers {
-		addresses[i] = srv.Address
+	addresses := make([]string, 0, len(c.config.Servers))
+	for _, srv := range c.config.Servers {
+		if srv.SourceErr != nil {
+			continue
+		}
+		addresses = append(addresses, srv.Address)
 	}
 	allDown := "each request still asks the servers, because it has no other method"
 	if c.config.Purpose == aaa.PurposeLogin {
@@ -219,6 +224,10 @@ func (c *Client) checkServer(ctx context.Context, address string) error {
 	if index < 0 {
 		return fmt.Errorf("radius: no server %s to check", address)
 	}
+	srv := c.config.Servers[index]
+	if srv.SourceErr != nil {
+		return srv.SourceErr
+	}
 	auth, err := RandomAuthenticator()
 	if err != nil {
 		return err // RandomAuthenticator names itself in its error
@@ -226,21 +235,19 @@ func (c *Client) checkServer(ctx context.Context, address string) error {
 	// RFC 2865 Section 4.1: "An Access-Request MUST contain either a
 	// User-Password or a CHAP-Password or a State." and "An Access-Request MUST
 	// contain either a NAS-IP-Address attribute or a NAS-Identifier attribute
-	// (or both)."
+	// (or both)." Client.exchange attaches per-server NAS-IP-Address for a
+	// concrete IPv4 source and keeps NAS-Identifier alone under auto.
 	attrs := []Attr{
 		{Type: AttrUserName, Value: []byte(aaa.ServerCheckUser)},
 		{Type: AttrUserPassword, Value: []byte(rand.Text())},
 		{Type: AttrNASIdentifier, Value: []byte(c.nasIdentifier())},
-	}
-	if v4 := c.config.SourceAddress.To4(); v4 != nil {
-		attrs = append(attrs, Attr{Type: AttrNASIPAddress, Value: v4})
 	}
 	_, err = c.Exchange(ctx, &Packet{
 		Code:          CodeAccessRequest,
 		Identifier:    c.NextID(),
 		Authenticator: auth,
 		Attrs:         attrs,
-	}, c.config.Servers[index])
+	}, srv)
 	return err
 }
 

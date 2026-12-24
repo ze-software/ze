@@ -19,6 +19,7 @@ l2tp {
             server main {
                 address 127.0.0.1;
                 key testing123;
+                source-address auto;
             }
         }
     }
@@ -35,6 +36,7 @@ l2tp {
                 address 127.0.0.1;
                 key testing123;
                 require-message-authenticator false;
+                source-address auto;
             }
         }
     }

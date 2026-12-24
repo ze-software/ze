@@ -92,6 +92,7 @@ bus {
             address 10.0.0.1;
             port 1791;
             secret "...";
+            source-address auto;
         }
     }
 }
@@ -1663,7 +1664,7 @@ The store now has the cached config. On subsequent boots, the config itself prov
 | `bus/hub/client/<name>/address` | string | Remote hub address |
 | `bus/hub/client/<name>/port` | uint16 | Remote hub port |
 | `bus/hub/client/<name>/secret` | string (min 32 chars) | Auth token |
-| `bus/hub/client/<name>/source-address` | ip-address | Optional local source IP for outbound hub connections |
+| `bus/hub/client/<name>/source-address` | `source-address-value` (`ip-address` or `auto`) | Required local source IP for outbound hub connections, or `auto` (`0.0.0.0` and `::` refused) |
 | `bus/hub/client/<name>/ca` | string (`pki-ca`) | Optional PKI CA entry anchoring the hub certificate |
 | `bus/hub/history` | container | Managed device metric sampling and hub-side history store settings |
 | `bus/hub/history/interval` | uint32 (`0..3600`, default `60`) | Advertised sample report interval in seconds (`0` disables sampling) |

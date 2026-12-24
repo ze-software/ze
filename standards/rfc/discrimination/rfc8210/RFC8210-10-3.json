@@ -3,22 +3,22 @@
     "rid": "RFC8210-10-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData",
-    "unit-sha": "35f0d2ed72ea73b0",
+    "unit-sha": "73562a116ff5ae3f",
     "claim-sha": "c0657433a60a3513",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
-    "producer-sha": "c113f1691b8f727a",
+    "producer-sha": "4afecba769172950",
     "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8210-10-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData",
-    "unit-sha": "35f0d2ed72ea73b0",
+    "unit-sha": "73562a116ff5ae3f",
     "claim-sha": "b8f2719b5d85a88c",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
-    "producer-sha": "c113f1691b8f727a",
+    "producer-sha": "4afecba769172950",
     "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

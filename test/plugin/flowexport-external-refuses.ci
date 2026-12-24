@@ -41,6 +41,7 @@ flow-export {
 		port 2055
 		protocol netflow9
 		polling-interval 1
+		source-address auto
 	}
 }
 

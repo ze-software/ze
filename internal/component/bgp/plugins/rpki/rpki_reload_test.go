@@ -64,7 +64,7 @@ func TestRPKIReloadRetainsAndRevalidatesReceivedRoutes(t *testing.T) {
 	fixture := newRTRTLSFixture(t)
 	peer := startRTRTLSPeer(t, fixture.serverConfig(tls.VersionTLS13))
 	accept := &rpkiConfig{
-		CacheServers: []cacheServerConfig{{Address: "127.0.0.1", Port: peer.port, Preference: 100,
+		CacheServers: []cacheServerConfig{{Address: "127.0.0.1", Port: peer.port, Preference: 100, SourceAddress: "auto",
 			TLS: &rtrTLSSettings{CACertificate: "cache-ca", Certificate: "router", ServerName: "cache.rtr.test"}}},
 		OriginInvalidAction: ASPAPolicyAccept, OriginNotFoundAction: ASPAPolicyAccept,
 		pkiConfig: fixture.store,
@@ -375,7 +375,7 @@ func rpkiReloadPKISection(t *testing.T, name string) rpc.ConfigSection {
 
 func rpkiReloadTLSSection(identity string) rpc.ConfigSection {
 	return rpc.ConfigSection{Root: configRootBGP, Data: fmt.Sprintf(
-		`{"bgp":{"rpki":{"cache-server":{"127.0.0.1":{"tls":{"ca-certificate":"cache-ca","certificate":%q,"server-name":"cache.rtr.test"}}}}}}`, identity)}
+		`{"bgp":{"rpki":{"cache-server":{"127.0.0.1":{"source-address":"auto","tls":{"ca-certificate":"cache-ca","certificate":%q,"server-name":"cache.rtr.test"}}}}}}`, identity)}
 }
 
 // The verifier consumes the committed private PKI when only BGP is delivered.
@@ -409,7 +409,7 @@ func rpkiReloadRejectSection(t *testing.T, ctx context.Context) rpc.ConfigSectio
 	}
 	port := tcpAddr.Port
 	return rpc.ConfigSection{Root: configRootBGP, Data: fmt.Sprintf(
-		`{"bgp":{"rpki":{"cache-server":{"127.0.0.1":{"port":"%d","trusted-network":"true"}},"action":{"not-found":"reject"}}}}`, port)}
+		`{"bgp":{"rpki":{"cache-server":{"127.0.0.1":{"port":"%d","trusted-network":"true","source-address":"auto"}},"action":{"not-found":"reject"}}}}`, port)}
 }
 
 func receiveRPKIReloadRoute(t *testing.T, adj *rpc.DirectBridge) (ribevents.ValidationRoute, string) {
@@ -575,7 +575,7 @@ func TestRPKIReloadRotatesAndRestoresTLSIdentity(t *testing.T) {
 	}
 	peer := startRTRTLSPeer(t, server)
 	bgpSection := rpc.ConfigSection{Root: configRootBGP, Data: fmt.Sprintf(
-		`{"bgp":{"rpki":{"cache-server":{"127.0.0.1":{"port":"%d","tls":{"ca-certificate":"cache-ca","certificate":"router","server-name":"cache.rtr.test"}}}}}}`, peer.port)}
+		`{"bgp":{"rpki":{"cache-server":{"127.0.0.1":{"port":"%d","source-address":"auto","tls":{"ca-certificate":"cache-ca","certificate":"router","server-name":"cache.rtr.test"}}}}}}`, peer.port)}
 	bridge := startRPKIReloadPlugin(t, ctx, adj, []rpc.ConfigSection{
 		bgpSection, {Root: configRootPKI, Data: rtrPKISection(t, initial.store)},
 	})

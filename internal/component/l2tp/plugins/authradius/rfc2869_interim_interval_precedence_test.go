@@ -83,7 +83,7 @@ func startPrecedenceSession(t *testing.T, tunnelID, sessionID uint16, configured
 	})
 
 	acct := newRADIUSAcct()
-	acct.setClient(client, "test-nas", configured, addr, nil, "")
+	acct.setClient(client, "test-nas", configured, addr, "")
 	t.Cleanup(acct.Stop)
 
 	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{

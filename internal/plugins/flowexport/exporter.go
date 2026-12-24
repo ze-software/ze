@@ -4,10 +4,13 @@
 package flowexport
 
 import (
+	"errors"
 	"net/netip"
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/observation"
 	"github.com/ze-software/ze/internal/plugins/flowexport/enrich"
 )
@@ -146,6 +149,15 @@ func newExporter(cfg *Config) (*exporter, error) {
 		cc := &cfg.Collectors[i]
 		sender, err := NewSender(cc.Address, cc.Port, cc.SourceAddress, cc.MaxDatagramSize)
 		if err != nil {
+			if isUnusableSourceError(err) {
+				loggerPtr.Load().Warn("flow-export: collector has unusable source-address and stays silent",
+					"code", codeDoctorServiceNotStarted,
+					"collector", cc.Name,
+					"source-address", cc.SourceAddress,
+					"error", err,
+					"fix", "set flow-export collector "+configtext.QuoteCommandWord(cc.Name)+" source-address auto")
+				continue
+			}
 			e.stop()
 			return nil, err
 		}
@@ -157,6 +169,21 @@ func newExporter(cfg *Config) (*exporter, error) {
 	}
 
 	return e, nil
+}
+
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
+
+func isUnusableSourceError(err error) bool {
+	if errors.Is(err, network.ErrUnstatedSource) {
+		return true
+	}
+	if errors.Is(err, network.ErrUnspecifiedSource) {
+		return true
+	}
+	if errors.Is(err, network.ErrListenerSourceUnresolved) {
+		return true
+	}
+	return errors.Is(err, network.ErrSourceFamilyMismatch)
 }
 
 // setEncoder assigns a protocol encoder to the named collector.

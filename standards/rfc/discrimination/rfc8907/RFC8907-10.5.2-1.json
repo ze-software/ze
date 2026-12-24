@@ -25,22 +25,22 @@
     "rid": "RFC8907-10.5.2-1",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientAcceptsObfuscatedReply",
-    "unit-sha": "205c91fdd18df62d",
+    "unit-sha": "f8d57dee5ea8a710",
     "claim-sha": "397098acb212e5cf",
     "route": "revert",
     "producer": "internal/component/tacacs/packet.go::Encrypt",
     "producer-sha": "a22b0d7352d4472d",
-    "break": "body of Encrypt replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of Encrypt replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8907-10.5.2-1",
     "polarity": "negative",
     "unit": "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientRefusesUnobfuscatedReply",
-    "unit-sha": "5e673ef225a53fe2",
+    "unit-sha": "7ed82de7262cace5",
     "claim-sha": "ec13a7df1abc0263",
     "route": "revert",
     "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
+    "producer-sha": "262b6fc37939e04d",
     "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

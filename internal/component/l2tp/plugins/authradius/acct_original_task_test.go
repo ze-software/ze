@@ -146,7 +146,7 @@ func TestAccountingTerminalKeepsItsOriginalEndpoint(t *testing.T) {
 	assigned := orderedAccountingAssignment(t, "original-endpoint")
 	acct.onSessionIPAssigned(assigned)
 	original.waitHeld(t)
-	acct.setClient(replacementClient, "replacement-nas", time.Hour, replacement.address, nil, "")
+	acct.setClient(replacementClient, "replacement-nas", time.Hour, replacement.address, "")
 	done := orderedAccountingEnd(t, acct, orderedAccountingDown(assigned), original)
 	select {
 	case <-done:
@@ -239,7 +239,7 @@ func newOrderedAccounting(t *testing.T, heldStatus uint8, interval time.Duration
 	t.Helper()
 	server, client := newOrderedAccountingServer(t, heldStatus)
 	acct := newRADIUSAcct()
-	acct.setClient(client, "original-nas", interval, server.address, nil, "")
+	acct.setClient(client, "original-nas", interval, server.address, "")
 	t.Cleanup(acct.Stop)
 	t.Cleanup(server.release)
 	return acct, server

@@ -68,14 +68,18 @@ func buildReplyResponse(code uint8, req, sharedKey []byte, attrs []Attr) []byte 
 
 func testAuthenticator(t *testing.T, srvAddr string, sharedKey []byte, cfg ExtractedConfig) *radiusAuthenticator {
 	t.Helper()
+	servers := cfg.Servers
+	if len(servers) == 0 {
+		servers = []Server{{Address: srvAddr, SharedKey: sharedKey}}
+	}
 	client, err := NewClient(ClientConfig{
-		Servers: []Server{{Address: srvAddr, SharedKey: sharedKey}},
+		Servers: servers,
 		Timeout: 300 * time.Millisecond,
 		Retries: 2,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Close() })
-	cfg.Servers = []Server{{Address: srvAddr, SharedKey: sharedKey}}
+	cfg.Servers = servers
 	return newRadiusAuthenticator(client, cfg, "ze-test", nil)
 }
 

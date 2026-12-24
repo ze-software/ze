@@ -36,11 +36,11 @@
     "rid": "RFC3954-x-1",
     "polarity": "negative",
     "unit": "internal/plugins/flowexport/rfc3954_exporter_lifecycle_test.go::TestExporterTemplateFailureRetriesBeforeData",
-    "unit-sha": "a0388cf45e2b0eec",
+    "unit-sha": "308af894737033d7",
     "claim-sha": "a0dc9ff0dfef36ff",
     "route": "revert",
     "producer": "internal/plugins/flowexport/exporter.go::notifySnapshot",
     "producer-sha": "760461d784934c54",
-    "break": "body of notifySnapshot replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of notifySnapshot replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

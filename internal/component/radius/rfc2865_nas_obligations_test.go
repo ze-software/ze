@@ -159,6 +159,7 @@ func TestRFC2865EmptySharedSecretBuildsNoClient(t *testing.T) {
 		srv := config.NewTree()
 		srv.Set("port", "1812")
 		srv.Set("key", key)
+		srv.Set("source-address", "auto")
 		inner.AddListEntry("server", "10.0.0.1", srv)
 		contribution, err := radiusBackend{}.Build(aaa.BuildParams{ConfigTree: radiusTree(inner)})
 		require.NoError(t, err)

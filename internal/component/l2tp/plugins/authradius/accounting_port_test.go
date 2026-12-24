@@ -24,7 +24,7 @@ func parseRADIUSConfigText(t *testing.T, server string) *radiusConfig {
 	t.Helper()
 	text := "l2tp {\n    enabled true\n    auth {\n        radius {\n" +
 		"            timeout 1\n            retries 1\n" +
-		"            server primary {\n" + server + "            }\n" +
+		"            server primary {\n" + server + "                source-address auto\n            }\n" +
 		"        }\n    }\n}\n"
 	tree, err := parseAuthRadiusTree(t, text)
 	if err != nil {
@@ -64,7 +64,7 @@ func TestAccountingPortDefaultsTo1813(t *testing.T) {
 func TestAccountingPortDefaultWithoutSchemaDefaults(t *testing.T) {
 	cfg, err := parseConfigFromTree(map[string]any{
 		"l2tp": map[string]any{"auth": map[string]any{"radius": map[string]any{
-			"server": []any{map[string]any{"name": "a", "address": "10.0.0.1", "key": "k"}},
+			"server": []any{map[string]any{"name": "a", "address": "10.0.0.1", "key": "k", "source-address": "auto"}},
 		}}},
 	})
 	if err != nil {
@@ -88,7 +88,7 @@ func TestAccountingPortBoundaries(t *testing.T) {
 		_, err := parseConfigFromTree(map[string]any{
 			"l2tp": map[string]any{"auth": map[string]any{"radius": map[string]any{
 				"server": []any{map[string]any{
-					"name": "a", "address": "10.0.0.1", "key": "k", "accounting-port": tc.port,
+					"name": "a", "address": "10.0.0.1", "key": "k", "accounting-port": tc.port, "source-address": "auto",
 				}},
 			}}},
 		})
@@ -180,7 +180,7 @@ func TestAccountingRequestGoesToTheAccountingPort(t *testing.T) {
 			c.Close() //nolint:errcheck // test cleanup
 		}
 		// The accountant owns its client and closes the replaced one.
-		acctInstance.setClient(nil, "", 0, "", nil, "")
+		acctInstance.setClient(nil, "", 0, "", "")
 		l2tp.UnregisterAuthHandler(l2tp.AuthPriorityRemote)
 	})
 

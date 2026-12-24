@@ -442,14 +442,9 @@ func (s *RTRSession) stopped() bool {
 func (s *RTRSession) connectAndSync() error {
 	addr := net.JoinHostPort(s.address, strconv.Itoa(int(s.port)))
 	dialer := &network.RealDialer{Timeout: 30 * time.Second}
-	// Empty stays auto until Phase 3 removes the temporary refine on rpki cache-server.
-	src := network.SourceAddressAuto()
-	if s.sourceAddress != "" {
-		var err error
-		src, err = network.ParseSourceAddress(s.sourceAddress)
-		if err != nil {
-			return err
-		}
+	src, err := network.ParseSourceAddress(s.sourceAddress)
+	if err != nil {
+		return err
 	}
 	if err := dialer.SetSourceAddress(src); err != nil {
 		return err

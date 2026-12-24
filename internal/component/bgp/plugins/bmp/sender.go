@@ -233,11 +233,9 @@ func (ss *senderSession) run() {
 
 		logger().Info("bmp: sender connecting", "collector", ss.name, "address", addr)
 		dialer := &network.RealDialer{Timeout: 10 * time.Second}
-		// Empty stays auto until Phase 3 removes the temporary refine on bmp collector.
-		src := network.SourceAddressAuto()
-		var srcErr error
-		if ss.sourceAddress != "" {
-			src, srcErr = network.ParseSourceAddress(ss.sourceAddress)
+		src, srcErr := network.ParseSourceAddress(ss.sourceAddress)
+		if srcErr == nil {
+			srcErr = network.CheckSourceFamily(src, addr)
 		}
 		if srcErr == nil {
 			srcErr = dialer.SetSourceAddress(src)
@@ -247,6 +245,7 @@ func (ss *senderSession) run() {
 			logger().Warn("bmp: invalid source-address, collector stays down",
 				"code", codeDoctorBMPCollectorDown,
 				"collector", ss.name,
+				"source-address", ss.sourceAddress,
 				"error", srcErr,
 				"fix", fixShowBMPCollectors,
 			)
@@ -265,6 +264,8 @@ func (ss *senderSession) run() {
 			logger().Warn("bmp: sender connect failed",
 				"code", codeDoctorBMPCollectorDown,
 				"collector", ss.name,
+				"address", addr,
+				"source-address", ss.sourceAddress,
 				"error", err,
 				"fix", fixShowBMPCollectors,
 			)

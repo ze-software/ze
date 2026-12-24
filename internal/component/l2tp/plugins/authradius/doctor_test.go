@@ -16,13 +16,14 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/radius"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 func TestCheckRADIUSServers(t *testing.T) {
 	// VALIDATES: AC-7 unreachable RADIUS servers return doctor-radius-unreachable.
 	// PREVENTS: L2TP authentication failures surfacing only on subscriber login.
 	oldProbe := udpReachable
-	udpReachable = func(radius.Server, net.IP, string, time.Duration) error { return errors.New("probe: no answer") }
+	udpReachable = func(radius.Server, string, time.Duration) error { return errors.New("probe: no answer") }
 	t.Cleanup(func() { udpReachable = oldProbe })
 
 	tree := config.NewTree()
@@ -33,6 +34,7 @@ func TestCheckRADIUSServers(t *testing.T) {
 	server.Set("address", "radius.example.invalid")
 	server.Set("port", "1812")
 	server.Set("key", "testing123")
+	server.Set("source-address", "auto")
 	radiusBlock.AddListEntry("server", "primary", server)
 
 	diags := checkRADIUSServers(registry.DoctorCheckContext{Tree: tree})
@@ -46,7 +48,7 @@ func TestCheckRADIUSServersAbsentConfig(t *testing.T) {
 	// VALIDATES: the check fires only when the l2tp.auth.radius block is present.
 	// PREVENTS: doctor warning about RADIUS on boxes that do not use it.
 	oldProbe := udpReachable
-	udpReachable = func(radius.Server, net.IP, string, time.Duration) error { return errors.New("probe: no answer") }
+	udpReachable = func(radius.Server, string, time.Duration) error { return errors.New("probe: no answer") }
 	t.Cleanup(func() { udpReachable = oldProbe })
 
 	assert.Empty(t, checkRADIUSServers(registry.DoctorCheckContext{Tree: config.NewTree()}))
@@ -104,10 +106,11 @@ func TestUDPServerReachableRequiresResponse(t *testing.T) {
 		}
 	}()
 
-	assert.NoError(t, udpServerReachable(radius.Server{Address: addr, SharedKey: secret}, nil, "ze-doctor", time.Second))
+	srv := radius.Server{Address: addr, SharedKey: secret, SourceAddress: network.SourceAddressAuto()}
+	assert.NoError(t, udpServerReachable(srv, "ze-doctor", time.Second))
 	require.NoError(t, pc.Close())
 	<-done
-	assert.Error(t, udpServerReachable(radius.Server{Address: addr, SharedKey: secret}, nil, "ze-doctor", 10*time.Millisecond))
+	assert.Error(t, udpServerReachable(srv, "ze-doctor", 10*time.Millisecond))
 }
 
 // TestDoctorRadiusUnsignedResponse proves AC-15 for the l2tp tree.
@@ -117,7 +120,7 @@ func TestUDPServerReachableRequiresResponse(t *testing.T) {
 // PREVENTS: an operator reading "unreachable" for a server that answers.
 func TestDoctorRadiusUnsignedResponse(t *testing.T) {
 	oldProbe := udpReachable
-	udpReachable = func(srv radius.Server, _ net.IP, _ string, _ time.Duration) error {
+	udpReachable = func(srv radius.Server, _ string, _ time.Duration) error {
 		if srv.AllowUnsignedResponse {
 			return errors.New("probe: the leaf did not reach the probe")
 		}
@@ -130,6 +133,7 @@ func TestDoctorRadiusUnsignedResponse(t *testing.T) {
 	server := config.NewTree()
 	server.Set("address", "192.0.2.1")
 	server.Set("key", "testing123")
+	server.Set("source-address", "auto")
 	radiusBlock.AddListEntry("server", "primary", server)
 
 	diags := checkRADIUSServers(registry.DoctorCheckContext{Tree: tree})
@@ -147,7 +151,7 @@ func TestDoctorRadiusUnsignedResponse(t *testing.T) {
 // config value.
 func TestDoctorRadiusInvalidLeaf(t *testing.T) {
 	oldProbe := udpReachable
-	udpReachable = func(radius.Server, net.IP, string, time.Duration) error {
+	udpReachable = func(radius.Server, string, time.Duration) error {
 		t.Error("a server row with an invalid leaf was probed")
 		return errors.New("probe: should not run")
 	}
@@ -158,6 +162,7 @@ func TestDoctorRadiusInvalidLeaf(t *testing.T) {
 	server := config.NewTree()
 	server.Set("address", "192.0.2.1")
 	server.Set("key", "testing123")
+	server.Set("source-address", "auto")
 	server.Set("require-message-authenticator", "maybe")
 	radiusBlock.AddListEntry("server", "primary", server)
 
@@ -170,4 +175,63 @@ func TestDoctorRadiusInvalidLeaf(t *testing.T) {
 			`set it with 'set l2tp auth radius server primary require-message-authenticator true', `+
 			`or false only for a server that cannot sign its answers`,
 		diags[0].Message)
+}
+
+// TestDoctorProbeSource verifies AC-33 and AC-43f for L2TP RADIUS probes.
+//
+// VALIDATES: a server missing source-address/source-listener is never probed
+// and reports doctor-radius-invalid with its fix; source-address listener
+// resolves to the declared environment l2tp server IPv4 binding IP.
+// PREVENTS: probing from an OS-chosen address or reporting a missing source as unreachable.
+func TestDoctorProbeSource(t *testing.T) {
+	t.Run("missing source sends no probe", func(t *testing.T) {
+		probed := false
+		oldProbe := udpReachable
+		udpReachable = func(radius.Server, string, time.Duration) error {
+			probed = true
+			return nil
+		}
+		t.Cleanup(func() { udpReachable = oldProbe })
+
+		tree := config.NewTree()
+		radiusBlock := tree.GetOrCreateContainer("l2tp").GetOrCreateContainer("auth").GetOrCreateContainer("radius")
+		server := config.NewTree()
+		server.Set("address", "192.0.2.30")
+		server.Set("key", "testing123")
+		radiusBlock.AddListEntry("server", "isp1", server)
+
+		diags := checkRADIUSServers(registry.DoctorCheckContext{Tree: tree})
+		assert.False(t, probed)
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeDoctorRADIUSInvalid, diags[0].Code)
+		assert.Contains(t, diags[0].Message, "source-address is not set")
+	})
+
+	t.Run("source-address listener resolves IPv4 binding IP", func(t *testing.T) {
+		var gotSrc network.SourceAddress
+		oldProbe := udpReachable
+		udpReachable = func(srv radius.Server, _ string, _ time.Duration) error {
+			gotSrc = srv.SourceAddress
+			return nil
+		}
+		t.Cleanup(func() { udpReachable = oldProbe })
+
+		tree := config.NewTree()
+		listener := config.NewTree()
+		listener.Set("ip", "127.0.0.1")
+		listener.Set("port", "1701")
+		tree.GetOrCreateContainer("environment").GetOrCreateContainer("l2tp").AddListEntry("server", "main", listener)
+
+		radiusBlock := tree.GetOrCreateContainer("l2tp").GetOrCreateContainer("auth").GetOrCreateContainer("radius")
+		server := config.NewTree()
+		server.Set("address", "192.0.2.30")
+		server.Set("key", "testing123")
+		server.Set("source-address", "listener")
+		radiusBlock.AddListEntry("server", "isp1", server)
+
+		diags := checkRADIUSServers(registry.DoctorCheckContext{Tree: tree})
+		assert.Empty(t, diags)
+		assert.True(t, gotSrc.IsAddr())
+		assert.Equal(t, "127.0.0.1", gotSrc.Addr().String())
+	})
 }

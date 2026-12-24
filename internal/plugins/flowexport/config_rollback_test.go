@@ -96,9 +96,9 @@ func rollbackSections(data string) rpc.ConfigureInput {
 // the daemon runs the old one.
 func TestRollbackPutsThePreviousConfigurationBack(t *testing.T) {
 	const (
-		before = `{"flow-export":{"collector":{"before":{"address":"127.0.0.1","protocol":"ipfix"}},` +
+		before = `{"flow-export":{"collector":{"before":{"address":"127.0.0.1","protocol":"ipfix","source-address":"auto"}},` +
 			`"sampling":{"interface":{"eth0":{"rate":"100"}}}}}`
-		after = `{"flow-export":{"collector":{"after":{"address":"127.0.0.1","protocol":"ipfix"}},` +
+		after = `{"flow-export":{"collector":{"after":{"address":"127.0.0.1","protocol":"ipfix","source-address":"auto"}},` +
 			`"sampling":{"interface":{"eth1":{"rate":"200"}}}}}`
 		removed = `{}`
 	)

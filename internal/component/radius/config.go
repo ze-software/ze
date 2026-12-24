@@ -8,6 +8,7 @@
 package radius
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/eap"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -31,7 +33,6 @@ type ExtractedConfig struct {
 	Servers         []Server
 	Timeout         time.Duration
 	Retries         int
-	SourceAddress   net.IP
 	ProfileAttr     uint8    // Access-Accept reply attribute carrying profile names
 	DefaultProfiles []string // profiles applied when the reply carries no ProfileAttr
 	LoginSet        string   // login-service set restricting admin login doors; empty means unrestricted
@@ -40,6 +41,17 @@ type ExtractedConfig struct {
 
 // HasServers reports whether at least one RADIUS server is configured.
 func (c *ExtractedConfig) HasServers() bool { return len(c.Servers) > 0 }
+
+// HasUsableServers reports whether at least one configured RADIUS server has a
+// valid source address and can be contacted.
+func (c *ExtractedConfig) HasUsableServers() bool {
+	for _, srv := range c.Servers {
+		if srv.SourceErr == nil && srv.SourceAddress.IsStated() {
+			return true
+		}
+	}
+	return false
+}
 
 // ExtractConfig reads system/authentication/radius from the config tree.
 // Safe with a nil tree (returns zero config). Defaults mirror the YANG
@@ -108,6 +120,9 @@ func ExtractConfig(tree *config.Tree) (ExtractedConfig, error) {
 			return ExtractedConfig{}, fmt.Errorf("radius: server %s: %w", item.Key, err)
 		}
 		srv.AllowUnsignedResponse = !require
+		src, srcErr := parseServerSource(srv.ConfigPath, item.Key, item.Value)
+		srv.SourceAddress = src
+		srv.SourceErr = srcErr
 		cfg.Servers = append(cfg.Servers, srv)
 	}
 
@@ -121,24 +136,10 @@ func ExtractConfig(tree *config.Tree) (ExtractedConfig, error) {
 			cfg.Retries = int(n)
 		}
 	}
-	// Empty stays auto until Phase 2 moves source-address onto each server entry.
-	if v, ok := radiusTree.Get("source-address"); ok && v != "" {
-		src, err := network.ParseSourceAddress(v)
-		if err != nil {
-			return ExtractedConfig{}, fmt.Errorf("radius: %w", err)
-		}
-		if src.IsListener() {
-			return ExtractedConfig{}, fmt.Errorf("radius: source-address listener is not supported on system authentication radius")
-		}
-		if src.IsAddr() {
-			cfg.SourceAddress = src.IP()
-		}
-	}
 	if v, ok := radiusTree.Get("profile-attribute"); ok {
 		cfg.ProfileAttr = profileAttrType(v)
 	}
-	// An empty value is an absent leaf, exactly as source-address reads it
-	// above, and it leaves the PAP default in place.
+	// An empty value is an absent leaf and leaves the PAP default in place.
 	if v, ok := radiusTree.Get("auth-method"); ok && v != "" {
 		method, err := parseAuthMethod(v)
 		if err != nil {
@@ -152,6 +153,64 @@ func ExtractConfig(tree *config.Tree) (ExtractedConfig, error) {
 	}
 
 	return cfg, nil
+}
+
+// parseServerSource parses one server entry's mandatory IPv4 source-address.
+// A missing or invalid value is returned as an operator error so ExtractConfig
+// can keep the entry in cfg.Servers without contacting it at startup.
+func parseServerSource(configPath, serverKey string, node *config.Tree) (network.SourceAddress, error) {
+	raw, ok := node.Get("source-address")
+	if !ok {
+		return network.SourceAddress{}, missingServerSourceErr(configPath)
+	}
+	if raw == "" {
+		return network.SourceAddress{}, missingServerSourceErr(configPath)
+	}
+	src, err := network.ParseSourceAddress(raw)
+	if err != nil {
+		if errors.Is(err, network.ErrUnspecifiedSource) {
+			return network.SourceAddress{}, opererr.New(
+				configPath+": source-address "+raw+" is not an address Ze can send from",
+				"it means any address, and the word for that is auto",
+				"set "+configPath+" source-address auto, or give an address of this router",
+			)
+		}
+		return network.SourceAddress{}, opererr.New(
+			configPath+": source-address "+raw+" is not a valid source address",
+			err.Error(),
+			"set "+configPath+" source-address auto, or give an address of this router",
+		)
+	}
+	if src.IsListener() {
+		return network.SourceAddress{}, opererr.New(
+			configPath+": source-address listener is not supported on system authentication radius",
+			"this service binds no listener of its own to reuse as an outbound source address",
+			"set "+configPath+" source-address auto, or give an IPv4 address of this router",
+		)
+	}
+	if src.IsAddr() && !src.Addr().Is4() {
+		return network.SourceAddress{}, opererr.New(
+			configPath+": source-address "+src.Addr().String()+" is not an IPv4 address",
+			"RADIUS operator authentication sends IPv4 packets only",
+			"set "+configPath+" source-address auto, or give an IPv4 address of this router",
+		)
+	}
+	if err := network.CheckSourceFamily(src, serverKey); err != nil {
+		return network.SourceAddress{}, opererr.New(
+			configPath+": "+err.Error(),
+			"source-address and target must use the same IP address family",
+			"set "+configPath+" source-address auto, or give an address of the same family as "+serverKey,
+		)
+	}
+	return src, nil
+}
+
+func missingServerSourceErr(configPath string) error {
+	return opererr.New(
+		configPath+": source-address is not set",
+		"Ze opens this connection, so the configuration states the address it sends from",
+		"set "+configPath+" source-address auto",
+	)
 }
 
 // profileAttrType maps the YANG profile-attribute enum to a RADIUS attribute

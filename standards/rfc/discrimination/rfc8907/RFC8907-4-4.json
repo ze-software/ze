@@ -3,11 +3,11 @@
     "rid": "RFC8907-4-4",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass",
-    "unit-sha": "62f24f983bdd76d8",
+    "unit-sha": "4a6ef9ad8a026f40",
     "claim-sha": "5218f50fc8b45ee2",
     "route": "revert",
     "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
+    "producer-sha": "262b6fc37939e04d",
     "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

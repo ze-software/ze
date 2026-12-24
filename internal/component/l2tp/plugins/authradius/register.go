@@ -45,8 +45,12 @@ var (
 	activeCoA    *coaListener
 )
 
-// configRootL2TP is the YANG container this plugin reads.
-const configRootL2TP = "l2tp"
+// configRootL2TP is the YANG container this plugin owns; configRootEnvironment
+// carries environment l2tp server entries for Option A listener source reuse.
+const (
+	configRootL2TP        = "l2tp"
+	configRootEnvironment = "environment"
+)
 
 func authRadiusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
@@ -65,7 +69,7 @@ func init() {
 		Features:                "yang",
 		YANG:                    yang.ZeL2TPAuthRadiusConf,
 		ConfigRoots:             []string{configRootL2TP},
-		ConfigReads:             []string{policy.RootName},
+		ConfigReads:             []string{policy.RootName, configRootEnvironment},
 		InProcessConfigVerifier: verifyRadiusAuthConfig,
 		// The daemon's L2TP and PPPoE servers call the handler this plugin
 		// registers with them (l2tp.RegisterAuthHandler). A process of its own
@@ -131,17 +135,16 @@ func init() {
 	}
 }
 
-// parseRadiusSections reads l2tp and policy sections in either order.
+// parseRadiusSections reads l2tp, policy, and environment sections in any order.
 // present is false when the delivery carries no l2tp section.
 func parseRadiusSections(sections []sdk.ConfigSection) (*radiusConfig, bool, error) {
 	var l2tpTree map[string]any
+	var envTree map[string]any
 	var groups policygroup.Lookup
 	var present bool
 	for _, sec := range sections {
-		if sec.Root != configRootL2TP && sec.Root != policy.RootName {
-			continue
-		}
-		if sec.Root == configRootL2TP {
+		switch sec.Root {
+		case configRootL2TP:
 			present = true
 			if sec.Data == "" {
 				l2tpTree = nil
@@ -152,20 +155,30 @@ func parseRadiusSections(sections []sdk.ConfigSection) (*radiusConfig, bool, err
 				return nil, true, fmt.Errorf("%s: invalid config JSON: %w", Name, err)
 			}
 			l2tpTree = tree
-			continue
-		}
-		var root map[string]any
-		if sec.Data != "" {
-			if err := json.Unmarshal([]byte(sec.Data), &root); err != nil {
+		case configRootEnvironment:
+			if sec.Data == "" {
+				envTree = nil
+				continue
+			}
+			var tree map[string]any
+			if err := json.Unmarshal([]byte(sec.Data), &tree); err != nil {
 				return nil, true, fmt.Errorf("%s: decode %s: %w", Name, sec.Root, err)
 			}
+			envTree = tree
+		case policy.RootName:
+			var root map[string]any
+			if sec.Data != "" {
+				if err := json.Unmarshal([]byte(sec.Data), &root); err != nil {
+					return nil, true, fmt.Errorf("%s: decode %s: %w", Name, sec.Root, err)
+				}
+			}
+			section := configvalue.Section(policy.RootName, root)
+			if section == nil {
+				// The engine delivers {} when the last policy was removed.
+				section = map[string]any{}
+			}
+			groups = policygroup.FromSection(section)
 		}
-		section := configvalue.Section(policy.RootName, root)
-		if section == nil {
-			// The engine delivers {} when the last policy was removed.
-			section = map[string]any{}
-		}
-		groups = policygroup.FromSection(section)
 	}
 	if !present {
 		return nil, false, nil
@@ -173,7 +186,11 @@ func parseRadiusSections(sections []sdk.ConfigSection) (*radiusConfig, bool, err
 	if l2tpTree == nil {
 		return nil, true, errNoRADIUSConfig
 	}
-	cfg, err := parseConfigFromTreeWithGroups(l2tpTree, groups)
+	listeners, err := l2tpListenerCandidatesFromMap(envTree)
+	if err != nil {
+		return nil, true, err
+	}
+	cfg, err := parseConfigFromTreeWithListeners(l2tpTree, groups, listeners)
 	if err != nil {
 		return nil, true, err
 	}
@@ -181,7 +198,7 @@ func parseRadiusSections(sections []sdk.ConfigSection) (*radiusConfig, bool, err
 }
 
 func verifyRadiusAuthConfig(sections []sdk.ConfigSection) error {
-	_, present, err := parseRadiusSections(sections)
+	cfg, present, err := parseRadiusSections(sections)
 	// refuse-by-default: guards init -- when no l2tp section is delivered there is no RADIUS config to reject.
 	if !present {
 		return nil
@@ -189,7 +206,10 @@ func verifyRadiusAuthConfig(sections []sdk.ConfigSection) error {
 	if errors.Is(err, errNoRADIUSConfig) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return firstSourceErr(cfg)
 }
 
 func runPlugin(conn net.Conn) int {
@@ -365,6 +385,9 @@ func runPlugin(conn net.Conn) int {
 		if err != nil {
 			return err
 		}
+		if srcErr := firstSourceErr(cfg); srcErr != nil {
+			return srcErr
+		}
 		pending, verified = cfg, true
 		return nil
 	})
@@ -438,7 +461,7 @@ func runPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{configRootL2TP},
+		WantsConfig:  []string{configRootL2TP, configRootEnvironment},
 		VerifyBudget: 1,
 		ApplyBudget:  1,
 		DoctorChecks: runtimeCheckDeclarations(),
@@ -474,7 +497,16 @@ func retireAuthClient() {
 	}
 }
 
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
+
 func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error {
+	for _, srv := range cfg.Servers {
+		if srv.SourceErr != nil {
+			logger().Error("l2tp-auth-radius: server has no usable source-address and will not be contacted",
+				"code", codeDoctorServiceNotStarted,
+				"server", srv.ConfigPath, "error", srv.SourceErr)
+		}
+	}
 	// The check of a server that is down names the NAS as a login does.
 	nasID := cfg.NASIdentifier
 	if nasID == "" {
@@ -484,7 +516,6 @@ func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error 
 		Servers:       cfg.Servers,
 		Timeout:       cfg.Timeout,
 		Retries:       cfg.Retries,
-		SourceAddress: cfg.SourceAddress,
 		Logger:        logger(),
 		Purpose:       aaa.PurposeSubscriber,
 		NASIdentifier: nasID,
@@ -501,8 +532,8 @@ func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error 
 		Servers:       cfg.AccountingServers,
 		Timeout:       cfg.Timeout,
 		Retries:       cfg.Retries,
-		SourceAddress: cfg.SourceAddress,
 		Logger:        logger(),
+		NASIdentifier: nasID,
 	})
 	if err != nil {
 		client.Close() //nolint:errcheck // best-effort on a client never installed
@@ -515,7 +546,9 @@ func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error 
 	if len(cfg.AccountingServers) > 0 {
 		acctPrimaryAddr = cfg.AccountingServers[0].Address
 	}
-	oldClient := authInstance.swapClient(client, cfg.NASIdentifier, primaryAddr, cfg.SourceAddress, cfg.NASPortIDFormat)
+	// Per-server NAS-IP-Address / NAS-Identifier is applied by radius.Client
+	// when sending to each server, so pass nil as the block-level source here.
+	oldClient := authInstance.swapClient(client, cfg.NASIdentifier, primaryAddr, nil, cfg.NASPortIDFormat)
 	authInstance.setExclusions(cfg.Exclusions)
 	// Register at AuthPriorityRemote HERE, once RADIUS is configured, rather
 	// than in init(). The subscriber auth registry orders providers by
@@ -523,12 +556,14 @@ func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error 
 	// AuthPriorityRemote (50) beats AuthPriorityLocal (200) regardless of
 	// registration order, and unregistering AuthPriorityRemote immediately
 	// falls back to l2tp-auth-local without snapshotting or restoring state.
+	// Keeping AuthPriorityRemote installed even when zero servers have a usable
+	// source ensures subscriber logins fail instead of falling back to local users.
 	l2tp.RegisterAuthHandler(l2tp.AuthPriorityRemote, func(req ppp.EventAuthRequest, respond l2tp.AuthRespondFunc) l2tp.AuthResult {
 		return authInstance.handle(req, respond)
 	})
 	// The accountant owns the accounting client from here, and closes the one
 	// it replaces once the sessions that started under it have sent their Stops.
-	acctInstance.setClient(acctClient, cfg.NASIdentifier, cfg.AcctInterval, acctPrimaryAddr, cfg.SourceAddress, cfg.NASPortIDFormat)
+	acctInstance.setClient(acctClient, cfg.NASIdentifier, cfg.AcctInterval, acctPrimaryAddr, cfg.NASPortIDFormat)
 	acctInstance.setExclusions(cfg.Exclusions)
 	if oldClient != nil {
 		oldClient.Close() //nolint:errcheck // best-effort on replaced client

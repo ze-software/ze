@@ -64,6 +64,7 @@ func (e errStr) Error() string { return string(e) }
 // Run is the `le mock radius` entry point.
 func Run(args []string) int {
 	var (
+		bindIP  string
 		port    int
 		key     string
 		users   userList
@@ -73,6 +74,7 @@ func Run(args []string) int {
 
 	var policy messageAuthenticatorPolicy
 	fs := flag.NewFlagSet("le mock radius", flag.ContinueOnError)
+	fs.StringVar(&bindIP, "bind", "127.0.0.1", "IPv4 UDP listen address")
 	fs.IntVar(&port, "port", 0, "UDP listen port (0 = auto)")
 	fs.StringVar(&key, "key", "", "RADIUS shared secret (required)")
 	fs.Var(&users, "user", "credential: name:pass[:profile1,profile2] (repeatable)")
@@ -94,7 +96,12 @@ func Run(args []string) int {
 		return 1
 	}
 
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	listenIP := net.ParseIP(bindIP).To4()
+	if listenIP == nil {
+		slog.Error("radius-mock: --bind must be an IPv4 address", "bind", bindIP)
+		return 1
+	}
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: listenIP, Port: port})
 	if err != nil {
 		slog.Error("radius-mock: listen failed", "error", err)
 		return 1
@@ -118,7 +125,7 @@ func Run(args []string) int {
 		if err != nil {
 			return 0
 		}
-		reply := handleRequest(buf[:n], keyBytes, users, eap, logAll, policy)
+		reply := handleRequest(buf[:n], from, keyBytes, users, eap, logAll, policy)
 		if reply == nil {
 			continue
 		}
@@ -159,7 +166,7 @@ func requestMessageAuthenticatorValid(data, key []byte) bool {
 	return false
 }
 
-func handleRequest(data, key []byte, users userList, eap *eapServer, logPackets bool, policy messageAuthenticatorPolicy) []byte {
+func handleRequest(data []byte, from *net.UDPAddr, key []byte, users userList, eap *eapServer, logPackets bool, policy messageAuthenticatorPolicy) []byte {
 	if policy.require && len(data) > 0 && data[0] == radius.CodeAccessRequest && !requestMessageAuthenticatorValid(data, key) {
 		slog.Warn("radius-mock: discarding an Access-Request without a valid Message-Authenticator")
 		return nil
@@ -173,7 +180,7 @@ func handleRequest(data, key []byte, users userList, eap *eapServer, logPackets 
 	// rounds, an Access-Challenge between them, and a Message-Authenticator on
 	// every packet. eap.go answers it, and nothing below is reached for it.
 	if pkt.FindAttr(radius.AttrEAPMessage) != nil {
-		return eap.handle(data, pkt, key, users, logPackets)
+		return eap.handle(data, from, pkt, key, users, logPackets)
 	}
 
 	name := string(pkt.FindAttr(radius.AttrUserName))
@@ -218,16 +225,25 @@ func handleRequest(data, key []byte, users userList, eap *eapServer, logPackets 
 		}
 	}
 	if logPackets {
-		slog.Info("radius-mock: Access-Request", requestLogFields(pkt, name, method, codeName(code))...)
+		slog.Info("radius-mock: Access-Request", requestLogFields(pkt, from, name, method, codeName(code))...)
 	}
 	return buildResponse(code, pkt.Identifier, pkt.Authenticator, reply, key, policy.sign)
 }
 
 // requestLogFields returns the slog fields of one Access-Request log line.
-// NAS-Port-Id is logged only when the request carries it, so a fixture can
-// tell a request that named its port from one that sent no attribute.
-func requestLogFields(pkt *radius.Packet, name, method, reply string) []any {
+// Optional identity attributes are logged only when the request carries them,
+// so a fixture can assert presence or absence on the wire.
+func requestLogFields(pkt *radius.Packet, from *net.UDPAddr, name, method, reply string) []any {
 	fields := []any{"user", name, "method", method, "reply", reply}
+	if from != nil {
+		fields = append(fields, "from", from.IP.String())
+	}
+	if nasIP := pkt.FindAttr(radius.AttrNASIPAddress); len(nasIP) == net.IPv4len {
+		fields = append(fields, "nas-ip-address", net.IP(nasIP).String())
+	}
+	if nasID := pkt.FindAttr(radius.AttrNASIdentifier); nasID != nil {
+		fields = append(fields, "nas-identifier", string(nasID))
+	}
 	if port := pkt.FindAttr(radius.AttrNASPortID); port != nil {
 		fields = append(fields, "nas-port-id", string(port))
 	}

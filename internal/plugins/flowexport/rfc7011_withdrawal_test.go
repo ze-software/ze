@@ -60,8 +60,8 @@ func udpCollector(t *testing.T) (net.PacketConn, int) {
 func ipfixCollectorConfig(port int, domain uint32) *flowexport.Config {
 	return &flowexport.Config{Collectors: []flowexport.CollectorConfig{{
 		Name: "c1", Address: "127.0.0.1", Port: port, Protocol: "ipfix",
-		ObservationDomain: domain, PollingInterval: 1, TemplateRefresh: 600,
-		MaxDatagramSize: flowexport.DatagramSizeDefault,
+		SourceAddress: "auto", ObservationDomain: domain, PollingInterval: 1,
+		TemplateRefresh: 600, MaxDatagramSize: flowexport.DatagramSizeDefault,
 	}}}
 }
 

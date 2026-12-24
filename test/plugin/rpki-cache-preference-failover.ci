@@ -63,11 +63,13 @@ bgp {
 			trusted-network true
 			port $PORT2
 			preference 20
+			source-address auto
 		}
 		cache-server 127.0.0.1 {
 			trusted-network true
 			port $PORT2
 			preference 10
+			source-address auto
 		}
 		action {
 			invalid reject

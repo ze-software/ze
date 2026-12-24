@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -133,7 +134,7 @@ func tacPlusNGReady(_ context.Context, address netip.AddrPort) error {
 // the default logger.
 func newTacPlusNGClient(address netip.AddrPort, key string, logger *slog.Logger) *TacacsClient {
 	return NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: address.String(), Key: []byte(key)}},
+		Servers: []TacacsServer{{Address: address.String(), Key: []byte(key), SourceAddress: "auto"}},
 		Timeout: 5 * time.Second,
 		Logger:  logger,
 	})
@@ -241,5 +242,104 @@ func TestTacPlusNGInterop(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, uint8(AcctStatusSuccess), reply.Status)
+	})
+}
+
+// tacPlusNGDeviceConfig builds a tac_plus-ng configuration whose device block
+// admits only allowedPrefix instead of 0.0.0.0/0.
+func tacPlusNGDeviceConfig(allowedPrefix string) string {
+	return strings.Replace(tacPlusNGConfig,
+		"address = 0.0.0.0/0\n\t\taddress = ::/0",
+		"address = "+allowedPrefix,
+		1)
+}
+
+func startTacPlusNGWithConfig(t *testing.T, name, config string, ready func(context.Context, netip.AddrPort) error) netip.AddrPort {
+	t.Helper()
+	script := "printf '%s' '" + config + "' > " + tacPlusNGConfigPath +
+		" && exec /usr/local/sbin/tac_plus-ng " + tacPlusNGConfigPath
+	return labtest.Start(t, labtest.Spec{
+		Name:         name,
+		Image:        tacPlusNGImage,
+		Dockerfile:   tacPlusNGDockerfile,
+		Command:      []string{"/bin/sh", "-c", script},
+		Port:         interoplab.TCPPort(49),
+		Ready:        ready,
+		ReadyTimeout: 60 * time.Second,
+		LogLines:     200,
+	})
+}
+
+// TestTacPlusNGInteropSourceAddress proves spec A-10 against tac_plus-ng:
+// a device entry restricted to Ze's configured source accepts the login, and
+// a device entry that excludes that source refuses the login.
+func TestTacPlusNGInteropSourceAddress(t *testing.T) {
+	probeAddr := startTacPlusNG(t)
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(t.Context(), "tcp", probeAddr.String())
+	require.NoError(t, err)
+	localAddrPort, ok := conn.LocalAddr().(*net.TCPAddr)
+	require.NoError(t, conn.Close())
+	require.True(t, ok)
+	localIP, ok := netip.AddrFromSlice(localAddrPort.IP)
+	require.True(t, ok)
+	localIP = localIP.Unmap()
+	prefixLen := 32
+	if localIP.Is6() {
+		prefixLen = 128
+	}
+	allowedPrefix := netip.PrefixFrom(localIP, prefixLen).String()
+
+	t.Run("configured source admitted", func(t *testing.T) {
+		address := startTacPlusNGWithConfig(t, "tacacs-tac-plus-ng-source-allow",
+			tacPlusNGDeviceConfig(allowedPrefix),
+			func(_ context.Context, addr netip.AddrPort) error {
+				client := NewTacacsClient(TacacsClientConfig{
+					Servers: []TacacsServer{{Address: addr.String(), Key: []byte(tacPlusNGKey), SourceAddress: localIP.String()}},
+					Timeout: 5 * time.Second,
+				})
+				defer client.Close()
+				_, err := client.Authenticate("ze-ready-probe", "ze-ready-probe", defaultService, tacPlusNGRemote)
+				return err
+			})
+		client := NewTacacsClient(TacacsClientConfig{
+			Servers: []TacacsServer{{Address: address.String(), Key: []byte(tacPlusNGKey), SourceAddress: localIP.String()}},
+			Timeout: 5 * time.Second,
+		})
+		t.Cleanup(client.Close)
+		auth := newTacacsAuthenticator(client, map[int][]string{tacPlusNGPrivLvl: {tacPlusNGProfile}}, nil, nil)
+		result, err := auth.Authenticate(aaa.AuthRequest{
+			Username: tacPlusNGUser, Password: tacPlusNGPassword,
+			RemoteAddr: tacPlusNGRemote, Service: "ssh",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, aaa.AuthResult{
+			Authenticated: true, Profiles: []string{tacPlusNGProfile}, Source: backendName,
+		}, result)
+	})
+
+	t.Run("unlisted source rejected", func(t *testing.T) {
+		address := startTacPlusNGWithConfig(t, "tacacs-tac-plus-ng-source-deny",
+			tacPlusNGDeviceConfig("192.0.2.254/32"),
+			func(ctx context.Context, addr netip.AddrPort) error {
+				var d net.Dialer
+				c, err := d.DialContext(ctx, "tcp", addr.String())
+				if err != nil {
+					return err
+				}
+				return c.Close()
+			})
+		client := NewTacacsClient(TacacsClientConfig{
+			Servers: []TacacsServer{{Address: address.String(), Key: []byte(tacPlusNGKey), SourceAddress: localIP.String()}},
+			Timeout: 5 * time.Second,
+		})
+		t.Cleanup(client.Close)
+		auth := newTacacsAuthenticator(client, map[int][]string{tacPlusNGPrivLvl: {tacPlusNGProfile}}, nil, nil)
+		result, err := auth.Authenticate(aaa.AuthRequest{
+			Username: tacPlusNGUser, Password: tacPlusNGPassword,
+			RemoteAddr: tacPlusNGRemote, Service: "ssh",
+		})
+		require.Error(t, err)
+		assert.False(t, result.Authenticated)
 	})
 }

@@ -1,0 +1,27 @@
+# Test: fresh start on a parse-refused source-address value exits 1 and names the value.
+#
+# VALIDATES: AC-30 -- source-address any on a fresh store (no earlier version)
+#            refuses to start, prints the bad value, and opens no connection.
+# PREVENTS: starting with an invalid source-address word.
+
+option=storage:value=disk
+option=timeout:value=20s
+
+tmpfs=refused-value.conf:terminator=EOF_CONF
+system {
+	authentication {
+		tacacs {
+			server 192.0.2.20 {
+				port 49
+				key "secret"
+				source-address any
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start refused-value.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=any
+expect=stderr:contains=source-address

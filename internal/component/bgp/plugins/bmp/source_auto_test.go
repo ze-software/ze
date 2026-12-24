@@ -1,35 +1,91 @@
-// Design: docs/architecture/config/yang-config-design.md -- source-address auto before conversion
+// Design: docs/architecture/config/yang-config-design.md -- explicit outbound source-address
 
 package bmp
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/network"
 )
 
-// TestBMPSourceAutoBeforeConversion verifies BMP sender rejects unspecified
-// source addresses instead of falling back to OS default, and accepts empty
-// and "auto" before Phase 3 conversion.
+// TestBMPSourceAutoBeforeConversion verifies BMP sender rejects empty,
+// unspecified, and unresolved listener source addresses without dialing and
+// accepts "auto" and concrete addresses.
 //
-// VALIDATES: Phase 1 / Section 9.1 -- BMP never dials from OS default on invalid source.
-// PREVENTS: invalid source-address silently falling back to an OS-selected source.
+// VALIDATES: Phase 3 / Section 9.1 / AC-19, AC-27, AC-28 -- BMP never dials
+// from OS default when source-address is absent or invalid.
+// PREVENTS: absent or invalid source-address silently falling back to an OS-selected source.
 func TestBMPSourceAutoBeforeConversion(t *testing.T) {
-	for _, raw := range []string{"", "auto"} {
-		src := network.SourceAddressAuto()
-		var err error
-		if raw != "" {
-			src, err = network.ParseSourceAddress(raw)
-		}
-		if err != nil {
-			t.Fatalf("ParseSourceAddress(%q): %v", raw, err)
-		}
-		if !src.IsAuto() {
-			t.Fatalf("raw %q resolved to %+v, want auto", raw, src)
-		}
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want error
+	}{
+		{name: "empty", raw: "", want: network.ErrUnstatedSource},
+		{name: "unspecified", raw: "0.0.0.0", want: network.ErrUnspecifiedSource},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := network.ParseSourceAddress(tc.raw); !errors.Is(err, tc.want) {
+				t.Fatalf("ParseSourceAddress(%q) err = %v, want %v", tc.raw, err, tc.want)
+			}
+		})
 	}
-	if _, err := network.ParseSourceAddress("0.0.0.0"); !errors.Is(err, network.ErrUnspecifiedSource) {
-		t.Fatalf("0.0.0.0 err = %v, want ErrUnspecifiedSource", err)
+	t.Run("listener", func(t *testing.T) {
+		parsed, err := network.ParseSourceAddress("listener")
+		if err != nil {
+			t.Fatalf("ParseSourceAddress(listener): %v", err)
+		}
+		var dialer network.RealDialer
+		if err := dialer.SetSourceAddress(parsed); !errors.Is(err, network.ErrListenerSourceUnresolved) {
+			t.Fatalf("SetSourceAddress(listener) err = %v, want %v", err, network.ErrListenerSourceUnresolved)
+		}
+	})
+	src, err := network.ParseSourceAddress("auto")
+	if err != nil {
+		t.Fatalf("ParseSourceAddress(auto): %v", err)
+	}
+	if !src.IsAuto() {
+		t.Fatalf("auto resolved to %+v, want auto", src)
+	}
+
+	// AC-19: a non-local source address keeps the collector down and logs both
+	// collector name and source-address without dialing another address.
+	prev := logger()
+	var buf bytes.Buffer
+	setLogger(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { setLogger(prev) })
+
+	ss := newSenderSession("noc", collectorConfig{
+		Address:       "192.0.2.10",
+		Port:          "11019",
+		SourceAddress: "192.0.2.99",
+	})
+	ss.retryWait = time.Hour
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ss.run()
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if bytes.Contains(buf.Bytes(), []byte("collector=noc")) && bytes.Contains(buf.Bytes(), []byte("source-address=192.0.2.99")) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	ss.stop()
+	<-done
+
+	logged := buf.String()
+	if !bytes.Contains([]byte(logged), []byte("collector=noc")) {
+		t.Errorf("log = %q, want collector=noc", logged)
+	}
+	if !bytes.Contains([]byte(logged), []byte("source-address=192.0.2.99")) {
+		t.Errorf("log = %q, want source-address=192.0.2.99", logged)
 	}
 }

@@ -32,7 +32,7 @@ func newBoundedFlowTarget(t *testing.T, maxDatagram int) (net.PacketConn, *flowe
 	if !ok {
 		t.Fatal("unexpected address type")
 	}
-	s, err := flowexport.NewSender("127.0.0.1", addr.Port, "", maxDatagram)
+	s, err := flowexport.NewSender("127.0.0.1", addr.Port, "auto", maxDatagram)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -60,7 +60,7 @@ func TestRunPollsOnRefreshAfterSuccessRetryAfterFailure(t *testing.T) {
 		})
 
 		stopCh := make(chan struct{})
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), stopCh)
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), stopCh)
 		s.version = rtrVersionMin
 		done := make(chan struct{})
 		go func() { defer close(done); newCacheGroup([]*RTRSession{s}, stopCh).Run() }()
@@ -92,7 +92,7 @@ func TestRunPollsOnRefreshAfterSuccessRetryAfterFailure(t *testing.T) {
 		port, accepts := serveRTR(t, func(net.Conn) {})
 
 		stopCh := make(chan struct{})
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), stopCh)
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), stopCh)
 		s.refreshInterval = time.Hour
 		s.retryInterval = 200 * time.Millisecond
 		done := make(chan struct{})

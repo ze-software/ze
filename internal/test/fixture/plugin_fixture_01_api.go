@@ -186,7 +186,7 @@ func plugin01APIConfigCommitReject(ctx context.Context, plugin *sdk.Plugin) erro
 		return fmt.Errorf("create session response=%v", created)
 	}
 	if _, err := plugin01REST(ctx, http.MethodPut, "/config/sessions/"+sessionID,
-		map[string]any{fieldPath: []string{namespaceBGP, "peer", "peer1", "timer", "receive-hold-time"}, fieldValue: "2"}); err != nil {
+		map[string]any{fieldPath: []string{namespaceBGP, fieldPeer, "peer1", "timer", "receive-hold-time"}, fieldValue: "2"}); err != nil {
 		return err
 	}
 	_, err = plugin01REST(ctx, http.MethodPost, "/config/sessions/"+sessionID+"/commit", nil)
@@ -278,7 +278,7 @@ func plugin01APIConfigEnumRefusal(ctx context.Context, plugin *sdk.Plugin, endpo
 	session := "/config/sessions/" + sessionID
 
 	keyText, err := plugin01RESTRefusalAt(ctx, endpoint, http.MethodPut, session,
-		map[string]any{fieldPath: []string{"ospf", "redistribute", cliWireUnclaimedToken, "nssa-propagate"}, fieldValue: valueTrue})
+		map[string]any{fieldPath: []string{"ospf", "redistribute", cliWireUnclaimedToken, leafNSSAPropagate}, fieldValue: valueTrue})
 	if err != nil {
 		return err
 	}
@@ -290,7 +290,7 @@ func plugin01APIConfigEnumRefusal(ctx context.Context, plugin *sdk.Plugin, endpo
 	fmt.Fprintln(os.Stderr, "OK: REST session set refused the list key bogus with HTTP 400 and the set fix")
 
 	if _, err := plugin01RESTAt(ctx, endpoint, http.MethodPut, session,
-		map[string]any{fieldPath: []string{namespaceBGP, "peer", "peer1", configRefusalSessionContainer, containerCapability, configRefusalRouteRefreshLeaf}, fieldValue: configRefusalInvalidRequire}); err != nil {
+		map[string]any{fieldPath: []string{namespaceBGP, fieldPeer, "peer1", configRefusalSessionContainer, containerCapability, configRefusalRouteRefreshLeaf}, fieldValue: configRefusalInvalidRequire}); err != nil {
 		return err
 	}
 	valueText, err := plugin01RESTRefusalAt(ctx, endpoint, http.MethodPost, session+"/commit", nil)
@@ -324,7 +324,7 @@ func plugin01APIConfigEnumRefusal(ctx context.Context, plugin *sdk.Plugin, endpo
 		path  []string
 		value string
 	}{
-		{[]string{namespaceBGP, "peer", "peer1", configRefusalSessionContainer, containerCapability, configRefusalRouteRefreshLeaf}, configRefusalInvalidRequire},
+		{[]string{namespaceBGP, fieldPeer, "peer1", configRefusalSessionContainer, containerCapability, configRefusalRouteRefreshLeaf}, configRefusalInvalidRequire},
 		{[]string{"ospf", "interfaces", argInterface, "eth0", "cost"}, "0"},
 	} {
 		if _, err := plugin01RESTAt(ctx, endpoint, http.MethodPut, session,

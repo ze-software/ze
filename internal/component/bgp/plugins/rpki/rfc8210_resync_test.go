@@ -33,7 +33,7 @@ func openingPDU(t *testing.T, prepare func(*RTRSession), want int) []byte {
 	stopCh := make(chan struct{})
 	defer close(stopCh)
 
-	s := newRTRSession("127.0.0.1", uint16(port), 100, "", newROACache(), newASPACache(), stopCh) //nolint:gosec // listener port fits uint16
+	s := newRTRSession("127.0.0.1", uint16(port), 100, "auto", newROACache(), newASPACache(), stopCh) //nolint:gosec // listener port fits uint16
 	prepare(s)
 
 	done := make(chan error, 1)

@@ -39,7 +39,7 @@ func captureSender(t *testing.T) (*flowexport.Sender, net.PacketConn) {
 	if !ok {
 		t.Fatal("unexpected address type")
 	}
-	s, err := flowexport.NewSender("127.0.0.1", addr.Port, "", flowexport.DatagramSizeDefault)
+	s, err := flowexport.NewSender("127.0.0.1", addr.Port, "auto", flowexport.DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,36 +1,59 @@
-// Design: docs/architecture/cli/command-namespacing.md -- a feature of the default instance that names a local address
-// Related: config.go -- parseConfigFromTree, the parser of the same block
+// Design: docs/architecture/config/yang-config-design.md -- per-server listener-aware source-address check, closed leaves, and network-instance check
+// Related: config.go -- parseConfigFromTreeWithListeners, the parser of the same server list
+// Related: register.go -- ConfigReads includes environment for L2TP listener lookup
 
 package l2tpauthradius
 
-import (
-	"net/netip"
+import "github.com/ze-software/ze/internal/component/config"
 
-	"github.com/ze-software/ze/internal/core/configvalue"
-	ni "github.com/ze-software/ze/internal/core/networkinstance"
-)
+// l2tpListenerSourceSpec resolves Option A (source-address listener and
+// source-listener <name>) against declared IPv4 environment l2tp server entries.
+var l2tpListenerSourceSpec = config.ListenerSourceSpec{
+	ServicePath: "environment l2tp",
+	Listeners:   l2tpListenerCandidatesFromTree,
+	IPv4Only:    true,
+}
 
-// The RADIUS socket is in the default instance, so it cannot bind an address
-// that only an interface of a named one holds. The commit refuses it.
+// Register the shared listener-aware source-address check, startup closed
+// leaves (source-address and source-listener), and default-instance
+// InterfaceUse check together for every L2TP RADIUS server entry.
 func init() {
-	if err := ni.RegisterInterfaceUse(ni.InterfaceUse{
-		Feature:     "RADIUS for L2TP sessions",
-		SchemaPaths: []string{"l2tp/auth/radius/source-address"},
-		Kind:        ni.InterfaceUseLocalAddress,
-		Values:      sourceAddressUses,
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "l2tp-auth-radius-source-address",
+		Path:    "l2tp/auth/radius/server[*]",
+		Service: "RADIUS for L2TP sessions",
+		Feature: "RADIUS for L2TP sessions",
+		Effect:  "the server is kept in the configuration and not contacted",
+		Target: func(node *config.Tree, _ string) string {
+			addr, _ := node.Get("address")
+			return addr
+		},
+		Listener: &l2tpListenerSourceSpec,
 	}); err != nil {
-		panic("BUG: l2tp-auth-radius: interface use: " + err.Error())
+		panic("BUG: " + Name + ": source-address registration: " + err.Error())
 	}
 }
 
-// sourceAddressUses answers the source address of the RADIUS client. The word
-// auto is no address, so it is left out with every other text that is none.
-func sourceAddressUses(root map[string]any) []ni.InterfaceUseValue {
-	block := configvalue.Section("l2tp/auth/radius", root)
-	address, _ := block["source-address"].(string) // no leaf names no address
-	// Text that is no address names no interface, and the leaf's own type judges it.
-	if _, err := netip.ParseAddr(address); err != nil {
+func l2tpListenerCandidatesFromTree(root *config.Tree) []config.ListenerCandidate {
+	if root == nil {
 		return nil
 	}
-	return []ni.InterfaceUseValue{{Value: address, Path: "l2tp auth radius source-address"}}
+	env := root.GetContainer("environment")
+	if env == nil {
+		return nil
+	}
+	l2tpEnv := env.GetContainer("l2tp")
+	if l2tpEnv == nil {
+		return nil
+	}
+	servers := l2tpEnv.GetListOrdered("server")
+	out := make([]config.ListenerCandidate, 0, len(servers))
+	for _, srv := range servers {
+		ip := "0.0.0.0" // YANG default for environment l2tp server ip
+		if v, ok := srv.Value.Get("ip"); ok && v != "" {
+			ip = v
+		}
+		out = append(out, config.ListenerCandidate{Name: srv.Key, IP: ip})
+	}
+	return out
 }

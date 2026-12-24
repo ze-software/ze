@@ -77,7 +77,7 @@ type ClientConfig struct {
 	// ze init --hub-ca or kept on the first connection. It anchors the hub
 	// when CA is empty. nil means the store holds none.
 	HubRoot       *x509.Certificate
-	SourceAddress string // Optional source IP for outbound connection
+	SourceAddress string // Source IP address or "auto" for outbound connection.
 	// ConnectTimeout bounds the dial and the TLS handshake of each connection.
 	// Zero means connectTimeoutDefault.
 	ConnectTimeout time.Duration
@@ -272,7 +272,7 @@ type Endpoint struct {
 	Server        string // Hub address (host:port).
 	Token         string // Auth token.
 	CA            string // pki ca entry holding the hub's root; empty means the system pool.
-	SourceAddress string // Optional source IP for the outbound connection.
+	SourceAddress string // Source IP address or "auto" for the outbound connection.
 }
 
 // DeclaredEndpoint reads the hub connection the config in data declares: its
@@ -523,7 +523,7 @@ func runConnection(ctx context.Context, cfg *ClientConfig, backoff *Backoff) err
 	defer connectCancel()
 
 	dialer := &network.RealDialer{}
-	src, err := parseManagedSourceAddress(cfg.SourceAddress)
+	src, err := network.ParseSourceAddress(cfg.SourceAddress)
 	if err != nil {
 		return cfg.reportSessionFailure(HubSessionStepConnect, err)
 	}

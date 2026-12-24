@@ -14,7 +14,7 @@ import (
 // through a closed socket. Both families report failure without counting
 // unsent records in the next message's sequence number.
 func TestRFC7011FailedSendsDoNotAdvanceSequence(t *testing.T) {
-	s, err := flowexport.NewSender("127.0.0.1", 65000, "", flowexport.DatagramSizeDefault)
+	s, err := flowexport.NewSender("127.0.0.1", 65000, "auto", flowexport.DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- source-address auto before conversion
+// Design: docs/architecture/config/yang-config-design.md -- explicit outbound source-address
 
 package managed
 
@@ -9,22 +9,42 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 )
 
-// TestManagedSourceAutoBeforeConversion verifies hub client treats absent and
-// "auto" identically and refuses unspecified addresses.
+// TestManagedSourceAutoBeforeConversion verifies hub client refuses empty,
+// unspecified, and unresolved listener source addresses without opening a
+// socket, and accepts "auto".
 //
-// VALIDATES: Phase 1 -- managed client routes source-address through network.ParseSourceAddress.
-// PREVENTS: auto failing as an invalid IP address before Phase 3 conversion.
+// VALIDATES: Phase 3 / AC-3, AC-27, AC-28 -- hub client requires an explicit source-address.
+// PREVENTS: absent source-address or 0.0.0.0 dialing silently.
 func TestManagedSourceAutoBeforeConversion(t *testing.T) {
-	for _, raw := range []string{"", "auto"} {
-		src, err := parseManagedSourceAddress(raw)
+	src, err := network.ParseSourceAddress("auto")
+	if err != nil {
+		t.Fatalf("ParseSourceAddress(auto): %v", err)
+	}
+	if !src.IsAuto() {
+		t.Fatalf("auto = %+v, want auto", src)
+	}
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want error
+	}{
+		{name: "empty", raw: "", want: network.ErrUnstatedSource},
+		{name: "unspecified", raw: "0.0.0.0", want: network.ErrUnspecifiedSource},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := network.ParseSourceAddress(tc.raw); !errors.Is(err, tc.want) {
+				t.Fatalf("ParseSourceAddress(%q) err = %v, want %v", tc.raw, err, tc.want)
+			}
+		})
+	}
+	t.Run("listener", func(t *testing.T) {
+		parsed, err := network.ParseSourceAddress("listener")
 		if err != nil {
-			t.Fatalf("parseManagedSourceAddress(%q): %v", raw, err)
+			t.Fatalf("ParseSourceAddress(listener): %v", err)
 		}
-		if !src.IsAuto() {
-			t.Fatalf("parseManagedSourceAddress(%q) = %+v, want auto", raw, src)
+		var dialer network.RealDialer
+		if err := dialer.SetSourceAddress(parsed); !errors.Is(err, network.ErrListenerSourceUnresolved) {
+			t.Fatalf("SetSourceAddress(listener) err = %v, want %v", err, network.ErrListenerSourceUnresolved)
 		}
-	}
-	if _, err := parseManagedSourceAddress("0.0.0.0"); !errors.Is(err, network.ErrUnspecifiedSource) {
-		t.Fatalf("0.0.0.0 err = %v, want ErrUnspecifiedSource", err)
-	}
+	})
 }

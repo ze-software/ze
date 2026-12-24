@@ -19,6 +19,18 @@ func boundaryRequest(t *testing.T, client *Client) []byte {
 	return storage[:length]
 }
 
+func testSingleSocket(t *testing.T, client *Client) *clientSocket {
+	t.Helper()
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	require.Len(t, client.sockets, 1)
+	for _, sock := range client.sockets {
+		return sock
+	}
+	t.Fatal("client holds no socket")
+	return nil
+}
+
 // boundaryLiveWrite observes a real datagram from this same client, so a
 // refusal test cannot pass merely because its socket or endpoint never worked.
 func boundaryLiveWrite(t *testing.T, client *Client, address string, seen <-chan *Packet) {
@@ -28,7 +40,7 @@ func boundaryLiveWrite(t *testing.T, client *Client, address string, seen <-chan
 	data := boundaryRequest(t, client)
 	var receipt RequestWrite
 	var observations int
-	err = client.writeRequest(t.Context(), data, destination, func(write RequestWrite) {
+	err = client.writeRequest(t.Context(), testSingleSocket(t, client), data, destination, func(write RequestWrite) {
 		receipt = write
 		observations++
 	})
@@ -125,7 +137,7 @@ func TestCanceledRequestRefusesResolutionAndNativeWrite(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.Nil(t, resolved)
 	var observations int
-	err = client.writeRequest(ctx, boundaryRequest(t, client), destination, func(RequestWrite) { observations++ })
+	err = client.writeRequest(ctx, testSingleSocket(t, client), boundaryRequest(t, client), destination, func(RequestWrite) { observations++ })
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, observations)
 	boundaryLiveWrite(t, client, address, seen)
@@ -146,7 +158,7 @@ func TestClosedClientRefusesNativeWriteWithoutReceipt(t *testing.T) {
 	destination, err := net.ResolveUDPAddr("udp4", address)
 	require.NoError(t, err)
 	var observations int
-	err = client.writeRequest(t.Context(), boundaryRequest(t, client), destination, func(RequestWrite) { observations++ })
+	err = client.writeRequest(t.Context(), testSingleSocket(t, client), boundaryRequest(t, client), destination, func(RequestWrite) { observations++ })
 	require.ErrorContains(t, err, "client closed")
 	require.Zero(t, observations)
 }
@@ -159,7 +171,7 @@ func TestNativeWriteFailureRetainsActualErrorReceipt(t *testing.T) {
 	destination := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}
 	var receipt RequestWrite
 	var observations int
-	err := client.writeRequest(t.Context(), boundaryRequest(t, client), destination, func(write RequestWrite) {
+	err := client.writeRequest(t.Context(), testSingleSocket(t, client), boundaryRequest(t, client), destination, func(write RequestWrite) {
 		receipt = write
 		observations++
 	})
@@ -196,12 +208,12 @@ func TestNativeDeadlineFailureHasNoWriteReceiptAndJoinsReader(t *testing.T) {
 		}
 	})
 	boundaryLiveWrite(t, client, address, seen)
-	require.NoError(t, client.conn.Close())
+	require.NoError(t, testSingleSocket(t, client).conn.Close())
 	nativeClosed = true
 	destination, err := net.ResolveUDPAddr("udp4", address)
 	require.NoError(t, err)
 	var observations int
-	err = client.writeRequest(t.Context(), boundaryRequest(t, client), destination, func(RequestWrite) { observations++ })
+	err = client.writeRequest(t.Context(), testSingleSocket(t, client), boundaryRequest(t, client), destination, func(RequestWrite) { observations++ })
 	require.ErrorIs(t, err, net.ErrClosed)
 	require.Zero(t, observations)
 }

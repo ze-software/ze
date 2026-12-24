@@ -21,6 +21,7 @@ l2tp {
             server main {
                 address 127.0.0.1;
                 key testing;
+                source-address auto;
             }
         }
     }

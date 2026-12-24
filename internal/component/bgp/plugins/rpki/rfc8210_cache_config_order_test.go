@@ -61,6 +61,7 @@ func TestRFC8210EqualPreferenceCachesKeepConfigOrder(t *testing.T) {
 		text.WriteString("\t\tcache-server " + cache.address + " {\n")
 		text.WriteString("\t\t\ttrusted-network true\n")
 		text.WriteString("\t\t\tpreference " + cache.preference + "\n")
+		text.WriteString("\t\t\tsource-address auto\n")
 		text.WriteString("\t\t}\n")
 	}
 	text.WriteString("\t}\n}\n")

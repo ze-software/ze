@@ -28,8 +28,8 @@ func TestStatusNamesTheCacheWhoseDataIsInUse(t *testing.T) {
 
 	rp := newStatePlugin(t)
 	rp.startSessions(&rpkiConfig{CacheServers: []cacheServerConfig{
-		{Address: "127.0.0.1", Port: standbyPort, Preference: 20},
-		{Address: "127.0.0.1", Port: preferredPort, Preference: 10},
+		{Address: "127.0.0.1", Port: standbyPort, Preference: 20, SourceAddress: "auto"},
+		{Address: "127.0.0.1", Port: preferredPort, Preference: 10, SourceAddress: "auto"},
 	}})
 
 	// requireStatusNames waits until validation answers from the load that announced prefix for

@@ -104,6 +104,7 @@ flow-export {
 		port 6343;
 		protocol sflow;
 		agent-address 127.0.0.1;
+		source-address auto;
 	}
 	sampling {
 		interface eth0 {

@@ -180,15 +180,19 @@ func TestBuildTACACSFormData(t *testing.T) {
 	auth := sys.GetOrCreateContainer("authentication")
 	tacacs := auth.GetOrCreateContainer("tacacs")
 	tacacs.Set("timeout", "10")
-	tacacs.Set("source-address", "10.0.0.1")
 	tacacs.Set("authorization", "true")
 	tacacs.Set("accounting", "true")
 
 	form := buildTACACSFormData(tree)
 	assert.Equal(t, "TACACS+ Configuration", form.Title)
-	require.Len(t, form.Fields, 5)
+	require.Len(t, form.Fields, 4)
+	assert.Contains(t, form.Fields[0].Description, "/show/system/authentication/tacacs/server/")
 	assert.Equal(t, "10", form.Fields[1].Value)
-	assert.Equal(t, "10.0.0.1", form.Fields[2].Value)
+	assert.Equal(t, "true", form.Fields[2].Value)
+	assert.Equal(t, "true", form.Fields[3].Value)
+	for _, field := range form.Fields {
+		assert.NotEqual(t, "source-address", field.Name, "block-level source-address was moved onto each server entry")
+	}
 }
 
 func TestBuildMCPFormData(t *testing.T) {

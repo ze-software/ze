@@ -16,7 +16,7 @@ system {
 			profile [ admin ]
 		}
 		tacacs {
-			server 127.0.0.1 { port 1; key "ignored"; }
+			server 127.0.0.1 { port 1; key "ignored";  source-address auto; }
 			timeout 1
 		}
 		tacacs-profile 15 { profile [ admin ]; }

@@ -13,7 +13,6 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/network"
 )
 
 // backendName is this AAA backend's identifier, and the AuthResult.Source every
@@ -64,24 +63,37 @@ func (tacacsBackend) Build(params aaa.BuildParams) (aaa.Contribution, error) {
 		}
 	}
 
-	// A source-address the operator mistyped stops the load, with the address
-	// named. network.RealDialer.SetSourceAddress is the validator, and dial
-	// calls the same one when it builds the connection. Without this refusal
-	// the daemon starts and every login fails behind a per-server warning that
-	// reads as an unreachable server rather than as a typo.
-	src, err := parseTACACSSourceAddress(cfg.SourceAddress)
-	if err != nil {
-		return aaa.Contribution{}, fmt.Errorf("tacacs: %w", err)
+	// Check each server's source-address without dropping unusable servers from
+	// the list. At start, a closed leaf keeps an unusable server in memory and
+	// Ze never contacts it; usable servers still serve. When zero servers are
+	// usable, Build fails so the AAA chain drops TACACS+ and local accounts
+	// plus local profiles remain usable even with strict-fallback true (AC-12).
+	usable := 0
+	var firstSrcErr error
+	for _, srv := range cfg.Servers {
+		if _, err := parseServerSource(srv); err != nil {
+			if firstSrcErr == nil {
+				firstSrcErr = fmt.Errorf("tacacs server %s: %w", srv.Address, err)
+			}
+			if params.Logger != nil {
+				params.Logger.Warn("TACACS+ server has no usable source-address and will not be contacted",
+					"code", codeDoctorServiceNotStarted,
+					"server", srv.Address,
+					"error", err,
+					"fix", "set system authentication tacacs server "+serverHost(srv.Address)+" source-address auto")
+			}
+			continue
+		}
+		usable++
 	}
-	if err := (&network.RealDialer{}).SetSourceAddress(src); err != nil {
-		return aaa.Contribution{}, fmt.Errorf("tacacs: %w", err)
+	if usable == 0 {
+		return aaa.Contribution{}, firstSrcErr
 	}
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers:       cfg.Servers,
-		Timeout:       cfg.Timeout,
-		SourceAddress: cfg.SourceAddress,
-		Logger:        params.Logger,
+		Servers: cfg.Servers,
+		Timeout: cfg.Timeout,
+		Logger:  params.Logger,
 	})
 
 	privMap := cfg.PrivLvlMap

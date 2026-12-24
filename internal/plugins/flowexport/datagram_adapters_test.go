@@ -33,7 +33,7 @@ func TestCollectorDatagramBounds(t *testing.T) {
 				if !ok {
 					t.Fatal("unexpected listener address")
 				}
-				sender, err := flowexport.NewSender("127.0.0.1", addr.Port, "", bound)
+				sender, err := flowexport.NewSender("127.0.0.1", addr.Port, "auto", bound)
 				if err != nil {
 					t.Fatal(err)
 				}

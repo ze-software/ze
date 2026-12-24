@@ -52,7 +52,7 @@ func TestRFC8907SharedSecretConfigBuildAndDisplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, schema := parseTacacsConfig(t, "accounting true; server "+host+" { port "+port+"; key "+strconv.Quote(encoded)+"; }")
+	tree, schema := parseTacacsConfig(t, "accounting true; server "+host+" { port "+port+"; key "+strconv.Quote(encoded)+"; source-address auto; }")
 	contribution, err := (tacacsBackend{}).Build(aaa.BuildParams{ConfigTree: tree})
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +131,7 @@ func TestRFC8907AccountingRequiresDestination(t *testing.T) {
 
 // Independent protocol selection remains valid under RFC 8907 Section 1.
 func TestTacacsAccountingSelectionIsOptional(t *testing.T) {
-	for _, body := range []string{"accounting false;", "server 192.0.2.1 { key \"local-secret\"; }"} {
+	for _, body := range []string{"accounting false;", "server 192.0.2.1 { key \"local-secret\"; source-address auto; }"} {
 		tree, _ := parseTacacsConfig(t, body)
 		contribution, err := (tacacsBackend{}).Build(aaa.BuildParams{ConfigTree: tree})
 		if err != nil {

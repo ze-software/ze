@@ -3,11 +3,11 @@
     "rid": "RFC8907-10.5.1-1",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_security_config_test.go::TestRFC8907SharedSecretConfigBuildAndDisplay",
-    "unit-sha": "12877da6dc9e80c9",
+    "unit-sha": "6547a752570b86aa",
     "claim-sha": "da1499f97961816b",
-    "route": "mutant",
+    "route": "revert",
     "producer": "internal/component/config/mask.go::maskClone",
     "producer-sha": "230543aec1e70530",
-    "break": "line 304: \"clone := tree.Clone()\" -\u003e \"clone := tree\""
+    "break": "body of maskClone replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

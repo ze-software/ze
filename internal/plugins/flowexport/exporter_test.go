@@ -43,8 +43,8 @@ func injectBootClock(t *testing.T, clock func() (time.Duration, error)) {
 func collectorConfig(port int, protocol string) *flowexport.Config {
 	return &flowexport.Config{Collectors: []flowexport.CollectorConfig{{
 		Name: "c1", Address: "127.0.0.1", Port: port, Protocol: protocol,
-		AgentAddress: "127.0.0.1", PollingInterval: 1, TemplateRefresh: 600,
-		MaxDatagramSize: flowexport.DatagramSizeDefault,
+		SourceAddress: "auto", AgentAddress: "127.0.0.1", PollingInterval: 1,
+		TemplateRefresh: 600, MaxDatagramSize: flowexport.DatagramSizeDefault,
 	}}}
 }
 

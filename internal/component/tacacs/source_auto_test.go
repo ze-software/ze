@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- source-address auto before conversion
+// Design: docs/architecture/config/yang-config-design.md -- explicit outbound source-address
 
 package tacacs
 
@@ -9,22 +9,32 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 )
 
-// TestTACACSSourceAutoBeforeConversion verifies TACACS+ treats absent and
-// "auto" identically and refuses unspecified addresses.
+// TestTACACSSourceRequiresExplicitValue verifies parseServerSource accepts
+// "auto" and refuses unstated, unspecified, and listener source addresses.
 //
-// VALIDATES: Phase 1 -- TACACS+ routes source-address through network.ParseSourceAddress.
-// PREVENTS: auto failing as an invalid IP address before Phase 2 conversion.
-func TestTACACSSourceAutoBeforeConversion(t *testing.T) {
-	for _, raw := range []string{"", "auto"} {
-		src, err := parseTACACSSourceAddress(raw)
-		if err != nil {
-			t.Fatalf("parseTACACSSourceAddress(%q): %v", raw, err)
-		}
-		if !src.IsAuto() {
-			t.Fatalf("parseTACACSSourceAddress(%q) = %+v, want auto", raw, src)
-		}
+// VALIDATES: Phase 2b / AC-1, AC-3, AC-28 -- TACACS+ server requires explicit source-address.
+// PREVENTS: absent source-address or 0.0.0.0 dialing silently.
+func TestTACACSSourceRequiresExplicitValue(t *testing.T) {
+	src, err := parseServerSource(TacacsServer{Address: "127.0.0.1:49", SourceAddress: "auto"})
+	if err != nil {
+		t.Fatalf("parseServerSource(auto): %v", err)
 	}
-	if _, err := parseTACACSSourceAddress("0.0.0.0"); !errors.Is(err, network.ErrUnspecifiedSource) {
-		t.Fatalf("0.0.0.0 err = %v, want ErrUnspecifiedSource", err)
+	if !src.IsAuto() {
+		t.Fatalf("auto = %+v, want auto", src)
+	}
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want error
+	}{
+		{name: "empty", raw: "", want: network.ErrUnstatedSource},
+		{name: "unspecified", raw: "0.0.0.0", want: network.ErrUnspecifiedSource},
+		{name: "listener", raw: "listener", want: network.ErrListenerSourceUnresolved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := parseServerSource(TacacsServer{Address: "127.0.0.1:49", SourceAddress: tc.raw}); !errors.Is(err, tc.want) {
+				t.Fatalf("parseServerSource(%q) err = %v, want %v", tc.raw, err, tc.want)
+			}
+		})
 	}
 }

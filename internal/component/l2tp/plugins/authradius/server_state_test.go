@@ -27,7 +27,7 @@ func TestSubscriberServersAreListed(t *testing.T) {
 			}
 		}
 		// The accountant owns its client and closes the replaced one.
-		acctInstance.setClient(nil, "", 0, "", nil, "")
+		acctInstance.setClient(nil, "", 0, "", "")
 		l2tp.UnregisterAuthHandler(l2tp.AuthPriorityRemote)
 	})
 

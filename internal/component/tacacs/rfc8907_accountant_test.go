@@ -36,7 +36,7 @@ func newAccountingSink(t *testing.T, count int) (*TacacsClient, <-chan []byte) {
 		}
 	}()
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: time.Second,
 	})
 	t.Cleanup(client.Close)
@@ -149,7 +149,7 @@ func TestAccountantEnqueueConcurrentStop(t *testing.T) {
 		<-serverDone
 	})
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 10 * time.Second,
 	})
 	t.Cleanup(client.Close)

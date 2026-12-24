@@ -395,10 +395,9 @@ func splitGigawords(bytes uint64) (octets, gigawords uint32) {
 //
 // The fields above mu never change after construction. Safe for concurrent use.
 type acctEndpoint struct {
-	client        *radius.Client
-	nasID         string
-	sourceAddress net.IP
-	serverAddr    string
+	client     *radius.Client
+	nasID      string
+	serverAddr string
 
 	mu       sync.Mutex
 	sessions int  // sessions holding this endpoint
@@ -500,10 +499,10 @@ func newRADIUSAcct() *radiusAcct {
 // The accountant owns c from here: the replaced endpoint is retired, and its
 // client closes once the last session that started under it has sent its Stop.
 // A nil c installs no endpoint and stops new sessions from accounting.
-func (a *radiusAcct) setClient(c *radius.Client, nasID string, interval time.Duration, serverAddr string, sourceAddr net.IP, nasPortIDFormat string) {
+func (a *radiusAcct) setClient(c *radius.Client, nasID string, interval time.Duration, serverAddr, nasPortIDFormat string) {
 	var installed *acctEndpoint
 	if c != nil {
-		installed = &acctEndpoint{client: c, nasID: nasID, sourceAddress: sourceAddr, serverAddr: serverAddr}
+		installed = &acctEndpoint{client: c, nasID: nasID, serverAddr: serverAddr}
 	}
 	a.mu.Lock()
 	old := a.endpoint
@@ -832,7 +831,7 @@ func (a *radiusAcct) onSessionDown(payload *subevents.SessionDownPayload) {
 func (a *radiusAcct) sendAcctStart(sess *acctSession) {
 	endpoint := sess.endpoint
 	incAcctSent(endpoint.serverAddr, endpoint.serverAddr)
-	pkt := a.buildAcctPacket(sess, endpoint.nasID, endpoint.sourceAddress, radius.AcctStatusStart, 0)
+	pkt := a.buildAcctPacket(sess, endpoint.nasID, nil, radius.AcctStatusStart, 0)
 	a.sendAcctPacket(endpoint.client, pkt, "start", sess)
 }
 
@@ -841,7 +840,7 @@ func (a *radiusAcct) sendAcctStart(sess *acctSession) {
 func (a *radiusAcct) sendAcctStop(sess *acctSession) {
 	endpoint := sess.endpoint
 	incAcctSent(endpoint.serverAddr, endpoint.serverAddr)
-	pkt := a.buildAcctPacket(sess, endpoint.nasID, endpoint.sourceAddress, radius.AcctStatusStop, sess.finalDuration)
+	pkt := a.buildAcctPacket(sess, endpoint.nasID, nil, radius.AcctStatusStop, sess.finalDuration)
 	a.sendAcctPacket(endpoint.client, pkt, "stop", sess)
 }
 
@@ -849,7 +848,7 @@ func (a *radiusAcct) sendAcctInterimUpdate(sess *acctSession) {
 	endpoint := sess.endpoint
 	incInterimSent(endpoint.serverAddr, endpoint.serverAddr)
 	duration := uint32(time.Since(sess.startTime).Seconds())
-	pkt := a.buildAcctPacket(sess, endpoint.nasID, endpoint.sourceAddress, radius.AcctStatusInterimUpdate, duration)
+	pkt := a.buildAcctPacket(sess, endpoint.nasID, nil, radius.AcctStatusInterimUpdate, duration)
 	a.sendAcctPacket(endpoint.client, pkt, "interim", sess)
 }
 

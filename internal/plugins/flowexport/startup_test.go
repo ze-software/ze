@@ -97,7 +97,7 @@ func testFlowExportStartup(t *testing.T, accept bool) {
 	reg := next(rpc.MethodDeclareRegistration)
 	require.NoError(t, mux.SendResult(ctx, reg.ID, &rpc.DeclareRegistrationOutput{ProtocolVersion: rpc.ProtocolVersion, PluginName: "flow-export"}))
 	cfg := rpc.ConfigureInput{Sections: []rpc.ConfigSection{{Root: configRootFlowExport,
-		Data: `{"flow-export":{"collector":{"c1":{"address":"127.0.0.1","protocol":"ipfix"}},"conntrack":{"enabled":true}}}`}}}
+		Data: `{"flow-export":{"collector":{"c1":{"address":"127.0.0.1","protocol":"ipfix","source-address":"auto"}},"conntrack":{"enabled":true}}}`}}}
 	_, err := mux.CallRPC(ctx, "ze-plugin-callback:configure", cfg)
 	require.NoError(t, err)
 	capabilities := next("ze-plugin-engine:declare-capabilities")

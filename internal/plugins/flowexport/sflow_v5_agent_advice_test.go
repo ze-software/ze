@@ -220,7 +220,7 @@ func configureSFlowAgent(t *testing.T, agent string) []loggedRecord {
 
 	h.waitFor(t, rpc.MethodDeclareRegistration)
 	data := `{"flow-export":{"collector":{"c1":{"address":"127.0.0.1","port":` + strconv.Itoa(port) +
-		`,"protocol":"sflow","agent-address":"` + agent + `"}}}}`
+		`,"protocol":"sflow","source-address":"auto","agent-address":"` + agent + `"}}}}`
 	in := rpc.ConfigureInput{Sections: []rpc.ConfigSection{{Root: "flow-export", Data: data}}}
 	if _, err := h.mux.CallRPC(ctx, "ze-plugin-callback:configure", in); err != nil {
 		t.Fatalf("configure with agent-address %s: %v", agent, err)

@@ -88,7 +88,7 @@ func TestReservedPrefixFieldsPreserveValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cache := newROACache()
-			s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "", cache, newASPACache(), make(chan struct{}))
+			s := newTestRTRSession(t, "127.0.0.1", 3323, 100, "auto", cache, newASPACache(), make(chan struct{}))
 			s.version = rtrVersionMin
 			end := endOfDataPDU()
 			end[0] = rtrVersionMin

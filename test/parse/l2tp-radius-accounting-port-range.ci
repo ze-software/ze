@@ -12,6 +12,7 @@ l2tp {
                 address 127.0.0.1;
                 accounting-port 0;
                 key testing123;
+                source-address auto;
             }
         }
     }

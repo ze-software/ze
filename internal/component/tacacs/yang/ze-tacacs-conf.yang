@@ -9,6 +9,10 @@ module ze-tacacs-conf {
 
     description "TACACS+ AAA configuration for Ze (RFC 8907)";
 
+    revision 2026-12-24 {
+        description "Move source-address onto each TACACS+ server entry and make it mandatory.";
+    }
+
     revision 2026-04-15 {
         description "Initial revision";
     }
@@ -87,6 +91,8 @@ module ze-tacacs-conf {
                     ze:help
                         "Shared secret this server obfuscates its packets with";
                 }
+
+                uses zt:source-address;
             }
 
             leaf timeout {
@@ -101,19 +107,6 @@ module ze-tacacs-conf {
                              exchange on a shared connection can add to this time.";
                 ze:help
                     "Per-server connection timeout in seconds";
-            }
-
-            uses zt:source-address {
-                refine source-address {
-                    mandatory false;
-                    description "Ze binds the local end of the outbound TCP connection to
-                             this address. Use it where the TACACS+ server accepts
-                             one address for this device, for example a loopback
-                             address. Where the leaf is absent, the kernel picks the
-                             address of the outgoing interface.";
-                    ze:help
-                        "Source IP for outbound TACACS+ connections";
-                }
             }
 
             leaf authorization {

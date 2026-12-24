@@ -316,7 +316,7 @@ func identityCollector(t *testing.T, name, domain string) (*reloadEngine, *sende
 		t.Fatal(err)
 	}
 	sections := []rpc.ConfigSection{
-		{Root: configRootBGP, Data: `{"bgp":{"bmp":{"sender":{"collector":{"identity":{"address":"127.0.0.1","port":` + strconv.Quote(port) + `}}}}}}`},
+		{Root: configRootBGP, Data: `{"bgp":{"bmp":{"sender":{"collector":{"identity":{"address":"127.0.0.1","source-address":"auto","port":` + strconv.Quote(port) + `}}}}}}`},
 		{Root: configRootSystem, Data: `{"system":{"host":` + strconv.Quote(name) + `,"domain":` + strconv.Quote(domain) + `}}`},
 	}
 	if err := engine.reloadSections(sections); err != nil {

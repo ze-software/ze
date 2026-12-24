@@ -56,7 +56,7 @@ func TestTacacsAuthenticatorPass(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -82,7 +82,7 @@ func TestTacacsAuthenticatorPrivLvl1(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -107,7 +107,7 @@ func TestTacacsAuthenticatorFail(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -127,7 +127,7 @@ func TestTacacsAuthenticatorUnmappedPrivLvl(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -185,7 +185,7 @@ func TestTacacsAuthenticatorProfileMappingShapes(t *testing.T) {
 			defer srv.close()
 
 			client := NewTacacsClient(TacacsClientConfig{
-				Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+				Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 				Timeout: 2 * time.Second,
 			})
 
@@ -228,7 +228,7 @@ func TestTacacsAuthenticatorDropsReservedProfile(t *testing.T) {
 	srv := newProfileServer(t, key, profileReplies(15))
 	defer srv.close()
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	res, err := newTacacsAuthenticator(client, privMap, nil, nil).
@@ -241,7 +241,7 @@ func TestTacacsAuthenticatorDropsReservedProfile(t *testing.T) {
 	srv2 := newProfileServer(t, key, profileReplies(14))
 	defer srv2.close()
 	client2 := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv2.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv2.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 	res2, err2 := newTacacsAuthenticator(client2, privMap, nil, nil).
@@ -269,7 +269,7 @@ func TestTacacsAuthenticatorErrorStatus(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -285,7 +285,7 @@ func TestTacacsAuthenticatorErrorStatus(t *testing.T) {
 // PREVENTS: connection failure stopping auth chain.
 func TestTacacsAuthenticatorConnectionFailure(t *testing.T) {
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: "127.0.0.1:1", Key: []byte("key")}},
+		Servers: []TacacsServer{{Address: "127.0.0.1:1", Key: []byte("key"), SourceAddress: "auto"}},
 		Timeout: 200 * time.Millisecond,
 	})
 
@@ -313,7 +313,7 @@ func TestTacacsAuthenticatorUsesRemoteAddr(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -366,7 +366,7 @@ func TestTacacsAuthenticatorReportsTheAccessChannel(t *testing.T) {
 			})
 
 			client := NewTacacsClient(TacacsClientConfig{
-				Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+				Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 				Timeout: 2 * time.Second,
 			})
 			auth := newTacacsAuthenticator(client, map[int][]string{15: {"admin"}}, nil, nil)
@@ -404,6 +404,7 @@ func TestTacacsProfileCarriesLoginSet(t *testing.T) {
 		srvTree := config.NewTree()
 		srvTree.Set("key", string(key))
 		srvTree.Set("port", port)
+		srvTree.Set("source-address", "auto")
 		auth.GetOrCreateContainer("tacacs").AddListEntry("server", host, srvTree)
 
 		p15 := config.NewTree()

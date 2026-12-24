@@ -53,6 +53,7 @@ l2tp {
 				address 127.0.0.1
 				port 18120
 				key testing123
+				source-address auto
 			}
 		}
 	}

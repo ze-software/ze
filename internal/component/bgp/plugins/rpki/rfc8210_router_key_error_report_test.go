@@ -102,7 +102,7 @@ func TestRFC8210RouterKeyDuplicateComparesSPKIAndSKI(t *testing.T) {
 				answered <- err
 			})
 
-			s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+			s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 			s.version = ver
 			require.NoError(t, s.syncOnce(), "v%d: distinct SPKIs sharing an SKI must not trigger duplicate error", ver)
 			require.ErrorIs(t, <-answered, io.EOF, "v%d: router must not send Error Report on distinct SPKIs", ver)
@@ -146,7 +146,7 @@ func TestRFC8210RouterKeyDuplicateComparesSPKIAndSKI(t *testing.T) {
 			reported <- got
 		})
 
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		require.ErrorIs(t, s.syncOnce(), errRtrDuplicateRouterKey)
 		var report []byte
 		select {
@@ -185,7 +185,7 @@ func TestRFC8210RouterKeyDuplicateComparesSPKIAndSKI(t *testing.T) {
 			reported <- got
 		})
 
-		s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		require.NoError(t, s.syncOnce())
 		require.ErrorIs(t, s.syncOnce(), errRtrDuplicateRouterKey)
 		var report []byte
@@ -215,7 +215,7 @@ func TestRFC8210GenericErrorReportHasEmptyErroneousPDU(t *testing.T) {
 		answers := make(chan cacheAnswer, 1)
 		port, _ := serveRTR(t, syncingCache([4]byte{192, 0, 2, 0}, 65001, answers))
 
-		s := newTestRTRSession(t, "127.0.0.1", port, 1, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 1, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		s.onROAChange = func() { panic("generic internal error") }
 
 		require.Error(t, s.syncOnce())
@@ -251,7 +251,7 @@ func TestRFC8210GenericErrorReportHasEmptyErroneousPDU(t *testing.T) {
 			reported <- got
 		})
 
-		s := newTestRTRSession(t, "127.0.0.1", port, 1, "", newROACache(), newASPACache(), make(chan struct{}))
+		s := newTestRTRSession(t, "127.0.0.1", port, 1, "auto", newROACache(), newASPACache(), make(chan struct{}))
 		require.ErrorIs(t, s.syncOnce(), errRtrUnsupportedProtocol)
 		select {
 		case report := <-reported:

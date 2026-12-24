@@ -60,6 +60,16 @@ func init() {
 	if err := config.RegisterServiceBlock(configPathReceiver, "bmp-collector"); err != nil {
 		panic("BUG: bgp-bmp: service block registration: " + err.Error())
 	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "bgp-bmp-sender-collector-source-address",
+		Path:    "bgp/bmp/sender/collector[*]",
+		Service: "BMP collector",
+		Feature: "BMP",
+		Effect:  "collector stays in the configuration and is not contacted; BGP sessions are unaffected",
+		Target:  func(node *config.Tree, _ string) string { addr, _ := node.Get("address"); return addr },
+	}); err != nil {
+		panic("BUG: bgp-bmp: source-address registration: " + err.Error())
+	}
 
 	reg := registry.Registration{
 		Name:        bmpPluginName,

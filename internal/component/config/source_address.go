@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/network"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
@@ -66,7 +67,7 @@ type SourceAddressRegistration struct {
 	// Target returns the remote address or hostname of the entry or block.
 	Target func(node *Tree, key string) string
 	// Required reports whether the entry or block must state a source.
-	// Nil requires a source when Listener != nil.
+	// Nil means always required.
 	Required func(node *Tree, key string) bool
 	// Listener enables Option A (source-address listener and source-listener <name>).
 	Listener *ListenerSourceSpec
@@ -149,7 +150,7 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 			if reg.Target != nil {
 				target = reg.Target(node, "")
 			}
-			required := reg.Listener != nil
+			required := true
 			if reg.Required != nil {
 				required = reg.Required(node, "")
 			}
@@ -180,7 +181,7 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 			if reg.Target != nil {
 				target = reg.Target(entry.Value, key)
 			}
-			required := reg.Listener != nil
+			required := true
 			if reg.Required != nil {
 				required = reg.Required(entry.Value, key)
 			}
@@ -263,7 +264,7 @@ func sourceAddressInterfaceUses(normalized, leaf string, isList bool) func(map[s
 			}
 			values = append(values, ni.InterfaceUseValue{
 				Value: src.Addr().String(),
-				Path:  cliPrefix + " " + entry.Key + " " + leaf,
+				Path:  cliPrefix + " " + configtext.QuoteCommandWord(entry.Key) + " " + leaf,
 			})
 		}
 		return values

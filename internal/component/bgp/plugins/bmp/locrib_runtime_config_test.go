@@ -110,7 +110,7 @@ func TestRuntimeLocRIBWithBusSubscribesAndReplays(t *testing.T) {
 				Data: senderJSON(t, map[string]any{
 					"loc-rib": yangTrue,
 					"collector": map[string]any{
-						"test": map[string]any{"address": host, "port": port},
+						"test": map[string]any{"address": host, "port": port, "source-address": "auto"},
 					},
 				}),
 			}

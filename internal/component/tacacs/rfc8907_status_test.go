@@ -47,7 +47,7 @@ func newStatusAuthenticator(t *testing.T, replyFn func(PacketHeader, []byte) []b
 	srv := newTestServer(t, statusKey, replyFn)
 	t.Cleanup(srv.close)
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: statusKey}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: statusKey, SourceAddress: "auto"}},
 		Timeout: 5 * time.Second,
 	})
 	t.Cleanup(client.Close)
@@ -103,7 +103,7 @@ func newStatusAuthorizer(t *testing.T, status uint8, local *allowAll) *tacacsAut
 	srv := newTestServer(t, statusKey, authorReply(status))
 	t.Cleanup(srv.close)
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: statusKey}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: statusKey, SourceAddress: "auto"}},
 		Timeout: 5 * time.Second,
 	})
 	t.Cleanup(client.Close)

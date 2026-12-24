@@ -64,17 +64,17 @@ const (
 
 // TacacsServer holds configuration for a single TACACS+ server.
 type TacacsServer struct {
-	Address string // "host:port"
-	Key     []byte // shared encryption key (RFC 8907 "shared secret")
+	Address       string // "host:port"
+	Key           []byte // shared encryption key (RFC 8907 "shared secret")
+	SourceAddress string // outbound local source IP or "auto"
 }
 
 // TacacsClientConfig holds configuration for the TACACS+ client.
 type TacacsClientConfig struct {
-	Servers       []TacacsServer
-	Timeout       time.Duration // per-server connection timeout
-	SourceAddress string        // optional source IP for outbound connections
-	Logger        *slog.Logger
-	Clock         clock.Clock // times the checks of a server that is down; nil means the system clock
+	Servers []TacacsServer
+	Timeout time.Duration // per-server connection timeout
+	Logger  *slog.Logger
+	Clock   clock.Clock // times the checks of a server that is down; nil means the system clock
 }
 
 // TacacsClient is a TACACS+ client that connects to servers in order.
@@ -273,6 +273,14 @@ func (c *TacacsClient) sendToChosen(buf []byte, marshalBody func([]byte) (int, e
 	var failures serverFailures
 	order, skipped := c.orderServers(choice)
 	for index, srv := range order {
+		if _, srcErr := parseServerSource(srv); srcErr != nil {
+			c.logger.Warn("TACACS+ server has no usable source-address and will not be contacted",
+				"code", codeDoctorServiceNotStarted,
+				"purpose", purpose, "server", srv.Address, "error", srcErr,
+				"fix", "set system authentication tacacs server "+serverHost(srv.Address)+" source-address auto")
+			failures = append(failures, serverFailure{address: srv.Address, err: srcErr})
+			continue
+		}
 		if index > 0 {
 			// The preceding exchange overwrote the plaintext in this buffer.
 			bodyLen, err = marshalBody(buf[hdrLen:])
@@ -349,7 +357,8 @@ func (c *TacacsClient) allServersFailed(purpose string, failures serverFailures)
 		problem.Str("no TACACS+ server is configured, so the ").Str(purpose).Str(" request was not sent")
 		return opererr.New(problem.String(),
 			"the TACACS+ backend needs one server or more to send a request to",
-			"set system authentication tacacs server <address> key <shared secret>")
+			"set system authentication tacacs server <address> key <shared secret>\n"+
+				"set system authentication tacacs server <address> source-address auto")
 	}
 	var problem textbuf.Buffer
 	problem.Str("no TACACS+ server answered the ").Str(purpose).Str(" request")
@@ -403,12 +412,16 @@ const (
 	failureTimeout                       // no answer within the configured timeout
 	failureBadSecret                     // the reply does not de-obfuscate with the configured key
 	failureDown                          // the server is marked down, so this request did not ask it
+	failureSource                        // the server's source-address is missing or unusable
 )
 
 // class sorts the failure's error into the cause the operator acts on.
 func (f serverFailure) class() failureClass {
 	if errors.Is(f.err, aaa.ErrServerDown) {
 		return failureDown
+	}
+	if isSourceError(f.err) {
+		return failureSource
 	}
 	if errors.Is(f.err, ErrBadSecret) {
 		return failureBadSecret
@@ -423,17 +436,38 @@ func (f serverFailure) class() failureClass {
 	return failureOther
 }
 
-// host answers the server's host without its port, as the config key of
-// `system authentication tacacs server` holds it.
-func (f serverFailure) host() string {
-	host, _, err := net.SplitHostPort(f.address)
+func isSourceError(err error) bool {
+	if errors.Is(err, network.ErrUnstatedSource) {
+		return true
+	}
+	if errors.Is(err, network.ErrUnspecifiedSource) {
+		return true
+	}
+	if errors.Is(err, network.ErrSourceFamilyMismatch) {
+		return true
+	}
+	if errors.Is(err, network.ErrListenerSourceUnresolved) {
+		return true
+	}
+	return false
+}
+
+// serverHost returns the host portion of a host:port TACACS+ server address.
+func serverHost(address string) string {
+	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		// Config builds every address with net.JoinHostPort; only a client
 		// built by hand holds another form, and the address itself is then
 		// the best name for the server.
-		return f.address
+		return address
 	}
 	return host
+}
+
+// host answers the server's host without its port, as the config key of
+// `system authentication tacacs server` holds it.
+func (f serverFailure) host() string {
+	return serverHost(f.address)
 }
 
 // describe appends the server and its cause in plain words. A class the
@@ -450,6 +484,8 @@ func (f serverFailure) describe(b *textbuf.Buffer) {
 		b.Str(" sent a reply that does not decode with the configured key")
 	case failureDown:
 		b.Str(" is down, so Ze did not ask it")
+	case failureSource:
+		b.Str(" has no usable source-address (").Err(f.err).Byte(')')
 	case failureOther:
 		b.Str(" failed (").Err(f.err).Byte(')')
 	}
@@ -467,6 +503,8 @@ func (f serverFailure) fix() string {
 		b.Str("set system authentication tacacs server ").Str(f.host()).Str(" key <the server's shared secret>")
 	case failureDown:
 		b.Str("show aaa servers")
+	case failureSource:
+		b.Str("set system authentication tacacs server ").Str(f.host()).Str(" source-address auto")
 	case failureOther:
 		b.Str("ze doctor")
 	}
@@ -560,7 +598,7 @@ func (c *TacacsClient) sendLocked(buf []byte, marshalBody func([]byte) (int, err
 // received in reply to a packet sent while in single connection mode, then
 // any further new sessions MUST NOT be accepted on the connection."
 func (c *TacacsClient) trySend(buf []byte, srv TacacsServer, pkt *Packet, allowPool bool) ([]byte, error) {
-	conn, reused, err := c.acquireConn(srv.Address, allowPool)
+	conn, reused, err := c.acquireConn(srv, allowPool)
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w", srv.Address, err)
 	}
@@ -770,20 +808,20 @@ func isPooledConnError(err error) bool {
 	return errors.As(err, &p)
 }
 
-// acquireConn returns a connection to `address`. When `allowPool` is true
+// acquireConn returns a connection to srv.Address. When allowPool is true
 // and the pool has a live connection, it is returned with reused=true; the
 // caller should not dial or negotiate single-connect again. Otherwise a
-// fresh TCP is dialed.
-func (c *TacacsClient) acquireConn(address string, allowPool bool) (net.Conn, bool, error) {
+// fresh TCP is dialed using srv.SourceAddress.
+func (c *TacacsClient) acquireConn(srv TacacsServer, allowPool bool) (net.Conn, bool, error) {
 	if allowPool {
 		c.poolMu.Lock()
-		if conn, ok := c.pool[address]; ok {
+		if conn, ok := c.pool[srv.Address]; ok {
 			c.poolMu.Unlock()
 			return conn, true, nil
 		}
 		c.poolMu.Unlock()
 	}
-	conn, err := c.dialContext(context.Background(), address)
+	conn, err := c.dialContext(context.Background(), srv)
 	if err != nil {
 		return nil, false, err
 	}
@@ -831,32 +869,36 @@ func (c *TacacsClient) closeAndEvict(address string, conn net.Conn) {
 	}
 }
 
-// dialContext creates a TCP connection to the server with the configured
-// timeout. It ends early when ctx does. A failure to connect is a silenceError.
-// The source address goes through network.RealDialer.SetSourceAddress, the one
-// validator every service shares: it refuses an address it cannot parse instead
-// of binding the wildcard, so a mistyped source-address can never leave by
-// whichever address the route picks. Build refuses the same address at config
-// load, so this error is reachable only from a client built by hand.
-// parseTACACSSourceAddress parses the TACACS+ source-address leaf.
-// Empty stays auto until Phase 2 moves source-address onto each server entry.
-func parseTACACSSourceAddress(raw string) (network.SourceAddress, error) {
-	if raw == "" {
-		return network.SourceAddressAuto(), nil
+// parseServerSource parses and validates a TACACS+ server's outbound
+// source-address. Unstated, unspecified, listener, invalid, and wrong-family
+// values are refused with no fallback so no socket opens.
+func parseServerSource(srv TacacsServer) (network.SourceAddress, error) {
+	src, err := network.ParseSourceAddress(srv.SourceAddress)
+	if err != nil {
+		return network.SourceAddress{}, err
 	}
-	return network.ParseSourceAddress(raw)
+	if src.IsListener() {
+		return network.SourceAddress{}, fmt.Errorf("%w: source-address listener is not supported on TACACS+ servers", network.ErrListenerSourceUnresolved)
+	}
+	if err := network.CheckSourceFamily(src, srv.Address); err != nil {
+		return network.SourceAddress{}, err
+	}
+	return src, nil
 }
 
-func (c *TacacsClient) dialContext(ctx context.Context, address string) (net.Conn, error) {
-	dialer := &network.RealDialer{Timeout: c.config.Timeout}
-	src, err := parseTACACSSourceAddress(c.config.SourceAddress)
+// dialContext creates a TCP connection to srv with the configured timeout and
+// srv.SourceAddress. It ends early when ctx does. A failure to connect is a
+// silenceError; an unstated or invalid source-address returns before dialing.
+func (c *TacacsClient) dialContext(ctx context.Context, srv TacacsServer) (net.Conn, error) {
+	src, err := parseServerSource(srv)
 	if err != nil {
 		return nil, err
 	}
+	dialer := &network.RealDialer{Timeout: c.config.Timeout}
 	if err := dialer.SetSourceAddress(src); err != nil {
 		return nil, err
 	}
-	conn, err := dialer.DialContext(ctx, "tcp", address)
+	conn, err := dialer.DialContext(ctx, "tcp", srv.Address)
 	if err != nil {
 		return nil, silenceError{err}
 	}

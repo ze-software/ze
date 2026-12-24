@@ -3,11 +3,11 @@
     "rid": "RFC7854-x-6",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderConnects",
-    "unit-sha": "270b523945cc9ab7",
+    "unit-sha": "0da60c597a577995",
     "claim-sha": "9ba066c9ebe8743e",
-    "route": "mutant",
+    "route": "revert",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::run",
-    "producer-sha": "1e6505b36bf10daa",
-    "break": "line 246: \"if err := ss.sendInitiation(conn); err != nil {\" -\u003e \"if err := ss.writeRaw(conn, []byte{Version, 0, 0, 0, CommonHeaderSize, MsgRouteMonitoring}); err != nil || ss.sendInitiation(conn) != nil {\""
+    "producer-sha": "21ffabbb1ff0b277",
+    "break": "body of run replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

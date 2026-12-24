@@ -41,6 +41,16 @@ func (radiusBackend) Build(params aaa.BuildParams) (aaa.Contribution, error) {
 	if !cfg.HasServers() {
 		return aaa.Contribution{}, nil
 	}
+	for _, srv := range cfg.Servers {
+		if srv.SourceErr != nil && params.Logger != nil {
+			params.Logger.Error("radius: server has no usable source-address and will not be contacted",
+				"code", codeDoctorServiceNotStarted,
+				"server", srv.Address, "error", srv.SourceErr)
+		}
+	}
+	if !cfg.HasUsableServers() {
+		return aaa.Contribution{}, nil
+	}
 
 	// NAS-Identifier (RFC 2865 Section 4.1) identifies this device to the
 	// server. The hostname is the natural identifier; fall back to the backend
@@ -54,19 +64,18 @@ func (radiusBackend) Build(params aaa.BuildParams) (aaa.Contribution, error) {
 		Servers:       cfg.Servers,
 		Timeout:       cfg.Timeout,
 		Retries:       cfg.Retries,
-		SourceAddress: cfg.SourceAddress,
 		Logger:        params.Logger,
 		Purpose:       aaa.PurposeLogin,
 		NASIdentifier: nasID,
 	})
+	// refuse-by-default: guards backendRegistry.Build -- returning an empty Contribution keeps local and TACACS+ login alive when the RADIUS client cannot bind.
 	if err != nil {
-		// Degrade, do NOT abort: a client-init failure (e.g. an unbindable
-		// source-address) must not fail the whole AAA bundle build. The
-		// registry turns any backend Build error into a fatal bundle failure,
-		// which the hub treats by dropping the entire bundle -- SSH would then
-		// not be built at all, locking the operator out (the opposite of R-4).
-		// Contribute nothing instead, so local (and tacacs) still authenticate;
-		// the misconfig surfaces via this log and doctor-radius-admin-unreachable.
+		// Degrade instead of aborting: the backend registry drops a failing
+		// backend and composes the rest, while a reload refuses on a Build
+		// error. Returning an empty Contribution here keeps local and TACACS+
+		// logins working when the RADIUS client cannot bind its socket (for
+		// example an unbindable source-address). The failure surfaces via this
+		// log and doctor-radius-admin-unreachable.
 		if params.Logger != nil {
 			params.Logger.Error("radius: admin backend disabled, RADIUS client init failed", "error", err)
 		}

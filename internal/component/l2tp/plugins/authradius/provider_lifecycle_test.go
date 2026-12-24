@@ -89,7 +89,7 @@ func lifecycleRadiusConfig(t *testing.T, address string, timeout int) string {
 	}
 	// The mock answers both codes on one socket, so the entry names that socket
 	// for accounting too: accounting-port otherwise defaults to 1813.
-	return fmt.Sprintf(`{"l2tp":{"auth":{"radius":{"timeout":%d,"server":[{"name":"test","address":%q,"port":%s,"accounting-port":%s,"key":"lifecycle-key"}]}}}}`, timeout, host, port, port)
+	return fmt.Sprintf(`{"l2tp":{"auth":{"radius":{"timeout":%d,"server":[{"name":"test","address":%q,"port":%s,"accounting-port":%s,"key":"lifecycle-key","source-address":"auto"}]}}}}`, timeout, host, port, port)
 }
 
 func preserveLifecycleLocal(t *testing.T) {

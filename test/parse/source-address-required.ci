@@ -1,0 +1,270 @@
+# Test: every Phase 2 and 3 server entry requires source-address (and Option A listener rules).
+#
+# Question: does `ze config validate` refuse each converted service entry with no
+# source-address, accept `auto`, and enforce Option A listener rules on L2TP RADIUS?
+#
+# VALIDATES: AC-1, AC-3, AC-43 -- mandatory source-address leaf across Phases 2-3.
+# PREVENTS: an outbound server omitting how Ze selects its source address.
+
+stdin=radius-missing:terminator=EOF_RM
+system {
+	authentication {
+		radius {
+			server 192.0.2.10 {
+				key "s3cret";
+			}
+		}
+	}
+}
+EOF_RM
+
+stdin=radius-auto:terminator=EOF_RA
+system {
+	authentication {
+		radius {
+			server 192.0.2.10 {
+				key "s3cret";
+				source-address auto;
+			}
+		}
+	}
+}
+EOF_RA
+
+stdin=tacacs-missing:terminator=EOF_TM
+system {
+	authentication {
+		tacacs {
+			server 192.0.2.20 {
+				key "s3cret";
+			}
+		}
+	}
+}
+EOF_TM
+
+stdin=tacacs-auto:terminator=EOF_TA
+system {
+	authentication {
+		tacacs {
+			server 192.0.2.20 {
+				key "s3cret";
+				source-address auto;
+			}
+		}
+	}
+}
+EOF_TA
+
+stdin=l2tp-radius-missing:terminator=EOF_LM
+environment {
+	l2tp {
+		server s1 {
+			ip 192.0.2.1;
+			port 1701;
+		}
+	}
+}
+l2tp {
+	enabled true;
+	auth {
+		radius {
+			server isp1 {
+				address 192.0.2.10;
+				key "s3cret";
+			}
+		}
+	}
+}
+EOF_LM
+
+stdin=l2tp-radius-listener:terminator=EOF_LL
+environment {
+	l2tp {
+		server s1 {
+			ip 192.0.2.1;
+			port 1701;
+		}
+	}
+}
+l2tp {
+	enabled true;
+	auth {
+		radius {
+			server isp1 {
+				address 192.0.2.10;
+				key "s3cret";
+				source-address listener;
+			}
+		}
+	}
+}
+EOF_LL
+
+stdin=radius-listener-refused:terminator=EOF_RLR
+system {
+	authentication {
+		radius {
+			server 192.0.2.10 {
+				key "s3cret";
+				source-address listener;
+			}
+		}
+	}
+}
+EOF_RLR
+
+stdin=rpki-missing:terminator=EOF_RPM
+bgp {
+	rpki {
+		cache-server 192.0.2.30 {
+			trusted-network true;
+		}
+	}
+}
+EOF_RPM
+
+stdin=rpki-auto:terminator=EOF_RPA
+bgp {
+	rpki {
+		cache-server 192.0.2.30 {
+			trusted-network true;
+			source-address auto;
+		}
+	}
+}
+EOF_RPA
+
+stdin=bmp-missing:terminator=EOF_BM
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	bmp {
+		sender {
+			collector noc {
+				address 192.0.2.40;
+				port 11019;
+			}
+		}
+	}
+}
+EOF_BM
+
+stdin=bmp-auto:terminator=EOF_BA
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	bmp {
+		sender {
+			collector noc {
+				address 192.0.2.40;
+				port 11019;
+				source-address auto;
+			}
+		}
+	}
+}
+EOF_BA
+
+stdin=flow-missing:terminator=EOF_FM
+flow-export {
+	collector c1 {
+		address 192.0.2.50;
+		protocol sflow;
+		agent-address 127.0.0.1;
+	}
+}
+EOF_FM
+
+stdin=flow-auto:terminator=EOF_FA
+flow-export {
+	collector c1 {
+		address 192.0.2.50;
+		protocol sflow;
+		agent-address 127.0.0.1;
+		source-address auto;
+	}
+}
+EOF_FA
+
+stdin=hub-missing:terminator=EOF_HM
+bus {
+	hub {
+		client north {
+			address 192.0.2.60;
+			secret "abcdefghijklmnopqrstuvwxyz012345";
+		}
+	}
+}
+EOF_HM
+
+stdin=hub-auto:terminator=EOF_HA
+bus {
+	hub {
+		client north {
+			address 192.0.2.60;
+			secret "abcdefghijklmnopqrstuvwxyz012345";
+			source-address auto;
+		}
+	}
+}
+EOF_HA
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=radius-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set system authentication radius server 192.0.2.10 source-address auto
+cmd=foreground:seq=2:exec=ze config validate -:stdin=radius-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=tacacs-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set system authentication tacacs server 192.0.2.20 source-address auto
+cmd=foreground:seq=4:exec=ze config validate -:stdin=tacacs-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=l2tp-radius-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set l2tp auth radius server isp1 source-address auto
+cmd=foreground:seq=6:exec=ze config validate -:stdin=l2tp-radius-listener
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=radius-listener-refused
+expect=exit:code=1
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=rpki-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set bgp rpki cache-server 192.0.2.30 source-address auto
+cmd=foreground:seq=9:exec=ze config validate -:stdin=rpki-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=bmp-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set bgp bmp sender collector noc source-address auto
+cmd=foreground:seq=11:exec=ze config validate -:stdin=bmp-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=flow-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set flow-export collector c1 source-address auto
+cmd=foreground:seq=13:exec=ze config validate -:stdin=flow-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=14:exec=ze config validate -:stdin=hub-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set bus hub client north source-address auto
+cmd=foreground:seq=15:exec=ze config validate -:stdin=hub-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid

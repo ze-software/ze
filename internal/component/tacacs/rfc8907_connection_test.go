@@ -177,7 +177,7 @@ var sessionKey = []byte("shared-secret-for-session-tests!")
 func newSessionClient(t *testing.T, srv *sessionServer, key []byte) *TacacsClient {
 	t.Helper()
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 5 * time.Second,
 	})
 	t.Cleanup(client.Close)

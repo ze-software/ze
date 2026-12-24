@@ -152,7 +152,7 @@ func TestTacacsClientAuthenticatePass(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -170,7 +170,7 @@ func TestTacacsClientAuthenticateFail(t *testing.T) {
 	defer srv.close()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -188,8 +188,8 @@ func TestTacacsClientServerFailover(t *testing.T) {
 
 	client := NewTacacsClient(TacacsClientConfig{
 		Servers: []TacacsServer{
-			{Address: "127.0.0.1:1", Key: key}, // unreachable (port 1)
-			{Address: srv.addr(), Key: key},    // working
+			{Address: "127.0.0.1:1", Key: key, SourceAddress: "auto"}, // unreachable (port 1)
+			{Address: srv.addr(), Key: key, SourceAddress: "auto"},    // working
 		},
 		Timeout: 500 * time.Millisecond,
 	})
@@ -204,8 +204,8 @@ func TestTacacsClientServerFailover(t *testing.T) {
 func TestTacacsClientAllServersDown(t *testing.T) {
 	client := NewTacacsClient(TacacsClientConfig{
 		Servers: []TacacsServer{
-			{Address: "127.0.0.1:1", Key: []byte("key")},
-			{Address: "127.0.0.1:2", Key: []byte("key")},
+			{Address: "127.0.0.1:1", Key: []byte("key"), SourceAddress: "auto"},
+			{Address: "127.0.0.1:2", Key: []byte("key"), SourceAddress: "auto"},
 		},
 		Timeout: 200 * time.Millisecond,
 	})
@@ -267,7 +267,7 @@ func TestTacacsClientRejectsBadResponseHeader(t *testing.T) {
 			defer srv.close()
 			start := NewPAPAuthenStart("admin", "secret", "ssh", "10.0.0.1")
 			client := NewTacacsClient(TacacsClientConfig{
-				Servers: []TacacsServer{{Address: srv.addr(), Key: key}},
+				Servers: []TacacsServer{{Address: srv.addr(), Key: key, SourceAddress: "auto"}},
 				Timeout: 2 * time.Second,
 			})
 			buf := client.bufs.Get()
@@ -283,7 +283,7 @@ func TestTacacsClientRejectsBadResponseHeader(t *testing.T) {
 			pkt.Body = buf[hdrLen : hdrLen+bodyLen]
 
 			reply, err := client.sendReceive(buf, start.MarshalBinaryInto,
-				TacacsServer{Address: srv.addr(), Key: key}, pkt)
+				TacacsServer{Address: srv.addr(), Key: key, SourceAddress: "auto"}, pkt)
 			require.Error(t, err)
 			assert.Nil(t, reply)
 			assert.Contains(t, err.Error(), tt.want)
@@ -310,7 +310,7 @@ func TestTacacsClientTimeout(t *testing.T) {
 	}()
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: ln.Addr().String(), Key: []byte("key")}},
+		Servers: []TacacsServer{{Address: ln.Addr().String(), Key: []byte("key"), SourceAddress: "auto"}},
 		Timeout: 200 * time.Millisecond,
 	})
 

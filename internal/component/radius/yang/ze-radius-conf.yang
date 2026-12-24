@@ -9,6 +9,10 @@ module ze-radius-conf {
 
     description "RADIUS admin-authentication configuration for Ze (RFC 2865)";
 
+    revision 2026-12-24 {
+        description "Move mandatory IPv4 source-address onto each server entry";
+    }
+
     revision 2026-09-04 {
         description "Add auth-method eap-md5 and eap-mschapv2: RADIUS/EAP admin login (RFC 3579)";
     }
@@ -42,9 +46,10 @@ module ze-radius-conf {
                              Authenticator value MUST be changed each time a new
                              Identifier is used.' Where every server fails, the AAA
                              chain moves on to the local accounts, so an unreachable
-                             server never locks the operator out. A row that carries
-                             no key builds no RADIUS backend at all, rather than a
-                             shorter server list.";
+                             server never locks the operator out. A server row without
+                             a usable source-address stays in the configuration at
+                             start and is not contacted, while validate, commit and
+                             reload refuse it.";
                 ze:help
                     "RADIUS servers, tried in configured order";
 
@@ -61,6 +66,8 @@ module ze-radius-conf {
                 uses zt:radius-auth-port;
 
                 uses zt:radius-authentication;
+
+                uses zt:ipv4-source-address;
             }
 
             leaf timeout {
@@ -98,25 +105,6 @@ module ze-radius-conf {
                              between the transmissions.";
                 ze:help
                     "Transmit attempts per server before failover";
-            }
-
-            uses zt:source-address {
-                refine source-address {
-                    mandatory false;
-                    description "Ze binds the outbound udp4 socket to this address, so
-                             every Access-Request leaves with it as the source. An
-                             IPv4 address here is also sent as NAS-IP-Address
-                             (RFC 2865 Section 4.1). Where the leaf is absent, the
-                             kernel picks the address of the outgoing interface and
-                             no NAS-IP-Address is sent. NAS-Identifier carries the
-                             hostname of this device either way, so the request
-                             meets Section 4.1 with the leaf unset. An address this
-                             host does not hold refuses the bind, and Ze logs the
-                             failure. The RADIUS backend then contributes nothing,
-                             and login falls through to the local accounts.";
-                    ze:help
-                        "Source IP for outbound RADIUS requests";
-                }
             }
 
             leaf auth-method {

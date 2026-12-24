@@ -100,7 +100,7 @@ func TestRFC8907UnencryptedModeIsNotReachableFromConfiguration(t *testing.T) {
 	t.Run("a shared secret is configured", func(t *testing.T) {
 		recorder := newWireRecorder(t)
 		client := NewTacacsClient(TacacsClientConfig{
-			Servers: []TacacsServer{{Address: recorder.addr(), Key: []byte("obfuscation-key")}},
+			Servers: []TacacsServer{{Address: recorder.addr(), Key: []byte("obfuscation-key"), SourceAddress: "auto"}},
 			Timeout: 500 * time.Millisecond,
 		})
 
@@ -117,7 +117,7 @@ func TestRFC8907UnencryptedModeIsNotReachableFromConfiguration(t *testing.T) {
 	t.Run("no shared secret is configured", func(t *testing.T) {
 		recorder := newWireRecorder(t)
 		client := NewTacacsClient(TacacsClientConfig{
-			Servers: []TacacsServer{{Address: recorder.addr()}},
+			Servers: []TacacsServer{{Address: recorder.addr(), SourceAddress: "auto"}},
 			Timeout: 500 * time.Millisecond,
 		})
 

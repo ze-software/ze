@@ -49,6 +49,7 @@ system {
 		tacacs {
 			server 127.0.0.1 {
 				port 49
+				source-address auto
 			}
 			timeout 2
 		}

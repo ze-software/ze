@@ -36,8 +36,8 @@ Accounting-Request carries.
 system {
     authentication {
         radius {
-            server 10.0.0.1 { port 1812; key "$9$encrypted-key"; }
-            server 10.0.0.2 { port 1812; key "$9$encrypted-key"; }
+            server 10.0.0.1 { port 1812; key "$9$encrypted-key"; source-address auto; }
+            server 10.0.0.2 { port 1812; key "$9$encrypted-key"; source-address 192.0.2.1; }
             timeout 3
             retries 3
             auth-method pap
@@ -58,9 +58,9 @@ system {
 | `radius.server <ip>.port` | uint16 (1-65535) | 1812 | UDP authentication port |
 | `radius.server <ip>.key` | string, length 1..max (`ze:sensitive`) | required | Shared secret. Ze writes it as a `$9$` value, which is reversible obfuscation (see [Operational notes](#operational-notes)). RFC 2865 §3 forbids an empty secret, so a zero-length key is refused at config load and the RADIUS backend is not built |
 | `radius.server <ip>.require-message-authenticator` | boolean | `true` | Discard an answer from this server that carries no Message-Authenticator. Set `false` only for a server that cannot sign its answers |
+| `radius.server <ip>.source-address` | ipv4-address or `auto` | required | Local IPv4 source address for outbound RADIUS UDP to this server, or `auto` to let the OS choose. An explicit address is sent as `NAS-IP-Address`; `auto` sends `NAS-Identifier` alone. Unspecified (`0.0.0.0`), IPv6, and `listener` are refused |
 | `radius.timeout` | uint16 (1-60) | 3 | Per-server request timeout in seconds |
 | `radius.retries` | uint8 (0-10) | 3 | Transmit attempts per server before failover |
-| `radius.source-address` | ip-address | none | Local source IP for outbound RADIUS UDP |
 | `radius.auth-method` | enum `pap`, `chap`, `eap-md5`, `eap-mschapv2` | `pap` | Credential the Access-Request carries. `chap` and `eap-md5` need the server to hold the password in cleartext; `eap-mschapv2` needs the NT hash (see below) |
 | `radius.profile-attribute` | enum `filter-id` | `filter-id` | Access-Accept reply attribute carrying profile name(s) |
 | `radius.default-profile` | leaf-list | none | Profiles applied when the Access-Accept carries no `profile-attribute` |
@@ -78,7 +78,9 @@ system {
    `auth-method` selects, Service-Type=Login, NAS-Identifier (hostname),
    NAS-Port-Id carrying the registered login-service name (`ssh` for an SSH or
    `ze cli` login, `web` for a web login, RFC 3579 §3, or omitted when unnamed), and
-   (when a source-address is set) NAS-IP-Address. A login that carries no username
+   (when that server has a concrete IPv4 `source-address`) NAS-IP-Address. Under
+   `source-address auto`, no NAS-IP-Address is sent and NAS-Identifier identifies
+   the router (RFC 2865 §4.1, §5.4). A login that carries no username
    sends no User-Name attribute, because RFC 2865 §5 forbids sending text of
    length zero. It sends to the first server of the [server order](#server-order),
    retransmitting with exponential backoff and failing over to the next server
@@ -199,7 +201,12 @@ columns.
 
 ## Shared UDP transport
 
-Admin and subscriber RADIUS use the same IPv4 UDP client.
+Admin and subscriber RADIUS use the same IPv4 UDP client, which opens one
+`udp4` socket per distinct server `source-address` and keys pending requests by
+socket, server address, and Identifier so an answer matches only the socket that
+sent its request. A server entry whose `source-address` is missing or unusable
+stays in the configured list at startup without opening a socket, is never
+contacted, and is never checked in the background as silent.
 `Client.Exchange` retries one server, and `Client.SendToServers` tries the
 servers in the [server order](#server-order) until one gives a usable response.
 The request context controls hostname resolution and response waits.
@@ -490,6 +497,7 @@ system {
             server 10.0.0.1 {
                 port 1812
                 key "$9$encrypted-key"
+                source-address auto
             }
             default-profile [ read-only ]
             login-service ssh-only

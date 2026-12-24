@@ -52,7 +52,7 @@ func restConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, endpo
 
 	// AC-41: setting a value on a list name is refused with HTTP 400.
 	listText, err := plugin01RESTRefusalAt(ctx, endpoint, http.MethodPut, session,
-		map[string]any{fieldPath: []string{"system", "authentication", "tacacs", "server"}, fieldValue: apiPathTACACSOne})
+		map[string]any{fieldPath: []string{namespaceSystem, containerAuthentication, "tacacs", "server"}, fieldValue: apiPathTACACSOne})
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func restConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, endpo
 
 	// AC-42: dotted string, empty word, dotted delete, and trailing slash are refused.
 	dottedText, err := plugin01RESTRefusalAt(ctx, endpoint, http.MethodPut, session,
-		map[string]any{fieldPath: "bgp.router-id", fieldValue: addrPeerOne})
+		map[string]any{fieldPath: dottedPathRouterID, fieldValue: addrPeerOne})
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func restConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, endpo
 		return err
 	}
 	emptyText, err := plugin01RESTRefusalAt(ctx, endpoint, http.MethodPut, session,
-		map[string]any{fieldPath: []string{"system", "", "authentication"}, fieldValue: "x"})
+		map[string]any{fieldPath: []string{namespaceSystem, "", containerAuthentication}, fieldValue: "x"})
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func restConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, endpo
 
 	// AC-40: update one RADIUS server keyed by IP and delete the other, then commit.
 	if _, err := plugin01RESTAt(ctx, endpoint, http.MethodPut, session,
-		map[string]any{fieldPath: []string{"system", "authentication", "radius", "server", apiPathRADIUSOne, leafPort}, fieldValue: apiPathNewPort}); err != nil {
+		map[string]any{fieldPath: []string{namespaceSystem, containerAuthentication, mockRadius, "server", apiPathRADIUSOne, leafPort}, fieldValue: apiPathNewPort}); err != nil {
 		return err
 	}
 	if _, err := plugin01RESTAt(ctx, endpoint, http.MethodDelete, session+"/system/authentication/radius/server/"+apiPathRADIUSTwo, nil); err != nil {
@@ -141,7 +141,7 @@ func grpcConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, addre
 	// AC-41: setting a value on a list name is refused with InvalidArgument.
 	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: id,
-		Path:      []string{"system", "authentication", "tacacs", "server"},
+		Path:      []string{namespaceSystem, containerAuthentication, "tacacs", "server"},
 		Value:     apiPathTACACSOne,
 	})
 	if err := requireInvalidArgContains("gRPC list name", err, apiPathListRefusal, apiPathListFix); err != nil {
@@ -150,15 +150,15 @@ func grpcConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, addre
 	fmt.Fprintln(os.Stderr, "OK: gRPC refused set on list name with InvalidArgument") //nolint:errcheck // fixture progress line
 
 	// AC-42: single dotted word and empty word are refused with InvalidArgument.
-	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{SessionId: id, Path: []string{"bgp.router-id"}, Value: addrPeerOne})
+	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{SessionId: id, Path: []string{dottedPathRouterID}, Value: addrPeerOne})
 	if err := requireInvalidArgContains("gRPC dotted set", err, `path "bgp.router-id" is one text`, `fix: path: "bgp" path: "router-id"`); err != nil {
 		return err
 	}
-	_, err = client.DeleteConfig(ctx, &zepb.ConfigDeleteRequest{SessionId: id, Path: []string{"bgp.router-id"}})
+	_, err = client.DeleteConfig(ctx, &zepb.ConfigDeleteRequest{SessionId: id, Path: []string{dottedPathRouterID}})
 	if err := requireInvalidArgContains("gRPC dotted delete", err, `path "bgp.router-id" is one text`, `fix: path: "bgp" path: "router-id"`); err != nil {
 		return err
 	}
-	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{SessionId: id, Path: []string{"system", "", "authentication"}, Value: "x"})
+	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{SessionId: id, Path: []string{namespaceSystem, "", containerAuthentication}, Value: "x"})
 	if err := requireInvalidArgContains("gRPC empty word", err, "empty word"); err != nil {
 		return err
 	}
@@ -167,14 +167,14 @@ func grpcConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, addre
 	// AC-40: update one RADIUS server keyed by IP and delete the other, then commit.
 	if _, err := client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: id,
-		Path:      []string{"system", "authentication", "radius", "server", apiPathRADIUSOne, leafPort},
+		Path:      []string{namespaceSystem, containerAuthentication, mockRadius, "server", apiPathRADIUSOne, leafPort},
 		Value:     apiPathNewPort,
 	}); err != nil {
 		return err
 	}
 	if _, err := client.DeleteConfig(ctx, &zepb.ConfigDeleteRequest{
 		SessionId: id,
-		Path:      []string{"system", "authentication", "radius", "server", apiPathRADIUSTwo},
+		Path:      []string{namespaceSystem, containerAuthentication, mockRadius, "server", apiPathRADIUSTwo},
 	}); err != nil {
 		return err
 	}
@@ -211,7 +211,7 @@ func gnmiSetListNameRefusal(ctx context.Context, plugin *sdk.Plugin, address, ce
 	}
 	_, err = client.Set(ctx, &gpb.SetRequest{Update: []*gpb.Update{{
 		Path: &gpb.Path{Elem: []*gpb.PathElem{
-			{Name: "system"}, {Name: "authentication"}, {Name: "tacacs"}, {Name: "server"},
+			{Name: namespaceSystem}, {Name: containerAuthentication}, {Name: "tacacs"}, {Name: "server"},
 		}},
 		Val: &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: apiPathTACACSOne}},
 	}}})

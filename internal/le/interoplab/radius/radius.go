@@ -56,6 +56,9 @@ const (
 	// excludes (web) and admitted on a door it holds (ssh), with NAS-Port-Id
 	// unchanged on the wire.
 	scenarioLoginServiceRefused = "radius-admin-login-service-refused-freeradius"
+	// scenarioLoginSourceAuto proves source-address auto sends NAS-Identifier
+	// alone (no NAS-IP-Address) and FreeRADIUS accepts the login.
+	scenarioLoginSourceAuto = "radius-login-source-auto"
 
 	// nasIdentifier is the container hostname, and ze sends it as
 	// NAS-Identifier (RFC 2865 Section 4.1) because radiusBackend.Build reads
@@ -136,6 +139,7 @@ func scenarioCheckerMap(timeout time.Duration) map[string]interoplab.Checker {
 
 		scenarioPAPUnsignedLegacy:   checker(checkPAPUnsignedLegacy, timeout),
 		scenarioLoginServiceRefused: checker(checkLoginServiceRefused, timeout),
+		scenarioLoginSourceAuto:     checker(checkLoginSourceAuto, timeout),
 	}
 }
 

@@ -31,6 +31,7 @@ bgp {
     rpki {
         cache-server 192.0.2.1 {
             port 323
+            source-address auto
             trusted-network true
         }
     }
@@ -155,6 +156,7 @@ root keeps its committed value; an explicitly removed root does not.
 |------|------|---------|-------------|
 | `rpki / cache-server <addr>` | list, ordered-by-user | -- | RTR cache server (keyed by IP/hostname); the written order breaks a preference tie |
 | `rpki / cache-server / port` | 1..65535 | 323 TCP, 324 TLS | RTR transport port |
+| `rpki / cache-server / source-address` | IP address or `auto` | required | Local source IP for outbound RTR connections, or `auto` (`0.0.0.0` and `::` are refused) |
 | `rpki / cache-server / trusted-network` | boolean | false | Explicitly permit unprotected TCP on a trusted, controlled network |
 | `rpki / cache-server / tls / ca-certificate` | string | required with TLS | Named PKI CA for cache authentication |
 | `rpki / cache-server / tls / certificate` | string | required with TLS | Named PKI client certificate and private key |
@@ -173,10 +175,16 @@ Multiple cache servers are supported for redundancy. Ze tries them in preference
 <!-- source: internal/component/bgp/plugins/rpki/rpki_config.go -- parseRPKIConfig, sortCachesByPreference -->
 <!-- source: internal/component/bgp/plugins/rpki/yang/ -- ze-rpki YANG schema -->
 
-RPKI runs in the default instance only. Ze refuses a cache server whose `source-address`
-only an interface of a named [network instance](network-instances.md) has, and one whose
-address names such an interface, as `fe80::1%eth1` does.
-<!-- source: internal/component/bgp/plugins/rpki/register_interface_use.go -- init -->
+RPKI runs in the default instance only. Each `cache-server` entry requires
+`source-address`: an IP address on the router, or `auto` to let the operating
+system choose (`0.0.0.0` and `::` are refused). Ze refuses a cache server whose
+`source-address` only an interface of a named [network instance](network-instances.md)
+has, and one whose address names such an interface, as `fe80::1%eth1` does.
+At `ze start`, a cache server with no usable `source-address` stays in the
+configuration and is not contacted; origin validation stays on with the no-cache
+result when no cache is usable. `ze doctor` probes each cache from its written
+`source-address` and reports a missing or invalid source without sending a probe.
+<!-- source: internal/component/bgp/plugins/rpki/register.go -- init -->
 <!-- source: internal/component/bgp/plugins/rpki/register_cache_zone.go -- init -->
 
 #### Per-peer and per-group actions
@@ -199,7 +207,7 @@ bgp {
     router-id 198.51.100.1;
     session { asn { local 65000; } }
     rpki {
-        cache-server 192.0.2.1 { port 323; trusted-network true; }
+        cache-server 192.0.2.1 { port 323; source-address auto; trusted-network true; }
         action { invalid reject; not-found accept; }
     }
     filter {
@@ -724,6 +732,7 @@ bgp {
     rpki {
         cache-server 192.0.2.1 {
             port 323;
+            source-address auto;
             trusted-network true;
         }
         aspa {

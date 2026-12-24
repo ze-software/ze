@@ -3,22 +3,22 @@
     "rid": "RFC8210-5.11-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire",
-    "unit-sha": "569dcc484c18ac54",
+    "unit-sha": "7716b25b6aaafd6f",
     "claim-sha": "4d2973649727807e",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.readLoop",
-    "producer-sha": "34c9af4700941da7",
+    "producer-sha": "73e3c5e136016f76",
     "break": "body of RTRSession.readLoop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8210-5.11-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRErrorReportIsNotAnswered",
-    "unit-sha": "52271d47d3b599aa",
+    "unit-sha": "cdcea5759f378396",
     "claim-sha": "cf03ebe4d75f3d48",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.readLoop",
-    "producer-sha": "34c9af4700941da7",
+    "producer-sha": "73e3c5e136016f76",
     "break": "body of RTRSession.readLoop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

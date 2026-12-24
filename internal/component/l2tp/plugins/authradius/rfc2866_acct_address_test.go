@@ -140,7 +140,7 @@ func TestSessionEventDrivesAddressAndPortID(t *testing.T) {
 	defer client.Close() //nolint:errcheck // test cleanup
 
 	acct := newRADIUSAcct()
-	acct.setClient(client, "lns1", 300*time.Second, addr, nil, "{nas-id}:{tunnel-id}.{session-id}")
+	acct.setClient(client, "lns1", 300*time.Second, addr, "{nas-id}:{tunnel-id}.{session-id}")
 	defer acct.Stop()
 
 	session := subscriber.Session{
@@ -160,7 +160,7 @@ func TestSessionEventDrivesAddressAndPortID(t *testing.T) {
 
 	// A reload after the session started must not move its NAS-Port-Id: the
 	// billing system joins the records by that text.
-	acct.setClient(client, "lns1", 300*time.Second, addr, nil, "changed-{tunnel-id}")
+	acct.setClient(client, "lns1", 300*time.Second, addr, "changed-{tunnel-id}")
 
 	acct.onSessionDown(&subevents.SessionDownPayload{Session: session})
 	packets := capture.waitN(t, 1)

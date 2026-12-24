@@ -1,0 +1,116 @@
+# Test: BMP collector source-address validation and AC-19 non-local source.
+#
+# VALIDATES: AC-1, AC-3, AC-19, AC-27, AC-28 -- collector requires
+#            source-address (IP address or auto), refuses 0.0.0.0, and logs
+#            collector name and source-address when the router does not hold
+#            the configured address without dialing another source.
+# PREVENTS: a BMP collector opening connections from an unstated address or
+#           falling back to an OS-chosen address when binding fails.
+# NOTE: Live packet-capture verification of the client source IP on a second
+#       loopback address requires a RemoteAddr-recording fixture under
+#       internal/test/fixture/.
+
+option=env:var=ze.log.bgp.bmp:value=info
+option=timeout:value=20s
+
+stdin=missing:terminator=EOF_MISSING
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	bmp {
+		sender {
+			collector noc {
+				address 192.0.2.10;
+				port 11019;
+			}
+		}
+	}
+}
+EOF_MISSING
+
+stdin=unspecified:terminator=EOF_UNSPEC
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	bmp {
+		sender {
+			collector noc {
+				address 192.0.2.10;
+				port 11019;
+				source-address 0.0.0.0;
+			}
+		}
+	}
+}
+EOF_UNSPEC
+
+stdin=auto:terminator=EOF_AUTO
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	bmp {
+		sender {
+			collector noc {
+				address 192.0.2.10;
+				port 11019;
+				source-address auto;
+			}
+		}
+	}
+}
+EOF_AUTO
+
+stdin=explicit:terminator=EOF_EXPLICIT
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	bmp {
+		sender {
+			collector noc {
+				address 192.0.2.10;
+				port 11019;
+				source-address 127.0.0.1;
+			}
+		}
+	}
+}
+EOF_EXPLICIT
+
+stdin=nonlocal:terminator=EOF_NONLOCAL
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	bmp {
+		sender {
+			collector noc {
+				address 127.0.0.1;
+				port $PORT2;
+				source-address 192.0.2.99;
+			}
+		}
+	}
+}
+EOF_NONLOCAL
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set bgp bmp sender collector noc source-address auto
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=unspecified
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set bgp bmp sender collector noc source-address auto
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=explicit
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze --plugin ze.bgp-bmp -:stdin=nonlocal:timeout=20s
+await=stderr:contains=collector=noc
+await=stderr:contains=source-address=192.0.2.99:timeout=20s:then=stop

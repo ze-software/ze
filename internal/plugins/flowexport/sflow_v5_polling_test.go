@@ -48,7 +48,7 @@ func newPollingExporter(t *testing.T, interval int) (*exporter, net.PacketConn) 
 		t.Fatal("unexpected address type")
 	}
 	exp, err := newExporter(&Config{Collectors: []CollectorConfig{{
-		Name: "c1", Address: "127.0.0.1", Port: addr.Port, Protocol: "sflow",
+		Name: "c1", Address: "127.0.0.1", Port: addr.Port, SourceAddress: "auto", Protocol: "sflow",
 		PollingInterval: interval, TemplateRefresh: 600, MaxDatagramSize: DatagramSizeDefault,
 	}}})
 	if err != nil {

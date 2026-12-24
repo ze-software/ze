@@ -16,12 +16,12 @@ import (
 )
 
 // withCollectorProbe stands in the TCP probe for one test and records every
-// address it was asked about.
+// address and source address it was asked about.
 func withCollectorProbe(t *testing.T, reachable bool) *[]string {
 	t.Helper()
 	previous := bmpTCPReachable
 	var asked []string
-	bmpTCPReachable = func(addr string, _ time.Duration) bool {
+	bmpTCPReachable = func(addr, _ string, _ time.Duration) bool {
 		asked = append(asked, addr)
 		return reachable
 	}
@@ -30,12 +30,13 @@ func withCollectorProbe(t *testing.T, reachable bool) *[]string {
 }
 
 // collectorTree builds a config with one BMP sender collector at the given
-// address, with a port leaf when port is not empty.
+// address, with a port leaf when port is not empty and source-address auto.
 func collectorTree(addr, port string) *config.Tree {
 	tree := config.NewTree()
 	sender := tree.GetOrCreateContainer("bgp").GetOrCreateContainer("bmp").GetOrCreateContainer("sender")
 	collector := config.NewTree()
 	collector.Set("address", addr)
+	collector.Set("source-address", "auto")
 	if port != "" {
 		collector.Set("port", port)
 	}
@@ -92,8 +93,67 @@ func TestCheckBMPCollectorsIsSilentWithoutCollectors(t *testing.T) {
 	assert.Empty(t, checkBMPCollectors(diagnostic.DoctorCheckContext{Tree: collectorTree("", "11019")}))
 	assert.Empty(t, *asked, "a config that names no collector address probes nothing")
 
-	bmpTCPReachable = func(string, time.Duration) bool { return true }
+	bmpTCPReachable = func(string, string, time.Duration) bool { return true }
 	assert.Empty(t, checkBMPCollectors(diagnostic.DoctorCheckContext{Tree: collectorTree("192.0.2.10", "11019")}))
+}
+
+// TestDoctorProbeSource verifies checkBMPCollectors forwards the collector's
+// configured source-address to the probe, and reports a missing, unspecified,
+// or wrong-family source without sending any probe.
+//
+// VALIDATES: AC-33 -- BMP doctor probe uses source-address and skips unusable entries.
+// PREVENTS: probing from the OS default address or reporting missing source as unreachable.
+func TestDoctorProbeSource(t *testing.T) {
+	previous := bmpTCPReachable
+	t.Cleanup(func() { bmpTCPReachable = previous })
+
+	var gotAddr, gotSrc string
+	bmpTCPReachable = func(addr, src string, _ time.Duration) bool {
+		gotAddr, gotSrc = addr, src
+		return true
+	}
+
+	tree := config.NewTree()
+	sender := tree.GetOrCreateContainer("bgp").GetOrCreateContainer("bmp").GetOrCreateContainer("sender")
+	c := config.NewTree()
+	c.Set("address", "127.0.0.1")
+	c.Set("port", "11019")
+	c.Set("source-address", "127.0.0.1")
+	sender.AddListEntry("collector", "c1", c)
+	assert.Empty(t, checkBMPCollectors(diagnostic.DoctorCheckContext{Tree: tree}))
+	assert.Equal(t, "127.0.0.1:11019", gotAddr)
+	assert.Equal(t, "127.0.0.1", gotSrc)
+
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{name: "missing", src: ""},
+		{name: "unspecified", src: "0.0.0.0"},
+		{name: "family_mismatch", src: "2001:db8::1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			bmpTCPReachable = func(string, string, time.Duration) bool {
+				called = true
+				return true
+			}
+			bad := config.NewTree()
+			s := bad.GetOrCreateContainer("bgp").GetOrCreateContainer("bmp").GetOrCreateContainer("sender")
+			entry := config.NewTree()
+			entry.Set("address", "192.0.2.10")
+			if tc.src != "" {
+				entry.Set("source-address", tc.src)
+			}
+			s.AddListEntry("collector", "c1", entry)
+
+			diags := checkBMPCollectors(diagnostic.DoctorCheckContext{Tree: bad})
+			assert.False(t, called, "probe must not run when source-address is unusable")
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeDoctorServiceNotStarted, diags[0].Code)
+			assert.Equal(t, "set bgp bmp sender collector c1 source-address auto", diags[0].Fix)
+		})
+	}
 }
 
 // TestBMPDoctorCheckRegistered asks the registry the doctor runner reads

@@ -3,22 +3,22 @@
     "rid": "DRAFT-IETF-SIDROPS-8210BIS-5.12-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestASPAEmptyAnnouncementDrawsErrorReport9",
-    "unit-sha": "9d48130d6b64406b",
+    "unit-sha": "37b09552c2caca73",
     "claim-sha": "7fe982c3df641d0c",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_pdu.go::parseASPAPDU",
     "producer-sha": "b9045da80e13f13a",
-    "break": "body of parseASPAPDU replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of parseASPAPDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "DRAFT-IETF-SIDROPS-8210BIS-5.12-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestASPAEmptyAnnouncementDrawsErrorReport9",
-    "unit-sha": "9d48130d6b64406b",
+    "unit-sha": "37b09552c2caca73",
     "claim-sha": "c28e7eb1202bcdc4",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_pdu.go::parseASPAPDU",
     "producer-sha": "b9045da80e13f13a",
-    "break": "body of parseASPAPDU replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of parseASPAPDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

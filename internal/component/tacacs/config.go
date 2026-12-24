@@ -53,7 +53,6 @@ func (s TacacsServer) LogValue() slog.Value {
 type ExtractedConfig struct {
 	Servers         []TacacsServer
 	Timeout         time.Duration
-	SourceAddress   string
 	Authorization   bool
 	StrictFallback  bool
 	Accounting      bool
@@ -108,6 +107,9 @@ func ExtractConfig(tree *config.Tree) ExtractedConfig {
 			if v, ok := entry.Get("key"); ok {
 				srv.Key = []byte(v)
 			}
+			if v, ok := entry.Get("source-address"); ok {
+				srv.SourceAddress = v
+			}
 			cfg.Servers = append(cfg.Servers, srv)
 		}
 
@@ -116,9 +118,6 @@ func ExtractConfig(tree *config.Tree) ExtractedConfig {
 			if n, err := strconv.ParseUint(v, 10, 16); err == nil {
 				cfg.Timeout = time.Duration(n) * time.Second
 			}
-		}
-		if v, ok := tacContainer.Get("source-address"); ok {
-			cfg.SourceAddress = v
 		}
 		if v, ok := tacContainer.Get("authorization"); ok && v == configValueTrue {
 			cfg.Authorization = true

@@ -87,7 +87,7 @@ func plugin15RPKIPipeSummary(ctx context.Context, _ []string) error {
 	var configBuf textbuf.Buffer
 	configBuf.Str("bus {\n    endpoint rpki {\n        internal bgp-rpki\n    }\n    endpoint adj-rib-in {\n        internal bgp-adj-rib-in\n    }\n}\n\nbgp {\n    router-id 203.0.113.253;\n    session { asn { local 65000; } }\n    rpki {\n        cache-server 127.0.0.1 {\n            trusted-network true\n            port ").
 		Int(int64(cachePort)).
-		Str("\n        }\n    }\n}\n\nsystem {\n    authentication {\n        user ci {\n            password ").
+		Str("\n            source-address auto\n        }\n    }\n}\n\nsystem {\n    authentication {\n        user ci {\n            password ").
 		Quoted(strings.TrimSpace(passwordHash)).
 		Str("\n            profile [ admin ]\n        }\n    }\n    authorization {\n        profile admin { run { default-action allow; } edit { default-action allow; } }\n    }\n}\n")
 	config := configBuf.String()

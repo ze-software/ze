@@ -147,7 +147,7 @@ func TestRFC8907ClientNeverSendsUnobfuscatedBody(t *testing.T) {
 	probe := newObfuscationProbe(t, key, 0x00, true)
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: probe.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: probe.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -202,7 +202,7 @@ func TestRFC8907ClientRefusesUnobfuscatedReply(t *testing.T) {
 	probe := newObfuscationProbe(t, key, FlagUnencrypted, false)
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: probe.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: probe.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 
@@ -227,7 +227,7 @@ func TestRFC8907ClientAcceptsObfuscatedReply(t *testing.T) {
 	probe := newObfuscationProbe(t, key, 0x00, true)
 
 	client := NewTacacsClient(TacacsClientConfig{
-		Servers: []TacacsServer{{Address: probe.addr(), Key: key}},
+		Servers: []TacacsServer{{Address: probe.addr(), Key: key, SourceAddress: "auto"}},
 		Timeout: 2 * time.Second,
 	})
 

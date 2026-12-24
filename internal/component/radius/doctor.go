@@ -13,7 +13,6 @@ package radius
 import (
 	"context"
 	"errors"
-	"net"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -29,6 +28,7 @@ const doctorCodeAdminUnreachable = "doctor-radius-admin-unreachable"
 // answers, but only without a Message-Authenticator, which Ze discards while
 // the server's require-message-authenticator is true.
 const doctorCodeAdminUnsignedResponse = "doctor-radius-admin-unsigned-response"
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
 
 // radiusAdminDoctorCheck is the readiness check registered from register.go.
 var radiusAdminDoctorCheck = diagnostic.DoctorCheck{
@@ -70,11 +70,23 @@ func checkRadiusAdminServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 	if !cfg.HasServers() {
 		return nil
 	}
+	var missing []diagnostic.Diagnostic
 	var unsigned []diagnostic.Diagnostic
+	reachable := false
 	for _, srv := range cfg.Servers {
-		err := radiusAdminProbe(srv, cfg.SourceAddress, cfg.Timeout)
+		if srv.SourceErr != nil {
+			missing = append(missing, diagnostic.Diagnostic{
+				Code:     doctorCodeAdminUnreachable,
+				Severity: diagnostic.SeverityWarning,
+				Message:  "RADIUS admin server " + srv.Address + " was not probed: " + srv.SourceErr.Error(),
+				Fix:      "set " + srv.ConfigPath + " source-address auto",
+			})
+			continue
+		}
+		err := radiusAdminProbe(srv, cfg.Timeout)
 		if err == nil {
-			return nil
+			reachable = true
+			continue
 		}
 		if errors.Is(err, ErrUnsignedResponse) {
 			unsigned = append(unsigned, diagnostic.Diagnostic{
@@ -86,26 +98,40 @@ func checkRadiusAdminServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 			})
 		}
 	}
-	if len(unsigned) > 0 {
-		return unsigned
+	if reachable {
+		return missing
 	}
-	return []diagnostic.Diagnostic{{
+	if len(unsigned) > 0 {
+		return append(missing, unsigned...)
+	}
+	if len(missing) == len(cfg.Servers) {
+		return missing
+	}
+	return append(missing, diagnostic.Diagnostic{
 		Code:     doctorCodeAdminUnreachable,
 		Severity: diagnostic.SeverityWarning,
 		Message:  "none of the configured RADIUS admin servers are reachable",
-	}}
+	})
 }
 
-// radiusAdminReachable sends a probe Access-Request and answers nil when the
-// server returned a verifiable response. A missing shared key or an unbound
-// port is an error: a verifiable response requires the correct shared secret,
-// so a wrong key also reads as unreachable. An error wrapping
-// ErrUnsignedResponse says the server answered, but only unsigned.
-func radiusAdminReachable(srv Server, sourceIP net.IP, timeout time.Duration) error {
+// radiusAdminReachable sends a probe Access-Request from srv's configured
+// source address and answers nil when the server returned a verifiable
+// response. A missing or unusable source returns its error without opening a
+// socket. A missing shared key or an unbound port is an error: a verifiable
+// response requires the correct shared secret, so a wrong key also reads as
+// unreachable. An error wrapping ErrUnsignedResponse says the server answered,
+// but only unsigned.
+func radiusAdminReachable(srv Server, timeout time.Duration) error {
+	if srv.SourceErr != nil {
+		return srv.SourceErr
+	}
+	if !srv.SourceAddress.IsStated() {
+		return errors.New("radius: source-address is not set for " + srv.Address)
+	}
 	if len(srv.SharedKey) == 0 {
 		return errors.New("radius: no shared secret")
 	}
-	client, err := NewClient(ClientConfig{Timeout: timeout, Retries: 1, SourceAddress: sourceIP})
+	client, err := NewClient(ClientConfig{Servers: []Server{srv}, Timeout: timeout, Retries: 1, NASIdentifier: "ze-doctor"})
 	if err != nil {
 		return err
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -511,6 +512,18 @@ func diagnoseHubReachability(clients []plugin.HubClientConfig) []diagnostic.Diag
 		return nil
 	}
 	primary := clients[0]
+	src, srcErr := network.ParseSourceAddress(primary.SourceAddress)
+	if srcErr == nil {
+		srcErr = network.CheckSourceFamily(src, primary.Address())
+	}
+	if srcErr != nil {
+		return []diagnostic.Diagnostic{{
+			Code:     "doctor-service-not-started",
+			Severity: diagnostic.SeverityWarning,
+			Message:  "hub client " + primary.Name + ": " + srcErr.Error() + ", so no probe was sent",
+			Fix:      "set bus hub client " + configtext.QuoteCommandWord(primary.Name) + " source-address auto",
+		}}
+	}
 	if hubProbe(primary.Address(), primary.SourceAddress) {
 		return nil
 	}
@@ -532,21 +545,12 @@ func hubConnectionFix(server string) string {
 // running daemon's job; this probe answers the reachability question the
 // startup-resilience invariant cares about (an unreachable peer must not be
 // silent). SourceAddress is honored to match the daemon's dial path.
-// parseManagedSourceAddress parses the hub client's source-address leaf.
-// Empty stays auto until Phase 3 removes the temporary refine on bus hub client.
-func parseManagedSourceAddress(raw string) (network.SourceAddress, error) {
-	if raw == "" {
-		return network.SourceAddressAuto(), nil
-	}
-	return network.ParseSourceAddress(raw)
-}
-
 func hubReachable(address, sourceAddress string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), hubProbeTimeout)
 	defer cancel()
 	dialer := &network.RealDialer{}
-	src, err := parseManagedSourceAddress(sourceAddress)
-	// refuse-by-default: guards diagnoseHubReachability -- an unparseable source-address cannot open a probe socket and reports unreachable.
+	src, err := network.ParseSourceAddress(sourceAddress)
+	// refuse-by-default: guards diagnoseHubReachability -- an unparseable or unstated source-address cannot open a probe socket and reports unreachable.
 	if err != nil {
 		return false
 	}

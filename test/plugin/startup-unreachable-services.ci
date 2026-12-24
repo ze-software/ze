@@ -7,17 +7,17 @@ tmpfs=unreachable.conf:mode=600:terminator=EOF_CONF
 bgp {
 	router-id 1.2.3.4
 	session { asn { local 65000; } }
-	rpki { cache-server 203.0.113.2 { trusted-network true; port 3323; } }
+	rpki { cache-server 203.0.113.2 { trusted-network true; port 3323;  source-address auto; } }
 	bmp {
 		sender {
-			collector c1 { address 203.0.113.3; port 11019; }
+			collector c1 { address 203.0.113.3; port 11019;  source-address auto; }
 		}
 	}
 }
 system {
 	authentication {
 		radius {
-			server 203.0.113.1 { port 1812; key "unused-probe-secret"; }
+			server 203.0.113.1 { port 1812; key "unused-probe-secret";  source-address auto; }
 			timeout 1
 			retries 1
 		}
@@ -44,6 +44,7 @@ bus {
 			address 127.0.0.1;
 			port $PORT;
 			secret startup-resilience-32char-min-secret;
+			source-address auto;
 		}
 	}
 }

@@ -290,6 +290,7 @@ func TestObservedRequestCancellationAfterClientLockHasNoWriteReceipt(t *testing.
 	defer cancel()
 	ctx := &observedWriteLockContext{Context: base, firstErr: make(chan struct{})}
 	var writes atomic.Int32
+	sock := testSingleSocket(t, client)
 	client.mu.Lock()
 	locked := true
 	unlock := func() {
@@ -301,7 +302,7 @@ func TestObservedRequestCancellationAfterClientLockHasNoWriteReceipt(t *testing.
 	defer unlock()
 	finished := make(chan error, 1)
 	go func() {
-		finished <- client.writeRequest(ctx, buffer[:length], destination, func(RequestWrite) { writes.Add(1) })
+		finished <- client.writeRequest(ctx, sock, buffer[:length], destination, func(RequestWrite) { writes.Add(1) })
 	}()
 	select {
 	case <-ctx.firstErr:
@@ -333,7 +334,7 @@ func TestObservedRequestCancellationAfterClientLockHasNoWriteReceipt(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.writeRequest(t.Context(), buffer[:length], destination, func(write RequestWrite) {
+	if err := client.writeRequest(t.Context(), sock, buffer[:length], destination, func(write RequestWrite) {
 		writes.Add(1)
 		if write.Server() != address || write.Bytes() != length || write.Err() != nil {
 			t.Errorf("live write receipt=%+v", write)

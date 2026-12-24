@@ -27,7 +27,7 @@ func TestPathRuleRefusalGivesItsOwnFix(t *testing.T) {
 
 	var got HubSessionFailure
 	err := runConnection(t.Context(), &ClientConfig{
-		Name: "edge-01", Server: server.Address, Token: testHubToken, HubRoot: chain.Root,
+		Name: "edge-01", Server: server.Address, Token: testHubToken, HubRoot: chain.Root, SourceAddress: "auto",
 		ConnectTimeout:   2 * time.Second,
 		OnSessionFailure: func(f HubSessionFailure) { got = f },
 	}, newBackoff(time.Second, time.Minute, 0))

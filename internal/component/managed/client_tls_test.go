@@ -172,6 +172,11 @@ func (h *issuingHub) wroteToken(t *testing.T, timeout time.Duration) (string, bo
 
 func runOnce(t *testing.T, cfg *ClientConfig) error {
 	t.Helper()
+	if cfg.SourceAddress == "" {
+		copyCfg := *cfg
+		copyCfg.SourceAddress = "auto"
+		cfg = &copyCfg
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return runConnection(ctx, cfg, newBackoff(time.Millisecond, time.Second, 0))

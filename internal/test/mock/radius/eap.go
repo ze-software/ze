@@ -32,6 +32,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"log/slog"
+	"net"
 	"strings"
 
 	radius "github.com/ze-software/ze/internal/component/radius"
@@ -136,7 +137,7 @@ type eapPacket struct {
 // discard the packet if it does not match the value sent." The discard is the
 // nil return: the client's request stays outstanding and it retransmits, which
 // is what tells a broken signer apart from a refused login.
-func (s *eapServer) handle(data []byte, pkt *radius.Packet, key []byte, users userList, logPackets bool) []byte {
+func (s *eapServer) handle(data []byte, from *net.UDPAddr, pkt *radius.Packet, key []byte, users userList, logPackets bool) []byte {
 	name := string(pkt.FindAttr(radius.AttrUserName))
 	if !verifyRequestSignature(data, key) {
 		slog.Warn("radius-mock: EAP Access-Request discarded", "user", name, "reason", "message-authenticator does not verify")
@@ -159,7 +160,7 @@ func (s *eapServer) handle(data []byte, pkt *radius.Packet, key []byte, users us
 		return nil
 	}
 	if logPackets {
-		fields := requestLogFields(pkt, name, "eap", codeName(reply.code))
+		fields := requestLogFields(pkt, from, name, "eap", codeName(reply.code))
 		slog.Info("radius-mock: Access-Request", append(fields, "eap-type", request.eapType)...)
 	}
 	response, err := buildEAPResponse(reply, pkt.Identifier, pkt.Authenticator, key)

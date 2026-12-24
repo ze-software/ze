@@ -31,6 +31,15 @@ import (
 type Server struct {
 	Address   string // "host:port"
 	SharedKey []byte // RADIUS shared secret (RFC 2865)
+	// SourceAddress is the parsed outbound source-address for this server.
+	// SourceAuto asks the operating system to choose (and omits NAS-IP-Address);
+	// SourceAddr pins outbound packets to that IPv4 address (and sends it as
+	// NAS-IP-Address).
+	SourceAddress network.SourceAddress
+	// SourceErr is non-nil when the server's configured source-address is
+	// missing or unusable. Such a server stays in the configured list at
+	// startup but never opens a socket and is never contacted.
+	SourceErr error
 	// AllowUnsignedResponse accepts an answer to an Access-Request that carries
 	// no Message-Authenticator. It is the inverse of the per-server "require
 	// Message-Authenticator" flag of draft-ietf-radext-deprecating-radius
@@ -81,16 +90,17 @@ type ClientConfig struct {
 	Clock clock.Clock
 }
 
-// Client is a RADIUS UDP client with retransmit and server failover.
+// Client is a RADIUS UDP client with retransmit, failover, and one IPv4 UDP
+// socket per distinct outbound source address.
 type Client struct {
-	config ClientConfig
-	logger *slog.Logger
-	nextID atomic.Uint32
-	mu     sync.Mutex
-	conn   *net.UDPConn
-	closed bool
-	done   chan struct{}
-	wait   map[responseKey][]*responseWaiter
+	config  ClientConfig
+	logger  *slog.Logger
+	nextID  atomic.Uint32
+	mu      sync.Mutex
+	sockets map[network.SourceAddress]*clientSocket
+	closed  bool
+	done    chan struct{}
+	wait    map[responseKey][]*responseWaiter
 	// unsignedLog holds one limiter per server that sent an unsigned answer.
 	// It is guarded by mu and bounded by the servers this client addresses,
 	// because dispatchResponse reaches it only for a datagram a waiter matched.
@@ -99,7 +109,16 @@ type Client struct {
 	servers *aaa.ServerMonitor
 }
 
+// clientSocket owns one IPv4 UDP socket bound to source and its single reader
+// goroutine. Close closes conn and waits for done.
+type clientSocket struct {
+	source network.SourceAddress
+	conn   *net.UDPConn
+	done   chan struct{}
+}
+
 type responseKey struct {
+	socket *clientSocket
 	server string
 	id     uint8
 }
@@ -130,7 +149,9 @@ type responseWaiter struct {
 	malformed atomic.Bool
 }
 
-// NewClient creates a RADIUS client.
+// NewClient creates a RADIUS client. It opens one IPv4 UDP socket per distinct
+// usable server source address and skips servers carrying SourceErr so they
+// remain configured without being contacted.
 func NewClient(cfg ClientConfig) (*Client, error) {
 	logger := cfg.Logger
 	if logger == nil {
@@ -143,55 +164,155 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		cfg.Retries = 3
 	}
 
-	src := network.SourceAddressAuto()
-	if len(cfg.SourceAddress) > 0 {
-		addr, ok := netip.AddrFromSlice(cfg.SourceAddress)
-		if !ok {
-			return nil, fmt.Errorf("radius: invalid source-address %q", cfg.SourceAddress)
-		}
-		var err error
-		src, err = network.SourceAddressFromAddr(addr)
+	c := &Client{
+		config:      cfg,
+		logger:      logger,
+		sockets:     make(map[network.SourceAddress]*clientSocket),
+		done:        make(chan struct{}),
+		wait:        make(map[responseKey][]*responseWaiter),
+		unsignedLog: make(map[string]*unsignedLogState),
+	}
+
+	if len(cfg.Servers) == 0 {
+		src, err := c.defaultSource()
 		if err != nil {
-			return nil, fmt.Errorf("radius: %w", err)
+			return nil, err
+		}
+		if _, err := c.openSocketLocked(src); err != nil {
+			return nil, err
+		}
+	} else {
+		for _, srv := range cfg.Servers {
+			if srv.SourceErr != nil {
+				continue
+			}
+			src, err := c.effectiveSource(srv)
+			if err != nil {
+				c.closeAllSocketsLocked()
+				return nil, err
+			}
+			if _, exists := c.sockets[src]; exists {
+				continue
+			}
+			if _, err := c.openSocketLocked(src); err != nil {
+				c.closeAllSocketsLocked()
+				return nil, err
+			}
 		}
 	}
+
+	c.servers = c.newServerMonitor()
+	return c, nil
+}
+
+func (c *Client) defaultSource() (network.SourceAddress, error) {
+	if len(c.config.SourceAddress) == 0 {
+		return network.SourceAddressAuto(), nil
+	}
+	addr, ok := netip.AddrFromSlice(c.config.SourceAddress)
+	if !ok {
+		return network.SourceAddress{}, fmt.Errorf("radius: invalid source-address %q", c.config.SourceAddress)
+	}
+	src, err := network.SourceAddressFromAddr(addr)
+	if err != nil {
+		return network.SourceAddress{}, fmt.Errorf("radius: %w", err)
+	}
+	return src, nil
+}
+
+func (c *Client) effectiveSource(srv Server) (network.SourceAddress, error) {
+	if srv.SourceErr != nil {
+		return network.SourceAddress{}, srv.SourceErr
+	}
+	if srv.SourceAddress.IsStated() {
+		return srv.SourceAddress, nil
+	}
+	return c.defaultSource()
+}
+
+// openSocketLocked binds one udp4 socket for src and starts its reader
+// goroutine. Caller MUST hold c.mu (or be inside NewClient before publication).
+func (c *Client) openSocketLocked(src network.SourceAddress) (*clientSocket, error) {
 	conn, err := network.ListenUDP("udp4", src)
 	if err != nil {
 		return nil, fmt.Errorf("radius: listen: %w", err)
 	}
-
-	c := &Client{
-		config: cfg,
-		logger: logger,
+	sock := &clientSocket{
+		source: src,
 		conn:   conn,
 		done:   make(chan struct{}),
-		wait:   make(map[responseKey][]*responseWaiter),
-
-		unsignedLog: make(map[string]*unsignedLogState),
 	}
-	c.servers = c.newServerMonitor()
-	go c.readLoop()
-	return c, nil
+	c.sockets[src] = sock
+	go c.readLoop(sock)
+	return sock, nil
 }
 
-// Close fences new requests, consumes the UDP socket, and joins its answer
-// reader and the server checks. Every concurrent/idempotent caller joins the
+// closeAllSocketsLocked closes every opened socket and joins its reader
+// goroutine. Used only on NewClient error unwind before c is published.
+func (c *Client) closeAllSocketsLocked() {
+	dones := make([]chan struct{}, 0, len(c.sockets))
+	for _, sock := range c.sockets {
+		dones = append(dones, sock.done)
+		//nolint:errcheck // best-effort unwind before NewClient returns the bind error
+		sock.conn.Close()
+	}
+	for _, done := range dones {
+		<-done
+	}
+}
+
+func (c *Client) socketForServer(srv Server) (*clientSocket, network.SourceAddress, error) {
+	src, err := c.effectiveSource(srv)
+	if err != nil {
+		return nil, network.SourceAddress{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, network.SourceAddress{}, errors.New("radius: client closed")
+	}
+	if sock, ok := c.sockets[src]; ok {
+		return sock, src, nil
+	}
+	sock, err := c.openSocketLocked(src)
+	if err != nil {
+		return nil, network.SourceAddress{}, err
+	}
+	return sock, src, nil
+}
+
+// Close fences new requests, closes every UDP socket, and joins all answer
+// readers and the server checks. Every concurrent/idempotent caller joins the
 // same goroutines before returning.
 func (c *Client) Close() error {
 	defer c.servers.Close()
 	c.mu.Lock()
 	if c.closed {
-		done := c.done
+		dones := make([]chan struct{}, 0, len(c.sockets))
+		for _, sock := range c.sockets {
+			dones = append(dones, sock.done)
+		}
 		c.mu.Unlock()
-		<-done
+		for _, done := range dones {
+			<-done
+		}
 		return nil
 	}
 	c.closed = true
-	err := c.conn.Close()
-	done := c.done
+	close(c.done)
+	dones := make([]chan struct{}, 0, len(c.sockets))
+	var errs []error
+	for _, sock := range c.sockets {
+		dones = append(dones, sock.done)
+		if err := sock.conn.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	c.mu.Unlock()
-	<-done
-	return err
+	for _, done := range dones {
+		<-done
+	}
+	return errors.Join(errs...)
 }
 
 // NextID returns the next RADIUS packet identifier (0-255 cycling).
@@ -213,6 +334,9 @@ func (c *Client) Exchange(ctx context.Context, pkt *Packet, srv Server) (*Packet
 }
 
 func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe func(RequestWrite)) (*Packet, error) {
+	if srv.SourceErr != nil {
+		return nil, srv.SourceErr
+	}
 	secret, serverAddr := srv.SharedKey, srv.Address
 	// RFC 2865 Section 3: "The secret MUST NOT be empty (length 0) since this
 	// would allow packets to be trivially forged." Every RADIUS packet ze sends
@@ -221,6 +345,13 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 	// configuration is read; this is the paired check at the socket.
 	if len(secret) == 0 {
 		return nil, fmt.Errorf("radius: empty shared secret for %s", serverAddr)
+	}
+	sock, _, err := c.socketForServer(srv)
+	if err != nil {
+		return nil, err
+	}
+	if srv.SourceAddress.IsStated() {
+		pkt = packetForServer(pkt, srv.SourceAddress, c.nasIdentifier())
 	}
 
 	buf := Bufs.Get()
@@ -254,7 +385,7 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 	// draft-ietf-radext-deprecating-radius-10 Section 4.6: "This flag MUST NOT
 	// be consulted for responses to other types of request packets."
 	requireMessageAuthenticator := pkt.Code == CodeAccessRequest && !srv.AllowUnsignedResponse
-	key := responseKey{server: addr.String(), id: pkt.Identifier}
+	key := responseKey{socket: sock, server: addr.String(), id: pkt.Identifier}
 	waiter, err := c.registerWaiter(key, requestAuth, secret, requireMessageAuthenticator, srv.ConfigPath)
 	if err != nil {
 		return nil, err
@@ -297,14 +428,14 @@ retryLoop:
 			if err != nil {
 				return nil, err
 			}
-			key = responseKey{server: addr.String(), id: pkt.Identifier}
+			key = responseKey{socket: sock, server: addr.String(), id: pkt.Identifier}
 			waiter, err = c.registerWaiter(key, requestAuth, secret, requireMessageAuthenticator, srv.ConfigPath)
 			if err != nil {
 				return nil, err
 			}
 		}
 
-		writeErr := c.writeRequest(ctx, buf[:n], addr, observe)
+		writeErr := c.writeRequest(ctx, sock, buf[:n], addr, observe)
 
 		if writeErr != nil {
 			return nil, fmt.Errorf("radius: write to %s: %w", serverAddr, writeErr)
@@ -350,6 +481,42 @@ retryLoop:
 		return nil, fmt.Errorf("radius: %w", silence)
 	}
 	return nil, fmt.Errorf("radius: all %d retries exhausted for %s: %w", c.config.Retries, serverAddr, silence)
+}
+
+// packetForServer returns a shallow copy of pkt with per-server NAS identity
+// attributes applied for src. A concrete IPv4 source sends NAS-IP-Address;
+// auto sends no NAS-IP-Address and always sends NAS-Identifier (RFC 2865
+// Section 4.1, RFC 2866 Section 4.1).
+func packetForServer(pkt *Packet, src network.SourceAddress, nasID string) *Packet {
+	if !src.IsStated() {
+		return pkt
+	}
+	if pkt.Code != CodeAccessRequest && pkt.Code != CodeAccountingReq {
+		return pkt
+	}
+	attrs := make([]Attr, 0, len(pkt.Attrs)+2)
+	hasNASID := false
+	for _, a := range pkt.Attrs {
+		if a.Type == AttrNASIPAddress {
+			continue
+		}
+		if a.Type == AttrNASIdentifier {
+			hasNASID = true
+		}
+		attrs = append(attrs, a)
+	}
+	if src.IsAddr() {
+		unmapped := src.Addr().Unmap()
+		if unmapped.Is4() {
+			attrs = append(attrs, Attr{Type: AttrNASIPAddress, Value: unmapped.AsSlice()})
+		}
+	}
+	if !hasNASID && src.IsAuto() {
+		attrs = AppendTextAttr(attrs, AttrNASIdentifier, nasID)
+	}
+	copied := *pkt
+	copied.Attrs = attrs
+	return &copied
 }
 
 // unsignedResponseError names the server whose only answers were unsigned,
@@ -587,25 +754,25 @@ func setAcctDelayTime(pkt *Packet, elapsed time.Duration) {
 	pkt.Attrs = append(pkt.Attrs, Attr{Type: AttrAcctDelayTime, Value: value})
 }
 
-// readLoop is the client's answer reader: one goroutine for the client's
-// lifetime, started by NewClient and ended by Close, which closes the socket and
-// waits for done. The reading is the read task (readAnswers), entered again after
-// a contained panic, so a Ze defect met in one answer drops that answer and
-// never stops the client hearing its servers.
-func (c *Client) readLoop() {
-	defer close(c.done)
+// readLoop is one socket's answer reader: one goroutine per clientSocket,
+// started by openSocketLocked and ended by Close, which closes sock.conn and
+// waits for sock.done. The reading is the read task (readAnswers), entered
+// again after a contained panic, so a Ze defect met in one answer drops that
+// answer and never stops the client hearing its servers.
+func (c *Client) readLoop(sock *clientSocket) {
+	defer close(sock.done)
 	buf := make([]byte, MaxPacketLen)
-	for c.readAnswers(buf) {
+	for c.readAnswers(sock, buf) {
 		// The pass ended on a contained panic; the next one reads on.
 	}
 }
 
-// readAnswers is the read task: it dispatches answers until the socket closes,
+// readAnswers is the read task: it dispatches answers until sock.conn closes,
 // answering false, or until a panic ends the pass, answering true. The answer
 // being dispatched is then lost, as a silently discarded packet is, and its
 // waiter retransmits on its timer. dispatchResponse holds c.mu only under defer,
 // so the unwind leaves it free.
-func (c *Client) readAnswers(buf []byte) (again bool) {
+func (c *Client) readAnswers(sock *clientSocket, buf []byte) (again bool) {
 	var server string // the server whose answer is being dispatched
 	describe := func() taskguard.Context {
 		return taskguard.Context{Unit: "answer from server " + server}
@@ -617,7 +784,8 @@ func (c *Client) readAnswers(buf []byte) (again bool) {
 	defer readTask.Contain(describe, func(*taskguard.Panic) { again = true })
 
 	for {
-		n, from, err := c.conn.ReadFromUDP(buf)
+		n, from, err := sock.conn.ReadFromUDP(buf)
+		// refuse-by-default: guards Client.readLoop -- socket close ends the reader goroutine.
 		if err != nil {
 			return false
 		}
@@ -629,7 +797,7 @@ func (c *Client) readAnswers(buf []byte) (again bool) {
 			continue
 		}
 		server = from.String()
-		c.dispatchResponse(responseKey{server: server, id: buf[1]}, buf[:pktLen])
+		c.dispatchResponse(responseKey{socket: sock, server: server, id: buf[1]}, buf[:pktLen])
 	}
 }
 

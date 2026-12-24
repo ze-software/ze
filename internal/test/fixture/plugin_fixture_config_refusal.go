@@ -108,7 +108,7 @@ func grpcConfigEnumRefusal(ctx context.Context, address, certificate string) err
 	}
 	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: created.GetSessionId(),
-		Path:      []string{"ospf", "redistribute", cliWireUnclaimedToken, "nssa-propagate"},
+		Path:      []string{"ospf", "redistribute", cliWireUnclaimedToken, leafNSSAPropagate},
 		Value:     valueTrue,
 	})
 	if err := configKeyStatus(err); err != nil {
@@ -117,7 +117,7 @@ func grpcConfigEnumRefusal(ctx context.Context, address, certificate string) err
 	fmt.Fprintln(os.Stderr, "OK: gRPC enum key refused with InvalidArgument and the complete set fix")
 	set, err := client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: created.GetSessionId(),
-		Path:      []string{namespaceBGP, "peer", "peer1", configRefusalSessionContainer, containerCapability, configRefusalRouteRefreshLeaf},
+		Path:      []string{namespaceBGP, fieldPeer, "peer1", configRefusalSessionContainer, containerCapability, configRefusalRouteRefreshLeaf},
 		Value:     configRefusalInvalidRequire,
 	})
 	if err != nil {

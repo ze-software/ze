@@ -18,6 +18,7 @@ bus {
 			port 1791
 			secret "edge-secret-that-is-at-least-32-chars"
 			certificate-fingerprint aa11bb22cc33dd44ee55ff6677889900aabbccddeeff00112233445566778899
+			source-address auto
 		}
 	}
 }
@@ -36,6 +37,7 @@ bus {
 			port 1791
 			secret "edge-secret-that-is-at-least-32-chars"
 			ca central-hub-root
+			source-address auto
 		}
 	}
 }

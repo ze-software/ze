@@ -46,6 +46,7 @@ bgp {
 				certificate rtr-router
 				server-name cache.example.net
 			}
+			source-address auto
 		}
 	}
 	peer peer1 {

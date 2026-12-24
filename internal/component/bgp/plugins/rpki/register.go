@@ -116,4 +116,14 @@ func init() {
 	if err := config.RegisterServiceBlock("bgp/rpki/cache-server[*]", "RPKI cache server"); err != nil {
 		panic("BUG: bgp-rpki: service block registration: " + err.Error())
 	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "bgp-rpki-cache-server-source-address",
+		Path:    "bgp/rpki/cache-server[*]",
+		Service: "RPKI cache server",
+		Feature: "RPKI",
+		Effect:  "cache server stays in the configuration and is not contacted; origin validation stays on",
+		Target:  func(_ *config.Tree, key string) string { return key },
+	}); err != nil {
+		panic("BUG: bgp-rpki: source-address registration: " + err.Error())
+	}
 }

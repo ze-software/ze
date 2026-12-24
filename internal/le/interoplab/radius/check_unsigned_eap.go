@@ -186,7 +186,7 @@ func (l *scenarioLab) setRelayMode(ctx context.Context, mode string) error {
 }
 
 func (l *scenarioLab) readRelayLog(ctx context.Context) (string, error) {
-	return l.lab.Query(ctx, serverPeer, []string{"cat", relayLogPath}, nil)
+	return l.lab.Query(ctx, serverPeer, []string{catCommand, relayLogPath}, nil)
 }
 
 // assertRelayed waits for the relay's record of an answer it carried in mode,

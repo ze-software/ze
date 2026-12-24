@@ -46,7 +46,7 @@ func TestRFC8210V1CacheResponseIsNotTerminated(t *testing.T) {
 		after, err := io.ReadAll(conn)
 		trailing <- trailer{bytes: after, err: err}
 	})
-	s := newTestRTRSession(t, "127.0.0.1", port, 100, "", newROACache(), newASPACache(), make(chan struct{}))
+	s := newTestRTRSession(t, "127.0.0.1", port, 100, "auto", newROACache(), newASPACache(), make(chan struct{}))
 	s.version = rtrVersionMin
 
 	require.NoError(t, s.syncOnce())

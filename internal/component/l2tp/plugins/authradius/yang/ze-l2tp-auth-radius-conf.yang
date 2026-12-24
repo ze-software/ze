@@ -9,6 +9,10 @@ module ze-l2tp-auth-radius-conf {
     description
         "RADIUS authentication and accounting for L2TP PPP sessions.";
 
+    revision 2026-12-24 {
+        description "Move IPv4 source-address onto each server entry using ipv4-listener-source-address (Option A).";
+    }
+
     revision 2026-12-14 {
         description "Add source access lists for the RADIUS CoA and Disconnect listener.";
     }
@@ -37,26 +41,14 @@ module ze-l2tp-auth-radius-conf {
                          server. A session is authorized by an Access-Accept, and the
                          Accounting-Request packets that follow report its traffic.";
             ze:help "Authenticate and account subscriber sessions against a RADIUS server.";
-            uses zt:ipv4-source-address {
-                refine source-address {
-                    mandatory false;
-                    description "Ze binds the outbound RADIUS socket to this address, so every
-                             request leaves with it. Ze also sends the address as
-                             NAS-IP-Address, which is one of the two attributes RFC 2865
-                             Section 4.1 accepts to name the NAS. With the leaf empty, the
-                             kernel picks the source address and Ze names the NAS with
-                             NAS-Identifier instead.";
-                    ze:help "Source IPv4 address for outbound RADIUS packets.";
-                }
-            }
             leaf nas-identifier {
                 type string;
                 description "Ze sends this text as the NAS-Identifier attribute in each
                              Access-Request and each Accounting-Request. RFC 2865 Section
                              4.1 requires either NAS-IP-Address or NAS-Identifier in an
-                             Access-Request. With this leaf empty and source-address empty,
-                             Ze sends the hostname, and the plugin name where the host
-                             carries none.";
+                             Access-Request. When a server uses source-address auto and
+                             this leaf is empty, Ze sends the hostname, and the plugin
+                             name where the host carries none.";
                 ze:help "NAS-Identifier sent in RADIUS requests.";
             }
             leaf nas-port-id-format {
@@ -291,6 +283,7 @@ which is a different case and is not configurable.";
                     ze:help "RADIUS server UDP port for Accounting-Request packets.";
                 }
                 uses zt:radius-authentication;
+                uses zt:ipv4-listener-source-address;
             }
         }
     }

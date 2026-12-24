@@ -1,0 +1,80 @@
+# Test: ze start keeps usable sibling servers and reports entries lacking source-address or using 0.0.0.0.
+#
+# VALIDATES: AC-10, AC-11, AC-28 -- missing or unspecified source-address at start
+#            leaves only that entry closed and never stops usable siblings or ssh.
+# PREVENTS: one misconfigured server taking down a working sibling or daemon boot.
+
+option=timeout:value=20s
+
+stdin=one-missing:terminator=EOF_OM
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		tacacs {
+			server 127.0.0.1 {
+				port $PORT2
+				key "good-key"
+				source-address auto
+			}
+			server 198.51.100.20 {
+				port 49
+				key "missing-src-key"
+			}
+		}
+	}
+	authorization {
+		profile admin { run { default-action allow; } edit { default-action allow; } }
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session { asn { local 65000; } }
+	rpki {
+		cache-server 192.0.2.30 {
+			trusted-network true
+			source-address auto
+		}
+		cache-server 198.51.100.30 {
+			trusted-network true
+			source-address 0.0.0.0
+		}
+	}
+	bmp {
+		sender {
+			collector good {
+				address 192.0.2.40
+				port 11019
+				source-address auto
+			}
+			collector unspec {
+				address 198.51.100.40
+				port 11019
+				source-address 0.0.0.0
+			}
+		}
+	}
+}
+flow-export {
+	collector good {
+		address 192.0.2.50
+		protocol sflow
+		agent-address 127.0.0.1
+		source-address auto
+	}
+	collector missing {
+		address 198.51.100.50
+		protocol sflow
+		agent-address 127.0.0.1
+	}
+}
+EOF_OM
+
+cmd=foreground:seq=1:exec=ze --plugin ze.bgp-rpki --plugin ze.bgp-bmp -:stdin=one-missing:timeout=20s
+await=stderr:contains=198.51.100.20
+await=stderr:contains=source-address
+await=stderr:contains=198.51.100.30
+await=stderr:contains=unspec
+await=stderr:contains=missing:timeout=20s:then=stop

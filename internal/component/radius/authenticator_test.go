@@ -36,6 +36,7 @@ func TestRadiusConfigCarriesLoginSet(t *testing.T) {
 		server := config.NewTree()
 		server.Set("key", string(key))
 		server.Set("port", port)
+		server.Set("source-address", "auto")
 		inner.AddListEntry("server", host, server)
 		if loginSet != "" {
 			inner.Set("login-service", loginSet)

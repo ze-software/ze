@@ -51,6 +51,7 @@ bus {
 			address 127.0.0.1;
 			port $PORT2;
 			secret "hub-client-test-secret-000000001";
+			source-address auto;
 		}
 	}
 	endpoint hub-acceptor-probe {

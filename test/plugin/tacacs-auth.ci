@@ -12,7 +12,7 @@ bgp {
 system {
 	authentication {
 		tacacs {
-			server 127.0.0.1 { port $PORT; key "ze-mock-key"; }
+			server 127.0.0.1 { port $PORT; key "ze-mock-key";  source-address auto; }
 			timeout 2
 		}
 		tacacs-profile 15 { profile [ admin ]; }

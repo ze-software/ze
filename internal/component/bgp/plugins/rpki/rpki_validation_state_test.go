@@ -125,7 +125,7 @@ func commandJSON(t *testing.T, rp *rPKIPlugin, pipes ...sdk.PipeOperation) map[s
 // preference 100.
 func oneCache(port uint16) *rpkiConfig {
 	return &rpkiConfig{
-		CacheServers: []cacheServerConfig{{Address: "127.0.0.1", Port: port, Preference: 100}},
+		CacheServers: []cacheServerConfig{{Address: "127.0.0.1", Port: port, Preference: 100, SourceAddress: "auto"}},
 	}
 }
 

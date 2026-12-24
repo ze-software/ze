@@ -3,22 +3,22 @@
     "rid": "RFC8210-3-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go::TestRTRUnprotectedTCPFromConfig",
-    "unit-sha": "2b6b60cfaa07e625",
+    "unit-sha": "1595b81eec02637d",
     "claim-sha": "593bf442bd0a8da9",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::connectAndSync",
-    "producer-sha": "804f476bac7d1fc7",
-    "break": "body of connectAndSync replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "74b21b61eb373348",
+    "break": "body of connectAndSync replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8210-3-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go::TestRTRUnprotectedTCPFromConfig",
-    "unit-sha": "2b6b60cfaa07e625",
+    "unit-sha": "1595b81eec02637d",
     "claim-sha": "e23e8c13af182c10",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rpki_config.go::parseRPKIConfig",
-    "producer-sha": "fedc9f6d6c879e5e",
+    "producer-sha": "453f5b0b82cb8212",
     "break": "body of parseRPKIConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

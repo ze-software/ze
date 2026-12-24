@@ -129,10 +129,11 @@ func (s *fleetHoldScenario) startControlledSampleClient(
 	payload := append([]fleet.SampleReading(nil), readings...)
 
 	cfg := managed.ClientConfig{
-		Name:        caTrustClientName,
-		Server:      s.hubAddress,
-		Token:       caTrustClientSecret,
-		TLSInsecure: true,
+		Name:          caTrustClientName,
+		Server:        s.hubAddress,
+		Token:         caTrustClientSecret,
+		SourceAddress: "auto",
+		TLSInsecure:   true,
 		Handler: &managed.Handler{
 			Validate: func(_ []byte) error { return nil },
 		},

@@ -3,22 +3,22 @@
     "rid": "RFC8210-10-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRValidationIgnoresWhichCacheSupplied",
-    "unit-sha": "622706f93c912974",
+    "unit-sha": "7c6cea5d7cbd6c47",
     "claim-sha": "ec5742911691449e",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/validate.go::Validate",
-    "producer-sha": "9dae7ec19656edc0",
-    "break": "body of Validate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "747c05cd2121d505",
+    "break": "body of Validate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8210-10-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRValidationIgnoresWhichCacheSupplied",
-    "unit-sha": "622706f93c912974",
+    "unit-sha": "7c6cea5d7cbd6c47",
     "claim-sha": "f239c0c08547cd05",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/validate.go::Validate",
-    "producer-sha": "9dae7ec19656edc0",
-    "break": "body of Validate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "747c05cd2121d505",
+    "break": "body of Validate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

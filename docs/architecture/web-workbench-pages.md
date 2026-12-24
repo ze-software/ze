@@ -187,6 +187,11 @@ default page, rather than one flat switch in the workbench handler.
 - The service dispatch keys on the top-level path segment (`ssh`, `telemetry`),
   not on a `/services/` prefix, because the service schemas sit at different
   places in the config tree.
+- The TACACS+ form (`buildTACACSFormData`) has no block-level `source-address`
+  field because `source-address` belongs on each `server` entry; its server
+  list description directs operators to `/show/system/authentication/tacacs/server/<address>/`.
+  `TestServiceFormFieldsResolve` renders every workbench form and verifies each
+  posted `field:` name resolves in the compiled schema.
 - The resources page reads `runtime.ReadMemStats` directly, because the page
   runs in the web server process.
 

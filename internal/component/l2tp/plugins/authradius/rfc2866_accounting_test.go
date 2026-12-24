@@ -54,7 +54,7 @@ func newDeadServerAcct(t *testing.T) *radiusAcct {
 	t.Cleanup(func() { client.Close() }) //nolint:errcheck // test cleanup
 
 	acct := newRADIUSAcct()
-	acct.setClient(client, "nas1", 300*time.Second, addr, nil, "")
+	acct.setClient(client, "nas1", 300*time.Second, addr, "")
 	return acct
 }
 
@@ -272,7 +272,7 @@ func capturedAccountant(t *testing.T) (*radiusAcct, *acctCapture) {
 	}
 	t.Cleanup(func() { client.Close() }) //nolint:errcheck // test cleanup
 	acct := newRADIUSAcct()
-	acct.setClient(client, "test-nas", 300*time.Second, addr, nil, "")
+	acct.setClient(client, "test-nas", 300*time.Second, addr, "")
 	// A test that panics with acct.mu held (a broken producer under
 	// ./le rfc record) would deadlock in Stop, which takes the
 	// lock, and hang rather than fail; the panic already ends the binary.

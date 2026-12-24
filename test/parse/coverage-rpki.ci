@@ -17,11 +17,13 @@ bgp {
 			trusted-network true
 			port 3323
 			preference 10
+			source-address auto
 		}
 		cache-server rpki-cache.example.net {
 			trusted-network true
 			port 3324
 			preference 20
+			source-address auto
 		}
 		validation-timeout 30
 		action {

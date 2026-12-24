@@ -1,36 +1,27 @@
-// Design: docs/architecture/cli/command-namespacing.md -- a feature of the default instance that names a local address
-// Related: config.go -- ExtractConfig, the parser of the same block
+// Design: docs/architecture/config/yang-config-design.md -- per-server source-address check, closed leaf, and network-instance check
+// Related: config.go -- ExtractConfig, the parser of the same server list
 
 package radius
 
-import (
-	"net/netip"
+import "github.com/ze-software/ze/internal/component/config"
 
-	"github.com/ze-software/ze/internal/core/configvalue"
-	ni "github.com/ze-software/ze/internal/core/networkinstance"
-)
-
-// The RADIUS socket is in the default instance, so it cannot bind an address
-// that only an interface of a named one holds. The commit refuses it.
+// Register the shared source-address check, startup closed leaf, and
+// default-instance InterfaceUse check together for every RADIUS login server.
 func init() {
-	if err := ni.RegisterInterfaceUse(ni.InterfaceUse{
-		Feature:     "RADIUS authentication",
-		SchemaPaths: []string{"system/authentication/radius/source-address"},
-		Kind:        ni.InterfaceUseLocalAddress,
-		Values:      sourceAddressUses,
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:     "radius-source-address",
+		Path:     "system/authentication/radius/server[*]",
+		Service:  "RADIUS authentication",
+		Feature:  "RADIUS authentication",
+		Effect:   "the server is kept in the configuration and not contacted",
+		IPv4Only: true,
+		Target: func(_ *config.Tree, key string) string {
+			return key
+		},
+		Required: func(_ *config.Tree, _ string) bool {
+			return true
+		},
 	}); err != nil {
-		panic("BUG: radius: interface use: " + err.Error())
+		panic("BUG: radius: source-address registration: " + err.Error())
 	}
-}
-
-// sourceAddressUses answers the source address of the RADIUS client. The word
-// auto is no address, so it is left out with every other text that is none.
-func sourceAddressUses(root map[string]any) []ni.InterfaceUseValue {
-	block := configvalue.Section("system/authentication/radius", root)
-	address, _ := block["source-address"].(string) // no leaf names no address
-	// Text that is no address names no interface, and the leaf's own type judges it.
-	if _, err := netip.ParseAddr(address); err != nil {
-		return nil
-	}
-	return []ni.InterfaceUseValue{{Value: address, Path: "system authentication radius source-address"}}
 }

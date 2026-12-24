@@ -122,7 +122,7 @@ func TestRFC7854RetryNotBeforeBackoff(t *testing.T) {
 	}
 
 	const base = 400 * time.Millisecond
-	ss := newSenderSession("test", collectorConfig{Address: "127.0.0.1", Port: strconv.Itoa(port)})
+	ss := newSenderSession("test", collectorConfig{Address: "127.0.0.1", Port: strconv.Itoa(port), SourceAddress: "auto"})
 	ss.retryWait = base
 
 	type arrival struct {
@@ -179,7 +179,7 @@ func TestRFC7854SessionEstablishmentRateLimited(t *testing.T) {
 	port := loopbackPort(t, ln)
 
 	const base = 300 * time.Millisecond
-	ss := newSenderSession("test", collectorConfig{Address: "127.0.0.1", Port: strconv.Itoa(port)})
+	ss := newSenderSession("test", collectorConfig{Address: "127.0.0.1", Port: strconv.Itoa(port), SourceAddress: "auto"})
 	ss.retryWait = base
 
 	type accepted struct {

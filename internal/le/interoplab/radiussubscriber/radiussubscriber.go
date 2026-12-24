@@ -45,6 +45,9 @@ const (
 	scenarioFramedReject  = "l2tp-radius-framed-protocol-reject"
 	scenarioSubscriberDNS = "radius-subscriber-dns"
 	scenarioFramedMTU     = "radius-subscriber-framed-mtu"
+	// scenarioSubscriberTwoSources proves per-server source-address (explicit
+	// IPv4 and listener reuse) on L2TP RADIUS login and accounting.
+	scenarioSubscriberTwoSources = "radius-subscriber-two-sources"
 
 	// scenarioFramedRouteHidden is the hidden-AVP, Framed-Route,
 	// Message-Authenticator and clear-by-user scenario.
@@ -77,13 +80,14 @@ var networkPrefix = netip.MustParsePrefix("172.26.0.0/24")
 // without a checker breaks the run instead of passing silently.
 func scenarioCheckerMap(timeout time.Duration) map[string]interoplab.Checker {
 	return map[string]interoplab.Checker{
-		scenarioCoADuplicate:      checker(checkCoADuplicate, timeout),
-		scenarioAcctRestart:       checker(checkAcctRestart, timeout),
-		scenarioCoADisconnect:     checker(checkCoADisconnect, timeout),
-		scenarioFramedReject:      checker(checkFramedReject, timeout),
-		scenarioSubscriberDNS:     checker(checkSubscriberDNS, timeout),
-		scenarioFramedRouteHidden: checker(checkFramedRouteHidden, timeout),
-		scenarioFramedMTU:         checker(checkFramedMTU, timeout),
+		scenarioCoADuplicate:         checker(checkCoADuplicate, timeout),
+		scenarioAcctRestart:          checker(checkAcctRestart, timeout),
+		scenarioCoADisconnect:        checker(checkCoADisconnect, timeout),
+		scenarioFramedReject:         checker(checkFramedReject, timeout),
+		scenarioSubscriberDNS:        checker(checkSubscriberDNS, timeout),
+		scenarioFramedRouteHidden:    checker(checkFramedRouteHidden, timeout),
+		scenarioFramedMTU:            checker(checkFramedMTU, timeout),
+		scenarioSubscriberTwoSources: checker(checkSubscriberTwoSources, timeout),
 	}
 }
 

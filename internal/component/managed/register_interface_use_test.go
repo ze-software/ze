@@ -1,11 +1,12 @@
 // Design: docs/architecture/cli/command-namespacing.md -- a feature of the default instance that names a local address
-// Related: register_interface_use.go -- the registration this file judges
+// Related: register.go -- config.RegisterSourceAddress registers bus/hub/client/source-address
 
-package plugin
+package managed
 
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,16 +16,24 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// VALIDATES: AC-17 for the source address of a hub client: an address that only
+func registeredHubClientSourceUses(t *testing.T) func(map[string]any) []ni.InterfaceUseValue {
+	t.Helper()
+	for _, use := range ni.InterfaceUses() {
+		if slices.Contains(use.SchemaPaths, "bus/hub/client/source-address") {
+			return use.Values
+		}
+	}
+	t.Fatal("bus/hub/client/source-address is not registered")
+	return nil
+}
+
+// VALIDATES: AC-36 for the source address of a hub client: an address that only
 // a member of a named instance holds is refused with the path of the leaf, also
 // in a client that is not the first. The client name is quoted when a command
 // needs it. An address of the default instance passes, and so does `auto`.
 // PREVENTS: a hub client that never connects.
-//
-// MUTATION: return after the first client, and "second client" is accepted.
-// Write client.Key without QuoteCommandWord, and "quoted client" has another
-// path. Append the text without ParseAddr, and "auto" answers a value.
 func TestInterfaceUsesHubClient(t *testing.T) {
+	hubClientSourceUses := registeredHubClientSourceUses(t)
 	registry, err := ni.NewRegistry([]ni.Instance{{Name: "red", TableID: 1001, Interfaces: []string{"eth0"}}})
 	require.NoError(t, err)
 

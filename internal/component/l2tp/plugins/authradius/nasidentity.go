@@ -21,14 +21,15 @@ import (
 // RFC 2865 Section 4.1: "Either NAS-IP-Address or NAS-Identifier MUST be
 // present in an Access-Request."
 //
-// source-address and nas-identifier are both optional leaves with no default
-// (yang/ze-l2tp-auth-radius-conf.yang), so a configuration that sets neither
-// named no NAS at all. hostNASIdentifier answers for that configuration, which
-// is how radius.NewAAA already names this device on the admin path.
+// Each server configures source-address (or source-listener) and
+// nas-identifier is optional with no default (yang/ze-l2tp-auth-radius-conf.yang).
+// radius.Client attaches per-server NAS-IP-Address when sending to a concrete
+// IPv4 source, and under auto only NAS-Identifier identifies this device.
+// hostNASIdentifier supplies the hostname when nas-identifier is unset.
 //
-// The fallback is narrow on purpose. An operator who set a source address is
-// already conformant, so nothing is invented for that packet, and an operator
-// who set a NAS-Identifier gets the text they chose.
+// The fallback is narrow on purpose: callers that supply a sourceAddr get
+// NAS-IP-Address without an invented NAS-Identifier, and callers that set
+// nasID get the text they chose.
 func appendNASIdentity(attrs []radius.Attr, nasID string, sourceAddr net.IP) []radius.Attr {
 	v4 := sourceAddr.To4()
 	if v4 != nil {

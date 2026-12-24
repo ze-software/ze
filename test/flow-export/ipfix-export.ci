@@ -39,6 +39,7 @@ flow-export {
 		port $PORT2
 		protocol ipfix
 		polling-interval 1
+		source-address auto
 	}
 }
 

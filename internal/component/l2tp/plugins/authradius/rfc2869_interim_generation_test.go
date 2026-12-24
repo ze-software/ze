@@ -66,7 +66,7 @@ func rfc2869InterimHarness(t *testing.T, serverAddr string, timeout time.Duratio
 	t.Cleanup(func() { closeQuietly(client) })
 
 	acct := newRADIUSAcct()
-	acct.setClient(client, "test-nas", 300*time.Second, serverAddr, nil, "")
+	acct.setClient(client, "test-nas", 300*time.Second, serverAddr, "")
 
 	sess := &acctSession{
 		tunnelID:   1,

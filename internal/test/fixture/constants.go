@@ -15,20 +15,23 @@ import (
 
 // Command words and fields several le fixtures share.
 const (
-	areaSpec              = "spec"
-	containerCapability   = "capability"    // The BGP peer session capability config container.
-	containerConnection   = "connection"    // The BGP peer config container of the local and remote endpoints.
-	containerLookingGlass = "looking-glass" // The looking glass listener's config container.
-	fieldDryRun           = "dry-run"
-	flagJSON              = "--json"
-	leafBackend           = "backend" // The interface/firewall backend config leaf.
-	leafName              = "name"    // The key leaf of a YANG list keyed by name, as a gNMI path element names it.
-	leafPort              = "port"    // The config leaf that carries a listener or peer port.
-	leafTarget            = "target"  // The acme-monitor leaf the external YANG fixture plugin's module defines.
-	mockRadius            = "radius"  // The le mock server selector.
-	namespaceSystem       = "system"  // The top-level system config container.
-	programZeLe           = "ze le"
-	sourceRadius          = "radius" // The authentication source recorded after a RADIUS login.
+	areaSpec                = "spec"
+	containerAuthentication = "authentication" // The system authentication config container.
+	containerCapability     = "capability"     // The BGP peer session capability config container.
+	containerConnection     = "connection"     // The BGP peer config container of the local and remote endpoints.
+	containerLookingGlass   = "looking-glass"  // The looking glass listener's config container.
+	dottedPathRouterID      = "bgp.router-id"  // The legacy dotted path refused by REST and gRPC config sessions.
+	fieldDryRun             = "dry-run"
+	flagJSON                = "--json"
+	leafBackend             = "backend"        // The interface/firewall backend config leaf.
+	leafName                = "name"           // The key leaf of a YANG list keyed by name, as a gNMI path element names it.
+	leafNSSAPropagate       = "nssa-propagate" // The OSPF redistribute nssa-propagate config leaf.
+	leafPort                = "port"           // The config leaf that carries a listener or peer port.
+	leafTarget              = "target"         // The acme-monitor leaf the external YANG fixture plugin's module defines.
+	mockRadius              = "radius"         // The le mock server selector.
+	namespaceSystem         = "system"         // The top-level system config container.
+	programZeLe             = "ze le"
+	sourceRadius            = "radius" // The authentication source recorded after a RADIUS login.
 )
 
 // Environment variables and build tags.

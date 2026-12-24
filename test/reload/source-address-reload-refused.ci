@@ -1,0 +1,124 @@
+# Test: live reload refuses a change that drops source-address while running servers stay.
+#
+# VALIDATES: Phase 2/3 AC-1, AC-3 -- live reload refuses missing source-address,
+#            names the fix line, and keeps the active configuration unchanged.
+# PREVENTS: reload silently dropping source-address or tearing down working servers.
+
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=established-file:path=established
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+
+system {
+	authentication {
+		tacacs {
+			server 127.0.0.1 {
+				port 49;
+				key "secret";
+				source-address auto;
+			}
+		}
+	}
+}
+
+bgp {
+	router-id 1.2.3.4
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+
+system {
+	authentication {
+		tacacs {
+			server 127.0.0.1 {
+				port 49;
+				key "secret";
+			}
+		}
+	}
+}
+
+bgp {
+	router-id 1.2.3.4
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+}
+EOF_CONF2
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+await-file established
+reload config2.conf
+has show system reload | status => "last-outcome":"failed"
+say SOURCE-ADDRESS-RELOAD-REFUSED: reload refused, running config kept
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=stderr:contains=set system authentication tacacs server 127.0.0.1 source-address auto
+expect=stderr:contains=SOURCE-ADDRESS-RELOAD-REFUSED: reload refused, running config kept
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered

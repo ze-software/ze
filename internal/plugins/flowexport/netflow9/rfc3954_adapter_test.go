@@ -23,7 +23,7 @@ func TestNetflow9EncodeChunksManyInterfaces(t *testing.T) {
 		t.Fatal("unexpected address type")
 	}
 
-	s, err := flowexport.NewSender("127.0.0.1", addr.Port, "", flowexport.DatagramSizeDefault)
+	s, err := flowexport.NewSender("127.0.0.1", addr.Port, "auto", flowexport.DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestNetflow9EncodeChunksManyInterfaces(t *testing.T) {
 // packets sent). The sender's socket is closed up front so Send fails.
 // RFC requirement: RFC3954-x-8 negative -- a failed Send does not advance the export sequence number (adapter.go:33-65); the cumulative per-observation-domain counter counts packets actually sent, so a send error opens no phantom gap.
 func TestNetflow9SeqNumNotAdvancedOnSendError(t *testing.T) {
-	s, err := flowexport.NewSender("127.0.0.1", 65000, "", flowexport.DatagramSizeDefault)
+	s, err := flowexport.NewSender("127.0.0.1", 65000, "auto", flowexport.DatagramSizeDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,23 +3,23 @@
     "rid": "RFC8907-4-2",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass",
-    "unit-sha": "62f24f983bdd76d8",
+    "unit-sha": "4a6ef9ad8a026f40",
     "claim-sha": "a386d7987faafee6",
     "route": "revert",
     "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
+    "producer-sha": "262b6fc37939e04d",
     "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8907-4-2",
     "polarity": "negative",
     "unit": "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientRejectsBadResponseHeader",
-    "unit-sha": "7852a4ba63da2b07",
+    "unit-sha": "add8c8623345c960",
     "claim-sha": "8e74c2e74c5fb7da",
     "route": "revert",
     "producer": "internal/component/tacacs/client.go::validateResponseHeader",
     "producer-sha": "48e12afe17dae9cf",
-    "break": "body of validateResponseHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of validateResponseHeader replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8907-4-2",

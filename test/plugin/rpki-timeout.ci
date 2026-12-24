@@ -43,6 +43,7 @@ bgp {
 		cache-server 127.0.0.1 {
 			trusted-network true
 			port 19999
+			source-address auto
 		}
 		validation-timeout 5
 	}

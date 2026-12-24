@@ -3,11 +3,11 @@
     "rid": "RFC3579-3-1",
     "polarity": "positive",
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesTheNAS",
-    "unit-sha": "b7ac5a1b9b6e5e8b",
+    "unit-sha": "c24918d936f18d1d",
     "claim-sha": "d36b6cd725bc36a5",
     "route": "revert",
     "producer": "internal/component/radius/authenticator.go::radiusAuthenticator.request",
-    "producer-sha": "5f3534d6de122b06",
+    "producer-sha": "152f5a8768780d8c",
     "break": "body of radiusAuthenticator.request replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/aaa"
@@ -42,7 +41,6 @@ var _ aaa.ServerAuthenticator = (*radiusAuthenticator)(nil)
 type radiusAuthenticator struct {
 	client          *Client
 	nasID           string
-	sourceIP        net.IP
 	profileAttr     uint8
 	defaultProfiles []string
 	loginSet        string
@@ -68,7 +66,6 @@ func newRadiusAuthenticator(client *Client, cfg ExtractedConfig, nasID string, l
 	return &radiusAuthenticator{
 		client:          client,
 		nasID:           nasID,
-		sourceIP:        cfg.SourceAddress,
 		profileAttr:     profileAttr,
 		defaultProfiles: cfg.DefaultProfiles,
 		loginSet:        cfg.LoginSet,
@@ -185,11 +182,10 @@ func (a *radiusAuthenticator) request(ctx context.Context, username, port string
 	attrs = append(attrs, Attr{Type: AttrServiceType, Value: AttrUint32(serviceTypeLogin)})
 	// RFC 3579 Section 3: "either NAS-Identifier, NAS-IP-Address or
 	// NAS-IPv6-Address attributes MUST be included." RFC 2865 Section 4.1
-	// states the same for every Access-Request. NewAAA always supplies a
-	// NAS-Identifier; an authenticator built with none and no source address
-	// has nothing to name the NAS with, so it sends nothing.
-	v4 := a.sourceIP.To4()
-	if a.nasID == "" && v4 == nil {
+	// states the same for every Access-Request. Per-server NAS-IP-Address is
+	// attached by Client.exchange when a server has a concrete IPv4 source;
+	// under auto only NAS-Identifier is sent.
+	if a.nasID == "" && !a.hasConcreteIPv4Server() {
 		return nil, "", errors.New("radius: no NAS identity: neither a NAS-Identifier nor a source address")
 	}
 	attrs = AppendTextAttr(attrs, AttrNASIdentifier, a.nasID)
@@ -199,9 +195,6 @@ func (a *radiusAuthenticator) request(ctx context.Context, username, port string
 	// and NAS-Identifier above already meets the MUST that Section 4.1 states,
 	// so omitting it leaves the request conformant.
 	attrs = AppendTextAttr(attrs, AttrUserName, username)
-	if v4 != nil {
-		attrs = append(attrs, Attr{Type: AttrNASIPAddress, Value: v4})
-	}
 	// RFC 3579 Section 3: "The NAS-Port or NAS-Port-Id attributes SHOULD be
 	// included by the NAS in Access-Request packets". An admin login has no
 	// numbered port, and RFC 2869 Section 5.17 says NAS-Port-Id "is intended
@@ -223,6 +216,18 @@ func (a *radiusAuthenticator) request(ctx context.Context, username, port string
 		return nil, "", err
 	}
 	return resp, server, nil
+}
+
+func (a *radiusAuthenticator) hasConcreteIPv4Server() bool {
+	if a.client == nil {
+		return false
+	}
+	for _, srv := range a.client.config.Servers {
+		if srv.SourceErr == nil && srv.SourceAddress.IsAddr() && srv.SourceAddress.Addr().Unmap().Is4() {
+			return true
+		}
+	}
+	return false
 }
 
 // result turns a server's reply into the login's verdict. It is the whole

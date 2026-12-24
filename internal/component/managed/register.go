@@ -58,6 +58,16 @@ func init() {
 	if err := config.RegisterServiceBlock("bus/hub/client[*]", "managed fleet client"); err != nil {
 		panic("BUG: managed: client service block registration: " + err.Error())
 	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "bus-hub-client-source-address",
+		Path:    "bus/hub/client[*]",
+		Service: "managed fleet client",
+		Feature: "the connection to a plugin hub",
+		Effect:  "hub client stays in the configuration and is not contacted; device runs its local configuration",
+		Target:  func(node *config.Tree, _ string) string { addr, _ := node.Get("address"); return addr },
+	}); err != nil {
+		panic("BUG: managed: source-address registration: " + err.Error())
+	}
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-devices", Handler: handleFleetDevices},

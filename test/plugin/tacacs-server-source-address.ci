@@ -1,0 +1,30 @@
+# Test: ze tacacs show probes a TACACS+ server from its configured per-server source-address.
+#
+# VALIDATES: AC-20 -- ze tacacs show dials each server from the source-address written on
+#            that server entry.
+# NOTE: AC-7 (IPv4+IPv6 failover) and SSH login/authz/acct per-server source binding are
+#       covered by internal/component/tacacs/source_address_test.go
+#       (TestTacacsPerServerSourceIPv4IPv6Failover, TestTacacsBuildKeepsUnusableServerBesideUsable);
+#       le mock tacacs currently binds 127.0.0.1 only (no --listen flag for IPv6).
+
+option=needs-linux
+
+tmpfs=tacacs.conf:terminator=EOF_CONF
+system {
+	authentication {
+		tacacs {
+			server 127.0.0.1 {
+				port $PORT
+				key "ze-mock-key"
+				source-address 127.0.0.2
+			}
+			timeout 2
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock tacacs --port $PORT --key ze-mock-key --user admin:secret:15:name=mock:ready=le mock tacacs: listening on
+cmd=foreground:seq=2:exec=ze tacacs show tacacs.conf:timeout=10s
+expect=exit:code=0
+expect=stderr:pattern=tacacs-mock: connection #1 from 127\.0\.0\.2:

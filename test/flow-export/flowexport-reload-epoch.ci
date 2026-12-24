@@ -52,6 +52,7 @@ flow-export {
 		port $PORT2
 		protocol netflow9
 		polling-interval 1
+		source-address auto
 	}
 }
 EOF_CONF
@@ -78,6 +79,7 @@ flow-export {
 		port $PORT3
 		protocol netflow9
 		polling-interval 1
+		source-address auto
 	}
 }
 EOF_CONF2

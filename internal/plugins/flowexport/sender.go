@@ -100,14 +100,9 @@ func NewSender(address string, port int, sourceAddress string, maxDatagram int) 
 		proto = "udp6"
 	}
 
-	// Empty stays auto until Phase 3 removes the temporary refine on flow-export collector.
-	src := network.SourceAddressAuto()
-	if sourceAddress != "" {
-		var err error
-		src, err = network.ParseSourceAddress(sourceAddress)
-		if err != nil {
-			return nil, err
-		}
+	src, err := network.ParseSourceAddress(sourceAddress)
+	if err != nil {
+		return nil, err
 	}
 
 	conn, err := network.DialUDP(proto, src, udpAddr)

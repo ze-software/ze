@@ -195,6 +195,7 @@ func verifyingClientConfig(extra, name, secret, hubHost, managedPort, routerID, 
 	b.Str("            port ").Str(managedPort).Str(";\n")
 	b.Str("            secret \"").Str(secret).Str("\";\n")
 	b.Str("            ca ").Str(caTrustAnchorName).Str(";\n")
+	b.Str("            source-address auto;\n")
 	b.Str("        }\n    }\n}\n")
 	b.Str("bgp {\n    router-id ").Str(routerID).Str("\n    session { asn { local 65000; } }\n}\n")
 	return b.String()

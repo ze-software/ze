@@ -58,6 +58,7 @@ func (s *stringSliceFlag) Set(v string) error { *s = append(*s, v); return nil }
 
 func Run(args []string) int {
 	var (
+		listenHost  string
 		port        int
 		key         string
 		users       tacacsUserList
@@ -68,6 +69,7 @@ func Run(args []string) int {
 	)
 
 	fs := flag.NewFlagSet("le mock tacacs", flag.ContinueOnError)
+	fs.StringVar(&listenHost, "listen", "127.0.0.1", "TCP listen IP address (IPv4 or IPv6)")
 	fs.IntVar(&port, "port", 0, "TCP listen port (0 = auto)")
 	fs.StringVar(&key, "key", "", "TACACS+ shared secret (required)")
 	fs.Var(&users, "user", "credential: name:pass[:privlvl] (repeatable, priv-lvl default 15)")
@@ -94,7 +96,7 @@ func Run(args []string) int {
 	}
 
 	lc := &net.ListenConfig{}
-	ln, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	ln, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort(listenHost, strconv.Itoa(port)))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: listen: %v\n", err)
 		return 1

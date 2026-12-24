@@ -3,12 +3,12 @@
     "rid": "RFC2866-5.5-2",
     "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go::TestAccountingAddressFamiliesShareLifetime",
-    "unit-sha": "54ec7052e6c1f217",
+    "unit-sha": "78d953409c966260",
     "claim-sha": "fb1982ee343d021e",
-    "route": "mutant",
+    "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned",
     "producer-sha": "4311d0640f06880c",
-    "break": "line 677: \"sess != nil\" -\u003e \"false\""
+    "break": "body of onSessionIPAssigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2866-5.5-2",

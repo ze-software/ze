@@ -3,7 +3,6 @@ package radius
 import (
 	"bytes"
 	"log/slog"
-	"net"
 	"testing"
 	"time"
 
@@ -41,8 +40,8 @@ func TestExtractRadiusConfigEmptyTree(t *testing.T) {
 	assert.False(t, cfg.HasServers())
 }
 
-// VALIDATES: ExtractConfig parses servers, timeout, retries, source-address,
-// profile-attribute and default-profile from the YANG subtree.
+// VALIDATES: ExtractConfig parses servers, timeout, retries, per-server
+// source-address, profile-attribute and default-profile from the YANG subtree.
 // PREVENTS: wrong field mapping from YANG to ExtractedConfig.
 func TestExtractRadiusConfig(t *testing.T) {
 	inner := config.NewTree()
@@ -50,16 +49,17 @@ func TestExtractRadiusConfig(t *testing.T) {
 	srv1 := config.NewTree()
 	srv1.Set("port", "1812")
 	srv1.Set("key", "secret-one")
+	srv1.Set("source-address", "192.168.1.1")
 	inner.AddListEntry("server", "10.0.0.1", srv1)
 
 	srv2 := config.NewTree()
 	srv2.Set("port", "1645")
 	srv2.Set("key", "secret-two")
+	srv2.Set("source-address", "auto")
 	inner.AddListEntry("server", "10.0.0.2", srv2)
 
 	inner.Set("timeout", "7")
 	inner.Set("retries", "2")
-	inner.Set("source-address", "192.168.1.1")
 	inner.Set("profile-attribute", "filter-id")
 	inner.SetSlice("default-profile", []string{"read-only"})
 
@@ -70,11 +70,15 @@ func TestExtractRadiusConfig(t *testing.T) {
 	require.Len(t, cfg.Servers, 2)
 	assert.Equal(t, "10.0.0.1:1812", cfg.Servers[0].Address)
 	assert.Equal(t, []byte("secret-one"), cfg.Servers[0].SharedKey)
+	assert.NoError(t, cfg.Servers[0].SourceErr)
+	assert.True(t, cfg.Servers[0].SourceAddress.IsAddr())
+	assert.Equal(t, "192.168.1.1", cfg.Servers[0].SourceAddress.Addr().String())
 	assert.Equal(t, "10.0.0.2:1645", cfg.Servers[1].Address)
 	assert.Equal(t, []byte("secret-two"), cfg.Servers[1].SharedKey)
+	assert.NoError(t, cfg.Servers[1].SourceErr)
+	assert.True(t, cfg.Servers[1].SourceAddress.IsAuto())
 	assert.Equal(t, 7*time.Second, cfg.Timeout)
 	assert.Equal(t, 2, cfg.Retries)
-	assert.True(t, cfg.SourceAddress.Equal(net.ParseIP("192.168.1.1")))
 	assert.Equal(t, uint8(AttrFilterID), cfg.ProfileAttr)
 	assert.Equal(t, []string{"read-only"}, cfg.DefaultProfiles)
 }
@@ -85,6 +89,7 @@ func TestExtractRadiusConfigDefaults(t *testing.T) {
 	inner := config.NewTree()
 	srv := config.NewTree()
 	srv.Set("key", "k")
+	srv.Set("source-address", "auto")
 	inner.AddListEntry("server", "10.0.0.1", srv)
 
 	cfg, err := ExtractConfig(radiusTree(inner))
@@ -148,6 +153,7 @@ func TestRadiusSecretNotLogged(t *testing.T) {
 	inner := config.NewTree()
 	srv := config.NewTree()
 	srv.Set("key", secret)
+	srv.Set("source-address", "auto")
 	inner.AddListEntry("server", "127.0.0.1", srv)
 
 	contrib, err := radiusBackend{}.Build(buildParamsWithTree(radiusTree(inner), logger))
