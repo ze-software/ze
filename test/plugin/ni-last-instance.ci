@@ -312,14 +312,19 @@ cmd=foreground:seq=19:exec=ip address add 192.0.2.77/32 dev lo:exit=0
 cmd=foreground:seq=20:exec=le test fixture plugin/bus-sighup-reload red.conf ze-bgp.conf red.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload red.conf applied
 cmd=foreground:seq=21:exec=ip netns exec zeli$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
-cmd=foreground:seq=22:exec=ip -4 rule show:exit=0
+# A reject here would read the later steps too, so a file holds what each step printed.
+cmd=foreground:seq=22:exec=le test fixture runner/run-to-file stdout red.rules4 run ip -4 rule show:exit=0
 expect=stdout:pattern=(?m)^1000:\s+from all lookup \[l3mdev-table\]
 expect=stdout:pattern=(?m)^1001:\s+from all lookup local
 expect=stdout:pattern=(?m)^1500:\s+from all fwmark 0x99 lookup 100
-reject=stdout:pattern=(?m)^0:
-cmd=foreground:seq=23:exec=ip -6 rule show:exit=0
+expect=file:path=before.rules4:contains=0:	from all lookup local
+expect=file:path=red.rules4:not-contains=0:	from all lookup local
+cmd=foreground:seq=23:exec=le test fixture runner/run-to-file stdout red.rules6 run ip -6 rule show:exit=0
 expect=stdout:pattern=(?m)^1000:\s+from all lookup \[l3mdev-table\]
-reject=stdout:pattern=(?m)^0:
+expect=file:path=before.rules6:contains=0:	from all lookup local
+expect=file:path=red.rules6:not-contains=0:	from all lookup local
+expect=file:path=red.rules6:contains=1001:	from all lookup local
+expect=file:path=red.rules6:contains=1000:	from all lookup [l3mdev-table]
 cmd=foreground:seq=24:exec=cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
 expect=stdout:pattern=^0\n0\n0\n
 cmd=foreground:seq=25:exec=ip link show dev eth2:exit=0
