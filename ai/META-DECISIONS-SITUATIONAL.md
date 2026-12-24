@@ -659,3 +659,11 @@ pipe operators.
   (then default, if any). Every registered environment setting automatically
   exposes a matching command-line option derived from its name rather than
   hand-wiring flags one by one (`plan/records/ruling-env-cli-config-precedence.md`).
+- Keep configuration settings in their own configuration block rather than
+  moving them into `environment { ... }` just to expose an env var; only truly
+  environment-specific settings remain in `environment { ... }`. Override
+  config paths by prepending `ze.` (for example `ze.system.name-server`),
+  accepting dot or underscore separators with dot taking priority over
+  underscore (as ExaBGP does), and scan all `ze.*` / `ZE_*` environment
+  variables at startup to warn on any invalid or unrecognized key
+  (`plan/records/ruling-env-config-path-override.md`).
