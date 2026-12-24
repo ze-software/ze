@@ -29,8 +29,6 @@ import (
 )
 
 const (
-	// catalogSuite is the name a feature declaration cites this lab by.
-	catalogSuite = "rsvpte"
 	labDirectory = "test/interop-rsvpte"
 
 	peerIngress = "ingress"

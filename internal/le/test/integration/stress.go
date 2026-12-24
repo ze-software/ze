@@ -18,10 +18,12 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/gaterun"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
-const StressAction = "stress"
+// StressAction is the native verb of the BGP stress runner.
+const StressAction = testintegrationspec.StressAction
 
 const (
 	stressZeASN          = 65100
@@ -73,86 +75,24 @@ type stressOptions struct {
 }
 
 // StressPeerMetrics preserves the injector's message, byte, build, and wire-rate result.
-type StressPeerMetrics struct {
-	Messages  int     `json:"messages,omitempty"`
-	Bytes     int64   `json:"bytes,omitempty"`
-	BuildTime string  `json:"build-time,omitempty"`
-	SendTime  string  `json:"send-time,omitempty"`
-	MBps      float64 `json:"mbps,omitempty"`
-}
+type StressPeerMetrics = testintegrationspec.StressPeerMetrics
 
 // StressRoundReport is one complete injector session.
-type StressRoundReport struct {
-	PrefixBase      string            `json:"prefix-base"`
-	Prefixes        int               `json:"prefixes"`
-	Dwell           string            `json:"dwell"`
-	TimeoutSeconds  int               `json:"timeout-seconds"`
-	ElapsedSeconds  float64           `json:"elapsed-seconds"`
-	RoutesPerSecond float64           `json:"routes-per-second"`
-	Metrics         StressPeerMetrics `json:"metrics"`
-}
+type StressRoundReport = testintegrationspec.StressRoundReport
 
 // StressProfileReport identifies a profile file and its observed result bytes.
-type StressProfileReport struct {
-	Name  string `json:"name"`
-	Path  string `json:"path"`
-	Bytes int64  `json:"bytes"`
-	// Routes is the best table's route total when a query rendered it; a
-	// profile file carries none.
-	Routes int64 `json:"routes,omitempty"`
-}
+type StressProfileReport = testintegrationspec.StressProfileReport
 
 // StressScenarioReport is the verdict for one exact former checker.
-type StressScenarioReport struct {
-	Name          string                `json:"name"`
-	Passed        bool                  `json:"passed"`
-	Rounds        []StressRoundReport   `json:"rounds,omitempty"`
-	Profiles      []StressProfileReport `json:"profiles,omitempty"`
-	Queries       []StressProfileReport `json:"queries,omitempty"`
-	Binary        string                `json:"binary,omitempty"`
-	Bird          *StressBirdReport     `json:"bird,omitempty"`
-	Warnings      []string              `json:"warnings,omitempty"`
-	CleanupErrors []string              `json:"cleanup-errors,omitempty"`
-	Failure       string                `json:"failure,omitempty"`
-	ExitCode      int                   `json:"exit-code"`
-}
+type StressScenarioReport = testintegrationspec.StressScenarioReport
 
 // StressReport is the result of the native stress runner.
-type StressReport struct {
-	Action    string                 `json:"action"`
-	Root      string                 `json:"root"`
-	Selection string                 `json:"selection,omitempty"`
-	Scenarios []StressScenarioReport `json:"scenarios"`
-	Passed    int                    `json:"passed"`
-	Failed    int                    `json:"failed"`
-	Code      int                    `json:"code"`
-	Failure   string                 `json:"failure,omitempty"`
-}
-
-// Text preserves the runner's pass/fail summary while structured output keeps all metrics.
-func (r StressReport) Text() string {
-	if r.Failure != "" {
-		return r.Failure
-	}
-	if r.Failed == 0 {
-		return fmt.Sprintf("PASS  %d scenario(s)", r.Passed)
-	}
-	failed := make([]string, 0, r.Failed)
-	for i := range r.Scenarios {
-		if !r.Scenarios[i].Passed {
-			failed = append(failed, r.Scenarios[i].Name)
-		}
-	}
-	return fmt.Sprintf("FAIL  %d passed, %d failed: %s", r.Passed, r.Failed, strings.Join(failed, " "))
-}
+type StressReport = testintegrationspec.StressReport
 
 type stressScenario struct {
-	name string
-	// summary is the one line that says what the scenario measures, which
-	// the scenario keyword's help and completion print (StressScenarioHelp).
-	summary string
-	config  string
-	rounds  []stressRound
+	name   string
+	config string
+	rounds []stressRound
 	// reach is nil for a scenario that measures the injector-to-DUT path
 	// alone. The profile scenario sets it, see stressProfileReach.
 	reach *stressReach
@@ -203,44 +143,53 @@ type stressRound struct {
 	varyAttrs bool
 }
 
-var stressScenarioRegistry = [...]stressScenario{
-	{
-		name: "01-bulk-ipv4", config: zeConfigFile,
-		summary: "one peer, 100k to 1M IPv4 prefixes, a round each",
-		rounds: []stressRound{
-			{prefixBase: stressPrefixBase, nexthop: stressBirdPeerIP, prefixes: 100_000, dwell: dwellFifteenSeconds, timeout: 120 * time.Second},
-			{prefixBase: "10.64.0.0/24", nexthop: stressBirdPeerIP, prefixes: 250_000, dwell: dwellFifteenSeconds, timeout: 180 * time.Second},
-			{prefixBase: "10.128.0.0/24", nexthop: stressBirdPeerIP, prefixes: 500_000, dwell: dwellFifteenSeconds, timeout: 300 * time.Second},
-			{prefixBase: "11.0.0.0/24", nexthop: stressBirdPeerIP, prefixes: 1_000_000, dwell: dwellFifteenSeconds, timeout: 600 * time.Second},
-		},
-	},
-	{
-		name: "02-multi-peer", config: zeConfigFile,
-		summary: "500k IPv4 from one peer, then 250k IPv6 from a second",
-		rounds: []stressRound{
-			{prefixBase: stressPrefixBase, nexthop: stressBirdPeerIP, prefixes: 500_000, dwell: "30s", timeout: 900 * time.Second},
-			{prefixBase: "2001:db8::/48", nexthop: "2001:db8::3", prefixes: 250_000, dwell: "30s", timeout: 600 * time.Second},
-		},
-	},
-	{
-		name: "03-session-flap", config: zeConfigFile,
-		summary: "ten 100k IPv4 rounds with a pause after each",
-		rounds:  stressFlapRounds(),
-	},
-	{
-		name: stressBirdScenario, config: "bird.conf",
-		summary: "BIRD in place of ze, 100k to 1M IPv4 prefixes",
-	},
-	{
-		name: scenarioProfile1M, config: zeConfigFile, reach: &stressProfileReach,
-		summary: "1M IPv4 prefixes, one per UPDATE, profiled",
-		rounds: []stressRound{
-			{
-				prefixBase: stressPrefixBase, nexthop: stressBirdPeerIP, prefixes: 1_000_000, dwell: "60s", timeout: 600 * time.Second,
-				perUpdate: 1, varyAttrs: true,
+var stressScenarioRegistry = buildStressScenarioRegistry()
+
+func buildStressScenarioRegistry() []stressScenario {
+	registry := []stressScenario{
+		{
+			name: "01-bulk-ipv4", config: zeConfigFile,
+			rounds: []stressRound{
+				{prefixBase: stressPrefixBase, nexthop: stressBirdPeerIP, prefixes: 100_000, dwell: dwellFifteenSeconds, timeout: 120 * time.Second},
+				{prefixBase: "10.64.0.0/24", nexthop: stressBirdPeerIP, prefixes: 250_000, dwell: dwellFifteenSeconds, timeout: 180 * time.Second},
+				{prefixBase: "10.128.0.0/24", nexthop: stressBirdPeerIP, prefixes: 500_000, dwell: dwellFifteenSeconds, timeout: 300 * time.Second},
+				{prefixBase: "11.0.0.0/24", nexthop: stressBirdPeerIP, prefixes: 1_000_000, dwell: dwellFifteenSeconds, timeout: 600 * time.Second},
 			},
 		},
-	},
+		{
+			name: "02-multi-peer", config: zeConfigFile,
+			rounds: []stressRound{
+				{prefixBase: stressPrefixBase, nexthop: stressBirdPeerIP, prefixes: 500_000, dwell: "30s", timeout: 900 * time.Second},
+				{prefixBase: "2001:db8::/48", nexthop: "2001:db8::3", prefixes: 250_000, dwell: "30s", timeout: 600 * time.Second},
+			},
+		},
+		{
+			name: "03-session-flap", config: zeConfigFile,
+			rounds: stressFlapRounds(),
+		},
+		{
+			name: stressBirdScenario, config: "bird.conf",
+		},
+		{
+			name: scenarioProfile1M, config: zeConfigFile, reach: &stressProfileReach,
+			rounds: []stressRound{
+				{
+					prefixBase: stressPrefixBase, nexthop: stressBirdPeerIP, prefixes: 1_000_000, dwell: "60s", timeout: 600 * time.Second,
+					perUpdate: 1, varyAttrs: true,
+				},
+			},
+		},
+	}
+	declared := testintegrationspec.StressScenarios()
+	if len(registry) != len(declared) {
+		panic("BUG: testintegration: stressScenarioRegistry and spec.StressScenarios differ in length")
+	}
+	for i := range declared {
+		if registry[i].name != declared[i] {
+			panic("BUG: testintegration: stressScenarioRegistry order drifted from spec.StressScenarios at " + declared[i])
+		}
+	}
+	return registry
 }
 
 // stressRoundsWithPrefixes answers a copy of rounds with every prefix count
@@ -269,21 +218,13 @@ func stressFlapRounds() []stressRound {
 
 // StressScenarios returns the exact, stable scenario registry in runner order.
 func StressScenarios() []string {
-	names := make([]string, 0, len(stressScenarioRegistry))
-	for _, scenario := range stressScenarioRegistry {
-		names = append(names, scenario.name)
-	}
-	return names
+	return testintegrationspec.StressScenarios()
 }
 
 // StressScenarioHelp answers the summary of every scenario StressScenarios
 // names, keyed by name, for the scenario keyword's ValueHelp.
 func StressScenarioHelp() map[string]string {
-	help := make(map[string]string, len(stressScenarioRegistry))
-	for _, scenario := range stressScenarioRegistry {
-		help[scenario.name] = scenario.summary
-	}
-	return help
+	return testintegrationspec.StressScenarioHelp()
 }
 
 // runStressAction runs every former stress checker, or one exact selected checker.

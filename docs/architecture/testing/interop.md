@@ -139,11 +139,16 @@ The catalog is also where a lab declares where it lives and how the repository
 runs it: `Package` (the checker directory), `ScenarioRoot`, `SelectorVariable`
 and `Action` (`<command> <area>/<verb>`). The lab's own runner reads the same
 `scenarioDirectory` and `selectorVariable` constants, so the declaration and
-the run cannot disagree. `./le rfc` derives its interop carriers from these
-fields, one per registered suite, and `./le rfc record` runs one
+the run cannot disagree. Static carrier metadata (`SuiteMeta`) lives in
+`internal/le/interoplab/suites`, registered without importing lab runners or
+`internal/component/plugin/all`; each lab's `register_catalog.go` copies those
+fields, and `interoplab.RegisterCatalog` panics if they disagree. `./le rfc`
+derives its interop carriers from `SuiteMeta` so `internal/le/rfc` and core dev
+tools do not link lab runners or `plugin/all`, and `./le rfc record` runs one
 scenario through the declared action and selector.
-<!-- source: internal/le/interoplab/catalog.go -- Catalog -->
-<!-- source: internal/le/rfc/carriers.go -- interopTrees -->
+<!-- source: internal/le/interoplab/catalog.go -- Catalog, SuiteMeta, RegisterSuiteMeta -->
+<!-- source: internal/le/interoplab/suites/suites.go -- BGP, IPsec, L2TP, PPPoE, RADIUS, RADIUSSubscriber, RSVPTE, Topology -->
+<!-- source: internal/le/rfc/carriers.go -- interopTrees, interopSuiteOf -->
 
 <!-- source: internal/le/interoplab/catalog.go -- RegisterCatalog, CatalogNamed, Catalog.RunScenario -->
 
@@ -1726,9 +1731,9 @@ nothing.
 <!-- source: internal/le/test/deployment/vppifacedelete.go -- proveInterfaceDelete, keptUnchanged, indexReused -->
 
 The `ze-restart` scenario stops Ze while VPP keeps running. The first Ze makes a
-dummy, a VLAN on it, a GRE, an IPIP and a VXLAN tunnel, and a WireGuard
+dummy, a VLAN on it, a GRE, two IPIP and a VXLAN tunnel, and a WireGuard
 interface. A second Ze starts on the same configuration, then a reload removes
-the GRE tunnel and the WireGuard interface. VPP must then hold each of the four
+the GRE tunnel and the WireGuard interface. VPP must then hold each of the five
 others once, under the index it had before the restart, and neither of the two
 removed ones. The scenario reads the tag of each interface
 (`show interface tag`), where Ze writes the name its configuration gives.

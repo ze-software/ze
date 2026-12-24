@@ -25,7 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
-	testintegration "github.com/ze-software/ze/internal/le/test/integration"
+	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 )
 
 const debianGuestVerb = "debian-guest"
@@ -157,7 +157,7 @@ func (r *Run) debianGuestInSlot(ctx context.Context, test string) (*DebianGuestR
 // buildDebianTest cross-builds the test binary of debianTestPackage, with the
 // tags the guests of `test qemu all` build it with, and answers its path.
 func buildDebianTest(ctx context.Context, root, goarch string) (string, error) {
-	tags, err := testintegration.IntegrationTags(root)
+	tags, err := testintegrationspec.IntegrationTags(root)
 	if err != nil {
 		return "", err
 	}

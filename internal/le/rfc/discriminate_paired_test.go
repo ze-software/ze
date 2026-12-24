@@ -397,7 +397,7 @@ func TestPairedObservationRunsEachBreakAlone(t *testing.T) {
 				Route: RouteMutant, Citation: "1",
 				Producer: selftestProducerUnit, Break: selftestBreak,
 				Paired: []PairedBreak{{Producer: pairedProducerUnit, Break: pairedBreak}}},
-			suite: interoplab.Catalog{SelectorVariable: selector,
+			suite: interoplab.SuiteMeta{SelectorVariable: selector,
 				Action: "-test.run=^TestPairedObservationRunsEachBreakAlone$/-test.v"},
 		}
 	}

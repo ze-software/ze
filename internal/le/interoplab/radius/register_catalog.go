@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
+	"github.com/ze-software/ze/internal/le/interoplab/suites"
 )
 
 // The catalog resolves through the same Discover call and checker map this
@@ -15,7 +16,7 @@ import (
 // with the scenario name as its selector. The last four fields say where this
 // lab lives and how the repository runs it.
 func init() {
-	interoplab.RegisterCatalog(interoplab.Catalog{Suite: "radius",
+	interoplab.RegisterCatalog(interoplab.Catalog{Suite: suites.RADIUS.Suite,
 		Scenarios: func(root string) ([]interoplab.ScenarioSource, error) {
 			return interoplab.Discover(filepath.Join(root, filepath.FromSlash(scenarioDirectory)), "", scenarioCheckerMap(interoplab.ReadEnvironment(interoplab.EnvironmentOptions{}).SessionTimeout))
 		},
@@ -23,16 +24,16 @@ func init() {
 			report, _ := RunAt(ctx, root, scenario)
 			return report.SuiteReport
 		},
-		Package:          "internal/le/interoplab/radius/",
-		ScenarioRoot:     scenarioDirectory,
-		SelectorVariable: selectorVariable,
-		Action:           "test integration/interop-radius",
+		Package:          suites.RADIUS.Package,
+		ScenarioRoot:     suites.RADIUS.ScenarioRoot,
+		SelectorVariable: suites.RADIUS.SelectorVariable,
+		Action:           suites.RADIUS.Action,
 	})
 }
 
 const (
 	// scenarioDirectory holds one directory per scenario, under the checkout.
-	scenarioDirectory = labDirectory + "/scenarios"
+	scenarioDirectory = suites.RADIUSScenarioRoot
 	// selectorVariable names the one scenario a run selects.
-	selectorVariable = "RADIUS_INTEROP_SCENARIO"
+	selectorVariable = suites.RADIUSSelectorVariable
 )

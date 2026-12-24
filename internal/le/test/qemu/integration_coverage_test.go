@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/le/population"
 	"github.com/ze-software/ze/internal/le/test/buildtag"
-	testintegration "github.com/ze-software/ze/internal/le/test/integration"
+	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 )
 
 // treeRoot walks up from the working directory to the checkout holding go.mod.
@@ -141,7 +141,7 @@ func TestEveryNamedIntegrationPackageExists(t *testing.T) {
 
 // VALIDATES: the iface package is in the guest's integration population, not
 // excluded from it, and runs under the cap the `iface` row of
-// `./le test integration` declares (testintegration.Table), not a second one.
+// `./le test integration` declares (testintegrationspec.KernelSuites), not a second one.
 // PREVENTS: its PPPoE client end-to-end tests reaching no verdict. They need
 // Ze's original-resource PPP support, so on the hosted runner's kernel they
 // skip and only this phase runs them, and the package outran the old guest-wide
@@ -156,10 +156,10 @@ func TestIfaceIntegrationRunsInTheGuest(t *testing.T) {
 		t.Errorf("excludedIntegrationPackages holds the iface package (%s); the iface integration tests then run nowhere", reason)
 	}
 
-	var declared *testintegration.KernelSuite
-	for _, action := range testintegration.Table() {
-		if action.Verb == "iface" {
-			declared = action.Kernel
+	var declared *testintegrationspec.KernelSuite
+	for _, suite := range testintegrationspec.KernelSuites() {
+		if suite.Verb == "iface" {
+			declared = &suite
 		}
 	}
 	if declared == nil {
@@ -180,9 +180,9 @@ func TestIfaceIntegrationRunsInTheGuest(t *testing.T) {
 				iface, run.Timeout, declared.Timeout)
 		}
 		at := slices.Index(run.Argv, "-timeout")
-		if at < 0 || at+1 >= len(run.Argv) || run.Argv[at+1] != testintegration.GoTestTimeout(declared.Timeout) {
+		if at < 0 || at+1 >= len(run.Argv) || run.Argv[at+1] != testintegrationspec.GoTestTimeout(declared.Timeout) {
 			t.Errorf("the guest command for %s does not pass -timeout %s: %v",
-				iface, testintegration.GoTestTimeout(declared.Timeout), run.Argv)
+				iface, testintegrationspec.GoTestTimeout(declared.Timeout), run.Argv)
 		}
 	}
 	if carrying != 1 {
@@ -208,7 +208,7 @@ func TestEachIntegrationPackageRunsUnderItsOwnCap(t *testing.T) {
 			t.Errorf("the pass runs a %v phase the run does not plan: %v", run.Timeout, planned)
 		}
 		at := slices.Index(run.Argv, "-timeout")
-		if at < 0 || at+1 >= len(run.Argv) || run.Argv[at+1] != testintegration.GoTestTimeout(run.Timeout) {
+		if at < 0 || at+1 >= len(run.Argv) || run.Argv[at+1] != testintegrationspec.GoTestTimeout(run.Timeout) {
 			t.Errorf("the %v command does not pass its cap: %v", run.Timeout, run.Argv)
 		}
 		for _, pkg := range run.Packages {

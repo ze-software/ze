@@ -15,6 +15,7 @@ package rfc
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -88,10 +89,9 @@ func TestInteropCheckerOutsideEverySuiteIsRefused(t *testing.T) {
 }
 
 // TestEveryInteropLabRegistersItsCatalogHere walks internal/le/interoplab for
-// lab packages, each recognized by its register_catalog.go, and asserts this
-// package links every one of them with the Package it lives in and a scenario
-// root that exists. The blank imports in interoplabs.go are the one copy this
-// package keeps, and this is the check that compares it to its source.
+// lab packages, each recognized by its register_catalog.go, and asserts
+// internal/le/interoplab/suites registers static metadata for every one of
+// them with the Package it lives in and a scenario root that exists.
 func TestEveryInteropLabRegistersItsCatalogHere(t *testing.T) {
 	const labs = "internal/le/interoplab"
 	root := filepath.Join("..", "..", "..")
@@ -99,10 +99,10 @@ func TestEveryInteropLabRegistersItsCatalogHere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	declared := map[string]interoplab.Catalog{}
-	for _, name := range interoplab.CatalogSuites() {
-		catalog, _ := interoplab.CatalogNamed(name)
-		declared[catalog.Package] = catalog
+	declared := map[string]interoplab.SuiteMeta{}
+	for _, name := range interoplab.SuiteMetaNames() {
+		meta, _ := interoplab.SuiteMetaNamed(name)
+		declared[meta.Package] = meta
 	}
 	found := 0
 	for _, entry := range entries {
@@ -114,16 +114,46 @@ func TestEveryInteropLabRegistersItsCatalogHere(t *testing.T) {
 		}
 		found++
 		pkg := labs + "/" + entry.Name() + "/"
-		catalog, held := declared[pkg]
+		meta, held := declared[pkg]
 		if !held {
-			t.Errorf("%s registers a catalog, and none linked here declares Package %s: add its blank import to interoplabs.go", pkg, pkg)
+			t.Errorf("%s registers a catalog, and none linked here declares Package %s: add its SuiteMeta to internal/le/interoplab/suites", pkg, pkg)
 			continue
 		}
-		if info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(catalog.ScenarioRoot))); statErr != nil || !info.IsDir() {
-			t.Errorf("suite %s declares ScenarioRoot %s, which is not a directory", catalog.Suite, catalog.ScenarioRoot)
+		if info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(meta.ScenarioRoot))); statErr != nil || !info.IsDir() {
+			t.Errorf("suite %s declares ScenarioRoot %s, which is not a directory", meta.Suite, meta.ScenarioRoot)
 		}
 	}
 	if found == 0 {
 		t.Fatal("no lab package found, so the walk proves nothing")
+	}
+}
+
+// VALIDATES: internal/le/rfc and core dev tools do not transitively import plugin/all.
+// PREVENTS: lightweight tooling packages linking lab runners or Ze product plugins.
+func TestRFCAndCoreDevToolsDoNotLinkPluginAll(t *testing.T) {
+	const pluginAll = "github.com/ze-software/ze/internal/component/plugin/all"
+	pkgs := []string{
+		"./internal/le/rfc",
+		"./internal/le/hookruntime",
+		"./internal/le/commit",
+		"./internal/le/test/unit",
+		"./internal/le/test/functional",
+		"./internal/le/ai/hooks",
+	}
+	args := append([]string{"list", "-f", "{{.ImportPath}} {{range .Deps}}{{.}} {{end}}"}, pkgs...)
+	cmd := exec.CommandContext(t.Context(), "go", args...) //nolint:gosec // fixed package list in test
+	cmd.Dir = filepath.Join("..", "..", "..")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list failed: %v\n%s", err, out)
+	}
+	for line := range strings.Lines(string(out)) {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if slices.Contains(fields[1:], pluginAll) {
+			t.Errorf("%s transitively imports %s", fields[0], pluginAll)
+		}
 	}
 }

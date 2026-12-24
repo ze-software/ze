@@ -23,6 +23,27 @@ import (
 	"sync"
 )
 
+// SuiteMeta holds the static carrier facts for one interop suite without
+// linking the suite's runner or Ze product packages.
+type SuiteMeta struct {
+	// Suite is the name a feature declaration cites before the slash.
+	Suite string
+	// Package is the slash path, relative to the checkout and ending in '/',
+	// of the directory holding this suite's checkers. A tagged file under it
+	// is carried by this suite.
+	Package string
+	// ScenarioRoot is the slash path, relative to the checkout, of the
+	// directory holding one subdirectory per scenario: the directory the
+	// runner hands Discover.
+	ScenarioRoot string
+	// SelectorVariable is the environment variable the suite's runner reads
+	// the one scenario to run from when its caller passes no selector.
+	SelectorVariable string
+	// Action is the `./le` action whose run executes this suite, written
+	// `<command> <area>/<verb>` (for example `test integration/interop`).
+	Action string
+}
+
 // Catalog answers the scenarios one interop suite runs.
 type Catalog struct {
 	// Suite is the name a feature declaration cites before the slash.
@@ -51,10 +72,73 @@ type Catalog struct {
 	Action string
 }
 
+// Meta returns the catalog's static carrier metadata.
+func (c Catalog) Meta() SuiteMeta {
+	return SuiteMeta{
+		Suite:            c.Suite,
+		Package:          c.Package,
+		ScenarioRoot:     c.ScenarioRoot,
+		SelectorVariable: c.SelectorVariable,
+		Action:           c.Action,
+	}
+}
+
 var (
-	catalogMu sync.Mutex
-	catalogs  = map[string]Catalog{}
+	catalogMu  sync.Mutex
+	catalogs   = map[string]Catalog{}
+	suiteMetas = map[string]SuiteMeta{}
 )
+
+func validateSuiteMeta(caller string, meta SuiteMeta) {
+	if meta.Suite == "" {
+		panic("BUG: " + caller + " with an empty suite name")
+	}
+	if !strings.HasSuffix(meta.Package, "/") {
+		panic("BUG: " + caller + " " + meta.Suite + " without a Package ending in '/'")
+	}
+	if meta.ScenarioRoot == "" {
+		panic("BUG: " + caller + " " + meta.Suite + " without a ScenarioRoot")
+	}
+	if meta.SelectorVariable == "" {
+		panic("BUG: " + caller + " " + meta.Suite + " without a SelectorVariable")
+	}
+	if !strings.Contains(meta.Action, "/") {
+		panic("BUG: " + caller + " " + meta.Suite + " without an Action `<command> <area>/<verb>`")
+	}
+}
+
+// RegisterSuiteMeta records one suite's static carrier metadata. It MUST be
+// called from internal/le/interoplab/suites init. A second registration of one
+// name is a Ze defect.
+func RegisterSuiteMeta(meta SuiteMeta) {
+	catalogMu.Lock()
+	defer catalogMu.Unlock()
+	validateSuiteMeta("interoplab.RegisterSuiteMeta", meta)
+	if _, held := suiteMetas[meta.Suite]; held {
+		panic("BUG: interoplab.RegisterSuiteMeta " + meta.Suite + " registered twice")
+	}
+	suiteMetas[meta.Suite] = meta
+}
+
+// SuiteMetaNamed answers the static carrier metadata of suite. Safe for concurrent use.
+func SuiteMetaNamed(suite string) (SuiteMeta, bool) {
+	catalogMu.Lock()
+	defer catalogMu.Unlock()
+	meta, held := suiteMetas[suite]
+	return meta, held
+}
+
+// SuiteMetaNames answers every registered suite metadata name, sorted. Safe for concurrent use.
+func SuiteMetaNames() []string {
+	catalogMu.Lock()
+	defer catalogMu.Unlock()
+	names := make([]string, 0, len(suiteMetas))
+	for name := range suiteMetas {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
 
 // RegisterCatalog records one suite's catalog. It MUST be called from the
 // suite package's register.go init. A second registration of one name is a
@@ -62,29 +146,23 @@ var (
 func RegisterCatalog(catalog Catalog) {
 	catalogMu.Lock()
 	defer catalogMu.Unlock()
-	if catalog.Suite == "" {
-		panic("BUG: interoplab.RegisterCatalog with an empty suite name")
-	}
+	meta := catalog.Meta()
+	validateSuiteMeta("interoplab.RegisterCatalog", meta)
 	if catalog.Scenarios == nil {
 		panic("BUG: interoplab.RegisterCatalog " + catalog.Suite + " without a Scenarios function")
 	}
 	if catalog.RunScenario == nil {
 		panic("BUG: interoplab.RegisterCatalog " + catalog.Suite + " without a RunScenario function")
 	}
-	if !strings.HasSuffix(catalog.Package, "/") {
-		panic("BUG: interoplab.RegisterCatalog " + catalog.Suite + " without a Package ending in '/'")
-	}
-	if catalog.ScenarioRoot == "" {
-		panic("BUG: interoplab.RegisterCatalog " + catalog.Suite + " without a ScenarioRoot")
-	}
-	if catalog.SelectorVariable == "" {
-		panic("BUG: interoplab.RegisterCatalog " + catalog.Suite + " without a SelectorVariable")
-	}
-	if !strings.Contains(catalog.Action, "/") {
-		panic("BUG: interoplab.RegisterCatalog " + catalog.Suite + " without an Action `<command> <area>/<verb>`")
-	}
 	if _, held := catalogs[catalog.Suite]; held {
 		panic("BUG: interoplab.RegisterCatalog " + catalog.Suite + " registered twice")
+	}
+	if existing, held := suiteMetas[catalog.Suite]; held {
+		if existing != meta {
+			panic("BUG: interoplab.RegisterCatalog " + catalog.Suite + " disagrees with registered SuiteMeta")
+		}
+	} else {
+		suiteMetas[catalog.Suite] = meta
 	}
 	catalogs[catalog.Suite] = catalog
 }

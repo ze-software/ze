@@ -9,7 +9,7 @@ import (
 	"time"
 
 	leaction "github.com/ze-software/ze/internal/le/le/action"
-	testintegration "github.com/ze-software/ze/internal/le/test/integration"
+	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 )
 
 // VALIDATES: `le test qemu stress` boots the guest, runs the stress harness as
@@ -117,7 +117,7 @@ func TestStressPrefixesLowerBound(t *testing.T) {
 // enum since spec-le-cli-usability typed it,
 // so the registry lives in Values and usage renders it as `<a|b|...>`.
 func TestStressScenarioPlaceholderIsTheRegistry(t *testing.T) {
-	want := strings.Join(testintegration.StressScenarios(), ",")
+	want := strings.Join(testintegrationspec.StressScenarios(), ",")
 	list := Actions()
 	found := false
 	for _, action := range list.Actions {
@@ -144,7 +144,7 @@ func TestStressScenarioPlaceholderIsTheRegistry(t *testing.T) {
 	var rendered strings.Builder
 	page.WriteTo(&rendered, false)
 	usage := rendered.String()
-	if !strings.Contains(usage, strings.Join(testintegration.StressScenarios(), "|")) {
+	if !strings.Contains(usage, strings.Join(testintegrationspec.StressScenarios(), "|")) {
 		t.Fatalf("usage does not render every registered scenario:\n%s", usage)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
+	"github.com/ze-software/ze/internal/le/interoplab/suites"
 )
 
 // The catalog resolves through the same Discover call and checker map this
@@ -14,21 +15,21 @@ import (
 // with the scenario name as its selector. The last four fields say where this
 // lab lives and how the repository runs it.
 func init() {
-	interoplab.RegisterCatalog(interoplab.Catalog{Suite: catalogSuite,
+	interoplab.RegisterCatalog(interoplab.Catalog{Suite: suites.RSVPTE.Suite,
 		Scenarios: func(root string) ([]interoplab.ScenarioSource, error) {
 			return interoplab.Discover(filepath.Join(root, filepath.FromSlash(scenarioDirectory)), "", scenarioCheckerMap(interoplab.ReadEnvironment(interoplab.EnvironmentOptions{}).SessionTimeout))
 		},
 		RunScenario:      RunAt,
-		Package:          "internal/le/interoplab/rsvpte/",
-		ScenarioRoot:     scenarioDirectory,
-		SelectorVariable: selectorVariable,
-		Action:           "test integration/interop-rsvpte",
+		Package:          suites.RSVPTE.Package,
+		ScenarioRoot:     suites.RSVPTE.ScenarioRoot,
+		SelectorVariable: suites.RSVPTE.SelectorVariable,
+		Action:           suites.RSVPTE.Action,
 	})
 }
 
 const (
 	// scenarioDirectory holds one directory per scenario, under the checkout.
-	scenarioDirectory = labDirectory + "/scenarios"
+	scenarioDirectory = suites.RSVPTEScenarioRoot
 	// selectorVariable names the one scenario a run selects.
-	selectorVariable = "RSVPTE_INTEROP_SCENARIO"
+	selectorVariable = suites.RSVPTESelectorVariable
 )

@@ -123,7 +123,7 @@ func TestInteropBreakLeavesSourceUntouched(t *testing.T) {
 		scenario: scenario,
 		record:   DiscriminationRecord{Citation: "1"},
 		self:     binary,
-		suite: interoplab.Catalog{
+		suite: interoplab.SuiteMeta{
 			Action:           "-test.run=^TestInteropBreakLeavesSourceUntouched$/-test.v",
 			SelectorVariable: selector,
 		},

@@ -50,7 +50,7 @@ import (
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	"github.com/ze-software/ze/internal/le/population"
 	testfunctional "github.com/ze-software/ze/internal/le/test/functional"
-	testintegration "github.com/ze-software/ze/internal/le/test/integration"
+	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 	teststressrepro "github.com/ze-software/ze/internal/le/test/stressrepro"
 	"github.com/ze-software/ze/internal/test/ext4fixture"
 	"github.com/ze-software/ze/internal/test/runner"
@@ -693,7 +693,7 @@ const (
 func integrationPhaseName(limit time.Duration) string {
 	var tb textbuf.Buffer
 	return tb.Str("integration tests (-tags integration, -timeout ").
-		Str(testintegration.GoTestTimeout(limit)).Byte(')').String()
+		Str(testintegrationspec.GoTestTimeout(limit)).Byte(')').String()
 }
 
 // suitePhaseName is the phase name one functional suite reports under.
@@ -1248,13 +1248,13 @@ const integrationTimeoutDefault = unitTestTimeout
 
 // integrationTimeout answers the cap pkg's test binary runs under in the guest:
 // the cap its kernel suite declares for `./le test integration <suite>`
-// (testintegration.IntegrationTimeout, the one declaration both runs read),
+// (testintegrationspec.IntegrationTimeout, the one declaration both runs read),
 // else integrationTimeoutDefault.
 //
 // `go test -timeout` bounds each package's test binary, so one cap for the
 // whole pass held iface to 120 s, where its suite declares 600 s.
 func integrationTimeout(pkg string) time.Duration {
-	if limit, ok := testintegration.IntegrationTimeout(pkg); ok {
+	if limit, ok := testintegrationspec.IntegrationTimeout(pkg); ok {
 		return limit
 	}
 	return integrationTimeoutDefault
@@ -1319,7 +1319,7 @@ func (a *allTestsRun) integrationArgs() ([]integrationRun, error) {
 		if len(run.Packages) > 0 {
 			argv := make([]string, 0, len(run.Packages)+9)
 			argv = append(argv, "env", "CGO_ENABLED=0", "go", goTestVerb, tagsFlag, tags,
-				"-count=1", "-timeout", testintegration.GoTestTimeout(limit))
+				"-count=1", "-timeout", testintegrationspec.GoTestTimeout(limit))
 			argv = append(argv, run.Packages...)
 			run.Argv = argv
 		}
@@ -1337,16 +1337,16 @@ func (a *allTestsRun) hasPackage(pkg string) bool {
 }
 
 // IntegrationTag is the build tag of a test that needs a real kernel, which is
-// what this guest exists to supply. It is testintegration.IntegrationTag, the
+// what this guest exists to supply. It is testintegrationspec.IntegrationTag, the
 // one declaration, named here for the callers placing such a test in the guest.
-const IntegrationTag = testintegration.IntegrationTag
+const IntegrationTag = testintegrationspec.IntegrationTag
 
 // integrationTags answers the build tags the integration pass compiles with:
-// testintegration.IntegrationTags, the derivation the host kernel suites use
+// testintegrationspec.IntegrationTags, the derivation the host kernel suites use
 // too, so a package a suite shares with the guest links one feature set in
 // both places.
 func (a *allTestsRun) integrationTags() (string, error) {
-	tags, err := testintegration.IntegrationTags(a.Workspace)
+	tags, err := testintegrationspec.IntegrationTags(a.Workspace)
 	if err != nil {
 		var tb textbuf.Buffer
 		return "", errors.New(tb.Str("qemu: ").Err(err).String())

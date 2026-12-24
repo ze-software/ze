@@ -49,10 +49,10 @@ type observationRunner struct {
 	names string
 	// scenario is the interop scenario the checker drives, empty otherwise.
 	scenario string
-	// suite is the catalog of the interop suite whose package holds the
-	// checker: its scenario directory, selector variable and action. Zero for
-	// any other carrier kind.
-	suite interoplab.Catalog
+	// suite is the static metadata of the interop suite whose package holds
+	// the checker: its scenario directory, selector variable and action. Zero
+	// for any other carrier kind.
+	suite interoplab.SuiteMeta
 	// self is the le binary this process is, re-executed for a carrier whose
 	// runner is a native action.
 	self string
@@ -145,7 +145,7 @@ func newObservationRunner(tree string, reader *sourceReader, index *scopeIndex, 
 // checker, so what reaches the runner's environment is a directory this tree
 // holds rather than authored text.
 func interopScenarioOf(tree string, reader *sourceReader, index *scopeIndex,
-	record *DiscriminationRecord, suite interoplab.Catalog) (string, error) {
+	record *DiscriminationRecord, suite interoplab.SuiteMeta) (string, error) {
 	var tb textbuf.Buffer
 	rel, symbol, err := fingerprintKey(record.Unit, record.Source)
 	if err != nil {

@@ -22,6 +22,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/gaterun"
+	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 )
 
 const (
@@ -52,54 +53,13 @@ var (
 )
 
 // StressBirdRoundReport is one completed or failed injection round.
-type StressBirdRoundReport struct {
-	PrefixBase       string  `json:"prefix-base"`
-	Prefixes         int     `json:"prefixes"`
-	PeerTimeoutSecs  int     `json:"peer-timeout-seconds"`
-	RouteTimeoutSecs int     `json:"route-timeout-seconds"`
-	ObservedRoutes   int     `json:"observed-routes"`
-	RouteQueries     int     `json:"route-queries"`
-	InjectSeconds    float64 `json:"inject-seconds"`
-	IngestSeconds    float64 `json:"ingest-seconds"`
-	RoutesPerSecond  float64 `json:"routes-per-second"`
-	Passed           bool    `json:"passed"`
-}
+type StressBirdRoundReport = testintegrationspec.StressBirdRoundReport
 
 // StressBirdFailure identifies the first failed phase and keeps its exit code.
-type StressBirdFailure struct {
-	Phase    string `json:"phase"`
-	Round    int    `json:"round-prefixes,omitempty"`
-	Message  string `json:"message"`
-	ExitCode int    `json:"exit-code"`
-}
+type StressBirdFailure = testintegrationspec.StressBirdFailure
 
 // StressBirdReport is the structured result of the complete BIRD baseline.
-type StressBirdReport struct {
-	Action        string                  `json:"action"`
-	Scenario      string                  `json:"scenario"`
-	Root          string                  `json:"root"`
-	ZeNamespace   string                  `json:"ze-namespace"`
-	PeerNamespace string                  `json:"peer-namespace"`
-	Rounds        []StressBirdRoundReport `json:"rounds"`
-	CleanupErrors []string                `json:"cleanup-errors,omitempty"`
-	Warnings      []string                `json:"warnings,omitempty"`
-	Failure       *StressBirdFailure      `json:"failure,omitempty"`
-	Passed        bool                    `json:"passed"`
-	Code          int                     `json:"code"`
-}
-
-// Text answers the producer-compatible default summary. Structured renderers
-// still receive StressBirdReport itself.
-func (r StressBirdReport) Text() string {
-	var text textbuf.Buffer
-	if r.Passed {
-		return text.Str("PASS  1 scenario(s): ").Str(r.Scenario).String()
-	}
-	if r.Failure == nil {
-		return text.Str("FAIL  ").Str(r.Scenario).String()
-	}
-	return text.Str("FAIL  ").Str(r.Scenario).Str(": ").Str(r.Failure.Message).String()
-}
+type StressBirdReport = testintegrationspec.StressBirdReport
 
 type stressBirdRound struct {
 	prefixBase string

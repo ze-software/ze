@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/le/test/buildtag"
-	testintegration "github.com/ze-software/ze/internal/le/test/integration"
+	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 )
 
 // VALIDATES: the unit phase runs a package holding a Linux-only test, and
@@ -212,7 +212,7 @@ func TestARedUnitBatchWithNoFailedPackageNamesTheBatch(t *testing.T) {
 // after the package it names is gone.
 func TestGuestUnitPackagesAreTheOnesTheGuestAddsTo(t *testing.T) {
 	root := treeRoot(t)
-	tags, err := testintegration.IntegrationTags(root)
+	tags, err := testintegrationspec.IntegrationTags(root)
 	if err != nil {
 		t.Fatal(err)
 	}

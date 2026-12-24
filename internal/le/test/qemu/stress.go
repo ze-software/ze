@@ -26,7 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
-	testintegration "github.com/ze-software/ze/internal/le/test/integration"
+	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 )
 
 // The stress action's verb and keywords. keywordTimeout is shared with run.
@@ -101,7 +101,7 @@ func stressAction() leaction.Action {
 			" directory, which must be empty. `prefixes` shortens every round for a smoke run, which" +
 			" is never a measurement; `pprof` captures the CPU, heap and goroutine profiles",
 		Parameters: []leaction.Parameter{
-			{Keyword: keywordScenario, Kind: leaction.KindEnum, Help: "the stress scenario to run", Value: "scenario", Values: testintegration.StressScenarios(), ValueHelp: testintegration.StressScenarioHelp(), Requirement: leaction.Required},
+			{Keyword: keywordScenario, Kind: leaction.KindEnum, Help: "the stress scenario to run", Value: "scenario", Values: testintegrationspec.StressScenarios(), ValueHelp: testintegrationspec.StressScenarioHelp(), Requirement: leaction.Required},
 			{Keyword: keywordOutput, Kind: leaction.KindPath, Help: "the directory the results are written to", Value: "directory", Requirement: leaction.Required},
 			{Keyword: keywordPrefixes, Kind: leaction.KindUint, Help: "how many prefixes the scenario announces", Value: "count", Requirement: leaction.Optional},
 			{Keyword: keywordPprof, Kind: leaction.KindSwitch, Help: "capture profiles while the scenario runs"},
@@ -139,11 +139,11 @@ func parseStressArguments(args leaction.Arguments, working string) (stressReques
 		Output: args.One(keywordOutput), Timeout: stressDefaultTimeout,
 	}
 	if request.Scenario == "" {
-		return request, errors.New("qemu stress requires scenario <name>, one of " + strings.Join(testintegration.StressScenarios(), ", "))
+		return request, errors.New("qemu stress requires scenario <name>, one of " + strings.Join(testintegrationspec.StressScenarios(), ", "))
 	}
-	if !slices.Contains(testintegration.StressScenarios(), request.Scenario) {
+	if !slices.Contains(testintegrationspec.StressScenarios(), request.Scenario) {
 		return request, fmt.Errorf("qemu stress has no scenario %q; the harness registry holds %s",
-			request.Scenario, strings.Join(testintegration.StressScenarios(), ", "))
+			request.Scenario, strings.Join(testintegrationspec.StressScenarios(), ", "))
 	}
 	if request.Output == "" {
 		return request, errors.New("qemu stress requires output <directory>, the host directory the report and profiles are copied to")
@@ -238,7 +238,7 @@ func runStressGuest(root string, request stressRequest) (any, int) {
 // the guest's own disk, gone with the guest, and refused. output must be empty
 // or absent, so one directory never mixes two runs.
 func copyStressEvidence(root string, raw []byte, output string) ([]string, error) {
-	var report testintegration.StressReport
+	var report testintegrationspec.StressReport
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return nil, fmt.Errorf("the guest stress report is not the harness JSON: %w", err)
 	}

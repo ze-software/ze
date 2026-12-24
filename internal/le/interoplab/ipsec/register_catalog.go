@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
+	"github.com/ze-software/ze/internal/le/interoplab/suites"
 )
 
 // The catalog resolves through the same Discover call and checker map this
@@ -15,7 +16,7 @@ import (
 // with the scenario name as its selector. The last four fields say where this
 // lab lives and how the repository runs it.
 func init() {
-	interoplab.RegisterCatalog(interoplab.Catalog{Suite: "ipsec",
+	interoplab.RegisterCatalog(interoplab.Catalog{Suite: suites.IPsec.Suite,
 		Scenarios: func(root string) ([]interoplab.ScenarioSource, error) {
 			return interoplab.Discover(filepath.Join(root, filepath.FromSlash(scenarioDirectory)), "", checkerAdapters())
 		},
@@ -23,16 +24,16 @@ func init() {
 			report, _ := RunAt(ctx, root, scenario)
 			return report.SuiteReport
 		},
-		Package:          "internal/le/interoplab/ipsec/",
-		ScenarioRoot:     scenarioDirectory,
-		SelectorVariable: selectorVariable,
-		Action:           "test integration/interop-ipsec",
+		Package:          suites.IPsec.Package,
+		ScenarioRoot:     suites.IPsec.ScenarioRoot,
+		SelectorVariable: suites.IPsec.SelectorVariable,
+		Action:           suites.IPsec.Action,
 	})
 }
 
 const (
 	// scenarioDirectory holds one directory per scenario, under the checkout.
-	scenarioDirectory = "test/interop-ipsec/scenarios"
+	scenarioDirectory = suites.IPsecScenarioRoot
 	// selectorVariable names the one scenario a run selects.
-	selectorVariable = "IPSEC_INTEROP_SCENARIO"
+	selectorVariable = suites.IPsecSelectorVariable
 )

@@ -165,34 +165,34 @@ type Carrier struct {
 type interopTree struct{ name, prefix, action string }
 
 // interopTrees answers one tree per registered interop suite, read off the
-// suite's own catalog (internal/le/interoplab/<lab>/register_catalog.go), so a
-// lab is a carrier the moment it registers and no table here can omit one.
-// The labs are linked into this package by interoplabs.go.
+// suite's static metadata (internal/le/interoplab/suites), so a lab is a
+// carrier the moment it registers and no table here can omit one. The metadata
+// package is linked into this package by interoplabs.go.
 func interopTrees() []interopTree {
-	suites := interoplab.CatalogSuites()
+	suites := interoplab.SuiteMetaNames()
 	trees := make([]interopTree, 0, len(suites))
 	for _, suite := range suites {
-		catalog, _ := interoplab.CatalogNamed(suite)
-		trees = append(trees, interopTree{name: "interop-" + suite, prefix: catalog.Package, action: catalog.Action})
+		meta, _ := interoplab.SuiteMetaNamed(suite)
+		trees = append(trees, interopTree{name: "interop-" + suite, prefix: meta.Package, action: meta.Action})
 	}
 	return trees
 }
 
-// interopSuiteOf answers the catalog of the interop suite whose package holds
-// the file at rel, which is where the recorder reads the scenario directory,
-// the selector variable and the action that runs the suite.
-func interopSuiteOf(rel string) (interoplab.Catalog, error) {
-	for _, suite := range interoplab.CatalogSuites() {
-		catalog, _ := interoplab.CatalogNamed(suite)
-		if strings.HasPrefix(rel, catalog.Package) {
-			return catalog, nil
+// interopSuiteOf answers the static metadata of the interop suite whose
+// package holds the file at rel, which is where the recorder reads the
+// scenario directory, the selector variable and the action that runs the suite.
+func interopSuiteOf(rel string) (interoplab.SuiteMeta, error) {
+	for _, suite := range interoplab.SuiteMetaNames() {
+		meta, _ := interoplab.SuiteMetaNamed(suite)
+		if strings.HasPrefix(rel, meta.Package) {
+			return meta, nil
 		}
 	}
 	var tb textbuf.Buffer
-	return interoplab.Catalog{}, parseErr(tb.Str(rel).
+	return interoplab.SuiteMeta{}, parseErr(tb.Str(rel).
 		Str(" is in no registered interop suite's package, so which scenario directory, selector ").
-		Str("and action would run it is unknown. Register the lab's catalog in its ").
-		Str("register_catalog.go and link the lab from internal/le/rfc/interoplabs.go"))
+		Str("and action would run it is unknown. Register the lab's SuiteMeta in ").
+		Str("internal/le/interoplab/suites and its catalog in register_catalog.go"))
 }
 
 var legacyInteropTrees = [...]interopTree{
@@ -307,7 +307,7 @@ func carriersFor(suites []string, scheduled map[string]string) []Carrier {
 	}
 
 	var unrunCI, unrunET textbuf.Buffer
-	out := make([]Carrier, 0, len(suites)+len(editorSuites)+len(interoplab.CatalogSuites())+5)
+	out := make([]Carrier, 0, len(suites)+len(editorSuites)+len(interoplab.SuiteMetaNames())+5)
 	out = append(out, interopCarriers(scheduled)...)
 	out = append(out, Carrier{
 		Name: "interop-unrun", Kind: kindUnknown, Tier: tierUnrun, Prefix: "internal/le/interoplab/",

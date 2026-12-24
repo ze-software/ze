@@ -35,13 +35,11 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
-	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
-	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 )
 
 // Area is the word this command is typed as.
@@ -135,109 +133,66 @@ var (
 // IntegrationTag is the build tag of a test that needs a real kernel. A file
 // carrying it compiles in a kernel suite here and in the QEMU guest's
 // integration pass, and nowhere else.
-const IntegrationTag = "integration"
+const IntegrationTag = testintegrationspec.IntegrationTag
 
 // IntegrationBase is the personality a kernel-facing test build compiles,
 // before the gates IntegrationTags adds to it.
-const IntegrationBase = "ze_core " + IntegrationTag
+const IntegrationBase = testintegrationspec.IntegrationBase
 
 // IntegrationTags answers the -tags value every kernel-facing test build
 // compiles with, on a host (KernelSuite) and in the QEMU guest alike:
 // IntegrationBase, then every gate feature-gates.txt under root declares.
-//
-// `-tags integration` ADDS the integration files to a package; its ordinary
-// unit tests compile and run beside them. Without ze_core and the gates, every
-// feature-gated plugin and backend is compiled out and never registers, so a
-// test that reaches one fails for a reason that is not its own. A missing or
-// empty manifest is therefore an error, never a smaller tag set.
 func IntegrationTags(root string) (string, error) {
-	tags, err := repofeaturetags.DaemonBuildTags(root, IntegrationBase)
-	if err != nil {
-		var tb textbuf.Buffer
-		return "", errors.New(tb.Str("the feature manifest could not be read, and without it every").
-			Str(" feature-gated surface vanishes from the integration build: ").Err(err).String())
-	}
-	return tags, nil
+	return testintegrationspec.IntegrationTags(root)
 }
 
 // KernelSuite is one kernel-facing integration suite: the packages one
 // `go test` under IntegrationTags runs, and the cap each package's test binary
-// runs under. Its Table row is the one declaration of that cap: the row runs
-// the suite on a host, and the QEMU guest's integration phase takes the same
-// cap for every package it shares with the suite (IntegrationTimeout).
-type KernelSuite struct {
-	Timeout  time.Duration
-	Packages []string
-}
+// runs under.
+type KernelSuite = testintegrationspec.KernelSuite
 
-// argv answers the suite's command for the checkout at root, argument for
-// argument. Its tags are IntegrationTags: the packages' `//go:build
+// kernelSuiteArgv answers suite's command for the checkout at root, argument
+// for argument. Its tags are IntegrationTags: the packages' `//go:build
 // integration` files join their unit tests, and both link the same feature set
 // `./le test unit` builds them under.
-func (s KernelSuite) argv(root string) ([]string, error) {
-	tags, err := IntegrationTags(root)
-	if err != nil {
-		return nil, err
+func kernelSuiteArgv(suite KernelSuite) func(root string) ([]string, error) {
+	return func(root string) ([]string, error) {
+		tags, err := IntegrationTags(root)
+		if err != nil {
+			return nil, err
+		}
+		argv := make([]string, 0, 8+len(suite.Packages))
+		argv = append(argv, goTool, "test", "-tags", tags, "-count=1", "-race", "-timeout", GoTestTimeout(suite.Timeout))
+		return append(argv, suite.Packages...), nil
 	}
-	argv := make([]string, 0, 8+len(s.Packages))
-	argv = append(argv, goTool, "test", "-tags", tags, "-count=1", "-race", "-timeout", GoTestTimeout(s.Timeout))
-	return append(argv, s.Packages...), nil
 }
 
 // GoTestTimeout answers the `go test -timeout` value of limit, in whole seconds.
 func GoTestTimeout(limit time.Duration) string {
-	var tb textbuf.Buffer
-	return tb.Int(int64(limit / time.Second)).Byte('s').String()
+	return testintegrationspec.GoTestTimeout(limit)
 }
 
 // kernelAction completes a kernel-facing row: its Argv runs suite, and its
 // Kernel carries suite, so the cap the row runs under is the cap
 // IntegrationTimeout answers.
-func kernelAction(action Action, suite KernelSuite) Action {
-	action.Kernel = &suite
-	action.Argv = suite.argv
-	return action
+func kernelAction(suite KernelSuite) Action {
+	return Action{
+		Verb:    suite.Verb,
+		Does:    doesRun,
+		Summary: suite.Summary,
+		Why:     suite.Why,
+		Kernel:  &suite,
+		Argv:    kernelSuiteArgv(suite),
+	}
 }
 
 // IntegrationTimeout answers the cap a `go test -tags integration` run of
-// pattern needs: the largest Timeout among the kernel suites of Table that
-// share a package with pattern, so no package runs under less than its own
-// suite declares. ok is false when no suite shares one; the caller then
-// applies its own default. A pattern is a directory, optionally followed by
-// "/...".
+// pattern needs: the largest Timeout among the kernel suites that share a
+// package with pattern, so no package runs under less than its own suite
+// declares. ok is false when no suite shares one; the caller then applies its
+// own default. A pattern is a directory, optionally followed by "/...".
 func IntegrationTimeout(pattern string) (limit time.Duration, ok bool) {
-	for _, action := range Table() {
-		if action.Kernel == nil {
-			continue
-		}
-		for _, suitePattern := range action.Kernel.Packages {
-			if patternsOverlap(suitePattern, pattern) {
-				limit = max(limit, action.Kernel.Timeout)
-				ok = true
-			}
-		}
-	}
-	return limit, ok
-}
-
-// patternsOverlap reports whether two package patterns name a package in
-// common: the same directory, or one under a pattern ending in "/...".
-func patternsOverlap(first, second string) bool {
-	firstDir, firstTree := patternDir(first)
-	secondDir, secondTree := patternDir(second)
-	if firstDir == secondDir {
-		return true
-	}
-	if firstTree && strings.HasPrefix(secondDir, firstDir+"/") {
-		return true
-	}
-	return secondTree && strings.HasPrefix(firstDir, secondDir+"/")
-}
-
-// patternDir answers the directory a package pattern names, and whether the
-// pattern takes the whole tree under it.
-func patternDir(pattern string) (dir string, tree bool) {
-	return strings.CutSuffix(strings.TrimPrefix(pattern, "./"), "/...")
+	return testintegrationspec.IntegrationTimeout(pattern)
 }
 
 // fixed answers a command that reads nothing from the environment or the
@@ -251,7 +206,9 @@ const doesRun = "run"
 
 // Table answers every action this area declares, in listing order.
 func Table() []Action {
-	return []Action{
+	kernelSuites := testintegrationspec.KernelSuites()
+	actions := make([]Action, 0, 13+len(kernelSuites))
+	actions = append(actions, []Action{
 		// ── Interop ──────────────────────────────────────────────────────
 		{
 			Verb:    "interop",
@@ -379,90 +336,11 @@ func Table() []Action {
 				" and internet access",
 		},
 		// ── Integration (network namespace) ───────────────────────────────
-		kernelAction(Action{
-			Verb:    "iface",
-			Does:    doesRun,
-			Summary: "test the iface component against a real kernel",
-			Why: "the iface component against a real kernel: netlink link, address and" +
-				" route programming. Needs CAP_NET_ADMIN",
-		}, KernelSuite{
-			// Since 813ee68c52 and cf1fe4693e every kernel test of the package
-			// re-executes its race binary in a user namespace of its own, and the
-			// six DHCPv6 lease tests wait out real retransmissions, 11 to 18 s
-			// each. The package then outran a 120 s bound on the runner two
-			// nights running (evidence-nightly runs 41190043397 and 41298258262),
-			// killed mid-test with no verdict, where it had finished in 84 s.
-			Timeout:  600 * time.Second,
-			Packages: []string{"./internal/component/iface/..."},
-		}),
-		kernelAction(Action{
-			Verb:    "fib",
-			Does:    doesRun,
-			Summary: "test the kernel FIB backend",
-			Why: "the kernel FIB backend: what a route looks like once the kernel has it, and" +
-				" which route the kernel selects for a destination. Needs CAP_NET_ADMIN",
-		}, KernelSuite{Timeout: 120 * time.Second, Packages: []string{"./internal/plugins/fib/kernel/..."}}),
-		kernelAction(Action{
-			Verb:    "firewall",
-			Does:    doesRun,
-			Summary: "test the kernel firewall backend and CoPP",
-			Why: "the kernel firewall backend against a real nftables ruleset, and the CoPP" +
-				" chain policing a SYN flood through it. Needs CAP_NET_ADMIN",
-		}, KernelSuite{Timeout: 120 * time.Second, Packages: []string{
-			"./internal/component/firewall", "./internal/plugins/firewall/nft/...", "./internal/plugins/copp/...",
-		}}),
-		kernelAction(Action{
-			Verb:    "traffic",
-			Does:    doesRun,
-			Summary: "test the kernel traffic-control backend",
-			Why: "the kernel traffic-control backend: qdisc and filter programming." +
-				" Needs CAP_NET_ADMIN",
-		}, KernelSuite{Timeout: 120 * time.Second, Packages: []string{"./internal/plugins/traffic/netlink/..."}}),
-		kernelAction(Action{
-			Verb:    "gtsm",
-			Does:    doesRun,
-			Summary: "test BGP GTSM against a Linux kernel",
-			Why: "BGP GTSM and TTL-security, which live in a socket option only a Linux" +
-				" kernel can answer for, and the route metric and nftables filter of a" +
-				" GTSM peer's related ICMP messages, whose proofs need CAP_NET_ADMIN",
-		}, KernelSuite{
-			// The reactor package carries its whole unit suite beside its
-			// integration tests, and under -race on a GitHub runner that suite
-			// took 849 s in a passing verify shard of 18 December 2026. A
-			// 600 s bound killed it in four nightlies while its tests still
-			// progressed. The bound is there to end a hang, so it stands at
-			// about twice the measured time.
-			Timeout: 1800 * time.Second,
-			Packages: []string{"./internal/core/network/...", "./internal/component/bgp/reactor/...",
-				"./internal/component/gtsm/..."},
-		}),
-		kernelAction(Action{
-			Verb:    "as112",
-			Does:    doesRun,
-			Summary: "test the AS112 plugin serving DNS on port 53",
-			Why: "the AS112 plugin serving DNS on privileged port 53. Needs" +
-				" CAP_NET_BIND_SERVICE or root",
-		}, KernelSuite{Timeout: 60 * time.Second, Packages: []string{"./internal/plugins/as112/..."}}),
-		// The loader proof skips on Ze's runtime kernel (kernelrelease.IsZe), so
-		// the QEMU guest cannot run it, and it skips when act_police is already
-		// loaded, so a workflow runs this row before any row whose tests can
-		// make the kernel load act_police.
-		kernelAction(Action{
-			Verb:    "kernel-module",
-			Does:    doesRun,
-			Summary: "test the kernel module loader on a vendor kernel",
-			Why: "the vendor-kernel module loader running the host's own modprobe to load" +
-				" act_police for the ingress policer, which only a distribution kernel can" +
-				" answer for. Needs root with CAP_SYS_MODULE",
-		}, KernelSuite{Timeout: 120 * time.Second, Packages: []string{"./internal/component/kernelcap/loader"}}),
-		kernelAction(Action{
-			Verb:    "geodns",
-			Does:    doesRun,
-			Summary: "test the GeoDNS server against BIND dig",
-			Why: "the GeoDNS server answering BIND's dig with the answer tailored to the" +
-				" client subnet, and the ECS source and scope dig reads back. Needs dig on PATH",
-		}, KernelSuite{Timeout: 120 * time.Second, Packages: []string{"./internal/plugins/geodns"}}),
+	}...)
+	for _, suite := range kernelSuites {
+		actions = append(actions, kernelAction(suite))
 	}
+	return actions
 }
 
 // topologyScenarioKeyword introduces the one scenario the interop-topology
