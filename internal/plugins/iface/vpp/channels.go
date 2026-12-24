@@ -1,5 +1,6 @@
 // Design: docs/research/vpp-deployment-reference.md -- one GoVPP channel per request in flight
-// Overview: ifacevpp.go -- ensureChannel, which opens the set
+// Overview: ifacevpp.go -- acquireChannel, which opens the set
+// Related: apply_view.go -- the view of a commit, which sends its requests here
 //
 // A GoVPP channel carries one request at a time: a second goroutine that uses it
 // takes the reply of the first, and the first then fails or waits forever. A
@@ -9,10 +10,15 @@
 package ifacevpp
 
 import (
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/core"
+
+	"github.com/ze-software/ze/internal/component/iface"
 )
 
 // channelSet is an api.Channel that any number of goroutines can use together.
@@ -21,14 +27,23 @@ import (
 type channelSet struct {
 	api.Channel
 	open func() (api.Channel, error)
+	// generation names the connection to VPP, and fails when there is none. Nil
+	// means one connection that never ends, which is what a test channel has.
+	generation func() (uint64, error)
 
 	mu      sync.Mutex
-	idle    []api.Channel // each one has no reply outstanding
+	idle    []openChannel // each one has no reply outstanding
 	timeout *time.Duration
 	closed  bool
 }
 
 var _ api.Channel = (*channelSet)(nil)
+
+// openChannel is a channel and the connection it was opened on.
+type openChannel struct {
+	api.Channel
+	generation uint64
+}
 
 // newChannelSet answers a set over base, which it owns from now on. open makes
 // the channels the requests use. The caller MUST Close the set.
@@ -36,35 +51,94 @@ func newChannelSet(base api.Channel, open func() (api.Channel, error)) *channelS
 	return &channelSet{Channel: base, open: open}
 }
 
-// take answers a channel with no reply outstanding. The caller MUST give it to
-// release or Close it.
-func (s *channelSet) take() (api.Channel, error) {
-	s.mu.Lock()
-	timeout := s.timeout
-	if s.closed {
-		s.mu.Unlock()
-		return nil, errBackendClosed
+// connection names the connection to VPP that a request made now would use, or
+// answers iface.ErrBackendNotConnected.
+func (s *channelSet) connection() (uint64, error) {
+	if s.generation == nil {
+		return 0, nil
 	}
-	if last := len(s.idle) - 1; last >= 0 {
-		ch := s.idle[last]
-		s.idle = s.idle[:last]
-		s.mu.Unlock()
-		return ch, nil
+	generation, err := s.generation()
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", iface.ErrBackendNotConnected, err)
 	}
-	s.mu.Unlock()
+	return generation, nil
+}
+
+// lost answers nil while the connection called generation is the one in use, and
+// iface.ErrBackendNotConnected once it is gone.
+func (s *channelSet) lost(generation uint64) error {
+	now, err := s.connection()
+	if err != nil {
+		return err
+	}
+	if now != generation {
+		return fmt.Errorf("ifacevpp: the connection of this request ended, and Ze has a new one: %w", iface.ErrBackendNotConnected)
+	}
+	return nil
+}
+
+// take answers a channel with no reply outstanding, on the connection in use.
+// allow, when it is not nil, can refuse that connection. The caller MUST give
+// the channel to release or Close it.
+func (s *channelSet) take(allow func(generation uint64) error) (openChannel, error) {
+	generation, err := s.connection()
+	if err != nil {
+		return openChannel{}, err
+	}
+	if allow != nil {
+		if err := allow(generation); err != nil {
+			return openChannel{}, err
+		}
+	}
+	idle, found, timeout, err := s.takeIdle(generation)
+	if err != nil {
+		return openChannel{}, err
+	}
+	if found {
+		return idle, nil
+	}
 	ch, err := s.open()
 	if err != nil {
-		return nil, err
+		if gone := s.lost(generation); gone != nil {
+			return openChannel{}, fmt.Errorf("%w: %w", gone, err)
+		}
+		return openChannel{}, err
+	}
+	// The channel is on this connection only if the connection is still in use.
+	if err := s.lost(generation); err != nil {
+		ch.Close()
+		return openChannel{}, err
 	}
 	if timeout != nil {
 		ch.SetReplyTimeout(*timeout)
 	}
-	return ch, nil
+	return openChannel{Channel: ch, generation: generation}, nil
+}
+
+// takeIdle answers an idle channel of the connection called generation, if there
+// is one, and the reply limit for a new one. It closes the idle channels of an
+// earlier connection, which carry nothing any more.
+func (s *channelSet) takeIdle(generation uint64) (openChannel, bool, *time.Duration, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return openChannel{}, false, nil, errBackendClosed
+	}
+	for len(s.idle) > 0 {
+		last := len(s.idle) - 1
+		ch := s.idle[last]
+		s.idle = s.idle[:last]
+		if ch.generation == generation {
+			return ch, true, s.timeout, nil
+		}
+		ch.Close()
+	}
+	return openChannel{}, false, s.timeout, nil
 }
 
 // release takes ch back after its last reply. A channel whose request failed is
 // closed, because its reply can still arrive and answer the next request.
-func (s *channelSet) release(ch api.Channel, failure error) {
+func (s *channelSet) release(ch openChannel, failure error) {
 	if failure != nil {
 		ch.Close()
 		return
@@ -78,8 +152,39 @@ func (s *channelSet) release(ch api.Channel, failure error) {
 	s.idle = append(s.idle, ch)
 }
 
+// explain says which failure of a request sent on generation means that VPP did
+// not answer, and which one that the connection is gone. It counts the first. A
+// refusal is an answer, and stays as it is.
+func (s *channelSet) explain(generation uint64, failure error) error {
+	if failure == nil {
+		return nil
+	}
+	if unanswered(failure) {
+		return failure // The first cause: a connection lost after it is another event.
+	}
+	if _, refused := errors.AsType[api.VPPApiError](failure); refused {
+		return failure
+	}
+	if errors.Is(failure, core.ErrReplyTimeout) {
+		iface.CountBackendTimeout()
+		return fmt.Errorf("%w: %w", iface.ErrBackendTimeout, failure)
+	}
+	if errors.Is(failure, core.ErrNotConnected) {
+		return fmt.Errorf("%w: %w", iface.ErrBackendNotConnected, failure)
+	}
+	if gone := s.lost(generation); gone != nil {
+		return fmt.Errorf("%w: %w", gone, failure)
+	}
+	return failure
+}
+
 func (s *channelSet) SendRequest(msg api.Message) api.RequestCtx {
-	ch, err := s.take()
+	return s.sendRequest(msg, nil)
+}
+
+// sendRequest sends msg on the connection in use, unless allow refuses it.
+func (s *channelSet) sendRequest(msg api.Message, allow func(uint64) error) api.RequestCtx {
+	ch, err := s.take(allow)
 	if err != nil {
 		return unsentRequest{err: err}
 	}
@@ -87,7 +192,12 @@ func (s *channelSet) SendRequest(msg api.Message) api.RequestCtx {
 }
 
 func (s *channelSet) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
-	ch, err := s.take()
+	return s.sendDump(msg, nil)
+}
+
+// sendDump sends the dump msg on the connection in use, unless allow refuses it.
+func (s *channelSet) sendDump(msg api.Message, allow func(uint64) error) api.MultiRequestCtx {
+	ch, err := s.take(allow)
 	if err != nil {
 		return unsentDump{err: err}
 	}
@@ -121,21 +231,21 @@ func (s *channelSet) Close() {
 // setRequest is one request in flight. ReceiveReply ends it.
 type setRequest struct {
 	set   *channelSet
-	ch    api.Channel
+	ch    openChannel
 	reply api.RequestCtx
 }
 
 func (r *setRequest) ReceiveReply(msg api.Message) error {
 	err := r.reply.ReceiveReply(msg)
 	r.set.release(r.ch, err)
-	return err
+	return r.set.explain(r.ch.generation, err)
 }
 
 // setDump is one dump in flight. The caller MUST call ReceiveReply until it
 // answers true or an error, which ends the dump.
 type setDump struct {
 	set     *channelSet
-	ch      api.Channel
+	ch      openChannel
 	replies api.MultiRequestCtx
 }
 
@@ -144,7 +254,7 @@ func (d *setDump) ReceiveReply(msg api.Message) (bool, error) {
 	if last || err != nil {
 		d.set.release(d.ch, err)
 	}
-	return last, err
+	return last, d.set.explain(d.ch.generation, err)
 }
 
 // unsentRequest answers the error that kept a request from being sent.

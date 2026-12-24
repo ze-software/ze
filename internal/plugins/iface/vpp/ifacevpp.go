@@ -1,5 +1,7 @@
 // Design: docs/research/vpp-deployment-reference.md -- VPP interface management via GoVPP
 // Detail: naming.go -- ze name to VPP SwIfIndex bidirectional map
+// Detail: channels.go -- one channel per request, and what a missing answer is
+// Detail: apply_view.go -- the view of one step of a commit
 // Detail: query.go -- ListInterfaces, GetInterface, Get/SetMACAddress
 // Detail: monitor.go -- interface event delivery via WantInterfaceEvents
 // Detail: fib.go -- ListKernelRoutes via ip_route_v2_dump
@@ -63,8 +65,21 @@ func init() {
 // there would fail with "govpp: not connected" and poison the whole iface
 // configuration. ensureChannel acquires the channel on the first method
 // call that needs it, at which point vpp has had time to connect.
+//
+// It is a handle: a channel and the state behind it. The backend itself is one
+// handle, whose channel is the channel set. OpenCommitView makes another one on
+// the same state, whose channel keeps what a commit missed. A method MUST NOT
+// store its receiver in the state, or a view would outlive its step there.
 type vppBackendImpl struct {
-	// chMu guards ch and chReady.
+	*backendState
+	ch   api.Channel
+	view *commitChannel // nil unless this handle is a view
+}
+
+// backendState is what every handle on one backend shares.
+type backendState struct {
+	// chMu guards the channel of the shared handle, chReady, closed and
+	// firstGeneration.
 	chMu sync.Mutex
 	// qosMu serializes installVLANQoS and clearNewVLANQoS, which each send
 	// several requests (R-17). Taken after resolveIndex.
@@ -73,11 +88,19 @@ type vppBackendImpl struct {
 	// Each reads what VPP has turned on and then changes it, and an operator's
 	// delete can run beside an apply: a read made stale in between leaves a
 	// count on a freed index, or takes one below zero. Never taken under qosMu.
-	inputMu  sync.Mutex
-	ch       api.Channel
-	chReady  bool // ch acquired (may be nil in tests that inject directly)
-	closed   bool // Close ran; guarded by chMu
-	populate sync.Once
+	inputMu sync.Mutex
+	chReady bool // ch acquired (may be nil in tests that inject directly)
+	closed  bool // Close ran
+	// firstGeneration names the connection the channel set was opened on.
+	firstGeneration uint64
+
+	// populate is done once VPP answered the read of the names it holds. namesMu
+	// guards it with namesErr, the outcome of the last read. nameReads counts
+	// the reads, so a caller that waited for one takes its outcome.
+	namesMu   sync.Mutex
+	populate  sync.Once
+	namesErr  error
+	nameReads atomic.Uint64
 
 	// process is the VPP process this backend programmed. DataplaneRestarted
 	// compares it with the one connected after a reconnect.
@@ -96,7 +119,7 @@ type vppBackendImpl struct {
 	// performs the matching teardown; DeleteInterface looks the name up here
 	// before falling back to the loopback/sub-interface delete path.
 	delMu    sync.Mutex
-	deleters map[string]func() error // ze name -> kind-specific delete
+	deleters map[string]deleter // ze name -> kind-specific delete
 
 	// monMu guards mon; the pointer is only mutated under the lock.
 	monMu sync.Mutex
@@ -130,20 +153,25 @@ type vppBackendImpl struct {
 	bondMembers map[string]string
 }
 
+// deleter deletes one interface through the handle it is given. It outlives the
+// commit that recorded it, so it MUST NOT capture a handle: the view of that
+// commit is closed when the interface is deleted.
+type deleter func(on *vppBackendImpl) error
+
 // recordDeleter registers a kind-specific teardown closure for a created
 // netdev. Lazily initializes the map so tests that construct vppBackendImpl
 // directly (without newVPPBackend) still work.
-func (b *vppBackendImpl) recordDeleter(name string, fn func() error) {
+func (b *vppBackendImpl) recordDeleter(name string, fn deleter) {
 	b.delMu.Lock()
 	if b.deleters == nil {
-		b.deleters = make(map[string]func() error)
+		b.deleters = make(map[string]deleter)
 	}
 	b.deleters[name] = fn
 	b.delMu.Unlock()
 }
 
 // takeDeleter removes and returns the teardown closure for name, if any.
-func (b *vppBackendImpl) takeDeleter(name string) (func() error, bool) {
+func (b *vppBackendImpl) takeDeleter(name string) (deleter, bool) {
 	b.delMu.Lock()
 	defer b.delMu.Unlock()
 	fn, ok := b.deleters[name]
@@ -177,19 +205,41 @@ type vppConnector interface {
 func newVPPBackend() (iface.Backend, error) {
 	// Do NOT acquire the GoVPP channel yet -- see the comment on
 	// vppBackendImpl. ensureChannel handles first-use acquisition.
-	return &vppBackendImpl{
+	return &vppBackendImpl{backendState: &backendState{
 		names:         newNameMap(),
 		bridgeDomains: make(map[string]uint32),
-		deleters:      make(map[string]func() error),
-	}, nil
+		deleters:      make(map[string]deleter),
+	}}, nil
 }
 
-// ensureChannel acquires the GoVPP channel on first use and seeds the name
-// map. When the vpp component has not finished its handshake the call returns
+// ensureChannel acquires the GoVPP channel on first use and reads the names VPP
+// holds, until VPP has answered that read once. A read that VPP leaves
+// unanswered is an error, because a caller that went on would take an interface
+// VPP holds for a missing one. In a view it also refuses a step that has missed
+// an answer, or whose connection is gone.
+func (b *vppBackendImpl) ensureChannel() error {
+	if b.view != nil {
+		if err := b.view.refusal(); err != nil {
+			return err
+		}
+	}
+	if err := b.shared().acquireChannel(); err != nil {
+		return b.keep(err)
+	}
+	if b.view != nil {
+		if _, _, err := b.view.connect(); err != nil {
+			return err
+		}
+	}
+	return b.readNames()
+}
+
+// acquireChannel opens the channel set on first use. b MUST be the shared
+// handle. When the vpp component has not finished its handshake the call returns
 // iface.ErrBackendNotReady without caching, so a later call (triggered by
 // vppevents.EventConnected) can retry. Tests that inject a channel directly
 // (ch set before first call) short-circuit the connector lookup.
-func (b *vppBackendImpl) ensureChannel() error {
+func (b *vppBackendImpl) acquireChannel() error {
 	b.chMu.Lock()
 	if b.closed {
 		b.chMu.Unlock()
@@ -197,14 +247,12 @@ func (b *vppBackendImpl) ensureChannel() error {
 	}
 	if b.chReady {
 		b.chMu.Unlock()
-		b.populateOnce()
 		return nil
 	}
 	// Test-injected channel: just mark ready.
 	if b.ch != nil {
 		b.chReady = true
 		b.chMu.Unlock()
-		b.populateOnce()
 		return nil
 	}
 	b.chMu.Unlock()
@@ -220,7 +268,14 @@ func (b *vppBackendImpl) ensureChannel() error {
 
 	// Recorded before the channel opens: a VPP that restarts in between is then
 	// seen as another process, which costs a full apply and loses nothing.
+	var connection func() (uint64, error)
+	var first uint64
 	if source, ok := connector.(incarnation.Source); ok {
+		connection = source.ConnectionGeneration
+		var err error
+		if first, err = connection(); err != nil {
+			return fmt.Errorf("ifacevpp: VPP connector not ready: %w: %w", iface.ErrBackendNotReady, err)
+		}
 		if err := b.process.Record(source); err != nil {
 			reportUnidentified(err)
 		}
@@ -242,12 +297,13 @@ func (b *vppBackendImpl) ensureChannel() error {
 		b.chMu.Unlock()
 		ch.Close()
 	} else {
-		b.ch = newChannelSet(ch, connector.NewChannel)
+		set := newChannelSet(ch, connector.NewChannel)
+		set.generation = connection
+		b.ch = set
+		b.firstGeneration = first
 		b.chReady = true
 		b.chMu.Unlock()
 	}
-
-	b.populateOnce()
 	return nil
 }
 
@@ -261,18 +317,41 @@ var errBackendClosed = errors.New("ifacevpp: this backend is closed, a newer one
 // because the caller then applies everything again.
 func (b *vppBackendImpl) DataplaneRestarted() bool {
 	source, ok := getActiveConnector().(incarnation.Source)
-	return !ok || !b.process.Same(source)
+	return !ok || !sameVPPProcess(&b.process, source)
 }
 
-// populateOnce seeds the name map exactly once after the channel is live.
-// Failure is not fatal: Ze then knows none of the interfaces VPP already holds,
+// sameVPPProcess compares a recorded process with the connected one. A process
+// lease needs a live VPP, so a test replaces the comparison.
+var sameVPPProcess = (*incarnation.Tracker).Same
+
+// readNames seeds the name map with the interfaces VPP holds, until VPP has
+// answered that read once. A read VPP leaves unanswered is an error, and the
+// next call reads again. After any other failure Ze goes on without the names,
 // and the warning names the read that failed.
-func (b *vppBackendImpl) populateOnce() {
+func (b *vppBackendImpl) readNames() error {
+	before := b.nameReads.Load()
+	b.namesMu.Lock()
+	defer b.namesMu.Unlock()
+	// The read this call waited for got no answer. Another one would double the
+	// wait on a silent VPP.
+	if b.nameReads.Load() != before && b.namesErr != nil {
+		return b.keep(b.namesErr)
+	}
 	b.populate.Do(func() {
-		if err := b.populateNameMap(); err != nil {
-			logger().Warn("ifacevpp: populate name map", "err", err, "code", iface.CodeDoctorIfaceStateUnread)
-		}
+		b.namesErr = b.populateNameMap()
+		b.nameReads.Add(1)
 	})
+	err := b.namesErr
+	if err == nil {
+		return nil
+	}
+	if unanswered(err) {
+		b.populate = sync.Once{}
+		return b.keep(err)
+	}
+	b.namesErr = nil
+	logger().Warn("ifacevpp: populate name map", "err", err, "code", iface.CodeDoctorIfaceStateUnread)
+	return nil
 }
 
 // errNotSupported returns a descriptive error for operations not available on VPP.

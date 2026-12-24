@@ -4,6 +4,8 @@
 package ifacevpp
 
 import (
+	"time"
+
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 )
@@ -13,11 +15,20 @@ import (
 // check reports under.
 const backendVPP = "vpp"
 
+// replyLimit answers the longest wait for one answer of VPP: the reply limit the
+// connector sets on each channel, or the limit of an LCP read when that is longer.
+func replyLimit() time.Duration {
+	return max(vppcomp.ReplyTimeout(), lcpPairReadTimeout)
+}
+
 // init registers compile-time values only, so a refusal (a duplicate backend
 // or check name, a malformed check) is a Ze defect no config can reach.
 func init() {
 	if err := iface.RegisterBackend(backendVPP, newVPPBackend); err != nil {
 		panic("BUG: iface-vpp: backend registration failed: " + err.Error())
+	}
+	if err := iface.RegisterBackendReplyLimit(backendVPP, replyLimit); err != nil {
+		panic("BUG: iface-vpp: reply limit registration failed: " + err.Error())
 	}
 	RegisterHealthCheck()
 	if err := registerDoctorChecks(); err != nil {

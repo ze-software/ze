@@ -37,7 +37,7 @@ func openLCPDump(t *testing.T, messages ...api.Message) *lcpQueryStream {
 func TestVPPReplaceMPLSInputLeavesLCPTAPs(t *testing.T) {
 	openLCPDump(t, &lcp.LcpItfPairDetails{PhySwIfIndex: 1, HostSwIfIndex: 9}, &lcp.LcpItfPairGetReply{Cursor: ^uint32(0)})
 	ch := &mplsChannel{enabled: []interface_types.InterfaceIndex{1, 2, 9}}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	b.names.Add("xe0", 1, "xe0")
 
@@ -66,7 +66,7 @@ func TestVPPReplaceMPLSInputLeavesLCPTAPs(t *testing.T) {
 func TestVPPReplaceMPLSInputRefusesUnreadLCPPairs(t *testing.T) {
 	openLCPDump(t, &lcp.LcpItfPairGetReply{Retval: int32(api.INVALID_VALUE)})
 	ch := &mplsChannel{enabled: []interface_types.InterfaceIndex{9}}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	if err := b.ReplaceMPLSInput(nil); !errors.Is(err, api.INVALID_VALUE) {
@@ -95,7 +95,7 @@ func TestVPPReplaceMPLSInputWithoutLinuxCP(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ch := &mplsChannel{enabled: []interface_types.InterfaceIndex{2}, compatErr: tc.answer}
-			b := &vppBackendImpl{ch: ch, names: newNameMap()}
+			b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 			b.populate.Do(func() {})
 
 			err := b.ReplaceMPLSInput(nil)
@@ -126,7 +126,7 @@ func TestLCPHostTAPsResumesAPausedDump(t *testing.T) {
 		&lcp.LcpItfPairDetails{PhySwIfIndex: 2, HostSwIfIndex: 10},
 		&lcp.LcpItfPairGetReply{Cursor: ^uint32(0)})
 
-	taps, err := (&vppBackendImpl{ch: &mplsChannel{}}).lcpHostTAPs()
+	taps, err := (&vppBackendImpl{ch: &mplsChannel{}, backendState: &backendState{}}).lcpHostTAPs()
 	if err != nil {
 		t.Fatalf("lcpHostTAPs: %v", err)
 	}

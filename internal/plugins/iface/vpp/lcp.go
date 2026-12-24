@@ -78,7 +78,7 @@ func (b *vppBackendImpl) SetupLCPPair(vppIface, hostName string) error {
 	}
 	err = b.lcpItfPair(true, idx, hostName, lcpPairNetns(settings.Netns))
 	if errors.Is(err, api.VALUE_EXIST) {
-		if err = keptLCPPair(idx, hostName, settings.Netns); err == nil {
+		if err = b.keptLCPPair(idx, hostName, settings.Netns); err == nil {
 			// The reservation stays, so a later delete removes this pair.
 			return fmt.Errorf("ifacevpp: lcp pair %q: %w", vppIface, iface.ErrInterfaceExists)
 		}
@@ -92,10 +92,12 @@ func (b *vppBackendImpl) SetupLCPPair(vppIface, hostName string) error {
 
 // keptLCPPair answers nil when the pair VPP holds on idx is the one Ze wants:
 // a TAP called hostName, in the configured namespace.
-func keptLCPPair(idx interface_types.InterfaceIndex, hostName, netns string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), lcpPairReadTimeout)
-	defer cancel()
-	pair, err := readLCPPair(ctx, idx, netns, newLCPQueryStream)
+func (b *vppBackendImpl) keptLCPPair(idx interface_types.InterfaceIndex, hostName, netns string) error {
+	var pair iface.LCPPair
+	err := b.readLCP(context.Background(), func(ctx context.Context, open lcpStreamOpener) (err error) {
+		pair, err = readLCPPair(ctx, idx, netns, open)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("VPP already has a pair on the interface of %q: %w", hostName, err)
 	}

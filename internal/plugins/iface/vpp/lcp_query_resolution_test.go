@@ -29,7 +29,7 @@ func TestGetLCPPairResolvedNameAvoidsSharedChannel(t *testing.T) {
 	previousStream := newLCPQueryStream
 	newLCPQueryStream = func(ctx context.Context) (api.Stream, error) { stream.ctx = ctx; return stream, nil }
 	t.Cleanup(func() { newLCPQueryStream = previousStream })
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	b.names.Add("logical", 5, "actual0")
 	pair, err := b.GetLCPPair(context.Background(), "actual0")
 	if err != nil {
@@ -79,7 +79,7 @@ func TestGetLCPPairCancellationClosesOwnedStream(t *testing.T) {
 	previous := newLCPQueryStream
 	newLCPQueryStream = func(bounded context.Context) (api.Stream, error) { stream.ctx = bounded; return stream, nil }
 	t.Cleanup(func() { newLCPQueryStream = previous })
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	b.names.Add("actual0", 5, "actual0")
 	pair, err := b.GetLCPPair(ctx, "actual0")
 	if !errors.Is(err, context.Canceled) {
@@ -100,7 +100,7 @@ func TestGetLinkLearnsActualNameForLCP(t *testing.T) {
 	withLCPSettings(t, vppcomp.LCPSettings{Enabled: true, Netns: "dataplane"})
 	channel := addressTestChannel()
 	channel.details[0].InterfaceName = asciiName("loop1.100")
-	b := &vppBackendImpl{ch: channel, names: newNameMap()}
+	b := &vppBackendImpl{ch: channel, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	b.names.Add("logical.100", 10, "logical.100")
 	info, err := b.GetLink("logical.100")
@@ -138,7 +138,7 @@ func TestGetLinkLearnsActualNameForLCP(t *testing.T) {
 func TestGetLinkLearnsExternalNameForLCP(t *testing.T) {
 	withLCPSettings(t, vppcomp.LCPSettings{Enabled: true, Netns: "dataplane"})
 	channel := &dumpChannel{details: []interfaces.SwInterfaceDetails{{SwIfIndex: 5, InterfaceName: asciiName("external0")}}}
-	b := &vppBackendImpl{ch: channel, names: newNameMap()}
+	b := &vppBackendImpl{ch: channel, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	if _, err := b.GetLink("external"); err == nil {
 		t.Fatal("substring read selected its neighbor")
@@ -178,7 +178,7 @@ func TestGetLCPPairRefusesReservedNativeIndex(t *testing.T) {
 	}
 	t.Cleanup(func() { newLCPQueryStream = previous })
 	for _, index := range []uint32{0, ^uint32(0)} {
-		b := &vppBackendImpl{names: newNameMap()}
+		b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 		b.names.Add("logical", index, "actual0")
 		if _, err := b.GetLCPPair(context.Background(), "actual0"); err == nil {
 			t.Fatalf("accepted reserved native index %d", index)

@@ -149,7 +149,7 @@ func requireVPPReplay(t *testing.T, values <-chan any, want []string) {
 
 func TestVPPAddressReplaySeedsExistingAndRetainsLiveChanges(t *testing.T) {
 	ch := newReplayChannel()
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &replayEventBus{}
 	if err := b.StartMonitor(bus); err != nil {
 		t.Fatal(err)
@@ -172,7 +172,7 @@ func TestVPPAddressReplaySeedsExistingAndRetainsLiveChanges(t *testing.T) {
 
 func TestVPPAddressReplayStopAndRestart(t *testing.T) {
 	ch := newReplayChannel()
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &replayEventBus{}
 	if err := b.StartMonitor(bus); err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestVPPAddressReplayExcludesDeletedInterface(t *testing.T) {
 	ch := newReplayChannel()
 	ch.dump.details = append(ch.dump.details, interfaces.SwInterfaceDetails{SwIfIndex: 8, InterfaceName: "retired0"})
 	ch.dump.addresses[8] = []ip_types.AddressWithPrefix{toAddressWithPrefix(netip.MustParsePrefix("198.51.100.8/24"))}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &replayEventBus{}
 	if err := b.StartMonitor(bus); err != nil {
 		t.Fatal(err)
@@ -229,7 +229,7 @@ func TestVPPAddressReplayExcludesDeletedInterface(t *testing.T) {
 func TestVPPAddressReplayCoalescesRequestsDuringPublication(t *testing.T) {
 	ch := newReplayChannel()
 	delete(ch.dump.addresses, 7)
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &replayEventBus{}
 	if err := b.StartMonitor(bus); err != nil {
 		t.Fatal(err)
@@ -274,7 +274,7 @@ func TestVPPAddressReplayCoalescesRequestsDuringPublication(t *testing.T) {
 func TestVPPAddressReplayRemovalDuringPublication(t *testing.T) {
 	ch := newReplayChannel()
 	ch.dump.addresses[7] = ch.dump.addresses[7][:1]
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &replayEventBus{}
 	if err := b.StartMonitor(bus); err != nil {
 		t.Fatal(err)

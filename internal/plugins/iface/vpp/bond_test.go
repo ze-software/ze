@@ -145,7 +145,7 @@ func (m *bondFakeMultiCtx) ReceiveReply(reply api.Message) (bool, error) {
 
 func TestVPPBondExactOrReject(t *testing.T) {
 	ch := &bondFakeChannel{bondIdx: 9}
-	b := &vppBackendImpl{ch: ch, chReady: true, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{chReady: true, names: newNameMap()}}
 
 	cases := []struct {
 		name string
@@ -255,7 +255,7 @@ func TestVPPBondCreateAddDelListAndRoleGuards(t *testing.T) {
 			},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, chReady: true, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{chReady: true, names: newNameMap()}}
 	b.names.Add("eth0", 1, "eth0")
 
 	if !b.ShouldDrainBonds() {

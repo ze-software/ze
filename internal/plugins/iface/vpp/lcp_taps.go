@@ -26,12 +26,15 @@ func (b *vppBackendImpl) lcpHostTAPs() ([]interface_types.InterfaceIndex, error)
 		}
 		return nil, fmt.Errorf("ifacevpp: check VPP for LCP pairs: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), lcpPairReadTimeout)
-	defer cancel()
-	return readLCPHostTAPs(ctx, newLCPQueryStream)
+	var taps []interface_types.InterfaceIndex
+	err := b.readLCP(context.Background(), func(ctx context.Context, open lcpStreamOpener) (err error) {
+		taps, err = readLCPHostTAPs(ctx, open)
+		return err
+	})
+	return taps, err
 }
 
-func readLCPHostTAPs(ctx context.Context, open func(context.Context) (api.Stream, error)) (
+func readLCPHostTAPs(ctx context.Context, open lcpStreamOpener) (
 	taps []interface_types.InterfaceIndex, err error) {
 	stream, err := open(ctx)
 	if err != nil {

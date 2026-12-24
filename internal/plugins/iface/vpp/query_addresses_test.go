@@ -52,7 +52,7 @@ func addressesOf(info *iface.InterfaceInfo) []string {
 // IS-IS, OSPF, BFD and `show interface` read as "no address".
 func TestVPPGetInterfaceReportsAddresses(t *testing.T) {
 	ch := addressTestChannel()
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	info, err := b.GetInterface("xe0")
 	if err != nil {
@@ -76,7 +76,7 @@ func TestVPPGetInterfaceReportsAddresses(t *testing.T) {
 // PREVENTS: the list answering every interface address-less.
 func TestVPPListInterfacesReportsAddresses(t *testing.T) {
 	ch := addressTestChannel()
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	got, err := b.ListInterfaces()
 	if err != nil {
@@ -101,7 +101,7 @@ func TestVPPListInterfacesReportsAddresses(t *testing.T) {
 // PREVENTS: a failed address dump failing an existence or MTU check.
 func TestVPPGetLinkReadsNoAddress(t *testing.T) {
 	ch := addressTestChannel()
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	info, err := b.GetLink("xe0")
 	if err != nil {

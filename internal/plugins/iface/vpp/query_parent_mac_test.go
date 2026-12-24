@@ -31,7 +31,7 @@ func parentMACChannel() *dumpChannel {
 // host-eth0.100, because the zero VPP reports was passed through.
 func TestVPPSubInterfaceReportsParentMAC(t *testing.T) {
 	const want = "02:00:00:00:00:01"
-	b := &vppBackendImpl{ch: parentMACChannel(), names: newNameMap()}
+	b := &vppBackendImpl{ch: parentMACChannel(), backendState: &backendState{names: newNameMap()}}
 	if err := b.ensureChannel(); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestVPPSubInterfaceReportsParentMAC(t *testing.T) {
 func TestVPPSubInterfaceWithoutParentRefusesRead(t *testing.T) {
 	ch := parentMACChannel()
 	ch.details = ch.details[1:]
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	if err := b.ensureChannel(); err != nil {
 		t.Fatal(err)
 	}

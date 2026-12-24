@@ -14,7 +14,7 @@ var _ iface.UnlistedHolder = (*vppBackendImpl)(nil)
 //
 // MUTATION: answer false in HoldsUnlisted, and br0 is not held.
 func TestBridgeDomainIsHeldUnlisted(t *testing.T) {
-	b := &vppBackendImpl{bridgeDomains: map[string]uint32{"br0": 1}}
+	b := &vppBackendImpl{backendState: &backendState{bridgeDomains: map[string]uint32{"br0": 1}}}
 	if !b.HoldsUnlisted("br0") {
 		t.Error("br0 is a bridge domain, and is not reported")
 	}

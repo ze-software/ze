@@ -29,7 +29,7 @@ func TestHandleVPPTraceStart_InvalidNodeName(t *testing.T) {
 // device, and pointing the operator at the kernel backend -- never a silent
 // kernel-only approximation.
 func TestVPPCreateMacvlanRejects(t *testing.T) {
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	err := b.CreateMacvlanDevice(iface.MacvlanSpec{Name: "zv4-2-10", Parent: "eth0", MAC: "00:00:5e:00:01:0a"})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "VPP backend")
@@ -109,7 +109,7 @@ func TestSetupMirrorUnknownInterface(t *testing.T) {
 // PREVENTS: silently falling through to some default family.
 func TestListNeighborsInvalidFamily(t *testing.T) {
 	ch := &neighborChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	if _, err := b.ListNeighbors(99); err == nil {
@@ -123,7 +123,7 @@ func TestListNeighborsInvalidFamily(t *testing.T) {
 func TestSetMACAddressInvalidString(t *testing.T) {
 	// VALIDATES: malformed MAC rejected before SwInterfaceSetMacAddress call
 	ch := &dumpChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 1, "xe0")
 
 	if err := b.SetMACAddress("xe0", "not-a-mac"); err == nil {
@@ -139,7 +139,7 @@ func TestSetMACAddressInvalidString(t *testing.T) {
 func TestSetMACAddressUnknownInterface(t *testing.T) {
 	// VALIDATES: unknown interface rejected before parsing MAC
 	ch := &dumpChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	if err := b.SetMACAddress("xe99", "aa:bb:cc:dd:ee:ff"); err == nil {
 		t.Fatal("expected error for unknown interface")
@@ -314,7 +314,7 @@ func TestConfigureWireguardRejectsPresharedKey(t *testing.T) {
 // PREVENTS: silently succeeding when the operator typos an interface name.
 func TestResetCountersUnknownInterface(t *testing.T) {
 	ch := &routeChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	err := b.ResetCounters("xe99")
@@ -329,7 +329,7 @@ func TestResetCountersUnknownInterface(t *testing.T) {
 func TestCreateVethUnsupported(t *testing.T) {
 	// VALIDATES: CreateVeth returns descriptive error
 	// PREVENTS: silent failure for unsupported op
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	err := b.CreateVeth("v0", "v1")
 	if err == nil {
 		t.Error("expected error for CreateVeth on VPP")
@@ -339,7 +339,7 @@ func TestCreateVethUnsupported(t *testing.T) {
 func TestCreateVLANValidation(t *testing.T) {
 	// VALIDATES: AC-4 -- VLAN ID boundary
 	// PREVENTS: invalid VLAN ID reaching VPP
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 
 	tests := []struct {
 		name    string
@@ -371,7 +371,7 @@ func TestCreateVLANValidation(t *testing.T) {
 // VALIDATES: spec-cos-plugin -- VPP rejects non-identity ingress QoS maps.
 // PREVENTS: silent PCP remapping that VPP qos-record cannot perform.
 func TestCreateVLANRejectsNonIdentityIngress(t *testing.T) {
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 
 	err := b.CreateVLAN(iface.VLANSpec{
 		Parent:        "xe0",
@@ -389,7 +389,7 @@ func TestCreateVLANRejectsNonIdentityIngress(t *testing.T) {
 // VALIDATES: AC-15 -- VPP rejects non-identity ingress in dynamic update.
 // PREVENTS: silent ingress PCP remapping that VPP cannot perform.
 func TestVPPUpdateVLANQoSMapNonIdentityIngress(t *testing.T) {
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0.100", 42, "xe0.100")
 
 	err := b.UpdateVLANQoSMap("xe0.100", map[uint32]uint32{6: 3}, nil)
@@ -404,7 +404,7 @@ func TestVPPUpdateVLANQoSMapNonIdentityIngress(t *testing.T) {
 func TestSetMTUValidation(t *testing.T) {
 	// VALIDATES: AC-9 -- MTU boundary
 	// PREVENTS: invalid MTU reaching VPP
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 
 	tests := []struct {
 		name    string
@@ -432,7 +432,7 @@ func TestSetMTUValidation(t *testing.T) {
 func TestAddAddressValidation(t *testing.T) {
 	// VALIDATES: AC-7 -- address CIDR parsed and validated
 	// PREVENTS: malformed CIDR reaching VPP
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 
 	err := b.AddAddress("xe0", "not-a-cidr")
 	if err == nil {

@@ -272,7 +272,7 @@ func (m *deleteVPPRows) ReceiveReply(msg api.Message) (bool, error) {
 // VLAN dum0.100 (index 2).
 func newDeleteBackend(t *testing.T, ch *deleteVPP) *vppBackendImpl {
 	t.Helper()
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	if err := b.CreateDummy("dum0"); err != nil {
 		t.Fatalf("CreateDummy: %v", err)
@@ -404,7 +404,7 @@ func TestVPPDeleteLeavesOtherInterfacesFeatures(t *testing.T) {
 // and leaving the port open to spoofed sources until the next commit.
 func TestVPPRefusedDeleteKeepsItsInputFeatures(t *testing.T) {
 	ch := newDeleteVPP()
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	port := ch.add(0, 0)
 	details := ch.links[port]
@@ -441,7 +441,7 @@ func TestVPPDeleteReleasesTheTAPOfItsPair(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			withLCPSettings(t, vppcomp.LCPSettings{Enabled: true})
 			ch := newDeleteVPP()
-			b := &vppBackendImpl{ch: ch, names: newNameMap()}
+			b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 			b.populate.Do(func() {})
 			if err := b.CreateDummy("dum0"); err != nil {
 				t.Fatalf("CreateDummy: %v", err)

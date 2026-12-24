@@ -97,7 +97,7 @@ func keptTunnelSpec(name string, kind iface.TunnelKind) iface.TunnelSpec {
 // VPP refuses, which fails the whole interface configuration.
 func TestApplyKeepsTheInterfacesOfAnEarlierZe(t *testing.T) {
 	ch := keptDataplane(t)
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	if err := b.CreateDummy("dum0"); !errors.Is(err, iface.ErrInterfaceExists) {
 		t.Errorf("CreateDummy = %v, want ErrInterfaceExists", err)
@@ -119,7 +119,7 @@ func TestApplyKeepsTheInterfacesOfAnEarlierZe(t *testing.T) {
 // PREVENTS: delete_loopback sent for a tunnel, which VPP refuses.
 func TestDeleteOfAKeptInterfaceUsesTheMessageOfItsKind(t *testing.T) {
 	ch := keptDataplane(t)
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	for name, message := range map[string]string{
 		"tun0": "gre_tunnel_add_del", "tun1": "ipip_del_tunnel", "tun2": "vxlan_add_del_tunnel_v3", "vpn0": "wireguard_interface_delete",
 	} {
@@ -173,7 +173,7 @@ func TestInterfaceOfSomebodyElseIsNotReplaced(t *testing.T) {
 	for i := range ch.swDetails {
 		ch.swDetails[i].Tag = ""
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	if err := b.ConfigureWireguardDevice(iface.WireguardSpec{Name: "wg0", PrivateKey: wgKey(0x33)}); err == nil {
 		t.Error("ConfigureWireguardDevice took over an interface that Ze did not make")
 	}
@@ -189,7 +189,7 @@ func TestInterfaceOfSomebodyElseIsNotReplaced(t *testing.T) {
 // that Ze did not make is refused and stays.
 func TestKeptTunnelWithOtherEndpointsIsMadeAgain(t *testing.T) {
 	ch := keptDataplane(t)
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	spec := keptTunnelSpec("tun0", iface.TunnelKindGRE)
 	spec.RemoteAddress = "192.0.2.9"
@@ -226,7 +226,7 @@ func TestKeptTunnelWithOtherEndpointsIsMadeAgain(t *testing.T) {
 // PREVENTS: a peer that the config no longer has staying accepted.
 func TestKeptWireguardTakesTheConfiguredPeersAndKey(t *testing.T) {
 	ch := keptDataplane(t)
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	spec := iface.WireguardSpec{Name: "vpn0", PrivateKey: wgKey(0x11), ListenPort: 51820, ListenPortSet: true,
 		Peers: []iface.WireguardPeerSpec{{Name: "p", PublicKey: wgKey(0x02)}}}
 	if err := b.ConfigureWireguardDevice(spec); err != nil {

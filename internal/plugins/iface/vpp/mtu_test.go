@@ -84,7 +84,7 @@ func sent[T api.Message](c *mtuChannel) []T {
 
 func newMTUBackend(details interfaces.SwInterfaceDetails, hwErr error) (*vppBackendImpl, *mtuChannel) {
 	ch := &mtuChannel{details: details, hwErr: hwErr}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", uint32(details.SwIfIndex), "xe0")
 	return b, ch
 }

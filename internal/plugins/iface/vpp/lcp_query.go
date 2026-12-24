@@ -1,6 +1,7 @@
 // Design: docs/research/vpp-deployment-reference.md -- Linux Control Plane pair readback
 // Related: lcp.go -- creation consumes the same active global LCP settings
 // Related: query.go -- resolved data-plane names and interface indices
+// Related: apply_view.go -- the view of a commit, which readLCP goes through
 
 package ifacevpp
 
@@ -54,8 +55,6 @@ func (b *vppBackendImpl) GetLCPPair(ctx context.Context, name string) (iface.LCP
 	if !settings.Enabled {
 		return iface.LCPPair{}, errors.New("ifacevpp: LCP is disabled; set vpp lcp enabled true and restart Ze")
 	}
-	bounded, cancel := context.WithTimeout(ctx, lcpPairReadTimeout)
-	defer cancel()
 	nativeIndex, resolved := b.names.lookupNativeIndex(name)
 	if !resolved {
 		return iface.LCPPair{}, fmt.Errorf("ifacevpp: LCP device %q has no resolved native identity; resolve the interface before reading its pair", name)
@@ -67,11 +66,60 @@ func (b *vppBackendImpl) GetLCPPair(ctx context.Context, name string) (iface.LCP
 	if index == ^interface_types.InterfaceIndex(0) {
 		return iface.LCPPair{}, errors.New("ifacevpp: invalid LCP data-plane interface index")
 	}
-	return readLCPPair(bounded, index, settings.Netns, newLCPQueryStream)
+	var pair iface.LCPPair
+	err := b.readLCP(ctx, func(ctx context.Context, open lcpStreamOpener) (err error) {
+		pair, err = readLCPPair(ctx, index, settings.Netns, open)
+		return err
+	})
+	return pair, err
+}
+
+// lcpStreamOpener opens the stream of one LCP read. The caller MUST Close it.
+type lcpStreamOpener func(context.Context) (api.Stream, error)
+
+// readLCP runs one LCP read for at most lcpPairReadTimeout, and says of a failed
+// one whether VPP did not answer it. In a view the read is a request like any
+// other: nothing is sent after a missing answer or on another connection, and
+// the view keeps what the read misses. A ctx of the caller that ends first is
+// not a missing answer.
+func (b *vppBackendImpl) readLCP(ctx context.Context, read func(context.Context, lcpStreamOpener) error) error {
+	bounded, cancel := context.WithTimeout(ctx, lcpPairReadTimeout)
+	defer cancel()
+	if b.view == nil {
+		return explainLCPRead(ctx, read(bounded, newLCPQueryStream))
+	}
+	set, generation, err := b.view.connect()
+	if err != nil {
+		return err
+	}
+	err = read(bounded, func(ctx context.Context) (api.Stream, error) {
+		stream, err := newLCPQueryStream(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if gone := set.lost(generation); gone != nil {
+			return nil, errors.Join(gone, stream.Close())
+		}
+		return stream, nil
+	})
+	return b.view.fail(set.explain(generation, explainLCPRead(ctx, err)))
+}
+
+// explainLCPRead answers err as iface.ErrBackendTimeout, and counts it, when the
+// limit of the read ended it and not the caller's own ctx.
+func explainLCPRead(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	iface.CountBackendTimeout()
+	return fmt.Errorf("%w within %s: %w", iface.ErrBackendTimeout, lcpPairReadTimeout, err)
 }
 
 func readLCPPair(ctx context.Context, index interface_types.InterfaceIndex, namespace string,
-	open func(context.Context) (api.Stream, error)) (pair iface.LCPPair, err error) {
+	open lcpStreamOpener) (pair iface.LCPPair, err error) {
 	stream, err := open(ctx)
 	if err != nil {
 		return iface.LCPPair{}, err

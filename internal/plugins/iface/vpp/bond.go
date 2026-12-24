@@ -72,7 +72,7 @@ func (b *vppBackendImpl) CreateBond(spec iface.BondSpec) error {
 	}
 	b.names.Add(spec.Name, uint32(idx), vppName)
 	name := spec.Name
-	b.recordDeleter(name, func() error { return b.deleteBond(name, idx) })
+	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteBond(name, idx) })
 	return b.finishCreate(name, iface.TypeBond, idx)
 }
 

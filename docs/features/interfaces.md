@@ -2176,6 +2176,14 @@ release. Most methods drive the VPP binary API through GoVPP; the ones marked
 lazily on first method call; before the first successful acquire, every
 method returns `iface.ErrBackendNotReady`.
 
+The first call then reads the interfaces VPP already holds, so that Ze finds the
+ones it made before. When VPP leaves that read unanswered, the call fails and the
+next call reads again. An interface whose delete VPP does not answer, or refuses,
+can be deleted by a later call.
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- ensureChannel, readNames -->
+<!-- source: internal/plugins/iface/vpp/delete.go -- deleteByKind -->
+<!-- test: internal/plugins/iface/vpp/channels_test.go TestCommitViewKeepsFirstMissingAnswer, TestStoredDeleteOutlivesItsView -->
+
 Nothing makes the interface plugin wait for the GoVPP handshake, so its first
 apply can run before VPP answers. An apply whose step meets that answer is
 deferred whole rather than failed: it creates nothing, reports no error, logs

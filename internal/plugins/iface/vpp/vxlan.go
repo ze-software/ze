@@ -64,7 +64,7 @@ func (b *vppBackendImpl) createVxlanTunnel(spec iface.TunnelSpec) error {
 	del.IsAdd = false
 	del.Instance = uint32(reply.SwIfIndex)
 	name := spec.Name
-	b.recordDeleter(name, func() error { return b.deleteVxlan(name, &del) })
+	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteVxlan(name, &del) })
 	return b.finishCreate(name, spec.Kind.String(), reply.SwIfIndex)
 }
 

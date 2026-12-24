@@ -117,7 +117,7 @@ func parentDetails(l3MTU uint32, linkMTU uint16) interfaces.SwInterfaceDetails {
 }
 
 func newParentBackend(ch *parentChannel) *vppBackendImpl {
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 3, "xe0")
 	return b
 }

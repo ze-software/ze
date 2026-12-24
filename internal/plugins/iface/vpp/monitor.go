@@ -202,6 +202,12 @@ func (b *vppBackendImpl) StartMonitor(eb ze.EventBus) error {
 	if err := b.ensureChannel(); err != nil {
 		return err
 	}
+	// The monitor outlives a commit, so it never holds the view of one.
+	return b.keep(b.shared().startMonitor(eb))
+}
+
+// startMonitor is StartMonitor on the shared handle, whose channel is ready.
+func (b *vppBackendImpl) startMonitor(eb ze.EventBus) error {
 	b.addressMu.Lock()
 	defer b.addressMu.Unlock()
 	// Idempotent: a second StartMonitor after a first success is a no-op.

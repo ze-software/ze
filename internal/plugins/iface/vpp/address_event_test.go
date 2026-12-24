@@ -20,7 +20,7 @@ import (
 // reload back (test/plugin/vpp-loopback-reapply.ci).
 func TestAddressChangeEmitsEvent(t *testing.T) {
 	ch := &monitorChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &recordingBus{}
 	if err := b.StartMonitor(bus); err != nil {
 		t.Fatalf("StartMonitor: %v", err)

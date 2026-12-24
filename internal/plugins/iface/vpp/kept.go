@@ -62,15 +62,15 @@ func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceD
 	b.recordMade(name)
 	switch vppInterfaceType(details) {
 	case vppDevTypeGRE:
-		b.recordDeleter(name, func() error { return b.deleteKeptGRE(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteKeptGRE(name, idx) })
 	case vppDevTypeIPIP:
-		b.recordDeleter(name, func() error { return b.deleteIPIP(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteIPIP(name, idx) })
 	case vppDevTypeVxlan:
-		b.recordDeleter(name, func() error { return b.deleteKeptVxlan(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteKeptVxlan(name, idx) })
 	case vppDevTypeWireguard:
-		b.recordDeleter(name, func() error { return b.deleteWireguard(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteWireguard(name, idx) })
 	case iface.TypeBond:
-		b.recordDeleter(name, func() error { return b.deleteBond(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteBond(name, idx) })
 		members, err := b.dumpBondMembers(idx)
 		if err != nil {
 			return fmt.Errorf("read the members of bond %q: %w", name, err)

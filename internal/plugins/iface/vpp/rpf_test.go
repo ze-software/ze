@@ -73,7 +73,7 @@ func (m *urpfMultiCtx) ReceiveReply(msg api.Message) (bool, error) {
 }
 
 func newURPFBackend(ch *urpfChannel) *vppBackendImpl {
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 1, "xe0")
 	b.names.Add("xe1", 2, "xe1")
 	b.names.Add("xe1.100", 3, "xe1.100")

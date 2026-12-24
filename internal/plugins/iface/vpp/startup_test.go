@@ -196,7 +196,7 @@ func TestTunnelReadbackWithoutOtherKindsPlugin(t *testing.T) {
 		for _, name := range absent {
 			channel.absent[name] = true
 		}
-		b := &vppBackendImpl{ch: channel, names: newNameMap()}
+		b := &vppBackendImpl{ch: channel, backendState: &backendState{names: newNameMap()}}
 		b.populate.Do(func() {})
 		b.names.Add("ipip0", 12, "ipip0")
 		b.names.Add("vxlan0", 13, "vxlan_tunnel0")
@@ -221,7 +221,7 @@ func TestTunnelReadbackWithoutOtherKindsPlugin(t *testing.T) {
 
 	// Any other dump failure still says nothing about the tunnel.
 	want := errors.New("connection closed")
-	broken := &vppBackendImpl{ch: brokenDumpChannel{err: want}, names: newNameMap()}
+	broken := &vppBackendImpl{ch: brokenDumpChannel{err: want}, backendState: &backendState{names: newNameMap()}}
 	broken.populate.Do(func() {})
 	broken.names.Add("vxlan0", 13, "vxlan_tunnel0")
 	if _, err := broken.GetTunnelInfo("vxlan0"); !errors.Is(err, want) {

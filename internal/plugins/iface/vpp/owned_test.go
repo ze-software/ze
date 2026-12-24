@@ -16,7 +16,7 @@ import (
 // refuse, never a bridge domain or a tap standing in. Method: call both on a
 // backend with no VPP channel, which a refusal that reached VPP would need.
 func TestVPPBackendRefusesOwnedLink(t *testing.T) {
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 
 	err := b.CreateOwnedLink(iface.OwnedLinkSpec{HostEnd: "zfo-7-1", Bridge: "zfo-wire", MTU: 1500, PeerName: "eth0"})
 	if err == nil {

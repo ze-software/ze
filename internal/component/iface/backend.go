@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/rtproto"
@@ -26,6 +28,107 @@ import (
 // Produced by ifacevpp.ensureChannel when the vpp component has not yet
 // completed its GoVPP handshake. The kernel backend never returns it.
 var ErrBackendNotReady = errors.New("iface: backend not ready")
+
+// ErrBackendTimeout signals that the data plane accepted a request and did not
+// answer it within the reply limit, so nobody knows whether it made the change.
+// It is a failure, never a reason to defer. A refusal is an answer and never
+// matches it. Produced by ifacevpp, which counts each one (CountBackendTimeout).
+var ErrBackendTimeout = errors.New("iface: the data plane did not answer in time")
+
+// ErrBackendNotConnected signals that a request was not sent, or its answer
+// cannot come any more, because the connection to the data plane that the
+// backend had is gone, or is another one now. A backend that never had a
+// connection answers ErrBackendNotReady instead. Produced by ifacevpp.
+var ErrBackendNotConnected = errors.New("iface: no connection to the data plane")
+
+// CommitViewBackend is optionally implemented by a backend whose data plane can
+// leave a request unanswered. A backend without it is used directly.
+type CommitViewBackend interface {
+	// OpenCommitView answers a view of this backend for one step of a commit.
+	// It sends the data plane nothing. The caller MUST Close the view when the
+	// step ends.
+	OpenCommitView() CommitView
+}
+
+// CommitView is a backend for one step of a commit: the read of the verify, the
+// planning, one operation, the apply, or a reconcile. It works on the state of
+// the backend it was opened from, and other users of that backend never affect
+// it. It implements the optional interfaces that backend implements.
+//
+// It keeps the first of its requests that got no answer (ErrBackendTimeout) or
+// could not be sent (ErrBackendNotConnected). It then sends nothing more, and
+// answers every further request with that error, so no write follows a read that
+// hid its error. It works on one connection: a request made after a reconnect
+// is refused as ErrBackendNotConnected. ErrBackendNotReady is not kept.
+//
+// Close ends the view and leaves the backend open. Safe for concurrent use.
+type CommitView interface {
+	Backend
+	// MissingAnswer answers the error the view kept, or nil when the data plane
+	// answered every request. The caller MUST ask when the step ends, also when
+	// each call succeeded, and MUST fail the step on an error.
+	MissingAnswer() error
+	// BeginUndo opens the view again, a closed one too, for the undo of its
+	// step, and forgets the kept error: the caller MUST read it before. Each
+	// request of the undo is sent, one after a missing answer too, and
+	// MissingAnswer then answers the first one the undo missed.
+	//
+	// It reports whether there is something to undo. False means that another
+	// data-plane process is connected, which holds nothing of the step, and the
+	// caller MUST NOT run the undo. Without a connection it answers true, and
+	// each request fails at once until the same process is connected again.
+	//
+	// An undo that runs after the backend was replaced (LoadBackend) MUST use a
+	// view of the backend that replaced it.
+	BeginUndo() bool
+}
+
+// backendTimeouts counts the requests that no data plane answered.
+var backendTimeouts atomic.Uint64
+
+// CountBackendTimeout records one request that the data plane left unanswered.
+// A backend MUST call it once for each, whoever sent the request. Safe for
+// concurrent use.
+func CountBackendTimeout() { backendTimeouts.Add(1) }
+
+// BackendTimeouts answers how many requests stayed unanswered since Ze started.
+// Safe for concurrent use.
+func BackendTimeouts() uint64 { return backendTimeouts.Load() }
+
+// replyLimits maps a backend name to the longest wait for one of its answers.
+// Guarded by backendsMu.
+var replyLimits = map[string]func() time.Duration{}
+
+// RegisterBackendReplyLimit registers how long the named backend waits for one
+// answer of its data plane. Called from init() beside RegisterBackend, by a
+// backend that has such a limit. A second limit for one name is refused.
+func RegisterBackendReplyLimit(name string, limit func() time.Duration) error {
+	if limit == nil {
+		return fmt.Errorf("iface: backend %q registered no reply limit function", name)
+	}
+	backendsMu.Lock()
+	defer backendsMu.Unlock()
+	if _, exists := replyLimits[name]; exists {
+		return fmt.Errorf("iface: reply limit of backend %q already registered", name)
+	}
+	replyLimits[name] = limit
+	return nil
+}
+
+// BackendReplyLimit answers the longest reply limit that a backend of this build
+// has now, and false when none has one. The plugin declares its budgets before
+// it knows which backend the configuration selects, so the answer covers all of
+// them. Safe for concurrent use.
+func BackendReplyLimit() (time.Duration, bool) {
+	backendsMu.Lock()
+	limits := slices.Collect(maps.Values(replyLimits))
+	backendsMu.Unlock()
+	var longest time.Duration
+	for _, limit := range limits {
+		longest = max(longest, limit())
+	}
+	return longest, len(limits) > 0
+}
 
 // ErrInterfaceExists signals that a create step found the name already bound
 // to a live interface, so it kept that interface and issued no create. The

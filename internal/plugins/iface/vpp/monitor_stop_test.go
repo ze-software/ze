@@ -53,7 +53,7 @@ func TestMonitorStopRespectsSubscriptionChannelOwnership(t *testing.T) {
 			ch.unsubscribeErr = errors.New("subscription disappeared")
 		}
 		t.Run(name, func(t *testing.T) {
-			b := &vppBackendImpl{ch: ch, names: newNameMap()}
+			b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 			bus := &recordingBus{}
 			if err := b.StartMonitor(bus); err != nil {
 				t.Fatal(err)

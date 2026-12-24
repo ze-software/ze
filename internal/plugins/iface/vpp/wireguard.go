@@ -124,7 +124,7 @@ func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (int
 	idx := reply.SwIfIndex
 	b.names.Add(spec.Name, uint32(idx), spec.Name)
 	name := spec.Name
-	b.recordDeleter(name, func() error { return b.deleteWireguard(name, idx) })
+	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteWireguard(name, idx) })
 	// The interface exists from here. The peer set ConfigureWireguardDevice
 	// installs next is configuration it reconciles on every apply, not part of
 	// the create, and a peer that fails leaves this interface in place.

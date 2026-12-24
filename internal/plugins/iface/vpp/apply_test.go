@@ -32,6 +32,7 @@ import (
 	"go.fd.io/govpp/binapi/tunnel_types"
 	"go.fd.io/govpp/binapi/vxlan"
 	"go.fd.io/govpp/binapi/wireguard"
+	"go.fd.io/govpp/core"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
@@ -262,7 +263,7 @@ func (m *progMultiCtx) ReceiveReply(msg api.Message) (bool, error) {
 }
 
 func newLCPBackend(ch *progChannel) *vppBackendImpl {
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // short-circuit ensureChannel populate
 	b.names.Add("loop0", 5, "loop0")
 	return b
@@ -462,7 +463,7 @@ func TestDeleteInterfaceRemovesLCPPair(t *testing.T) {
 // pre-registered interfaces (a source and a destination) so SetupMirror can
 // resolve both names to SwIfIndex without a live VPP.
 func newMirrorBackend(ch *progChannel) *vppBackendImpl {
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // short-circuit ensureChannel populate
 	b.names.Add("xe0", 4, "xe0")
 	b.names.Add("xe1", 9, "xe1")
@@ -664,7 +665,7 @@ func TestRemoveMirrorDisablesEveryDestination(t *testing.T) {
 // newDummyBackend returns a backend wired to a programmable channel with an
 // empty name map, so CreateDummy takes its create path on the first call.
 func newDummyBackend(ch *progChannel) *vppBackendImpl {
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // short-circuit ensureChannel populate
 	return b
 }
@@ -867,7 +868,7 @@ func waitForEvents(b *recordingBus, n int, d time.Duration) bool {
 func TestStartMonitorRequiresBus(t *testing.T) {
 	// VALIDATES: AC-16 -- StartMonitor rejects nil bus
 	ch := &monitorChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	if err := b.StartMonitor(nil); err == nil {
 		t.Fatal("expected error for nil bus")
 	}
@@ -876,7 +877,7 @@ func TestStartMonitorRequiresBus(t *testing.T) {
 func TestStartMonitorSendsEnable(t *testing.T) {
 	// VALIDATES: AC-16 -- WantInterfaceEvents enable=1 sent on Start
 	ch := &monitorChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &recordingBus{}
 
 	if err := b.StartMonitor(bus); err != nil {
@@ -897,7 +898,7 @@ func TestStartMonitorSendsEnable(t *testing.T) {
 // error after the monitor is already running.
 func TestStartMonitorIdempotent(t *testing.T) {
 	ch := &monitorChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &recordingBus{}
 
 	if err := b.StartMonitor(bus); err != nil {
@@ -917,7 +918,7 @@ func TestStartMonitorIdempotent(t *testing.T) {
 func TestMonitorEmitsUpEventOnAdminFlag(t *testing.T) {
 	// VALIDATES: AC-16 -- ADMIN_UP flag translates to iface "up" event
 	ch := &monitorChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 7, "xe0")
 	bus := &recordingBus{}
 
@@ -953,7 +954,7 @@ func TestMonitorEmitsUpEventOnAdminFlag(t *testing.T) {
 func TestMonitorEmitsDownOnAbsentFlag(t *testing.T) {
 	// VALIDATES: AC-16 -- no ADMIN_UP flag translates to "down"
 	ch := &monitorChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 7, "xe0")
 	bus := &recordingBus{}
 
@@ -974,7 +975,7 @@ func TestMonitorEmitsDownOnAbsentFlag(t *testing.T) {
 func TestMonitorDeletedRemovesFromNameMap(t *testing.T) {
 	// VALIDATES: SwInterfaceEvent.Deleted=true clears the name-map entry
 	ch := &monitorChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 7, "xe0")
 	bus := &recordingBus{}
 
@@ -995,7 +996,7 @@ func TestMonitorDeletedRemovesFromNameMap(t *testing.T) {
 func TestStopMonitorSendsDisable(t *testing.T) {
 	// VALIDATES: AC-16 -- Stop sends WantInterfaceEvents with enable=0
 	ch := &monitorChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &recordingBus{}
 
 	if err := b.StartMonitor(bus); err != nil {
@@ -1011,14 +1012,14 @@ func TestStopMonitorSendsDisable(t *testing.T) {
 func TestStopMonitorWithoutStartSafe(t *testing.T) {
 	// VALIDATES: StopMonitor is safe to call without Start
 	ch := &monitorChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.StopMonitor() // no panic
 }
 
 func TestStartMonitorPropagatesSubscribeError(t *testing.T) {
 	// VALIDATES: subscribe error returned to caller
 	ch := &failSubChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	if err := b.StartMonitor(&recordingBus{}); err == nil {
 		t.Fatal("expected error")
 	}
@@ -1176,7 +1177,7 @@ func setMAC(t *testing.T, n *ip_neighbor.IPNeighbor, mac string) {
 // PREVENTS: nil-slice / nil-vs-empty confusion at the caller.
 func TestListNeighborsEmpty(t *testing.T) {
 	ch := &neighborChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	got, err := b.ListNeighbors(iface.NeighborFamilyAny)
@@ -1200,7 +1201,7 @@ func TestListNeighborsV4Only(t *testing.T) {
 			makeV4Neighbor(t, "192.0.2.10", "aa:bb:cc:dd:ee:01", 7),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe7", 7, "xe7")
 	b.populate.Do(func() {})
 
@@ -1241,7 +1242,7 @@ func TestListNeighborsV6Only(t *testing.T) {
 			makeV6Neighbor(t, "2001:db8::1", "aa:bb:cc:dd:ee:02", 0, ip_neighbor.IP_API_NEIGHBOR_FLAG_STATIC),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	got, err := b.ListNeighbors(iface.NeighborFamilyIPv6)
@@ -1279,7 +1280,7 @@ func TestListNeighborsAnyConcatenates(t *testing.T) {
 			makeV6Neighbor(t, "2001:db8::1", "aa:bb:cc:dd:ee:03", 1, 0),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	got, err := b.ListNeighbors(iface.NeighborFamilyAny)
@@ -1311,7 +1312,7 @@ func TestListNeighborsUnknownSwIfIndex(t *testing.T) {
 			makeV4Neighbor(t, "192.0.2.3", "aa:bb:cc:dd:ee:04", 99),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	got, err := b.ListNeighbors(iface.NeighborFamilyIPv4)
@@ -1340,7 +1341,7 @@ func TestListNeighborsMultiEntry(t *testing.T) {
 			makeV4Neighbor(t, "192.0.2.4", "", 1),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	got, err := b.ListNeighbors(iface.NeighborFamilyIPv4)
@@ -1381,7 +1382,7 @@ func TestListNeighborsReceiveError(t *testing.T) {
 			makeV4Neighbor(t, "192.0.2.1", "aa:bb:cc:dd:ee:01", 1),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	_, err := b.ListNeighbors(iface.NeighborFamilyIPv4)
@@ -1575,7 +1576,7 @@ func TestListKernelRoutesDumpsBothFamilies(t *testing.T) {
 			makeIP6Route(t, "2001:db8::/32", "fe80::1", 19),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // mark populated so ensureChannel short-circuits
 
 	routes, err := b.ListKernelRoutes("", 0)
@@ -1607,7 +1608,7 @@ func TestListKernelRoutesDecodesFields(t *testing.T) {
 			makeIP4Route(t, "10.0.0.0/8", "192.168.1.1", 19 /* bgp */, 0),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	routes, err := b.ListKernelRoutes("", 0)
@@ -1643,7 +1644,7 @@ func TestListKernelRoutesLimitCaps(t *testing.T) {
 		v4 = append(v4, makeIP4Route(t, cidr, "", 2 /* interface */, 0))
 	}
 	ch := &routeChannel{v4Details: v4}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	routes, err := b.ListKernelRoutes("", 3)
@@ -1665,7 +1666,7 @@ func TestListKernelRoutesFilterPrefixExact(t *testing.T) {
 			makeIP4Route(t, "10.0.0.0/16", "", 2, 0),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	routes, err := b.ListKernelRoutes("10.0.0.0/8", 0)
@@ -1694,7 +1695,7 @@ func TestListKernelRoutesFilterDefault(t *testing.T) {
 			makeIP6Route(t, "2001:db8::/32", "", 2),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	routes, err := b.ListKernelRoutes("default", 0)
@@ -1716,7 +1717,7 @@ func TestListKernelRoutesResolvesDevice(t *testing.T) {
 			makeIP4Route(t, "10.0.0.0/8", "192.168.1.1", 19, 7),
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe7", 7, "xe7")
 	b.populate.Do(func() {})
 
@@ -1737,7 +1738,7 @@ func TestListKernelRoutesResolvesDevice(t *testing.T) {
 // PREVENTS: silent loss of operator-observable failures.
 func TestListKernelRoutesReceiveError(t *testing.T) {
 	ch := &routeChannel{receiveErr: fmt.Errorf("VPP dead")}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	// v4Details needs at least one element so ReceiveReply is called (and
@@ -1758,7 +1759,7 @@ func TestVPPRouteLookup(t *testing.T) {
 			Route:  route.Route,
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe7", 7, "xe7")
 	b.populate.Do(func() {})
 
@@ -1791,7 +1792,7 @@ func TestVPPRouteLookupNoRoute(t *testing.T) {
 	ch := &routeChannel{
 		lookupReply: ip.IPRouteLookupV2Reply{Retval: -1},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	dest := netip.MustParseAddr("10.99.0.1")
@@ -1809,7 +1810,7 @@ func TestVPPRouteLookupIPv6(t *testing.T) {
 			Route:  route.Route,
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	dest := netip.MustParseAddr("2001:db8::1")
@@ -1833,7 +1834,7 @@ func TestVPPRouteLookupChannelNotReady(t *testing.T) {
 	getActiveConnector = func() vppConnector { return nil }
 	defer func() { getActiveConnector = orig }()
 
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	_, err := b.RouteLookup(netip.MustParseAddr("10.0.0.1"))
 	if err == nil {
 		t.Fatal("expected ErrBackendNotReady, got nil")
@@ -1967,7 +1968,7 @@ func TestListInterfacesConvertsEveryDetails(t *testing.T) {
 				Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	got, err := b.ListInterfaces()
 	if err != nil {
@@ -1987,7 +1988,7 @@ func TestListInterfacesConvertsEveryDetails(t *testing.T) {
 func TestListInterfacesRequestType(t *testing.T) {
 	// VALIDATES: AC-10 -- SwInterfaceDump is the RPC invoked
 	ch := &dumpChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	_, err := b.ListInterfaces()
 	if err != nil {
 		t.Fatalf("ListInterfaces: %v", err)
@@ -2000,7 +2001,7 @@ func TestListInterfacesRequestType(t *testing.T) {
 func TestListInterfacesReceiveError(t *testing.T) {
 	// VALIDATES: reply error propagates as ifacevpp error
 	ch := &dumpChannel{receiveErr: fmt.Errorf("VPP dead")}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	if _, err := b.ListInterfaces(); err == nil {
 		t.Fatal("expected error when ReceiveReply fails")
 	}
@@ -2016,7 +2017,7 @@ func TestGetInterfaceExactMatch(t *testing.T) {
 			{SwIfIndex: 11, InterfaceName: asciiName("xe0.100")},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	info, err := b.GetInterface("xe0")
 	if err != nil {
@@ -2034,7 +2035,7 @@ func TestGetInterfaceNotFound(t *testing.T) {
 			{SwIfIndex: 10, InterfaceName: asciiName("xe1")},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	if _, err := b.GetInterface("xe0"); err == nil {
 		t.Fatal("expected error for missing interface")
 	}
@@ -2053,7 +2054,7 @@ func TestGetMACAddressFromDetails(t *testing.T) {
 			},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	mac, err := b.GetMACAddress("xe0")
 	if err != nil {
@@ -2067,7 +2068,7 @@ func TestGetMACAddressFromDetails(t *testing.T) {
 func TestSetMACAddressSendsRequest(t *testing.T) {
 	// VALIDATES: SwInterfaceSetMacAddress invoked with parsed MAC bytes
 	ch := &dumpChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 3, "xe0")
 
 	if err := b.SetMACAddress("xe0", "aa:bb:cc:dd:ee:ff"); err != nil {
@@ -2089,7 +2090,7 @@ func TestSetMACAddressSendsRequest(t *testing.T) {
 func TestSetMACAddressRetvalError(t *testing.T) {
 	// VALIDATES: non-zero retval produces error
 	ch := &dumpChannel{macReply: interfaces.SwInterfaceSetMacAddressReply{Retval: -1}}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 1, "xe0")
 
 	if err := b.SetMACAddress("xe0", "aa:bb:cc:dd:ee:ff"); err == nil {
@@ -2108,7 +2109,7 @@ func TestPopulateNameMap(t *testing.T) {
 			{SwIfIndex: 2, InterfaceName: asciiName("loop0")},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	if err := b.populateNameMap(); err != nil {
 		t.Fatalf("populateNameMap: %v", err)
@@ -2130,7 +2131,7 @@ func TestPopulateNameMapEmptyNameSkipped(t *testing.T) {
 			{SwIfIndex: 1, InterfaceName: asciiName("xe0")},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	if err := b.populateNameMap(); err != nil {
 		t.Fatalf("populateNameMap: %v", err)
@@ -2185,7 +2186,7 @@ func TestVPPDetailsToInfoPopulatesStats(t *testing.T) {
 				Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	got, err := b.ListInterfaces()
 	if err != nil {
@@ -2235,7 +2236,7 @@ func TestVPPStatsIndexToNameMapping(t *testing.T) {
 			{SwIfIndex: 2, InterfaceName: asciiName("xe1")},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	got, err := b.ListInterfaces()
 	if err != nil {
@@ -2258,7 +2259,7 @@ func TestVPPStatsProviderUnavailable(t *testing.T) {
 			{SwIfIndex: 1, InterfaceName: asciiName("xe0")},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	got, err := b.ListInterfaces()
 	if err != nil {
@@ -2278,7 +2279,7 @@ func TestVPPStatsProviderError(t *testing.T) {
 			{SwIfIndex: 1, InterfaceName: asciiName("xe0")},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 
 	got, err := b.ListInterfaces()
 	if err != nil {
@@ -2297,7 +2298,7 @@ func TestGetStatsReturnsVPPCounters(t *testing.T) {
 		},
 	})()
 
-	b := &vppBackendImpl{ch: &dumpChannel{}, names: newNameMap()}
+	b := &vppBackendImpl{ch: &dumpChannel{}, backendState: &backendState{names: newNameMap()}}
 	s, err := b.GetStats("xe0")
 	if err != nil {
 		t.Fatalf("GetStats: %v", err)
@@ -2321,7 +2322,7 @@ func TestGetStatsReturnsVPPCounters(t *testing.T) {
 func TestGetStatsReadErrorIsNotAbsence(t *testing.T) {
 	readErr := errors.New("stats segment: stale epoch")
 	restore := withFakeStats(&fakeStatsProvider{err: readErr})
-	b := &vppBackendImpl{ch: &dumpChannel{}, names: newNameMap()}
+	b := &vppBackendImpl{ch: &dumpChannel{}, backendState: &backendState{names: newNameMap()}}
 	_, err := b.GetStats("xe0")
 	restore()
 	if !errors.Is(err, readErr) {
@@ -2343,7 +2344,7 @@ func TestGetStatsUnknownInterface(t *testing.T) {
 		},
 	})()
 
-	b := &vppBackendImpl{ch: &dumpChannel{}, names: newNameMap()}
+	b := &vppBackendImpl{ch: &dumpChannel{}, backendState: &backendState{names: newNameMap()}}
 	if _, err := b.GetStats("xe99"); err == nil {
 		t.Fatal("expected error for unknown interface")
 	}
@@ -2352,7 +2353,7 @@ func TestGetStatsUnknownInterface(t *testing.T) {
 // newTunnelBackend returns a backend wired to a programmable channel with a
 // deterministic SwIfIndex for add replies.
 func newTunnelBackend(ch *progChannel) *vppBackendImpl {
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // short-circuit ensureChannel populate
 	return b
 }
@@ -2623,7 +2624,7 @@ func TestDeleteTunnelVxlan(t *testing.T) {
 }
 
 func newWireguardBackend(ch *progChannel) *vppBackendImpl {
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // short-circuit ensureChannel populate
 	return b
 }
@@ -2823,7 +2824,7 @@ func TestDeleteWireguardInterface(t *testing.T) {
 // PREVENTS: regression to the old errNotSupported stub.
 func TestResetCountersAllInterfaces(t *testing.T) {
 	ch := &routeChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // mark populated so ensureChannel short-circuits
 
 	if err := b.ResetCounters(""); err != nil {
@@ -2846,7 +2847,7 @@ func TestResetCountersAllInterfaces(t *testing.T) {
 // PREVENTS: silently clearing the wrong interface (or all of them).
 func TestResetCountersSingleInterface(t *testing.T) {
 	ch := &routeChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe3", 3, "xe3")
 
 	if err := b.ResetCounters("xe3"); err != nil {
@@ -2866,7 +2867,7 @@ func TestResetCountersSingleInterface(t *testing.T) {
 // PREVENTS: silent counter-clear failure masked as a good return.
 func TestResetCountersRetvalError(t *testing.T) {
 	ch := &routeChannel{clearReply: clearStatsReply{retval: -17}}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
 	if err := b.ResetCounters(""); err == nil {
@@ -2912,7 +2913,7 @@ func TestEnsureChannel_NoConnectorReturnsSentinel(t *testing.T) {
 	restore := withConnector(nil)
 	defer restore()
 
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	err := b.ensureChannel()
 	if err == nil {
 		t.Fatal("expected sentinel-wrapped error, got nil")
@@ -2931,7 +2932,7 @@ func TestEnsureChannel_NotConnectedReturnsSentinel(t *testing.T) {
 	restore := withConnector(&fakeConnector{connected: false})
 	defer restore()
 
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	err := b.ensureChannel()
 	if err == nil {
 		t.Fatal("expected sentinel-wrapped error, got nil")
@@ -2951,7 +2952,7 @@ func TestEnsureChannel_NotReadyDoesNotCache(t *testing.T) {
 	fake := &fakeConnector{connected: false}
 	restore := withConnector(fake)
 
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	err1 := b.ensureChannel()
 	if !errors.Is(err1, iface.ErrBackendNotReady) {
 		t.Fatalf("call 1: expected sentinel, got %v", err1)
@@ -2971,11 +2972,66 @@ func TestEnsureChannel_NotReadyDoesNotCache(t *testing.T) {
 	}
 }
 
+// TestRejectionIsNotAWedgedDataplane covers a VPP that refuses a request, and one
+// that Ze never reached.
+//
+// VALIDATES: AC-9 -- a refusal that ReceiveReply answers as api.VPPApiError, and
+// an absent or disconnected VPP, keep their own errors, match no timeout, and
+// count nothing. A refusal fails no commit by itself: the view does not keep it.
+// PREVENTS: an ordinary refusal reported as a VPP that hangs.
+func TestRejectionIsNotAWedgedDataplane(t *testing.T) {
+	before := iface.BackendTimeouts()
+	notWedged := func(t *testing.T, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatal("the request succeeded, want an error")
+		}
+		if errors.Is(err, iface.ErrBackendTimeout) || errors.Is(err, core.ErrReplyTimeout) {
+			t.Errorf("%v matches a timeout", err)
+		}
+		if got := iface.BackendTimeouts() - before; got != 0 {
+			t.Errorf("%d missing answers counted, want 0", got)
+		}
+	}
+
+	t.Run("refused", func(t *testing.T) {
+		vpp, b := newFakeVPPBackend(t)
+		vpp.setFailure(func(msg api.Message) error {
+			if _, create := msg.(*interfaces.CreateLoopback); create {
+				return api.INVALID_VALUE
+			}
+			return nil
+		})
+		view := b.OpenCommitView()
+		err := view.CreateDummy("lo1")
+		notWedged(t, err)
+		if !errors.Is(err, api.INVALID_VALUE) || errors.Is(err, iface.ErrBackendNotConnected) {
+			t.Errorf("CreateDummy = %v, want VPP's own refusal", err)
+		}
+		if err := view.MissingAnswer(); err != nil {
+			t.Errorf("MissingAnswer after a refusal = %v, want nil", err)
+		}
+	})
+	for _, tc := range []struct {
+		name      string
+		connector vppConnector
+	}{{"absent", nil}, {"disconnected", &fakeConnector{}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(withConnector(tc.connector))
+			err := newRestoredTestBackend(t).CreateDummy("lo1")
+			notWedged(t, err)
+			if !errors.Is(err, iface.ErrBackendNotReady) {
+				t.Errorf("CreateDummy = %v, want iface.ErrBackendNotReady", err)
+			}
+		})
+	}
+}
+
 // VALIDATES: AC-14 -- VPP egress map update on live sub-interface.
 // PREVENTS: regression in dynamic CoS map application.
 func TestVPPUpdateVLANQoSMap(t *testing.T) {
 	ch := &routeChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	b.names.Add("xe0.100", 42, "xe0.100")
 
@@ -3059,7 +3115,7 @@ func (r *qosRequestCtx) ReceiveReply(reply api.Message) error {
 func TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark(t *testing.T) {
 	newBackend := func(retval int32) (*vppBackendImpl, *qosChannel) {
 		ch := &qosChannel{markRetval: retval}
-		b := &vppBackendImpl{ch: ch, names: newNameMap()}
+		b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 		b.populate.Do(func() {})
 		b.names.Add("xe0.100", 42, "xe0.100")
 		return b, ch
@@ -3133,7 +3189,7 @@ func TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark(t *testing.T) {
 // then B's three. The stub reports no record enabled, so each call sends one.
 func TestVPPUpdateVLANQoSMapSerialised(t *testing.T) {
 	ch := &qosChannel{holdEgress: make(chan struct{}), held: make(chan struct{}, 1)}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	b.names.Add("xe0.100", 42, "xe0.100")
 
@@ -3174,7 +3230,7 @@ func TestCloseNilChannel(t *testing.T) {
 	// VALIDATES: AC-1 -- Close is safe
 	// PREVENTS: panic on close without channel
 	// Note: can't test with nil ch (would panic). Test with names only.
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	// Close with nil ch would panic, so this test just verifies the type compiles.
 	_ = b
 }
@@ -3182,7 +3238,7 @@ func TestCloseNilChannel(t *testing.T) {
 func TestStopMonitorSafe(t *testing.T) {
 	// VALIDATES: StopMonitor is safe to call without StartMonitor
 	// PREVENTS: panic on no-op stop
-	b := &vppBackendImpl{names: newNameMap()}
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
 	b.StopMonitor() // should not panic
 }
 
@@ -3267,7 +3323,7 @@ func TestVPPGetTunnelInfoRoundTrip(t *testing.T) {
 			},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	b.names.Add("gre0", 10, "gre0")
 	b.names.Add("gretap0", 11, "gre1")
@@ -3376,7 +3432,7 @@ func TestVPPListInterfacesClassifiesTunnelsAndWireguard(t *testing.T) {
 			},
 		},
 	}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	b.names.Add("tun-gre", 10, "gre0")
 	b.names.Add("tun-ipip", 11, "ipip0")

@@ -26,7 +26,7 @@ func TestVPPQueriesResolveConfiguredAlias(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ch := addressTestChannel()
 			ch.details[0].InterfaceName = asciiName("loop1.100")
-			b := &vppBackendImpl{ch: ch, names: newNameMap()}
+			b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 			if err := b.ensureChannel(); err != nil {
 				t.Fatal(err)
 			}
@@ -68,7 +68,7 @@ func TestVPPQueriesKeepAliasReadFailures(t *testing.T) {
 	} {
 		t.Run(failure.name, func(t *testing.T) {
 			ch := addressTestChannel()
-			b := &vppBackendImpl{ch: ch, names: newNameMap()}
+			b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 			if err := b.ensureChannel(); err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +89,7 @@ func TestVPPQueriesKeepAliasReadFailures(t *testing.T) {
 // population, while preventing VPP substring matches from selecting a neighbor.
 func TestVPPQueriesFindUnmappedRawName(t *testing.T) {
 	ch := &dumpChannel{}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	if err := b.ensureChannel(); err != nil {
 		t.Fatal(err)
 	}

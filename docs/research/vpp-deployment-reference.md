@@ -510,6 +510,25 @@ of their own variable on their channel.
 <!-- source: internal/component/vpp/reply_timeout.go -- ReplyTimeout -->
 <!-- source: internal/component/vpp/conn.go -- Connector.NewChannel -->
 
+The interface backend gives each request a channel of its own and counts each
+request that VPP leaves unanswered. Its error matches `iface.ErrBackendTimeout`
+beside `core.ErrReplyTimeout`. A read of an LCP pair uses a stream, which has a
+limit of 5 seconds and counts in the same way. A request that the lost connection
+kept from being sent, or from being answered, matches
+`iface.ErrBackendNotConnected` instead and is not counted.
+<!-- source: internal/plugins/iface/vpp/channels.go -- channelSet.explain, channelSet.take -->
+<!-- source: internal/plugins/iface/vpp/lcp_query.go -- readLCP -->
+<!-- test: internal/plugins/iface/vpp/channels_test.go TestChannelSetMarksMissingAnswer -->
+
+`OpenCommitView` answers a view of that backend for one step of a commit. The view
+works on one connection. After the first missing answer or lost connection it
+sends nothing more, and it answers every later request with that first error. The
+undo of the step reopens the view, which then sends each request, but only to the
+VPP process the step worked on. `show interface` and the monitor do not use the
+view, so an answer they miss does not reach the commit.
+<!-- source: internal/plugins/iface/vpp/apply_view.go -- OpenCommitView, commitChannel -->
+<!-- test: internal/plugins/iface/vpp/channels_test.go TestCommitViewKeepsFirstMissingAnswer, TestCommitViewAfterLostConnection -->
+
 ### Socket Transport
 
 GoVPP connects via Unix socket at `/run/vpp/api.sock`. Pure Go, no CGo.

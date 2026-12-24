@@ -65,10 +65,16 @@ func (b *vppBackendImpl) deleteByKind(name string, idx interface_types.Interface
 	// each netdev family is torn down with its own message. It carries its own
 	// index, so it runs for a name the map no longer holds too.
 	if fn, ok := b.takeDeleter(name); ok {
-		if err := b.ensureChannel(); err != nil {
-			return err
+		err := b.ensureChannel()
+		if err == nil {
+			err = fn(b)
 		}
-		return fn()
+		if err != nil {
+			// The interface can still be there, and no other message deletes it:
+			// the undo of a commit, or the next one, needs this deleter again.
+			b.recordDeleter(name, fn)
+		}
+		return err
 	}
 	if resolveErr != nil {
 		return resolveErr

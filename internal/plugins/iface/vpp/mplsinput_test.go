@@ -80,11 +80,11 @@ func (m *mplsMultiCtx) ReceiveReply(msg api.Message) (bool, error) {
 func TestVPPReplaceMPLSInput(t *testing.T) {
 	openLCPDump(t, &lcp.LcpItfPairGetReply{Cursor: ^uint32(0)})
 	ch := &mplsChannel{enabled: []interface_types.InterfaceIndex{2, 3}}
-	b := &vppBackendImpl{ch: ch, names: newNameMap()}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 1, "xe0")
 	b.names.Add("xe1", 2, "xe1")
 	b.names.Add("xe1.100", 3, "xe1.100")
-	// The backend's one-time name-map read (SwInterfaceDump in populateOnce)
+	// The backend's one-time name-map read (SwInterfaceDump in readNames)
 	// is not part of the MPLS input set; mark it done so only the MPLS
 	// requests reach the fake, as the sibling apply tests do.
 	b.populate.Do(func() {})

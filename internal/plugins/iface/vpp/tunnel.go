@@ -123,7 +123,7 @@ func (b *vppBackendImpl) createGRETunnel(spec iface.TunnelSpec, typ gre.GreTunne
 	delTun := tun
 	delTun.SwIfIndex = reply.SwIfIndex
 	name := spec.Name
-	b.recordDeleter(name, func() error { return b.deleteGRE(name, delTun) })
+	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteGRE(name, delTun) })
 	return b.finishCreate(name, spec.Kind.String(), reply.SwIfIndex)
 }
 
@@ -181,7 +181,7 @@ func (b *vppBackendImpl) createIPIPTunnel(spec iface.TunnelSpec) error {
 	b.names.Add(spec.Name, uint32(reply.SwIfIndex), spec.Name)
 	idx := reply.SwIfIndex
 	name := spec.Name
-	b.recordDeleter(name, func() error { return b.deleteIPIP(name, idx) })
+	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteIPIP(name, idx) })
 	return b.finishCreate(name, spec.Kind.String(), idx)
 }
 
