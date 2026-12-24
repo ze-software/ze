@@ -45,9 +45,10 @@ func ikeSends() []rpc.MessageSendDecl {
 	}
 }
 
-// peersWithoutLocalAddress counts the peers that named no local-address of their own, so
+// peersWithoutLocalAddress counts the peers configured with local-address auto, so
 // the engine has to take one from the configured `interface`. It bounds nothing: the
-// population is the peer map, which the config parser already built.
+// population is the peer map, which the config parser already built. Held unstated peers
+// are not counted because they are not started.
 func peersWithoutLocalAddress(cfg *ipsec.IPsecConfig) int {
 	count := 0
 	for name := range cfg.Peers {
@@ -101,10 +102,10 @@ func unbindablePeers(cfg *ipsec.IPsecConfig, ifErr error) error {
 		return nil
 	}
 	if ifErr != nil {
-		return fmt.Errorf("ike config: cannot read addresses of interface %q (%w), and %d peer(s) have no local-address of their own",
+		return fmt.Errorf("ike config: cannot read addresses of interface %q (%w), and %d peer(s) use local-address auto",
 			cfg.Interface, ifErr, peersWithoutLocalAddress(cfg))
 	}
-	return fmt.Errorf("ike config: interface %q has no IPv4 address, and %d peer(s) have no local-address of their own",
+	return fmt.Errorf("ike config: interface %q has no IPv4 address, and %d peer(s) use local-address auto",
 		cfg.Interface, peersWithoutLocalAddress(cfg))
 }
 
@@ -541,6 +542,9 @@ func init() {
 	}
 	if err := config.RegisterServiceBlock("vpn/ipsec", "IPsec VPN"); err != nil {
 		panic("BUG: ike: service block registration: " + err.Error())
+	}
+	if err := config.RegisterClosedBlock("vpn/ipsec/site-to-site/peer[*]/local-address", "IPsec VPN", "peer is kept in the configuration and not started"); err != nil {
+		panic("BUG: ike: closed block registration: " + err.Error())
 	}
 	if err := config.RegisterScopedTreeValidator("ike-ipsec-policy-groups", "vpn/ipsec", validateIPsecConfigTree); err != nil {
 		panic("BUG: ike: scoped tree validator registration: " + err.Error())

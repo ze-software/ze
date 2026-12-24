@@ -704,6 +704,13 @@ func parseSiteToSitePeerWithGroups(name string, t *config.Tree, groups policygro
 		case src.IsAuto():
 			peer.SetLocalSource(src)
 		case src.IsAddr():
+			if err := network.CheckSourceFamily(src, peer.RemoteAddress); err != nil {
+				// Leave unstated so ze start holds only this peer; the entry check
+				// refuses the family mismatch at validate, commit, and reload.
+				peer.LocalAddressKind = network.SourceUnstated
+				peer.LocalAddress = ""
+				break
+			}
 			// Preserve the operator's literal spelling while recording SourceAddr.
 			peer.LocalAddressKind = network.SourceAddr
 			peer.LocalAddress = v

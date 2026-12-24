@@ -40,13 +40,18 @@ type cyclePair struct {
 //
 // The local is the peer's own literal when it has one. That literal is either what the
 // operator wrote or the interface address the apply filled in (applyConfig). A peer with
-// neither, while `vpn ipsec interface` is unset, takes the source address the routing
-// table picks toward the resolved remote: the route-chosen mode. routeSourceTo asks the
-// routing table and connects no socket, so it answers under the SPD catch-all DISCARD.
+// local-address auto, while `vpn ipsec interface` is unset, takes the source address the
+// routing table picks toward the resolved remote: the route-chosen mode. routeSourceTo
+// asks the routing table and connects no socket, so it answers under the SPD catch-all
+// DISCARD.
 //
-// A peer whose interface has no address is never started (planPeers, dynamic_wan.go), so
-// an empty LocalAddress reaching this function always means the route-chosen mode.
+// An unstated or unusable local-address is refused immediately (defense-in-depth behind
+// planPeers, dynamic_wan.go), so a held peer never dials even if reached directly.
 func resolveCyclePair(name string, peer ipsec.SiteToSitePeer) (cyclePair, error) {
+	if !peer.LocalSource().IsStated() {
+		return cyclePair{}, fmt.Errorf("ike: peer %s has no usable local-address and is not started; set one with: set vpn ipsec site-to-site peer %s local-address auto",
+			name, name)
+	}
 	remote, err := resolveRemoteFn(peer.RemoteAddress)
 	if err != nil {
 		return cyclePair{}, fmt.Errorf("ike: peer %s remote-address %q does not resolve (%w), retrying with backoff; "+
@@ -63,7 +68,7 @@ func resolveCyclePair(name string, peer ipsec.SiteToSitePeer) (cyclePair, error)
 	}
 	source, err := routeSourceFn(remote.IP)
 	if err != nil {
-		return cyclePair{}, fmt.Errorf("ike: peer %s has no local-address and the routing table names no source toward %s (%w); "+
+		return cyclePair{}, fmt.Errorf("ike: peer %s uses local-address auto and the routing table names no source toward %s (%w); "+
 			"add a route to the peer, or set one with: set vpn ipsec site-to-site peer %s local-address <ipv4>",
 			name, remote.IP, err, name)
 	}

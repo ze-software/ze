@@ -211,9 +211,16 @@ same as the L2TP and BGP pages.
 
 ## ipsec-interface-address
 
-`checkIPsecInterfaceAddress` (`doctor_interface_address.go`) warns once per peer the
-running engine holds back because `vpn ipsec interface` has no IPv4 address, naming
-the peer, the interface and the fixes. Code `doctor-ipsec-interface-address`.
+`checkIPsecInterfaceAddress` (`doctor_interface_address.go`) warns once per peer
+with `local-address auto` (including `respond` peers that omit `local-address`)
+that the running engine holds back in `plan.waiting` because `vpn ipsec interface`
+has no IPv4 address. The message states that the peer uses `local-address auto`,
+names the peer, the interface, and the fixes. Initiating peers held in
+`plan.held` because their `local-address` is unstated or unusable are not
+reported here. Code `doctor-ipsec-interface-address`.
+
+<!-- source: internal/component/ike/engine/doctor_interface_address.go -- checkIPsecInterfaceAddress -->
+<!-- test: internal/component/ike/engine/local_address_test.go -- TestInterfaceWaitTextNamesAuto -->
 
 ## ipsec-unauthenticated-input
 

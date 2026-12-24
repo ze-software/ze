@@ -9,7 +9,7 @@
 | Release reason | Ze dials an IPsec peer from an address the operator never stated, and says nothing. The correction makes a setting required, and a configuration form can change without conversion code only before the first release |
 | RFC gaps | - |
 | Depends | `spec-outbound-source-address-explicit`, which lands first. This spec uses its address-or-`auto` type, its source value and family check, its refusal text and its closed block on one leaf below a list entry. `spec-start-from-an-accepted-configuration` owns the rescue when `ze start` meets a value the YANG type refuses (such as `local-address any`); this spec has no phase-ordering dependency on it |
-| Phase | 1/4 |
+| Phase | 2/4 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |

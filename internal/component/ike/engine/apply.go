@@ -390,7 +390,7 @@ func (s *ikeEngineState) applyConfig(cfg *ipsec.IPsecConfig, phase applyPhase) e
 		case unbindable != nil && phase == applyReload:
 			return unbindable
 		case unbindable != nil:
-			s.log.Warn("ike: peers without local-address wait for the interface address", "error", unbindable)
+			s.log.Warn("ike: peers with local-address auto wait for the interface address", "error", unbindable, "code", codeDoctorIPsecInterfaceAddress)
 		case ifErr != nil:
 			s.log.Warn("ike: cannot read interface addresses", "interface", cfg.Interface, "error", ifErr)
 		default:

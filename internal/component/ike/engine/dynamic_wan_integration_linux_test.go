@@ -30,6 +30,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/transport"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/test/userns"
 )
@@ -70,7 +71,7 @@ func TestRouteChosenSourceUnderCatchAllDiscard(t *testing.T) {
 	// The production lookup, not a stub: routeSourceFn is routeSourceTo here.
 	peer := testPeer()
 	peer.RemoteAddress = mobikeRoutePeer
-	peer.LocalAddress = ""
+	peer.SetLocalSource(network.SourceAddressAuto())
 	pair, err := resolveCyclePair(peer.Name, peer)
 	if err != nil {
 		t.Fatalf("the connect cycle of a route-chosen peer failed under the catch-all: %v", err)

@@ -643,9 +643,10 @@ func TestIKEConfigApplyPropagatesTheApplyError(t *testing.T) {
 func TestPeersNeedInterfaceAddress(t *testing.T) {
 	withAddress := testPeer()
 	withAddress.LocalAddress = "192.0.2.10"
+	withAddress.LocalAddressKind = network.SourceAddr
 	withoutAddress := testPeer()
 	withoutAddress.Name = "other-peer"
-	withoutAddress.LocalAddress = ""
+	withoutAddress.SetLocalSource(network.SourceAddressAuto())
 
 	if peersNeedInterfaceAddress(testIPsecConfig()) {
 		t.Error("a config with no peers needs no interface address")
@@ -672,9 +673,10 @@ func TestPeersNeedInterfaceAddress(t *testing.T) {
 func TestUnbindablePeersReportsOnlyTheDependentCase(t *testing.T) {
 	withAddress := testPeer()
 	withAddress.LocalAddress = "192.0.2.10"
+	withAddress.LocalAddressKind = network.SourceAddr
 	withoutAddress := testPeer()
 	withoutAddress.Name = "other-peer"
-	withoutAddress.LocalAddress = ""
+	withoutAddress.SetLocalSource(network.SourceAddressAuto())
 
 	lookupErr := errors.New("iface: no backend loaded")
 

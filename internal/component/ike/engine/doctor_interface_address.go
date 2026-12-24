@@ -40,7 +40,7 @@ func checkIPsecInterfaceAddress(_ registry.DoctorCheckContext) []rpc.DoctorCheck
 	for _, peer := range wait.peers {
 		var tb textbuf.Buffer
 		tb.Str("ipsec peer ").Str(peer).Str(" is waiting for an IPv4 address on interface ").Str(wait.iface).
-			Str(": it has no local-address of its own, so it has no address to send from and is not started. " +
+			Str(": it uses local-address auto, so it has no address to send from and is not started. " +
 				"It starts when the address appears. Bring the interface up, or give the peer an address with: " +
 				"set vpn ipsec site-to-site peer ").Str(peer).Str(" local-address <ipv4>")
 		out = append(out, rpc.DoctorCheckDiagnostic{

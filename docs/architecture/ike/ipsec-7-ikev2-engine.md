@@ -762,9 +762,26 @@ which peers run, the local address each sends from, and the socket pair each hol
 
 | Local origin | Pair |
 |--------------|------|
-| no `interface` | the primary pair (wildcard in production) |
-| `interface`, no `local-address`, or the interface's own address | the primary pair, bound to the interface address, closed while it has none; the peer waits |
+| no `interface`, `local-address` stated (`auto` or literal) | the primary pair (wildcard in production) |
+| `interface`, `local-address auto` (or a `respond` peer with no `local-address`), or the interface's own address | the primary pair, bound to the interface address, closed while it has none; `auto` peers wait in `plan.waiting` |
 | `interface`, another literal | a pair bound to that literal, untouched by interface events |
+| unstated or unusable `local-address` (absent on `initiate`, unspecified, or mismatched address family) | none; the peer is held in `plan.held`, never enters `plan.cfg.Peers` or `plan.waiting`, and `resolveCyclePair` refuses it directly |
+
+Held peers stay in `s.applied`, so `planXFRMInterfaceEntries(s.applied)` keeps
+their XFRM interface SPD entries and `unmatched discard` in force, while
+`reCtx` stores `plan.cfg` so `clear vpn ipsec sa` and interface address events
+never start them. `peersWithoutLocalAddress` and `unbindablePeers` count only
+`usesAutoLocal` (`SourceAuto`) peers, so held peers neither trigger interface
+read refusals nor appear in `ipsec-interface-address`. On startup,
+`vpn/ipsec/site-to-site/peer[*]/local-address` is registered as a closed leaf
+(`config.RegisterClosedBlock`), so a refusal beneath it keeps `vpn ipsec`,
+sibling peers, and SPD entries intact.
+
+<!-- source: internal/component/ike/engine/dynamic_wan.go -- peerPlan, usesAutoLocal, planPeers -->
+<!-- source: internal/component/ike/engine/cycle_addr.go -- resolveCyclePair -->
+<!-- source: internal/component/ike/engine/register.go -- init, peersWithoutLocalAddress, unbindablePeers -->
+<!-- source: internal/component/ike/ipsec/config.go -- parseSiteToSitePeerWithGroups -->
+<!-- test: internal/component/ike/engine/local_address_test.go -- TestPlanHoldsUnstatedPeer, TestStartHoldsOnlyThePeerWithoutLocalAddress, TestInterfaceWaitTextNamesAuto -->
 
 With live XFRM migration the port-4500 socket is one wildcard socket every pair
 shares. `rebindListeners` stops only the sessions whose pair moves (the host in

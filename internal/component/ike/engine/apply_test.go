@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/transport"
 	"github.com/ze-software/ze/internal/component/ike/wire"
 	"github.com/ze-software/ze/internal/core/eap"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // applyTestStatesLive counts the engine states applyTestState has built and not yet
@@ -86,6 +87,11 @@ func applyTestState(t *testing.T) *ikeEngineState {
 func applyTestPeer(localAddress string) ipsec.SiteToSitePeer {
 	peer := testPeer()
 	peer.LocalAddress = localAddress
+	if localAddress == "" {
+		peer.SetLocalSource(network.SourceAddressAuto())
+	} else {
+		peer.LocalAddressKind = network.SourceAddr
+	}
 	peer.RemoteAddress = "127.0.0.9"
 	return peer
 }

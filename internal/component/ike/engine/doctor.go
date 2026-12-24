@@ -143,7 +143,7 @@ func checkIPsecInterface(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagn
 			Fix:      "set vpn ipsec interface <interface>",
 			Severity: severityError,
 			Message: tb.Str("vpn ipsec interface not found: ").Str(cfg.Interface).
-				Str(" (peers without an explicit local-address wait until it exists and holds an IPv4 address; create the interface, or give each peer one with: set vpn ipsec site-to-site peer <name> local-address <ipv4>)").String(),
+				Str(" (peers with local-address auto wait until it exists and holds an IPv4 address; create the interface, or give each peer one with: set vpn ipsec site-to-site peer <name> local-address <ipv4>)").String(),
 		}}
 	}
 	return nil

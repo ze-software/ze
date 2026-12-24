@@ -26,6 +26,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/core/eap"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // eapTLSEngineFrame is the frame a parked EAP-TLS engine goroutine carries on
@@ -278,7 +279,9 @@ func TestRunInitiatorClosesItsSAOnExit(t *testing.T) {
 	// close is the only thing that can erase the SA.
 	close(ps.stopCh)
 
-	err := ps.runInitiator(testPeer(), testIKEGroup(), NewSATable(), nil, nil, slog.New(slog.DiscardHandler))
+	peer := testPeer()
+	peer.SetLocalSource(network.SourceAddressAuto())
+	err := ps.runInitiator(peer, testIKEGroup(), NewSATable(), nil, nil, slog.New(slog.DiscardHandler))
 	if err == nil {
 		t.Fatal("runInitiator returned nil on a stopped session, want errStopped")
 	}

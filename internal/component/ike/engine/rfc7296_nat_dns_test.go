@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/component/ike/transport"
 	"github.com/ze-software/ze/internal/component/ike/wire"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -114,7 +115,9 @@ func TestRouteChosenLocalAddressBuildsChildSA(t *testing.T) {
 	}
 	t.Cleanup(func() { routeSourceFn = previous })
 
-	sa := cycleSA(t, testPeer())
+	peer := testPeer()
+	peer.SetLocalSource(network.SourceAddressAuto())
+	sa := cycleSA(t, peer)
 	if !cycleLocalAddress(sa).Equal(net.ParseIP("203.0.113.1")) {
 		t.Fatalf("local address %v, want the route's source", cycleLocalAddress(sa))
 	}

@@ -41,18 +41,22 @@ const addressWatchRetry = 5 * time.Second
 
 // peerPlan is what one configuration means for the address the engine has now: which
 // peers run, each with the local address it sends from, which socket pair each peer
-// holds, and which peers wait for an address.
+// holds, which peers wait for an address, and which peers are held because their
+// local-address is unstated or unusable.
 //
 // The listener set it describes (spec home-cpe-4, "Listener set"):
-//   - no `interface`: every peer holds the primary pair, bound as ikeListenHost says;
-//   - `interface` set, the peer names no local-address, or the interface's current
-//     address: the primary pair, bound to that address and absent while there is none;
+//   - no `interface`: every running peer holds the primary pair, bound as ikeListenHost
+//     says;
+//   - `interface` set, the peer uses local-address auto (or a respond peer with no
+//     local-address), or the interface's current address: the primary pair, bound to that
+//     address and absent while there is none;
 //   - `interface` set, the peer names another literal: a pair bound to that literal, so
 //     an interface address event never touches its socket or its session.
 type peerPlan struct {
 	// cfg is the configuration the sessions run: the operator's, with the interface
-	// address filled into every peer that names no local-address, and the peers that
-	// wait for one left out. It is a copy; the operator's configuration is not changed.
+	// address filled into every peer that uses local-address auto, and the peers that
+	// wait for one or are held left out. It is a copy; the operator's configuration is
+	// not changed.
 	cfg *ipsec.IPsecConfig
 	// hostOf is the bind host of the pair each running peer holds.
 	hostOf map[string]string
@@ -62,24 +66,23 @@ type peerPlan struct {
 	// literalHosts are the hosts of the pairs bound to a peer's own literal, `interface`
 	// mode only.
 	literalHosts map[string]bool
-	// waiting are the peers held back because the interface has no address, sorted.
+	// waiting are the peers with local-address auto held back because the interface has
+	// no address, sorted.
 	waiting []string
+	// held are the peers held back because their local-address is unstated or unusable
+	// (absent on initiate, unspecified, or mismatched address family), sorted.
+	held []string
 	// fromInterface are the running peers whose local address is the interface's,
-	// filled in because they name none. A move of that address is not an edit of
-	// theirs: a MOBIKE session among them is re-pointed rather than restarted
+	// filled in because they use local-address auto. A move of that address is not an
+	// edit of theirs: a MOBIKE session among them is re-pointed rather than restarted
 	// (mobileSessionsOn, followedInterfaceAddress).
 	fromInterface map[string]bool
 }
 
 // usesAutoLocal reports whether peer delegates its local address to the interface
 // (when vpn ipsec interface is set) or to the routing table (otherwise).
-// SourceUnstated still takes this path in Phase 1 until Phase 2 adds plan.held.
 func usesAutoLocal(peer ipsec.SiteToSitePeer) bool {
-	if peer.LocalAddress != "" {
-		return false
-	}
-	src := peer.LocalSource()
-	return src.IsAuto() || !src.IsStated()
+	return peer.LocalSource().IsAuto()
 }
 
 // planPeers derives the plan of cfg for the interface address ifIP (empty: none, or the
@@ -94,7 +97,7 @@ func planPeers(cfg *ipsec.IPsecConfig, ifIP string) *peerPlan {
 	}
 
 	if cfg.Interface == "" {
-		// One pair for every peer, as before the listener set: the wildcard in
+		// One pair for every running peer, as before the listener set: the wildcard in
 		// production, and under the test port the local-address of the first peer
 		// in name order that names one. Name order, not map order: planPeers must
 		// answer the same host for the same configuration, or a reload that adds an
@@ -109,9 +112,15 @@ func planPeers(cfg *ipsec.IPsecConfig, ifIP string) *peerPlan {
 		}
 		plan.primaryHost = ikeListenHost("", peerLocal)
 		for name := range cfg.Peers {
-			running.Peers[name] = cfg.Peers[name]
+			peer := cfg.Peers[name]
+			if !peer.LocalSource().IsStated() {
+				plan.held = append(plan.held, name)
+				continue
+			}
+			running.Peers[name] = peer
 			plan.hostOf[name] = plan.primaryHost
 		}
+		slices.Sort(plan.held)
 		return plan
 	}
 
@@ -120,6 +129,9 @@ func planPeers(cfg *ipsec.IPsecConfig, ifIP string) *peerPlan {
 		peer := cfg.Peers[name]
 		host := ifIP
 		switch {
+		case !peer.LocalSource().IsStated():
+			plan.held = append(plan.held, name)
+			continue
 		case usesAutoLocal(peer) && ifIP == "":
 			plan.waiting = append(plan.waiting, name)
 			continue
@@ -137,6 +149,7 @@ func planPeers(cfg *ipsec.IPsecConfig, ifIP string) *peerPlan {
 		plan.hostOf[name] = host
 	}
 	slices.Sort(plan.waiting)
+	slices.Sort(plan.held)
 	return plan
 }
 
@@ -385,8 +398,8 @@ func (s *ikeEngineState) readInterfaceAddr() (string, error) {
 		return "", err
 	}
 	if !s.ifMissing {
-		s.log.Warn("ike: the interface does not exist, so the peers without local-address stop and wait for its address",
-			"interface", s.applied.Interface, "address", s.ifAddr, "error", err,
+		s.log.Warn("ike: the interface does not exist, so the peers with local-address auto stop and wait for its address",
+			"interface", s.applied.Interface, "address", s.ifAddr, "error", err, "code", codeDoctorIPsecInterfaceAddress,
 			"fix", "create the interface, or bring up the WAN session (PPPoE, DHCP) that creates it; `ze doctor` lists the waiting peers")
 	}
 	s.ifMissing = true
