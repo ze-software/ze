@@ -30,7 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/le/gaterun"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	"github.com/ze-software/ze/internal/le/interoplab"
-	"github.com/ze-software/ze/internal/le/interoplab/bgp"
+	"github.com/ze-software/ze/internal/le/interoplab/suites"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	"github.com/ze-software/ze/internal/le/linuxle"
@@ -232,7 +232,7 @@ func newBench() (*Bench, error) {
 // stages, which test/interop/Dockerfile.ze copies into the DUT image, so it is
 // the binary the kernel check probes with.
 func (b *Bench) stagedZe() string {
-	return interoplab.StagedZePath(b.Root, bgp.LabBinaries())
+	return interoplab.StagedZePath(b.Root, suites.BGPLabBinaries())
 }
 
 // runsZe answers whether a run of duts starts the ze DUT. An empty list selects
@@ -268,14 +268,14 @@ func dockerKernel(ctx context.Context, zePath string) error {
 const stageZeTimeout = 10 * time.Minute
 
 // stageZe is the production stageStep: the cross-compile the BGP lab's own
-// preflight runs (interoplab.StageBinaries over bgp.LabBinaries), so the ze the
+// preflight runs (interoplab.StageBinaries over suites.BGPLabBinaries), so the ze the
 // kernel check probes with and the DUT image carries is built from this
 // checkout rather than left from an earlier run, or missing.
 func stageZe(ctx context.Context, root string) error {
 	ctx, cancel := context.WithTimeout(ctx, stageZeTimeout)
 	defer cancel()
 
-	return interoplab.StageBinaries(root, false, bgp.LabBinaries()...)(ctx, interoplab.NewDocker())
+	return interoplab.StageBinaries(root, false, suites.BGPLabBinaries()...)(ctx, interoplab.NewDocker())
 }
 
 // streamCommand runs one command with the child on this terminal.

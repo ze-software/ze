@@ -21,7 +21,7 @@ import (
 
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	"github.com/ze-software/ze/internal/le/interoplab"
-	"github.com/ze-software/ze/internal/le/interoplab/bgp"
+	"github.com/ze-software/ze/internal/le/interoplab/suites"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	"github.com/ze-software/ze/internal/test/perfrunner"
 )
@@ -590,7 +590,7 @@ func TestRunStagesTheZeTheKernelCheckProbes(t *testing.T) {
 	if len(rec.stagedAtKernel) != 1 || rec.stagedAtKernel[0] != 1 {
 		t.Errorf("the kernel check ran after %v stagings, want after the one", rec.stagedAtKernel)
 	}
-	want := interoplab.StagedZePath(bench.Root, bgp.LabBinaries())
+	want := interoplab.StagedZePath(bench.Root, suites.BGPLabBinaries())
 	if want == "" || len(rec.kernelZe) != 1 || rec.kernelZe[0] != want {
 		t.Errorf("kernel checks = %v, want one with the staged %q", rec.kernelZe, want)
 	}
