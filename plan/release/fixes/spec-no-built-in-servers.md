@@ -8,12 +8,12 @@
 | Subsystem | config-cli |
 | Release reason | Ze today sends traffic to outside servers that the operator never named. The people who run those servers can complain, and removing a default needs no conversion code only before the first release |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-outbound-source-address-explicit.md`. It makes the `source-address` type, the closed block on one leaf below a list entry, the shared dialer and UDP helper, and the `system name-server` list. It lands first. AC-6 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md`, which decide what a start does with a refused value (section 2), land before it does, in the order its `Depends` row gives |
+| Depends | `plan/release/fixes/spec-outbound-source-address-explicit.md`. It makes the `source-address` type, the closed block on one leaf below a list entry, the shared dialer and UDP helper, and the `system name-server` list. It lands first. `plan/release/fixes/spec-start-from-an-accepted-configuration.md` replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value (section 2 and section 5); this spec has no phase-ordering dependency on it and may land before or after it |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -197,14 +197,18 @@ Names resolved through the host's `resolv.conf` belong to
 | docs/architecture/config/yang-config-design.md | Design decisions | config/system | "as a 6th mutually exclusive firewall-augmented membership source" | agrees | Not touched |
 | docs/architecture/config/yang-config-design.md | Design decisions | config/system | "The two 2026-12-18 rows above are superseded" | agrees | Not touched |
 | docs/architecture/config/yang-config-design.md | Design decisions | config/system | "for the fixed MSS in firewall and policy routing rules" | agrees | Not touched |
+| docs/architecture/config/yang-config-design.md | Design decisions | config/system | "On a service that binds its own listeners (`service dns-resolver`, `environment mcp`, `l2tp auth radius`)" | agrees | All five services gaining `source-address` here (`system irr`, `system peeringdb`, `system rir delegation-source`, `ddos flowtriq`, `container registry` and its mirrors) are outbound-only with no listener, so they keep `<ip | auto>` |
+| docs/architecture/config/yang-config-design.md | Design decisions | config/system | "The 2026-12-12 `policy` root protection row above stands with the earlier-configuration start path" | agrees | A country group whose registries are not written stays defined with no pruning. A refused value inside `policy` (such as a >16-character `country` value or a wrong country code) leads to the rescue of `spec-start-from-an-accepted-configuration.md` when an earlier accepted configuration exists, or exits 1 when none is in the store |
 | docs/architecture/resolve.md | Design decisions | resolve | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | Not touched: `plan/release/fixes/spec-names-never-through-resolv-conf.md` owns the reads that remain |
+| docs/architecture/resolve.md | Design decisions | resolve | "Ze CLI commands obtain their DNS servers from the local Ze configuration rather than from the host's DNS" | agrees | Not touched: `spec-names-never-through-resolv-conf.md` (landing after this spec and `spec-env-cli-layering-and-system-log.md`) moves offline `ze resolve` DNS onto local `ze.conf` / `--system-name-server` |
+| docs/architecture/resolve.md | Design decisions | resolve | "Local CLI DNS configuration lives in the standard `ze.conf`" | agrees | Not touched: this spec adds no separate client-only DNS configuration file; `spec-names-never-through-resolv-conf.md` loads `system { name-server ...; }` from standard `ze.conf` |
 | docs/features/dns-resolver.md | Design decisions | config/system | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | The same row, and the same answer |
 | docs/architecture/bgp/filter-irr.md | Design decisions | filter_irr | "A peer filtered by IRR does not start until its list is downloaded" | agrees | This spec does not decide when a peer starts. A peer with no stored list and no server waits, once `plan/release/fixes/spec-bgp-peer-waits-for-filter-data.md` lands |
 | docs/architecture/bgp/filter-irr.md | Design decisions | filter_irr | "Lists refresh at the configured interval" | agrees | With no server no refresh runs, the stored list stays, and the report appears |
 | docs/architecture/address-group-owner.md | Design decisions | addressgroup | "with an address group: a list fed by DNS names" | agrees | Not touched: such a group already uses Ze's DNS client |
 | docs/architecture/address-group-owner.md | Design decisions | addressgroup | "Move the bounded change log for sourced address groups" | agrees | Not touched |
-| docs/architecture/core-design.md | Design decisions | internal/core | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Each server leaf is a closed block, so a missing server is reported and the start continues. Missing registry files of a country group are no finding of the start, and the log and `ze doctor` report them under one code |
-| docs/architecture/core-design.md | Design decisions | internal/core | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | No essential service loses configuration. A country group whose registries are not written stays defined, so no firewall rule is left out. A group with a refused value is removed, and a firewall rule that names it refuses the start, as today |
+| docs/architecture/core-design.md | Design decisions | internal/core | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Each post-parse missing or unusable server or source leaf is a closed block, so it is reported and the start continues. Missing registry files of a country group are no finding of the start, and the log and `ze doctor` report them under one code. A value the YANG type refuses is refused at parse time and leads to the rescue of `spec-start-from-an-accepted-configuration.md` (or exit 1 when no earlier configuration can run) |
+| docs/architecture/core-design.md | Design decisions | internal/core | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | No essential service loses configuration. A country group whose registries are not written stays defined, so no firewall rule is left out. A group with a refused value is never left out or kept empty: when a firewall rule names it, that leads to the rescue of `spec-start-from-an-accepted-configuration.md` when an earlier accepted configuration exists, or refuses the start with exit 1 when none is in the store |
 | docs/architecture/core-design.md | Design decisions | internal/core | "ze keeps only the management plane running" | agrees | A missing server never makes a plugin refuse its configuration at start |
 | docs/architecture/core-design.md | Design decisions | internal/core | "Keep existing plugin failure handling" | agrees | Kept |
 | docs/architecture/core-design.md | Design decisions | internal/core | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | Not touched |
@@ -229,6 +233,8 @@ Names resolved through the host's `resolv.conf` belong to
 | docs/architecture/core-design.md | Design decisions | internal/core | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Not touched: a profile contacts nobody |
 | docs/architecture/core-design.md | Design decisions | internal/core | "A BGP prefix-list entry may name an address group" | agrees | Not touched |
 | docs/architecture/core-design.md | Design decisions | internal/core | "Ze accepts by default a second BGP session whose neighbor presents a router-id" | agrees | Not touched |
+| docs/architecture/core-design.md | Design decisions | internal/core | "Ze never starts with a policy route (`policy route`) left out because its configuration was refused" | agrees | This spec never leaves out a policy route. Parse-refused server, source, zone or `country` values lead to the rescue of `spec-start-from-an-accepted-configuration.md` (or exit 1 when no earlier version exists) |
+| docs/architecture/core-design.md | Design decisions | internal/core | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start path" | agrees | Post-parse missing or unusable server or source leaves stay closed at start (and missing RIR files leave a country group defined with its stored list). Parse-refused values (`system irr source-address here`, 182-char `system asn-lookup zone`, >16-char `country`) and post-parse removal of an invalid country group referenced by a firewall rule lead to the rescue under `doctor-config-rescue` when an earlier accepted configuration exists, or exit 1 when none is in the store |
 | docs/architecture/web-interface.md | Design decisions | web, lg | "No default: refuse to start Looking Glass unless auth-mode" | agrees | Not touched |
 | docs/architecture/web-interface.md | Design decisions | web, lg | "Login form + session cookie" | agrees | Not touched |
 | docs/architecture/web-interface.md | Design decisions | web, lg | "Gate the JSON API under the same per-user authentication" | agrees | Not touched |
@@ -297,6 +303,7 @@ Names resolved through the host's `resolv.conf` belong to
 | docs/architecture/config/syntax.md | Design decisions | config/system | "A deactivated list entry never shares its key with another entry of the same list" | agrees | A deactivated entry counts as absent, so its server is not contacted |
 | docs/architecture/config/syntax.md | Design decisions | config/system | "refuses a config name the folder's store holds as a stored config" | agrees | Not touched |
 | docs/architecture/config/syntax.md | Design decisions | config/system | "of a BGP peer, a group and a dynamic group holds `password` alone" | agrees | Not touched |
+| docs/architecture/config/syntax.md | Design decisions | config/system | "A BGP configuration where the address of a single peer is inside the `range` of a dynamic group is refused" | agrees | Not touched: this spec changes no BGP peer or dynamic group rule |
 | docs/architecture/api/process-protocol.md | Design decisions | config/system | "Every engine operation names the message it carries" | agrees | Not touched: the lookup of a forked plugin uses the operation that exists |
 | docs/architecture/api/process-protocol.md | Design decisions | config/system | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Not touched |
 | docs/architecture/api/process-protocol.md | Design decisions | config/system | "a plugin that only an optional dependency edge loads" | agrees | Not touched |
@@ -356,6 +363,13 @@ Names resolved through the host's `resolv.conf` belong to
 | standards/rfc/full/rfc1035.txt | 2.3.4. Size limits | resolve | "255 octets or less" | agrees | The zone of the AS lookup is limited to 181 characters, so the longest name Ze builds from it, the origin of an IPv6 address, stays within the limit |
 | standards/rfc/full/rfc7950.txt | 7.6.1.  The leaf's Default Value | cmd/ze/hub | "is the value that the server uses if the" | agrees | A YANG default is used when the operator wrote nothing, so a leaf that names an outside server has none |
 | docs/architecture/provisioning/image-server.md | Design decisions | cmd/ze/hub | "An enabled image server names the interfaces it listens on" | agrees | Not touched. Its reason, that nothing happens which the operator did not write, is the reason of this spec too |
+| docs/architecture/config/environment.md | Design decisions | cli, cmd/ze/hub | "Whenever a setting has an environment variable, precedence is strictly: (1) environment variable, (2) command-line option, (3) configuration" | agrees | Not touched: this spec adds no environment-variable setting (superseded by the third 2026-12-24 row below) |
+| docs/architecture/config/environment.md | Design decisions | cli, cmd/ze/hub | "Configuration settings remain in their own configuration blocks rather than being placed under `environment { ... }`" | agrees | Every server and source setting stays in its own configuration block (`system`, `ddos`, `container`); none moves under `environment { ... }` |
+| docs/architecture/config/environment.md | Design decisions | cli, cmd/ze/hub | "The precedence order in the first 2026-12-24 row above is superseded: precedence is strictly (1) command-line option, (2) environment variable, (3) configuration" | agrees | Not touched: this spec adds no environment-variable setting or CLI flag override layering |
+| docs/architecture/config/environment.md | Design decisions | cli, cmd/ze/hub | "An environment-only bootstrap variable (with its automatic matching command-line option under `CLI > env` precedence, beside existing `ze.config.dir`)" | agrees | Not touched: this spec adds no default-config-file selector |
+| docs/architecture/config/environment.md | Design decisions | cli, cmd/ze/hub | "Syslog accepts hostnames as well as addresses (resolving them through Ze's own DNS client once available, never via `/etc/resolv.conf`)" | agrees | Not touched: syslog hostname resolution and buffering belong to `spec-names-never-through-resolv-conf.md` and `spec-env-cli-layering-and-system-log.md` |
+| docs/architecture/config/environment.md | Design decisions | cli, cmd/ze/hub | "Logging configuration lives under `system { log { ... } }` (outside `environment { ... }`), organized by output type" | agrees | Not touched: this spec adds no logging or subsystem-name setting |
+| docs/architecture/config/environment.md | Design decisions | cli, cmd/ze/hub | "`system { log { syslog { ... } } }` supports multiple syslog hosts" | agrees | Not touched: this spec touches no syslog configuration or ExaBGP logging compatibility |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -399,8 +413,8 @@ Names resolved through the host's `resolv.conf` belong to
 - The one helper of the parent spec - registers the shared source check and the closed leaf together, for each source leaf of this spec, `system irr` included. The server leaf is registered as a closed block beside it.
 - `NewIRR`, `NewPeeringDB`, `cymru.New` - take what the configuration says, and an empty server is an error.
 - `plan/release/fixes/spec-bgp-peer-waits-for-filter-data.md` - decides what a peer does while its list is absent.
-- `plan/release/fixes/spec-names-never-through-resolv-conf.md` - lands after this spec. The order is `spec-outbound-source-address-explicit.md`, then this spec, then that one. So this spec prints the lines of `ze resolve irr` and `ze resolve peeringdb` without `--dns-server`, and they work when it lands. The names spec then changes both lines (its section 4) and the test `resolve-offline-needs-server`.
-- `plan/release/fixes/spec-start-survives-a-refused-value.md` - decides what a start does with a value of the wrong type: its AC-6 for a leaf at a fixed path, its AC-8 for a closed leaf below a list entry. Both land before the parent spec converts its first leaf, so before this spec.
+- `plan/release/fixes/spec-names-never-through-resolv-conf.md` - lands after this spec. The order is `spec-outbound-source-address-explicit.md`, then this spec, then `spec-env-cli-layering-and-system-log.md`, then `spec-names-never-through-resolv-conf.md` (which moves offline `ze resolve` DNS to local `ze.conf` / `--system-name-server`). So this spec prints the lines of `ze resolve irr` and `ze resolve peeringdb` without `--system-name-server`, and they work when it lands. The names spec then changes both lines (its section 4) and the test `resolve-offline-needs-server`.
+- `plan/release/fixes/spec-start-from-an-accepted-configuration.md` - replaces AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md` and owns what `ze start` does with a parse-refused value: `parseTreeWithYANG` refuses it before service blocks run, leading to the rescue (`doctor-config-rescue`) when an earlier accepted configuration exists, or exiting 1 when no earlier version is in the store.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -622,7 +636,7 @@ with the same `fix:` lines, under `doctor-service-not-started`, or under
 | Flowtriq | Detection and mitigation run. No incident is posted |
 | Container registry | A container whose image is stored runs. Another waits, and its report gives the line to type. Ze does not fall back to Docker Hub |
 | Source of a registry's mirror | The mirror is passed over. The registry is asked, from its own source, and the report gives the line for the mirror |
-| AS name lookup | Bare AS numbers. No report, because nothing is wrong. A zone the type refuses is reported (section 5) |
+| AS name lookup | Bare AS numbers. No report, because nothing is wrong. A zone the type refuses leads to rescue or exit 1 (section 5) |
 
 A server without its source gives the same result as no server, and so does a
 source without its server.
@@ -634,12 +648,18 @@ runs and contacts nobody. Without that state the start would fail, because the
 IRR owner answers an error for an empty server today, and Flowtriq refuses an
 empty `api-base`.
 
-**A value of the wrong type gives the result of a missing one.** A value the YANG
-type refuses in a server or source leaf, for example `source-address here`, reads
-as not stated at start, so the table above applies. The report gives the parser's
-refusal and its fix. `plan/release/fixes/spec-start-survives-a-refused-value.md`
-makes this so before this spec lands: its AC-6 for a leaf at a fixed path, its
-AC-8 for a closed leaf below a list entry. `country` is not such a leaf.
+**A value the type refuses leads to the rescue, not a closed leaf.** Values the
+YANG type refuses in a server, source, zone or `country` leaf, such as
+`system irr source-address here` or a `country` value over 16 characters, are
+refused by `parseTreeWithYANG` before service blocks run. Under
+`plan/release/fixes/spec-start-from-an-accepted-configuration.md` (which replaces
+AC-6, AC-7 and AC-8 of `plan/release/fixes/spec-start-survives-a-refused-value.md`,
+matching the parent spec's section 5 and AC-30), that refusal leads to the rescue
+(`doctor-config-rescue`) when an earlier accepted configuration exists, or exits
+1 (opening no connection or query) when no earlier version is in the store.
+Post-parse missing or unusable server or source leaves (`0.0.0.0`, `::`, or a
+wrong-family source) remain closed leaves at start and behave as the table above
+states. `country` is not a closed leaf.
 
 **A country group whose registries are not written.** Nothing in the group is
 wrong. Its list has no source to refresh from. So the configuration walk of the
@@ -650,13 +670,17 @@ address-group owner does two things:
 - **It reports the state at start.** The group stays as it is written, and its source is "not fully written" (below). The plugin accepts that state and logs an error with the text and the lines of the refusal, under the code `config-plugin-verify`. `ze doctor` runs the candidate verifiers today, and reports the same text under the same code. `show policy address-group` prints the empty `source`. While a registry is not written, each finding of the owner that gives `update policy address-group` as its fix gives the `set` lines instead, because that command would be refused.
 
 **A group that is wrong is removed, and no rule covers less without a report.**
-Every value refused inside the group, in `country` as elsewhere, removes the
-group at start by the general rule: a wrong country code, or a value over 16
-characters. There is no exception. A rule that names the group gets this:
+A `country` value over 16 characters is refused by `parseTreeWithYANG` before
+service blocks run, leading to the rescue of
+`spec-start-from-an-accepted-configuration.md` when an earlier accepted
+configuration exists, or exit 1 when no earlier version is in the store. Every
+post-parse value refused inside the group, such as a wrong country code, removes
+the group at start by the general rule. There is no exception. A rule that names
+the group gets this:
 
 | At start, the group is | A rule that names it, alone or beside other members |
 |------------------------|------------------------------------------------------|
-| Removed, for a refused value | The name has no definition. That is an error, never an empty list. A block that can be left out, a service for example, is left out with the group, and its report names the group. The firewall and the BGP filters cannot be left out, so the start is refused, and the refusal names the group and its error |
+| Removed, for a post-parse refused value | The name has no definition. That is an error, never an empty list. A block that can be left out, a service for example, is left out with the group, and its report names the group. The firewall and the BGP filters cannot be left out, so the start fails: under `spec-start-from-an-accepted-configuration.md` that leads to the rescue when an earlier accepted configuration exists, or refuses the start with exit 1 when none is in the store, naming the group and its error |
 | Kept, with a stored list that belongs to it | The whole list is enforced |
 | Kept, with no list, or with the list of another source | The firewall holds back the whole table that names the group, and reports it. Only a leaf with `ze:sourced-address-group-reader` in its YANG may name a group with a stored list, and the firewall holds those leaves. The reference check refuses a country group on any other leaf, as today, whatever registries are written |
 
@@ -875,10 +899,12 @@ and `.origin6.<zone>` give an origin. A zone has at most 181 characters: a DNS n
 has at most 253, and the reversed IPv6 address with `.origin6.` takes 72. The query leaves through the router's DNS
 servers, which have their own source, so the block has no `source-address`.
 
-`system asn-lookup zone` is a closed leaf at a fixed path, like the server leaves
-of section 2. A zone the type refuses, for example one of 182 characters, reads as
-not stated at start: Ze starts, looks up no name, and reports the refusal and its
-fix under `doctor-service-not-started`. A commit refuses it.
+A zone the type refuses, for example one of 182 characters, is refused at parse
+time by `parseTreeWithYANG` rather than acting as a closed leaf: under
+`spec-start-from-an-accepted-configuration.md` it leads to the rescue
+(`doctor-config-rescue`) when an earlier accepted configuration exists, or exits
+1 (sending no query) when no earlier version is in the store. Validate and
+commit refuse it too.
 
 With no zone, the web pages and the looking glass show bare AS numbers with no
 warning, and no query is sent. The looking glass treats that answer as it treats
@@ -974,7 +1000,7 @@ yet. The release note lists the lines to add.
 | AC-8 | `create container image reference nginx` with no `container registry docker.io` | The command is refused with the line to type, and no registry receives a request. With the entry the image is downloaded from the written source | An image already stored still runs, and a commit that names the image is accepted: neither contacts anyone |
 | AC-9 | A registry entry with a mirror that has no source | Refused with the line for the mirror. With it, the mirror is asked from its own source and the registry from its own | The token service and download host that the registry names in its answer, with the registry's source |
 | AC-10 | `resolve irr`, `resolve peeringdb`, `update irr all`, `update irr asn 65001`, `update irr as-set AS-EXAMPLE`, `update policy address-group <country group>`, `update resolve rir` and `update bgp peer <selector> prefix` in a daemon with no such server. The country group runs once with no registry written and once with three of the five | Each is refused with its lines, nobody is contacted, and every stored list, binding, table and prefix limit is as before. The country group's refusal names the missing registries only. `show irr` prints an empty `server`, and `show policy address-group` an empty `source` for each registry that is not written. After a commit of those lines the same command answers with no restart. With `file` in the entry of one registry, `update resolve rir` names that registry and its file, and prints no `set ... url` line for it | None |
-| AC-11 | `ze resolve irr`, `ze resolve peeringdb` and `ze resolve cymru` without the server, address or zone | Each prints the full command to type, and that command works. The lines of `ze resolve irr` and `ze resolve peeringdb` hold no `--dns-server`: `plan/release/fixes/spec-names-never-through-resolv-conf.md` lands after this spec and changes both, with `resolve-offline-needs-server` | A server on the command line is used: the operator named it |
+| AC-11 | `ze resolve irr`, `ze resolve peeringdb` and `ze resolve cymru` without the server, address or zone | Each prints the full command to type, and that command works. The lines of `ze resolve irr` and `ze resolve peeringdb` hold no `--system-name-server`: after this spec and `spec-env-cli-layering-and-system-log.md`, `plan/release/fixes/spec-names-never-through-resolv-conf.md` moves offline `ze resolve` DNS to local `ze.conf` / `--system-name-server` and changes both lines and `resolve-offline-needs-server` | A server on the command line is used: the operator named it |
 | AC-12 | `ze start` with IRR filters and no server, once with a stored list and once without | Ze starts, SSH accepts a login, and the stored list filters. Without one, no route of that peer is accepted, the firewall holds back its table, and other peers are Established. `show irr` prints an empty `server`, and for the stored list the server that gave it and the `next-refresh` `none`. The log and `ze doctor` give the lines. After the correcting commit the list arrives and applies | None |
 | AC-13 | `ze start` with an IRR filter on AS numbers, `system irr` written and no PeeringDB, once for an AS number already bound and once for a new one | The first keeps its AS-SET and list. The second uses the set `AS<number>` from `system irr`, marked unconfirmed, and `ze doctor` gives the PeeringDB lines | Queries to the configured whois server |
 | AC-14 | `ze start` with a country group that a firewall rule names and no RIR files: once with a list as Ze stores it today from its built-in addresses, once with no list. The test takes the stored values from a run of today's program | Ze starts both times and the group stays defined. The stored list is enforced, with its content and its age, and no registry is contacted. `show policy address-group` prints that list with its number of prefixes, and an empty `source` for each registry. Without one, the firewall holds the table back. The log and `ze doctor` give the ten lines under `config-plugin-verify`, and no finding gives `update policy address-group` as a fix. `ze config validate` and a commit of the same file refuse it with those lines. After a commit that writes the five addresses used before, the list continues with no gap | None |
@@ -985,7 +1011,7 @@ yet. The release note lists the lines to add.
 | AC-19 | Completion on each other setting of section 3 | The value and its comment are offered | None |
 | AC-20 | `ze doctor` with a clock one hour wrong: once with an NTP server written, once with none | With the server: `doctor-clock-skew`, from that server's answer. With none: the rest of the report, and no time server receives a packet | Disabled NTP with a server written: the server is asked, because the operator wrote it |
 | AC-21 | `system asn-lookup zone` written, then a BGP page, a looking glass graph, `\| origin` and `resolve cymru` | Each shows the name or origin, and the DNS server receives queries under that zone | None |
-| AC-22 | The same without the zone, and once after `ze start` with a zone of 182 characters | Ze starts both times. The pages show the AS numbers with no warning. `\| origin` and `resolve cymru` are refused with the line to type. The DNS server receives no such query. The log and `ze doctor` report the refused zone and its fix, and report nothing when no zone is written | None |
+| AC-22 | The same without the zone, and once at `ze start` with a zone of 182 characters | With no zone written: Ze starts, the pages show the AS numbers with no warning, `\| origin` and `resolve cymru` are refused with the line to type, the DNS server receives no such query, and the log and `ze doctor` report nothing. With a zone of 182 characters: `parseTreeWithYANG` refuses it before service blocks run, sending no query; under `spec-start-from-an-accepted-configuration.md` that leads to the rescue (`doctor-config-rescue`) when an earlier accepted configuration exists, or exits 1 when no earlier version is in the store | None |
 | AC-23 | The appliance configuration with `-gus_server` added to the heartbeat program | The test that guards it fails and names the option. The shipped configuration passes, today as well: the test protects a state that holds already | None |
 | AC-24 | `system irr` names a server and the source `192.0.2.1`, and an operator runs `resolve irr as-set AS-EXAMPLE` in the daemon | The configured server receives the query from `192.0.2.1`, and the command prints its answer | None |
 | AC-25 | A commit changes the source of `system irr` while lists are stored | Every stored list stays enforced with its content and its age, and the next query leaves from the new source | None |
@@ -996,8 +1022,8 @@ yet. The release note lists the lines to add.
 | AC-30 | `ze start` with an old IRR record (`meta/irr/<name>`), a firewall filter that needs it, and no server | The record becomes a stored list with the same prefixes and the same age, whose provider is shown as `(unknown)`. The firewall enforces it, no whois server is contacted, and the report says that the provider is unknown and gives the two lines. After the commit that names a server, that server is asked at once, and the list stays enforced until it answers | A record with no prefix or no date, or that cannot be read, stays in place and is reported, as today |
 | AC-31 | The web interface without a router (`runWebOnly`), one page that shows an AS number, and `resolve irr` | The number stands alone, the command is refused, and no IRR or Team Cymru client exists | None |
 | AC-32 | `ze start` with a country group that `clear policy address-group` emptied, and no registry written. The operator runs `update policy address-group <group>`, then commits the five registries, then runs the update again | The first update is refused with the lines. After it, and after the commit, the group is still empty, `show policy address-group` prints `paused`, and no registry is contacted for it. The second update fills the group | Another country group that is not cleared fills after the commit, and its downloads reach the registries |
-| AC-33 | `ze start` with an IRR filter, a stored list, a valid `system irr server`, and `system irr source-address here` | Ze starts, SSH accepts a login, the stored list filters, and no whois server receives a query. The log and `ze doctor` report `doctor-service-not-started` with the parser's refusal of `here` and its fix. `ze config validate` and a commit of the same file refuse it | None |
-| AC-34 | `ze start` with a firewall `drop` rule that names a country group beside a filled `cidr` group, where the `country` value is once over 16 characters and once a wrong country code. No registry is written | The start is refused, and the refusal names the group and the refused value. The rule never runs with the `cidr` group alone. With the value corrected and still no registry written, Ze starts as in AC-14 | None |
+| AC-33 | `ze start` with an IRR filter, a stored list, a valid `system irr server`, and once `system irr source-address here` (parse refusal) and once `system irr source-address 0.0.0.0` (post-parse) | With `here`: `parseTreeWithYANG` refuses it before service blocks run and sends no whois query; under `spec-start-from-an-accepted-configuration.md` that leads to the rescue (`doctor-config-rescue`) when an earlier accepted configuration exists, or exits 1 when no earlier version is in the store. With `0.0.0.0`: Ze starts, SSH accepts a login, the stored list filters, no whois server receives a query, and the log and `ze doctor` report `doctor-service-not-started` with the fix. `ze config validate` and a commit of either file refuse it | None |
+| AC-34 | `ze start` with a firewall `drop` rule that names a country group beside a filled `cidr` group, where the `country` value is once over 16 characters (parse refusal) and once a wrong country code (post-parse removal of the group). No registry is written | With no earlier version in the store, both refuse the start and exit 1, naming the group and the refused value, and the rule never runs with the `cidr` group alone. With an earlier accepted configuration under `spec-start-from-an-accepted-configuration.md`, both lead to the rescue (`doctor-config-rescue`) instead of exiting 1. With the value corrected and still no registry written, Ze starts as in AC-14 | None |
 
 ## End-to-End User Stories
 
@@ -1029,10 +1055,10 @@ yet. The release note lists the lines to add.
 | `TestUpdateRIRNamesRegistryWithFile` | The refusal for an entry with `file` holds no `set ... url` line for it | |
 | `TestWebOnlyBuildsNoOutsideClient` | AC-31 | |
 | `TestStoredListKeptWithNoServer` | The IRR owner with no server removes no stored list, and its consumers keep reading them (A-7) | |
-| `TestASNLookupZoneLength` | 181 accepted, 182 and 0 refused. At start a refused zone reads as not stated and is reported | |
+| `TestASNLookupZoneLength` | 181 accepted, 182 and 0 refused at parse and commit (182 leads to rescue or exit 1 at start, never a closed leaf) | |
 | `TestIRRNeededBy` | Each consumer finds its AS-SETs and bare AS numbers, inherited BGP filters included | |
 | `TestStartReportsIRRWithoutServer` | An absent block gives one closed finding with both lines | |
-| `TestStartKeepsCountryGroupWithoutFiles` | The start has no finding for a registry that is not written, and the group stays. Any refused value in the group removes it, also when no registry is written. Two cases are a wrong country code and a `country` value over 16 characters | |
+| `TestStartKeepsCountryGroupWithoutFiles` | The start has no finding for a registry that is not written, and the group stays. A post-parse refused value in the group (such as a wrong country code) removes it, also when no registry is written; a `country` value over 16 characters is refused at parse time | |
 | `TestRefusedCountryGroupIsNeverEmpty` | AC-34: a rule that names a removed group beside a filled one. The firewall refuses the start, a service block is left out with the group as its cause, and neither gets the filled group alone | |
 | `TestCountryGroupNamesMissingRegistries` | The registries and lines of the refusal, from the candidate verifier. A deactivated registry entry counts as not written, a deactivated group needs none, and a configuration with no country group is accepted | |
 | `TestCountryFindingsGiveRegistryLines` | While a registry is not written, no finding of the address-group owner gives `update policy address-group` as its fix for a country group, and the log of the start has the text and code of the refusal | |
@@ -1064,8 +1090,8 @@ cannot pass it.
 | `registry-mirror-without-source` | `test/container/` | AC-26 | |
 | `country-start-partly-written`, `country-start-source-changed` | `test/plugin/` | AC-28 and AC-29, from the stored values of AC-14 | |
 | `irr-old-record-without-server` | `test/plugin/` | AC-30 | |
-| `irr-start-refused-source` | `test/plugin/` | AC-33: a refused value in a server's leaf, through the real start | |
-| `country-start-refused-country` | `test/plugin/` | AC-34, through the real start | |
+| `irr-start-refused-source` | `test/plugin/` | AC-33: `here` (parse refusal -> rescue or exit 1) and `0.0.0.0` (closed leaf) through the real start | |
+| `country-start-refused-country` | `test/plugin/` | AC-34: >16-char `country` (parse refusal) and wrong country code (post-parse removal), exit 1 with no earlier version and rescue with one | |
 | `country-cleared-stays-cleared` | `test/plugin/` | AC-32 | |
 | `web-only-contacts-nobody` | `test/web/` | AC-31 | |
 | `irr-server-written`, `peeringdb-source-address`, `rir-source-address`, `flowtriq-source-address` | `test/plugin/` | The server records the query and its source | |
