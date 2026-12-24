@@ -33,12 +33,12 @@ func runPasswd(args []string) int {
 
 	var passphrase []byte
 	if isEncrypted(dir, name) {
-		var err error
-		passphrase, _, err = ResolvePassphrase(nil)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		opened, refusal := resolveAppliancePassphrase(dir, name)
+		if refusal != nil {
+			fmt.Fprintln(os.Stderr, refusal)
 			return exitError
 		}
+		passphrase = opened
 		defer ZeroBytes(passphrase)
 	}
 

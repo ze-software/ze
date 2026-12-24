@@ -427,6 +427,9 @@ func loadInstanceSigner(dir, name string, passphrase []byte) (imageSigner, func(
 	}
 
 	rawKey, err := readSecret(keyPath, passphrase)
+	if errors.Is(err, errDecryptionFailed) {
+		return imageSigner{}, noop, fmt.Errorf("image signing private key of appliance %q: %w", name, err)
+	}
 	if err != nil {
 		return imageSigner{}, noop, opererr.Wrap(err,
 			"Cannot read image signing private key for appliance "+name,

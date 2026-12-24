@@ -3,7 +3,6 @@
 package appliance
 
 import (
-	"crypto/rand"
 	"flag"
 	"fmt"
 	"os"
@@ -53,15 +52,7 @@ func runUnlock(args []string) int {
 		return exitError
 	}
 
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		fmt.Fprintf(os.Stderr, "error: generate salt: %v\n", err)
-		return exitError
-	}
-	key := DeriveKey(passphrase, salt)
-	ZeroBytes(passphrase)
-
-	if err := RunAgent(key, *durationFlag); err != nil {
+	if err := RunAgent(passphrase, *durationFlag); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitError
 	}

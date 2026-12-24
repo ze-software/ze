@@ -238,14 +238,28 @@ while excluding rebuildable `.img`, `.img.sha256`, `.img.statement`,
 <!-- source: internal/appliance/cmd_rekey.go -- runRekey, rekeyKeyFiles -->
 <!-- source: internal/appliance/cmd_export.go -- shouldExcludeFromExport -->
 
-The passphrase agent hands out the KEY over a Unix domain socket, and does not
-decrypt on the caller's behalf. The trust boundary is the same UID, so a
-key-on-socket protocol is simpler than a decrypt-on-socket one and has no
-serialization bottleneck. The socket is created under a restrictive umask and
-the agent expires after a bounded duration.
+The passphrase agent hands out the PASSPHRASE over a Unix domain socket, and
+does not decrypt on the caller's behalf. Every file has its own salt, so each
+has its own key and no single derived key opens them all. The trust boundary is
+the same UID, so a passphrase-on-socket protocol is simpler than a
+decrypt-on-socket one and has no serialization bottleneck. The socket is created
+under a restrictive umask. The agent zeroes the passphrase and ends after a
+bounded duration, on a signal, or when `unlock --stop` or a new agent takes its
+socket away.
 
-<!-- source: internal/appliance/agent.go -- RunAgent, StopAgent -->
+The agent's answer is the passphrase and a newline. A command that gets no
+newline, or no passphrase before it, stops with an error. While an agent runs,
+no command uses `ZE_APPLIANCE_PASSPHRASE` or a prompt in its place.
+
+A wrong passphrase must not seal anything. `passwd`, `replace-cert` and
+`key generate` write a secret without reading one, so they first open
+`update.token` with the passphrase (`resolveAppliancePassphrase`). `export` does
+the same for each encrypted appliance when the passphrase came from the agent.
+
+<!-- source: internal/appliance/agent.go -- RunAgent, waitAgentEnd, StopAgent -->
 <!-- source: internal/appliance/cmd_unlock.go -- agent lifecycle from the CLI -->
+<!-- source: internal/appliance/crypto.go -- ResolvePassphrase, requestPassphraseFromAgent, resolveAppliancePassphrase, checkAppliancePassphrase -->
+<!-- source: internal/appliance/cmd_export.go -- checkExportPassphrase -->
 
 ## Decisions
 

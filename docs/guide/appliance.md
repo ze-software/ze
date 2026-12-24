@@ -956,9 +956,11 @@ requires reinstalling from installer media.
 
 ### Encryption
 
-Secrets are encrypted at rest with Argon2id + XChaCha20-Poly1305 when an encryption passphrase is set during `./bin/ze-host appliance init`. The passphrase is never stored on disk. For fleet operations, `./bin/ze-host appliance unlock` starts a passphrase agent (like ssh-agent) that holds the derived key in memory.
-<!-- source: internal/appliance/crypto.go -- Encrypt, WriteSecret, ResolvePassphrase -->
-<!-- source: internal/appliance/agent.go -- passphrase agent -->
+Secrets are encrypted at rest with Argon2id + XChaCha20-Poly1305 when an encryption passphrase is set during `./bin/ze-host appliance init`. The passphrase is never stored on disk. For fleet operations, `./bin/ze-host appliance unlock` starts a passphrase agent (like ssh-agent) that holds the passphrase in memory and gives it to the commands you run. The agent stays in the foreground, so start it in a second terminal. Only your own user can read its socket, and the agent erases the passphrase when it ends.
+
+A command on an encrypted appliance asks the running agent first, then reads `ZE_APPLIANCE_PASSPHRASE`. If the agent does not answer, the command stops and does not try another source. If the passphrase does not open the appliance, the command says so and changes nothing. Run `./bin/ze-host appliance unlock` again to type another passphrase: the new agent replaces the old one.
+<!-- source: internal/appliance/crypto.go -- Encrypt, WriteSecret, ResolvePassphrase, resolveAppliancePassphrase -->
+<!-- source: internal/appliance/agent.go -- RunAgent, StopAgent -->
 
 ```bash
 ./bin/ze-host appliance unlock                    # start agent
@@ -1341,6 +1343,6 @@ Import to a different bastion (migration):
 
     ./bin/ze-host appliance import lab.ze.enc --dir /path/to/new/bastion
 
-Archives are always encrypted using the same Argon2id + XChaCha20-Poly1305 scheme as secrets at rest. The archive passphrase can differ when provided separately from the secrets passphrase. `import --force` overwrites files present in the archive, but it does not delete extra files already present in existing appliance directories.
+Archives are always encrypted using the same Argon2id + XChaCha20-Poly1305 scheme as secrets at rest. While a passphrase agent runs, `export` seals the archive with the agent's passphrase, and refuses if that passphrase does not open every exported appliance. To give the archive a passphrase of its own, stop the agent and type it at the prompt. `import --force` overwrites files present in the archive, but it does not delete extra files already present in existing appliance directories.
 <!-- source: internal/appliance/crypto.go -- Encrypt, Decrypt -->
 <!-- source: internal/appliance/cmd_import.go -- importArchive, extractTar -->

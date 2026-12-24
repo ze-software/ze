@@ -20,10 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var (
-	errImportRequiresDecryptionPassphrase    = errors.New("import requires decryption passphrase")
-	errArchiveContainsNoApplianceDirectories = errors.New("archive contains no appliance directories")
-)
+var errArchiveContainsNoApplianceDirectories = errors.New("archive contains no appliance directories")
 
 func init() {
 	cmdImport = runImport
@@ -76,7 +73,7 @@ func runImport(args []string) int {
 func resolveImportPassphrase() ([]byte, error) {
 	passphrase, _, err := ResolvePassphrase(func() ([]byte, error) {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			return nil, errImportRequiresDecryptionPassphrase
+			return nil, errNoPassphrase
 		}
 		fmt.Fprint(os.Stderr, "Archive decryption passphrase: ")
 		pass, readErr := term.ReadPassword(int(os.Stdin.Fd()))

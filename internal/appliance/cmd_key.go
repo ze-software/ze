@@ -102,11 +102,12 @@ func runKeyGenerate(args []string) int {
 	if *agentKeyFlag == "" {
 		var passphrase []byte
 		if isEncrypted(dir, name) {
-			passphrase, _, err = ResolvePassphrase(nil)
-			if err != nil {
-				textbuf.New().Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			opened, refusal := resolveAppliancePassphrase(dir, name)
+			if refusal != nil {
+				fmt.Fprintln(os.Stderr, refusal)
 				return exitError
 			}
+			passphrase = opened
 			defer ZeroBytes(passphrase)
 		}
 		pub, err = generateInstanceSigningKey(dir, name, passphrase, *rotateFlag)

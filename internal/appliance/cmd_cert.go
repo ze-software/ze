@@ -10,9 +10,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -72,12 +74,12 @@ func runReplaceCert(args []string) int {
 
 	var passphrase []byte
 	if isEncrypted(dir, name) {
-		var resolveErr error
-		passphrase, _, resolveErr = ResolvePassphrase(nil)
-		if resolveErr != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", resolveErr)
+		opened, refusal := resolveAppliancePassphrase(dir, name)
+		if refusal != nil {
+			fmt.Fprintln(os.Stderr, refusal)
 			return exitError
 		}
+		passphrase = opened
 		defer ZeroBytes(passphrase)
 	}
 
@@ -85,7 +87,10 @@ func runReplaceCert(args []string) int {
 	// material before it touches either file, and restores the previous
 	// certificate when the key write fails. Initialization uses the same call.
 	if writeErr := writeTLSSecrets(dir, name, cfg, *certFile, *keyFile, passphrase); writeErr != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", writeErr)
+		fmt.Fprintln(os.Stderr, opererr.Wrap(writeErr,
+			"cannot replace the certificate of appliance "+strconv.Quote(name),
+			"the new certificate and key could not be made, read or stored. Correct the failure named here, then run this command again. Its options are in the help",
+			kernelbuilder.HostDriver+" appliance replace-cert --help"))
 		return exitError
 	}
 

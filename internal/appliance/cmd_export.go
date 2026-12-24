@@ -42,12 +42,23 @@ func runExport(args []string) int {
 
 	dir := getBaseDir()
 
-	passphrase, err := resolveExportPassphrase()
+	passphrase, source, err := resolveExportPassphrase()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitError
 	}
 	defer ZeroBytes(passphrase)
+
+	// The agent's passphrase was typed earlier, to open appliances. When it
+	// does not open them it was mistyped, and the archive would be sealed with
+	// a value the operator does not know. A separate archive passphrase comes
+	// from the variable or the prompt.
+	if source == passphraseFromAgent {
+		if checkErr := checkExportPassphrase(dir, fs.Args(), *allFlag, passphrase); checkErr != nil {
+			textbuf.New().Str("error: ").Err(checkErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			return exitError
+		}
+	}
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -81,10 +92,28 @@ func runExport(args []string) int {
 	return exitOK
 }
 
-func resolveExportPassphrase() ([]byte, error) {
-	passphrase, _, err := ResolvePassphrase(func() ([]byte, error) {
+// checkExportPassphrase refuses a passphrase that does not open every
+// encrypted appliance the export names.
+func checkExportPassphrase(baseDir string, names []string, all bool, passphrase []byte) error {
+	if all {
+		var err error
+		names, err = listAppliances(baseDir)
+		if err != nil {
+			return err
+		}
+	}
+	for _, name := range names {
+		if err := checkAppliancePassphrase(baseDir, name, passphrase); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func resolveExportPassphrase() (passphrase []byte, source string, err error) {
+	passphrase, source, err = ResolvePassphrase(func() ([]byte, error) {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			return nil, errExportRequiresEncryptionPassphraseArchivesAlways
+			return nil, errNoPassphrase
 		}
 		fmt.Fprint(os.Stderr, "Archive encryption passphrase: ")
 		pass, readErr := term.ReadPassword(int(os.Stdin.Fd()))
@@ -98,12 +127,12 @@ func resolveExportPassphrase() ([]byte, error) {
 		return pass, nil
 	})
 	if err != nil {
-		return nil, errExportRequiresEncryptionPassphraseArchivesAlways
+		return nil, "", err
 	}
 	if len(passphrase) == 0 {
-		return nil, errExportRequiresEncryptionPassphraseArchivesAlways
+		return nil, "", errExportRequiresEncryptionPassphraseArchivesAlways
 	}
-	return passphrase, nil
+	return passphrase, source, nil
 }
 
 func exportAppliance(baseDir, name string, passphrase []byte, outDir string) (string, error) {
