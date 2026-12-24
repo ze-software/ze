@@ -134,8 +134,8 @@ func (l *bgpLab) proveNamedNetns() error {
 			l.portHolds(), l.linuxHolds(bgpSide, bgpSide4+"/24"), l.linuxHolds(bgpExtra, bgpExtra4),
 			l.inOwnNetns(l.linuxLacks(bgpPort, bgpSide, bgpExtra)), l.forwards(bgpNeighbor4), l.silent(codePair),
 		}},
-		bgpStep{name: "the Linux side there ignores the router advertisements it gets", states: []bgpState{
-			l.advertised(), l.linuxHoldsOnly(bgpPort, bgpPort4+"/24", bgpPort6+"/64"), l.noDefaultRoute(),
+		bgpStep{name: "the Linux side there learns nothing from a router advertisement", states: []bgpState{
+			l.advertised(), l.learnsNothing(bgpPort), l.linuxHoldsOnly(bgpPort, bgpPort4+"/24", bgpPort6+"/64"), l.noDefaultRoute(),
 		}},
 	)
 }

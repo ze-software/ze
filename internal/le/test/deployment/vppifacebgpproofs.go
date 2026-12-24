@@ -7,6 +7,7 @@ package testdeployment
 import (
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // The FIB sources of VPP the proofs compare, beside VPPFIBSourceName.
@@ -248,8 +249,8 @@ func (l *bgpLab) proveSession() error {
 	if err := l.prove(
 		bgpStep{name: "one commit adds a VLAN and its peers, and the port keeps its Linux side",
 			act: func() error { return l.commit(full) }, states: append(slices.Clone(works), portKept)},
-		bgpStep{name: "the Linux side ignores the router advertisements it gets", states: []bgpState{
-			l.advertised(), l.linuxHoldsOnly(bgpPort, bgpPort4+"/24", bgpPort6+"/64"), l.noDefaultRoute(),
+		bgpStep{name: "the Linux side learns nothing from a router advertisement", states: []bgpState{
+			l.advertised(), l.learnsNothing(bgpPort), l.learnsNothing(bgpVLAN), l.linuxHoldsOnly(bgpPort, bgpPort4+"/24", bgpPort6+"/64"), l.noDefaultRoute(),
 		}},
 	); err != nil {
 		return err
@@ -268,17 +269,37 @@ func (l *bgpLab) proveSession() error {
 	)
 }
 
-// advertised wants a router advertisement to have arrived where the Linux
-// devices of VPP are. Without one, a device that learned nothing would prove
-// nothing.
+// bgpAdvertsSeen is how VPP counts the router advertisements it receives.
+const bgpAdvertsSeen = "router advertisements received"
+
+// advertised wants a router advertisement of FRR to have reached VPP. Without
+// one, a device that learned nothing would prove nothing. VPP takes them for
+// itself and passes none on, so the count of Linux stays at zero.
 func (l *bgpLab) advertised() bgpState {
 	return func() string {
-		seen, err := l.read(bgpCounter{file: bgpIPv6Counters, key: "Icmp6InRouterAdvertisements"})
+		counts, err := l.query(l.vpp, "show errors")
 		if err != nil {
 			return err.Error()
 		}
-		if seen == 0 {
-			return "no router advertisement of FRR reached Linux"
+		if !strings.Contains(counts, bgpAdvertsSeen) {
+			return "no router advertisement of FRR reached VPP"
+		}
+		return ""
+	}
+}
+
+// learnsNothing wants the settings of the Linux device by which it would take
+// an address or a route from a router advertisement to be off. VPP passes none
+// on today, so an empty address list alone would not show what Ze wrote.
+func (l *bgpLab) learnsNothing(device string) bgpState {
+	return func() string {
+		settings := joined("/proc/sys/net/ipv6/conf/", device, "/")
+		output, err := l.linux("cat", joined(settings, "accept_ra"), joined(settings, "autoconf"))
+		if err != nil {
+			return err.Error()
+		}
+		if got := strings.Fields(output); !slices.Equal(got, []string{"0", "0"}) {
+			return joined("accept_ra and autoconf of ", device, " are ", strings.Join(got, " "), " and not 0 0")
 		}
 		return ""
 	}
