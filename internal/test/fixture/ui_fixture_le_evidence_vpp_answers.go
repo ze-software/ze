@@ -306,8 +306,8 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 	if !ok {
 		return fmt.Errorf("the VPP deployment scenarios have unexpected type %T", vpp["scenarios"])
 	}
-	if len(vppScenarios) != 11 {
-		return fmt.Errorf("the VPP deployment proof ran %d scenarios, want 11", len(vppScenarios))
+	if len(vppScenarios) != 12 {
+		return fmt.Errorf("the VPP deployment proof ran %d scenarios, want 12", len(vppScenarios))
 	}
 	checkCount := 0
 	for _, raw := range vppScenarios {
@@ -324,15 +324,15 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 			return fmt.Errorf("VPP scenario %v answered %v", one["scenario"], one["verdict"])
 		}
 	}
-	if checkCount != 43 {
-		return fmt.Errorf("the VPP deployment proof returned %d checks, want 43", checkCount)
+	if checkCount != 49 {
+		return fmt.Errorf("the VPP deployment proof returned %d checks, want 49", checkCount)
 	}
 	vppCalls, err := uiLeEvidenceVppAnswersRecorded(vppRecord)
 	if err != nil {
 		return err
 	}
-	if len(vppCalls) != 233 {
-		return fmt.Errorf("the VPP deployment proof made %d Docker calls, want 233:\n%s", len(vppCalls), uiLeEvidenceVppAnswersTally(vppCalls))
+	if len(vppCalls) != 267 {
+		return fmt.Errorf("the VPP deployment proof made %d Docker calls, want 267:\n%s", len(vppCalls), uiLeEvidenceVppAnswersTally(vppCalls))
 	}
 	for _, owed := range []string{
 		"TestVPPRealDataplaneInstalls",
@@ -343,6 +343,8 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 		"show ip fib 10.28.0.0/24",
 		"show ip fib 10.29.0.0/24",
 		"show ip fib 10.29.1.0/24",
+		"show ip fib table 7 10.31.0.0/24",
+		"show ip fib table 1001 10.31.1.0/24",
 		"show classify tables",
 		"show acl-plugin acl",
 	} {
@@ -372,7 +374,7 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 		}
 	}
 	for _, scenario := range []string{
-		"ipsec", "ipv4-fib", "mpls-fib", "mpls-label-pop", "fib-ecmp", "fib-stale-sweep",
+		"ipsec", "ipv4-fib", "mpls-fib", "mpls-label-pop", "fib-ecmp", "fib-stale-sweep", "fib-vrf-table",
 		"traffic-interface-class", "traffic-protocol-class", "traffic-dscp-class", "traffic-multi-class", "firewall-acl",
 	} {
 		if !strings.Contains(evidenceTable.stdout, scenario) {
@@ -724,6 +726,27 @@ func restartTag(vppName string) string {
     return vppName + ": (none)"
 }
 
+// fibTables answers "show ip fib table <table> <prefix>" for the fib-vrf-table
+// scenario. Ze gives the main table to VPP table 7, and the next hop of
+// 10.31.1.0/24 in table 1001 is looked up in table 7.
+func fibTables(table, prefix string) string {
+    index := map[string]string{"0": "0", "7": "1", "1001": "2"}[table]
+    out := "ipv4-VRF:" + table + ", fib_index:" + index + ", flow hash:[src dst sport dport proto flowlabel ] epoch:0 flags:none locks:[CLI:1, ]\n"
+    live := hasState("fib-tables") && !hasState("fib-tables-clear")
+    hop, lookup := "", ""
+    switch table + " " + prefix {
+    case "7 10.31.0.0/24", "1001 10.31.1.0/24":
+        if live { hop, lookup = "10.31.98.1", "1" }
+    case "1001 10.31.0.0/24":
+        if live && !hasState("fib-tables-withdraw") { hop, lookup = "10.31.99.1", "2" }
+    }
+    if hop == "" {
+        return out + "0.0.0.0/0 fib:" + index + " index:7 locks:2\n  default-route refs:1\n"
+    }
+    return out + prefix + " fib:" + index + " index:24 locks:2\n  ze-fib-vpp refs:1\n    path-list:[32]\n      path:[40] pl-index:32 ip4 weight=1 pref=0 recursive:\n        via " +
+        hop + " in fib:" + lookup + " via-fib:20\n forwarding: unicast-ip4-chain\n"
+}
+
 func dockerMain() {
     args := os.Args[1:]
     _ = os.MkdirAll(stateDir(), 0755)
@@ -967,6 +990,13 @@ func dockerExec(args []string, joined string) {
         record(args)
         fmt.Println("itf-pair: [0] loop0 tap0 loop0 4 type tap netns host")
         fmt.Print(deletePairs())
+    case strings.Contains(joined, "show ip fib table "):
+        record(args)
+        words := strings.Fields(joined)
+        fmt.Print(fibTables(words[len(words)-2], words[len(words)-1]))
+    case strings.Contains(joined, "touch /run/ze/fib-vrf-table-steps/"):
+        record(args)
+        setState("fib-tables-" + filepath.Base(joined))
     case strings.Contains(joined, "show ip fib 10.20.0.0/24"):
         record(args)
         if hasState("fib") { fmt.Println("10.20.0.0/24 via 10.0.0.1") }
@@ -1102,6 +1132,8 @@ func dockerExec(args []string, joined string) {
             }
         }
         _ = os.WriteFile(workPath()+"."+conf, nil, 0644)
+        // Before the start line: the proof asks for the routes right after it.
+        if conf == "fib-vrf-table.conf" { setState("fib-tables") }
         // The hub's start line (cmd/ze/hub/main.go), which the proof waits
         // for before it reads any config-specific line.
         fmt.Println("Ze running. Press Ctrl+C to stop.")
