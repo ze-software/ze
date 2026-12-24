@@ -52,6 +52,11 @@ Fifth message, on the log of a VPP that keeps failing (the first failure, each
 change of state, and the number of attempts when it recovers): "On the log, we
 agree."
 
+Sixth message:
+
+> The doubling should to have a maximum as well because we don't want the time
+> to be too long between try.
+
 "For free" is "for three", "VPPNZ" is "VPP and Ze", "Z" is "Ze", "the index
 server" is "a Linux server".
 
@@ -73,6 +78,9 @@ server" is "a Linux server".
   accepted. The appliance always carries Ze's own.
 - **Return after repeated crashes.** The interfaces wait before they return. The
   wait starts at 60 s, doubles, and has a maximum of 10 minutes.
+- **Time between two tries to start VPP.** It doubles, and it has a maximum that
+  is not long. The value is not his: an agent proposed 60 s, in place of the 30 s
+  before a withdrawal and 300 s after it of the design.
 - **Subscriber rate.** One setting for every backend, and none that names VPP.
 
 ## An agent's reading, not Thomas's words
