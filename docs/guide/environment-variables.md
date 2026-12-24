@@ -72,6 +72,20 @@ environment {
 }
 ```
 
+## VPP Reply Timeouts
+
+Each of these variables limits how long Ze waits for one answer from VPP. A VPP
+that goes silent makes the call fail and does not stop Ze.
+
+| Variable | Used by | Default | Range |
+|----------|---------|---------|-------|
+| `ze.vpp.reply-timeout` | Every other request to VPP: interfaces, static routes in a named table, IPsec ([VPP](vpp.md)) | `10s` | `1s` to `60s` |
+| `ze.fib.vpp.reply-timeout` | `fib vpp`, for each route change ([VPP](vpp.md)) | `10s` | `1s` to `60s` |
+| `ze.firewall.vpp.reply-timeout` | The firewall on VPP ([Firewall](firewall.md)) | `10s` | `1s` to `60s` |
+| `ze.traffic.vpp.reply-timeout` | Traffic control on VPP ([Traffic control](traffic-control.md)) | `10s` | `1s` to `60s` |
+<!-- source: internal/component/vpp/reply_timeout.go -- ReplyTimeout -->
+<!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout -->
+
 ## Discoverability
 
 Shell completion offers env-key suggestions after `ze env get` and

@@ -406,7 +406,9 @@ naming module (vpp-4 spec) handles bidirectional mapping.
 ### Network Namespace
 
 All LCP TAPs are created in the `dataplane` netns. This isolates the forwarding plane
-from the management plane. Ze's BGP reactor, SSH, web UI all run in this netns.
+from the management plane. Ze does not enter a network namespace by itself: BGP, SSH
+and the web UI bind in the namespace the ze process runs in, so start Ze in
+`dataplane` when they must listen on LCP TAPs.
 
 Ze's interface backend exposes actual pair readback through
 `iface.LCPPairReader.GetLCPPair`. The caller MUST first resolve the device through
@@ -472,7 +474,7 @@ and NAT44 chains (per-interface matches are rejected in `firewallvpp.Verify`).
 
 When `previous != nil`, `collectDeclaredTargets` walks the compiled `interface`
 schema lists dynamically (never a hardcoded kind list) to collect active
-physical, dummy, `veth` (and its `peer`), bond, wireguard, bridge, and tunnel
+physical, dummy, `veth` (and its `peer`), the ports of a `cross-connect`, bond, wireguard, bridge, and tunnel
 (`gre`, `gretap`, `ipip`, `vxlan`) interfaces plus every active
 `<parent>.<vlan-id>` VLAN sub-interface with its parent attribution.
 `detectReferencedDeletions` refuses removing any target still referenced in the
@@ -498,6 +500,15 @@ LCP-map lease cannot send its cleanup to a replacement connection through the
 same connector object. Each returned stream remains the caller's resource
 and must be closed.
 <!-- source: internal/component/vpp/conn.go -- Connector.ConnectionGeneration, Connector.NewStreamForGeneration, Connector.Close -->
+
+`Connector.NewChannel` puts a time limit on every channel before it hands it
+out: 10 seconds, or `ze.vpp.reply-timeout` between 1 and 60 seconds. GoVPP itself
+waits forever, and it hands closed channels out again with the limit of their
+last user. A request that VPP does not answer in time fails with
+`core.ErrReplyTimeout`. The FIB, firewall and traffic writers then put the limit
+of their own variable on their channel.
+<!-- source: internal/component/vpp/reply_timeout.go -- ReplyTimeout -->
+<!-- source: internal/component/vpp/conn.go -- Connector.NewChannel -->
 
 ### Socket Transport
 

@@ -16,9 +16,13 @@ type recordingConnection struct {
 	disconnects atomic.Int32
 	streams     atomic.Int32
 	open        func(context.Context) (api.Stream, error)
+	channel     api.Channel
 }
 
-func (*recordingConnection) NewAPIChannel() (api.Channel, error) {
+func (c *recordingConnection) NewAPIChannel() (api.Channel, error) {
+	if c.channel != nil {
+		return c.channel, nil
+	}
 	return nil, errors.New("recording connection has no native channel")
 }
 func (c *recordingConnection) NewStream(ctx context.Context, _ ...api.StreamOption) (api.Stream, error) {

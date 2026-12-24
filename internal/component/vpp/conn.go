@@ -156,6 +156,9 @@ func (c *Connector) connect(ctx context.Context, maxAttempts int, retryInterval 
 // NewChannel creates a new GoVPP API channel for making VPP binary API calls.
 // Each caller should create its own channel. A channel carries one request at a
 // time, so goroutines MUST NOT share one: the replies would mix.
+// A request that VPP does not answer within ReplyTimeout fails with
+// core.ErrReplyTimeout. The channel can still be used: GoVPP drops the answer
+// when it comes late.
 // Caller MUST call channel.Close() when done.
 func (c *Connector) NewChannel() (api.Channel, error) {
 	c.mu.Lock()
@@ -169,6 +172,9 @@ func (c *Connector) NewChannel() (api.Channel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vpp: new channel: %w", err)
 	}
+	// GoVPP keeps closed channels and hands them out again with the limit their
+	// last user set, so every channel gets it here, a used one too.
+	ch.SetReplyTimeout(ReplyTimeout())
 	return ch, nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.fd.io/govpp/api"
 
@@ -36,6 +37,8 @@ type startupLiveChannel struct {
 	api.Channel
 	vpp *startupLiveVPP
 }
+
+func (startupLiveChannel) SetReplyTimeout(time.Duration) {}
 
 func (startupLiveChannel) Close() {}
 
