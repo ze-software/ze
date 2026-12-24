@@ -75,6 +75,7 @@ bgp {
     rpki {
         cache-server 192.0.2.100 {
             port 323;
+            source-address auto;
             trusted-network true;
         }
         action {

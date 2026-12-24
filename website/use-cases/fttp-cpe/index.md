@@ -207,6 +207,7 @@ service {
         forward {
             server 192.0.2.53 {
                 port 53;
+                source-address auto;
             }
             dns-source {
                 source [ received configured ];

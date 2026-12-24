@@ -29,10 +29,18 @@ NOTIFICATION, and the peer keeps its routes under Graceful Restart.
 BMP receiver is configured under `environment { bmp { ... } }` (like SSH,
 web, looking glass). Sender config lives under `bgp { bmp { ... } }`.
 
-BMP runs in the default instance only. Ze refuses a receiver `ip` or a collector
-`source-address` that only an interface of a named [network instance](network-instances.md)
-has.
-<!-- source: internal/component/bgp/plugins/bmp/register_interface_use.go -- init -->
+BMP runs in the default instance only. Each collector entry requires
+`source-address`: an IP address on the router, or `auto` to let the operating
+system choose (`0.0.0.0` and `::` are refused). Ze refuses a receiver `ip` or a
+collector `source-address` that only an interface of a named
+[network instance](network-instances.md) has. At `ze start`, a collector with no
+usable `source-address` stays in the configuration and is not contacted, and BGP
+sessions are unaffected. If the router does not hold a collector's configured
+address, the collector stays down and retries while logging both the collector
+name and the address, without dialing from another address. `ze doctor` probes
+each collector from its written `source-address` and reports a missing or
+invalid source without sending a probe.
+<!-- source: internal/component/bgp/plugins/bmp/register.go -- init -->
 <!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
 
 ### Receiver
@@ -135,6 +143,7 @@ bgp {
             collector monitoring-station {
                 address 10.0.0.100;
                 port 11019;
+                source-address auto;
             }
             route-monitoring-policy pre-policy;
             loc-rib true;
@@ -184,7 +193,7 @@ established peer requires that BGP peer to reconnect before it can be monitored.
 | `collector` | - | Named collector endpoints (key: name) |
 | `address` | (required) | Collector IP address |
 | `port` | 11019 | Collector TCP port |
-| `source-address` | - | Source IP address for outbound BMP connections |
+| `source-address` | (required) | Source IP address for outbound BMP connections, or `auto` (`0.0.0.0` and `::` are refused) |
 | `route-monitoring-policy` | all | `pre-policy` (Adj-RIB-In), `post-policy` (Adj-RIB-Out, RFC 8671), or `all` |
 | `adj-rib-out-pre-policy` | false | Stream pre-policy Adj-RIB-Out candidate UPDATEs with flags O=1 and L=0 before outbound policy runs (RFC 8671 Section 5.2) |
 | `route-mirroring` | false | Stream verbatim copies of every BGP message as Route Mirroring (RFC 7854 Section 4.7) |

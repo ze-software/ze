@@ -1252,10 +1252,16 @@ default is to send it.
 
 RFC 2866 Section 4.1 requires either NAS-IP-Address or NAS-Identifier in every
 Accounting-Request, and RFC 2865 Section 4.1 requires the same of every
-Access-Request, so ze always sends one of the two. A configured `source-address`
-becomes NAS-IP-Address and a configured `nas-identifier` becomes NAS-Identifier.
-When neither leaf is set, the host name is sent as NAS-Identifier, which is what
-the RADIUS admin backend already does.
+Access-Request, so ze always sends one of the two. Each `server` entry sets its
+own IPv4 `source-address` (`<ipv4>`, `auto`, or `listener`) or a mutually
+exclusive `source-listener <name>` naming an `environment l2tp server` entry.
+A concrete IPv4 address (or a resolved `listener` / `source-listener` binding
+address) is bound on the outbound socket and sent as `NAS-IP-Address` on both
+authentication and accounting requests for that server. Under `auto`, Ze sends
+no `NAS-IP-Address` and always sends `NAS-Identifier` (the configured
+`nas-identifier`, or the host name when unset). When `ze start` finds zero
+usable servers, the plugin keeps running and refuses every subscriber login
+instead of falling back to the local L2TP user list.
 
 Framed-IP-Address carries the address the session was actually given, which RFC
 2866 Section 4.1 requires of the attribute. The value is the IPCP-negotiated

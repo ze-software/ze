@@ -318,9 +318,9 @@ service {
 | `system name-server <if>` (the servers learned on `<if>`) | `system dns-source source received`, `system dns-source received-interface <if>` | several interface entries keep their VyOS order in `received-interface`; with a static `system name-server <a>` beside them write `source [ configured received ]` and `mode merge`, because VyOS merges both | equivalent | 23 |
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping dns-source, received-interface -->
 <!-- source: internal/core/dnssource/select.go -- List.Received, NewWrittenList -->
-| `service ntp server <s>` | `environment ntp enabled true`, `server <name> address <s>` | | not read | - |
+| `service ntp server <s>` | `environment ntp enabled true`, `server <name> address <s>`, `source-address <ip \| auto>` | | not read | - |
 | `system config-management commit-revisions <N>` | `system commit-revisions <N>` | | not read | - |
-| `system config-management commit-archive location <url>` | `system archive <name> location <url>` | | not read | - |
+| `system config-management commit-archive location <url>` | `system archive <name> location <url>`, `source-address <ip \| auto>` | `file://` archives need no `source-address` | not read | - |
 | `service https api keys ...` | `environment api-server grpc server <n>` with `ip` and `port`; `tls-cert` and `tls-key` beside it under `grpc` | REST scripts move to gRPC over TLS; the API key line is dropped | behavior change | - |
 | `container name <n> ...` used for monitoring | `telemetry prometheus enabled true`, `server <n>`, `netdata enabled true` | Netdata-named metrics replace the container | behavior change | - |
 

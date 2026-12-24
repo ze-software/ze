@@ -44,6 +44,7 @@ system {
 
     archive offsite {
         location https://archive.example.com/configs;
+        source-address auto;
         trigger daily;
         on-change true;
         timeout 10s;
@@ -52,7 +53,7 @@ system {
 }
 ```
 
-*(For writable Linux/systemd hosts rather than read-only gokrazy appliances, Ze also supports `system { update-check { url ...; maintenance-window { ... }; } }` with `update system firmware check|download|apply|restart|rollback`; see the [self-update guide](../../guides/self-update/).)*
+*(For writable Linux/systemd hosts rather than read-only gokrazy appliances, Ze also supports `system { update-check { url ...; source-address auto; maintenance-window { ... }; } }` with `update system firmware check|download|apply|restart|rollback`; see the [self-update guide](../../guides/self-update/).)*
 
 ## Build, A/B testboot, and promote workflow
 
