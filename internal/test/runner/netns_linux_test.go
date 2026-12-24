@@ -118,6 +118,31 @@ func TestNetnsLaunchChildInheritsNamespace(t *testing.T) {
 	t.Logf("A-5 holds: host=%s child=%s (isolated)", hostLink, childLink)
 }
 
+// TestProvisionNetnsLoopbackBindsAtOnce adds an IPv6 address to the loopback of a
+// fresh namespace and listens on it. A listener is refused while an address is
+// still in duplicate address detection, so the address must be usable at once.
+func TestProvisionNetnsLoopbackBindsAtOnce(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	restore, _, err := enterTestNetns("ze-provision-lo")
+	if err != nil {
+		t.Fatalf("enter per-test network namespace: %v", err)
+	}
+	defer restore()
+
+	address := net.ParseIP("fd00::2")
+	if loopbackBindable(address) {
+		t.Fatal("a fresh namespace has fd00::2 already, so this test proves nothing")
+	}
+	if err := provisionNetnsLoopback([]net.IP{address}); err != nil {
+		t.Fatalf("provisionNetnsLoopback: %v", err)
+	}
+	if !loopbackBindable(address) {
+		t.Error("no listener opens on fd00::2 after it was added")
+	}
+}
+
 // TestProvisionNetnsLinksMakesNextHopRoutable is the direct regression test for
 // test/policy policy-next-hop: enterTestNetns brings up only loopback, so a policy
 // next-hop's auto-route (`default via 10.0.0.1`) fails "network is unreachable"

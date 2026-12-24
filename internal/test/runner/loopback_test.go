@@ -468,6 +468,35 @@ func TestEnsureBindAddressesFromParsedCI(t *testing.T) {
 	}
 }
 
+// TestNamespaceLoopbackAddresses holds the addresses that the runner gives the
+// network namespace of one test.
+//
+// VALIDATES: an IPv6 address of a peer's --bind or of an embedded config is
+// answered once; ::1, 127.0.0.0/8, the wildcard and a routable address are not.
+// PREVENTS: redistribute-as112-announce in a namespace of its own, whose session
+// from fd00::2 never came up while the host carried the address.
+func TestNamespaceLoopbackAddresses(t *testing.T) {
+	rec := &Record{
+		RunCommands: []RunCommand{
+			{Exec: "le test peer --bind ::1 --port 1790"},
+			{Exec: "le test peer --bind 127.0.0.2 --port 1790"},
+			{Exec: "le test peer --bind :: --port 1790"},
+			{Exec: "le test peer --bind fd00::3 --port 1790"},
+		},
+		StdinBlocks: map[string][]byte{
+			"a": []byte(bgpConfigWithLocal("fd00::2")),
+			"b": []byte(bgpConfigWithLocal("fd00::2")),
+			"c": []byte(bgpConfigWithLocal("127.0.0.2")),
+			"d": []byte(bgpConfigWithLocal("2001:db8::1")),
+		},
+	}
+	var got []string
+	for _, ip := range namespaceLoopbackAddresses(rec) {
+		got = append(got, ip.String())
+	}
+	assert.Equal(t, []string{"fd00::3", "fd00::2"}, got)
+}
+
 // exabgpConfigWithLocal is the shape test/exabgp-compat/etc/*.conf carries: an
 // ExaBGP neighbor block whose source address is a `local-address` leaf, not a
 // `connection { local { ip } }` block.

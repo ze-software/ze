@@ -30,6 +30,10 @@ func testNetnsName(string, int) string { return "" }
 // only calls it inside netns mode, which is Linux-only.
 func provisionNetnsLinks([]NetnsLinkSpec) error { return errNetnsUnsupported }
 
+// provisionNetnsLoopback is unsupported off Linux; see the linux build. The
+// runner only calls it inside netns mode, which is Linux-only.
+func provisionNetnsLoopback([]net.IP) error { return errNetnsUnsupported }
+
 // provisionNetnsConntrack is unsupported off Linux; see the linux build. The
 // runner only calls it inside netns mode, which is Linux-only.
 func provisionNetnsConntrack() error { return errNetnsUnsupported }

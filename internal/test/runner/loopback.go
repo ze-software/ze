@@ -14,6 +14,10 @@
 // time, where the IPv4 aliases already live: `./le setup` adds the addresses
 // (internal/le/setup/system.go, missing_loopback/apply_loopback). This file only
 // REPORTS, and its error carries the exact command an operator can run instead.
+//
+// The per-test network namespace mode is the exception: that runner has the
+// privilege, and the namespace starts with none of the addresses of the host, so
+// it adds them there (namespaceLoopbackAddresses, provisionNetnsLoopback).
 
 package runner
 
@@ -48,26 +52,53 @@ import (
 // probed and never added, because adding one needs a privilege the runner does
 // not have (see the file comment above).
 func ensureBindAddresses(rec *Record) error {
-	if err := ensurePeerBindAddresses(rec.RunCommands); err != nil {
-		return err
-	}
-	for _, config := range embeddedConfigs(rec) {
-		for _, ip := range configLocalAddresses(config) {
-			// A config-declared local address is not always one this host is
-			// meant to carry, so the candidate filter decides before the probe.
-			if !loopbackCandidate(ip) {
-				continue
-			}
-			if err := ensureLoopbackAlias(ip); err != nil {
-				return err
-			}
+	for _, ip := range slices.Concat(peerBindAddresses(rec.RunCommands), configBindAddresses(rec)) {
+		if err := ensureLoopbackAlias(ip); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// ensurePeerBindAddresses makes every `le test peer --bind <ip>` address usable.
-func ensurePeerBindAddresses(cmds []RunCommand) error {
+// namespaceLoopbackAddresses answers each address that rec binds and that the
+// loopback of a new network namespace does not have, once. A new namespace has
+// 127.0.0.0/8 and ::1. The addresses that ./le setup gave the host stay in the
+// namespace of the host, so the runner adds these itself (provisionNetnsLoopback).
+func namespaceLoopbackAddresses(rec *Record) []net.IP {
+	var missing []net.IP
+	for _, ip := range slices.Concat(peerBindAddresses(rec.RunCommands), configBindAddresses(rec)) {
+		if ip.To4() != nil {
+			continue
+		}
+		if ip.IsLoopback() {
+			continue
+		}
+		if !slices.ContainsFunc(missing, ip.Equal) {
+			missing = append(missing, ip)
+		}
+	}
+	return missing
+}
+
+// configBindAddresses answers the addresses that the embedded configs of rec
+// declare as their own and that a host is meant to carry on its loopback.
+func configBindAddresses(rec *Record) []net.IP {
+	var found []net.IP
+	for _, config := range embeddedConfigs(rec) {
+		for _, ip := range configLocalAddresses(config) {
+			// A config-declared local address is not always one this host is
+			// meant to carry, so the candidate filter decides before the probe.
+			if loopbackCandidate(ip) {
+				found = append(found, ip)
+			}
+		}
+	}
+	return found
+}
+
+// peerBindAddresses answers the address of each `le test peer --bind <ip>`.
+func peerBindAddresses(cmds []RunCommand) []net.IP {
+	var found []net.IP
 	for i := range cmds {
 		cmd := &cmds[i]
 		if !isPeerExec(cmd.Exec) {
@@ -89,12 +120,10 @@ func ensurePeerBindAddresses(cmds []RunCommand) error {
 			if ip.IsUnspecified() {
 				continue
 			}
-			if err := ensureLoopbackAlias(ip); err != nil {
-				return err
-			}
+			found = append(found, ip)
 		}
 	}
-	return nil
+	return found
 }
 
 // embeddedConfigs returns every text a `.ci` feeds to Ze as configuration.
@@ -256,7 +285,7 @@ func configTokens(config string) []string {
 // passes today, with an error naming a fix that does not apply: `./le setup`
 // adds no address outside 127.0.0.0/8 and fc00::/7.
 func loopbackCandidate(ip net.IP) bool {
-	// The wildcard names no address (see ensurePeerBindAddresses).
+	// The wildcard names no address (see peerBindAddresses).
 	if ip.IsUnspecified() {
 		return false
 	}

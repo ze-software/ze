@@ -99,29 +99,35 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"network-instance":"red"' '"state":"up"':exit=0
 cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"network-instance":"default"' '"state":"up"':exit=0
 
+# Ze lists the interfaces once each second, and learns the device of each member from the first
+# list. A member that is outside its instance before that list counts as a new card: Ze then puts
+# it back and makes `red` again. So the peer first counts 12 packets, about three seconds.
+cmd=foreground:seq=6:exec=le test fixture daemon/bfd-row save 192.0.2.1 start.row:exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/bfd-row sent 192.0.2.1 start.row 12:exit=0
+
 # The device goes. The warning comes after the sockets are closed, so the row saved then shows
 # all that the session has sent.
-cmd=foreground:seq=6:exec=ip link del dev red:exit=0
-cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show warnings | json" doctor-bfd-instance-loop "network instance red single-hop":exit=0
-cmd=foreground:seq=8:exec=le test fixture daemon/bfd-row save 192.0.2.2 red.row:exit=0
-cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"down"':exit=0
+cmd=foreground:seq=8:exec=ip link del dev red:exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show warnings | json" doctor-bfd-instance-loop "network instance red single-hop":exit=0
+cmd=foreground:seq=10:exec=le test fixture daemon/bfd-row save 192.0.2.2 red.row:exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"down"':exit=0
 
 # The peer counts 12 packets, more than the window of 9, one each second.
-cmd=foreground:seq=10:exec=le test fixture daemon/bfd-row save 192.0.2.1 peer.row:exit=0
-cmd=foreground:seq=11:exec=le test fixture daemon/bfd-row sent 192.0.2.1 peer.row 12:exit=0
-cmd=foreground:seq=12:exec=ze cli -c "show bfd | limit address 192.0.2.2 | json compact":exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/bfd-row save 192.0.2.1 peer.row:exit=0
+cmd=foreground:seq=13:exec=le test fixture daemon/bfd-row sent 192.0.2.1 peer.row 12:exit=0
+cmd=foreground:seq=14:exec=ze cli -c "show bfd | limit address 192.0.2.2 | json compact":exit=0
 expect=stdout:contains="state":"down"
-cmd=foreground:seq=13:exec=le test fixture daemon/bfd-row quiet 192.0.2.2 red.row:exit=0
-cmd=foreground:seq=14:exec=ze cli -c "show warnings | json":exit=0
+cmd=foreground:seq=15:exec=le test fixture daemon/bfd-row quiet 192.0.2.2 red.row:exit=0
+cmd=foreground:seq=16:exec=ze cli -c "show warnings | json":exit=0
 expect=stdout:contains=doctor-bfd-instance-loop
 reject=stdout:contains=doctor-bfd-send-failed
 
 # The case under test: the device is back, and both ends come up.
-cmd=foreground:seq=15:exec=ip link add red type vrf table 1001:exit=0
-cmd=foreground:seq=16:exec=ip link set dev red up:exit=0
-cmd=foreground:seq=17:exec=ip link set dev eth0 master red:exit=0
-cmd=foreground:seq=18:exec=le test fixture daemon/bfd-row kept 192.0.2.2 red.row:exit=0
-cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"up"':exit=0
-cmd=foreground:seq=20:exec=le test fixture daemon/await-absent doctor-bfd-instance-loop "show warnings | json":exit=0
+cmd=foreground:seq=17:exec=ip link add red type vrf table 1001:exit=0
+cmd=foreground:seq=18:exec=ip link set dev red up:exit=0
+cmd=foreground:seq=19:exec=ip link set dev eth0 master red:exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/bfd-row kept 192.0.2.2 red.row:exit=0
+cmd=foreground:seq=21:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"up"':exit=0
+cmd=foreground:seq=22:exec=le test fixture daemon/await-absent doctor-bfd-instance-loop "show warnings | json":exit=0
 
-cmd=stop:seq=21:name=daemon:signal=term
+cmd=stop:seq=23:name=daemon:signal=term

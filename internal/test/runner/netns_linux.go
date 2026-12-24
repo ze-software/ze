@@ -263,6 +263,27 @@ func bringLoopbackUp() error {
 	return nil
 }
 
+// provisionNetnsLoopback puts each address on the "lo" link of the current
+// thread's namespace, as a host address. It runs after enterTestNetns on the same
+// locked OS thread. An address of loopback is usable at once: the kernel does no
+// duplicate address detection there.
+func provisionNetnsLoopback(addresses []net.IP) error {
+	if len(addresses) == 0 {
+		return nil
+	}
+	lo, err := netlink.LinkByName("lo")
+	if err != nil {
+		return fmt.Errorf("find lo: %w", err)
+	}
+	for _, ip := range addresses {
+		host := net.IPNet{IP: ip, Mask: net.CIDRMask(8*len(ip), 8*len(ip))}
+		if err := netlink.AddrAdd(lo, &netlink.Addr{IPNet: &host}); err != nil {
+			return fmt.Errorf("add %s to the loopback of the per-test network namespace: %w", ip, err)
+		}
+	}
+	return nil
+}
+
 // testNetnsName derives a filesystem-safe, per-test-unique namespace name. The
 // port is unique per concurrently-running test (see ports.go), so distinct tests
 // in the 20-way pool never collide on a named-netns bind-mount path.

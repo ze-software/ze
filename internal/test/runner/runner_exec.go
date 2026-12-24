@@ -632,6 +632,11 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 			rec.FailureType = stateUnknown
 			return false
 		}
+		if loErr := provisionNetnsLoopback(namespaceLoopbackAddresses(rec)); loErr != nil {
+			rec.Error = loErr
+			rec.FailureType = FailTypeLoopbackMissing
+			return false
+		}
 		// A test that reads flows from conntrack (option=netns-conntrack) needs
 		// the fresh namespace to track them, which it does not by default. Set
 		// on this locked thread, so the sysctl and the ruleset land in the test's
