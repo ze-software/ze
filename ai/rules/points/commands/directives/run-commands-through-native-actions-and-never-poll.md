@@ -1,6 +1,6 @@
 ---
 kind: directive
-level: MUST
+level: MUST NOT
 stage:
 ---
 - **Run tests, builds, lint, and verification through their registered `./le` actions** (`docs/contributing/running-commands.md`). Bare `go test` omits Ze's build tags and bare `golangci-lint` inherits host defaults, producing phantom reds.

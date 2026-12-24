@@ -8,9 +8,7 @@ ai/INDEX.md :: | Whether every path a tracked file names still resolves | `./le 
 ai/INDEX.md :: | `./le verify evidence` | `internal/le/verify/evidence.Answer` | release-candidate evidence, Thomas's release check run at a terminal: the verify gate over a clean clone of this checkout, inside a container |
 ai/patterns/functional-test.md :: The full verification (`./le verify current`) is Thomas's release check, refused without a terminal.
 ai/rationale/git-safety.md :: ## Why Thomas Runs `./le verify current` in the Foreground
-ai/rules/completion.md :: **`./le doc wiring` is a structural stage of Thomas's release check, `./le verify worktree`, and its failure MUST be diagnosed and reported.**
 ai/rules/platform-linux.md :: Thomas's release check, `./le verify worktree`, runs unprivileged, so a `caps=net-admin` test does not run in the merge gate.
-ai/rules/points/completion/directives/a-symbol-with-only-test-callers-is-dead-code.md :: **`./le doc wiring` is a structural stage of Thomas's release check, `./le verify worktree`, and its failure MUST be diagnosed and reported.**
 ai/rules/points/platform-linux/linux-only-functional-ci-tests-run-via-qemu-never-natively/know-that-a-caps-test-moves-to-the-nightly-run.md :: Thomas's release check, `./le verify worktree`, runs unprivileged, so a `caps=net-admin` test does not run in the merge gate.
 ai/rules/points/testing/iteration-workflow-blocking/rebuild-before-trusting-a-no-build-verdict.md :: - **A flake MUST NOT be hunted by looping `./le test functional gating` or `./le verify worktree`** (which an agent never runs): use `./le test stress-repro` against the suspected suite.
 ai/rules/points/writing/documentation/the-rules-for-a-source-anchor.md :: `./le doc check all` is also a stage of `./le verify current` (`fullStages` and `fastStages`), which agents never run directly.
