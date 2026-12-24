@@ -856,9 +856,9 @@ because the AF_PACKET rings of its one interface lock 76 MiB and Docker's own
 limit can be 8 MiB. It does not replace the legacy
 `./le test deployment vpp` population. Docker, Go, a VPP image with the
 SRv6 API and AF_PACKET plugin, and a Docker kernel with veth support are required.
-The managed phase also needs `/usr/bin/vpp`, writable `/etc/vpp`, and sufficient
-already-reserved hugepage resources for its configured 64M heap, 1024 buffers,
-and 16M stats segment. The harness never changes global hugepage reservations.
+The managed phase also needs `/usr/bin/vpp` and writable `/etc/vpp`. It sets
+`vpp memory hugepage-size default`, so its 64M heap, 1024 buffers and 16M stats
+segment are on ordinary pages and the host needs no hugepage reservation.
 `ZE_VPP_DOCKER_IMAGE`, `ZE_VPP_DOCKER_PLATFORM`, and `ZE_VPP_DOCKER_GOARCH` select
 the image and matching target architecture through the existing VPP settings.
 The test prints the selected image, VPP version, and retained scratch directory.

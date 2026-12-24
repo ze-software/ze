@@ -92,7 +92,7 @@ func vppSRv6Managed(t *testing.T, v *VPP, container, work string) {
 		default:
 		}
 		if !time.Now().Before(deadline) {
-			t.Fatal("managed proof deadline; requires configured hugepages, /usr/bin/vpp and writable /etc/vpp:\n", transcript, "\ndaemon: ", seen.tailLines())
+			t.Fatal("managed proof deadline; requires /usr/bin/vpp and writable /etc/vpp:\n", transcript, "\ndaemon: ", seen.tailLines())
 		}
 		// sleep(poll): await the actual external test process's final verdict.
 		time.Sleep(100 * time.Millisecond)
@@ -101,6 +101,8 @@ func vppSRv6Managed(t *testing.T, v *VPP, container, work string) {
 	vppSRv6StopDaemon(t, v, container, daemon, seen)
 }
 
+// vppSRv6ManagedConfig makes Ze run VPP itself. Its memory is on ordinary pages, so
+// the host needs no hugepage reservation.
 const vppSRv6ManagedConfig = `bus {
     endpoint srv6-evidence {
         external {
@@ -115,7 +117,7 @@ vpp {
     api-socket /run/vpp/api.sock;
     lcp { enabled false; }
     cpu { poll-sleep 1ms; }
-    memory { main-heap 64M; buffers 1024; hugepage-size 2M; }
+    memory { main-heap 64M; buffers 1024; hugepage-size default; }
     stats { segment-size 16M; socket-path /run/vpp/stats.sock; }
 }
 interface { backend vpp; }
