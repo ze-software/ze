@@ -1,21 +1,24 @@
-# Test: At daemon startup, does a bad policy-route group reference isolate only
-#       the bad policy route while a valid sibling policy route starts cleanly,
-#       and is a bad unused typed group definition isolated per entry?
-# Question: When a startup config contains a valid `address-group good_net`, a
-#           malformed `address-group broken_net` (`10.0.0.1/8`), an unused
-#           malformed `mark-group broken_mark` (`0x10/0xff`), a valid
-#           `policy route good` referencing `@good_net`, and a `policy route bad`
-#           referencing `@broken_net`, does `ze start` stay up, report
-#           `doctor-service-not-started` for `policy route bad` (retaining the
-#           original host-bits cause) and for `mark group broken_mark`, install
-#           `good` in `ze_pr`, leave `bad` out, and leave the file on disk
-#           untouched so `ze config validate` still refuses it?
+# Test: At daemon startup, are unused malformed typed group definitions isolated
+#       per entry while valid sibling policy routes install in `ze_pr`, AND does
+#       a policy route referencing a malformed group refuse startup rather than
+#       starting with that policy route left out (ruling of 2026-12-23)?
+# Question: When a startup config contains valid `address-group good_net` and
+#           `mark-group good_mark`, unused malformed `address-group broken_net`
+#           (`10.0.0.1/8`) and `mark-group broken_mark` (`0x10/0xff`), and valid
+#           `policy route good` referencing `@good_net`, does `ze start` stay up,
+#           report `doctor-service-not-started` for the broken unused definitions,
+#           and install `good` in `ze_pr`? And when `policy route bad` references
+#           `@broken_net` with no earlier configuration recorded, does `ze start`
+#           exit 1 preserving the original host-bits cause and never leaving
+#           `policy route bad` out, while `ze config validate` still reports both
+#           errors?
 # Why a unit test cannot decide it: proves the real daemon startup loader,
 # doctor report publication, and policy-routes plugin apply work together over
-# excluded definition and service blocks.
-# VALIDATES: spec-address-group-consumers-1-forwarding AC-20.
-# PREVENTS: one malformed group definition or one bad policy route preventing
-#           the daemon or valid sibling policy routes from starting, or losing
+# excluded definition blocks and refused policy routes.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-20 (unused definition
+#            isolation); spec-start-from-an-accepted-configuration AC-3(a), AC-8(a).
+# PREVENTS: unused malformed group definitions stopping valid policy routes, or
+#           one bad policy route being silently left out at startup, or losing
 #           the root-cause diagnostic.
 
 option=needs-linux:caps=net-admin
@@ -36,6 +39,46 @@ testpass
 127.0.0.1
 $PORT3
 EOF_INIT
+
+tmpfs=start-unused-groups.conf:refused=config-yang-reference:terminator=EOF_UNUSED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	address-group good_net {
+		cidr [ 198.51.100.0/24 ];
+	}
+	address-group broken_net {
+		cidr [ 10.0.0.1/8 ];
+	}
+	mark-group good_mark {
+		mark [ 0x10 ];
+	}
+	mark-group broken_mark {
+		mark [ 0x10/0xff ];
+	}
+	route good {
+		interface eth0;
+		rule steer {
+			when { source-address @good_net; }
+			then { table 100; }
+		}
+	}
+}
+EOF_UNUSED
 
 tmpfs=start-scope.conf:refused=config-yang-reference:terminator=EOF_CONF
 system {
@@ -87,17 +130,18 @@ EOF_CONF
 tmpfs=start.checks:terminator=EOF_CHECK
 set pg4_good_net has 198.51.100.0/24
 ip-rule 4 lookup 100 mark-of ip saddr @pg4_good_net && meta mark set
-# The excluded policy route left nothing in the table and no ip rule.
+# The unused malformed definitions left nothing in the table and no ip rule.
 table lacks broken_net
 ip-rule 4 lookup 101 absent
 ip-rule 6 lookup 101 absent
 EOF_CHECK
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
-cmd=background:seq=2:name=daemon:exec=ze start start-scope.conf:ready=Ze running.
+
+# First: a config with unused malformed definitions still starts and installs `good`.
+cmd=background:seq=2:name=daemon:exec=ze start start-unused-groups.conf:ready=Ze running.
 expect=stderr:contains=code=doctor-service-not-started
-expect=stderr:contains=policy route bad
-expect=stderr:contains=names @broken_net, the address group this start left out
+expect=stderr:contains=address group broken_net
 expect=stderr:contains=has host bits set
 expect=stderr:contains=mark group broken_mark
 expect=stderr:contains=includes a mask
@@ -107,8 +151,7 @@ reject=stderr:pattern=panic
 
 cmd=foreground:seq=3:exec=ze doctor:exit=1
 expect=stdout:contains=[doctor-service-not-started]
-expect=stdout:contains=policy route bad
-expect=stdout:contains=names @broken_net, the address group this start left out
+expect=stdout:contains=address group broken_net
 expect=stdout:contains=has host bits set
 expect=stdout:contains=mark group broken_mark
 expect=stdout:contains=includes a mask
@@ -125,7 +168,19 @@ expect=stdout:contains=OK: 5 checks of start.checks
 
 cmd=stop:seq=6:name=daemon:signal=term
 
-# Exclusion must leave the config file on disk intact for strict validation.
+# Refusal must leave the config file on disk intact for strict validation.
 cmd=foreground:seq=7:exec=ze config validate start-scope.conf:exit=1
 expect=stdout:contains=has host bits set
 expect=stdout:contains=includes a mask
+
+# Second: with `policy route bad` referencing `@broken_net`, Ze never starts
+# with that route left out. With no earlier configuration for start-scope.conf,
+# it exits 1 and preserves the root-cause host-bits diagnostic.
+cmd=foreground:seq=8:exec=ze start start-scope.conf
+expect=exit:code=1
+expect=file:path=start-scope.conf:contains=route bad
+expect=stderr:contains=policy route bad
+expect=stderr:contains=names @broken_net, the address group this start left out
+expect=stderr:contains=has host bits set
+reject=stderr:contains=no address group broken_net is defined
+reject=stderr:pattern=panic

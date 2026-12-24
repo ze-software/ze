@@ -1,0 +1,93 @@
+# Test: when the refused config declares an external plugin and the earlier
+#       configuration does not, the first process stops the plugin and closes
+#       the store cleanly before self-execing into the earlier configuration.
+# QUESTION: After `good.conf` ran and stopped, when `bad.conf` declares an
+#           external plugin that passes Stage 1 alongside a refused value
+#           (`order ten`), does the rescue start `good.conf` cleanly without
+#           leaving a plugin process or lock behind?
+# WHY A UNIT TEST CANNOT DECIDE IT: Proves assumption A-1 (nothing left after
+#           `runYANGConfig` returns: no plugin, no lock, no socket) and AC-2 (d)
+#           across a real process fork, teardown, and self-exec boundary.
+# VALIDATES: spec-start-from-an-accepted-configuration AC-2 (d), A-1.
+
+option=storage:value=disk
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=bad.conf:refused=config-syntax:terminator=EOF_BAD
+bus {
+	endpoint record-plugin {
+		external {
+			run "le mock record-plugin";
+		}
+		encoding json;
+	}
+}
+system {
+	host bad-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	route bad-route {
+		rule first {
+			order ten;
+		}
+	}
+}
+EOF_BAD
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=cp good.conf router.conf:exit=0
+cmd=background:seq=3:name=good:exec=ze start router.conf:ready=SSH server listening
+cmd=stop:seq=4:name=good:signal=term
+
+cmd=foreground:seq=5:exec=cp bad.conf router.conf:exit=0
+cmd=background:seq=6:name=rescue:exec=ze start router.conf:ready=SSH server listening
+cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=good-router
+reject=stdout:contains=bad-router
+reject=stdout:contains=record-plugin
+cmd=stop:seq=8:name=rescue:signal=term

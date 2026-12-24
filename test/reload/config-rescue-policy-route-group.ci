@@ -1,0 +1,91 @@
+# Test: at daemon startup, a missing group reference inside one policy route
+#       triggers the rescue to run the earlier accepted configuration instead
+#       of leaving that policy route out.
+# QUESTION: After a valid config with `good-router` ran and stopped, and the
+#           file is changed to add a `policy route bad` referencing a missing
+#           group `@missing_net`, does `ze start router.conf` start the earlier
+#           configuration whole instead of starting `bad-router` without the
+#           policy route?
+# WHY A UNIT TEST CANNOT DECIDE IT: Proves `internal/plugins/policyroute` no
+#           longer registers `policy/route[*]` as a left-out service block, and
+#           that the real startup loader hands the refusal to the self-exec
+#           rescue path.
+# VALIDATES: spec-start-from-an-accepted-configuration AC-3 (a).
+
+option=storage:value=disk
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=bad.conf:refused=config-yang-reference:terminator=EOF_BAD
+system {
+	host bad-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	route bad {
+		rule first {
+			when {
+				source-address [ @missing_net ];
+			}
+			then {
+				accept;
+			}
+		}
+	}
+}
+EOF_BAD
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=cp good.conf router.conf:exit=0
+cmd=background:seq=3:name=good:exec=ze start router.conf:ready=SSH server listening
+cmd=stop:seq=4:name=good:signal=term
+
+cmd=foreground:seq=5:exec=cp bad.conf router.conf:exit=0
+cmd=background:seq=6:name=rescue:exec=ze start router.conf:ready=SSH server listening
+cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=good-router
+reject=stdout:contains=bad-router
+cmd=stop:seq=8:name=rescue:signal=term

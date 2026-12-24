@@ -1,0 +1,114 @@
+# Test: correcting the refused file and running `ze signal reload` applies the
+#       corrected configuration without restarting and clears the rescue report.
+# QUESTION: While Ze runs an earlier configuration after refusing `router.conf`,
+#           does correcting the file and running `ze signal reload` apply the
+#           corrected configuration in the same process, clear
+#           `doctor-config-rescue`, and leave the daemon running?
+# WHY A UNIT TEST CANNOT DECIDE IT: Proves the full re-exec rescue start,
+#           explicit-file authority read on signal reload, transition from
+#           two-answer rescue state back to normal running state, and doctor
+#           finding clearance through the real CLI and daemon.
+#
+# EXPECTED RED against Phase 1 stub: seq=6 exits 1 printing
+# "error: no earlier configuration is available to run for router.conf" and never
+# reaches `ze signal reload`.
+
+option=storage:value=disk
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=bad.conf:terminator=EOF_BAD
+system {
+	host bad-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	route bad-route {
+		rule first {
+			order ten;
+		}
+	}
+}
+EOF_BAD
+
+tmpfs=fixed.conf:terminator=EOF_FIXED
+system {
+	host corrected-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_FIXED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=cp good.conf router.conf:exit=0
+cmd=background:seq=3:name=good:exec=ze start router.conf:ready=SSH server listening
+cmd=stop:seq=4:name=good:signal=term
+
+cmd=foreground:seq=5:exec=cp bad.conf router.conf:exit=0
+cmd=background:seq=6:name=rescue:exec=ze start router.conf:ready=SSH server listening
+cmd=foreground:seq=7:exec=ze show doctor:exit=0
+expect=stdout:contains=doctor-config-rescue
+
+cmd=foreground:seq=8:exec=cp fixed.conf router.conf:exit=0
+cmd=foreground:seq=9:exec=ze signal reload:exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=corrected-router
+reject=stdout:contains=good-router
+cmd=foreground:seq=11:exec=ze show doctor:exit=0
+reject=stdout:contains=doctor-config-rescue
+cmd=stop:seq=12:name=rescue:signal=term

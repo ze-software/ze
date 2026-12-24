@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -244,11 +245,11 @@ func TestRescueRefusesEveryCommit(t *testing.T) {
 			t.Fatal("activeRescue still set after accepted reload")
 		}
 		gotActive, err := storage.ReadActiveConfig(bound, path)
-		if err != nil || string(gotActive) != string(accepted) {
+		if err != nil || !bytes.Equal(gotActive, accepted) {
 			t.Fatalf("active after exit = (%q, %v), want %q", gotActive, err, accepted)
 		}
 		gotRec, _, ok, err := storage.ReadRecoveryConfig(bound, path)
-		if err != nil || !ok || string(gotRec) != string(accepted) {
+		if err != nil || !ok || !bytes.Equal(gotRec, accepted) {
 			t.Fatalf("recovery after exit = (%q, %v, %v), want %q", gotRec, ok, err, accepted)
 		}
 		// Commits are allowed again after rescue ends.

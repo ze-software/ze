@@ -1,0 +1,58 @@
+# Test: when `ze start <file>` refuses a configuration and no earlier version
+#       has ever run on this router, Ze exits 1 with the refusal, why no
+#       earlier configuration runs, and what to correct.
+# QUESTION: On a fresh store with no `recovery` pointer recorded, does
+#           `ze start router.conf` with `order ten` exit 1, print that no
+#           earlier configuration is recorded, and name the correction?
+# WHY A UNIT TEST CANNOT DECIDE IT: Proves the real `ze start` process with an
+#           empty disk store prints both the refusal and the no-earlier-version
+#           explanation without re-execing or hanging.
+# VALIDATES: spec-start-from-an-accepted-configuration AC-8 (a).
+
+option=storage:value=disk
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=bad.conf:refused=config-syntax:terminator=EOF_BAD
+system {
+	host bad-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	route bad-route {
+		rule first {
+			order ten;
+		}
+	}
+}
+EOF_BAD
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze start bad.conf
+expect=exit:code=1
+expect=stderr:contains=invalid
+expect=stderr:contains=no earlier configuration is recorded
+expect=stderr:contains=/bad.conf, then run: ze start

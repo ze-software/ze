@@ -218,7 +218,7 @@ func TestRescueKeepsSecretEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MarshalRescueMark: %v", err)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestRescueKeepsSecretEnvironment$")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRescueKeepsSecretEnvironment$")
 	cmd.Env = append(os.Environ(),
 		"ZE_TEST_RESCUE_SECRET_CHILD=1",
 		secretEnv+"="+secretVal,
