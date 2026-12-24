@@ -1,17 +1,17 @@
-# Spec: bgp-netns -- Default VPP LCP namespace to host
+# Spec: bgp-netns -- BGP over the ports VPP owns, with the default configuration
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | vpp |
-| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "yes we do not have the time to complete VPP before the release"; `docs/research/vpp-deployment-reference.md`, Design decisions): the first release ships the Linux kernel data plane and carries no VPP, so this work holds no release. It is owed before a release presents VPP as supported, because the current default puts the LCP TAPs in the `dataplane` namespace, where Ze's BGP cannot bind. |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "yes we do not have the time to complete VPP before the release"; `docs/research/vpp-deployment-reference.md`, Design decisions): the first release ships the Linux kernel data plane and carries no VPP, so this work holds no release. It is owed before a release presents VPP as supported, because BGP cannot use a VPP port today. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -19,776 +19,1103 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 | Topic | Decision | Date and record |
 |-------|----------|-----------------|
-| Default of `vpp { lcp { netns } }` | Change it from `"dataplane"` to `""`, the host namespace, so the LCP TAPs and Ze's routing protocols share a namespace without per-protocol namespace settings. This superseded the 2026-07-16 ruling that kept `"dataplane"`. The decision was recorded for the v1.0 of that time; VPP has since become post-release, so it applies to the first release that ships VPP | 2026-11-24, recorded in this spec; kept on 2026-12-21 in `plan/post-release/features/spec-vrf-0-umbrella.md` |
+| Default of `vpp { lcp { netns } }` | Change it from `"dataplane"` to `""`, the host namespace, so the Linux side of VPP's ports and Ze's routing protocols share a namespace with no setting of their own. This superseded the 2026-07-16 ruling that kept `"dataplane"`. The ruling was made for the v1.0 of that time. VPP has since become post-release, so it applies to the first release that ships VPP | 2026-11-24, recorded in this spec; kept on 2026-12-21 in `plan/post-release/features/spec-vrf-0-umbrella.md` |
 | A BGP-only `bgp { listen { netns } }` leaf | Rejected | 2026-11-24, recorded in this spec |
-| The full-stack `netns <name> { ... }` wrapper, chosen on 2026-11-24 in place of that leaf | Dropped: "netns - drop". Routing separation is `network { instance <name> { ... } }`, built on Linux VRF devices in one namespace and on VPP FIB tables | 2026-12-21, recorded in the Disposition of `plan/post-release/features/spec-bgp-listen-netns.md` (OBSOLETE) and in `plan/post-release/features/spec-vrf-0-umbrella.md` |
+| The full-stack `netns <name> { ... }` wrapper, chosen on 2026-11-24 in place of that leaf | Dropped: "netns - drop". Routing separation is `network { instance <name> { ... } }` | 2026-12-21, recorded in the Disposition of `plan/post-release/features/spec-bgp-listen-netns.md` (OBSOLETE) and in `plan/post-release/features/spec-vrf-0-umbrella.md` |
 | VPP and the first release | VPP is post-release | 2026-11-28, `docs/research/vpp-deployment-reference.md`, Design decisions |
+
+Every other choice in this spec is an agent's design. Thomas has not reviewed it.
 
 ## Task
 
-VPP's Linux Control Plane (LCP) creates a Linux TAP that mirrors a VPP interface, so a routing protocol can bind an ordinary Linux socket on it. Today an omitted `vpp.lcp.netns` means `"dataplane"`, seeded in three places: the VPP YANG schema, the VPP settings parser, and the VPP interface backend's doctor check. Ze itself runs in the host namespace. The default therefore puts the TAPs under `/var/run/netns/dataplane`, where Ze cannot bind, fails LCP pair creation when that namespace does not exist, and makes `ze doctor` report `doctor-vpp-lcp-netns` on a configuration that never named a namespace.
+An operator who runs Ze with VPP and writes only the ports, their addresses and a BGP neighbor must get a working BGP session, and the routes learned over it must reach VPP. Today that fails, for four reasons:
 
-Per Thomas's 2026-11-24 ruling, change the default to `""` in all three places. With an empty value Ze names no namespace, so VPP decides. If VPP holds no default namespace, the TAPs stay in the namespace VPP runs in, which is Ze's own when Ze starts VPP.
+1. **Wrong namespace.** VPP's Linux Control Plane plugin (`linux-cp`) gives a VPP interface a Linux side: a TAP device in Linux, joined to the VPP interface as an "LCP pair". Ze's default puts the TAPs in a namespace named `dataplane`. Ze does not run there, so BGP cannot bind.
+2. **No Linux side.** Ze asks for a pair for dummy and bond interfaces only. An Ethernet port, a VLAN on it and a tunnel have none, so Linux never sees a packet sent to the router's address on them.
+3. **BGP stops the start.** Ze reaches VPP after BGP has started. A BGP neighbor accepts connections by default, so BGP opens a listener on an address that no Linux device holds yet, Linux refuses it, and the start of BGP fails.
+4. **Linux routes win in VPP.** VPP's `linux-nl` plugin copies Linux routes into VPP under a source that VPP prefers to Ze's. Once the TAPs share Ze's namespace, a Linux route for a prefix hides the route Ze learned.
 
-VPP can hold a default namespace that Ze did not give it. It comes from `default netns` in a `startup.conf` that Ze did not write (`vpp.external true` today), or from the VPP command `lcp default netns <name>`. That command can stand in a startup command file, such as the operator's `vpp startup-cli-file`, which Ze runs at each start of a VPP it starts, or be typed on the running VPP. The TAPs then go to that namespace. A pair also stays in the namespace it was created in, so emptying the setting moves no pair of a VPP that keeps running. In both cases Ze must read the pairs back as VPP reports them, and while the setting is empty `ze doctor` must name the namespace they landed in when Ze does not run there. Update the doctor code's description, the tests and the documentation with it.
+This spec fixes the four, and proves them together on a real VPP with another BGP implementation. It also fixes a defect that stops BGP over WireGuard and does not depend on BGP: VPP has no route to a WireGuard peer ("WireGuard: a route in VPP to each peer").
 
-Ze also keeps a record of each pair it sets up, and today it loses that record. Applying the interface configuration again adds the LCP pair of an existing dummy interface again, VPP refuses the second add, and Ze drops the record of the live pair and fails the whole apply. Removing a pair drops the record before VPP confirms, so a refused delete loses it as well. This spec fixes both, because the empty default is of no use to an operator whose second commit fails: Ze asks VPP which pair exists before it adds one, and drops the record of a pair only when the pair is gone (row 7 of Behavior to change).
+**Not in this spec:**
+- OSPF, IS-IS and VRRP open their sockets with VPP's interface index as if it were a Linux one. `plan/post-release/features/spec-dataplane-seams-2-backend-typed-index.md` owns that. BGP binds by address, so it is proven without that fix.
+- Network instances (VRFs) on VPP. `plan/post-release/features/spec-vrf.md` adds them on top of this spec ("What waits for the VRF work").
 
-An explicit non-empty `vpp.lcp.netns` keeps its behavior, its validation and its doctor warnings, for named namespaces and for the `"host"` and `"root"` markers.
+## What is already done
 
-Routing separation is not part of this spec. It belongs to `plan/post-release/features/spec-vrf-0-umbrella.md`, which needs this default for its VPP listeners.
+Commits landed since the previous version of this spec did part of its work. Checked against `HEAD` on 2026-12-24:
 
-## Landing order
-
-This is an agent recommendation, not a ruling of Thomas's. Land this change together with, or after, the `linux-nl` route fix that `plan/post-release/features/spec-vrf.md` owns (its R-2 and AC-9). If this change lands first, `linux-nl` follows the host's routes and can hide Ze's own routes in VPP until that fix lands (R-4).
-
-`Depends` stays `-`, because `spec-vrf.md` names this spec as its prerequisite and the two would block each other. The order can be kept in two ways: land both changes in one push, or land the `linux-nl` part of `spec-vrf.md` on its own first.
+| Earlier claim | State |
+|---------------|-------|
+| A second apply of a dummy adds its pair again, fails and loses its record | Done: `SetupLCPPair` answers `ErrInterfaceExists` for a pair VPP holds, and the undo removes only a pair the same apply made |
+| Nothing reads all the pairs of a VPP | Done in part: `lcpHostTAPs` reads them all, and keeps only the index of each TAP |
+| Emptying the leaf needs a restart of Ze, because dummies and bonds are not made again | Done: after VPP restarts, the whole interface configuration is applied again |
+| A Ze that starts beside a running VPP makes dummies and bonds a second time | Done: Ze reads its names back from the tags it writes |
+| The default is `"dataplane"`, in three places | Still true |
+| Readback under an empty setting refuses a pair in a named namespace | Still true |
+| `RemoveLCPPair` forgets the pair before VPP has deleted it | Still true |
+| The pair record is empty after a Ze restart | Still true for a kept bond |
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `ai/doors/system.md` - platform boundaries and the YANG schema's authority
-  → Constraint: a config default lives in the owning component's YANG and parser, and a doctor check lives in the plugin that owns the dependency.
-- [ ] `internal/component/vpp/README.md`, `internal/plugins/iface/README.md` - the two subsystems this change lands in
-  → Constraint: LCP semantics stay in `internal/component/vpp` and `internal/plugins/iface/vpp`. BGP and the core packages learn nothing about VPP.
-- [ ] `docs/research/vpp-deployment-reference.md` - startup.conf reference, the LCP section, Facts and Design decisions
-  → Constraint: `### Network Namespace` and the diagram under `### Architecture` describe the IPng `dataplane` deployment as if it were Ze's. Both must separate IPng's deployment from Ze's default.
+- [ ] `ai/doors/system.md` - platform boundaries, registration and the YANG schema's authority
+  → Constraint: BGP learns nothing about VPP and does not import the interface component. What it must know crosses a core package that the owner fills.
+- [ ] `docs/architecture/module-tiers.md` - core-leaf registries
+  → Constraint: a core package that needs state of a higher component defines a registry there, and the owner registers into it.
+- [ ] `internal/component/vpp/README.md`, `internal/plugins/iface/README.md`, `internal/component/iface/README.md`, `internal/plugins/fib/README.md`, `internal/component/bgp/README.md`, `internal/core/README.md` - the subsystems this change lands in
+  → Constraint: LCP semantics stay in the VPP component and the VPP interface backend.
+- [ ] `docs/research/vpp-deployment-reference.md` - the LCP section, Facts and Design decisions
+  → Constraint: `### Network Namespace`, `### TAP Interface Naming` and the diagram under `### Architecture` describe IPng's deployment as if it were Ze's.
 - [ ] `docs/guide/vpp.md` - the operator guide
-  → Constraint: its namespace text appears in "How the two halves fit together", the `vpp.lcp.netns` row of the leaf table, the source anchor that quotes the default, and the `(netns)` row of Implementation status. All four change together.
+  → Constraint: its namespace text appears in "How the two halves fit together", in the `vpp.lcp.netns` row of the leaf table and in the `(netns)` row of Implementation status. All change together.
+- [ ] `docs/architecture/fib/fib-vpp-route-ownership.md` - the VPP source of Ze's routes
+  → Constraint: the page states the priority `0x80` twice, and gives the reason for it. It also relies on SRv6 steering hiding the IP route of the same prefix.
+- [ ] `docs/architecture/fib/fib-depth-4-srv6.md` - SRv6 steering and the IP route beneath it
+  → Constraint: a change between an IP route and SRv6 holds both in VPP for a moment, and steering must win. So Ze's IP routes stay behind the source `FIB_SOURCE_SR`.
+- [ ] `docs/architecture/static-routes.md` - which plugin writes a static route
+  → Constraint: a static route of the main table goes through the system RIB to a FIB plugin. Only one of a named table is written by the static plugin itself.
+- [ ] `docs/architecture/firewall/fw-6-firewall-vpp.md` - the firewall on VPP
+  → Constraint: one filter chain in each direction, applied where a packet arrives or leaves, and no connection state. So the chain for forwarded traffic also filters what is for the router itself.
+- [ ] `docs/architecture/l2tp/bng-5-pppoe.md` - PPPoE sessions on VPP
+  → Constraint: subscriber routes have a source of their own, `ze-pppoe`, at priority `0x80`. It does not change.
+- [ ] `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/bgp/interface-event-reactions.md` - when a listener opens and what a refused one says
+  → Decision: Ze already opens a listener when its address appears, and tries again for an address Linux cannot bind yet. This spec uses that watch.
 - [ ] `docs/architecture/vpp-host-tuning.md` - host resources and VPP
-  → Constraint: Ze warns about resources and still starts VPP. This change touches no resource check.
-- [ ] `docs/architecture/testing/ci-format.md` - `.ci` assertions
-  → Constraint: a stream assertion is scoped to the `cmd=` line above it, and a `reject=stdout:contains=` reads both streams of that command's span.
-- [ ] `third_party/vpp-linux-cp/README.md`, `third_party/vpp-linux-cp/src/lcp.c`, `third_party/vpp-linux-cp/src/lcp_interface.c` - vendored VPP v25.10 linux-cp source
-  → Decision: with no `default netns` line, `lcp_get_default_ns` returns NULL, and an empty per-pair namespace makes `lcp_itf_pair_create` create the TAP without entering any namespace. The same functions read in the pinned VPP v26.06 behave the same way.
+  → Constraint: Ze warns about resources and still starts VPP. No resource check changes.
+- [ ] VPP v26.06 source, `src/plugins/linux-cp/` and `src/vnet/fib/` - recorded in the Facts of `docs/research/vpp-deployment-reference.md`
+  → Constraint: the status of each row says whether it was measured or only read. A probe ran the ones this design rests on, on 2026-12-24 (Phase 1).
 
 **Key insights:**
-- When VPP holds no default namespace, the runtime already supports an empty setting: `validateNetns` accepts it, `GenerateStartupConf` omits `default netns`, `lcpPairNetns` sends an empty field, `GetLCPPair` matches it, and `checkVPPLCPNetns` is silent on it.
-- When VPP holds a default namespace that Ze did not give it, it does not: VPP puts the TAP in that namespace and reports its name, `GetLCPPair` refuses the name because it differs from the empty setting, and `ze doctor` says nothing. Today's default hides this, because Ze then asks VPP for `dataplane` by name. Only an explicit empty leaf meets it today, and after this change every omitted leaf can.
-- Such a default can exist whoever starts VPP, so nothing here depends on `vpp.external`.
-- The second apply of a configuration with an enabled dummy interface fails today on the VPP backend with LCP enabled, and loses the record of the pair.
-- A commit that changes the `vpp` section gives Ze a new interface backend with no records, and creates no dummy or bond again. So emptying the leaf needs a restart after it ("After `delete vpp lcp netns` is committed").
-- Ze's records therefore cannot say where the pairs of a running VPP are. VPP can: `lcp_itf_pair_get` reports every pair with its TAP name and its namespace, whoever made it.
-- What remains is the three `"dataplane"` defaults, the readback and doctor behavior for the second case, the lost pair record, comments and descriptions, tests, and the documentation pages.
-- An omitted leaf and an empty leaf mean the same thing after this change. They differ today.
-- Ze creates LCP pairs for dummy and bond interfaces only. When Ze creates a VLAN on one of them, VPP gives the VLAN a pair of its own, if VPP has `lcp-auto-subint` on. Ze writes that line into its own `startup.conf` by default. Ethernet interfaces, and so the VLANs on them, have no pair until `plan/post-release/features/spec-vrf.md` (its AC-10), so this change alone does not let BGP bind on every VPP interface.
+- VPP copies an address to the TAP when the address is added. It does not copy the addresses an interface already has when its pair is made. So the pair comes before the addresses wherever the order allows it.
+- A packet Linux sends on a TAP leaves by the paired port, with the Ethernet header Linux wrote. VPP makes no route lookup for it. So Linux itself must know how to reach the neighbor. For a neighbor on the port's own subnet it does, from the address on the TAP.
+- BGP watches the Linux address table and not VPP's, so an address that VPP copies to a TAP is an event BGP already acts on.
 
 ## Current Behavior (MANDATORY)
 
-**Source files read (against the working tree on 2026-12-21):**
+**Source files read (against the working tree on 2026-12-24):**
 
-- [ ] `internal/component/vpp/yang/ze-vpp-conf.yang` - the leaf `vpp/lcp/netns` is a `string` with default `"dataplane"`. Its description says that an absent leaf seeds `"dataplane"` while an empty one omits the line, and its `ze:help` says that routing daemons run in this namespace.
-- [ ] `internal/component/vpp/config.go` - `ParseSettings` seeds `LCP.Netns` with `"dataplane"`. `parseLCP` overwrites the seed when the leaf is present, an empty value included. `validateNetns` accepts an empty name, and refuses path separators, spaces, unprintable characters and names over 255 bytes. Its comment says an omitted leaf still means `"dataplane"`.
-- [ ] `internal/component/vpp/startupconf.go` - `GenerateStartupConf` writes `default netns <name>` for a non-empty name and omits the line for an empty one. With LCP enabled it also loads `tap_plugin.so`, `linux_cp_plugin.so` and `linux_nl_plugin.so`.
-- [ ] `internal/plugins/iface/vpp/lcp.go` - `SetupLCPPair` and `RemoveLCPPair` send `lcpPairNetns` of the setting: empty, `"host"` and `"root"` become empty, and any other name passes through. `SetupLCPPair` records the pair before it asks VPP for it, over any record the interface already has, and drops the record when VPP refuses. VPP refuses the add of a pair it already holds, so a repeated call drops the record of a live pair. `RemoveLCPPair` drops the record before it asks VPP to delete the pair, so a delete that VPP refuses or does not answer loses the record too.
-- [ ] `internal/plugins/iface/vpp/lcp_query.go` - `GetLCPPair` refuses a pair whose reported namespace differs from the configured one. Empty matches empty, so an empty setting refuses every pair that VPP placed in its own default namespace. The exchange it uses, `readLCPPair`, takes a VPP interface index and keeps VPP's error code, so a caller can tell "VPP holds no pair for this index" from every other failure.
-- [ ] `internal/component/vpp/vpp.go` - with `vpp.external true`, `Run` writes no `startup.conf` and `runOnce` starts no VPP. The LCP settings are published to the interface backend in both modes.
-- [ ] `internal/component/vpp/startup_cli.go` - when Ze starts VPP and `vpp startup-cli-file` is set, `activateManagedRuntime` runs that file of VPP commands at each start, before VPP is ready for the interface backend. With `vpp.external true` it does not run it. The path is not published to the interface backend.
-- [ ] `internal/component/iface/lcp_pair.go`, `internal/component/l2tp/pppoe/dataplane/vpp/prepare.go`, `internal/component/l2tp/pppoe/dataplane/vpp/prepare_linux.go` - the PPPoE access path is the one production caller of `GetLCPPair`. It validates the reported namespace, opens it by name, and reads the TAP there, so it works in any namespace VPP reports that Ze can open by that name. `validateControlPair` refuses a name with a path separator, a space or an unprintable character, or over 255 bytes.
-- [ ] `internal/component/l2tp/pppoe/subsystem_access.go` - `prepareAccessConfiguration` refuses PPPoE accesses whose control namespaces differ from each other.
-- [ ] `internal/component/doctor/registry.go` - `RunRuntimeChecks` runs the `runtime` doctor checks in the daemon only. They read live state, and may use the saved configuration only to agree with a check that read the same file.
-- [ ] `internal/plugins/iface/vpp/lcp_query_test.go` - covers the readback of a matching name, of a wrong name under an explicit setting, and of an empty name under an empty setting. No test covers a reported name under an empty setting.
-- [ ] `internal/plugins/iface/vpp/doctor.go` - `checkVPPLCPNetns` reads the configuration and the host's namespace directory, never the running VPP. It uses `"dataplane"` when the leaf is omitted. It is silent on an empty value, gives a marker one warning, warns on any other name when `bgp` is configured, and on Linux warns when the named namespace is absent or cannot be probed.
-- [ ] `internal/plugins/iface/vpp/register_doctor_codes.go` - the description of `doctor-vpp-lcp-netns` says netns-aware BGP binding is "specced but not implemented". That is no longer true: the wrapper that would have done it was dropped on 2026-12-21.
-- [ ] `internal/component/bgp/reactor/reactor.go`, `internal/core/network/network.go` - `newListenerFactory` and `RealListenerFactory.Listen` bind in the namespace the Ze process runs in.
-- [ ] `internal/component/iface/config_apply.go`, `internal/component/iface/config_bond_apply.go`, `internal/component/iface/register_kind_dummy.go` - the callers of `SetupLCPPair`, for dummy and bond interfaces. Each apply calls `CreateDummy` for every enabled dummy, tolerates its `ErrInterfaceExists`, and then calls `SetupLCPPair` whether or not the dummy was new. A failure fails the whole apply and rolls it back, and the undo of a new dummy removes the pair and then deletes the interface. The `Recreate` step of a dummy makes the same two calls, but only to undo a removal that took the pair with it. All three bond callers call `SetupLCPPair` right after `CreateBond` made a new bond.
-- [ ] `internal/plugins/iface/vpp/ifacevpp.go`, `internal/plugins/iface/vpp/bond.go` - the readers of the pair record: `RemoveLCPPair` and `DeleteInterface` remove the recorded pair, `BondAddMember` refuses an interface that has one, and `SetupLCPPair` refuses a TAP name that another interface holds.
-- [ ] `internal/component/vpp/startup_lifecycle.go`, `internal/component/iface/config_apply.go` - `vppLifecycle.Install` ends the running VPP manager and starts another for each committed change of the `vpp` section, so a VPP that Ze starts is restarted. `reconcileOnVPPReady` then loads a new interface backend, with no names and no pair records. When no earlier apply is owed, it creates no dummy or bond. It adds the missing addresses of each interface in name order, and `reconcileOnReadyWithJournal` stops at the first address it cannot add. The failure goes to the log.
-- [ ] `internal/component/iface/operation.go` - a commit that takes a dummy out of the configuration deletes it here, through `DeleteInterface`. The undo is `CreateDummy` alone, so it adds no pair.
-- [ ] `internal/component/vpp/config_test.go`, `internal/component/vpp/managed_startup_test.go`, `internal/plugins/iface/vpp/register_test.go`, `test/ui/doctor-vpp-lcp-netns.ci` - pin `"dataplane"` as the meaning of an omitted leaf.
-- [ ] `docs/guide/vpp.md`, `docs/research/vpp-deployment-reference.md` - document `"dataplane"` as the default. The guide's "How the two halves fit together" also describes BGP binding inside a named namespace as specced.
+- [ ] `internal/component/vpp/yang/ze-vpp-conf.yang` - the leaf `vpp/lcp/netns` has the default `"dataplane"`. `lcp/enabled`, `lcp/sync` and `lcp/auto-subint` default to true.
+- [ ] `internal/component/vpp/config.go` - `ParseSettings` seeds `LCP.Netns` with `"dataplane"`. `validateNetns` accepts an empty name.
+- [ ] `internal/component/vpp/startupconf.go` - with LCP enabled it loads `tap_plugin.so`, `linux_cp_plugin.so` and `linux_nl_plugin.so`, and it omits `default netns` for an empty name.
+- [ ] `internal/component/vpp/startup_cli.go` - `ExecuteStartupCLI` sends VPP one command over the API, on the connection it was given, and waits for its result. The one command it sends today runs the operator's file.
+- [ ] `internal/component/vpp/vpp.go`, `internal/component/vpp/startup_lifecycle.go` - the interface backend reads the LCP settings of the running VPP. A commit that changes how VPP starts replaces the VPP process.
+- [ ] `internal/plugins/iface/vpp/lcp.go` - `SetupLCPPair` does nothing when LCP is off, refuses a bond member and a Linux name over 15 bytes, always asks for a TAP, and answers `ErrInterfaceExists` for the pair VPP already holds. It refuses a pair with another Linux name. `RemoveLCPPair` drops its record before it asks VPP.
+- [ ] `internal/plugins/iface/vpp/wireguard.go` - `ConfigureWireguardDevice` removes the peers VPP holds and adds those of the configuration with their `allowed-ips`. It adds no route, so VPP has none that leads to a peer.
+- [ ] `internal/plugins/iface/vpp/bond.go` - `BondAddMember` refuses a port that has a recorded pair.
+- [ ] `internal/plugins/iface/vpp/lcp_query.go`, `internal/component/iface/lcp_pair.go` - `GetLCPPair` refuses a pair whose reported namespace differs from the setting, an empty setting included, and a pair that is not a TAP.
+- [ ] `internal/component/l2tp/pppoe/dataplane/vpp/prepare.go`, `internal/component/l2tp/pppoe/dataplane/vpp/prepare_linux.go`, `internal/component/l2tp/pppoe/subsystem_access.go` - PPPoE is the caller of `GetLCPPair`. It opens the Linux device in the namespace the pair names, or in its own when the name is empty, and refuses a device whose name or index is not the pair's.
+- [ ] `internal/plugins/iface/vpp/lcp_taps.go` - `lcpHostTAPs` reads every pair VPP holds, resumes a paused read, and answers the TAP indexes only.
+- [ ] `internal/plugins/iface/vpp/kept.go` - `adoptKept` restores the deleter of each interface an earlier Ze made and the members of a bond. It restores no pair.
+- [ ] `internal/plugins/iface/vpp/delete.go` - `DeleteInterface` removes the recorded pair before the interface, and makes it again when VPP refuses the delete.
+- [ ] `internal/plugins/iface/vpp/ifacevpp.go` - `CreateVLAN` names the VLAN after its parent and id. `AddAddress` answers after VPP has added the address.
+- [ ] `internal/plugins/iface/vpp/interface_roles.go` - `appendLCPUsages` declares the paired role for enabled dummies and bonds. That role conflicts with being a member or a mirror destination.
+- [ ] `internal/plugins/iface/vpp/doctor.go`, `internal/plugins/iface/vpp/register_doctor_codes.go` - `checkVPPLCPNetns` uses `"dataplane"` for an omitted leaf, and is silent only for an empty one. Every finding of `doctor-vpp-lcp-netns` has the fix `ze show diagnostic doctor-vpp-lcp-netns`.
+- [ ] `internal/component/doctor/registry.go` - `RunRuntimeChecks` runs the checks that read live state, in the daemon only.
+- [ ] `internal/component/iface/config_apply.go`, `internal/component/iface/config_bond_apply.go`, `internal/component/iface/register_kind_dummy.go`, `internal/component/iface/backend.go` - the apply makes dummies, tunnels, bonds and bridges, then releases and adds members, then sets MTU and MAC and makes VLANs, then sets the MPLS and source checks, then brings interfaces up, then adds addresses. Only the dummy and bond steps ask for a pair.
+- [ ] `internal/component/iface/operation.go`, `internal/component/iface/config_bond_verify.go` - a commit on a running router is split into operations. An address on an interface that the configure operation makes, an Ethernet port included, is added by that operation. An address on a dummy, or on a port the configuration already had, is added by an operation of its own, before the configure operation and so before any pair step. A bond member is an Ethernet port.
+- [ ] `internal/plugins/fib/vpp/routesource.go` - Ze's routes go under the source `ze-fib-vpp`, registered with priority `0x80`. A source VPP already holds under that name is used as it is.
+- [ ] `internal/plugins/fib/vpp/srv6.go` - an SRv6 route is a steering entry of VPP, which VPP keeps under its own source `FIB_SOURCE_SR`.
+- [ ] `internal/component/l2tp/pppoe/dataplane/vpp/api_routes.go` - subscriber routes go under the source `ze-pppoe`, priority `0x80`, registered when a session needs it.
+- [ ] `internal/plugins/static/vpp/backend.go` - the static routes of a named table go under VPP's API source, `0x80`. Those of the main table do not come here: the system RIB gives them to `fib-vpp`.
+- [ ] `internal/component/iface/config_sysctl.go`, `internal/component/sysctl/register.go`, `internal/component/sysctl/sysctl.go` - the interface component hands `autoconf` and `accept-ra` to the sysctl component as an event. That component writes them in the namespace Ze runs in, and in no other. `setDefault` returns the error of a write, and the handler of the event only logs it. For a device that is missing it returns no error and waits.
+- [ ] `internal/component/vpp/process_peer_linux.go` - `captureProcessWitness` holds a kernel handle of the process at the other end of VPP's API socket. Nothing asks in which network namespace that process runs.
+- [ ] `internal/component/bgp/reactor/reactor.go` - `startMultiListeners` opens a listener for each local address that accepts connections, and the first refusal stops the start of BGP.
+- [ ] `internal/component/bgp/reactor/reactor_iface.go` - `handleAddressAdded` opens the listeners of an address that appears, and keeps trying one that Linux cannot bind yet.
+- [ ] `internal/core/network/addresses.go`, `internal/core/network/network.go` - the registry through which BGP learns of address changes, filled by the kernel interface backend, and the listener, which binds in the namespace Ze runs in.
 
 **Behavior to preserve:**
+- An explicit non-empty `vpp.lcp.netns` keeps its name through parsing, validation, `startup.conf`, pair creation and readback. It keeps its `doctor-vpp-lcp-netns` findings and their text, unless it names the namespace Ze runs in: then there is no such finding ("The namespace").
+- `vpp.lcp.enabled false` makes no pair, writes no `linux-cp` or `linux-nl` section and gives no LCP finding.
+- A BGP local address that the configuration gives to no interface still stops the start and still refuses a reload, with today's error.
+- With the Linux kernel backend nothing changes, except the wait for an IPv6 address in duplicate address detection (AC-13).
+- A dummy and a bond get their pair as today, also from a VPP that runs in another network namespace than Ze, and a pair VPP refuses for one of them still fails the commit. One case is new: Ze asks for no pair when another Linux device has the name ("Which interfaces get a Linux side").
+- A configuration that started and forwarded before the change starts and forwards after it.
+- SRv6 steering hides the IP route of its prefix, whether Ze or Linux gave that route.
 
-- An explicit non-empty `vpp.lcp.netns` keeps its name through parsing, validation, `default netns <name>` in `startup.conf`, pair creation and pair readback. A pair that VPP reports in any other namespace is still refused.
-- An explicit empty `vpp.lcp.netns` parses as empty, passes validation, omits `default netns` from a `startup.conf` that Ze writes, and gives no finding from `checkVPPLCPNetns`.
-- `"host"` and `"root"` get the single marker warning, without the host probe. Any other name gets the BGP warning when `bgp` is present and the host warning on Linux when its namespace is absent or cannot be probed.
-- Every existing `doctor-vpp-lcp-netns` text satisfies `lcpNetnsRequiredAdvice` and `lcpNetnsBannedAdvice` in `register_test.go`: it names the leaf and both working remedies, and never advises `"host"` or `"root"`. No message and no `fix` of an explicit name changes.
-- `vpp.lcp.enabled false` skips namespace validation, omits the `linux-cp` and `linux-nl` sections, and yields no `doctor-vpp-lcp-netns` finding.
-- BGP listener code is untouched.
-- A dummy or bond that an apply creates still gets its pair, and removing the interface still removes the pair first. When VPP holds no pair, set-up still adds one, and when VPP refuses that add, the apply still fails and Ze still keeps no record.
+**Behavior to change:** the Design section below, item by item.
 
-**Behavior to change:**
+## Design
 
-| # | Change | Producer | Why |
-|---|--------|----------|-----|
-| 1 | The default of `vpp/lcp/netns` becomes `""`, and its description and `ze:help` say so | `internal/component/vpp/yang/ze-vpp-conf.yang` | The 2026-11-24 ruling |
-| 2 | The omitted-leaf seed becomes `""`, and the `validateNetns` comment follows | `ParseSettings` in `internal/component/vpp/config.go` | Omitting the leaf must omit `default netns` |
-| 3 | The omitted-leaf fallback becomes `""`, and the comment beside it follows | `checkVPPLCPNetns` in `internal/plugins/iface/vpp/doctor.go` | A default configuration must not be reported |
-| 4 | The code description drops the "specced" claim, states the default, and gives the likely causes of a TAP in a named namespace under an empty setting, with what clears them. It says what to do when Ze cannot tell where the TAPs are, and after `delete vpp lcp netns` is committed. It says that Ze gives `"host"` and `"root"` to VPP only in a `startup.conf` that Ze writes, and that nothing is owed for the BGP warning on a name when Ze already runs in that namespace. "The runtime check `vpp-lcp-netns-observed`" and "After `delete vpp lcp netns` is committed" below give the content | `internal/plugins/iface/vpp/register_doctor_codes.go` | No spec for netns-aware binding exists any more, and row 6 reports under this code |
-| 5 | With an empty setting, readback accepts the namespace VPP reports and returns that name. With any other setting, `"host"` and `"root"` included, it still demands exactly that name. This is the one comparison of a reported namespace with the setting, for readback and for set-up (row 7) alike | `GetLCPPair` and `lcpPairFromDetails` in `internal/plugins/iface/vpp/lcp_query.go` | An empty setting asks for no namespace, so no reported name contradicts it. The PPPoE caller needs the real name, and refusing it would break PPPoE over a VPP that has its own default |
-| 6 | A new `runtime` doctor check, `vpp-lcp-netns-observed`, asks VPP for all its LCP pairs. It warns under `doctor-vpp-lcp-netns` when the running setting is empty and VPP reports a pair in a named namespace that Ze does not run in, or when Ze cannot tell. It reads live state only: never the saved configuration, and never Ze's record of its pairs. The section named in row 4 specifies it | `internal/plugins/iface/vpp/doctor.go`, with the read in `internal/plugins/iface/vpp/lcp_query.go` | Ze does not know why a TAP is in a named namespace, but it can read where VPP put it. A backend that is new to a running VPP has no record of the pairs that VPP holds |
-| 7 | `SetupLCPPair` reads the pair from VPP before it adds one, and `RemoveLCPPair` drops the record only when the pair is gone. A pair that VPP already holds is kept, and `SetupLCPPair` then answers with an error that wraps `iface.ErrInterfaceExists`, as `CreateDummy` does for an existing dummy. The apply step of a dummy treats that answer as success, and the apply's rollback removes only a pair that the same apply created. "How Ze keeps the pair record" below specifies it | `SetupLCPPair` and `RemoveLCPPair` in `internal/plugins/iface/vpp/lcp.go`, the dummy step in `internal/component/iface/config_apply.go`, the comment on both methods in `internal/component/iface/backend.go` | Today the second apply fails, and a repeated add or a refused delete loses the record of a live pair. Without its record, removing the interface no longer removes the pair first, a bond accepts the interface as a member, and another interface can take its TAP name |
+### The namespace
 
-### How Ze keeps the pair record
+An omitted `vpp.lcp.netns` means the empty name, in the YANG default, in `ParseSettings` and in `checkVPPLCPNetns`. Ze then names no namespace to VPP. A VPP that Ze starts makes the TAPs in its own namespace, which is Ze's.
 
-This section is the design's own choice, not a ruling of Thomas's. The record says under which TAP name Ze set up the pair of an interface.
+| The operator's file says | What happens after the upgrade |
+|--------------------------|--------------------------------|
+| nothing about `netns` | The TAPs move to Ze's namespace when VPP next starts |
+| `netns dataplane`, or another name | The TAPs stay there, and so does the warning, unless Ze runs in that namespace. When Ze can open it, ports, VLANs and tunnels newly get a Linux side there, and the devices of dummies and bonds stop listening to router advertisements ("Linux must add nothing of its own"). IPng runs its daemons this way |
+| `netns ""` | The TAPs stay where they are. Ports, VLANs and tunnels newly get a Linux side beside them |
 
-**Setting a pair up.** `SetupLCPPair` first refuses a TAP name that is recorded for another interface, as today. It then looks up the interface's VPP index, and reads the pair on that index through the exchange `GetLCPPair` already uses (`readLCPPair`, under the same limit of 5 seconds). A backend that is not ready defers the apply, as today.
+An operator can also give VPP a default namespace outside Ze: in a `startup.conf` Ze does not write (`vpp.external true`), or with the command `lcp default netns` in the file `vpp startup-cli-file` names. VPP then puts the TAPs there. An empty setting asks for no namespace, so no reported name contradicts it: Ze accepts the pair, readback returns the reported name, and PPPoE opens its device there. BGP still cannot bind there, and `ze doctor` says so ("What `ze doctor` says").
 
-| What Ze finds | What Ze does |
-|---------------|--------------|
-| No VPP index for the name, because VPP reported the interface deleted after the apply created or found it | Fails the apply, sends nothing, and leaves the record as it was |
-| A pair with the expected TAP name, in a namespace the setting accepts (row 5) | Writes the record, sends no add, and answers `ErrInterfaceExists` |
-| No pair | Sends the add, whether or not Ze has a record. The record stands when VPP accepts the add. When VPP refuses it or does not answer, Ze keeps no record and the apply fails, as today |
-| A pair with another TAP name, or in a namespace the setting does not accept | Fails the apply, sends no add, and leaves the record as it was |
-| No answer, or any other error | The same |
+**An empty name means VPP's namespace, which need not be Ze's.** A VPP that Ze starts runs where Ze runs. One that Ze does not start can run elsewhere: in a container beside Ze, or in a systemd unit with a namespace of its own. With no default, that VPP reports an empty name too, and its TAPs are where Ze cannot see them. So before Ze makes pairs, it settles where they would go:
 
-Only the apply step of a dummy meets `ErrInterfaceExists`, because it alone calls `SetupLCPPair` for an interface that may exist already. The three bond callers call it right after they created the bond, and a new VPP interface has no pair. If another program gives the new bond a pair in between, the answer fails the apply, like any other error of that step.
+1. A name in the setting is the namespace. With an empty setting, Ze asks VPP for its default (`lcp_default_ns_get`), and a name in the answer is the namespace.
+2. With no name at all and a VPP that Ze started, the namespace is Ze's own.
+3. With no name and a VPP that Ze did not start, Ze compares its own namespace with that of the process at the other end of VPP's API socket. Ze already holds a kernel handle of that process, which cannot come to mean another one, and asks the kernel for the process's network namespace through it. A kernel older than Linux 6.11 has no such request. There Ze reads `/proc` by the process's number, and then checks through the handle that the process still runs. Two namespaces are the same when their device and inode are the same.
 
-**Removing a pair.** With no record, `RemoveLCPPair` does nothing, as today. Otherwise it sends the delete, as today, and drops the record when VPP confirms it. It also drops the record when there is no pair left to lose: VPP answers that the interface has none, or a ready backend holds no index for the name, because VPP reported the interface deleted. In every other case Ze keeps the record: VPP refuses the delete for another reason, VPP does not answer, or the backend is not ready. As today, `DeleteInterface` of an interface with a record goes on to the interface only after VPP confirms the pair delete, and fails otherwise.
+| The pairs would go in | A port, a VLAN or a tunnel | A dummy or a bond | What `ze doctor` says |
+|-----------------------|----------------------------|-------------------|-----------------------|
+| Ze's own namespace, by its name or with no name | gets its Linux side | gets its pair as today, and the settings of "Linux must add nothing of its own" | nothing about the namespace |
+| another named one, which Ze can open | gets its Linux side there | the same | `doctor-vpp-lcp-netns` |
+| a named one that Ze cannot open | none, no request is sent, and it forwards as today | asks for its pair as today, and Ze changes nothing in Linux | `doctor-vpp-lcp-netns`, and `doctor-vpp-lcp-pair` for each port, VLAN and tunnel |
+| VPP's own, which is not Ze's | none, no request is sent, and it forwards as today | gets its pair as today, and Ze changes nothing in Linux | `doctor-vpp-lcp-netns`: VPP runs in another network namespace, so BGP cannot bind there. The remedy is to run both in one, for a container by giving it the host's network |
+| VPP's own, and Ze cannot tell whether that is its own | the same | the same | `doctor-vpp-lcp-netns`: Ze cannot tell, and why |
 
-**Undoing a new dummy.** The undo of a failed apply removes the pair and then deletes the dummy, as two steps, and the second runs even when the first failed. When VPP does not confirm the first pair delete, Ze still has the record, so the second step asks for the pair delete once more. If VPP does not confirm that one either, the dummy and its pair stay in VPP, and Ze keeps the name and the record. Today the first step loses the record, so the second deletes the dummy and VPP drops the pair with it. The design accepts the difference: the interface delete would go to a VPP that has just failed two pair deletes, and the error gives the restart that clears both.
+- **A name for the namespace Ze runs in gives no `doctor-vpp-lcp-netns` finding,** whether the operator wrote it or VPP reported it, and `host` and `root` are no exception. Every other written name keeps the findings and the text of today. The check needs no connection to VPP: on Linux it compares the file `/var/run/netns/<name>` with the network namespace of its own process, by device and inode. It cannot compare when the file is absent or cannot be read, or on another system than Linux. It then gives the finding of today. The answer is about the process that runs the check, so `ze doctor config <file>` has to run in the namespace where Ze will run.
+- **Why a port gets no Linux side there:** one in a place Ze cannot reach serves neither BGP nor any other service of Ze, and Ze could not see whether its name is in use, nor stop router advertisements. An operator who wants one for another daemon in that container makes it by hand as today, and Ze keeps it.
+- **One name can mean two namespaces.** Ze and a VPP in a container can each have a file `/var/run/netns/dataplane`. So after VPP has made the pair of a port or a tunnel, Ze looks in the namespace it opened for a device with the name and the index that VPP reports. When there is none, Ze looked in the wrong place. It removes the pair, and the port is one that gets no Linux side.
+- **PPPoE does not change.** It already checks the name and the index of the device it opens, so it refuses a pair that is not in the namespace it looks in.
 
-**What the errors tell the operator to do.** Every error of this section names the interface. When Ze has no VPP index for the name at set-up, the remedy is to commit again, which creates the interface again. A removal that finds no index keeps its error of today. When VPP answers a delete with "no pair", the remedy is to commit the removal again. The errors of the last two rows of the table, and of a delete that VPP refuses for another reason or does not answer, also give VPP's answer. Their remedy is to stop Ze, restart VPP, and then start Ze, in that order. When Ze starts VPP, restarting Ze does all of it. Forwarding stops meanwhile. Ze must be stopped first, because a Ze that starts over a running VPP can create a dummy a second time, and the two can then share one TAP (R-5). Two answers add a step before it. When VPP did not answer the read at set-up, the operator commits again first. When the pair is not the expected one, the operator first takes out an `lcp create` line that makes it, if a startup command file holds one. Under a setting of `"host"` or `"root"` over a VPP that Ze does not start, the restart alone does not help: Ze writes such a name only into its own `startup.conf` and never sends it with a pair, so VPP reports another one. The operator then also commits `delete vpp lcp netns` first.
+### Which interfaces get a Linux side
 
-**What this does not repair.** VPP can give the index of a deleted interface to an interface created later, because both come from one pool of free indexes (Facts of `docs/research/vpp-deployment-reference.md`), and Ze trusts the index it holds. That defect of today remains, for interfaces with a pair too. `plan/post-release/features/spec-dataplane-seams-2-backend-typed-index.md` owns it. An interface name can therefore be stale, so no error of this spec tells the operator to delete an interface.
+With `interface backend vpp` and `vpp lcp enabled` (the default), Ze asks for a pair for every enabled interface of the configuration that can hold an address:
 
-**The pairs of VLANs.** With `lcp-auto-subint` on, VPP makes the pair of a VLAN when Ze creates the VLAN on a dummy or bond that has a pair. Its Linux side is a VLAN device on the parent's TAP, which this spec also calls a TAP. It takes the VLAN's Ze name. It goes in the namespace stored with the parent's pair or, when that is empty, in VPP's default namespace of that moment, which can be set after the parent's pair was made (Known Limitations). Ze keeps no record of it and needs none:
+| Interface | Linux side | Linux name |
+|-----------|------------|------------|
+| Ethernet | TAP | the interface's name in the configuration |
+| VLAN unit | VLAN device on the parent's TAP | the parent's Linux name, a dot, the VLAN id |
+| Dummy, bond | TAP, as today, unless the name is in use | the interface's name |
+| VXLAN and other tunnels that carry Ethernet | TAP | the interface's name |
+| GRE, IPIP and WireGuard | TUN, because VPP refuses a TAP on an interface that carries no Ethernet | the interface's name |
+| Bond member, mirror destination | none: it carries another interface's traffic and holds no address | - |
 
-- **Set-up.** One apply gives the dummy or bond its pair before it creates the VLANs on it. A second apply keeps the VLAN, and so its pair.
-- **Removal of the VLAN.** VPP deletes the pair with it.
-- **Removal of the parent.** Deleting the parent's pair deletes its TAP, and Linux removes the VLAN devices on that TAP. VPP still lists the VLANs' pairs until the parent is deleted, which is the next step. If that step fails, the VLANs stay in VPP without a Linux device, and the next removal finishes the work.
-- **Bond members.** A commit refuses a member that the configuration declares as another kind than Ethernet, a VLAN unit included (`bondMemberNonEthernetKind` in `internal/component/iface/config_bond_verify.go`). Ze creates only VLANs that the configuration declares, so such a VLAN is refused as a member. The commit lets a name through that the configuration does not declare. `BondAddMember` then refuses it only if Ze has a pair record for it, as today.
+A bridge needs no row: the configuration refuses `interface bridge` on the VPP backend.
 
-VPP makes that pair only at the creation of the VLAN, and does not tell Ze when it fails. The VLANs that have none are a known limitation.
+- **The name comes from the configuration.** An Ethernet entry `wan0` with `os-name` names its VPP device by the selector, and its TAP is `wan0`. An operator then finds the same name in `ip link` as in the configuration.
+- **A name VPP cannot give a device gets no Linux side.** VPP takes 1 to 15 characters, each a letter, a digit or one of `-`, `_`, `%`, `@`, `:` and `.`. A VLAN on a long parent name can exceed that. Ze sends no request for such a name, and `ze doctor` names it ("A port that gets no Linux side").
+- **A name that is in use is left to its owner.** VPP does not check the name: it can join a TAP that exists, and it takes any existing device as the Linux side of a VLAN. The device of a port that Linux keeps, such as one VPP opens with `af-packet` or a Mellanox port, has the name the operator is likely to give the entry. A Linux host often has a `dummy0` or a `bond0` of its own too, and with `netns` omitted the TAP of a dummy or a bond now goes beside it. So before Ze asks for any pair, it looks in the namespace the pair would go in ("The namespace") for a device of that name. When there is one, Ze asks for no pair, whatever the kind of the interface. VPP still makes the interface, with its addresses, and it forwards. The commit succeeds, and `doctor-vpp-lcp-pair` names both. An entry with another name gets its Linux side, for an Ethernet port with an `os-name`.
+- **The device of the interface's own pair is not a name in use.** Ze reads the pairs VPP holds first. A device that has the name and the index VPP reports for this interface is the TAP VPP made for it earlier, and the pair is kept.
+- **The look is part of the pair request in the VPP interface backend,** so every caller has it: the apply, the recreation of a dummy or a bond, and the undo. An interface with no pair has no record, so its removal asks VPP for nothing. Where Ze cannot open the namespace it cannot look: a port gets no pair there, and a dummy or a bond asks for its own as today.
+- **A VLAN added to an interface that already has its Linux side is the exception.** With `auto-subint` on, VPP makes the VLAN's Linux side by itself as soon as the VLAN exists, and would take the device that has the name. So Ze looks before it makes the VLAN, and fails that commit when the name is in use. What ran before the commit keeps running.
+- **A tunnel accepts packets of TTL 1.** An external BGP session sends them. VPP hands them to the TUN also when other pairs exist, and Ze sends VPP no request for it. That was measured for IPIP over IPv4 (A-9), and for GRE, WireGuard and IPIP over IPv6 (A-11). WireGuard also needs routes in VPP ("WireGuard: a route in VPP to each peer"). `bgp-over-tunnel` proves all of them with BGP.
+- **`vpp lcp auto-subint` keeps its meaning.** When it is true, Ze asks for the pair of each VLAN by name. A pair VPP already made by itself has the same name, and is kept. Asking makes a failure visible, where VPP's own step hides it. When it is false, a VLAN gets no Linux side.
+- **A pair somebody else made on a port is kept.** An operator can have made one by hand for PPPoE, under another Linux name. On an interface Ze did not make, Ze uses that pair, logs its name, and never deletes it. On a dummy, bond or tunnel, which Ze made, another name is refused as today.
 
-**VPP restarts, or Ze reconnects.** The interface backend is then a new one with no records. A VPP that restarted holds none of Ze's pairs, so the apply that creates an interface again creates its pair. Over a VPP that kept running, a dummy whose Ze name is also its native VPP name is found with its pair, and the pair is recorded again. The others are a known limitation.
+### A port that gets no Linux side
 
-### After `delete vpp lcp netns` is committed
+Today Ze asks for no pair on an Ethernet port, a VLAN or a tunnel, so a router can forward over them where no pair can be made. That router must forward after the upgrade too. So on these three kinds a pair that cannot be made never fails a start, and fails a commit in two cases only: a VLAN whose name is in use on a port that has its Linux side (above), and a VPP that does not answer (below). Otherwise the interface keeps its state, its addresses and its forwarding, it has no Linux device, and `ze doctor` names it. A dummy and a bond ask for a pair today, and one that VPP refuses fails the commit as today. For them only a name in use is handled as for a port, because the new default can bring their TAP to a namespace where that name is taken.
 
-Committing any change of the `vpp` section restarts a VPP that Ze starts, and reconnects Ze to one it does not start. The new interface backend then creates no dummy or bond. It adds missing addresses interface by interface, in name order, and stops at the first one it cannot add.
+| What stands in the way | What Ze does on a port, a VLAN or a tunnel | Finding |
+|------------------------|--------------------------------------------|---------|
+| The namespace has a name, and Ze cannot open it, because it does not exist or is only in the container of VPP | No request is sent | `doctor-vpp-lcp-pair`, fix `ip netns add <name>` with a VPP that Ze starts, otherwise `ze show diagnostic doctor-vpp-lcp-pair` |
+| VPP runs in another network namespace than Ze and names none, or Ze cannot tell | No request is sent | `doctor-vpp-lcp-netns`, once for all of them ("The namespace") |
+| The device VPP reports is not in the namespace Ze opened, or one of the two kernel settings cannot be written | Ze removes the pair it has just made | `doctor-vpp-lcp-pair`, with the reason |
+| A VPP that Ze does not start has no `linux_cp_plugin.so` | Ze asks once whether VPP has the request, then makes no pair on any of them | `doctor-vpp-lcp-plugin`, as today. Its text no longer says that every commit fails |
+| The Linux name has more than 15 characters, or a character VPP refuses | No request is sent | `doctor-vpp-lcp-pair`, from the configuration, so `ze doctor config <file>` shows it before the upgrade |
+| A Linux device already has the name | No request is sent, and the device is not touched. A dummy and a bond do the same | `doctor-vpp-lcp-pair`. It names both, and the remedies: another name for the interface in the configuration, or the removal of a Linux device that nothing uses |
+| The parent of a VLAN has no Linux side | No request is sent for the VLAN | Named in the finding of the parent |
+| VPP refuses for another reason | No pair, the interface forwards | `doctor-vpp-lcp-pair`, with VPP's answer |
+| VPP does not answer | The commit fails, as every request without an answer does today: Ze cannot know what VPP did. At a start the interface apply is tried again when VPP connects | As today |
 
-- **A VPP that Ze restarted** has none of Ze's dummies and bonds, none of the VLANs on them, and no LCP pairs, so BGP is not reached on them. The first of those interfaces that has an address also stops the step, so each interface after it in name order gets none of its missing addresses. This lasts until the interface configuration is applied again. `ze doctor` does not report it: VPP holds none of those pairs, and only the log has the address that failed.
-- **A VPP that kept running** keeps its pairs where they were, and the runtime check below names their namespace. The next apply would create most dummies and bonds a second time.
+- **Ze tries again** at each commit and each time it connects to VPP. The finding clears when the pair is made or the interface leaves the configuration.
+- **The finding is a warning.** One finding can be an error: a name that is too long or holds a character VPP refuses, on an interface that has the local address of a BGP neighbor. It is judged from the configuration, which holds both. Every other one comes from the running daemon, where the interface backend does not know the BGP neighbors. There `doctor-bgp-listener-down` is the error. A neighbor that only Ze connects to has no listener, so for it the warning stands alone.
+- **BGP does not wait for such an address.** The interfaces no longer owe it when their apply has ended, so a commit that then adds a peer on it is refused as today. At a start BGP opened first and waits already: it keeps running with its other peers, `doctor-bgp-listener-down` names the address, and the finding of the table above says why it does not come. The same holds for the address of a dummy or a bond whose pair is in a namespace Ze does not run in, or that has no pair because its name is in use.
 
-This was read from source, not run, and it happens so today for each such commit.
+### When the pair is made
 
-The operator therefore finishes with the same remedy: stop Ze, restart VPP, start Ze, or restart Ze alone when Ze starts VPP. The code description says so, and the marker warning, the BGP warning and the failed-probe warning on an explicit name already name the command that prints it. The guide says the same. What a restarted VPP gets back without that step belongs to `plan/post-release/features/spec-vpp-failure-lifecycle.md`.
+One new step of the interface apply makes the pairs. It runs after members are released and added and VLANs exist, and before MPLS input, admin state and addresses. Then:
 
-### The runtime check `vpp-lcp-netns-observed`
+- VPP copies each address to the TAP while Ze waits for VPP's answer to the address request, so Linux holds the address when that request returns.
+- VPP copies MPLS input to the TAP in either order, so that step needs no place of its own and stays where it is, after the pair.
 
-This check, and every choice in this section, is the design's own, not a ruling of Thomas's.
+Its counterpart, which removes the pairs an interface must no longer have, runs before members are added, because VPP takes no bond member that has a pair. The step for dummies and bonds stays where it is.
 
-**What it reads.** Three live facts, all from the daemon's process: the running LCP setting (`GetActiveLCPSettings`), all the LCP pairs VPP reports, and the network namespace Ze runs in. It ignores the configuration tree the doctor hands it, so it gives the same answer when it is handed none. It reports nothing when the active interface backend is not VPP's, when LCP is disabled, when the setting is not empty (`checkVPPLCPNetns` judges those values), and when VPP holds no pair.
+**An interface that already has addresses** when its pair is made is the exception, because VPP does not copy those. There are three cases:
+- A commit gives a new dummy its address, or gives a new address to a port that leaves a bond. The commit adds that address by an operation of its own, before the operation that makes the pair.
+- Ze is upgraded beside a VPP that keeps running.
+- LCP is turned on at a VPP that Ze does not start.
 
-**Where those facts are.** The interface plugin declares `RunsInProcessOnly`, so the backend is always in the daemon's process, where this check runs. The setting and the connection to VPP belong to the `vpp` plugin, which does not declare it. When an operator gives that plugin `process separate`, both are in its own process: the daemon has neither, and the interface backend cannot reach VPP. So when the backend is VPP's and the daemon holds no running setting, the check says that it cannot tell. It is not silent.
+In each, after the pairs are made, and only when a newly paired interface held an address in VPP and `vpp lcp sync` is true, Ze sends VPP the command `lcp lcp-sync on` over the API request `ExecuteStartupCLI` uses. VPP then copies the state of every pair. The command changes no setting, because sync is already on.
 
-**How it finds the pairs.** It sends one `lcp_itf_pair_get`, which answers with every pair, its TAP name and its namespace. When VPP stops before the last pair, it answers `VNET_API_ERROR_EAGAIN`, and the check asks again from the cursor VPP gives. The read is complete when the reply carries no error. The check must not wait for the cursor to reach its end value, because VPP does not set the cursor when it holds no pair. If the pairs from that cursor on were deleted in between, VPP answers `VNET_API_ERROR_INVALID_VALUE`. The check then drops what it read and starts again from the first pair, once. The whole read, that second start included, has its own limit of 5 seconds, and a read that does not reach the last pair counts as no answer. The check uses neither Ze's record of its pairs nor the backend's name map. So it also reads the pairs that a VPP kept while Ze restarted or reconnected, the pairs VPP made for VLANs, and the pairs that Ze did not make.
+**Linux must add nothing of its own.** The configuration refuses `autoconf` and `accept-ra` on VPP. A TAP takes the kernel's default, which can accept router advertisements. A default route learned that way would steer the router's own packets, and would reach VPP wherever Ze has no default route of its own, on a port that had no TAP before the upgrade. So Ze turns both off on each Linux side it made, before the interface goes up, in each namespace it can reach. The apply waits for the result:
 
-**How it names them.** It names each TAP as VPP reports it. The TAP of a Ze interface, a VLAN included, has the name of that interface, so the operator recognizes Ze's own. In a command the operator can paste, the name of a namespace is one quoted shell word (`ShellQuoted`), because `validateNetns` accepts characters such as `;` and `$`.
+| The TAP is in | How Ze writes the two settings |
+|---------------|--------------------------------|
+| the namespace Ze runs in | by a call to the sysctl component that returns its error. The call sets the same default as today's event does, so an operator's own `sysctl` setting still wins, and a device that is made again gets its values again |
+| another namespace | the VPP interface backend writes them from a worker that enters that namespace and is then discarded, as PPPoE already does to read a device there. The sysctl component cannot: it writes where Ze runs |
 
-**How it reaches the two helpers.** `validateNetns` is private to `internal/component/vpp`. That package exports it, and the check calls it through the import that `internal/plugins/iface/vpp` already has. The rule is not copied. It is a pure function of the name, so it needs no running `vpp` plugin in the process. `ShellQuoted` is in `internal/component/plugin`, which the backend already imports in `cmd_show.go`. There is no import cycle: outside tests, only the `internal/component/plugin/all` package imports the backend, and `internal/component/plugin` does not import that package.
+- **Why not the event.** The interface component sends its other settings to the sysctl component as an event. A write that fails is then only logged, and the apply never learns of it. The new call crosses a registry in `internal/core/sysctl`, beside the write guards: the sysctl component registers the function, and the interface component calls it. A device that is missing counts as a failure here, because the pair was just made. When nothing is registered, no operator setting can apply either, and the worker writes in Ze's own namespace too.
+- **Each write is read back.** The value must be off, or be the operator's own.
+- **When a write fails on a port, a VLAN or a tunnel,** Ze removes the pair it has just made, and the interface is one that gets no Linux side.
+- **When it fails on a dummy or a bond,** the pair stays, because it works today without the two settings. `doctor-vpp-lcp-pair` says that the device can still learn an address or a route from a router advertisement.
 
-**How it decides that a named namespace is Ze's own.** It compares the identity (device and inode) of `/var/run/netns/<name>` with that of the namespace of the thread that runs the check. Names are not compared, because one namespace can have several.
+### Removal, reload and restart
 
-**What it answers.** Every finding is a warning.
+| Event | What Ze does |
+|-------|--------------|
+| A dummy, bond, tunnel or VLAN leaves the configuration | The pair goes before the interface, as today |
+| An Ethernet port leaves the configuration or is disabled | VPP keeps the port. Ze removes the pairs of its VLANs, then its own. The other order can make VPP delete the VLANs themselves, because Linux removes them with the TAP and `linux-nl` follows Linux |
+| A port becomes a bond member or a mirror destination | Its pair goes before it is added |
+| A port leaves a bond, or is a mirror destination no longer | It gets its pair in the same apply |
+| A commit fails | The undo removes only a pair the same apply made, and makes again only a pair the same apply removed |
+| VPP refuses to delete a pair, or does not answer | Ze keeps its record, so a later delete finds the pair. "No such pair" counts as deleted |
+| Ze restarts beside a running VPP | On connecting, Ze reads every pair and records those of the interfaces it knows. Membership checks, name collisions and deletes then work as before the restart |
+| VPP restarts | Its TAPs go with it. BGP closes the listeners of the lost addresses, Ze applies the configuration again, and the listeners open again. Both steps exist |
 
-| What VPP reports | Finding |
-|------------------|---------|
-| A pair with no namespace name | None |
-| A pair in a namespace that is Ze's own, whatever its name | None |
-| Pairs in another namespace | One for each namespace, naming its TAPs |
-| Pairs in a namespace Ze cannot compare with its own: `/var/run/netns/<name>` is absent, unreadable or not a namespace, or the name breaks the limits of `validateNetns` | One for all such pairs, naming each TAP with its namespace and the cause. It says that Ze cannot tell whether it runs there |
-| No complete answer: the daemon holds no running VPP setting, Ze is not connected to VPP, VPP does not answer in time, or it answers with an error | One, naming the cause. It says that Ze cannot tell whether TAPs are in a namespace it does not run in |
+### BGP waits for an address the interfaces still owe
 
-The message on another namespace is one text, whoever starts VPP. It says, in this order:
+The interface component knows the addresses its configuration gives to interfaces, and which of them are in place. It answers one question through a registry in `internal/core/network`, beside the address watcher: "is this address still owed?" An address is owed from the moment a configuration that holds it is accepted, or its commit starts, until the interface apply for that configuration has ended well. The address of an interface that got no Linux side, or got one outside Ze's namespace, is not owed after that. BGP asks when Linux refuses to bind because no device holds the address.
 
-1. VPP reports these TAPs in namespace `<name>`, and Ze does not run there. `vpp lcp netns` is empty, so Ze does not ask for that name now.
-2. A Ze service that listens on an address of the interfaces behind those TAPs, BGP included, is not reached through them. PPPoE opens its sockets in the namespace VPP reports, so it works as long as all its accesses are in one namespace. Nothing is owed for a TAP that no Ze service needs, such as one that another program made for itself.
-3. Ze does not know what put the TAPs there. The likely causes are these, and there can be others:
-   - A `default netns` line in the `linux-cp` section of a `startup.conf` that Ze did not write.
-   - An `lcp default netns` line, or an `lcp create` line with a `netns` of its own, in a VPP startup command file: the one `vpp startup-cli-file` names, or the one an operator's `startup.conf` names.
-   - An earlier value of `vpp lcp netns`, or a namespace that someone or another program set on the running VPP. A pair stays in the namespace it was created in.
-4. The remedy is to take out any such line, then stop Ze, restart VPP, and start Ze, in that order. When Ze starts VPP, restarting Ze does all of it. Forwarding stops meanwhile. VPP then makes the TAPs in the namespace it runs in. If the warning comes back, something still names the namespace.
-5. Running Ze in that namespace is a second remedy only if a file VPP reads when it starts makes `<name>` its default namespace, with a `default netns` or `lcp default netns` line. The operator then keeps that line, and stops Ze, restarts VPP and starts Ze in the namespace, in that order. An `lcp create` line does not count, because it places one pair only. Ze has not read those files. An operator who does not find such a line uses point 4.
+| Linux answers "no device holds this address", and | BGP |
+|---------------------------------------------------|-----|
+| the interfaces still owe it | waits. The peer is configured, the listener opens when the address appears |
+| the address table holds it, in duplicate address detection | waits the same way |
+| neither, or nothing registered an answer | refuses, as today |
 
-Without the condition of point 5, the message would give a remedy that fails: a restarted VPP that no file gives the name makes the TAPs in its own namespace, and the check is then silent, because VPP reports no name. Ze cannot test the condition. It does not know every file that VPP reads, and an operator's file may not be readable to it.
+- The rule is the same at the start and when a reload adds a peer, because a commit can add an address and its peer together.
+- A listener that waits is recorded as a refused one is today, so `ze doctor` reports `doctor-bgp-listener-down` until it opens. The message says that the address is configured and not in place yet.
+- BGP's address watch acts on addresses that are new to it. An address in duplicate address detection was in the table BGP read first, so BGP MUST take the address of a waiting listener out of what it has acted on. Without that the listener never opens.
+- With the kernel backend the addresses are in place before BGP starts, so nothing is owed and nothing changes.
+- An essential service is not cut down: BGP runs with its whole configuration, and the interface it waits for is reported by its own findings when its apply fails.
 
-The message does not say that VPP holds a default namespace, because an earlier value of the setting gives the same answer: `delete vpp lcp netns` leaves the pairs where they were over a VPP that Ze does not start.
+### Ze's routes win in VPP
 
-The two messages on what Ze cannot tell claim neither that a TAP is misplaced nor that it is sound. Each says what the operator does next:
+`ze-fib-vpp` is registered with priority `0x10`. VPP prefers the lower number, and between two sources of one priority the one registered first. From the most preferred:
 
-| Ze cannot tell because | What the operator does |
-|------------------------|------------------------|
-| `/var/run/netns/<name>` is absent, unreadable or not a namespace | Run `sudo ip netns pids '<name>'`; the message gives Ze's own process id. If the list holds it, Ze runs there, so its listening services are reached through those TAPs and nothing is owed for them. If not, or if the command prints an error, points 2 to 5 above apply, and the message gives them. When the path is absent, point 5, under its condition, has `sudo ip netns add '<name>'` before the start of VPP. In every case the message says of PPPoE the opposite of point 2: PPPoE opens the same file, so it cannot use those TAPs |
-| The name breaks the limits of `validateNetns` | Points 2 to 4 above apply unless the operator knows that Ze runs there, and the message gives them, with the same change for PPPoE, which refuses such a name. It leaves out point 5, because Ze could not check that namespace afterwards either. It quotes the name and puts it in no command |
-| The daemon holds no running VPP setting | Clear any other finding of `ze doctor` on VPP first, then run `ze doctor` again. If the warning comes back, check that `vpp` is enabled, and that the `vpp` plugin has no `process separate`. If it has, take that out and restart Ze, because the interface backend cannot reach VPP either until then |
-| VPP gave no complete answer | Clear any other finding of `ze doctor` on VPP first, then run `ze doctor` again. If the warning comes back, stop Ze, restart VPP, and start Ze, in that order |
+| Priority | Source |
+|----------|--------|
+| `0x03` | VPP's own interface routes. They stay ahead of Ze's |
+| `0x10`, built in | SRv6 steering. It stays ahead of Ze's IP routes |
+| `0x10`, registered when VPP starts | `lcp-rt`: Linux routes typed by hand, and those of protocol `static`. A route counts when it goes through a TAP, and a `blackhole`, `unreachable` or `prohibit` route always counts, because it goes through no interface |
+| `0x10`, registered when Ze connects | `ze-fib-vpp`, after this change: every route the system RIB selects for the main table, Ze's static routes among them |
+| `0x11` | `lcp-rt-dynamic`: every other Linux route, from DHCP, router advertisements, another routing daemon, and the copies `fib kernel` gives Linux |
+| `0x80` | API clients: PPPoE's subscriber routes (`ze-pppoe`), and the static routes of a named routing table, which the static plugin writes itself. `ze-fib-vpp` is here today |
+| `0x81` | the VPP command line |
+| `0x90` | `ze-wireguard`, new: the routes to WireGuard peers |
+| `0xb0` | DHCP |
 
-**The `fix` of its findings.** All of them carry `ze show diagnostic doctor-vpp-lcp-netns` as their `fix`, as the marker warning, the BGP warning and the failed-probe warning on an explicit name do today. Its text gives the same causes and remedies. It prints the remedies and does not clear the problem. No single command can: each remedy needs a restart, the first can be an edit of a file the operator owns, and whether the second applies depends on files Ze has not read. `delete vpp lcp netns` alone would clear an explicit-name warning and not the problem behind it, as the section above shows, so it is not the `fix` of any finding. The field cannot stay empty, because `./le arch doctor-coverage` refuses a new finding with no `fix`.
+**No priority is ahead of every Linux copy and behind steering,** because VPP gives both `0x10`. At `0x0f` an IP route would hide steering: while a prefix changes between an IP route and SRv6, and after a restart that left an IP route behind, Ze would send service traffic without its SRv6 header. So Ze takes `0x10`, and one kind of Linux route stays ahead of Ze's: a route somebody wrote in Linux by hand. There are two forms:
 
-**What it costs.** The check does not ask whether a service listens behind a TAP, or who made it. So a router that runs only PPPoE over such a VPP sees the warning, and so does one whose VPP holds TAPs of another program in another namespace. The message says when nothing is owed, and a warning does not make the box not ready.
+- **A route through a port.** VPP forwards by its next hop.
+- **A `blackhole`, `unreachable` or `prohibit` route.** Administrators write these to protect the host itself. No interface is in the route, so VPP copies it whatever its purpose, and then drops the traffic it forwards for that prefix too. Until now such a route reached VPP only from the namespace `dataplane`. After this change VPP hears those of the namespace Ze runs in, from the first pair on.
+
+Preferring a static route to a learned one is the usual order between protocols, but Ze did not choose that route. `ze doctor` therefore names each prefix where it happens, with its table and what VPP does with it, in `doctor-fib-vpp-linux-route`. The fix is `ip route del <prefix>`. That does not last for a route that systemd-networkd or netplan writes from its own configuration, so the message says to remove the route there too. A discard route that another daemon wrote is behind Ze's routes, like every other route of a daemon.
+
+- **PPPoE:** `ze-pppoe` stays at `0x80`, now behind `ze-fib-vpp`. Today the two share a priority and the first to register wins. That is `ze-fib-vpp`, which registers when Ze connects, where `ze-pppoe` registers when a session first needs it. So the usual order does not change, and no longer depends on time.
+- **Ze's static routes of the main table** go through the system RIB to `fib-vpp`, so they move to `0x10` with the learned routes. Only the static routes of a named routing table keep VPP's API source, and a Linux route of that same table is still ahead of them (Known Limitations).
+
+This is choice (a) of the VPP part of `plan/post-release/features/spec-vrf.md`. `linux-nl` stays loaded, so it keeps opening VPP to the multicast that OSPF and VRRP need: when an address appears on the TAP of a pair, it makes VPP accept `224.0.0.0/24`, or `ff00::/8`, on the paired interface. The choice holds whoever starts VPP and whatever its `startup.conf` says, which choice (b), leaving the plugin out, does not.
+
+- VPP fixes the priority of a source when it is registered. A VPP that kept running across the upgrade keeps `0x80` until it restarts. Ze reads the priority with the source, and `ze doctor` reports the older one with the restart that clears it.
+- For a prefix that Ze has no route for, a Linux route through a TAP still reaches VPP. That is wanted: it is what an operator who runs another daemon beside Ze expects.
+
+### The way back to the neighbor
+
+Linux sends BGP's packets, so Linux needs a route to the neighbor.
+
+- **Neighbor on the port's subnet:** the address on the TAP gives Linux that route. The default configuration is enough.
+- **Neighbor further away,** a loopback peer for example: Linux has no route, and would use the management port's default route. The operator writes `fib kernel` beside `fib vpp`, and Ze then gives Linux its routes too. Thomas's ruling of 2026-11-23 accepts that pair of blocks for the router's own traffic.
+- `ze doctor` warns when the configuration has a BGP neighbor outside every configured interface prefix, on VPP, with no `fib kernel`. The warning names the neighbors, and its fix is `set fib vpp` and `set fib kernel`.
+
+### WireGuard: a route in VPP to each peer
+
+A GRE or IPIP tunnel has one far end, so VPP sends it whatever Linux writes to the TUN. A WireGuard interface can have many peers, so VPP looks up a route instead. The only one is the route of the interface's own prefix, and VPP treats that as the prefix of a LAN: it would first ask for the neighbor's address there. WireGuard has nothing that answers, so the packet is dropped. VPP ties an address to a peer only when some route has that address as its next hop.
+
+**This is a defect today, without BGP.** Traffic that the router forwards to a peer's tunnel address looks up the same route, so VPP drops it too. That follows from the VPP source and was not measured. On Linux the prefix of the interface is enough. The fix therefore does not depend on `vpp lcp enabled` (AC-26).
+
+The VPP interface backend adds the missing routes, because it alone holds both the addresses and the peers of the interface:
+
+| Question | Answer |
+|----------|--------|
+| Which addresses | For each enabled peer, the part of its `allowed-ips` that lies inside a prefix of the interface. With `10.0.0.1/24` on the interface, a peer with `10.0.0.2/32` gets that route |
+| `allowed-ips` that hold the whole prefix, such as `0.0.0.0/0` | Two routes, one for each half of the interface's prefix. A route for the prefix itself would stay hidden behind VPP's own |
+| The path | The WireGuard interface, with an address of the route's prefix as the next hop that is not Ze's own. VPP finds the peer by that address. A half with no such address needs no route |
+| `allowed-ips` outside the interface's prefixes | No route, as on Linux: the operator or a protocol gives it |
+| Under which source | One of its own, `ze-wireguard`, at priority `0x90`, in the VPP table the interface is in |
+| Another route for the same prefix, from the operator, a protocol, Linux or `vppctl` | That one wins, because each of them has a lower number. Ze's comes back into use when the other goes. This is what happens on Linux, where a route to one address is ahead of the interface's prefix |
+| When they change | After each change of the peers or the addresses, Ze compares the wanted routes with those it holds, and sends only the difference. A route goes before its peer, its address or the interface does |
+| After a Ze restart | On connecting, Ze reads the routes of `ze-wireguard` back, keeps the wanted ones and removes the others |
+| A route VPP refuses | The apply fails with VPP's answer, as for a refused peer |
+
+### What `ze doctor` says
+
+| Case | Finding |
+|------|---------|
+| A default configuration | None about the namespace |
+| An explicit name of the namespace Ze runs in | None about the namespace |
+| Any other explicit name, or one Ze cannot compare with its own | `doctor-vpp-lcp-netns`, as today |
+| The setting is empty, and VPP reports a pair in a namespace Ze does not run in | `doctor-vpp-lcp-netns`, warning, from the running daemon: it names the TAP and the namespace, and says that a file VPP reads at its start gives VPP that default. Ze compares the two namespaces as files, so it is silent when Ze runs there. When the read fails, it says that it cannot tell |
+| The setting is empty, VPP names no namespace, and VPP runs in another one than Ze, or Ze cannot tell | `doctor-vpp-lcp-netns`, from the running daemon, one finding for all interfaces ("The namespace"). It is a warning |
+| BGP cannot bind yet | `doctor-bgp-listener-down`, as above |
+| A neighbor Linux cannot reach through VPP | `doctor-vpp-host-routes`, new, warning, from the configuration |
+| Ze's routes have the older priority | `doctor-fib-vpp-source-priority`, new, warning, from the running daemon. Fix: restart VPP |
+| A Linux route typed by hand hides a route of Ze in VPP, a `blackhole`, `unreachable` or `prohibit` route of the host included | `doctor-fib-vpp-linux-route`, new, warning, from the running daemon. It names the prefix, the table, and whether VPP forwards by the Linux route or drops the traffic. Fix: `ip route del <prefix>`. The message adds that a route systemd-networkd or netplan writes must also leave that configuration, or it comes back |
+| A port, VLAN or tunnel gets no Linux side, a dummy or bond gets none because its name is in use, or a dummy or bond keeps one that can still learn from router advertisements | `doctor-vpp-lcp-pair`, new: a name fault from the configuration, any other from the running daemon. Fix: `ip netns add <name>` for a namespace that a VPP Ze starts does not find, otherwise `ze show diagnostic doctor-vpp-lcp-pair` |
+
+### What waits for the VRF work
+
+`plan/post-release/features/spec-vrf.md` builds on this and is not needed by it. This spec leaves it three fixed points: one step of the apply that makes every pair before the addresses it adds, the Linux name of each pair, and one priority for the routes of `ze-fib-vpp` in every VPP table. That spec then puts each TAP in the Linux VRF device of its instance between the pair and the addresses, gives each instance its tables, and binds listeners in them. The Ethernet and VLAN half of its AC-10 is met here, except for the per-table proof.
+
+Its AC-9 is met in part only. It says that `fib-vpp` routes "are never overridden by `linux-nl`". After this spec, no route that Linux learned overrides one, and local multicast still arrives. A route somebody typed in Linux still does, a discard route included, because VPP has no priority between it and SRv6 steering. The static routes of a named table are behind every Linux copy of that table. That spec has to reword AC-9 to say so, or find another way (Owed corrections).
+
+### What VPP does with a pair
+
+Each statement is a dated row in the Facts of `docs/research/vpp-deployment-reference.md`, with the VPP function it was read in. A probe ran most of them on a real VPP v26.06 on 2026-12-24, and the status of each row says what was measured and what was only read. "Run by" names the assumption whose probe line or test runs it.
+
+| What this design rests on | Run by |
+|---------------------------|--------|
+| With no default namespace, the TAP is in VPP's own | A-1 |
+| VPP tells its default namespace before any pair exists, and tells an empty one when it has none, wherever it runs | A-12 |
+| `linux-nl` makes VPP accept local multicast on a paired interface when an address appears on its TAP | `bgp-route-wins` (AC-15) |
+| `linux-nl` copies `blackhole`, `unreachable` and `prohibit` routes of Linux, whatever their interface | `bgp-route-wins` (AC-15) |
+| A new Linux device gets the MAC, MTU and link state of its VPP interface and no address. With `lcp-sync`, an address added or removed later reaches it before VPP answers | A-2 |
+| `lcp lcp-sync on` copies the state and the addresses of every pair | A-3 |
+| VPP offers Linux no checksum offload on the TAP, so Linux completes the checksum | A-4 |
+| ARP replies and IPv6 neighbor advertisements reach both VPP and the TAP | A-4, by a session in each family |
+| TCP and UDP packets to the router's address that VPP does not serve itself go to the TAP. A packet from the TAP leaves by the paired port with no route lookup | A-4 |
+| The order of the FIB sources, SRv6 included | A-5 |
+| A TAP is refused on an interface without Ethernet, and a TUN is accepted | A-7 |
+| A packet of TTL 1 for the router's address on a tunnel reaches its TUN, beside the pairs of other interfaces | A-9 for IPIP over IPv4, A-11 for IPv6, GRE and WireGuard |
+| The connected prefix of a WireGuard interface reaches no peer. A route whose next hop the peer's `allowed-ips` hold reaches it | A-11, A-13 |
+| A namespace VPP cannot open, or a name of 16 characters, fails the pair and touches nothing else | A-10 |
+| VPP does not check whether a name is in use | Not run. Ze looks first, for every kind of interface, and asks for no name in use in a namespace it can open |
+| MPLS input reaches the TAP whichever came first, the pair or the setting | The MPLS scenarios of `vpp-iface` |
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| VPP LCP netns leaf | `internal/component/vpp/yang/ze-vpp-conf.yang` (`vpp/lcp/netns`) | Declares a string with default `"dataplane"` | Extends: the default becomes `""`, with its description and `ze:help` |
-| VPP settings parser and validator | `internal/component/vpp/config.go` (`ParseSettings`, `parseLCP`, `validateNetns`) | Seeds `"dataplane"` for an omitted leaf and already accepts an empty one | Extends: the seed becomes `""`, and `validateNetns` is exported for the runtime check. `parseLCP` and the accepted set of `validateNetns` do not change |
-| `startup.conf` generator | `internal/component/vpp/startupconf.go` (`GenerateStartupConf`) | Omits `default netns` for an empty name | Reused unchanged: `TestGenerateStartupConfEmptyNetnsOmitsDirective` covers the empty path |
-| LCP pair creation and readback | `internal/plugins/iface/vpp/lcp.go` (`SetupLCPPair`, `lcpPairNetns`), `internal/plugins/iface/vpp/lcp_query.go` (`GetLCPPair`) | Sends an empty field for an empty name. Readback refuses any reported name that differs from the setting | Extends both. Creation first reads the pair, through the readback's own exchange (`readLCPPair`). Readback under an empty setting accepts the name VPP reports. A read of all pairs, for the new check, is added beside `readLCPPair` |
-| Pair records | `internal/plugins/iface/vpp/ifacevpp.go` (`lcpHosts`) | Hold the TAP name of each pair under the Ze interface name. A repeated `SetupLCPPair` or a refused delete drops the record of a live pair | Extends: the dropped record is fixed (AC-8, AC-9). The new check does not use the records, because a backend that is new to a running VPP has none |
-| VPP replacement on a commit | `internal/component/vpp/startup_lifecycle.go` (`vppLifecycle.Install`), `internal/component/iface/config_apply.go` (`reconcileOnVPPReady`) | Restarts or reconnects VPP for each committed change of the `vpp` section, then loads a new interface backend, which creates no dummy or bond and stops at the first address it cannot add | Does not change: the code description and the guide tell the operator to restart after `delete vpp lcp netns` |
-| Existing-interface answer | `internal/component/iface/backend.go` (`ErrInterfaceExists`), `internal/plugins/iface/vpp/ifacevpp.go` (`CreateDummy`) | Tells the apply that the backend kept an interface an earlier apply made, so the apply's undo leaves it alone | Extends: `SetupLCPPair` gives the same answer for a pair VPP already holds |
-| Operator-owned VPP | `internal/component/vpp/vpp.go` (`Run`), `vpp.external` | Ze writes no `startup.conf`, so the operator's `default netns` applies | Does not apply: rows 5 and 6 look at the empty setting and at what VPP reports, never at who starts VPP |
-| VPP startup command file | `internal/component/vpp/startup_cli.go` (`activateManagedRuntime`, `ExecuteStartupCLI`), `vpp startup-cli-file` | Runs the operator's VPP commands at each start of a VPP that Ze starts, so an `lcp default netns` line there sets a default namespace each time | Reused unchanged: the file belongs to the operator, and the new warning names it as one place to look |
-| Runtime doctor checks | `internal/component/doctor/registry.go` (`RunRuntimeChecks`), `internal/core/diagnostic` (`RegisterDoctorCheck`) | Run registered checks in the daemon, over live state; `ze doctor` asks the daemon for them | Reused: the new check registers in the backend's own `vppDoctorChecks` table |
-| LCP pairs of VLANs | `internal/component/vpp/startupconf.go` (`GenerateStartupConf`), `vpp lcp auto-subint`, true by default | Writes `lcp-auto-subint`, so VPP gives a VLAN a pair when its parent has one | Reused unchanged: the new check reads those pairs with the others, and VPP removes each with its VLAN |
-| Shell quoting | `internal/component/plugin/shell.go` (`ShellQuoted`) | Writes a value as one shell word, for a command an operator pastes | Reused unchanged, for the namespace name in the commands of the new check |
-| Namespace of the calling thread | `internal/component/l2tp/pppoe/discovery_namespace_linux.go` (`Current`, `Named`) | Opens the calling thread's namespace and a named one for PPPoE discovery | Not called: it belongs to PPPoE and moves threads. The new check reads the same two paths and compares them, and never changes a thread's namespace |
-| LCP netns doctor check and code | `internal/plugins/iface/vpp/doctor.go` (`checkVPPLCPNetns`), `internal/plugins/iface/vpp/register_doctor_codes.go` (`doctor-vpp-lcp-netns`) | Silent on an empty value, warns on every other one, and reads an omitted leaf as `"dataplane"` | Extends: the omitted leaf reads as empty, the description changes, and a second check reports what VPP did with an empty setting |
-| LCP plugin doctor check | `internal/plugins/iface/vpp/doctor.go` (`checkVPPLCPPlugin`) | Probes the running VPP for `linux_cp_plugin.so` | Does not apply: it does not read the namespace |
-| BGP listener factory | `internal/component/bgp/reactor/reactor.go` (`newListenerFactory`), `internal/core/network/network.go` (`RealListenerFactory`) | Binds in the namespace of the Ze process | Does not apply: the TAPs move to the namespace the listener already uses. Listeners bound to a routing instance belong to `plan/post-release/features/spec-vrf-0-umbrella.md` |
+| LCP namespace leaf and parser | `internal/component/vpp/yang/ze-vpp-conf.yang` (`vpp/lcp/netns`), `internal/component/vpp/config.go` (`ParseSettings`) | Default `"dataplane"` | Extends: the default becomes empty |
+| `startup.conf` writer | `internal/component/vpp/startupconf.go` | Omits `default netns` for an empty name | Reused unchanged |
+| Pair creation and removal | `internal/plugins/iface/vpp/lcp.go` (`SetupLCPPair`, `RemoveLCPPair`) | One TAP pair by name, kept when VPP holds it | Extends: a TUN for an interface without Ethernet, a foreign pair on a port, and a record that outlives a refused delete |
+| Read of one pair | `internal/plugins/iface/vpp/lcp_query.go` (`GetLCPPair`) | Refuses another namespace | Extends: under an empty setting it returns the reported namespace |
+| Read of all pairs | `internal/plugins/iface/vpp/lcp_taps.go` (`lcpHostTAPs`) | Answers the TAP indexes | Extends: the same read answers the whole pair, for the record after a restart and for the runtime check |
+| Restore after a restart | `internal/plugins/iface/vpp/kept.go` (`adoptKept`) | Restores deleters and bond members | Extends: restores the pair record |
+| Pair step of the apply | `internal/component/iface/config_apply.go`, dummy and bond steps | Makes the pair with an undo | Extends: a second step for the other kinds |
+| Interface role registry | `internal/plugins/iface/vpp/interface_roles.go` | A paired interface cannot be a member or a mirror destination | Reused: a port with one of those roles gets no pair, so no new conflict appears |
+| BGP address watch | `internal/component/bgp/reactor/reactor_iface.go` (`handleAddressAdded`) | Opens a listener when its address appears | Reused, with the waiting address left as new |
+| Refused listener finding | `doctor-bgp-listener-down` | Reports a configured listener with no socket | Reused for a listener that waits |
+| Address watcher registry | `internal/core/network/addresses.go` (`RegisterAddressWatcher`) | Lets an interface backend serve BGP without an import | The new question takes the same shape beside it |
+| Source of Ze's routes | `internal/plugins/fib/vpp/routesource.go` | Finds or registers the source | Extends: another priority, and the priority of a found source is read |
+| WireGuard on VPP | `internal/plugins/iface/vpp/wireguard.go` (`ConfigureWireguardDevice`) | Makes the interface and its peers, and no route | Extends: the routes to the peers |
+| A FIB source of Ze's own | `internal/plugins/fib/vpp/routesource.go` (`openRouteSource`), `internal/component/l2tp/pppoe/dataplane/vpp/api_routes.go` (`routeSource`) | Each finds its source by name or registers it, and writes routes under it | Does not apply as code, because the interface backend can import neither. `ze-wireguard` follows the pattern, with the read back after a restart |
+| SRv6 steering | `internal/plugins/fib/vpp/srv6.go` (`addSRv6Steer`), `docs/architecture/fib/fib-depth-4-srv6.md` | Hides the IP route of its prefix | Reused unchanged: Ze's IP routes stay behind it |
+| Sysctl event | `internal/component/iface/config_sysctl.go` (`applySysctl`), `internal/component/sysctl/register.go` | Sets the kernel values of an interface where Ze runs, and only logs a write that fails | Does not apply to a new TAP, because the apply must learn of the failure. The event stays for every setting it carries today |
+| Sysctl store | `internal/component/sysctl/sysctl.go` (`setDefault`) | Sets a default under the operator's own value, and returns the error of the write | Extends: the interface component reaches it by a call that gives the error back |
+| Registry beside the known kernel settings | `internal/core/sysctl/guard.go` (`RegisterWriteGuard`) | Lets a component refuse a write without an import | The new call takes the same shape beside it |
+| Identity of the VPP process | `internal/component/vpp/process_peer_linux.go` (`captureProcessWitness`) | Holds a kernel handle of the process at the other end of the API socket | Extends: the same handle answers in which network namespace that process runs |
+| Worker inside a namespace | `internal/component/l2tp/pppoe/dataplane/vpp/prepare_linux.go` (`readControlLink`) | Reads one device in the pair's namespace | Does not apply as code, because the interface backend cannot import PPPoE. The new write follows its pattern |
+| Plugin finding | `doctor-vpp-lcp-plugin` | Says that the apply fails without the plugin | Extends: true for dummies and bonds only, and the text says so |
+| Command request of VPP | `internal/component/vpp/startup_cli.go` (`ExecuteStartupCLI`) | Runs the operator's file | Extends: the same request and checks also send one fixed command |
+| `fib kernel` beside `fib vpp` | `docs/architecture/core-design.md`, Design decisions | Gives Linux Ze's routes | Reused unchanged |
+| Real-VPP lab | `internal/le/test/deployment/vppifacescenarios.go` | Runs Ze against a real VPP in one container | Extends: scenarios with a second container for the neighbor |
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | One schema, one command registry, every interface | always | "Config is YANG-modeled, and `ConfigProvider` is its single authority" | agrees | The leaf keeps its one YANG definition, and the parser and the doctor check take the same default |
-| `docs/research/vpp-deployment-reference.md` | Network Namespace | `// Design:` of `internal/component/vpp/config.go` and `internal/plugins/iface/vpp/lcp.go`; modified by this spec | "All LCP TAPs are created in the `dataplane` netns. This isolates the forwarding plane from the management plane." | departs | Thomas's 2026-11-24 ruling changes the default to VPP's own namespace. The page is updated in the same change to keep `dataplane` as IPng's deployment and state Ze's default beside it |
-| `docs/guide/vpp.md` | How the two halves fit together | `// Design:` of `internal/component/vpp/managed_startup_test.go`; modified by this spec | "LCP creates them in the namespace named by `vpp.lcp.netns`, which defaults to `dataplane`, following the IPng production convention that isolates the forwarding plane from the management plane." | departs | Thomas's 2026-11-24 ruling changes the default to VPP's own namespace. The page is updated in the same change |
-| `docs/research/vpp-deployment-reference.md` | Architecture | `// Design:` of `internal/component/vpp/config.go` and `internal/plugins/iface/vpp/lcp.go`; modified by this spec | "VPP interface (TenGigabitEthernet3/0/0) <---> Linux TAP (in dataplane netns)" | departs | The diagram shows Ze's BGP on a TAP in `dataplane`. With the 2026-11-24 ruling the default TAP is in VPP's own namespace, so the diagram says that |
-| `docs/research/vpp-deployment-reference.md` | Network Namespace | `// Design:` of `internal/plugins/iface/vpp/lcp_query.go`; modified by this spec | "explicit final reply, with matching identity and the configured global namespace." | departs | An empty setting configures no namespace, so readback has none to match and returns the one VPP reports. A name must still match (AC-6). This is the design's own choice, with its reason in Key Design Decisions |
-| `docs/guide/vpp.md` | Every leaf, what it does, what it defaults to | `// Design:` of `internal/component/vpp/managed_startup_test.go`; modified by this spec | "An EMPTY value is the exception: it clears VPP's global `default netns` and the TAPs stay in VPP's own namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for every other value." | departs | The 2026-11-24 ruling makes this exception the default, so the Default cell of the `vpp.lcp.netns` row, `dataplane` today, becomes empty. An empty value does not clear a default namespace that VPP was given elsewhere, and `ze doctor` can then report it (AC-6) |
-| `docs/guide/vpp.md` | Implementation status | `// Design:` of `internal/component/vpp/managed_startup_test.go`; modified by this spec | "So with the default `vpp.lcp.netns` of `dataplane`, BGP reaches an LCP TAP only if ze itself runs in that namespace (see "How the two halves fit together")." | departs | The default changes. The work the row stands for, a listener that binds in a named namespace, was dropped on 2026-12-21 |
-| `ai/rules/repo-maintenance.md` | Directives | `// Design:` of `internal/plugins/iface/vpp/doctor.go` | "A change that adds or changes a surface future agents use, verify, document, or avoid MUST update its canonical discovery sources in the same work" | agrees | Both pages, their source anchors and the doctor code description change with the default, and the new runtime check is added to the "In-tree runtime check" table of `docs/architecture/doctor-and-health-checks.md` |
-| `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | `// Design:` of `internal/plugins/iface/vpp/register_doctor_codes.go`; modified by this spec | "it never reads the tree as what the daemon runs" | agrees | `vpp-lcp-netns-observed` reads the running setting, the pairs VPP reports and Ze's namespace. It ignores the tree, so a missing one hides nothing from it. Its row is added to that section's table |
-| `docs/architecture/doctor-and-health-checks.md` | Every finding names the command that fixes it | `// Design:` of `internal/plugins/iface/vpp/register_doctor_codes.go` | "A doctor diagnostic carries `fix`: the command or config statement the operator runs to clear the problem, alone and with no label" | departs | `ze show diagnostic doctor-vpp-lcp-netns` prints the causes and remedies and clears nothing. It is the `fix` of every finding of the new runtime check. It also stays the `fix` of the marker warning, the BGP warning and the failed-probe warning on an explicit name, as today. No single command clears any of them ("The runtime check `vpp-lcp-netns-observed`" says why). Emptying the leaf alone clears those three warnings and not the problem: over a VPP that Ze starts, the dummies, bonds and TAPs are then missing until Ze restarts, and over another VPP the TAPs stay where they are, which the runtime check reports. The finding on an absent namespace keeps `sudo ip netns add <name>`, which clears it. This is the design's own choice |
-| `docs/architecture/vpp-host-tuning.md` | Design decisions | `// Design:` of files under `internal/component/vpp` | "it warns and still starts VPP" | agrees | No resource check changes |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "the operator accepts that Ze may terminate and restart it" | agrees | Process supervision does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "through a systemd unit, or by starting the binary directly" | agrees | The way VPP is started does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "Ze reconnects and can read the state it configured" | agrees | An explicit name is still compared exactly. With an empty setting Ze reads the namespace VPP reports, so pairs in VPP's default namespace stay readable (AC-6) |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "makes sure IGP and BGP peers are updated" | agrees | Failure reporting does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "Ze continues from where it is only through form (1) below" | agrees | No liveness timer changes |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "a systemd unit it drives does not restart VPP itself" | agrees | The restart path does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "a full readback of what it installed" | agrees | A pair Ze created with an empty setting reads back in VPP's own namespace and in VPP's default namespace alike (AC-6) |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "Ze updates IGP and BGP peers only then" | agrees | Route withdrawal does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "Ze cannot be sure that an OS update will not change the unit's settings" | agrees | No unit setting is read or required |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "A second, separate limit then bounds the reconnect-and-verify attempt" | agrees | Neither limit changes |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "Form (1) adopts on the presence of data" | agrees | Adoption and reconciliation do not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "The default values are proposed at design review" | agrees | No recovery limit changes |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "keeps retrying recovery with a growing backoff" | agrees | The retry does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "The VPP loss itself triggers no withdrawal" | agrees | No protocol timer changes |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "is reported, never refused or killed" | agrees | The process identity check does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "One package carries ze and the VPP files" | agrees | Packaging does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "a VPP at /usr/bin/vpp is never started in its place" | agrees | The choice of binary does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "that one version is used everywhere" | agrees | The empty-namespace behavior was read in v26.06, the version Ze uses, and no patch is needed |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "by one path and with no setting that leaves it out" | agrees | Image contents do not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "nFPM stays the tool that assembles the package" | agrees | Package assembly does not change |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` of files under both directories | "The first release ships the Linux kernel data plane and carries no VPP" | agrees | This spec is post-release and holds no release |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories | "In VPP v26.06, with no `default netns` in the `linux-cp` section and an empty `netns` in `lcp_itf_pair_add_del`, `lcp_itf_pair_create` gives `tap_create_if` no host namespace, so the TAP is created in the network namespace of the VPP process. A non-empty default is opened as `/var/run/netns/<name>`." | agrees | The new default rests on this: when nothing gives VPP a default namespace, an empty value puts the TAP where VPP runs (A-1) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories | "In VPP v26.06, `lcp_itf_pair_create` replaces an empty `netns` with the `linux-cp` default namespace before it stores the pair, and `lcp_itf_pair_details` reports the stored name. A pair created with an empty `netns` therefore reads back with the name of the default when one is set, and with an empty name when none is." | agrees | Readback and the runtime doctor check rest on this when VPP has a default namespace (A-4) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories | "VPP v26.06 `linux_nl_plugin.so` opens its netlink sockets in the `linux-cp` default namespace, or in the network namespace of the VPP process when no default is set. It opens the notification socket when the first LCP pair is added and applies the route changes announced from then on; it dumps the routes that already exist only when it resynchronizes after a socket error." | agrees | With the new default the plugin follows the host's route changes (R-4) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories | "VPP v26.06 `linux_nl_plugin.so` copies into the VPP FIB the Linux unicast routes whose next-hop interface maps to a VPP interface (the TAP of an LCP pair, or a VLAN or tunnel interface the plugin tracks), and the blackhole, unreachable and prohibit routes whatever their interface. It skips routes of protocol `kernel` and of the Linux `local` table. Routes of protocol `static` or lower take the FIB source `lcp-rt` at priority 0x10, and other protocols take `lcp-rt-dynamic` at 0x11. The lower priority value wins, so for the same prefix both hide a route from a source at 0x80, the priority of `FIB_SOURCE_API`." | agrees | Ze's source `ze-fib-vpp` is at 0x80, so a copied route hides Ze's for the same prefix. R-4 and Landing order cover it |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories | "VPP v26.06 can change the `linux-cp` default namespace while it runs: the handler of the API message `lcp_default_ns_set` calls `lcp_set_default_ns`, which replaces the default and touches no existing pair. `lcp_itf_pair_create` reads the default at each creation, so the new value applies only to the pairs created after it." | agrees | R-7 and the `lcp_default_ns_set` alternative rest on this, and so does the message on a misplaced pair: a pair stays where it was created (AC-6) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06 the CLI command `lcp default netns <name>` calls `lcp_set_default_ns`, so it sets the `linux-cp` default namespace as the API message does. It can stand in a file of CLI commands that VPP runs when it starts: the file that `exec <file>` or `startup-config <file>` names in the `unix` section of `startup.conf`." | agrees | A VPP that Ze starts can have a default namespace too, through `vpp startup-cli-file`. The warning names startup command files as a place to look (AC-6) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06 the CLI command `show lcp [phy <interface>]` prints the `linux-cp` default namespace, or `<unset>` when there is none, and then the LCP pairs, or the one pair of the named interface. A pair stored with a namespace is printed with its name." | agrees | R-5 names this command as an early signal. No message of this spec names it, because Ze reads the pairs itself |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06, `lcp_itf_pair_create` refuses an interface that already has an LCP pair with `VNET_API_ERROR_VALUE_EXIST`, and leaves the existing pair as it is." | agrees | This is why a second add loses the record of a live pair today (AC-8) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06, `lcp_itf_pair_get_v2` for one interface and the delete of `lcp_itf_pair_add_del` both answer `VNET_API_ERROR_INVALID_SW_IF_INDEX` when that interface has no LCP pair, and also when VPP has no such interface." | agrees | Ze reads this answer as "no pair", and any other failure as a failure (AC-8, AC-9) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06, deleting an interface also deletes its LCP pair." | agrees | A name that lost its index because VPP deleted the interface has no pair left, so its record is dropped |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06, `lcp_itf_pair_create` does not check whether the TAP name is in use, and `tap_create_if` opens a multi-queue TAP when Linux offers one and never sets `IFF_TUN_EXCL`. Linux v6.18 `tun_set_iff` attaches such an open to an existing multi-queue TAP of that name, so the add can succeed and two VPP interfaces then share one TAP. When the device of that name is not a multi-queue TAP, `tun_set_iff` refuses and the add fails." | agrees | R-5 rests on this, and so does the order of the remedy: Ze is stopped before VPP restarts |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06 one LCP pair can be given a namespace of its own, which VPP uses in place of the `linux-cp` default: the `netns` field of `lcp_itf_pair_add_del` names it, and so does the CLI command `lcp create <interface> host-if <name> netns <namespace>`." | agrees | The warning names an `lcp create` line as a likely cause, and claims no complete list (AC-6) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06 each pair that `show lcp` prints is one row, which holds the VPP interface, the VPP side of the TAP, the Linux name of the TAP, its Linux index and, for a pair stored with a namespace, `netns <name>`." | agrees | Two rows with one TAP name are the early signal of R-5 |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "`ip netns pids <name>` of iproute2 v6.12.0 prints the id of each process whose `/proc/<pid>/ns/net` has the device and inode of the file that names the namespace, so a second name for the same namespace gives the same list. It prints an error when it cannot open that file." | agrees | The operator can tell from it whether Ze runs in the namespace that VPP names (AC-7) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06, `lcp_itf_pair_get` sends one `lcp_itf_pair_details` for each LCP pair, whoever created the pair, and then its reply. Each details message holds the name of the TAP and the namespace stored with the pair. When VPP must stop before the last pair, the reply carries `VNET_API_ERROR_EAGAIN` and the cursor from which the next request continues. After the last pair it carries no error and the cursor `~0`. With no pair at all VPP sends the reply alone, with no error, and does not set its cursor, so the end of the read shows in the absence of an error and not in the cursor." | agrees | The runtime check reads every pair this way, so it needs no record of Ze's, and it stops on the reply with no error (AC-6) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06, a request of `lcp_itf_pair_get` that continues from a cursor is answered with `VNET_API_ERROR_INVALID_VALUE` when the pair at the cursor and every pair after it were deleted, while other pairs remain." | agrees | The runtime check then reads once more from the first pair (AC-6) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06 with `lcp-auto-subint` on, creating a VLAN sub-interface of an interface that has an LCP pair also creates a pair for the VLAN. Its Linux side is a VLAN device on the parent's TAP, named as that TAP followed by a dot and the sub-interface id. It goes in the namespace stored with the parent's pair or, when that pair is stored with none, in the `linux-cp` default of that moment. When that default was set after the parent's pair was made, Linux looks in it for the parent's TAP by an index of another namespace, so the VLAN device is not made, or is made on another device that has that index. VPP does this only when the VLAN is created, so a VLAN that exists before its parent has a pair stays without one, and VPP does not return a failure to the program that creates the VLAN." | agrees | Ze needs no record of these pairs, and the runtime check names their Linux devices (AC-6). The VLANs left without a sound pair are in Known Limitations |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06, deleting the LCP pair of an interface deletes its TAP, and Linux v6.18 then removes the VLAN devices on that TAP. VPP still lists the pairs of the interface's VLANs until each VLAN, or the interface itself, is deleted." | agrees | Ze deletes the parent right after its pair, so these entries go with it ("How Ze keeps the pair record") |
-| `docs/research/vpp-deployment-reference.md` | TAP Interface Naming | `// Design:` of `internal/component/vpp/config.go` and `internal/plugins/iface/vpp/lcp.go`; modified by this spec | "LCP creates TAPs with VPP's interface name, truncated to Linux's 15-char limit." | departs | VPP gives the TAP the name in the request and refuses one over 15 characters (the Facts row below). The check names TAPs by that rule, and a Known Limitation rests on the refusal. The section is corrected in the same change |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06, `lcp_itf_pair_create` gives the TAP the name in the request, not the name of the VPP interface, and never shortens it. It refuses a name of 16 characters or more, and a name with any character other than a letter, a digit, `-`, `_`, `%`, `@`, `:` or `.`, with `VNET_API_ERROR_INVALID_ARGUMENT`, and creates no pair. The name VPP builds for the pair of a VLAN passes the same check. The name field of `lcp_itf_pair_add_del` holds 15 characters." | agrees | A TAP has the name of its Ze interface, and a VLAN whose name would pass 15 characters gets no pair (Known Limitations) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06 the add of an LCP pair fails, and no TAP is created, when VPP cannot open the namespace the pair is to go in, as when no namespace has that name. The pair of a VLAN fails in the same case. `lcp_set_default_ns` accepts a default namespace that cannot be opened, so only the creation of a pair shows the fault. The VPP process opens the namespace in the file system it sees: a name that starts with `/` is a path, `pid:<n>` is the namespace of process `<n>`, and any other name is `/var/run/netns/<name>`." | agrees | This is why today's default fails on a host with no `dataplane` namespace. The empty default opens none. The other cases are in Known Limitations |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06 an LCP pair joins one VPP interface to one Linux device: a TAP, or for a VLAN sub-interface a VLAN device on the TAP of its parent. VPP passes to that device the IP and ARP packets of the interface that are for the host, and sends out of the interface what Linux transmits on the device. VPP creates a pair only when an API client or a CLI command asks for one, or for a new VLAN when `lcp-auto-subint` is on, so any other new interface, a bond included, has none." | agrees | Ze's sockets reach a VPP interface through this device, and a bond that Ze has just created has no pair yet (AC-8) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "VPP v26.06 holds its interfaces, its LCP pairs and the `linux-cp` default namespace in the memory of its process, and saves none of them. A VPP that starts again has only what `startup.conf`, the command files it names, and later API and CLI requests create. The TAP of a pair is not persistent, so Linux v6.18 removes it when the VPP process ends." | agrees | The remedy to restart VPP rests on this, and so does the state after a commit that restarts it ("After `delete vpp lcp netns` is committed") |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06 each `create_loopback` request, and each `bond_create2` request with the id `~0`, makes a new interface. Neither message carries a name, so VPP cannot tell that a client asks a second time for an interface it already made." | agrees | A Ze with no records creates its dummies and bonds a second time over a running VPP, so each remedy stops Ze first (R-5) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "VPP v26.06 can give the index of a deleted interface to an interface created later, because both come from one pool of free indexes. The `sw_interface_event` message that reports a deletion carries the index and no name." | agrees | "What this does not repair" rests on this: the index Ze holds can name another interface |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In VPP v26.06, the add of `lcp_itf_pair_add_del` for an index that no VPP interface has is refused with `VNET_API_ERROR_INVALID_SW_IF_INDEX`, and no TAP is created." | agrees | An add over a stale index that VPP has not given out again fails the apply and leaves no TAP |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In Linux v6.18 a new process stays in the network namespace of the thread that starts it, unless that thread asks for a new one, and a socket belongs to the namespace of the thread that creates it. TCP looks for the listener of a connection in the namespace of the device that received the packet, so a listener is not reached through a device in another namespace." | agrees | A VPP that Ze starts runs in Ze's namespace, because Ze asks for no new one, and BGP is not reached through a TAP in another namespace (AC-6) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "In Linux v6.18 the device and inode of a namespace file, such as `/proc/<pid>/ns/net` or a bind mount of it under `/var/run/netns/`, identify the namespace: two such files with the same device and inode are the same namespace, whatever their names." | agrees | The runtime check compares namespaces this way (AC-6) |
-| `docs/research/vpp-deployment-reference.md` | Facts | `// Design:` of files under both directories; row added with this spec | "`ip netns add <name>` of iproute2 v6.12.0 creates a new network namespace and mounts it at `/var/run/netns/<name>`. It fails when a file of that name exists there." | agrees | The message on an absent path gives this command with the second remedy (AC-7) |
-| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | source anchors to `internal/component/vpp` | "a live VPP that Ze cannot adopt is killed and restarted" | agrees | PPPoE recovery does not change |
-| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | source anchors to `internal/component/vpp` | "Using a new connection whose peer is not proven the same process" | agrees | Owner readback does not change |
-| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | source anchors to `internal/component/vpp` | "Adoption happens only inside the single VPP loss timer: a reconnect" | agrees | Adoption does not change |
-| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | source anchors to `internal/component/vpp` | "resolves on the VPP lifecycle's two recovery forms" | agrees | Neither recovery form changes |
-| `docs/architecture/testing/interop.md` | Design decisions | source anchor to `internal/plugins/iface/vpp` | "checks only the kernel capabilities it actually requires" | agrees | No interop suite changes |
-| `docs/architecture/testing/interop.md` | Design decisions | source anchor to `internal/plugins/iface/vpp` | "End the historical 4.2 api-flow comparison" | agrees | No ExaBGP comparison changes |
-| `docs/architecture/testing/interop.md` | Design decisions | source anchor to `internal/plugins/iface/vpp` | "Repair the scoped VPN helper startup race" | agrees | No VPN helper changes |
-| `docs/features/interfaces.md` | Design decisions | `// Design:` of files under `internal/plugins/iface/vpp` | "claims every discovered device by default" | agrees | `ze init` does not change |
-| `docs/features/interfaces.md` | Design decisions | `// Design:` of files under `internal/plugins/iface/vpp` | "takes only an explicit answer" | agrees | `ze init` does not change |
-| `docs/features/interfaces.md` | Design decisions | `// Design:` of files under `internal/plugins/iface/vpp` | "are declarative through configuration editing and `commit`" | agrees | The namespace stays a configuration leaf, and no command is added |
-| `docs/architecture/api/process-protocol.md` | Design decisions | source anchor to `internal/plugins/iface/vpp` | "Every engine operation names the message it carries" | agrees | No engine operation changes |
-| `docs/architecture/api/process-protocol.md` | Design decisions | source anchor to `internal/plugins/iface/vpp` | "never drops events on queue overflow" | agrees | No event delivery changes |
-| `docs/architecture/api/process-protocol.md` | Design decisions | source anchor to `internal/plugins/iface/vpp` | "a plugin that only an optional dependency edge loads" | agrees | No plugin dependency changes |
-| `docs/architecture/api/process-protocol.md` | Design decisions | source anchor to `internal/plugins/iface/vpp` | "mints one internal, non-wire boolean grant" | agrees | No plugin grant changes |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "Two host-side uses stay accepted" | agrees | No feature gains or loses a data plane, and `fib kernel` beside `fib vpp` stays accepted |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "by one verdict that is the same at each" | agrees | No data-plane verdict changes |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | The firewall does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "Every data-plane selector names the plane it programs" | agrees | No selector changes |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | BGP policy does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "Egress export chains configure next-hop rewriting through one underlying" | agrees | BGP policy does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "are BGP engine steps compiled into" | agrees | BGP policy does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "use standard last-write-wins folding" | agrees | BGP policy does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "Egress-only next-hop modes" | agrees | BGP policy does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | BGP policy does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "is published through one queryable implied-filter seam" | agrees | No filter chain changes |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "The configuration of one service never makes `ze start` exit or refuse to start" | agrees | No start refusal is added, and an omitted leaf stays accepted |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix" | agrees | No data-plane mismatch handling changes |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "hold for the additional services only" | agrees | No service changes whether it holds the boot |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "Each plugin registers its own implied entry" | agrees | No plugin registration changes |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "ze keeps only the management plane running" | agrees | Boot failure handling does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "Keep existing plugin failure handling" | agrees | Plugin failure handling does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "reaches the peers without the reactor lock" | agrees | The BGP reactor does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "choose their peers under the lock, release it, and then write" | agrees | The BGP reactor does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "is reported for the affected peers" | agrees | BGP peer loading does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "retries every BGP neighbour whose effective definition requires re-establishment" | agrees | BGP reload does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "so the config editor adds, removes and places one member at a time" | agrees | No firewall leaf changes |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "Table-0 MPLS ingress pushes flow through" | agrees | No route or label programming changes |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Authorization does not change |
-| `docs/architecture/core-design.md` | Design decisions | `// Design:` of a file under `internal/plugins/iface/vpp` | "A BGP prefix-list entry may name an address group" | agrees | BGP policy does not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "we should use/store the hash of the yang we pre-compiled" | agrees | The schema cache is regenerated from the changed YANG module as for any YANG change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated file is added to Git |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "The interactive CLI and config editor follow shell key conventions" | agrees | No editor key changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "The settings a client gives feature X" | agrees | The leaf stays in VPP's own module, and no other module gains a VPP setting |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | No BFD leaf changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "Standardize all BFD clients on the BGP form" | agrees | No BFD leaf changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "offers adoption when it opens" | agrees | Editor sessions do not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "The adoption offer is by identity (account and origin)" | agrees | Editor sessions do not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "Adopting requires the `config set` permission" | agrees | Editor sessions do not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "Only the sessions of the same user and the same origin are offered" | agrees | Editor sessions do not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "The config editor's session verbs are verb first" | agrees | Editor sessions do not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "The allow and deny source lists of a service are checked by the service itself" | agrees | No source list changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "WireGuard, whose socket the kernel holds" | agrees | WireGuard does not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "is Ze's one named list of addresses and prefixes" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "that names an empty address group is refused at commit" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "may stand alone in any address list and means nobody" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "is accepted and blocks nobody: writing `none` is explicit" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "is superseded where it refuses a blocking rule naming a group" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "Every named definition a config references by `@name` lives under `policy`" | agrees | No named definition is added |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "names each source of its members by the form of its entries" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "A list may name a defined empty group alongside other members" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "`interface-group` with `interface`" | agrees | No policy group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "is refused even beside usable literals or groups" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "The longest matching prefix wins across service" | agrees | No source list changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "Equal-length matches on both service lists deny access" | agrees | No source list changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "requires a confirmed commit with automatic rollback" | agrees | Confirmed commits do not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "root against data-plane pruning at startup" | agrees | Startup pruning does not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "Investigate chained set lookups and XFRM marks" | agrees | IPsec does not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "has at most one membership source among" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "accepts HTTP and HTTPS without a scheme warning" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "modifier for the complement of membership" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "Refuse inversion on an empty placeholder or explicit `none`" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "is narrowed under the Linux `nf_tables` limit" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "stay separate from unary `address-group` so BGP prefix-lists" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "as a 6th mutually exclusive firewall-augmented membership source" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "The two 2026-12-18 rows above are superseded" | agrees | No address group changes |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "When the same YANG structure or type is needed in two places" | agrees | The leaf keeps its one YANG definition |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | source anchors to `internal/component/iface` | "for the fixed MSS in firewall and policy routing rules" | agrees | No such leaf changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "The pipe wins: a command path names the subject and stops" | agrees | No command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "It may narrow that answer, extend it, transform it, or deliver it somewhere, such as to a file" | agrees | No pipe changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "reserve storage for its restart marker before it is needed" | agrees | Graceful restart does not change |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "a record holding scalar keys beside a nested list" | agrees | No output layout changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "are retired into `show bgp`" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "are declarative through configuration editing and `commit`" | agrees | No interface command is added |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "they change the machine's state directly, in place of the Unix commands" | agrees | The shell commands do not change |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "Each operational subject owns one rich, logically nested data tree" | agrees | No command output changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "are standard pipe commands across subjects" | agrees | No pipe changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "fits the terminal horizontally" | agrees | No output layout changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "Identity-keyed maps no longer exist" | agrees | No command output changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "field names across all five `show bgp` peer-row commands" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "Uniform route payload shape and pipe lookup" | agrees | No route output changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "keys declares one default selector" | agrees | No selector changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "When the one word typed after a command names a view" | agrees | No view changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "A word left over after a command's declared grammar" | agrees | No command grammar changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "You should have a default key for each limit for each command" | agrees | No selector changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "is a registered BGP address-family name only" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "Ze owes no backward compatibility to its own earlier command spellings" | agrees | No command spelling changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "A command may not register a view" | agrees | No view is registered |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "A configured object whose name is the word of a child command" | agrees | No command or name check changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "is an IP form and only an IP form" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "is pre-processing: it narrows the command's own data" | agrees | No pipe changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "The BGP peers are their own subject" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "answers the peer rows themselves, a list, not the overview record" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "answers the BGP summary as the summary command of the other NOSes does" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "the state cell of each peer of" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "names the configured peer in `name`, not `peer`" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "Every operational JSON key and every displayed CLI table heading is plain English" | agrees | No JSON key or heading is added |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "On `show bgp peer`, the default key is `name`" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "we also want to be able to filter per the destination ip" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "selects peers in remote AS 65001" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "`name` selects a configured name only" | agrees | No BGP command changes |
-| `docs/architecture/api/commands.md` | Design decisions | `// Design:` of files under `internal/component/iface` | "A named commit holds announcements through its own action" | agrees | No BGP command changes |
-| `docs/architecture/plugin/plugin-system.md` | Design decisions | source anchor to `internal/component/iface` | "starts each declared external program in query mode" | agrees | Offline validation does not change |
-| `docs/architecture/fleet-config.md` | Design decisions | `// Design:` of a file under `internal/component/iface` | "installs it on the running listener at that reload" | agrees | Managed listeners do not change |
-| `docs/architecture/fleet-config.md` | Design decisions | `// Design:` of a file under `internal/component/iface` | "Allow first provisioning and later edits from the device’s web Config tab" | agrees | Fleet editing does not change |
-| `docs/architecture/update-building.md` | Design decisions | `// Design:` of a file under `internal/component/iface` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission" | agrees | BGP UPDATE building does not change |
-| `docs/architecture/update-building.md` | Design decisions | `// Design:` of a file under `internal/component/iface` | "A condition-flip rebuild of a direct row" | agrees | BGP UPDATE building does not change |
-| `docs/features/dns-resolver.md` | Design decisions | `// Design:` of a file under `internal/component/iface` | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | DNS does not change |
-| `standards/rfc/short/rfc2516.md` | Compliance Checklist | PPPoE client tests under `internal/component/iface` | "[RFC2516-5.1-2] [MUST] The Host sends the PADI packet with the DESTINATION_ADDR set to the broadcast address. (§5.1)" | agrees | No PPPoE frame changes. Readback only tells PPPoE which namespace holds the control device it sends and receives discovery on |
+| `ai/doors/system.md` | One schema, one command registry, every interface | always | "Config is YANG-modeled, and `ConfigProvider` is its single authority" | agrees | The leaf keeps one YANG definition, and the parser and doctor take the same default |
+| `ai/doors/system.md` | The core knows nothing, and everything registers | always | "BGP is a subsystem, and the engine has no BGP knowledge." | agrees | BGP asks a core registry about an address and never names VPP or the interface component |
+| `docs/architecture/module-tiers.md` | The three tiers | `internal/core/network` | "Invert upward dependencies through core-leaf registries" | agrees | The interface component registers the answer to "is this address owed" |
+| `standards/rfc/short/rfc4271.md` | Compliance Checklist | `internal/component/bgp/reactor` | "[RFC4271-8.2.1-2] [MUST] A BGP implementation MUST connect to and listen on TCP port 179 (§8.2.1)" | agrees | A listener that waits opens on port 179 when its address appears, and Ze still connects out meanwhile (AC-12, AC-16) |
+| `standards/rfc/short/rfc4862.md` | Compliance Checklist | `internal/component/iface` | "[RFC4862-5.4.5-1] [MUST NOT] A tentative address that is determined to be a duplicate as described above MUST NOT be assigned to an interface (§5.4.5)" | agrees | BGP opens no listener on an address whose detection failed (AC-13). What VPP itself does for such an address does not change, and the summary records that gap |
+| `docs/research/vpp-deployment-reference.md` | Network Namespace | modified by this spec | "All LCP TAPs are created in the `dataplane` netns. This isolates the forwarding plane from the management plane." | departs | Thomas's 2026-11-24 ruling changes the default. The page keeps `dataplane` as IPng's deployment and states Ze's default beside it |
+| `docs/research/vpp-deployment-reference.md` | Network Namespace | modified by this spec | "explicit final reply, with matching identity and the configured global namespace." | departs | An empty setting configures no namespace, so readback returns the one VPP reports. A name must still match (AC-3) |
+| `docs/research/vpp-deployment-reference.md` | Architecture | modified by this spec | "VPP interface (TenGigabitEthernet3/0/0) <---> Linux TAP (in dataplane netns)" | departs | The default TAP is in Ze's namespace, and has the name of the Ze interface |
+| `docs/research/vpp-deployment-reference.md` | TAP Interface Naming | modified by this spec | "LCP creates TAPs with VPP's interface name, truncated to Linux's 15-char limit." | departs | VPP takes the name in the request and refuses one over 15 characters. Ze sends the configured name, and an interface with a longer one gets no Linux side and a finding (AC-14) |
+| `docs/research/vpp-deployment-reference.md` | Facts | modified by this spec | "In VPP v26.06 the source of the best route for a prefix is the one with the lowest priority, and between two sources of one priority the one registered first. VPP's interface routes are at 0x03, SRv6 steering (`FIB_SOURCE_SR`) at 0x10, API clients at 0x80, the command line at 0x81 and DHCP at 0xb0. SRv6 steering is built in, and `linux-cp` registers `lcp-rt` (0x10) and `lcp-rt-dynamic` (0x11) when its plugin starts, so a source that an API client registers at 0x10 is behind SRv6 steering and `lcp-rt` and ahead of `lcp-rt-dynamic`. `fib_source_add` always makes a new source, and no API message changes the priority of one." | agrees | This is the order the priority of Ze's routes is chosen from (AC-15, AC-22) |
+| `docs/guide/vpp.md` | How the two halves fit together | modified by this spec | "without it accepts the config and then fails the WHOLE apply at the binary-API layer, with a raw VPP error that names the failing message rather than the missing plugin." | departs | It stays true for a dummy or a bond. A port, a VLAN or a tunnel with no pair keeps forwarding, and `ze doctor` names the missing plugin (AC-23) |
+| `docs/guide/vpp.md` | How the two halves fit together | modified by this spec | "LCP creates them in the namespace named by `vpp.lcp.netns`, which defaults to `dataplane`, following the IPng production convention that isolates the forwarding plane from the management plane." | departs | The 2026-11-24 ruling. The page is updated in the same change |
+| `docs/guide/vpp.md` | Every leaf, what it does, what it defaults to | modified by this spec | "An EMPTY value is the exception: it clears VPP's global `default netns` and the TAPs stay in VPP's own namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for every other value." | departs | The exception becomes the default. An empty value does not clear a default VPP was given elsewhere, which `ze doctor` then reports (AC-4). A name for the namespace Ze runs in gives no finding (AC-2) |
+| `docs/guide/vpp.md` | Implementation status | modified by this spec | "So with the default `vpp.lcp.netns` of `dataplane`, BGP reaches an LCP TAP only if ze itself runs in that namespace (see "How the two halves fit together")." | departs | The default changes, and a listener inside a named namespace was dropped on 2026-12-21 |
+| `docs/architecture/fib/fib-vpp-route-ownership.md` | The mark: a VPP FIB source of fib-vpp's own | modified by this spec | "The priority is `FIB_SOURCE_API`'s" | departs | The priority becomes `0x10`: behind VPP's interface routes and SRv6 steering, ahead of the Linux routes `linux-nl` copies, apart from those typed by hand (AC-15, AC-22) |
+| `docs/architecture/fib/fib-vpp-route-ownership.md` | The sweep | modified by this spec | "Its steering would hide the leftover IP route, and nothing would remove that route later." | agrees | Ze's IP routes stay behind steering, which is why the priority is not `0x0f` (AC-22) |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | Ownership and restart | `internal/plugins/fib/vpp` | "VPP's IP dumps encode the best FIB source, not an ordinary API-source route hidden beneath SR steering." | agrees | An IP route is still hidden beneath steering, and Ze still infers nothing from a live route (AC-22) |
+| `docs/architecture/static-routes.md` | A main-table route reaches the FIB through the Loc-RIB | `internal/plugins/fib/vpp` | "**A main-table route needs a FIB plugin, and the operator does not have to ask" | agrees | The static routes of the main table are routes of `fib-vpp`, so they move to `0x10` with the rest. Those of a named table do not change |
+| `docs/architecture/firewall/fw-6-firewall-vpp.md` | One filter chain in each direction | `internal/plugins/iface/vpp` | "therefore accepts one filter chain in each direction, counted over the tables of" | agrees | The firewall does not change. The guide says that the one chain also filters what arrives for the router itself |
+| `docs/architecture/behavior/peer-lifecycle.md` | What a refused listener tells the operator | modified by this spec | "The start and `AddPeer` return the refusal, so it reaches the operator as the start failure or the reload refusal" | departs | Still true for every refusal but one: an address the interfaces still owe, or one in duplicate address detection, waits (AC-12, AC-13) |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp/reactor` | "Ze excludes BGP route-flap dampening (RFC 2439)" | agrees | None is added |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp/reactor` | "runs the first flip immediately, then coalesces bursts" | agrees | Re-advertisement does not change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp/reactor` | "is the candidate family toward the peer whose answer changed" | agrees | Re-advertisement does not change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/bgp/reactor` | "is published by the watch fan-out, the configuration reload and the establishment" | agrees | The link scope and its reader do not change |
+| `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | modified by this spec | "it never reads the tree as what the daemon runs" | agrees | No runtime finding of this spec reads the configuration tree or asks for the BGP neighbors. `doctor-vpp-lcp-netns` in the running daemon, for an observed namespace and for a VPP elsewhere, reads what VPP answers, the settings VPP was started with and the namespace of its process. `doctor-vpp-lcp-pair` reads the reason the interface backend recorded when it made no pair or could not write a kernel setting. `doctor-fib-vpp-source-priority` and `doctor-fib-vpp-linux-route` read the sources and routes VPP holds, and the routes `fib-vpp` holds. Nothing in the code gives a check outside BGP the running neighbors, so each of these is a warning. The error for a listener that is not open is BGP's own `doctor-bgp-listener-down`, which reads the live reactor |
+| `docs/architecture/doctor-and-health-checks.md` | Every finding names the command that fixes it | modified by this spec | "A doctor diagnostic carries `fix`: the command or config statement the operator runs to clear the problem, alone and with no label" | departs | The runtime namespace finding keeps the `fix` this code has today, `ze show diagnostic doctor-vpp-lcp-netns`, which prints the remedies. The line to remove is in a file Ze does not own, so no Ze command clears it. `doctor-vpp-lcp-pair` does the same where no one command clears the cause, such as a name another device has |
+| `docs/architecture/vpp-host-tuning.md` | Design decisions | `internal/component/vpp` | "it warns and still starts VPP" | agrees | No resource check changes |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "the operator accepts that Ze may terminate and restart it" | agrees | Supervision does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "through a systemd unit, or by starting the binary directly" | agrees | The way VPP starts does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "Ze reconnects and can read the state it configured" | agrees | Ze now reads its pairs back too (AC-10) |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "makes sure IGP and BGP peers are updated" | agrees | Failure reporting does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "Ze continues from where it is only through form (1) below" | agrees | No recovery timer changes |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "a systemd unit it drives does not restart VPP itself" | agrees | The restart path does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "a full readback of what it installed" | agrees | A pair reads back in the namespace VPP reports (AC-3) |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "Ze updates IGP and BGP peers only then" | agrees | Withdrawal does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "Ze cannot be sure that an OS update will not change the unit's settings" | agrees | No unit setting is read |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "A second, separate limit then bounds the reconnect-and-verify attempt" | agrees | Neither limit changes |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "Form (1) adopts on the presence of data" | agrees | The read of the pairs restores a record and is no condition of adoption |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "The default values are proposed at design review" | agrees | No recovery limit changes |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "keeps retrying recovery with a growing backoff" | agrees | The retry does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "The VPP loss itself triggers no withdrawal" | agrees | No interface state or protocol timer changes. The TAPs go with VPP, as those of dummies and bonds do today |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "is reported, never refused or killed" | agrees | The process identity check does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "One package carries ze and the VPP files" | agrees | Packaging does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "a VPP at /usr/bin/vpp is never started in its place" | agrees | The choice of binary does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "that one version is used everywhere" | agrees | The design rests on v26.06 and needs no patch |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "by one path and with no setting that leaves it out" | agrees | Image contents do not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "nFPM stays the tool that assembles the package" | agrees | Packaging does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/vpp` | "The first release ships the Linux kernel data plane and carries no VPP" | agrees | This spec holds no release |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | `internal/component/vpp` | "a live VPP that Ze cannot adopt is killed and restarted" | agrees | PPPoE recovery does not change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | `internal/component/vpp` | "Using a new connection whose peer is not proven the same process" | agrees | Owner readback does not change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | `internal/component/vpp` | "Adoption happens only inside the single VPP loss timer: a reconnect" | agrees | Adoption does not change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | `internal/component/vpp` | "resolves on the VPP lifecycle's two recovery forms" | agrees | Neither form changes |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/plugins/iface/vpp` | "checks only the kernel capabilities it actually requires" | agrees | The new scenarios declare what they need |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/plugins/iface/vpp` | "End the historical 4.2 api-flow comparison" | agrees | Not touched |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/plugins/iface/vpp` | "Repair the scoped VPN helper startup race" | agrees | Not touched |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/iface` | "claims every discovered device by default" | agrees | `ze init` does not change |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/iface` | "takes only an explicit answer" | agrees | `ze init` does not change |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/iface` | "are declarative through configuration editing and `commit`" | agrees | Pairs follow the committed configuration, and no command is added |
+| `docs/architecture/provisioning/image-server.md` | Design decisions | `internal/component/iface` | "names the interfaces it listens on, one or several" | agrees | The image server still names its interfaces. The guide tells the operator which listeners a port now reaches |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "Every engine operation names the message it carries" | agrees | No engine operation changes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "never drops events on queue overflow" | agrees | Event delivery does not change |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "a plugin that only an optional dependency edge loads" | agrees | No dependency changes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "mints one internal, non-wire boolean grant" | agrees | No grant changes |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Two host-side uses stay accepted" | agrees | The return route to a distant neighbor uses `fib kernel` beside `fib vpp`, as this row allows |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "by one verdict that is the same at each" | agrees | No data-plane verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Every data-plane selector names the plane it programs" | agrees | No selector changes |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | BGP policy does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "Egress export chains configure next-hop rewriting through one underlying" | agrees | BGP policy does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "are BGP engine steps compiled into" | agrees | BGP policy does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "use standard last-write-wins folding" | agrees | BGP policy does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "Egress-only next-hop modes" | agrees | BGP policy does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | BGP policy does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "is published through one queryable implied-filter seam" | agrees | No filter chain changes |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "The configuration of one service never makes `ze start` exit or refuse to start" | agrees | One start refusal goes, none is added |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix" | agrees | Mismatch handling does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "hold for the additional services only" | agrees | BGP starts with its whole configuration. A listener waits only for an address the accepted configuration gives to an interface, and any other absent address still fails the start |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Each plugin registers its own implied entry" | agrees | No registration of that kind changes |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "ze keeps only the management plane running" | agrees | Boot failure handling does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Keep existing plugin failure handling" | agrees | Plugin failure handling does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "reaches the peers without the reactor lock" | agrees | That subscriber does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "choose their peers under the lock, release it, and then write" | agrees | No session write changes |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "is reported for the affected peers" | agrees | A waiting listener is reported for its peers, and BGP stays in service |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/bgp/reactor` | "retries every BGP neighbour whose effective definition requires re-establishment" | agrees | BGP reload does not change |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "so the config editor adds, removes and places one member at a time" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | `internal/plugins/fib/vpp` | "Table-0 MPLS ingress pushes flow through" | agrees | What the system RIB selects does not change, only the source priority in VPP |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "A BGP prefix-list entry may name an address group" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Ze accepts by default a second BGP session whose neighbor presents a router-id" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Ze never starts with a policy route" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start path" | agrees | A waiting listener is no refused configuration, so no earlier version is run for it |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "we should use/store the hash of the yang we pre-compiled" | agrees | The cache is generated again from the changed module |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated file is added to Git |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The interactive CLI and config editor follow shell key conventions" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The settings a client gives feature X" | agrees | The leaf stays in VPP's module, and BGP gains no VPP setting |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Standardize all BFD clients on the BGP form" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "offers adoption when it opens" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The adoption offer is by identity (account and origin)" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Adopting requires the `config set` permission" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Only the sessions of the same user and the same origin are offered" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The config editor's session verbs are verb first" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The allow and deny source lists of a service are checked by the service itself" | agrees | The lists work unchanged on connections that arrive by a TAP |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "WireGuard, whose socket the kernel holds" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "is Ze's one named list of addresses and prefixes" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "that names an empty address group is refused at commit" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "may stand alone in any address list and means nobody" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "is accepted and blocks nobody: writing `none` is explicit" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "is superseded where it refuses a blocking rule naming a group" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Every named definition a config references by `@name` lives under `policy`" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "names each source of its members by the form of its entries" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "A list may name a defined empty group alongside other members" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "`interface-group` with `interface`" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "is refused even beside usable literals or groups" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The longest matching prefix wins across service" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Equal-length matches on both service lists deny access" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "requires a confirmed commit with automatic rollback" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "root against data-plane pruning at startup" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Investigate chained set lookups and XFRM marks" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "has at most one membership source among" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "accepts HTTP and HTTPS without a scheme warning" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "modifier for the complement of membership" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Refuse inversion on an empty placeholder or explicit `none`" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "is narrowed under the Linux `nf_tables` limit" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "stay separate from unary `address-group` so BGP prefix-lists" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "as a 6th mutually exclusive firewall-augmented membership source" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The two 2026-12-18 rows above are superseded" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "When the same YANG structure or type is needed in two places" | agrees | No YANG is written twice |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "for the fixed MSS in firewall and policy routing rules" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Every service that contacts a configured server states the source address of its packets" | agrees | No service gains a server |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The source address of the row above is set on each server, not once for the service" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Ze has no built-in server" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "An IPsec peer that Ze connects to follows the source address rule of a server" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Completion lists the well-known public DNS servers" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "On a service that binds its own listeners" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "root protection row above stands with the earlier-configuration start path" | agrees | Not touched |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/iface` | "The short form at the edge of the tree is a screen display only" | agrees | No printer changes |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/iface` | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | No printer changes |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/iface` | "is not shown in the view under that context's path" | agrees | Not touched |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/iface` | "A deactivated list entry never shares its key with another entry of the same list" | agrees | Not touched |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/iface` | "refuses a config name the folder's store holds as a stored config" | agrees | Not touched |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/bgp/reactor` | "of a BGP peer, a group and a dynamic group holds `password` alone" | agrees | A listener that opens later takes its passwords when it opens, as today |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/bgp/reactor` | "is inside the `range` of a dynamic group is refused" | agrees | Not touched |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/component/iface` | "The token-position rule for operational commands stays unchanged" | agrees | No command changes |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/component/iface` | "configuration paths are `bgp epe` and `bgp ls-export`" | agrees | Not touched |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "The pipe wins: a command path names the subject and stops" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "It may narrow that answer, extend it, transform it, or deliver it somewhere, such as to a file" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "reserve storage for its restart marker before it is needed" | agrees | Not touched |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "a record holding scalar keys beside a nested list" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "are retired into `show bgp`" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "are declarative through configuration editing and `commit`" | agrees | No interface command is added |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "they change the machine's state directly, in place of the Unix commands" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Each operational subject owns one rich, logically nested data tree" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "are standard pipe commands across subjects" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "fits the terminal horizontally" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Identity-keyed maps no longer exist" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "field names across all five `show bgp` peer-row commands" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Uniform route payload shape and pipe lookup" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "keys declares one default selector" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "When the one word typed after a command names a view" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A word left over after a command's declared grammar" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "You should have a default key for each limit for each command" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "is a registered BGP address-family name only" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Ze owes no backward compatibility to its own earlier command spellings" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A command may not register a view" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A configured object whose name is the word of a child command" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "is an IP form and only an IP form" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "is pre-processing: it narrows the command's own data" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "The BGP peers are their own subject" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "answers the peer rows themselves, a list, not the overview record" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "answers the BGP summary as the summary command of the other NOSes does" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "the state cell of each peer of" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "names the configured peer in `name`, not `peer`" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Every operational JSON key and every displayed CLI table heading is plain English" | agrees | No key or heading is added |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "On `show bgp peer`, the default key is `name`" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "we also want to be able to filter per the destination ip" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "selects peers in remote AS 65001" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "`name` selects a configured name only" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A named commit holds announcements through its own action" | agrees | No command changes |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `internal/component/iface` | "starts each declared external program in query mode" | agrees | Not touched |
+| `docs/architecture/fleet-config.md` | Design decisions | `internal/component/iface` | "installs it on the running listener at that reload" | agrees | Not touched |
+| `docs/architecture/fleet-config.md` | Design decisions | `internal/component/iface` | "Allow first provisioning and later edits from the device’s web Config tab" | agrees | Not touched |
+| `docs/architecture/update-building.md` | Design decisions | `internal/component/bgp/reactor` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission" | agrees | UPDATE building does not change |
+| `docs/architecture/update-building.md` | Design decisions | `internal/component/bgp/reactor` | "A condition-flip rebuild of a direct row" | agrees | UPDATE building does not change |
+| `docs/features/dns-resolver.md` | Design decisions | `internal/component/iface` | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | Not touched |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | `internal/component/bgp/reactor` | "Record the exact count, latest reason and time for each peer and route refusal class" | agrees | Not touched |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | `internal/component/bgp/reactor` | "The RIB owes no order between different prefixes it sends together" | agrees | Not touched |
+| `docs/architecture/route-selection.md` | Design decisions | `internal/component/bgp/reactor` | "The BGP RIB resolves next hops against directly connected networks" | agrees | The proof uses it: the learned next hop is on the port's subnet, and no `connected` block is written |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "it keeps the line intact and places an inline" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "Everything on the bus is a participant named by its configuration path" | agrees | No bus message is added |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "list written on a participant replaces the destinations its messages have by registration" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "list limits who may address a participant" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "A send and a receive allow-list of message names" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "compile into one filter per participant" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "The bus does not arbitrate between participants" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "One display shows every registered default beside what the operator wrote" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "Keep allowing plaintext gNMI on loopback" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "REST, gRPC and gNMI give no access to a caller that did not log in" | agrees | The rule protects these listeners on the ports too |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "Route distribution that is not normal BGP distribution is controlled on the bus only" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "goes to a destination peer on the direct rail" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "The dissemination role graph is compiled once per input generation" | agrees | Not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/bgp/reactor` | "commits its recorded changes (delta against its starting configuration)" | agrees | Not touched |
+| `docs/architecture/meta/role.md` | Design decisions | `internal/component/bgp/reactor` | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge" | agrees | Not touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/bgp/reactor` | "answers a route refresh the way ExaBGP does" | agrees | Not touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/bgp/reactor` | "Use the 5.0 format for API 4 neighbor inspection" | agrees | Not touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/bgp/reactor` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | Not touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/bgp/reactor` | "The routes of a migrated ExaBGP script skip the RIB" | agrees | Not touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/bgp/reactor` | "ExaBGP wrapper endpoints request `base64`" | agrees | Not touched |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | `internal/component/bgp/reactor` | "A peer filtered by IRR does not start until its list is downloaded" | agrees | Not touched |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | `internal/component/bgp/reactor` | "Lists refresh at the configured interval" | agrees | Not touched |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | `internal/core/network` | "A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handles it" | agrees | Not touched |
+| `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp/reactor` | "use symmetric `short-lived` and `long-lived` containers inside `graceful-restart`" | agrees | Not touched |
+| `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp/reactor` | "Preserve LLGR_STALE on every further advertisement" | agrees | Not touched |
+| `docs/guide/graceful-restart.md` | Design decisions | `internal/component/bgp/reactor` | "Toward an IBGP neighbour without LLGR whose" | agrees | Not touched |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/core/network` | "Whenever a setting has an environment variable, precedence is strictly" | agrees | No environment variable is added |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/core/network` | "Configuration settings remain in their own configuration blocks" | agrees | No environment variable is added |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/core/network` | "The precedence order in the first 2026-12-24 row above is superseded" | agrees | No environment variable is added |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/core/network` | "An environment-only bootstrap variable" | agrees | Not touched |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/core/network` | "Syslog accepts hostnames as well as addresses" | agrees | Not touched |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/core/network` | "Logging configuration lives under" | agrees | Not touched |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/core/network` | "supports multiple syslog hosts" | agrees | Not touched |
+| `docs/architecture/rib/unified-locrib.md` | Design decisions | `internal/component/bgp/reactor` | "The RIB code the reactor code are based on the same commit compile" | agrees | Not touched |
+| `docs/architecture/mcp/overview.md` | Design decisions | `internal/core/network` | "MCP gives no access to a caller that did not log in" | agrees | The rule protects MCP on the ports too |
 
 ## Data Flow (MANDATORY)
 
 ### Entry Point
-- An operator configuration with `vpp { enabled true; ... }`, whose `vpp/lcp/netns` is omitted, empty, or a name, with or without `bgp { ... }`.
-- It reaches the VPP component as the JSON `vpp` section, and `ze doctor` as the config tree.
+- An operator configuration with `interface { backend vpp; ... }`, `vpp { enabled true; ... }` and `bgp { ... }`, at start and at each commit.
 
 ### Transformation Path
-1. **Schema:** the YANG leaf declares the default `""`. Validation and commit accept an omitted leaf as before.
-2. **Settings:** `ParseSettings` starts from an empty `LCP.Netns`, and `parseLCP` replaces it when the leaf is present. `Validate` runs `validateNetns` when LCP is enabled.
-3. **startup.conf:** when Ze writes the file, `GenerateStartupConf` omits `default netns` for an empty name, so the file gives VPP no default namespace. The operator's `vpp startup-cli-file`, which Ze runs after VPP starts, can still set one. With `vpp.external true` Ze writes no file and runs none, and VPP holds the default the operator gave it, if any.
-4. **Pair creation:** `SetupLCPPair` reads the pair of the interface. If VPP holds the expected one, Ze adds nothing and records it. If VPP holds none, Ze adds one with an empty namespace. With no default, VPP creates the TAP in its own namespace, which is Ze's when Ze starts VPP. With a default, VPP creates it there and stores that name with the pair.
-5. **Pair readback:** with an empty setting, `GetLCPPair` accepts the namespace VPP reports, empty or not, and returns it. With an explicit setting it refuses any other name, as today.
-6. **Doctor on the configuration:** `checkVPPLCPNetns` reads an omitted leaf as empty and returns no finding. Any other value takes the existing marker, BGP and host paths.
-7. **Doctor on the running VPP:** `vpp-lcp-netns-observed` runs in the daemon and reads live state only. When the daemon holds no running setting, it says that it cannot tell. When LCP is enabled and the setting is empty, it asks VPP for all its pairs. It answers as the table in "The runtime check `vpp-lcp-netns-observed`" says.
+1. **Settings:** the `vpp` section gives an empty LCP namespace unless it names one, and `startup.conf` then has no `default netns` line.
+2. **BGP start:** Linux refuses the listener's address. BGP asks the core registry, the interface component answers that it owes the address, and the listener waits.
+3. **VPP connects:** the interface component applies its configuration. Interfaces, then pairs, then addresses.
+4. **Address:** VPP copies the address to the TAP. The kernel reports it, and BGP's address watch opens the listener.
+5. **A packet to the router:** the port receives it, VPP finds the address is its own, and hands the packet to the TAP. BGP reads it from its socket.
+6. **The answer:** Linux finds the neighbor on the TAP's subnet and sends the frame to the TAP. VPP sends it out by the paired port.
+7. **A learned route:** the BGP RIB, the system RIB and `fib-vpp` pass it to VPP under `ze-fib-vpp`, where it is behind SRv6 steering and VPP's interface routes, and ahead of what Linux learned.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Operator config to `internal/component/vpp` | JSON section to `ParseSettings` | Yes (read 2026-12-21) |
-| `internal/component/vpp` to the VPP process | the `linux-cp` section of `startup.conf` | Yes (read 2026-12-21, vendored v25.10 and upstream v26.06) |
-| `internal/component/vpp` to `internal/plugins/iface/vpp` | `GetActiveLCPSettings` | Yes (read 2026-12-21) |
-| `internal/plugins/iface/vpp` to the VPP binary API | `LcpItfPairAddDel`, `LcpItfPairGetV2`, and `LcpItfPairGet` for the runtime check, which GoVPP's vendored bindings already carry | Yes (read 2026-12-22) |
-| Config tree to `ze doctor` | `checkVPPLCPNetns` | Yes (read 2026-12-21) |
-| Daemon state to `ze doctor` | `RunRuntimeChecks`, which the daemon runs when `ze doctor` asks it | Yes (read 2026-12-21) |
-| `internal/plugins/iface/vpp` to the PPPoE access path | `iface.LCPPair.Namespace` | Yes (read 2026-12-21) |
+| Interface component to BGP | A question in `internal/core/network`, answered with an address and a yes or no | AC-12 |
+| Ze to VPP | The LCP pair request with host type TAP or TUN, the address request, the FIB source and route requests, and the command request. All exist | AC-5, AC-11, AC-15, AC-17, AC-26 |
+| VPP to Linux | TAP and TUN devices and their addresses, made by VPP | AC-5, AC-16 |
+| Ze to Linux | A look for a device of the wanted name, two kernel settings of the new device in the namespace the pair is in, and the namespace of the VPP process | AC-18, AC-24, AC-25 |
+| Interface component to the sysctl component | A call through a registry in `internal/core/sysctl`, answered with an error or none | AC-18 |
 
 ### Changed-Wire Census
 
-No wire changes: no protocol message, RPC envelope, binary API message or config grammar changes format. Only the value an omitted leaf stands for changes.
+No wire changes: no protocol message, RPC envelope, VPP API message or configuration grammar changes its format. Values change: the default of one leaf, the host type of a pair request, the priority of a FIB source, and one new source, `ze-wireguard`, with its routes.
 
-**Search evidence:** `git grep` over `internal/`, `test/`, `docs/`, `ai/`, `website/`, `plan/` and `third_party/vpp-linux-cp/` for `"dataplane"`, `LCP.Netns`, `GetActiveLCPSettings`, `lcpPairNetns`, `default netns`, `validateNetns` and `doctor-vpp-lcp-netns`, with `ParseSettings` and `lcp_itf_pair_create` as known hits. Every carrier already takes an empty namespace in its present format: the `startup.conf` line is optional, the `Netns` string field of the two binary API messages may be empty, and the leaf keeps its name and its string type.
+**Search evidence:** `git grep` over `internal/`, `test/`, `docs/` and `plan/` for `"dataplane"`, `SetupLCPPair`, `lcpHostTAPs`, `GetLCPPair`, `fibSourcePriority`, `startListenerForAddressPort` and `RegisterAddressWatcher`. Callers of `SetupLCPPair` outside the backends: the dummy step, the bond steps, the dummy's recreate and the backend's own delete. The one reader of `fibSourcePriority` outside its file is `internal/plugins/fib/vpp/routesource_test.go`. The one reader of `lcpHostTAPs` is the MPLS input step.
 
 ### Integration Points
-- The `vpp/lcp/netns` leaf in `ze-vpp-conf.yang` - the default that validation, CLI help and the schema readers see.
-- `ParseSettings` - the seed the running component uses when the section carries no `netns`.
-- `checkVPPLCPNetns` - the fallback `ze doctor` uses when the tree carries no `netns`.
-- `SetupLCPPair` of the `Backend` interface - its answer for a pair VPP already holds, which the apply step of a dummy accepts.
-- `GetLCPPair` - the readback of the PPPoE access path. `SetupLCPPair` shares its VPP exchange (`readLCPPair`) and starts from the VPP index instead of a native name.
-- `vppDoctorChecks` - the table that registers the new runtime check.
-- `doctor-vpp-lcp-netns` - the text `ze show diagnostic` prints.
+- `SetupLCPPair` and `RemoveLCPPair` of the interface backend - called by the new pair step.
+- `internal/core/network` - the new registry beside the address watcher.
+- `internal/core/sysctl` - the new registry beside the write guards.
+- `startListenerForAddressPort` - the one place a BGP listener is born, so the wait is decided there for the start and the reload.
+- `vppDoctorChecks` and the doctor table of `fib-vpp` - the new checks.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | Yes | The value still flows from YANG through `ParseSettings` to `startup.conf` and the interface backend |
-| No unintended coupling (components stay isolated) | Yes | BGP and `internal/core/network` are untouched |
-| No duplicated functionality (extends existing, does not recreate) | Yes | Set-up reads one pair through the exchange `GetLCPPair` already uses. No code reads all pairs today, so that one read is new. The check reports under the existing code. The answer for a kept pair is the existing `ErrInterfaceExists` |
-| Zero-copy preserved where applicable (refs, not copies) | Yes | Configuration and doctor paths only |
-| Registration over hardcoding, outbound (`ai/rules/plugins.md`) | Yes | The new check registers from the backend's own `vppDoctorChecks` table. No command, handler or core switch case is added |
-| Registration over hardcoding, inbound (`ai/rules/principles.md`) | Yes | The one new name is the check `vpp-lcp-netns-observed`. The doctor registry finds it by phase, so no other list names it |
+| No bypassed layers (data flows through the intended path) | Yes | Pairs are made by the interface backend, routes by `fib-vpp`, sockets by BGP |
+| No unintended coupling (components stay isolated) | Yes | BGP asks a core registry, and imports neither the interface component nor VPP. The interface component reaches the sysctl component the same way |
+| No duplicated functionality (extends existing, does not recreate) | Yes | The existing reads, watch, findings and pair functions are extended |
+| Zero-copy preserved where applicable (refs, not copies) | N-A | Configuration and listener paths only |
+| Registration over hardcoding, outbound (`ai/rules/plugins.md`) | Yes | The interface component registers its answer, and each doctor check registers from its owner's table |
+| Registration over hardcoding, inbound (`ai/rules/principles.md`) | Yes | No other list names the new checks or the new registry |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | With no `default netns` line and an empty per-pair namespace, VPP creates the TAP in its own namespace | `lcp_get_default_ns`, `lcp_set_default_ns` and `lcp_itf_pair_create` in `third_party/vpp-linux-cp/src/` (v25.10), and the same functions in upstream VPP v26.06 | TAPs would land elsewhere, or pair creation would fail | Source read of both versions. `TestVPPBondLACPDeployment` creates a pair with an empty namespace on real VPP v26.06; it does not check which namespace holds the TAP | confirmed by source |
-| A-2 | An empty string default is valid on a `string` leaf in Ze's schema builder | `validateLeafDefaults` and `checkModuleDefault` in `internal/component/config/yang_schema.go`; `internal/component/config/system/yang/ze-system-conf.yang` already declares one | The schema would record a build error | The config and VPP unit tests | confirmed by read |
-| A-3 | Nothing outside `internal/component/vpp`, `internal/plugins/iface/vpp` and `test/ui/doctor-vpp-lcp-netns.ci` relies on an omitted leaf meaning `"dataplane"` | The search under Changed-Wire Census: the PPPoE and LCP readback fixtures and `test/parse/vpp-config-full.ci` set the name, `test/parse/vpp-config-minimal.ci` only validates | Another test turns red | The scoped tests | confirmed by search |
-| A-4 | VPP reports the default namespace's name for a pair created with an empty namespace | `lcp_itf_pair_create`, `lcp_itf_pair_add` and `send_lcp_itf_pair_details` in `third_party/vpp-linux-cp/src/` (v25.10), and the same functions in upstream VPP v26.06 | The runtime check would stay silent on a misplaced TAP, and PPPoE would look for it in the wrong namespace | Source read of both versions. `TestVPPLCPDefaultNetnsDeployment` proves it on real VPP v26.06 | confirmed by source |
-| A-5 | The interface backend, with its pair records, is the same one from one apply to the next | `applyPendingConfig` in `internal/component/iface/register.go` loads a backend only when the configured backend changes; a VPP reconnection loads another one (`reconcileOnVPPReady`) | The second apply would create a second loopback instead of meeting the pair of the first | Read. `TestApplyExistingDummyKeepsLCPPair` applies twice on one backend | confirmed by read |
-| A-6 | VPP answers `VNET_API_ERROR_INVALID_SW_IF_INDEX`, and nothing else, when it holds no pair for an index | `vl_api_lcp_itf_pair_get_v2_t_handler` and `lcp_itf_pair_delete` in upstream VPP v26.06 and in `third_party/vpp-linux-cp/src/` (v25.10) | The first apply of every dummy would fail, because Ze would read the answer as a failed read | Source read of both versions. `TestVPPLCPDefaultNetnsDeployment` creates its first pairs on real VPP v26.06 | confirmed by source |
-| A-7 | `lcp_itf_pair_get` reports every pair, and says so when it stops before the last one | `vl_api_lcp_itf_pair_get_t_handler` and `REPLY_AND_DETAILS_MACRO_END` in upstream VPP v26.06 | The runtime check would miss a misplaced TAP, or warn that it cannot tell | Source read. `TestVPPLCPDefaultNetnsDeployment` reads three pairs on real VPP v26.06 | confirmed by source |
-| A-8 | With `lcp-auto-subint` on, VPP gives a VLAN created on a dummy or bond that has a pair its own pair, in the namespace stored with the parent's pair or, when that is empty, in VPP's default of that moment, and deletes it with the VLAN or its parent | `lcp_itf_interface_add_del` in `src/plugins/linux-cp/lcp_interface_sync.c` and in `lcp_interface.c` of upstream VPP v26.06; the order of `config_apply.go` | A VLAN would have no TAP, or a stale pair would stay after a removal | Source read. `TestVPPLCPDefaultNetnsDeployment` creates a VLAN on the dummy, and then deletes the dummy, on real VPP v26.06 | confirmed by source |
+| A-1 | With no default namespace, VPP makes the TAP in its own namespace | Facts: `lcp_itf_pair_create` | BGP cannot bind | probe, 2026-12-24: the TAP and the VLAN device are in the namespace VPP runs in, and VPP names no default. Then `bgp-session` (AC-16) | confirmed |
+| A-2 | An address added after the pair is on the TAP when VPP answers | Facts: `lcp_interface_sync.c` | The listener opens later, still from the watch | probe, 2026-12-24: IPv4 and IPv6 addresses of a port and a VLAN are on the Linux device when VPP answers, and an address removed in VPP is gone from Linux. Then `bgp-session` | confirmed |
+| A-3 | `lcp lcp-sync on` copies the addresses an interface already has, and does no harm to a pair that is in step | Facts: `lcp_set_sync` | A new dummy's address, and an upgrade beside a running VPP, need another way to copy | probe, 2026-12-24: a new pair does not hold the older address, the command copies it, and the other two pairs keep theirs. Then `bgp-pair-late` (AC-11) | confirmed |
+| A-4 | TCP works both ways between Linux and a neighbor over a port and over a VLAN, in IPv4 and IPv6, and every TCP packet leaves with a valid checksum | Facts: VPP makes the TAP with no checksum offload, and hands ARP and neighbor answers to the TAP | The session does not establish | probe, 2026-12-24: TCP works both ways on both, in both families, and over the port with TTL or hop limit 1. 1374 packets of the port and 666 of the VLAN have a valid checksum. Then `bgp-session` | confirmed |
+| A-5 | A source registered at `0x10` by an API client is behind SRv6 steering, VPP's interface routes and the Linux routes typed by hand, and ahead of every other Linux copy | Facts: `foreach_fib_source`, `fib_source_reg_init` | Ze's route stays hidden, or hides steering or a connected route | probe, 2026-12-24: that order in each case, for a Linux route of protocol 186 as the learned one. Steering stays ahead of a route added after it, and the hidden route forwards again when the one ahead goes. Then `bgp-route-wins` (AC-15, AC-22) | confirmed |
+| A-6 | Moving `ze-fib-vpp` ahead of the API source changes the order of no static route against a learned one. In the main table the system RIB gives `fib-vpp` one best route for a prefix, static or learned. The static routes of a named table are the only ones the static plugin writes to VPP itself, and `fib-vpp` writes no learned route into that table | `docs/architecture/static-routes.md`, "A main-table route needs a FIB plugin", and `internal/plugins/static/vpp/backend.go` | A BGP route would win over a better static one in VPP | unit test `TestStaticWinnerLeavesNoFibVPPRoute`, and a static route of each kind in `bgp-route-wins` | unvalidated |
+| A-7 | VPP refuses a TAP on an IPIP tunnel, and a TUN on it holds the tunnel's address and carries TCP both ways | Facts: `lcp_itf_pair_create` | Tunnels leave this spec's table or need a change to VPP, and Phase 6 is designed again | probe, 2026-12-24: all of it, over IPv4. Then `bgp-over-tunnel` (AC-17) | confirmed |
+| A-8 | VPP answers `INVALID_SW_IF_INDEX` when an interface has no pair | Facts: `lcp_itf_pair_delete` | A delete of a missing pair would fail a commit | probe, 2026-12-24: the delete answers -2, which is that error. Then `TestRemoveLCPPairKeepsRecordUntilGone` and `bgp-bond-move` | confirmed |
+| A-9 | A TTL 1 packet to the router's address on an IPIP tunnel reaches Linux beside an existing port pair, with no request of Ze's for it | Facts: the row on the node `linux-cp-punt-l3` | An external BGP session over a tunnel needs a TTL above 1 | probe, 2026-12-24: TCP with TTL 1 over IPv4 works beside the pair of a port, and the probe did not enable the node. Then `bgp-over-tunnel` | confirmed |
+| A-10 | A pair VPP refuses, for its namespace or for its name, leaves the port forwarding and answering | Facts: `lcp_itf_pair_create` | The upgrade can stop a port, and "A port that gets no Linux side" is designed again | probe, 2026-12-24: a missing namespace gives -12 and a name of 16 characters -73, nothing is left of either pair, the port still answers, and the paired port still carries TCP. Then `bgp-port-without-pair` (AC-23) | confirmed |
+| A-11 | GRE and WireGuard interfaces do as IPIP does in A-7 and A-9 | GRE and IPIP are point-to-point, WireGuard is not, read in v26.06 `src/plugins/gre/gre.c`, `src/vnet/ipip/ipip.c`, `src/plugins/wireguard/wireguard_if.c`. The first probe ran IPIP over IPv4 only. For WireGuard VPP looks up the route of what Linux sends, where a point-to-point tunnel needs none, read in v26.06 `src/plugins/linux-cp/lcp_node.c` | The kind that differs leaves this spec's table, or Phase 6 is designed again for it | probe `lcpprobe2.sh`, 2026-12-24. GRE, and IPIP between IPv6 addresses: VPP refuses a TAP, the TUN holds both addresses, and TCP works both ways in both families, also with TTL or hop limit 1. WireGuard: the same for the TAP and the TUN. TCP failed until VPP had a route to the peer by the interface, and with the routes of A-13 it works both ways in both families, also with TTL or hop limit 1. Then `bgp-over-tunnel` (AC-17) | confirmed, for WireGuard with the routes that "WireGuard: a route in VPP to each peer" adds |
+| A-12 | Ze can tell whether a VPP it did not start runs in its own network namespace, and learns VPP's default namespace before the first pair | Linux v6.11 `fs/pidfs.c`, the request `PIDFD_GET_NET_NAMESPACE` on the handle that `SO_PEERPIDFD` gives, which needs the right to read that process. Facts: the row on `lcp_default_ns_get` | A sidecar VPP is treated as "Ze cannot tell": no pair on a port, and the finding. BGP over an external VPP then needs another sign that the two share a namespace | probe `lcpprobe2.sh`, 2026-12-24: the kernel gives the namespace of the process behind the API socket, a peer in our own namespace compares as the same, the TAP is in VPP's namespace and not in the host's, VPP reports an empty default, and it reports a default it was given before any pair is made with it. Then `bgp-vpp-elsewhere` (AC-25) | confirmed |
+| A-13 | A route for half of the interface's prefix, with one address of it as the next hop, reaches a WireGuard peer whose `allowed-ips` is `0.0.0.0/0` or `::/0` | Facts: the row on WireGuard and the connected prefix | `allowed-ips` that hold the whole prefix need a static route to the peer, and `ze doctor` has to say so | probe `lcpprobe2.sh`, 2026-12-24, the line `A-11 WireGuard`: with these `allowed-ips`, one route in each family for the half that holds the peer, `10.91.5.2/31` of a /30 and `2001:db8:a5::/65` of a /64, each with the peer's address as the next hop and added with `vppctl`. TCP works both ways. The probe did not run the other half, a next hop that is not the peer's address, forwarded traffic, or the source `ze-wireguard` at `0x90`. `bgp-over-tunnel` (AC-26) proves those | confirmed, for the half that holds the peer, by the peer's address |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | A configuration that omits the leaf and expects `"dataplane"` now gets its TAPs in the host namespace | The tests that pin the old default turn red until updated | Thomas ruled for the change, and no release has shipped VPP. An operator who wants the isolation writes `netns dataplane` |
-| R-2 | The reworded description breaks the advice rules | `TestDoctorLCPNetnsCodeDescription` or `TestDoctorLCPNetnsRemediation` turns red | Keep both remedies and never advise `"host"` or `"root"` |
-| R-3 | The functional tests cover only one of the silent and warning paths | One of the two `.ci` files is missing | `doctor-vpp-lcp-netns.ci` sets `netns dataplane`; `doctor-vpp-lcp-netns-default.ci` omits the leaf |
-| R-4 | With the new default, VPP's `linux-nl` plugin follows the host's route changes. It copies unicast routes through an LCP TAP, and every blackhole, unreachable and prohibit route, into the VPP FIB under a source that outranks Ze's own (`fibSourcePriority` in `internal/plugins/fib/vpp/routesource.go`). The cited Facts rows give the details, read from source and not run | A route in VPP's FIB from source `lcp-rt` or `lcp-rt-dynamic` hides the `ze-fib-vpp` one | Owned by `plan/post-release/features/spec-vrf.md` (its R-2 and AC-9), which must settle it for the pinned v26.06. Land this change with or after that fix (Landing order). An explicit `vpp.lcp.netns` keeps the plugin off the host's routes |
-| R-5 | A TAP takes the Ze interface's name, so in the host namespace it can meet a device that already has that name. When the device is not a multi-queue TAP, the add fails. When it is one, such as the TAP of another pair of the same VPP, the add can succeed and two interfaces share one TAP (Facts of `docs/research/vpp-deployment-reference.md`; not run) | LCP pair creation fails at apply for that interface, or `sudo vppctl show lcp` prints two rows with one TAP name | For the failure, rename the Ze interface or remove the device. Ze refuses a TAP name it has recorded for another interface, so the sharing needs a pair Ze has no record of, as after Ze starts or reconnects over a running VPP (Known Limitations). It happens so today, and each remedy in this spec stops Ze before VPP restarts to avoid it |
-| R-6 | VPP puts TAPs in a namespace that Ze did not name, or still holds pairs made under an earlier setting, so an empty setting does not put the TAPs where Ze runs. Without rows 5 and 6 of Behavior to change, PPPoE access preparation would fail and `ze doctor` would say nothing | `doctor-vpp-lcp-netns` naming a namespace the configuration does not name | Readback accepts and returns the name VPP reports, and the runtime check names it with the remedies, whoever made the pairs and whenever Ze started (AC-6) |
-| R-7 | An empty setting no longer proves that all pairs share one namespace: the default of a running VPP can be changed between two pair creations (Facts of `docs/research/vpp-deployment-reference.md`) | The runtime check names more than one namespace, or PPPoE refuses the access | `prepareAccessConfiguration` already refuses PPPoE accesses in different namespaces, so discovery does not run over a mixture. The message of the runtime check says that PPPoE needs one namespace |
-| R-8 | The runtime check warns an operator who needs nothing changed: the router runs only PPPoE, or the TAPs belong to another program that uses the same VPP | A report of a `doctor-vpp-lcp-netns` warning on such a router | Accepted by this design: the message says when PPPoE works there and that nothing is owed for a TAP no Ze service needs, and a warning leaves the box ready |
-| R-9 | The rollback of a failed apply removes a pair that an earlier apply made, so BGP loses the address it is bound on | `TestApplyExistingDummyKeepsLCPPair` turns red | The backend answers `ErrInterfaceExists` for a kept pair instead of plain success, so the apply knows that it created nothing and its undo removes nothing (AC-8) |
+| R-1 | Services that listen on every address become reachable through the ports | A port scan of a VPP port shows SSH | It is what the same configuration does on Linux ports. Source lists and logins apply as there. The VPP firewall applies in its own way, and the guide says how where it states the default |
+| R-10 | A firewall chain on `forward` that drops by default also drops BGP and SSH to the router, because VPP filters every arriving packet by its one chain | The session does not establish, and the counter of the chain's policy rises | The guide says which terms that chain needs, replies included, because VPP keeps no connection state. Such a router has no BGP over VPP's ports today, so nothing that works stops |
+| R-11 | Ze and a VPP in a container each have a namespace of one name, and a TAP of the wanted name is in VPP's | `doctor-vpp-lcp-pair` | Ze finds that the device VPP reports is not where it looked, and removes the pair. VPP can have joined that TAP for a moment (Known Limitations) |
+| R-2 | A pair takes the name, or the device, of something else in Linux | A Linux device changes its address or link state after a commit | VPP does not check, so Ze looks before it asks, for a dummy and a bond too, and asks for nothing when the name is in use (AC-24). In a namespace Ze cannot open it cannot look (Known Limitations) |
+| R-3 | A TAP learns an address or route from a router advertisement, and `linux-nl` copies it to VPP | An address on a TAP that the configuration does not hold | Ze turns both kernel settings off before the interface goes up, in either namespace, by a write whose error the apply receives. It removes the pair of a port, VLAN or tunnel when it cannot (AC-18) |
+| R-8 | A route typed by hand in Linux hides one of Ze. A `blackhole` that protects the host makes VPP drop the traffic it forwards for that prefix | `doctor-fib-vpp-linux-route` | No free priority is ahead of it and behind steering. `ze doctor` names the prefix and the command that removes the route (AC-15) |
+| R-9 | An operator does not notice that a port got no Linux side | `doctor-vpp-lcp-pair` stays | `doctor-bgp-listener-down` is an error beside it once a BGP neighbor that can connect to Ze uses the port. The guide says to run `ze doctor` before and after the upgrade (AC-23) |
+| R-4 | A listener waits for ever because an interface apply fails | `doctor-bgp-listener-down` stays | The interface apply has its own error and finding. The BGP finding says which address it waits for |
+| R-5 | Making pairs for many VLANs slows a commit | The apply time in the lab with 100 VLANs | One request for each new pair and none for a pair already recorded. A pair that failed is asked for once at each commit |
+| R-6 | A pair step before the MPLS and address steps breaks the order a later step needs | The MPLS and VLAN scenarios of the lab turn red | The whole `vpp-iface` proof runs, not only the new scenarios |
+| R-7 | Another session changes the interface apply at the same time | Conflicts in `internal/component/iface/config_apply.go` | Each new step is one function called from one place |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | On a VPP configuration that omits the leaf: LCP pairs fail to be created or land where Ze cannot bind, or `ze doctor` reports a sound configuration, or stays silent on an explicit name. Over a VPP with its own default namespace, PPPoE cannot prepare its accesses. If the kept-pair answer is wrong, a dummy interface has no TAP, or a rollback removes a live one |
-| How is it reverted? | One commit revert. An operator can also set `vpp.lcp.netns dataplane`. No stored state changes |
-| Who else touches this path? | `plan/post-release/features/spec-vrf-0-umbrella.md`, `plan/post-release/features/spec-vrf.md` and `plan/post-release/features/spec-vrf-management-listeners.md` need this default. `plan/post-release/features/spec-pppoe-vpp-dataplane.md` still names `dataplane` as the default in its reading notes and its A-5 (Owed corrections) |
+| What breaks if this is wrong? | On VPP: a commit fails at a pair, BGP does not start or does not bind, or an IP route or an SRv6 route is hidden. On the kernel backend: only a BGP bind Linux refuses for an absent address reaches changed code |
+| How is it reverted? | One revert for each phase. `vpp lcp enabled false` stops every pair, and `netns dataplane` restores the old place. The routes to WireGuard peers do not depend on either. No stored state changes |
+| Who else touches this path? | `plan/post-release/features/spec-vrf.md`, `plan/post-release/features/spec-vrf-0-umbrella.md` and `plan/post-release/features/spec-vrf-management-listeners.md` build on it. `plan/post-release/features/spec-vpp-failure-lifecycle.md` owns what happens when VPP is lost. `plan/post-release/features/spec-vpp-slaac-tap-premise.md` measures router advertisements on a TAP, and can turn AC-18's setting on for a unit that asks |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `ze doctor config <file>` with `bgp` and `vpp { lcp { enabled true } }`, `netns` omitted | → | `checkVPPLCPNetns` with the omitted-leaf fallback | `test/ui/doctor-vpp-lcp-netns-default.ci` |
-| `ze doctor config <file>` with `bgp` and `vpp { lcp { enabled true; netns dataplane } }` | → | `checkVPPLCPNetns` to `lcpNetnsConfigDiagnostic` | `test/ui/doctor-vpp-lcp-netns.ci` |
-| A delivered `vpp { enabled true }` section, `lcp.netns` omitted | → | `ParseSettings` to `GenerateStartupConf` | `TestManagedStartupDefaultsAndExplicitHugepagesPreserveOutput` |
-| `ze doctor` with a daemon running over a VPP that has its own default namespace, `lcp.netns` omitted | → | `vpp-lcp-netns-observed` in the `runtime` phase, to the read of all pairs | `TestDoctorLCPNetnsObserved` (the registered check, read from the registry the daemon runs), `TestVPPLCPDefaultNetnsDeployment` (real VPP) |
-| A second commit of an interface section that keeps an enabled dummy, on the VPP backend with LCP enabled | → | the dummy step of the interface apply, to `SetupLCPPair` | `TestApplyExistingDummyKeepsLCPPair`, `TestVPPLCPDefaultNetnsDeployment` (real VPP) |
-| A commit that removes a dummy interface while VPP refuses the delete of its pair | → | `DeleteInterface`, to `RemoveLCPPair` | `TestDeleteInterfaceKeepsRecordOnFailedPairDelete` |
+| `ze start` with an Ethernet port on VPP, an address and a BGP neighbor, nothing else | → | namespace, pair step, listener wait, route priority | lab scenario `bgp-session` of `./le test deployment vpp-iface` |
+| `ze doctor config <file>` with `bgp` and `vpp { lcp { enabled true } }`, `netns` omitted | → | `checkVPPLCPNetns` | `test/ui/doctor-vpp-lcp-netns-default.ci` |
+| `ze doctor config <file>` with a distant BGP neighbor and no `fib kernel` | → | the host routes check | `test/ui/doctor-vpp-host-routes.ci` |
+| `ze doctor config <file>` with a VLAN whose Linux name has 16 characters | → | the name check | `test/ui/doctor-vpp-lcp-name.ci` |
+| `ze start` with a port on VPP and `netns` naming no namespace | → | the pair step and `doctor-vpp-lcp-pair` | lab scenario `bgp-port-without-pair` |
+| `ze start` with a WireGuard interface and a peer on VPP, and no route in the configuration | → | the routes under `ze-wireguard` | lab scenario `bgp-over-tunnel` |
+| Start of BGP while the interfaces owe its address | → | `startListenerForAddressPort`, then `handleAddressAdded` | `TestListenerWaitsForOwedAddress` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | The `vpp/lcp/netns` leaf of the VPP YANG schema | The leaf has the default `""`, the schema builds, and its description and help say that an omitted or empty leaf leaves the LCP TAPs in VPP's own namespace, unless something other than this leaf gives VPP a default namespace. The schema default, the seed of `ParseSettings` and the fallback of `checkVPPLCPNetns` are the same value | Explicit names stay valid, because an operator may run Ze inside a named namespace |
-| AC-2 | `ParseSettings` given an enabled VPP section, with no `lcp` block or with one that omits `netns` | `LCP.Netns` is empty, `Validate` accepts it, and `GenerateStartupConf` writes a `linux-cp` section that holds `lcp-sync` and `lcp-auto-subint` and no `default netns` line | An explicit name is kept as written and still gives `default netns <name>`, for the same operator |
-| AC-3 | `ze doctor` given `bgp` and `vpp { lcp { enabled true } }` with `netns` omitted, and no daemon running, so only the configuration is judged | `ze doctor` prints its complete JSON report, `checkVPPLCPNetns` returns zero findings even when the namespace directory can be probed, and the report holds no `doctor-vpp-lcp-netns` | Other doctor findings stay, such as `doctor-vpp-lcp-plugin` and `doctor-runtime-not-checked`, because they report other conditions. The second says that the check of AC-6 did not run |
-| AC-4 | `ze doctor` given `bgp` and an explicit `netns dataplane`, `netns host` or `netns root` | `dataplane` gives `doctor-vpp-lcp-netns` with the name and "is not root-reachable", and on Linux a second finding when the namespace is absent. `host` and `root` give the one marker warning. Each finding keeps its message and its `fix` of today. `ze show diagnostic doctor-vpp-lcp-netns` prints both working remedies, the new default, and the restart that follows a committed `delete vpp lcp netns` | These warnings stay because Ze still runs in one namespace and cannot bind in another |
-| AC-5 | `docs/guide/vpp.md` and `docs/research/vpp-deployment-reference.md` after the change | Both pages state that `vpp.lcp.netns` defaults to empty, which leaves the TAPs in VPP's own namespace unless VPP was given a default namespace elsewhere. They name those places (an operator's `startup.conf`, and an `lcp default netns` line in a startup command file, `vpp startup-cli-file` included), say that changing the leaf moves no pair of a VPP that keeps running and how to restart after changing it, and name `network { instance }` as the way routing is separated. Both say that Ze creates LCP pairs for dummy and bond interfaces, that VPP gives a VLAN on one of them its own pair while `lcp-auto-subint` is on, and that Ethernet interfaces have none until `spec-vrf.md` lands, and the other rows of Owed corrections are done. The second page says that VPP refuses a TAP name over 15 characters and never shortens one. Neither page, nor the doctor code description, says that netns-aware BGP binding is specced | The IPng reference values keep `dataplane`, because they describe IPng's deployment and not Ze's default |
-| AC-6 | A running VPP has the default namespace `dataplane`, from its own `startup.conf` or from `lcp default netns dataplane` in the file `vpp startup-cli-file` names. Ze's leaf is omitted or empty, and VPP holds LCP pairs for a bond, a dummy interface and a VLAN on that dummy. The same when those pairs are in `dataplane` because the setting named it when they were made | `GetLCPPair` returns each pair with the namespace `dataplane`, so PPPoE can open its control device there. `ze doctor` gives one `doctor-vpp-lcp-netns` warning that names the three TAPs and `dataplane`, says that the setting is empty, says that a service listening on the addresses of their interfaces, BGP included, is not reached through those TAPs, that PPPoE works while its accesses share one namespace, and that nothing is owed for a TAP no Ze service needs, and gives the likely causes and the remedies as "The runtime check `vpp-lcp-netns-observed`" lists them. It gives running Ze in `dataplane` only under the condition that a file VPP reads at start makes `dataplane` its default, and says that Ze has not read those files and that the other remedy applies when no such line is found. It says that there can be other causes, and it does not say that VPP holds a default namespace. Its `fix` is `ze show diagnostic doctor-vpp-lcp-netns`, which prints the same causes and remedies. The answer is the same whoever starts VPP, whether Ze made the pairs or not, after Ze restarts or reconnects over a VPP that kept them, with and without `bgp` in the configuration, and with no configuration tree | No warning when Ze runs in that namespace, because Ze can bind there, or when the pair is in VPP's unnamed namespace. With an explicit leaf that differs from the reported name, readback still refuses the pair, because the operator asked for one namespace and got another |
-| AC-7 | The case of AC-6, but (a) Ze cannot compare the reported namespace with its own, or (b) there is no complete answer, the case of a `vpp` plugin that runs with `process separate` included | (a) `ze doctor` gives one `doctor-vpp-lcp-netns` warning for all such pairs, which names each TAP with its namespace and the cause. (b) It gives one such warning, which names the cause. Each says what the operator does next, as the second table in "The runtime check `vpp-lcp-netns-observed`" lists it, with Ze's process id for `sudo ip netns pids`. `sudo ip netns add` comes only with the remedy of running Ze in the namespace, under its condition of AC-6. In both commands the name is one quoted shell word. The `fix` is that of AC-6, and the text it prints says the same. Neither claims that a TAP is misplaced or that it is sound | No warning when VPP answers that it holds no pair, because no TAP can be misplaced |
-| AC-8 | The interface configuration is applied a second time, with an enabled dummy interface that the first apply created, on the VPP backend with LCP enabled | The apply succeeds and sends VPP no second pair add. Ze still holds the pair's record, so deleting the dummy removes the pair first, a bond still refuses the dummy as a member, and another interface still cannot take its TAP name. When a later step of that apply fails, its rollback leaves the pair in place | A dummy that the apply itself created gets its pair, and a rollback that VPP confirms removes both. A pair VPP refuses for an interface that has none still fails the apply, because the interface would have no TAP |
-| AC-9 | (a) VPP refuses, or does not answer, the delete of the pair of a dummy or bond that is being removed. (b) At the set-up of a pair, VPP holds one with another TAP name or in a namespace the setting does not accept, or does not answer the read. (c) At the set-up of a pair, VPP holds the expected one and Ze has no record of it, as after a reconnection. (d) At the set-up of a pair, the ready backend holds no VPP index for the name | (a) The removal fails. Ze keeps the record and sends no interface delete, so the next removal sends the pair delete again. (b) The apply fails, Ze sends no pair add, and the record stays as it was. (c) Ze records the pair and sends no add. (d) The apply fails, Ze sends nothing, the record stays as it was, and the error names the interface and says to commit again. The errors of (a) and (b) name the interface, give VPP's answer and the remedy of "How Ze keeps the pair record", and never tell the operator to delete an interface | When VPP answers a delete with "no pair", the removal still fails once, as today, and Ze drops the record, because no pair is left to lose |
+| AC-1 | An enabled `vpp` section with no `lcp netns` | The YANG default, `ParseSettings` and the doctor check all answer the empty name, and `startup.conf` has `lcp-sync` and `lcp-auto-subint` and no `default netns` line | An explicit name still gives `default netns <name>`: the operator asked for it |
+| AC-2 | `ze doctor` on a configuration with `bgp`, for `netns` omitted, `dataplane`, `host` and `root` | Omitted gives a complete report with no `doctor-vpp-lcp-netns`. Each of the three names gives none either when `ze doctor` runs in the namespace of that name. Otherwise it gives the findings and text of today, also when the namespace is absent or cannot be read | The findings of a name that is another namespace: Ze still cannot bind there. Those of a name Ze cannot compare: nothing shows that it is Ze's own |
+| AC-3 | The setting is empty and VPP reports a pair in the namespace `dataplane` | `GetLCPPair` answers the pair with the namespace `dataplane`, and PPPoE prepares its access with it | With an explicit name, a pair in any other namespace is still refused: it contradicts the setting |
+| AC-4 | The case of AC-3 with the daemon running | `ze doctor` gives one `doctor-vpp-lcp-netns` warning naming each TAP and its namespace, or one that says it cannot tell when the read fails | No warning when Ze runs in that namespace: BGP can bind there |
+| AC-5 | A commit gives an address to an Ethernet port on VPP, and to a VLAN on it | Each has a Linux device with the configured name, in Ze's namespace, that holds the address when the commit returns. A second commit of the same configuration succeeds and sends no pair request | With `vpp lcp enabled false` no device exists. With `auto-subint false` the VLAN has none: the operator turned them off |
+| AC-6 | A port that is a bond member or a mirror destination | It has no pair, and the commit succeeds | The bond itself has one: it holds the addresses |
+| AC-7 | A commit moves a paired port into a bond, and a later one takes it out and gives it an address | The first removes the pair before the port is added. The second makes the pair, and its TAP holds the address when the commit returns | None on the member: the bond's device carries the traffic |
+| AC-8 | A commit takes an Ethernet port with a VLAN out of the configuration, or disables it | Both Linux devices are gone, and VPP still has the port | A pair on that port that Ze did not make stays: its owner made it |
+| AC-9 | A commit fails after the pair step | Exactly the pairs that existed before the commit exist, with their addresses | None made by the failed commit: its undo removes them. A pair VPP refuses on a port is no failed commit (AC-23) |
+| AC-10 | Ze restarts beside a running VPP that holds pairs for a port, a VLAN and a bond | Ze records the three. Adding the port to a bond removes its pair, and deleting the bond removes its pair | A pair of an interface the configuration does not name is left in VPP: Ze cannot tell who made it |
+| AC-11 | A pair is made on an interface that already has an address in VPP: a dummy added with its address by one commit, and a port of a VPP that kept running | The Linux device holds the address when the apply ends | With `vpp lcp sync false` it does not: the operator turned the copy off |
+| AC-12 | BGP starts, or a reload adds a peer, while the configuration gives the local address to an interface and no device holds it yet | BGP runs with every peer, `ze doctor` reports `doctor-bgp-listener-down` naming the address, and the listener opens when the address appears, which clears the finding | A local address that no configured interface has still fails the start and the reload with today's error: nothing will bring it |
+| AC-13 | The local address is IPv6 and in duplicate address detection when the listener is opened, at the start and at a reload | The listener opens when the kernel reports the address usable | If detection fails, the listener stays closed and `ze doctor` reports it: another host has the address |
+| AC-14 | A port, VLAN or tunnel on VPP whose Linux name would have 16 characters, or a character VPP refuses, with LCP enabled | Start, commit and reload succeed, the interface forwards, and VPP gets no request for that name. `ze doctor` and `ze doctor config <file>` give one `doctor-vpp-lcp-pair` naming the interface, the Linux name and the rule. It is an error when the same configuration gives a BGP neighbor its local address there, otherwise a warning. A name of 15 characters gets its Linux side and no finding | With LCP disabled, or on the kernel backend, there is no finding: no such device is wanted |
+| AC-15 | Linux has a route for a prefix that Ze also has, learned or as a static route of the main table: a route through a TAP with another next hop, or a `blackhole`, `unreachable` or `prohibit` route | A route Linux learned, from DHCP or another daemon: VPP forwards by Ze's next hop, and by the Linux one after Ze withdraws. A route typed by hand through a TAP: VPP forwards by the Linux one. A `blackhole`, `unreachable` or `prohibit` route typed by hand after the first pair: VPP drops the traffic. In both typed cases `ze doctor` gives `doctor-fib-vpp-linux-route` with the prefix, the table, what VPP does and the fix `ip route del <prefix>`. Its message says that a route systemd-networkd or netplan writes must leave that configuration too. After that command VPP forwards by Ze's route and the finding is gone. A connected prefix keeps VPP's interface route. A packet to `224.0.0.5` that arrives on a paired port reaches its TAP | The route typed by hand stays ahead: VPP has no priority between it and SRv6 steering. On a VPP that kept the older source every Linux route wins until VPP restarts, and `ze doctor` reports `doctor-fib-vpp-source-priority` |
+| AC-16 | A real VPP v26.06 with `vpp` defaults, one Ethernet port, one VLAN, and another BGP implementation on each, over IPv4 and IPv6 | The sessions reach Established with Ze accepting the connection and with Ze opening it. A prefix learned on each is in VPP's FIB under `ze-fib-vpp`, and a packet to it leaves by the right port. The sessions come back after a Ze restart and after a VPP restart | The sessions are down while Ze or VPP restarts: the TAP or the socket is gone |
+| AC-17 | A GRE, an IPIP, a WireGuard and a VXLAN interface on VPP with an address | Each has a Linux device, a TUN for the first three, and a BGP session over each reaches Established, with packets of TTL 1 and while an Ethernet port has a pair too | None: every tunnel kind of the table is proven |
+| AC-18 | A router on the port's network sends router advertisements, with the TAP in Ze's namespace and with it in a named one | The TAP keeps the configured addresses and its link-local one, and Linux routes only by them. When either kernel setting cannot be written, in either namespace, the commit succeeds, the pair of a port, VLAN or tunnel is removed, the interface forwards, and `ze doctor` gives `doctor-vpp-lcp-pair` with the kernel's error | The link-local address: IPv6 needs one on every device. An operator's own `sysctl` setting for the device wins: the operator asked for it. The pair of a dummy or a bond stays when the write fails, with the finding: it works today without the settings |
+| AC-19 | VPP refuses or does not answer the delete of a pair | The commit fails with VPP's answer, the record stays, and the next delete sends the request again | When VPP says the interface has no pair, the delete succeeds: the wanted state holds |
+| AC-20 | A BGP neighbor outside every configured interface prefix, on VPP | Without `fib kernel`, `ze doctor` gives one `doctor-vpp-host-routes` warning naming the neighbor, with the fix `set fib vpp` and `set fib kernel`. With both blocks the session reaches Established | No warning with both blocks: Linux has the route |
+| AC-21 | The pages of the documentation checklist | They state the empty default, which interfaces have a Linux side, when one gets none, when a neighbor needs `fib kernel`, which services the ports now reach, that a firewall chain for forwarded traffic also filters what is for the router and which terms it then needs, what works with a VPP in another network namespace, and what an operator must do at the upgrade | The IPng tables keep `dataplane`: they describe IPng |
+| AC-22 | A prefix has SRv6 steering in VPP, and also an IP route of Ze or a Linux route through a TAP: at rest, while the route changes from IP to SRv6 and back, and after a Ze restart that left the IP route behind | At rest and after the restart, VPP sends each packet of the prefix with its SRv6 header. During the change every packet goes by the old route or by the new one. When steering is removed, VPP uses Ze's IP route | The IP route stays in VPP beneath steering, as today: it carries no packet |
+| AC-23 | A configuration that starts today, with Ethernet ports only, where no pair can be made: `netns` names a missing namespace, an external VPP has no `linux_cp_plugin.so`, or VPP refuses the pair | Start, commit and reload succeed, the port has its address in VPP and forwards, and `ze doctor` gives the finding and fix of "A port that gets no Linux side". After the cause is gone, the next commit or connection to VPP makes the pair and clears the finding. With a BGP neighbor on that port, a start keeps BGP and its other peers running, and a commit that adds the neighbor is refused | A dummy or a bond in the same case fails the commit, as today. A VPP that does not answer fails it too: Ze cannot know what VPP did |
+| AC-24 | A Linux device already has the name a port, a VLAN, a tunnel, a dummy or a bond would get, such as one opened with `af-packet` or of a Mellanox port, or a `dummy0` or `bond0` of the host | Start, commit and reload succeed, and VPP gets no pair request. VPP has the interface with its addresses, and it forwards. The Linux device keeps its index, addresses and link state. `ze doctor` gives one `doctor-vpp-lcp-pair` naming both and the remedies. An entry with another name gets its Linux side, for a port with an `os-name`. A second commit, and a Ze restart beside the running VPP, keep the TAP VPP already made for an interface and give no such finding | A commit that adds such a VLAN to an interface that has its Linux side is refused before the VLAN is made: VPP would take the device at once |
+| AC-25 | `vpp.external true`, an empty `netns`, and a VPP with no default namespace that runs in another network namespace than Ze, with an Ethernet port, a dummy and a bond | Start, commit and reload succeed. The port forwards and VPP gets no pair request for it. The dummy and the bond have their pairs in VPP's namespace, as today, and no device or setting of Ze's namespace changes. `ze doctor` gives one `doctor-vpp-lcp-netns` warning that says VPP runs in another namespace and what to do. With a BGP neighbor on one of these interfaces, `doctor-bgp-listener-down` is the error, and BGP keeps running with its other peers. With the same VPP in Ze's namespace, each interface has its Linux side and there is no finding | When Ze cannot tell where VPP runs, the port gets no pair either and the finding says why: a pair in a place Ze cannot check is worse than none |
+| AC-26 | A WireGuard interface on VPP with an IPv4 and an IPv6 address, and one peer whose `allowed-ips` name its tunnel addresses, then one with `0.0.0.0/0` and `::/0`, each with `vpp lcp enabled` true and false | A packet from another port of the router to the peer's tunnel address arrives at the peer, in both families, with no route in the configuration. With LCP on, TCP between the router and the peer works both ways. VPP holds the routes under `ze-wireguard`. A static or learned route for the same prefix wins while it exists. A commit that removes the peer, the address or the interface removes the routes, and a Ze restart leaves exactly the wanted ones | A destination outside the interface's prefixes still needs a route: it does on Linux too |
 
 ## End-to-End User Stories
 
-| # | User does | Path through system | Test proving it works |
-|---|-----------|---------------------|-----------------------|
-| 1 | Enables VPP and BGP without naming a namespace, and runs `ze doctor` | YANG default to `ParseSettings` to `startup.conf`, and config tree to `checkVPPLCPNetns` | `test/ui/doctor-vpp-lcp-netns-default.ci`, `TestManagedStartupDefaultsAndExplicitHugepagesPreserveOutput` |
-| 2 | Sets `netns dataplane` beside BGP and runs `ze doctor` | config tree to `checkVPPLCPNetns` to the warning with both remedies | `test/ui/doctor-vpp-lcp-netns.ci`, `TestDoctorLCPNetnsIsolated` |
-| 3 | Runs `ze show diagnostic doctor-vpp-lcp-netns` after that warning | the registered code description | `TestDoctorLCPNetnsCodeDescription` |
-| 4 | Runs VPP from a `startup.conf` with `default netns dataplane`, points Ze at it without naming a namespace, and runs `ze doctor` | an empty field to VPP, the reported name through the read of all pairs to the runtime check | `TestDoctorLCPNetnsObserved`, `TestVPPLCPDefaultNetnsDeployment` |
-| 5 | Commits a change to an interface configuration that already has a dummy interface, over VPP | the interface apply to `CreateDummy` and `SetupLCPPair`, both of which keep what exists | `TestApplyExistingDummyKeepsLCPPair`, `TestSetupLCPPairAsksVPP` |
-| 6 | Removes a dummy interface while VPP refuses the delete of its pair | the commit to `DeleteInterface` and `RemoveLCPPair`, which keeps the record and says how to recover | `TestDeleteInterfaceKeepsRecordOnFailedPairDelete` |
+| Story | Path | Evidence |
+|-------|------|----------|
+| As a WireGuard user on VPP, I reach my peer's tunnel address with no static route, as on Linux, and run BGP to it | WireGuard interface, route to the peer, TUN | AC-17, AC-26 |
+| As an operator, I give a VPP port an address and a BGP neighbor, and traffic follows the learned routes | configuration, pair, TAP, BGP, RIB, VPP | AC-16 |
+| As an operator, I use a neighbor's loopback for iBGP, and `ze doctor` tells me what is missing | doctor, `fib kernel` | AC-20 |
+| As an operator, I move a port into a bond with one commit | pair removal, bond | AC-7 |
+| As an operator who runs VPP's Linux side in `dataplane`, I upgrade and it stays there. My ports get a Linux side there too | explicit `netns` | AC-1, AC-2, AC-18 |
+| As a BNG operator over a VPP that I start, my PPPoE accesses work with no `netns` in Ze | readback | AC-3 |
+| As an operator who forwards over VPP and runs no BGP, I upgrade and every port still forwards | a port that gets no Linux side | AC-14, AC-23, AC-24 |
+| As an operator of SRv6 services, I upgrade and no packet loses its SRv6 header | the source priority | AC-22 |
+| As an operator who runs VPP in a container beside Ze, I upgrade, my dummies and bonds work as before, and `ze doctor` tells me why BGP cannot use the ports | the namespace of VPP's process | AC-25 |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestParseSettings` (minimal case) | `internal/component/vpp/config_test.go` | An omitted leaf parses as empty (AC-2) | update |
-| `TestEmptyNetnsSurvivesParseAndValidate` | `internal/component/vpp/config_test.go` | Omitted and empty both parse as empty and validate; an explicit name is kept (AC-2) | update |
-| `TestManagedStartupDefaultsAndExplicitHugepagesPreserveOutput` | `internal/component/vpp/managed_startup_test.go` | The default output has no `default netns` line (AC-2) | update |
-| `TestGenerateStartupConfEmptyNetnsOmitsDirective` and the explicit `dataplane` cases | `internal/component/vpp/startupconf_test.go` | An explicit name still gives `default netns <name>` (AC-2) | keep |
-| `TestDoctorLCPNetnsDefaultSilent` | `internal/plugins/iface/vpp/register_test.go` | Takes the place of `TestDoctorLCPNetnsDefaultIsolated`, whose asserted default Thomas's ruling reverses: an omitted leaf gives no finding, with a live probe directory (AC-3) | replace |
-| `TestDoctorLCPNetnsIsolated`, `TestDoctorLCPNetnsRootMarkerWarns`, `TestDoctorLCPNetnsMarkerWithLiveProbe`, `TestDoctorLCPNetnsEmptyLeafSilent`, `TestDoctorLCPNetnsNoBGP`, `TestDoctorLCPNetnsDisabled`, `TestDoctorLCPNetnsAbsentFromHost`, `TestDoctorLCPNetnsPresentOnHost`, `TestDoctorLCPNetnsProbeError`, `TestDoctorLCPNetnsRemediation` | `internal/plugins/iface/vpp/register_test.go` | Which findings an explicit value gives, and their messages and `fix`, do not change (AC-4) | keep |
-| `TestDoctorLCPNetnsCodeDescription` | `internal/plugins/iface/vpp/register_test.go` | The description keeps both remedies for a name in the setting. For an empty setting it gives running Ze in the namespace only under its condition. It also states the empty default and the restart that follows a committed `delete vpp lcp netns` (AC-4) | update |
-| `TestLCPNetnsDefaultsAgree` | `internal/plugins/iface/vpp/register_test.go`, a package that can read all three | The default is written three times, because YANG cannot name a Go value. The test reads the leaf's default from the compiled YANG module, and fails when the leaf is missing, declares no default, or declares one that is not empty. It then requires `ParseSettings` of an omitted leaf to give that value, and `checkVPPLCPNetns` on an omitted leaf to give the findings it gives for that value written out. Changing any one of the three alone turns it red (AC-1) | new |
-| `TestGetLCPPairEmptySettingReturnsReportedNamespace` | `internal/plugins/iface/vpp/lcp_query_test.go` | An empty setting and a pair reported in `dataplane` give the pair with that name (AC-6) | new |
-| `TestLCPPairReadRefusesIncompleteReadback` ("wrong namespace"), `TestLCPPairReadPreservesEmptyNamespace` | `internal/plugins/iface/vpp/lcp_query_test.go` | An explicit setting still refuses another name, and an unnamed namespace still reads back as empty (AC-6) | keep |
-| `TestDoctorLCPNetnsObserved` | `internal/plugins/iface/vpp/register_test.go` | Finds the check in the registry's `runtime` phase and runs it over faked VPP answers. One warning for `dataplane`, with the likely causes, the statement that there can be others, the first remedy, the second one with its condition, the statement that Ze has not read VPP's files, the `fix` of AC-6, and no claim that VPP holds a default namespace. The same warning with `vpp.external` true and false, with a tree that holds `bgp`, a tree without it, and no tree, and with a backend that has no record of the pairs. An answer that stops before the last pair is continued from its cursor, and the pairs of both parts are named. A continuation answered with `INVALID_VALUE` starts the read again, and the warning names only the pairs of the second read. Two namespaces give two warnings. None for an unnamed namespace, for the namespace Ze runs in, with an explicit setting, with LCP disabled, or with no pair, where the faked reply carries no error and a cursor that is not the end value, as VPP answers (AC-6) | new |
-| `TestDoctorLCPNetnsObservedCannotTell` | `internal/plugins/iface/vpp/register_test.go` | An absent namespace path, an unreadable one, one that is not a namespace, a name that breaks the limits of `validateNetns`, no running VPP setting in the daemon, no connection to VPP, a VPP that does not answer, an error answer, `INVALID_VALUE` twice, and an answer that breaks off before the last pair each give one warning with its cause, what to do next, and no claim that a TAP is misplaced. For the first four, the warning says that PPPoE cannot use those TAPs. The name that breaks the limits is in no command. A name with `;`, `$` and a single quote is one quoted word in each command. With no running setting, the warning names `process separate`; with a kernel backend there is none. `sudo ip netns add` is given only with the condition of the second remedy. Two pairs that Ze cannot compare give one warning that names both causes (AC-7) | new |
-| `TestSetupLCPPairAsksVPP` | `internal/plugins/iface/vpp/apply_test.go` | One case for each row of the table in "How Ze keeps the pair record", with and without an earlier record. A pair VPP holds: no add, `iface.ErrInterfaceExists`, and a record, a new backend included. No pair: one add and a record, or no record when VPP refuses the add. Each other row: an error with its remedy, no add, the record unchanged. No error advises to delete an interface (AC-8, AC-9) | new |
-| `TestDeleteInterfaceKeepsRecordOnFailedPairDelete` | `internal/plugins/iface/vpp/apply_test.go` | For a dummy and a bond. A confirmed pair delete: the record goes, then the interface is deleted. A refused delete, no answer, or a backend that is not ready: an error, no interface delete, the record kept, and a second removal that VPP accepts deletes both. "No pair": an error that says to commit the removal again, and the record gone. No index for the name: the error of today, and the record gone. The undo of a new dummy (`RemoveLCPPair`, then `DeleteInterface`): a pair delete that VPP refuses once is sent again, and one refused twice leaves the dummy and its record (AC-9) | new |
-| `TestApplyExistingDummyKeepsLCPPair` | `internal/component/iface/config_apply_test.go` | Two applies of one dummy on the VPP backend, with a fake that answers `ErrInterfaceExists` for the second pair as the real backend does: the second succeeds, and a failure in a later step rolls back without removing the pair. In a first apply the rollback still removes the pair (AC-8) | new |
-| `TestApplyLoopbackLCPPairOnVPP` | `internal/component/iface/config_apply_test.go` | The first creation of a dummy and its pair does not change (AC-8) | keep |
-| `TestSetupLCPPairCreate`, `TestSetupLCPPairNetnsPassthrough`, `TestRemoveLCPPair`, `TestDeleteInterfaceRemovesLCPPair`, `TestSetupLCPPairCollision` and the bond test that sets up a pair | `internal/plugins/iface/vpp/apply_test.go`, `internal/plugins/iface/vpp/verify_test.go`, `internal/plugins/iface/vpp/bond_test.go` | Each set-up gains a faked "no pair" answer to the new read. The add and delete requests they assert do not change (AC-8) | update |
-| `TestVPPDoctorCodesRegistered` | `internal/plugins/iface/vpp/doctor_codes_test.go` | Covers the `runtime` phase as well | update |
+| `TestParseSettings`, `TestManagedStartupDefaultsAndExplicitHugepagesPreserveOutput` (changed) | `internal/component/vpp/config_test.go`, `internal/component/vpp/managed_startup_test.go` | AC-1 | |
+| `TestLCPNetnsDefaultsAgree` | `internal/plugins/iface/vpp/register_test.go` | AC-1, the three defaults are one value | |
+| `TestDoctorLCPNetnsDefaultSilent` | `internal/plugins/iface/vpp/register_test.go` | AC-2, `netns` omitted | |
+| `TestDoctorLCPNetnsOwnNamespaceSilent` | `internal/plugins/iface/vpp/register_test.go` | AC-2, for `dataplane`, `host` and `root`: silent for the namespace of the process, and the findings of today for another one, an absent one and one that cannot be read | |
+| `TestGetLCPPairEmptySettingReturnsReportedNamespace` | `internal/plugins/iface/vpp/lcp_query_test.go` | AC-3, the readback | |
+| `TestVPPPrepareUsesReportedNamespace` | `internal/component/l2tp/pppoe/dataplane/vpp/prepare_test.go` | AC-3, the PPPoE half: the control device is read in the namespace the pair reports. `TestNativeVPPAccessControlReadbackKeepsCallerNamespace` exists and proves that read on Linux | |
+| `TestDoctorLCPNetnsObserved` | `internal/plugins/iface/vpp/register_test.go` | AC-4 | |
+| `TestApplyPairsPortsBeforeAddresses` | `internal/component/iface/config_apply_test.go` | AC-5, the order of the requests, and no pair request on a second apply | |
+| `TestApplySkipsPairForMembersAndMirrors` | `internal/component/iface/config_apply_test.go` | AC-6 | |
+| `TestApplyMovesPairWithBondMembership` | `internal/component/iface/config_apply_test.go` | AC-7 | |
+| `TestApplyRemovesPairOfDroppedPort` | `internal/component/iface/config_apply_test.go` | AC-8 | |
+| `TestApplyUndoKeepsEarlierPairs` | `internal/component/iface/config_apply_test.go` | AC-9 | |
+| `TestConnectRestoresPairRecord` | `internal/plugins/iface/vpp/kept_test.go` | AC-10 | |
+| `TestLatePairAsksForSync` | `internal/plugins/iface/vpp/lcp_test.go` | AC-11, sent once for an apply, and only when an address was there and sync is on | |
+| `TestListenerWaitsForOwedAddress`, `TestListenerRefusesUnownedAddress` | `internal/component/bgp/reactor/reactor_listener_owed_test.go` | AC-12, at the start and at a reload | |
+| `TestListenerOpensAfterDuplicateAddressDetection` | `internal/component/bgp/reactor/reactor_listener_owed_test.go` | AC-13, with the address in the first read of the table | |
+| `TestOwedAddressRegistry` | `internal/core/network/addresses_test.go` | AC-12, an unregistered owner answers no | |
+| `TestOwedAddressesFollowTheApply` | `internal/component/iface/config_apply_test.go` | AC-12, owed from the accepted configuration until its apply has ended well | |
+| `TestLCPNameLimit` | `internal/plugins/iface/vpp/register_test.go` | AC-14, 15 and 16 characters, a refused character, and the severity with and without a BGP neighbor | |
+| `TestFibSourcePriorityBehindSteering`, `TestFibSourceOlderPriorityReported` | `internal/plugins/fib/vpp/routesource_test.go` | AC-15, AC-22 | |
+| `TestFibLinuxStaticRouteReported` | `internal/plugins/fib/vpp/routesource_test.go` | AC-15, found and cleared, for a route with a next hop and for each of the three discard routes | |
+| `TestVPPSRv6SteeringStaysAheadOfIPRoute` | `internal/plugins/fib/vpp/tables_srv6_test.go` | AC-22, both directions of the change and a leftover after a restart, on a model that orders sources as VPP does | |
+| `TestPortPairRefusalKeepsForwarding` | `internal/component/iface/config_apply_test.go` | AC-23, for a port, a VLAN and a tunnel, and the failure of a dummy and of a missing answer | |
+| `TestPairNameInUse` | `internal/plugins/iface/vpp/lcp_test.go` | AC-24, for a port, a VLAN, a tunnel, a dummy and a bond: no request sent, no error, and the reason recorded for `ze doctor`. The TAP of the interface's own pair is no name in use, and a device of that name with another index is one. Also the refused VLAN of a paired port | |
+| `TestPairSettingsInNamedNamespace` | `internal/plugins/iface/vpp/lcp_integration_linux_test.go` | AC-18, the write in a named namespace, and its error when the write or the read back fails | |
+| `TestDefaultNowReturnsTheWriteError`, `TestDefaultNowKeepsOperatorValue` | `internal/component/sysctl/sysctl_test.go` | AC-18 in Ze's own namespace: a refused write and a missing device give an error, and an operator's value stays | |
+| `TestApplyRemovesPairWhenSettingFails` | `internal/component/iface/config_apply_test.go` | AC-18, in Ze's own namespace and in a named one: the pair of a port, a VLAN and a tunnel goes and the apply succeeds, and that of a dummy and a bond stays with its finding | |
+| `TestPeerNetworkNamespace` | `internal/component/vpp/process_peer_integration_linux_test.go` | A-12, AC-25: a peer in this namespace, a peer in another one, the way through `/proc`, and a peer whose namespace cannot be read | |
+| `TestNoPortPairOutsideReach` | `internal/plugins/iface/vpp/lcp_test.go` | AC-25: no port request for another namespace, for one Ze cannot tell and for a name Ze cannot open, and the unchanged request of a dummy and a bond | |
+| `TestPairInOtherNamespaceOfSameNameRemoved` | `internal/plugins/iface/vpp/lcp_test.go` | R-11, the device VPP reports is not in the namespace Ze opened | |
+| `TestDoctorLCPNetnsVPPElsewhere` | `internal/plugins/iface/vpp/register_test.go` | AC-25, both texts, each a warning | |
+| `TestWireguardPeerRoutesWanted` | `internal/plugins/iface/vpp/wireguard_routes_test.go` | AC-26: an address, a prefix inside, the whole prefix as two halves, prefixes outside, a disabled peer, a /31 and a /127, both families, and a next hop that is never Ze's own address | |
+| `TestWireguardPeerRoutesFollowPeersAndAddresses`, `TestWireguardPeerRoutesAfterRestart` | `internal/plugins/iface/vpp/wireguard_routes_test.go` | AC-26: only the difference is sent, a route goes before its peer, address or interface, and a leftover of an earlier Ze is removed | |
+| `TestStaticWinnerLeavesNoFibVPPRoute` | `internal/component/sysrib/sysrib_test.go` | A-6 | |
+| `TestSetupLCPPairHostType`, `TestSetupLCPPairKeepsForeignPairOnPort` | `internal/plugins/iface/vpp/lcp_test.go` | AC-17, AC-8 | |
+| `TestApplyStopsRouterAdvertisementsOnPair` | `internal/component/iface/config_apply_test.go` | AC-18 | |
+| `TestRemoveLCPPairKeepsRecordUntilGone` | `internal/plugins/iface/vpp/lcp_test.go` | AC-19 | |
+| `TestDoctorVPPHostRoutes` | `internal/plugins/iface/vpp/register_test.go` | AC-20 | |
 
 ### Boundary Tests (numeric inputs)
-N/A: no numeric input changes. `TestValidateNetnsRefusesWhatVPPCannotCarry` covers the string limits of `validateNetns`.
+| Field | Range | Last Valid | Invalid Below | Invalid Above |
+|-------|-------|------------|---------------|---------------|
+| Length of a Linux device name | 1 to 15 | 15 | N/A, an empty name is refused before | 16 |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `doctor-vpp-lcp-netns-default` | `test/ui/doctor-vpp-lcp-netns-default.ci` | `ze doctor` on BGP and VPP with the leaf omitted prints its report without `doctor-vpp-lcp-netns` (AC-3). A positive assertion on the report keeps the rejection from passing on empty output | new |
-| `doctor-vpp-lcp-netns` | `test/ui/doctor-vpp-lcp-netns.ci` | `ze doctor` on BGP and VPP with `netns dataplane` prints the warning (AC-4). The file's header comments, which explain why it omits the leaf, change with it | update |
-| `TestVPPLCPDefaultNetnsDeployment` | `internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go` | Real VPP v26.06 in a container, started from a `startup.conf` with `default netns dataplane` while Ze's setting is empty. The bond and dummy pairs Ze creates, and the pair VPP makes for a VLAN that Ze creates on the dummy, are in `dataplane`. `GetLCPPair` returns that name for each native name, and the runtime check gives one warning that names the three TAPs. After Ze deletes the dummy, VPP lists neither its pair nor the VLAN's. A new backend over the same VPP, with no records, gives the same warning (AC-6). A second `SetupLCPPair` for the dummy leaves its pair readable (AC-8). The compiled VPP stub answers no LCP message, so `./le test functional vpp` cannot cover this | new |
+| `doctor-vpp-lcp-netns-default` | `test/ui/doctor-vpp-lcp-netns-default.ci` | A default configuration gets no namespace warning | |
+| `doctor-vpp-lcp-netns` (changed) | `test/ui/doctor-vpp-lcp-netns.ci` | An explicit `netns dataplane` is still reported. The file omits the leaf today, so it now names it | |
+| `doctor-vpp-host-routes` | `test/ui/doctor-vpp-host-routes.ci` | A distant neighbor with no `fib kernel` | |
+| `doctor-vpp-lcp-name` | `test/ui/doctor-vpp-lcp-name.ci` | 16 characters are reported before the upgrade, 15 are not | |
 
 ### Interop Tests
-N/A (Scope: config): no wire-visible behavior changes.
+All run on a real VPP v26.06 on the Linux server, in the `vpp-iface` deployment proof, with the `vpp` block that proof uses for the container and no `lcp` setting. The neighbor is a second container with FRR, joined to the VPP port.
+
+| Test | Location | Peer Daemon | Validates | Status |
+|------|----------|-------------|-----------|--------|
+| `bgp-session` | `internal/le/test/deployment/vppifacebgp.go` | FRR | AC-5, AC-12, AC-13, AC-16, AC-18, and AC-10 by its Ze restart | |
+| `bgp-route-wins` | `internal/le/test/deployment/vppifacebgp.go` | FRR | AC-15 with a learned and a typed Linux route, a host `blackhole`, a static route of each kind and a packet to `224.0.0.5`, AC-22 with real packets | |
+| `bgp-vpp-elsewhere` | `internal/le/test/deployment/vppifacebgp.go` | FRR | AC-25: VPP in a container with a network of its own and Ze outside it, with traffic through the port, then both in one namespace with a session | |
+| `bgp-port-without-pair` | `internal/le/test/deployment/vppifacebgp.go` | none | AC-14, AC-23, AC-24, each with traffic through the port before and after the cause is gone. AC-24 also with a `dummy0` and a `bond0` that Linux has before Ze starts | |
+| `bgp-pair-late` | `internal/le/test/deployment/vppifacebgp.go` | none | AC-11, for a dummy in one commit, and for an address given by `vppctl` before the pair | |
+| `bgp-bond-move` | `internal/le/test/deployment/vppifacebgp.go` | none | AC-7, AC-8 | |
+| `bgp-over-tunnel` | `internal/le/test/deployment/vppifacebgp.go` | FRR | AC-17, and AC-26 with a packet forwarded from another port, before and after a Ze restart, with `vpp lcp enabled` true and false, with both forms of `allowed-ips`, and with a static route that wins while it exists | |
+| `bgp-far-neighbor` | `internal/le/test/deployment/vppifacebgp.go` | FRR | AC-20 | |
 
 ## Subsystems changed
-- `internal/component/iface` - the apply step of a dummy interface, which accepts an LCP pair that VPP already holds, and the comment on `SetupLCPPair` and `RemoveLCPPair` in the `Backend` interface.
-- `internal/component/vpp` - the default, description and `ze:help` of `vpp/lcp/netns` and the description of `vpp/lcp/enabled` in the component's YANG module, the omitted-leaf seed in the settings parser, the comment that states it, and the export of the namespace name rule.
-- `internal/plugins/iface/vpp` - the omitted-leaf fallback of the `vpp-lcp-netns` doctor check, pair creation, which reads the pair from VPP first, pair removal, which keeps the record until the pair is gone, pair readback under an empty setting, the runtime check `vpp-lcp-netns-observed`, the description of the `doctor-vpp-lcp-netns` code, and the comments that say Ze always writes VPP's default namespace, which is false when an operator gives VPP one.
+- `internal/component/vpp` - the default, description and help of `vpp/lcp/netns`, the seed in the settings parser, the one fixed command that copies the state of the pairs, and the network namespace of the process Ze is connected to.
+- `internal/component/sysctl` - the call that sets a default and returns the error of the write.
+- `internal/core/sysctl` - the registry through which the interface component reaches that call.
+- `internal/component/iface` - the pair steps of the apply, their undo, the pairs of dropped ports, and the answer to which addresses are still owed.
+- `internal/plugins/iface/vpp` - host type, foreign pairs, record and readback of pairs, where a pair would go, the look at the name before a request, the two kernel settings of a new device, the routes to WireGuard peers, and the doctor checks.
+- `internal/plugins/fib/vpp` - the priority of `ze-fib-vpp`, the finding on an older one, and the finding on a Linux route typed by hand.
+- `internal/component/bgp/reactor` - a listener that waits for its address.
+- `internal/core/network` - the registry for the addresses still owed.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | `internal/component/vpp/yang/ze-vpp-conf.yang`: default, description and help. No new leaf |
-| YANG validation constraints | No | `validateNetns` keeps the accepted set, and an empty value is valid |
+| YANG schema (new RPCs/config) | Yes | `internal/component/vpp/yang/ze-vpp-conf.yang`: default, descriptions and help. No new leaf |
+| YANG validation constraints | No | A name VPP cannot use must not stop a configuration that starts today, so it is a doctor finding |
 | YANG custom validators | No | None added |
 | CLI commands/flags | No | None changed |
 | CLI grammar (keyword before value) | No | None changed |
 | Editor autocomplete | No | The leaf's path and type do not change |
-| Functional test for new RPC/API | Yes | The two `test/ui` files of the TDD plan |
+| Functional test for new RPC/API | Yes | The four `.ci` files of the test plan |
 | Pipe completeness | No | No output handler changes |
 | Env var registration | No | None changed |
-| Doctor check for runtime dependencies | Yes | The existing `vpp-lcp-netns` check takes the new default, and `vpp-lcp-netns-observed` checks the running VPP |
-| Doctor code per problem class | Yes | The existing `doctor-vpp-lcp-netns` description changes. The new check reports the same problem, TAPs outside Ze's namespace, under the same code |
+| Doctor check for runtime dependencies | Yes | `vpp-lcp-netns` changes. New: the observed namespace, a VPP in another namespace, the host routes, the source priority, a port with no Linux side or a pair whose kernel settings failed, a Linux route that hides one of Ze |
+| Doctor code per problem class | Yes | `doctor-vpp-lcp-netns`, `doctor-vpp-lcp-plugin` and `doctor-bgp-listener-down` are reused, with their long text corrected. New: `doctor-vpp-host-routes`, `doctor-vpp-lcp-pair`, `doctor-fib-vpp-source-priority`, `doctor-fib-vpp-linux-route` |
 | Prometheus counters/metrics | No | None changed |
 | BGP family surface (new SAFI / capability / attribute) | N-A | No BGP protocol surface changes |
 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | A default changes; no feature is added |
-| 2 | Config syntax changed? | No | The leaf and its syntax do not change |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `docs/features/interfaces.md`: which VPP interfaces have a Linux side, and in "WireGuard Configuration" the routes Ze adds on VPP |
+| 2 | Config syntax changed? | No | A default changes, no syntax does |
 | 3 | CLI command added/changed? | No | None |
 | 4 | API/RPC added/changed? | No | None |
 | 5 | Plugin added/changed? | No | None |
-| 6 | Has a user guide page? | Yes | `docs/guide/vpp.md`: "How the two halves fit together", the leaf table row, the source anchor that quotes the default, and the `(netns)` row of Implementation status. "Running against an externally supervised VPP" and the text on `vpp startup-cli-file` also say that a default namespace set there places the TAPs, and how `ze doctor` reports it. The text on the leaf gives the restart that follows a change of it ("After `delete vpp lcp netns` is committed") |
+| 6 | Has a user guide page? | Yes | `docs/guide/vpp.md`: "How the two halves fit together", the leaf table, "After VPP restarts", Implementation status, a worked BGP example, when to add `fib kernel`, what the ports expose and how the firewall filters it, a host `blackhole` route that VPP copies, the network a VPP container needs for BGP, which WireGuard destinations need a route, and the VPP restart after the upgrade |
 | 7 | Wire format changed? | No | See Changed-Wire Census |
 | 8 | Plugin SDK/protocol changed? | No | None |
-| 9 | RFC behavior implemented, changed, or newly proven? | N-A | Not a protocol change |
-| 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md`: name `TestVPPLCPDefaultNetnsDeployment` beside `TestVPPBondLACPDeployment`, with the command that runs it |
-| 11 | Adds, completes or removes something a comparison with other router software lists? | No | `docs/comparison.md`, `website/compare/bgp.md` and `website/compare/nos.md` name no LCP namespace |
-| 12 | Internal architecture changed? | Yes | `docs/research/vpp-deployment-reference.md`: `### Network Namespace`, its readback paragraph included, `### TAP Interface Naming`, and the diagram under `### Architecture`. The IPng tables stay. `docs/architecture/doctor-and-health-checks.md` changes as row 15 says |
+| 9 | RFC behavior implemented, changed, or newly proven? | N-A | No protocol behavior changes |
+| 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md`: the new scenarios of `vpp-iface` and their second container |
+| 11 | Adds, completes or removes something a comparison with other router software lists? | No | The comparison pages name no LCP behavior |
+| 12 | Internal architecture changed? | Yes | `docs/research/vpp-deployment-reference.md` (Network Namespace, Architecture, TAP Interface Naming), `docs/architecture/fib/fib-vpp-route-ownership.md` (the priority and its reason), `docs/architecture/iface/management.md` (the pair steps), `docs/architecture/bgp/interface-event-reactions.md` and `docs/architecture/behavior/peer-lifecycle.md` (the wait) |
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | No | None |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/architecture/doctor-and-health-checks.md`, "The runtime phase: checks only the daemon runs": the "In-tree runtime check" table gains a row for `vpp-lcp-netns-observed` with its owner `internal/plugins/iface/vpp`, what it reads, what it reports and the code `doctor-vpp-lcp-netns`, with a source anchor to the check. "Every finding names the command that fixes it" gains the sentence that Documents departed from states |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/guide/vpp.md` and `docs/research/vpp-deployment-reference.md` change as rows 6 and 12 say, and `docs/architecture/doctor-and-health-checks.md` as row 15 says. `ai/rules/repo-maintenance.md` states no LCP default and lists no check, so it does not change |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/vpp.md`: check its VPP examples against the new default |
-| 18 | Does a page written only for the website cover this area? | No | `website/labs/vpp-dataplane/` and `website/use-cases/fttp-cpe/` cover VPP and name no LCP namespace |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/architecture/doctor-and-health-checks.md` and `docs/guide/health-checks.md`: the new checks and codes |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | The pages of rows 6, 12 and 15 |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/vpp.md` |
+| 18 | Does a page written only for the website cover this area? | No | `website/labs/vpp-dataplane/` names no LCP namespace. Phase 7 checks it again |
+
+### Public Pages (BLOCKING when an operator sees the change)
+| Page | What changes |
+|------|--------------|
+| `docs/guide/vpp.md` | As row 6 above, when an interface gets no Linux side, and the checks to run before the upgrade: `ze doctor config <file>`, in the namespace where Ze will run, and `ip link show <name>` for the name of each interface |
+| `docs/features/interfaces.md` | As row 1 above |
+| `docs/guide/health-checks.md` | The four new codes, and the wait in `doctor-bgp-listener-down` |
 
 ### Owed corrections
-Text that is wrong today, or that this change makes wrong, outside the namespace passages named above. The documentation phase corrects each one, except the YANG description.
-
 | Page | What it says | What it must say |
 |------|--------------|------------------|
-| `docs/guide/vpp.md`, "How the two halves fit together" | LCP "mirrors every VPP interface as a TAP device" | Ze creates LCP pairs for dummy and bond interfaces, plus any kind added by the time this lands. With `lcp-auto-subint` on, VPP gives a VLAN created on an interface that has a pair its own pair |
+| `docs/guide/vpp.md`, "How the two halves fit together" | LCP "mirrors every VPP interface as a TAP device" | The table of "Which interfaces get a Linux side" |
 | `docs/research/vpp-deployment-reference.md`, `### Architecture` | "LCP creates TAP mirrors in Linux for every VPP interface" | The same |
-| `internal/component/vpp/yang/ze-vpp-conf.yang`, the description of `vpp/lcp/enabled` | "LCP gives each VPP interface a TAP mirror in Linux, so a routing daemon binds an ordinary Linux socket." | The same. Phase 2 corrects it, with the `netns` leaf of that module |
-| `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, the `docs/guide/vpp.md` constraint in Required Reading, and A-5 | `vpp.lcp.netns` has the default `dataplane` | The default is empty, VPP's own namespace. Nothing is owed if that spec has closed by then |
+| `plan/post-release/features/spec-pppoe-vpp-dataplane.md` | `vpp.lcp.netns` has the default `dataplane` | The default is empty. Nothing is owed if that spec has closed |
+| `plan/post-release/features/spec-vrf.md`, the `linux_nl_plugin.so` choice and AC-9, AC-10 | The choice is open, AC-9 says that `fib-vpp` routes "are never overridden by `linux-nl`", and AC-10 adds the Ethernet and VLAN pairs | The choice is made here. AC-9 excepts a Linux route typed by hand, a discard route included, which `ze doctor` names, and keeps the proof for each table. AC-10 keeps the VRF part |
 
 ## Design presentation
 
 ### What changes
-An omitted `vpp.lcp.netns` now means that Ze names no namespace, instead of naming one called `dataplane`. When Ze starts VPP, the LCP TAPs of VPP interfaces and Ze's routing protocols then share a namespace with no setting, and `ze doctor` stops reporting a configuration that never named one. An explicit name, `dataplane` included, works and warns as before.
+BGP works over VPP's ports with nothing extra in the configuration. Four things make it so. The Linux side of each port is made where Ze runs. Every port, VLAN and tunnel with an address has a Linux side that holds the address. BGP waits for an address that the configuration promises and VPP has not delivered yet, in place of failing the start. And Ze's routes are ahead of the ones Linux learned, and still behind SRv6 steering. A route somebody typed in Linux by hand stays ahead of Ze's, and `ze doctor` names it. That includes a `blackhole` meant for the host only: VPP then drops the traffic it forwards for that prefix.
 
-VPP can still put TAPs in a namespace Ze did not name, for example because the operator's own `startup.conf` or a startup command file sets a default. Ze then accepts the namespace VPP reports, so PPPoE finds its control device, and `ze doctor` warns when Ze does not run in that namespace. The warning says what VPP reports, the likely causes and the remedy: take out the line that names the namespace, and restart. Running Ze in that namespace is a second remedy only when a file VPP reads at start makes it VPP's default. Ze does not read those files, so the message gives the condition to the operator. It does not claim to know the cause, so its `fix` prints the remedies and clears nothing. It asks the running VPP for all its LCP pairs, not the saved configuration and not Ze's own records. So it also finds the pairs that a VPP kept while Ze restarted, or since the setting had another value. For the same reason a router that runs only PPPoE sees it, and so does one whose VPP holds TAPs of another program in another namespace. When Ze cannot tell where the TAPs are, the warning says that instead. This part is the design's own choice, not a ruling of Thomas's: an empty setting asks for no namespace, so no reported name contradicts it, and refusing the pair would break PPPoE over a VPP the operator set up.
+A router that forwards over VPP today forwards after the upgrade. Where the Linux side of a port cannot be made, the port works as before without one, and `ze doctor` says why. The same holds for a dummy or a bond whose name another Linux device already has.
 
-The change also repairs a defect of today. On the VPP backend with LCP enabled, the second commit of an interface configuration that has a dummy interface fails: Ze adds the dummy's LCP pair again and VPP refuses it. Ze then forgets the live pair. A delete that VPP refuses loses it too. After the change Ze asks VPP which pair exists before it adds one, keeps a pair that VPP holds, and forgets a pair only when it is gone. How it does so is the design's own choice.
+BGP needs Ze and VPP in one network namespace. A VPP in a container with a network of its own keeps forwarding, and its dummies and bonds keep the Linux side they have there. BGP cannot use its ports, and `ze doctor` says so. A container that runs with the host's network has no such limit.
 
-This does not by itself give every VPP interface a TAP: Ze creates LCP pairs for dummy and bond interfaces today, VPP adds one for a VLAN that Ze creates on them while `lcp-auto-subint` is on, and `plan/post-release/features/spec-vrf.md` covers Ethernet interfaces and the VLANs on those. It also has one consequence that spec must settle: VPP's `linux-nl` plugin will follow the host's route changes and can copy some of those routes into VPP ahead of Ze's own (R-4). The agent recommendation is to land this change with or after that fix.
+SSH, the web interface and every other service of the router that listens on all addresses become reachable through VPP's ports, as they are through a Linux port. Logins and source lists apply to them as on a Linux port.
+
+The firewall does not. On Linux a `forward` chain filters only what the router passes on. VPP has one chain for everything that arrives, whether its hook is `input`, `forward`, `prerouting` or `ingress`, so a `forward` chain also filters what is for the router itself. If it drops by default, it blocks BGP and SSH to the router until it accepts them. VPP keeps no connection state either, so the chain must also accept the replies to what the router opens itself, by address and port. The guide shows these terms for BGP and SSH.
+
+An operator who named a namespace keeps it. After the upgrade VPP must restart once, because VPP fixes the priority of Ze's routes when it first sees them. `ze doctor` says so while it is owed.
+
+A BGP neighbor on the port's own subnet needs nothing else. A neighbor further away needs `fib kernel` beside `fib vpp`, so that Linux knows the way back, and `ze doctor` names each neighbor that needs it.
+
+A WireGuard peer is reachable at its tunnel address with no static route, as on Linux. Today VPP has no route that leads to a peer, so it drops that traffic, BGP or not. Ze adds the missing routes from the `allowed-ips` of the peers, behind every route of the operator or of a protocol.
 
 ### Before and after
-1. **BGP and a VPP that Ze starts, with `vpp { enabled true; lcp { enabled true } }`, no `netns`:**
-   - **Before:** `startup.conf` holds `default netns dataplane`. The TAPs go to `/var/run/netns/dataplane`, where Ze cannot bind, or pair creation fails when it is absent. `ze doctor` reports `doctor-vpp-lcp-netns`.
-   - **After:** `startup.conf` holds no `default netns` line. The TAPs are in VPP's own namespace, where Ze binds. `ze doctor` does not report `doctor-vpp-lcp-netns`.
-2. **The same with an explicit `netns dataplane`:**
-   - **Before:** `default netns dataplane`, and the `doctor-vpp-lcp-netns` warning, whose `fix` line is `ze show diagnostic doctor-vpp-lcp-netns`.
-   - **After:** the same. An operator who then takes the setting out, as the warning advises, restarts Ze after the commit, and the TAPs are placed as in 1. Without that restart, today as after this change, the dummies, bonds and TAPs are missing from the VPP that Ze restarted, other interfaces can lack new addresses, and `ze doctor` does not say so.
-   - **After, over a VPP that Ze does not start:** taking the setting out leaves the existing TAPs in `dataplane`. The warning on the setting goes, and while the daemon runs `ze doctor` gives the warning of 4 instead, until the operator stops Ze, restarts VPP and starts Ze. If no file VPP reads at start names `dataplane`, that is the only remedy: running Ze in `dataplane` would not help, because the restarted VPP makes the TAPs in its own namespace.
-3. **`ze show diagnostic doctor-vpp-lcp-netns`:**
-   - **Before:** says that netns-aware BGP binding is specced but not implemented.
-   - **After:** says that the leaf defaults to empty, that a name puts the TAPs outside Ze's namespace unless Ze runs in it, and gives the same two remedies for such a name: leave the leaf empty, or run Ze in the named namespace. It adds the likely causes of a TAP in a named namespace when the leaf is empty, with what clears them and the condition under which running Ze there helps, what to do when Ze cannot tell where the TAPs are, and the restart that follows a committed `delete vpp lcp netns`.
-4. **`vpp { enabled true; external true }`, no `netns`, with or without BGP, over a VPP whose own `startup.conf` holds `default netns dataplane`:**
-   - **Before:** Ze's default asks VPP for `dataplane` by name, so the TAPs go there whatever name the operator's file holds, and pair creation fails when that namespace is absent. In 5 it is the same. With an explicit empty `netns`, the TAPs go to the operator's namespace, readback refuses every pair, and PPPoE cannot start. A configuration with BGP that writes out `lcp { enabled true }` gets a `doctor-vpp-lcp-netns` warning about a name it never set; one with no `lcp` block, as here, gets none.
-   - **After:** the TAPs go to the operator's namespace, whatever its name. Readback returns that name and PPPoE uses it. While the daemon runs, `ze doctor` gives one `doctor-vpp-lcp-netns` warning that says Ze's setting is empty, names the TAPs and the namespace VPP reports, says what that means for BGP and for PPPoE, and gives the likely causes and the remedies. The first is to take out the line that names the namespace, stop Ze, restart VPP and start Ze. The second is to keep that line and run Ze in that namespace, which works here because the line is in a file VPP reads at start. The message states that condition, and says that Ze has not read the file. Its `fix` line is `ze show diagnostic doctor-vpp-lcp-netns`. When Ze already runs there, it gives none.
-5. **`vpp { enabled true; startup-cli-file <path> }`, no `netns`, with `lcp default netns dataplane` in that file:**
-   - **Before:** as in 4.
-   - **After:** as in 4, with the same warning. Restarting Ze alone does not clear it, because Ze runs the file again.
-6. **A second commit of an interface configuration that has a dummy interface, on the VPP backend with LCP enabled:**
-   - **Before:** the commit fails at the dummy's LCP pair and is rolled back.
-   - **After:** the commit succeeds, and the pair stays.
-7. **A commit that removes a dummy interface while VPP refuses the delete of its pair:**
-   - **Before:** the removal fails, and Ze has lost its record of the live pair.
-   - **After:** the removal fails, Ze keeps the record, and the error gives VPP's answer and says to stop Ze, restart VPP and start Ze.
+1. **Start with `interface { backend vpp; ethernet wan0 { unit default { ipv4 { address [ 192.0.2.1/30 ]; } } } }`, `vpp { enabled true; }` and a BGP peer with local address 192.0.2.1 and remote address 192.0.2.2:**
+   - **Before:** Linux has no device for `wan0`. BGP cannot bind 192.0.2.1, and its start fails.
+   - **After:** `ip address` shows `wan0` with 192.0.2.1/30. BGP waits until VPP is up, opens its listener, and the session establishes. The learned routes are in VPP.
+2. **The same with `unit v100 { vlan-id 100; ... }`:**
+   - **Before:** no Linux device.
+   - **After:** `wan0.100`, with its address.
+3. **`vpp { lcp { netns dataplane; } }`:**
+   - **Before:** the TAPs are in `dataplane`, and `ze doctor` warns that BGP cannot bind there.
+   - **After:** the same place and the same warning, and each port has its TAP there. When Ze itself runs in `dataplane`, the warning is gone, because BGP binds there.
+4. **`netns` omitted, over a VPP whose own `startup.conf` has `default netns dataplane`:**
+   - **Before:** the TAPs are in `dataplane` because Ze names it.
+   - **After:** the TAPs are in `dataplane` because VPP was told so. PPPoE works. `ze doctor` names the TAPs and the namespace.
+5. **A commit that adds `wan0` to a bond:**
+   - **Before:** `wan0` has no pair, and nothing changes in Linux.
+   - **After:** the Linux device `wan0` goes away and the bond's device carries the addresses.
+6. **A Linux route through `wan0` for 203.0.113.0/24, a prefix BGP also learned:**
+   - **Before:** `wan0` has no Linux side, so there is no such route.
+   - **After, learned by Linux** from DHCP or another daemon: VPP uses the BGP route.
+   - **After, typed by hand** as `ip route add 203.0.113.0/24 via 192.0.2.9`: VPP uses the typed one. `ze doctor` warns with `doctor-fib-vpp-linux-route` and the fix `ip route del 203.0.113.0/24`. If netplan or systemd-networkd writes the route, it must leave that configuration too, and the message says so.
+   - **After, `ip route add blackhole 203.0.113.0/24`,** typed to protect the host: VPP drops the traffic it forwards to that prefix, where before it used the BGP route. `ze doctor` gives the same finding and fix, and says that the traffic is dropped.
+7. **A BGP peer with remote address 198.51.100.7, on no subnet of the router, and no `fib kernel`:**
+   - **Before:** no session, and no reason given.
+   - **After:** `ze doctor` warns with `doctor-vpp-host-routes` and the fix. With `fib { kernel { } vpp { } }` the session establishes.
+8. **`ssh admin@192.0.2.1` from the network of `wan0`, with SSH listening on 0.0.0.0:**
+   - **Before:** no answer. SSH is reachable through Linux ports only.
+   - **After:** SSH answers and asks for the login, unless its source list refuses the client.
+   - **After, with a firewall chain on `forward` that drops by default:** no answer until that chain accepts TCP port 22 to the router.
+9. **`netns core` where no namespace `core` exists, on a router with Ethernet ports only:**
+   - **Before:** it starts and forwards, and `ze doctor` gives `doctor-vpp-lcp-netns`.
+   - **After:** it starts and forwards, with that finding. The ports have no Linux side, and `ze doctor` also gives `doctor-vpp-lcp-pair` with `ip netns add core`.
+10. **An external VPP without `linux_cp_plugin.so`, on such a router:**
+    - **Before:** it forwards, and `ze doctor` reports the plugin.
+    - **After:** the same.
+11. **`ethernet frankfurt-edge` with `vlan-id 100`, 18 characters in Linux:**
+    - **Before:** both forward.
+    - **After:** both forward. The port has its Linux side, and the VLAN has none. `ze doctor config <file>` says so before the upgrade.
+12. **`ethernet ens1f0` over a Mellanox port that stays in Linux as `ens1f0`:**
+    - **Before:** it forwards, and Linux has its own `ens1f0`.
+    - **After:** the same, and Ze does not touch that device. `ze doctor` names it. BGP over the port needs an entry with another name and `os-name`.
+13. **A prefix with an SRv6 service, for which Linux or Ze also has an IP route:**
+    - **Before:** VPP adds the SRv6 header.
+    - **After:** the same.
+14. **`vpp { external true; }` over a VPP in a container with a network of its own, with a port, a dummy and a BGP peer on the port:**
+    - **Before:** the port forwards, the dummy's TAP is in the container when a namespace `dataplane` exists there, and BGP fails its start.
+    - **After:** the port forwards, and the dummy's TAP is in the container's own network. BGP runs with its other peers. `ze doctor` says that VPP runs in another network namespace, and to give the container the host's network. Then the session establishes.
+15. **`wireguard wg0` with 10.0.0.1/24 and a peer whose `allowed-ips` is 10.0.0.2/32, and a host behind another port that sends to 10.0.0.2:**
+    - **Before:** VPP drops the packet, unless the operator wrote a route to 10.0.0.2/32 by `wg0`. This was read in the VPP source and measured for the router's own packets only.
+    - **After:** the packet reaches the peer. A route the operator wrote still wins.
+16. **`dummy dummy0` with `netns` omitted, on a host that has a `dummy0` of its own:**
+    - **Before:** VPP's TAP `dummy0` is in the namespace `dataplane`, when that exists, away from the `dummy0` of the host.
+    - **After:** VPP has the dummy and its address, and it forwards. It has no Linux side, the `dummy0` of the host is not touched, and `ze doctor` gives `doctor-vpp-lcp-pair`. Under another name the dummy gets its TAP in Ze's namespace.
 
 ### Alternatives set aside
 | Alternative | Why set aside |
 |-------------|---------------|
-| Keep `"dataplane"` and add a BGP-only `bgp { listen { netns } }` leaf | Rejected by Thomas on 2026-11-24. It would also cover BGP alone |
-| Keep `"dataplane"` and give Ze a full-stack `netns <name> { ... }` wrapper | Dropped by Thomas on 2026-12-21 in favor of `network { instance }` (`plan/post-release/features/spec-vrf-0-umbrella.md`) |
-| Remove `vpp.lcp.netns` | It would take the setting from operators who run Ze inside a named namespace, as IPng runs its daemons |
-| Over an operator's `startup.conf`, clear VPP's default with `lcp_default_ns_set` | It would override a file the operator owns, and change where VPP puts the later pairs of any other client |
-| Keep `"dataplane"` as the default for an external VPP only | One leaf would have two defaults, and `dataplane` would still be a guess about the operator's file |
-| With an empty setting, refuse a pair in a named namespace and only report it | PPPoE could not start over an operator's VPP that has a `default netns`, although it can open that namespace by name |
-| Warn only when `bgp` is in the saved configuration | The saved configuration is not what the daemon runs, and a runtime check may not read it as if it were (`docs/architecture/doctor-and-health-checks.md`) |
-| Warn only when the live BGP state shows a listener or a peer | A router that runs only PPPoE would see no warning, but the VPP backend would have to know BGP, and SSH, the web interface and every other listening service would be missed |
-| Work out which cause applies, and give a remedy and a command for that one only | Ze would have to read files it does not own and guess their paths. A name set on the running VPP, or held by the setting when the pair was made, is in none of them |
-| Give a dummy its pair only when the apply created the dummy, as a bond gets its pair | A dummy that an operation created has no pair when the apply reaches it, so it would never get one |
-| Let `SetupLCPPair` answer plain success for a pair VPP already holds | The apply could not tell that it created nothing, so the rollback of a later failure would remove a live pair |
+| Leave the route to a WireGuard peer to the operator, with a finding | On Linux the same configuration works with no route |
+| Pair the ports also in a namespace Ze cannot reach | No service of Ze could use them. Ze could not see a name that is in use there, nor stop router advertisements |
+| Let Ze enter the namespace of the VPP process and work there | It needs more rights over another container, and BGP would still not bind there: a listener in another namespace was dropped on 2026-12-21 |
+| Refuse an external VPP that runs in another namespace | It forwards today, and would stop at the upgrade |
+| Write the two kernel settings by the sysctl event, as for other interfaces | A failed write is only logged, so the apply could not remove the pair |
+| Priority `0x0f` for Ze's routes, ahead of every Linux copy | It is ahead of SRv6 steering too, so service traffic would lose its header while a route changes |
+| Fail the commit or the start when a port's Linux side cannot be made, or its name is too long | A router that forwards today would not start after the upgrade |
+| Shorten a long name | Two VLANs could get one name, and the operator would not find the name in the configuration |
+| Keep `"dataplane"` with a BGP-only `listen netns` leaf, or a namespace wrapper for all of Ze | Rejected and dropped by Thomas, 2026-11-24 and 2026-12-21 |
+| Remove `vpp.lcp.netns` | It would take the setting from operators who run Ze inside a named namespace |
+| Leave `linux_nl_plugin.so` out, so that no Linux route is copied | It also opens VPP to local multicast, so OSPF would stop. It does not hold over a VPP whose `startup.conf` Ze does not write |
+| Rely on VPP's `lcp-auto-subint` for VLANs | It acts only when the VLAN is made, and hides a failure |
+| Pair every interface VPP reports, whether configured or not | A port the operator did not configure would appear in Linux |
+| Make BGP wait for any absent address | A mistyped local address would start a router with a dead listener. Today's refusal is kept for it |
+| Start BGP only after VPP is up | A VPP that does not come up would hold BGP on every other interface |
+| Bind BGP to an address Linux does not hold, with a free-bind option | A mistyped address would look healthy, on the kernel backend too |
+| Give Linux Ze's routes by default | It doubles the route table of every VPP router for peers most do not have, and changes what `fib kernel` means |
+| Copy addresses to a late pair by removing and adding them | It would cut forwarding on the interface for that time |
 
 ### Documents departed from
-1. `docs/guide/vpp.md`, section `How the two halves fit together`, states: "LCP creates them in the namespace named by `vpp.lcp.netns`, which defaults to `dataplane`, following the IPng production convention that isolates the forwarding plane from the management plane." After this work it states that the leaf defaults to empty, so the TAPs are in VPP's own namespace, where Ze binds; that a name still puts them under `/var/run/netns/<name>` and is reported by `ze doctor`; and that routing is separated with `network { instance }`, not with namespaces.
-2. `docs/research/vpp-deployment-reference.md`, section `Network Namespace`, states: "All LCP TAPs are created in the `dataplane` netns. This isolates the forwarding plane from the management plane." After this work it keeps `dataplane` as IPng's deployment and states Ze's default beside it: the TAPs are in VPP's own namespace, with Ze's protocols, unless VPP was given a default namespace elsewhere.
-3. `docs/research/vpp-deployment-reference.md`, section `Architecture`, states: "VPP interface (TenGigabitEthernet3/0/0) <---> Linux TAP (in dataplane netns)". After this work the diagram shows the TAP in VPP's own namespace, which is Ze's default.
-4. `docs/research/vpp-deployment-reference.md`, section `Network Namespace`, states that the pair readback must contain one details message and its "explicit final reply, with matching identity and the configured global namespace." After this work it states that a configured name must match, and that with an empty setting the readback returns the namespace VPP reports.
-5. `docs/guide/vpp.md`, section `Every leaf, what it does, what it defaults to`, gives the `vpp.lcp.netns` row the default `dataplane` and states: "An EMPTY value is the exception: it clears VPP's global `default netns` and the TAPs stay in VPP's own namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for every other value." After this work the row gives the default as empty, and says that an empty value leaves the TAPs in VPP's own namespace unless VPP was given a default namespace elsewhere, which `ze doctor` then reports.
-6. `docs/guide/vpp.md`, section `Implementation status`, states: "So with the default `vpp.lcp.netns` of `dataplane`, BGP reaches an LCP TAP only if ze itself runs in that namespace (see "How the two halves fit together")." After this work the row says that BGP binds in the namespace Ze runs in, that the default leaves the TAPs there when Ze starts VPP, and that no netns-aware listener is planned, because routing is separated with `network { instance }`.
-7. `docs/architecture/doctor-and-health-checks.md`, section `Every finding names the command that fixes it`, states: "A doctor diagnostic carries `fix`: the command or config statement the operator runs to clear the problem, alone and with no label". After this work it keeps that sentence and adds that, when no single command can clear a problem, `fix` is the command that prints its remedies. Every finding of the runtime check `vpp-lcp-netns-observed` does so. The marker warning, the BGP warning and the failed-probe warning on an explicit `vpp.lcp.netns` do so today and still do: `delete vpp lcp netns` alone would clear the warning and leave the TAPs missing or in the old namespace until a restart. This is the design's own choice, not a ruling of Thomas's.
-8. `docs/research/vpp-deployment-reference.md`, section `TAP Interface Naming`, states: "LCP creates TAPs with VPP's interface name, truncated to Linux's 15-char limit." After this work it states that VPP gives a TAP the name in the request that creates the pair, which from Ze is the name of the Ze interface; that VPP refuses a name over 15 characters and never shortens it, and Ze refuses it before that; and that VPP names the Linux device of a VLAN after its parent's TAP, a dot and the VLAN id, and makes none when that name would pass 15 characters.
+1. `docs/research/vpp-deployment-reference.md`, section `Network Namespace`, states: "All LCP TAPs are created in the `dataplane` netns. This isolates the forwarding plane from the management plane." After this work it gives that as IPng's deployment, and states that Ze's default leaves the TAPs in the namespace VPP and Ze run in.
+2. `docs/research/vpp-deployment-reference.md`, section `Network Namespace`, states that the readback needs one details message and its "explicit final reply, with matching identity and the configured global namespace." After this work a configured name must match, and an empty setting returns the namespace VPP reports.
+3. `docs/research/vpp-deployment-reference.md`, section `Architecture`, states: "VPP interface (TenGigabitEthernet3/0/0) <---> Linux TAP (in dataplane netns)". After this work the diagram shows the TAP in Ze's namespace, under the interface's configured name.
+4. `docs/research/vpp-deployment-reference.md`, section `TAP Interface Naming`, states: "LCP creates TAPs with VPP's interface name, truncated to Linux's 15-char limit." After this work it states that Ze sends the configured name, that VPP never shortens it, and that an interface with a longer one gets no Linux side.
+5. `docs/guide/vpp.md`, section `How the two halves fit together`, states: "LCP creates them in the namespace named by `vpp.lcp.netns`, which defaults to `dataplane`, following the IPng production convention that isolates the forwarding plane from the management plane." After this work it states the empty default and which interfaces have a Linux side.
+6. `docs/guide/vpp.md`, section `Every leaf, what it does, what it defaults to`, states: "An EMPTY value is the exception: it clears VPP's global `default netns` and the TAPs stay in VPP's own namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for every other value." After this work the empty value is the default. The row says that VPP can have a default of its own, and that `ze doctor` reports no value that names the namespace Ze runs in.
+7. `docs/guide/vpp.md`, section `Implementation status`, states: "So with the default `vpp.lcp.netns` of `dataplane`, BGP reaches an LCP TAP only if ze itself runs in that namespace (see "How the two halves fit together")." After this work the row states that BGP works over the ports by default, and that routing is separated by network instances and not by namespaces.
+8. `docs/architecture/fib/fib-vpp-route-ownership.md`, section `The mark: a VPP FIB source of fib-vpp's own`, states: "The priority is `FIB_SOURCE_API`'s". After this work it states `0x10`, that this is behind SRv6 steering and VPP's interface routes, and which Linux routes stay ahead.
+9. `docs/architecture/behavior/peer-lifecycle.md`, section `What a refused listener tells the operator`, states: "The start and `AddPeer` return the refusal, so it reaches the operator as the start failure or the reload refusal". After this work it adds the one refusal that waits.
+10. `docs/architecture/doctor-and-health-checks.md`, section `Every finding names the command that fixes it`, states: "A doctor diagnostic carries `fix`: the command or config statement the operator runs to clear the problem, alone and with no label". After this work it keeps the sentence and adds that a finding whose cause no one command clears names the command that prints the remedies.
+11. `docs/guide/vpp.md`, section `How the two halves fit together`, states that a VPP built "without it accepts the config and then fails the WHOLE apply at the binary-API layer, with a raw VPP error that names the failing message rather than the missing plugin." After this work it says so of a dummy and a bond, and that a port, a VLAN or a tunnel forwards without its Linux side.
 
 ### Choices for Thomas
 none
 
 ## Implementation Steps
 
-1. **Phase 1: Wiring (failing tests first)** -- update the tests that pin the old default, and add the new tests of the TDD plan.
-   - Tests: `TestParseSettings`, `TestEmptyNetnsSurvivesParseAndValidate`, `TestManagedStartupDefaultsAndExplicitHugepagesPreserveOutput`, `TestDoctorLCPNetnsDefaultSilent`, `TestLCPNetnsDefaultsAgree`, `test/ui/doctor-vpp-lcp-netns-default.ci` for the default; `TestGetLCPPairEmptySettingReturnsReportedNamespace`, `TestDoctorLCPNetnsObserved`, `TestDoctorLCPNetnsObservedCannotTell`, `TestVPPLCPDefaultNetnsDeployment` for a VPP with its own default namespace; `TestSetupLCPPairAsksVPP`, `TestDeleteInterfaceKeepsRecordOnFailedPairDelete`, `TestApplyExistingDummyKeepsLCPPair` for the pair record; `TestDoctorLCPNetnsCodeDescription` for the description
-   - Verify: the first group fails while the default is still `"dataplane"`, the second while readback refuses the reported name and no runtime check exists, the third while Ze adds a pair without asking VPP and drops the record before VPP confirms a delete, and the last while the description states no empty default. `test/ui/doctor-vpp-lcp-netns.ci`, with its explicit name, passes before and after.
-2. **Phase 2: The default, the readback, the pair record and the runtime check** -- change the three defaults together, the comments that state them, the description of `vpp/lcp/enabled` (Owed corrections), and the code description. Export the name rule of `validateNetns`. Let `GetLCPPair` accept the reported namespace under an empty setting, with its comment. Make `SetupLCPPair` and `RemoveLCPPair` do what "How Ze keeps the pair record" says, and the apply step of a dummy accept a kept pair. Add the read of all pairs, and register `vpp-lcp-netns-observed`.
-   - Tests: those of Phase 1, `TestVPPDoctorCodesRegistered`, and the tests the plan marks `keep`
-   - Verify: the main thread runs `./le test unit pkg path ./internal/component/vpp/`, `./le test unit pkg path ./internal/plugins/iface/vpp/`, `./le test unit pkg path ./internal/component/iface/`, `./le test unit pkg path ./internal/component/config/`, `./le yang glue check`, `./le test functional ui`, and `./le go lint run` with the scope of each changed package. It runs `TestVPPLCPDefaultNetnsDeployment` as `docs/architecture/testing/interop.md` runs `TestVPPBondLACPDeployment`, against the image `./le build vpp deployment` builds.
-3. **Phase 3: Documentation** -- update the pages of the documentation checklist and make the owed corrections.
-   - Verify: the main thread runs `./le doc check all`.
+The order matters: Ze's routes must be ahead of Linux's before the TAPs share its namespace. Each phase leaves the tree working and can land alone.
+
+1. **Phase 1: Measure, then wiring (failing tests first)** -- before any code, a probe of a real VPP v26.06 answers A-1, A-2, A-3, A-4, A-5, A-7, A-8, A-9 and A-10 with one line each. A second one, `lcpprobe2.sh`, answers A-11 with three lines and A-12 with one. Then the lab scenario `bgp-session` with its FRR neighbor, and the unit and `.ci` tests of Phases 2 to 5.
+   - Verify: the first probe is done, on 2026-12-24: nine PASS lines, each recorded in the Assumptions table and in the Facts it proves. The second ran the same day: PASS for GRE, IPv6 and A-12, FAIL for WireGuard, which gave the design its routes to WireGuard peers. With a route for half of the prefix added to its WireGuard part (A-13), it ran again and gave four PASS lines. A FAIL changes the design before the phase that rests on it. Then `bgp-session` fails because BGP does not start.
+2. **Phase 2: Ze's routes win in VPP** -- the priority, its finding, and the page.
+   - Verify: `./le test unit pkg path ./internal/plugins/fib/vpp/`, and `bgp-route-wins` in the lab, with the TAP of a dummy and `netns ""`.
+3. **Phase 3: The namespace** -- the three defaults, readback, the runtime check.
+   - Verify: `./le test unit pkg path ./internal/component/vpp/`, `./le test unit pkg path ./internal/plugins/iface/vpp/`, `./le test functional ui`.
+4. **Phase 4: Ports and VLANs** -- where a pair would go, the pair steps, a port that gets no Linux side and its finding, the record after a restart, the look at the name, the late pair, the call to the sysctl component, and the kernel settings of a TAP in both namespaces.
+   - Verify: `./le test unit pkg path ./internal/component/iface/`, `./le test unit pkg path ./internal/component/sysctl/`, `./le test unit pkg path ./internal/core/sysctl/`, `./le test unit pkg path ./internal/component/vpp/`, `./le test unit pkg path ./internal/plugins/iface/vpp/`, `./le test functional ui`, `bgp-port-without-pair`, `bgp-vpp-elsewhere` without its session, and the whole `vpp-iface` proof.
+5. **Phase 5: BGP waits** -- the core registry, the interface component's answer, the listener.
+   - Verify: `./le test unit pkg path ./internal/component/bgp/reactor/`, `./le test unit pkg path ./internal/core/network/`, then `bgp-session` and the whole of `bgp-vpp-elsewhere` pass. This phase completes the operator's goal for ports and VLANs.
+6. **Phase 6: Tunnels and distant neighbors** -- the routes to WireGuard peers first, because they fix a defect that needs no TUN, then the TUN, and the host routes check.
+   - Verify: `./le test unit pkg path ./internal/plugins/iface/vpp/`, `bgp-over-tunnel` and `bgp-far-neighbor`.
+7. **Phase 7: Documentation** -- every page of the checklist, and the owed corrections.
+   - Verify: `./le doc check all`. It does not judge what a page says, so the closure also lists each statement of AC-21 with the page and the section that make it.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | The YANG leaf, `ParseSettings` and `checkVPPLCPNetns` agree on `""` |
-| Feature completeness | An omitted leaf is clean in both `startup.conf` and `ze doctor`; an explicit name still reaches both. Over a VPP with its own `default netns`, the pair reads back and the runtime check names the namespace |
-| Correctness | No remaining comment, help text or page says that an omitted leaf means `"dataplane"`, or that netns-aware BGP binding is specced |
-| Data flow | No edit in BGP or `internal/core/network` |
-| Operator errors and doctor codes | The description and the existing messages satisfy `lcpNetnsRequiredAdvice` and `lcpNetnsBannedAdvice`, and every finding carries its fix. The new warnings cannot tell the operator to leave the leaf empty, because it is. Each says what "The runtime check `vpp-lcp-netns-observed`" lists for it, and claims no complete list of causes. They satisfy only `lcpNetnsBannedAdvice`. Under an empty setting, no message gives running Ze in the namespace without its condition. Each remedy that restarts VPP stops Ze first, and no message advises to delete an interface |
-| Runtime check | It reads no configuration tree and no pair record, names no other component and does not ask who starts VPP. A namespace it cannot compare, a daemon with no running VPP setting, or a read that does not reach the last pair gives a warning that says so, never silence and never a claim |
-| Pair record | Ze reads the pair before each pair add. VPP's "no pair" code alone counts as no pair. A second apply sends no pair add. No rollback removes a pair that an earlier apply made. A pair delete that VPP refuses or does not answer keeps the record |
-| Reported namespace | `SetupLCPPair` and `GetLCPPair` share the one comparison of row 5 of Behavior to change |
-| Rule: `ai/rules/testing.md` | The replaced doctor test and the changed `.ci` file keep the coverage of the explicit value |
+| Completeness | Every interface kind of the table in "Which interfaces get a Linux side" has a test |
+| Order | Pair removal, members, VLANs, pair, MPLS input, admin state, address. An address that an operation adds earlier reaches the TAP by the sync command. A route to a WireGuard peer is added after its peer and its address, and goes before either |
+| Undo | Only what this apply made is removed, and only what it removed is made again |
+| Wait | The wait is decided in one place. An address nobody owes is refused as today |
+| Address watch | The address of a waiting listener is acted on when the kernel next reports it, although an earlier read held it |
+| Kernel backend | No request, setting or finding of this spec reaches a router on the kernel backend, apart from AC-13 |
+| Process boundary | With the interface plugin in another process the registry has no owner in the daemon, and BGP refuses as today. With no sysctl component in the interface component's process, the backend's worker writes the two settings itself, and its error reaches the apply |
+| Where a pair would go | Decided once for each apply, before the first request, and again when Ze connects to VPP. A failure to read the namespace of the VPP process is "cannot tell", never "the same" |
+| Rule: `ai/rules/testing.md` | The changed doctor tests keep their coverage of an explicit value |
 
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
-| Empty YANG default | `./le test unit pkg path ./internal/component/config/` and `./le yang glue check` |
-| `startup.conf` with no `default netns` by default | `./le test unit pkg path ./internal/component/vpp/` |
-| Doctor check silent on an omitted leaf, warning on explicit values | `./le test unit pkg path ./internal/plugins/iface/vpp/` |
-| Both doctor paths from the command line | `./le test functional ui` |
-| Readback and runtime check under an empty setting | `./le test unit pkg path ./internal/plugins/iface/vpp/` |
-| The same over a real VPP with its own `default netns` | `TestVPPLCPDefaultNetnsDeployment`, run as in Phase 2 |
-| Pages and anchors consistent | `./le doc check all` |
+| A BGP session and a learned route over a VPP port by default | `bgp-session` in the report of `./le test deployment vpp-iface` |
+| The empty default in three places | `TestLCPNetnsDefaultsAgree` |
+| Ze's routes ahead of Linux's | `bgp-route-wins` |
+| Doctor findings | `./le test functional ui` |
+| Pages and anchors | `./le doc check all` |
+| The statements of AC-21 | A list in the closure: each statement, its page and its section, read there |
 
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
-| Input validation | `validateNetns` refuses the same names as before. The name VPP reports is input too: `validateControlPair` checks it before PPPoE opens it, and the runtime check applies `validateNetns`'s limits before it builds a path or a command from it. Those limits allow characters a shell acts on, so each command holds the name through `ShellQuoted`. The check quotes the names of TAPs and namespaces in its messages, because another program can choose them |
-| Isolation an operator asked for | An explicit name is never replaced by the default |
-| Exposure from the new default | Services that listen on all addresses in the host namespace become reachable through the TAPs. The guide states where the TAPs are, so the operator can filter them |
+| Exposure | The guide states which listeners the ports reach, and that the firewall on VPP filters the router's own traffic by the chain that filters forwarded traffic. No login, source list or firewall rule is bypassed for a TAP |
+| Identity of the VPP process | Its namespace is asked through the kernel handle of the API socket's peer. The way through `/proc` checks that handle after the read, so another process with the same number is never taken for VPP |
+| Input validation | A namespace name VPP reports is checked as a configured one before a path is built from it. The name of a device cannot leave its request field |
+| Isolation an operator asked for | An explicit namespace is never replaced by the default |
+| Command to VPP | One fixed text, with no value from outside |
+| Untrusted neighbors | A router advertisement changes nothing on a TAP |
 
 ### Failure Routing
 | Failure | Route To |
 |---------|----------|
-| Compilation or YANG schema error | Fix in Phase 2 |
-| An advice test fails | Fix the wording in the doctor code description |
-| Another test assumed the old default | Read it: change it if it tests the default, and give it an explicit name if it tests isolation |
+| VPP does not behave as "What VPP does with a pair" says | Correct the table and the assumption, then the step that rests on it. Do not work around it in the test |
+| A checksum or offload fault on the TAP path (A-4) | Turn the offload off on the TAP in the backend, with the evidence in the page |
+| An existing `vpp-iface` scenario turns red | A pair step runs at the wrong place: Phase 4 |
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
 ## Design Insights
-- VPP resolves the namespace on two levels: an empty per-pair namespace falls back to the global `default netns`. Both must be empty for a TAP to stay in VPP's own namespace. Ze controls the per-pair field alone. It writes the global default only into a `startup.conf` of its own, and an operator's startup command file can still replace it there.
-- `linux-nl` follows the same global default, so whatever sets that default decides which namespace's routes the plugin follows as well as where the TAPs are (R-4).
-- The case of an operator's `startup.conf` outlives `vpp.external`. `plan/post-release/features/spec-vpp-failure-lifecycle.md` (its D-1) removes that leaf and keeps files Ze did not write. Nothing here depends on the leaf.
+- The default namespace alone would not have helped: with no Linux side on a port there is nothing to bind to, and with one, BGP had already failed its start.
 
 ## Owned journal rows
-None open. The pair that a second apply adds again (row 7 of Behavior to change) is of the class of `plan/journal/apply-re-adds-what-the-data-plane-already-holds.md`. Its row is added there with the fix, in Commit A.
+none
 
 ## Key Design Decisions
-| Decision | Alternatives Considered | Rationale |
-|----------|------------------------|-----------|
-| Default `vpp.lcp.netns` to `""` | Keep `"dataplane"` with a BGP-only leaf, or with a full-stack wrapper | Thomas's ruling of 2026-11-24. He dropped the wrapper on 2026-12-21, and the VRF umbrella builds on this default |
-| With an empty setting, accept and return the namespace VPP reports, and warn from the running daemon. The design's own choice | Clear VPP's default through the API; keep `"dataplane"` for an external VPP; refuse the pair and only report it | An empty setting asks for no namespace, so no reported name contradicts it. PPPoE, the one production caller, opens the namespace by the reported name, and `prepareAccessConfiguration` still refuses mixed namespaces |
-| The runtime check reads live facts only and does not ask which services run. The design's own choice | Gate it on `bgp` in the saved configuration; gate it on live BGP state | The saved configuration is not what the daemon runs. The TAP's place is the fact, and it affects every service that listens there. The cost is a warning on a router that runs only PPPoE, which the message answers |
-| One message states what VPP reports and the likely causes, with a `fix` that prints the remedies. The design's own choice | Work out the cause and give a command that clears it | Ze's running settings do not say which cause applies, and the remedy can be an edit of a file the operator owns |
-| Ze asks VPP which pair exists before it adds one. The design's own choice | Send the add and read VPP's refusal as "the pair exists" | The refusal does not say which TAP the pair has or where it is. The read exists already, and it costs one short exchange for each dummy at each apply |
-| `SetupLCPPair` answers `ErrInterfaceExists` for a pair VPP holds. The design's own choice | Plain success | It is what `CreateDummy` already does one step earlier, and it tells the apply that its rollback has nothing to remove |
-| The runtime check asks VPP for all its pairs. The design's own choice | Read back only the pairs Ze has a record of | Ze loses its records with each new backend, which includes the commit that empties the setting, so the check would be silent exactly when existing pairs are misplaced. One read replaces one for each pair. The cost is a warning on pairs of another program, which the message answers |
-| The explicit-name findings keep their `fix` of today. The design's own choice | Give three of them `delete vpp lcp netns` | That statement clears the warning and not the problem: the TAPs are then missing, or still in the old namespace, until a restart |
-| Two `.ci` files, one per value of the leaf | Both commands in one file | Each file delivers one configuration and has one verdict, so the silent case cannot be hidden by the warning case |
+| Decision | Reason |
+|----------|--------|
+| One pair step, after the VLANs and before the addresses the apply adds | VPP copies an address only to a pair that exists, and the VRF work needs the same point |
+| The Linux name is the configured name | It is the name the operator knows, and it fits Linux where VPP's own port names do not |
+| Raise Ze's priority to `0x10` in place of leaving `linux-nl` out | It keeps multicast, holds over a VPP Ze does not start, and stays behind SRv6 steering |
+| A port, VLAN or tunnel with no Linux side forwards, with a finding | It forwards today, and only BGP and the router's own services need the Linux side |
+| BGP waits only for an address that is owed | A mistake in the configuration is still refused, and essential services are still not cut down |
+| The answer crosses `internal/core/network` | BGP already gets the address watch there, and neither side learns of the other |
+| An empty setting accepts the namespace VPP reports | It asks for none, so nothing contradicts it, and PPPoE can use the pair |
+| Ze compares its namespace with that of the VPP process before it pairs a port | An empty name means VPP's namespace, which is Ze's only when both run in one |
+| Where Ze cannot reach the namespace, a port gets no pair, and a dummy or a bond gets the one it has today | The port forwards without one, and what works today keeps working |
+| A dummy or a bond whose name is in use gets no pair, and the commit succeeds | The new default can bring its TAP beside a device of that name, and a router that starts today must start after the upgrade |
+| A runtime finding outside BGP is a warning | Only BGP knows its running neighbors, and it has its own error for a listener that is not open |
+| The two kernel settings are written by a call that returns its error | The apply can remove a pair only when it learns that the write failed |
+| The VPP interface backend routes a WireGuard interface's own prefix to its peers, at `0x90` | It holds the peers and the addresses. Behind every route of an operator or a protocol, these fill a gap and override nothing |
 
 ## Known Limitations
-- Ze binds in one namespace. An operator who sets a non-empty `vpp.lcp.netns`, or gives VPP a default namespace elsewhere, must run Ze inside it.
-- The pair records live in the interface backend. After Ze restarts, or reconnects to a VPP that kept running, the new backend holds no record of the pairs made before. The runtime check still reads them. The next apply records again only the pair of a dummy whose Ze name is also its native VPP name. A bond with such a name is kept, but its pair is not recorded again. For any other dummy or bond the apply creates a second one, as today, and the two can share one TAP (R-5). Taking over what a running VPP holds belongs to `plan/post-release/features/spec-vpp-failure-lifecycle.md`.
-- When a commit that removes a dummy is rolled back, the undo creates the dummy without its pair, as today, and the next interface apply adds the pair. The spec that owns the index defect takes this too.
-- When an apply fails and VPP refuses to delete the pair of a new dummy twice, the dummy and its pair stay in VPP, where today the dummy is deleted. The error gives the restart that clears them. Until then a commit that has the dummy keeps both, and a commit without it does not remove them.
-- After a commit that changes the `vpp` section, a VPP that Ze starts lacks its dummies, bonds and TAPs, and other interfaces can lack missing addresses, until Ze restarts or the interface configuration is applied again. `ze doctor` does not report it, as today. The code description and the guide give the restart.
-- When VPP refuses to create a pair, for example because it was given a default namespace that does not exist, the interface has no TAP. The failed commit or the log says so, and `ze doctor` does not, as today.
-- With an explicit name the runtime check is silent, so `ze doctor` does not name the pairs that a VPP Ze does not start still holds in another namespace, such as after a change from one name to another. The warnings on an explicit name look at the new name only.
-- The messages on an explicit name do not change, and they do not fit every case. Over a VPP that Ze does not start, the marker warning names a namespace that Ze does not ask for. The BGP warning is also given when Ze already runs in the namespace, because the configuration check does not look at where Ze runs. The code description states both (row 4 of Behavior to change).
-- VPP and Ze can run in different namespaces, whichever of the two is in a named one, while VPP has no `default netns`. VPP then reports an empty name, so Ze cannot tell that the TAPs are not in its own namespace, and `ze doctor` is silent.
-- An external VPP can also see other files under `/var/run/netns/` than Ze does, as in a container. Ze then judges the namespace that has the reported name on its own side, as PPPoE does.
-- Ethernet interfaces and the VLANs on them have no LCP pair until `plan/post-release/features/spec-vrf.md` adds them.
-- A VLAN on a dummy or bond has no pair when `lcp-auto-subint` is off, when the VLAN was created before its parent had a pair, or when VPP could not make the pair, for example because the TAP name would pass 15 characters. VPP does not say so, and neither the commit nor `ze doctor` reports it, as today. With `lcp-auto-subint` on, a short enough name and a parent that has a pair, the VLAN gets a pair when it is created again.
-- When VPP's default namespace was set after the parent got its pair with no namespace, VPP asks for the VLAN's device in that new default, where the parent's TAP is not. The VLAN then has no pair, or a pair on an unrelated device of that namespace. The runtime check names the namespace of the second. The restart of its first remedy clears both, once nothing sets the default late.
-- To VPP a namespace name of the form `pid:<n>` is the namespace of process `<n>`, not a file under `/var/run/netns/`. Ze looks for that file, so the runtime check says that it cannot tell. The remedy to run Ze in the namespace does not fit such a name, and the first remedy does. PPPoE looks for the same file, so it cannot use those TAPs. Such a name passes `validateNetns`, as today.
-- When the `vpp` plugin runs with `process separate`, `ze doctor` says only that it cannot tell. The interface backend cannot reach VPP in that mode, as today.
-- With the new default, `linux-nl` follows the host's route changes, and its copies outrank Ze's routes until the same spec settles it (R-4).
+- When the `allowed-ips` of two WireGuard peers overlap, VPP sends by the first peer that matches, where Linux takes the longest prefix. That is so for every route over WireGuard on VPP today.
+- A Linux route typed by hand stays ahead of Ze's route for the same prefix, because VPP has no priority between it and SRv6 steering. That holds for a route through a port and for a `blackhole`, `unreachable` or `prohibit` route. `ze doctor` names it.
+- Every Linux copy in a named routing table is ahead of Ze's static routes of that table, because the static plugin writes those under VPP's API source.
+- BGP does not work over the ports of a VPP that runs in another network namespace than Ze. `ze doctor` says so (AC-25).
+- When Ze and a VPP in a container each have a namespace of one name, Ze sees that only after VPP has made the pair. It then removes the pair. If VPP's namespace held a device of the wanted name, VPP can have changed the state of that device in between.
+- In a namespace Ze cannot open, Ze cannot see whether a name is in use. A dummy or a bond still asks for its pair there, as today, so VPP can join a TAP of that name.
+- `ze doctor` compares a named namespace with that of the process that runs the check. Run from a shell in another namespace than Ze, `ze doctor config <file>` answers for that shell.
+- On VPP one firewall chain filters everything that arrives, for the router and through it. That is how the VPP firewall works today, and this spec does not change it.
+- OSPF, IS-IS and VRRP do not work over VPP ports yet, although the Linux side is there: `plan/post-release/features/spec-dataplane-seams-2-backend-typed-index.md`.
+- With `vpp lcp sync false`, no address reaches Linux and BGP cannot bind. The guide says so beside the leaf.
+- When VPP restarts, the TAPs and their addresses go away, so BGP sessions over the ports end and come back. `plan/post-release/features/spec-vpp-failure-lifecycle.md` owns what the neighbors see.
+- After the upgrade, a VPP that keeps running keeps the older priority until it restarts, and `ze doctor` reports it.
 
 ## Checklist
 
@@ -805,11 +1132,11 @@ None open. The pair that a second apply adds again (row 7 of Behavior to change)
 - [ ] Integration Checklist and Documentation Update Checklist answered Yes/No/N-A with evidence
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-9 all demonstrated
+- [ ] AC-1..AC-26 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests of Implementation Steps pass, run in the main checkout by the main thread
-- [ ] Feature code integrated (`internal/component/iface`, `internal/component/vpp`, `internal/plugins/iface/vpp`), not library-only
+- [ ] Feature code integrated in every directory of Subsystems changed, not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding
 - [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
@@ -819,7 +1146,7 @@ None open. The pair that a second apply adds again (row 7 of Behavior to change)
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
-- [ ] Functional `.ci` tests pass (`doctor-vpp-lcp-netns-default.ci` and `doctor-vpp-lcp-netns.ci`)
+- [ ] Functional `.ci` tests pass
 
 ### Closure
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
