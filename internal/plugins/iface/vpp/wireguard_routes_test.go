@@ -337,10 +337,13 @@ func peerHolds(peer *wireguard.WireguardPeer, address netip.Addr) bool {
 	return err == nil && slices.ContainsFunc(allowed, func(p netip.Prefix) bool { return p.Contains(address) })
 }
 
+// wgSource is where the WireGuard interfaces of the tests send from.
+var wgSource = netip.MustParseAddr("198.51.100.1")
+
 // wgSpec answers the config of wg0. Peer n has the key n, and allowed holds the
 // allowed-ips of each.
 func wgSpec(allowed map[byte][]string) iface.WireguardSpec {
-	spec := iface.WireguardSpec{Name: "wg0", PrivateKey: wgKey(0xAA), ListenPort: 51820, ListenPortSet: true}
+	spec := iface.WireguardSpec{Name: "wg0", PrivateKey: wgKey(0xAA), SourceAddress: wgSource, ListenPort: 51820, ListenPortSet: true}
 	for _, seed := range slices.Sorted(maps.Keys(allowed)) {
 		spec.Peers = append(spec.Peers, iface.WireguardPeerSpec{
 			Name: fmt.Sprintf("peer%d", seed), PublicKey: wgKey(seed), AllowedIPs: allowed[seed],

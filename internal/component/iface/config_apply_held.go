@@ -230,6 +230,9 @@ func wireguardHolds(held, want *WireguardSpec) bool {
 	if held.FirewallMark != want.FirewallMark {
 		return false
 	}
+	if held.SourceAddress != want.SourceAddress {
+		return false
+	}
 	if want.ListenPortSet {
 		if held.ListenPort != want.ListenPort {
 			return false

@@ -324,15 +324,23 @@ func (l *bgpLab) noDefaultRoute() bgpState {
 // when it is gone.
 func (l *bgpLab) provePortWithoutPair() error {
 	const (
-		long, limit = "port-sixteen-chr", "port-fifteen-ch"
-		refusedPort = "refused0"
-		tunDevice   = "/dev/net/tun"
+		// The VLAN 100 of the first has a name of 16 characters in Linux, that of
+		// the second one of 15. The configuration refuses a port with such a name.
+		longPort, limitPort = "port-twelve1", "port-eleven"
+		long, limit         = longPort + ".100", limitPort + ".100"
+		refusedPort         = "refused0"
+		tunDevice           = "/dev/net/tun"
 	)
 	config := func(name string, entries ...string) string {
 		return joined(bgpVPPBlock(""), bgpInterfaces(bgpEthernet(name, bgpPortVPP, bgpPortUnit), bgpSideEntry, joined(entries...)))
 	}
+	withVLAN := func(name string) string {
+		return joined(bgpVPPBlock(""), bgpInterfaces(bgpEthernet(name, bgpPortVPP, bgpPortUnit, bgpVLANUnit), bgpSideEntry))
+	}
 	good := config(bgpPort)
 	unpaired := []bgpState{l.forwards(bgpNeighbor4), l.paired(bgpPortVPP, false)}
+	unpairedVLAN := []bgpState{l.forwards(bgpNeighbor4), l.forwards(bgpNeighV4),
+		l.linuxHolds(longPort, bgpPort4+"/24"), l.paired(bgpPortVPP+".100", false)}
 	paired := []bgpState{l.forwards(bgpNeighbor4), l.portHolds(), l.silent(codePair)}
 
 	if err := l.startLab(); err != nil {
@@ -370,10 +378,10 @@ func (l *bgpLab) provePortWithoutPair() error {
 		bgpStep{name: "a restart of Ze does not either",
 			act: func() error { return l.restartZe(good) }, states: append(slices.Clone(paired), own)},
 		bgpStep{name: "a name of 16 characters gets no pair",
-			act: func() error { return l.commit(config(long)) }, states: append(slices.Clone(unpaired), l.reports(pairFinding, long, "15"))},
+			act: func() error { return l.commit(withVLAN(longPort)) }, states: append(slices.Clone(unpairedVLAN), l.reports(pairFinding, long, "15"))},
 		bgpStep{name: "a name of 15 characters gets one",
-			act: func() error { return l.commit(config(limit)) }, states: []bgpState{
-				l.forwards(bgpNeighbor4), l.linuxHolds(limit, bgpPort4+"/24"), l.silent(codePair),
+			act: func() error { return l.commit(withVLAN(limitPort)) }, states: []bgpState{
+				l.forwards(bgpNeighV4), l.linuxHolds(limitPort, bgpPort4+"/24"), l.linuxHolds(limit, bgpVLAN4+"/24"), l.silent(codePair),
 			}},
 		// VPP opens this file for each TAP, so without it VPP refuses the pair.
 		bgpStep{name: "a pair VPP refuses leaves the port forwarding, and is reported", act: func() error {
@@ -404,8 +412,8 @@ func (l *bgpLab) provePortWithoutPair() error {
 		bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry))
 	return l.prove(
 		bgpStep{name: "with a BGP neighbor there, the name is an error and BGP runs on",
-			act:    func() error { return l.restartZe(joined(config(long), peer)) },
-			states: append(slices.Clone(unpaired), l.reports(asError, long, "15"), l.reports(down, bgpPort4))},
+			act:    func() error { return l.restartZe(joined(withVLAN(longPort), bgpBlock(bgpPeers[0], bgpPeers[2]))) },
+			states: append(slices.Clone(unpairedVLAN), l.reports(asError, long, "15"), l.reports(down, bgpVLAN4), l.established(bgpPeers[0]))},
 		bgpStep{name: "a namespace that does not exist leaves the port without a pair",
 			act:    func() error { return l.restartZe(absent) },
 			states: append(slices.Clone(unpaired), l.reports(pairFinding, bgpPort, "core"))},

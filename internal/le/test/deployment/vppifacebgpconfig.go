@@ -22,9 +22,11 @@ const (
 	bgpSpareVPP  = "tap4"
 	bgpPortCable = "cable0"
 	bgpSideCable = "cable1"
-	bgpVLANCable = "cable0.100"
-	bgpPort      = "port0"
-	bgpVLAN      = "port0.100"
+	// bgpSpareCable is the end of the last port that VPP makes.
+	bgpSpareCable = "cable2"
+	bgpVLANCable  = "cable0.100"
+	bgpPort       = "port0"
+	bgpVLAN       = "port0.100"
 
 	bgpPort4     = "198.18.77.1"
 	bgpPort6     = "2001:db8:77::1"
@@ -55,8 +57,15 @@ const (
 	bgpStaticIP = "192.0.2.1"
 )
 
-// bgpPortsCLI is what VPP runs as it starts, so its ports exist before Ze
-// connects, also when VPP restarts under a running Ze.
+// bgpSocketEarly is where VPP opens its API socket. Ze knows it under the usual
+// name, which the lab makes once the ports exist (openSocketLate).
+const (
+	bgpSocketEarly = "/run/vpp/api.early"
+	bgpSocket      = "/run/vpp/api.sock"
+)
+
+// bgpPortsCLI is what VPP runs as it starts. On a router the ports are cards that
+// VPP has before it opens its API. VPP can answer the API before it has run this.
 const bgpPortsCLI = `create tap id 2 host-if-name cable0
 create tap id 3 host-if-name cable1
 create tap id 4 host-if-name cable2
@@ -69,6 +78,7 @@ func bgpStartupConfig(linuxCP bool) string {
 	if !linuxCP {
 		base = VPPStartupConfig
 	}
+	base = strings.Replace(base, "socket-name "+bgpSocket+"\n", "socket-name "+bgpSocketEarly+"\n", 1)
 	return strings.Replace(base, "unix {\n", "unix {\n  startup-config /run/vpp/ports.cli\n", 1)
 }
 

@@ -52,6 +52,7 @@ const (
     }
     wireguard again-wg {
         listen-port 51830;
+        source-address 10.96.1.1;
         private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
     }
 `

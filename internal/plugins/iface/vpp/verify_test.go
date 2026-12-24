@@ -291,7 +291,7 @@ func TestConfigureWireguardRejectsPresharedKey(t *testing.T) {
 	ch := &progChannel{swIfIndex: 1}
 	b := newWireguardBackend(ch)
 	spec := iface.WireguardSpec{
-		Name:       "wg0",
+		Name: "wg0", SourceAddress: wgSource,
 		PrivateKey: wgKey(0x44),
 		Peers: []iface.WireguardPeerSpec{{
 			Name:            "peerA",

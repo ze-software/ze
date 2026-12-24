@@ -53,6 +53,7 @@ func TestParseWireguardMinimal(t *testing.T) {
 
 	entry, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.NoError(t, err)
+	assert.False(t, entry.Spec.SourceAddress.IsValid(), "no source-address is configured")
 
 	assert.Equal(t, "wg0", entry.Spec.Name)
 	assert.True(t, entry.Spec.ListenPortSet)
@@ -71,6 +72,26 @@ func TestParseWireguardMinimal(t *testing.T) {
 	assert.ElementsMatch(t, []string{"10.0.0.2/32", "192.168.10.0/24"}, peer.AllowedIPs)
 	assert.False(t, peer.HasPresharedKey)
 	assert.False(t, peer.Disable)
+}
+
+// TestParseWireguardSourceAddress covers the source-address leaf.
+//
+// VALIDATES: the address reaches the spec, and a changed one is a changed spec.
+// PREVENTS: a commit that changes only the source address and applies nothing.
+func TestParseWireguardSourceAddress(t *testing.T) {
+	m := map[string]any{"private-key": testPrivKeyB64, "source-address": "2001:db8::1"}
+	entry, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
+	require.NoError(t, err)
+	assert.Equal(t, "2001:db8::1", entry.Spec.SourceAddress.String())
+
+	m["source-address"] = "2001:db8::2"
+	moved, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
+	require.NoError(t, err)
+	assert.False(t, wireguardSpecEqual(entry.Spec, moved.Spec))
+
+	m["source-address"] = "not-an-address"
+	_, err = parseWireguardEntry("wg0", m, policygroup.Lookup{})
+	require.ErrorContains(t, err, "source-address")
 }
 
 // TestParseWireguardTwoPeers verifies that a wireguard block with two peers

@@ -287,12 +287,14 @@ func (l *bgpLab) announce(on bool) error {
 		"-c", "address-family ipv4 unicast", "-c", network)
 }
 
+// fib answers what the main table of VPP has for prefix. Without a table VPP
+// lists the prefix in every one.
 func (l *bgpLab) fib(prefix string) (string, error) {
 	command := vppShowIPFIBCommand
 	if strings.Contains(prefix, ":") {
 		command = "show ip6 fib"
 	}
-	output, ok := l.vppctl(l.vpp, joined(command, " ", prefix))
+	output, ok := l.vppctl(l.vpp, joined(command, " table 0 ", prefix))
 	if !ok {
 		return "", errors.New(joined("VPP does not list ", prefix, ": ", strings.TrimSpace(output)))
 	}

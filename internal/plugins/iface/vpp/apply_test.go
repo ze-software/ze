@@ -2711,7 +2711,7 @@ func TestConfigureWireguardCreatesInterface(t *testing.T) {
 		t.Errorf("CreateWireguardDevice should issue no VPP request, got %d", len(ch.requests))
 	}
 
-	spec := iface.WireguardSpec{Name: "wg0", PrivateKey: wgKey(0x11), ListenPort: 51820, ListenPortSet: true}
+	spec := iface.WireguardSpec{Name: "wg0", PrivateKey: wgKey(0x11), SourceAddress: wgSource, ListenPort: 51820, ListenPortSet: true}
 	if err := b.ConfigureWireguardDevice(spec); err != nil {
 		t.Fatalf("ConfigureWireguardDevice: %v", err)
 	}
@@ -2724,6 +2724,9 @@ func TestConfigureWireguardCreatesInterface(t *testing.T) {
 	}
 	if len(create.Interface.PrivateKey) != 32 || create.Interface.PrivateKey[0] != 0x11 {
 		t.Errorf("PrivateKey not carried into create request")
+	}
+	if got := create.Interface.SrcIP.ToIP().String(); got != wgSource.String() {
+		t.Errorf("SrcIP: got %s, want %s", got, wgSource)
 	}
 	if idx, ok := b.names.lookupIndex("wg0"); !ok || idx != 11 {
 		t.Errorf("name map: got (%d,%v), want (11,true)", idx, ok)
@@ -2738,7 +2741,7 @@ func TestConfigureWireguardAddsPeers(t *testing.T) {
 	b := newWireguardBackend(ch)
 
 	spec := iface.WireguardSpec{
-		Name:       "wg0",
+		Name: "wg0", SourceAddress: wgSource,
 		PrivateKey: wgKey(0x22),
 		Peers: []iface.WireguardPeerSpec{{
 			Name:         "peerA",
@@ -2779,7 +2782,7 @@ func TestConfigureWireguardReplacesPeers(t *testing.T) {
 	b := newWireguardBackend(ch)
 
 	base := iface.WireguardSpec{
-		Name:       "wg0",
+		Name: "wg0", SourceAddress: wgSource,
 		PrivateKey: wgKey(0x77),
 		Peers:      []iface.WireguardPeerSpec{{Name: "p1", PublicKey: wgKey(0x01)}},
 	}
@@ -2789,7 +2792,7 @@ func TestConfigureWireguardReplacesPeers(t *testing.T) {
 	// Second apply with a different peer set must remove peer index 9 first.
 	ch.requests = nil
 	next := iface.WireguardSpec{
-		Name:       "wg0",
+		Name: "wg0", SourceAddress: wgSource,
 		PrivateKey: wgKey(0x77),
 		Peers:      []iface.WireguardPeerSpec{{Name: "p2", PublicKey: wgKey(0x02)}},
 	}
@@ -2854,7 +2857,7 @@ func TestGetWireguardRoundTrip(t *testing.T) {
 func TestDeleteWireguardInterface(t *testing.T) {
 	ch := &progChannel{swIfIndex: 6}
 	b := newWireguardBackend(ch)
-	if err := b.ConfigureWireguardDevice(iface.WireguardSpec{Name: "wg0", PrivateKey: wgKey(0xAA)}); err != nil {
+	if err := b.ConfigureWireguardDevice(iface.WireguardSpec{Name: "wg0", PrivateKey: wgKey(0xAA), SourceAddress: wgSource}); err != nil {
 		t.Fatalf("ConfigureWireguardDevice: %v", err)
 	}
 	if err := b.DeleteInterface("wg0"); err != nil {

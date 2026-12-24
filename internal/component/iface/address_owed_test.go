@@ -18,9 +18,11 @@ import (
 func useOwedAddresses(t *testing.T) {
 	t.Helper()
 	clearOwedApply(t)
+	addressesOwed.startEnded()
 	t.Cleanup(func() {
 		addressesOwed.mu.Lock()
-		addressesOwed.commit, addressesOwed.deferred = nil, nil
+		addressesOwed.commit, addressesOwed.deferred, addressesOwed.withheld = nil, nil, nil
+		addressesOwed.started = false
 		addressesOwed.mu.Unlock()
 	})
 }
@@ -197,4 +199,36 @@ func TestWithdrawnInterfaceOwesNothing(t *testing.T) {
 
 	assert.False(t, isOwed("10.0.0.1"))
 	assert.True(t, isOwed("10.0.1.1"))
+}
+
+// TestStartWithholdsWhatACommitWithdraws checks the same interface with no Linux
+// side while Ze starts and once it runs.
+//
+// VALIDATES: spec-bgp-netns AC-25 -- the start of Ze, whose interfaces are
+// applied before BGP opens its listeners, still owes the address, so BGP runs with
+// its other peers. When every plugin is ready the address is owed no longer, so a
+// commit that adds a neighbor on it is refused.
+// PREVENTS: a router whose BGP does not start because one port has no Linux side.
+//
+// MUTATION: drop the test of started from withdraw and the first check fails. Drop
+// withheld from startEnded and the second one fails.
+func TestStartWithholdsWhatACommitWithdraws(t *testing.T) {
+	useOwedAddresses(t)
+	addressesOwed.mu.Lock()
+	addressesOwed.started = false
+	addressesOwed.mu.Unlock()
+	cfg := testConfigWithAddresses()
+
+	applied := addressesOwed.applying(cfg)
+	addressesOwed.withdraw("dum0")
+	applied()
+	assert.True(t, isOwed("10.0.0.1"), "BGP has not opened its listeners")
+
+	addressesOwed.startEnded()
+	assert.False(t, isOwed("10.0.0.1"), "Ze runs, and nothing will bring the address")
+
+	applied = addressesOwed.applying(cfg)
+	addressesOwed.withdraw("dum0")
+	applied()
+	assert.False(t, isOwed("10.0.0.1"), "a commit brings no address to an interface with no Linux side")
 }

@@ -703,7 +703,7 @@ func runEngine(conn net.Conn) int {
 			// Stop the registry reconcile worker. Deliberately does NOT call
 			// setAddressOwnerReconcileTrigger(nil) here: addressOwnerTrigger is a
 			// single package-level var, and a respawned iface engine instance
-			// (ProcessManager.Respawn) can call setAddressOwnerReconcileTrigger
+			// (ProcessManager.Restart) can call setAddressOwnerReconcileTrigger
 			// with its own trigger before this shutdown sequence reaches this
 			// point -- clearing it here would then clobber the NEW instance's
 			// trigger with nil, silently disabling registry-triggered
@@ -997,6 +997,11 @@ func runEngine(conn net.Conn) int {
 			client.mu.Unlock()
 			client.reportCleanupFailure(work, cause)
 		}
+		return nil
+	})
+
+	p.OnAllPluginsReady(func() error {
+		addressesOwed.startEnded()
 		return nil
 	})
 

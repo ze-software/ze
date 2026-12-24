@@ -687,6 +687,9 @@ func wireguardSpecEqual(a, b WireguardSpec) bool {
 	if a.FirewallMark != b.FirewallMark {
 		return false
 	}
+	if a.SourceAddress != b.SourceAddress {
+		return false
+	}
 	if len(a.Peers) != len(b.Peers) {
 		return false
 	}

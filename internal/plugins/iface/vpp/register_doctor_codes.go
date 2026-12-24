@@ -48,7 +48,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The finding names the reason. A name VPP cannot give a Linux device: the device has the name of the interface in the configuration, and that of a VLAN is the name of its parent, a dot and the VLAN id. VPP takes 1 to 15 characters, each a letter, a digit or one of - _ % @ : and a dot. Give the interface a shorter name, for an Ethernet port with `os-name` for its device. ze reads this fault from the configuration, so `ze doctor config <file>` shows it before an upgrade, and it is an error when a BGP neighbor has its local address on the interface. " +
 			"A network namespace that ze cannot open: create it with `ip netns add <name>`, or leave vpp.lcp.netns empty. " +
 			"A Linux device already has the name: give the interface another name in the configuration, for an Ethernet port with `os-name` for its device, or remove the Linux device when nothing uses it. ze never touches that device. " +
-			"A device that is not where VPP reports it: ze and VPP each have a namespace of that name, so run both in one, for a VPP in a container by giving it the host's network. " +
+			"A device that is not where VPP reports it: ze and VPP each have a namespace of that name, so run both in one: remove PrivateNetwork= and NetworkNamespacePath= from the systemd unit of VPP. " +
 			"A kernel setting that could not be written: ze removes the device of a port, a VLAN or a tunnel, because it could learn an address or a route from a router advertisement. The device of a dummy or a bond stays, and can learn them. Make /proc/sys writable for ze. " +
 			"Any other reason is the answer of VPP.",
 		Examples: []string{exampleDoctorJSON, fixShowLCPPair},

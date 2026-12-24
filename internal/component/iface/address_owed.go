@@ -25,6 +25,13 @@ type owedAddresses struct {
 	commit map[string][]netip.Addr
 	// deferred is the addresses of the config that owedApply names.
 	deferred map[string][]netip.Addr
+	// started says that every plugin of the start of Ze is ready.
+	started bool
+	// withheld is the addresses that the start withdrew. The interfaces have
+	// their configuration before BGP opens its listeners, so BGP would refuse
+	// the start over an address that a commit would have refused alone. They
+	// count as owed until started.
+	withheld map[string][]netip.Addr
 }
 
 var addressesOwed owedAddresses
@@ -37,7 +44,10 @@ func (o *owedAddresses) owes(addr netip.Addr) bool {
 	if namesOwedAddress(o.commit, addr) {
 		return true
 	}
-	return namesOwedAddress(o.deferred, addr)
+	if namesOwedAddress(o.deferred, addr) {
+		return true
+	}
+	return namesOwedAddress(o.withheld, addr)
 }
 
 func namesOwedAddress(owed map[string][]netip.Addr, addr netip.Addr) bool {
@@ -95,12 +105,30 @@ func (o *owedAddresses) applying(cfg *ifaceConfig) (applied func()) {
 // withdraw says that the addresses of the interface name will not reach Ze's
 // Linux, although the apply goes on: the interface got no Linux side, or one
 // outside Ze's network namespace (host_side_apply.go). They stay withdrawn until
-// the next commit or owed apply names them again.
+// the next commit or owed apply names them again. While Ze starts they are
+// withheld instead: BGP then runs with its other peers and reports the listener.
 func (o *owedAddresses) withdraw(name string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if !o.started {
+		if addrs, found := o.commit[name]; found {
+			if o.withheld == nil {
+				o.withheld = make(map[string][]netip.Addr)
+			}
+			o.withheld[name] = addrs
+		}
+	}
 	delete(o.commit, name)
 	delete(o.deferred, name)
+}
+
+// startEnded says that the listeners of the start are open or wait. From here on
+// a withdrawn address is owed no longer, so a commit that adds a BGP neighbor on
+// it is refused. A listener that waits already goes on waiting.
+func (o *owedAddresses) startEnded() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.started, o.withheld = true, nil
 }
 
 // owedBy answers the addresses that an apply of cfg brings. It is nil for the

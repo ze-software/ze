@@ -91,7 +91,7 @@ func TestCreateEmitsCreatedEvent(t *testing.T) {
 		{
 			name: "wireguard",
 			create: func(b *vppBackendImpl) error {
-				return b.ConfigureWireguardDevice(iface.WireguardSpec{Name: "wg1", ListenPort: 51820})
+				return b.ConfigureWireguardDevice(iface.WireguardSpec{Name: "wg1", SourceAddress: wgSource, ListenPort: 51820})
 			},
 			wantName: "wg1",
 			wantType: "wireguard",

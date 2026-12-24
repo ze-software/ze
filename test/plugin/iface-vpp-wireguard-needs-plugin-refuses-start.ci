@@ -19,6 +19,7 @@ interface {
 	backend vpp;
 	wireguard wg0 {
 		listen-port 51820;
+		source-address 192.0.2.1;
 		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
 	}
 }

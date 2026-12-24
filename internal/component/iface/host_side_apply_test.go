@@ -467,6 +467,7 @@ func TestAddressThatLinuxDoesNotGetIsNotOwed(t *testing.T) {
 		{"out of reach", func(v *hostSideVPP) { v.place = HostSideOutOfReach }, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			useOwedAddresses(t) // Ze runs: a start goes on owing them (TestStartWithholdsWhatACommitWithdraws).
 			vpp := newHostSideVPP(t, "eth0")
 			tt.prepare(vpp)
 			cfg := vppPorts(portWith("eth0", portAddress, vlanAddress))

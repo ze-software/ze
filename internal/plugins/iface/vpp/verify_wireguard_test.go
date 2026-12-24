@@ -27,6 +27,7 @@ func wireguardCandidateTree(backend string, wgNames []string, pluginState string
 		wg.Set("name", name)
 		wg.Set("listen-port", "51820")
 		wg.Set("private-key", testWireguardPrivateKey)
+		wg.Set("source-address", "192.0.2.1")
 		ifaceTree.AddListEntry("wireguard", name, wg)
 	}
 	if pluginState != "" {

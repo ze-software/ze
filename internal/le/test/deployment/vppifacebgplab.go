@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -220,10 +221,25 @@ func (l *bgpLab) output(container string, environ []interoplab.EnvironmentVariab
 
 // startLab starts VPP and connects its cables.
 func (l *bgpLab) startLab() error {
+	if err := l.openSocketLate(); err != nil {
+		return err
+	}
 	if err := l.startVPP(l.vpp, l.work); err != nil {
 		return err
 	}
 	return l.connect()
+}
+
+// openSocketLate gives the API socket of the VPP that starts next its usual name
+// once VPP has made its last port, so Ze never meets a VPP without its ports. The
+// wait ends after a minute, and startVPP then reports the socket as missing.
+func (l *bgpLab) openSocketLate() error {
+	script := joined("n=0; until ip link show dev ", bgpSpareCable, " > /dev/null 2>&1; do n=$((n+1)); [ $n -lt 600 ] || exit 1; sleep 0.1; done; ",
+		"ln -sf ", path.Base(bgpSocketEarly), " ", bgpSocket)
+	if err := l.Docker.ExecDetached(l.ctx, l.vpp, []string{"sh", "-c", script}, nil); err != nil {
+		return errors.New("the lab: wait for the ports of VPP: " + err.Error())
+	}
+	return nil
 }
 
 // connect moves the Linux end of each cable to the other end and gives both
@@ -315,7 +331,7 @@ func (l *bgpLab) restartVPP(linuxCP bool) error {
 		return labFault(err)
 	}
 	// startVPP waits for the sockets, so those of the old VPP must go first.
-	if err := l.run(l.vpp, "rm", "-f", "/run/vpp/api.sock", "/run/vpp/cli.sock", "/run/vpp/stats.sock"); err != nil {
+	if err := l.run(l.vpp, "rm", "-f", bgpSocket, bgpSocketEarly, "/run/vpp/cli.sock", "/run/vpp/stats.sock"); err != nil {
 		return err
 	}
 	if err := l.writeInput("startup.conf", bgpStartupConfig(linuxCP)); err != nil {

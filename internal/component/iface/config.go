@@ -935,6 +935,14 @@ func parseWireguardEntry(name string, m map[string]any, groups policygroup.Looku
 		entry.Spec.ListenPortSet = true
 	}
 
+	if source, ok := m["source-address"].(string); ok && source != "" {
+		address, err := netip.ParseAddr(source)
+		if err != nil {
+			return entry, fmt.Errorf("source-address: %w", err)
+		}
+		entry.Spec.SourceAddress = address
+	}
+
 	if markStr, ok := m["fwmark"].(string); ok && markStr != "" {
 		fw, err := strconv.ParseUint(markStr, 10, 32)
 		if err != nil {

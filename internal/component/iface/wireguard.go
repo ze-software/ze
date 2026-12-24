@@ -3,7 +3,11 @@
 
 package iface
 
-import "golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+import (
+	"net/netip"
+
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+)
 
 // WireguardKey is a 32-byte Curve25519 key (private, public, or preshared).
 // Alias for wgtypes.Key so package consumers do not need to import wgctrl
@@ -18,9 +22,13 @@ type WireguardKey = wgtypes.Key
 // that the config parser leaves in the tree after $9$ sensitive-leaf decode.
 // ListenPortSet distinguishes "operator set listen-port 0" (which wgctrl
 // rejects) from "leaf absent, kernel picks an ephemeral port".
+// SourceAddress is where the encapsulated packets are sent from. Only the vpp
+// backend takes one, and it needs one. The zero Addr means that the config, or
+// the device, names none.
 type WireguardSpec struct {
 	Name          string
 	PrivateKey    WireguardKey
+	SourceAddress netip.Addr
 	ListenPort    uint16
 	ListenPortSet bool
 	FirewallMark  uint32

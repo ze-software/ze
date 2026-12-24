@@ -89,7 +89,7 @@ func lcpNetnsProcessDiagnostic(place pairPlace) (diagnostic.Diagnostic, bool) {
 		return diagnostic.Diagnostic{}, false
 	}
 	tb.Str(", BGP cannot bind on the addresses of its interfaces. ze makes no Linux device for a port, a VLAN or a tunnel there, and they forward in VPP. " +
-		"Run ze and VPP in one network namespace, for a VPP in a container by giving it the host's network; see ").Str(fixShowLCPNetns)
+		"Run ze and VPP in one network namespace: remove PrivateNetwork= and NetworkNamespacePath= from the systemd unit of VPP; see ").Str(fixShowLCPNetns)
 	return diagnostic.Diagnostic{
 		Code:     codeDoctorVPPLCPNetns,
 		Fix:      fixShowLCPNetns,

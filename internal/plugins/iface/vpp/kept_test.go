@@ -4,6 +4,7 @@ package ifacevpp
 
 import (
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func keptDataplane(t *testing.T) *progChannel {
 		ipipDetails:  []ipip.IpipTunnelDetails{{Tunnel: ipip.IpipTunnel{SwIfIndex: 3, Src: src, Dst: dst}}},
 		vxlanDetails: []vxlan.VxlanTunnelV2Details{{SwIfIndex: 4, SrcAddress: src, DstAddress: dst, DstPort: vxlanDefaultPort, DecapNextIndex: fakeEthernetInputNext, Vni: 100}},
 		wgIfaceDetails: []wireguard.WireguardInterfaceDetails{
-			{Interface: wireguard.WireguardInterface{SwIfIndex: 5, PrivateKey: private[:], Port: 51820}},
+			{Interface: wireguard.WireguardInterface{SwIfIndex: 5, PrivateKey: private[:], Port: 51820, SrcIP: keptAddress(t, wgSource.String())}},
 		},
 		wgPeerDetails: []wireguard.WireguardPeersDetails{{Peer: wireguard.WireguardPeer{SwIfIndex: 5, PeerIndex: 9}}},
 	}
@@ -195,7 +196,7 @@ func TestInterfaceOfSomebodyElseIsNotReplaced(t *testing.T) {
 		ch.swDetails[i].Tag = ""
 	}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
-	if err := b.ConfigureWireguardDevice(iface.WireguardSpec{Name: "wg0", PrivateKey: wgKey(0x33)}); err == nil {
+	if err := b.ConfigureWireguardDevice(iface.WireguardSpec{Name: "wg0", PrivateKey: wgKey(0x33), SourceAddress: wgSource}); err == nil {
 		t.Error("ConfigureWireguardDevice took over an interface that Ze did not make")
 	}
 	if made := messageNames(ch.changes()); len(made) != 0 {
@@ -248,7 +249,7 @@ func TestKeptTunnelWithOtherEndpointsIsMadeAgain(t *testing.T) {
 func TestKeptWireguardTakesTheConfiguredPeersAndKey(t *testing.T) {
 	ch := keptDataplane(t)
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
-	spec := iface.WireguardSpec{Name: "vpn0", PrivateKey: wgKey(0x11), ListenPort: 51820, ListenPortSet: true,
+	spec := iface.WireguardSpec{Name: "vpn0", PrivateKey: wgKey(0x11), SourceAddress: wgSource, ListenPort: 51820, ListenPortSet: true,
 		Peers: []iface.WireguardPeerSpec{{Name: "p", PublicKey: wgKey(0x02)}}}
 	if err := b.ConfigureWireguardDevice(spec); err != nil {
 		t.Fatalf("ConfigureWireguardDevice: %v", err)
@@ -268,6 +269,53 @@ func TestKeptWireguardTakesTheConfiguredPeersAndKey(t *testing.T) {
 	want := []string{"wireguard_interface_delete", "wireguard_interface_create", "sw_interface_tag_add_del", "wireguard_peer_add"}
 	if made := messageNames(ch.changes()); !slices.Equal(made, want) {
 		t.Errorf("VPP got %v, want %v", made, want)
+	}
+}
+
+// TestWireguardSourceOnVPP covers the address that VPP sends from.
+//
+// VALIDATES: another source address makes the interface again, because VPP
+// cannot change it, and a config with none is refused before any request.
+// PREVENTS: an interface that sends from 0.0.0.0, whose handshakes no peer
+// answers.
+// MUTATION: red when ensureWireguardInterface does not compare SourceAddress.
+func TestWireguardSourceOnVPP(t *testing.T) {
+	ch := keptDataplane(t)
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+	spec := iface.WireguardSpec{Name: "vpn0", PrivateKey: wgKey(0x11), ListenPort: 51820, ListenPortSet: true}
+	err := b.ConfigureWireguardDevice(spec)
+	if err == nil {
+		t.Fatal("ConfigureWireguardDevice accepted a config with no source address")
+	}
+	if !strings.Contains(err.Error(), "source-address") {
+		t.Errorf("the refusal %q does not name the leaf", err)
+	}
+	if made := messageNames(ch.changes()); len(made) != 0 {
+		t.Errorf("the refusal changed VPP: %v", made)
+	}
+
+	held, err := b.GetWireguardDevice("vpn0")
+	if err != nil {
+		t.Fatalf("GetWireguardDevice: %v", err)
+	}
+	if held.SourceAddress != wgSource {
+		t.Errorf("read back the source %s, want %s", held.SourceAddress, wgSource)
+	}
+
+	spec.SourceAddress = netip.MustParseAddr("2001:db8::1")
+	if err := b.ConfigureWireguardDevice(spec); err != nil {
+		t.Fatalf("ConfigureWireguardDevice with another source: %v", err)
+	}
+	sent := ch.changes()
+	if want := []string{"wireguard_interface_delete", "wireguard_interface_create", "sw_interface_tag_add_del"}; !slices.Equal(messageNames(sent), want) {
+		t.Fatalf("VPP got %v, want %v", messageNames(sent), want)
+	}
+	created, ok := sent[1].(*wireguard.WireguardInterfaceCreate)
+	if !ok {
+		t.Fatalf("second request = %T, want a create", sent[1])
+	}
+	if got := created.Interface.SrcIP.ToIP().String(); got != "2001:db8::1" {
+		t.Errorf("VPP got the source %s, want 2001:db8::1", got)
 	}
 }
 

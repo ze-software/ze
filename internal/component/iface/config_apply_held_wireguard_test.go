@@ -2,6 +2,7 @@ package iface
 
 import (
 	"errors"
+	"net/netip"
 	"os"
 	"slices"
 	"testing"
@@ -90,7 +91,7 @@ func TestApplyOverMatchingWireguardDeviceWritesNothing(t *testing.T) {
 // that holds the config, change one held or configured value, apply as the
 // first apply after start, and count the configure writes.
 //
-// VALIDATES: private key, fwmark, listen port, the peer set (extra, missing,
+// VALIDATES: private key, fwmark, source address, listen port, the peer set (extra, missing,
 // disabled and repeated peers), preshared key, keepalive, endpoint address
 // and port, and the allowed-IP set are each written when they differ, and a
 // spelling, an order or a kernel-picked port that the write would not change
@@ -123,6 +124,7 @@ func TestApplyWireguardWritesOnlyWhatDiffers(t *testing.T) {
 		}, 0},
 		{"private key", func(held, _ *WireguardSpec) { held.PrivateKey = wireguardTestKey(5) }, 1},
 		{"fwmark", func(held, _ *WireguardSpec) { held.FirewallMark = 8 }, 1},
+		{"source address", func(_, want *WireguardSpec) { want.SourceAddress = netip.MustParseAddr("192.0.2.1") }, 1},
 		{"fwmark on the device, none configured", func(_, want *WireguardSpec) { want.FirewallMark = 0 }, 1},
 		{"listen port", func(held, _ *WireguardSpec) { held.ListenPort = 51821 }, 1},
 		{"preshared key", func(held, _ *WireguardSpec) { held.Peers[0].PresharedKey = wireguardTestKey(8) }, 1},

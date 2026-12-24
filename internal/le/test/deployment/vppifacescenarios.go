@@ -126,6 +126,7 @@ const (
     backend vpp;
     wireguard wg0 {
         listen-port 51820;
+        source-address 10.96.1.1;
         private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
     }
 }

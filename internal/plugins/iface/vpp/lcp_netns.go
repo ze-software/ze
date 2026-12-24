@@ -49,7 +49,7 @@ func defaultOwnNetnsPath() string {
 //
 // netnsUnknown comes with the reason, and the other answers with a nil error. A
 // caller MUST NOT read netnsUnknown as either of them: a file that is absent
-// here can exist in the file system of a VPP in a container. On a system other
+// here can exist in the file system of a VPP that has its own. On a system other
 // than Linux the answer is always netnsUnknown. A goroutine that entered another
 // namespace MUST NOT call it. Safe for concurrent use.
 func compareNetns(name string) (netnsRelation, error) {

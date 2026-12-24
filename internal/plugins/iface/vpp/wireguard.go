@@ -170,12 +170,21 @@ func (b *vppBackendImpl) removeWireguardPeer(ifaceName string, index uint32) err
 }
 
 // ensureWireguardInterface returns the SwIfIndex for spec.Name, creating the
-// VPP wireguard interface on first use. The private key and listen port are set
-// at create time (VPP has no update path), so an interface that holds other
-// ones is deleted and made again. The underlay source address is left
-// unspecified; VPP selects it via the FIB. A per-name deleter is recorded so
-// DeleteInterface tears the interface down with wireguard_interface_delete.
+// VPP wireguard interface on first use. The private key, the listen port and the
+// source address are set at create time (VPP has no update path), so an
+// interface that holds other ones is deleted and made again. A per-name deleter
+// is recorded so DeleteInterface tears the interface down with
+// wireguard_interface_delete.
 func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (interface_types.InterfaceIndex, error) {
+	// VPP sends from the address it was given, and from 0.0.0.0 when that was
+	// none. The validator refuses such a config. This is its pair on the apply.
+	if !spec.SourceAddress.IsValid() {
+		return 0, fmt.Errorf("ifacevpp: wireguard %q: source-address is required", spec.Name)
+	}
+	source, err := ip_types.ParseAddress(spec.SourceAddress.String())
+	if err != nil {
+		return 0, fmt.Errorf("ifacevpp: wireguard %q source-address: %w", spec.Name, err)
+	}
 	if err := b.ensureChannel(); err != nil {
 		return 0, err
 	}
@@ -184,7 +193,7 @@ func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (int
 		if err != nil {
 			return 0, err
 		}
-		if held.PrivateKey == spec.PrivateKey && (!spec.ListenPortSet || held.ListenPort == spec.ListenPort) {
+		if held.PrivateKey == spec.PrivateKey && held.SourceAddress == spec.SourceAddress && (!spec.ListenPortSet || held.ListenPort == spec.ListenPort) {
 			b.trackWireguard(interface_types.InterfaceIndex(existing))
 			return interface_types.InterfaceIndex(existing), nil
 		}
@@ -201,6 +210,7 @@ func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (int
 			UserInstance: ^uint32(0), // let VPP assign the instance number
 			PrivateKey:   append([]byte(nil), spec.PrivateKey[:]...),
 			Port:         spec.ListenPort,
+			SrcIP:        source,
 		},
 	}
 	reply := &wireguard.WireguardInterfaceCreateReply{}
@@ -299,6 +309,13 @@ func (b *vppBackendImpl) GetWireguardDevice(name string) (iface.WireguardSpec, e
 		spec.ListenPort = d.Interface.Port
 		spec.ListenPortSet = d.Interface.Port != 0
 		copy(spec.PrivateKey[:], d.Interface.PrivateKey)
+		source, err := vppAddrToNetip(d.Interface.SrcIP)
+		if err != nil {
+			return iface.WireguardSpec{}, fmt.Errorf("ifacevpp: WireguardInterfaceDump %q source: %w", name, err)
+		}
+		if !source.IsUnspecified() {
+			spec.SourceAddress = source
+		}
 	}
 
 	peers, err := b.wireguardPeersOf(name, idx)

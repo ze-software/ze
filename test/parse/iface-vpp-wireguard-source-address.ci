@@ -1,0 +1,74 @@
+# Test: a WireGuard interface on VPP names the address it sends from.
+# Question: does `ze config validate` refuse a WireGuard interface under
+#           `interface backend vpp` that has no source-address, and one whose
+#           peer is of the other address family, each with its fix, and does the
+#           kernel backend refuse the leaf?
+#           A unit test cannot prove that `ze config validate` runs the
+#           `iface-vpp-wireguard-source` validator and the backend gate.
+# VALIDATES: spec-bgp-netns -- a commit is refused when VPP would send the
+#            handshakes of an interface from 0.0.0.0.
+# PREVENTS: a WireGuard tunnel that Ze accepts and that never comes up.
+stdin=absent:terminator=EOF_ABSENT
+vpp {
+	plugins {
+		wireguard true;
+	}
+}
+interface {
+	backend vpp;
+	wireguard wg0 {
+		listen-port 51820;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+	}
+}
+EOF_ABSENT
+
+stdin=family:terminator=EOF_FAMILY
+vpp {
+	plugins {
+		wireguard true;
+	}
+}
+interface {
+	backend vpp;
+	wireguard wg1 {
+		listen-port 51821;
+		source-address 192.0.2.1;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+		peer far {
+			public-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+			endpoint {
+				ip 2001:db8::2;
+				port 51820;
+			}
+			allowed-ips [ 10.0.0.2/32 ];
+		}
+	}
+}
+EOF_FAMILY
+
+stdin=kernel:terminator=EOF_KERNEL
+interface {
+	backend kernel;
+	wireguard wg2 {
+		listen-port 51822;
+		source-address 192.0.2.1;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+	}
+}
+EOF_KERNEL
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=absent
+expect=exit:code=1
+expect=stdout:contains=wg0 has no source-address
+expect=stdout:contains=set interface wireguard wg0 source-address
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=family
+expect=exit:code=1
+expect=stdout:contains=wg1 peer far has endpoint 2001:db8::2
+expect=stdout:contains=delete interface wireguard wg1 peer far
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=kernel
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=not supported by backend "kernel"

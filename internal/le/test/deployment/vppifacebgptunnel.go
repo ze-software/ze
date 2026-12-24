@@ -176,7 +176,7 @@ func (t *bgpTunnelProof) config(setup *bgpTunnelSetup) string {
 			peer = joined("        peer neighbor {\n            public-key \"", t.far.public, "\";\n            endpoint { ip ",
 				bgpNeighbor4, "; port 51820; }\n            allowed-ips [ ", strings.Join(setup.allowed, " "), " ];\n        }\n")
 		}
-		entries = append(entries, bgpEntry("wireguard", bgpOverWireguard, "        listen-port 51820;\n        private-key \"",
+		entries = append(entries, bgpEntry("wireguard", bgpOverWireguard, "        listen-port 51820;\n        source-address "+bgpPort4+";\n        private-key \"",
 			t.router.private, "\";\n", peer, bgpUnit("", setup.addresses...)))
 	}
 	text := joined(bgpVPPBlock(setup.lcp), bgpInterfaces(entries...), setup.static)

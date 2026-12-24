@@ -375,7 +375,7 @@ func describePlace(place pairPlace) string {
 
 // settleNewPair looks for the Linux device of a pair VPP has just made. Two
 // namespaces can have one name, one in the file system of Ze and one in that of a
-// VPP in a container, so a device that is not there means that Ze looked in the
+// VPP whose systemd unit has its own, so a device that is not there means that Ze looked in the
 // wrong one. The pair of a port, a VLAN or a tunnel then goes.
 func (b *vppBackendImpl) settleNewPair(req *iface.HostSideRequest, index interface_types.InterfaceIndex,
 	pair *hostPair, place pairPlace) (iface.HostSideResult, error) {
@@ -522,7 +522,7 @@ func (b *vppBackendImpl) nameAt(index interface_types.InterfaceIndex) string {
 }
 
 // fixMissingNetns answers the command that makes a namespace Ze cannot open. It
-// is empty for a VPP that Ze did not start, whose namespace can be in a container.
+// is empty for a VPP that Ze did not start, whose namespace can be in another file system.
 func fixMissingNetns(name string) string {
 	external, active := getActiveVPPExternal()
 	// refuse-by-default: guards makePair -- nothing says that Ze starts this VPP, so no one command is known to clear the fault

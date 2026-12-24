@@ -257,9 +257,9 @@ commit and each time it connects to VPP.
 | Linux already has a device with that name, such as a `dummy0` of its own | Rename the interface in the configuration, or remove a Linux device that nothing uses |
 | Its parent has none | Correct the parent |
 | The namespace of `vpp lcp netns` does not open | `ip netns add <name>`, or remove the leaf |
-| VPP runs in another network namespace than Ze and names none | Run both in one. Give a VPP container the network of the host |
+| VPP runs in another network namespace than Ze and names none | Run both in one: remove `PrivateNetwork=` and `NetworkNamespacePath=` from the systemd unit of VPP |
 | VPP does not load `linux_cp_plugin.so` | Use a VPP that has the plugin |
-| VPP reports the device in a namespace where Ze does not find it, because a container has a namespace of the same name | Run both in one network namespace |
+| VPP reports the device in a namespace where Ze does not find it, because VPP has its own file system with a namespace of the same name | Run both in one network namespace |
 | Ze cannot turn off `accept_ra` and `autoconf` on the device, so Linux could learn an address or a route there | Make `/proc/sys` writable for Ze |
 | VPP refuses the device for another reason | Correct what the finding says |
 
@@ -557,8 +557,8 @@ vpp {
 The operator owns `startup.conf`, owns the systemd unit, owns the vfio
 bind. Ze owns the API socket conversation and the FIB programming.
 
-**BGP needs Ze and VPP in one network namespace.** For a VPP in a container, give the
-container the network of the host. When VPP runs in another namespace and names none:
+**BGP needs Ze and VPP in one network namespace.** Remove `PrivateNetwork=` and
+`NetworkNamespacePath=` from the systemd unit of VPP. When VPP runs in another namespace and names none:
 
 | What | Works |
 |------|-------|
@@ -931,6 +931,12 @@ forwarding evidence.
 <!-- source: internal/component/vpp/runtime_stats.go -- activateRuntimeStatsGeneration -->
 
 ### WireGuard peers
+
+Each WireGuard interface on VPP needs `source-address`, the address of this router
+that its packets are sent from. Ze refuses the configuration without it. [Source
+address on VPP](../features/interfaces.md#source-address-on-vpp) has an example and
+says why.
+<!-- source: internal/plugins/iface/vpp/verify_wireguard_source.go -- verifyWireguardSourceTree -->
 
 VPP needs a route to reach the tunnel address of a WireGuard peer, where Linux
 needs none. Ze adds it, from the `allowed-ips` of the peer and the addresses of the
