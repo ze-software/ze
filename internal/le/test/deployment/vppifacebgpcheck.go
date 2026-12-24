@@ -409,15 +409,47 @@ func (l *bgpLab) read(counter bgpCounter) (uint64, error) {
 	return strconv.ParseUint(fields[at], 10, 64)
 }
 
-// counts wants the packets that argv sends to raise the counter by their size,
-// or not to when through is false. It does not ask for an answer to them.
+// counts wants the packets that ping sends with argv to raise the counter by
+// their size, or not to when through is false. It does not ask for an answer.
 func (l *bgpLab) counts(counter bgpCounter, through bool, from string, argv ...string) bgpState {
+	return l.countsWhile(counter, through, joined(from, " to ", strings.Join(argv, " ")), func() error {
+		_, err := l.ping(from, argv...)
+		return err
+	})
+}
+
+// ospfSender sends as many bytes as a ping of a check does, in packets of OSPF.
+// VPP answers an echo request to a group on its own, so a ping says nothing
+// about what reaches Linux.
+const ospfSender = `import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_RAW, 89)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, sys.argv[1].encode())
+for _ in range(int(sys.argv[3])):
+    s.sendto(bytes(int(sys.argv[4])), (sys.argv[2], 0))
+`
+
+// countsOSPF wants the packets of OSPF that the FRR container sends to group
+// out of device to raise the counter by their size.
+func (l *bgpLab) countsOSPF(counter bgpCounter, device, group string) bgpState {
+	return l.countsWhile(counter, true, joined(l.neighbor, " to ", group), func() error {
+		output, ok := l.containerText(l.neighbor, "python3", "-c", ospfSender, device, group,
+			strconv.Itoa(bgpPingCount), strconv.Itoa(bgpPingSize))
+		if !ok {
+			return errors.New(joined("the OSPF packets were not sent: ", strings.TrimSpace(output)))
+		}
+		return nil
+	})
+}
+
+// countsWhile wants send, which puts out bgpPingCount*bgpPingSize bytes on path,
+// to raise the counter by that much, or not to when through is false.
+func (l *bgpLab) countsWhile(counter bgpCounter, through bool, path string, send func() error) bgpState {
 	return func() string {
 		before, err := l.read(counter)
 		if err != nil {
 			return err.Error()
 		}
-		if _, err := l.ping(from, argv...); err != nil {
+		if err := send(); err != nil {
 			return err.Error()
 		}
 		after, err := l.read(counter)
@@ -433,8 +465,7 @@ func (l *bgpLab) counts(counter bgpCounter, through bool, from string, argv ...s
 		}
 		var tb textbuf.Buffer
 		return tb.Str(counter.file).Byte(' ').Str(counter.key).Str(" rose by ").Uint(after - before).
-			Str(" bytes while ").Str(from).Str(" sent ").Int(bgpPingCount * bgpPingSize).Str(" to ").
-			Str(strings.Join(argv, " ")).String()
+			Str(" bytes while ").Int(bgpPingCount * bgpPingSize).Str(" went from ").Str(path).String()
 	}
 }
 

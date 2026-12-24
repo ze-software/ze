@@ -5,13 +5,21 @@
 // a UDP/IPv4 underlay, discriminated by a 24-bit VNI. The VPP half programs
 // vxlan_add_del_tunnel_v3; the kernel half builds a netlink.Vxlan link (see
 // internal/plugins/iface/netlink/tunnel_linux.go).
+//
+// VPP drops every packet it takes out of a tunnel whose request names no next
+// graph node. Its default node takes only the frames of a bridge or a
+// cross-connect. ethernet-input takes both those and the packets for an address
+// of the tunnel.
 
 package ifacevpp
 
 import (
 	"fmt"
 
+	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/interface_types"
+	"go.fd.io/govpp/binapi/ip_types"
+	"go.fd.io/govpp/binapi/vlib"
 	"go.fd.io/govpp/binapi/vxlan"
 
 	"github.com/ze-software/ze/internal/component/iface"
@@ -44,13 +52,18 @@ func (b *vppBackendImpl) createVxlanTunnel(spec iface.TunnelSpec) error {
 	if kept {
 		return nil
 	}
+	decap, err := b.vxlanDecapNext(spec.Name, dst)
+	if err != nil {
+		return err
+	}
 	req := &vxlan.VxlanAddDelTunnelV3{
-		IsAdd:      true,
-		Instance:   vppAutoInstance,
-		SrcAddress: src,
-		DstAddress: dst,
-		DstPort:    vxlanPort(&spec),
-		Vni:        spec.VNI,
+		IsAdd:          true,
+		Instance:       vppAutoInstance,
+		SrcAddress:     src,
+		DstAddress:     dst,
+		DstPort:        vxlanPort(&spec),
+		DecapNextIndex: decap,
+		Vni:            spec.VNI,
 	}
 	reply := &vxlan.VxlanAddDelTunnelV3Reply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
@@ -66,6 +79,24 @@ func (b *vppBackendImpl) createVxlanTunnel(spec iface.TunnelSpec) error {
 	name := spec.Name
 	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteVxlan(name, &del) })
 	return b.finishCreate(name, spec.Kind.String(), reply.SwIfIndex)
+}
+
+// vxlanDecapNext answers the number by which the VXLAN input node of the family
+// of dst knows ethernet-input. The nodes number their successors on their own,
+// and VPP answers the same number each time it is asked.
+func (b *vppBackendImpl) vxlanDecapNext(name string, dst ip_types.Address) (uint32, error) {
+	node := "vxlan4-input"
+	if dst.Af == ip_types.ADDRESS_IP6 {
+		node = "vxlan6-input"
+	}
+	reply := &vlib.AddNodeNextReply{}
+	if err := b.ch.SendRequest(&vlib.AddNodeNext{NodeName: node, NextName: "ethernet-input"}).ReceiveReply(reply); err != nil {
+		return 0, fmt.Errorf("ifacevpp: vxlan %q: AddNodeNext %s: %w", name, node, err)
+	}
+	if err := api.RetvalToVPPApiError(reply.Retval); err != nil {
+		return 0, fmt.Errorf("ifacevpp: vxlan %q: AddNodeNext %s: %w", name, node, err)
+	}
+	return reply.NextIndex, nil
 }
 
 // vxlanPort answers the UDP destination port of spec, or the default one.

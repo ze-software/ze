@@ -56,7 +56,7 @@ func keptDataplane(t *testing.T) *progChannel {
 			{Tunnel: gre.GreTunnel{Type: gre.GRE_API_TUNNEL_TYPE_L3, Mode: tunnel_types.TUNNEL_API_MODE_P2P, SwIfIndex: 6, Src: dst, Dst: src}},
 		},
 		ipipDetails:  []ipip.IpipTunnelDetails{{Tunnel: ipip.IpipTunnel{SwIfIndex: 3, Src: src, Dst: dst}}},
-		vxlanDetails: []vxlan.VxlanTunnelV2Details{{SwIfIndex: 4, SrcAddress: src, DstAddress: dst, DstPort: vxlanDefaultPort, Vni: 100}},
+		vxlanDetails: []vxlan.VxlanTunnelV2Details{{SwIfIndex: 4, SrcAddress: src, DstAddress: dst, DstPort: vxlanDefaultPort, DecapNextIndex: fakeEthernetInputNext, Vni: 100}},
 		wgIfaceDetails: []wireguard.WireguardInterfaceDetails{
 			{Interface: wireguard.WireguardInterface{SwIfIndex: 5, PrivateKey: private[:], Port: 51820}},
 		},
@@ -65,9 +65,10 @@ func keptDataplane(t *testing.T) *progChannel {
 }
 
 // changes answers the requests that change VPP and forgets every request so far.
+// add_node_next asks for a number, and answers the same one each time.
 func (c *progChannel) changes() []api.Message {
 	made := slices.DeleteFunc(slices.Clone(c.requests), func(request api.Message) bool {
-		return strings.HasSuffix(request.GetMessageName(), "_dump")
+		return strings.HasSuffix(request.GetMessageName(), "_dump") || request.GetMessageName() == "add_node_next"
 	})
 	c.requests = nil
 	return made
@@ -111,6 +112,24 @@ func TestApplyKeepsTheInterfacesOfAnEarlierZe(t *testing.T) {
 	}
 	if made := messageNames(ch.changes()); len(made) != 0 {
 		t.Fatalf("the apply changed VPP: %v", made)
+	}
+}
+
+// TestAKeptVxlanThatDropsItsPacketsIsMadeAgain covers a VPP whose tunnel was
+// made by a Ze that named no next node.
+//
+// VALIDATES: spec-bgp-netns AC-17 after an upgrade of Ze beside a running VPP.
+// PREVENTS: the tunnel being kept, and still receiving nothing.
+func TestAKeptVxlanThatDropsItsPacketsIsMadeAgain(t *testing.T) {
+	ch := keptDataplane(t)
+	ch.vxlanDetails[0].DecapNextIndex = 0
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+	if err := b.CreateTunnel(keptTunnelSpec("tun2", iface.TunnelKindVxlan)); err != nil {
+		t.Fatalf("CreateTunnel: %v", err)
+	}
+	want := []string{"vxlan_add_del_tunnel_v3", "vxlan_add_del_tunnel_v3", "sw_interface_tag_add_del"}
+	if made := messageNames(ch.changes()); !slices.Equal(made, want) {
+		t.Fatalf("requests = %v, want the delete, the create and the name: %v", made, want)
 	}
 }
 

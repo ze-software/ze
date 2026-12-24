@@ -83,8 +83,8 @@ func (l *bgpLab) proveRouteWins() error {
 		{name: "a connected prefix keeps the route of its interface", states: []bgpState{
 			l.routeWins(bgpPortNet, fibSourceInterface),
 		}},
-		{name: "a packet to 224.0.0.5 on the port reaches its Linux side", states: []bgpState{
-			l.counts(received(l.ze, bgpPort), true, l.neighbor, "-I", bgpPortCable, "224.0.0.5"),
+		{name: "an OSPF packet to 224.0.0.5 on the port reaches its Linux side", states: []bgpState{
+			l.countsOSPF(received(l.ze, bgpPort), bgpPortCable, "224.0.0.5"),
 		}},
 		{name: "a route Linux learned is behind the one of Ze",
 			act: linux(joined("route add ", bgpLearnedPort, other, " proto 186")), states: []bgpState{

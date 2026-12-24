@@ -170,7 +170,8 @@ func (b *vppBackendImpl) keepTunnel(spec *iface.TunnelSpec, src, dst ip_types.Ad
 }
 
 // isTunnelOf reports whether the interface at idx is a tunnel of the kind,
-// endpoints, VNI and port of spec.
+// endpoints, VNI and port of spec. A VXLAN tunnel must also hand its packets to
+// the node Ze asks for: one that an earlier Ze made without it receives nothing.
 func (b *vppBackendImpl) isTunnelOf(spec *iface.TunnelSpec, src, dst ip_types.Address, idx interface_types.InterfaceIndex) (bool, error) {
 	switch spec.Kind {
 	case iface.TunnelKindGRE, iface.TunnelKindGRETap:
@@ -197,7 +198,14 @@ func (b *vppBackendImpl) isTunnelOf(spec *iface.TunnelSpec, src, dst ip_types.Ad
 		if err != nil {
 			return false, err
 		}
-		return found && sameAddress(tun.SrcAddress, src) && sameAddress(tun.DstAddress, dst) && tun.Vni == spec.VNI && tun.DstPort == vxlanPort(spec), nil
+		if !found {
+			return false, nil
+		}
+		decap, err := b.vxlanDecapNext(spec.Name, dst)
+		if err != nil {
+			return false, err
+		}
+		return sameAddress(tun.SrcAddress, src) && sameAddress(tun.DstAddress, dst) && tun.Vni == spec.VNI && tun.DstPort == vxlanPort(spec) && tun.DecapNextIndex == decap, nil
 	case iface.TunnelKindUnknown, iface.TunnelKindIP6GRE, iface.TunnelKindIP6GRETap,
 		iface.TunnelKindSIT, iface.TunnelKindIP6Tnl, iface.TunnelKindIPIP6:
 		return false, fmt.Errorf("ifacevpp: tunnel %q: VPP makes no %s tunnel", spec.Name, spec.Kind)

@@ -30,6 +30,7 @@ import (
 	"go.fd.io/govpp/binapi/qos"
 	"go.fd.io/govpp/binapi/span"
 	"go.fd.io/govpp/binapi/tunnel_types"
+	"go.fd.io/govpp/binapi/vlib"
 	"go.fd.io/govpp/binapi/vxlan"
 	"go.fd.io/govpp/binapi/wireguard"
 	"go.fd.io/govpp/core"
@@ -39,6 +40,10 @@ import (
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/pkg/ze"
 )
+
+// fakeEthernetInputNext is the number under which the VXLAN input nodes of the
+// fake know ethernet-input.
+const fakeEthernetInputNext = 3
 
 // progChannel is a programmable api.Channel fake shared by the tunnel,
 // VXLAN, SPAN, WireGuard, and LCP tests. It records every request and fills
@@ -199,6 +204,9 @@ func (r *progReqCtx) ReceiveReply(msg api.Message) error {
 		reply.SwIfIndex = r.ch.swIfIndex
 	case *ipip.IpipDelTunnelReply:
 		reply.Retval = r.ch.retval
+	case *vlib.AddNodeNextReply:
+		reply.Retval = r.ch.retval
+		reply.NextIndex = fakeEthernetInputNext
 	case *vxlan.VxlanAddDelTunnelV3Reply:
 		reply.Retval = r.ch.retval
 		reply.SwIfIndex = r.ch.swIfIndex
@@ -2430,7 +2438,11 @@ func TestCreateTunnelLetsVPPChooseTheInstance(t *testing.T) {
 				t.Fatalf("CreateTunnel: %v", err)
 			}
 			var instance uint32
-			switch req := ch.requests[0].(type) {
+			made := ch.requests[0]
+			if kind == iface.TunnelKindVxlan {
+				made = ch.requests[1] // The first one asks for the number of ethernet-input.
+			}
+			switch req := made.(type) {
 			case *gre.GreTunnelAddDel:
 				instance = req.Tunnel.Instance
 			case *ipip.IpipAddTunnel:
@@ -2553,9 +2565,9 @@ func TestCreateTunnelVxlanVPP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTunnel vxlan: %v", err)
 	}
-	req, ok := ch.requests[0].(*vxlan.VxlanAddDelTunnelV3)
+	req, ok := ch.requests[1].(*vxlan.VxlanAddDelTunnelV3)
 	if !ok {
-		t.Fatalf("request type: got %T, want *vxlan.VxlanAddDelTunnelV3", ch.requests[0])
+		t.Fatalf("request type: got %T, want *vxlan.VxlanAddDelTunnelV3", ch.requests[1])
 	}
 	if !req.IsAdd {
 		t.Error("IsAdd: got false, want true")
@@ -2595,9 +2607,9 @@ func TestCreateTunnelVxlanCustomPort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTunnel vxlan: %v", err)
 	}
-	req, ok := ch.requests[0].(*vxlan.VxlanAddDelTunnelV3)
+	req, ok := ch.requests[1].(*vxlan.VxlanAddDelTunnelV3)
 	if !ok {
-		t.Fatalf("request type: got %T, want *vxlan.VxlanAddDelTunnelV3", ch.requests[0])
+		t.Fatalf("request type: got %T, want *vxlan.VxlanAddDelTunnelV3", ch.requests[1])
 	}
 	if req.DstPort != 8472 {
 		t.Errorf("DstPort: got %d, want 8472", req.DstPort)
@@ -2634,6 +2646,36 @@ func TestDeleteTunnelVxlan(t *testing.T) {
 	}
 	if _, ok := b.names.lookupIndex("vx0"); ok {
 		t.Error("name map still has vx0 after delete")
+	}
+}
+
+// TestVxlanHandsItsPacketsToEthernetInput covers what VPP does with a packet it
+// takes out of a VXLAN tunnel.
+//
+// VALIDATES: spec-bgp-netns AC-17: the tunnel names ethernet-input as its next
+// node, by the number that the input node of its own family gave.
+// PREVENTS: a tunnel that sends and drops all it receives, which is what VPP
+// makes of a request that names no node.
+func TestVxlanHandsItsPacketsToEthernetInput(t *testing.T) {
+	for node, ends := range map[string][2]string{
+		"vxlan4-input": {"10.0.0.1", "10.0.0.2"}, "vxlan6-input": {"2001:db8::1", "2001:db8::2"},
+	} {
+		t.Run(node, func(t *testing.T) {
+			ch := &progChannel{swIfIndex: 11}
+			if err := newTunnelBackend(ch).CreateTunnel(iface.TunnelSpec{
+				Kind: iface.TunnelKindVxlan, Name: "vx0", LocalAddress: ends[0], RemoteAddress: ends[1], VNI: 100, VNISet: true,
+			}); err != nil {
+				t.Fatalf("CreateTunnel: %v", err)
+			}
+			asked, ok := ch.requests[0].(*vlib.AddNodeNext)
+			if !ok || asked.NodeName != node || asked.NextName != "ethernet-input" {
+				t.Errorf("first request = %+v, want ethernet-input after %s", ch.requests[0], node)
+			}
+			made, ok := ch.requests[1].(*vxlan.VxlanAddDelTunnelV3)
+			if !ok || made.DecapNextIndex != fakeEthernetInputNext {
+				t.Errorf("second request = %+v, want the tunnel with next node %d", ch.requests[1], fakeEthernetInputNext)
+			}
+		})
 	}
 }
 
