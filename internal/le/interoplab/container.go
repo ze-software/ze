@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // DetachedContainer is a long-running container a caller outside a lab Suite
@@ -40,10 +42,14 @@ type DetachedContainer struct {
 	Capabilities []string
 	// Devices are host device nodes passed through unchanged, such as
 	// /dev/net/tun or /dev/ppp.
-	Devices          []string
-	Mounts           []Mount
-	Environment      []EnvironmentVariable
-	WorkingDirectory string
+	Devices []string
+	// LockedMemoryBytes is how much memory each process may lock, for one that
+	// maps a locked packet ring. It bounds the need, where IPC_LOCK lifts every
+	// limit. Zero keeps the daemon's own limit.
+	LockedMemoryBytes uint64
+	Mounts            []Mount
+	Environment       []EnvironmentVariable
+	WorkingDirectory  string
 	// Entrypoint replaces the image's entry point; empty keeps it.
 	Entrypoint string
 	Command    []string
@@ -126,6 +132,11 @@ func (d *Docker) detachedArguments(spec DetachedContainer) ([]string, error) {
 	}
 	for _, device := range spec.Devices {
 		argv = append(argv, "--device", device)
+	}
+	if spec.LockedMemoryBytes != 0 {
+		var limit textbuf.Buffer
+		argv = append(argv, "--ulimit",
+			limit.Str("memlock=").Uint(spec.LockedMemoryBytes).Byte(':').Uint(spec.LockedMemoryBytes).String())
 	}
 	for _, mount := range spec.Mounts {
 		value, err := mountArgument(mount)

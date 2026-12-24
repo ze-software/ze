@@ -50,7 +50,11 @@ func TestVPPSRv6ServiceRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	container := vppEvidenceContainerName() + "-srv6"
-	remove, err := v.startContainer(container, work)
+	// VPP's AF_PACKET driver locks 76 MiB for the rings of the one host-interface
+	// that the probe creates. No other proof on this container needs it.
+	spec := v.containerSpec(container, work)
+	spec.LockedMemoryBytes = 256 << 20
+	remove, err := startProofContainer(v.ctx, v.Docker, spec)
 	if remove != nil {
 		defer func() {
 			if removal := remove(); removal != "" {

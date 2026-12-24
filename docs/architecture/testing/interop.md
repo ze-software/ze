@@ -851,7 +851,9 @@ Run the focused service-route proof through native admission:
 
 This test reuses the deployment VPP image, its container (`NET_ADMIN`,
 `/dev/net/tun` and `/dev/vhost-net`, never `--privileged`), build recipes,
-sockets, and staged Ze configuration. It does not replace the legacy
+sockets, and staged Ze configuration. Its container may lock 256 MiB of memory,
+because the AF_PACKET rings of its one interface lock 76 MiB and Docker's own
+limit can be 8 MiB. It does not replace the legacy
 `./le test deployment vpp` population. Docker, Go, a VPP image with the
 SRv6 API and AF_PACKET plugin, and a Docker kernel with veth support are required.
 The managed phase also needs `/usr/bin/vpp`, writable `/etc/vpp`, and sufficient
@@ -1760,8 +1762,41 @@ each interface (`show interface tag`), where Ze writes the name its
 configuration gives.
 <!-- source: internal/le/test/deployment/vppifacerestart.go -- proveZeRestart, scenarioInterfaces -->
 
-The `l2tp`, `vpp` and `vpp-iface` deployment proofs run no suite,
-and neither does `TestVPPSRv6ServiceRoute` (build tag `integration`), which
+Six more `vpp-iface` scenarios run after those, each with a VPP of its own.
+They give VPP a neighbor: a container with FRR, and a third container that sends
+traffic through VPP. VPP makes each cable as a TAP, and a short-lived container
+moves the Linux end of the TAP into the container at the other end. That needs
+`NET_ADMIN` and no root on the host.
+<!-- source: internal/le/test/deployment/vppifacebgplab.go -- plan, connect, moveCable -->
+
+| Scenario | What VPP, Linux, FRR and Ze must show |
+|----------|---------------------------------------|
+| `bgp-route-wins` | Which route VPP uses when Linux and Ze both have one: a route Linux learned, a route typed by hand with a next hop, a `blackhole`, `unreachable` and `prohibit` route, and SRv6 steering. `vppctl` gives the steering, so the scenario proves the order and not that Ze steers |
+| `bgp-session` | BGP over a port and a VLAN, in both families, opened by either side, with the learned routes in VPP. It also works after a commit that adds the VLAN and its peers, after a restart of Ze and after a restart of VPP |
+| `bgp-port-without-pair` | A port that gets no Linux side still forwards, and Ze names the cause: a name Linux has, a name that is too long, a namespace that does not exist, a VPP without the plugin |
+| `bgp-pair-late` | The Linux side holds an address VPP had before the pair |
+| `bgp-bond-move` | A port gives up its Linux side when it joins a bond, is disabled or leaves the configuration |
+| `bgp-vpp-elsewhere` | Ze and VPP in two network namespaces, then in one |
+<!-- source: internal/le/test/deployment/vppifacebgp.go -- bgpScenarios -->
+<!-- source: internal/le/test/deployment/vppifacebgpproofs.go -- proveRouteWins, proveSession, provePortWithoutPair, provePairLate, proveBondMove, proveVPPElsewhere -->
+
+The run stops at the first scenario that fails. To run only some, name them,
+separated by commas. The names of the shared table work too, and an unknown name
+is refused:
+
+```
+ZE_VPP_IFACE_SCENARIO=bgp-session,bgp-bond-move ./le test deployment vpp-iface
+```
+<!-- source: internal/le/test/deployment/vppifacebgp.go -- VPPIfaceScenarioKey, selectVPPIfaceScenarios -->
+
+Ze writes kernel settings of the Linux devices VPP makes, so the container that
+runs Ze has `/proc/sys/net` writable. A Docker host with AppArmor needs the
+`ze-lab-net-sysctl` profile for these six scenarios. Without it they do not start.
+<!-- source: internal/le/test/deployment/vppifacebgplab.go -- router -->
+
+The `l2tp` and `vpp` deployment proofs run no suite. Nor does `vpp-iface`,
+except for its six BGP scenarios, which run one suite each after its daemon is
+built and checked. Neither does `TestVPPSRv6ServiceRoute` (build tag `integration`), which
 prepares its daemon through the step `vpp-iface` uses. Each cross-compiles its own daemon to `tmp/evidence/bin/ze-linux-<arch>`, and
 `buildCheckedDaemon` runs the same check with that binary right after the build,
 before the proof inspects or pulls its peer image and before its first

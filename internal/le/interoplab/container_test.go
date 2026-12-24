@@ -51,6 +51,26 @@ func TestRunDetachedRendersALabeledContainer(t *testing.T) {
 	}
 }
 
+// VALIDATES: a container that states how much memory it locks gets that limit, and no capability.
+// PREVENTS: a VPP container that cannot map its AF_PACKET rings under Docker's own limit.
+func TestRunDetachedBoundsLockedMemory(t *testing.T) {
+	runner := &recordingRunner{}
+	err := newDocker(runner).RunDetached(t.Context(), DetachedContainer{
+		Name: "ze-vpp-1", Image: "vpp:1", LockedMemoryBytes: 256 << 20,
+	})
+	if err != nil {
+		t.Fatalf("RunDetached: %v", err)
+	}
+	argv := runner.commands[0].Arguments
+	at := slices.Index(argv, "--ulimit")
+	if at < 0 || argv[at+1] != "memlock=268435456:268435456" {
+		t.Errorf("argv %v does not limit the locked memory to 268435456 bytes", argv)
+	}
+	if slices.Contains(argv, "--cap-add") {
+		t.Errorf("argv %v adds a capability", argv)
+	}
+}
+
 // VALIDATES: a detached spec that cannot be rendered is refused before docker runs.
 // PREVENTS: an --ip with no --network reaching the daemon as an opaque failure.
 func TestRunDetachedRefusesAnIncompleteSpec(t *testing.T) {
