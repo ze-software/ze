@@ -137,7 +137,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `suggest` — Edit-distance "did you mean?" suggestions for CLI commands and config keys.
 - `supportreg` — Stdlib-only registry for support-bundle collector modules.
 - `syncutil` — Concurrency helpers (`WaitGroupWait`, coalescer).
-- `sysctl` — Core-leaf registry of known kernel tunables, profiles, conflicts, managed keys, and write guards.
+- `sysctl` — Core-leaf registry of known kernel tunables, profiles, conflicts, managed keys, write guards, and the call that sets a default and returns the error.
 - `taskguard` — Panic containment boundary for network-input tasks and request handlers.
 - `textbuf` — Allocation-free string builder and counted wire-line parser.
 - `tftp` — Shared TFTP wire constants, opcodes, error codes, and option bounds.

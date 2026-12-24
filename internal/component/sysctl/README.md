@@ -1,6 +1,6 @@
 # Sysctl (internal/component/sysctl)
 
-Owns Ze's centralized kernel tunable plugin: three-layer value precedence (`config` > `transient` > `default`), EventBus-based plugin default claims and withdrawal, platform read/write backends (`/proc/sys` on Linux, `sysctlbyname` on Darwin), managed-key reapplication across propagating kernel tunables, clean-stop restoration of original kernel values, settings that wait for the network interface of their key, kernel values that have two names, `show sysctl`/`set sysctl` and offline `ze sysctl` commands, and the `/proc/sys` doctor check. Does not own the known-keys registry, built-in tunable profiles, conflict table, or write-guard registry (`internal/core/sysctl`).
+Owns Ze's centralized kernel tunable plugin: three-layer value precedence (`config` > `transient` > `default`), EventBus-based plugin default claims and withdrawal, the call that sets such a default and returns the error (`default_now.go`), platform read/write backends (`/proc/sys` on Linux, `sysctlbyname` on Darwin), managed-key reapplication across propagating kernel tunables, clean-stop restoration of original kernel values, settings that wait for the network interface of their key, kernel values that have two names, `show sysctl`/`set sysctl` and offline `ze sysctl` commands, and the `/proc/sys` doctor check. Does not own the known-keys registry, built-in tunable profiles, conflict table, write-guard registry, or the registry of that call (`internal/core/sysctl`).
 
 ## Primary design document (read first)
 

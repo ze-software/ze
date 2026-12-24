@@ -4669,6 +4669,19 @@ VRRP group uses (`docs/guide/vrrp.md`).
 <!-- source: internal/core/sysctl/guard.go -- RegisterWriteGuard, CheckWrite -->
 <!-- source: internal/component/sysctl/sysctl.go -- setTransient -->
 
+The `(sysctl, default)` event tells its sender nothing: a write that fails is only logged, and
+a setting of an absent device waits. A component that must know the result calls `SetDefaultNow`
+(`internal/core/sysctl/default_now.go`) instead. The running sysctl plugin registers the function
+behind it and removes it when it stops. The call sets the same default as the event does, so a
+transient or a configured value still wins, and a device that is made again gets its values again.
+Then it reads the kernel, writes the value in effect when the kernel does not have it, and reads it
+back. It returns nil only when the kernel has that value. A missing device is an error, and the
+default then waits as it does after the event, until its source is cleared. With no sysctl plugin
+in the process the answer is `ErrDefaultNowNotRegistered`, and nothing was written.
+<!-- source: internal/core/sysctl/default_now.go -- RegisterDefaultNow, SetDefaultNow, ErrDefaultNowNotRegistered -->
+<!-- source: internal/component/sysctl/default_now.go -- setDefaultNow, serveDefaultNow -->
+<!-- test: internal/component/sysctl/sysctl_test.go -- TestDefaultNowReturnsTheWriteError, TestDefaultNowKeepsOperatorValue -->
+
 ---
 
 ## 17. Implementation Priority

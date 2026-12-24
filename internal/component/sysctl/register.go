@@ -258,6 +258,7 @@ func runSysctlPlugin(conn net.Conn) int {
 		if eb != nil {
 			unsubscribers = append(subscribeSysctlEvents(eb, s, q, log), watchDevices(eb, s, emitApplied))
 		}
+		unsubscribers = append(unsubscribers, serveDefaultNow(s, emitApplied))
 		initialized.Store(true)
 	}
 

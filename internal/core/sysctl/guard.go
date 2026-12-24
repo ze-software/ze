@@ -1,5 +1,6 @@
 // Design: docs/architecture/module-tiers.md -- core leaf sysctl runtime write-guard registry
 // Related: conflicts.go -- the other registry a consumer of a sysctl key extends
+// Related: default_now.go -- the registry of the call that sets a default and returns the error
 
 package sysctl
 

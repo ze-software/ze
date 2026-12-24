@@ -1,5 +1,6 @@
 // Design: docs/guide/vpp.md -- synchronous original-file startup receipt
 // Related: vpp.go -- managed PID binding and failed-child retirement
+// Related: lcp_sync.go -- the other command that goes over executeCLI
 // API: https://github.com/FDio/vpp/blob/cbba0451bb0af02a3ab8e163f6f99062782258e6/src/vlibmemory/vlib_api.c
 // vl_api_cli_inband_t_handler waits for vlib_cli_input and returns its result.
 // GoVPP v0.13.0: https://github.com/FDio/govpp/blob/v0.13.0/api/api.go
@@ -28,30 +29,39 @@ func ExecuteStartupCLI(ctx context.Context, connector *Connector, generation uin
 			failure = startupCLIExecutionError(path, failure)
 		}
 	}()
-	if ctx == nil {
-		return errors.New("startup CLI requires a context")
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if connector == nil {
-		return errors.New("startup CLI requires the original VPP connector")
-	}
-	if generation == 0 {
-		return errors.New("startup CLI requires a connected generation")
-	}
 	if path == "" {
 		return errors.New("startup CLI requires the original file path")
 	}
 	if err := validateStartupCLIPath(path); err != nil {
 		return err
 	}
+	return executeCLI(ctx, connector, generation, "exec "+path)
+}
+
+// executeCLI sends one command to VPP on the connected generation and waits for its result. It
+// succeeds only on the exact typed reply with a zero Retval, a stream that closed, and a
+// generation that did not change. After an error the caller cannot know whether VPP ran the
+// command. command MUST be text of Ze's code or a value that passed a check for VPP's command
+// line, because VPP reads it as a command.
+func executeCLI(ctx context.Context, connector *Connector, generation uint64, command string) (failure error) {
+	if ctx == nil {
+		return errors.New("a VPP command requires a context")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if connector == nil {
+		return errors.New("a VPP command requires the original VPP connector")
+	}
+	if generation == 0 {
+		return errors.New("a VPP command requires a connected generation")
+	}
 	stream, err := connector.NewStreamForGeneration(ctx, generation)
 	if err != nil {
 		return err
 	}
 	if stream == nil {
-		return errors.New("startup CLI returned no native stream")
+		return errors.New("VPP returned no native stream for a command")
 	}
 	defer func() {
 		failure = errors.Join(failure, stream.Close())
@@ -65,7 +75,7 @@ func ExecuteStartupCLI(ctx context.Context, connector *Connector, generation uin
 			failure = errors.Join(failure, errVppGenerationChanged)
 		}
 	}()
-	if err := stream.SendMsg(&startupCLIRequest{Cmd: "exec " + path}); err != nil {
+	if err := stream.SendMsg(&startupCLIRequest{Cmd: command}); err != nil {
 		return err
 	}
 	message, err := stream.RecvMsg()
@@ -74,10 +84,10 @@ func ExecuteStartupCLI(ctx context.Context, connector *Connector, generation uin
 	}
 	reply, ok := message.(*startupCLIReply)
 	if !ok {
-		return fmt.Errorf("startup CLI returned unexpected reply %T", message)
+		return fmt.Errorf("VPP answered a command with the unexpected reply %T", message)
 	}
 	if reply == nil {
-		return errors.New("startup CLI returned no completion reply")
+		return errors.New("VPP answered a command with no completion reply")
 	}
 	if reply.Retval != 0 {
 		return fmt.Errorf("native CLI result %d: %s", reply.Retval, reply.Reply)

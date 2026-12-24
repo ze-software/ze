@@ -1,5 +1,6 @@
 // Design: docs/research/vpp-deployment-reference.md -- physical peer process leases
 // Related: process_peer_linux.go -- kernel capture; process_exit.go -- value proofs
+// Related: process_peer_netns.go -- the network namespace of the retained process
 package vpp
 
 import (

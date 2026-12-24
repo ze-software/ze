@@ -6,6 +6,7 @@
 // Detail: waiting.go -- the settings that wait for their key
 // Detail: names.go -- the kernel values that have two names
 // Detail: write.go -- one write to the kernel, and what Linux changes with it
+// Detail: default_now.go -- a default whose caller waits for the result
 //
 // Package sysctl implements the sysctl plugin that centralizes all kernel
 // tunable management. Three value layers (config > transient > default)
@@ -559,15 +560,19 @@ func matchesPattern(key, pattern string) bool {
 // if the value was written, or empty string if a higher-priority layer blocked it
 // or the device of the key is not there now. After an error the layer is as it was.
 func (s *store) setDefault(key, value, source string) (appliedPayload string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setDefaultLocked(key, value, source)
+}
+
+// setDefaultLocked is setDefault for a caller that holds s.mu (write lock).
+func (s *store) setDefaultLocked(key, value, source string) (appliedPayload string, err error) {
 	if err := validateKey(key); err != nil {
 		return "", err
 	}
 	if verr := sysctlreg.Validate(key, value); verr != nil {
 		return "", verr
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	e := s.getOrCreate(key)
 	before := e.clone()

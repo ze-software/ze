@@ -3,8 +3,11 @@ package sysctl
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/slogutil"
 	sysctlreg "github.com/ze-software/ze/internal/core/sysctl"
@@ -723,4 +726,138 @@ func TestSetSysctlRefusesMissingValue(t *testing.T) {
 	if _, err := answerSetSysctl(s, []string{"net.core.somaxconn"}); err == nil {
 		t.Fatal("answerSetSysctl accepted a key with no value")
 	}
+}
+
+const (
+	defaultNowKey    = "net.ipv6.conf.tap0.accept_ra"
+	defaultNowSource = "test"
+)
+
+// deafBackend accepts each write and keeps the value it has.
+type deafBackend struct{ *applyBackend }
+
+func (b deafBackend) write(string, string) error { return nil }
+
+// VALIDATES: the call that sets a default now returns an error whenever the kernel does not have
+// the value in effect: a refused write, a device that is absent, a write that changed nothing,
+// and an operator's value that a new device refuses.
+// PREVENTS: an interface that takes routes from a Router Advertisement while its owner believes
+// that it does not.
+// MUTATION: returning nil for each `return "", ...` of setDefaultNow turns the case of that name
+// red. "the device is absent" and "the operator's value is refused" share the one on e.waiting.
+func TestDefaultNowReturnsTheWriteError(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// prepare returns the kernel and the config that ran before the call.
+		prepare func(kernel *applyBackend) (backend, map[string]string)
+		want    error
+	}{
+		{name: "the write is refused", prepare: func(kernel *applyBackend) (backend, map[string]string) {
+			kernel.refused[defaultNowKey+"=2"] = true
+			return kernel, nil
+		}, want: errTestSysctlWrite},
+		{name: "the device is absent", prepare: func(kernel *applyBackend) (backend, map[string]string) {
+			kernel.gone[defaultNowKey] = true
+			return kernel, nil
+		}, want: fs.ErrNotExist},
+		{name: "the operator's value is refused", prepare: func(kernel *applyBackend) (backend, map[string]string) {
+			kernel.gone[defaultNowKey] = true
+			kernel.refused[defaultNowKey+"=1"] = true
+			return kernel, map[string]string{defaultNowKey: "1"}
+		}, want: errTestSysctlWrite},
+		{name: "the kernel keeps another value", prepare: func(kernel *applyBackend) (backend, map[string]string) {
+			return deafBackend{kernel}, nil
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			kernel := newApplyBackend()
+			be, config := tt.prepare(kernel)
+			s := newStore(be, slogutil.DiscardLogger())
+			if config != nil {
+				_, errs := s.applyConfig(config)
+				require.Empty(t, errs)
+				clear(kernel.gone) // The device comes, and no event told the store of it yet.
+			}
+			applied, err := s.setDefaultNow(defaultNowKey, "2", defaultNowSource)
+			require.Error(t, err)
+			require.ErrorContains(t, err, defaultNowKey)
+			if tt.want != nil {
+				require.ErrorIs(t, err, tt.want)
+			}
+			require.Empty(t, applied, "a value that is not in the kernel was announced")
+		})
+	}
+}
+
+// VALIDATES: the operator's own value for the key wins over the default, and the kernel has it
+// when the call returns nil, also on a device made again a moment ago.
+// PREVENTS: a default that replaces the operator's setting, and a call that answers "set" while
+// the new device has neither value.
+// MUTATION: removing the call of writeHeld in setDefaultNow turns the two cases of a new device
+// red; writing value without looking at the layers turns all four red.
+func TestDefaultNowKeepsOperatorValue(t *testing.T) {
+	const operator = "1"
+	config := func(t *testing.T, s *store) {
+		t.Helper()
+		_, errs := s.applyConfig(map[string]string{defaultNowKey: operator})
+		require.Empty(t, errs)
+	}
+	for _, tt := range []struct {
+		name string
+		set  func(t *testing.T, s *store, kernel *applyBackend)
+	}{
+		{name: "config", set: func(t *testing.T, s *store, _ *applyBackend) { config(t, s) }},
+		{name: "transient", set: func(t *testing.T, s *store, _ *applyBackend) {
+			_, err := s.setTransient(defaultNowKey, operator)
+			require.NoError(t, err)
+		}},
+		{name: "config that waits for the device", set: func(t *testing.T, s *store, kernel *applyBackend) {
+			kernel.gone[defaultNowKey] = true
+			config(t, s)
+			clear(kernel.gone)
+		}},
+		{name: "config of a device made again", set: func(t *testing.T, s *store, kernel *applyBackend) {
+			config(t, s)
+			delete(kernel.values, defaultNowKey)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			kernel := newApplyBackend()
+			s := newStore(kernel, slogutil.DiscardLogger())
+			tt.set(t, s, kernel)
+			_, err := s.setDefaultNow(defaultNowKey, "2", defaultNowSource)
+			require.NoError(t, err)
+			require.Equal(t, operator, kernel.values[defaultNowKey])
+		})
+	}
+}
+
+// VALIDATES: a default set by the call is the one the event sets: a device that is made again
+// gets it, with no second call.
+// PREVENTS: a TAP that VPP makes again and that takes routes from Router Advertisements.
+// MUTATION: writing the key in setDefaultNow without setDefaultLocked.
+func TestDefaultNowIsGivenToADeviceMadeAgain(t *testing.T) {
+	kernel := newApplyBackend()
+	s := newStore(kernel, slogutil.DiscardLogger())
+	_, err := s.setDefaultNow(defaultNowKey, "2", defaultNowSource)
+	require.NoError(t, err)
+	require.Equal(t, "2", kernel.values[defaultNowKey])
+	delete(kernel.values, defaultNowKey)
+	s.deviceCreated("tap0")
+	require.Equal(t, "2", kernel.values[defaultNowKey])
+}
+
+// VALIDATES: a running sysctl plugin serves the call of the core registry, and a stopped one no
+// longer does.
+// PREVENTS: a call that reaches the store of a plugin that gave its values back.
+// MUTATION: removing serveDefaultNow from ensureInitialized, or its stop function from the
+// teardown.
+func TestRunningPluginServesDefaultNow(t *testing.T) {
+	t.Run("running", func(t *testing.T) {
+		kernel := newApplyBackend()
+		startApplyPlugin(t, kernel, map[string]any{})
+		require.NoError(t, sysctlreg.SetDefaultNow(defaultNowKey, "2", defaultNowSource))
+		require.Equal(t, "2", kernel.values[defaultNowKey])
+	})
+	require.ErrorIs(t, sysctlreg.SetDefaultNow(defaultNowKey, "2", defaultNowSource), sysctlreg.ErrDefaultNowNotRegistered)
 }

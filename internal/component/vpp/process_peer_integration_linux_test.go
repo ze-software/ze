@@ -67,6 +67,12 @@ func TestVPPPeerProcessHelper(t *testing.T) {
 
 func startPeerProcess(t *testing.T, socket string) *exec.Cmd {
 	t.Helper()
+	return startPeerProcessIn(t, socket, 0)
+}
+
+// startPeerProcessIn starts the helper with cloneFlags, which put it in namespaces of its own.
+func startPeerProcessIn(t *testing.T, socket string, cloneFlags uintptr) *exec.Cmd {
+	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +80,7 @@ func startPeerProcess(t *testing.T, socket string) *exec.Cmd {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	command := exec.CommandContext(ctx, executable, "-test.run=^TestVPPPeerProcessHelper$", "--", "listener", socket)
+	command.SysProcAttr = &syscall.SysProcAttr{Cloneflags: cloneFlags}
 	output, err := command.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -257,5 +264,78 @@ func peerNamespaceClient(t *testing.T, socket string) {
 	}
 	if err := first.alive(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// VALIDATES: AC-25. The kernel tells whether the process behind the socket is in Ze's own network
+// namespace, by the request on the handle and, on a kernel without it, by /proc. An unreadable or
+// ended process is "unknown" with a reason.
+// PREVENTS: a VPP in a container that Ze takes for one beside it.
+// Method: real helper processes behind real sockets, one of them in a network namespace of its
+// own. "by /proc" makes the request answer ENOTTY, as a kernel before 6.11 does.
+// MUTATION: answering PeerNetworkNamespaceSame after an error turns "not permitted" and "ended"
+// red. Comparing Ze's namespace with itself turns "another" red.
+func TestPeerNetworkNamespace(t *testing.T) {
+	noRequest := func(int) (int, error) { return 0, unix.ENOTTY }
+	for _, way := range []struct {
+		name string
+		ask  func(pidfd int) (int, error)
+	}{
+		{name: "by the handle", ask: askPeerNetworkNamespace},
+		{name: "by proc", ask: noRequest},
+	} {
+		t.Run(way.name, func(t *testing.T) {
+			requestPeerNetworkNamespace = way.ask
+			t.Cleanup(func() { requestPeerNetworkNamespace = askPeerNetworkNamespace })
+
+			t.Run("same", func(t *testing.T) {
+				socket := filepath.Join(t.TempDir(), "same")
+				startPeerProcess(t, socket)
+				requireNetworkNamespace(t, capturePeerSocket(t, socket), PeerNetworkNamespaceSame)
+			})
+			t.Run("another", func(t *testing.T) {
+				if os.Geteuid() != 0 {
+					t.Skip("creating a network namespace needs root in the Ze integration guest")
+				}
+				socket := filepath.Join(t.TempDir(), "another")
+				startPeerProcessIn(t, socket, unix.CLONE_NEWNET)
+				requireNetworkNamespace(t, capturePeerSocket(t, socket), PeerNetworkNamespaceOther)
+			})
+			t.Run("ended", func(t *testing.T) {
+				socket := filepath.Join(t.TempDir(), "ended")
+				command := startPeerProcess(t, socket)
+				witness := capturePeerSocket(t, socket)
+				if err := command.Process.Kill(); err != nil {
+					t.Fatal(err)
+				}
+				if err := command.Wait(); err == nil {
+					t.Fatal("killed helper exited successfully")
+				}
+				requireNetworkNamespace(t, witness, PeerNetworkNamespaceUnknown)
+			})
+		})
+	}
+	t.Run("not permitted", func(t *testing.T) {
+		requestPeerNetworkNamespace = func(int) (int, error) { return 0, unix.EPERM }
+		t.Cleanup(func() { requestPeerNetworkNamespace = askPeerNetworkNamespace })
+		socket := filepath.Join(t.TempDir(), "refused")
+		startPeerProcess(t, socket)
+		witness := capturePeerSocket(t, socket)
+		requireNetworkNamespace(t, witness, PeerNetworkNamespaceUnknown)
+		if _, err := witness.networkNamespace(); !errors.Is(err, unix.EPERM) {
+			t.Fatalf("the reason lost the kernel's error: %v", err)
+		}
+	})
+}
+
+// requireNetworkNamespace wants the answer, and a reason exactly when it is "unknown".
+func requireNetworkNamespace(t *testing.T, witness *processWitness, want PeerNetworkNamespace) {
+	t.Helper()
+	got, err := witness.networkNamespace()
+	if got != want {
+		t.Fatalf("answer %v, want %v (reason %v)", got, want, err)
+	}
+	if (err != nil) != (want == PeerNetworkNamespaceUnknown) {
+		t.Fatalf("answer %v came with reason %v", got, err)
 	}
 }
