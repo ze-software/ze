@@ -39,9 +39,13 @@ configuration records the complete selection.
 <!-- source: internal/appliance/kernelbuilder/worker.go -- RunWorker -->
 
 For a named appliance, `image.kernel-profile` selects the installer profile.
+When the field is empty, the profile that the appliance's hardware model states
+does, and `qemu` when no model states one. The model file is read at each
+command, so a profile corrected there reaches every appliance of that model.
 Disk images resolve the shared `runtime` profile for `image.arch` separately,
 so the installer profile does not change the disk image's runtime drivers.
 <!-- source: internal/appliance/cmd_kernel.go -- runKernel -->
+<!-- source: internal/appliance/config.go -- installerKernelProfile -->
 <!-- source: internal/appliance/kernelargs.go -- resolveBuildParentDir -->
 <!-- source: internal/appliance/runtimekernel.go -- RuntimeKernelTree -->
 

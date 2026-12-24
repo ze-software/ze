@@ -188,6 +188,12 @@ func runBuild(args []string) int {
 }
 
 func buildOne(name string) buildOutcome {
+	return buildAppliance(name, operatorCommand("build", name))
+}
+
+// buildAppliance builds one appliance for command, the operator's own command,
+// which a refusal tells the operator to run again.
+func buildAppliance(name, command string) buildOutcome {
 	dir := getBaseDir()
 
 	// Validate the appliance name before it flows into filesystem paths and,
@@ -208,6 +214,10 @@ func buildOne(name string) buildOutcome {
 		// Validate names the field; the file it lives in is added here,
 		// as runKernel does, so the refusal says which file to edit.
 		if verr := cfg.Validate(); verr != nil {
+			use := modelUse{configPath: ConfigPath(dir, name), command: command, outcome: buildYieldsNothing}
+			if refusal, isModel := modelRefusal(verr, use); isModel {
+				return buildOutcome(refuseModel(refusal))
+			}
 			err = fmt.Errorf("%s: %w", ConfigPath(dir, name), verr)
 		}
 	}
@@ -215,6 +225,7 @@ func buildOne(name string) buildOutcome {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitError
 	}
+	cfg.reportOtherModels()
 
 	// The host go and the offline module cache are checked before anything
 	// long starts: the runtime kernel resolves inside runGokBuild, and a cold
@@ -232,7 +243,11 @@ func buildOne(name string) buildOutcome {
 	// is refused before anything is written, naming this appliance's file.
 	if err := runtimeKernelReachable(root, cfg.Image.Arch); err != nil {
 		if foreign, ok := errors.AsType[*foreignArchKernelError](err); ok {
-			err = foreign.forInstance(dir, name)
+			if cfg.model != nil {
+				err = foreign.forModel(dir, name, cfg)
+			} else {
+				err = foreign.forInstance(dir, name)
+			}
 		}
 		fmt.Fprintln(os.Stderr, "error:", err) //nolint:errcheck // CLI output
 		return exitError
@@ -849,7 +864,7 @@ func buildAll() buildOutcome {
 	succeeded, failed := 0, 0
 	for _, name := range names {
 		fmt.Fprintf(os.Stderr, "building %s...\n", name)
-		code := buildOne(name)
+		code := buildAppliance(name, operatorCommand("build", "--all"))
 		if code == buildHelperComplete {
 			return code
 		}

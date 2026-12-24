@@ -9,10 +9,10 @@
 | Release reason | Naming a hardware model at init is added platform support for the builder; today's images build and boot without it. |
 | RFC gaps | - |
 | Depends | spec-onie-1-hardware-model (the model registry and the model file this config names) |
-| Phase | DESIGN |
+| Phase | CLOSURE |
 | Handoff | - |
 | Design tier | strongest tier |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -150,7 +150,7 @@ alias is planned: the model format has no such key.
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Appliance config ↔ model registry | `image.model` names a model; `Validate` and the accessor resolve it at each command | No |
+| Appliance config ↔ model registry | `image.model` names a model; `Validate` and the accessor resolve it at each command | Yes: `TestModelRefusalsOfEachCommand`, `TestKernelCommandUsesTheModelProfile`, `TestISOUsesTheModelKernelProfile` |
 
 ### Changed-Wire Census
 
@@ -193,7 +193,7 @@ alias is planned: the model format has no such key.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-8 | No non-test file under `internal` or `cmd` reads `image.kernel-profile` but `runKernel`, `resolveISOInput` and `Validate` | The census search above | A reader keeps taking `qemu` for a model appliance | The same search, repeated in the implementation phase | unvalidated |
+| A-8 | No non-test file under `internal` or `cmd` reads `image.kernel-profile` but `runKernel`, `resolveISOInput` and `Validate` | The census search above | A reader keeps taking `qemu` for a model appliance | The same search, repeated in the implementation phase | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -507,3 +507,217 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove` the spec's path only, in the same `./le commit create` script
+
+## Implementation Summary
+
+Logs are in `tmp/session/2026-12-24-111219/scratch/`. "Red log" is
+`job-onie-settings-b01e6d49.log`, where each test failed with one part of the
+code broken. "Fixes log" is `job-onie-fixes-f45ce346.log`: the whole
+`internal/appliance` package green on 2026-12-24 with the fixes of Run 2 ("exit
+0, 1 package ok", 311.284s), and each test of the review's fixes red with its fix
+broken. An earlier run of the package failed nine tests outside this spec because
+its temp directory path was too long. Lint findings were fixed after the fixes
+log, in `config.go`, `cmd_iso.go` and `cmd_kernel_test.go`. "Draft log" is
+`job-onie-drafts-288e00ce.log` with one `draft-<name>.log` for each build: the
+six `.ci` files pass on `ze` built from the tree, and each fails on a build with
+its part of the code broken. They were promoted after that run.
+
+### What Was Implemented
+- `internal/appliance/config.go`: `image.model`; `resolveModel` and `checkArchAgainstModel`, called by `Validate` before its own check of `image.arch`; `installerKernelProfile`, the accessor; `modelRefusal`, which words every model refusal; `operatorCommand` and `givenOptions`, which write the operator's command; `reportOtherModels`.
+- `internal/appliance/cmd_init.go`: `--model` (`initModel`), `--managed` beside `--config`, `checkBatchAlone`, `checkInitWords`.
+- `cmd_build.go` `buildAppliance`, `cmd_kernel.go` `runKernel`, `cmd_iso.go` `resolveISOInput`: refusals through `modelRefusal`; the last two take the profile from the accessor. `cmd_show.go`: the `model:` line. `cmd_model.go`: `model show` gives the refusal of AC-16 through `modelRefusal`.
+- `register.go` declares the six flags of `appliance init`, and `internal/le/cli/grammar/flagdebt.go` loses that entry.
+
+### Bugs Found/Fixed
+- The closing review found that `build` told the operator to set this host's architecture for an appliance whose model has another one (code-2), and that `iso` printed a kernel command without `--dir` (code-1). `TestBuildOfAModelNeverAdvisesTheHostArch` and `TestISONamesTheKernelCommandOfItsAppliance` cover them.
+- The second review found that `kernel <name>` advised a kernel of this host's architecture (run2-1), and that `build` printed a command the other host could not run (run2-2). `TestKernelOfAnApplianceNeverAdvisesTheHostArch` and `TestBuildOfAModelNeverAdvisesTheHostArch` cover them.
+
+### Documentation Updates
+- `docs/architecture/appliance/`: `README.md`, `builder.md`, `build-artifacts.md`, `command-provider.md`, `hardware-models.md`, `iso-installer.md`, `kernel-profiles.md`; `deploy/appliance/models/README.md`. Anchors added: `config.go` (`checkArchAgainstModel`, `modelRefusal`, `installerKernelProfile`), `cmd_init.go` (`runInit`, `initModel`), `cmd_iso.go` (`resolveISOInput`), `cmd_kernel.go` (`forModel`, `forConfig`).
+- `./le doc consistency check` and `./le doc index check` name no page of this spec. The first refuses `cmd_iso.go` and `cmd_kernel.go`, with 1052 and 1021 lines, for more than 1000. `cmd_iso.go` had 1027 before this spec.
+- Wiki pages left behind until the next wiki sync: `command-reference.md` (its `ze appliance init` section) and `appliance.md` (its command table and its `image.kernel-profile` sentence) do not name `--model`. Found with a search for `appliance init`, `appliance model` and `kernel-profile`.
+
+### Public Pages
+| Page | What the change does to it | Updated by |
+|------|----------------------------|------------|
+| `docs/guide/appliance.md` | names a model at `init`, the profile of an empty field, the command table, the `--batch` refusal, and what the refusals on a host of another architecture end with | commit A |
+| `docs/guide/command-reference.md` | gains `ze appliance init`; its model section no longer says that no build reads a model | commit A |
+| `docs/guide/ze-install.md` | still right: it tells the operator to set `image.kernel-profile`, which wins over a model | not edited |
+| `website/use-cases/appliance-lifecycle/index.md` | still right: its `init --config <file> <name>` has the options first | not edited |
+| Comparison pages | `docs/comparison.md` and `website/compare/bgp.md` do not mention the subject. The cells of `website/data/comparisons/nos.json` that name installer kernel profiles are still right | not edited |
+
+### Deviations from Plan
+- `init` refuses anything after the appliance name (`checkInitWords`), an empty `--batch` and an empty `--model`. The spec names none of the three. Each was ignored or read as absent, which is the silent drop that AC-1 ends for `--batch`.
+- The hint of `iso` for a missing installer kernel names `appliance --dir <base> kernel <name>`, not `kernel --profile <profile>`. That command builds the profile and the architecture of the appliance.
+- `build` of an appliance with a model gets a refusal of its own when this host cannot build its runtime kernel (`forModel`, `cmd_kernel.go`). AC-4 names the text of `Validate` only. It ends with the `export`, `import` and `build` commands, and names a config-base file outside the appliance directory, which an archive does not hold.
+- `kernel <name>` for the installer target gets a refusal of its own when this host cannot build the kernel of the config's architecture (`foreignInstallerKernelError.forConfig`), with a model or without one. Its command states the architecture and the profile and no appliance name, so the other host needs no copy of the appliance. `kernel --arch` keeps its text, with a name or without one.
+- The ISO tests of AC-13 and AC-16 are in a new file, `cmd_iso_model_test.go`.
+- `iso-installer.md` and `deploy/appliance/models/README.md` were edited beyond the plan, because each said that no build reads a model.
+- Commit A also carries `internal/component/command/grammar/flags.go`: four comments name the rule point that survives. `TestEveryPointBindingOnTheFlagCheckerResolves` was red at `HEAD` without it, by the main thread's account.
+- The umbrella still lists this spec as `ready`: that list is in its `## Task`, which Thomas's approval covers, so it is left as the closure of `spec-onie-1-hardware-model` left it.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `build` kept the advice to set `image.arch` to this host's architecture for an appliance with a model | `Validate` refuses that value for a model of another architecture, so the two refusals sent the operator in a circle | closing review, reading every refusal after `Validate` | code-2, fixed with a test |
+| approach | The new hint of `iso` left out `--dir` | The appliance is found under the base directory of the run, so the printed command failed for a run with `--dir` | closing review | code-1, fixed with a test |
+| approach | `build-artifacts.md` kept `init <name> --config <file>` | `init` now refuses options after the name | closing review, search for the old order | doc-1, fixed |
+| approach | The fix of code-2 stopped at `build` | `kernel <name>`, where the hint of code-1 sends the operator, gave the same wrong advice through `kernelbuilder.CheckArch` | second review | run2-1, fixed with a test |
+| approach | The new refusal of `build` printed a command for the other host with this host's base directory | That host holds neither the directory nor the appliance | second review | run2-2, fixed; the test pins the whole text |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `image.model`, set by `--model` or `--config`; absent reads as `generic` | Done | `config.go` `ImageConfig`, `namesNoModel`; `cmd_init.go` `initModel` | |
+| The architecture is filled, the profile stays in the model file | Done | `initModel.replaceDefaults`, `initModel.fillConfig`, `installerKernelProfile` | |
+| `Validate` refuses at four commands, worded by one function | Done | `checkArchAgainstModel`, `modelRefusal` | |
+| `appliance show` prints the model | Done | `cmd_show.go` `runShow` | |
+| `--batch` alone, `--managed` beside `--config`, six flags declared | Done | `checkBatchAlone`, `runInit`, `register.go` `init` | |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestInitModelReplacesTheDefaultArchAndProfile`, `TestInitModelAgainstTheConfigFileModel`, `TestInitBatchRefusesAnotherFlag`, `TestInitRefusesAnEmptyBatch`, `appliance-model-init.ci`, `appliance-model-in-show.ci`, `appliance-model-batch-refused.ci` | |
+| AC-2 | Done | `TestGenericModelLeavesBuildInputsUnchanged`, `TestConfigWithoutModelReadsNoModelDirectory` | |
+| AC-3 | Done | `TestValidateRefusesAnUnknownModel`, `appliance-model-unknown.ci` | |
+| AC-4 | Done | `TestValidateRefusesArchAgainstModel`, `TestModelRefusalsOfEachCommand`, `TestBuildOfAModelNeverAdvisesTheHostArch`, `appliance-model-arch-mismatch.ci` | |
+| AC-13 | Done | `TestKernelCommandUsesTheModelProfile`, `TestISOUsesTheModelKernelProfile`, `TestISONamesTheKernelCommandOfItsAppliance`, `TestKernelOfAnApplianceNeverAdvisesTheHostArch` | |
+| AC-14 | Done | `TestConfigWithoutModelReadsNoModelDirectory`, `appliance-model-no-directory.ci` | |
+| AC-16 | Done | `TestNamedModelWithoutDirectoryIsRefused`, `TestNamedModelWithoutDirectoryIsRefusedAtISO`, `appliance-model-no-directory.ci` | |
+| AC-20 | Done | `register.go` `init`; no `appliance init` key in `flagDeclarationDebt` | `./le cli grammar check`: "cli-grammar: OK" |
+| AC-31 | Done | `TestModelRefusalsOfEachCommand` | |
+| AC-32 | Done | `TestModelRefusalsOfEachCommand` | |
+| AC-33 | Done | `TestAnotherMalformedModelStopsNothing` | |
+| AC-34 | Done | `TestInitModelFillsWhatTheConfigFileLeavesOut` | |
+| AC-35 | Done | `TestInitManagedWithAConfigFile` | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestValidateRefusesArchAgainstModel`, `TestValidateRefusesAnUnknownModel`, `TestModelRefusalsOfEachCommand`, `TestAnotherMalformedModelStopsNothing`, `TestGenericModelLeavesBuildInputsUnchanged`, `TestConfigWithoutModelReadsNoModelDirectory`, `TestNamedModelWithoutDirectoryIsRefused` | Done | `internal/appliance/config_test.go` | red log and fixes log |
+| `TestInitModelReplacesTheDefaultArchAndProfile`, `TestInitModelAgainstTheConfigFileModel`, `TestInitModelFillsWhatTheConfigFileLeavesOut`, `TestInitManagedWithAConfigFile`, `TestInitBatchRefusesAnotherFlag` | Done | `internal/appliance/cmd_init_test.go` | red log and fixes log |
+| `TestKernelCommandUsesTheModelProfile` | Done | `internal/appliance/cmd_kernel_test.go` | red log and fixes log |
+| `TestISOUsesTheModelKernelProfile` | Changed | `internal/appliance/cmd_iso_model_test.go` | planned in `cmd_iso_test.go`; red log and fixes log |
+| `TestTheRealCheckoutPassesAndWasRead` (existing) | Done | `internal/le/cli/grammar/cligrammar_test.go` | the package failed only `TestEveryPointBindingOnTheFlagCheckerResolves` (`job-unit-pkg-dde7672a.log`), which is green in `job-unit-pkg-dbcc142c.log` after the comment fix |
+| The six `.ci` files | Done | `test/appliance/appliance-model-*.ci` | red and green in the draft log; green at the promoted paths in `job-onie-live-5c9be14d.log` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `config.go`, `cmd_init.go`, `cmd_build.go`, `cmd_kernel.go`, `cmd_iso.go`, `cmd_show.go`, `cmd_model.go`, `register.go` | Done | `cmd_model.go` also holds `reportModelDrivers` of `spec-onie-1-runtime-fragment-reader`, which commit A leaves out |
+| `internal/le/cli/grammar/flagdebt.go` | Done | |
+| The six pages of `docs/architecture/appliance/` | Done | a seventh, `iso-installer.md`, is in Deviations |
+| `docs/guide/appliance.md`, `docs/guide/command-reference.md` | Done | other sessions' lines are left out of commit A |
+| The six `.ci` files | Done | promoted to `test/appliance/` |
+
+### Audit Summary
+- **Total items:** 5 requirements, 13 criteria, 15 planned unit tests, 6 `.ci` tests, 18 planned files other than tests
+- **Done:** all but one
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1, the file of the ISO tests
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| An operator names the box, and `init` takes its architecture from the model | functional | `appliance-model-init.ci` reads the written config. Red in the draft log (`break-init-defaults`): the output does not match `"kernel-profile": ""`. `TestInitModelReplacesTheDefaultArchAndProfile` is red in the red log (`break-init-defaults`) |
+| A profile corrected in the model file reaches every appliance of the model | unit, through the commands | `TestKernelCommandUsesTheModelProfile` and `TestISOUsesTheModelKernelProfile` change the model file between two runs; red in the red log (`break-kernel-profile`, `iso-today`) |
+| A config that contradicts its model is refused, with a fix that works | functional and unit | `appliance-model-arch-mismatch.ci`, red in the draft log (`break-arch`): "expected exit code 1, got 0"; `TestModelRefusalsOfEachCommand`, red in the red log (`break-refusals`) |
+| An appliance with no model is built as before | unit against literals taken before the work | `TestGenericConfigBytesBefore` passes on the committed code (`job-onie-drafts-288e00ce.log`, "ok before"), and `TestGenericModelLeavesBuildInputsUnchanged` holds the same literals on the new code |
+| `init` drops no option in silence | functional and unit | `appliance-model-batch-refused.ci`, red in the draft log (`break-init-batch`): "expected exit code 1, got 0"; `TestInitManagedWithAConfigFile` and `TestInitBatchRefusesAnotherFlag`, red in the red log (`break-init-managed`, `break-init-batch`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Nothing in scope is left undone. The console and the ISO of a model, and the shipped model files, were always other specs of the set | - | `plan/post-release/features/spec-onie-1-model-console-and-iso.md`, `plan/post-release/features/spec-onie-1-shipped-models.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `./le spec review record spec onie-1-model-in-appliance-config verdict CLEAN rounds 3`, over the files of commit A |
+| `./le spec review check` | run with the same files before commit A |
+| Rounds | 3. Run 1 by the closing agent, which did not write the code. Runs 2 and 3 by a fresh reviewer, each because the run before it changed code |
+| Reviewer lenses used | logic and wiring, every operator error and its fix, security of names and paths, tests, pages |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | The hint for a missing installer kernel left out the base directory | `cmd_iso.go` `resolveISOInput` | `operatorCommand`; `TestISONamesTheKernelCommandOfItsAppliance` |
+| code-2 | ISSUE | `build` advised this host's architecture for an appliance whose model has another one | `cmd_build.go` `buildAppliance` | `forModel` in `cmd_kernel.go`; `TestBuildOfAModelNeverAdvisesTheHostArch` |
+| doc-1 | ISSUE | A page showed an `init` command that `init` now refuses | `build-artifacts.md`, "The runtime kernel the appliance image boots" | the options go before the name |
+
+### Run 2+ (re-runs until clean)
+Run 2, over the three fixes and their tests: two ISSUEs, fixed.
+
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| run2-1 | ISSUE | `kernel <name>` advised a kernel of this host's architecture, which the appliance cannot use | `cmd_kernel.go` `runKernel` | `foreignInstallerKernelError.forConfig`; `TestKernelOfAnApplianceNeverAdvisesTheHostArch` |
+| run2-2 | ISSUE | The command `forModel` printed for the other host named this host's directory and an appliance that host does not hold | `cmd_kernel.go` `forModel` | the `export`, `import` and `build` commands; `TestBuildOfAModelNeverAdvisesTheHostArch` |
+
+Run 2 also noted three weak hints of `iso`. AC-15 of
+`spec-onie-1-model-console-and-iso` owns them.
+
+Run 3, over the two fixes: both resolved. It raised two points in the passphrase
+code, which this diff does not touch. One separate commit fixes both:
+
+| # | Finding | Where it is fixed |
+|---|---------|-------------------|
+| run3-1 | `build` of an encrypted appliance stops on any host with no passphrase source, and the refusal names no fix. The commands of run2-2 end there for such an appliance | the refusal of `ResolvePassphrase` |
+| run3-2 | The agent of `appliance unlock` hands over a derived key that decrypts nothing | `unlock` and its agent |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/appliance/cmd_iso_model_test.go` | Yes | `ls -la`: 3.2K, Dec 24 11:22 |
+| `test/appliance/appliance-model-init.ci`, `appliance-model-unknown.ci`, `appliance-model-no-directory.ci`, `appliance-model-arch-mismatch.ci`, `appliance-model-in-show.ci`, `appliance-model-batch-refused.ci` | Yes | `ls -la test/appliance/`: the six files, 955 bytes to 2.6K. `test/draft/appliance/` is empty |
+| `website/changes/fragments/onie-1-model-in-appliance-config.md` | Yes | written by this closure |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `--model` replaces the defaults, a file's other model and `--batch` company are refused, `show` names the model | red log: `break-init-defaults`, `break-init-two-models`, `break-init-batch`; fixes log: none of these tests fails |
+| AC-2 | the bytes and the build inputs of a config with no model are unchanged | "ok before" in `job-onie-drafts-288e00ce.log`; red log: `break-generic` |
+| AC-3 | an unknown model is refused with the known names | red log: `break-unknown` |
+| AC-4 | the model is compared before the check of `image.arch` | read: `Validate` calls `checkArchAgainstModel` first; red log: `break-arch`. `TestBuildOfAModelNeverAdvisesTheHostArch`: green in the fixes log, and red there with `break-foreign-model`, `break-model-transfer` and `break-config-base` |
+| AC-13 | `kernel` and `iso` use the profile the model file states now | red log: `break-kernel-profile`, `iso-today`. `TestISONamesTheKernelCommandOfItsAppliance` and `TestKernelOfAnApplianceNeverAdvisesTheHostArch`: green in the fixes log, and red there with `break-iso-kernel-command` and `break-kernel-host-arch` |
+| AC-14 | a config with no model reads no model directory | red log: `break-no-directory-read` |
+| AC-16 | the refusal repeats the command with absolute paths | red log: `break-absolute-paths` |
+| AC-20 | six flags declared, no ledger entry | read: `register.go` lines 59 to 66; `flagDeclarationDebt` has no `appliance init` key. `job-onie-rerun-c633bfaf.log`: "cli-grammar: OK" |
+| AC-31, AC-32 | a malformed own file and an unreadable directory are each named | red log: `break-refusals` |
+| AC-33 | another model's bad file is printed once and stops nothing | red log: `break-other-malformed` |
+| AC-34 | only what the file leaves out is filled | red log: `break-init-fill` |
+| AC-35 | `--managed` wins over the file | red log: `break-init-managed` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `appliance init --model` | `test/appliance/appliance-model-init.ci` | Read: it runs `init` and matches the written `appliance.json`. Red and green in the draft log |
+| `appliance init --model` with an unknown name | `test/appliance/appliance-model-unknown.ci` | Read: it matches the list and the last line. Red and green in the draft log |
+| `appliance show` | `test/appliance/appliance-model-in-show.ci` | Read: one appliance with a model and one without. Red and green in the draft log |
+| `appliance init --batch` with `--model` | `test/appliance/appliance-model-batch-refused.ci` | Read: the manifest is valid, so a dropped option would exit 0. Red and green in the draft log |
+| `appliance init --model` with no model directory | `test/appliance/appliance-model-no-directory.ci` | Read: it matches the directory and the repeated command. Red and green in the draft log |
+| `appliance build` of a contradicting config | `test/appliance/appliance-model-arch-mismatch.ci` | Read: it runs `init` and `build`, and the control that agrees. Red and green in the draft log |
+| `appliance iso` | none, by the Wiring Test table | `TestModelRefusalsOfEachCommand` and `TestNamedModelWithoutDirectoryIsRefusedAtISO` run the command; `TestISOUsesTheModelKernelProfile` calls `resolveISOInput` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-8 | confirmed | A search of the non-test files of `internal` and `cmd` for `Image.KernelProfile` finds readers in `config.go` only (`Validate`, `installerKernelProfile`), and writers in `DefaultConfig` and `cmd_init.go` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `command-reference.md`, "ze appliance init": options, precedence, refusals | `cmd_init.go` `runInit`, `initModel`, `checkBatchAlone`, `checkInitWords` | Yes |
+| `docs/guide/appliance.md`: naming a model, the empty profile, `--batch` | `config.go` `installerKernelProfile`, `checkArchAgainstModel`; `cmd_init.go` | Yes |
+| `builder.md`, `kernel-profiles.md`, `hardware-models.md`, `iso-installer.md`: who reads the model, and when | `config.go` `resolveModel`; `cmd_iso.go` `resolveISOInput`; `cmd_show.go` `runShow` | Yes |
+| `build-artifacts.md`: which architecture each refusal advises | `config.go` `modelRefusal`; `cmd_kernel.go` `forInstance`, `forModel`, `forConfig` | Yes |
+| `command-provider.md`: what else imports the package | the importers under `internal/le` and `internal/test` | Yes |
+| `features/installation.md`: no | it does not name hardware models; `spec-onie-1-shipped-models` adds them once a model ships | Yes |

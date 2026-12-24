@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strconv"
+	"strings"
 
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/term"
@@ -18,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -25,6 +29,16 @@ const (
 	updateTokenBytes = 32
 	secretsDirPerm   = 0o700
 	sshPasswordKey   = "ze.appliance.ssh.password" //nolint:gosec // env var key name
+
+	initCommand = "init"
+
+	// The options of init that runInit reads by name as well as by value.
+	initFlagBatch   = "batch"
+	initFlagCert    = "cert"
+	initFlagConfig  = "config"
+	initFlagKey     = "key"
+	initFlagManaged = "managed"
+	initFlagModel   = "model"
 )
 
 var _ = env.MustRegister(env.EnvEntry{
@@ -38,11 +52,13 @@ func init() {
 
 func runInit(args []string) int {
 	fs := flag.NewFlagSet("appliance init", flag.ContinueOnError)
-	configFile := fs.String("config", "", "Read pre-filled JSON config instead of prompting")
-	certFile := fs.String("cert", "", "Path to CA-signed certificate (PEM)")
-	keyFile := fs.String("key", "", "Path to CA-signed private key (PEM)")
-	managedFlag := fs.Bool("managed", false, "Enable managed (fleet) mode")
-	batchFile := fs.String("batch", "", "Batch init from JSON manifest (array of entries)")
+	configFile := fs.String(initFlagConfig, "", "Read pre-filled JSON config instead of prompting")
+	certFile := fs.String(initFlagCert, "", "Path to CA-signed certificate (PEM)")
+	keyFile := fs.String(initFlagKey, "", "Path to CA-signed private key (PEM)")
+	managedFlag := fs.Bool(initFlagManaged, false, "Enable managed (fleet) mode")
+	batchFile := fs.String(initFlagBatch, "", "Batch init from JSON manifest (array of entries); takes no other option and no name")
+	// The flag package would read a backquoted command as the value's name.
+	modelFlag := fs.String(initFlagModel, "", "Hardware model of the box; 'appliance model list' prints the names")
 
 	fs.Usage = func() {
 		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance init [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
@@ -52,6 +68,7 @@ func runInit(args []string) int {
 		var examples textbuf.Buffer
 		for _, example := range []string{
 			exampleApplianceName,
+			"--model <model> " + exampleApplianceName,
 			"--config input.json " + exampleApplianceName,
 			"--cert ca.pem --key ca.key " + exampleApplianceName,
 			"--batch manifest.json",
@@ -65,7 +82,20 @@ func runInit(args []string) int {
 		return exitError
 	}
 
-	if *batchFile != "" {
+	given := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+
+	if given[initFlagBatch] {
+		if *batchFile == "" {
+			return refuseModel(opererr.New(
+				"The option --batch names no manifest",
+				"A batch creates the appliances its manifest lists, so "+initYieldsNothing+". Give the path of the JSON manifest",
+				operatorCommand(initCommand, "--help"),
+			))
+		}
+		if refusal := checkBatchAlone(fs, *batchFile); refusal != nil {
+			return refuseModel(refusal)
+		}
 		return runBatchInit(*batchFile)
 	}
 
@@ -73,6 +103,10 @@ func runInit(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: requires <name>\n")
 		fs.Usage()
 		return exitError
+	}
+
+	if refusal := checkInitWords(fs); refusal != nil {
+		return refuseModel(refusal)
 	}
 
 	if err := checkTLSFlags(*certFile, *keyFile); err != nil {
@@ -89,15 +123,30 @@ func runInit(args []string) int {
 		return exitError
 	}
 
+	model := initModel{given: given[initFlagModel], name: *modelFlag}
+	if model.given && model.name == "" {
+		return refuseModel(opererr.New(
+			"The option --model names no hardware model",
+			"An appliance created without one would be "+genericModelName+", so "+initYieldsNothing+". Give one of the names the next command prints",
+			modelListCommand,
+		))
+	}
+
 	pw, owned := openPromptWriter()
 	if owned {
 		defer pw.Close() //nolint:errcheck // prompt tty close
 	}
 
+	words := append(givenOptions(fs, initFlagCert, initFlagConfig, initFlagKey), fs.Args()...)
+	use := modelUse{configPath: *configFile, command: operatorCommand(initCommand, words...), outcome: initYieldsNothing}
+
 	var cfg applianceConfig
 	if *configFile == "" {
 		cfg = DefaultConfig(name)
 		cfg.Managed = *managedFlag
+		if err := model.replaceDefaults(&cfg); err != nil {
+			return reportInitRefusal(err, use)
+		}
 		if err := promptConfig(&cfg, os.Stdin, pw); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return exitError
@@ -113,17 +162,27 @@ func runInit(args []string) int {
 		if cfg.Identity.Hostname == "" {
 			cfg.Identity.Hostname = name
 		}
+		// A false in the file is what init writes into every unmanaged config,
+		// so it is no choice against the option.
+		if given[initFlagManaged] {
+			cfg.Managed = *managedFlag
+		}
+		if refusal := model.checkAgainstFile(&cfg, fs, use); refusal != nil {
+			return refuseModel(refusal)
+		}
+		lookup := use
+		if cfg.Image.Model == "" {
+			lookup.configPath = "" // The name is the option's, not the file's.
+		}
+		if err := model.fillConfig(&cfg); err != nil {
+			return reportInitRefusal(err, lookup)
+		}
 	}
 
-	// Validate names the field. With --config the field lives in the file the
-	// operator passed, so the refusal names that file to edit.
 	if err := cfg.Validate(); err != nil {
-		if *configFile != "" {
-			err = fmt.Errorf("%s: %w", *configFile, err)
-		}
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		return exitError
+		return reportInitRefusal(err, use)
 	}
+	cfg.reportOtherModels()
 
 	if err := os.MkdirAll(tLSDir(dir, name), secretsDirPerm); err != nil {
 		fmt.Fprintf(os.Stderr, "error: create directories: %v\n", err)
@@ -215,6 +274,141 @@ func runInit(args []string) int {
 	initFailed = false
 	fmt.Printf("initialized appliance %q at %s\n", name, appDir)
 	return exitOK
+}
+
+// reportInitRefusal prints why init creates no appliance. Validate names the
+// field. With --config the field lives in the file the operator passed, so the
+// refusal names that file to edit.
+func reportInitRefusal(err error, use modelUse) int {
+	if refusal, isModel := modelRefusal(err, use); isModel {
+		return refuseModel(refusal)
+	}
+	if use.configPath != "" {
+		err = fmt.Errorf("%s: %w", use.configPath, err)
+	}
+	fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	return exitError
+}
+
+// checkInitWords refuses anything after the name. The flag package stops at the
+// first word that is no option, so `init lab --model X` would create a generic
+// appliance and say nothing of the model.
+//
+// The last line is the command with the options in front when the words can be
+// read in one way only, and the help of init when they cannot. The words are
+// read into fs, so the command must end with the refusal.
+func checkInitWords(fs *flag.FlagSet) *opererr.Error {
+	if fs.NArg() == 1 {
+		return nil
+	}
+	name, rest := fs.Arg(0), fs.Args()[1:]
+
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
+	fix := operatorCommand(initCommand, "--help")
+	err := fs.Parse(rest)
+	// `--managed false lab` leaves a value where the name goes.
+	_, notBool := strconv.ParseBool(name)
+	batch := false
+	fs.Visit(func(f *flag.Flag) { batch = batch || f.Name == initFlagBatch })
+	if err == nil && fs.NArg() == 0 && notBool != nil && !batch {
+		fix = operatorCommand(initCommand, append(givenOptions(fs, initFlagCert, initFlagConfig, initFlagKey), name)...)
+	}
+	return opererr.New(
+		"The command init takes one name, and got more after "+strconv.Quote(name)+": "+strings.Join(rest, " "),
+		"Every option goes before the name. One after it would be ignored, so "+initYieldsNothing,
+		fix,
+	)
+}
+
+// checkBatchAlone refuses an option or a name beside --batch: a batch entry has
+// no field for it, so the run would drop it.
+func checkBatchAlone(fs *flag.FlagSet, manifest string) *opererr.Error {
+	var beside []string
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name != initFlagBatch {
+			beside = append(beside, "--"+f.Name)
+		}
+	})
+	for _, name := range fs.Args() {
+		beside = append(beside, strconv.Quote(name))
+	}
+	if len(beside) == 0 {
+		return nil
+	}
+	return opererr.New(
+		"The option --batch takes no other option and no name, and got "+strings.Join(beside, ", "),
+		"A batch entry carries no such field, so "+initYieldsNothing+
+			". Create an appliance that needs one with its own init, and run the batch alone",
+		operatorCommand(initCommand, "--"+initFlagBatch, absoluteFile(manifest)),
+	)
+}
+
+// initModel is the --model option of one init.
+type initModel struct {
+	given bool
+	name  string
+}
+
+// replaceDefaults puts the model into a config made by DefaultConfig. The
+// operator chose neither its architecture nor its kernel profile, so the
+// model's architecture replaces the first, and the second is emptied for the
+// commands that read the model's (installerKernelProfile).
+func (m initModel) replaceDefaults(cfg *applianceConfig) error {
+	if !m.given {
+		return nil
+	}
+	cfg.Image.Model = m.name
+	cfg.Image.KernelProfile = ""
+	if err := cfg.resolveModel(); err != nil {
+		return err
+	}
+	if cfg.model != nil {
+		cfg.Image.Arch = cfg.model.arch
+	}
+	return nil
+}
+
+// checkAgainstFile refuses a model that is not the one the --config file states.
+// fs holds the options of the run, for the command without --model.
+func (m initModel) checkAgainstFile(cfg *applianceConfig, fs *flag.FlagSet, use modelUse) *opererr.Error {
+	if !m.given {
+		return nil
+	}
+	if cfg.Image.Model == "" {
+		return nil
+	}
+	if cfg.Image.Model == m.name {
+		return nil
+	}
+	words := givenOptions(fs, initFlagCert, initFlagConfig, initFlagKey)
+	at := slices.Index(words, "--"+initFlagModel)
+	words = append(slices.Delete(words, at, at+2), fs.Args()...)
+	return opererr.New(
+		use.where(fieldImageModel)+"The file names hardware model "+quoteStated(cfg.Image.Model)+", and --model names "+quoteStated(m.name),
+		"An appliance is for one box, so "+initYieldsNothing+
+			". Run the command without --model to keep the file's, or edit "+fieldImageModel+" in that file",
+		operatorCommand(initCommand, words...),
+	)
+}
+
+// fillConfig puts the model and its architecture into a config read from a
+// file, each only where the file leaves it out. The decoder reads a key left
+// out as an empty string, so the two count as the same.
+func (m initModel) fillConfig(cfg *applianceConfig) error {
+	if cfg.Image.Model == "" {
+		cfg.Image.Model = m.name
+	}
+	if err := cfg.resolveModel(); err != nil {
+		return err
+	}
+	if cfg.model == nil {
+		return nil
+	}
+	if cfg.Image.Arch == "" {
+		cfg.Image.Arch = cfg.model.arch
+	}
+	return nil
 }
 
 func secretFilePath(baseDir, name, file string) string {

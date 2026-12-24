@@ -1,10 +1,21 @@
 # Hardware models
 
-**Partly built.** The appliance builder has no hardware-model input
-yet. This page holds what is already settled about it: Thomas's decisions and
-what was observed of the hardware a first model describes. The model file and
-its registry are built, and described in [kernel-profiles.md](kernel-profiles.md),
-"The hardware model registry". No build reads a model yet.
+The appliance builder takes a hardware model as an input.
+`ze-host appliance init --model <model> <name>` writes the model's name into the
+appliance config as `image.model`, and a `--config` file can state the field.
+The config holds a copy of one fact of the model, its architecture. `init`,
+`build`, `iso` and `kernel` compare the copy with the model, and refuse a config
+that contradicts it. `iso` and `kernel` take the installer kernel profile from
+the model when the config states none. `show` prints the name of the model. No
+command puts the model's console, drivers or firmware modes into an image yet.
+<!-- source: internal/appliance/config.go -- checkArchAgainstModel, installerKernelProfile -->
+<!-- source: internal/appliance/cmd_init.go -- initModel -->
+
+This page holds Thomas's decisions about the model and what was observed of the
+hardware a first model describes. The model file and its registry are described
+in [kernel-profiles.md](kernel-profiles.md), "The hardware model registry".
+`plan/post-release/features/spec-onie-1-shipped-models.md` adds the
+description of the file format, the registry and the shipped models.
 
 A hardware model names a box to the builder. It carries the facts that depend
 on the hardware (architecture, installer kernel profile, serial console,

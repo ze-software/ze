@@ -2,7 +2,9 @@
 
 `internal/appliance/` owns the whole `ze appliance` command surface and
 registers it through the offline command registry. Deleting the directory and
-its blank import removes the surface, and nothing else needs editing.
+its blank import removes the surface, and nothing else needs editing. That is the
+command surface alone: the development tooling and the tests that import the
+package, to build, run, clean or check what it makes, are edited with it.
 
 <!-- source: internal/appliance/register.go -- root handler registration -->
 

@@ -1,0 +1,21 @@
+# Test: ze appliance init refuses a hardware model it does not know
+# VALIDATES: spec-onie-1-model-in-appliance-config AC-3 -- the refusal names the
+#            model, lists the known ones with generic first, and its last line
+#            is the command that prints them. No appliance is created.
+# PREVENTS: a misspelled model that creates a generic appliance.
+option=env:var=ze_appliance_ssh_password:value=secret
+
+tmpfs=deploy/appliance/models/basalt-9.model:terminator=EOF_BASALT
+{
+  "description": "Desk board used by this test",
+  "arch": "arm64"
+}
+EOF_BASALT
+
+cmd=foreground:seq=1:exec=ze appliance --dir appliances init --model no-such-box lab:exit=1
+expect=stderr:contains=Unknown hardware model no-such-box
+expect=stderr:contains=no appliance is created
+expect=stderr:contains=The known models are generic, basalt-9
+expect=stderr:pattern=\nfix: \./bin/ze-host appliance model list\n$
+
+cmd=foreground:seq=2:exec=test ! -e appliances/lab:exit=0

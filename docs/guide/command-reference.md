@@ -4370,6 +4370,40 @@ refused. The tree and the collision report are registered answers, so the pipe
 layer renders them: `ze cli -c "show yang tree config | json"`.
 <!-- source: internal/component/config/yang/cli/main.go -- Run -->
 
+### ze appliance init
+
+Create a named appliance: its config, its secrets and its TLS certificate.
+
+```sh
+./bin/ze-host appliance init lab
+./bin/ze-host appliance init --model <model> lab
+./bin/ze-host appliance init --config input.json --managed lab
+./bin/ze-host appliance init --batch manifest.json
+```
+
+| Option | Purpose |
+|--------|---------|
+| `--model <model>` | Hardware model of the box, written as `image.model`. The architecture comes from the model, and the installer kernel profile is read from the model file. `./bin/ze-host appliance model list` prints the names |
+| `--config <file>` | Read the config from a JSON file, and ask nothing about it |
+| `--managed` | Turn managed (fleet) mode on. Beside `--config`, the option wins over the file, `--managed=false` too |
+| `--cert <file>`, `--key <file>` | Use a certificate and key from another CA |
+| `--batch <manifest>` | Create every appliance of a JSON manifest. Any other option, or a name, is refused, because a manifest entry has no field for it |
+
+With `--config`, a value the file states is kept. `--model` fills `image.model`,
+and the model fills `image.arch`, only where the file leaves the field out.
+The name comes last. `init` refuses anything after it, because an option there
+would be ignored.
+
+`init` refuses a file that names another model than `--model`, and an
+architecture that is not the model's.
+
+`init`, `build`, `iso` and `kernel` read the model file when the appliance names
+a model, so run them from the top of the Ze source tree. Elsewhere, the refusal
+ends with the same command, with absolute paths, to run there. With no model, or
+with `generic`, no command reads the model directory.
+<!-- source: internal/appliance/cmd_init.go -- runInit, initModel, checkBatchAlone, checkInitWords -->
+<!-- source: internal/appliance/config.go -- checkArchAgainstModel, modelRefusal -->
+
 ### ze appliance kernel
 
 The build-host binary builds or resolves Ze's installer or runtime kernel.
@@ -4431,8 +4465,8 @@ appliance disk images.
 
 List the hardware models the appliance builder knows, or show one. A hardware
 model is a file that states the facts of one box, such as its architecture and
-its serial console. No appliance build reads a model yet. Run the command from
-the top of the Ze source tree, because it reads the files of
+its serial console. `appliance init --model` creates an appliance for one. Run the
+command from the top of the Ze source tree, because it reads the files of
 `deploy/appliance/models/` there.
 
 ```sh

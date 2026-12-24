@@ -1,0 +1,56 @@
+# Test: a config whose architecture is not its hardware model's
+# VALIDATES: spec-onie-1-model-in-appliance-config AC-4 -- init and build refuse
+#            the config, name the file, both architectures and the model, and
+#            end with the value to set in that file. The same config with the
+#            architecture of the model is accepted.
+# PREVENTS: an image that cannot start on the box the model names.
+option=env:var=ze_appliance_ssh_password:value=secret
+
+tmpfs=deploy/appliance/models/basalt-9.model:terminator=EOF_BASALT
+{
+  "description": "Desk board used by this test",
+  "arch": "arm64"
+}
+EOF_BASALT
+
+tmpfs=wrong.json:terminator=EOF_WRONG
+{
+  "identity": {"name": "ignored", "hostname": "box"},
+  "credentials": {"username": "admin", "admin-enabled": true},
+  "ssh": {"host": "0.0.0.0", "port": "22"},
+  "web": {"enabled": true, "host": "0.0.0.0", "port": "8080"},
+  "tls": {"cert-name": "box", "validity-years": 10},
+  "managed": false,
+  "device": {"address": "192.0.2.10", "update-port": 443},
+  "image": {"model": "basalt-9", "arch": "amd64", "size-bytes": 2147483648, "kernel-profile": ""},
+  "qemu": {"ssh-port": 2222, "web-port": 28080, "gokrazy-port": 18080}
+}
+EOF_WRONG
+
+tmpfs=right.json:terminator=EOF_RIGHT
+{
+  "identity": {"name": "ignored", "hostname": "box"},
+  "credentials": {"username": "admin", "admin-enabled": true},
+  "ssh": {"host": "0.0.0.0", "port": "22"},
+  "web": {"enabled": true, "host": "0.0.0.0", "port": "8080"},
+  "tls": {"cert-name": "box", "validity-years": 10},
+  "managed": false,
+  "device": {"address": "192.0.2.10", "update-port": 443},
+  "image": {"model": "basalt-9", "arch": "arm64", "size-bytes": 2147483648, "kernel-profile": ""},
+  "qemu": {"ssh-port": 2222, "web-port": 28080, "gokrazy-port": 18080}
+}
+EOF_RIGHT
+
+cmd=foreground:seq=1:exec=ze appliance --dir appliances init --config wrong.json lab:exit=1
+expect=stderr:contains=wrong.json: image.arch: The architecture is "amd64", and hardware model basalt-9 has "arm64"
+expect=stderr:pattern=\nfix: set image\.arch to "arm64" in wrong\.json\n$
+
+cmd=foreground:seq=2:exec=test ! -e appliances/lab:exit=0
+
+cmd=foreground:seq=3:exec=ze appliance --dir appliances init --config right.json lab:exit=0
+
+cmd=foreground:seq=4:exec=cp wrong.json appliances/lab/appliance.json:exit=0
+
+cmd=foreground:seq=5:exec=ze appliance --dir appliances build lab:exit=1
+expect=stderr:contains=appliances/lab/appliance.json: image.arch: The architecture is "amd64"
+expect=stderr:pattern=\nfix: set image\.arch to "arm64" in /[^\n]*/appliances/lab/appliance\.json\n$

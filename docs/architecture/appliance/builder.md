@@ -115,8 +115,20 @@ le command discovers the root before entering that chain. Explicit relative
 <!-- source: internal/le/build/gokrazy/gokrazy.go -- Run, prepareArgs -->
 <!-- source: internal/le/setup/docker/host/build.go -- builder.build, runGok, runGokWith -->
 
-The named appliance's `image.kernel-profile` selects its installer kernel.
-The disk-image build resolves the shared `runtime` profile for `image.arch`,
+The appliance config can name the hardware model of the box, in `image.model`.
+`Validate` then reads the model directory, `deploy/appliance/models/` under the
+working directory, so `init`, `build`, `iso` and `kernel` of such an appliance
+run from the Ze source tree. For a config with no model, or with `generic`, it
+reads no directory. `Validate` compares `image.arch` with the model's
+architecture before it checks the value on its own. The file, the field and the
+operator's command are added by one function, `modelRefusal`, so each command
+gives the same refusal. A malformed file of another model is printed and stops
+nothing.
+<!-- source: internal/appliance/config.go -- Validate, resolveModel, checkArchAgainstModel, modelRefusal, reportOtherModels -->
+
+The named appliance's `image.kernel-profile` selects its installer kernel. When
+the field is empty, the profile of its hardware model does, and `qemu` when no
+model states one (`installerKernelProfile`). The disk-image build resolves the shared `runtime` profile for `image.arch`,
 so selecting the installer `qemu` profile leaves the runtime driver set
 unchanged. Both kernel purposes start from Linux `defconfig` and merge their
 resolved fragments; a fragment's driver requests describe additions to that

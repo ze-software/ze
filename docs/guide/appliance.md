@@ -103,6 +103,22 @@ Initialize the named appliance before its first build:
 ./bin/ze-host appliance init edge-01
 ```
 
+If the box has a hardware model, name the model. `init` takes the architecture
+from it, and the installer kernel profile is read from the model file. The first
+command prints the names. Run both from the top of the Ze source tree, because
+the models are files of it:
+
+```bash
+./bin/ze-host appliance model list
+./bin/ze-host appliance init --model <model> edge-01
+```
+
+A config file names a model with `image.model`. An appliance with no model, or
+with `generic`, uses the builder's defaults. `init`, `build`, `iso` and `kernel`
+refuse an appliance whose `image.arch` is not the architecture of its model.
+<!-- source: internal/appliance/cmd_init.go -- runInit, initModel -->
+<!-- source: internal/appliance/config.go -- checkArchAgainstModel, installerKernelProfile -->
+
 The build resolves pinned system packages through the Go module graph.
 <!-- source: deploy/appliance/ze/builddir/github.com/gokrazy/gokrazy/go.mod -- pinned gokrazy version -->
 
@@ -270,6 +286,11 @@ On a host of the other architecture both commands are refused before anything
 starts. To build an image for another architecture, build it on a host of that
 architecture, or set `image.arch` to the host's in the appliance's config file;
 the refusal names that file and ends with the build command to run.
+An appliance with a hardware model keeps the architecture of its model, so its
+refusal ends with the commands that export it, import it on the other host and
+build it there. `kernel <name>` for the installer target ends with the command
+that builds that kernel on the other host.
+<!-- source: internal/appliance/cmd_kernel.go -- forModel, forConfig -->
 `./le build gokrazy` with `GOARCH` naming another architecture is refused the
 same way, and ends with the same command run with `GOARCH` set to the host's.
 This is the kernel every appliance image boots, and no other kernel can reach
@@ -281,7 +302,8 @@ kernel.org and Docker or QEMU on a host of the image's architecture.
 <!-- source: internal/le/build/gokrazy/gokrazy.go -- prepareArgs -->
 <!-- source: internal/appliance/runtimekernel.go -- RuntimeKernelTree -->
 
-`image.kernel-profile` selects the installer kernel. Appliance images use the
+`image.kernel-profile` selects the installer kernel. When it is empty, the
+profile of the appliance's hardware model does, or `qemu`. Appliance images use the
 shared `runtime` profile for their architecture. The installer `qemu` fragment
 requests virtio drivers and is merged onto Linux `defconfig`, which can enable
 additional drivers. The emitted kernel configuration records the complete
@@ -862,6 +884,7 @@ encrypted at rest, and a TLS certificate.
 
 ```bash
 ./bin/ze-host appliance init lab                  # interactive wizard
+./bin/ze-host appliance init --model <model> lab  # or: for a hardware model
 ./bin/ze-host appliance build lab                 # full image
 ./bin/ze-host appliance kernel lab                # installer kernel
 ./bin/ze-host appliance initrd                    # installer initrd
@@ -1001,11 +1024,11 @@ The base config is read first, then per-appliance `ze.conf` is appended. Later `
 
 | Command | Purpose |
 |---------|---------|
-| `init <name>` | Create appliance with config + secrets (encrypted when a passphrase is set) |
+| `init [--model <model>] [--config <file>] [--managed] [--cert <file> --key <file>] <name>` | Create appliance with config + secrets (encrypted when a passphrase is set) |
 | `assemble [--keep] <name>` | Build ZeFS database only (auto-deletes; use `--keep` to retain) |
 | `build <name>` | Full image: assemble + gok + ext4 inject + checksum + manifest |
 | `build --all` | Build all appliances |
-| `kernel [--target] [--arch] [--profile] [--builder] [--version] [<name>]` | Download or build an installer or runtime kernel; with `<name>`, reads arch from appliance config and its profile for the installer target |
+| `kernel [--target] [--arch] [--profile] [--builder] [--version] [<name>]` | Download or build an installer or runtime kernel; with `<name>`, reads arch from appliance config, and for the installer target the profile it states or its hardware model's |
 | `initrd` | Download or build the installer initrd |
 | `iso [--image] [--output] [--kernel] [--initrd] [--target] [--reformat accept\|refuse\|ask] [--builder] [<name>]` | Bootable installer ISO from an existing image (default `--reformat ask`; keeps usable `/perm` on reinstall) |
 | `iso --check` | Check ISO prerequisites without building |
@@ -1020,7 +1043,7 @@ The base config is read first, then per-appliance `ze.conf` is appended. Later `
 | `list` | List appliances with hostname and arch |
 | `model list` | List the hardware models of the Ze source tree, with their architecture and description |
 | `model show <name>` | Show every fact of one hardware model |
-| `show <name>` | Show config, cert expiry, managed status |
+| `show <name>` | Show config, hardware model, cert expiry, managed status |
 | `run <name>` | Boot in QEMU with port forwarding |
 | `unlock` | Start passphrase agent |
 | `push [--image] [--testboot] [--no-reboot] <name>` | Push image to device via gokrazy OTA update |
@@ -1278,6 +1301,11 @@ health-window rollback.
 Initialize multiple appliances from a JSON manifest:
 
     ./bin/ze-host appliance init --batch manifest.json
+
+`--batch` refuses every other `init` option and a name, because a manifest entry
+has no field for them. Create an appliance that needs a hardware model or managed
+mode with its own `init`.
+<!-- source: internal/appliance/cmd_init.go -- checkBatchAlone -->
 
 Manifest format (array of entries):
 

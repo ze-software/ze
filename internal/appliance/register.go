@@ -55,6 +55,16 @@ func init() {
 		{Name: "--version", Description: "Linux kernel version", ValueHint: registry.FlagValueNone},
 	})
 
+	// The same mirror, of the FlagSet runInit (cmd_init.go) parses.
+	registry.RegisterCommandFlags("appliance init", []registry.FlagSpec{
+		{Name: "--batch", Description: "batch init from a JSON manifest, with no other option and no name", ValueHint: registry.FlagValueFile},
+		{Name: "--cert", Description: "CA-signed certificate (PEM)", ValueHint: registry.FlagValueFile},
+		{Name: "--config", Description: "read a JSON config instead of prompting", ValueHint: registry.FlagValueFile},
+		{Name: "--key", Description: "CA-signed private key (PEM)", ValueHint: registry.FlagValueFile},
+		{Name: "--managed", Description: "enable managed (fleet) mode", ValueHint: registry.FlagValueNone},
+		{Name: "--model", Description: "hardware model of the box; appliance model list prints the names", ValueHint: registry.FlagValueText},
+	})
+
 	registry.RegisterCommandFlags("appliance key generate", []registry.FlagSpec{
 		{Name: "--agent-key", Description: "OpenSSH ecdsa-sha2-nistp384 or ssh-mldsa-87 public key line held in an SSH agent", ValueHint: registry.FlagValueNone},
 		{Name: "--rotate", Description: "append a new signing key while keeping existing trusted public keys", ValueHint: registry.FlagValueNone},

@@ -89,10 +89,6 @@ var flagDeclarationDebt = map[string]flagPathDebt{
 		Reason: "the flags are parsed in internal/appliance/cmd_import.go and no RegisterCommandFlags call declares them",
 		Flags:  []string{"--dir", "--force"},
 	},
-	"appliance init": {
-		Reason: "the flags are parsed in internal/appliance/cmd_init.go and no RegisterCommandFlags call declares them",
-		Flags:  []string{"--batch", "--cert", "--config", "--key", "--managed"},
-	},
 	"appliance iso": {
 		Reason: "the flags are parsed in internal/appliance/cmd_iso.go and no RegisterCommandFlags call declares them",
 		Flags:  []string{"--builder", "--check", "--image", "--initrd", "--keep-staging", "--kernel", "--output", "--target"},

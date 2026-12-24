@@ -1,0 +1,20 @@
+# Test: ze appliance init --model outside the Ze source tree
+# VALIDATES: spec-onie-1-model-in-appliance-config AC-16 -- with no model
+#            directory, the refusal names it and the source tree, and its last
+#            line is the same command with an absolute base directory. It does
+#            not call the model unknown. AC-14 -- init with no model works there.
+# PREVENTS: "unknown model" for a model no file was read for, and a source tree
+#           needed by an appliance that names no model.
+option=env:var=ze_appliance_ssh_password:value=secret
+
+# This directory holds no deploy/appliance/models.
+cmd=foreground:seq=1:exec=ze appliance --dir appliances init --model basalt-9 lab:exit=1
+expect=stderr:contains=the model directory deploy/appliance/models was not found
+expect=stderr:contains=Ze source tree
+expect=stderr:pattern=\nfix: \./bin/ze-host appliance --dir '?/[^\n]*/appliances'? init --model basalt-9 lab\n$
+reject=stderr:contains=nknown
+
+cmd=foreground:seq=2:exec=test ! -e appliances/lab:exit=0
+
+cmd=foreground:seq=3:exec=ze appliance --dir appliances init lab:exit=0
+expect=stdout:contains=initialized appliance "lab"

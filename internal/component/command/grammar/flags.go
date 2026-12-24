@@ -148,7 +148,7 @@ type FlagFinding struct {
 	Message string
 }
 
-// ze point: cli/cli-grammar-keywords-before-values/flags-belong-to-the-offline-tooling-only
+// ze point: cli/cli-grammar-keywords-before-values/gnu-option-syntax-binds-every-ze-program
 // CheckRootFlagForm applies F1 to the registered root command names: a root
 // whose name is a flag is a verb in disguise.
 //
@@ -177,7 +177,7 @@ func CheckRootFlagForm(roots []string) []FlagFinding {
 	return out
 }
 
-// ze point: cli/cli-grammar-keywords-before-values/flags-belong-to-the-offline-tooling-only
+// ze point: cli/cli-grammar-keywords-before-values/gnu-option-syntax-binds-every-ze-program
 // DaemonCommandFlag applies F2 to one string literal: it answers the daemon
 // command path the literal names and the first flag-shaped token that follows
 // that path.
@@ -230,7 +230,7 @@ func ClientFlagFinding(path, flag string) FlagFinding {
 	}
 }
 
-// ze point: cli/cli-grammar-keywords-before-values/flags-belong-to-the-offline-tooling-only
+// ze point: cli/cli-grammar-keywords-before-values/gnu-option-syntax-binds-every-ze-program
 // CheckPipeFlags applies F3: no command in the `ze` command surface carries a
 // flag that renders its answer, because rendering is the pipe layer's job.
 //
@@ -291,7 +291,7 @@ func pipeFlagMessage(path, token, bare string, served bool) string {
 		", then delete the flag")
 }
 
-// ze point: cli/cli-grammar-keywords-before-values/flags-belong-to-the-offline-tooling-only
+// ze point: cli/cli-grammar-keywords-before-values/gnu-option-syntax-binds-every-ze-program
 // CheckFlagDeclarations applies F4 to one command path: every flag its parser
 // reads is declared through registry.RegisterCommandFlags, and every flag that
 // registry declares is read by a parser.

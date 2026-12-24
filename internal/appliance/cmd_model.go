@@ -78,6 +78,11 @@ func refuseModel(refusal *opererr.Error) int {
 	return exitError
 }
 
+// warnModel prints an operator error that leaves the command's exit code alone.
+func warnModel(refusal *opererr.Error) {
+	fmt.Fprintln(os.Stderr, "warning: "+refusal.Error()) //nolint:errcheck // CLI diagnostic
+}
+
 // runModelList prints generic and every well-formed model. It fails when a
 // model file is malformed, because its list is then not complete.
 func runModelList(args []string) int {
@@ -155,11 +160,13 @@ func runModelShow(args []string) int {
 
 	scan := scanModels()
 	if scan.absent {
-		return refuseModel(opererr.New(
-			"Cannot look up hardware model "+name+": the model directory "+modelDir+" was not found",
-			"The models are files of the Ze source tree, read relative to the working directory: run the command from the top of that tree",
-			modelShowCommand+name,
-		))
+		// The command reads no base directory and no file operand, so its text
+		// is not operatorCommand's.
+		refusal, _ := modelRefusal(
+			&modelFailure{kind: modelDirAbsent, model: name},
+			modelUse{command: modelShowCommand + name},
+		)
+		return refuseModel(refusal)
 	}
 	if scan.unreadable != nil {
 		return refuseModel(scan.unreadable)

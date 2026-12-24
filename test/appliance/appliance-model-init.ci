@@ -1,0 +1,33 @@
+# Test: ze appliance init --model takes the architecture from the model file
+# VALIDATES: spec-onie-1-model-in-appliance-config AC-1 -- the config that init
+#            writes names the model and holds its architecture, which is not the
+#            amd64 that init writes with no model. The installer kernel profile
+#            stays in the model file.
+# PREVENTS: an appliance for an arm64 box created as amd64, and a copy of the
+#           profile that a corrected model file never reaches.
+option=env:var=ze_appliance_ssh_password:value=secret
+
+tmpfs=deploy/kernel/installer/testrig.config:terminator=EOF_CONFIG
+CONFIG_EXT4_FS=y
+EOF_CONFIG
+
+tmpfs=deploy/kernel/installer/testrig.require:terminator=EOF_REQUIRE
+CONFIG_EXT4_FS
+EOF_REQUIRE
+
+tmpfs=deploy/appliance/models/basalt-9.model:terminator=EOF_BASALT
+{
+  "description": "Desk board used by this test",
+  "arch": "arm64",
+  "kernel-profile": "testrig"
+}
+EOF_BASALT
+
+cmd=foreground:seq=1:exec=ze appliance --dir appliances init --model basalt-9 lab:exit=0
+expect=stdout:contains=initialized appliance "lab"
+
+cmd=foreground:seq=2:exec=cat appliances/lab/appliance.json:exit=0
+expect=stdout:pattern="model": "basalt-9"
+expect=stdout:pattern="arch": "arm64"
+expect=stdout:pattern="kernel-profile": ""
+reject=stdout:contains=testrig

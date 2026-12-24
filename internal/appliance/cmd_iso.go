@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 
 const (
 	defaultISOInitrd = "build/initrd/initrd.img.gz"
+	isoInitrdOption  = "initrd"
 	isoMediaIDBytes  = 16
 )
 
@@ -64,6 +66,10 @@ type isoOptions struct {
 	reformat    string
 	builderPath string
 	keepStaging bool
+
+	// given are the options as the operator typed them, for a refusal that
+	// repeats the command (operatorCommand).
+	given []string
 }
 
 type isoBuildInput struct {
@@ -119,7 +125,7 @@ func runIso(args []string) int {
 	fs.StringVar(&opts.imageFile, "image", "", "Specific image file inside the appliance directory (default: most recent)")
 	fs.StringVar(&opts.outputPath, "output", "", "ISO output path (default: selected image name with .iso in appliance directory)")
 	fs.StringVar(&opts.kernelPath, "kernel", "", "Installer kernel path (default: build/kernel/Image)")
-	fs.StringVar(&opts.initrdPath, "initrd", defaultISOInitrd, "Installer initrd path")
+	fs.StringVar(&opts.initrdPath, isoInitrdOption, defaultISOInitrd, "Installer initrd path")
 	fs.StringVar(&opts.target, "target", "", "Optional explicit installer target disk, for example /dev/vda")
 	fs.StringVar(&opts.reformat, installarg.Flag, "", "Answer when installing would erase a disk that holds other data or an unusable persistent partition: accept, refuse, or ask (default: ask)")
 	fs.StringVar(&opts.builderPath, "builder", "", "GRUB standalone builder binary (default: grub-mkstandalone or grub2-mkstandalone from PATH)")
@@ -186,6 +192,13 @@ func runIso(args []string) int {
 		fs.Usage()
 		return exitError
 	}
+
+	files := []string{"kernel", isoInitrdOption, "output"}
+	// A builder with no slash is looked up on PATH.
+	if strings.Contains(opts.builderPath, "/") {
+		files = append(files, "builder")
+	}
+	opts.given = givenOptions(fs, files...)
 
 	out, err := buildISO(fs.Arg(0), opts)
 	if err != nil {
@@ -365,9 +378,18 @@ func resolveISOInput(name string, opts isoOptions) (isoBuildInput, error) {
 	}
 	// Validate names the field; the file it lives in is added here, as
 	// buildOne and runKernel do, so the refusal says which file to edit.
+	use := modelUse{
+		configPath: cfgPath,
+		command:    operatorCommand("iso", append(slices.Clone(opts.given), name)...),
+		outcome:    buildYieldsNothing,
+	}
 	if err := cfg.Validate(); err != nil {
+		if refusal, isModel := modelRefusal(err, use); isModel {
+			return isoBuildInput{}, refusal
+		}
 		return isoBuildInput{}, fmt.Errorf("%s: %w", cfgPath, err)
 	}
+	cfg.reportOtherModels()
 
 	imgPath, err := resolveImagePath(dir, name, opts.imageFile)
 	if err != nil {
@@ -383,9 +405,12 @@ func resolveISOInput(name string, opts isoOptions) (isoBuildInput, error) {
 
 	kernelPath := opts.kernelPath
 	if kernelPath == "" {
-		profile := cfg.Image.KernelProfile
-		if profile == "" {
-			profile = defaultKernelProfile
+		profile, err := cfg.installerKernelProfile()
+		if err != nil {
+			if refusal, isModel := modelRefusal(err, use); isModel {
+				return isoBuildInput{}, refusal
+			}
+			return isoBuildInput{}, err
 		}
 		p, err := isoKernelCachePath(cfg.Image.Arch, profile)
 		if err != nil {
@@ -400,7 +425,7 @@ func resolveISOInput(name string, opts isoOptions) (isoBuildInput, error) {
 				return isoBuildInput{}, err
 			}
 			if !installerKernelBuildMatches(cfg.Image.Arch, profile) {
-				return isoBuildInput{}, fmt.Errorf("installer kernel for profile %q not found; run "+kernelbuilder.HostDriver+" appliance kernel --profile %s or pass --kernel", profile, profile)
+				return isoBuildInput{}, fmt.Errorf("installer kernel for profile %q not found; run %s or pass --kernel", profile, operatorCommand("kernel", name))
 			}
 			kernelPath = filepath.Join("build", "kernel", "Image")
 		} else {

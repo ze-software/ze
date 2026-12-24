@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/cpulist"
 	"github.com/ze-software/ze/internal/core/crashlog"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -57,6 +60,11 @@ type DeviceConfig struct {
 }
 
 type ImageConfig struct {
+	// Model names the hardware model of the box. Empty reads as generic: no
+	// model, and no model directory is read. The architecture is copied from
+	// the model into Arch, because commands that load no model read it. Nothing
+	// else of the model is copied.
+	Model         string `json:"model,omitempty"`
 	Arch          string `json:"arch"`
 	SizeBytes     int64  `json:"size-bytes"`
 	KernelProfile string `json:"kernel-profile"`
@@ -138,6 +146,12 @@ type applianceConfig struct {
 	ConfigBase  string            `json:"config-base,omitempty"`
 	Image       ImageConfig       `json:"image"`
 	QEMU        QEMUConfig        `json:"qemu"`
+
+	// model is the hardware model resolveModel found, nil for generic and
+	// before it ran. otherModels are the refusals of the malformed files of
+	// other models, which stop nothing.
+	model       *hardwareModel
+	otherModels []malformedModel
 }
 
 const (
@@ -315,8 +329,13 @@ func (c *applianceConfig) Validate() error {
 	if c.TLS.ValidityYears > 25 {
 		return fmt.Errorf("tls.validity-years %d: maximum is 25", c.TLS.ValidityYears)
 	}
+	// The model knows the right architecture, so it answers before the check
+	// below, whose text advises this host's.
+	if err := c.checkArchAgainstModel(); err != nil {
+		return err
+	}
 	if !slices.Contains(kernelbuilder.SupportedArches(), c.Image.Arch) {
-		return errors.New(unsupportedArch("image.arch", c.Image.Arch, "set this host's arch in the appliance's config file:\n\"image\": {\"arch\": \""+kernelbuilder.HostArch()+"\"}"))
+		return errors.New(unsupportedArch(fieldImageArch, c.Image.Arch, "set this host's arch in the appliance's config file:\n\"image\": {\"arch\": \""+kernelbuilder.HostArch()+"\"}"))
 	}
 	if c.Image.KernelProfile != "" {
 		if err := validateKernelProfileName(c.Image.KernelProfile); err != nil {
@@ -338,6 +357,299 @@ func (c *applianceConfig) Validate() error {
 		return err
 	}
 	return nil
+}
+
+const (
+	fieldImageModel = "image.model"
+	fieldImageArch  = "image.arch"
+)
+
+// modelFailureKind is what is wrong with the hardware model a config names.
+type modelFailureKind uint8
+
+const (
+	modelFailureUnspecified modelFailureKind = iota
+	// modelUnknown is a name the model directory holds no file for, or one that
+	// breaks the model name rule.
+	modelUnknown
+	// modelDirAbsent is a model directory that does not exist.
+	modelDirAbsent
+	// modelDirUnreadable is a model directory that exists and cannot be read.
+	modelDirUnreadable
+	// modelFileMalformed is a named model whose own file the registry refused.
+	modelFileMalformed
+	// modelArchDiffers is an image.arch that is not the model's.
+	modelArchDiffers
+)
+
+// modelFailure is a config that its hardware model refuses. It holds no config
+// path and no command, which Validate does not know: modelRefusal adds both.
+type modelFailure struct {
+	kind modelFailureKind
+	// model is the name the config states.
+	model string
+	// known are the names a config can state, set for modelUnknown.
+	known []string
+	// registry is the registry's own refusal, set for modelDirUnreadable and
+	// modelFileMalformed.
+	registry *opererr.Error
+	// arch and modelArch are the two values of modelArchDiffers.
+	arch      string
+	modelArch string
+}
+
+// Error names the failure for a caller that does not turn it into the
+// operator's refusal (modelRefusal).
+func (f *modelFailure) Error() string {
+	var text textbuf.Buffer
+	text.Str(fieldImageModel).Byte(' ').Str(quoteStated(f.model)).Str(": ")
+	switch f.kind {
+	case modelUnknown:
+		text.Str("no such hardware model")
+	case modelDirAbsent:
+		text.Str("the model directory ").Str(modelDir).Str(" was not found")
+	case modelDirUnreadable, modelFileMalformed:
+		text.Str(f.registry.Problem())
+	case modelArchDiffers:
+		text.Str("its architecture ").Str(f.modelArch).Str(" is not ").Str(fieldImageArch).Byte(' ').Str(quoteStated(f.arch))
+	case modelFailureUnspecified:
+		panic("BUG: a hardware model failure has no kind")
+	default:
+		panic("BUG: unknown hardware model failure kind")
+	}
+	return text.String()
+}
+
+// namesNoModel says that the config is generic: it states no fact of a box,
+// and reading it needs no model directory.
+func (c *applianceConfig) namesNoModel() bool {
+	return c.Image.Model == "" || c.Image.Model == genericModelName
+}
+
+// resolveModel looks the config's hardware model up in the registry, once: a
+// model already resolved for the same name is kept, so one command scans the
+// directory one time. A generic config reads no directory.
+func (c *applianceConfig) resolveModel() error {
+	if c.namesNoModel() {
+		c.model, c.otherModels = nil, nil
+		return nil
+	}
+	name := c.Image.Model
+	if c.model != nil && c.model.name == name {
+		return nil
+	}
+
+	scan := scanModels()
+	if scan.absent {
+		return &modelFailure{kind: modelDirAbsent, model: name}
+	}
+	if scan.unreadable != nil {
+		return &modelFailure{kind: modelDirUnreadable, model: name, registry: scan.unreadable}
+	}
+	unknown := &modelFailure{kind: modelUnknown, model: name, known: scan.names()}
+	if !validKernelProfileRe.MatchString(name) {
+		return unknown
+	}
+	if model, found := scan.find(name); found {
+		// Every malformed file is another model's: this one is well-formed.
+		c.model, c.otherModels = model, scan.malformed
+		return nil
+	}
+	for i := range scan.malformed {
+		if scan.malformed[i].name == name {
+			return &modelFailure{kind: modelFileMalformed, model: name, registry: scan.malformed[i].refusal}
+		}
+	}
+	return unknown
+}
+
+// checkArchAgainstModel refuses an image.arch that is not the architecture of
+// the config's hardware model. A missing or unsupported value differs too.
+func (c *applianceConfig) checkArchAgainstModel() error {
+	if err := c.resolveModel(); err != nil {
+		return err
+	}
+	if c.model == nil {
+		return nil
+	}
+	if c.Image.Arch == c.model.arch {
+		return nil
+	}
+	return &modelFailure{kind: modelArchDiffers, model: c.model.name, arch: c.Image.Arch, modelArch: c.model.arch}
+}
+
+// reportOtherModels warns with the refusal of each malformed file that belongs to a
+// model this config does not name. The command goes on.
+func (c *applianceConfig) reportOtherModels() {
+	for i := range c.otherModels {
+		warnModel(c.otherModels[i].refusal)
+	}
+}
+
+// installerKernelProfile answers the installer kernel profile of the appliance:
+// the one the config states, else its hardware model's, else the default. It
+// never answers the default for a model it cannot load.
+func (c *applianceConfig) installerKernelProfile() (string, error) {
+	if c.Image.KernelProfile != "" {
+		return c.Image.KernelProfile, nil
+	}
+	if err := c.resolveModel(); err != nil {
+		return "", err
+	}
+	if c.model == nil {
+		return defaultKernelProfile, nil
+	}
+	if c.model.kernelProfile == "" {
+		return defaultKernelProfile, nil
+	}
+	return c.model.kernelProfile, nil
+}
+
+const (
+	// initYieldsNothing and buildYieldsNothing are what a refused model costs
+	// the operator, for modelUse.outcome.
+	initYieldsNothing  = "no appliance is created"
+	buildYieldsNothing = "nothing is built for this appliance"
+)
+
+// modelUse is a command that needs a hardware model.
+type modelUse struct {
+	// configPath is the config file that names the model, empty when the
+	// operator typed the name.
+	configPath string
+	// command is the operator's own command, as operatorCommand writes it.
+	command string
+	// outcome is what the refusal costs, a clause such as initYieldsNothing.
+	outcome string
+}
+
+// where opens the problem line with the config file and its field, or answers
+// nothing when the operator typed the name.
+func (u modelUse) where(field string) string {
+	if u.configPath == "" {
+		return ""
+	}
+	return u.configName() + ": " + field + ": "
+}
+
+// configName names the config file to the operator.
+func (u modelUse) configName() string {
+	if cliio.IsStdin(u.configPath) {
+		return "the config given on standard input"
+	}
+	return u.configPath
+}
+
+// modelRefusal words a hardware model failure as the operator error of the
+// command that met it. isModel is false for any other error, which the caller
+// reports as it did.
+func modelRefusal(err error, use modelUse) (refusal *opererr.Error, isModel bool) {
+	failure, isModel := errors.AsType[*modelFailure](err)
+	if !isModel {
+		return nil, false
+	}
+	// A name that breaks the name rule can hold any character.
+	name := failure.model
+	if !validKernelProfileRe.MatchString(name) {
+		name = quoteStated(name)
+	}
+
+	switch failure.kind {
+	case modelUnknown:
+		return unknownModelRefusal(failure, name, use), true
+	case modelDirAbsent:
+		return opererr.New(
+			use.where(fieldImageModel)+"Cannot look up hardware model "+name+": the model directory "+modelDir+" was not found",
+			"The command needs it for the facts of "+name+". The models are files of the Ze source tree, read relative to the working directory: "+
+				"run the command from the top of that tree",
+			use.command,
+		), true
+	case modelDirUnreadable, modelFileMalformed:
+		registry := failure.registry
+		return opererr.Wrap(registry.Unwrap(), use.where(fieldImageModel)+registry.Problem(), registry.Why(), registry.Fix()), true
+	case modelArchDiffers:
+		stated := "The architecture is not set"
+		if failure.arch != "" {
+			stated = "The architecture is " + quoteStated(failure.arch)
+		}
+		return opererr.New(
+			use.where(fieldImageArch)+stated+", and hardware model "+name+" has "+strconv.Quote(failure.modelArch),
+			"An image of the wrong architecture would not start on the box, so "+use.outcome+
+				". Set the model's architecture, or name another model",
+			"set "+fieldImageArch+" to "+strconv.Quote(failure.modelArch)+" in "+use.configName(),
+		), true
+	case modelFailureUnspecified:
+		panic("BUG: a hardware model failure has no kind")
+	default:
+		panic("BUG: unknown hardware model failure kind")
+	}
+}
+
+// unknownModelRefusal is modelRefusal for a name no model file has.
+func unknownModelRefusal(failure *modelFailure, name string, use modelUse) *opererr.Error {
+	why := textbuf.New().Str("The directory ").Str(modelDir).Str(" holds no model of that name. ").
+		Str("The builder takes the box's architecture, installer kernel profile, console and drivers from the model, so ").
+		Str(use.outcome).
+		Str(". The known models are ").Str(strings.Join(failure.known, ", "))
+	if use.configPath == "" {
+		why.Str(". Give one of the names the next command prints")
+	} else {
+		why.Str(". Set ").Str(fieldImageModel).
+			Str(" in that file to one of the names the next command prints, or remove the field for ").Str(genericModelName)
+	}
+	return opererr.New(use.where(fieldImageModel)+"Unknown hardware model "+name, why.String(), modelListCommand)
+}
+
+// operatorCommand writes an appliance command the operator can run from any
+// directory and reach the same files: the base directory is the absolute one of
+// this run. The words are the options and names after the subcommand, a file
+// path among them already absolute (givenOptions). Each is quoted for a shell.
+func operatorCommand(subcommand string, words ...string) string {
+	command := textbuf.New().Str(kernelbuilder.HostDriver).Str(" appliance --dir ").
+		Str(shellArg(getBaseDir())).Byte(' ').Str(subcommand)
+	for _, word := range words {
+		command.Byte(' ').Str(shellArg(word))
+	}
+	return command.String()
+}
+
+// givenOptions answers the options the operator gave to flags, as the words of
+// a command line. The value of each option files names is a file path, and is
+// made absolute.
+func givenOptions(flags *flag.FlagSet, files ...string) []string {
+	var words []string
+	flags.Visit(func(given *flag.Flag) {
+		option, value := "--"+given.Name, given.Value.String()
+		if toggle, ok := given.Value.(interface{ IsBoolFlag() bool }); ok && toggle.IsBoolFlag() {
+			if value != strconv.FormatBool(true) {
+				option += "=" + value
+			}
+			words = append(words, option)
+			return
+		}
+		if slices.Contains(files, given.Name) {
+			value = absoluteFile(value)
+		}
+		words = append(words, option, value)
+	})
+	return words
+}
+
+// absoluteFile makes the path of a file operand absolute. Standard input stays
+// as given, and so does a path no working directory can be found for. An empty
+// value names no file, and filepath.Abs would answer the working directory.
+func absoluteFile(path string) string {
+	if path == "" {
+		return path
+	}
+	if cliio.IsStdin(path) {
+		return path
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	return absolute
 }
 
 // validateCrashDump bounds image.crash-dump. The reservation is taken from RAM

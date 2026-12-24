@@ -11,6 +11,13 @@ import (
 // what it wrote to each stream.
 func runModelCommand(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
+	return captureCommand(t, func() int { return runModel(args) })
+}
+
+// captureCommand runs a command and answers its exit code and what it wrote to
+// each stream.
+func captureCommand(t *testing.T, run func() int) (code int, stdout, stderr string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "stdout.txt")
 	file, err := os.Create(path) //nolint:gosec // G304: the test's own capture file.
 	if err != nil {
@@ -20,7 +27,7 @@ func runModelCommand(t *testing.T, args ...string) (code int, stdout, stderr str
 		original := os.Stdout
 		os.Stdout = file
 		defer func() { os.Stdout = original }()
-		code = runModel(args)
+		code = run()
 	})
 	if err := file.Close(); err != nil {
 		t.Fatal(err)

@@ -179,7 +179,7 @@ func majorAtLeast(major string, min int) bool {
 func runKernel(args []string) int {
 	fs := flag.NewFlagSet("appliance kernel", flag.ContinueOnError)
 	archFlag := fs.String("arch", "", "Target architecture: "+strings.Join(kernelbuilder.SupportedArches(), " or ")+" (default: from appliance config or host)")
-	profileFlag := fs.String("profile", "", "Kernel profile token (default: from appliance config or target default)")
+	profileFlag := fs.String("profile", "", "Kernel profile token (default: from appliance config, else from its hardware model, else target default)")
 	builderFlag := fs.String("builder", "", "Build backend: docker or qemu (default: docker if available, else qemu)")
 	targetFlag := fs.String("target", defaultKernelTarget, "Kernel target: installer (default) or runtime")
 	versionFlag := fs.String("version", defaultKernelVersion, "Linux kernel version")
@@ -196,7 +196,7 @@ func runKernel(args []string) int {
 				{Title: "Options", Entries: []helpfmt.HelpEntry{
 					{Name: "--target <target>", Desc: "Kernel target: installer (default, monolithic PXE Image) or runtime (modules + vmlinuz tree for the gokrazy appliance)"},
 					{Name: "--arch <arch>", Desc: "Target architecture: " + strings.Join(kernelbuilder.SupportedArches(), " or ") + " (default: from appliance config or host)"},
-					{Name: "--profile <profile>", Desc: "Kernel profile token (default: from appliance config or the target default: qemu for installer, runtime for runtime)"},
+					{Name: "--profile <profile>", Desc: "Kernel profile token (default: from appliance config, else from its hardware model, else the target default: qemu for installer, runtime for runtime)"},
 					{Name: "--builder <backend>", Desc: "Build backend: docker or qemu (default: docker if available, else qemu)"},
 					{Name: "--jobs <count>", Desc: "Positive parallel kernel build job count (default: builder CPU count); does not change the cache key"},
 					{Name: "--version <ver>", Desc: func() string {
@@ -239,6 +239,9 @@ func runKernel(args []string) int {
 	arch := *archFlag
 	profile := *profileFlag
 	builder := *builderFlag
+	// archConfig is the config file arch came from, empty for one the operator
+	// typed and for this host's.
+	archConfig := ""
 	if fs.NArg() > 0 {
 		name := fs.Arg(0)
 		dir := getBaseDir()
@@ -254,19 +257,35 @@ func runKernel(args []string) int {
 		// builds no kernel for, naming the config field and ending with the
 		// line to set in the file, so the --arch refusal below is reached
 		// only by an arch the operator typed.
-		if err := cfg.Validate(); err != nil {
+		use := modelUse{
+			configPath: cfgPath,
+			command:    operatorCommand("kernel", append(givenOptions(fs), fs.Args()...)...),
+			outcome:    buildYieldsNothing,
+		}
+		refuse := func(err error) int {
+			if refusal, isModel := modelRefusal(err, use); isModel {
+				return refuseModel(refusal)
+			}
 			cliErrorf("appliance %q config %s: %v", name, cfgPath, err)
 			return exitError
 		}
-		if arch == "" {
-			arch = cfg.Image.Arch
+		if err := cfg.Validate(); err != nil {
+			return refuse(err)
 		}
-		// The appliance KernelProfile is installer-oriented (qemu/hardware/...).
+		cfg.reportOtherModels()
+		if arch == "" {
+			arch, archConfig = cfg.Image.Arch, cfgPath
+		}
+		// The appliance's profile is installer-oriented (qemu/hardware/...).
 		// The runtime kernel is a single global profile (runtime), so only the
-		// installer target inherits the per-appliance profile; a runtime build
-		// with an appliance name must not pick up the installer "qemu" default.
-		if target == kernelTargetInstaller && profile == "" && cfg.Image.KernelProfile != "" {
-			profile = cfg.Image.KernelProfile
+		// installer target takes the profile of the appliance or its model; a
+		// runtime build with an appliance name must not pick up the installer
+		// "qemu" default.
+		if target == kernelTargetInstaller && profile == "" {
+			profile, err = cfg.installerKernelProfile()
+			if err != nil {
+				return refuse(err)
+			}
 		}
 	}
 	if arch == "" {
@@ -325,6 +344,9 @@ func runKernel(args []string) int {
 
 	path, err := resolveKernel(root, *versionFlag, arch, profile, builder, target, jobs)
 	if err != nil {
+		if foreign, ok := errors.AsType[*foreignInstallerKernelError](err); ok && archConfig != "" {
+			err = foreign.forConfig(archConfig)
+		}
 		cliErrorf("%v", err)
 		return exitError
 	}
@@ -508,6 +530,9 @@ func resolveInstallerKernel(root, version, arch, profile, builder string, td ker
 		}
 	}
 
+	if err := kernelbuilder.CheckArch(arch); err != nil {
+		return "", &foreignInstallerKernelError{version: version, arch: arch, profile: profile, cause: err}
+	}
 	if err := buildKernelArtifact(root, version, arch, profile, builder, td, jobs); err != nil {
 		return "", err
 	}
@@ -621,6 +646,34 @@ func validateRuntimeKernelRelease(modulesDir string) error {
 	return nil
 }
 
+// foreignInstallerKernelError refuses an installer kernel this host cannot
+// build and the cache does not hold. cause is kernelbuilder.CheckArch's refusal,
+// which offers this host's arch and answers a request that typed its arch.
+type foreignInstallerKernelError struct {
+	version, arch, profile string
+	cause                  error
+}
+
+func (e *foreignInstallerKernelError) Error() string { return e.cause.Error() }
+
+func (e *foreignInstallerKernelError) Unwrap() error { return e.cause }
+
+// forConfig answers the refusal for an appliance whose config file, configPath,
+// sets the arch. A kernel of this host's arch is no use to it. The command names
+// no appliance, because the other host does not hold this one.
+func (e *foreignInstallerKernelError) forConfig(configPath string) error {
+	var tb textbuf.Buffer
+	tb.Str("kernel for ").Str(e.arch).Str(" cannot be built here: the host is ").Str(kernelbuilder.HostArch()).
+		Str(", and Ze builds every kernel on a host of its own arch, with no CPU emulation; ").
+		Str(configPath).Str(" sets ").Str(fieldImageArch).Str(" to ").Quoted(e.arch).
+		Str(". Run this on an ").Str(e.arch).Str(" host, from the top of its Ze source tree, then copy the kernel file it reports to this host for `iso --kernel`:\n").
+		Str(kernelbuilder.HostDriver).Str(" appliance kernel --arch ").Str(e.arch).Str(" --profile ").Str(e.profile)
+	if e.version != defaultKernelVersion {
+		tb.Str(" --version ").Str(e.version)
+	}
+	return errors.New(tb.String())
+}
+
 // foreignArchKernelError refuses a runtime kernel this host cannot build: the
 // cache holds no entry for arch, and Ze builds every kernel on a host of its own
 // arch (AC-13). unsupported marks an arch Ze builds no kernel for on any host,
@@ -628,7 +681,8 @@ func validateRuntimeKernelRelease(modulesDir string) error {
 // since its GOARCH reaches runtimeKernelReachable unchecked, while runKernel
 // and applianceConfig.Validate refuse such an arch first (unsupportedArch).
 // Error answers the fix for a bare kernel request; forInstance answers it for
-// an image build, naming the instance file and the build command.
+// an image build, naming the instance file and the build command, and forModel
+// for the image build of an appliance that names a hardware model.
 type foreignArchKernelError struct {
 	version, arch, cachedDir string
 	unsupported              bool
@@ -660,6 +714,28 @@ func (e *foreignArchKernelError) forInstance(dir, name string) error {
 	host := kernelbuilder.HostArch()
 	return errors.New(e.refusal("build the image on an " + e.arch + " host, or set \"image\": {\"arch\": \"" + host +
 		"\"} in " + ConfigPath(dir, name) + " to build an " + host + " image here; then run:\n" + kernelbuilder.HostDriver + " appliance --dir " + shellArg(dir) + " build " + shellArg(name)))
+}
+
+// forModel is forInstance for an appliance whose config, cfg, names a hardware
+// model. The model fixes the architecture, so Validate would refuse the config
+// with this host's: building the image on the other host is the one move that
+// works. That host does not hold the appliance, so the commands take it there,
+// and name no base directory of this host.
+func (e *foreignArchKernelError) forModel(dir, name string, cfg *applianceConfig) error {
+	archive := shellArg(name + ".ze.enc")
+	var fix textbuf.Buffer
+	fix.Str("hardware model ").Str(cfg.Image.Model).Str(" is an ").Str(e.arch).Str(" box, so build the image on an ").Str(e.arch).
+		Str(" host. Export the appliance here, into the current directory:\n").
+		Str(kernelbuilder.HostDriver).Str(" appliance --dir ").Str(shellArg(dir)).Str(" export ").Str(shellArg(name)).
+		Str("\nCopy ").Str(archive).Str(" to the top of the same Ze source tree on that host.")
+	// The archive holds the appliance directory alone.
+	if cfg.ConfigBase != "" && !filepath.IsLocal(cfg.ConfigBase) {
+		fix.Str(" The export leaves out the config-base file ").Str(cfg.ConfigBase).Str(": copy it to the same place there.")
+	}
+	fix.Str(" Then run there, with that host's own --dir after `appliance` if it does not use the default:\n").
+		Str(kernelbuilder.HostDriver).Str(" appliance import ").Str(archive).Byte('\n').
+		Str(kernelbuilder.HostDriver).Str(" appliance build ").Str(shellArg(name))
+	return errors.New(e.refusal(fix.String()))
 }
 
 // forImage answers the refusal for an image build whose command for an arch

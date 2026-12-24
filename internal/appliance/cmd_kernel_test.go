@@ -1196,3 +1196,99 @@ func TestValidateRuntimeKernelTreeRequiresZeSuffix(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: spec-onie-1-model-in-appliance-config AC-13 -- kernel builds the
+// installer profile the model file states now, unless the operator states one.
+// PREVENTS: a profile corrected in the model file that never reaches an
+// appliance, and qemu taken for a box that needs another kernel.
+func TestKernelCommandUsesTheModelProfile(t *testing.T) {
+	enterModelBuildTree(t)
+	model := func(profile string) {
+		writeModelFile(t, "basalt-9", modelBody(archAMD64, `"kernel-profile": "`+profile+`"`))
+	}
+	for _, profile := range []string{"qemu", "hardware", modelTestProfile} {
+		cacheInstallerKernel(t, profile)
+	}
+	model("hardware")
+	if code, _, stderr := runAppliance(t, "init", "--model", "basalt-9", "lab"); code != exitOK {
+		t.Fatalf("init = %d\n%s", code, stderr)
+	}
+	path := ConfigPath(baseDir, "lab")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireProfile := func(profile string, args ...string) {
+		t.Helper()
+		code, stdout, stderr := runAppliance(t, append([]string{"kernel"}, args...)...)
+		if code != exitOK || !strings.Contains(stdout, "profile="+profile+",") {
+			t.Errorf("kernel %q = %d, want profile %s\n%s%s", args, code, profile, stdout, stderr)
+		}
+	}
+
+	requireProfile("hardware", "lab")
+	model(modelTestProfile)
+	requireProfile(modelTestProfile, "lab")
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Errorf("kernel changed the appliance config:\n%s", after)
+	}
+	requireProfile("qemu", "--profile", "qemu", "lab")
+	writeConfigJSON(t, path, map[string]any{"model": "basalt-9", "kernel-profile": "hardware"})
+	requireProfile("hardware", "lab")
+
+	_, _, help := runAppliance(t, "kernel", "--help")
+	if !strings.Contains(help, "else from its hardware model") {
+		t.Errorf("kernel --help does not name the model among the defaults of --profile:\n%s", help)
+	}
+}
+
+// VALIDATES: spec-onie-1-model-in-appliance-config AC-13 at kernel -- a kernel
+// this host cannot build for an appliance is refused with the command that
+// builds it elsewhere, for the arch and profile of the appliance.
+// PREVENTS: a long build of a kernel for this host, which the appliance cannot
+// use, and a command that names an appliance the other host does not hold.
+func TestKernelOfAnApplianceNeverAdvisesTheHostArch(t *testing.T) {
+	host := kernelbuilder.HostArch()
+	foreign := archARM64
+	if host == archARM64 {
+		foreign = archAMD64
+	}
+	enterModelBuildTree(t)
+	writeModelFile(t, "basalt-9", modelBody(foreign, `"kernel-profile": "`+modelTestProfile+`"`))
+	path := ConfigPath(baseDir, "lab")
+	cannot := "error: kernel for " + foreign + " cannot be built here: the host is " + host +
+		", and Ze builds every kernel on a host of its own arch, with no CPU emulation; "
+	elsewhere := func(options string) string {
+		return cannot + path + ` sets image.arch to "` + foreign + `". Run this on an ` + foreign +
+			" host, from the top of its Ze source tree, then copy the kernel file it reports to this host for `iso --kernel`:\n" +
+			"./bin/ze-host appliance kernel --arch " + foreign + options + "\n"
+	}
+	// The operator typed the arch, so this host's own is a move for them.
+	typed := cannot + "build it on an " + foreign + " host, or build this host's kernel:\n./bin/ze-host appliance kernel --arch " + host + "\n"
+
+	for _, tt := range []struct {
+		name    string
+		model   any
+		profile string
+		args    []string
+		want    string
+	}{
+		{"model", "basalt-9", "", []string{"lab"}, elsewhere(" --profile " + modelTestProfile)},
+		{"no model", nil, "hardware", []string{"lab"}, elsewhere(" --profile hardware")},
+		{"version", nil, "", []string{"--version", "7.1.1", "lab"}, elsewhere(" --profile qemu --version 7.1.1")},
+		{"typed arch", "basalt-9", "", []string{"--arch", foreign, "lab"}, typed},
+		{"no name", nil, "", []string{"--arch", foreign}, typed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			writeConfigJSON(t, path, map[string]any{"model": tt.model, "arch": foreign, "kernel-profile": tt.profile})
+			code, _, stderr := runAppliance(t, append([]string{"kernel"}, tt.args...)...)
+			if code != exitError || stderr != tt.want {
+				t.Errorf("kernel %q = %d and prints\n%s\nwant\n%s", tt.args, code, stderr, tt.want)
+			}
+		})
+	}
+}

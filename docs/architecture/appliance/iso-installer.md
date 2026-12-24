@@ -198,11 +198,12 @@ word for both parsers. The rule is narrower than what the kernel reads, because
 the kernel takes many other forms as another setting or another port with no
 error (`gokrazy-build-pins.md`, "Facts"). The registry applies it when it reads
 the model file (`kernel-profiles.md`, "The hardware model registry").
-`ze appliance iso` does not read a model: it writes one fixed serial console for
-each architecture, `ttyS0,115200n8` or `ttyAMA0,115200n8`.
+`ze appliance iso` takes the installer kernel profile from the model, and not the
+console: it writes one fixed serial console for each architecture,
+`ttyS0,115200n8` or `ttyAMA0,115200n8`.
 <!-- source: internal/appliance/modelconsole.go -- parseSerialConsole, consolePorts, consoleSpeeds, consoleFrames -->
 <!-- source: internal/appliance/modelreg.go -- checkModelKeysAgree -->
-<!-- source: internal/appliance/cmd_iso.go -- isoKernelConsoleArgs -->
+<!-- source: internal/appliance/cmd_iso.go -- isoKernelConsoleArgs, resolveISOInput -->
 
 **PXE and ISO share one initrd binary and diverge at the source branch.** A
 change to a shared function, disk detection or checksum validation among them,

@@ -129,6 +129,34 @@ func setupIsoBuilderTest(t *testing.T) (kernel, initrd string, calls *[]isoBuild
 	return kernel, initrd, &got
 }
 
+// prepareISO gives lab an image, the working directory an initrd, and the test
+// a stub of the GRUB builder, so that only the kernel is left to select.
+func prepareISO(t *testing.T) {
+	t.Helper()
+	appDir := AppliancePath(baseDir, isoTestApplianceName)
+	for _, dir := range []string{appDir, filepath.Dir(defaultISOInitrd)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	image := filepath.Join(appDir, "ze-20260101-000000.img")
+	writeIsoTestFile(t, image, "image")
+	writeIsoTestChecksum(t, image)
+	writeIsoTestFile(t, defaultISOInitrd, "initrd")
+	setupIsoBuilderTest(t)
+}
+
+// resolvedISOKernel answers the installer kernel the ISO of lab gets when no
+// --kernel is given. prepareISO has to run first.
+func resolvedISOKernel(t *testing.T) string {
+	t.Helper()
+	input, err := resolveISOInput(isoTestApplianceName, isoOptions{initrdPath: defaultISOInitrd})
+	if err != nil {
+		t.Fatalf("resolveISOInput: %v", err)
+	}
+	return input.kernelPath
+}
+
 func runIsoWithTestBuilder(t *testing.T, appDir string, args ...string) []isoBuilderCall {
 	t.Helper()
 	kernel, initrd, calls := setupIsoBuilderTest(t)

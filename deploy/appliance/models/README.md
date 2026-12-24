@@ -7,9 +7,10 @@ it needs. Each model is one file in this directory, `<name>.model`.
 The builder finds the files by reading this directory, so a new file is all
 that a new model needs. No code, list or help text names a model.
 
-No build reads a model yet. Today `model list`, `model show` and
-`ze-host doctor` read these files, and the "Meaning" column below says what each
-key states for the builds that will use it.
+An appliance names its model in `image.model`, which `init --model` writes. Its
+builds take `arch` and `kernel-profile` from the model. No build reads another
+key yet: `model list`, `model show` and `ze-host doctor` do, and the "Meaning"
+column below says what each key states for the builds that will use it.
 
 ## Add a model
 

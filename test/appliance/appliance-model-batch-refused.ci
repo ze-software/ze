@@ -1,0 +1,20 @@
+# Test: ze appliance init --batch refuses an option given beside it
+# VALIDATES: spec-onie-1-model-in-appliance-config AC-1 -- the refusal names the
+#            option, says that a batch entry has no such field, and ends with
+#            the batch run alone. The manifest is valid, so a run that dropped
+#            the option would create edge-01 and exit 0.
+# PREVENTS: a manifest initialized with the model dropped in silence.
+
+# This directory holds no deploy/appliance/models, so the reject below shows that
+# the option is refused before its model is looked up.
+tmpfs=manifest.json:terminator=EOF_MANIFEST
+[{"name": "edge-01", "password": "secret"}]
+EOF_MANIFEST
+
+cmd=foreground:seq=1:exec=ze appliance --dir appliances init --batch manifest.json --model basalt-9:exit=1
+expect=stderr:contains=--batch takes no other option and no name, and got --model
+expect=stderr:contains=A batch entry carries no such field
+expect=stderr:pattern=\nfix: \./bin/ze-host appliance --dir '?/[^\n]*/appliances'? init --batch '?/[^\n]*/manifest\.json'?\n$
+reject=stderr:contains=was not found
+
+cmd=foreground:seq=2:exec=test ! -e appliances/edge-01:exit=0

@@ -95,7 +95,11 @@ before it writes anything (`runtimeKernelReachable`): the error names the cache
 path, the two moves that work, building the image on a host of that
 architecture or setting `image.arch` to the host's in the appliance's own
 config file, and ends with the `./bin/ze-host appliance --dir <dir> build <name>` command
-on its own line. `./le build gokrazy` asks the same question before it
+on its own line. An appliance that names a hardware model gets the first move
+alone (`forModel`), because the model fixes the architecture. The other host does
+not hold the appliance, so that error ends with the `export`, `import` and
+`build` commands, and names a config-base file that the archive does not hold.
+`./le build gokrazy` asks the same question before it
 resolves the kernel (`GokrazyRuntimeKernelReachable`), and its refusal ends
 with `GOARCH=<host> ./le build gokrazy <args>`, with each argument quoted for
 the shell. A bare `ze appliance kernel --target runtime` for that
@@ -106,20 +110,27 @@ cache or builder. `ze appliance kernel --arch` refuses it first, ending with
 `./bin/ze-host appliance kernel --target <target> --arch <host>`; the appliance config's
 `image.arch` is refused when the config is validated, which
 `ze appliance build <name>`, `ze appliance kernel <name>`,
-`ze appliance iso <name>` and `ze appliance init <name> --config <file>` do
+`ze appliance iso <name>` and `ze appliance init --config <file> <name>` do
 before they read the arch, each naming the config file and ending with the
-`"image": {"arch": "<host>"}` line to set; and `./le build gokrazy`, whose
+`"image": {"arch": "<host>"}` line to set, or, when `image.model` names a
+hardware model, with the model's architecture to set in place of the host's; and
+`./le build gokrazy`, whose
 `GOARCH` arrives unchecked, is refused by `runtimeKernelReachable` before the
 cache is asked, ending with the `GOARCH=<host>` command. Each refusal names
 the arches Ze builds and offers only the host's own, never a host of the
 unsupported one. The host's
 architecture is declared once, `kernelbuilder.HostArch`, and the arch check
-(`kernelbuilder.CheckArch`) runs before the installer firmware is fetched. A cold cache that cannot build on this
+(`kernelbuilder.CheckArch`) runs before the installer firmware is fetched. When
+the architecture came from the config of a named appliance,
+`ze appliance kernel <name>` offers no kernel of this host's architecture for the
+installer target. It ends with the command that builds the appliance's kernel on the other host
+(`forConfig`). A cold cache that cannot build on this
 host, for example with no network for the kernel.org tarball, fails with the
 cache path and the command that fills it here.
 <!-- source: internal/appliance/cmd_iso.go -- resolveISOInput -->
+<!-- source: internal/appliance/config.go -- checkArchAgainstModel, modelRefusal -->
 <!-- source: internal/appliance/cmd_init.go -- runInit -->
-<!-- source: internal/appliance/cmd_kernel.go -- resolveRuntimeKernel, runtimeKernelReachable, runKernel -->
+<!-- source: internal/appliance/cmd_kernel.go -- resolveRuntimeKernel, runtimeKernelReachable, forModel, forConfig, runKernel -->
 The image's kernel package is assembled from the keyed cache entry, never from
 the operator's `tmp/kernel/build` stage. Library resolution takes an explicit
 source root: profiles, shared includes, manifests, patches and builder sources

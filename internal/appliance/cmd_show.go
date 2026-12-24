@@ -44,6 +44,11 @@ func runShow(args []string) int {
 	} else {
 		fmt.Printf("web:        disabled\n")
 	}
+	model := cfg.Image.Model
+	if model == "" {
+		model = genericModelName
+	}
+	textbuf.New().Str("model:      ").Str(model).Byte('\n').StdOut() //nolint:errcheck // CLI output
 	fmt.Printf("arch:       %s\n", cfg.Image.Arch)
 	fmt.Printf("image-size: %d bytes\n", cfg.Image.SizeBytes)
 	fmt.Printf("encrypted:  %v\n", isEncrypted(dir, name))

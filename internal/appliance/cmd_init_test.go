@@ -3,9 +3,11 @@ package appliance
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -457,5 +459,356 @@ func TestInitWritesValidatedTLSSecrets(t *testing.T) {
 	}
 	if !bytes.Equal(storedCert, matchedCert) {
 		t.Error("stored certificate should be the supplied certificate")
+	}
+}
+
+// initializedConfig answers the config init wrote for lab, decoded and as its
+// JSON keys of image.
+func initializedConfig(t *testing.T) (*applianceConfig, map[string]any) {
+	t.Helper()
+	path := ConfigPath(baseDir, "lab")
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var whole struct {
+		Image map[string]any `json:"image"`
+	}
+	if err := json.Unmarshal(data, &whole); err != nil {
+		t.Fatal(err)
+	}
+	return cfg, whole.Image
+}
+
+func removeLab(t *testing.T) {
+	t.Helper()
+	if err := os.RemoveAll(AppliancePath(baseDir, "lab")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// VALIDATES: spec-onie-1-model-in-appliance-config AC-1, AC-2 -- --model takes
+// the place of the default architecture and of the default kernel profile, and
+// show prints the model.
+// PREVENTS: the default qemu read as the operator's choice against the model.
+func TestInitModelReplacesTheDefaultArchAndProfile(t *testing.T) {
+	enterModelBuildTree(t)
+	writeModelFile(t, "basalt-9", modelBody(archARM64, `"kernel-profile": "`+modelTestProfile+`"`))
+	tests := []struct {
+		name string
+		args []string
+		// model is the value of the key image.model, nil when there is no key.
+		model         any
+		arch, profile string
+		shown         string
+	}{
+		{"model", []string{"--model", "basalt-9"}, "basalt-9", archARM64, "", "basalt-9"},
+		{"generic", []string{"--model", "generic"}, "generic", archAMD64, "", "generic"},
+		{"no model", nil, nil, archAMD64, "qemu", "generic"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			removeLab(t)
+			if code, _, stderr := runAppliance(t, slices.Concat([]string{"init"}, tt.args, []string{"lab"})...); code != exitOK {
+				t.Fatalf("init = %d\n%s", code, stderr)
+			}
+			cfg, image := initializedConfig(t)
+			if image["model"] != tt.model {
+				t.Errorf("image.model = %v, want %v", image["model"], tt.model)
+			}
+			if cfg.Image.Arch != tt.arch {
+				t.Errorf("image.arch = %q, want %q", cfg.Image.Arch, tt.arch)
+			}
+			if cfg.Image.KernelProfile != tt.profile {
+				t.Errorf("image.kernel-profile = %q, want %q", cfg.Image.KernelProfile, tt.profile)
+			}
+			_, stdout, _ := runAppliance(t, "show", "lab")
+			if want := "model:      " + tt.shown + "\narch:       " + tt.arch + "\n"; !strings.Contains(stdout, want) {
+				t.Errorf("show does not print\n%s\nit prints\n%s", want, stdout)
+			}
+		})
+	}
+
+	t.Run("an empty name", func(t *testing.T) {
+		removeLab(t)
+		code, _, stderr := runAppliance(t, "init", "--model", "", "lab")
+		if code != exitError {
+			t.Errorf("init = %d, want %d", code, exitError)
+		}
+		requireModelError(t, stderr, modelListFix, "--model names no hardware model")
+		requireNoAppliance(t, "lab")
+	})
+}
+
+// VALIDATES: spec-onie-1-model-in-appliance-config AC-1 -- --model and the
+// image.model of the --config file have to be one name, generic included, and
+// the last line is the command without --model.
+// PREVENTS: one of two contradicting models chosen in silence.
+func TestInitModelAgainstTheConfigFileModel(t *testing.T) {
+	enterModelBuildTree(t)
+	writeModelFile(t, "basalt-9", modelBody(archAMD64, ""))
+	writeModelFile(t, "quartz-2", modelBody(archAMD64, ""))
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeConfigJSON(t, "input.json", map[string]any{"model": "basalt-9"})
+	if code, _, stderr := runAppliance(t, "init", "--config", "input.json", "--model", "basalt-9", "lab"); code != exitOK {
+		t.Errorf("init with the file's own model = %d\n%s", code, stderr)
+	}
+
+	for _, tt := range []struct{ file, option string }{
+		{"quartz-2", "basalt-9"}, {genericModelName, "basalt-9"}, {"basalt-9", genericModelName},
+	} {
+		t.Run(tt.option+" against "+tt.file, func(t *testing.T) {
+			removeLab(t)
+			writeConfigJSON(t, "input.json", map[string]any{"model": tt.file})
+			code, _, stderr := runAppliance(t, "init", "--config", "input.json", "--model", tt.option, "--managed", "lab")
+			if code != exitError {
+				t.Errorf("init = %d, want %d", code, exitError)
+			}
+			requireModelError(t, stderr,
+				"fix: ./bin/ze-host appliance --dir "+baseDir+" init --config "+root+"/input.json --managed lab",
+				`names hardware model "`+tt.file+`"`, `--model names "`+tt.option+`"`, "edit image.model in that file")
+			requireNoAppliance(t, "lab")
+		})
+	}
+}
+
+// VALIDATES: spec-onie-1-model-in-appliance-config AC-34 -- a field the file
+// states is kept, a missing model or architecture is filled, and nothing else.
+// PREVENTS: a stated value overwritten, and a profile copied from the model.
+func TestInitModelFillsWhatTheConfigFileLeavesOut(t *testing.T) {
+	const noArch = `image.arch "" names an architecture Ze builds no kernel for`
+	enterModelBuildTree(t)
+	writeModelFile(t, "basalt-9", modelBody(archARM64, `"kernel-profile": "`+modelTestProfile+`"`))
+	tests := []struct {
+		name    string
+		image   map[string]any
+		option  string
+		model   string
+		profile string
+		// refusal is what stderr holds when no appliance is created.
+		refusal string
+	}{
+		{name: "both left out", image: map[string]any{"arch": nil, "kernel-profile": nil}, option: "basalt-9", model: "basalt-9"},
+		{name: "both empty", image: map[string]any{"arch": "", "model": "", "kernel-profile": nil}, option: "basalt-9", model: "basalt-9"},
+		{name: "arch agrees", image: map[string]any{"arch": archARM64, "kernel-profile": nil}, option: "basalt-9", model: "basalt-9"},
+		{name: "arch differs", image: map[string]any{"arch": archAMD64}, option: "basalt-9", refusal: `The architecture is "amd64"`},
+		{name: "profile stated", image: map[string]any{"arch": nil, "kernel-profile": "hardware"}, option: "basalt-9", model: "basalt-9", profile: "hardware"},
+		{name: "the file names the model", image: map[string]any{"model": "basalt-9", "arch": nil, "kernel-profile": nil}, model: "basalt-9"},
+		{name: "the file names the model, empty arch", image: map[string]any{"model": "basalt-9", "arch": "", "kernel-profile": nil}, model: "basalt-9"},
+		{name: "generic option", image: map[string]any{"arch": nil}, option: genericModelName, refusal: noArch},
+		{name: "generic option, empty arch", image: map[string]any{"arch": ""}, option: genericModelName, refusal: noArch},
+		{name: "no model", image: map[string]any{"arch": nil}, refusal: noArch},
+		{name: "no model, empty arch", image: map[string]any{"arch": ""}, refusal: noArch},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			removeLab(t)
+			tt.image["memory"] = "8gb"
+			input := filepath.Join(t.TempDir(), "input.json")
+			writeConfigJSON(t, input, tt.image)
+			args := []string{"init", "--config", input}
+			if tt.option != "" {
+				args = append(args, "--model", tt.option)
+			}
+			code, _, stderr := runAppliance(t, append(args, "lab")...)
+			if tt.refusal != "" {
+				if code != exitError || !strings.Contains(stderr, tt.refusal) {
+					t.Errorf("init = %d, want a refusal that holds %q:\n%s", code, tt.refusal, stderr)
+				}
+				requireNoAppliance(t, "lab")
+				return
+			}
+			if code != exitOK {
+				t.Fatalf("init = %d\n%s", code, stderr)
+			}
+			got, _ := initializedConfig(t)
+			want := DefaultConfig("lab")
+			want.Image.Model, want.Image.Arch, want.Image.KernelProfile, want.Image.Memory = tt.model, archARM64, tt.profile, "8gb"
+			gotJSON, gotErr := json.Marshal(got)
+			wantJSON, wantErr := json.Marshal(&want)
+			if gotErr != nil || wantErr != nil {
+				t.Fatal(gotErr, wantErr)
+			}
+			if !bytes.Equal(gotJSON, wantJSON) {
+				t.Errorf("init writes\n%s\nwant\n%s", gotJSON, wantJSON)
+			}
+		})
+	}
+}
+
+// VALIDATES: spec-onie-1-model-in-appliance-config AC-35 -- a --managed that is
+// given wins over the --config file, and one that is not leaves it alone.
+// PREVENTS: a fleet appliance created unmanaged with no word.
+func TestInitManagedWithAConfigFile(t *testing.T) {
+	enterModelBuildTree(t)
+	tests := []struct {
+		name string
+		args []string
+		// stated is the file's value, nil when it leaves the key out.
+		stated any
+		want   bool
+	}{
+		{"given over false", []string{"--managed"}, false, true},
+		{"given over a key left out", []string{"--managed"}, nil, true},
+		{"given as false over true", []string{"--managed=false"}, true, false},
+		{"not given over true", nil, true, true},
+		{"not given over false", nil, false, false},
+		{"not given over a key left out", nil, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			removeLab(t)
+			cfg := DefaultConfig("lab")
+			data, err := json.Marshal(&cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var whole map[string]any
+			if err := json.Unmarshal(data, &whole); err != nil {
+				t.Fatal(err)
+			}
+			delete(whole, "managed")
+			if tt.stated != nil {
+				whole["managed"] = tt.stated
+			}
+			data, err = json.Marshal(whole)
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := filepath.Join(t.TempDir(), "input.json")
+			if err := os.WriteFile(input, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			args := slices.Concat([]string{"init", "--config", input}, tt.args, []string{"lab"})
+			if code, _, stderr := runAppliance(t, args...); code != exitOK {
+				t.Fatalf("init = %d\n%s", code, stderr)
+			}
+			if got, _ := initializedConfig(t); got.Managed != tt.want {
+				t.Errorf("managed = %v, want %v", got.Managed, tt.want)
+			}
+			_, stdout, _ := runAppliance(t, "show", "lab")
+			if fleet := strings.Contains(stdout, "fleet mode"); fleet != tt.want {
+				t.Errorf("show prints fleet mode: %v, want %v\n%s", fleet, tt.want, stdout)
+			}
+		})
+	}
+}
+
+// VALIDATES: spec-onie-1-model-in-appliance-config AC-1 -- --batch refuses each
+// other option and a name before it reads the manifest or a model.
+// PREVENTS: a manifest initialized with an option dropped in silence.
+func TestInitBatchRefusesAnotherFlag(t *testing.T) {
+	enterModelBuildTree(t)
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const manifest = "manifest.json"
+	fix := "fix: ./bin/ze-host appliance --dir " + baseDir + " init --batch " + root + "/" + manifest
+
+	tests := []struct {
+		name  string
+		args  []string
+		names []string
+	}{
+		{"model", []string{"--model", "no-such-box"}, []string{"--model"}},
+		{"config", []string{"--config", "input.json"}, []string{"--config"}},
+		{"cert", []string{"--cert", "c.pem"}, []string{"--cert"}},
+		{"key", []string{"--key", "k.pem"}, []string{"--key"}},
+		{"managed", []string{"--managed"}, []string{"--managed"}},
+		{"name", []string{"lab"}, []string{`"lab"`}},
+		{"two options and a name", []string{"--managed", "--model", "no-such-box", "lab"}, []string{"--managed", "--model", `"lab"`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// No manifest exists, so one that was read first is another error.
+			code, _, stderr := runAppliance(t, slices.Concat([]string{"init", "--batch", manifest}, tt.args)...)
+			if code != exitError {
+				t.Errorf("init --batch = %d, want %d", code, exitError)
+			}
+			requireModelError(t, stderr, fix, append(tt.names, "A batch entry carries no such field", "with its own init")...)
+			for _, never := range []string{"read manifest", "Unknown hardware model"} {
+				if strings.Contains(stderr, never) {
+					t.Errorf("stderr holds %q:\n%s", never, stderr)
+				}
+			}
+			if files := readTree(t, baseDir); len(files) != 0 {
+				t.Errorf("the refusal left %d files", len(files))
+			}
+		})
+	}
+
+	if err := os.WriteFile(manifest, []byte(`[{"name": "edge-01", "password": "pw"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := runAppliance(t, "init", "--batch", manifest); code != exitOK {
+		t.Fatalf("init --batch alone = %d\n%s", code, stderr)
+	}
+	if _, err := os.Stat(ConfigPath(baseDir, "edge-01")); err != nil {
+		t.Errorf("init --batch alone created no appliance: %v", err)
+	}
+}
+
+// VALIDATES: init refuses what follows the name, and its last line is the
+// command with the options in front.
+// PREVENTS: a generic appliance for a box whose --model came after the name.
+func TestInitRefusesWordsAfterTheName(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		args []string
+		fix  string
+	}{
+		{"option", []string{"lab", "--model", "basalt-9"}, "--model basalt-9 lab"},
+		{"options on both sides", []string{"--managed", "lab", "--model", "basalt-9"}, "--managed --model basalt-9 lab"},
+		{"file after the name", []string{"lab", "--config", "in.json"}, "--config ROOT/in.json lab"},
+		{"second name", []string{"--managed", "lab", "other"}, "--help"},
+		{"option between two names", []string{"lab", "--model", "basalt-9", "other"}, "--help"},
+		{"value of a switch", []string{"--managed", "false", "lab"}, "--help"},
+		{"batch after the name", []string{"lab", "--batch", "m.json"}, "--help"},
+		{"unknown option after the name", []string{"lab", "--paint"}, "--help"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			enterModelBuildTree(t)
+			code, _, stderr := runAppliance(t, append([]string{"init"}, tt.args...)...)
+			if code != exitError {
+				t.Errorf("init = %d, want %d", code, exitError)
+			}
+			root, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireModelError(t, stderr, "fix: ./bin/ze-host appliance --dir "+baseDir+" init "+strings.ReplaceAll(tt.fix, "ROOT", root),
+				"takes one name", "goes before the name", initYieldsNothing)
+			for _, name := range []string{"lab", "other", "false"} {
+				if _, err := os.Stat(AppliancePath(baseDir, name)); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("the refusal left the appliance %s: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
+// VALIDATES: spec-onie-1-model-in-appliance-config AC-1 -- --batch with a name
+// is refused when the manifest path is empty too.
+// PREVENTS: one ordinary appliance where a script's manifest variable is unset.
+func TestInitRefusesAnEmptyBatch(t *testing.T) {
+	enterModelBuildTree(t)
+	code, _, stderr := runAppliance(t, "init", "--batch", "", "lab")
+	if code != exitError {
+		t.Errorf("init = %d, want %d", code, exitError)
+	}
+	requireModelError(t, stderr, "fix: ./bin/ze-host appliance --dir "+baseDir+" init --help",
+		"--batch names no manifest", initYieldsNothing)
+	if _, err := os.Stat(AppliancePath(baseDir, "lab")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the refusal left the appliance lab: %v", err)
 	}
 }
