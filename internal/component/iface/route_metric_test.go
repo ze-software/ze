@@ -317,9 +317,9 @@ func (b *failingEventBus) Subscribe(_, _ string, _ func(any)) func() { return fu
 // TestFailedRestoreKeepsTheInterfaceSuppressedAndRouted proves what ze holds
 // after it fails to hand the IPv6 default routes back to the kernel.
 //
-// VALIDATES: restoreAcceptRaDefrtr emits before it removes anything, and keeps
+// VALIDATES: restoreKernelDefault emits before it removes anything, and keeps
 // the interface in suppressed when that emission fails. The interface therefore
-// still has ze's ::/0 while accept_ra_defrtr is still 0, and the next
+// still has ze's ::/0 while the routes of the kernel are still demoted, and the next
 // suppressRAForConfig retries the restore.
 // PREVENTS: the IPv6 outage this spec has now met twice. The removal ran first
 // and the interface was deleted from suppressed whatever the emission did, so a
@@ -334,14 +334,14 @@ func TestFailedRestoreKeepsTheInterfaceSuppressedAndRouted(t *testing.T) {
 		{ifaceName: "eth0", routerIP: "fe80::1"}: {metric: 100, metricState: routeMetricBase},
 	}
 
-	restoreAcceptRaDefrtr("eth0", suppressed, routers, eb, slog.Default())
+	restoreKernelDefault("eth0", suppressed, routers, eb, slog.Default())
 
 	require.Equal(t, 1, eb.emissions, "the restore must be attempted")
 	assert.Empty(t, fb.routeRemoves,
-		"the kernel is still suppressed, so ze's ::/0 is the only IPv6 default route left and MUST stay")
+		"the kernel default route is still demoted, so ze's ::/0 MUST stay")
 	assert.Len(t, routers, 1, "and ze must keep tracking the route it still owns")
 	require.True(t, suppressed["eth0"],
-		"forgetting the interface leaves accept_ra_defrtr at 0 with nothing that would ever restore it")
+		"forgetting the interface leaves ra_defrtr_metric demoted with nothing that would ever restore it")
 
 	// The retry: suppressRAForConfig republishes from a config that no longer
 	// writes route-priority, so the interface is still due a restore.
@@ -426,8 +426,8 @@ func TestLostRouterLeavesTheRouteOfTheOther(t *testing.T) {
 // TestRAOwnershipStillNeedsAWrittenRoutePriority proves the non-zero default
 // did not hand ze the IPv6 default routes of every configured interface.
 //
-// VALIDATES: `route-priority` written above 0 is still what makes ze set
-// accept_ra_defrtr=0 and install ::/0 itself. An RA route never landed at
+// VALIDATES: `route-priority` written above 0 is still what makes ze demote
+// the default route of the kernel and install ::/0 itself. An RA route never landed at
 // metric 0, so it carries none of the collision this fix removes.
 // PREVENTS: a unit that says nothing about route-priority suppressing the
 // kernel's own RA default route, which changes who owns IPv6 forwarding on
@@ -446,12 +446,12 @@ func TestRAOwnershipStillNeedsAWrittenRoutePriority(t *testing.T) {
 	priorities := map[string]int{}
 	suppressRAForConfig(cfg, suppressed, routers, priorities, newRecordingEventBus(), slog.Default())
 
-	assert.Empty(t, suppressed, "accept_ra_defrtr stays as the kernel set it")
+	assert.Empty(t, suppressed, "the metric stays as the kernel set it")
 	assert.Empty(t, priorities,
 		"an unwritten leaf must read as 'the kernel owns the RA default routes'")
 
 	handleRouterDiscovered(`{"name":"eth0","router-ip":"fe80::1"}`, routers, priorities, slog.Default())
-	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
+	assert.Empty(t, routers,
 		"no router claims a route while the kernel owns the RA routes")
 	assert.Empty(t, fb.routeAdds, "and no ::/0 route is installed")
 }

@@ -228,6 +228,9 @@ func (o *routeObserver) beginRead(read tableRead) {
 // listRoute takes one route the read under way found. endRead announces it, once
 // every route of its prefix is known.
 func (o *routeObserver) listRoute(ev routewatch.RouteEvent) {
+	if !importable(ev) {
+		return
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.stopped {

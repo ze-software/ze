@@ -167,8 +167,8 @@ type engineBus struct {
 
 func (b *engineBus) Emit(namespace, eventType string, payload any) (int, error) {
 	text, _ := payload.(string)
-	if namespace == sysctlevents.Namespace && eventType == sysctlevents.EventSet &&
-		strings.Contains(text, engineCard+".accept_ra_defrtr") && strings.Contains(text, `"value":"0"`) {
+	if namespace == sysctlevents.Namespace && eventType == sysctlevents.EventDefault &&
+		strings.Contains(text, engineCard+".ra_defrtr_metric") && strings.Contains(text, `"value":"4278198271"`) {
 		b.countMu.Lock()
 		b.writes++
 		first := b.writes == 1

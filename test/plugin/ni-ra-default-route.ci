@@ -171,10 +171,11 @@ cmd=foreground:seq=39:exec=ip netns exec zerah$PORT ze-containerprobe refused 20
 
 # The router stops, and its last advertisement has a lifetime of 0.
 cmd=background:seq=40:exec=ip -6 -d monitor route:name=gone
-expect=stdout:pattern=(?m)^Deleted unicast default via fe80::\S+ dev eth1 table 1001
+expect=stdout:pattern=(?m)^Deleted unicast default via fe80::\S+ dev eth1 table 1001 .*\bmetric 254\b
 cmd=foreground:seq=41:exec=ip netns exec zerah$PORT ze-containerprobe refused 2001:db8:ffff::1 9:exit=0
 cmd=stop:seq=42:name=isp:signal=term
-cmd=stop:seq=43:name=gone:signal=term:await=Deleted unicast default
+# The kernel deletes its own route first. This waits for that of Ze.
+cmd=stop:seq=43:name=gone:signal=term:await=metric 254
 cmd=foreground:seq=44:exec=ip -6 route show table 1001:exit=0
 reject=stdout:pattern=(?m)^default via
 expect=stdout:pattern=unreachable default .*metric 4278198272

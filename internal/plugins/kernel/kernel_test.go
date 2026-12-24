@@ -104,6 +104,35 @@ func TestKernelRouteAdd(t *testing.T) {
 	assert.Equal(t, uint32(100), b.Entries[0].Metric)
 }
 
+// TestKernelRouteFilterDemotedRouter has the kernel write its own copy of a default route that
+// Ze learned from a router, and list it.
+//
+// VALIDATES: the copy is not imported, and the same route at the metric of the kernel is.
+// PREVENTS: a second IPv6 default route in the RIB, which a redistribution would announce.
+//
+// MUTATION: remove the IsDemotedRA test of importable, and it is red.
+func TestKernelRouteFilterDemotedRouter(t *testing.T) {
+	bus, unsub := newCapturingBus()
+	defer unsub()
+	obs := newRouteObserver(bus)
+	route := routewatch.RouteEvent{
+		Prefix:   netip.MustParsePrefix("::/0"),
+		NextHop:  netip.MustParseAddr("fe80::1"),
+		Protocol: int(rtproto.RA),
+		TableID:  networkinstance.DefaultTableID,
+		Metric:   rtproto.DemotedRAMetric,
+		Action:   routewatch.ActionAdd,
+	}
+	obs.handleRouteEvent(route)
+	obs.listRoute(route)
+	assert.Empty(t, bus.batches)
+	assert.Empty(t, obs.routes[route.Prefix])
+
+	route.Metric = 1024
+	obs.handleRouteEvent(route)
+	assert.Len(t, bus.batches, 1)
+}
+
 func TestKernelRouteDelete(t *testing.T) {
 	bus, unsub := newCapturingBus()
 	defer unsub()

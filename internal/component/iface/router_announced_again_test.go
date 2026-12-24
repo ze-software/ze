@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -260,17 +261,16 @@ func TestUnacceptedAdvertisementWritesNoRoute(t *testing.T) {
 }
 
 // TestCommitWritesTheRouteOfARouterKnownBefore gives Ze the default routes of an interface
-// whose router was announced before, and does not announce it again.
+// that the kernel learned a router on before, and does not announce it again.
 //
 // VALIDATES: the commit writes the route, when it adds route-priority, turns accept-ra on, or
 // brings back what an earlier commit removed. Until then the link events write nothing for
 // that router.
-// PREVENTS: an uplink with no IPv6 default route: the commit deletes that of the kernel, and
-// the monitor announces a router once for each neighbor entry.
+// PREVENTS: an uplink with no IPv6 default route: the monitor announces
+// a router once, when the kernel writes its route.
 //
-// MUTATION: return in handleRouterDiscovered without the entry, and the first two parts are
-// red. Delete the entries in restoreAcceptRaDefrtr, and the last is. Leave the metric test
-// out of handleLinkDownIPv6 or handleLinkUpIPv6, and the check of the link events is.
+// MUTATION: remove the learnRouters call of refreshRouterRoutes, and each part is red. Keep the
+// entries in restoreKernelDefault, and the check of the link events is red in the last.
 func TestCommitWritesTheRouteOfARouterKnownBefore(t *testing.T) {
 	for name, before := range map[string][]string{
 		"route-priority added": {uplinkKernel},
@@ -278,8 +278,9 @@ func TestCommitWritesTheRouteOfARouterKnownBefore(t *testing.T) {
 		"both removed between": {uplinkOwned, uplinkKernel},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fb := setupFakeBackendForTest(t)
-			fb.ifaces["eth0"] = fakeIface{name: "eth0", linkType: zeTypeEthernet, index: 2, state: LinkStateUp}
+			k := newRouterKernel(t, fakeIface{name: "eth0", linkType: zeTypeEthernet, index: 2, state: LinkStateUp})
+			useRunningConfig(t, uplinkConfig(t, uplinkOwned))
+			k.advertise(mainRouteTable, "fe80::1", 1024, time.Hour)
 			routers, suppressed, priorities := map[routerKey]routerEntry{}, map[string]bool{}, map[string]int{}
 			commit := func(leaves string) {
 				suppressRAForConfig(uplinkConfig(t, leaves), suppressed, routers, priorities, &testEventBus{}, slog.Default())
@@ -289,14 +290,14 @@ func TestCommitWritesTheRouteOfARouterKnownBefore(t *testing.T) {
 			for _, leaves := range before[1:] {
 				commit(leaves)
 			}
-			written := len(fb.routeAdds)
+			written := k.writes
 			handleLinkDownIPv6("eth0", routers, slog.Default())
 			handleLinkUpIPv6("eth0", routers, slog.Default())
-			require.Len(t, fb.routeAdds, written, "a link event wrote a route that Ze does not own")
-			require.Empty(t, fb.routesHeld)
+			require.Equal(t, written, k.writes, "a link event wrote a route that Ze does not own")
+			require.Empty(t, k.routes[mainRouteTable])
 
 			commit(uplinkOwned)
-			assert.Equal(t, []routeCall{learnedAt("fe80::1", 5)}, fb.routesHeld)
+			assert.Equal(t, []routeCall{learnedAt("fe80::1", 5)}, k.routes[mainRouteTable])
 		})
 	}
 }

@@ -102,12 +102,13 @@
 # queue for it. It reads once more at the end, to cover the last recovery. An
 # unreadable table fails the run rather than reading as zero drops.
 #
-# The stimulus for the default route is an injected neighbour carrying
-# NTF_ROUTER, the flag the kernel sets when it receives a Router Advertisement
-# (RFC 4861). handleNeighUpdate (internal/plugins/iface/netlink/
-# monitor_linux.go) turns it into router-discovered and handleRouterDiscovered
+# The stimulus for the default route is an injected route of protocol `ra` at the
+# metric Ze gives the kernel for its own, the route the kernel writes when it
+# receives a Router Advertisement (RFC 4861), and a permanent neighbour for its
+# router. handleRouterRoutes (internal/plugins/iface/netlink/
+# monitor_router_linux.go) turns it into router-discovered and handleRouterDiscovered
 # (internal/component/iface/register.go) installs ::/0 at the unit's
-# route-priority. Injecting the neighbour rather than sending a real RA keeps
+# route-priority. Injecting the route rather than sending a real RA keeps
 # the subject of this test the carrier queue.
 #
 # There is deliberately no reject= on the resync's own log line. That line is

@@ -252,8 +252,8 @@ func TestDisableStopsTheRouterAdvertisementSender(t *testing.T) {
 // service that read route-priority off every unit in the config.
 //
 // VALIDATES: writtenRoutePriorities publishes only the interfaces ze manages.
-// The map it returns is what makes suppressRAForConfig write
-// accept_ra_defrtr=0 on an interface and what makes handleRouterDiscovered
+// The map it returns is what makes suppressRAForConfig demote
+// the kernel's own default route on an interface and what makes handleRouterDiscovered
 // install a ::/0 route for it.
 // PREVENTS: ze taking over the IPv6 default routes, and the kernel sysctl, of
 // an interface the operator disabled.

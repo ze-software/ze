@@ -148,6 +148,6 @@ func releaseDepartedState(next *ifaceConfig, active map[dhcpUnitKey]dhcpEntry, s
 		// Ze installs no further ::/0 on an interface it is giving back
 		// (handleRouterDiscovered reads this map).
 		delete(priorities, name)
-		restoreAcceptRaDefrtr(name, suppressed, routers, eb, log)
+		restoreKernelDefault(name, suppressed, routers, eb, log)
 	}
 }

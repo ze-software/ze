@@ -1,6 +1,7 @@
 // Design: docs/architecture/iface/management.md -- the table a learned default route goes to
 // Related: register.go -- the DHCP and router handlers that write these routes
 // Related: instance_backend.go -- InstanceBackend, which writes a route in the table of an instance
+// Related: router_lifetime.go -- which routers of an interface live
 // Related: running_config.go -- runningConfig, which says where an interface belongs
 // Related: pppoe_instance.go -- the default route of a PPPoE session
 
@@ -305,10 +306,15 @@ func moveRouterRoute(key routerKey, entry *routerEntry, from, to int) error {
 // routes in the kernel, so a route that is not there is written again.
 //
 // On a router that never had a named network instance it moves only the routes whose priority
-// a commit changed, and writes one for a router that was announced before the commit gave the
-// routes of its interface to Ze (announcedRouter). The monitor does not announce a router again
-// for that. The caller MUST hold dhcpMu.
+// a commit changed. It also writes one for each router that the kernel knew before the commit
+// gave the routes of its interface to Ze (learnRouters): no event comes for that. The caller
+// MUST hold dhcpMu.
 func refreshRouterRoutes(routers map[routerKey]routerEntry, priorities map[string]int, log *slog.Logger) {
+	for name, metric := range priorities {
+		if metric > 0 {
+			learnRouters(name, metric, routers, log)
+		}
+	}
 	named := vrfnet.InUse()
 	for key, entry := range routers {
 		metric := priorities[key.ifaceName]
@@ -335,9 +341,13 @@ func refreshRouterRoutes(routers map[routerKey]routerEntry, priorities map[strin
 // write would take it from the router that has it.
 //
 // The error is that of a read or a write that failed. For an interface outside its instance
-// it is nil, and the route waits. The caller MUST hold dhcpMu.
+// it is nil, and the route waits. It does nothing for a router that does not serve. The caller
+// MUST hold dhcpMu.
 func settleRouter(key routerKey, routers map[routerKey]routerEntry, metric int, log *slog.Logger) error {
 	entry := routers[key]
+	if !entry.serves() {
+		return nil
+	}
 	b, device, err := deviceOf(key.ifaceName)
 	if err != nil {
 		return err
@@ -368,6 +378,7 @@ func settleRouter(key routerKey, routers map[routerKey]routerEntry, metric int, 
 	written, err := addRouterRoute(key, wanted)
 	if err != nil {
 		entry.metricState, entry.waits = routeMetricUnknown, errors.Is(err, errOutsideInstance)
+		entry.writeLater()
 		routers[key] = entry
 		if entry.waits {
 			return nil
@@ -403,11 +414,11 @@ func hasNoDevice(name string) bool {
 	return !present && err == nil
 }
 
-// gatewaysOf answers the address of each router of the interface name.
+// gatewaysOf answers the address of each router of the interface name that serves.
 func gatewaysOf(name string, routers map[routerKey]routerEntry) []string {
 	var gateways []string
-	for key := range routers {
-		if key.ifaceName == name {
+	for key, entry := range routers {
+		if key.ifaceName == name && entry.serves() {
 			gateways = append(gateways, key.routerIP)
 		}
 	}
@@ -503,9 +514,9 @@ func holdsV4(addresses map[string]bool) bool {
 // absentDevice is the index of a device that is not there. No device has it.
 const absentDevice = -1
 
-// raDevices remembers the kernel index of each device whose own default route Ze suppressed.
+// raDevices remembers the kernel index of each device whose own default routes Ze demoted.
 // A device that comes back has a new index and the settings of a new device, so the kernel
-// installs its own default route on it again. NOT safe for concurrent use.
+// writes its own default route at its own metric again. NOT safe for concurrent use.
 type raDevices struct{ index map[string]int }
 
 // returned answers the suppressed interfaces whose device is another one than at the last
@@ -597,8 +608,8 @@ func (d *raDevices) suppressForConfig(cfg *ifaceConfig, suppressed map[string]bo
 		d.remember(cfg, fresh)
 	}
 	suppressRAForConfig(cfg, suppressed, routers, priorities, eb, log)
-	// An earlier suppression can have failed after a router was learned. This one removed
-	// each default route of the device, that of Ze included.
+	// An earlier demotion can have failed after a router was learned. This one removed
+	// each default route that Ze had on the device.
 	for _, name := range fresh {
 		if suppressed[name] {
 			settleRoutersOf(name, routers, priorities, log)
@@ -617,10 +628,10 @@ func (d *raDevices) suppressReturned(infos []InterfaceInfo, suppressed map[strin
 	cfg := runningConfig.Load()
 	d.retryFailed(cfg, infos, suppressed, routers, priorities, eb, log)
 	for _, name := range d.returned(cfg, infos, suppressed) {
-		log.Info("interface: the device came back, so its kernel default routes are suppressed again", "iface", name)
+		log.Info("interface: the device came back, so its kernel default routes are demoted again", "iface", name)
 		delete(suppressed, name)
-		suppressAcceptRaDefrtr(name, suppressed, eb, log)
-		// The kernel keeps its own route when the suppression failed. The next resync tries again.
+		demoteKernelDefault(name, suppressed, eb, log)
+		// The kernel keeps its own metric when the demotion failed. The next resync tries again.
 		if suppressed[name] {
 			settleRoutersOf(name, routers, priorities, log)
 		}
@@ -647,8 +658,8 @@ func (d *raDevices) retryFailed(cfg *ifaceConfig, infos []InterfaceInfo, suppres
 			continue
 		}
 		// refuse-by-default: guards suppressReturned -- the first failure is a warning, and one each second would hide the rest of the log
-		if err := trySuppressAcceptRaDefrtr(name, suppressed, eb, log); err != nil {
-			log.Debug("interface: accept_ra_defrtr is still not suppressed", "iface", name, "err", err)
+		if err := tryDemoteKernelDefault(name, suppressed, eb, log); err != nil {
+			log.Debug("interface: the kernel default routes are still not demoted", "iface", name, "err", err)
 			continue
 		}
 		if d.index == nil {

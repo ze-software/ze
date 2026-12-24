@@ -380,7 +380,7 @@ type dhcpUnitKey struct {
 // unit-less interface's addresses carry elsewhere.
 const pppoeClientDHCPUnit = "0"
 
-// routerKey identifies an IPv6 router discovered via NDP neighbor events.
+// routerKey identifies an IPv6 default router of an interface.
 type routerKey struct {
 	ifaceName string
 	routerIP  string // bare link-local address, no zone ID
@@ -388,23 +388,26 @@ type routerKey struct {
 
 // routerEntry tracks a discovered router and the IPv6 default route that Ze installed for it.
 type routerEntry struct {
-	// metric is the route-priority at install time. Zero says that Ze has no route through
-	// the router, because it does not own the default routes of the interface
-	// (announcedRouter).
+	// metric is the route-priority at install time.
 	metric      int
 	metricState routeMetricState
 	// table is the table the route was written to, that of the network instance of the
 	// interface. Zero is the main table.
 	table uint32
 	// waits says that the route is in no table, because the interface is not in its network
-	// instance yet (refreshRouterRoutes), or because metric is zero.
+	// instance yet (refreshRouterRoutes), the write failed, or the router does not serve.
 	waits bool
+	// until is when the lifetime of the router ends, as the kernel last said. Zero says that no
+	// lifetime was read. readAt is when followDueRouters reads the routes again, zero for never.
+	until, readAt time.Time
+	// unseen says that the kernel has no route for the router and that no loss explains it: the
+	// link was set down, or moved, or Ze removed the route. The router counts until its lifetime
+	// ends.
+	unseen bool
+	// silent says that the router does not answer or is a host now, and ended that its lifetime
+	// is over while the kernel still has its route. Neither has a route of Ze (serves).
+	silent, ended bool
 }
-
-// announcedRouter is the entry of a router on an interface whose IPv6 default routes Ze does
-// not own. The monitor announces a router once for each neighbor entry of the kernel, so Ze
-// remembers it for the commit that gives it those routes (settleRouter).
-func announcedRouter() routerEntry { return routerEntry{waits: true} }
 
 // nonBlockingNotify sends a coalescing signal on ch without blocking: if a
 // signal is already pending (buffer full, no receiver ready), the send is
@@ -510,12 +513,12 @@ func runEngine(conn net.Conn) int {
 	activeRA := make(map[raUnitKey]raEntry)
 	var raMu sync.Mutex
 
-	// activeRouters tracks IPv6 routers discovered via NTF_ROUTER neighbor events.
+	// activeRouters tracks the IPv6 routers that the kernel has a default route for.
 	// Protected by dhcpMu (shared lock, short critical sections).
 	activeRouters := make(map[routerKey]routerEntry)
 
-	// suppressedRA tracks interfaces where ze set accept_ra_defrtr=0.
-	// Used to restore the sysctl on config change or clean shutdown.
+	// suppressedRA tracks interfaces where ze demoted the kernel's own default route.
+	// Used to restore the sysctls on config change or clean shutdown.
 	// Protected by dhcpMu.
 	suppressedRA := make(map[string]bool)
 	// raSeen finds a device of suppressedRA that came back. Protected by dhcpMu.
@@ -753,8 +756,8 @@ func runEngine(conn net.Conn) int {
 				activeDHCP[key].client.Stop()
 			}
 
-			// Restore accept_ra_defrtr on all suppressed interfaces.
-			// Collect keys first: restoreAcceptRaDefrtr deletes from suppressedRA.
+			// Restore the kernel default routes on all demoted interfaces.
+			// Collect keys first: restoreKernelDefault deletes from suppressedRA.
 			eb := GetEventBus()
 			if eb != nil {
 				suppNames := make([]string, 0, len(suppressedRA))
@@ -762,7 +765,7 @@ func runEngine(conn net.Conn) int {
 					suppNames = append(suppNames, name)
 				}
 				for _, name := range suppNames {
-					restoreAcceptRaDefrtr(name, suppressedRA, activeRouters, eb, log)
+					restoreKernelDefault(name, suppressedRA, activeRouters, eb, log)
 				}
 			}
 			dhcpMu.Unlock()
@@ -1060,10 +1063,10 @@ func runEngine(conn net.Conn) int {
 		pppoeMu.Unlock()
 		observePPPoEStartup(parsedPPPoE, runningPPPoE)
 
-		// Start DHCP clients for units that have DHCP enabled, and suppress
-		// accept_ra_defrtr on interfaces whose config writes a route-priority and accept-ra 2,
+		// Start DHCP clients for units that have DHCP enabled, and demote
+		// the kernel's own default route on interfaces whose config writes a route-priority and accept-ra 2,
 		// so ze manages their IPv6 default routes instead of the kernel. The
-		// suppression runs BEFORE the router-discovered subscription below: it
+		// demotion runs BEFORE the router-discovered subscription below: it
 		// publishes raRoutePriority, which is what tells that handler ze owns
 		// those routes.
 		// The startup apply counts too. It reaches the same reconcile and takes
@@ -2046,30 +2049,36 @@ func parseRouterEvent(data string) (RouterEventPayload, bool) {
 // handleRouterDiscovered processes a router-discovered event from the netlink monitor.
 // It installs an IPv6 default route via the discovered router with
 // the route-priority metric the operator wrote for that interface. On an
-// interface that priorities does not name it installs nothing, and remembers the
-// router for a later commit (announcedRouter).
+// interface that priorities does not name it does nothing: the commit that gives Ze the
+// default routes of the interface reads which routers it has (learnRouters).
 //
 // priorities is the map suppressRAForConfig published, so the interfaces ze
 // installs ::/0 on are exactly the interfaces whose kernel RA default route ze
-// suppressed (writtenRoutePriorities).
+// demoted (writtenRoutePriorities).
 // Caller MUST hold dhcpMu.
 func handleRouterDiscovered(data string, routers map[routerKey]routerEntry, priorities map[string]int, log *slog.Logger) {
-	var payload RouterEventPayload
-	if err := json.Unmarshal([]byte(data), &payload); err != nil || payload.RouterIP == "" || payload.Name == "" {
+	payload, valid := parseRouterEvent(data)
+	if !valid {
 		return
 	}
 	key := routerKey{ifaceName: payload.Name, routerIP: payload.RouterIP}
 	metric := priorities[payload.Name]
-	_, exists := routers[key]
 	if metric <= 0 {
-		// Ze does not own the default routes of the interface. An entry that is there can
-		// still have a route, when the restore of the kernel setting failed.
-		if !exists {
-			routers[key] = announcedRouter()
-		}
 		return
 	}
-	if exists {
+	if entry, tracked := routers[key]; tracked && entry.silent {
+		entry.silent = false // It was heard again.
+		routers[key] = entry
+	}
+	held, err := followRouters(payload.Name, routers, log)
+	if err != nil {
+		reportRoutersNotRead(log, payload.Name, err)
+	}
+	entry, tracked := routers[key]
+	if tracked {
+		if held != nil {
+			held.displace(key, routers, log)
+		}
 		// The entry can claim a route that the kernel deleted with the link, or none after a
 		// write that failed. settleRouter writes nothing when the route is there.
 		if err := settleRouter(key, routers, metric, log); err != nil {
@@ -2077,30 +2086,53 @@ func handleRouterDiscovered(data string, routers map[routerKey]routerEntry, prio
 		}
 		return
 	}
+	entry = routerEntry{metric: metric}
+	if held != nil {
+		// The route can be gone by now, and a later event says so.
+		if !held.admit(key, metric, routers, log) {
+			return
+		}
+		held.displace(key, routers, log)
+		entry = routers[key]
+		if !entry.serves() {
+			return
+		}
+	} else if err != nil {
+		// Nothing says how long the router lives. The next resync reads it.
+		entry.readAt = time.Now().Add(routerReadAgain)
+	}
 	table, err := addRouterRoute(key, metric)
 	if errors.Is(err, errOutsideInstance) {
 		// The next event for this router can be a long time away, so the entry stays and
 		// refreshRouterRoutes writes the route once the interface is in its instance.
-		routers[key] = routerEntry{metric: metric, waits: true}
+		entry.waits = true
+		routers[key] = entry
 		log.Info("interface: IPv6 default route waits, because the interface is not in its network instance yet",
 			"iface", payload.Name, "router", payload.RouterIP)
 		return
 	}
 	if err != nil {
 		reportDefaultRouteFailed(log, key, metric, err)
+		if held != nil {
+			entry.writeLater()
+			routers[key] = entry
+		}
 		return
 	}
-	routers[key] = routerEntry{metric: metric, metricState: routeMetricBase, table: table}
+	entry.metricState, entry.table, entry.waits = routeMetricBase, table, false
+	routers[key] = entry
 	log.Info("interface: IPv6 default route installed", "iface", payload.Name, "router", payload.RouterIP, "metric", metric)
 }
 
-// handleRouterLost processes a router-lost event. Removes the IPv6 default
-// route that was installed for this router. The monitor sends none for a
-// carrier loss: handleLinkDownIPv6 moves the route then.
+// handleRouterLost processes a router-lost event. It removes the IPv6 default route that was
+// installed for this router. For a route that the kernel deleted, the routes that are there now
+// decide (followRouters): the kernel also deletes them when the link is set down, and the route
+// of Ze then comes back with the link. The monitor sends none for a carrier loss:
+// handleLinkDownIPv6 moves the route then.
 // Caller MUST hold dhcpMu.
 func handleRouterLost(data string, routers map[routerKey]routerEntry, log *slog.Logger) {
-	var payload RouterEventPayload
-	if err := json.Unmarshal([]byte(data), &payload); err != nil || payload.RouterIP == "" || payload.Name == "" {
+	payload, valid := parseRouterEvent(data)
+	if !valid {
 		return
 	}
 	key := routerKey{ifaceName: payload.Name, routerIP: payload.RouterIP}
@@ -2108,12 +2140,35 @@ func handleRouterLost(data string, routers map[routerKey]routerEntry, log *slog.
 	if !exists {
 		return // not tracking this router
 	}
-	delete(routers, key)
-	if entry.metric <= 0 {
-		return // announced only, so no route went with it
+	switch payload.Cause {
+	case RouterUnreachable, RouterBecameHost:
+		// RFC 4861 Section 7.3.3: "When a node detects that a neighbor has changed from being a
+		// router to being a host, the node MUST remove that router from the Default Router List"
+		//
+		// The kernel can keep its route at the losing metric. So the entry stays too, and says
+		// that the route in the list is of no use (learnRouters). The router serves again when the
+		// monitor announces it. With neither a lifetime nor a reading to come, nothing would ever
+		// end the entry.
+		if entry.hasEnd() {
+			withdrawRouter(key, routers)
+			entry = routers[key]
+			entry.silent = true
+			routers[key] = entry
+			log.Info("interface: IPv6 default route removed", "iface", key.ifaceName, "router", key.routerIP, "cause", payload.Cause)
+			writeRemainingRouter(payload.Name, routers, log)
+			return
+		}
+	case RouterDeviceDeleted:
+	case RouterRouteDeleted, "":
+		held, err := followRouters(payload.Name, routers, log)
+		if err != nil {
+			reportRoutersNotRead(log, payload.Name, err)
+		}
+		if held != nil {
+			return
+		}
 	}
-	removeRouterRoute(key, &entry, effectiveMetric(entry.metric, entry.metricState))
-	log.Info("interface: IPv6 default route removed (router lost)", "iface", payload.Name, "router", payload.RouterIP)
+	dropRouter(key, routers, log)
 	writeRemainingRouter(payload.Name, routers, log)
 }
 
@@ -2126,9 +2181,6 @@ func writeRemainingRouter(ifaceName string, routers map[routerKey]routerEntry, l
 	for key, entry := range routers {
 		if key.ifaceName != ifaceName {
 			continue
-		}
-		if entry.metric <= 0 {
-			continue // announced only (announcedRouter)
 		}
 		if err := settleRouter(key, routers, entry.metric, log); err != nil {
 			// The next link event, or the next announcement of the router, writes the route.
@@ -2150,8 +2202,8 @@ func handleLinkDownIPv6(ifaceName string, routers map[routerKey]routerEntry, log
 		if key.ifaceName != ifaceName || entry.metricState == routeMetricDeprioritized {
 			continue
 		}
-		if entry.metric <= 0 {
-			continue // announced only (announcedRouter)
+		if !entry.serves() {
+			continue // it has no route
 		}
 		newMetric := entry.metric + deprioritizedMetric
 		log.Info("interface: link down, deprioritizing IPv6 route", "iface", ifaceName, "router", key.routerIP, "from", entry.metric, "to", newMetric)
@@ -2159,12 +2211,15 @@ func handleLinkDownIPv6(ifaceName string, routers map[routerKey]routerEntry, log
 			// See handleLinkDown: the route is at neither metric now, and
 			// moveRouterRoute made the entry claim none, so the next up event
 			// writes it. It fails each time the link is set down, because the
-			// kernel then takes no route over it, so this is no warning.
+			// kernel then takes no route over it, so this is no warning. The routes of the
+			// kernel went too.
+			entry.doubt()
 			routers[key] = entry
 			log.Debug("interface: IPv6 deprioritize failed", "iface", ifaceName, "err", err)
 			continue
 		}
 		entry.metricState = routeMetricDeprioritized
+		entry.readSoon() // A route of the kernel can win over it at this metric.
 		routers[key] = entry
 	}
 }
@@ -2177,15 +2232,16 @@ func handleLinkUpIPv6(ifaceName string, routers map[routerKey]routerEntry, log *
 		if key.ifaceName != ifaceName || entry.metricState == routeMetricBase {
 			continue
 		}
-		if entry.metric <= 0 {
-			continue // announced only (announcedRouter)
+		if !entry.serves() {
+			continue // it has no route
 		}
 		oldMetric := entry.metric + deprioritizedMetric
 		log.Info("interface: link up, restoring IPv6 route priority", "iface", ifaceName, "router", key.routerIP, "from", oldMetric, "to", entry.metric)
 		if err := moveRouterRoute(key, &entry, oldMetric, entry.metric); err != nil {
 			// See handleLinkDown: the route is at neither metric now, and
-			// moveRouterRoute made the entry claim none. The next down event then
-			// runs its full remove-and-add and puts the route back.
+			// moveRouterRoute made the entry claim none. The next resync tries again
+			// (followDueRouters). The routes of the kernel can have gone too.
+			entry.doubt()
 			routers[key] = entry
 			if !entry.waits {
 				reportRouteUnlessGone(log, key, entry.metric, err)
@@ -2193,6 +2249,7 @@ func handleLinkUpIPv6(ifaceName string, routers map[routerKey]routerEntry, log *
 			continue
 		}
 		entry.metricState = routeMetricBase
+		entry.doubt() // The link can have been set down in between, and the routes of the kernel gone with it.
 		routers[key] = entry
 	}
 }
@@ -2200,8 +2257,8 @@ func handleLinkUpIPv6(ifaceName string, routers map[routerKey]routerEntry, log *
 // writtenRoutePriorities returns, per interface, the route-priority the
 // operator WROTE above 0 on one of its units that also accepts Router
 // Advertisements when it forwards (ipv6Settings.acceptsRAForwarding). It is the ONE answer to "does ze
-// own the IPv6 default routes of this interface": suppressRAForConfig sets
-// accept_ra_defrtr=0 on exactly the interfaces in this map, and
+// own the IPv6 default routes of this interface": suppressRAForConfig demotes those of the
+// kernel on exactly the interfaces in this map, and
 // handleRouterDiscovered installs ::/0 at the metric each one carries.
 //
 // Deriving that answer twice, from two different sources, is the defect this
@@ -2233,9 +2290,8 @@ func writtenRoutePriorities(cfg *ifaceConfig) map[string]int {
 			if u.RoutePriority <= 0 {
 				continue
 			}
-			// The kernel sets the router flag for an advertisement it does not accept too, and
-			// that flag is all the monitor sees. Without this test any host on the link could
-			// make itself the IPv6 default router.
+			// The kernel then learns no router, and a route left from before would be all that
+			// Ze follows. Ze takes over no routes that nothing keeps true.
 			if !u.IPv6.acceptsRAForwarding() {
 				continue
 			}
@@ -2246,7 +2302,7 @@ func writtenRoutePriorities(cfg *ifaceConfig) map[string]int {
 		}
 	}
 	// A disabled interface is left out for the same reason a disabled unit is:
-	// suppression writes accept_ra_defrtr on the interface and makes ze own its
+	// the takeover writes ra_defrtr_metric on the interface and makes ze own its
 	// IPv6 default routes, which is managing a link the operator took out of
 	// service.
 	//
@@ -2265,13 +2321,19 @@ func writtenRoutePriorities(cfg *ifaceConfig) map[string]int {
 	return priorities
 }
 
-// suppressAcceptRaDefrtr sets accept_ra_defrtr=0 on the given interface via
-// the sysctl event bus, and cleans up any stale kernel-installed ::/0 routes.
-// Records the interface in suppressedRA for restore on shutdown/config change.
-func suppressAcceptRaDefrtr(ifaceName string, suppressed map[string]bool, eb ze.EventBus, log *slog.Logger) {
-	if err := trySuppressAcceptRaDefrtr(ifaceName, suppressed, eb, log); err != nil {
-		reportSysctlEmitFailed(log, ifaceName, acceptRaDefrtrKey(ifaceName), "", sysctlevents.EventSet, err)
+// demoteKernelDefault has the kernel write its IPv6 default routes on the given interface at a
+// metric that loses to every route of Ze, through the sysctl component, and removes the routes
+// that a Ze before this one left. It records the interface in suppressed, for the restore.
+func demoteKernelDefault(ifaceName string, suppressed map[string]bool, eb ze.EventBus, log *slog.Logger) {
+	if err := tryDemoteKernelDefault(ifaceName, suppressed, eb, log); err != nil {
+		reportSysctlEmitFailed(log, ifaceName, raDefrtrMetricKey(ifaceName), "", sysctlevents.EventDefault, err)
 	}
+}
+
+// raDefrtrMetricKey names the kernel setting for the metric of the default route that the
+// kernel writes for a router advertisement on an interface.
+func raDefrtrMetricKey(ifaceName string) string {
+	return "net.ipv6.conf." + ifaceName + ".ra_defrtr_metric"
 }
 
 // acceptRaDefrtrKey names the kernel setting that lets the kernel install the default route of
@@ -2280,98 +2342,102 @@ func acceptRaDefrtrKey(ifaceName string) string {
 	return "net.ipv6.conf." + ifaceName + ".accept_ra_defrtr"
 }
 
-// trySuppressAcceptRaDefrtr is suppressAcceptRaDefrtr for a caller that tries again: it
+// kernelDefaultSource is the source of the two settings in the sysctl component. It is one for
+// each interface, and not that of the config leaves, so the restore clears nothing else.
+func kernelDefaultSource(ifaceName string) string { return "interface-router:" + ifaceName }
+
+// tryDemoteKernelDefault is demoteKernelDefault for a caller that tries again: it
 // answers the failure and leaves the warning to that caller.
-func trySuppressAcceptRaDefrtr(ifaceName string, suppressed map[string]bool, eb ze.EventBus, log *slog.Logger) error {
+//
+// accept_ra_defrtr is 1 unless somebody changed it. A Ze from before this mechanism set it to 0
+// and could end with no restore. The kernel would then learn no router, and Ze none from it.
+// The metric goes first, so the kernel writes no route in between at the metric it had.
+func tryDemoteKernelDefault(ifaceName string, suppressed map[string]bool, eb ze.EventBus, log *slog.Logger) error {
 	if suppressed[ifaceName] {
-		return nil // already suppressed
+		return nil // already demoted
 	}
-	sysctlKey := acceptRaDefrtrKey(ifaceName)
-	payload := fmt.Sprintf(`{"key":%q,"value":"0","source":"interface"}`, sysctlKey)
-	if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventSet, payload); err != nil {
-		return err
+	source := kernelDefaultSource(ifaceName)
+	var metric textbuf.Buffer
+	metric.Uint(uint64(rtproto.DemotedRAMetric))
+	for _, setting := range []sysctlDefault{
+		{Key: raDefrtrMetricKey(ifaceName), Value: metric.String()},
+		{Key: acceptRaDefrtrKey(ifaceName), Value: "1"},
+	} {
+		var tb textbuf.Buffer
+		payload := tb.Str(`{"key":`).Quoted(setting.Key).Str(`,"value":`).Quoted(setting.Value).Str(`,"source":`).Quoted(source).Str(`}`).String()
+		if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventDefault, payload); err != nil {
+			return err
+		}
 	}
 	suppressed[ifaceName] = true
-	log.Info("interface: suppressed accept_ra_defrtr", "iface", ifaceName)
+	log.Info("interface: demoted the IPv6 default routes of the kernel", "iface", ifaceName, "metric", rtproto.DemotedRAMetric)
 	cleanupStaleIPv6DefaultRoutes(ifaceName, log)
 	return nil
 }
 
-// restoreAcceptRaDefrtr hands the IPv6 default routes of an interface back to
-// the kernel: it restores accept_ra_defrtr=1, then removes the ::/0 routes ze
-// installed while it owned them.
+// restoreKernelDefault hands the IPv6 default routes of an interface back to
+// the kernel: it withdraws the two settings, so each goes back to the value from before Ze,
+// then removes the ::/0 routes ze installed while it owned them. The kernel has its own route
+// all the time, and the next advertisement gives it the metric of before.
 //
-// The order is load-bearing, and so is the failure path. The kernel installs an
-// RA default route again only once accept_ra_defrtr is back to 1, so the sysctl
-// goes first and ze's own route stays until it lands. An Emit failure then
-// leaves the interface as it was, suppressed and carrying ze's ::/0, and it
-// stays in suppressed so a later suppressRAForConfig retries it. Removing the
-// routes first, or forgetting the interface on a failed Emit, leaves the kernel
-// suppressed with nothing installed: no IPv6 default route at all, and nothing
-// left that would ever try again.
-func restoreAcceptRaDefrtr(ifaceName string, suppressed map[string]bool, routers map[routerKey]routerEntry, eb ze.EventBus, log *slog.Logger) {
+// An Emit failure leaves the interface as it was, demoted and carrying ze's ::/0, and it
+// stays in suppressed so a later suppressRAForConfig retries it. Forgetting the interface
+// on a failed Emit would leave the metric with nothing that would ever restore it.
+func restoreKernelDefault(ifaceName string, suppressed map[string]bool, routers map[routerKey]routerEntry, eb ze.EventBus, log *slog.Logger) {
 	if !suppressed[ifaceName] {
 		return
 	}
 	var tb textbuf.Buffer
-	sysctlKey := tb.Str("net.ipv6.conf.").Str(ifaceName).Str(".accept_ra_defrtr").String()
-	tb.Reset()
-	payload := tb.Str(`{"key":`).Quoted(sysctlKey).Str(`,"value":"1","source":"interface"}`).String()
-	if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventSet, payload); err != nil {
-		log.Warn("interface: failed to restore accept_ra_defrtr; the interface stays suppressed and keeps the ::/0 ze installed, and a later reconcile retries",
-			"iface", ifaceName, "err", err)
+	payload := tb.Str(`{"source":`).Quoted(kernelDefaultSource(ifaceName)).Str(`}`).String()
+	if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventClearSourceDefaults, payload); err != nil {
+		log.Warn("interface: failed to restore ra_defrtr_metric; the interface keeps the ::/0 ze installed, and a later reconcile retries",
+			"iface", ifaceName, "err", err, "fix", "ze request reload", "code", codeDoctorIfaceDefaultRoute)
 		return
 	}
-	// The kernel owns these routes again, so ze's own go. The routers stay: a later
-	// commit can give the routes back to ze, and the monitor does not announce the
-	// routers again for that.
+	// The kernel owns these routes again, so ze's own go. A commit that gives them back to Ze
+	// reads the routers again (learnRouters).
 	for key, entry := range routers {
 		if key.ifaceName != ifaceName {
 			continue
 		}
 		removeRouterRoute(key, &entry, effectiveMetric(entry.metric, entry.metricState))
-		routers[key] = announcedRouter()
+		delete(routers, key)
 	}
 	delete(suppressed, ifaceName)
-	log.Info("interface: restored accept_ra_defrtr", "iface", ifaceName)
+	log.Info("interface: restored the IPv6 default routes of the kernel", "iface", ifaceName)
 }
 
-// suppressRAForConfig suppresses accept_ra_defrtr on every interface whose
+// suppressRAForConfig demotes the kernel's IPv6 default routes on every interface whose
 // config writes a route-priority above 0 and an accept-ra of 2 on one unit, and
-// restores it on interfaces that no longer qualify (config removal). DHCPv6 is not
+// restores them on interfaces that no longer qualify (config removal). DHCPv6 is not
 // part of the test: SLAAC and static IPv6 receive the same RAs. accept-ra is: with
 // it off the kernel installs no default route, and Ze MUST NOT install one either.
-// The kernel marks the sender of an advertisement as a router in both cases.
 //
 // priorities is the map handleRouterDiscovered reads. This function is what
 // publishes it, so one derivation decides both halves: the interfaces ze ASKS to
-// suppress the kernel's RA default route on are the interfaces ze installs its
-// own ::/0 on, at the same metric. Suppressing without installing leaves the
-// interface with no IPv6 default route at all, which is what two separate
-// derivations produced.
+// demote the kernel's RA default route on are the interfaces ze installs its
+// own ::/0 on, at the metric of the config.
 //
 // The two sets differ only while a sysctl event fails to reach the sysctl
 // component, and each of the two failures leaves a default route on the
 // interface:
 //
-//   - The suppression failed. suppressAcceptRaDefrtr records nothing, so the
-//     interface is published here and not suppressed, and the kernel keeps its
-//     own RA default route beside the one ze installs. Each resync tries again
+//   - The demotion failed. demoteKernelDefault records nothing, so the
+//     interface is published here and not demoted. Ze removes a route of the kernel
+//     that would win over its own (defaultRoutes.displace). Each resync tries again
 //     (raDevices.retryFailed, instance_route.go).
-//   - The restore failed. restoreAcceptRaDefrtr emits before it removes
+//   - The restore failed. restoreKernelDefault emits before it removes
 //     anything and keeps the interface in suppressed, so the interface is
-//     suppressed, not published, and still carries the ::/0 ze installed. The
+//     demoted, not published, and still carries the ::/0 ze installed. The
 //     restore loop below retries it on the next call.
 //
-// The second state has one gap while it lasts: a router-lost event removes
-// that ::/0, and handleRouterDiscovered installs no replacement for an
-// interface this map does not publish, so the interface has no IPv6 default
-// route until the retry lands.
+// In the second state Ze follows the routers it has, and takes no new one. The kernel's own
+// routes are there for those.
 // Caller MUST hold dhcpMu.
 func suppressRAForConfig(cfg *ifaceConfig, suppressed map[string]bool, routers map[routerKey]routerEntry, priorities map[string]int, eb ze.EventBus, log *slog.Logger) {
 	if eb == nil {
-		// Suppression travels on the sysctl event bus. Without a bus ze cannot
-		// stop the kernel installing its RA default route, so it MUST NOT
+		// The settings travel on the sysctl event bus. Without a bus ze cannot
+		// demote the kernel's RA default route, so it MUST NOT
 		// install one of its own: an empty map keeps handleRouterDiscovered off
 		// every interface.
 		clear(priorities)
@@ -2380,12 +2446,12 @@ func suppressRAForConfig(cfg *ifaceConfig, suppressed map[string]bool, routers m
 	clear(priorities)
 	maps.Copy(priorities, writtenRoutePriorities(cfg))
 
-	// Suppress on newly qualifying interfaces: exactly the ones just published.
+	// Demote on newly qualifying interfaces: exactly the ones just published.
 	for name := range priorities {
-		suppressAcceptRaDefrtr(name, suppressed, eb, log)
+		demoteKernelDefault(name, suppressed, eb, log)
 	}
 	// Restore on interfaces that no longer qualify.
-	// Collect keys first: restoreAcceptRaDefrtr deletes from suppressed.
+	// Collect keys first: restoreKernelDefault deletes from suppressed.
 	restoreList := make([]string, 0)
 	for name := range suppressed {
 		if _, ok := priorities[name]; !ok {
@@ -2393,7 +2459,7 @@ func suppressRAForConfig(cfg *ifaceConfig, suppressed map[string]bool, routers m
 		}
 	}
 	for _, name := range restoreList {
-		restoreAcceptRaDefrtr(name, suppressed, routers, eb, log)
+		restoreKernelDefault(name, suppressed, routers, eb, log)
 	}
 	// The config that was just applied, or put back, can have changed a route-priority, or
 	// moved an interface to another network instance.
@@ -2417,20 +2483,24 @@ func emitInterfaceRollback(eb ze.EventBus, log *slog.Logger) {
 	}
 }
 
-// cleanupStaleIPv6DefaultRoutes removes any pre-existing ::/0 routes on the
-// interface that were installed by the kernel before ze suppressed
-// accept_ra_defrtr. Prevents duplicate default routes with different metrics.
+// cleanupStaleIPv6DefaultRoutes removes the ::/0 routes of the interface that were there before
+// ze took them over, such as those of a Ze that ended with no restore. A route that the kernel
+// learned from a router stays when the backend can tell it: it says how long the router lives,
+// and learnRouters replaces it.
 //
-// Safe to remove all ::/0 routes because this only runs on first suppression
-// (suppressAcceptRaDefrtr returns early if already suppressed), before ze has
-// installed any routes via handleRouterDiscovered. When the device comes back, or when an
-// earlier suppression failed, it runs with such routes there, and the raDevices method that
+// It runs before ze has installed any route via handleRouterDiscovered
+// (demoteKernelDefault returns early if already demoted). When the device comes back, or when an
+// earlier demotion failed, it runs with such routes there, and the raDevices method that
 // asked for it writes them again (settleRoutersOf, instance_route.go).
 //
 // The kernel puts its route in the table of the instance the device is in now, so that is the
 // table to clean, whatever the config says.
 func cleanupStaleIPv6DefaultRoutes(ifaceName string, log *slog.Logger) {
 	routes, table, err := kernelDefaultRoutes(ifaceName)
+	var held *defaultRoutes
+	if err == nil {
+		held, err = readDefaultRoutes(ifaceName)
+	}
 	if err != nil {
 		fix := "ip -6 route show default dev " + ifaceName
 		log.Warn("interface: could not list pre-existing IPv6 default routes for stale cleanup; kernel default routes may remain beside Ze routes",
@@ -2441,7 +2511,10 @@ func cleanupStaleIPv6DefaultRoutes(ifaceName string, log *slog.Logger) {
 		return
 	}
 	for _, r := range routes {
+		if held.hasLearned(r) {
+			continue
+		}
 		removeKernelDefaultRoute(ifaceName, r, table)
-		log.Info("interface: removed stale kernel IPv6 default route", "iface", ifaceName, "gw", r.Gateway, "metric", r.Metric)
+		log.Info("interface: removed stale IPv6 default route", "iface", ifaceName, "gw", r.Gateway, "metric", r.Metric)
 	}
 }

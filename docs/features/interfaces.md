@@ -1727,8 +1727,8 @@ macvlans.
 | `interface/instance-addr-added` | The same for an interface in a named network instance | the fields of `addr-added`, table-id |
 | `interface/instance-addr-removed` | The same for an interface in a named network instance | the fields of `addr-removed`, table-id |
 | `interface/address-replay-request` | Consumer requests the active monitor's current usable addresses | none |
-| `interface/router-discovered` | A link-local IPv6 neighbor has the router flag, once for each neighbor entry. The kernel sets the flag on an interface with `accept-ra` 0 too | name, router-ip |
-| `interface/router-lost` | The entry of such a router fails with the link up, the router answers as a host, its interface is deleted, or its link has more than 16 routers without an entry | name, router-ip |
+| `interface/router-discovered` | The kernel has a default route through this router from a Router Advertisement, a router with such a route that did not answer is heard again, or its neighbor entry gets the router flag back. The kernel writes no such route on an interface that accepts no advertisement | name, router-ip |
+| `interface/router-lost` | The kernel deleted its default route through the router with the link up (`route-deleted`), the address of the router does not resolve with the link up (`unreachable`), the router is a host now (`became-host`; the kernel can keep its own route, and when it deletes it there is a `route-deleted` too), or the interface is deleted (`device-deleted`). A lifetime that ended gives this event when the kernel deletes the route, up to 30 seconds later | name, router-ip, cause |
 | `interface/dhcp-acquired` | DHCPv4 ACK | name, unit, address, prefix-length, router, dns, lease-time |
 | `interface/dhcp-renewed` | Renewal success | name, unit, address, prefix-length, router, dns, lease-time |
 | `interface/dhcp-expired` | Lease timeout | name, unit, address, prefix-length, router, dns, lease-time |

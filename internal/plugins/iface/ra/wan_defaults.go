@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/routewatch"
+	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
 const (
@@ -98,7 +99,8 @@ func (w *wanDefaults) settle(found, removed linkSet, complete bool) bool {
 	return true
 }
 
-// isDefaultIn reports whether ev names an IPv6 default route in table.
+// isDefaultIn reports whether ev names an IPv6 default route in table. The copy that the kernel
+// keeps behind a route of Ze is none: it is there for a router that Ze no longer uses too.
 func isDefaultIn(ev routewatch.RouteEvent, table uint32) bool {
 	if ev.TableID != table {
 		return false
@@ -106,7 +108,10 @@ func isDefaultIn(ev routewatch.RouteEvent, table uint32) bool {
 	if !ev.Prefix.Addr().Is6() {
 		return false
 	}
-	return ev.Prefix.Bits() == 0
+	if ev.Prefix.Bits() != 0 {
+		return false
+	}
+	return !rtproto.IsDemotedRA(ev.Protocol, ev.Metric)
 }
 
 // defaultsTable is routewatch.MainTable, which only a Linux kernel provides. Tests

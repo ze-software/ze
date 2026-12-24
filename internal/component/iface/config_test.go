@@ -2165,7 +2165,7 @@ func TestApplyConfigStopsAfterFirstCreateFailure(t *testing.T) {
 // VALIDATES: AC-12 - Interface budget proportional to interface count.
 // PREVENTS: Budget estimate that doesn't scale with config size.
 func TestIfaceVerifyEstimate(t *testing.T) {
-	// Interface budget is set statically at registration (VerifyBudget=2, ApplyBudget=10).
+	// The budgets of the registration follow the reply limit (commitBudgets), not the config.
 	// The estimate scales with the number of configured interfaces.
 	cfg := &ifaceConfig{
 		Backend: "fake",
@@ -3015,7 +3015,7 @@ func setupFakeBackendForTest(t *testing.T) *fakeBackend {
 // TestNeighRouterDetected verifies that a router-discovered event installs
 // an IPv6 default route with the configured metric.
 //
-// VALIDATES: AC-2 - Netlink neighbor event with NTF_ROUTER installs ::/0 with metric.
+// VALIDATES: AC-2 - A router-discovered event installs ::/0 with metric.
 // PREVENTS: Router event ignored, no IPv6 default route installed.
 func TestNeighRouterDetected(t *testing.T) {
 	fb := setupFakeBackendForTest(t)
@@ -3107,8 +3107,7 @@ func TestNeighRouterDetectedNoRoutePriority(t *testing.T) {
 	handleRouterDiscovered(data, routers, priorities, logger)
 
 	assert.Empty(t, fb.routeAdds, "should install no route when route-priority is 0")
-	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
-		"the router should claim no route")
+	assert.Empty(t, routers, "no router should claim a route")
 }
 
 // TestMultipleRoutersOnSameLink verifies that multiple routers on the same
@@ -3166,7 +3165,7 @@ func TestReloadMetricChange(t *testing.T) {
 
 	// Simulate the router being re-discovered after config reload with new metric.
 	// First, the old entry should be cleaned up.
-	// restoreAcceptRaDefrtr removes existing routes; then suppressRAForConfig
+	// restoreKernelDefault removes existing routes; then suppressRAForConfig
 	// re-suppresses and the monitor re-discovers the router.
 	// Simulating the removal + re-discovery:
 	handleRouterLost(`{"name":"eth0","router-ip":"fe80::1"}`, routers, logger)
@@ -3202,32 +3201,46 @@ func (b *testEventBus) Subscribe(_, _ string, _ func(any)) func() {
 	return func() {}
 }
 
-// TestAcceptRaDefrtrSet verifies that suppressAcceptRaDefrtr emits the
-// correct sysctl event to set accept_ra_defrtr=0.
+// wantDemoted checks that emissions are the two sysctl defaults of one takeover of eth0.
+func wantDemoted(t *testing.T, emissions []testEmission) {
+	t.Helper()
+	require.Len(t, emissions, 2, "should emit one sysctl event for each setting")
+	for i, want := range []string{
+		`{"key":"net.ipv6.conf.eth0.ra_defrtr_metric","value":"4278198271","source":"interface-router:eth0"}`,
+		`{"key":"net.ipv6.conf.eth0.accept_ra_defrtr","value":"1","source":"interface-router:eth0"}`,
+	} {
+		assert.Equal(t, testEmission{"sysctl", "default", want}, emissions[i])
+	}
+}
+
+// TestKernelDefaultDemoted verifies that demoteKernelDefault emits the sysctl events that move
+// the default routes of the kernel to a metric no route of Ze has.
 //
-// VALIDATES: AC-1 - Config with route-priority sets accept_ra_defrtr to 0.
-// PREVENTS: Sysctl not set, kernel continues installing RA default routes.
-func TestAcceptRaDefrtrSet(t *testing.T) {
+// VALIDATES: AC-1 - route-priority leaves the kernel its default route, behind that of Ze, and
+// accept_ra_defrtr goes back to 1 after a Ze that left it at 0.
+// PREVENTS: a route of the kernel that wins over that of Ze, and a kernel that learns no router.
+//
+// MUTATION: leave one of the two settings out of tryDemoteKernelDefault, and it is red.
+func TestKernelDefaultDemoted(t *testing.T) {
 	eb := &testEventBus{}
 	suppressed := make(map[string]bool)
 	logger := slog.Default()
 
-	suppressAcceptRaDefrtr("eth0", suppressed, eb, logger)
+	demoteKernelDefault("eth0", suppressed, eb, logger)
 
-	require.Len(t, eb.emissions, 1, "should emit one sysctl event")
-	assert.Equal(t, "sysctl", eb.emissions[0].namespace)
-	assert.Equal(t, "set", eb.emissions[0].eventType)
-	assert.Contains(t, eb.emissions[0].data, "accept_ra_defrtr")
-	assert.Contains(t, eb.emissions[0].data, `"value":"0"`)
-	assert.True(t, suppressed["eth0"], "interface should be marked as suppressed")
+	wantDemoted(t, eb.emissions)
+	assert.True(t, suppressed["eth0"], "interface should be marked as demoted")
 }
 
-// TestAcceptRaDefrtrRestore verifies that restoreAcceptRaDefrtr emits the
-// correct sysctl event to restore accept_ra_defrtr=1 and cleans up routes.
+// restoredEth0 is the sysctl event that gives both settings of eth0 back.
+var restoredEth0 = testEmission{"sysctl", "clear-source-defaults", `{"source":"interface-router:eth0"}`}
+
+// TestKernelDefaultRestored verifies that restoreKernelDefault emits the
+// sysctl event that withdraws both settings, and cleans up routes.
 //
 // VALIDATES: AC-10 - Config reload removes route-priority, sysctl restored.
-// PREVENTS: accept_ra_defrtr stuck at 0 after config change.
-func TestAcceptRaDefrtrRestore(t *testing.T) {
+// PREVENTS: ra_defrtr_metric stuck at the demoted metric after config change.
+func TestKernelDefaultRestored(t *testing.T) {
 	fb := setupFakeBackendForTest(t)
 	eb := &testEventBus{}
 	suppressed := map[string]bool{"eth0": true}
@@ -3236,29 +3249,26 @@ func TestAcceptRaDefrtrRestore(t *testing.T) {
 	}
 	logger := slog.Default()
 
-	restoreAcceptRaDefrtr("eth0", suppressed, routers, eb, logger)
+	restoreKernelDefault("eth0", suppressed, routers, eb, logger)
 
 	// Route should be removed.
 	require.Len(t, fb.routeRemoves, 1)
 	assert.Equal(t, routeCall{"eth0", "::/0", "fe80::1", 5, rtproto.Iface}, fb.routeRemoves[0])
 
-	// Sysctl restored to 1.
-	require.Len(t, eb.emissions, 1)
-	assert.Contains(t, eb.emissions[0].data, `"value":"1"`)
-	assert.Contains(t, eb.emissions[0].data, "accept_ra_defrtr")
+	// Both settings go back to what they were.
+	assert.Equal(t, []testEmission{restoredEth0}, eb.emissions)
 
 	// State cleaned up.
 	assert.False(t, suppressed["eth0"], "interface should no longer be suppressed")
-	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
-		"the router should claim no route any more")
+	assert.Empty(t, routers, "no router should claim a route any more")
 }
 
-// TestAcceptRaDefrtrRestoreOnStop verifies that shutdown restores
-// accept_ra_defrtr on all suppressed interfaces.
+// TestKernelDefaultRestoredOnStop verifies that shutdown restores
+// the settings of all demoted interfaces.
 //
-// VALIDATES: AC-11 - Clean daemon shutdown restores accept_ra_defrtr.
-// PREVENTS: accept_ra_defrtr stuck at 0 after ze shutdown.
-func TestAcceptRaDefrtrRestoreOnStop(t *testing.T) {
+// VALIDATES: AC-11 - Clean daemon shutdown restores the settings.
+// PREVENTS: ra_defrtr_metric stuck at the demoted metric after ze shutdown.
+func TestKernelDefaultRestoredOnStop(t *testing.T) {
 	_ = setupFakeBackendForTest(t)
 	eb := &testEventBus{}
 	suppressed := map[string]bool{"eth0": true, "eth1": true}
@@ -3273,13 +3283,12 @@ func TestAcceptRaDefrtrRestoreOnStop(t *testing.T) {
 	}
 	logger := slog.Default()
 	for _, name := range names {
-		restoreAcceptRaDefrtr(name, suppressed, routers, eb, logger)
+		restoreKernelDefault(name, suppressed, routers, eb, logger)
 	}
 
 	assert.Len(t, eb.emissions, 2, "should restore both interfaces")
 	assert.Empty(t, suppressed, "all interfaces should be restored")
-	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
-		"no router should claim a route any more")
+	assert.Empty(t, routers, "no router should claim a route any more")
 }
 
 // TestStaleKernelRouteCleanup verifies that cleanupStaleIPv6DefaultRoutes
@@ -3309,7 +3318,7 @@ func TestStaleKernelRouteCleanup(t *testing.T) {
 // route-priority are not suppressed.
 //
 // VALIDATES: AC-3 - No route-priority means kernel handles everything.
-// PREVENTS: Suppressing accept_ra_defrtr when user didn't configure route-priority.
+// PREVENTS: Demoting the kernel's own default route when user didn't configure route-priority.
 func TestSuppressRAForConfigNoRoutePriority(t *testing.T) {
 	eb := &testEventBus{}
 	suppressed := make(map[string]bool)
@@ -3340,7 +3349,7 @@ func TestSuppressRAForConfigNoRoutePriority(t *testing.T) {
 }
 
 // TestSuppressRAForConfigWithRoutePriority verifies that interfaces with
-// route-priority > 0 get accept_ra_defrtr suppressed.
+// route-priority > 0 get the kernel's own default route demoted.
 //
 // VALIDATES: AC-1 - route-priority triggers suppression.
 // PREVENTS: suppressRAForConfig silently skipping valid interfaces.
@@ -3370,15 +3379,14 @@ func TestSuppressRAForConfigWithRoutePriority(t *testing.T) {
 
 	suppressRAForConfig(cfg, suppressed, routers, priorities, eb, logger)
 
-	require.Len(t, eb.emissions, 1, "should emit one sysctl event")
-	assert.Contains(t, eb.emissions[0].data, `"value":"0"`)
+	wantDemoted(t, eb.emissions)
 	assert.True(t, suppressed["eth0"])
 	assert.Equal(t, map[string]int{"eth0": 5}, priorities,
 		"the interface ze suppressed is the interface ze installs ::/0 on")
 }
 
 // TestSuppressRAForConfigRestore verifies that removing route-priority from
-// config restores accept_ra_defrtr on previously suppressed interfaces.
+// config restores the sysctls of previously suppressed interfaces.
 //
 // VALIDATES: AC-10 - Config reload removes route-priority, sysctl restored.
 // PREVENTS: Suppression never lifted after config change.
@@ -3410,11 +3418,9 @@ func TestSuppressRAForConfigRestore(t *testing.T) {
 
 	suppressRAForConfig(cfg, suppressed, routers, priorities, eb, logger)
 
-	require.Len(t, eb.emissions, 1, "should emit restore sysctl event")
-	assert.Contains(t, eb.emissions[0].data, `"value":"1"`)
+	require.Equal(t, []testEmission{restoredEth0}, eb.emissions, "should emit restore sysctl event")
 	assert.Empty(t, suppressed, "interface should no longer be suppressed")
-	assert.Equal(t, map[routerKey]routerEntry{{ifaceName: "eth0", routerIP: "fe80::1"}: announcedRouter()}, routers,
-		"the router should claim no route any more")
+	assert.Empty(t, routers, "no router should claim a route any more")
 	assert.Empty(t, priorities,
 		"and a later router event installs nothing, the kernel owns ::/0 again")
 }
@@ -3462,10 +3468,10 @@ func TestSuppressIdempotent(t *testing.T) {
 	suppressed := make(map[string]bool)
 	logger := slog.Default()
 
-	suppressAcceptRaDefrtr("eth0", suppressed, eb, logger)
-	suppressAcceptRaDefrtr("eth0", suppressed, eb, logger)
+	demoteKernelDefault("eth0", suppressed, eb, logger)
+	demoteKernelDefault("eth0", suppressed, eb, logger)
 
-	require.Len(t, eb.emissions, 1, "second call should be no-op")
+	wantDemoted(t, eb.emissions) // The second call should be a no-op.
 }
 
 // TestRestoreNotSuppressed verifies that restoring a non-suppressed
@@ -3479,7 +3485,7 @@ func TestRestoreNotSuppressed(t *testing.T) {
 	routers := make(map[routerKey]routerEntry)
 	logger := slog.Default()
 
-	restoreAcceptRaDefrtr("eth0", suppressed, routers, eb, logger)
+	restoreKernelDefault("eth0", suppressed, routers, eb, logger)
 
 	assert.Empty(t, eb.emissions, "should not emit anything")
 }

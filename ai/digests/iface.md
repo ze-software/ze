@@ -129,12 +129,13 @@ DHCP/link-failover/IPv6-RA handlers in this same package.
     to `Subscribe()` callers (`onLinkEvent`, `277`); `register.go`'s own subscriptions
     (`461-504`) drive DHCP gateway tracking, link-failover route deprioritization
     (`handleLinkDown`/`Up`, `995`/`1017`), and IPv6 RA-route install/remove on router
-    discovery/loss (`handleRouterDiscovered`/`Lost`, `1038`/`1062`). A deleted neighbor entry
-    is not a lost router: the kernel deletes the entries at each carrier loss
-    (`handleNeighUpdate`, `routerFailed`). `settleRouter` compares a tracked route with the
+    discovery/loss (`handleRouterDiscovered`/`Lost`, `1038`/`1062`). The routers are
+    those with a kernel default route of protocol `ra`, which Ze demotes with
+    `ra_defrtr_metric` (`demoteKernelDefault`, `monitor_router_linux.go`). `router_lifetime.go`
+    reads the kernel's list at each event and at the end of a lifetime (`followRouters`,
+    `followDueRouters`). `settleRouter` compares a tracked route with the
     kernel and writes a missing one. Ze writes such a route only where one unit has both
-    `route-priority` above 0 and `accept-ra 2` (`writtenRoutePriorities`), and elsewhere
-    remembers the router with no route (`announcedRouter`).
+    `route-priority` above 0 and `accept-ra 2` (`writtenRoutePriorities`).
 13. **Fine-grained transactional path (alternate entry).** Beyond the coarse `OnConfigApply`,
     `decomposeIfaceOperations` (`operation.go`) breaks an interface-root diff into
     add/remove-interface and add/remove-address `tx.ConfigOperation` steps for dummy/veth/bridge
@@ -149,7 +150,8 @@ DHCP/link-failover/IPv6-RA handlers in this same package.
 | `register.go` | Plugin registration, `runEngine` SDK lifecycle (`OnConfigure`/`Verify`/`Apply`/`Rollback`/`Operation*`), DHCP/link-failover/RA-route event handlers |
 | `config.go` | YANG JSON → `ifaceConfig`; per-kind entry parsers (tunnel, wireguard, xfrm, pppoe-client, units) |
 | `config_apply.go` | `applyConfig` (4 phases), `desiredState()`, `reconcileOnReadyWithJournal`, vpp-ready and registry-change reconcile entry points |
-| `backend.go` | `Backend` interface (all OS-specific ops), `RegisterBackend`/`LoadBackend`/`GetBackend` registry |
+| `commit_step.go` | One step of a commit on a view of the backend, the errors for a missing answer, the owed undo, `commitBudgets` |
+| `backend.go` | `Backend` interface (all OS-specific ops), `CommitView`, `RegisterBackend`/`LoadBackend`/`GetBackend` registry |
 | `address_owner.go` | Plugin-owned address registry: `RegisterOwnedAddresses`/`UnregisterOwnedAddresses`, `staleIfaces` cleanup tracking |
 | `wireguard.go` | `WireguardSpec`/`WireguardPeerSpec` value types consumed by `Backend.ConfigureWireguardDevice` |
 | `pppoe_client.go` | `PPPoEClient` session lifecycle, reconnect backoff, `reconcilePPPoEClients` |

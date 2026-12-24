@@ -26,8 +26,8 @@ func reportRuleRefused(kind, id string, err error) {
 }
 
 // reportDefaultRouteFailed reports a router whose IPv6 default route could not be written. The
-// monitor announces a router once for each neighbor entry of the kernel, so the fix deletes the
-// entry: the next router advertisement then announces it again, and Ze writes the route.
+// link worker tries again later. The fix makes it happen sooner: the kernel says that the deleted
+// entry failed, and when the router is heard again the monitor announces it and Ze writes the route.
 func reportDefaultRouteFailed(log *slog.Logger, key routerKey, metric int, err error) {
 	fix := "ip -6 neigh del " + key.routerIP + " dev " + key.ifaceName
 	log.Warn("interface: IPv6 default route install failed, so the interface has no default route through this router",

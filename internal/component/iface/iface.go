@@ -484,15 +484,36 @@ type KernelRoute struct {
 }
 
 // RouterEventPayload is the JSON payload for router discovery/loss events.
-// The netlink monitor announces a router once for each neighbor entry of the kernel, so again
-// after the entry was deleted. A router is lost when it became a host or no longer answers with
-// the link up, and when its link is deleted. A deleted neighbor entry alone is no loss.
-// The kernel marks a router for an advertisement it does not accept too, so any host on the
-// link can cause this event: a reader MUST check accept-ra before it uses the router.
+// The netlink monitor announces a router when the kernel writes the default route it learned
+// from a Router Advertisement, when a router that did not answer is heard again, and when the
+// neighbor entry of a router that the kernel has a route for gets the router flag back. Cause
+// says why one is lost. A lifetime that is refreshed or ends causes no event: a reader that
+// needs it reads the routes (RouterBackend).
 type RouterEventPayload struct {
 	Name     string `json:"name"`      // interface name
 	RouterIP string `json:"router-ip"` // link-local address of the router
+	// Cause is for a lost router only.
+	Cause RouterLostCause `json:"cause,omitempty"`
 }
+
+// RouterLostCause says why the monitor announces that a router is lost.
+type RouterLostCause string
+
+const (
+	// RouterRouteDeleted says that the kernel deleted the default route through the router: it
+	// advertised a Router Lifetime of 0, its lifetime ended, it became a host, or the link was
+	// set down or moved. For a host RouterBecameHost comes too, before it or after it.
+	RouterRouteDeleted RouterLostCause = "route-deleted"
+	// RouterUnreachable says that the router no longer answers with the link up. The kernel
+	// keeps its route.
+	RouterUnreachable RouterLostCause = "unreachable"
+	// RouterBecameHost says that the router is a host now: its neighbor entry lost the router
+	// flag, or it answered without it (RFC 4861 Section 7.3.3). The kernel can still have its
+	// route. The flag that comes back ends this, and so does a new route of the kernel.
+	RouterBecameHost RouterLostCause = "became-host"
+	// RouterDeviceDeleted says that the interface is deleted.
+	RouterDeviceDeleted RouterLostCause = "device-deleted"
+)
 
 // InterfaceRate holds computed per-second rates and the raw stats snapshot
 // for a single interface. Produced by the rate tracker goroutine.

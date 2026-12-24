@@ -99,6 +99,12 @@ func importableProtocol(protocol int) bool {
 	return protocol != rtprotKernel && protocol != rtprotRedirect
 }
 
+// importable reports whether the route of ev is one to import. The kernel keeps a copy of each
+// IPv6 default route that Ze learned from a router, behind that of Ze. It is no second route.
+func importable(ev routewatch.RouteEvent) bool {
+	return importableProtocol(ev.Protocol) && !rtproto.IsDemotedRA(ev.Protocol, ev.Metric)
+}
+
 // handleRouteEvent applies one route change of the kernel, and announces what it
 // changes for the prefix.
 func (o *routeObserver) handleRouteEvent(ev routewatch.RouteEvent) {
@@ -115,7 +121,7 @@ func (o *routeObserver) handleRouteEvent(ev routewatch.RouteEvent) {
 	}
 	v6 := ev.Prefix.Addr().Is6()
 	held := o.routes[ev.Prefix]
-	if !importableProtocol(ev.Protocol) {
+	if !importable(ev) {
 		if ev.Placement != routewatch.PlacementReplaces {
 			return
 		}

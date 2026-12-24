@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -323,6 +324,13 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 		return fmt.Errorf("timed out waiting for %s carrier to come up", flapDevice08)
 	}
 	if _, _, err := runCommand08(ctx, true, "ip", "-6", "neigh", "replace", flapGateway08, "lladdr", "02:00:00:00:f1:a9", "dev", flapDevice08, "router", "nud", "permanent"); err != nil {
+		return err
+	}
+	// The route that the kernel writes for a Router Advertisement, at the metric that Ze has it
+	// use. Ze takes it for a default router. It has no lifetime, and a carrier loss keeps it.
+	var kernelMetric textbuf.Buffer
+	kernelMetric.Uint(uint64(rtproto.DemotedRAMetric))
+	if _, _, err := runCommand08(ctx, true, "ip", "-6", "route", "replace", "default", "via", flapGateway08, "dev", flapDevice08, "proto", "ra", "metric", kernelMetric.String()); err != nil {
 		return err
 	}
 	if !Poll(ctx, 1000, 20*time.Millisecond, func() bool { metric, ok := flapDefaultMetric08(ctx); return ok && metric == flapBaseMetric08 }) {

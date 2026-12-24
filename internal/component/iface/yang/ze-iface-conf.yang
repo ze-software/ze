@@ -530,9 +530,11 @@ Ze sends a priority with no entry as PCP 0.";
                              metric that an operator's static default also uses. The two then share one
                              kernel route, and the last writer owns it. With ipv6 accept-ra 2 on
                              the same unit, a written value above 0 also makes Ze own the IPv6 default
-                             routes of the interface: Ze sets accept_ra_defrtr=0 and installs the ::/0
-                             routes itself. With another accept-ra value, or none, Ze installs no
-                             IPv6 default route for a router advertisement.";
+                             routes of the interface: Ze installs a ::/0 route for a router while the
+                             lifetime that the router advertised lasts. The kernel keeps a route of its
+                             own at metric 4278198271, so keep the value below that. With another
+                             accept-ra value, or none, Ze installs no IPv6 default route for a router
+                             advertisement.";
                 ze:help "Route metric for default routes learned on this unit through DHCP or router advertisement.";
             }
 

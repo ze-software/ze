@@ -4175,10 +4175,11 @@ the other one does not take over.
 For IPv4, ze installs the default route with that metric when a DHCP lease provides
 a gateway. For IPv6, ze leaves the router advertisement default routes to the kernel
 until the unit WRITES both `route-priority` above 0 and `ipv6 accept-ra 2`. Ze then
-suppresses the kernel's automatic RA default route (`accept_ra_defrtr=0`) and installs
-`::/0` routes with the configured metric when NDP neighbor events indicate a router
-(NTF_ROUTER flag). On clean shutdown or config removal, `accept_ra_defrtr` is restored
-to 1.
+installs a `::/0` route with the configured metric for the routers on the link. The kernel
+keeps a default route of its own for each router, at metric 4278198271 (`ra_defrtr_metric`),
+so the route of Ze always wins. `ip -6 route` shows both. Keep `route-priority` below that
+number. When Ze stops, or the configuration no longer asks for it, `ra_defrtr_metric` and
+`accept_ra_defrtr` go back to the values from before Ze.
 
 `accept-ra` is part of the test because any host on the link can send a Router
 Advertisement. Without it Ze installs no IPv6 default route for one. With `accept-ra 1`
@@ -4191,33 +4192,31 @@ Several routers on one link share that metric, so the kernel holds one default r
 them, through the router whose route Ze wrote last. When that router is lost, Ze writes
 the route through another one.
 
-Ze removes the route of a router when the kernel cannot resolve the router's address while
-the link is up, when the router answers as a host, or when the interface is deleted. The
-kernel tries to resolve the address only when there are packets to send, so a router that
-went away on an idle link keeps its route until then. When the link goes down the route
-moves by 1024, as for IPv4, and it comes back with the link. If another router is there
-after that, its first Router Advertisement gives the route to it.
+Ze removes the route of a router when the router advertises a Router Lifetime of 0, at most
+about one second after its lifetime ends, when the router says that it is a host, when the
+kernel cannot resolve its address while the link is up, or when the interface is deleted. When
+the link goes down the route moves by 1024, as for IPv4, and it comes back with the link, but
+never for longer than the last lifetime that Ze read. If another router is there after that,
+its first Router Advertisement gives the route to it.
 
 A commit that changes `route-priority` moves the IPv6 default routes of the interface to the
 new metric at once. A commit that gives the unit its second leaf, `route-priority` or
 `accept-ra`, writes the route of a router that Ze already knows at once. A commit that
 removes either leaf, or sets it to 0, removes the routes that Ze installed.
 
-A router that stops with a Router Lifetime of 0 in its Router Advertisement, and one whose
-lifetime ends, keep their route in Ze as long as their address resolves.
-
 The two written leaves are the whole test, and DHCP is no part of it. A unit that takes its
 IPv6 address from SLAAC or from a static address, with no DHCP of either family, hands
-ze the same ownership: ze suppresses the kernel's RA default route AND installs its
+ze the same ownership: ze moves the kernel's RA default route out of the way AND installs its
 own at the written metric. The two go together on every unit, because one map answers
 for both.
 
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- route-priority leaf, unit and pppoe-client -->
 <!-- source: internal/component/iface/config.go -- defaultLearnedRouteMetric, parseUnits, parsePPPoEClientEntry -->
 <!-- source: internal/component/iface/register.go -- handleLinkDown, handleLinkUp, handleLinkDownIPv6, handleLinkUpIPv6 -->
-<!-- source: internal/component/iface/register.go -- writtenRoutePriorities, suppressRAForConfig, suppressAcceptRaDefrtr, handleRouterDiscovered, handleRouterLost, writeRemainingRouter -->
+<!-- source: internal/component/iface/register.go -- writtenRoutePriorities, suppressRAForConfig, demoteKernelDefault, restoreKernelDefault, handleRouterDiscovered, handleRouterLost, writeRemainingRouter -->
 <!-- source: internal/component/iface/instance_route.go -- refreshRouterRoutes, settleRouter -->
-<!-- source: internal/plugins/iface/netlink/monitor_linux.go -- handleNeighUpdate, routerUnflagged, routerFailed -->
+<!-- source: internal/component/iface/router_lifetime.go -- followRouters, followDueRouters -->
+<!-- source: internal/plugins/iface/netlink/monitor_router_linux.go -- routeDeleted, handleNeighUpdate, routerFailed -->
 
 ```ze
 interface {
@@ -4282,7 +4281,7 @@ same meaning.
 
 **A unit that writes no `route-priority` still leaves IPv6 to the kernel.** The
 non-zero default did not hand ze the RA default routes of every interface. Writing
-the leaf above 0 is what sets `accept_ra_defrtr=0` and installs `::/0`, and the unit
+the leaf above 0 is what moves the kernel's route behind that of ze and installs `::/0`, and the unit
 must also write `ipv6 accept-ra 2`. A unit that relied on `route-priority` alone
 for its IPv6 default route must add `ipv6 { accept-ra 2; }`.
 

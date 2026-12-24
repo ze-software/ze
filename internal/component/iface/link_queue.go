@@ -1,5 +1,6 @@
 // Design: docs/architecture/iface/management.md -- carrier events are queued per interface
 // Related: register.go -- the subscribers that push here, the handlers the worker calls
+// Related: router_lifetime.go -- followDueRouters, which a resync calls
 // Related: rate.go -- the collect tick that feeds the carrier resync, and the counters
 
 package iface
@@ -325,6 +326,9 @@ func applyLinkEvent(key linkEventKey, value linkEventValue, active map[dhcpUnitK
 	case linkEventCarrier:
 		if value.present {
 			handleLinkUp(key.ifaceName, active, log)
+			if value.bounced {
+				doubtRouters(key.ifaceName, routers)
+			}
 			handleLinkUpIPv6(key.ifaceName, routers, log)
 			// The down that this up replaced can have been one of the admin state, and the
 			// kernel then deleted the routes. The metric states know nothing of it. This
@@ -345,6 +349,7 @@ func applyLinkEvent(key linkEventKey, value linkEventValue, active map[dhcpUnitK
 		}
 	case linkEventResync:
 		resyncCarrierState(value.carrier, active, routers, log)
+		followDueRouters(routers, log)
 	default:
 		panic("BUG: unknown link event class")
 	}

@@ -1,5 +1,6 @@
 // Design: docs/architecture/fib/fib-vpp-route-ownership.md -- Linux rtm_protocol route ownership IDs
 // Design: docs/architecture/gtsm.md -- GTSM per-peer host route protocol ID
+// Related: demoted.go -- the default routes that the kernel learns itself
 //
 // Package rtproto defines Linux route protocol IDs used to mark Ze-owned
 // kernel routes by producer.
@@ -50,7 +51,7 @@ func IsZe(protocol int) bool {
 	switch Proto(protocol) {
 	case GTSM, FIBKernel, Static, PolicyRoute, IPsecSourceGuard:
 		return true
-	case Any, Iface:
+	case Any, Iface, RA:
 		return false
 	}
 	return false

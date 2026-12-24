@@ -158,7 +158,7 @@ func TestStaleKernelRouteCleanedInInstance(t *testing.T) {
 	k := newTableKernel(t, instanceLinks()...)
 	k.join("red")
 	k.routes[redTable] = []routeCall{{"dum0", defaultRouteV6, learnedRouter, 1024, protocolKernel}}
-	suppressAcceptRaDefrtr("dum0", map[string]bool{}, &testEventBus{}, discardLog())
+	demoteKernelDefault("dum0", map[string]bool{}, &testEventBus{}, discardLog())
 	k.wantRoutes("suppressed", redTable)
 }
 
@@ -254,10 +254,13 @@ func TestDHCPRouteWrittenAgain(t *testing.T) {
 	k.wantRoutes("still there", mainRouteTable, want)
 }
 
+// sysctlsPerCard counts the settings of one takeover (tryDemoteKernelDefault).
+const sysctlsPerCard = 2
+
 // TestReturnedCardSuppressedAgain replaces a card by one with the same name, on which the
 // kernel installs its own default route.
 //
-// VALIDATES: spec-vrf-3 step 5 -- suppressAcceptRaDefrtr returned early for a card that
+// VALIDATES: spec-vrf-3 step 5 -- demoteKernelDefault returned early for a card that
 // came back.
 // PREVENTS: the default route of the kernel beside that of Ze.
 // MUTATION: remove the delete of suppressReturned, and it is red.
@@ -276,11 +279,11 @@ func TestReturnedCardSuppressedAgain(t *testing.T) {
 		}
 		seen.suppressReturned(infos, suppressed, routers, priorities, bus, log)
 	}
-	suppressAcceptRaDefrtr("dum0", suppressed, bus, log)
+	demoteKernelDefault("dum0", suppressed, bus, log)
 	handleRouterDiscovered(routerEvent(t, "dum0"), routers, priorities, log)
 	resync()
-	if len(bus.emissions) != 1 {
-		t.Fatalf("%d sysctl writes for a card that stayed, want 1", len(bus.emissions))
+	if len(bus.emissions) != sysctlsPerCard {
+		t.Fatalf("%d sysctl writes for a card that stayed, want %d", len(bus.emissions), sysctlsPerCard)
 	}
 
 	card := k.ifaces["dum0"]
@@ -288,8 +291,8 @@ func TestReturnedCardSuppressedAgain(t *testing.T) {
 	k.ifaces["dum0"] = card
 	k.routes[mainRouteTable] = []routeCall{{"dum0", defaultRouteV6, learnedRouter, 1024, protocolKernel}}
 	resync()
-	if len(bus.emissions) != 2 {
-		t.Fatalf("%d sysctl writes after the card came back, want 2", len(bus.emissions))
+	if len(bus.emissions) != 2*sysctlsPerCard {
+		t.Fatalf("%d sysctl writes after the card came back, want %d", len(bus.emissions), 2*sysctlsPerCard)
 	}
 	k.wantRoutes("card came back", mainRouteTable, learnedRoute("dum0", learnedPriority))
 }
@@ -314,7 +317,7 @@ func (b *refusingBus) Emit(namespace, event string, payload any) (int, error) {
 // each resync, and only its first failure is a warning.
 // PREVENTS: the kernel route beside that of Ze until the next commit, and a warning each second.
 // MUTATION: remove the call of retryFailed from suppressReturned, and it is red. Call
-// suppressAcceptRaDefrtr in retryFailed, and the count of warnings is red.
+// demoteKernelDefault in retryFailed, and the count of warnings is red.
 func TestFailedSuppressionTriedAgain(t *testing.T) {
 	k := newTableKernel(t, instanceLinks()...)
 	useRunningConfig(t, instancesConfig(t))
@@ -331,7 +334,7 @@ func TestFailedSuppressionTriedAgain(t *testing.T) {
 		}
 		seen.suppressReturned(infos, suppressed, routers, priorities, bus, log)
 	}
-	suppressAcceptRaDefrtr("dum0", suppressed, bus, log)
+	demoteKernelDefault("dum0", suppressed, bus, log)
 	handleRouterDiscovered(routerEvent(t, "dum0"), routers, priorities, log)
 	resync()
 
@@ -347,8 +350,8 @@ func TestFailedSuppressionTriedAgain(t *testing.T) {
 	resync()
 	k.wantRoutes("taken", mainRouteTable, learnedRoute("dum0", learnedPriority))
 	resync()
-	if len(bus.emissions) != 2 {
-		t.Fatalf("%d sysctl writes, want one for each card", len(bus.emissions))
+	if len(bus.emissions) != 2*sysctlsPerCard {
+		t.Fatalf("%d sysctl writes, want %d for each card", len(bus.emissions), sysctlsPerCard)
 	}
 	if warnings := strings.Count(text.String(), "level=WARN"); warnings != 1 {
 		t.Fatalf("%d warnings, want 1:\n%s", warnings, text.String())
