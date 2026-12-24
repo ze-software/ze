@@ -27,6 +27,7 @@ const (
 const (
 	VPPFIBPrefix                    = "10.20.0.0/24"
 	VPPNextHop                      = "10.0.0.1"
+	VPPNextHopLoopAddress           = "10.0.0.254/24"
 	VPPMPLSPrefix                   = "10.30.0.0/24"
 	VPPMPLSLabel                    = 100
 	VPPTrafficPolicerClass          = "default"

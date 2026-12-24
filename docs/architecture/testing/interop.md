@@ -962,8 +962,16 @@ and require the packet proof to pass before claiming closure.
 container, or a chosen subset in declaration order when repeatable
 `scenario <name>` arguments are passed. VPP userspace proofs (`vpp`,
 `vpp-iface`, `vpp-srv6-service-route`) declare `KernelCapabilitiesNone` and
-skip the host kernel-capabilities probe. `mpls-label-pop` is the fourth
-scenario, after `mpls-fib`, and proves that an LDP egress pop reaches VPP's
+skip the host kernel-capabilities probe.
+
+`ipv4-fib` and `mpls-fib` take a route from an iBGP peer, plain or with a label,
+and check that it reaches VPP's FIB and leaves it when the session ends. The next
+hop is `10.0.0.1`, and BGP uses a route only when its next hop resolves. So the
+harness puts `10.0.0.254/24` on VPP's loopback before Ze starts, which gives Ze a
+connected route to that network, and removes it after Ze stops.
+<!-- source: internal/le/test/deployment/vppevidencerun.go -- runFIB, connectNextHop -->
+
+`mpls-label-pop` is the fourth scenario, after `mpls-fib`, and proves that an LDP egress pop reaches VPP's
 MPLS table 0 when the engine, not a `fib { }` block, chooses the label writer
 and that `ze show mpls forwarding` reads that live table back from VPP.
 

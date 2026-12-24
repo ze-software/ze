@@ -302,7 +302,47 @@ func (v *VPP) runMPLSFIB(container, work string) (VPPScenarioReport, error) {
 	return v.runFIB(container, work, true)
 }
 
-func (v *VPP) runFIB(container, work string, mpls bool) (VPPScenarioReport, error) {
+// connectNextHop puts the network of VPPNextHop on VPP's loopback, and answers
+// the call that takes it off again. BGP uses only a route whose next hop
+// resolves (RFC 4271 Section 9.1.2), so the router needs a route to 10.0.0.1:
+// Ze reads the address from VPP and has a connected route to its network.
+//
+// The caller MUST make the returned call after Ze stopped. ipv4-fib and mpls-fib
+// use the same address, and mpls-label-pop runs next on a VPP without it.
+func (v *VPP) connectNextHop(container string) (func() error, error) {
+	set := func(command string) error {
+		text, err := v.query(container, vppCommand(command, v.iface, VPPNextHopLoopAddress))
+		if err != nil {
+			return err
+		}
+		// vppctl exits with status zero for a command that VPP refused. VPP
+		// prints nothing when it accepted this one.
+		if refusal := strings.TrimSpace(text); refusal != "" {
+			var tb textbuf.Buffer
+			return errors.New(tb.Str("VPP refused ").Quoted(command).Str(" for ").Str(VPPNextHopLoopAddress).
+				Str(" on ").Str(v.iface).Str(": ").Str(refusal).String())
+		}
+		return nil
+	}
+	if err := set("set interface ip address"); err != nil {
+		return nil, err
+	}
+	return func() error { return set("set interface ip address del") }, nil
+}
+
+// runFIB proves that a route of an iBGP peer reaches VPP's FIB, and leaves it
+// when the session ends.
+//
+// MUTATION: remove the call of connectNextHop; no route covers the next hop, BGP
+// excludes the peer's route, and the "installed" check fails.
+func (v *VPP) runFIB(container, work string, mpls bool) (report VPPScenarioReport, failure error) {
+	disconnect, err := v.connectNextHop(container)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	// Deferred first, so it runs after the deferred stop of Ze.
+	defer func() { failure = errors.Join(failure, disconnect()) }()
+
 	scenario := VPPScenarioIPv4FIB
 	peerFile := "peer-script"
 	configFile := "fib.conf"
