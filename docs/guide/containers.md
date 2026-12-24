@@ -55,17 +55,21 @@ writable layers and persistent volumes are hard-capped with project quotas.
 
 ## First container walkthrough
 
-1. Fetch the image into the local store:
+1. Run Ze as root on the router. Fetch the image into the local store.
 
 ```
 ze create container image reference redis:7
 ze show container image list
 ```
 
-2. Configure a container network, the instance, a published port, and the
-   matching forward-hook firewall rule in `ze config edit`:
+2. Enable the kernel interface backend so Ze can create the network bridge.
+   Configure the network, instance, published port and matching firewall rule
+   in `ze config edit`. **The forward chain below drops all other transit
+   traffic.** On a router that already forwards for a LAN, add a term that accepts
+   that traffic first, or add the `cache` term to your existing forward chain.
 
-```
+```ze-container-root
+set interface backend kernel
 set container network lan prefix 10.200.0.0/24
 set container instance cache image redis:7
 set container instance cache network lan
@@ -82,17 +86,19 @@ set firewall table main chain forward term cache when protocol tcp
 set firewall table main chain forward term cache when destination-port 6379
 set firewall table main chain forward term cache when output-interface zcn-lan
 set firewall table main chain forward term cache then accept
-commit now
 ```
+
+   Review the changes and run `commit confirmed 120` in the editor, then
+   `commit accept` once you have checked that traffic still flows.
 
 3. Inspect the container, its network attachment, and its recent output:
 
 ```
 ze show container list
-ze show container list | limit name cache | extensive
+ze cli -c "show container list | limit name cache | extensive"
 ze show container network list
 ze show container interface list
-ze show container log | limit name cache
+ze cli -c "show container log | limit name cache"
 ze show doctor
 ```
 
@@ -173,14 +179,17 @@ Configure a `health-check` block under `container instance <name>` to verify
 that the workload inside a running container is healthy without altering its
 `restart` policy:
 
-```
+```ze-container-root
+set container instance cache image redis:7
 set container instance cache health-check command "/usr/bin/redis-cli ping"
 set container instance cache health-check interval 15
 set container instance cache health-check timeout 3
 set container instance cache health-check retries 3
 set container instance cache health-check start-period 30
-commit now
 ```
+
+The example uses the same image as the walkthrough. Keep your existing
+image if it differs. Review the changes and run `commit now`.
 
 | Leaf | Type and range | Default | Notes |
 |------|----------------|---------|-------|

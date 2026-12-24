@@ -142,7 +142,7 @@ a commit (see
 <!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, system address-group -->
 <!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
 
-```text
+```ze
 policy {
     address-group customers {
         cidr [ 203.0.113.0/24 2001:d00::/24 ];
@@ -205,7 +205,7 @@ See [BGP Role](bgp-role.md#the-upstream-check-a-role-inserts).
 This hides every route tagged 4242, raises the administrative distance of routes
 tagged 100 to 90, and keeps the others:
 
-```
+```ze
 policy {
     statement RIB-IMPORT {
         rule drop-4242 {
@@ -370,7 +370,7 @@ the accumulated edits; `final deny` rejects).
 This example installs `10.0.0.0/24` from IS-IS and hides `10.1.0.0/24` using a
 pure-data `prefix-list` and a `statement` with `final deny`:
 
-```text
+```ze
 policy {
     prefix-list ISIS-IN {
         entry allowed { prefix 10.0.0.0/24; }
@@ -384,6 +384,7 @@ policy {
     }
 }
 isis {
+    net 49.0001.0000.0000.0001.00;
     filter {
         import {
             filters [ ISIS-IN-PREFIXES ];
@@ -465,7 +466,7 @@ output with the same forwarding worker as the internal plugin.
 Choose one of these `bus` endpoint blocks. `rib` names the system RIB
 implementation, while `bgp-rib` names BGP route storage.
 
-```
+```ze
 bus {
     endpoint system-rib {
         internal rib;
@@ -473,7 +474,7 @@ bus {
 }
 ```
 
-```
+```ze
 bus {
     endpoint system-rib {
         internal rib;

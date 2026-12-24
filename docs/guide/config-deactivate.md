@@ -82,7 +82,7 @@ When a config is dumped or migrated to the set format (one statement
 per line: `set <path> <value>`), inactivity is declared with a separate
 `inactive` line:
 
-```
+```ze
 set bgp router-id 10.0.0.1
 inactive bgp router-id
 

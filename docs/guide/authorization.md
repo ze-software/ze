@@ -73,7 +73,7 @@ These rules then still apply. The first authorizer any surviving backend
 contributed decides. Where the local backend survived, that is the local RBAC
 store this page describes.
 
-A TACACS+ server declared with no shared secret puts a daemon in that state. So
+A RADIUS `source-address` that Ze cannot bind puts a daemon in that state. So
 does any other error while the chain is built.
 
 Where EVERY backend failed there is no chain, and then **every command is
@@ -426,7 +426,7 @@ client-edge.conf`, adds the configuration's name to the string:
 file alone. This profile lets its user change the daemon's configuration and
 edit `client-edge.conf`, but refuses a commit of `client-edge.conf`:
 
-```
+```ze-security-profile
 edit {
     default-action allow
     entry 10 {
@@ -489,19 +489,15 @@ system {
                 default-action allow
                 entry 10 {
                     action deny
-                    match "restart"
-                }
-                entry 20 {
-                    action deny
-                    match "kill"
-                }
-                entry 30 {
-                    action deny
-                    match "clear"
+                    match "show audit"
                 }
             }
             edit {
                 default-action deny
+                entry 10 {
+                    action allow
+                    match "clear interface counters all"
+                }
             }
         }
         profile monitoring {
@@ -512,10 +508,6 @@ system {
                     match "show bgp"
                 }
                 entry 20 {
-                    action allow
-                    match "show bgp"
-                }
-                entry 30 {
                     action allow
                     match "show interface"
                 }
@@ -528,12 +520,18 @@ system {
 }
 ```
 
+Here `noc` can run every read command except `show audit`, and one command that
+changes state: `clear interface counters all`. A `clear`, `request` or other
+command that changes state is judged in `edit`, so an entry for it under `run`
+decides nothing.
+<!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath -->
+
 ### Assigning profiles to users
 
 Profiles are assigned in the `system > authentication > user` block.
 Each user has a `profile` leaf that takes a list of profile names:
 
-```
+```ze-security-users
 system {
     authentication {
         user alice {
@@ -574,9 +572,9 @@ See `tacacs.md` for full TACACS+ configuration.
 
 ### Login-service sets
 
-Define named login-service sets under `system authorization login-service` beside `profile`. Each set lists the registered login doors (`ssh`, `web`, `rest`, `grpc`, `mcp`) that an account can authenticate through.
+Define named login-service sets under `system authorization login-service` beside `profile`. Each set lists the registered login doors (`ssh`, `web`, `rest`, `grpc`, `mcp`, `gnmi`, `looking-glass`) that an account can authenticate through.
 
-```
+```ze-security-login
 system {
     authorization {
         login-service ops-ssh-web {
@@ -668,7 +666,7 @@ denies configuration changes and commands such as `restart`, `kill`, `clear`,
 Set `default-action deny` and add `allow` entries for each permitted
 command:
 
-```
+```ze-security-authorization
 profile monitoring {
     run {
         default-action deny
@@ -693,32 +691,36 @@ This user can run `show rib bgp` (authorized on its canonical line
 
 ### Deny dangerous commands (denylist)
 
-Set `default-action allow` and add `deny` entries for commands to block:
+Set `default-action allow` and add `deny` entries for commands to block.
+Commands that change state are judged in `edit`, so deny them there:
 
-```
+```ze-security-authorization
 profile noc {
     run {
         default-action allow
+    }
+    edit {
+        default-action allow
         entry 10 {
             action deny
-            match "restart"
+            match "request reboot"
         }
         entry 20 {
             action deny
-            match "kill"
+            match "clear"
         }
-    }
-    edit {
-        default-action deny
     }
 }
 ```
+
+This user can also open the configuration editor and commit, because the `edit`
+default is `allow`. To refuse that, add a `deny` entry that matches `config`.
 
 ### Allow a command family but deny a specific sub-command
 
 Use entry ordering. Lower-numbered entries are evaluated first:
 
-```
+```ze-security-profile
 run {
     default-action deny
     entry 10 {
@@ -742,7 +744,7 @@ before entry 10 could deny it.
 When prefix matching is too broad, use regex to allow only specific
 sub-commands:
 
-```
+```ze-security-profile
 run {
     default-action deny
     entry 10 {
@@ -762,7 +764,7 @@ without trailing arguments or pipes) but denies `show bgp rs` or
 A user can be assigned multiple profiles. They are evaluated in list
 order; the first profile with a matching entry wins:
 
-```
+```ze-security-password
 system {
     authentication {
         user ops {
@@ -785,8 +787,8 @@ system {
             run {
                 default-action deny
                 entry 10 {
-                    action deny
-                    match "kill"
+                    action allow
+                    match "show interface"
                 }
             }
             edit { default-action deny; }
@@ -796,9 +798,9 @@ system {
 ```
 
 For user `ops`, the command `show bgp peer` matches entry 10 in
-`restricted` (allow). The command `kill` matches entry 10 in
-`ops-extra` (deny). An unmatched command like `summary` falls to the
-first profile's default (deny).
+`restricted` (allow). The command `show interface` matches no entry in
+`restricted`, and matches entry 10 in `ops-extra` (allow). An unmatched
+command like `show health` falls to the first profile's default (deny).
 
 ## Fail-closed behaviour
 
@@ -826,7 +828,7 @@ logged as a warning and raised in `ze show errors` under
 `doctor-authz-profile-unknown`, at most once a minute per name, with the
 command that defines it:
 
-```
+```console
 set system authorization profile <name> run default-action allow
 ```
 

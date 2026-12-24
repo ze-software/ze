@@ -238,7 +238,7 @@ ze set debug module bgp.reactor                        # Enable debug
 ze set debug module bgp.reactor flag update            # Add a flag filter
 ze set debug module bgp.reactor scope neighbor 192.0.2.1  # Add a scope filter
 ze delete debug module bgp.reactor                     # Disable debug
-ze show debug profile | limit name default                     # Show stored profile (offline)
+ze show debug profile '|' limit name default                   # Show stored profile (offline)
 show debug                                              # Show live daemon state (YANG RPC)
 ze set debug profile name deep-trace                   # Save named profile
 ze set debug active name deep-trace                    # Apply a saved profile after restart

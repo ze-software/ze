@@ -53,6 +53,14 @@ routing table reports counted
 | `graceful-restart / long-lived / family / stale-time` | uint32 | -- | Per-family Long-Lived Stale Time in seconds (0-16777215, mandatory per entry) advertised in code 71 |
 <!-- source: internal/component/bgp/plugins/gr/yang/ -- ze-graceful-restart YANG schema -->
 
+Set [`bgp update-delay max-delay`](configuration.md#startup-convergence-hold-update-delay)
+as well, so that Ze's own restart is graceful. Its default is 0, and without it a
+restarted Ze does not defer route selection. It sends its End-of-RIB marker as
+soon as its own table is out, and that marker makes helpers drop the routes Ze
+has not relearned.
+<!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold, Peer.startInitialRoutes -->
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral.arm -->
+
 ## How It Works
 
 ### What Ze Advertises
@@ -150,6 +158,16 @@ re-establishment rather than waiting for Ze to re-advertise.
 <!-- source: internal/component/bgp/reactor/peer_gr_flags.go -- restartFlagsFor -->
 <!-- source: internal/component/bgp/grmarker/grmarker.go -- SetRBit, SetFBit -->
 <!-- source: internal/plugins/fib/kernel/register.go -- preservesForwardingState -->
+
+These two bits belong to code 64. The LLGR capability, code 71, has an F bit of
+its own for each family, and Ze always sends it as 1, on a cold start too. RFC
+9494 Section 3.1 says a set bit "indicates that the state has been preserved",
+so after a cold start Ze reports preserved state it does not have. A peer that
+also applies the code-64 rule above still drops Ze's stale routes when code 64
+has the bit clear. A peer that reads only the code-71 bit keeps them until Ze
+sends End-of-RIB or the peer's timer expires.
+<!-- source: internal/component/bgp/plugins/gr/gr_llgr.go -- parseLLGRCapValueWithOmissions -->
+<!-- source: internal/component/bgp/grmarker/grmarker.go -- SetFBit -->
 
 When the running configuration enables BGP graceful restart, Ze reserves a
 private record beside the database. A restart, reboot or full-data restore
@@ -257,6 +275,8 @@ rather than leaving an observable GR retention window.
 
 For a nonzero Restart Time, the RIB also starts a safety timer at
 `restart-time + 5s`. This margin leaves the GR plugin time to finish its work.
+The timer keeps running after the peer reconnects, so a route still stale when it
+expires is removed even though the session is back.
 With a zero Restart Time the GR plugin releases routes immediately or enters
 the negotiated LLGR period. If it stops partway through, the RIB drops any
 routes the plugin left fresh on the lost connection as it processes DOWN.
@@ -550,8 +570,9 @@ The timer fixture `llgr-peer-stale-time-drives-timer.ci` gives the source a
 3-second LLST and a control peer 60 seconds, against Ze's local 3600. Its
 receiver acknowledges the control's initial route and LLGR_STALE advertisement
 before the source advertises. This order matters: each LLGR entry calls
-`clear bgp rib out` for the destination's whole family, not just the routes
-from the peer entering LLGR. The source's later transition must therefore
+`clear bgp rib out-excluding-owner`, which resends the whole family to every
+destination except the peer entering LLGR, not just the routes from that peer.
+The source's later transition must therefore
 deliver its two retained routes and the already-stale control route, each
 with LLGR_STALE in the same UPDATE as that route. Only the receiver grants
 route-server and RIB output; the strict source and control peers receive only
@@ -561,7 +582,8 @@ control remains in the received RIB and is forbidden from being withdrawn
 on the receiver's wire.
 <!-- source: internal/test/fixture/plugin_fixture_llgr_lifecycle.go -- llgrLifecycle -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- wireStateCallbacks -->
-<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- outboundResend -->
+<!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- readvertiseLLGR -->
+<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, resend -->
 
 A peer selector given to bgp-rib by name matches the configured name the
 session's state events carried (`selectsPeer`), since bgp-rib keys sessions by

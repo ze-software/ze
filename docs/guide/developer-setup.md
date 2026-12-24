@@ -691,7 +691,7 @@ one package while you develop it").
 judges only the change set against the upstream, so on a fresh clone it judges
 nothing and proves nothing about the setup.
 
-The full verification, `./le verify current`, is Thomas's release check. It
+The full verification, `./le verify current`, is the maintainer's release check. It
 refuses unless stdin and stdout are a terminal, so it is started by hand at one
 when a release needs it, never from an agent or a script.
 

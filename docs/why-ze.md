@@ -6,9 +6,10 @@ and plugin engine. You can use it as a route controller, or evaluate it as the
 software that configures a router and its services.
 <!-- source: feature-gates.txt -- BGP, routing, management and network-service feature boundaries -->
 
-> Ze is pre-release software. This assessment was reviewed on November 16, 2026.
-> APIs and configuration syntax can change. The
-> [feature inventory](https://ze-software.net/reference/feature-status/) records
+> This page describes the development version of Ze, called `master` on this site.
+> We reviewed this assessment on November 16, 2026. Ze is still pre-release,
+> so APIs and configuration syntax can change. The
+> [feature inventory](https://ze-software.net/release/master/reference/feature-status/) records
 > implementation scope and maturity, including partial and experimental features.
 > Corrections are welcome through the
 > [issue tracker](https://github.com/ze-software/ze/issues).
@@ -37,7 +38,7 @@ without configuring those services.
 
 For an existing ExaBGP deployment, `ze exabgp migrate` converts configuration
 and `ze exabgp plugin` bridges process scripts. The
-[migration guide](https://ze-software.net/use-cases/exabgp-migration/) explains the differences to check
+[migration guide](https://ze-software.net/release/master/use-cases/exabgp-migration/) explains the differences to check
 with your own configuration and scripts before replacing a deployment.
 <!-- source: internal/plugins/exabgp/main.go -- cmdMigrate, cmdPlugin -->
 
@@ -142,16 +143,16 @@ that the whole routing suite is ready for your network.
 
 ### You need a feature Ze does not provide
 
-The [feature inventory](https://ze-software.net/reference/feature-status/)
+The [feature inventory](https://ze-software.net/release/master/reference/feature-status/)
 records what each feature implements and the evidence behind its maturity.
-The [comparison](https://ze-software.net/compare/bgp/) identifies gaps such as BGP confederation
+The [comparison](https://ze-software.net/release/master/compare/bgp/) identifies gaps such as BGP confederation
 support and PIM multicast routing. Check the behavior your deployment depends
 on, including the selected dataplane, rather than infer support from a protocol
 name.
 <!-- source: docs/comparison.md -- Key Gaps and protocol comparison tables -->
 <!-- source: features/rest-grpc-api.md -- example of partial feature scope -->
 
-The [standards coverage pages](https://ze-software.net/quality/rfc-compliance/)
+The [standards coverage pages](https://ze-software.net/release/master/quality/rfc-compliance/)
 describe what has been tested and what is missing. They list tests that still
 need checking separately from behavior Ze does not implement. A feature label
 or a large test count alone does not tell you whether Ze meets your network's
@@ -221,7 +222,7 @@ that contract, and the [API guide](guide/api.md) describes daemon management.
 
 ## Further reading
 
-- [Feature inventory](https://ze-software.net/reference/feature-status/): scope, maturity and evidence for each feature.
-- [Feature comparison](https://ze-software.net/compare/bgp/): differences between routing implementations.
+- [Feature inventory](https://ze-software.net/release/master/reference/feature-status/): scope, maturity and evidence for each feature.
+- [Feature comparison](https://ze-software.net/release/master/compare/bgp/): differences between routing implementations.
 - [Architecture](architecture.md): the configuration engine, subsystems and plugins.
 - [Quick start](guide/quickstart.md): a first lab deployment.

@@ -4,7 +4,7 @@ This page walks through BGP peer configuration specifically, since it is
 the most-configured surface. For every other subsystem's config syntax
 (interfaces, firewall, L2TP, DHCP, and the rest of Ze's 38 plugin groups),
 see the generated [Configuration
-Reference](https://ze-software.net/reference/configuration/), built
+Reference](https://ze-software.net/release/master/reference/configuration/), built
 straight from each plugin's own YANG module.
 
 ### Peer Settings
@@ -22,10 +22,10 @@ Peers are keyed by name (`peer <name> { }`) with IP and AS in nested containers:
 | `timer/receive-hold-time` | Hold timer (0 or 3-65535 seconds) | 1-2 rejected |
 | `connection/remote/connect` | Initiate outbound connections (boolean) | Default: true |
 | `connection/local/accept` | Accept inbound connections (boolean) | Default: true |
-| `md5-password` | TCP MD5 authentication | Optional |
-| `outgoing-ttl` | TTL for outgoing packets | Optional |
-| `ttl-security` | Minimum TTL for incoming packets | Optional |
-| `group-updates` | Enable/disable UPDATE grouping | Default: enabled |
+| `connection/md5/password` | TCP MD5 authentication | Optional |
+| `connection/ttl/set` | TTL for outgoing packets | Optional |
+| `connection/ttl/min` | Minimum TTL for incoming packets | Optional |
+| `behavior/group-updates` | Enable/disable UPDATE grouping | Default: enabled |
 
 <!-- source: internal/component/bgp/config/resolve.go -- ResolveBGPTree config resolution -->
 <!-- source: internal/component/bgp/config/peers.go -- peer config parsing -->
@@ -106,7 +106,7 @@ what Cisco and Juniper do for the same event.
 
 `reconnect backoff` asks for the opposite: the peer comes back on its usual connect backoff, 5 to 60 seconds. `reconnect timer`, or an `idle-timeout` above 0, waits idle-timeout x 2^(N-1), capped at 1 hour. The wait comes from the family that exceeded its maximum, and resets on a stable session. A `reconnect` value that contradicts `idle-timeout` in the same block is a config error.
 
-**PeeringDB integration:** `resolve peeringdb max-prefix <asn>` queries PeeringDB for a peer's ASN and updates prefix maximums automatically. A configurable margin (default 10%) is added to PeeringDB values. The PeeringDB URL is configurable under `system { peeringdb { url; margin; } }` for private mirrors. Staleness warnings appear when prefix data is older than 6 months.
+**PeeringDB integration:** `resolve peeringdb max-prefix <asn>` answers the IPv4 and IPv6 prefix counts PeeringDB holds for an ASN and changes nothing. `update bgp peer <selector> prefix` queries PeeringDB for each matched peer, adds a configurable margin (default 10%), and writes the new maximums to the configuration draft. Commit the draft to apply them. The PeeringDB URL is configurable under `system { peeringdb { url; margin; } }` for private mirrors. Staleness warnings appear when prefix data is older than 6 months.
 
 **Prometheus metrics:** `ze_bgp_prefix_count`, `ze_bgp_prefix_maximum`, `ze_bgp_prefix_warning`, `ze_bgp_prefix_warning_exceeded`, `ze_bgp_prefix_ratio`, `ze_bgp_prefix_maximum_exceeded_total`, `ze_bgp_prefix_teardown_total`, `ze_bgp_prefix_stale`.
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- prefix limit enforcement -->
@@ -132,9 +132,9 @@ Default enabled. Configurable via `ze.bgp.reactor.update-groups` (boolean, defau
 | Feature | Description |
 |---------|-------------|
 | TCP_NODELAY | Disables Nagle's algorithm. BGP messages are application-framed; Nagle only adds latency. |
-| DSCP CS6 (RFC 4271 S5.1) | Sets IP_TOS/IPV6_TCLASS to 0xC0 so network QoS policies prioritize BGP traffic. |
+| DSCP CS6 (RFC 4271 Appendix E) | Sets IP_TOS/IPV6_TCLASS to 0xC0 so network QoS policies prioritize BGP traffic. |
 | Graceful TCP close | Half-close (CloseWrite) before Close sends FIN instead of RST, ensuring remote peers read pending NOTIFICATIONs. |
-| Send Hold Timer (RFC 9687) | Detects when local side cannot write to peer. Duration: max(8min, 2x hold-time), or the per-peer `send-hold-time`, which must exceed the hold time. Sends NOTIFICATION code 8 on expiry. Stopped when the negotiated hold time is zero, since such a session sends nothing. |
+| Send Hold Timer (RFC 9687) | Closes a session on which Ze has sent nothing for the send hold time. Duration: the greater of 8 minutes and twice the negotiated hold time, or the per-peer `send-hold-time`, which must exceed `receive-hold-time`. Ze also refuses a non-zero value below 480 seconds; that floor is Ze's own limit, not the RFC's. On expiry Ze tries to send NOTIFICATION code 8 and closes the connection. Stopped when the negotiated hold time is zero, since such a session sends nothing. A socket write that blocks ends the session earlier, at the write budget (30 seconds by default, `ze.fwd.write.deadline`; see Write deadline below), so a longer `send-hold-time` does not extend that case. |
 | Hold timer expiry (RFC 4271 Section 8.2.2, Event 10) | Every expiry sends NOTIFICATION code 4 (Hold Timer Expired) and stops the session. Ze grants no reprieve for CPU congestion. |
 | Write deadline | Every route write to a session carries a 30s write budget (configurable via `ze.fwd.write.deadline`); control messages carry a third of the hold time, between 10s and 30s. A peer that accepts no data for the budget has its session closed, logged and raised as `doctor-bgp-peer-not-reading`, and ze reconnects. |
 | Bounded overflow pool | Two-tier pool: per-peer pools (64 slots) absorb steady-state traffic, shared MixedBufMux overflow pool (auto-sized from peer prefix maximums, overridable via `ze.fwd.pool.size` byte budget) bounds overflow memory. |
@@ -173,7 +173,7 @@ Cluster ID defaults to Router ID per RFC 4456 Section 7.
 |------------|-----------|--------|
 | 4-byte ASN | `asn4` | enable / disable / require / refuse (default enable) |
 | Route Refresh | `route-refresh` | enable / disable / require / refuse; absent means not advertised |
-| ADD-PATH | `add-path` | Per-family send/receive/both |
+| ADD-PATH | `add-path` | Per-family `direction`: `send`, `receive` or `send/receive` |
 | Extended Message | `extended-message` | enable / disable / require / refuse; absent means not advertised |
 | Extended Next Hop | `nexthop` | Per-family AFI mapping |
 | Graceful Restart | `graceful-restart` | `short-lived` (`restart-time` 0-4095s, optional `family`), `long-lived` (`family` with per-family `stale-time` 0-16777215s) |
@@ -197,7 +197,7 @@ External processes receive BGP events and send commands:
 
 - JSON event encoding (peer-up, peer-down, route updates)
 - Text command protocol (route announce/withdraw)
-- Configurable message filtering (receive-update, receive-open, etc.)
+- Configurable message filtering by bus message name (`bgp:update`, `bgp:open`, `bgp:state` and others), with a `direction` tag that selects received or sent messages
 - Neighbor change notifications
 
 ## Dependency Graph

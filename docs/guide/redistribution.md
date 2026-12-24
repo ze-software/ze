@@ -24,6 +24,21 @@ policy {
     loop-detection no-self-as {
         allow-own-as 0;
     }
+    prefix-list CUSTOMERS {
+        entry customer-a { prefix 198.51.100.0/24; }
+    }
+    statement CUSTOMERS-IN {
+        rule allow {
+            when { prefix-list CUSTOMERS; }
+            action accept;
+        }
+    }
+    statement PREPEND-2 {
+        rule prepend {
+            set { as-path-prepend 2; }
+            action continue;
+        }
+    }
 }
 
 bgp {
@@ -35,24 +50,40 @@ bgp {
     }
     filter {
         import {
-            filters [ no-self-as rpki:validate ];
+            filters [ no-self-as ];
             final accept;
         }
     }
     group customers {
         filter {
             import {
-                filters [ community:scrub ];
-                final accept;
+                filters [ CUSTOMERS-IN ];
+                final deny;
             }
             export {
-                filters [ aspath:prepend ];
+                filters [ PREPEND-2 ];
                 final accept;
+            }
+        }
+        peer customer-a {
+            connection {
+                local { ip 192.0.2.1; }
+                remote { ip 192.0.2.2; }
+            }
+            session {
+                asn { remote 65001; }
+                family { ipv4/unicast { prefix { maximum 100; } } }
             }
         }
     }
 }
 ```
+
+`customer-a` is an external peer. RFC 8212 rejects every route in a direction
+that has no explicit policy, so the group states both. Ze accepts only the
+customer's own prefix, and sends the customer every route with the local AS
+prepended two more times.
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 
 <!-- source: internal/component/bgp/reactor/filter/yang/ze-loop-detection.yang -- loop-detection type -->
@@ -79,8 +110,11 @@ detection (RFC 4271 Section 9) and cluster-list loop detection (RFC 4456 Section
 
 ### External plugin filters
 
-External plugins declare filters at startup using `<plugin>:<filter>` names.
-Example: `rpki:validate`, `community:scrub`.
+External plugins declare filters at startup using `<plugin>:<filter>` names. For
+example, a plugin of yours named `acme` that declares the filter `scrub` is
+written `acme:scrub`. If the named plugin is not running, the chain rejects every
+route. RPKI origin validation is not a chain member: configure it under
+`bgp { rpki { } }` ([RPKI](rpki.md)).
 
 ### How It Works
 
@@ -148,9 +182,12 @@ Chains are cumulative across config levels:
 Each configured direction requires its own `final`, even with no active filters.
 The most specific configured direction supplies the effective final decision.
 An absent direction inherits its parent's policy without creating a new policy.
-With no configured policy at any level, operator policy stays absent: EBGP
-rejects at exhaustion under RFC 8212 Section 3, while IBGP accepts. Automatic
+With no configured policy at any level, operator policy stays absent. EBGP then
+rejects in both directions under RFC 8212 Section 3. IBGP accepts received
+routes, but Ze sends a learned route to an IBGP peer only under an export policy
+or through a route-server or reflector role. Automatic
 and inactive references do not supply an operator policy.
+<!-- source: internal/component/bgp/filterapi/export_kind.go -- UnconfiguredExportAccepts -->
 <!-- source: internal/component/policy/chain.go -- ExtractChain, ConcatChains -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.Configured, Policy.AcceptsAtEnd -->
 
@@ -268,7 +305,11 @@ Redistribution moves a route a protocol already holds into another protocol.
 The `redistribute` root is a separate config root from `bgp { filter }`, and
 nothing in this section changes what a BGP session accepts or advertises.
 
-```
+Configure BGP, OSPFv3 for IPv6 and IS-IS before adding these rules.
+Ze checks that each required protocol has its own configuration block.
+<!-- source: internal/component/config/loader_redistribute.go -- RefuseRedistributeRules, refuseAbsentRoot -->
+
+```ze-routing-redist-bgp-isis-ospf
 policy {
     statement redistribute-ospf-bgp {
         rule only-v6 {
@@ -317,7 +358,10 @@ attached to the route, for example the `tag` leaf of a static route.
 <!-- source: internal/plugins/redistribute/register_reference.go -- importFiltersPattern -->
 <!-- source: internal/plugins/redistribute/redistribute.go -- redistRoute -->
 
-```
+On a router running OSPF, use this rule to import only static routes
+with tag 4242.
+
+```ze-routing-redist-ospf
 policy {
     statement redistribute-ospf-static {
         rule allow-tag-4242 {
@@ -423,7 +467,9 @@ IGP cost, a static route's zero) is not a figure a BGP neighbour can compare.
 <!-- source: internal/plugins/isis/redistribute/export.go -- exportVerdict -->
 <!-- source: internal/plugins/ospf/redistribute/export.go -- exportVerdict -->
 
-```
+On a router running BGP, this rule sets MED to 50 for imported static routes.
+
+```ze-routing-redist-bgp
 policy {
     statement redistribute-bgp-static {
         rule mark-metric {

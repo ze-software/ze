@@ -427,7 +427,9 @@ Request only your own enclosing root in Stage 1 `WantsConfig`—for example,
 `"acme-guard"` for a top-level container, `"service/acme-monitor"` when
 augmenting a container under `service`, or `"service"` when augmenting a leaf
 directly onto `service` (`wants-config` paths can name a container or a YANG
-`list`, but cannot descend below a `list`). Do not add `"policy"` to `WantsConfig`. When Ze
+`list`, but cannot descend below a `list`, with one exception:
+`"network/instance/*/<block>"` asks for your block in each network instance, and each
+section then has the references of its own instance). Do not add `"policy"` to `WantsConfig`. When Ze
 joins your module, it discovers every projected branch in the schema
 (`yang.NewProjectionPlan`) and attaches each path to the most specific
 requested root that covers it, recording an inferred read dependency on

@@ -175,12 +175,13 @@ Configure session timeouts and concurrency caps under `container shell`.
 Changing these values does not restart running containers or end existing
 sessions; new sessions pick up the updated limits.
 
-```
+```ze
 set container shell idle-timeout 900
 set container shell absolute-timeout 28800
 set container shell session-limit 4
-commit now
 ```
+
+Review the changes, then run `commit now` in the editor.
 
 | Leaf | Type and range | Default | Meaning |
 |------|----------------|---------|---------|
@@ -277,7 +278,6 @@ container's mount namespace inside the child before calling
 | `container <name> is not running (state: ...)` | The container is `stopped`, `restarting`, or `failed` | `ze request container restart name <name>` |
 | `container <name> is disabled in the configuration` | `enabled` is `false` | `set container instance <name> enabled true` |
 | `container <name> is waiting for its image <ref>` | Image is absent from the store | `ze create container image reference <ref>` |
-| `grants CAP_SYS_PTRACE` or `grants all` | Trace-capable containers are refused under entry design A1 | `delete container instance <name> capability sys-ptrace` (or remove `all`) |
 | `session limit reached` | Container reached `session-limit` or daemon reached global cap `16` | `ze show container session list` then `ze delete container session id <id>` |
 | `doctor-container-session-process-survived` (order `809`, warning) | A shell session process remained alive after `SIGHUP` and `SIGKILL` | `ze request container restart name <name>` (kills the container's control group) |
 | `doctor-container-terminal-refused` (order `810`, warning) | Container sent a non-PTY-master descriptor over the console socket; Ze closed the fd and killed the entering process | Inspect `ze show container log \| limit name <name>` and verify the container image before retrying |

@@ -663,7 +663,7 @@ An FRR cell names the configuration command, or the source file, at release tag
 <!-- source: internal/plugins/fib/kernel/backup_report.go -- doctor-fib-backup-not-programmed -->
 <!-- source: features/aigp.md -- Scope gaps -->
 <!-- source: internal/component/bgp/fsm/timer.go -- Timers, no MinRouteAdvertisementIntervalTimer -->
-<!-- source: standards/rfc/short/rfc5925.md -- TCP-AO requirements -->
+<!-- source: standards/rfc/short/rfc5925.md -- Overview, Ze does not implement TCP-AO -->
 <!-- source: pkg/ze/engine.go -- public engine interface -->
 <!-- source: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L1084-L1098 -- N-bit and hard administrative reset -->
 <!-- source: features/bfd-liveness-detection.md -- Scope gaps -->

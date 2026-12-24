@@ -81,7 +81,7 @@ account when prompted. The example binds SSH to loopback for local testing.
 
 The commands below read the current active config from zefs, convert it to set format, append the SSH and RBAC changes, render the import file, validate the result, then load it back into zefs with one `ze config import` command. Unrelated existing config sections stay in the candidate because they came from `ze config cat`.
 
-```bash
+```ze-security-passwords-shell
 set -euo pipefail
 
 echo 'Choose the admin password'
@@ -194,14 +194,16 @@ return to `ze>` without changing any settings.
 
 ### How authorization decides
 
-Once you define any `system.authorization` profile, authorization is in use and it fails closed for a user the profiles do not cover:
+Once the configuration defines a `system.authorization` profile, or names one for an account, authorization is in use and it fails closed for a user the profiles do not cover. Naming a built-in profile such as `read-only` counts.
 
-- A user who authenticates but resolves **no applicable profile** is **denied every command**, not granted access. Assign every account a profile. A profile reaches an account either through `system.authentication.user <name> profile ...` (local users) or through the TACACS+/RADIUS priv-level mapping (remote users).
-- A box that defines **no** `system.authorization` profile at all stays fully permissive: with authorization unconfigured there is nothing to enforce.
+- A user who authenticates but resolves **no applicable profile** is **denied every command**, not granted access. Assign every account a profile. A profile reaches a local account through `system.authentication.user <name> profile ...`. It reaches a remote user through the TACACS+ privilege-level mapping (`tacacs-profile`), or through the Filter-Id in the RADIUS answer and the RADIUS `default-profile`.
+- A box that neither defines nor names a profile allows every command to an account with no profile, except the [explicit-grant commands](authorization.md#explicit-grant-commands-default-deny). That includes commands that change the router.
+<!-- source: internal/component/config/infra/authz.go -- extractAuthzConfig, namedProfiles -->
+<!-- source: internal/component/authz/register.go -- authorizeWithNilStore -->
 
 There is a third state, and it is the one to plan for.
 
-- When a backend cannot be BUILT, it is dropped and the chain composes without it. A TACACS+ server declared with no shared secret does this. The local backend then answers the login. The profiles above govern the command, so a box with local profiles keeps working to its own rules.
+- When a backend cannot be BUILT, it is dropped and the chain composes without it. A RADIUS `source-address` that Ze cannot bind does this. The local backend then answers the login. The profiles above govern the command, so a box with local profiles keeps working to its own rules.
 - When EVERY backend fails to build there is no chain. Nothing authenticates, ssh is not started, and every command is refused.
 
 So local profiles are what carry a box through a broken central server. A box that leaves authorization to TACACS+ or RADIUS and declares none of its own has nothing to fall back to. That is the reason this guide has you define them.
@@ -231,7 +233,7 @@ If you never want the bootstrap admin to authenticate, disable it explicitly wit
 
 Each public key has a local name, a key type, and the base64 body of the SSH public key. The key value is the middle field of a line from `~/.ssh/id_ed25519.pub`.
 
-```bash
+```ze-security-key-shell
 set -euo pipefail
 
 ALICE_KEY="$(cut -d' ' -f2 /home/alice/.ssh/id_ed25519.pub)"
@@ -303,8 +305,9 @@ commits that would lock out your own session are refused unless confirmed with
 
 Delete the user from `system.authentication.user` and reload. The removal takes
 effect at once on every credential surface: the web password, the web session
-cookie the browser still holds, the SSH password, the SSH public key, and
-`Bearer <user>:<pass>` over REST and gRPC. The daemon does not restart, and the
+cookie the browser still holds, the SSH password, the SSH public key,
+`Bearer <user>:<pass>` over REST and gRPC, and the user logins of gNMI and the
+looking glass in `auth-mode user`. The daemon does not restart, and the
 24-hour web session TTL is a ceiling rather than the only test.
 
 Removal governs NEW connections. A session that is already open outlives it until
@@ -312,7 +315,13 @@ the connection closes, because an operator may be editing their own account. A
 session a TACACS+ or RADIUS backend granted is not revoked by the local user
 list, which never authenticated it.
 
-Withdrawing a login door obeys the same rule. Edit a `system authorization login-service`
+Two streams are the exception. Ze ends an open gNMI `Subscribe` `STREAM` and an
+open looking-glass event stream when their local user is removed, changes
+credentials or loses the login door.
+<!-- source: internal/component/gnmi/auth.go -- Server.streamCallerAllowed -->
+<!-- source: internal/component/lg/auth.go -- LGServer.callerSessionStillValid -->
+
+Withdrawing a login door obeys the same rules. Edit a `system authorization login-service`
 set or change an account's `login-service` leaf and reload. Open SSH sessions,
 open gRPC streams, and open web SSE streams survive until the connection closes.
 A web `ze-session` cookie is refused at once with HTTP 401 on the next request.

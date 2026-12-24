@@ -77,6 +77,13 @@ client addresses may reach the web UI; refused connections close at `Accept`
 before TLS and increment `ze_web_source_refused_total`, and a plain commit from
 the web UI that would exclude the committing client's address is refused unless
 `commit confirmed` is used. See [Service source access lists](source-access-lists.md).
+
+If you put a reverse proxy in front of the web UI, Ze sees the proxy's address
+for every client. The clients of a proxy on another host share one limit of 10
+refused logins a minute, so refused logins from one of them can lock out the
+others until the minute ends. Ze does not limit clients of a proxy that runs on
+the router. In both cases, set a limit on refused logins for each client in the
+proxy. See [refused-login rate limiting](authentication.md#refused-login-rate-limiting).
 <!-- source: internal/component/web/yang/ze-web-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/web/metrics.go -- countWebSourceRefusal -->
 

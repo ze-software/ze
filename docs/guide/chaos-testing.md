@@ -332,23 +332,30 @@ by hand in which one border router keeps the next hop its neighbour sent.
 
 ## Fault Types
 
-| Category | Examples |
-|----------|---------|
-| Network I/O | Connection failures, partial writes, read timeouts |
-| Wire parsing | Malformed messages, truncated packets |
-| FSM | State machine violations, invalid transitions |
-| Route processing | Dropped updates, corrupted NLRI |
-| Event delivery | Lost messages, out-of-order events |
+Each mode injects its own faults.
+
+| Mode | Faults |
+|------|--------|
+| `ze --chaos-seed` (a real daemon) | Clock: the time read up to 50 ms early or late, timers up to 20% short or long, sleeps up to twice as long. Outgoing connections: refused, delayed, or closed after up to 100 bytes. Listeners: a failed bind or a delayed accept |
+| `./le chaos run` (simulated peers) | Actions the simulated peers take, such as `malformed-update`, `iface-link-flap` and `iface-addr-remove` |
+| `./le chaos run --in-process` | Peer actions, and the wire-level stream faults described above |
+<!-- source: internal/chaos/chaos.go -- ChaosClock, chaosDialer, chaosListenerFactory -->
+<!-- source: internal/component/bgp/config/loader.go -- injectChaos -->
 
 ## Deterministic Replay
 
-With a fixed seed, chaos testing is fully reproducible:
+A fixed seed reproduces a run only in the in-process mode, where the network is
+simulated and the clock is virtual:
 
 ```bash
-# These two runs produce identical fault sequences
-ze --chaos-seed 42 --chaos-rate 0.1 config.conf
-ze --chaos-seed 42 --chaos-rate 0.1 config.conf
+# Run it twice to get the same faults at the same points
+./le chaos run --in-process --seed 42 --duration 30s
 ```
+
+A daemon started with `ze --chaos-seed` uses the real clock and the real
+network, and so does `./le chaos run` without `--in-process`. The same seed
+then gives the same random choices, but they can land on different operations
+in each run.
 
 Seed `0` disables chaos entirely (zero overhead). Seed `-1` uses the current time (non-reproducible).
 <!-- source: cmd/ze/main.go -- chaosSeed handling -->

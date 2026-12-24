@@ -27,7 +27,7 @@ This page uses these addresses:
 
 Keep the active configuration in the `database/` store. The commands below read the current active config, normalize it to set format, append the route-reflector settings, render the import file, validate the result, import it back into the store, and reload the daemon. They do not create `/etc/ze/edge-01.conf`.
 
-```bash
+```ze-shell
 set -euo pipefail
 
 umask 077
@@ -43,7 +43,7 @@ set bus endpoint bgp-rr internal bgp-rr
 set bgp router-id 10.0.0.1
 set bgp session asn local 65000
 
-set bgp peer mitigation-upstream description "Upstream FlowSpec receiver"
+set bgp peer mitigation-upstream description "Upstream mitigation controller"
 set bgp peer mitigation-upstream connection remote ip 10.0.0.2
 set bgp peer mitigation-upstream connection local ip 10.0.0.1
 set bgp peer mitigation-upstream connection ttl min 255
@@ -53,6 +53,8 @@ set bgp peer mitigation-upstream session route-reflector-client disable
 set bgp peer mitigation-upstream session cluster-id 10.0.0.1
 set bgp peer mitigation-upstream filter export filters [ next-hop:unchanged ]
 set bgp peer mitigation-upstream filter export final accept
+set bgp peer mitigation-upstream session family ipv4/unicast mode enable
+set bgp peer mitigation-upstream session family ipv4/unicast prefix maximum 1000
 set bgp peer mitigation-upstream session family ipv4/flow mode enable
 set bgp peer mitigation-upstream session family ipv4/flow prefix maximum 1000
 
@@ -65,6 +67,8 @@ set bgp peer edge-a session route-reflector-client enable
 set bgp peer edge-a session cluster-id 10.0.0.1
 set bgp peer edge-a filter export filters [ next-hop:unchanged ]
 set bgp peer edge-a filter export final accept
+set bgp peer edge-a session family ipv4/unicast mode enable
+set bgp peer edge-a session family ipv4/unicast prefix maximum 1000
 set bgp peer edge-a session family ipv4/flow mode enable
 set bgp peer edge-a session family ipv4/flow prefix maximum 1000
 
@@ -77,6 +81,8 @@ set bgp peer edge-b session route-reflector-client enable
 set bgp peer edge-b session cluster-id 10.0.0.1
 set bgp peer edge-b filter export filters [ next-hop:unchanged ]
 set bgp peer edge-b filter export final accept
+set bgp peer edge-b session family ipv4/unicast mode enable
+set bgp peer edge-b session family ipv4/unicast prefix maximum 1000
 set bgp peer edge-b session family ipv4/flow mode enable
 set bgp peer edge-b session family ipv4/flow prefix maximum 1000
 EOF
@@ -99,6 +105,7 @@ What matters:
 | --- | --- |
 | `bus { endpoint bgp-rr { internal bgp-rr; } }` | Starts the reflector in the daemon. Its registered defaults let it see incoming UPDATEs and OPENs, track peer state and send UPDATEs. Keep those defaults so the reflector also receives FlowSpec validation and GR retention events. |
 | `family ipv4/flow` | Negotiates FlowSpec NLRI with the peer. |
+| `family ipv4/unicast` | Carries the unicast route that must cover each FlowSpec destination. Ze reflects a rule only while it holds a received unicast route that covers the rule's destination prefix. A Ze client applies the same check, so the reflector must send it the unicast route too. Raise the maximum to fit your routes. |
 | `route-reflector-client enable` on edge clients | Routes from clients are reflected to all clients and non-clients. |
 | `filter { export { filters [ next-hop:unchanged ]; final accept; } }` | Keeps the mitigation next-hop unchanged in the export filter chain. Change this only when your design requires a next-hop rewrite (for example `next-hop:self`). |
 | `cluster-id 10.0.0.1` | Uses a stable route reflector cluster ID. |
@@ -121,24 +128,29 @@ If a peer does not show the FlowSpec family, check the remote router address-fam
 
 ## 4. Inject a test FlowSpec rule
 
-The reflector only reflects FlowSpec it *receives*, so originate the test rule from a peer that announces toward the reflector, not from the reflector itself. The rule below matches TCP traffic to `10.0.0.0/8` with destination port 80.
+The reflector only reflects FlowSpec it *receives*, so originate the test rule from a peer that announces toward the reflector, not from the reflector itself. The rule below discards TCP traffic to `203.0.113.0/24` with destination port 80. Replace the prefix with a test prefix of your own.
 
-If the source peer (`mitigation-upstream`, `10.0.0.2`) is itself a Ze node, announce toward the reflector (`10.0.0.1`) with the required `peer <selector>` prefix:
+If the source peer (`mitigation-upstream`, `10.0.0.2`) is itself a Ze node, run these commands on it. They announce toward the reflector (`10.0.0.1`). Send the unicast route that covers the destination first, then the rule:
 
 ```bash
 export XDG_RUNTIME_DIR=/run/ze
-/usr/local/bin/ze cli -c "send bgp 10.0.0.1 update text extended-community discard mp ipv4/flow add destination-ipv4 10.0.0.0/8 protocol tcp destination-port =80"
+/usr/local/bin/ze cli -c "send bgp 10.0.0.1 update text origin igp next-hop 10.0.0.2 nlri add 203.0.113.0/24"
+/usr/local/bin/ze cli -c "send bgp 10.0.0.1 update text extended-community discard mp ipv4/flow add destination-ipv4 203.0.113.0/24 protocol tcp destination-port =80"
 ```
 
-The `peer <selector>` prefix is required; the update command does not dispatch without it. On a non-Ze source, use that router's FlowSpec origination syntax instead.
+Without the unicast route, the reflector holds the rule but does not reflect it. In production the covering route is normally the route that the destination already has. The unicast route here also draws traffic for the prefix to `10.0.0.2`, so do not announce one for a prefix in use.
+<!-- source: internal/component/bgp/plugins/rib/rib_flowspec_validation.go -- flowSpecAuthorized -->
 
-Withdraw it with the same match components:
+The peer selector after `send bgp` is required. On a non-Ze source, use that router's own syntax to originate both routes.
+
+Before you withdraw them, confirm in the FlowSpec table of `edge-a` and `edge-b` that each client received the reflected rule. `show rr peers` on the reflector shows only the sessions and their negotiated families.
+
+Withdraw the rule with the same match components, then the unicast route:
 
 ```bash
-/usr/local/bin/ze cli -c "send bgp 10.0.0.1 update text mp ipv4/flow del destination-ipv4 10.0.0.0/8 protocol tcp destination-port =80"
+/usr/local/bin/ze cli -c "send bgp 10.0.0.1 update text mp ipv4/flow del destination-ipv4 203.0.113.0/24 protocol tcp destination-port =80"
+/usr/local/bin/ze cli -c "send bgp 10.0.0.1 update text nlri del 203.0.113.0/24"
 ```
-
-Then confirm `edge-a` and `edge-b` received the reflected rule with `show rr peers` or the client's own FlowSpec table.
 
 The `bgp-rr` plugin forwards cached UPDATEs and the reactor applies the route-reflection rules, including source exclusion, client to all, non-client to clients only, `ORIGINATOR_ID`, `CLUSTER_LIST`, and next-hop policy.
 
@@ -162,13 +174,14 @@ export XDG_RUNTIME_DIR=/run/ze
 /usr/local/bin/ze cli -c "show rr | status"
 /usr/local/bin/ze cli -c "show rr peers"
 /usr/local/bin/ze cli -c "monitor event"
-/usr/local/bin/ze show warnings | limit source bgp
+/usr/local/bin/ze cli -c "show warnings | limit source bgp"
 ```
 
 Common mistakes:
 
 | Symptom | Check |
 | --- | --- |
+| The reflector receives a rule but does not reflect it | Confirm the reflector received a unicast route that covers the rule's destination prefix. |
 | Peer up but no FlowSpec routes | Confirm `ipv4/flow` was negotiated on both sides. |
 | Updates are reflected back to the origin | Confirm the source peer is visible in `show rr peers` and not excluded by a `bus` filter override. |
 | Clients do not receive non-client routes | Confirm client peers have `route-reflector-client true`. |

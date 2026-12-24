@@ -26,7 +26,7 @@ Example topology:
 
 Keep the active configuration in the `database/` store. The commands below read the current active config, normalize it to set format, append the looking-glass settings, render the import file, validate the result, import it back into the store, and reload the daemon. They do not create `/etc/ze/edge-01.conf`.
 
-```bash
+```ze-shell
 set -euo pipefail
 
 umask 077
@@ -53,7 +53,9 @@ set bgp peer rs1 connection remote ip 198.51.100.1
 set bgp peer rs1 connection local ip 198.51.100.10
 set bgp peer rs1 session asn local 65020
 set bgp peer rs1 session asn remote 65000
-set bgp peer rs1 session family ipv4/unicast prefix maximum 1000000
+set bgp peer rs1 session family ipv4/unicast prefix maximum 1300000
+set bgp peer rs1 filter import final accept
+set bgp peer rs1 filter export final deny
 EOF
 
 /usr/local/bin/ze config migrate -o "$CONFIG_IMPORT" format hierarchical "$CONFIG_SET"
@@ -68,7 +70,13 @@ Expected validation output:
 configuration valid: /tmp/tmp.XXXXXXXXXX
 ```
 
-The looking glass server defaults are `ip 0.0.0.0`, `port 8443`, and `tls true`. This example sets `tls false` on its `public` server entry because it puts a reverse proxy in front; the values are shown explicitly so the copy-paste config is clear. The example keeps SSH on localhost by updating the existing `server main` listener from the Ubuntu install guide.
+The looking glass server defaults are `ip 0.0.0.0`, `port 8443`, and `tls true`. This example sets `tls false` and `auth-mode open`, so it serves plain HTTP, without a login, to everyone who can reach the address. If a reverse proxy on the same host adds TLS, set `ip 127.0.0.1` so that only the proxy reaches the looking glass. The example keeps SSH on localhost by updating the existing `server main` listener from the Ubuntu install guide.
+
+`rs1` is an external peer. RFC 8212 rejects every route in a direction that has no explicit policy, so without the `filter import` line the session establishes but the looking glass stays empty. `filter export final deny` states that this router announces nothing to `rs1`.
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
+
+The prefix maximum leaves room above a full IPv4 table, which held [1,083,585 routes on 10 October 2026](https://seclists.org/nanog/2026/Oct/13). A peer that exceeds its maximum is disconnected and stays down by default, so check the current table size first.
+<!-- source: internal/component/bgp/reactor/peer_run.go -- holdDownAfterPrefixTeardown -->
 
 ## 3. Open the UI
 
@@ -229,4 +237,4 @@ export XDG_RUNTIME_DIR=/run/ze
 journalctl -u ze.service -n 100 --no-pager
 ```
 
-If the UI is empty, check that BGP peers are established and that the relevant families are configured. The looking glass can only show routes Ze has learned or originated.
+If the UI is empty, check that BGP peers are established, that the relevant families are configured, and that each external peer has an import policy. The looking glass can only show routes Ze has learned or originated.

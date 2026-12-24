@@ -674,7 +674,7 @@ answer is `{"routes": [...], "routes-total", "prefixes-total",
 
 ## Commit Workflow
 
-Named update windows for atomic route changes:
+Named update windows that hold route changes until you end them:
 
 | Command | Description |
 |---------|-------------|
@@ -682,6 +682,8 @@ Named update windows for atomic route changes:
 | `request commit end <name>` | End window and send updates |
 | `request commit eor <name>` | Send End-of-RIB for window |
 | `request commit rollback <name>` | Discard changes |
+| `request commit withdraw <name> route <prefix>` | Hold one prefix withdrawal |
+| `request commit announce <name> peer <selector> text <update text>` | Hold announcements for the selected peers |
 | `request commit show <name>` | Show commit status |
 | `request commit list` | List named commits |
 
@@ -733,7 +735,7 @@ itself.
 | Command | Description |
 |---------|-------------|
 | `request shutdown` | Graceful shutdown |
-| `request peer <selector> refresh <family>` | Send a route refresh request. A family this router does not know is refused with the families it knows and the fix `request peer <selector> refresh family ipv4/unicast`, or the first family in name order in a build without `ipv4/unicast`; `borr` and `eorr` answer the same way |
+| `request peer <selector> refresh <family>` | Send a route refresh request. A family this router does not know is refused with the families it knows and the fix `request peer <selector> refresh family ipv4/unicast`, or the first family in name order in a build without `ipv4/unicast`. A peer whose session does not carry the family is not asked for it: when no selected peer carries it, the command sends nothing and is refused, and when another one does, the log names each peer left out. `borr` and `eorr` answer the same way |
 | `help` | List all commands |
 | `system command list` | All commands with descriptions |
 | `show command help <name>` | Detailed help for a command |

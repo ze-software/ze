@@ -65,17 +65,17 @@ Inject attributes: `origin <igp|egp|incomplete>`, `nhop|nexthop <ip>`, `aspath <
 | Command | Description |
 |---------|-------------|
 | `show cache` | List cached messages |
-| `request cache retain` | Retain message in cache |
-| `request cache release` | Release from cache |
-| `request cache expire` | Set cache expiration |
+| `request cache retain <id>` | Retain message in cache |
+| `request cache release <id>` | Release from cache |
+| `request cache expire <id>` | Remove a cached message at once |
 | `send bgp <sel> cached <id>` | Forward cached message to peer(s) |
 
 ### Event Subscription
 
 | Command | Description |
 |---------|-------------|
-| `request subscribe <filter>` | Subscribe to BGP events |
-| `request unsubscribe <filter>` | Unsubscribe from events |
+| `request subscribe event <event>` | Subscribe to events, narrowed with `peer`, `plugin`, `namespace` or `direction` |
+| `request unsubscribe event <event>` | Unsubscribe from events |
 
 ### Commit Workflow
 
@@ -99,9 +99,9 @@ Named update windows that hold route changes until you end them:
 | Command | Description |
 |---------|-------------|
 | `send bgp * raw hex <data>` | Send raw BGP message bytes |
-| `route-refresh <family>` | Send route refresh request |
+| `request peer <selector> refresh <family>` | Send route refresh request |
 | `help` | Show available commands |
-| `command-list` | List all commands with descriptions |
-| `command-help <name>` | Detailed help for command |
+| `system command list` | List all commands with descriptions |
+| `show command help <path>` | Detailed help for command |
 
 <!-- source: internal/component/bgp/plugins/cmd/raw/ -- raw BGP message handler -->

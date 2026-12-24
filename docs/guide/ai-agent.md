@@ -14,7 +14,7 @@ Ze is pre-release software. Give the agent a lab, not a live network.
 
 `ze` must be installed on the machine the agent runs on, and on the path the
 agent sees: the skill and the hook both run `ze`. To build and install it, see
-[Quick Start](quickstart.md#build). Check with `ze version`.
+[Quick Start](quickstart.md#build-from-source). Check with `ze version`.
 <!-- source: internal/plugins/skills/agent_skill.go -- stubText -->
 <!-- source: internal/plugins/skills/agent_hook.go -- hookCommand -->
 

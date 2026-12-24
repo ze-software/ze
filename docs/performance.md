@@ -1,16 +1,9 @@
 # Performance Comparison
 
-> **Benchmark numbers need context.**
->
-> These numbers measure one specific scenario (route propagation latency through
-> a single DUT with two peers) on one specific machine under artificial conditions.
-> They do not predict real-world performance. Different hardware, different route
-> counts, different address families, different policies, different network
-> conditions will all produce different results.
->
-> Use these numbers to understand *relative* differences between implementations,
-> not as absolute performance claims. If performance matters to you, run le perf
-> on your own hardware with your own workload.
+**Last reviewed 21 December 2026.** The latest measurements here are from
+22 November 2026. Each result describes a configuration on one host. The
+routers performed different work. These measurements cannot establish
+relative implementation speed, language overhead or capacity at scale.
 
 ## Methodology
 
@@ -42,39 +35,28 @@ rule does not retrospectively establish the provenance of historical figures.
 | Seed | 42 |
 | Iterations | 3 measured, 1 warmup |
 
-**These results were collected on a development laptop using Docker containers via Colima. A dedicated server with bare-metal networking would produce different (likely faster and more consistent) numbers.**
-
 ## DUT Setup
 
-All DUTs run in Docker containers on the same host. Each DUT is
-configured with two passive BGP peers (sender AS 65001, receiver AS 65002)
-and AS 65000 as the local AS. The benchmark tool (le perf send) establishes both
-sessions, injects routes via the sender, and measures when they arrive at
-the receiver.
+The November run used Docker on a development laptop. Two peers sent and
+received IPv4 routes through each router in turn. The sender used AS 65001,
+the receiver AS 65002 and the router AS 65000.
 
-- **Ze** -- Go BGP daemon, goroutine-based, kernel TCP stack.
-  Config: passive peers, route-reflector plugin (bgp-rs), 1M prefix limit per family.
-  Transport: kernel TCP (standard Docker networking).
-- **BIRD** -- C BGP daemon, kernel TCP stack.
-  Config: passive peers, import/export all (no filtering).
-  Transport: kernel TCP (standard Docker networking).
-- **FRR** (Free Range Routing) -- C BGP daemon, kernel TCP stack.
-  Config: passive peers, PERMIT route-maps in/out (no filtering).
-  Transport: kernel TCP (standard Docker networking).
-- **GoBGP** -- Go BGP daemon, kernel TCP stack.
-  Config: passive peers, default accept policy.
-  Transport: kernel TCP (standard Docker networking).
-- **RustyBGP** -- Rust BGP daemon, kernel TCP stack.
-  Config: passive peers, default policy.
-  Transport: kernel TCP (standard Docker networking).
-- **freeRtr** -- Java BGP daemon with its own TCP/IP stack.
-  Config: passive peers, 256KB buffer-size, extended-update enabled,
-  advertisement-interval-tx 0, incremental bestpath (1M limit), no safe-ebgp.
-  JVM: 2GB heap with ZGC (low-pause garbage collector).
-  Transport: rawInt bridge (UDP encapsulation between Docker eth0 and freeRtr's
-  virtual interface layer) -- adds latency vs kernel TCP used by other DUTs.
+The links show the configurations and build inputs at commit `6803c60c8a`.
+The results do not record the identity of every running binary. These
+versions describe the build recipes available then.
 
-Config files: `test/perf/configs/`
+| Router and configuration | Build input | Work on the measured path |
+| --- | --- | --- |
+| [Ze](https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/ze.conf) | [6803c60c8a](https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.ze) | Route-server fast path with `bgp-rs`, bypassing the system RIB and FIB |
+| [BIRD](https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/bird.conf) | [3.4.0](https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.bird) | Ordinary eBGP with import and export allowed |
+| [FRR](https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/frr.conf) | [10.7.1](https://github.com/ze-software/ze/blob/6803c60c8a/internal/le/interoplab/discover.go#L25) | Ordinary eBGP with permit route maps |
+| [GoBGP](https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/gobgp.toml) | [4.11.0 with Ze's export reload patch](https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.gobgp) | Passive peers with default policy |
+| [RustyBGP](https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/rustybgp.toml) | [0.2.0](https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.rustybgp) | Passive peers with default policy |
+| [OpenBGPD](https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/openbgpd.conf) | [9.3](https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.openbgpd) | Passive peers with inbound and outbound announcements allowed |
+
+The same sender and receiver do not imply equivalent path selection or
+forwarding work. The run did not identify the bottleneck. The historical
+tables below predate these configurations and have less complete provenance.
 
 ### Route-path variant (`fib dummy`)
 
@@ -101,7 +83,15 @@ Running the variant elsewhere verifies that the route path reaches the writer.
 
 ### ipv4/unicast (2026-11-22, 8 GB VM, commit `6803c60c8a`, `live-forwarding`)
 
-Measured on `main` commit `6803c60c8a` (`2026-11-22`, `darwin/arm64`, Docker Colima 8 GB / 4 vCPU). All six DUTs below completed the `live-forwarding` pass with 0 routes lost (`100,000` sent, `100,000` received, `3` measured iterations kept). `rustbgpd` (out of memory during `cargo build` inside the 8 GB VM) and `freertr` (external `../rtr` checkout not present beside the detached worktree) were not built in this run; Ze's separate `rib-propagation` pass lost routes (`0/100,000` received) and is excluded under the zero-loss comparison rule.
+All six configurations delivered 100,000 of 100,000 routes in each of
+three retained live iterations. Median convergence was 103 ms for Ze's
+route server and 101 ms for BIRD's ordinary eBGP configuration. Each had a
+standard deviation of 3 ms. The 2 ms difference is inconclusive.
+
+**Separate failed pass.** Ze delivered 0 of 100,000 routes in
+`rib-propagation`. The table covers only `live-forwarding`. The VM ran
+out of memory building rustbgpd. The freeRtr checkout was unavailable.
+Neither build failure measures routing performance.
 
 | DUT | Convergence | +/- | Throughput (r/s) | +/- | p99 | +/- | Withdrawal | +/- |
 |-----|-------------|-----|------------------|-----|-----|-----|------------|-----|
@@ -139,7 +129,11 @@ Ze penalized by RPKI validation gate enabling without cache servers (30s fail-op
 
 ### ipv4/unicast (2026-05-24, post-optimization)
 
-After pool dedup, buffer-first encoding, and forwarding fast-path work.
+After pool dedup, buffer-first encoding, and forwarding fast-path work. Only
+the Ze and BIRD rows were measured on 24 May. The other six rows are the
+22 April measurements, repeated for reference, so this table does not compare
+routers measured in one run. The raw result files behind the tables on this
+page are not published.
 
 | DUT | Convergence | +/- | Throughput (r/s) | +/- | p99 | +/- |
 |-----|-------------|-----|------------------|-----|-----|-----|
@@ -193,18 +187,13 @@ NDJSON retain the loss for diagnosis; comparison and trend renderers refuse it.
 
 ## Reproducing
 
-This document is auto-generated by `le perf compare --doc`. To regenerate
-with fresh results:
+To collect a new sample and compare its result files, use the same pass,
+route count and address family for each router. Record the image digests
+and configuration alongside the results.
 
 ```bash
-# Build all DUT Docker images, then run benchmarks
-./le perf run
-
-# Or test specific DUTs (available: ze, bird, frr, gobgp, rustbgpd, rustybgp, freertr, openbgpd)
 ./le perf run dut "ze bird"
-
-# Regenerate this document from existing results
-./le perf compare --doc test/perf/results/*.json > docs/performance.md
+./le perf compare test/perf/results/*.json
 ```
 
 Requires Docker (Colima on macOS). See [Benchmarking Guide](guide/benchmarking.md)

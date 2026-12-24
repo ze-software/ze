@@ -240,7 +240,7 @@ the folder's store holds as a stored config, naming `ze config edit <name>`.
 
 | Command | Description |
 |---------|-------------|
-| `ze <config-file>` | Start daemon with configuration |
+| `ze start <config-file>` | Start daemon with configuration |
 | `ze signal reload` | Send SIGHUP and reload configuration |
 | `ze signal stop` | Graceful shutdown (no GR marker) |
 | `ze signal restart` | Graceful restart (writes GR marker, then shuts down) |

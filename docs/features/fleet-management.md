@@ -6,7 +6,7 @@
 Ze supports centralized configuration for multi-node deployments. A central hub
 serves configuration to remote ze instances over TLS.
 
-- Named hub blocks: `server <name> { ip; port; secret; }` for listeners, `client <name> { host; port; secret; ca; }` for outbound
+- Named hub blocks: `server <name> { ip; port; secret; }` for listeners, `client <name> { address; port; secret; ca; }` for outbound
 - Per-client secrets: each managed client authenticates with its own token
 - Hub authentication by issuer: `ca <name>` names a `pki ca` entry holding the
   hub's certificate authority root, which the operator exports from the hub with

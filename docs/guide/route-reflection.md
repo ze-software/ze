@@ -19,6 +19,7 @@ bgp {
         }
         session {
             asn { local 65000; remote 65001; }
+            rs-client true;
             family { ipv4/unicast { prefix { maximum 1000; } } }
         }
     }
@@ -30,11 +31,17 @@ bgp {
         }
         session {
             asn { local 65000; remote 65002; }
+            rs-client true;
             family { ipv4/unicast { prefix { maximum 1000; } } }
         }
     }
 }
 ```
+
+`rs-client true` makes a peer a route-server client. `bgp-rs` forwards between
+those peers alone: a peer without the leaf is an ordinary BGP peer, and
+`bgp-rib` advertises to it ([below](#without-route-reflection)).
+<!-- source: internal/component/bgp/plugins/rs/register.go -- ClaimSessionScope -->
 
 Both clients are external peers. RFC 8212 rejects every route in a direction
 that has no explicit policy, and a route server is not exempt. The `filter`
@@ -79,6 +86,7 @@ bgp {
                 local 64500
             }
             router-id 198.51.100.1
+            rs-client true
             family {
                 ipv4/unicast {
                     prefix {
@@ -120,7 +128,8 @@ The prefix goes on the member, inside the brackets. Keep the `final accept;` dec
 <!-- source: internal/component/bgp/plugins/role/upstream.go -- upstreamInsertions -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 
-A member inherits the group's whole settings, its `bus` block overrides and its per-peer plugin config included. A static peer whose address falls inside the range keeps its own session and its own settings. See [BGP peering](bgp-peering.md) for the group leaves and the reload rules.
+A member inherits the group's whole settings, its `bus` block overrides and its per-peer plugin config included. A single peer whose address is inside the range is refused: leave its address out of the range to give it its own settings. See [BGP peering](bgp-peering.md) for that rule, the group leaves and the reload rules.
+<!-- source: internal/component/config/bgp_peer_in_range.go -- BGPPeersInRanges, RefuseBGPPeersInRanges -->
 
 ## How It Works
 
@@ -547,10 +556,11 @@ Routes in transit can be managed via cache commands:
 
 ## Without Route Reflection
 
-For ordinary BGP transit, explicitly attach the same `bgp-rib` process to the
-source and destination peers. The source grants received UPDATEs and state;
-the destination grants state, received refresh and sent UPDATE observations,
-plus permission to send UPDATEs. A peer carrying `rib { to disable; }` grants
+Ordinary BGP transit needs no `bus` block: by default `bgp-rib` receives the
+messages below from every peer and may send UPDATEs to every peer. A peer whose
+`bus` block narrows that must keep them for `bgp-rib`. The source delivers
+received UPDATEs and state; the destination delivers state, received refresh and
+sent UPDATE observations, and accepts UPDATEs. A peer carrying `rib { to disable; }` grants
 no received UPDATEs to the RIB and is not refused for it: `validateDisseminationProcess`
 treats `rib to disable` as an explicit opt-out of the source half for the
 ordinary role holder. The RIB advertises the selected learned

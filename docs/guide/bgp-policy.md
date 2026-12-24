@@ -134,6 +134,15 @@ policy {
             action accept;
         }
     }
+    prefix-list private-space {
+        entry ten { prefix 10.0.0.0/8; le 32; }
+    }
+    statement reject-private {
+        rule drop {
+            when { prefix-list private-space; }
+            action deny;
+        }
+    }
 }
 
 bgp {
@@ -145,17 +154,35 @@ bgp {
     }
 
     filter {
-        import { filters [ no-self-as rpki:validate ]; final accept; }
+        import { filters [ no-self-as ]; final accept; }
     }
 
     group customers {
         filter {
-            import { filters [ community:scrub ]; final accept; }
+            import { filters [ reject-private ]; final accept; }
             export { filters [ customer-export ]; final deny; }
+        }
+        peer customer-a {
+            connection {
+                local { ip 192.0.2.1; }
+                remote { ip 192.0.2.2; }
+            }
+            session {
+                asn { remote 65001; }
+                family { ipv4/unicast { prefix { maximum 100; } } }
+            }
         }
     }
 }
 ```
+
+`customer-a` is an external peer. RFC 8212 rejects every route in a direction
+that has no explicit policy, so the group states both directions. A chain that
+names a filter of a plugin that is not running also rejects every route. RPKI
+origin validation is not a chain member: configure it under `bgp { rpki { } }`
+([RPKI](rpki.md)).
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
+<!-- source: internal/component/plugin/server/server.go -- FilterOnError -->
 
 The `policy` root is shared by every protocol, and policy routing's
 `policy route` list lives in it too. A filter type is a list the YANG schema
@@ -169,7 +196,7 @@ group, and peer references, and on export Ze appends built-in `next-hop:auto` at
 the tail unless an unconditional `next-hop:self`, `next-hop:unchanged`, or
 `next-hop:auto` is already present. All auto-inserted chain members (built-in
 steps and plugin insertions alike) are exposed through `Policy.Implied` for
-`| implied` (`spec-bus-2`), and `show bgp peer` shows the effective
+`| implied`, and `show bgp peer` shows the effective
 `export-policy` list including `next-hop:auto`.
 The most-specific configured direction supplies its final decision; references
 inherited from less-specific levels are not replaced. Each configured direction
@@ -521,7 +548,7 @@ existing ownership and routing-table decision. Explicit withdrawals and EOR stil
 diagnostic `doctor-bgp-atomic-aggregate-policy` in `ze show doctor` or
 `ze show errors` identifies the refusal. Open `ze config edit`, correct the
 filter to keep the marker and only original routes, then run `commit now`.
-<!-- source: internal/component/bgp/reactor/filter_ordered.go -- runIngressPolicyChainMeta, runEgressPolicyChainASN4 -->
+<!-- source: internal/component/bgp/reactor/filter_ordered.go -- runIngressPolicyChainMeta, runEgressPolicyChainASN4ForPeer -->
 <!-- source: internal/component/bgp/reactor/filter_atomic_diagnostic.go -- reportAtomicAggregatePolicyRefusal -->
 
 Keeping only part of a marked update preserves the chosen routes and requests
@@ -599,6 +626,7 @@ bgp {
                 filters [ customers-only ];
                 final deny;
             }
+            export { final deny; }
         }
     }
 }
@@ -874,7 +902,7 @@ The rule applies to a route ze RECEIVED from a peer. A route ze originates and t
 
 Two properties are worth knowing before you write policy around this.
 
-**The check reads the received route, so an egress policy that strips these values does not restore advertisement.** The value ze reads is the one the route arrived with. Removing `NO_EXPORT` in an export chain changes the bytes on the wire. It does not change what the peer asked for, and RFC 1997 states the prohibition as a MUST NOT. FRR and BIRD apply the route-map first, so a strip there does restore advertisement. Ze diverges from both, deliberately: an operator policy cannot grant what the RFC refuses. If a route must leave the AS, ask the peer to stop tagging it.
+**The check reads the received route, so an egress policy that strips these values does not restore advertisement.** The value ze reads is the one the route arrived with. Removing `NO_EXPORT` in an export chain changes the bytes on the wire. It does not change what the peer asked for, and RFC 1997 states the prohibition as a MUST NOT. FRR and BIRD also check these communities before the export policy by default, so a strip in the export policy does not restore advertisement there either. An operator policy cannot grant what the RFC refuses. If a route must leave the AS, ask the peer to stop tagging it.
 
 **Withdrawals are not affected.** All three clauses forbid ADVERTISING the route. One UPDATE can carry withdrawn routes and an announcement together. A peer refused the announcement still receives the withdrawals, so it never keeps a prefix ze can no longer take back.
 
@@ -1041,6 +1069,17 @@ leave on a session. The list takes `standard`, `large`, `extended`, `all`, or
 `none`. Unset is `all`.
 
 ```ze
+policy {
+    prefix-list own-prefixes {
+        entry own-net { prefix 198.51.100.0/24; }
+    }
+    statement own-export {
+        rule allow-own {
+            when { prefix-list own-prefixes; }
+            action accept;
+        }
+    }
+}
 bgp {
     router-id 192.0.2.1
     session {
@@ -1056,6 +1095,10 @@ bgp {
         session {
             asn { remote 65001; }
             community { send [ standard ]; }
+        }
+        filter {
+            import { final accept; }
+            export { filters [ own-export ]; final deny; }
         }
     }
 }

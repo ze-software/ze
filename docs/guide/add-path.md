@@ -13,7 +13,7 @@ All ADD-PATH and PATHS-LIMIT config lives under `session > capability > add-path
 
 Enable ADD-PATH for all negotiated families, with an optional default path count limit:
 
-```
+```ze-routing-capability
 capability {
     add-path {
         direction send/receive;
@@ -28,7 +28,7 @@ The `limit` container holds one path count per direction. Only `receive` exists:
 
 Override direction, set path count limits, or set negotiation mode per family:
 
-```
+```ze-routing-capability
 capability {
     add-path {
         direction send;
@@ -74,9 +74,19 @@ bgp {
                 ipv6/unicast { prefix { maximum 1000; } }
             }
         }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
     }
 }
 ```
+
+`transit-a` is an external peer, so it needs the `filter` block: RFC 8212 rejects
+every route in a direction that has no explicit policy. This example permits all
+routes in both directions. On a real transit session, replace the export policy
+with one that names your own prefixes.
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
 ## Direction and Mode
 
@@ -93,6 +103,12 @@ bgp {
 | `refuse` | Reject peer if it advertises ADD-PATH |
 | `disable` | Do not negotiate ADD-PATH for this family |
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- add-path direction/mode config -->
+
+RFC 7911 defines three direction values on the wire. A peer that sends any other
+value for one family has its whole ADD-PATH capability ignored: no family uses
+ADD-PATH, `require` rejects the peer and `refuse` accepts it. Ze logs a warning
+that names the peer and the received value.
+<!-- source: internal/component/bgp/reactor/session_ignored_capability.go -- logIgnoredCapabilities -->
 
 ## PATHS-LIMIT
 
@@ -164,6 +180,7 @@ Arrival order fills the slots first, but it does not decide what the peer keeps.
 | A held path the RIB still ranks among the best | Nothing: it keeps its slot and its path ID |
 | A path Ze originates itself | Nothing: the RIB does not rank it, so it keeps its slot and the election fills only the remaining slots |
 | A path graceful restart retains for a source whose session ended | Nothing: it keeps its slot. When the source is back and the RIB ranks the retained path among the best, it still counts as one slot, so the next best path fills the rest and the peer receives its full limit |
+| A better path Ze cannot send to this peer, because the export policy denies it or it does not fit the peer's maximum message size | Nothing: it takes no slot, and a held path keeps its slot unless another path the peer can receive takes it |
 
 Withdrawals always go before the announcements that replace them, so the peer never holds more paths than its limit, not even for one UPDATE.
 
@@ -220,10 +237,10 @@ Each route-server client picks its identifiers alone. Two clients that both pick
 | Withdrawal | A withdrawn route carries no path attributes, so the ingress key is the only key that can be recomputed when the path leaves. The withdrawal names the identifier Ze advertised |
 | Re-announcement | A source that re-announces one path with changed attributes keeps the identifier it already has, so the destination sees a replacement rather than a duplicate |
 | Release | A source that framed no identifier holds its one entry until the peer is removed. A source that framed one has each pair freed when Ze has relayed that pair's withdraw. Neither is released at session down, so a reconnecting peer re-announces under the identifiers its destinations already hold |
-| Zero | Minted and accepted like any other value, which RFC 7911 Section 3 requires |
+| Zero | Accepted like any other value, because RFC 7911 Section 3 reserves none. Never minted: Ze keeps 0 for a forwarded withdrawal that has no mapping |
 
 Regeneration runs whenever either side of the forward frames identifiers. A session where neither side negotiated ADD-PATH keeps its zero-copy forward.
-<!-- source: internal/component/bgp/reactor/forward_path_id.go -- fwdPathIDs, fwdRegenerateRawPathIDs, fwdReleaseWithdrawnPathIDs -->
+<!-- source: internal/component/bgp/reactor/forward_path_id.go -- fwdPathIDs, fwdPathIDTable.mintLocked, fwdRegenerateRawPathIDs, fwdReleaseWithdrawnPathIDs -->
 <!-- source: internal/component/bgp/reactor/forward_body.go -- fwdReencodeNLRIs -->
 
 ## Interaction with Route Reflection

@@ -513,8 +513,9 @@ Ze's environment is set in `deploy/appliance/ze/config.json` under `PackageConfi
 ### Kernel crash capture
 
 An appliance that suffers a kernel panic reboots and tells you nothing. Root is
-read-only SquashFS, the image holds no busybox and no shell, and the kernel that
-faulted is gone. Crash capture asks the kernel to write its own panic message and
+read-only SquashFS, the logs were in memory, and the kernel that faulted is gone.
+The emergency shell on the serial console opens only after a login, so it shows
+you the system after the reboot, not the crash. Crash capture asks the kernel to write its own panic message and
 backtrace into a reserved memory region before it goes down, so the evidence
 survives the warm reboot.
 
@@ -537,8 +538,8 @@ states separately as `configured` and `armed`, and `ze doctor` raises
 The reserve is 4mb to 256mb and is taken from RAM on every boot, so it is sized
 for a backtrace: 16mb is the default and holds a full one. The build refuses a
 value outside that range, and refuses a size that is not a whole number of
-megabytes, because the appliance has no shell to diagnose a silently ineffective
-reservation with.
+megabytes, because a reservation that silently does nothing is hard to diagnose
+on the device.
 
 The region is named rather than addressed. Size-named reservation has been in the
 kernel since 6.12 and `internal/appliance/kernel.version` pins a kernel above
@@ -601,8 +602,23 @@ establish that the new runtime is reachable or routing correctly.
 <!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA -->
 
 For a `--testboot` update, a subsequent reboot selects the previous root slot.
-Check the version and retained configuration again after recovery. Ordinary
-`push` selects the new root persistently. Both modes leave the persistent store
+Check the version and retained configuration again after recovery.
+
+To keep the tested image, sign it again and push it without `--testboot`. The
+second push needs a new signature because the device refuses a statement that is
+not newer than the last one it accepted, and the test push used the first one.
+Reboot the device first, so that the push replaces the tested slot and leaves
+the previous root in the other one. Wait until it answers before you push:
+
+```bash
+ssh -p <ssh-port> <username>@<device-address> "request reboot"
+./bin/ze-host appliance sign image <name> ~/.config/ze/appliances/<name>/ze-YYYYMMDD-HHMMSS.img
+./bin/ze-host appliance push --image ze-YYYYMMDD-HHMMSS.img <name>
+```
+<!-- source: third_party/gokrazy/patches/signed-update.patch -- checkIssuedFloor, handleCommit -->
+<!-- source: internal/appliance/cmd_sign.go -- runSignImage -->
+
+A `push` without `--testboot` selects the new root persistently. Both modes leave the persistent store
 in place; a root-slot recovery does not undo configuration edits. The
 [installation guide](ze-install.md#choose-a-deployment-path) states the architecture
 and deployment checks completed so far.
@@ -644,7 +660,7 @@ and revoke credentials that should no longer grant access after retirement.
 
 ### Internal plugins only
 
-Gokrazy has no shell and no PATH. Ze's external plugin mechanism (which uses `/bin/sh -c` to fork processes) does not work. All Ze plugins (bgp-rib, bgp-gr, bgp-adj-rib-in, etc.) are compiled into the ze binary as internal plugins and run as goroutines. This is the default and covers all standard BGP functionality.
+The image has no `/bin/sh` and no PATH. Its one shell is the emergency shell that the serial console opens after a login, at `/usr/local/bin/ze-recovery-shell`, and Ze does not use it to start plugins. Ze's external plugin mechanism (which uses `/bin/sh -c` to fork processes) does not work. All Ze plugins (bgp-rib, bgp-gr, bgp-adj-rib-in, etc.) are compiled into the ze binary as internal plugins and run as goroutines. This is the default and covers all standard BGP functionality.
 <!-- source: internal/component/plugin/process/process.go -- startExternal uses /bin/sh -->
 
 A config that names an `external` plugin anyway is reported: `ze doctor` raises `doctor-plugin-shell-missing`, naming the absent shell and the plugins that depend on it, and a start that reaches the fork names the shell rather than the plugin.
@@ -913,8 +929,8 @@ By default, appliances live in `~/.config/ze/appliances/`. Override with `--dir`
         ca-key.pem             # appliance CA root key (encrypted if passphrase set)
       password.hash            # bcrypt hash (encrypted if passphrase set)
       update.token             # gokrazy OTA token (encrypted if passphrase set)
-      image-signing.key        # Ed25519 image signing private key (encrypted; absent for agent keys)
-      image-signing.pub        # trusted ssh-ed25519 public key(s) baked into /etc/ze/image-signing.pub
+      image-signing.key        # ECDSA P-384 image signing private key (encrypted; absent for agent keys)
+      image-signing.pub        # trusted public key(s) baked into /etc/ze/image-signing.pub
       authorized_keys          # SSH public keys (plaintext)
     last-issued.txt            # UTC timestamp floor of last signed image statement
 ```
@@ -922,7 +938,8 @@ By default, appliances live in `~/.config/ze/appliances/`. Override with `--dir`
 ### Image signing keys and SBOMs
 
 Every appliance initialized with `./bin/ze-host appliance init <name>` receives its
-own `ssh-ed25519` image signing key pair. The private key is sealed in
+own `ecdsa-sha2-nistp384` image signing key pair. A key you supply must be
+`ecdsa-sha2-nistp384` or `ssh-mldsa-87`; Ze refuses `ssh-ed25519`. The private key is sealed in
 `secrets/image-signing.key` under the appliance passphrase (and re-encrypted by
 `./bin/ze-host appliance rekey <name>`), and the public key is stored in
 `secrets/image-signing.pub` and baked into every built image at
@@ -940,10 +957,13 @@ subsequent pushes are verified on the device.
 ```bash
 ./bin/ze-host appliance key show lab
 ./bin/ze-host appliance key generate --rotate lab
-./bin/ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." lab
+./bin/ze-host appliance key generate --agent-key "ecdsa-sha2-nistp384 AAAA..." lab
 ./bin/ze-host appliance sign image lab ~/.config/ze/appliances/lab/ze-20261202-120000.img
-./bin/ze-host appliance sign binary ./ze version 26.49.31 os linux arch amd64 flavor distro key ./id_ed25519
+ssh-keygen -t ecdsa -b 384 -N "" -f ./ze-update-key
+./bin/ze-host appliance sign binary ./ze version 26.49.31 os linux arch amd64 flavor distro key ./ze-update-key
 ```
+<!-- source: pkg/updatesig/verify.go -- SupportedKeyTypesSummary -->
+<!-- source: internal/appliance/statement.go -- parsePrivateKeySigner -->
 
 **Back up your signing keys.** `./bin/ze-host appliance export` carries
 `secrets/image-signing.key`, `secrets/image-signing.pub`, and `last-issued.txt`
@@ -1032,12 +1052,12 @@ The base config is read first, then per-appliance `ze.conf` is appended. Later `
 | `build --all` | Build all appliances |
 | `kernel [--target] [--arch] [--profile] [--builder] [--version] [<name>]` | Download or build an installer or runtime kernel; with `<name>`, reads arch from appliance config, and for the installer target the profile it states or its hardware model's |
 | `initrd` | Download or build the installer initrd |
-| `iso [--image] [--output] [--kernel] [--initrd] [--target] [--reformat accept\|refuse\|ask] [--builder] [<name>]` | Bootable installer ISO from an existing image (default `--reformat ask`; keeps usable `/perm` on reinstall) |
+| `iso [--image] [--output] [--kernel] [--initrd] [--target] [--reformat accept\|refuse\|ask] [--builder] [<name>]` | Bootable installer ISO from an existing image (default `--reformat ask`, which asks before erasing other data; keeps usable `/perm` on reinstall) |
 | `iso --check` | Check ISO prerequisites without building |
 | `passwd <name>` | Change SSH password |
 | `replace-cert <name>` | Replace TLS cert (reissue from the appliance CA, or `--cert`/`--key` for material from another CA); refuses material that is not a valid pair |
 | `rekey <name>` | Change encryption passphrase (re-encrypts `password.hash`, `update.token`, TLS keys, and `image-signing.key`) |
-| `key generate [--rotate] [--agent-key <pubkey>] <name>` | Generate, rotate, or configure an SSH-agent `ssh-ed25519` image signing key |
+| `key generate [--rotate] [--agent-key <pubkey>] <name>` | Generate, rotate, or configure an SSH-agent image signing key (`ecdsa-sha2-nistp384` or `ssh-mldsa-87`) |
 | `key show <name>` | Show trusted image signing public keys and `SHA256:` fingerprints |
 | `sign binary <path> version <v> [os\|arch\|flavor\|minimum-version\|key\|agent ...]` | Sign a Ze daemon binary statement and SSHSIG sidecars |
 | `sign image <name> <image-path> [version <v>]` | Re-sign an appliance disk image statement and SBOM |
