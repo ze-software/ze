@@ -3,8 +3,7 @@
 package ipsec
 
 import (
-	"net/netip"
-
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
@@ -17,20 +16,31 @@ const ipsecPath = "vpn ipsec"
 // instance. The commit refuses an interface of a named instance for any of them,
 // and a local address only such an interface holds.
 func init() {
-	for _, use := range []ni.InterfaceUse{{
+	if err := ni.RegisterInterfaceUse(ni.InterfaceUse{
 		Feature:     "IPsec",
 		SchemaPaths: []string{"vpn/ipsec/interface", "vpn/ipsec/site-to-site/peer/vti/bind"},
 		Kind:        ni.InterfaceUseName,
 		Values:      ipsecInterfaces,
-	}, {
-		Feature:     "IPsec",
-		SchemaPaths: []string{"vpn/ipsec/site-to-site/peer/local-address"},
-		Kind:        ni.InterfaceUseLocalAddress,
-		Values:      peerLocalAddresses,
-	}} {
-		if err := ni.RegisterInterfaceUse(use); err != nil {
-			panic("BUG: ipsec: interface use: " + err.Error())
-		}
+	}); err != nil {
+		panic("BUG: ipsec: interface use: " + err.Error())
+	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "ike-ipsec-local-address",
+		Path:    "vpn/ipsec/site-to-site/peer[*]",
+		Service: "IPsec VPN",
+		Feature: "IPsec",
+		Effect:  "peer is kept in the configuration and not started",
+		Leaf:    "local-address",
+		Target: func(node *config.Tree, _ string) string {
+			v, _ := node.Get("remote-address")
+			return v
+		},
+		Required: func(node *config.Tree, _ string) bool {
+			ct, _ := node.Get("connection-type")
+			return ct != "respond"
+		},
+	}); err != nil {
+		panic("BUG: ipsec: local-address registration: " + err.Error())
 	}
 }
 
@@ -48,19 +58,6 @@ func ipsecInterfaces(root map[string]any) []ni.InterfaceUseValue {
 			continue
 		}
 		values = append(values, ni.InterfaceUseValue{Value: name, Path: peerPath(peer.Key) + " vti bind"})
-	}
-	return values
-}
-
-// peerLocalAddresses answers the local address of every peer that has one.
-func peerLocalAddresses(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	for _, peer := range siteToSitePeers(root) {
-		address, _ := peer.Fields["local-address"].(string) // absent or auto uses the interface or route address
-		if _, err := netip.ParseAddr(address); err != nil { // no address: parseSiteToSitePeerWithGroups refuses any text here
-			continue
-		}
-		values = append(values, ni.InterfaceUseValue{Value: address, Path: peerPath(peer.Key) + " local-address"})
 	}
 	return values
 }

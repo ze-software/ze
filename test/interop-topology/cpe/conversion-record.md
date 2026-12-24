@@ -95,7 +95,7 @@ form or dropped reason. Every value is invented.
 | 84 | `set vpn ipsec site-to-site peer mgmt authentication x509 certificate 'CPE'` | `peer mgmt authentication certificate CPE` | equivalent | |
 | 85 | `set vpn ipsec site-to-site peer mgmt connection-type 'initiate'` | `peer mgmt connection-type initiate` | equivalent | |
 | 86 | `set vpn ipsec site-to-site peer mgmt ike-group 'IKE-MGMT'` | `peer mgmt ike-group IKE-MGMT` | equivalent | |
-| 87 | `set vpn ipsec site-to-site peer mgmt local-address '203.0.113.1'` | none | conditional | filled from `vpn ipsec interface pppoe0` (child 4) |
+| 87 | `set vpn ipsec site-to-site peer mgmt local-address '203.0.113.1'` | `peer mgmt local-address auto` | conditional | filled from `vpn ipsec interface pppoe0` (child 4) |
 | 88 | `set vpn ipsec site-to-site peer mgmt remote-address 'vpn.example.net'` | `peer mgmt remote-address vpn.example.net` | equivalent | |
 | 89 | `set vpn ipsec site-to-site peer mgmt vti bind 'vti0'` | `peer mgmt vti bind vti0`; `traffic-selector 1`, `traffic-selector 2` | not read | both families on the VTI |
 | 90 | `set vpn ipsec site-to-site peer mgmt vti esp-group 'ESP-MGMT'` | `peer mgmt esp-group ESP-MGMT` | equivalent | |

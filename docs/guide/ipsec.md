@@ -210,13 +210,13 @@ Three consequences are worth planning around:
 - **A group is shared, so an edit to it bounces every peer that names it.** Give a peer its
   own group when you want to rotate its crypto without touching the others.
 
-A commit is REFUSED when `interface` cannot supply an address and some peer has no
-`local-address` of its own. The transaction rolls back and every running tunnel keeps
+A commit is REFUSED when `interface` cannot supply an address and some peer uses
+`local-address auto` (or a `respond` peer leaves `local-address` out). The transaction rolls back and every running tunnel keeps
 carrying traffic, because applying that configuration would restart each of those peers
 into a state that cannot bind. The error names the interface and how many peers depend on
-it. Give those peers a `local-address`, or bring the interface up, then commit again. At
+it. Give those peers an IP `local-address`, or bring the interface up, then commit again. At
 DAEMON START the same configuration is applied and the condition is logged instead: there
-is no running tunnel to protect, and the peers that carry their own `local-address` still
+is no running tunnel to protect, and the peers that carry their own IP `local-address` still
 come up.
 
 <!-- source: internal/component/ike/engine/reconcile.go -- reconcilePeers, peerConfigChanged -->
@@ -3547,22 +3547,31 @@ boundaries; neither is a claim that every IKE extension is implemented.
 A CPE often dials its tunnel from a PPPoE or DHCP WAN whose address does not exist
 at boot and can change on every reconnect. Ze follows it.
 
-| You write | Local address of a peer that names no `local-address` |
-|-----------|--------------------------------------------------------|
-| `vpn ipsec interface <name>` | The interface's first IPv4 address, followed as it changes |
-| Neither `interface` nor `local-address` | The source address the route to the remote selects, looked up at the start of every connection attempt |
+| You write | Local address Ze sends from |
+|-----------|-----------------------------|
+| `vpn ipsec interface <name>` and `local-address auto` | The first IPv4 address of that interface, followed as it changes |
+| `local-address auto` alone | The source address the route to the remote selects, looked up at the start of every connection attempt |
+| `connection-type respond` with no `local-address` | Optional; treated the same as `local-address auto` (answers leave from the address the request reached, RFC 7296 Section 2.11) |
 
-With `interface` set:
+With `interface` set and `local-address auto`:
 
-- At boot with no address yet, Ze warns, starts the peers that carry their own
-  `local-address`, and holds the others. `ze doctor` reports each waiting peer
-  (check `ipsec-interface-address`).
+- At boot with no address yet, Ze warns, starts the peers that carry a stated IP
+  `local-address`, and waits on the `local-address auto` peers (and any
+  `respond` peer without one). `ze doctor` reports each waiting peer (check
+  `ipsec-interface-address`).
 - When the address appears, the waiting peers start from it.
 - When it changes, those peers restart from the new address, and their old
   Child SAs are removed.
 - When it leaves, those peers stop, remove their Child SAs, and wait.
-- A peer with its own `local-address` has its own socket and is never restarted
-  by any of this.
+- A peer with a stated IP `local-address` has its own socket and is never
+  restarted by any of this.
+
+An initiating peer (explicit `connection-type initiate`, or no
+`connection-type`) whose configuration leaves `local-address` out, sets
+`0.0.0.0` or `::`, or uses a family that differs from a literal
+`remote-address` is refused at validate, commit and reload. At `ze start`, only
+that peer is held down (not placed in the waiting group above) and reported
+under `doctor-service-not-started` with the `set` command that fixes it.
 
 Ze hears these changes from the kernel's interface address table, so it follows
 the interface whether or not the configuration has an `interface` block for it,
@@ -3579,8 +3588,10 @@ warning.
 A reload whose interface has no IPv4 address is still refused: an address that
 arrives later is followed without a commit.
 
-`local-address` takes an IP address and nothing else. `local-address any` is
-refused; leave the leaf out instead.
+`local-address` takes an IP address or `auto`. `local-address any`, `0.0.0.0`,
+`::`, and interface names are refused: write an IP address or
+`local-address auto`. An initiating peer must set one; a `respond` peer may omit
+it.
 
 `remote-address` may be a DNS name. It is resolved at the start of every
 connection attempt: a name that does not resolve yet is retried with the

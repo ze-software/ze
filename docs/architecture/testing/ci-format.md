@@ -31,6 +31,8 @@ action=type:key=value:key=value:...
 <!-- source: test/reload -- live config reload .ci test suite -->
 <!-- source: test/flow-export -- flow-export functional .ci test suite -->
 <!-- source: test/managed -- managed hub-client functional .ci test suite -->
+<!-- source: test/ipsec -- IPsec functional .ci test suite -->
+<!-- source: test/editor/completion -- editor completion functional .et test suite -->
 <!-- source: test/draft/plugin -- draft plugin functional .ci tests -->
 <!-- source: test/draft/README.md -- where the drafts of every suite live -->
 
@@ -1723,6 +1725,11 @@ the ioctl returns EPERM to an unprivileged process, and `./le verify current` ru
 an ordinary user. A test that binds an address this host does not carry fails at
 once with `loopback_address_missing` and the command to run, rather than timing
 out on a bind that could not succeed.
+
+The per-test network namespace mode is different. A new namespace has 127.0.0.0/8
+and `::1` only, whatever the host carries, and the runner has the privilege there.
+It adds the IPv6 addresses the fixture binds to the loopback of the namespace.
+<!-- source: internal/test/runner/netns_linux.go -- provisionNetnsLoopback -->
 
 The check reads the three places a fixture names an address it binds. One is
 `le test peer --bind <ip>` on a `cmd=` line. The second is `connection { local { ip

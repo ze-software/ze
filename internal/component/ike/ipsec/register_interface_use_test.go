@@ -160,7 +160,7 @@ func TestIPsecInterfaceUses(t *testing.T) {
 // PREVENTS: an empty name compared with the interfaces of an instance.
 //
 // MUTATION: in ipsecInterfaces remove one of the two checks of an empty name, or
-// in peerLocalAddresses the address check, and the empty, `auto` and `any`
+// in sourceAddressInterfaceUses the address check, and the empty, `auto` and `any`
 // configs answer a value.
 func TestIPsecInterfaceUsesNameNothing(t *testing.T) {
 	block := func(name string, peer map[string]any) map[string]any {

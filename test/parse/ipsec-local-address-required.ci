@@ -193,13 +193,13 @@ expect=stdout:contains=2001:db8::1
 
 cmd=foreground:seq=6:exec=ze config validate -:stdin=local-any
 expect=exit:code=1
-expect=stdout:contains=any
-expect=stdout:contains=auto
+expect=stdout:contains=local-address: "any" is not an accepted value
+expect=stdout:contains=fix: local-address <auto|ip-address>;
 
 cmd=foreground:seq=7:exec=ze config validate -:stdin=local-iface
 expect=exit:code=1
-expect=stdout:contains=eth0
-expect=stdout:contains=auto
+expect=stdout:contains=local-address: "eth0" is not an accepted value
+expect=stdout:contains=fix: local-address <auto|ip-address>;
 
 cmd=foreground:seq=8:exec=ze config validate -:stdin=local-zero-v4
 expect=exit:code=1

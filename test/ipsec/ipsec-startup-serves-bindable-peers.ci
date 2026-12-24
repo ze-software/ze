@@ -147,7 +147,7 @@ command=show vpn ipsec | status
 # No timeout= on these three. Unlike the expect=output steps beside them,
 # expect=stderr is evaluated once, against the accumulated output, after the run
 # ends -- there is nothing for a timeout to wait for.
-expect=stderr:contains=ike: peers without local-address wait for the interface address
+expect=stderr:contains=ike: peers with local-address auto wait for the interface address
 expect=stderr:contains=ike: started peer
 expect=stderr:contains=ike engine configured
 expect=output:contains=engine-running:timeout=5

@@ -150,6 +150,7 @@ vpn {
 			peer psk-1 {
 				ike-group IKE-A
 				esp-group ESP-A
+				local-address auto
 				remote-address 198.51.100.2
 				authentication {
 					mode pre-shared-secret
@@ -172,6 +173,7 @@ vpn {
 			peer psk-1 {
 				ike-group IKE-A
 				esp-group ESP-A
+				local-address auto
 				remote-address 198.51.100.2
 				authentication {
 					mode pre-shared-secret

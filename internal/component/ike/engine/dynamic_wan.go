@@ -357,9 +357,11 @@ func (s *ikeEngineState) followAddress() {
 				"interface", s.applied.Interface, "from", s.ifAddr, "to", ifIP)
 			s.ifAddr = ifIP
 			s.adoptPlan(planPeers(s.applied, ifIP))
-		case s.literalPairIncomplete():
+		case s.literalPairIncomplete() || (s.plan.primaryWanted() && s.listeners.ike == nil):
 			s.adoptPlan(planPeers(s.applied, ifIP))
 		}
+	} else if s.literalPairIncomplete() || (s.plan.primaryWanted() && s.listeners.ike == nil) {
+		s.adoptPlan(planPeers(s.applied, ""))
 	}
 	// A bound XFRM interface that gained or lost an address, or came back under a new
 	// index or if_id, needs its SPD entries and its tunnel-source guard rebuilt

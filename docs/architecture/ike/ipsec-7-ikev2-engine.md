@@ -781,6 +781,8 @@ sibling peers, and SPD entries intact.
 <!-- source: internal/component/ike/engine/cycle_addr.go -- resolveCyclePair -->
 <!-- source: internal/component/ike/engine/register.go -- init, peersWithoutLocalAddress, unbindablePeers -->
 <!-- source: internal/component/ike/ipsec/config.go -- parseSiteToSitePeerWithGroups -->
+<!-- source: test/ipsec/ipsec-follows-wan-address.ci -- dynamic WAN peer using local-address auto -->
+<!-- source: test/ipsec/ipsec-startup-serves-bindable-peers.ci -- respond peer without local-address waits for interface -->
 <!-- test: internal/component/ike/engine/local_address_test.go -- TestPlanHoldsUnstatedPeer, TestStartHoldsOnlyThePeerWithoutLocalAddress, TestInterfaceWaitTextNamesAuto -->
 
 With live XFRM migration the port-4500 socket is one wildcard socket every pair

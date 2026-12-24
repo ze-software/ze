@@ -380,7 +380,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorIPsecInterfaceAddress,
 		Title: "IPsec peer waiting for its interface address",
 		Description: "vpn ipsec interface names an interface that has no IPv4 address, so every " +
-			"site-to-site peer without a local-address of its own is not started: it has no " +
+			"site-to-site peer with local-address auto is not started: it has no " +
 			"address to send from. The peer starts by itself when an address appears on the " +
 			"interface (a PPPoE or DHCP WAN that is not up yet). Bring the interface up, or give " +
 			"the peer an address with set vpn ipsec site-to-site peer <name> local-address <ipv4>.",

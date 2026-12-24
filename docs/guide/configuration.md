@@ -3379,6 +3379,7 @@ vpn {
                 ike-group IKE-RW
                 esp-group ESP-RW
                 connection-type initiate
+                local-address auto
                 remote-address mgmt.example.com
                 authentication {
                     mode x509

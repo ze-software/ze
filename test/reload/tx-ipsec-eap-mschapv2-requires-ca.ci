@@ -94,6 +94,7 @@ vpn {
 				icmp-error-check false
 				ike-group IKE-1
 				esp-group ESP-1
+				local-address auto
 				remote-address 198.51.100.2
 				authentication {
 					mode pre-shared-secret
@@ -184,6 +185,7 @@ vpn {
 				icmp-error-check false
 				ike-group IKE-1
 				esp-group ESP-1
+				local-address auto
 				remote-address 198.51.100.2
 				authentication {
 					mode eap-mschapv2

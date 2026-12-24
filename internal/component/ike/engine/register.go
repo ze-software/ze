@@ -543,9 +543,6 @@ func init() {
 	if err := config.RegisterServiceBlock("vpn/ipsec", "IPsec VPN"); err != nil {
 		panic("BUG: ike: service block registration: " + err.Error())
 	}
-	if err := config.RegisterClosedBlock("vpn/ipsec/site-to-site/peer[*]/local-address", "IPsec VPN", "peer is kept in the configuration and not started"); err != nil {
-		panic("BUG: ike: closed block registration: " + err.Error())
-	}
 	if err := config.RegisterScopedTreeValidator("ike-ipsec-policy-groups", "vpn/ipsec", validateIPsecConfigTree); err != nil {
 		panic("BUG: ike: scoped tree validator registration: " + err.Error())
 	}

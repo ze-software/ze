@@ -478,9 +478,10 @@ func TestParseInvalidDHGroup(t *testing.T) {
 // back as its own refusal.
 func TestParseMissingGroupRef(t *testing.T) {
 	tree := makePeerTree("bad-ref", peerOpts{
-		ikeGroup: "NONEXISTENT",
-		espGroup: "ALSO-MISSING",
-		authMode: "x509",
+		ikeGroup:  "NONEXISTENT",
+		espGroup:  "ALSO-MISSING",
+		authMode:  "x509",
+		localAddr: "auto",
 	})
 
 	if _, err := ParseIPsecConfig(tree); err != nil {

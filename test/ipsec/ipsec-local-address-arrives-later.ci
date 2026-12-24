@@ -1,0 +1,149 @@
+# Functional test: a peer whose stated local-address is not held yet connects once it arrives.
+#
+# VALIDATES: AC-8 of spec-ipsec-local-address-explicit -- a peer naming a literal local-address
+#            the host does not hold yet is accepted, logs the peer name and address, and
+#            establishes from that address once an interface receives it (without `vpn ipsec
+#            interface` set).
+# PREVENTS: rejecting or stranding a peer whose explicit local-address is assigned after start.
+
+option=needs-linux:caps=net-admin,bpf
+option=exclusive:group=ipsec-xfrm
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_log_ike:value=info
+option=timeout:value=90s
+
+stdin=remote:terminator=EOF_REMOTE
+vpn {
+	ipsec {
+		unmatched bypass;
+		esp-group esp-default {
+			lifetime 3600
+			proposal 1 {
+				encryption aes256
+				hash sha256
+			}
+		}
+		ike-group ike-default {
+			key-exchange ikev2
+			lifetime 28800
+			proposal 1 {
+				dh-group 14
+				encryption aes256
+				hash sha256
+			}
+		}
+		site-to-site {
+			peer from-later {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 198.18.251.1
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-later
+				}
+			}
+		}
+	}
+}
+EOF_REMOTE
+
+tmpfs=arrives-later.conf:terminator=EOF_CONF
+vpn {
+	ipsec {
+		unmatched bypass;
+		esp-group esp-default {
+			lifetime 3600
+			proposal 1 {
+				encryption aes256
+				hash sha256
+			}
+		}
+		ike-group ike-default {
+			key-exchange ikev2
+			lifetime 28800
+			proposal 1 {
+				dh-group 14
+				encryption aes256
+				hash sha256
+			}
+		}
+		site-to-site {
+			peer later-peer {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type initiate
+				local-address 198.18.251.1
+				remote-address 127.0.0.2
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-later
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=check-arrives-later.sh:mode=755:terminator=EOF_SH
+#!/bin/sh
+set -eu
+pid=""
+cleanup() {
+	if [ -n "$pid" ]; then
+		kill -TERM "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+	fi
+	ip link del zelater0 2>/dev/null || true
+}
+trap cleanup EXIT
+ze_test_ike_dataplane=noop ze start arrives-later.conf >ze.out 2>ze.err &
+pid=$!
+i=0
+logged=0
+while [ "$i" -lt 40 ]; do
+	if grep -q "later-peer" ze.err && grep -q "198.18.251.1" ze.err; then
+		logged=1
+		break
+	fi
+	if ! kill -0 "$pid" 2>/dev/null; then
+		cat ze.err >&2
+		exit 1
+	fi
+	i=$((i + 1))
+	sleep 0.25
+done
+if [ "$logged" -ne 1 ]; then
+	echo "MISSING-BIND-LOG" >&2
+	cat ze.err >&2 || true
+	exit 1
+fi
+ip link add zelater0 type dummy
+ip addr add 198.18.251.1/32 dev zelater0
+ip link set zelater0 up
+i=0
+while [ "$i" -lt 80 ]; do
+	out="$(ze show vpn ipsec 2>/dev/null || true)"
+	if echo "$out" | grep -q "later-peer" && echo "$out" | grep -q "aes-cbc"; then
+		echo "ARRIVED-AND-ESTABLISHED"
+		exit 0
+	fi
+	i=$((i + 1))
+	sleep 0.25
+done
+cat ze.err >&2 || true
+exit 1
+EOF_SH
+
+cmd=background:seq=1:exec=env ze_test_ike_dataplane=noop ze -:stdin=remote:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+
+cmd=foreground:seq=2:exec=sh ./check-arrives-later.sh:timeout=75s
+expect=exit:code=0
+expect=stdout:contains=ARRIVED-AND-ESTABLISHED
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error

@@ -158,11 +158,12 @@ vpn {
 			}
 		}
 		site-to-site {
-			# Names no local-address, so it sends from the interface address.
+			# Uses local-address auto, so it sends from the interface address.
 			peer wan {
 				ike-group ike-default
 				esp-group esp-default
 				connection-type initiate
+				local-address auto
 				remote-address 127.0.0.2
 				mode tunnel
 				traffic-selector 1 {

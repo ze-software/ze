@@ -1,0 +1,209 @@
+# Functional test: changing a peer between respond and initiate enforces local-address.
+#
+# VALIDATES: AC-3, AC-17 of spec-ipsec-local-address-explicit:
+#            - AC-17: adding `local-address auto` to a `respond` peer whose tunnel is up
+#              commits cleanly and keeps the tunnel established.
+#            - AC-3: changing a `respond` peer to `initiate` (or deleting `connection-type`)
+#              without `local-address` is refused at commit/reload with the exact `set` fix,
+#              and leaves the running `peer-live` tunnel untouched. Setting `local-address auto`
+#              in the same edit succeeds.
+# PREVENTS: bypassing the explicit local-address requirement via a connection-type change,
+#           or a refused reload disrupting an unrelated established IPsec tunnel.
+#
+# Both daemons run the noop dataplane so this tests control-plane validation and live reload
+# without CAP_NET_ADMIN.
+
+option=storage:value=disk
+option=skip-os:value=darwin
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_test_ike_dataplane:value=noop
+option=timeout:value=120s
+
+# Background peer daemon: serves peer-live (responder on 127.0.0.2) and dials peer-switch
+# (initiator from 127.0.0.3 toward 127.0.0.1) so peer-switch is up before AC-17 edits it.
+stdin=remote:terminator=EOF_REMOTE
+vpn {
+	ipsec {
+		unmatched bypass;
+		esp-group esp-default {
+			lifetime 3600
+			proposal 1 {
+				encryption aes256
+				hash sha256
+			}
+		}
+		ike-group ike-default {
+			key-exchange ikev2
+			lifetime 28800
+			proposal 1 {
+				dh-group 14
+				encryption aes256
+				hash sha256
+			}
+		}
+		site-to-site {
+			peer from-live {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-live
+				}
+			}
+			peer to-switch {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type initiate
+				local-address 127.0.0.3
+				remote-address 127.0.0.1
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-switch
+				}
+			}
+		}
+	}
+}
+EOF_REMOTE
+
+tmpfs=ipsec-local-address-type-change.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 65000
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.4
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				remote 65001
+			}
+		}
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched bypass;
+		esp-group esp-default {
+			lifetime 3600
+			proposal 1 {
+				encryption aes256
+				hash sha256
+			}
+		}
+		ike-group ike-default {
+			key-exchange ikev2
+			lifetime 28800
+			proposal 1 {
+				dh-group 14
+				encryption aes256
+				hash sha256
+			}
+		}
+		site-to-site {
+			peer peer-live {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type initiate
+				local-address 127.0.0.1
+				remote-address 127.0.0.2
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-live
+				}
+			}
+			peer peer-switch {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				remote-address 127.0.0.3
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-switch
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=ipsec-local-address-type-change.script:terminator=EOF_SCRIPT
+cli show vpn ipsec | json
+has peer-live
+has peer-switch
+has aes-cbc
+has sha256
+send set vpn ipsec site-to-site peer peer-switch local-address auto
+send commit now
+wait Session committed:
+cli show vpn ipsec | json
+has peer-switch
+has peer-live
+has aes-cbc
+send delete vpn ipsec site-to-site peer peer-switch local-address
+send set vpn ipsec site-to-site peer peer-switch connection-type initiate
+send commit now
+wait local-address is not set
+wait set vpn ipsec site-to-site peer peer-switch local-address auto
+cli show vpn ipsec | json
+has peer-live
+has aes-cbc
+send delete vpn ipsec site-to-site peer peer-switch connection-type
+send commit now
+wait local-address is not set
+wait set vpn ipsec site-to-site peer peer-switch local-address auto
+send set vpn ipsec site-to-site peer peer-switch local-address auto
+send commit now
+wait Session committed:
+cli show vpn ipsec | json
+has peer-live
+has peer-switch
+has aes-cbc
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=env ze_test_ike_dataplane=noop ze -:stdin=remote:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+cmd=foreground:seq=2:exec=ze start ipsec-local-address-type-change.conf:timeout=90s
+cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT3 ipsec-local-address-type-change.conf ipsec-local-address-type-change.script:timeout=90s
+expect=exit:code=0

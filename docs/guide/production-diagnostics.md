@@ -912,9 +912,12 @@ reports the cause and asks you to validate the configuration.
 
 For a parsed configuration, `doctor-ipsec-iface` reports an explicitly empty
 interface name, a name the host cannot accept, or a named device it cannot
-find. Omit the `interface` leaf if you do not use it. At startup, peers that
-depend on the interface for their local address wait for its IPv4 address.
-Peers with an explicit `local-address` can start independently.
+find. Omit the `interface` leaf if you do not use it. At startup, peers with
+`local-address auto` (and `respond` peers without `local-address`) wait for
+the interface's IPv4 address (`ipsec-interface-address`). Peers with a stated IP
+`local-address` start independently. An initiating peer with no `local-address`,
+`0.0.0.0`, `::`, or a family mismatch is held down and reported under
+`doctor-service-not-started` with the `set` command to fix it.
 <!-- source: internal/component/ike/engine/doctor.go -- checkIPsecInterface -->
 <!-- source: internal/component/ike/engine/apply.go -- applyConfig -->
 

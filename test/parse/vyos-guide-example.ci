@@ -312,6 +312,7 @@ vpn {
 			peer hq {
 				ike-group IKE-HQ
 				esp-group ESP-HQ
+				local-address auto
 				remote-address hq.example.net
 				vti {
 					bind vti0

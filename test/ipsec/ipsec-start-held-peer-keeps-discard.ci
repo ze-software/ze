@@ -1,0 +1,94 @@
+# Functional test: a held peer keeps unmatched discard and its bound XFRM interface SPD.
+#
+# VALIDATES: AC-13 of spec-ipsec-local-address-explicit -- when ze start holds an
+#            initiating peer missing local-address beside `unmatched discard` and
+#            `vti { bind xfrmhold0; }`, the node-wide final discard entry and the
+#            bound XFRM interface's SPD entry remain installed in the kernel.
+# PREVENTS: holding a peer from removing the fail-closed SPD entries and letting traffic
+#           for the held tunnel leave in the clear.
+
+option=needs-linux:caps=net-admin,bpf
+option=exclusive:group=ipsec-xfrm
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_log_ike:value=info
+option=timeout:value=60s
+
+tmpfs=held-discard.conf:refused=config-validator-unavailable:terminator=EOF_CONF
+vpn {
+	ipsec {
+		unmatched discard;
+		esp-group esp-default {
+			lifetime 3600
+			proposal 1 {
+				encryption aes256
+				hash sha256
+			}
+		}
+		ike-group ike-default {
+			key-exchange ikev2
+			lifetime 28800
+			proposal 1 {
+				dh-group 14
+				encryption aes256
+				hash sha256
+			}
+		}
+		site-to-site {
+			peer held {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type initiate
+				remote-address 198.51.100.9
+				vti {
+					bind xfrmhold0;
+				}
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-hold
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=check-discard.sh:mode=755:terminator=EOF_SH
+#!/bin/sh
+set -eu
+ip link add xfrmhold0 type xfrm dev lo if_id 77
+ip link set xfrmhold0 up
+pid=""
+cleanup() {
+	if [ -n "$pid" ]; then
+		kill -TERM "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+	fi
+	ip link del xfrmhold0 2>/dev/null || true
+}
+trap cleanup EXIT
+ze start held-discard.conf >ze.out 2>ze.err &
+pid=$!
+i=0
+while [ "$i" -lt 40 ]; do
+	pol="$(ip xfrm policy list 2>/dev/null || true)"
+	if echo "$pol" | grep -q "action block" && echo "$pol" | grep -q "if_id 0x4d"; then
+		echo "DISCARD-AND-XFRM-PRESENT"
+		exit 0
+	fi
+	if ! kill -0 "$pid" 2>/dev/null; then
+		cat ze.err >&2
+		exit 1
+	fi
+	i=$((i + 1))
+	sleep 0.25
+done
+ip xfrm policy list >&2 || true
+cat ze.err >&2 || true
+exit 1
+EOF_SH
+
+cmd=foreground:seq=1:exec=sh ./check-discard.sh:timeout=45s
+expect=exit:code=0
+expect=stdout:contains=DISCARD-AND-XFRM-PRESENT
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error

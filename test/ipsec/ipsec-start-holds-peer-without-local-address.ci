@@ -1,0 +1,278 @@
+# Functional test: ze start holds only peers with unstated/invalid local-address.
+#
+# VALIDATES: AC-11, AC-12, AC-14, AC-15, AC-16a, AC-16b of spec-ipsec-local-address-explicit:
+#            - AC-11: ze start keeps running with one initiating peer missing local-address,
+#              one complete initiating peer (comes up), and one respond peer; doctor reports
+#              the held peer with its exact `set ... local-address auto` fix.
+#            - AC-12: held peers stay silent; the complete peer negotiates with the remote.
+#            - AC-14: after `clear vpn ipsec sa all`, held peers remain held and reported while
+#              the complete peer re-establishes.
+#            - AC-15: the correcting commit brings the held peer up and clears its doctor report.
+#            - AC-16a: peers with `0.0.0.0` or family mismatch are held the same way as absent.
+#            - AC-16b: `local-address any` with no earlier configuration in the store exits 1
+#              from the YANG parser naming `any` and `auto`.
+# PREVENTS: one legacy initiating peer dropping the entire vpn/ipsec block at startup.
+
+option=storage:value=disk
+option=skip-os:value=darwin
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_test_ike_dataplane:value=noop
+option=timeout:value=120s
+
+# Background remote Ze daemon answering good-init and (after AC-15 fix) held-missing.
+stdin=remote:terminator=EOF_REMOTE
+vpn {
+	ipsec {
+		unmatched bypass;
+		esp-group esp-default {
+			lifetime 3600
+			proposal 1 {
+				encryption aes256
+				hash sha256
+			}
+		}
+		ike-group ike-default {
+			key-exchange ikev2
+			lifetime 28800
+			proposal 1 {
+				dh-group 14
+				encryption aes256
+				hash sha256
+			}
+		}
+		site-to-site {
+			peer from-main {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-good
+				}
+			}
+		}
+	}
+}
+EOF_REMOTE
+
+tmpfs=ipsec-start-holds.conf:refused=config-validator-unavailable:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 65000
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.4
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				remote 65001
+			}
+		}
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched bypass;
+		interface ze-absent-hold0;
+		esp-group esp-default {
+			lifetime 3600
+			proposal 1 {
+				encryption aes256
+				hash sha256
+			}
+		}
+		ike-group ike-default {
+			key-exchange ikev2
+			lifetime 28800
+			proposal 1 {
+				dh-group 14
+				encryption aes256
+				hash sha256
+			}
+		}
+		site-to-site {
+			peer good-init {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type initiate
+				local-address 127.0.0.1
+				remote-address 127.0.0.2
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-good
+				}
+			}
+			peer good-resp {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				remote-address 127.0.0.3
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-resp
+				}
+			}
+			peer held-missing {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type initiate
+				remote-address 127.0.0.2
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-good
+				}
+			}
+			peer held-zero {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type initiate
+				local-address 0.0.0.0
+				remote-address 127.0.0.2
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-good
+				}
+			}
+			peer held-mismatch {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type initiate
+				local-address 127.0.0.1
+				remote-address 2001:db8::1
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-good
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=bad-any.conf:refused=config-yang-type:terminator=EOF_ANY
+vpn {
+	ipsec {
+		esp-group esp-default {
+			proposal 1 {
+				encryption aes256
+				hash sha256
+			}
+		}
+		ike-group ike-default {
+			proposal 1 {
+				dh-group 14
+				encryption aes256
+				hash sha256
+			}
+		}
+		site-to-site {
+			peer bad {
+				ike-group ike-default
+				esp-group esp-default
+				local-address any
+				remote-address 127.0.0.2
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-good
+				}
+			}
+		}
+	}
+}
+EOF_ANY
+
+tmpfs=start-bad-any.sh:mode=755:terminator=EOF_SH
+#!/bin/sh
+set -eu
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+ZE_CONFIG_DIR="$d" exec ze start bad-any.conf
+EOF_SH
+
+tmpfs=ipsec-start-holds.script:terminator=EOF_SCRIPT
+cli show vpn ipsec | json
+has good-init
+has aes-cbc
+has sha256
+lacks held-missing
+lacks held-zero
+lacks held-mismatch
+cli show doctor
+has doctor-service-not-started
+has set vpn ipsec site-to-site peer held-missing local-address auto
+has held-zero
+has held-mismatch
+cli clear vpn ipsec sa all
+has clear-all
+cli show vpn ipsec | json
+has good-init
+has aes-cbc
+lacks held-missing
+lacks held-zero
+lacks held-mismatch
+cli show doctor
+has set vpn ipsec site-to-site peer held-missing local-address auto
+send set vpn ipsec site-to-site peer held-missing local-address 127.0.0.1
+send set vpn ipsec site-to-site peer held-zero local-address 127.0.0.1
+send set vpn ipsec site-to-site peer held-mismatch remote-address 127.0.0.2
+send commit now
+wait Session committed:
+cli show vpn ipsec | json
+has good-init
+has held-missing
+has aes-cbc
+cli show doctor
+lacks set vpn ipsec site-to-site peer held-missing local-address auto
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=env ze_test_ike_dataplane=noop ze -:stdin=remote:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+cmd=foreground:seq=2:exec=ze start ipsec-start-holds.conf:timeout=90s
+cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT3 ipsec-start-holds.conf ipsec-start-holds.script:timeout=90s
+expect=exit:code=0
+cmd=foreground:seq=4:exec=sh ./start-bad-any.sh:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=any
+expect=stderr:contains=auto

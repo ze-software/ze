@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -855,6 +856,9 @@ func (s *ikeEngineState) rebindListeners(plan *peerPlan) {
 
 	if plan.primaryWanted() {
 		s.openPairFor(&s.listeners, plan.primaryHost)
+		if s.listeners.ike == nil {
+			s.logUnboundPeers(plan, plan.primaryHost)
+		}
 	} else if plan.primaryHost == "" {
 		s.listeners.host = ""
 	}
@@ -868,6 +872,9 @@ func (s *ikeEngineState) rebindListeners(plan *peerPlan) {
 			s.literalPairs[host] = pair
 		}
 		s.openPairFor(pair, host)
+		if pair.ike == nil {
+			s.logUnboundPeers(plan, host)
+		}
 	}
 	// Last, once every pair is open, so the kept sessions take the primary pair as it
 	// is finally bound. RFC 4555 Section 3.5
@@ -881,6 +888,22 @@ func (s *ikeEngineState) openPairFor(pair *ikeListeners, host string) {
 	s.openPair(pair, host)
 	if !hadIKE && pair.ike != nil {
 		s.stopSessionsOn(host)
+	}
+}
+
+// logUnboundPeers logs each peer waiting on host when its IKE socket could not bind.
+func (s *ikeEngineState) logUnboundPeers(plan *peerPlan, host string) {
+	var peers []string
+	for name, h := range plan.hostOf {
+		if h == host {
+			peers = append(peers, name)
+		}
+	}
+	slices.Sort(peers)
+	for _, name := range peers {
+		s.log.Warn("ike: peer local-address is not bound yet", "peer", name, "address", host,
+			"code", codeDoctorIPsecInterfaceAddress,
+			"fix", "add the address to an interface of the default network instance, or set vpn ipsec site-to-site peer "+name+" local-address auto")
 	}
 }
 

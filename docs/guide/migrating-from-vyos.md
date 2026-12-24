@@ -257,7 +257,7 @@ without the option is not changed.
 | `vpn ipsec esp-group <g> proposal <N> encryption`, `pfs` | `vpn ipsec esp-group <g>` with `proposal <N> encryption`, `pfs enable\|disable` | the same encryption renames | not read | - |
 | a peer with no ESP group | an explicit `esp-group` with `pfs disable` and the IKE group's encryption, named on the peer | Ze needs the peer's group named, and its `pfs` default is `enable` | not read | - |
 | `site-to-site peer <p> remote-address <a>`, `ike-group`, `authentication remote-id` | `site-to-site peer <p>` with the same leaves | | not read | - |
-| `site-to-site peer <p> local-address <a>` | no `local-address` | Ze sends from the address of `vpn ipsec interface` and follows it: when the address changes, as after a PPPoE reconnect, Ze binds the new address and starts the peer's session again from it, and while the interface has none the peer waits. A peer that keeps a literal `local-address` stays on that literal | behavior change | - |
+| `site-to-site peer <p> local-address <a>` | `site-to-site peer <p> local-address auto` | With `vpn ipsec interface` set, `auto` sends from that interface's first IPv4 address and follows it when it changes (as after a PPPoE reconnect), waiting while the interface has none. Without `interface`, `auto` uses the route's source address at each attempt. A peer that keeps a literal `local-address` stays on that literal | behavior change | - |
 | `site-to-site peer <p> authentication mode x509`, `x509 ca-certificate`, `x509 certificate` | `authentication mode x509`, `ca-certificate`, `certificate` directly under `authentication` | the `x509` container is deprecated in Ze | not read | - |
 | `site-to-site peer <p> vti bind <v>` | `vti bind <v>`, plus two `traffic-selector` entries, `0.0.0.0/0` to `0.0.0.0/0` and `::/0` to `::/0` | without the IPv6 selector a VTI over IPv4 carries IPv4 only | not read | - |
 
@@ -642,7 +642,7 @@ system {
 | 50 | `set firewall ipv4 input filter rule 50 protocol 'all'` | none | equivalent | no `protocol` match |
 | 52 | `set firewall ipv6 input filter default-action 'reject'` | `firewall table v6-input chain input policy drop`; `term default-action then reject` | equivalent | no `default-log`, so no `counter` or `log` |
 | 70 | `set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 subnet-id '1'` | dropped: Ze keys a subnet by its prefix | not read | |
-| 85 | `set vpn ipsec site-to-site peer hq local-address '203.0.113.2'` | none | behavior change | Ze sends from the address of `vpn ipsec interface pppoe0` and follows it after a reconnect |
+| 85 | `set vpn ipsec site-to-site peer hq local-address '203.0.113.2'` | `vpn ipsec site-to-site peer hq local-address auto` | behavior change | With `vpn ipsec interface pppoe0`, `local-address auto` sends from the interface's address and follows it after a reconnect |
 | 87 | `set vpn ipsec site-to-site peer hq vti bind 'vti0'` | `vpn ipsec site-to-site peer hq vti bind vti0`; `traffic-selector 1`, `traffic-selector 2` | not read | both families on the VTI |
 | 92 | `set service https api keys id automation key '<<SECRET:api-automation-key>>'` | dropped: REST automation moves to gRPC over TLS | behavior change | |
 | 96 | `set system conntrack modules nfs` | dropped: no kernel module provides it | behavior change | |
