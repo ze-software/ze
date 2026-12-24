@@ -329,8 +329,21 @@ This user can still type `show rib`, which answers for the default instance. The
 entry at 20 also refuses the list of instances, `show network instance`. The names of
 instances keep the letters typed, and both kinds of entry ignore case.
 
-Ze gives the names of the instances only to a user who can run `show network instance`.
-For any other user, Tab offers no name, and the refusal of an unknown name lists none.
+For a user who cannot run `show network instance`, Tab offers no instance name, the refusal
+of an unknown name lists none, and the [Routes page](web-interface.md#workbench-routes-page)
+of the web interface offers none. That page offers an instance only to a user who can also
+run `show route` and has no `deny` entry for `show network instance <name> route`.
+
+The answers of other commands can still hold a name: `show rib` in the column `table`,
+`show ddos | incidents` in `network-instance`, and the archive of `request support archive`.
+Deny these commands too if the user must not see the names.
+
+The support archive also holds the routes of every instance, whoever collects it. A `deny`
+entry for `show network instance red` does not take the routes of `red` out of it. So
+allow `request support archive` only for a user who may see every instance.
+<!-- source: internal/component/web/page_ip_routes.go -- readableInstances -->
+<!-- source: internal/plugins/ddos/observe/store.go -- incident -->
+<!-- source: internal/component/support/support.go -- collectRoutes -->
 <!-- source: internal/component/plugin/server/instance_command.go -- deniesInstance -->
 <!-- source: internal/component/authz/full_line.go -- Store.DeniesFullLine, Section.judgeFullLine -->
 <!-- test: cmd/ze/hub/aaa_full_line_test.go TestInstanceDenyThroughEachAuthorizer -->

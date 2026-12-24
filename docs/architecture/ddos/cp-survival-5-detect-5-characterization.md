@@ -59,6 +59,21 @@ holds the defect.
 <!-- source: internal/plugins/trafficusage/program_linux.go -- buildCollectionSpec -->
 <!-- source: internal/plugins/ddos/local/responder.go -- hookForDirection -->
 
+`classifyDirection` asks the network instance that holds the attacked interface whether it
+has the victim. Only when that interface cannot be placed does it ask the default instance
+first and then the named ones by name, and the first that has the address wins. Both events
+and the incident carry the name in `network-instance`, which is empty for the default
+instance and for a remote victim. An address that no route reaches is not local, and that
+is an answer. A read that fails is none: if no instance has the address, the victim is remote
+and `doctor-ddos-detect-direction-fallback` names each failed read. The responders do not read
+the name: `buildDropTerm` and the FlowSpec match hold the address and no instance, so a
+drop acts in every instance that has it
+([the guide](../../guide/ddos-mitigation.md#an-address-in-two-network-instances)).
+<!-- source: internal/plugins/ddos/detect/detector.go -- detector.classifyDirection, detector.reportDirectionFallback -->
+<!-- source: internal/core/ddosevent/event.go -- AttackDetected, AttackCharacterized -->
+<!-- source: internal/plugins/ddos/local/match.go -- buildDropTerm -->
+<!-- source: internal/plugins/ddos/flowspec/match.go -- buildMatch -->
+
 The fallback is the pre-stage-2 behavior: an empty target and
 `FamilyGenericFlood`, used when the dispatch is nil, the source errors, or the
 source returns no destination. The change is never worse than no stage 2.

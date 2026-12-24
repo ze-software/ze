@@ -40,7 +40,7 @@ const (
 // ping_group_range governs the datagram socket of both (net/ipv4/ping.c
 // ping_init_sock serves AF_INET6 too), so one family answers for both.
 func checkICMPProbeSocket(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff)
+	sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff, "")
 	if err != nil {
 		return []diagnostic.Diagnostic{{
 			Code:     codeICMPProbeUnavailable,

@@ -66,6 +66,20 @@ func SetInstanceForConsumerTest(instance string, table uint32, interfaces ...str
 	return func() { runningConfig.Store(before) }, nil
 }
 
+// SetPPPoEClientsForConsumerTest makes a running config with these PPPoE clients, which
+// IsEncapsulated reads, for a CONSUMER package's test. No production code calls it.
+//
+// The returned function puts the running config of before back; a test MUST call it in its
+// cleanup, because the running config is process-wide.
+func SetPPPoEClientsForConsumerTest(names ...string) func() {
+	cfg := &ifaceConfig{}
+	for _, name := range names {
+		cfg.PPPoEClient = append(cfg.PPPoEClient, pppoeClientEntry{Name: name})
+	}
+	before := runningConfig.Swap(cfg)
+	return func() { runningConfig.Store(before) }
+}
+
 // bindEventsUndoable is bindEvents plus the function that undoes it, which a
 // config apply never needs: the daemon binds once for its whole life.
 func (r *resolver) bindEventsUndoable(eb ze.EventBus) func() {

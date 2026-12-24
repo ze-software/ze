@@ -116,10 +116,10 @@ func (d *detector) characterizeAndEmit(gen uint64, ifaceName string, peakPps, pe
 	if emitOutcome.SuppressMitigation {
 		incPolicySuppressed(scopeMitigation)
 	}
-	direction := d.classifyDirection(target.DstPrefix)
+	direction, instance := d.classifyDirection(ifaceName, target.DstPrefix)
 	incDirection(direction)
 
-	if !d.emitDetected(gen, ifaceName, target, severity, direction, emitOutcome.SuppressMitigation, peakPps, peakBps) {
+	if !d.emitDetected(gen, ifaceName, target, severity, direction, instance, emitOutcome.SuppressMitigation, peakPps, peakBps) {
 		return
 	}
 
@@ -146,7 +146,7 @@ func (d *detector) characterizeAndEmit(gen uint64, ifaceName string, peakPps, pe
 // What emitMu does NOT guarantee is that the flag can be set unconditionally
 // afterwards; markDetectedEmitted owns that, and it re-checks the generation.
 // See the emitMu field doc for the lock order.
-func (d *detector) emitDetected(gen uint64, ifaceName string, target ddosevent.VectorTuple, severity ddosevent.Severity, direction ddosevent.Direction, suppressMitigation bool, peakPps, peakBps float64) bool {
+func (d *detector) emitDetected(gen uint64, ifaceName string, target ddosevent.VectorTuple, severity ddosevent.Severity, direction ddosevent.Direction, instance string, suppressMitigation bool, peakPps, peakBps float64) bool {
 	d.emitMu.Lock()
 	defer d.emitMu.Unlock()
 	if !d.recordAttackTarget(gen, target) {
@@ -158,6 +158,7 @@ func (d *detector) emitDetected(gen uint64, ifaceName string, target ddosevent.V
 		Family:             ddosevent.FamilyGenericFlood,
 		Severity:           severity,
 		Direction:          direction,
+		Instance:           instance,
 		SuppressMitigation: suppressMitigation,
 		PeakRxPps:          peakPps,
 		PeakRxBps:          peakBps,
@@ -237,7 +238,7 @@ func (d *detector) characterizeFromFlows(ctx context.Context, gen uint64, ifaceN
 	// AttackDetected installed. Both Suppress and SuppressMitigation map to "do not
 	// mitigate" here; the incident is already recorded by the fast path.
 	charOutcome := d.cfg.Policy.evaluate(victim, topSources)
-	direction := d.classifyDirection(victim)
+	direction, instance := d.classifyDirection(ifaceName, victim)
 
 	if entropy >= d.cfg.EntropyThreshold {
 		logger().Info("ddos-detect: distributed attack (high source entropy)",
@@ -258,6 +259,7 @@ func (d *detector) characterizeFromFlows(ctx context.Context, gen uint64, ifaceN
 		SourceEntropy:      entropy,
 		Confidence:         confidence,
 		Direction:          direction,
+		Instance:           instance,
 		SuppressMitigation: charOutcome.Suppress || charOutcome.SuppressMitigation,
 		PeakRxPps:          peakPps,
 		PeakRxBps:          peakBps,

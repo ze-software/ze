@@ -38,6 +38,7 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -1601,7 +1602,7 @@ func TestListKernelRoutesDumpsBothFamilies(t *testing.T) {
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // mark populated so ensureChannel short-circuits
 
-	routes, err := b.ListKernelRoutes("", 0)
+	routes, err := b.ListKernelRoutes(networkinstance.Ref{}, "", 0)
 	if err != nil {
 		t.Fatalf("ListKernelRoutes: %v", err)
 	}
@@ -1633,7 +1634,7 @@ func TestListKernelRoutesDecodesFields(t *testing.T) {
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
-	routes, err := b.ListKernelRoutes("", 0)
+	routes, err := b.ListKernelRoutes(networkinstance.Ref{}, "", 0)
 	if err != nil {
 		t.Fatalf("ListKernelRoutes: %v", err)
 	}
@@ -1669,7 +1670,7 @@ func TestListKernelRoutesLimitCaps(t *testing.T) {
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
-	routes, err := b.ListKernelRoutes("", 3)
+	routes, err := b.ListKernelRoutes(networkinstance.Ref{}, "", 3)
 	if err != nil {
 		t.Fatalf("ListKernelRoutes: %v", err)
 	}
@@ -1691,7 +1692,7 @@ func TestListKernelRoutesFilterPrefixExact(t *testing.T) {
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
-	routes, err := b.ListKernelRoutes("10.0.0.0/8", 0)
+	routes, err := b.ListKernelRoutes(networkinstance.Ref{}, "10.0.0.0/8", 0)
 	if err != nil {
 		t.Fatalf("ListKernelRoutes: %v", err)
 	}
@@ -1720,7 +1721,7 @@ func TestListKernelRoutesFilterDefault(t *testing.T) {
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 
-	routes, err := b.ListKernelRoutes("default", 0)
+	routes, err := b.ListKernelRoutes(networkinstance.Ref{}, "default", 0)
 	if err != nil {
 		t.Fatalf("ListKernelRoutes: %v", err)
 	}
@@ -1743,7 +1744,7 @@ func TestListKernelRoutesResolvesDevice(t *testing.T) {
 	b.names.Add("xe7", 7, "xe7")
 	b.populate.Do(func() {})
 
-	routes, err := b.ListKernelRoutes("", 0)
+	routes, err := b.ListKernelRoutes(networkinstance.Ref{}, "", 0)
 	if err != nil {
 		t.Fatalf("ListKernelRoutes: %v", err)
 	}
@@ -1766,7 +1767,7 @@ func TestListKernelRoutesReceiveError(t *testing.T) {
 	// v4Details needs at least one element so ReceiveReply is called (and
 	// returns the error) before the last=true sentinel.
 	ch.v4Details = []ip.IPRouteV2Details{makeIP4Route(t, "10.0.0.0/8", "", 2, 0)}
-	if _, err := b.ListKernelRoutes("", 0); err == nil {
+	if _, err := b.ListKernelRoutes(networkinstance.Ref{}, "", 0); err == nil {
 		t.Fatal("expected error from channel, got nil")
 	}
 }
@@ -1786,7 +1787,7 @@ func TestVPPRouteLookup(t *testing.T) {
 	b.populate.Do(func() {})
 
 	dest := netip.MustParseAddr("10.20.0.1")
-	result, err := b.RouteLookup(dest)
+	result, err := b.RouteLookup(networkinstance.Ref{}, dest)
 	if err != nil {
 		t.Fatalf("RouteLookup: %v", err)
 	}
@@ -1818,7 +1819,7 @@ func TestVPPRouteLookupNoRoute(t *testing.T) {
 	b.populate.Do(func() {})
 
 	dest := netip.MustParseAddr("10.99.0.1")
-	_, err := b.RouteLookup(dest)
+	_, err := b.RouteLookup(networkinstance.Ref{}, dest)
 	if err == nil {
 		t.Fatal("expected error for no-route, got nil")
 	}
@@ -1836,7 +1837,7 @@ func TestVPPRouteLookupIPv6(t *testing.T) {
 	b.populate.Do(func() {})
 
 	dest := netip.MustParseAddr("2001:db8::1")
-	result, err := b.RouteLookup(dest)
+	result, err := b.RouteLookup(networkinstance.Ref{}, dest)
 	if err != nil {
 		t.Fatalf("RouteLookup IPv6: %v", err)
 	}
@@ -1857,7 +1858,7 @@ func TestVPPRouteLookupChannelNotReady(t *testing.T) {
 	defer func() { getActiveConnector = orig }()
 
 	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
-	_, err := b.RouteLookup(netip.MustParseAddr("10.0.0.1"))
+	_, err := b.RouteLookup(networkinstance.Ref{}, netip.MustParseAddr("10.0.0.1"))
 	if err == nil {
 		t.Fatal("expected ErrBackendNotReady, got nil")
 	}

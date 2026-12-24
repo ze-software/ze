@@ -104,7 +104,10 @@ func TestWorkbench_AddressesPageDispatch(t *testing.T) {
 	assert.Contains(t, html, "wb-table", "must render workbench table component")
 }
 
-// TestWorkbench_RoutesPageDispatch verifies the routes page renders.
+// TestWorkbench_RoutesPageDispatch verifies the routes page renders. No interface
+// backend is loaded here, so the page has to say that it read no route.
+//
+// MUTATION: take the test of err out of HandleRoutesPage.
 func TestWorkbench_RoutesPageDispatch(t *testing.T) {
 	renderer, err := NewRenderer()
 	assert.NoError(t, err)
@@ -121,7 +124,8 @@ func TestWorkbench_RoutesPageDispatch(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 	html := rec.Body.String()
-	assert.Contains(t, html, "No routes", "must render routes empty message")
+	assert.Contains(t, html, "The routes could not be read: iface: no backend loaded", "must say why there is no route")
+	assert.NotContains(t, html, "No routes found", "must not say that the router has no route")
 	assert.Contains(t, html, "wb-table", "must render workbench table component")
 }
 

@@ -144,13 +144,14 @@ func (s *Socket) DrainErrors(visit func(QueuedError)) error {
 	return DrainErrorQueue(s.conn, s.family, visit)
 }
 
-// openRawICMP and openDatagramICMP are the two socket constructions OpenICMP
-// tries, in that order. They are variables so a test can stand a refusal in
-// for either without dropping CAP_NET_RAW or editing ping_group_range: the
-// fallback guard and the doctor check are driven through them.
+// openRawICMP and openUnprivilegedICMP are the two socket constructions
+// OpenICMP tries, in that order. They are variables so a test can stand a
+// refusal in for either without dropping CAP_NET_RAW or editing
+// ping_group_range: the fallback guard and the doctor check are driven through
+// them.
 var (
-	openRawICMP      = listenRawICMP
-	openDatagramICMP = listenDatagramICMP
+	openRawICMP          = listenRawICMP
+	openUnprivilegedICMP = listenDatagramICMP
 )
 
 // OpenICMP opens the ICMP packet socket a prober sends on. family selects
@@ -160,6 +161,12 @@ var (
 // IP_MTU_DISCOVER and IP_RECVERR on Linux so a router's Fragmentation Needed
 // answer reaches the socket's error queue. The zero DFMode is refused with
 // ErrDFUnspecified.
+//
+// device is the device of the network instance the probe leaves through, and
+// the empty device is the default instance. Both socket kinds are bound to it
+// before they get an address, so a probe with a device leaves through that
+// device or the open fails with an error that names it. It never falls back to
+// the default instance. Off Linux a named device is refused.
 //
 // DFOff is an option too, not the absence of one: Linux's default for a
 // socket is IP_PMTUDISC_WANT, which sets the DF bit on every datagram that
@@ -175,7 +182,7 @@ var (
 // net.ipv4.ping_group_range.
 //
 // The caller owns the returned Socket and MUST close it.
-func OpenICMP(ctx context.Context, family Family, bind netip.Addr, df DFMode) (*Socket, error) {
+func OpenICMP(ctx context.Context, family Family, bind netip.Addr, df DFMode, device string) (*Socket, error) {
 	if df == DFUnspecified {
 		return nil, ErrDFUnspecified
 	}
@@ -183,9 +190,19 @@ func OpenICMP(ctx context.Context, family Family, bind netip.Addr, df DFMode) (*
 	if err != nil {
 		return nil, err
 	}
-	control, err := dfControl(family, df)
+	enterInstance, err := instanceControl(device)
+	if err != nil {
+		return nil, fmt.Errorf("probe: open %s socket: %w", family, err)
+	}
+	setDF, err := dfControl(family, df)
 	if err != nil {
 		return nil, err
+	}
+	control := func(network, address string, c syscall.RawConn) error {
+		if err := enterInstance(network, address, c); err != nil {
+			return err
+		}
+		return setDF(network, address, c)
 	}
 	bindAddr := ""
 	if bind.IsValid() {
@@ -203,8 +220,13 @@ func OpenICMP(ctx context.Context, family Family, bind netip.Addr, df DFMode) (*
 	if !privilegeRefused(rawErr) {
 		return nil, fmt.Errorf("probe: open raw %s socket: %w", family, rawErr)
 	}
-	conn, id, dgramErr := openDatagramICMP(family, bind, df)
+	conn, id, dgramErr := openUnprivilegedICMP(family, bind, df, device)
 	if dgramErr != nil {
+		// A socket that opened and could not enter its instance needs no
+		// privilege, so the message below would name the wrong fix.
+		if device != "" && !privilegeRefused(dgramErr) {
+			return nil, fmt.Errorf("open datagram %s socket: %w", family, dgramErr)
+		}
 		// Both refusals are wrapped, so errors.Is answers for either cause.
 		return nil, fmt.Errorf("probe: open %s socket: raw refused (%w, needs CAP_NET_RAW) and unprivileged datagram refused (%w, needs the process group inside net.ipv4.ping_group_range)", family, rawErr, dgramErr)
 	}

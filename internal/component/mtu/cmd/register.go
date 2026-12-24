@@ -33,6 +33,9 @@ func init() {
 	// refused by name before the command runs, and `| table` renders the
 	// document as a key-value table with each list as a nested table.
 	command.RegisterShape([]string{commandPathShowMTU}, command.ShapeDoc)
+	// The handler reads the instance (instance.go): `host` is measured in it, and
+	// a run with no host is refused there.
+	command.RegisterInstanceCommand(commandPathShowMTU)
 	command.RegisterAddressFields([]string{commandPathShowMTU})
 	command.RegisterPipeFilters([]string{commandPathShowMTU}, command.PipeFilter{
 		Name:        pipeOpRecursive,

@@ -65,6 +65,7 @@ func init() {
 	// (`show route 10.0.0.0/8` runs as `show route | limit prefix 10.0.0.0/8`);
 	// the dispatcher rewrites it and refuses any other word.
 	command.RegisterDefaultSelector([]string{cmdShowRoute}, command.SelectByKey(limitKeyPrefix))
+	command.RegisterInstanceCommand(cmdShowRoute)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -81,7 +82,9 @@ func init() {
 // refuses any other word, and judges the prefix by its route-prefix kind; a
 // flag such as `--limit` never reaches it either, because the daemon dispatcher refuses
 // every flag (flagRefusal in internal/component/plugin/server).
-func handleShowRoute(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+//
+// `show network instance <name> route` answers the routes of that instance alone.
+func handleShowRoute(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	filter, filterErr := parseRoutePrefixFilter(ops)
 	if filterErr != nil {
@@ -91,11 +94,15 @@ func handleShowRoute(_ *pluginserver.CommandContext, validated command.Validated
 	if limitErr != nil {
 		return plugin.OperatorErrorResponse(limitErr), nil //nolint:nilerr // operational error in Response
 	}
+	instance, instanceErr := routeInstance(ctx)
+	if instanceErr != nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: instanceErr.Error()}, nil //nolint:nilerr // operational error via Response
+	}
 
 	// Ask the backend for one more than `limit` so we can detect truncation
 	// without a separate count call; the backend stops populating the slice
 	// once the cap is hit.
-	routes, err := iface.ListKernelRoutes(filter, limit+1)
+	routes, err := iface.ListKernelRoutes(instance, filter, limit+1)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error via Response
 	}

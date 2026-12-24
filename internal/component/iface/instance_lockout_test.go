@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
@@ -25,7 +26,7 @@ func (b *lockoutBackend) ListInterfaces() ([]InterfaceInfo, error) {
 	return b.fakeBackend.ListInterfaces()
 }
 
-func (b *lockoutBackend) RouteLookup(dest netip.Addr) (map[string]any, error) {
+func (b *lockoutBackend) RouteLookup(_ networkinstance.Ref, dest netip.Addr) (map[string]any, error) {
 	b.lookups++
 	route, known := b.routes[dest.String()]
 	if !known {

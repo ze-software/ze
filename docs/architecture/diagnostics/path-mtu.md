@@ -31,6 +31,7 @@ snapshot, and interface state through the `iface` dispatch calls.
 
 ```
 show mtu [host <address>] [exhaustive] [| recursive]
+show network instance <name> mtu host <address> [exhaustive] [| recursive]
 ```
 
 | Word | Form | Meaning |
@@ -134,6 +135,32 @@ through `handleShowMTU`.
 
 <!-- source: internal/component/mtu/cmd/run.go -- runMTU, mtuDeps, liveDeps, listTunnelSnapshot -->
 
+### The run in a network instance
+
+`show network instance <name> mtu host <address>` measures the address in that
+instance. The command declares the form with `RegisterInstanceCommand`, and
+`handleShowMTU` resolves the name. `mtuDeps.inInstance` (`liveDepsIn` in
+production) then replaces the three reads that belong to a path, all with the same
+instance: the prober, the kernel's cached PMTU, and the route that gives the
+underlay. The other reads are about the router and do not change. The payload
+names the instance under `network-instance`.
+
+An instance whose Linux device is missing measures nothing: the row has `outcome:
+error`, a fault note names the device, and no figure comes from the main table.
+
+When the table of the instance has no route to the address, the command is refused before
+any probe, and also when the route is lost during the run. The device of the instance does
+not hold a packet in its table, so such a probe could leave through the main one. When the
+route cannot be read, no probe is sent and a note gives the reason.
+
+Without `host` the form is refused before any probe. The tunnels send their outer
+packets from the default instance, and the reference address is measured there
+too, so nothing would be measured in the named one. The refusal has the `host`
+form as its fix. `show network instance default mtu` is the bare command.
+
+<!-- source: internal/component/mtu/cmd/instance.go -- requestedInstance, refuseTunnelsInInstance, runMTUInInstance -->
+<!-- source: internal/component/mtu/cmd/run.go -- liveDepsIn -->
+
 ## The payload
 
 The answer is ONE document, declared `ShapeDoc`, so `| json`, `| yaml` and
@@ -145,6 +172,7 @@ never a marker glued to another field's text.
 |-----|-------|---------|
 | `status` | one of `ok`, `nothing-measured`, `df-gate-failed` | always |
 | `inventory` | `registered` or `not-registered` | on a default run |
+| `network-instance` | the name of the instance the run measured in | on a run in a named network instance |
 | `verdict` | the run-level ladder, first match wins: `action-needed`, `check`, `no-tunnels`, `ok` | on a default run with a registered IPsec inventory or any non-IPsec tunnel |
 | `measurements` | one row per target: `target`, `label` (`host`, `peer`), `outcome` (`measured`, `unmeasurable`, `df-gate-failed`, `error`), `probes` (the ICMP probes sent, on every prober), `lossy`, `prober` (`icmp`, or `ike` when the peer's live SA confirmed or measured the figure), `peer` naming the confirming SA and `ike-confirmed` under `prober: ike` (the largest wire size the padded exchange proved the path carries whole, the size the engine sent; equal to `path-mtu` when IKE refuted the ICMP figure, below it when a cipher grid sent a smaller datagram than the ask), `ike-declined` when the IKE prober was asked and produced no figure (the refusal by name, `sa-failed at <size> octets`, the budget, or `not in this build`), `cached-path-mtu` when the kernel held one, `path-mtu`, `method` (how the ICMP search found its figure) and `caveats` (the row's own, by its prober: the ICMP caveat, the different-path caveat, or none) under `measured`, `exchanges` (the IKE exchanges spent, 0 when it declined before sending) under `measured` for a target with a live SA, `reason` under `error`, and `probes-sent` (`payload`, `wire`, `outcome`, `reported-mtu`) under `detail` | always |
 | `reference` | `host`, then `path-mtu`, `method` and `prober` when measured, plus `peer` if an IKE measurement supplied the reference, else `outcome` when unmeasured | on a default run |
@@ -582,6 +610,8 @@ here. The check is registered by `register.go` beside the RPC, in the
 | `TestShowMTUHostRunHasNoTunnelSection`, `TestShowMTUOversizedTunnelGetsACommand`, `TestShowMTUTightAndOKTunnels`, `TestShowMTUNoUsableMTUHasNoCommand`, `TestShowMTUUnmeasurablePeerIsAssumed`, `TestShowMTUExhaustiveBypassesTheCache`, `TestShowMTUUnderlayAdvice`, `TestShowMTUTransportModeUsesTransportArithmetic`, `TestShowMTUProbesTheInstalledEndpoint`, `TestShowMTUNoInventoryIsNotZeroTunnels`, `TestShowMTUEveryPipeRendersOnePayload`, `TestShowMTUFragmentationCountersAreAbsolute`, `TestShowMTUDownAndUnboundTunnelsAreListed`, `TestShowMTUDFGateFailureStopsTheRun`, `TestShowMTUDetailListsEveryProbe` | the run through the handler over fakes (`run_test.go`): AC-1, AC-2, AC-4 to AC-7, AC-11 to AC-14, AC-16 to AC-20, the assumed path, the not-sized shapes, the DF gate and the detail view |
 | `TestResolveIfIDReadsTheBoundInterface` (`ike/engine`) | a peer's `vti bind` installs its Child SA with the bound xfrm interface's `if_id`; a binding to no interface is refused |
 | `show-mtu-host.ci`, `show-mtu-exhaustive.ci`, `show-mtu-json.ci`, `show-mtu-no-ipsec-component.ci`, `show-mtu-oversized-tunnels.ci` (`test/plugin/`) | the run over real namespaces: a clamped path measured (AC-1), a poisoned route MTU bypassed under `exhaustive` (AC-11), the document shape (AC-19), a registered inventory with no tunnel (AC-18, registered half), and two bound aes128gcm tunnels sized oversized with the circuit-clamped underlay advice (AC-2, AC-4, AC-13, AC-15, AC-17) |
+| `TestShowMTUHostAnswersForTheInstance`, `TestShowMTUInInstanceNeedsAHost`, `TestLiveEstimateIsAskedInTheInstance` | the instance form: the three reads of a path come from the instance, a run without `host` is refused before any probe, and the bare command does not change |
+| `TestShowMTUInInstanceUsesItsTable` (`instance_integration_linux_test.go`) | on a real VRF device, one address with another path MTU in each table: 1300 in `red` and 1400 in the main table, and nothing measured in an instance with no device |
 | `TestShowMTUHostRefusedByTheGrammar` | the host leaf's definition refuses `300.1.1.1` and accepts both families |
 | `TestMTUCmdSchemaOwnsShowMTU` | the dedicated module declares the whole surface |
 | `TestReportedMTUConfirmedOnTheWire`, `TestSearchLadderThenBisect`, `TestSearchDoesNotMoveBoundsOnSingleSilence`, `TestSearchUnmeasurable`, `TestSearchExhaustiveDiscardsTheReport` | the search, over a model of a path (AC-7 to AC-11) |

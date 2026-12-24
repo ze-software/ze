@@ -13,6 +13,7 @@ import (
 
 	ifacepkg "github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // defaultRouteLimit bounds the offline `ze interface routes` dump. The
@@ -24,7 +25,10 @@ const defaultRouteLimit = 1000
 // cmdRoutes lists entries from the kernel routing table. An optional
 // positional CIDR restricts the dump. --limit caps the result size.
 // Returns exit code.
-func cmdRoutes(args []string) int {
+func cmdRoutes(args []string) int { return listRoutes(networkinstance.Ref{}, args) }
+
+// listRoutes is cmdRoutes for one network instance.
+func listRoutes(instance networkinstance.Ref, args []string) int {
 	fs := flag.NewFlagSet(cmdPathRoutes, flag.ContinueOnError)
 	limit := fs.Int("limit", defaultRouteLimit, "Maximum number of routes to return (must be > 0)")
 	fs.Usage = func() {
@@ -41,6 +45,7 @@ func cmdRoutes(args []string) int {
 				cmdPathRoutes,
 				"ze interface routes 10.0.0.0/8",
 				"ze interface routes --limit 50000",
+				"ze interface network instance red routes",
 				`ze cli -c "show route | json"`,
 			},
 		}
@@ -92,7 +97,7 @@ func cmdRoutes(args []string) int {
 	if *limit > 1<<30 { // arbitrary sane ceiling; 1 B rows = ~O(GiB) anyway
 		backendLimit = *limit
 	}
-	routes, err := ifacepkg.ListKernelRoutes(filter, backendLimit)
+	routes, err := ifacepkg.ListKernelRoutes(instance, filter, backendLimit)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1

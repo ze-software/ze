@@ -21,8 +21,9 @@ Request itself. Running the system `ping` binary would carry a
 command-injection surface, would return text instead of structured output, and
 would not exist on gokrazy at all.
 
-`OpenICMP` takes the family, the bind address and the Don't Fragment mode, and
-every caller passes all three. No prober calls `net.ListenPacket` on its own:
+`OpenICMP` takes the family, the bind address, the Don't Fragment mode and the
+device of the network instance ("A probe inside a network instance" below), and
+every caller passes all four. No prober calls `net.ListenPacket` on its own:
 the one that did would have to repeat the socket options below, and the one
 that forgot would fragment silently while reporting a measured path.
 
@@ -44,6 +45,29 @@ octet; these fields and Parameter Problem's pointer are excluded from the
 unused-bit check. These tests run on Linux in private user/network namespaces
 and require the corresponding runtime-kernel features; QEMU remains a supported
 execution path.
+
+### A probe inside a network instance
+
+A named network instance is a Linux VRF device with the name of the instance, so
+a probe enters it when its socket is bound to that device. `OpenICMP` and
+`KernelPathMTU` take the device as their last argument, and the empty device is
+the default instance, for which nothing is bound. `instanceControl` binds the raw
+socket and the UDP socket of the estimate, and `bindInstance` binds the datagram
+socket. Both go through `vrfnet.Bind`
+([management](../iface/management.md)), before the socket gets an address.
+
+A device that is missing fails the call with an error that names it. No probe and
+no estimate falls back to the default instance, because the figure would be about
+another network. The failed estimate is not `probe.ErrPathMTUUnknown`, which means
+that the kernel holds no value. Off Linux a named device is refused
+(`TestNamedInstanceRefusedOffLinux`).
+
+`show mtu` is the one command that passes a named device
+([path MTU](path-mtu.md#the-run-in-a-network-instance)). Ping and traceroute always
+send from the default instance.
+
+<!-- source: internal/core/probe/instance_linux.go -- bindInstance, instanceControl -->
+<!-- source: internal/core/probe/instance_other.go -- instanceControl -->
 
 ## The Don't Fragment mode
 
@@ -179,8 +203,8 @@ is answered by the same router the same way.
 
 ### The kernel's estimate
 
-`probe.KernelPathMTU(ctx, dest)` answers the path MTU the kernel currently
-holds for a destination, the value `IP_MTU` or `IPV6_MTU` reads. Linux answers
+`probe.KernelPathMTU(ctx, dest, device)` answers the path MTU the kernel currently
+holds for a destination in the network instance with that device, the value `IP_MTU` or `IPV6_MTU` reads. Linux answers
 that option only on a socket that holds a route to the destination, so the
 function connects a throwaway UDP socket (connect on UDP sends nothing and
 needs no privilege) and reads the option off it: the estimate is a property of
@@ -203,6 +227,7 @@ the Linux router is the other implementation.
 | `TestProbeBypassCacheDisagreesWithPoisonedCache` | after honor-cache learned 1400 and the clamp was lifted to 1500, `KernelPathMTU` reads 1400, a 1478-octet honor-cache send is refused with a local entry of 1400, and the same probe in bypass mode is answered |
 | `TestProbeErrorQueueAndAnotherFlow` | what the kernel queues on one socket about another socket's flow, and that it quotes the other probe |
 | `TestProbeDFBitOnTheWire` | from an `AF_PACKET` capture on the router's link: DF set for both DF modes and clear for `DFOff` |
+| `TestInstanceProbeRawSocket`, `TestInstanceProbeDatagramSocket` (`instance_integration_linux_test.go`) | with a second link in the VRF device `red`: a probe of `red` is refused by the router on that link, and the estimate of `red` is then 1400 while the default instance keeps 1500 for the same address |
 
 Off Linux the drain answers `probe.ErrErrQueueUnsupported` and the estimate
 `probe.ErrPathMTUUnsupported` (`errqueue_other.go`), never an empty queue or a
@@ -397,7 +422,9 @@ outside the appliance.
 `RouteGet` from `vishvananda/netlink` on Linux and returns "not available"
 through a build-tag stub elsewhere. `show route`, which filters on an exact
 prefix (`| limit prefix <cidr>`), lists the table rather than looking one
-address up.
+address up. Both answer for one network instance after `show network instance <name>`
+([management](../iface/management.md#a-read-of-the-routes-names-its-instance)).
+<!-- source: internal/component/iface/cmd/route_instance.go -- routeInstance -->
 
 ## The offline wrapper was deleted, not kept
 

@@ -458,7 +458,8 @@ type tracerouteOpts struct {
 // variable so a test can stand a recorder in its place and reach the
 // constructor through the real command path without CAP_NET_RAW.
 var openProbeConn = func(ctx context.Context, family probe.Family, bind netip.Addr, df probe.DFMode) (probeSocket, error) {
-	sock, err := probe.OpenICMP(ctx, family, bind, df)
+	// Every trace leaves from the default network instance, which has no device.
+	sock, err := probe.OpenICMP(ctx, family, bind, df, "")
 	if err != nil {
 		return nil, err
 	}

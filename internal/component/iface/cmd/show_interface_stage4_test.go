@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 type stage4StubBackend struct {
@@ -40,7 +41,7 @@ func (b *stage4StubBackend) GetInterface(name string) (*iface.InterfaceInfo, err
 	return nil, errors.New("interface not found: " + name)
 }
 
-func (b *stage4StubBackend) ListKernelRoutes(filterPrefix string, limit int) ([]iface.KernelRoute, error) {
+func (b *stage4StubBackend) ListKernelRoutes(_ networkinstance.Ref, filterPrefix string, limit int) ([]iface.KernelRoute, error) {
 	out := make([]iface.KernelRoute, 0, len(b.routes))
 	for _, r := range b.routes {
 		if filterPrefix != "" && filterPrefix != "default" && r.Destination != filterPrefix {
@@ -57,7 +58,7 @@ func (b *stage4StubBackend) ListKernelRoutes(filterPrefix string, limit int) ([]
 	return out, nil
 }
 
-func (b *stage4StubBackend) RouteLookup(_ netip.Addr) (map[string]any, error) {
+func (b *stage4StubBackend) RouteLookup(_ networkinstance.Ref, _ netip.Addr) (map[string]any, error) {
 	return b.lookupResp, nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rtproto"
 )
@@ -25,6 +26,12 @@ var ErrNoBackendLoaded = opererr.New(
 	"Ze loads an interface backend only when the config has an interface section, so it cannot read or change an interface",
 	"set interface backend kernel",
 )
+
+// ErrNoRouteInInstance is the cause of a RouteLookup error when the lookup worked and
+// no route in the table of a named network instance covers the destination. A caller
+// that sends packets in the instance MUST NOT send for this error: a packet bound to the
+// device of the instance can still leave by a route of the main table.
+var ErrNoRouteInInstance = errors.New("no route in the table covers this address")
 
 // backendOrErr returns the active backend or an error if none is loaded.
 func backendOrErr() (Backend, error) {
@@ -212,36 +219,39 @@ func ListNeighbors(family int) ([]NeighborInfo, error) {
 }
 
 // RouteLookup performs a longest-prefix-match lookup for the given
-// destination IP via the active backend.
-func RouteLookup(dest netip.Addr) (map[string]any, error) {
+// destination IP in a network instance via the active backend. The zero Ref is
+// the default instance.
+func RouteLookup(instance networkinstance.Ref, dest netip.Addr) (map[string]any, error) {
 	b, err := backendOrErr()
 	if err != nil {
 		return nil, err
 	}
-	return b.RouteLookup(dest)
+	return b.RouteLookup(instance, dest)
 }
 
 // AddressIsLocal reports whether dest is an address this box terminates (owned by
 // one of its interfaces) rather than one it forwards, via the active backend. Used
 // to classify a DDoS victim as local (control-plane, INPUT hook) vs remote (transit,
 // FORWARD hook). Callers treat an error as "not local" (remote is the fail-safe).
-func AddressIsLocal(dest netip.Addr) (bool, error) {
+// The answer is that of one network instance; the zero Ref is the default one.
+func AddressIsLocal(instance networkinstance.Ref, dest netip.Addr) (bool, error) {
 	b, err := backendOrErr()
 	if err != nil {
 		return false, err
 	}
-	return b.AddressIsLocal(dest)
+	return b.AddressIsLocal(instance, dest)
 }
 
 // ListKernelRoutes returns up to `limit` entries from the kernel's
 // routing table via the active backend. filterPrefix (non-empty)
-// narrows the dump to a single CIDR. limit == 0 means unbounded.
-func ListKernelRoutes(filterPrefix string, limit int) ([]KernelRoute, error) {
+// narrows the dump to a single CIDR. limit == 0 means unbounded. The answer
+// holds the routes of one network instance; the zero Ref is the default one.
+func ListKernelRoutes(instance networkinstance.Ref, filterPrefix string, limit int) ([]KernelRoute, error) {
 	b, err := backendOrErr()
 	if err != nil {
 		return nil, err
 	}
-	return b.ListKernelRoutes(filterPrefix, limit)
+	return b.ListKernelRoutes(instance, filterPrefix, limit)
 }
 
 // ResetCounters zeros RX/TX counters for the named interface (or every

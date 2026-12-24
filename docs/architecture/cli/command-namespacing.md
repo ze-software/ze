@@ -183,9 +183,14 @@ the interactive sessions and completion all work on the bare command and carry t
 name beside it. A command answers in an instance only when it declares it
 (`CommandDecl.Instance`, or `RegisterInstanceCommand` for a builtin or a stream). Any
 other is refused by name, never answered with the data of the default instance. Today
-`show rib`, `show rib connected`, `show rib static` and `show rib rpf` declare it. `show
-network instance red`, with no word after the name, stays the command that shows one
-instance.
+`show rib`, `show rib connected`, `show rib static`, `show rib rpf`, `show route`,
+`show route lookup` and `show mtu` declare it. `show network instance red`, with no word
+after the name, stays the command that shows one instance.
+
+`ze interface network instance <name> routes` is the same form with the offline root
+`interface` in the place of the verb. It takes the words out with `SplitInstance` too, and
+refuses every other subcommand of that root.
+<!-- source: internal/component/iface/cli/main.go -- Run -->
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, RegisterInstanceCommand, AnswersInInstance -->
 <!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal -->
 

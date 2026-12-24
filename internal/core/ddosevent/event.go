@@ -121,6 +121,9 @@ type AttackDetected struct {
 	// Direction classifies the victim as local (box-owned) or remote (transit); it
 	// routes which mitigation the local responder installs (INPUT vs FORWARD hook).
 	Direction Direction `json:"direction,omitempty"`
+	// Instance names the network instance that has the address of a local victim. It is
+	// empty for the default instance and for a remote victim.
+	Instance string `json:"network-instance,omitempty"`
 	// SuppressMitigation is set by the detector's traffic policy when a matching rule
 	// exempts this attack from the mitigation ACTION (an allow rule at mitigation scope,
 	// or a deny rule at detection scope): observability still records the incident, but
@@ -154,6 +157,8 @@ type AttackCharacterized struct {
 	// and the dashboard reporter display it, and responders may gate on it; the
 	// mitigation vector itself keys on Target/Family/Severity.
 	Confidence int `json:"confidence"`
+	// Instance carries the same meaning as on AttackDetected.
+	Instance string `json:"network-instance,omitempty"`
 	// Direction and SuppressMitigation carry the same meaning as on AttackDetected.
 	// The characterized event is authoritative: when the two-stage policy evaluation
 	// flips a decision (a source rule matched once the sources were known), this event

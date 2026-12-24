@@ -661,6 +661,19 @@ commit like any other.
 <!-- source: internal/component/web/component_workbench_form.templ -- workbenchForm -->
 <!-- source: internal/component/web/editor.go -- ApplyFormEdits -->
 
+### Workbench Routes Page
+
+The **Routes** page of the Workbench lists at most 1000 kernel routes. When the
+router has named [network instances](network-instances.md), a drop-down above the
+table chooses the instance. The page opens with `default`. The drop-down has only the
+instances you can read: your profile must allow `show network instance` and
+`show route`, and must not deny `show network instance <name> route`. With no such
+instance there is no drop-down.
+
+If Ze cannot read the routes, the table says `The routes could not be read` with the
+cause and a command to run. `No routes found` means that the read worked and found none.
+<!-- source: internal/component/web/page_ip_routes.go -- HandleRoutesPage, readableInstances, instanceChoice -->
+
 ### Conflict Detection
 
 When two users edit the same leaf concurrently, the commit reports which paths conflict, showing both the local and other user's values. The user must resolve conflicts before committing.

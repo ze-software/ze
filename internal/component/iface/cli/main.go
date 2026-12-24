@@ -124,8 +124,11 @@ func Run(args []string) int {
 		return 1
 	}
 
-	subcmd := args[0]
-	subArgs := args[1:]
+	// `ze interface network instance <name> <subcommand>` is the instance form of a
+	// command, with this root in the place of the verb.
+	words, instance := command.SplitInstance(append([]string{"interface"}, args...))
+	subcmd := words[1]
+	subArgs := words[2:]
 
 	if subcmd == subcmdHelp || subcmd == flagHelpShort || subcmd == flagHelpLong {
 		usage()
@@ -143,6 +146,9 @@ func Run(args []string) int {
 		usage()
 		return 1
 	}
+	if instance != "" && subcmd != subcmdRoutes {
+		return refuseInstanceSubcommand(instance, subcmd)
+	}
 
 	release, loaded := openKernelBackend()
 	if !loaded {
@@ -150,6 +156,9 @@ func Run(args []string) int {
 	}
 	defer release()
 
+	if instance != "" {
+		return cmdInstanceRoutes(instance, subArgs)
+	}
 	switch subcmd {
 	case subcmdShow:
 		return cmdShow(subArgs)

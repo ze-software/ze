@@ -21,6 +21,9 @@ type incident struct {
 	TopSources []netip.Addr        `json:"top-sources,omitempty"`
 	PeakPps    float64             `json:"peak-pps"`
 	PeakBps    float64             `json:"peak-bps"`
+	// Instance names the network instance that has the address of a local victim. It is
+	// omitted for the default instance and for a remote victim.
+	Instance string `json:"network-instance,omitempty"`
 	// Confidence (0-100) is recorded from the Stage-2 AttackCharacterized event when
 	// it lands for this incident's target (see store.characterize). Zero (omitted)
 	// while an incident is still on the coarse AttackDetected only.
@@ -57,6 +60,7 @@ func (s *store) open(e *ddosevent.AttackDetected) {
 		Target:     e.Target,
 		Family:     e.Family,
 		Direction:  e.Direction,
+		Instance:   e.Instance,
 		TopSources: e.TopSources,
 		PeakPps:    e.PeakRxPps,
 		PeakBps:    e.PeakRxBps,
@@ -119,6 +123,7 @@ func (s *store) characterize(e *ddosevent.AttackCharacterized) {
 			inc.Confidence = e.Confidence
 			if e.Direction != "" {
 				inc.Direction = e.Direction // characterized direction is authoritative
+				inc.Instance = e.Instance   // it belongs to that direction
 			}
 			return
 		}

@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -107,7 +108,13 @@ func HandleWorkbench(renderer *Renderer, schema *config.Schema, tree *config.Tre
 
 		// Purpose-built pages handle their own data sourcing and do not
 		// walk the YANG schema. Detect them before the generic schema walk.
-		if pageContent, handled := renderPageContent(renderer, r, path, viewTree, schema, cfg.dispatch, mgr.LineResolver(), cfg.broker, cfg.powerUsers); handled {
+		// A page that asks for a right of its own reads the authorizer from the
+		// request. A trusted identity brings none, so it gets the live one.
+		pageRequest := r
+		if authorizer := authorizerForRequest(r, cfg.authorizer); authorizer != nil {
+			pageRequest = r.WithContext(plugin.WithCallerAuthorizer(r.Context(), authorizer))
+		}
+		if pageContent, handled := renderPageContent(renderer, pageRequest, path, viewTree, schema, cfg.dispatch, mgr.LineResolver(), cfg.broker, cfg.powerUsers); handled {
 			if r.Header.Get("HX-Request") == htmxRequestTrue {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				if _, writeErr := w.Write([]byte(pageContent)); writeErr != nil {

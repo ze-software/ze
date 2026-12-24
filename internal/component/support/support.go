@@ -29,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -184,6 +185,7 @@ func Answer(validated command.ValidatedArgs) command.LocalAnswer {
 		Since:      req.since,
 		SinceTime:  sinceTime,
 		Sensitive:  req.sensitive,
+		Offline:    route.CallerLocal(),
 	}
 
 	if !route.CallerLocal() {
@@ -684,9 +686,21 @@ func collectDisk(opts *collectOptions) (any, error) {
 	return collectDiskInfo()
 }
 
+// openHostBackend gives a collector the interface backend it reads. The operator's own
+// process has none until somebody asks for it. The daemon has the one of its config, or
+// none, and a collector never loads one there.
+func openHostBackend(opts *collectOptions) error {
+	if !opts.Offline {
+		return nil
+	}
+	return iface.EnsureBackend()
+}
+
 // collectInterfaces gathers kernel network interface state.
 func collectInterfaces(opts *collectOptions) (any, error) {
-	_ = opts
+	if err := openHostBackend(opts); err != nil {
+		return nil, err
+	}
 	ifs, err := iface.ListInterfaces()
 	if err != nil {
 		return nil, err
@@ -694,25 +708,96 @@ func collectInterfaces(opts *collectOptions) (any, error) {
 	return map[string]any{"interfaces": ifs, keyCount: len(ifs)}, nil
 }
 
-// collectRoutes gathers the kernel routing table.
+// routesMax is how many routes the routes module holds, over the blocks of all the
+// network instances. Every block stays in memory until the archive is written.
+const routesMax = 50000
+
+const (
+	// keyBlockError holds why one block of a module could not be read.
+	keyBlockError = "error"
+	// keyInstancesError holds why the routes module cannot tell which instances exist.
+	keyInstancesError = "instances-error"
+)
+
+// collectRoutes gathers the kernel routing table of the default network instance
+// and, under "instances", one block for each named one. The blocks share routesMax,
+// the default one first. A block that cannot be read holds its error, and the others
+// are still collected. When the instances themselves cannot be read, the module says so
+// beside the default block. With no block but the default one, its failure fails the
+// module.
 func collectRoutes(opts *collectOptions) (any, error) {
-	_ = opts
-	const routeLimit = 50000
-	routes, err := iface.ListKernelRoutes("", routeLimit)
+	if err := openHostBackend(opts); err != nil {
+		return nil, err
+	}
+	named, unread := routeInstances(opts)
+	left := routesMax
+	result, err := routeBlock(networkinstance.Ref{}, &left)
+	if err != nil {
+		if len(named) == 0 {
+			return nil, errors.Join(err, unread)
+		}
+		result = map[string]any{keyBlockError: err.Error()}
+	}
+	if unread != nil {
+		result[keyInstancesError] = unread.Error()
+	}
+	if len(named) == 0 {
+		return result, nil
+	}
+	blocks := make([]map[string]any, 0, len(named))
+	for _, instance := range named {
+		block, err := routeBlock(instance, &left)
+		if err != nil {
+			block = map[string]any{keyBlockError: err.Error()}
+		}
+		block["instance"] = instance.Name()
+		block["table"] = instance.TableID()
+		blocks = append(blocks, block)
+	}
+	result["instances"] = blocks
+	return result, nil
+}
+
+// routeInstances answers the named network instances: those of the running config in the
+// daemon, and those the kernel shows in the operator's own process, which has no config.
+func routeInstances(opts *collectOptions) ([]networkinstance.Ref, error) {
+	if !opts.Offline {
+		return networkinstance.GetRegistry().NamedRefs(), nil
+	}
+	registry, err := iface.KernelInstances()
 	if err != nil {
 		return nil, err
 	}
+	return registry.NamedRefs(), nil
+}
+
+// routeBlock reads the routes of one network instance, at most *left of them, and takes
+// their number from *left.
+func routeBlock(instance networkinstance.Ref, left *int) (map[string]any, error) {
+	// A limit of 0 reads without a bound. With nothing left, one route tells a block
+	// that was cut from an instance that has none.
+	// A block that takes exactly what is left counts as cut: this read cannot tell.
+	limit := max(*left, 1)
+	routes, err := iface.ListKernelRoutes(instance, "", limit)
+	if err != nil {
+		return nil, err
+	}
+	truncated := len(routes) >= limit
+	routes = routes[:min(len(routes), *left)]
+	*left -= len(routes)
 	result := map[string]any{"routes": routes, keyCount: len(routes)}
-	if len(routes) >= routeLimit {
+	if truncated {
 		result["truncated"] = true
-		result["limit"] = routeLimit
+		result["limit"] = routesMax
 	}
 	return result, nil
 }
 
 // collectNeighbors gathers the kernel ARP/neighbor table.
 func collectNeighbors(opts *collectOptions) (any, error) {
-	_ = opts
+	if err := openHostBackend(opts); err != nil {
+		return nil, err
+	}
 	neighbors, err := iface.ListNeighbors(iface.NeighborFamilyAny)
 	if err != nil {
 		return nil, err

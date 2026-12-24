@@ -25,7 +25,7 @@ func TestDFModeZeroIsUnspecified(t *testing.T) {
 		}
 	}
 
-	conn, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, zero)
+	conn, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, zero, "")
 	if !errors.Is(err, ErrDFUnspecified) {
 		t.Fatalf("OpenICMP(zero mode) err = %v, want ErrDFUnspecified", err)
 	}
@@ -37,7 +37,7 @@ func TestDFModeZeroIsUnspecified(t *testing.T) {
 // TestOpenICMPRefusesFamilyAny proves the constructor needs one family: an
 // ICMP socket is ICMPv4 or ICMPv6, and FamilyAny names neither.
 func TestOpenICMPRefusesFamilyAny(t *testing.T) {
-	conn, err := OpenICMP(context.Background(), FamilyAny, netip.Addr{}, DFOff)
+	conn, err := OpenICMP(context.Background(), FamilyAny, netip.Addr{}, DFOff, "")
 	if !errors.Is(err, ErrFamilyRequired) {
 		t.Fatalf("OpenICMP(FamilyAny) err = %v, want ErrFamilyRequired", err)
 	}

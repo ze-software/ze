@@ -282,7 +282,7 @@ func (p *clampedPath) setFarLinkMTU(t *testing.T, mtu int) {
 // raw socket is refused.
 func openProbe(t *testing.T, family Family, df DFMode) *Socket {
 	t.Helper()
-	conn, err := OpenICMP(context.Background(), family, netip.Addr{}, df)
+	conn, err := OpenICMP(context.Background(), family, netip.Addr{}, df, "")
 	if err != nil {
 		t.Fatalf("OpenICMP(%v, %v): %v", family, df, err)
 	}
@@ -474,7 +474,7 @@ func TestProbeBypassCacheDisagreesWithPoisonedCache(t *testing.T) {
 
 		p.setFarLinkMTU(t, pathLinkMTU)
 
-		estimate, err := KernelPathMTU(context.Background(), farAddr4)
+		estimate, err := KernelPathMTU(context.Background(), farAddr4, "")
 		if err != nil {
 			t.Fatalf("KernelPathMTU: %v", err)
 		}

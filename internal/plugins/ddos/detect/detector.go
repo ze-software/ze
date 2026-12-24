@@ -4,6 +4,8 @@ package detect
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/trafficstat"
 	"github.com/ze-software/ze/internal/core/ddosevent"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/stats"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -151,6 +154,10 @@ type detector struct {
 	// pending holds the events this tick decided to publish. Staged under d.mu,
 	// emitted by emitPending after the tick releases it.
 	pending pendingEmits
+
+	// lastRates is the newest sample of the rate feed, guarded by d.mu. It names every
+	// device of the router. The feed makes a new slice for each sample.
+	lastRates []trafficstat.InterfaceEntry
 
 	// feed records what the rate feed delivered, for the blind-detector
 	// diagnostic (blind.go). Every field is guarded by d.mu.
@@ -343,6 +350,7 @@ func (d *detector) tickRates(entries []trafficstat.InterfaceEntry) pendingEmits 
 		}
 	}
 
+	d.lastRates = entries
 	d.observeFeed(maxPps, maxBps, ifaces)
 	return d.tick(maxPps, maxBps, maxPpsIface, maxBpsIface)
 }
@@ -550,27 +558,87 @@ func (d *detector) emitCleared() {
 
 // classifyDirection resolves whether the victim is an address this box terminates
 // (local, INPUT hook) or one it forwards (remote, FORWARD hook), via the iface
-// backend. An unresolved victim or a backend error yields remote -- the fail-safe,
-// since a local INPUT drop cannot protect an address the box does not own.
-func (d *detector) classifyDirection(victim netip.Prefix) ddosevent.Direction {
+// backend. It asks the network instance the attack comes in on, because an address that
+// is local in one instance can be a forwarded host in another. When the attacked device
+// ifaceName cannot be placed (instanceOfDevice), it asks the default instance first,
+// then each named one. instance names the one that has the address: it is empty for the
+// default instance and for a remote victim. An unresolved victim or a backend error
+// yields remote -- the fail-safe, since a local INPUT drop cannot protect an address
+// the box does not own.
+func (d *detector) classifyDirection(ifaceName string, victim netip.Prefix) (direction ddosevent.Direction, instance string) {
 	if !victim.IsValid() {
-		return ddosevent.DirectionRemote
+		return ddosevent.DirectionRemote, ""
 	}
-	local, err := iface.AddressIsLocal(victim.Addr())
-	if err != nil {
-		subject := fitSubject(victim.String())
-		msg := report.FitMessage("DDoS detector could not check whether victim prefix " + victim.String() + " is local to this router, so it assumed remote (FORWARD hook); mitigation for a locally terminated victim may miss the INPUT hook until interface state is readable. Cause: " + err.Error())
-		failed := func(rErr error) {
-			logger().Warn("DDoS detector could not deliver the direction-fallback report to the daemon; check daemon health",
-				"code", codeDoctorDDoSDetectDirectionFallback, "victim", victim, "error", rErr, "fix", fixShowInterface)
+	registry := networkinstance.GetRegistry()
+	named := registry.NamedRefs()
+	if len(named) > 0 {
+		if attacked, placed := d.instanceOfDevice(ifaceName, registry); placed {
+			return d.directionIn(attacked, victim)
 		}
-		qErr := d.issues.RaiseError(codeDoctorDDoSDetectDirectionFallback, subject, msg, fixShowInterface, failed)
-		logger().Warn("DDoS detector could not check whether victim address is local, assuming remote (FORWARD hook); mitigation for a locally terminated victim may miss the INPUT hook",
-			"code", codeDoctorDDoSDetectDirectionFallback, "victim", victim, "error", err, "fix", fixShowInterface, issuequeue.Outcome(qErr))
-		return ddosevent.DirectionRemote
+	}
+	var unread error
+	local, err := iface.AddressIsLocal(networkinstance.Ref{}, victim.Addr())
+	if err != nil {
+		unread = err
 	}
 	if local {
-		return ddosevent.DirectionLocal
+		return ddosevent.DirectionLocal, ""
 	}
-	return ddosevent.DirectionRemote
+	// With no backend every other instance would only repeat the same error.
+	if !errors.Is(unread, iface.ErrNoBackendLoaded) {
+		for _, ref := range named {
+			local, err := iface.AddressIsLocal(ref, victim.Addr())
+			if err != nil {
+				unread = errors.Join(unread, fmt.Errorf("network instance %s: %w", ref.Name(), err))
+				continue
+			}
+			if !local {
+				continue
+			}
+			if unread != nil {
+				logger().Warn("DDoS detector found the victim address in a network instance and could not check every instance before it, so another instance that has the same address may be the attacked one",
+					"code", codeDoctorDDoSDetectDirectionFallback, "victim", victim, "instance", ref.Name(), "error", unread, "fix", fixShowInterface)
+			}
+			return ddosevent.DirectionLocal, ref.Name()
+		}
+	}
+	if unread != nil {
+		d.reportDirectionFallback(victim, unread)
+	}
+	return ddosevent.DirectionRemote, ""
+}
+
+// directionIn is classifyDirection for an attack that comes in on the instance attacked. It
+// asks no other instance.
+func (d *detector) directionIn(attacked networkinstance.Ref, victim netip.Prefix) (direction ddosevent.Direction, instance string) {
+	name := ""
+	if !attacked.IsDefault() {
+		name = attacked.Name()
+	}
+	local, err := iface.AddressIsLocal(attacked, victim.Addr())
+	if err != nil {
+		if name != "" {
+			err = fmt.Errorf("network instance %s: %w", name, err)
+		}
+		d.reportDirectionFallback(victim, err)
+		return ddosevent.DirectionRemote, ""
+	}
+	if !local {
+		return ddosevent.DirectionRemote, ""
+	}
+	return ddosevent.DirectionLocal, name
+}
+
+// reportDirectionFallback says that the victim counts as remote because a network
+// instance could not be asked for its addresses. cause holds each failed read.
+func (d *detector) reportDirectionFallback(victim netip.Prefix, cause error) {
+	subject := fitSubject(victim.String())
+	msg := report.FitMessage("DDoS detector could not check whether victim prefix " + victim.String() + " is local to this router, so it assumed remote (FORWARD hook); mitigation for a locally terminated victim may miss the INPUT hook until interface state is readable. Cause: " + cause.Error())
+	failed := func(rErr error) {
+		logger().Warn("DDoS detector could not deliver the direction-fallback report to the daemon; check daemon health",
+			"code", codeDoctorDDoSDetectDirectionFallback, "victim", victim, "error", rErr, "fix", fixShowInterface)
+	}
+	qErr := d.issues.RaiseError(codeDoctorDDoSDetectDirectionFallback, subject, msg, fixShowInterface, failed)
+	logger().Warn("DDoS detector could not check whether victim address is local, assuming remote (FORWARD hook); mitigation for a locally terminated victim may miss the INPUT hook",
+		"code", codeDoctorDDoSDetectDirectionFallback, "victim", victim, "error", cause, "fix", fixShowInterface, issuequeue.Outcome(qErr))
 }

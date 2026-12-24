@@ -57,6 +57,16 @@ default page, rather than one flat switch in the workbench handler.
 - Routes are capped at 1000 rows and the cap is passed to `ListKernelRoutes`,
   so the limit is applied server-side. A full-table box holds 900k routes and
   rendering them as HTML exhausts the browser.
+- The routes table is that of one network instance. `?instance=<name>` names it, and
+  the select in the toolbar (`WorkbenchTableChoice`) sends it and keeps the
+  `protocol` and `prefix` filters. The names can be those of customers, so
+  `readableInstances` asks the authorizer for `show network instance`, for
+  `show route`, and for a deny entry on the full line
+  `show network instance <name> route`. With no authorizer it offers none. One text
+  answers a name the user may not read and a name that does not exist, and neither
+  one causes a read.
+- A failed route read shows its cause and a command in the table, never "No routes found", which
+  would say that the router has no route.
 - Counters refresh with HTMX polling (`hx-trigger="every 3s"`), not SSE. The
   refresh is a GET returning a small HTML fragment, and SSE would add
   connection management for no gain.

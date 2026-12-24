@@ -1,6 +1,7 @@
 // Design: docs/features/interfaces.md -- VPP FIB readback via ip_route_v2_dump
 // Overview: ifacevpp.go -- ListKernelRoutes declaration lives on the backend
 // Related: query.go -- sibling VPP dump (SwInterfaceDump)
+// Detail: fib_instance.go -- the refusal of a named network instance
 
 package ifacevpp
 
@@ -14,6 +15,7 @@ import (
 	"go.fd.io/govpp/binapi/ip_types"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // familyIPv4 / familyIPv6 are the canonical family strings emitted in
@@ -71,7 +73,10 @@ var vppFibSrcNames = map[uint8]string{
 // the VPP FIB, not from Linux's kernel routing table. Protocol strings are
 // translated from VPP's fib_api_source enum to human-readable names
 // (bgp/static/dhcp/...) so operators see familiar vocabulary.
-func (b *vppBackendImpl) ListKernelRoutes(filterPrefix string, limit int) ([]iface.KernelRoute, error) {
+func (b *vppBackendImpl) ListKernelRoutes(instance networkinstance.Ref, filterPrefix string, limit int) ([]iface.KernelRoute, error) {
+	if err := refuseNamedInstance(instance, "the routes"); err != nil {
+		return nil, err
+	}
 	if err := b.ensureChannel(); err != nil {
 		return nil, err
 	}
@@ -136,7 +141,10 @@ func (b *vppBackendImpl) ListKernelRoutes(filterPrefix string, limit int) ([]ifa
 
 // RouteLookup performs a longest-prefix-match lookup for the given
 // destination IP in VPP's FIB via IPRouteLookupV2.
-func (b *vppBackendImpl) RouteLookup(dest netip.Addr) (map[string]any, error) {
+func (b *vppBackendImpl) RouteLookup(instance networkinstance.Ref, dest netip.Addr) (map[string]any, error) {
+	if err := refuseNamedInstance(instance, "the routes"); err != nil {
+		return nil, err
+	}
 	if err := b.ensureChannel(); err != nil {
 		return nil, err
 	}
@@ -206,7 +214,10 @@ func hostPrefix(dest netip.Addr) ip_types.Prefix {
 // entry for the address with a local path (FIB_API_PATH_TYPE_LOCAL). A forwarded
 // destination resolves via a non-local path; no route reports not-local (remote is
 // the fail-safe). Mirrors the netlink route RTN_LOCAL classification for direction routing.
-func (b *vppBackendImpl) AddressIsLocal(dest netip.Addr) (bool, error) {
+func (b *vppBackendImpl) AddressIsLocal(instance networkinstance.Ref, dest netip.Addr) (bool, error) {
+	if err := refuseNamedInstance(instance, "the addresses"); err != nil {
+		return false, err
+	}
 	if err := b.ensureChannel(); err != nil {
 		return false, err
 	}

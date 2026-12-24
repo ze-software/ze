@@ -877,7 +877,7 @@ func TestEmitDetectedDoesNotHoldDetectorMuAcrossFanout(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		d.emitDetected(1, "xe0", ddosevent.VectorTuple{}, ddosevent.SeverityMedium,
-			ddosevent.DirectionLocal, false, 1000, 1000)
+			ddosevent.DirectionLocal, "", false, 1000, 1000)
 	})
 	<-entered // the fan-out is in flight
 
@@ -939,7 +939,7 @@ func TestClearedNeverOvertakesDetectedFanout(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		d.emitDetected(1, "xe0", ddosevent.VectorTuple{}, ddosevent.SeverityMedium,
-			ddosevent.DirectionLocal, false, 1000, 1000)
+			ddosevent.DirectionLocal, "", false, 1000, 1000)
 	})
 	<-entered // Detected passed the generation check and is fanning out
 
@@ -1004,7 +1004,7 @@ func TestDetectedFlagNeverSurvivesAClear(t *testing.T) {
 	})
 
 	if !d.emitDetected(1, "xe0", ddosevent.VectorTuple{}, ddosevent.SeverityMedium,
-		ddosevent.DirectionLocal, false, 1000, 1000) {
+		ddosevent.DirectionLocal, "", false, 1000, 1000) {
 		t.Fatal("emitDetected dropped an emit whose generation was current at the check")
 	}
 	wg.Wait()

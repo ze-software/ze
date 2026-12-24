@@ -210,7 +210,8 @@ func controlMTUDiscover(c syscall.RawConn, opts dfOptions, discover int) error {
 // process group is outside net.ipv4.ping_group_range, which the caller
 // reports beside the raw refusal. The identifier returned is the port the
 // bind assigned, which the kernel writes into every echo the socket sends.
-func listenDatagramICMP(family Family, bind netip.Addr, df DFMode) (net.PacketConn, uint16, error) {
+// device is the device of the network instance (bindInstance).
+func listenDatagramICMP(family Family, bind netip.Addr, df DFMode, device string) (net.PacketConn, uint16, error) {
 	domain, proto := unix.AF_INET, unix.IPPROTO_ICMP
 	if family == FamilyIPv6 {
 		domain, proto = unix.AF_INET6, unix.IPPROTO_ICMPV6
@@ -224,6 +225,9 @@ func listenDatagramICMP(family Family, bind netip.Addr, df DFMode) (net.PacketCo
 	f := os.NewFile(uintptr(fd), "icmp-datagram")
 	defer f.Close() //nolint:errcheck // the conn holds its own duplicate
 
+	if err := bindInstance(fd, device); err != nil {
+		return nil, 0, err
+	}
 	if err := setDFOptions(fd, dfOptionsOf(family), pmtuDiscValue(df), df != DFOff); err != nil {
 		return nil, 0, err
 	}

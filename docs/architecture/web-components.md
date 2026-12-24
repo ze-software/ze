@@ -533,8 +533,9 @@ Adding a new type:
 | `ChildEntry` | One navigation link | detail template (legacy) |
 | `ErrorData` | One error item | oob_error template |
 | `WorkbenchRowAction` | One action of a workbench table row: a link (`URL`), a post (`HxPost`), or a related tool (`Tool`) whose button posts `tool_id` and `context_path` to `/tools/related/run` and opens the answer in `#tool-overlays` | workbenchTable |
+| `WorkbenchTableChoice` | One select in the toolbar of a workbench table. Its GET form loads the page again with the value taken, and `Keep` sends the other query values again. Nil draws none | workbenchTable |
 
-<!-- source: internal/component/web/workbench_table.go -- WorkbenchRowAction -->
+<!-- source: internal/component/web/workbench_table.go -- WorkbenchRowAction, WorkbenchTableChoice -->
 
 ## Starting the Web Server
 

@@ -684,7 +684,7 @@ name `network` as a further root. The `policy/route` decomposer names `policy`,
 <!-- source: internal/plugins/policyroute/operation.go -- operationFurtherRoots -->
 <!-- source: internal/component/config/transaction/operation.go -- RegisterOperationDecomposer, OperationDecomposerFurtherRoots, DecomposeRequest, RootSides -->
 <!-- source: internal/component/plugin/server/reload_further_roots.go -- readFurtherRoots, readersOfChangedRoots -->
-<!-- source: internal/component/plugin/server/reload_tx.go -- operationPlannerFromTrees, decomposeRoots, diffsOrEmpty -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- operationPlannerFromTrees, decomposeRoots -->
 <!-- source: internal/component/plugin/server/reload.go -- reloadConfig, appendDecomposingPlugins -->
 <!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 <!-- test: internal/component/plugin/server/reload_further_roots_test.go TestPlannerAsksReaderOfChangedRoot -->

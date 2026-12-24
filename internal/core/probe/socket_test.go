@@ -28,7 +28,9 @@ func stubOpeners(t *testing.T, rawErr, dgramErr error) *bool {
 	openRawICMP = func(context.Context, string, string, func(string, string, syscall.RawConn) error) (net.PacketConn, error) {
 		return nil, rawErr
 	}
-	openDatagramICMP = func(Family, netip.Addr, DFMode) (net.PacketConn, uint16, error) {
+	previousDatagram := openUnprivilegedICMP
+	t.Cleanup(func() { openUnprivilegedICMP = previousDatagram })
+	openUnprivilegedICMP = func(Family, netip.Addr, DFMode, string) (net.PacketConn, uint16, error) {
 		fallbackTried = true
 		if dgramErr != nil {
 			return nil, 0, dgramErr
@@ -40,10 +42,7 @@ func stubOpeners(t *testing.T, rawErr, dgramErr error) *bool {
 		}
 		return conn, stubDatagramID, nil
 	}
-	t.Cleanup(func() {
-		openRawICMP = listenRawICMP
-		openDatagramICMP = listenDatagramICMP
-	})
+	t.Cleanup(func() { openRawICMP = listenRawICMP })
 	return &fallbackTried
 }
 
@@ -54,7 +53,7 @@ const stubDatagramID = 0x4d2e
 // and the error the caller sees is the raw one.
 func TestOpenICMPFallsBackOnlyOnPrivilegeRefusal(t *testing.T) {
 	fallbackTried := stubOpeners(t, syscall.EAFNOSUPPORT, nil)
-	sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff)
+	sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff, "")
 	if err == nil {
 		sock.Close() //nolint:errcheck // the test failed already
 		t.Fatal("a raw refusal for EAFNOSUPPORT opened a socket")
@@ -73,7 +72,7 @@ func TestOpenICMPFallsBackOnlyOnPrivilegeRefusal(t *testing.T) {
 func TestOpenICMPFallsBackOnPrivilegeRefusal(t *testing.T) {
 	for _, rawErr := range []error{syscall.EPERM, syscall.EACCES} {
 		fallbackTried := stubOpeners(t, rawErr, nil)
-		sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff)
+		sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff, "")
 		if err != nil {
 			t.Fatalf("%v: OpenICMP: %v", rawErr, err)
 		}
@@ -97,7 +96,7 @@ func TestOpenICMPFallsBackOnPrivilegeRefusal(t *testing.T) {
 // whether to grant CAP_NET_RAW or widen ping_group_range.
 func TestOpenICMPNamesBothRefusals(t *testing.T) {
 	stubOpeners(t, syscall.EPERM, syscall.EACCES)
-	_, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff)
+	_, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff, "")
 	if err == nil {
 		t.Fatal("both refused, yet a socket opened")
 	}
@@ -118,7 +117,7 @@ func TestOpenICMPNamesBothRefusals(t *testing.T) {
 // TestProbeUnprivilegedSocketReportsNextHopMTU against the kernel.
 func TestSocketTranslatesTheDatagramAddress(t *testing.T) {
 	stubOpeners(t, syscall.EPERM, nil)
-	sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff)
+	sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFOff, "")
 	if err != nil {
 		t.Fatalf("OpenICMP: %v", err)
 	}

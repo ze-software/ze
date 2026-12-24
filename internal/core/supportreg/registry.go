@@ -18,6 +18,9 @@ type CollectOptions struct {
 	Since      string
 	Sensitive  bool
 	SinceTime  time.Time
+	// Offline says that the collectors run in the operator's own process, which loaded
+	// no configuration: a collector that needs one has to look at the system itself.
+	Offline bool
 }
 
 // Collector produces the structured payload for one named support bundle module.

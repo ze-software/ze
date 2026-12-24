@@ -616,6 +616,12 @@ route never appears, check next-hop reachability and [dataplane drift](#dataplan
 Correct the cause and repeat the lookup. The quickstart peers exchange
 routes only in the control plane, so their example prefixes do not need
 to appear in the kernel.
+
+These commands read the default [network instance](network-instances.md). If the
+traffic arrives on an interface of the instance `red`, use
+`show network instance red route lookup <destination-ip>` and
+`show network instance red route`.
+<!-- source: internal/component/iface/cmd/route_instance.go -- routeInstance -->
 <!-- source: internal/component/iface/cmd/show_route.go -- handleShowRoute -->
 <!-- source: internal/component/iface/cmd/show_route_lookup.go -- handleRouteLookup -->
 <!-- source: internal/component/iface/cmd/monitor_netlink_linux.go -- streamNetlinkMonitor -->
@@ -1378,6 +1384,13 @@ Choose one command for the evidence you need.
 | Everything except crashes | `ze request support archive --exclude crashes` |
 | All available modules | `ze request support archive` |
 <!-- source: internal/component/support/support.go -- Answer, parseArchiveRequest -->
+
+The `routes` module has the kernel routes of every [network instance](network-instances.md):
+the default one first, and the named ones under `instances`. If one of them could not be
+read, its block has `error`. If the instances themselves cannot
+be read, `instances-error` says why, beside the default routes. The module holds at most 50000 routes in all, and a block that
+was cut has `truncated`.
+<!-- source: internal/component/support/support.go -- collectRoutes -->
 
 When run locally, the command writes the archive to disk and reports `archive-path`. When run over a remote surface (SSH, MCP, REST, or gRPC), the daemon stores the archive in its database and returns `archive-key`. Retrieve the stored archive with `show data cat | limit key <key>`.
 <!-- source: internal/component/support/register.go -- init -->

@@ -29,6 +29,28 @@ type WorkbenchTableData struct {
 	EmptyHint      string
 	EmptyLinkURL   string
 	EmptyLinkLabel string
+	// Choice is a select in the toolbar that loads the page again with another
+	// value. Nil draws none.
+	Choice *WorkbenchTableChoice
+}
+
+// WorkbenchTableChoice is one select of a table's toolbar. Its form asks for URL
+// with Name set to the value the user takes.
+type WorkbenchTableChoice struct {
+	Name     string
+	Label    string
+	URL      string
+	Selected string
+	Options  []WorkbenchTableChoiceOption
+	// Keep holds the other query values of the page, which the form sends again.
+	Keep []WorkbenchTableChoiceOption
+}
+
+// WorkbenchTableChoiceOption is a value and its text. In Keep the text is the name
+// of the query value.
+type WorkbenchTableChoiceOption struct {
+	Value string
+	Label string
 }
 
 // WorkbenchTableAddAction describes one table-level add action.

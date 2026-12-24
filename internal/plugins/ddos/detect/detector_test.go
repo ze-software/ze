@@ -533,7 +533,7 @@ func TestDDoSDetectPersistenceAndDirectionErrorsAreWarnedAndRaised(t *testing.T)
 	d.restoreContext(t.Context())
 	d.saveBaselineContext(t.Context())
 	victim := netip.MustParsePrefix("203.0.113.10/32")
-	if got := d.classifyDirection(victim); got != ddosevent.DirectionRemote {
+	if got, _ := d.classifyDirection("", victim); got != ddosevent.DirectionRemote {
 		t.Fatalf("classifyDirection fallback = %q, want remote", got)
 	}
 	q.Flush()

@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
@@ -2714,12 +2715,15 @@ func (b *fakeBackend) ListNeighbors(_ int) ([]NeighborInfo, error) {
 	return nil, nil
 }
 
-func (b *fakeBackend) RouteLookup(_ netip.Addr) (map[string]any, error) {
+func (b *fakeBackend) RouteLookup(_ networkinstance.Ref, _ netip.Addr) (map[string]any, error) {
 	return map[string]any{}, nil
 }
 
-func (b *fakeBackend) AddressIsLocal(_ netip.Addr) (bool, error) { return false, nil }
-func (b *fakeBackend) ListKernelRoutes(_ string, _ int) ([]KernelRoute, error) {
+func (b *fakeBackend) AddressIsLocal(_ networkinstance.Ref, _ netip.Addr) (bool, error) {
+	return false, nil
+}
+
+func (b *fakeBackend) ListKernelRoutes(_ networkinstance.Ref, _ string, _ int) ([]KernelRoute, error) {
 	return nil, nil
 }
 

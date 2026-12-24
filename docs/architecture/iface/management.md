@@ -429,6 +429,30 @@ and at each commit. A commit with no `network` section is judged with the runnin
 <!-- test: internal/component/iface/register_interface_use_test.go TestInterfaceUsesOfAMember -->
 <!-- test: internal/component/iface/instance_pairs_test.go TestInstancePairsStayTogether, TestInstancePairOverTwoInstances, TestVerifyIfaceConfigJudgesInstancePairs -->
 
+## A read of the routes names its instance
+
+`ListKernelRoutes`, `RouteLookup` and `AddressIsLocal` take a `networkinstance.Ref`, whose
+zero value is the default instance. `Registry.Ref` gives one for a name and refuses an
+unknown name. A backend that cannot read a named instance refuses it, as VPP does: an
+empty answer would say that the instance has no route.
+
+| Read | Default instance | Named instance, kernel backend |
+|---|---|---|
+| `ListKernelRoutes` | the main table | the table of the instance, without its local, broadcast, anycast and multicast routes. The kernel keeps those of the default instance in the local table, so both lists have the same kinds of route |
+| `RouteLookup`, `AddressIsLocal` | the lookup of the kernel | the lookup of the kernel out of the VRF device. An answer from another table is no answer: with its unreachable default route missing, the kernel goes on to the main table |
+
+An address that no route reaches is not local in either kind of instance. `AddressIsLocal`
+answers that, and gives an error only for a read that failed.
+
+`ze interface network instance <name> routes` runs without the daemon, so it has no
+registry. `kernelInstance` builds one from the VRF devices that have Ze's mark.
+<!-- source: internal/core/networkinstance/ref.go -- Ref, Registry.Ref, Registry.NamedRefs -->
+<!-- source: internal/component/iface/dispatch.go -- ListKernelRoutes, RouteLookup, AddressIsLocal -->
+<!-- source: internal/plugins/iface/netlink/route_instance_linux.go -- listInstanceRoutes, routesTo -->
+<!-- source: internal/plugins/iface/vpp/fib_instance.go -- refuseNamedInstance -->
+<!-- source: internal/component/iface/cli/routes_instance.go -- kernelInstance -->
+<!-- test: internal/component/iface/readers_instance_test.go TestReadersAnswerInstanceTable -->
+
 ## A learned route goes to the table of its instance
 
 Ze learns default routes and DNS servers on an uplink. When the uplink is in a named

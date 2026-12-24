@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/ikeprobe"
 	"github.com/ze-software/ze/internal/core/ipsecinventory"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -229,48 +230,68 @@ type mtuDeps struct {
 	// whether any were published; the reference address defaults to the first
 	// entry with a usable source-address.
 	nameServers func() ([]system.NameServer, bool)
+	// inInstance answers deps with the reads of one path (openProber,
+	// kernelPathMTU and routeInterface) made in instance. The other reads are
+	// about the router, not about a path, and stay as they are.
+	inInstance func(deps mtuDeps, instance networkinstance.Ref) mtuDeps
 }
 
-// liveDeps is the production dependency set. It is a variable for the same
-// reason the ping package's openProbeConn is one: a test replaces a field
-// and reaches the run through the real command path without CAP_NET_RAW.
+// liveDeps is the production dependency set, in the default network instance.
+// It is a variable for the same reason the ping package's openProbeConn is
+// one: a test replaces a field and reaches the run through the real command
+// path without CAP_NET_RAW.
 //
 //nolint:gochecknoglobals // Injection seam, replaced only by tests.
-var liveDeps = mtuDeps{
+var liveDeps = liveDepsIn(mtuDeps{
 	tunnels:         ipsecinventory.Tunnels,
-	openProber:      openLiveProber,
 	probeIKE:        ikeprobe.Probe,
-	kernelPathMTU:   probe.KernelPathMTU,
-	routeInterface:  routeInterfaceOf,
 	getLink:         iface.GetLink,
 	tunnelSnapshot:  listTunnelSnapshot,
 	fragmentation:   func() (fragmentationCounters, error) { return readFragmentationCounters(procMountPoint) },
 	tcpMTUProbing:   readTCPMTUProbing,
 	routeMTUExpires: readRouteMTUExpires,
 	nameServers:     system.NameServers,
+	inInstance:      liveDepsIn,
+}, networkinstance.Ref{})
+
+// liveDepsIn is the production inInstance. The probes, the kernel's estimate
+// and the route all take the same instance, so one figure never mixes the
+// tables of two.
+func liveDepsIn(deps mtuDeps, instance networkinstance.Ref) mtuDeps {
+	deps.openProber = func(ctx context.Context, target, bind netip.Addr, df probe.DFMode) (targetProber, error) {
+		return openLiveProber(ctx, instance, target, bind, df)
+	}
+	deps.kernelPathMTU = func(ctx context.Context, target netip.Addr) (uint32, error) {
+		return probe.KernelPathMTU(ctx, target, instance.Device())
+	}
+	deps.routeInterface = func(target netip.Addr) (string, error) {
+		return routeInterfaceOf(instance, target)
+	}
+	return deps
 }
 
 // openLiveProber adapts openWireProber to the seam. The nil check keeps a
 // failed open from becoming a non-nil interface holding a nil pointer.
-func openLiveProber(ctx context.Context, target, bind netip.Addr, df probe.DFMode) (targetProber, error) {
-	w, err := openWireProber(ctx, target, bind, df)
+func openLiveProber(ctx context.Context, instance networkinstance.Ref, target, bind netip.Addr, df probe.DFMode) (targetProber, error) {
+	w, err := openWireProber(ctx, target, bind, df, instance.Device())
 	if err != nil {
 		return nil, err
 	}
 	return w, nil
 }
 
-// routeInterfaceOf answers the interface the route to target leaves by, from
-// the iface component's lookup (the kernel backend fills "interface" from
-// the route's link, internal/plugins/iface/netlink/route_linux.go RouteLookup).
-func routeInterfaceOf(target netip.Addr) (string, error) {
+// routeInterfaceOf answers the interface the route to target leaves by in
+// instance, from the iface component's lookup (the kernel backend fills
+// "interface" from the route's link,
+// internal/plugins/iface/netlink/route_linux.go RouteLookup).
+func routeInterfaceOf(instance networkinstance.Ref, target netip.Addr) (string, error) {
 	// A daemon whose config carries no interface block has loaded no backend
 	// yet; the kernel still has a route table, so the default backend is
 	// loaded here rather than the read refused.
 	if err := iface.EnsureBackend(); err != nil {
 		return "", err
 	}
-	route, err := iface.RouteLookup(target)
+	route, err := iface.RouteLookup(instance, target)
 	if err != nil {
 		return "", err
 	}

@@ -32,6 +32,6 @@ func dfControl(_ Family, df DFMode) (func(network, address string, c syscall.Raw
 // listenDatagramICMP reports the unprivileged fallback absent: no platform
 // Ze builds for other than Linux offers the ping socket, so a raw refusal
 // here is reported with both reasons and no socket is opened.
-func listenDatagramICMP(_ Family, _ netip.Addr, _ DFMode) (net.PacketConn, uint16, error) {
+func listenDatagramICMP(_ Family, _ netip.Addr, _ DFMode, _ string) (net.PacketConn, uint16, error) {
 	return nil, 0, ErrDatagramICMPUnsupported
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -365,11 +366,15 @@ type Backend interface {
 	// stays silent.
 	WatchNeighbors(ctx context.Context) (<-chan struct{}, error)
 
+	// These three reads answer for one network instance, the zero Ref being the
+	// default one. A backend that cannot read a named instance MUST refuse it by
+	// name, never answer nothing or the routes of the default instance.
+
 	// RouteLookup performs a longest-prefix-match lookup for the given
 	// destination IP in the backend's FIB. Returns the matching route as
 	// a map suitable for JSON serialization with keys: destination, prefix,
 	// next-hop, interface, protocol, metric, table.
-	RouteLookup(dest netip.Addr) (map[string]any, error)
+	RouteLookup(instance networkinstance.Ref, dest netip.Addr) (map[string]any, error)
 
 	// AddressIsLocal reports whether dest is an address this box terminates
 	// (owned by one of its interfaces / the loopback) rather than one it forwards.
@@ -377,7 +382,7 @@ type Backend interface {
 	// FIB entry. Used to classify a DDoS victim as local (control-plane, INPUT hook)
 	// vs remote (transit, FORWARD hook). Returns an error when the backend cannot
 	// answer; callers treat an error as "not local" (remote is the fail-safe).
-	AddressIsLocal(dest netip.Addr) (bool, error)
+	AddressIsLocal(instance networkinstance.Ref, dest netip.Addr) (bool, error)
 
 	// ListKernelRoutes returns up to `limit` entries from the kernel's
 	// routing table. filterPrefix, when non-empty, restricts the result
@@ -385,9 +390,9 @@ type Backend interface {
 	// everything. limit == 0 means unbounded; positive values cap the
 	// Go-side slice so a full-DFZ dump on a busy daemon cannot turn a
 	// single read into a multi-hundred-megabyte allocation.
-	// VPP backends should reject under exact-or-reject rather than return
-	// kernel routes (the VPP fastpath FIB is authoritative on that backend).
-	ListKernelRoutes(filterPrefix string, limit int) ([]KernelRoute, error)
+	// The VPP backend answers from the VPP FIB and never from the kernel,
+	// because that FIB is the one that forwards there.
+	ListKernelRoutes(instance networkinstance.Ref, filterPrefix string, limit int) ([]KernelRoute, error)
 
 	// ResetCounters zeros RX/TX counters for the named interface, or for
 	// every managed interface when name == "". Linux rtnetlink has no

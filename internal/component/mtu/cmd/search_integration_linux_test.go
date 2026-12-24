@@ -291,7 +291,7 @@ func (p *clampedPath) dropRouterICMPErrors(t *testing.T) {
 // sender namespace, failing when the raw socket is refused.
 func openPathProber(t *testing.T, df probe.DFMode) *wireProber {
 	t.Helper()
-	w, err := openWireProber(context.Background(), farAddr4, netip.Addr{}, df)
+	w, err := openWireProber(context.Background(), farAddr4, netip.Addr{}, df, "")
 	if err != nil {
 		t.Fatalf("openWireProber(%v): %v", df, err)
 	}
@@ -374,7 +374,7 @@ func TestSearchExhaustiveBypassesPoisonedCache(t *testing.T) {
 
 		p.setFarLinkMTU(t, pathLinkMTU)
 
-		estimate, err := probe.KernelPathMTU(context.Background(), farAddr4)
+		estimate, err := probe.KernelPathMTU(context.Background(), farAddr4, "")
 		if err != nil {
 			t.Fatalf("KernelPathMTU: %v", err)
 		}

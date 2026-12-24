@@ -25,6 +25,23 @@ templ workbenchTable(v WorkbenchTableData) {
 				<button type="button" class="wb-table-add" id={ addEntryContentID } data-action="add-entry" data-base-url={ v.AddURL }>{ addButtonLabel(v.AddLabel) }</button>
 			}
 			<div class="wb-table-toolbar-right">
+				if v.Choice != nil {
+					<form method="get" action={ templ.SafeURL(v.Choice.URL) }>
+						for _, kept := range v.Choice.Keep {
+							<input type="hidden" name={ kept.Label } value={ kept.Value }>
+						}
+						<select name={ v.Choice.Name } class="wb-form-input" data-action="submit-on-change" aria-label={ v.Choice.Label }>
+							for _, o := range v.Choice.Options {
+								<option
+									value={ o.Value }
+									if o.Value == v.Choice.Selected {
+										selected
+									}
+								>{ o.Label }</option>
+							}
+						</select>
+					</form>
+				}
 				<input type="search" class="wb-table-search" placeholder="Search..." aria-label="Search table">
 			</div>
 		</div>

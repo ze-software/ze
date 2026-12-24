@@ -44,7 +44,7 @@ func readIntOption(t *testing.T, conn net.PacketConn, level, opt int) int {
 // CAP_NET_RAW, so a refused raw socket fails the test.
 func openRawProbe(t *testing.T, family Family, df DFMode) net.PacketConn {
 	t.Helper()
-	conn, err := OpenICMP(context.Background(), family, netip.Addr{}, df)
+	conn, err := OpenICMP(context.Background(), family, netip.Addr{}, df, "")
 	if err != nil {
 		t.Fatalf("OpenICMP(%v, %v): %v", family, df, err)
 	}

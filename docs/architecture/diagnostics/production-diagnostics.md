@@ -314,6 +314,17 @@ registers and unregisters 3 daemon-backed live modules (`event-ring`,
 `plugins`, `reload-history`) through `internal/core/supportreg` without
 importing `internal/component/support`.
 
+The `routes` module has the routes of the default network instance at its top level:
+`routes` and `count`. On a router with named instances, `instances` has one block for
+each, with `instance`, `table`, and its own `routes` and `count`. A block that
+cannot be read has `error` in place of its routes, and the others are still collected.
+With no named instance a failed read fails the module, and the manifest records it.
+The daemon knows its instances from the running config. The command typed on the router
+finds them from the VRF devices that Ze made. If it cannot read them,
+`instances-error` says why, beside the default routes. One budget of 50000 routes covers all
+blocks, the default one first, and each block that was cut has `truncated`.
+<!-- source: internal/component/support/support.go -- collectRoutes, routeBlock -->
+
 <!-- source: internal/core/supportreg/registry.go -- Register, Names, Snapshot, Collector, CollectOptions -->
 <!-- source: internal/component/support/modules.go -- ModuleNames, ModuleList, filterModules -->
 <!-- source: internal/component/support/runtime_collectors.go -- collectLogRing, collectReport, collectHealth, collectWatchdog, collectBadPackets, collectDrift, collectGoroutines -->

@@ -185,6 +185,13 @@ func handleShowMTU(cctx *pluginserver.CommandContext, validated command.Validate
 	if command.HasPipeOperation(validated.PipeOperations(), pipeOpRecursive) {
 		req.detail = true
 	}
+	instance, err := requestedInstance(cctx)
+	if err != nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
+	}
+	if err := refuseTunnelsInInstance(instance, &req); err != nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
+	}
 	// Only a default run measures the reference address. A host run measures
 	// the one host and routes the underlay through it, so it needs none.
 	if !req.host.IsValid() {
@@ -192,7 +199,14 @@ func handleShowMTU(cctx *pluginserver.CommandContext, validated command.Validate
 			return &plugin.Response{Status: plugin.StatusError, Error: refErr.Error()}, nil //nolint:nilerr // operational error in Response
 		}
 	}
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(runMTU(requestContext(cctx), &req, &liveDeps))}, nil
+	if instance.IsDefault() {
+		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(runMTU(requestContext(cctx), &req, &liveDeps))}, nil
+	}
+	payload, err := runMTUInInstance(requestContext(cctx), instance, &req, &liveDeps)
+	if err != nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
+	}
+	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(payload)}, nil
 }
 
 // requestContext is the caller's context when the transport supplied one.

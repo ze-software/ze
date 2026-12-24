@@ -615,18 +615,23 @@ type wireProber struct {
 	wait       time.Duration
 	payload    []byte
 	readBuffer []byte
+	// device is the device of the network instance the probes leave through,
+	// and is empty for the default instance.
+	device string
 }
 
 // openWireProber opens the DF socket for target in mode df, bound to bind
-// (the zero Addr lets the kernel choose). The caller MUST close the prober.
-func openWireProber(ctx context.Context, target, bind netip.Addr, df probe.DFMode) (*wireProber, error) {
+// (the zero Addr lets the kernel choose), in the network instance with this
+// device (empty for the default one). The caller MUST close the prober.
+func openWireProber(ctx context.Context, target, bind netip.Addr, df probe.DFMode, device string) (*wireProber, error) {
 	family := probe.FamilyOf(target)
-	sock, err := probe.OpenICMP(ctx, family, bind, df)
+	sock, err := probe.OpenICMP(ctx, family, bind, df, device)
 	if err != nil {
 		return nil, err
 	}
 	w := &wireProber{
 		sock:      sock,
+		device:    device,
 		dest:      target,
 		destAddr:  net.IPAddr{IP: target.AsSlice()},
 		echoType:  8,
@@ -783,7 +788,7 @@ func (w *wireProber) localRefusal(ctx context.Context) (probeAnswer, error) {
 	if local != nil {
 		return refusalAnswer(local, true), nil
 	}
-	estimate, err := probe.KernelPathMTU(ctx, w.dest)
+	estimate, err := probe.KernelPathMTU(ctx, w.dest, w.device)
 	if err != nil {
 		return probeAnswer{outcome: probeRefusedUnreported, local: true}, nil //nolint:nilerr // no estimate is an answer by name, not a failure
 	}

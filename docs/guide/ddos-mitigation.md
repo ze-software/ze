@@ -608,6 +608,39 @@ only when `ddos local forward-mitigation` is enabled. An unresolved victim is tr
 as remote (a local INPUT drop cannot protect an address the box does not own).
 <!-- source: internal/component/iface/dispatch.go -- AddressIsLocal; detector.go classifyDirection; local/responder.go hookForDirection -->
 
+#### An address in two network instances
+
+The detector asks the [network instance](network-instances.md) that holds the attacked
+interface whether the victim is one of its addresses. Ze cannot always tell which instance
+that is: the interface can be a port of a bridge or a bond, have a VLAN in another
+instance, or be in the default instance while a named one has a tunnel or a PPPoE client.
+The detector then asks the default instance first, then the named ones in
+the order of their names, and takes the first that has the address. For a named instance,
+`show ddos | incidents` gives the name in `network-instance`. The field is absent for the
+default instance and for a remote victim. An address that no route reaches is remote.
+
+The responders do not read the instance. So when two instances use the same address:
+
+- **A local drop acts in every instance.** It matches the address, and the protocol and
+  ports when they are known, but not the instance. A drop for a victim in `red` also drops
+  the matching traffic to the same address in `blue`. The drop with
+  `forward-mitigation` does the same to forwarded traffic.
+- **A FlowSpec rule names no instance either.** The upstream router drops or limits all
+  traffic to that address that the rule matches.
+- **The incident can name the wrong instance**, or call a host behind the router local, but
+  only when Ze could not tell the instance of the attacked interface. For a local victim
+  `ddos flowspec` announces nothing, and `ddos local` drops only traffic to the router itself.
+
+If your instances share addresses, keep `response-level alert` and decide for each incident.
+A `ddos detect policy` rule matches addresses alone too, so it acts in every instance.
+<!-- source: internal/plugins/ddos/detect/detector.go -- detector.classifyDirection -->
+<!-- source: internal/core/networkinstance/ref.go -- Registry.NamedRefs -->
+<!-- source: internal/plugins/ddos/observe/store.go -- incident -->
+<!-- source: internal/plugins/ddos/local/match.go -- buildDropTerm -->
+<!-- source: internal/plugins/ddos/local/responder.go -- hookForDirection, MitigationTable -->
+<!-- source: internal/plugins/ddos/flowspec/match.go -- buildMatch -->
+<!-- source: internal/plugins/ddos/flowspec/responder.go -- onDetected, onCharacterized -->
+
 ### Local mode clear signal
 
 Local-mode clear works because nftables drops occur *after* the kernel NIC RX
@@ -909,7 +942,8 @@ holds the data, so a subcommand appears only while its plugin is loaded:
   running, how many attacks are currently active, and how many incidents are held
   in the ring.
 - `show ddos | incidents` (`ddos-observe`): the incident ring, newest first. Per
-  incident the target vector (prefix / proto / port), attack family, top source
+  incident the target vector (prefix / proto / port), attack family, direction, the
+  network instance of a local victim when it is a named one, top source
   addresses, peak pps/bps, start/end time, and whether it is still active. The
   ring is bounded by `incident-ring-size` and fed by the detector's
   `AttackDetected` / `AttackCleared` events. The clear names the victim the

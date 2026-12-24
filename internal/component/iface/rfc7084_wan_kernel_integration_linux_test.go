@@ -22,6 +22,7 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/test/rfcgap"
 	"github.com/ze-software/ze/internal/test/userns"
 )
@@ -49,7 +50,7 @@ func (b *ndBench) addSecondInterface() netip.Addr {
 	}
 	addr := netip.MustParsePrefix(ndSecondCIDR).Addr()
 	b.until("answer from "+addr.String()+" to the router itself", func() bool {
-		local, err := AddressIsLocal(addr)
+		local, err := AddressIsLocal(networkinstance.Ref{}, addr)
 		return err == nil && local
 	})
 	return addr
@@ -284,7 +285,7 @@ func (b *ndBench) openTunnel() int {
 		b.t.Fatalf("AddAddress %s on %s: %v", ndTunnelCIDR, ndTunnelDevice, err)
 	}
 	b.until("answer from "+ndTunnelNear.String()+" to the router itself", func() bool {
-		local, err := AddressIsLocal(ndTunnelNear)
+		local, err := AddressIsLocal(networkinstance.Ref{}, ndTunnelNear)
 		return err == nil && local
 	})
 	return fd

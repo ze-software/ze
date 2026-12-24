@@ -155,7 +155,7 @@ func sessionDevice(remote netip.Addr, infos []InterfaceInfo) (string, error) {
 	if remote.Is6() && remote.IsLinkLocalUnicast() {
 		return "", fmt.Errorf("link-local address %s names no interface", remote)
 	}
-	route, err := RouteLookup(remote)
+	route, err := RouteLookup(networkinstance.Ref{}, remote)
 	if err != nil {
 		return "", err
 	}

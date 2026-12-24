@@ -2281,6 +2281,8 @@ ze interface unit add <name> <id> [vlan-id <vid>]       # Add a logical unit
 ze interface unit del <name> <id>                       # Delete a logical unit
 ze interface addr add <name> unit <id> <cidr>           # Add IP address
 ze interface addr del <name> unit <id> <cidr>           # Remove IP address
+ze interface routes [<cidr>] [--limit <n>]              # Kernel routes, read without the daemon (default limit 1000)
+ze interface network instance <name> routes             # The same for one network instance
 ```
 
 **`show interface | limit name <name> | extensive`** (and the standalone
@@ -2289,6 +2291,11 @@ configured name, and the NIC's permanent/factory MAC (`Perm MAC`) alongside the
 operational MAC, so overriding an interface's MAC does not hide the device's
 stable hardware identity.
 <!-- source: internal/component/iface/cli/show.go -- showOne / formatInterfaceDetail -->
+
+`ze interface network instance <name> routes` finds the instance from the VRF
+devices that Ze made in the kernel, so it works while the daemon is stopped. `routes`
+is the only `ze interface` subcommand that answers for one instance.
+<!-- source: internal/component/iface/cli/routes_instance.go -- kernelInstance, refuseInstanceSubcommand -->
 
 `show interface rate` needs the interface plugin. An `interface` section
 starts it directly. Other plugins can also request it. On Linux, for example,
@@ -2532,10 +2539,11 @@ value is `text`. The full pipe operator set applies. See the
 ### show route / show neighbor
 
 Kernel routing and neighbor tables. These commands are object-rooted (no
-`ip` namespace); they dispatch through the iface backend; on the kernel
-backend they read the live kernel state, on VPP they reject under
-exact-or-reject since the kernel FIB/ARP table is not the authoritative
-forwarding source there.
+`ip` namespace); they dispatch through the iface backend. The kernel backend
+reads the live kernel state. The VPP backend reads the FIB and the neighbor
+table of VPP, because they do the forwarding there.
+<!-- source: internal/plugins/iface/vpp/fib.go -- ListKernelRoutes, RouteLookup -->
+<!-- source: internal/plugins/iface/vpp/neighbor.go -- ListNeighbors -->
 
 ```
 ze show neighbor                       # Kernel neighbor table (IPv4 ARP + IPv6 ND)
@@ -2545,6 +2553,9 @@ ze show route                          # Full kernel routing table (all protocol
 ze show route '|' limit prefix <cidr>                 # Filter to an exact CIDR match
 ze show route '|' limit prefix default                # Default route(s) (0.0.0.0/0, ::/0)
 ze show route '|' first <n>                           # Cap the routes read (default 100000)
+ze show route lookup <ip>                             # The route a lookup of that address selects
+ze show network instance red route                    # Routes of the network instance red
+ze show network instance red route lookup <ip>        # The same lookup in the table of red
 ```
 
 **`show neighbor`** (IPv4-only shortcut: **`show arp`**) returns per-entry
@@ -2564,6 +2575,19 @@ decimal string otherwise. A connected route carries no `next-hop`; the
 `show route lookup <ip>` answers the route a lookup of that address selects,
 with the same `prefix`, `next-hop` and `interface`, and `destination` for the
 address it was asked about.
+
+Without an instance both commands answer for the default one. In a
+[network instance](network-instances.md) they read the table of that instance alone,
+and the pipes work as before. The list includes the unreachable default routes
+that Ze writes there, with metric 4278198272: they end a lookup that no other route
+answers. `route lookup` refuses an address with no route in the instance, and does
+not answer from the default one. The VPP backend refuses a named instance.
+`show neighbor` does not answer for one instance.
+
+<!-- source: internal/component/iface/cmd/route_instance.go -- routeInstance -->
+<!-- source: internal/plugins/iface/netlink/route_instance_linux.go -- listInstanceRoutes, routesTo, noRouteInInstance -->
+<!-- source: internal/core/iprule/iprule.go -- UnreachableDefaultMetric -->
+<!-- source: internal/plugins/iface/vpp/fib_instance.go -- refuseNamedInstance -->
 
 <!-- source: internal/component/iface/iface.go -- KernelRoute -->
 <!-- source: internal/component/iface/cmd/show_route.go -- init, handleShowRoute -->
@@ -3210,11 +3234,12 @@ Returns result (connected/refused/timeout) and latency-ms.
 ze show mtu                          # Measure every IPsec and non-IPsec tunnel endpoint plus the reference address
 ze show mtu host 192.0.2.1           # Measure one address instead of the tunnel endpoints
 ze show mtu exhaustive               # Probe every size on the wire, discarding cached and reported path MTU
-ze show mtu host 2001:db8::1 detail  # Report every probe sent and every reply received
+ze show mtu host 2001:db8::1 '|' recursive  # Report every probe sent and every reply received
+ze show network instance red mtu host 192.0.2.1  # Measure one address in the network instance red
 ```
 
 `host` takes one IPv4 or IPv6 address, and the grammar refuses non-address
-values. `exhaustive` and `detail` are bare words that work with either form.
+values. `exhaustive` is a bare word and `| recursive` a pipe. Both work with either form.
 A default run measures every IPsec peer and every GRE, GRETap, IP6GRE,
 IP6GRETap, VXLAN, WireGuard, IPIP, SIT, IP6Tnl, and IPIP6 tunnel with a
 unicast remote endpoint. Multi-peer WireGuard interfaces size to the tightest
@@ -3230,6 +3255,11 @@ Ze refuses a default run before it sends any probe. See
 `docs/architecture/diagnostics/path-mtu.md` for all keys and outcomes. The
 command changes nothing on the router and lists remediation commands for the
 operator to apply.
+
+In a [network instance](network-instances.md) the command needs `host`, and the
+answer has the name of the instance in `network-instance`. The tunnels send from
+the default instance, so Ze refuses `show network instance red mtu` with no host. When
+the table of `red` has no route to the address, Ze refuses the command and sends no probe.
 
 For IPsec, `encapsulation` says whether the child receives ESP in UDP.
 `outbound-encapsulation` says whether this router sends ESP in UDP and
@@ -3270,6 +3300,7 @@ requested at 1400 octets fits the 1388-octet grid point.
 ```
 
 <!-- source: internal/component/mtu/cmd/mtu.go -- handleShowMTU -->
+<!-- source: internal/component/mtu/cmd/instance.go -- refuseTunnelsInInstance -->
 <!-- source: internal/component/mtu/cmd/run.go -- runMTU -->
 
 ### show traceroute
@@ -6199,7 +6230,7 @@ ze show routing rule '|' limit table tproxy  # rules targeting routing table tpr
 | `show network instance` | read-only | List the network instances (`name`, `table-id`, `state`, `interfaces`) |
 | `show network instance \| limit name <name>` | read-only | Show one instance by name (default selector: `show network instance <name>`) |
 | `show network instance \| limit table <id>` | read-only | Show the instance of a kernel routing table |
-| `<verb> network instance <name> <command>` | that of the command | Run a command in one instance: `show network instance red rib` is `show rib` for `red`. Today `show rib`, `show rib connected`, `show rib static` and `show rib rpf` answer in an instance, and any other command is refused with the line to use in place |
+| `<verb> network instance <name> <command>` | that of the command | Run a command in one instance: `show network instance red rib` is `show rib` for `red`. Today `show rib`, `show rib connected`, `show rib static`, `show rib rpf`, `show route`, `show route lookup <ip>` and `show mtu host <address>` answer in an instance, and any other command is refused with the line to use in place |
 
 The answer has one row for `default`, in kernel table 254, and one for each
 [network instance](network-instances.md) of the config. The `interfaces`

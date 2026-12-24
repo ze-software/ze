@@ -94,6 +94,9 @@ instance alone:
 | `show network instance red rib connected` | The connected networks of `red` |
 | `show network instance red rib static` | The static routes of `red`, also those Ze could not install |
 | `show network instance red rib rpf family ipv4/unicast address 192.0.2.1` | The route of `red` to that address |
+| `show network instance red route` | The routes that Linux has in the table of `red`, whoever wrote them |
+| `show network instance red route lookup 192.0.2.1` | The route that Linux uses in `red` for that address. An address with no route there is refused |
+| `show network instance red mtu host 192.0.2.1` | The path MTU from `red` to that address. It needs `host`: the tunnels belong to the default instance |
 
 The same command without the words answers as before. Each command says whether it can
 answer for one instance, and Ze refuses the others with the command to use in place. Tab
@@ -101,9 +104,29 @@ offers the instance names, and after a name only the commands that work there. T
 an instance to a user, see
 [Commands for one network instance](authorization.md#commands-for-one-network-instance).
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance -->
+<!-- source: internal/component/mtu/cmd/instance.go -- refuseTunnelsInInstance -->
 <!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls -->
 <!-- source: internal/plugins/static/show_rib_provider.go -- routeManager.answerShowRIB -->
+<!-- source: internal/component/iface/cmd/route_instance.go -- routeInstance -->
+
+`show network instance red route` also lists the default routes with metric 4278198272.
+Ze writes them so that a packet with no other route gets "unreachable".
+<!-- source: internal/plugins/iface/netlink/route_instance_linux.go -- listInstanceRoutes -->
+<!-- source: internal/core/iprule/iprule.go -- UnreachableDefaultMetric -->
+
+### See the routes in other places
+
+| Place | What it shows |
+|-------|---------------|
+| The **Routes** page of the web [Workbench](web-interface.md#workbench-routes-page) | The routes of the instance that you choose |
+| `ze interface network instance red routes`, in a shell of the router | The routes of `red`, also while Ze is stopped |
+| The `routes` module of the [support archive](production-diagnostics.md#support-archive) | The routes of every instance |
+| `show ddos \| incidents` | `network-instance`, when the attacked address belongs to a named instance. See [an address in two instances](ddos-mitigation.md#an-address-in-two-network-instances) |
+<!-- source: internal/component/web/page_ip_routes.go -- HandleRoutesPage -->
+<!-- source: internal/component/iface/cli/routes_instance.go -- cmdInstanceRoutes -->
+<!-- source: internal/component/support/support.go -- collectRoutes -->
+<!-- source: internal/plugins/ddos/observe/store.go -- incident -->
 
 ### Interfaces and state
 

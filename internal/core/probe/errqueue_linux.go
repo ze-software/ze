@@ -297,15 +297,31 @@ func quotedEcho(family Family, data []byte) QuotedEcho {
 // it needs no privilege: connect on UDP sends nothing and only binds the
 // route. The socket is closed before this returns.
 //
+// device is the device of the network instance whose table holds the route,
+// and the empty device is the default instance.
+//
 // A zero is never answered: no route, a failed connect or an absent
-// estimate answer ErrPathMTUUnknown.
-func KernelPathMTU(ctx context.Context, dest netip.Addr) (uint32, error) {
+// estimate answer ErrPathMTUUnknown. A socket that cannot enter the instance
+// answers an error of its own that names the device: that is a read that
+// failed, never a kernel with no estimate.
+func KernelPathMTU(ctx context.Context, dest netip.Addr, device string) (uint32, error) {
 	if !dest.IsValid() {
 		return 0, ErrPathMTUUnknown
 	}
-	var d net.Dialer
+	enterInstance, err := instanceControl(device)
+	if err != nil {
+		return 0, err
+	}
+	var enterErr error
+	d := net.Dialer{Control: func(network, address string, c syscall.RawConn) error {
+		enterErr = enterInstance(network, address, c)
+		return enterErr
+	}}
 	// The port is never reached: connect on a datagram socket sends nothing.
 	conn, err := d.DialContext(ctx, "udp", net.JoinHostPort(dest.String(), "9"))
+	if enterErr != nil {
+		return 0, fmt.Errorf("probe: read the path MTU to %s: %w", dest, enterErr)
+	}
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrPathMTUUnknown, err)
 	}

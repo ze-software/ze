@@ -2,6 +2,7 @@
 // Overview: ifacenetlink.go -- package hub
 // Related: neighbor_linux.go -- sibling OS read (ARP/ND)
 // Related: show_linux.go -- sibling OS read (interfaces)
+// Detail: route_instance_linux.go -- what the kernel is asked for each network instance
 
 //go:build linux
 
@@ -9,7 +10,6 @@ package ifacenetlink
 
 import (
 	"fmt"
-	"net"
 	"net/netip"
 	"strconv"
 
@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
@@ -54,8 +55,8 @@ var rtProtoNames = map[int]string{
 	unix.RTPROT_EIGRP: "eigrp",
 }
 
-// ListKernelRoutes returns up to `limit` routes from the kernel's main
-// table (netlink route RTM_GETROUTE across all families). filterPrefix (when
+// ListKernelRoutes returns up to `limit` routes of a network instance, from the
+// main table for the default one (netlink route RTM_GETROUTE across all families). filterPrefix (when
 // non-empty) restricts the output to the single CIDR match on the
 // Destination field -- use "default" to match the 0.0.0.0/0 / ::/0
 // entries. An empty filter returns every route. limit == 0 means
@@ -66,8 +67,8 @@ var rtProtoNames = map[int]string{
 // Connected routes (no Gw, proto=kernel) are returned with an empty
 // NextHop and the egress device filled in; the operator distinguishes
 // them by protocol=kernel.
-func (b *netlinkBackend) ListKernelRoutes(filterPrefix string, limit int) ([]iface.KernelRoute, error) {
-	routes, err := netlink.RouteList(nil, netlink.FAMILY_ALL)
+func (b *netlinkBackend) ListKernelRoutes(instance networkinstance.Ref, filterPrefix string, limit int) ([]iface.KernelRoute, error) {
+	routes, err := listInstanceRoutes(instance)
 	if err != nil {
 		return nil, fmt.Errorf("iface: route list: %w", err)
 	}
@@ -117,6 +118,11 @@ func (b *netlinkBackend) ListKernelRoutes(filterPrefix string, limit int) ([]ifa
 		} else if dst == nil && routes[i].Gw != nil && routes[i].Gw.To4() == nil {
 			fam = "ipv6" //nolint:goconst // AFI label; see ifacenetlink.go for siblings
 		}
+		// A route with no destination and no gateway shows its family in the message alone.
+		// The unreachable default route of an instance is one.
+		if !instance.IsDefault() && dst == nil && routes[i].Gw == nil && routes[i].Family == netlink.FAMILY_V6 {
+			fam = "ipv6" //nolint:goconst // AFI label; see ifacenetlink.go for siblings
+		}
 
 		entry := iface.KernelRoute{
 			Destination: destStr,
@@ -137,13 +143,16 @@ func (b *netlinkBackend) ListKernelRoutes(filterPrefix string, limit int) ([]ifa
 }
 
 // RouteLookup performs a longest-prefix-match lookup for the given
-// destination IP using netlink RouteGet.
-func (b *netlinkBackend) RouteLookup(dest netip.Addr) (map[string]any, error) {
-	routes, err := netlink.RouteGet(net.IP(dest.AsSlice()))
+// destination IP in a network instance using netlink RouteGet.
+func (b *netlinkBackend) RouteLookup(instance networkinstance.Ref, dest netip.Addr) (map[string]any, error) {
+	routes, err := routesTo(instance, dest)
 	if err != nil {
 		return nil, fmt.Errorf("route lookup: %w", err)
 	}
 	if len(routes) == 0 {
+		if !instance.IsDefault() {
+			return nil, noRouteInInstance(instance, dest)
+		}
 		return nil, fmt.Errorf("route lookup: no route to %s", dest)
 	}
 	r := routes[0]
@@ -187,9 +196,14 @@ func (b *netlinkBackend) RouteLookup(dest netip.Addr) (map[string]any, error) {
 // kernel classifies a route to an address the box owns as RTN_LOCAL (it resolves
 // in the local routing table); a forwarded destination resolves as RTN_UNICAST via
 // a gateway or connected route. Used to route DDoS mitigation (INPUT vs FORWARD).
-// A destination with no route is reported not-local (remote is the fail-safe).
-func (b *netlinkBackend) AddressIsLocal(dest netip.Addr) (bool, error) {
-	routes, err := netlink.RouteGet(net.IP(dest.AsSlice()))
+// A destination with no route is reported not-local (remote is the fail-safe), and so is
+// one that an unreachable, prohibit or blackhole route covers: neither is a failed read.
+// A named network instance holds the routes to its own addresses in its own table.
+func (b *netlinkBackend) AddressIsLocal(instance networkinstance.Ref, dest netip.Addr) (bool, error) {
+	routes, err := routesTo(instance, dest)
+	if endsWithoutPath(err) {
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("address-is-local lookup for %s: %w", dest, err)
 	}

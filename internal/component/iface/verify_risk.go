@@ -30,7 +30,10 @@ const (
 //
 // Safe for concurrent use.
 func ResolveSessionRoute(remote netip.Addr) rpc.SessionRoute {
-	return resolveSessionRouteWith(remote, RouteLookup, ListInterfaces)
+	lookup := func(dest netip.Addr) (map[string]any, error) {
+		return RouteLookup(networkinstance.Ref{}, dest)
+	}
+	return resolveSessionRouteWith(remote, lookup, ListInterfaces)
 }
 
 func resolveSessionRouteWith(

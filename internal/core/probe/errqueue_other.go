@@ -16,6 +16,7 @@ package probe
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
 )
@@ -26,8 +27,12 @@ func DrainErrorQueue(_ net.PacketConn, _ Family, _ func(QueuedError)) error {
 	return ErrErrQueueUnsupported
 }
 
-// KernelPathMTU reports the capability absent. The signature matches
+// KernelPathMTU reports the capability absent, and for the device of a named
+// network instance it names that device too. The signature matches
 // errqueue_linux.go so every caller is written once.
-func KernelPathMTU(_ context.Context, _ netip.Addr) (uint32, error) {
+func KernelPathMTU(_ context.Context, _ netip.Addr, device string) (uint32, error) {
+	if _, err := instanceControl(device); err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrPathMTUUnsupported, err)
+	}
 	return 0, ErrPathMTUUnsupported
 }

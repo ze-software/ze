@@ -147,7 +147,7 @@ addresses, or report-bus warnings.
 | | Route table isolation | have | Each instance has a kernel table of its own, with its connected routes and the default route of its PPPoE session or IPv6 router. The router uses no DNS server learned there <!-- source: internal/component/iface/instance_route.go -- tableFor, InDefaultInstance --> |
 | | Per-VRF address assignment | have | The addresses of an interface go with it into its instance <!-- source: internal/component/iface/instance_place.go -- placeInterfaces --> |
 | | VRF-aware DHCP | missing | medium: a DHCP client on an interface of an instance is refused <!-- source: internal/component/iface/register_interface_use.go -- dhcpClientUses --> |
-| | Commands for one instance | have | `show network instance <name> rib` is `show rib` for that instance. A command that cannot answer for one is refused. See [Run a command in one instance](../guide/network-instances.md#run-a-command-in-one-instance) <!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance --> |
+| | Commands for one instance | have | `show network instance <name> rib` is `show rib` for that instance, and `route` and `route lookup` read its kernel table. A command that cannot answer for one is refused. See [Run a command in one instance](../guide/network-instances.md#run-a-command-in-one-instance) <!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance --> |
 | **Gateway Redundancy** | VRRP / keepalived | have | |
 | | Virtual MAC | have | |
 | | State monitoring/failover | missing | medium |
@@ -163,7 +163,7 @@ addresses, or report-bus warnings.
 | **Platform** | Pluggable backend interface | have | |
 | | Linux kernel backend (default) | have | |
 | | YANG `backend` leaf (config-driven selection) | have | `backend vpp` starts the VPP component with the interface plugin. A build without `ze_vpp` refuses it when the config is validated, committed or booted, naming the leaf and the tag, rather than at apply |
-| | VPP backend (ifacevpp, via GoVPP) | have | Works behind `ze_vpp`, not supported in the first release. Implements lifecycle, addressing, bridge ports, VLANs, GRE/GRETAP/IPIP/VXLAN tunnels, WireGuard, SPAN mirroring, LCP TAP pairs, IPv4 uRPF, MPLS input, ResetCounters via `sw_interface_clear_stats`, ListKernelRoutes via `ip_route_v2_dump`, RouteLookup via `IPRouteLookupV2` (VPP FIB is authoritative), and ListNeighbors via `ip_neighbor_dump`. STP and stats-socket readback remain unimplemented <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- Backend implementation --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel --> <!-- source: internal/plugins/iface/vpp/vxlan.go -- createVxlanTunnel --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- CreateWireguardDevice --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror --> <!-- source: internal/plugins/iface/vpp/host_side.go -- EnsureHostSide --> |
+| | VPP backend (ifacevpp, via GoVPP) | have | Works behind `ze_vpp`, not supported in the first release. Implements lifecycle, addressing, bridge ports, VLANs, GRE/GRETAP/IPIP/VXLAN tunnels, WireGuard, SPAN mirroring, LCP TAP pairs, IPv4 uRPF, MPLS input, ResetCounters via `sw_interface_clear_stats`, ListKernelRoutes via `ip_route_v2_dump`, RouteLookup via `IPRouteLookupV2` (VPP FIB is authoritative; a named network instance is refused), and ListNeighbors via `ip_neighbor_dump`. STP and stats-socket readback remain unimplemented <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- Backend implementation --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel --> <!-- source: internal/plugins/iface/vpp/vxlan.go -- createVxlanTunnel --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- CreateWireguardDevice --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror --> <!-- source: internal/plugins/iface/vpp/host_side.go -- EnsureHostSide --> |
 | | macOS / Darwin | missing | lower |
 | | FreeBSD / OpenBSD | missing | lower |
 | | systemd-networkd | missing | lower |
@@ -2039,8 +2039,9 @@ caveat.
 | **Route** | `AddRoute` | real | err (use fib-vpp plugin) | err |
 | | `RemoveRoute` | real | err (use fib-vpp plugin) | err |
 | | `ListRoutes` | real | err (use fib-vpp plugin) | err |
-| | `RouteLookup` | real (netlink route RouteGet) | real (IPRouteLookupV2 LPM) | err |
-| | `ListKernelRoutes` | real | real (dump of the VPP FIB) | err |
+| | `RouteLookup` | real (netlink route RouteGet), in each network instance | real (IPRouteLookupV2 LPM), default instance only | err |
+| | `AddressIsLocal` | real (netlink route RouteGet), in each network instance | real (local path in the VPP FIB), default instance only | err |
+| | `ListKernelRoutes` | real, in each network instance | real (dump of the VPP FIB), default instance only | err |
 | **Link state** | `SetAdminUp` | real | real (SwInterfaceSetFlags) | err |
 | | `SetAdminDown` | real | real (SwInterfaceSetFlags) | err |
 | **Properties** | `SetMTU` | real | real (HwInterfaceSetMtu, then SwInterfaceSetMtu) | err |
@@ -2219,6 +2220,8 @@ stub backend described below.
 <!-- source: internal/plugins/iface/netlink/bridge_linux.go -- BridgeAddPort/BridgeDelPort/BridgeSetSTP -->
 <!-- source: internal/plugins/iface/netlink/mirror_linux.go -- SetupMirror/RemoveMirror via traffic control -->
 <!-- source: internal/plugins/iface/netlink/route_linux.go -- AddRoute/RemoveRoute/ListRoutes/ListKernelRoutes -->
+<!-- source: internal/plugins/iface/netlink/route_instance_linux.go -- listInstanceRoutes, routesTo -->
+<!-- source: internal/plugins/iface/vpp/fib_instance.go -- refuseNamedInstance -->
 <!-- source: internal/plugins/iface/netlink/neighbor_linux.go -- ListNeighbors, ResetCounters returning ErrCountersNotResettable -->
 <!-- source: internal/plugins/iface/netlink/show_linux.go -- ListInterfaces/GetInterface/GetStats -->
 <!-- source: internal/plugins/iface/netlink/monitor_linux.go -- StartMonitor/StopMonitor -->

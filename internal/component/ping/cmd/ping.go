@@ -313,18 +313,24 @@ type pingOpts struct {
 // variable so a test can stand a recorder in its place and reach the
 // constructor through the real command path without CAP_NET_RAW.
 var openProbeConn = func(ctx context.Context, family probe.Family, bind netip.Addr, df probe.DFMode) (pingConn, error) {
-	sock, err := probe.OpenICMP(ctx, family, bind, df)
+	sock, err := probe.OpenICMP(ctx, family, bind, df, defaultInstanceDevice)
 	if err != nil {
 		return nil, err
 	}
 	return sock, nil
 }
 
+// defaultInstanceDevice is the device of the default network instance, which
+// has none. Every ping leaves from that instance: the commands take no other.
+const defaultInstanceDevice = ""
+
 // readPathMTU is the kernel's path MTU estimate for a destination, in a
 // variable so a test can stand a fixed answer in its place: the real read
 // connects a UDP socket to the destination, and its answer is the host's
 // route.
-var readPathMTU = probe.KernelPathMTU
+var readPathMTU = func(ctx context.Context, dest netip.Addr) (uint32, error) {
+	return probe.KernelPathMTU(ctx, dest, defaultInstanceDevice)
+}
 
 // fieldPathMTU is the summary key a DF run carries: the kernel's path MTU
 // estimate for the destination once the probes have run, which is the value

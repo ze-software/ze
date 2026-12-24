@@ -92,7 +92,7 @@ func TestProbeUnprivilegedSocketReportsNextHopMTU(t *testing.T) {
 		setPingGroupRange(t, "0 0")
 		dropNetRawOnThisThread(t)
 		for _, df := range []DFMode{DFHonorCache, DFBypassCache} {
-			sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, df)
+			sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, df, "")
 			if err != nil {
 				t.Fatalf("%v: OpenICMP without CAP_NET_RAW inside ping_group_range: %v", df, err)
 			}
@@ -176,7 +176,7 @@ func TestProbeUnprivilegedSocketNeedsThePingGroupRange(t *testing.T) {
 	withClampedPath(t, func(_ *clampedPath) {
 		requireGroupOutsidePingRange(t)
 		dropNetRawOnThisThread(t)
-		sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFHonorCache)
+		sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFHonorCache, "")
 		if err == nil {
 			sock.Close() //nolint:errcheck // the test failed already
 			t.Fatalf("a %v socket opened without CAP_NET_RAW and outside ping_group_range", sock.Kind())
@@ -209,7 +209,7 @@ func TestProbeUnprivilegedFallbackIsNotTriedForOtherRefusals(t *testing.T) {
 		}
 		t.Cleanup(func() { openRawICMP = listenRawICMP })
 		dropNetRawOnThisThread(t)
-		sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFHonorCache)
+		sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFHonorCache, "")
 		if err == nil {
 			sock.Close() //nolint:errcheck // the test failed already
 			t.Fatalf("a %v socket opened over a raw refusal that was not privilege", sock.Kind())
@@ -234,12 +234,12 @@ func TestProbeUnprivilegedSocketIgnoresAnotherFlow(t *testing.T) {
 	withClampedPath(t, func(_ *clampedPath) {
 		setPingGroupRange(t, "0 0")
 		dropNetRawOnThisThread(t)
-		first, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFBypassCache)
+		first, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFBypassCache, "")
 		if err != nil {
 			t.Fatalf("first: %v", err)
 		}
 		defer first.Close() //nolint:errcheck // test cleanup
-		second, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFBypassCache)
+		second, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFBypassCache, "")
 		if err != nil {
 			t.Fatalf("second: %v", err)
 		}

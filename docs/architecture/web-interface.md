@@ -48,7 +48,7 @@ same TLS rule.
 | `sse.go` | `EventBroker`, SSE client management (each client under its user), config change broadcast, `SendTo` one user |
 | `window_notices.go` | `WindowNotices`: one worker pushing each user the confirm window status and forced-commit discard notices the SSH status line shows |
 | `ui_mode.go` | `UIMode` selector: graphical YANG editor by default, experimental Workbench by explicit selection |
-| `handler_workbench.go` | workbench shell handler; reuses fragment data path with workbench chrome |
+| `handler_workbench.go` | workbench shell handler; reuses fragment data path with workbench chrome. A page that asks for a right of its own reads the authorizer from the request, so the handler puts the live one there when the identity brought none |
 | `workbench_sections.go` | Left-nav section taxonomy (Dashboard/Routing/Logs/...) |
 | `workbench_enrich.go` | Promotes any named list to a workbench table; attaches per-row tools and pending markers |
 | `handler_tools.go` | `POST /tools/related/run`: resolves `ze:related` descriptors, dispatches via `CommandDispatcher`, renders the overlay |
