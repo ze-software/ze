@@ -64,6 +64,7 @@ func TestVPPSRv6ManagedProbe(t *testing.T) {
 	go func() {
 		done <- p.Run(ctx, &sdk.Registration{
 			Receives: []sdk.MessageReceiveDecl{{Message: sysribevents.Namespace + ":" + sysribevents.EventReplayRequest}},
+			Sends:    []sdk.MessageSendDecl{{Message: sysribevents.Namespace + ":" + sysribevents.EventBestChange}},
 		})
 	}()
 	joined := false
