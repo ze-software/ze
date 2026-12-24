@@ -12,17 +12,19 @@ import (
 )
 
 // A link-local gateway names its interface after a '%', as eth0 in
-// fe80::1%eth0. The route is in a table of the default network instance, so a
-// gateway on an interface of another one is refused.
+// fe80::1%eth0. A gateway on an interface outside the network instance of the route
+// is refused.
 func init() {
 	if err := ni.RegisterInterfaceUse(ni.InterfaceUse{
 		Feature: "a link-local next hop of a static route",
 		SchemaPaths: []string{
 			staticTables + "/route/next/hop/address",
 			namedTables + "/route/next/hop/address",
+			instanceBlock + "/route/next/hop/address",
 		},
 		Kind:         ni.InterfaceUseName,
 		Values:       gatewayZoneValues,
+		InInstance:   func(root map[string]any) []ni.InstanceInterfaceValue { return inEachInstance(root, routeGatewayZones) },
 		SendsPackets: true,
 	}); err != nil {
 		panic("BUG: static: gateway zone: " + err.Error())

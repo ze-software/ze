@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/static-routes.md -- main and named table writers
 // Related: backend_linux.go -- buildRoute emits named-table multipath routes
-// Related: locrib.go -- staticPath carries main-table ECMP to the FIB writer
+// Related: locrib.go -- staticPath carries the ECMP of a Loc-RIB route to the FIB writer
 
 package static
 
@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/routingtable"
 )
 
@@ -94,17 +95,28 @@ func staticMultipathInUse(tree *config.Tree) bool {
 	if namedStaticRouteMatches(tree, ipv4MultipathRoute) {
 		return true
 	}
-	// Static selects the plane's writer implicitly unless a FIB was chosen.
+	// The FIB writer installs the routes of the main table and of each network
+	// instance. Static selects the plane's writer implicitly unless a FIB was chosen.
 	if fib := tree.GetContainer("fib"); fib != nil && len(fib.ContainerNames()) > 0 {
 		if fib.GetContainer(dataPlaneKernel) == nil {
 			return false
 		}
 	}
-	block := tree.GetContainer(pluginName)
-	if block == nil {
+	if block := tree.GetContainer(pluginName); block != nil {
+		if staticRouteMatches(block.GetList("table")["default"], ipv4MultipathRoute) {
+			return true
+		}
+	}
+	network := tree.GetContainer(ni.ConfigRoot)
+	if network == nil {
 		return false
 	}
-	return staticRouteMatches(block.GetList("table")["default"], ipv4MultipathRoute)
+	for _, instance := range network.GetList(ni.InstanceListKey) {
+		if staticRouteMatches(instance.GetContainer(pluginName), ipv4MultipathRoute) {
+			return true
+		}
+	}
+	return false
 }
 
 func ipv4MultipathRoute(prefix netip.Prefix, route *config.Tree) bool {

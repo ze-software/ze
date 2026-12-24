@@ -7,13 +7,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/redistevents"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 type recordingCounter struct {
@@ -123,11 +123,11 @@ func TestMetricsCadence(t *testing.T) {
 	bgpID := redistevents.RegisterProtocol("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 
 	consumer := &stubConsumer{name: "bgp"}
-	require.NoError(t, configredist.RegisterConsumer(consumer))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, consumer))
 
 	rec := newRecordingRegistry()
 	setMetricsRegistry(rec)

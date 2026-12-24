@@ -25,8 +25,10 @@ func TestStaticRouteRegistration(t *testing.T) {
 	if reg.Name != "static" {
 		t.Errorf("name = %q, want %q", reg.Name, "static")
 	}
-	if len(reg.ConfigRoots) != 1 || reg.ConfigRoots[0] != "static" {
-		t.Errorf("config roots = %v, want [static]", reg.ConfigRoots)
+	// The second root is the block in each network instance. Without it the engine
+	// delivers no instance route to static.
+	if want := []string{"static", "network/instance/*/static"}; !slices.Equal(reg.ConfigRoots, want) {
+		t.Errorf("config roots = %v, want %v", reg.ConfigRoots, want)
 	}
 	if reg.YANG == nil {
 		t.Error("YANG schema is empty")

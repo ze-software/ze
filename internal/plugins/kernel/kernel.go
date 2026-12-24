@@ -108,7 +108,7 @@ func importable(ev routewatch.RouteEvent) bool {
 // handleRouteEvent applies one route change of the kernel, and announces what it
 // changes for the prefix.
 func (o *routeObserver) handleRouteEvent(ev routewatch.RouteEvent) {
-	// announced is keyed by prefix alone and a batch carries no table, so a
+	// announced is keyed by prefix alone and emit states the main table, so a
 	// route of another table would be announced as a main-table route, and its
 	// removal would withdraw the main-table one.
 	if ev.TableID != networkinstance.DefaultTableID {
@@ -209,6 +209,7 @@ func (o *routeObserver) emit(action redistevents.RouteAction, prefix netip.Prefi
 		Prefix:         prefix,
 		NextHop:        route.nextHop,
 		Metric:         route.metric,
+		Table:          networkinstance.DefaultTableID,
 	})
 	if _, err := kernelevents.RouteChange.Emit(o.bus, b); err != nil {
 		logger().Warn("kernel: route-change emit failed", "error", err)

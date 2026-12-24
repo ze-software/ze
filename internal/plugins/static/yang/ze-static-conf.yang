@@ -5,6 +5,7 @@ module ze-static-conf {
     import ze-extensions { prefix ze; }
     import ze-policy-conf { prefix policy; }
     import ze-routing-table-conf { prefix rt; }
+    import ze-network-instance-conf { prefix network-instance; }
 
     description
         "Static route configuration for Ze.
@@ -13,7 +14,12 @@ module ze-static-conf {
          per-next-hop weights. BFD profiles enable fast failover.
          Main-table routes live under static { table default { ... } }
          (table 0, kernel RT_TABLE_MAIN 254). Named-table static routes
-         live inside routing { table <name> { static { ... } } }.";
+         live inside routing { table <name> { static { ... } } }, and those of a
+         network instance inside network { instance <name> { static { ... } } }.";
+
+    revision 2026-12-24 {
+        description "Augment /network/instance with a static container.";
+    }
 
     revision 2026-12-19 {
         description "Retarget static augment from /rt:routing-table to /rt:routing/rt:table.";
@@ -41,7 +47,7 @@ module ze-static-conf {
     }
 
     grouping static-routes {
-        description "Reusable list of static route entries shared by the main static table and named routing table static blocks.";
+        description "Reusable list of static route entries shared by the static blocks of the main table, a named routing table and a network instance.";
 
         list route {
             key "prefix";
@@ -71,14 +77,14 @@ module ze-static-conf {
                 type uint32;
                 default 0;
                 description
-                    "In a named table Ze writes the value into the netlink route priority, and the
+                    "In a named routing table Ze writes the value into the netlink route priority, and the
                     kernel prefers the lower one when two routes cover the same prefix; 0 leaves
                     the attribute out, so the kernel applies its own default. In the main table
-                    the kernel priority is the route's administrative distance, and the metric
-                    only decides between routes of equal distance. The redistribute event carries
-                    the metric.";
-                ze:help "Route metric, lower is preferred. In the main table it only
-                         breaks ties at equal distance.";
+                    and in a network instance the kernel priority is the route's administrative
+                    distance, and the metric only decides between routes of equal distance. The
+                    redistribute event carries the metric.";
+                ze:help "Route metric, lower is preferred. In the main table and in a
+                         network instance it only breaks ties at equal distance.";
             }
 
             leaf distance {
@@ -107,9 +113,9 @@ module ze-static-conf {
             choice action {
                 mandatory true;
                 description "One case is required. Ze stops the load for a route that names no action,
-                    and it names the prefix in the error. Main-table actions (next, blackhole, reject)
-                    reach the redistribute bus; named routing tables also accept local on the kernel
-                    data plane.";
+                    and it names the prefix in the error. A route of the main table or of a network
+                    instance takes next, blackhole or reject, and reaches the redistribute bus. A
+                    named routing table also accepts local on the kernel data plane.";
                 ze:help "What to do with matching packets.";
 
                 case forward {
@@ -171,7 +177,8 @@ module ze-static-conf {
                                     naming the profiles that exist; the editor completes those names. The leaf names a list of
                                     another module that a build without BFD leaves out, so it is a ze:reference, not a leafref.
                                     The session is single-hop, so a commit is also refused when the profile sets passive
-                                    (RFC 5881 Section 3).";
+                                    (RFC 5881 Section 3). The session runs in the default network instance only, so Ze
+                                    refuses the leaf on a route of a named one.";
                                 ze:help "BFD profile name for this next-hop, from the bfd/profile list.";
                             }
                         }
@@ -295,6 +302,18 @@ module ze-static-conf {
                     }
                 }
             }
+        }
+    }
+
+    augment "/network-instance:network/network-instance:instance" {
+        container static {
+            description "Ze puts these routes in the routing table of this network instance, and the
+                next hop of each is looked up there. They compete with the routes of the other
+                protocols of the instance at the distance rib distance static declares. A next hop
+                that names an interface outside the instance is refused.";
+            ze:help "Static routes of this network instance.";
+
+            uses static-routes;
         }
     }
 }

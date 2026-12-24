@@ -26,6 +26,7 @@ import (
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	ospfredistevents "github.com/ze-software/ze/internal/plugins/ospf/redistribute/events"
 	"github.com/ze-software/ze/internal/plugins/ospf/spf"
@@ -195,7 +196,7 @@ func emitDelta(delta spf.RouteDelta, protocol redistevents.ProtocolID, sink func
 		b.Entries = append(b.Entries, addEntry(&delta.Changed[i]))
 	}
 	for _, pfx := range delta.Removed {
-		b.Entries = append(b.Entries, redistevents.RouteChangeEntry{SourceInstance: 0, Action: redistevents.ActionRemove, Prefix: pfx})
+		b.Entries = append(b.Entries, redistevents.RouteChangeEntry{SourceInstance: 0, Action: redistevents.ActionRemove, Prefix: pfx, Table: networkinstance.DefaultTableID})
 	}
 	if len(b.Entries) == 0 {
 		return
@@ -219,6 +220,7 @@ func addEntry(r *spf.RouteEntry) redistevents.RouteChangeEntry {
 		Prefix:         r.Prefix,
 		NextHop:        nh,
 		Metric:         metricToUint32(r.Metric),
+		Table:          networkinstance.DefaultTableID,
 	}
 }
 

@@ -11,11 +11,16 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	ospfiface "github.com/ze-software/ze/internal/plugins/ospf/iface"
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
 	ospfredistribute "github.com/ze-software/ze/internal/plugins/ospf/redistribute"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
+
+// redistTable is the routing table whose routes the OSPF consumer imports. The
+// engine runs in the default network instance, so it is the main table.
+const redistTable = networkinstance.DefaultTableID
 
 var errEngineNotReady = errors.New("ospf: engine not ready for external origination")
 

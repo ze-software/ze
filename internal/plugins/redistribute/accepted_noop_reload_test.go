@@ -84,7 +84,7 @@ func TestAcceptedNoopReloadKeepsLatePeerReplay(t *testing.T) {
 	emit := reloadRig(t)
 	updater := &noopReloadUpdater{}
 	consumer := bgpredist.NewBGPConsumer(updater)
-	require.NoError(t, configredist.RegisterConsumer(consumer))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, consumer))
 	state := installRules(bgpRules(configredist.ImportRule{}))
 	emit()
 	require.Len(t, updater.deliveries, 2)
@@ -94,7 +94,7 @@ func TestAcceptedNoopReloadKeepsLatePeerReplay(t *testing.T) {
 	_, replayGeneration := consumerHeld.evaluator()
 	require.Greater(t, replayGeneration, originalGeneration)
 	require.Len(t, updater.deliveries, 2, "no unchanged route is resent to existing peers")
-	_, fired := getReplayCoordinator().onPeerUp(getEventBus(), "192.0.2.7")
+	_, fired := getReplayCoordinator().onPeerUp(getEventBus(), mainTable, "192.0.2.7")
 	require.True(t, fired)
 	require.Len(t, updater.deliveries, 4, "the late peer receives both useful routes")
 	require.Empty(t, updater.issues)
@@ -121,7 +121,7 @@ func TestAcceptedNoopReloadKeepsLatePeerReplay(t *testing.T) {
 	require.True(t, known)
 	// Both a stale changed build and an older generation of the current build
 	// are refused before any route request; neither may overwrite the record.
-	stale := configredist.RouteEntry{Prefix: prefixTag42, Protocol: id,
+	stale := configredist.RouteEntry{Prefix: prefixTag42, Protocol: id, Table: mainTable,
 		Tag: 42, Peer: "192.0.2.8", AdmissionGeneration: originalGeneration}
 	consumer.InjectRoute(t.Context(), family.IPv4Unicast, stale)
 	stale.Metric, stale.HasMetric = 70, true
@@ -131,7 +131,7 @@ func TestAcceptedNoopReloadKeepsLatePeerReplay(t *testing.T) {
 	consumer.InjectRoute(t.Context(), family.IPv4Unicast, stale)
 	require.Len(t, updater.deliveries, 6)
 	require.Len(t, updater.issues, 3)
-	_, fired = getReplayCoordinator().onPeerUp(getEventBus(), "192.0.2.8")
+	_, fired = getReplayCoordinator().onPeerUp(getEventBus(), mainTable, "192.0.2.8")
 	require.True(t, fired)
 	require.Len(t, updater.deliveries, 8, "both current changed contributions still replay")
 
@@ -141,7 +141,7 @@ func TestAcceptedNoopReloadKeepsLatePeerReplay(t *testing.T) {
 	// The surviving transform deliberately changes back to no MED; inspect
 	// the real current record rather than retaining stale transformed output.
 	before := len(updater.deliveries)
-	_, fired = getReplayCoordinator().onPeerUp(getEventBus(), "192.0.2.9")
+	_, fired = getReplayCoordinator().onPeerUp(getEventBus(), mainTable, "192.0.2.9")
 	require.True(t, fired)
 	require.Len(t, updater.deliveries, before+1)
 	survivor := updater.deliveries[before]
@@ -162,7 +162,7 @@ func TestAcceptedNoopReloadKeepsLatePeerReplay(t *testing.T) {
 
 	reload(t, state, nil)
 	before = len(updater.deliveries)
-	_, fired = getReplayCoordinator().onPeerUp(getEventBus(), "192.0.2.10")
+	_, fired = getReplayCoordinator().onPeerUp(getEventBus(), mainTable, "192.0.2.10")
 	require.False(t, fired, "removing the import rule opens no BGP replay")
 	require.Len(t, updater.deliveries, before)
 	query := rpc.OriginAdmissionLookupInput{AdmissionID: survivor.AdmissionID,

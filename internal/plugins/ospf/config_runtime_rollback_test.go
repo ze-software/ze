@@ -125,11 +125,11 @@ func newOSPFRuntimeRollbackFixture(t *testing.T, mode string) *ospfRuntimeRollba
 	t.Cleanup(srWire.clear)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
-	previous, hadPrevious := configredist.LookupConsumer(ospfredistribute.ConsumerName)
+	previous, hadPrevious := configredist.LookupConsumer(redistTable, ospfredistribute.ConsumerName)
 	t.Cleanup(func() {
 		ospfredistribute.SetExportChain(nil)
 		if hadPrevious {
-			configredist.ReregisterConsumer(previous)
+			configredist.ReregisterConsumer(redistTable, previous)
 		}
 	})
 	pluginEnd, engineEnd := net.Pipe()

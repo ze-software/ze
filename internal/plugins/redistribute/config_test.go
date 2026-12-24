@@ -60,8 +60,8 @@ func TestConfigureInstallsTheRules(t *testing.T) {
 
 	ev := configredist.Global()
 	require.NotNil(t, ev, "configure installs an evaluator")
-	assert.True(t, ev.HasDestination("isis"))
-	_, accepted := ev.Accept(&configredist.RedistRoute{Origin: "fakeredist", Source: "fakeredist", Route: ribpolicy.Route{Family: family.IPv4Unicast}}, "isis")
+	assert.True(t, ev.HasDestination(mainTable, "isis"))
+	_, accepted := ev.Accept(&configredist.RedistRoute{Table: mainTable, Origin: "fakeredist", Source: "fakeredist", Route: ribpolicy.Route{Family: family.IPv4Unicast}}, "isis")
 	assert.True(t, accepted)
 }
 
@@ -85,13 +85,13 @@ func TestConfigureRefusesAnUnknownSource(t *testing.T) {
 // PREVENTS: a removed `redistribute` block that keeps redistributing.
 func TestConfigureWithNoRulesInstallsAnEmptyEvaluator(t *testing.T) {
 	restoreGlobal(t)
-	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{{Source: "connected", Destination: "ospf"}}))
+	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{{Table: mainTable, Source: "connected", Destination: "ospf"}}))
 
 	require.NoError(t, (&ruleState{}).configure([]sdk.ConfigSection{{Root: configRoot, Data: `{}`}}))
 
 	ev := configredist.Global()
 	require.NotNil(t, ev)
-	assert.False(t, ev.HasDestination("ospf"), "the stale rule is gone")
+	assert.False(t, ev.HasDestination(mainTable, "ospf"), "the stale rule is gone")
 	assert.Empty(t, ev.Rules())
 }
 
@@ -104,7 +104,7 @@ func TestConfigureWithNoRulesInstallsAnEmptyEvaluator(t *testing.T) {
 func TestReloadAppliesAndRollsBack(t *testing.T) {
 	restoreGlobal(t)
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
-	running := configredist.NewEvaluator([]configredist.ImportRule{{Source: "fakeredist", Destination: "ospf"}})
+	running := configredist.NewEvaluator([]configredist.ImportRule{{Table: mainTable, Source: "fakeredist", Destination: "ospf"}})
 	configredist.SetGlobal(running)
 
 	state := &ruleState{}
@@ -112,7 +112,7 @@ func TestReloadAppliesAndRollsBack(t *testing.T) {
 	assert.Same(t, running, configredist.Global(), "verify changes nothing")
 
 	require.NoError(t, state.apply())
-	require.True(t, configredist.Global().HasDestination("isis"), "apply installs the candidate")
+	require.True(t, configredist.Global().HasDestination(mainTable, "isis"), "apply installs the candidate")
 
 	require.NoError(t, state.rollback())
 	assert.Same(t, running, configredist.Global(), "rollback restores the running rules")
@@ -142,9 +142,9 @@ func TestFactoryConsumersAreBuiltOverTheOrchestratorConnection(t *testing.T) {
 	}))
 	updater := &nopUpdater{}
 
-	publishFactoryConsumers(constructFactoryConsumers(updater))
+	publishFactoryConsumers(constructFactoryConsumers(updater, []uint32{mainTable}))
 
-	_, ok := configredist.LookupConsumer("factorytest")
+	_, ok := configredist.LookupConsumer(mainTable, "factorytest")
 	assert.True(t, ok, "the built consumer is registered")
 	assert.Same(t, updater, lent, "the factory receives the orchestrator's connection")
 }
@@ -165,7 +165,7 @@ func (*nopUpdater) UpdateRoute(context.Context, string, string) (uint32, uint32,
 // PREVENTS: a removed `redistribute` block whose rules stay live until restart.
 func TestReloadThatDeletesTheRootInstallsAnEmptyEvaluator(t *testing.T) {
 	restoreGlobal(t)
-	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{{Source: "connected", Destination: "ospf"}}))
+	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{{Table: mainTable, Source: "connected", Destination: "ospf"}}))
 
 	state := &ruleState{}
 	require.NoError(t, state.verify([]sdk.ConfigSection{{Root: configRoot, Data: `{}`}}))
@@ -173,7 +173,7 @@ func TestReloadThatDeletesTheRootInstallsAnEmptyEvaluator(t *testing.T) {
 
 	ev := configredist.Global()
 	require.NotNil(t, ev)
-	assert.False(t, ev.HasDestination("ospf"), "the deleted rules are gone")
+	assert.False(t, ev.HasDestination(mainTable, "ospf"), "the deleted rules are gone")
 	assert.Empty(t, ev.Rules())
 }
 
@@ -216,7 +216,7 @@ func TestRuleChainCompilesFromPolicy(t *testing.T) {
 	ev := configredist.Global()
 	require.NotNil(t, ev)
 	route := func(tag uint32) *configredist.RedistRoute {
-		return &configredist.RedistRoute{Origin: "fakeredist", Source: "fakeredist",
+		return &configredist.RedistRoute{Table: mainTable, Origin: "fakeredist", Source: "fakeredist",
 			Route: ribpolicy.Route{Family: family.IPv4Unicast, Tag: tag, HasTag: true}}
 	}
 	_, accepted := ev.Accept(route(42), "isis")
@@ -247,8 +247,8 @@ func TestRuleNarrowingWithdrawsHeldRoutes(t *testing.T) {
 	state := &ruleState{}
 	require.NoError(t, state.configure(chainSections(t, "bgp", "")))
 	batch := &redistevents.RouteChangeBatch{Protocol: id, AFI: afiIPv4, SAFI: safiUnicst, Entries: []redistevents.RouteChangeEntry{
-		{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.0.0.42/32"), Tag: 42},
-		{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.0.0.7/32"), Tag: 7},
+		{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.0.0.42/32"), Tag: 42},
+		{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.0.0.7/32"), Tag: 7},
 	}}
 	handleBatch(context.Background(), skipIDs(), batch)
 	require.Len(t, consumer.snapshotInjected(), 2, "with no chain both routes move")

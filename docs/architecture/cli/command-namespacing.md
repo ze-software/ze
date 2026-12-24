@@ -148,7 +148,7 @@ root outright.
 
 ### Why the shipped CLI isn't `router`-rooted, and what VRF changes
 
-Because the protocols and services of Ze run in the default instance only. An
+Because the routing protocols and services of Ze run in the default instance only. An
 instance-rooted namespace (`show router ...`) only pays off once a command has
 several instances to choose from. Adopting it now would be verbosity with nothing
 to select.
@@ -204,7 +204,10 @@ by its configured name or by its kernel device. A feature that connects to a
 configured server registers the interface that the server address names, `eth0` in
 `fe80::1%eth0`, and `ServerInterfaceUse` reads it from an address, a host with a
 port or a URL. `InterfaceUse.InInstance` lists the interfaces that a feature uses
-in a named instance, and the check refuses one that is outside it. A feature that
+in a named instance, and the check refuses one that is outside it, or that is the name
+of an instance, its own included. A static route
+uses both: `Values` for the default instance, `InInstance` for the `static` block of
+each named one. A feature that
 sends packets out of the interface it names, as a static route does, sets
 `InterfaceUse.SendsPackets`. The check then also refuses the name of an instance,
 because the kernel device of the instance has that name. The package

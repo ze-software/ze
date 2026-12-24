@@ -11,6 +11,9 @@
 package all
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,4 +52,53 @@ func TestRunTimePluginsRegisterSourceAtInit(t *testing.T) {
 		_, ok := configredist.LookupSource(name)
 		assert.Truef(t, ok, "redistribute source %q not registered at init; `import %s` would fail config validate", name, name)
 	}
+}
+
+// TestEveryRedistributeProducerHasMainTableTest compares the registered producers
+// with the list of those that a test proves to state the main table.
+//
+// VALIDATES: AC-102 -- every producer has a test that its routes state table 254.
+// PREVENTS: a new producer that states no table. The orchestrator drops its
+// routes, so nothing it announces is ever redistributed.
+//
+// MUTATION: remove one line of the list, or rename one of the tests it names, and
+// it is red.
+func TestEveryRedistributeProducerHasMainTableTest(t *testing.T) {
+	proved := map[string]struct{ dir, test string }{
+		"as112":      {"internal/plugins/as112", "TestAS112StatesMainTable"},
+		"bgp":        {"internal/component/bgp/redistribute", "TestBGPProducerStatesMainTable"},
+		"connected":  {"internal/plugins/connected", "TestConnectedStatesMainTable"},
+		"fakeredist": {"internal/test/plugins/fakeredist", "TestFakeredistStatesMainTable"},
+		"ipsec":      {"internal/component/ike/engine", "TestChildSARoutesStateMainTable"},
+		"isis":       {"internal/plugins/isis/redistribute", "TestISISStatesMainTable"},
+		"kernel":     {"internal/plugins/kernel", "TestKernelStatesMainTable"},
+		"l2tp":       {"internal/component/l2tp", "TestSubscriberRouteEventsKeepAccessAndLifetimeApart"},
+		"ospf":       {"internal/plugins/ospf/redistribute", "TestOSPFStatesMainTable"},
+		"pppoe":      {"internal/component/l2tp", "TestSubscriberRouteEventsKeepAccessAndLifetimeApart"},
+		"static":     {"internal/plugins/static", "TestStaticStatesMainTable"},
+	}
+	for _, id := range redistevents.Producers() {
+		name := redistevents.ProtocolName(id)
+		proof, listed := proved[name]
+		if !assert.Truef(t, listed, "no test proves that producer %q states a routing table; write one, and add it to this list", name) {
+			continue
+		}
+		assert.Truef(t, declaresTest(t, proof.dir, proof.test), "%s has no %s, so nothing proves that producer %q states a routing table", proof.dir, proof.test, name)
+	}
+}
+
+// declaresTest reports whether a test file of dir, a path from the root of the
+// repository, declares the test.
+func declaresTest(t *testing.T, dir, test string) bool {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("..", "..", "..", "..", filepath.FromSlash(dir), "*_test.go"))
+	require.NoError(t, err)
+	for _, file := range files {
+		text, err := os.ReadFile(file) //nolint:gosec // a test file of this repository
+		require.NoError(t, err)
+		if bytes.Contains(text, []byte("\nfunc "+test+"(t *testing.T)")) {
+			return true
+		}
+	}
+	return false
 }

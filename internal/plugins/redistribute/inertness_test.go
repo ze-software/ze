@@ -66,6 +66,7 @@ func runRedistStage1AbortCase(t *testing.T, internal bool) {
 		source:   "static",
 		family:   family.IPv4Unicast,
 		prefix:   netip.MustParsePrefix("192.0.2.0/24"),
+		table:    mainTable,
 	}
 	consumerHeld.mu.Lock()
 	consumerHeld.set[sentinelKey] = heldRoute{state: heldLive}
@@ -194,12 +195,14 @@ func TestRunRedistributeInertOnStage1Abort(t *testing.T) {
 			source:   "static",
 			family:   family.IPv4Unicast,
 			prefix:   netip.MustParsePrefix("198.51.100.0/24"),
+			table:    mainTable,
 		}
 		liveKey := heldKey{
 			consumer: "live-consumer",
 			source:   "static",
 			family:   family.IPv4Unicast,
 			prefix:   netip.MustParsePrefix("203.0.113.0/24"),
+			table:    mainTable,
 		}
 		consumerHeld.mu.Lock()
 		consumerHeld.set[staleKey] = heldRoute{state: heldLive}

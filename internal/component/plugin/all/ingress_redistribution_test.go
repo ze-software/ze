@@ -48,6 +48,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -88,6 +89,7 @@ func TestNoIngressFilterGatesAPeerRouteOnRedistributionConfig(t *testing.T) {
 	// `redistribute { destination ospf { import bgp; } }`, which moves every
 	// route of the source. Destination is populated for every rule a config produces.
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{{
+		Table:       networkinstance.DefaultTableID,
 		Source:      "bgp",
 		Destination: "ospf",
 	}}))

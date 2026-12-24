@@ -82,12 +82,12 @@ func TestRunISISInertOnStage1Abort(t *testing.T) {
 	t.Run("normal-start-redeliver-and-shutdown", func(t *testing.T) {
 		prevRoute := routeInstallPtr.Load()
 		prevIssues := issueQueue.Load()
-		prevConsumer, hadConsumer := configredist.LookupConsumer(isisredistribute.ConsumerName)
+		prevConsumer, hadConsumer := configredist.LookupConsumer(redistTable, isisredistribute.ConsumerName)
 		t.Cleanup(func() {
 			routeInstallPtr.Store(prevRoute)
 			issueQueue.Store(prevIssues)
 			if hadConsumer {
-				configredist.ReregisterConsumer(prevConsumer)
+				configredist.ReregisterConsumer(redistTable, prevConsumer)
 			}
 		})
 		routeInstallPtr.Store(nil)

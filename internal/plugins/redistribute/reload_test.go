@@ -33,8 +33,8 @@ const (
 // tagged 7.
 func reloadEntries() []redistevents.RouteChangeEntry {
 	return []redistevents.RouteChangeEntry{
-		{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(prefixTag42), Tag: 42},
-		{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(prefixTag7), Tag: 7},
+		{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix(prefixTag42), Tag: 42},
+		{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix(prefixTag7), Tag: 7},
 	}
 }
 
@@ -76,7 +76,7 @@ func reloadRig(t *testing.T) func() {
 
 // bgpRules is the rule set fakeredist -> bgp with chain, or no chain when nil.
 func bgpRules(chain configredist.ImportRule) []configredist.ImportRule {
-	chain.Source, chain.Destination = reloadSource, "bgp"
+	chain.Table, chain.Source, chain.Destination = mainTable, reloadSource, "bgp"
 	return []configredist.ImportRule{chain}
 }
 
@@ -99,7 +99,7 @@ func reload(t *testing.T, state *ruleState, rules []configredist.ImportRule) {
 func isHeld(consumer, prefix string) bool {
 	consumerHeld.mu.Lock()
 	defer consumerHeld.mu.Unlock()
-	_, ok := consumerHeld.set[heldKey{consumer: consumer, source: reloadSource, family: family.IPv4Unicast, prefix: netip.MustParsePrefix(prefix)}]
+	_, ok := consumerHeld.set[heldKey{table: mainTable, consumer: consumer, source: reloadSource, family: family.IPv4Unicast, prefix: netip.MustParsePrefix(prefix)}]
 	return ok
 }
 
@@ -239,10 +239,10 @@ func TestReloadDuringDispatchWithdrawsStaleAdd(t *testing.T) {
 	state := installRules(bgpRules(configredist.ImportRule{}))
 	consumer := &reloadingConsumer{stubConsumer: &stubConsumer{name: "bgp"}}
 	consumer.reload = func() { reload(t, state, bgpRules(configredist.ImportRule{Final: "accept", Chain: tagChain(42)})) }
-	require.NoError(t, configredist.RegisterConsumer(consumer))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, consumer))
 
 	batch := &redistevents.RouteChangeBatch{Protocol: id, AFI: afiIPv4, SAFI: safiUnicst, Entries: []redistevents.RouteChangeEntry{
-		{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(prefixTag7), Tag: 7},
+		{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix(prefixTag7), Tag: 7},
 	}}
 	handleBatch(context.Background(), skipIDs(), batch)
 
@@ -266,22 +266,22 @@ func TestReloadDuringDispatchSendsStaleReject(t *testing.T) {
 	id := redistevents.RegisterProtocol(reloadSource)
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: reloadSource, Protocol: reloadSource}))
 	narrow := []configredist.ImportRule{
-		{Source: reloadSource, Destination: "bgp"},
-		{Source: reloadSource, Destination: "isis", Final: "accept", Chain: tagChain(42)},
+		{Table: mainTable, Source: reloadSource, Destination: "bgp"},
+		{Table: mainTable, Source: reloadSource, Destination: "isis", Final: "accept", Chain: tagChain(42)},
 	}
 	wide := []configredist.ImportRule{
-		{Source: reloadSource, Destination: "bgp"},
-		{Source: reloadSource, Destination: "isis"},
+		{Table: mainTable, Source: reloadSource, Destination: "bgp"},
+		{Table: mainTable, Source: reloadSource, Destination: "isis"},
 	}
 	state := installRules(narrow)
 	first := &reloadingConsumer{stubConsumer: &stubConsumer{name: "bgp"}}
 	first.reload = func() { reload(t, state, wide) }
-	require.NoError(t, configredist.RegisterConsumer(first))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, first))
 	second := &stubConsumer{name: "isis"}
-	require.NoError(t, configredist.RegisterConsumer(second))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, second))
 
 	batch := &redistevents.RouteChangeBatch{Protocol: id, AFI: afiIPv4, SAFI: safiUnicst, Entries: []redistevents.RouteChangeEntry{
-		{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(prefixTag7), Tag: 7},
+		{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix(prefixTag7), Tag: 7},
 	}}
 	handleBatch(context.Background(), skipIDs(), batch)
 

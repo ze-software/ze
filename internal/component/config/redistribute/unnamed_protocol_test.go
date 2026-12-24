@@ -79,10 +79,10 @@ func TestEvaluatorAcceptRefusesAnUnnamedImportingProtocol(t *testing.T) {
 func TestHasDestinationRefusesAnUnnamedDestination(t *testing.T) {
 	ev := NewEvaluator(loaderShapedRules)
 
-	assert.True(t, ev.HasDestination("ospf"))
-	assert.False(t, ev.HasDestination("isis"))
+	assert.True(t, ev.HasDestination(0, "ospf"))
+	assert.False(t, ev.HasDestination(0, "isis"))
 
-	assert.Panics(t, func() { ev.HasDestination("") })
+	assert.Panics(t, func() { ev.HasDestination(0, "") })
 }
 
 // TestUnnamedImportingProtocolIsRefusedForEveryRuleShape walks the two rule

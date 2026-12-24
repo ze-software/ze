@@ -28,7 +28,8 @@ func Global() *Evaluator {
 	return global.Load()
 }
 
-// Evaluator holds redistribution import rules and evaluates routes against them.
+// Evaluator holds the redistribution import rules of every routing table and
+// evaluates routes against them. A rule judges only the routes of its own table.
 // Thread-safe: rules are swapped atomically on config reload.
 type Evaluator struct {
 	mu    sync.RWMutex
@@ -88,6 +89,7 @@ func (e *Evaluator) Rules() []ImportRule {
 	out := make([]ImportRule, len(e.rules))
 	for i, r := range e.rules {
 		out[i] = ImportRule{
+			Table:       r.Table,
 			Source:      r.Source,
 			Destination: r.Destination,
 			Filters:     slices.Clone(r.Filters),
@@ -98,7 +100,8 @@ func (e *Evaluator) Rules() []ImportRule {
 	return out
 }
 
-// HasDestination reports whether any rule feeds the given destination protocol.
+// HasDestination reports whether any rule of the routing table feeds the given
+// destination protocol in that table.
 // A rule with an empty Destination is destination-agnostic and matches every
 // destination. The redistribute orchestrator calls this on a BGP peer-up to
 // skip firing a replay request when no import feeds BGP.
@@ -106,11 +109,14 @@ func (e *Evaluator) Rules() []ImportRule {
 // dest MUST name a protocol. An empty name panics: a destination IS the
 // importing protocol, so an unnamed one carries the same ambiguity Accept
 // refuses, and a false here silently cancels a replay.
-func (e *Evaluator) HasDestination(dest string) bool {
+func (e *Evaluator) HasDestination(table uint32, dest string) bool {
 	mustNameImportingProtocol(dest)
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	for i := range e.rules {
+		if e.rules[i].Table != table {
+			continue
+		}
 		if e.rules[i].Destination == "" || e.rules[i].Destination == dest {
 			return true
 		}

@@ -54,6 +54,7 @@ network {
 | the name, `red` | 1 to 15 characters. Not `default`, `all`, `lo` or the name of an interface, because Ze makes a Linux device with this name |
 | `table` | A number from 1000 to 1999 that no other instance uses. It is the Linux routing table of the instance |
 | `interface` | Interfaces of this configuration. Write a VLAN unit as `eth1.100`. An interface can be in one instance only. `eth1` does not include its VLAN units: list each unit that has to be in the instance |
+| `static` | The [static routes](static-routes.md#routes-in-a-network-instance) of the instance |
 
 After the commit, a host on `eth1` reaches `192.0.2.1`, and cannot reach the network on
 `eth2`. A packet to a network that `red` has no route for gets the answer "unreachable". It
@@ -163,6 +164,8 @@ apply with a reload, so use `commit confirmed` for this change every time.
 - IPv4 and IPv6 addresses, and the routes to the connected networks.
 - A default route that Ze learns from an IPv6 router or from a PPPoE session. Ze does not use
   the DNS servers it learns there.
+- [Static routes](static-routes.md#routes-in-a-network-instance), in a `static` block of the
+  instance.
 - [Policy routing](policy-routing.md#interfaces-of-a-network-instance). A policy names the
   interfaces, and its next hop is on a network of the same instance.
 - A [cross-connect](configuration.md#join-two-network-instances) to another instance.
@@ -175,7 +178,8 @@ apply with a reload, so use `commit confirmed` for this change every time.
 
 ## What runs in the default instance only
 
-- static routes, BGP, OSPF, IS-IS, LDP, RSVP-TE and VRRP
+- BGP, OSPF, IS-IS, LDP, RSVP-TE and VRRP
+- the BFD session of a static route
 - the services of the router, such as SSH, the web interface, the APIs, DNS, DHCP and TFTP
 - the connections that the router makes itself, such as those to RADIUS, TACACS+, NTP,
   syslog, RPKI, BMP and flow collectors
@@ -203,7 +207,9 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A table in two instances | The two instances would share their routes |
 | An interface in two instances | An interface belongs to one instance only |
 | A service, a BGP peer or a protocol that uses an interface of the instance, or an address that only such an interface has | It works in the default instance only, so nobody would reach it |
-| A static route that names an instance as its interface, such as `next interface blue` | It would send packets into the instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances) |
+| A static route that names an interface of another instance than its own | A route sends packets out of its own instance's interfaces only |
+| `bfd-profile` on a static route of an instance | The BFD session of a static route runs in the default instance only |
+| A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances). A route of `blue` itself would send them back to its own routes |
 | `ipv4 dhcp` or `ipv6 dhcpv6` on an interface of the instance | The DHCP client works in the default instance only |
 | A port of a bridge or a bond in an instance | Put the bridge or the bond in the instance |
 | A `policy route` with `table` or `next-hop` that names no interface, or uses a pattern that matches an interface of an instance | It would send the packets of the instance by the routes of another one. Name the interfaces |
@@ -213,7 +219,7 @@ Each refusal names the setting, the reason and the command that corrects it.
 A service that listens on `0.0.0.0` or `::` is accepted. It answers in the default instance.
 <!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->
 <!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
-<!-- source: internal/core/networkinstance/interface_use.go -- instanceDeviceRefusal -->
+<!-- source: internal/core/networkinstance/interface_use.go -- instanceDeviceRefusal, deviceInInstanceRefusal -->
 <!-- source: internal/plugins/iface/netlink/register_link_requirements_linux.go -- networkInstanceInUse -->
 <!-- source: internal/component/iface/register_interface_use.go -- dhcpClientUses -->
 <!-- source: internal/component/iface/instance_pairs.go -- verifyInstancePairs, refuseInstancePorts -->

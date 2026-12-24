@@ -254,7 +254,7 @@ module ze-plugin-callback {
             type uint32;
             mandatory true;
             ze:help "Original source table";
-            description "The producer table, including an explicit zero.";
+            description "The routing table of the route, 254 for the main table. A route states its table, so it is never zero.";
         }
         leaf source-metric {
             type uint32;
@@ -940,6 +940,21 @@ to the single document the record path would have carried.";
                      partial word here instead.";
                 ze:help "Peer context for the command";
             }
+            leaf instance {
+                type string;
+                description
+                    "The value is the network instance the operator named. It is absent for a
+                     bare command. The engine sends it only to a command that declares the
+                     leaf instance at Stage 1, and the plugin answers for this instance alone.";
+                ze:help "Network instance the command runs for";
+            }
+            leaf instance-table {
+                type uint32;
+                description
+                    "The value is the number of the route table of the network instance. It is
+                     present exactly when the leaf instance is.";
+                ze:help "Route table of the network instance";
+            }
         }
         output {
             leaf status {
@@ -1398,6 +1413,11 @@ to the single document the record path would have carried.";
                 ordered-by user;
                 ze:help "Validated command arguments.";
                 description "Ordered argument tokens validated against the command model.";
+            }
+            leaf instance {
+                type string;
+                ze:help "Network instance the session runs for.";
+                description "The network instance the operator named, absent for a bare command. Only a command that declares the instance form at Stage 1 receives one.";
             }
             leaf caller {
                 type string { length "1..256"; }

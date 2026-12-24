@@ -41,6 +41,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	as112events "github.com/ze-software/ze/internal/plugins/as112/events"
@@ -129,7 +130,7 @@ func emitFamily(action redistevents.RouteAction, fam family.Family, asn uint32, 
 	b.Community = community
 	b.ReplayID = replayID
 	for _, pfx := range coveringPrefixesFor(fam) {
-		b.Entries = append(b.Entries, redistevents.RouteChangeEntry{Action: action, Prefix: pfx})
+		b.Entries = append(b.Entries, redistevents.RouteChangeEntry{Action: action, Prefix: pfx, Table: networkinstance.DefaultTableID})
 	}
 	return as112events.RouteChange.Emit(bus, b)
 }

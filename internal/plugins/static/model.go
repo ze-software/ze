@@ -2,7 +2,11 @@
 
 package static
 
-import "net/netip"
+import (
+	"net/netip"
+
+	"github.com/ze-software/ze/internal/core/networkinstance"
+)
 
 type actionType uint8
 
@@ -47,14 +51,18 @@ type nextHop struct {
 type staticRoute struct {
 	Prefix netip.Prefix
 	Table  uint32
-	// TableName is the configured routing table name of a NAMED-table route,
-	// the name `show rib static` answers in its table key; it is empty for a
-	// main-table route (Table 0), whose name is routingtable.MainTableName.
+	// TableName is the name `show rib static` answers in its table key: the
+	// routing table of a NAMED-table route, or the network instance of a route
+	// of one. It is empty for a main-table route (Table 0), whose name is
+	// routingtable.MainTableName.
 	// It names the table and installs nothing: routesEqual keys on Table, and
 	// a rename that keeps the table's ID only refreshes it (applyRoutesLocked).
-	TableName   string
-	Description string
-	Metric      uint32
+	TableName string
+	// NetworkInstance names the network instance the route is configured in. It
+	// is empty for a route of the main table or of a routing table.
+	NetworkInstance string
+	Description     string
+	Metric          uint32
 	// Tag is meaningful only when HasTag is set: 0 is a real tag, and a route
 	// with no tag leaf carries none (a Loc-RIB filter reading tag fails it).
 	Tag    uint32
@@ -69,4 +77,32 @@ type staticRoute struct {
 	// (installed as a kernel RTN_LOCAL route inside a named routing table).
 	LocalInterface string
 	NextHops       []nextHop
+}
+
+// ofMainTable reports whether the route belongs to the kernel main table, which
+// static spells 0. A route of a network instance does not.
+func (r staticRoute) ofMainTable() bool { return r.Table == 0 }
+
+// throughLocRIB reports whether the route is a path in the Loc-RIB of its table: a
+// route of the main table or of a network instance. Other protocols can offer the
+// same prefix there, so the system RIB ranks them and the FIB plugin writes the
+// winner. Such a route is also offered to redistribution.
+//
+// A route of a named routing table is not. Only static writes routes to such a
+// table, so there is nothing for an administrative distance to decide, and the
+// route keeps the direct data-plane write.
+func (r staticRoute) throughLocRIB() bool {
+	if r.ofMainTable() {
+		return true
+	}
+	return r.NetworkInstance != ""
+}
+
+// kernelTable answers the number of the table the route is in, as the rest of Ze
+// spells it. It is never 0, which names no table there.
+func (r staticRoute) kernelTable() uint32 {
+	if r.ofMainTable() {
+		return networkinstance.DefaultTableID
+	}
+	return r.Table
 }

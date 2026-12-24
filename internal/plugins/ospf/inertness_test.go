@@ -145,13 +145,13 @@ func TestRunOSPFInertOnStage1Abort(t *testing.T) {
 		prevRoute := routeInstallPtr.Load()
 		prevIssues := issueQueue.Load()
 		prevMetrics := metricsPtr.Load()
-		prevConsumer, hadConsumer := configredist.LookupConsumer(ospfredistribute.ConsumerName)
+		prevConsumer, hadConsumer := configredist.LookupConsumer(redistTable, ospfredistribute.ConsumerName)
 		t.Cleanup(func() {
 			routeInstallPtr.Store(prevRoute)
 			issueQueue.Store(prevIssues)
 			metricsPtr.Store(prevMetrics)
 			if hadConsumer {
-				configredist.ReregisterConsumer(prevConsumer)
+				configredist.ReregisterConsumer(redistTable, prevConsumer)
 			}
 		})
 		routeInstallPtr.Store(nil)

@@ -4,13 +4,13 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // VALIDATES: TestOrchestratorFiresReplayOnPeerUp -- a BGP peer's down->up edge
@@ -22,7 +22,7 @@ func TestOrchestratorFiresReplayOnPeerUp(t *testing.T) {
 	resetState(t)
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 
 	bus := newTestBus()
@@ -34,7 +34,7 @@ func TestOrchestratorFiresReplayOnPeerUp(t *testing.T) {
 	coord := newReplayCoordinator()
 
 	// down->up edge fires a replay with a nonzero ID recorded against the peer.
-	id, fired := coord.onPeerUp(bus, "10.0.0.1")
+	id, fired := coord.onPeerUp(bus, mainTable, "10.0.0.1")
 	require.True(t, fired)
 	assert.NotZero(t, id)
 	require.Len(t, gotIDs, 1)
@@ -46,21 +46,21 @@ func TestOrchestratorFiresReplayOnPeerUp(t *testing.T) {
 	assert.Equal(t, "10.0.0.1", target.name)
 
 	// Same peer already up: not a down->up edge, no re-fire.
-	_, fired2 := coord.onPeerUp(bus, "10.0.0.1")
+	_, fired2 := coord.onPeerUp(bus, mainTable, "10.0.0.1")
 	assert.False(t, fired2)
 	assert.Len(t, gotIDs, 1, "already-up peer must not fire a second replay")
 
 	// After a down, the next up is a fresh edge again.
-	coord.onPeerDown("10.0.0.1")
-	_, fired3 := coord.onPeerUp(bus, "10.0.0.1")
+	coord.onPeerDown(mainTable, "10.0.0.1")
+	_, fired3 := coord.onPeerUp(bus, mainTable, "10.0.0.1")
 	assert.True(t, fired3)
 	assert.Len(t, gotIDs, 2)
 
 	// No import feeds bgp -> no replay fired.
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Destination: "ospf"},
+		{Table: mainTable, Source: "fakeredist", Destination: "ospf"},
 	}))
-	_, fired4 := coord.onPeerUp(bus, "10.0.0.2")
+	_, fired4 := coord.onPeerUp(bus, mainTable, "10.0.0.2")
 	assert.False(t, fired4, "no bgp destination -> no replay")
 	assert.Len(t, gotIDs, 2)
 }
@@ -76,7 +76,7 @@ func TestOrchestratorTargetsNewPeerOnly(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 	consumer := registerBGPConsumer(t)
 
@@ -85,8 +85,8 @@ func TestOrchestratorTargetsNewPeerOnly(t *testing.T) {
 	t.Cleanup(func() { setReplayCoordinator(nil) })
 
 	bus := newTestBus()
-	idA, firedA := coord.onPeerUp(bus, "10.0.0.1")
-	idB, firedB := coord.onPeerUp(bus, "10.0.0.2")
+	idA, firedA := coord.onPeerUp(bus, mainTable, "10.0.0.1")
+	idB, firedB := coord.onPeerUp(bus, mainTable, "10.0.0.2")
 	require.True(t, firedA)
 	require.True(t, firedB)
 	require.NotEqual(t, idA, idB, "distinct replayID per peer-up")
@@ -126,7 +126,7 @@ func TestOrchestratorReplaySkipsRemoveEntries(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 	consumer := registerBGPConsumer(t)
 
@@ -135,7 +135,7 @@ func TestOrchestratorReplaySkipsRemoveEntries(t *testing.T) {
 	t.Cleanup(func() { setReplayCoordinator(nil) })
 
 	bus := newTestBus()
-	id, _ := coord.onPeerUp(bus, "10.0.0.1")
+	id, _ := coord.onPeerUp(bus, mainTable, "10.0.0.1")
 
 	batch := removeBatch(fakeID, afiIPv4, "10.0.0.1/32")
 	batch.ReplayID = id
@@ -154,7 +154,7 @@ func TestOrchestratorIncrementalUnchangedByReplayID(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 	consumer := registerBGPConsumer(t)
 
@@ -188,7 +188,7 @@ func replayingProducer(t *testing.T, bus *testBus, id redistevents.ProtocolID, n
 // VALIDATES: AC-3 -- the static plugin and the IS-IS plugin start in the same
 // tier, nothing orders them, and the IS-IS LSP has to carry the static prefix
 // either way.
-// PREVENTS: the dispatch that reads ConsumerNames() live at event time and
+// PREVENTS: the dispatch that reads ConsumerKeys() live at event time and
 // therefore fans a batch out to whoever happened to be registered at that
 // instant, losing it for everybody else with no line in any log.
 func TestLateConsumerReceivesProducerSet(t *testing.T) {
@@ -197,7 +197,7 @@ func TestLateConsumerReceivesProducerSet(t *testing.T) {
 	redistevents.RegisterProducer(fakeID)
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Destination: "isis"},
+		{Table: mainTable, Source: "fakeredist", Destination: "isis"},
 	}))
 
 	bus := newTestBus()
@@ -223,7 +223,7 @@ func TestLateConsumerReceivesProducerSet(t *testing.T) {
 	emit(0)
 
 	isis := &stubConsumer{name: "isis"}
-	require.NoError(t, configredist.RegisterConsumer(isis))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, isis))
 
 	inj := isis.snapshotInjected()
 	require.Len(t, inj, 1, "the consumer must hold the producer's set the moment it registers")
@@ -245,7 +245,7 @@ func TestConsumerAlreadyRegisteredIsSweptAtStartup(t *testing.T) {
 	redistevents.RegisterProducer(fakeID)
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Destination: "isis"},
+		{Table: mainTable, Source: "fakeredist", Destination: "isis"},
 	}))
 
 	bus := newTestBus()
@@ -253,7 +253,7 @@ func TestConsumerAlreadyRegisteredIsSweptAtStartup(t *testing.T) {
 	emit := replayingProducer(t, bus, fakeID, "fakeredist", "10.99.0.0/24")
 
 	isis := &stubConsumer{name: "isis"}
-	require.NoError(t, configredist.RegisterConsumer(isis))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, isis))
 	emit(0)
 	require.Empty(t, isis.snapshotInjected(), "nothing dispatches before the orchestrator subscribes")
 
@@ -287,7 +287,7 @@ func TestReplayFiresOncePerConsumer(t *testing.T) {
 	resetState(t)
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Destination: "isis"},
+		{Table: mainTable, Source: "fakeredist", Destination: "isis"},
 	}))
 
 	bus := newTestBus()
@@ -308,19 +308,19 @@ func TestReplayFiresOncePerConsumer(t *testing.T) {
 	defer watchConsumers(bus, coord)()
 
 	isis := &stubConsumer{name: "isis"}
-	require.NoError(t, configredist.RegisterConsumer(isis))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, isis))
 	require.Len(t, requests, 1, "one registration fires exactly one request")
 
 	// An engine instance recreated by an SDK reconnect re-registers, and that
 	// instance holds nothing. It is owed one request of its own: one request,
 	// never one per producer.
-	configredist.ReregisterConsumer(&stubConsumer{name: "isis"})
+	configredist.ReregisterConsumer(mainTable, &stubConsumer{name: "isis"})
 	require.Len(t, requests, 2)
 	assert.NotEqual(t, requests[0], requests[1], "each request carries its own replayID")
 
 	// No rule imports into ospf, so a replay would ask every producer for a set
 	// this consumer will reject anyway.
-	require.NoError(t, configredist.RegisterConsumer(&stubConsumer{name: "ospf"}))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, &stubConsumer{name: "ospf"}))
 	assert.Len(t, requests, 2, "a consumer no rule feeds must not fire a request")
 }
 
@@ -337,7 +337,7 @@ func TestConsumerReplayRespectsLoopPrevention(t *testing.T) {
 	redistevents.RegisterProducer(isisID)
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "isis", Protocol: "isis"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "isis", Destination: "isis"},
+		{Table: mainTable, Source: "isis", Destination: "isis"},
 	}))
 
 	bus := newTestBus()
@@ -360,6 +360,6 @@ func TestConsumerReplayRespectsLoopPrevention(t *testing.T) {
 
 	emit(0)
 	isis := &stubConsumer{name: "isis"}
-	require.NoError(t, configredist.RegisterConsumer(isis))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, isis))
 	assert.Empty(t, isis.snapshotInjected(), "an isis-sourced batch must never reach the isis consumer")
 }

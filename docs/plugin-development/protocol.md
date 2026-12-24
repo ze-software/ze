@@ -1773,6 +1773,20 @@ channel entirely: `bridge.DeliverEvents(events)` calls the `onEvent` handler dir
 config-verify, etc.) and bye.
 <!-- source: pkg/plugin/sdk/sdk.go -- Run, bridge activation -->
 
+### The routing table of a redistributed route
+
+A plugin that offers its routes to `redistribute` emits a `RouteChangeBatch` as its
+`route-change` event. Each entry MUST state the routing table of the route in `Table`. The
+main table is `254`. State it on each announcement, each replay and each withdrawal. A
+withdrawal removes the route of the table it states, and no other.
+
+Table `0` names no table, and it is not another name for the main table. Ze gives such an
+entry to no destination and reports `doctor-redistribute-no-table`, with the name of the
+source and the first route it dropped.
+<!-- source: internal/core/redistevents/events.go -- RouteChangeEntry.Table -->
+<!-- source: internal/plugins/redistribute/table_diagnostic.go -- reportNoTable -->
+<!-- test: internal/plugins/redistribute/table_scope_test.go TestRedistributionMainTableIsOneTable -->
+
 ### Original accepted redistribution records
 
 `OnOriginAdmissionLookup` registers a read-only handler before `Run`. Stage 1

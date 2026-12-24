@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -105,6 +106,7 @@ func convertBestChange(in *ribevents.BestChangeEntry) (redistevents.RouteChangeE
 		Prefix:         in.Prefix,
 		NextHop:        in.NextHop,
 		Metric:         in.Metric,
+		Table:          networkinstance.DefaultTableID,
 		OriginAS:       in.OriginAS,
 		BGPClass:       bgpClassOf(in.ProtocolType),
 	}, true

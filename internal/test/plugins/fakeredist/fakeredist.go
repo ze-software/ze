@@ -36,6 +36,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -128,6 +129,7 @@ func emitOnce(action redistevents.RouteAction, fam family.Family, prefix netip.P
 		Action:  action,
 		Prefix:  prefix,
 		NextHop: nh,
+		Table:   networkinstance.DefaultTableID,
 	})
 	return Handle.Emit(bus, b)
 }

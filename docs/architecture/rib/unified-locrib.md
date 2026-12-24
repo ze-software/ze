@@ -411,7 +411,8 @@ same path and reaches consumers.
 **The sources.** BGP, OSPF, IS-IS, RSVP-TE (default distance `100` under `rib { distance { rsvp-te } }`), the static plugin and the connected plugin
 insert paths, and sysrib reads them. A connected path names NO next-hop, which is
 what the recursive resolver treats as the end of a chain, so a protocol next-hop
-covered only by an interface prefix resolves rather than reporting unreachable. A static route enters only when it is in the MAIN table. A route in
+covered only by an interface prefix resolves rather than reporting unreachable. A static route enters when it is in the MAIN table or in a
+network instance, and then into the store of that table. A route in
 a table the operator names under `routing { table }` is written to that kernel
 table directly, because the table has one writer and belongs to no network
 instance (`docs/architecture/static-routes.md`).

@@ -37,11 +37,11 @@ func TestUntaggedRouteMeetsMatchTagZero(t *testing.T) {
 		}})
 	require.NoError(t, err)
 
-	untagged := &redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	untagged := &redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.0.0.0/24")}
 	view := redistRoute("fakeredist", id, family.IPv4Unicast, untagged)
 	require.Equal(t, ribpolicy.ActionAccept, chain.Evaluate(view.Route).Action, "an untagged route meets when { tag [ 0 ]; }")
 
-	tagged := &redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.0.1.0/24"), Tag: 7}
+	tagged := &redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.0.1.0/24"), Tag: 7}
 	view = redistRoute("fakeredist", id, family.IPv4Unicast, tagged)
 	require.Equal(t, ribpolicy.ActionReject, chain.Evaluate(view.Route).Action, "a route tagged 7 fails when { tag [ 0 ]; }")
 }

@@ -205,11 +205,14 @@ network {
 }
 EOF_BLOCK_ISIS
 
+# An instance does have a static block. It holds the routes, with no table around them.
 stdin=block-static:refused=config-parse:terminator=EOF_BLOCK_STATIC
 network {
 	instance red {
 		table 1001;
 		static {
+			table default {
+			}
 		}
 	}
 }
@@ -367,8 +370,7 @@ expect=stdout:pattern=(?s)line 4: unknown field in instance: isis\b.*\binterface
 
 cmd=foreground:seq=17:exec=ze config validate -:stdin=block-static
 expect=exit:code=1
-expect=stdout:pattern=(?s)line 4: unknown field in instance: static\b.*\btable\b
-expect=stdout:pattern=(?s)line 4: unknown field in instance: static\b.*\binterface\b
+expect=stdout:pattern=(?s)line 5: unknown field in static: table\b.*\broute\b
 
 cmd=foreground:seq=18:exec=ze config validate -:stdin=block-import
 expect=exit:code=1

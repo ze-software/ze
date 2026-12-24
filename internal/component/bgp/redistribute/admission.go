@@ -21,7 +21,8 @@ import (
 const bgpAcceptedRecordsMax = 1 << 20
 
 // One current source has at most one all-peer record or concrete peer records.
-// Zero instance/table are explicit aggregates, not missing source identities.
+// Zero instance is the explicit aggregate, not a missing source identity. The
+// table is the route's routing table, 254 for the main table, and never zero.
 type bgpAcceptedKey struct {
 	family   family.Family
 	protocol redistevents.ProtocolID

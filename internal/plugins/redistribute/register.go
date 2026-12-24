@@ -56,6 +56,14 @@ func init() {
 		panic("BUG: redistribution withdrawal event registration: " + err.Error())
 	}
 
+	// A route that states no routing table (table_diagnostic.go).
+	if err := diagnostic.Register(noTableMeta); err != nil {
+		panic("BUG: redistribution no-table diagnostic registration: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: noTableCode}); err != nil {
+		panic("BUG: redistribution no-table event registration: " + err.Error())
+	}
+
 	reg := registry.Registration{
 		Name:        Name,
 		Description: "Redistribute orchestrator: dispatches protocol route events to registered consumers",
@@ -153,7 +161,7 @@ func runPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	factoryConsumers := constructFactoryConsumers(p)
+	factoryConsumers := constructFactoryConsumers(p, []uint32{mainTable})
 	p.OnStarted(func(startedCtx context.Context) error {
 		publishFactoryConsumers(factoryConsumers)
 		workers.Go(func() {
@@ -166,7 +174,8 @@ func runPlugin(conn net.Conn) int {
 	// non-BGP builds); on a down->up edge fire a targeted replay so a
 	// newly-established peer receives the current redistribute route set. Mirrors
 	// the watchdog's state-subscription pattern (in-process DirectBridge via
-	// OnStructuredEvent, text fallback via OnEvent).
+	// OnStructuredEvent, text fallback via OnEvent). A state event names no
+	// network instance: every BGP session is in the main table.
 	p.SetEncoding("text")
 	p.OnStructuredEvent(func(events []any) error {
 		bus := getEventBus()
@@ -179,9 +188,9 @@ func runPlugin(conn net.Conn) int {
 				continue
 			}
 			if se.State == rpc.SessionStateUp {
-				coord.onStateUp(bus, se.PeerAddress, se.Reason)
+				coord.onStateUp(bus, mainTable, se.PeerAddress, se.Reason)
 			} else if se.State != rpc.SessionStateUnspecified {
-				coord.onPeerDown(se.PeerAddress)
+				coord.onPeerDown(mainTable, se.PeerAddress)
 			}
 		}
 		return nil
@@ -193,9 +202,9 @@ func runPlugin(conn net.Conn) int {
 		}
 		bus := getEventBus()
 		if state == "up" {
-			coord.onStateUp(bus, peerAddr, reason)
+			coord.onStateUp(bus, mainTable, peerAddr, reason)
 		} else {
-			coord.onPeerDown(peerAddr)
+			coord.onPeerDown(mainTable, peerAddr)
 		}
 		return nil
 	})
@@ -211,27 +220,36 @@ func runPlugin(conn net.Conn) int {
 	return 0
 }
 
+// tableConsumer is one consumer a factory built, and the routing table it serves.
+type tableConsumer struct {
+	table    uint32
+	consumer configredist.RedistConsumer
+}
+
 // Consumer constructors register optional SDK callbacks before Run. Registry
 // publication still waits for Started, because it can trigger source replay.
 // A destination registers its factory from init; this orchestrator imports no
 // protocol and a build without the destination carries no factory.
 // constructFactoryConsumers MUST precede SDK.Run: constructors register their
 // optional callbacks. publishFactoryConsumers MUST follow actual SDK readiness.
-func constructFactoryConsumers(updater configredist.RouteUpdater) []configredist.RedistConsumer {
+// Each factory builds one consumer for each routing table in tables.
+func constructFactoryConsumers(updater configredist.RouteUpdater, tables []uint32) []tableConsumer {
 	factories := configredist.ConsumerFactories()
-	consumers := make([]configredist.RedistConsumer, 0, len(factories))
-	for _, factory := range factories {
-		consumers = append(consumers, factory.New(updater))
+	consumers := make([]tableConsumer, 0, len(factories)*len(tables))
+	for _, table := range tables {
+		for _, factory := range factories {
+			consumers = append(consumers, tableConsumer{table: table, consumer: factory.New(updater)})
+		}
 	}
 	return consumers
 }
 
 // publishFactoryConsumers MUST follow constructFactoryConsumers and Started.
 // Registry visibility may fire a producer replay and therefore requires ready I/O.
-func publishFactoryConsumers(consumers []configredist.RedistConsumer) {
-	for _, consumer := range consumers {
-		if configredist.ReregisterConsumer(consumer) {
-			logger().Debug(Name+": consumer rebuilt", "destination", consumer.Name())
+func publishFactoryConsumers(consumers []tableConsumer) {
+	for _, built := range consumers {
+		if configredist.ReregisterConsumer(built.table, built.consumer) {
+			logger().Debug(Name+": consumer rebuilt", "destination", built.consumer.Name(), "table", built.table)
 		}
 	}
 }

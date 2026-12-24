@@ -16,6 +16,9 @@ import (
 type RedistRoute struct {
 	Origin string // Protocol that originated this route ("bgp", "ospf", "connected", ...)
 	Source string // Specific source name ("ibgp", "ebgp", "ospf", ...)
+	// Table is the number of the routing table the route belongs to, 254 for
+	// the main table. Only a rule of the same table covers the route.
+	Table uint32
 	// Route is the view an import rule's chain judges: family, prefix, next
 	// hop, metric, the route's own tag and its BGP class.
 	Route ribpolicy.Route
@@ -25,6 +28,11 @@ type RedistRoute struct {
 // Corresponds to one entry in the YANG list import { key "source"; } under a
 // `destination <proto>` block.
 type ImportRule struct {
+	// Table is the number of the routing table of the network instance whose
+	// `redistribute` block holds the rule, 254 for the block at the top level.
+	// The rule covers the routes of that table and no other. The config loader
+	// always populates it.
+	Table  uint32
 	Source string // Source name from config ("ebgp", "ospf", "connected", ...)
 	// Destination is the protocol this import feeds ("bgp", "ospf", "isis"),
 	// taken from the enclosing `destination <proto>` block. An empty
@@ -79,6 +87,7 @@ func mustNameImportingProtocol(importingProtocol string) {
 // Accept checks whether a route should be accepted by this import rule, and
 // answers the sets the rule's chain applied (a tag) when it is.
 // A route is rejected if:
+//   - it belongs to another routing table than the rule
 //   - its origin protocol matches the importing protocol (loop prevention)
 //   - the rule has a Destination that does not match the importing protocol
 //     (destination scoping: an import under `destination bgp` feeds only BGP)
@@ -111,6 +120,10 @@ func (r *ImportRule) Accept(route *RedistRoute, importingProtocol string) (ribpo
 // covers answers whether the rule imports route's source into
 // importingProtocol, before its chain has a say.
 func (r *ImportRule) covers(route *RedistRoute, importingProtocol string) bool {
+	// A rule moves routes inside its own routing table.
+	if r.Table != route.Table {
+		return false
+	}
 	// Destination scoping (R-3): a rule parsed under `destination <proto>` is
 	// accepted only by that protocol.
 	if r.Destination != "" && r.Destination != importingProtocol {

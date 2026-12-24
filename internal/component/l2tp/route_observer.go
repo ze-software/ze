@@ -14,6 +14,7 @@ import (
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/ze"
@@ -473,6 +474,10 @@ func (o *subscriberRouteObserver) emitEntries(replayID uint64, fam family.Family
 	b.SAFI = uint8(fam.SAFI)
 	b.ReplayID = replayID
 	b.Entries = append(b.Entries, entries...)
+	// Each subscriber route is in the main table, whichever path built its entry.
+	for i := range b.Entries {
+		b.Entries[i].Table = networkinstance.DefaultTableID
+	}
 	if _, err := o.emit.Emit(o.bus, b); err != nil {
 		const problem = "Subscriber route notification failed"
 		const fix = "ze show doctor"

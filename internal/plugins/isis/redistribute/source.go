@@ -31,6 +31,7 @@ import (
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	isisredistevents "github.com/ze-software/ze/internal/plugins/isis/redistribute/events"
@@ -219,7 +220,7 @@ func addEntry(r *spf.RouteEntry) redistevents.RouteChangeEntry {
 	var nh netip.Addr
 	if len(r.NextHops) > 0 {
 		if r.NextHops[0].Unsupported {
-			return redistevents.RouteChangeEntry{SourceInstance: 0, Action: redistevents.ActionRemove, Prefix: r.Prefix}
+			return redistevents.RouteChangeEntry{SourceInstance: 0, Action: redistevents.ActionRemove, Prefix: r.Prefix, Table: networkinstance.DefaultTableID}
 		}
 		nh = r.NextHops[0].Addr
 	}
@@ -229,6 +230,7 @@ func addEntry(r *spf.RouteEntry) redistevents.RouteChangeEntry {
 		Prefix:         r.Prefix,
 		NextHop:        nh,
 		Metric:         metricToUint32(r.Metric),
+		Table:          networkinstance.DefaultTableID,
 	}
 }
 

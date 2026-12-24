@@ -5,10 +5,10 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/redistevents"
-
-	"github.com/stretchr/testify/require"
 )
 
 // TestRedistributeEBGPClass proves that `import ebgp` and `import ibgp` move
@@ -39,19 +39,19 @@ func TestRedistributeEBGPClass(t *testing.T) {
 				require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: name, Protocol: "bgp"}))
 			}
 			configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-				{Source: tc.source, Destination: "ospf"},
+				{Table: mainTable, Source: tc.source, Destination: "ospf"},
 			}))
 			consumer := &stubConsumer{name: "ospf"}
-			require.NoError(t, configredist.RegisterConsumer(consumer))
+			require.NoError(t, configredist.RegisterConsumer(mainTable, consumer))
 
 			batch := &redistevents.RouteChangeBatch{
 				Protocol: bgpID,
 				AFI:      afiIPv4,
 				SAFI:     safiUnicst,
 				Entries: []redistevents.RouteChangeEntry{
-					{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(prefixEBGP), BGPClass: redistevents.BGPClassExternal},
-					{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(prefixIBGP), BGPClass: redistevents.BGPClassInternal},
-					{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(prefixLocal)},
+					{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix(prefixEBGP), BGPClass: redistevents.BGPClassExternal},
+					{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix(prefixIBGP), BGPClass: redistevents.BGPClassInternal},
+					{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix(prefixLocal)},
 				},
 			}
 			handleBatch(context.Background(), skipIDs(), batch)
@@ -80,15 +80,15 @@ func TestReplayEBGPClass(t *testing.T) {
 		require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: name, Protocol: "bgp"}))
 	}
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: redistevents.SourceNameEBGP, Destination: "ospf"},
+		{Table: mainTable, Source: redistevents.SourceNameEBGP, Destination: "ospf"},
 	}))
 	consumer := &stubConsumer{name: "ospf"}
-	require.NoError(t, configredist.RegisterConsumer(consumer))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, consumer))
 
 	coord := newReplayCoordinator()
 	setReplayCoordinator(coord)
 	t.Cleanup(func() { setReplayCoordinator(nil) })
-	replayID, fired := coord.onConsumerRegistered(newTestBus(), "ospf")
+	replayID, fired := coord.onConsumerRegistered(newTestBus(), mainTable, "ospf")
 	require.True(t, fired, "a consumer an import rule feeds is owed a replay")
 
 	batch := &redistevents.RouteChangeBatch{
@@ -97,9 +97,9 @@ func TestReplayEBGPClass(t *testing.T) {
 		SAFI:     safiUnicst,
 		ReplayID: replayID,
 		Entries: []redistevents.RouteChangeEntry{
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(prefixEBGP), BGPClass: redistevents.BGPClassExternal},
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.2.0.0/24"), BGPClass: redistevents.BGPClassInternal},
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.3.0.0/24")},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix(prefixEBGP), BGPClass: redistevents.BGPClassExternal},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.2.0.0/24"), BGPClass: redistevents.BGPClassInternal},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.3.0.0/24")},
 		},
 	}
 	handleBatch(context.Background(), skipIDs(), batch)

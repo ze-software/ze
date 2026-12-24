@@ -162,10 +162,10 @@ func TestISISConfigRollbackRestoresExportChain(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	t.Cleanup(func() { isisredistribute.SetExportChain(nil) })
-	previous, hadPrevious := configredist.LookupConsumer(isisredistribute.ConsumerName)
+	previous, hadPrevious := configredist.LookupConsumer(redistTable, isisredistribute.ConsumerName)
 	t.Cleanup(func() {
 		if hadPrevious {
-			configredist.ReregisterConsumer(previous)
+			configredist.ReregisterConsumer(redistTable, previous)
 		}
 	})
 
@@ -198,7 +198,7 @@ func TestISISConfigRollbackRestoresExportChain(t *testing.T) {
 
 	var consumer configredist.RedistConsumer
 	for consumer == nil {
-		if c, ok := configredist.LookupConsumer(isisredistribute.ConsumerName); ok && (!hadPrevious || c != previous) {
+		if c, ok := configredist.LookupConsumer(redistTable, isisredistribute.ConsumerName); ok && (!hadPrevious || c != previous) {
 			consumer = c
 			break
 		}

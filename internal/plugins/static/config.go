@@ -1,4 +1,5 @@
 // Design: docs/architecture/static-routes.md -- config parsing
+// Related: instance.go -- parseInstanceStaticRoutes, the routes of a network instance
 
 package static
 
@@ -44,6 +45,23 @@ func validateRouteMetric(metric uint32, maxEncodable uint64) error {
 	return nil
 }
 
+// routeScope is the place in the config of one route list, and with it the table its
+// routes go to. The zero scope is the main table.
+type routeScope struct {
+	table           uint32
+	tableName       string
+	networkInstance string
+}
+
+// admitsLocal reports whether the place accepts the action `local`, which only a
+// named routing table does.
+func (s routeScope) admitsLocal() bool {
+	if s.table == 0 {
+		return false
+	}
+	return s.networkInstance == ""
+}
+
 // parseStaticConfig parses the top-level `static` config JSON (map format from
 // Tree.ToPluginMap). The tree shape is:
 //
@@ -86,7 +104,7 @@ func parseStaticConfig(jsonData string) ([]staticRoute, error) {
 			continue
 		}
 
-		parsed, err := parseRouteMap(routeMap, 0, "")
+		parsed, err := parseRouteMap(routeMap, routeScope{})
 		if err != nil {
 			return nil, err
 		}
@@ -153,7 +171,7 @@ func parseRoutingTableStaticRoutes(jsonData string, reg *routingtable.Registry) 
 			tableName = entry.Key
 		}
 
-		parsed, err := parseRouteMap(routeMap, tableID, tableName)
+		parsed, err := parseRouteMap(routeMap, routeScope{table: tableID, tableName: tableName})
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +181,7 @@ func parseRoutingTableStaticRoutes(jsonData string, reg *routingtable.Registry) 
 	return routes, nil
 }
 
-func parseRouteMap(routeMap map[string]any, tableID uint32, tableName string) ([]staticRoute, error) {
+func parseRouteMap(routeMap map[string]any, scope routeScope) ([]staticRoute, error) {
 	routes := make([]staticRoute, 0, len(routeMap))
 	for _, prefixStr := range slices.Sorted(maps.Keys(routeMap)) {
 		routeTree, ok := routeMap[prefixStr].(map[string]any)
@@ -171,18 +189,19 @@ func parseRouteMap(routeMap map[string]any, tableID uint32, tableName string) ([
 			continue
 		}
 
-		r, err := parseRoute(prefixStr, routeTree, tableID)
+		r, err := parseRoute(prefixStr, routeTree, scope)
 		if err != nil {
 			return nil, err
 		}
-		r.Table = tableID
-		r.TableName = tableName
+		r.Table = scope.table
+		r.TableName = scope.tableName
+		r.NetworkInstance = scope.networkInstance
 		routes = append(routes, r)
 	}
 	return routes, nil
 }
 
-func parseRoute(prefixStr string, entry map[string]any, tableID uint32) (staticRoute, error) {
+func parseRoute(prefixStr string, entry map[string]any, scope routeScope) (staticRoute, error) {
 	var r staticRoute
 
 	if prefixStr == "" {
@@ -232,8 +251,8 @@ func parseRoute(prefixStr string, entry map[string]any, tableID uint32) (staticR
 		return r, nil
 	}
 	if localVal, ok := entry["local"]; ok {
-		if tableID == 0 {
-			return r, localInMainTableError(prefixStr)
+		if !scope.admitsLocal() {
+			return r, localOutsideRoutingTableError(prefixStr, scope)
 		}
 		localMap, ok := localVal.(map[string]any)
 		if !ok {
@@ -251,7 +270,7 @@ func parseRoute(prefixStr string, entry map[string]any, tableID uint32) (staticR
 
 	nextMap, _ := entry["next"].(map[string]any)
 	if len(nextMap) == 0 {
-		if tableID == 0 {
+		if !scope.admitsLocal() {
 			return r, fmt.Errorf("route %s: must have next, blackhole, or reject", prefixStr)
 		}
 		return r, fmt.Errorf("route %s: must have next, blackhole, reject, or local", prefixStr)
@@ -429,16 +448,22 @@ func nonDefaultStaticTableError(tableName string) error {
 	return opererr.New(what.String(), why.String(), fix.String())
 }
 
-// localInMainTableError is the defense-in-depth operator error refusing a local
-// route action in table 0 (main table) beside the YANG choice restriction.
-func localInMainTableError(prefixStr string) error {
+// localOutsideRoutingTableError is the defense-in-depth operator error refusing a
+// local route action in the main table or in a network instance, beside the YANG
+// choice restriction.
+func localOutsideRoutingTableError(prefixStr string, scope routeScope) error {
 	var what textbuf.Buffer
-	what.Str("static route ").Str(prefixStr).Str(": local action is not allowed in the main table")
+	what.Str("static route ").Str(prefixStr).Str(": local action is not allowed in ")
+	if scope.networkInstance == "" {
+		what.Str("the main table")
+	} else {
+		what.Str("network instance ").Str(scope.networkInstance)
+	}
 	var fix textbuf.Buffer
 	fix.Str("move the route into routing { table <name> { static { route ").Str(prefixStr).Str(" { local { interface ...; } } } } }")
 	return opererr.New(
 		what.String(),
-		"local routes (RTN_LOCAL) are supported only inside named routing tables and are never installed in the main table or shared Loc-RIB",
+		"local routes (RTN_LOCAL) are supported only inside named routing tables and are never installed in the main table or in a network instance",
 		fix.String(),
 	)
 }

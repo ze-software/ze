@@ -1,4 +1,5 @@
 // Design: docs/architecture/static-routes.md -- BFD integration and active NH tracking
+// Related: instance.go -- the Loc-RIB of each network instance
 // Related: doctor.go -- checkRouteSkipped reads routeManager.skipped + activeRouteManager
 // Related: restored.go -- the named-table routes after a VPP restart
 // Related: unanswered.go -- what a VPP that does not answer leaves open
@@ -114,6 +115,11 @@ type routeManager struct {
 	loc    *locrib.RIB
 	remote routeSink
 
+	// instances opens the store of a network instance, and opened keeps each one
+	// by its table (instance.go).
+	instances instanceStores
+	opened    map[uint32]routeStore
+
 	// links tells the manager whether the device of a declared on-demand
 	// interface is up, and watches holds one subscription per such name that
 	// a route in routes uses (link.go). linkWG counts the watchers, which
@@ -128,6 +134,7 @@ func newRouteManager(backend routeBackend) *routeManager {
 		backend: backend,
 		routes:  make(map[routeKey]*routeState),
 		skipped: make(map[routeKey]skippedRoute),
+		opened:  make(map[uint32]routeStore),
 		links:   ifaceLinks{},
 		watches: make(map[string]*linkWatch),
 		unanswered: unansweredRoutes{
@@ -197,8 +204,9 @@ func (rm *routeManager) applyRoutes(routes []staticRoute) error {
 }
 
 // applyRoutesForDataPlane switches the named-table route backend to dataPlane
-// when it changed, then applies routes. Main-table routes go through the
-// Loc-RIB on every data plane and stay unaffected by backend selection.
+// when it changed, then applies routes. Routes of the main table and of a network
+// instance go through a Loc-RIB on every data plane and stay unaffected by backend
+// selection.
 func (rm *routeManager) applyRoutesForDataPlane(routes []staticRoute, dataPlane string) error {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
@@ -212,7 +220,7 @@ func (rm *routeManager) applyRoutesForDataPlane(routes []staticRoute, dataPlane 
 // routes. When the plane changes after routes were already applied, named-table
 // routes programmed on the previous plane are withdrawn, the old backend is
 // closed, and named-table routes are cleared from the diff baseline so they
-// reprogram on the new plane. Main-table routes remain in the Loc-RIB.
+// reprogram on the new plane. The other routes remain in their Loc-RIB.
 //
 // REQUIRES: the caller holds rm.mu.
 func (rm *routeManager) switchDataPlaneLocked(newPlane string) {
@@ -227,7 +235,7 @@ func (rm *routeManager) switchDataPlaneLocked(newPlane string) {
 	}
 	if rm.dataPlane != "" {
 		for key, rs := range rm.routes {
-			if rs.route.inMainTable() {
+			if rs.route.throughLocRIB() {
 				continue
 			}
 			if err := rm.removeRouteLocked(rs); err != nil {
@@ -237,7 +245,7 @@ func (rm *routeManager) switchDataPlaneLocked(newPlane string) {
 			delete(rm.routes, key)
 		}
 		for key, sk := range rm.skipped {
-			if !sk.route.inMainTable() {
+			if !sk.route.throughLocRIB() {
 				delete(rm.skipped, key)
 			}
 		}
@@ -336,10 +344,11 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 		key := routeKey{table: r.Table, prefix: r.Prefix}
 		existing := rm.routes[key]
 		if rm.installedLocked(key, r) {
-			// A routing table renamed with its ID kept changes no install, so
-			// the route is not reprogrammed; only the name show rib static
-			// answers follows the config.
+			// A routing table, or a network instance, renamed with its ID kept
+			// changes no install, so the route is not reprogrammed; only the
+			// name show rib static answers follows the config.
 			existing.route.TableName = r.TableName
+			existing.route.NetworkInstance = r.NetworkInstance
 			continue
 		}
 		if rm.resentLocked(existing, r) {
@@ -385,6 +394,7 @@ func (rm *routeManager) resentLocked(existing *routeState, r staticRoute) bool {
 		return false
 	}
 	existing.route.TableName = r.TableName
+	existing.route.NetworkInstance = r.NetworkInstance
 	return rm.sendAgainLocked(existing)
 }
 
@@ -765,10 +775,12 @@ func (rm *routeManager) emitRouteChange(action redistevents.RouteAction, r stati
 // emitRouteChangeID emits a single-route batch tagged with replayID (0 for the
 // normal incremental path; nonzero echoes a redistribute ReplayRequest so the
 // orchestrator can replay to a newly-established peer or to a destination
-// consumer that registered after this producer emitted). Every route in table 0
-// is a redistribute source, forward, blackhole and reject alike.
+// consumer that registered after this producer emitted). Every route of the main
+// table and of a network instance is a redistribute source, forward, blackhole and
+// reject alike. The batch states the table by its number, because a route that
+// states none is dropped. A route of a named routing table is not offered.
 func (rm *routeManager) emitRouteChangeID(action redistevents.RouteAction, r staticRoute, replayID uint64) {
-	if r.Table != 0 {
+	if !r.throughLocRIB() {
 		return
 	}
 	if r.Action == actionLocal {
@@ -793,7 +805,7 @@ func (rm *routeManager) emitRouteChangeID(action redistevents.RouteAction, r sta
 		Action:              action,
 		Prefix:              r.Prefix,
 		Metric:              r.Metric,
-		Table:               r.Table,
+		Table:               r.kernelTable(),
 		Tag:                 r.Tag,
 		SourceInstance:      pathInstance,
 		DistanceOverride:    r.Distance,
@@ -807,7 +819,7 @@ func (rm *routeManager) emitRouteChangeID(action redistevents.RouteAction, r sta
 // reemitAll re-emits every currently-announced static route as an add tagged
 // with replayID, so the redistribute orchestrator can replay them to a peer
 // that establishes after the original emit. Reflects the CURRENT live set: only
-// routes with emitted==true (table 0; a forward route needs an active next-hop)
+// routes with emitted==true (of a Loc-RIB; a forward route needs an active next-hop)
 // are re-emitted;
 // a route withdrawn before the peer joined is absent. A zero replayID is a
 // no-op (the orchestrator only allocates nonzero tokens).

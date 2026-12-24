@@ -34,8 +34,8 @@ func TestHandleBatchSetMetricReachesConsumer(t *testing.T) {
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "metricsource", Protocol: "metricsource"}))
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "plainsource", Protocol: "plainsource"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "metricsource", Destination: "bgp", Final: "accept", Chain: metricChain(50)},
-		{Source: "plainsource", Destination: "bgp"},
+		{Table: mainTable, Source: "metricsource", Destination: "bgp", Final: "accept", Chain: metricChain(50)},
+		{Table: mainTable, Source: "plainsource", Destination: "bgp"},
 	}))
 
 	consumer := registerBGPConsumer(t)

@@ -50,10 +50,10 @@ func TestRFC8893RedistributePolicyFiltersByRPKIValidationState(t *testing.T) {
 		}
 		return ribpolicy.ValidationNotFound
 	})
-	ribpolicy.SetLocalOriginAS(65000)
+	ribpolicy.PublishLocalOriginAS(mainTable, 65000)
 	t.Cleanup(func() {
 		ribpolicy.SetOriginValidator(nil)
-		ribpolicy.SetLocalOriginAS(0)
+		ribpolicy.PublishLocalOriginAS(mainTable, 0)
 	})
 
 	policyCfg := map[string]any{
@@ -77,8 +77,8 @@ func TestRFC8893RedistributePolicyFiltersByRPKIValidationState(t *testing.T) {
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "static", Protocol: "static"}))
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Destination: "bgp", Source: "fakeredist", Final: "accept", Chain: chain},
-		{Destination: "bgp", Source: "static", Final: "accept", Chain: chain},
+		{Table: mainTable, Destination: "bgp", Source: "fakeredist", Final: "accept", Chain: chain},
+		{Table: mainTable, Destination: "bgp", Source: "static", Final: "accept", Chain: chain},
 	}))
 	consumer := registerBGPConsumer(t)
 
@@ -88,9 +88,9 @@ func TestRFC8893RedistributePolicyFiltersByRPKIValidationState(t *testing.T) {
 		AFI:      afiIPv4,
 		SAFI:     safiUnicst,
 		Entries: []redistevents.RouteChangeEntry{
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("198.51.100.0/24"), OriginAS: 65001},
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("198.51.100.0/24"), OriginAS: 65099},
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("203.0.113.0/24"), OriginAS: 65099},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("198.51.100.0/24"), OriginAS: 65001},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("198.51.100.0/24"), OriginAS: 65099},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("203.0.113.0/24"), OriginAS: 65099},
 		},
 	})
 
@@ -100,8 +100,8 @@ func TestRFC8893RedistributePolicyFiltersByRPKIValidationState(t *testing.T) {
 		AFI:      afiIPv4,
 		SAFI:     safiUnicst,
 		Entries: []redistevents.RouteChangeEntry{
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("192.0.2.0/24")},  // Valid for local AS 65000
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("198.18.0.0/24")}, // Invalid for local AS 65000 (VRP is 64496)
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("192.0.2.0/24")},  // Valid for local AS 65000
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("198.18.0.0/24")}, // Invalid for local AS 65000 (VRP is 64496)
 		},
 	})
 
@@ -120,8 +120,8 @@ func TestRFC8893RedistributePolicyFiltersByRPKIValidationState(t *testing.T) {
 func TestRFC8893RedistributeInactiveValidatorRefusesValidMatch(t *testing.T) {
 	resetState(t)
 	ribpolicy.SetOriginValidator(nil)
-	ribpolicy.SetLocalOriginAS(65000)
-	t.Cleanup(func() { ribpolicy.SetLocalOriginAS(0) })
+	ribpolicy.PublishLocalOriginAS(mainTable, 65000)
+	t.Cleanup(func() { ribpolicy.PublishLocalOriginAS(mainTable, 0) })
 
 	policyCfg := map[string]any{
 		policy.StatementFilterType: map[string]any{
@@ -143,7 +143,7 @@ func TestRFC8893RedistributeInactiveValidatorRefusesValidMatch(t *testing.T) {
 	bgpDestID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "static", Protocol: "static"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Destination: "bgp", Source: "static", Final: "accept", Chain: chain},
+		{Table: mainTable, Destination: "bgp", Source: "static", Final: "accept", Chain: chain},
 	}))
 	consumer := registerBGPConsumer(t)
 
@@ -152,7 +152,7 @@ func TestRFC8893RedistributeInactiveValidatorRefusesValidMatch(t *testing.T) {
 		AFI:      afiIPv4,
 		SAFI:     safiUnicst,
 		Entries: []redistevents.RouteChangeEntry{
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("192.0.2.0/24")},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("192.0.2.0/24")},
 		},
 	})
 

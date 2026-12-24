@@ -1,4 +1,6 @@
-// Design: docs/architecture/static-routes.md -- main-table routes reach the FIB through the Loc-RIB
+// Design: docs/architecture/static-routes.md -- routes of the main table and of a network instance reach the FIB through a Loc-RIB
+// Related: instance.go -- the Loc-RIB of each network instance
+// Related: model.go -- throughLocRIB, which says where a route goes
 // Related: inject.go -- routeManager, which calls applyProgrammed and withdrawProgrammed
 // Related: unanswered.go -- sendLocked, the one way a named-table route reaches the data plane
 // Related: internal/core/rib/locrib/entry.go -- selectBest, the arbitration a static Path enters
@@ -44,24 +46,17 @@ func (rm *routeManager) setLocRIB(loc *locrib.RIB, remote routeSink) {
 	rm.remote = remote
 }
 
-// inMainTable reports whether the route belongs to the kernel main table, which static
-// spells 0. Its Path goes into the Loc-RIB of that table.
-//
-// A route in a NAMED table does not go through a Loc-RIB. Only static writes routes to
-// such a table, so there is nothing for an administrative distance to decide, and the
-// route keeps the direct data-plane write.
-func (r staticRoute) inMainTable() bool { return r.Table == 0 }
-
 // applyProgrammed installs one route as the operator declared it, with the
 // next-hop set the caller has already narrowed to the active members: those BFD
 // reports up, less any that waits for its device (nhState.refresh).
 //
-// A main-table route becomes a Loc-RIB Path, so Ze's declared distance decides
-// between it and a route another protocol offers for the same prefix, and the FIB
-// plugin is the single writer that programs the winner. A named-table route goes
-// straight to the data plane, unchanged.
+// A route of the main table or of a network instance becomes a Path in the Loc-RIB
+// of its table, so Ze's declared distance decides between it and a route another
+// protocol offers for the same prefix, and the FIB plugin is the single writer that
+// programs the winner. A route of a named routing table goes straight to the data
+// plane, unchanged.
 func (rm *routeManager) applyProgrammed(r staticRoute) error {
-	if !r.inMainTable() {
+	if !r.throughLocRIB() {
 		return rm.sendLocked(r, false)
 	}
 	return rm.insertPathLocked(r)
@@ -69,7 +64,7 @@ func (rm *routeManager) applyProgrammed(r staticRoute) error {
 
 // withdrawProgrammed removes one route from wherever applyProgrammed put it.
 func (rm *routeManager) withdrawProgrammed(r staticRoute) error {
-	if !r.inMainTable() {
+	if !r.throughLocRIB() {
 		return rm.sendLocked(r, true)
 	}
 	rm.removePathLocked(r)
@@ -90,14 +85,18 @@ func (rm *routeManager) insertPathLocked(r staticRoute) error {
 	if err != nil {
 		return err
 	}
+	store, err := rm.openStoreLocked(r)
+	if err != nil {
+		return err
+	}
 	fam := familyOf(r.Prefix)
-	if rm.loc != nil {
-		rm.loc.InsertForward(fam, r.Prefix, path, nil)
+	if store.loc != nil {
+		store.loc.InsertForward(fam, r.Prefix, path, nil)
 		return nil
 	}
-	if rm.remote != nil {
-		rm.remote.InsertForward(fam, r.Prefix, path)
-		rm.remote.Flush()
+	if store.remote != nil {
+		store.remote.InsertForward(fam, r.Prefix, path)
+		store.remote.Flush()
 		return nil
 	}
 	return fmt.Errorf("no system RIB to install into: static runs with neither a shared Loc-RIB nor a route-install channel")
@@ -109,20 +108,21 @@ func (rm *routeManager) insertPathLocked(r staticRoute) error {
 // REQUIRES: the caller holds rm.mu.
 func (rm *routeManager) removePathLocked(r staticRoute) {
 	fam := familyOf(r.Prefix)
-	if rm.loc != nil {
-		rm.loc.Remove(fam, r.Prefix, staticevents.ProtocolID, pathInstance)
+	store := rm.storeLocked(r)
+	if store.loc != nil {
+		store.loc.Remove(fam, r.Prefix, staticevents.ProtocolID, pathInstance)
 		return
 	}
-	if rm.remote != nil {
-		rm.remote.Remove(fam, r.Prefix, staticevents.ProtocolID, pathInstance)
-		rm.remote.Flush()
+	if store.remote != nil {
+		store.remote.Remove(fam, r.Prefix, staticevents.ProtocolID, pathInstance)
+		store.remote.Flush()
 	}
 }
 
 // pathInstance is the within-protocol identifier every static Path carries.
 //
 // It is a constant because the route map is keyed by (table, prefix): one
-// main-table prefix holds at most one static route, and that route names its
+// prefix of a table holds at most one static route, and that route names its
 // whole next-hop set on one Path. Static therefore never inserts two Paths for a
 // prefix the way IS-IS and OSPF do, and needs nothing to tell them apart.
 const pathInstance uint32 = 0

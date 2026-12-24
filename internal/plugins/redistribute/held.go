@@ -31,6 +31,9 @@ import (
 // nothing. Where the consumer holds the prefix from both, the withdraw names the
 // original source instance/table too. BGP removes that accepted contribution;
 // native prefix-only adapters continue removing their prefix as before.
+//
+// The table is both the route's and the consumer's, because a route is offered
+// only to the consumers of its own table. One prefix in two tables is two keys.
 type heldKey struct {
 	consumer string
 	source   string
@@ -54,7 +57,8 @@ type heldKey struct {
 // heldUnconfirmed, and the next trigger for it (a Remove of the route, a reload
 // of the rules) withdraws it at the same episode again. No timer retries it.
 //
-// set holds the records of the consumer currently registered under each name.
+// set holds the records of the consumer currently registered under each name in
+// each table.
 // retired holds, oldest first, the records of earlier instances a re-registration
 // replaced (retireEpisode): such an instance still holds what it accepted, and
 // the new one holds nothing it was not sent itself.
@@ -455,17 +459,20 @@ func (h *heldRoutes) settleWithdrawal(claim heldClaim, outcome error) {
 	}
 }
 
-// retireEpisode moves every record the consumer named consumer holds from an
+// retireEpisode moves every record the consumer of table named consumer holds from an
 // instance other than current into the retired records, because current is a
 // new instance holding nothing its predecessor was sent: a rejected Add MUST
 // NOT withdraw at it what it never held. The predecessor still holds what it
 // accepted, so a Remove of those routes still reaches it. Consumers are
 // registered as pointers, so the comparison is instance identity.
-func (h *heldRoutes) retireEpisode(consumer string, current configredist.RedistConsumer) {
+func (h *heldRoutes) retireEpisode(table uint32, consumer string, current configredist.RedistConsumer) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for k := range h.set {
 		if k.consumer != consumer {
+			continue
+		}
+		if k.table != table {
 			continue
 		}
 		if h.set[k].sent.episode == current {

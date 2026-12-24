@@ -5,6 +5,7 @@
 package reactor
 
 import (
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -57,7 +58,7 @@ func (r *Reactor) setGlobals(globals Globals) {
 		}
 	}
 	if globals.LocalAS != 0 {
-		ribpolicy.SetLocalOriginAS(globals.LocalAS)
+		ribpolicy.PublishLocalOriginAS(networkinstance.DefaultTableID, globals.LocalAS)
 	}
 	if r.rmetrics == nil {
 		return

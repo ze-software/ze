@@ -17,7 +17,8 @@
 //
 // A peer target injects through the BGP consumer, to that peer alone. A
 // consumer target injects through that consumer, with the all-peers fan-out an
-// incremental batch takes.
+// incremental batch takes. Each target belongs to one routing table, and gets
+// only the routes of that table.
 //
 // The producer never learns the target. The coordinator alone holds the
 // replayID -> target mapping, so the returning batch stays target-agnostic.
@@ -82,9 +83,11 @@ const (
 // replayEntry records who a replay request targets and when the mapping
 // expires. name is a peer address for replayKindPeer and a consumer name for
 // replayKindConsumer; kind is what says which, and no reader guesses from the
-// value.
+// value. table is the routing table of that peer or consumer: one address can be
+// a peer in two tables, and one protocol can have a consumer in each.
 type replayEntry struct {
 	kind     replayKind
+	table    uint32
 	name     string
 	deadline time.Time
 }
@@ -115,11 +118,17 @@ type replayCoordinator struct {
 	pending      map[uint64]replayEntry
 	removed      map[sourceRoute]uint64
 	lastDeadline time.Time
-	peerUp       map[string]bool
+	peerUp       map[tablePeer]bool
 	ttl          time.Duration
 	maxSize      int
 	// nowFn is injectable so tests can drive TTL eviction deterministically.
 	nowFn func() time.Time
+}
+
+// tablePeer names one BGP peer: its address in the routing table of its session.
+type tablePeer struct {
+	table   uint32
+	address string
 }
 
 // sourceRoute names one route a producer announces, whatever consumer holds it.
@@ -135,7 +144,7 @@ func newReplayCoordinator() *replayCoordinator {
 	return &replayCoordinator{
 		pending: make(map[uint64]replayEntry),
 		removed: make(map[sourceRoute]uint64),
-		peerUp:  make(map[string]bool),
+		peerUp:  make(map[tablePeer]bool),
 		ttl:     replayTTL,
 		maxSize: replayMapMaxSize,
 		nowFn:   time.Now,
@@ -159,17 +168,17 @@ func getReplayCoordinator() *replayCoordinator { return replayCoordPtr.Load() }
 // recorded up, so the next down then up is an edge again, and no replay fires.
 // Every other up goes to onPeerUp. It answers whether a replay fired; no caller
 // reads the replay id onPeerUp also returns.
-func (c *replayCoordinator) onStateUp(bus ze.EventBus, peer, reason string) bool {
+func (c *replayCoordinator) onStateUp(bus ze.EventBus, table uint32, peer, reason string) bool {
 	if reason == rpc.ReasonAttached {
-		c.markPeerUp(peer)
+		c.markPeerUp(table, peer)
 		return false
 	}
-	_, fired := c.onPeerUp(bus, peer)
+	_, fired := c.onPeerUp(bus, table, peer)
 	return fired
 }
 
 // markPeerUp records the peer up without firing a replay.
-func (c *replayCoordinator) markPeerUp(peer string) {
+func (c *replayCoordinator) markPeerUp(table uint32, peer string) {
 	if c == nil {
 		return
 	}
@@ -177,17 +186,17 @@ func (c *replayCoordinator) markPeerUp(peer string) {
 		return
 	}
 	c.mu.Lock()
-	c.peerUp[peer] = true
+	c.peerUp[tablePeer{table: table, address: peer}] = true
 	c.mu.Unlock()
 }
 
-// onPeerUp handles a BGP peer establishment. On the down->up edge it allocates a
+// onPeerUp handles the establishment of a BGP peer of the routing table. On the down->up edge it allocates a
 // replayID, records replayID -> peer, and emits ReplayRequest{replayID} so
 // producers re-emit their current set for this peer. Returns (replayID, true)
 // when a request was fired; (0, false) when the peer was already up (no edge),
-// there is no configured evaluator, or no import feeds BGP. The evaluator gate
+// there is no configured evaluator, or no import feeds BGP in that table. The gate
 // avoids a pointless broadcast when redistribute has no BGP destination.
-func (c *replayCoordinator) onPeerUp(bus ze.EventBus, peer string) (uint64, bool) {
+func (c *replayCoordinator) onPeerUp(bus ze.EventBus, table uint32, peer string) (uint64, bool) {
 	if c == nil {
 		return 0, false
 	}
@@ -199,11 +208,11 @@ func (c *replayCoordinator) onPeerUp(bus ze.EventBus, peer string) (uint64, bool
 	}
 
 	c.mu.Lock()
-	if c.peerUp[peer] {
+	if c.peerUp[tablePeer{table: table, address: peer}] {
 		c.mu.Unlock()
 		return 0, false // not a down->up edge; already-up peers already have the routes
 	}
-	c.peerUp[peer] = true
+	c.peerUp[tablePeer{table: table, address: peer}] = true
 	c.mu.Unlock()
 
 	// Cheap gate: only fire when an import feeds BGP, so a deployment with no
@@ -212,19 +221,19 @@ func (c *replayCoordinator) onPeerUp(bus ze.EventBus, peer string) (uint64, bool
 	if ev == nil {
 		return 0, false
 	}
-	if !ev.HasDestination(bgpDestination) {
+	if !ev.HasDestination(table, bgpDestination) {
 		return 0, false
 	}
 
-	return c.fire(bus, replayKindPeer, peer)
+	return c.fire(bus, replayKindPeer, table, peer)
 }
 
 // onConsumerRegistered handles a destination protocol's consumer becoming
-// visible in the registry. It allocates a replayID, records it against that
-// consumer, and emits ReplayRequest{replayID} so every producer re-emits its
+// visible in the registry of a routing table. It allocates a replayID, records it
+// against that consumer of that table, and emits ReplayRequest{replayID} so every producer re-emits its
 // current set for it. Returns (replayID, true) when a request was fired;
 // (0, false) when there is no configured evaluator or no import feeds this
-// destination.
+// destination in that table.
 //
 // This is what makes a late consumer not an empty consumer. The dispatcher
 // reads the consumer registry live at event time (handleBatch). A producer that
@@ -243,7 +252,7 @@ func (c *replayCoordinator) onPeerUp(bus ze.EventBus, peer string) (uint64, bool
 // every startup.
 //
 //nolint:unparam // the replayID pairs with onPeerUp's, whose tests read both; this trigger has no test of its own yet.
-func (c *replayCoordinator) onConsumerRegistered(bus ze.EventBus, consumer string) (uint64, bool) {
+func (c *replayCoordinator) onConsumerRegistered(bus ze.EventBus, table uint32, consumer string) (uint64, bool) {
 	if c == nil {
 		return 0, false
 	}
@@ -257,22 +266,22 @@ func (c *replayCoordinator) onConsumerRegistered(bus ze.EventBus, consumer strin
 	if ev == nil {
 		return 0, false
 	}
-	if !ev.HasDestination(consumer) {
+	if !ev.HasDestination(table, consumer) {
 		return 0, false
 	}
-	return c.fire(bus, replayKindConsumer, consumer)
+	return c.fire(bus, replayKindConsumer, table, consumer)
 }
 
 // fire allocates a replayID for one target, records the mapping, and broadcasts
 // the request. It is the one place a replayID is minted, so both triggers share
 // the eviction, the TTL and the hard cap.
-func (c *replayCoordinator) fire(bus ze.EventBus, kind replayKind, name string) (uint64, bool) {
+func (c *replayCoordinator) fire(bus ze.EventBus, kind replayKind, table uint32, name string) (uint64, bool) {
 	c.mu.Lock()
 	c.evictLocked()
 	c.gen++
 	id := c.gen
 	deadline := c.nowFn().Add(c.ttl)
-	c.pending[id] = replayEntry{kind: kind, name: name, deadline: deadline}
+	c.pending[id] = replayEntry{kind: kind, table: table, name: name, deadline: deadline}
 	c.lastDeadline = deadline
 	c.mu.Unlock()
 
@@ -284,13 +293,13 @@ func (c *replayCoordinator) fire(bus ze.EventBus, kind replayKind, name string) 
 		// refuse-by-default: guards lookupTarget -- the mapping is recorded before the emit, so a producer that did receive the request is still answered
 		return id, true
 	}
-	logger().Debug("redistribute-orchestrator: replay request fired", "kind", kind, "target", name, "replay-id", id)
+	logger().Debug("redistribute-orchestrator: replay request fired", "kind", kind, "table", table, "target", name, "replay-id", id)
 	return id, true
 }
 
 // onPeerDown clears the up state for a peer so a later re-establishment is seen
 // as a fresh down->up edge and fires a new replay.
-func (c *replayCoordinator) onPeerDown(peer string) {
+func (c *replayCoordinator) onPeerDown(table uint32, peer string) {
 	if c == nil {
 		return
 	}
@@ -298,7 +307,7 @@ func (c *replayCoordinator) onPeerDown(peer string) {
 		return
 	}
 	c.mu.Lock()
-	delete(c.peerUp, peer)
+	delete(c.peerUp, tablePeer{table: table, address: peer})
 	c.mu.Unlock()
 }
 
@@ -412,6 +421,8 @@ func handleReplayBatch(ctx context.Context, b *redistevents.RouteChangeBatch) {
 		return
 	}
 
+	reportNoTable(ctx, name, family.Family{AFI: family.AFI(b.AFI), SAFI: family.SAFI(b.SAFI)}, b.Entries)
+
 	// The destination this replay feeds, and the peer selector it feeds it
 	// with. A peer-up replay reaches one peer through the BGP consumer; a
 	// consumer-registration replay reaches every peer through the one consumer
@@ -447,9 +458,9 @@ func handleReplayBatch(ctx context.Context, b *redistevents.RouteChangeBatch) {
 	}
 	famVal := family.Family{AFI: family.AFI(b.AFI), SAFI: family.SAFI(b.SAFI)}
 
-	consumer, ok := configredist.LookupConsumer(destination)
+	consumer, ok := configredist.LookupConsumer(target.table, destination)
 	if !ok {
-		logger().Warn("redistribute-orchestrator: consumer not registered, dropping replay batch", "destination", destination)
+		logger().Warn("redistribute-orchestrator: consumer not registered, dropping replay batch", "destination", destination, "table", target.table)
 		return
 	}
 
@@ -457,6 +468,11 @@ func handleReplayBatch(ctx context.Context, b *redistevents.RouteChangeBatch) {
 		entry := &b.Entries[i]
 		if entry.Action != redistevents.ActionAdd {
 			continue // a replay reflects the current live set; only adds are meaningful
+		}
+		// A producer answers with the routes of every table it holds, because it
+		// never learns the target. The target gets those of its own table.
+		if entry.Table != target.table {
+			continue
 		}
 		// The producer took this snapshot before it removed the route, and the
 		// Remove reached the orchestrator first. Dispatching the stale Add would
@@ -471,7 +487,7 @@ func handleReplayBatch(ctx context.Context, b *redistevents.RouteChangeBatch) {
 		// routes (by tag, family, BGP class) replays only the routes it accepts.
 		// The incremental path decides the same way.
 		route := redistRoute(name, b.Protocol, famVal, entry)
-		applyBatchOriginAS(&route.Route, b.OriginASN)
+		applyBatchOriginAS(&route, b.OriginASN)
 		sets, accepted := ev.Accept(&route, destination)
 		if !accepted {
 			logger().Debug("redistribute-orchestrator: evaluator rejected replay entry", "source", name, "destination", destination, "family", famVal.String(), "prefix", entry.Prefix, "tag", entry.Tag)
@@ -503,7 +519,7 @@ func handleReplayBatch(ctx context.Context, b *redistevents.RouteChangeBatch) {
 		}
 		settleDispatchedAdd(ctx, consumer, key, gen, dispatched, accepted, &route, &sent, entry, peer, b.OriginASN, b.Community)
 	}
-	logger().Debug("redistribute-orchestrator: replayed source", "source", name, "destination", destination, "peer", peer, "entries", len(b.Entries))
+	logger().Debug("redistribute-orchestrator: replayed source", "source", name, "destination", destination, "table", target.table, "peer", peer, "entries", len(b.Entries))
 }
 
 // dispatchReplayed sends one replayed Add entry and counts it.

@@ -4293,6 +4293,37 @@ Destination scoping: an `ImportRule` records the `destination` protocol it was p
 under, and `Accept(route, importingProtocol)` requires the importing protocol to match
 that destination -- so an import under `destination bgp` no longer satisfies
 `Accept(_, "ospf")`. An empty `Destination` stays destination-agnostic (back-compat).
+
+#### Redistribution stays in one routing table
+
+A route is redistributed in its own routing table only. Each entry of a
+`RouteChangeBatch` states its table in `Table`, on an add, a replay and a remove. The
+main table is `254` (`networkinstance.DefaultTableID`), and every producer states it for
+its routes of that table. These parts belong to a table too:
+
+| Part | How it belongs to a table |
+|------|---------------------------|
+| Consumer | `ConsumerKey` is the table and the protocol name, so one protocol can have a consumer in each table. Registration, lookup and the observer all take the table |
+| Import rule | `ImportRule.Table`. `Accept` and `Imports` refuse a route of another table, and `HasDestination` answers for one table |
+| Replay | The target of a `ReplayID` records its table. A peer is its address and its table, so one address can be a peer in two tables. A producer answers with all its routes, and the target gets those of its own table |
+| Held route | `heldKey` has the table, so the same prefix in two tables is two held routes. A consumer that registers again retires the held routes of its own table only |
+| Origin AS | `PublishLocalOriginAS` and `LocalOriginAS` take the table. A route of a table in which no BGP speaker has run gets no origin AS, so it is not validated. The AS stays when BGP is removed |
+
+Every consumer, rule and peer of today belongs to table `254`.
+
+An entry with table `0` names no table. The orchestrator offers it to no consumer, an add
+and a remove alike, and reports `doctor-redistribute-no-table` once for its batch. It never
+reads `0` as the main table, because the route could be one of a network instance.
+<!-- source: internal/plugins/redistribute/redistribute.go -- handleBatch, applyBatchOriginAS -->
+<!-- source: internal/plugins/redistribute/table_diagnostic.go -- reportNoTable -->
+<!-- source: internal/plugins/redistribute/held.go -- heldKey, retireEpisode -->
+<!-- source: internal/component/config/redistribute/consumer.go -- ConsumerKey, RegisterConsumer, LookupConsumer -->
+<!-- source: internal/component/config/redistribute/evaluator.go -- HasDestination -->
+<!-- source: internal/core/rib/policy/rpki.go -- PublishLocalOriginAS, LocalOriginAS -->
+<!-- test: internal/plugins/redistribute/table_scope_test.go TestRedistributionMainTableIsOneTable, TestRedistributionStaysInTable, TestReplayPeerPerTable -->
+<!-- test: internal/component/config/redistribute/table_scope_test.go TestRedistributionConsumerPerTable, TestRedistributionRulesPerTable -->
+<!-- test: internal/component/plugin/all/redistribute_parity_test.go TestEveryRedistributeProducerHasMainTableTest -->
+
 <!-- source: internal/plugins/redistribute/replay.go -- replayCoordinator, onPeerUp, onConsumerRegistered, handleReplayBatch, ReplayID->target TTL map -->
 <!-- source: internal/plugins/redistribute/redistribute.go -- watchConsumers, the observer and the startup sweep -->
 <!-- source: internal/component/config/redistribute/consumer.go -- SetConsumerObserver, the registration announcement -->
@@ -4386,7 +4417,8 @@ session's full subscriber identity, so equal session IDs on different tunnels
 stay independent through assignment, replay and removal.
 
 Static alone currently carries a configured per-route distance override on
-this feed. Its named-table routes remain excluded.
+this feed. Its named-table routes remain excluded. A route it sends states table
+254, or the table of the network instance it is configured in.
 
 The held comparison includes distance value and presence. Replay detects a
 changed source preference even when tag, metric and next hop are unchanged.

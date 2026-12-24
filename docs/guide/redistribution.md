@@ -513,7 +513,7 @@ token first.
 |--------|---------------|---------------------|
 | `bgp`, `ibgp`, `ebgp` | the BGP engine | the Loc-RIB's best paths, all sessions or internal or external only. Each best path carries the class of the peer it was learned from, so `ebgp` moves only eBGP-learned paths and `ibgp` only iBGP-learned ones; a locally originated path has no peer class and moves through `bgp` alone |
 | `connected` | the connected plugin | prefixes of addresses reported by the active interface provider, except the unroutable ones below |
-| `static` | the static plugin | forward routes in the default table |
+| `static` | the static plugin | the static routes of the default table, `blackhole` and `reject` included. Ze imports no static route of a [network instance](network-instances.md), because every destination runs in the default instance |
 | `kernel` | the kernel plugin | routes another program installed in the main table of the OS FIB; a route in any other table is not imported, nor is an IPv6 route limited to a source prefix (`from`). When a prefix has several such routes, the one with the lowest metric is announced, and the prefix is withdrawn when the last one goes. When Linux drops an IPv4 route because its link went down or lost its address, it does not say so, and ze reads the table to find out. The next best route takes over within about a second, and a prefix with no other route is withdrawn within about two. Where a read of the table takes long, add for the first the time of one IPv6 read and ten times that of an IPv4 read, and for the second twice as much. Linux reports the loss of an IPv6 route, and ze follows it at once, unless `net.ipv6.route.skip_notify_on_dev_down` is 1 or `net.ipv4.nexthop_compat_mode` is 0. Ze then reads the IPv6 table after a link or next-hop change, and with the first setting also after the removal of an IPv6 address: another route takes over within the same times, with the two families exchanged, but a prefix with no other route stays announced for as long as IPv6 routes are removed during every read. With the first setting, the routes of a link that has no IPv6 address stay announced when `disable_ipv6` of that link becomes 1, until another such change. All are withdrawn when the plugin stops <!-- source: internal/plugins/kernel/kernel.go -- importableProtocol, publishPreferred --> <!-- source: internal/plugins/kernel/follow.go -- reader, settleRead --> |
 | `isis`, `ospf` | the IGP plugins | that protocol's SPF-selected routes |
 | `as112`, `l2tp` | those plugins | the covering prefixes and the per-session routes they own |
@@ -703,6 +703,15 @@ ze doctor
 | `ze_bgp_redistribute_replay_total{source}` | routes replayed, to a new peer, to a consumer that registered late, or to every consumer after a reload changed the import rules |
 
 <!-- source: internal/plugins/redistribute/redistribute.go -- setMetricsRegistry -->
+
+### A source that states no routing table
+
+If a source announces or withdraws a route and does not state its routing table, Ze gives
+the change to no destination and records `doctor-redistribute-no-table`. `ze show errors`
+shows the source and the first route. This is a defect in the source, not in your
+configuration. Correct the plugin if it is your own, else report the event to the Ze
+maintainers.
+<!-- source: internal/plugins/redistribute/table_diagnostic.go -- reportNoTable -->
 
 ### BGP delivery failures
 

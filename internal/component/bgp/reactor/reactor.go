@@ -61,6 +61,7 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -723,7 +724,7 @@ func New(config *Config) *Reactor {
 	}
 	origins.cancel = originCancel
 	if config.LocalAS != 0 {
-		ribpolicy.SetLocalOriginAS(config.LocalAS)
+		ribpolicy.PublishLocalOriginAS(networkinstance.DefaultTableID, config.LocalAS)
 	}
 	r := &Reactor{
 		originReceipts:    origins,

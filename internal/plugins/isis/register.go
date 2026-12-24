@@ -581,7 +581,7 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 		// ErrConsumerConflict and redistribution into IS-IS would silently stop for
 		// the new instance. ReregisterConsumer replaces the stale consumer so the
 		// new engine receives redistributed routes (isis-11).
-		if replaced := configredist.ReregisterConsumer(consumer); replaced {
+		if replaced := configredist.ReregisterConsumer(redistTable, consumer); replaced {
 			log.Info("isis: rewired redistribution consumer for new engine instance")
 		}
 		source := isisredistribute.NewSource(getEventBus())

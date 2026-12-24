@@ -61,3 +61,37 @@ func TestKernelImporterAnnouncesMainTableOnly(t *testing.T) {
 	require.Equal(t, redistevents.ActionRemove, bus.batches[1].Entries[0].Action)
 	require.Equal(t, main.Prefix, bus.batches[1].Entries[0].Prefix)
 }
+
+// TestKernelStatesMainTable imports, replays and withdraws one kernel route.
+//
+// VALIDATES: K-9 (1) -- each of the three states 254.
+// PREVENTS: the route lost to redistribution, because an entry with no table is
+// dropped.
+//
+// MUTATION: remove Table from the entry of emit, and it is red.
+func TestKernelStatesMainTable(t *testing.T) {
+	bus, unsub := newCapturingBus()
+	defer unsub()
+	obs := newRouteObserver(bus)
+	route := routewatch.RouteEvent{
+		Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
+		NextHop:  netip.MustParseAddr("192.168.1.1"),
+		Protocol: 16,
+		TableID:  networkinstance.DefaultTableID,
+		Metric:   100,
+		Action:   routewatch.ActionAdd,
+	}
+	obs.handleRouteEvent(route)
+	obs.reemitAll(7)
+	route.Action = routewatch.ActionRemove
+	obs.handleRouteEvent(route)
+
+	var actions []redistevents.RouteAction
+	for _, batch := range bus.batches {
+		for _, entry := range batch.Entries {
+			actions = append(actions, entry.Action)
+			require.Equal(t, networkinstance.DefaultTableID, entry.Table, "action %v", entry.Action)
+		}
+	}
+	require.Equal(t, []redistevents.RouteAction{redistevents.ActionAdd, redistevents.ActionAdd, redistevents.ActionRemove}, actions)
+}

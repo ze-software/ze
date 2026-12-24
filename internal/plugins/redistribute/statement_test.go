@@ -97,6 +97,7 @@ redistribute {
 		return &configredist.RedistRoute{
 			Origin: "fakeredist",
 			Source: "fakeredist",
+			Table:  mainTable,
 			Route: ribpolicy.Route{
 				Family: family.IPv4Unicast,
 				Prefix: netip.MustParsePrefix(prefix),

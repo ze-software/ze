@@ -28,6 +28,7 @@ import (
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -87,6 +88,7 @@ func emitOnce(action redistevents.RouteAction, fam family.Family, prefix netip.P
 	b.Entries = append(b.Entries, redistevents.RouteChangeEntry{
 		Action: action,
 		Prefix: prefix,
+		Table:  networkinstance.DefaultTableID,
 	})
 	return l2tpevents.RouteChange.Emit(bus, b)
 }

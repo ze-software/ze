@@ -10,7 +10,7 @@
 //	   |                                                                      |
 //	   +---- L2TP, connected, future static/OSPF/ISIS ----+                   |
 //	                                                       |                   v
-//	                                                       |          for each consumer:
+//	                                                       |          for each consumer of the route's table:
 //	                                                       |            configredist.Accept(route, consumer.Name())
 //	                                                       |                   |
 //	                                                       |                   v
@@ -35,6 +35,7 @@ import (
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -44,6 +45,11 @@ import (
 
 // Name is the canonical plugin name registered with the plugin registry.
 const Name = "redistribute-orchestrator"
+
+// mainTable is the routing table of the default network instance. Every consumer,
+// rule and peer of today belongs to it. It is never a fallback: a route that
+// states no table is dropped (reportNoTable).
+const mainTable = networkinstance.DefaultTableID
 
 // Subsystem is the dotted log subsystem key used by slogutil.
 const Subsystem = "redistribute.orchestrator"
@@ -104,10 +110,10 @@ func setMetricsRegistry(reg metrics.Registry) {
 func getMetrics() *pluginMetrics { return metricsPtr.Load() }
 
 func consumerProtocolIDs() map[redistevents.ProtocolID]bool {
-	names := configredist.ConsumerNames()
-	ids := make(map[redistevents.ProtocolID]bool, len(names))
-	for _, n := range names {
-		if id, ok := redistevents.ProtocolIDOf(n); ok {
+	keys := configredist.ConsumerKeys()
+	ids := make(map[redistevents.ProtocolID]bool, len(keys))
+	for _, key := range keys {
+		if id, ok := redistevents.ProtocolIDOf(key.Name); ok {
 			ids[id] = true
 		}
 	}
@@ -160,14 +166,15 @@ func run(ctx context.Context) {
 // duplicate InjectRoute of a prefix the consumer already holds. Every consumer
 // treats it as the add it already applied.
 func watchConsumers(bus ze.EventBus, coord *replayCoordinator) func() {
-	configredist.SetConsumerObserver(func(name string) {
+	configredist.SetConsumerObserver(func(table uint32, name string) {
 		// A consumer registering here, first time or again, holds nothing yet:
 		// the replay below is what it will hold. An instance it replaced keeps
 		// what it accepted, so a later withdrawal still reaches that instance.
-		if current, ok := configredist.LookupConsumer(name); ok {
-			consumerHeld.retireEpisode(name, current)
+		// The consumer of the same name in another table is not touched.
+		if current, ok := configredist.LookupConsumer(table, name); ok {
+			consumerHeld.retireEpisode(table, name, current)
 		}
-		coord.onConsumerRegistered(bus, name)
+		coord.onConsumerRegistered(bus, table, name)
 	})
 	replayConsumers(bus, coord)
 	return func() { configredist.SetConsumerObserver(nil) }
@@ -179,8 +186,8 @@ func watchConsumers(bus ze.EventBus, coord *replayCoordinator) func() {
 // reload of the import rules both take it. Without a running coordinator or
 // bus, as in a unit test of the dispatch alone, it fires nothing.
 func replayConsumers(bus ze.EventBus, coord *replayCoordinator) {
-	for _, name := range configredist.ConsumerNames() {
-		coord.onConsumerRegistered(bus, name)
+	for _, key := range configredist.ConsumerKeys() {
+		coord.onConsumerRegistered(bus, key.Table, key.Name)
 	}
 }
 
@@ -233,6 +240,12 @@ func handleBatch(ctx context.Context, skipIDs map[redistevents.ProtocolID]bool, 
 		logger().Debug(Name+": source protocol has a consumer; skipping only that consumer", "source", name)
 	}
 
+	famVal := family.Family{AFI: family.AFI(b.AFI), SAFI: family.SAFI(b.SAFI)}
+
+	// No consumer belongs to table 0, so the loop below offers such an entry to
+	// nobody. The report is what says that the route is lost.
+	reportNoTable(ctx, name, famVal, b.Entries)
+
 	// The generation travels with the evaluator, so an Add this batch judges
 	// under rules a reload has since replaced is judged again when it settles.
 	ev, gen := consumerHeld.evaluator()
@@ -242,21 +255,20 @@ func handleBatch(ctx context.Context, skipIDs map[redistevents.ProtocolID]bool, 
 	}
 	logger().Debug(Name+": processing batch", "source", name, "entries", len(b.Entries))
 
-	famVal := family.Family{AFI: family.AFI(b.AFI), SAFI: family.SAFI(b.SAFI)}
-
 	// Recorded before any dispatch, so a replay batch handled after this one
 	// knows a route this batch removed (replayCoordinator.noteIncremental).
 	getReplayCoordinator().noteIncremental(name, famVal, b.Entries)
 
-	consumers := configredist.ConsumerNames()
+	consumers := configredist.ConsumerKeys()
 	if len(consumers) == 0 {
 		logger().Warn(Name+": no consumers registered, dropping batch", "source", name)
 		return
 	}
-	for _, cname := range consumers {
-		consumer, ok := configredist.LookupConsumer(cname)
+	for _, target := range consumers {
+		cname := target.Name
+		consumer, ok := configredist.LookupConsumer(target.Table, cname)
 		if !ok {
-			logger().Warn(Name+": consumer not found", "consumer", cname)
+			logger().Warn(Name+": consumer not found", "consumer", cname, "table", target.Table)
 			continue
 		}
 		// Loop prevention (per-consumer skip): don't fan a source protocol's
@@ -267,13 +279,17 @@ func handleBatch(ctx context.Context, skipIDs map[redistevents.ProtocolID]bool, 
 			}
 			continue
 		}
-		logger().Debug(Name+": offering batch to consumer", "consumer", cname, "entries", len(b.Entries))
+		logger().Debug(Name+": offering batch to consumer", "consumer", cname, "table", target.Table, "entries", len(b.Entries))
 		for i := range b.Entries {
 			entry := &b.Entries[i]
+			// A route stays in its routing table, and so does its withdrawal.
+			if entry.Table != target.Table {
+				continue
+			}
 			// Acceptance is decided for each ROUTE, not for the batch: an import
 			// rule's chain reads the entry's prefix, tag, origin AS and BGP class.
 			route := redistRoute(name, b.Protocol, famVal, entry)
-			applyBatchOriginAS(&route.Route, b.OriginASN)
+			applyBatchOriginAS(&route, b.OriginASN)
 			key := heldKey{consumer: cname, source: name, family: famVal, prefix: entry.Prefix, instance: entry.SourceInstance, table: entry.Table}
 			sets, accepted := ev.Accept(&route, cname)
 			if !accepted {
@@ -376,6 +392,7 @@ func redistRoute(protocol string, id redistevents.ProtocolID, fam family.Family,
 	return configredist.RedistRoute{
 		Origin: protocol,
 		Source: entrySource(protocol, entry),
+		Table:  entry.Table,
 		Route: ribpolicy.Route{
 			Family:  fam,
 			Prefix:  entry.Prefix,
@@ -399,22 +416,24 @@ func redistRoute(protocol string, id redistevents.ProtocolID, fam family.Family,
 
 // applyBatchOriginAS fills Route.OriginAS from the batch's OriginASN when the
 // per-entry OriginAS was zero (e.g., locally originated producers like as112),
-// or from the speaker's published global BGP local AS for locally originated
-// non-BGP routes (static, connected, OSPF, IS-IS).
+// or from the local AS the BGP speaker of the route's table published, for locally
+// originated non-BGP routes (static, connected, OSPF, IS-IS). A table in
+// which no BGP has run has no local AS, so its route keeps no origin AS and is not
+// validated.
 // RFC 8893 Section 3: redistribution policy evaluates validation state against
 // the route's origin AS.
-func applyBatchOriginAS(r *ribpolicy.Route, batchOriginASN uint32) {
-	if r.HasOriginAS {
+func applyBatchOriginAS(r *configredist.RedistRoute, batchOriginASN uint32) {
+	if r.Route.HasOriginAS {
 		return
 	}
 	if batchOriginASN != 0 {
-		r.OriginAS = batchOriginASN
-		r.HasOriginAS = true
+		r.Route.OriginAS = batchOriginASN
+		r.Route.HasOriginAS = true
 		return
 	}
-	if localAS := ribpolicy.LocalOriginAS(); localAS != 0 {
-		r.OriginAS = localAS
-		r.HasOriginAS = true
+	if localAS, ok := ribpolicy.LocalOriginAS(r.Table); ok {
+		r.Route.OriginAS = localAS
+		r.Route.HasOriginAS = true
 	}
 }
 

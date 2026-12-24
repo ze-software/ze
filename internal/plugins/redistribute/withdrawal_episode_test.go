@@ -27,11 +27,11 @@ func TestWithdrawalUsesOriginalAcceptingConsumer(t *testing.T) {
 			resetState(t)
 			protocol := redistevents.RegisterProtocol("withdrawal-episode-source")
 			configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{{
-				Source: "withdrawal-episode-source", Destination: "bgp", Final: "accept",
+				Table: mainTable, Source: "withdrawal-episode-source", Destination: "bgp", Final: "accept",
 				Chain: familyChain{family.IPv4Unicast},
 			}}))
 			original := &withdrawalEpisodeConsumer{live: make(map[uint32]configredist.RouteEntry)}
-			require.NoError(t, configredist.RegisterConsumer(original))
+			require.NoError(t, configredist.RegisterConsumer(mainTable, original))
 			stopWatching := watchConsumers(newTestBus(), newReplayCoordinator())
 			t.Cleanup(stopWatching)
 			publish := func(action redistevents.RouteAction, instance uint32) {
@@ -46,7 +46,7 @@ func TestWithdrawalUsesOriginalAcceptingConsumer(t *testing.T) {
 			current := original
 			if replace {
 				current = &withdrawalEpisodeConsumer{live: make(map[uint32]configredist.RouteEntry)}
-				require.True(t, configredist.ReregisterConsumer(current))
+				require.True(t, configredist.ReregisterConsumer(mainTable, current))
 			}
 			publish(redistevents.ActionAdd, 33)
 			require.Contains(t, current.live, uint32(33), "the current episode must also accept useful work")
@@ -81,11 +81,11 @@ func TestFailedWithdrawalRetriesTheOriginalEpisode(t *testing.T) {
 	resetState(t)
 	protocol := redistevents.RegisterProtocol("withdrawal-retry-source")
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{{
-		Source: "withdrawal-retry-source", Destination: "bgp", Final: "accept",
+		Table: mainTable, Source: "withdrawal-retry-source", Destination: "bgp", Final: "accept",
 		Chain: familyChain{family.IPv4Unicast},
 	}}))
 	original := &failingWithdrawalConsumer{live: make(map[uint32]configredist.RouteEntry), failures: 1}
-	require.NoError(t, configredist.RegisterConsumer(original))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, original))
 	stopWatching := watchConsumers(newTestBus(), newReplayCoordinator())
 	t.Cleanup(stopWatching)
 	publish := func(action redistevents.RouteAction) {
@@ -97,8 +97,8 @@ func TestFailedWithdrawalRetriesTheOriginalEpisode(t *testing.T) {
 	publish(redistevents.ActionAdd)
 	require.Contains(t, original.live, uint32(11), "the original episode must first hold the route")
 	replacement := &withdrawalEpisodeConsumer{live: make(map[uint32]configredist.RouteEntry)}
-	require.True(t, configredist.ReregisterConsumer(replacement))
-	key := heldKey{consumer: "bgp", source: "withdrawal-retry-source", family: family.IPv4Unicast, prefix: netip.MustParsePrefix("192.0.2.0/24"), instance: 11}
+	require.True(t, configredist.ReregisterConsumer(mainTable, replacement))
+	key := heldKey{table: mainTable, consumer: "bgp", source: "withdrawal-retry-source", family: family.IPv4Unicast, prefix: netip.MustParsePrefix("192.0.2.0/24"), instance: 11}
 
 	publish(redistevents.ActionRemove)
 	require.Len(t, original.attempts, 1, "the Remove must reach the episode that accepted the route")
@@ -119,9 +119,9 @@ func TestFailedWithdrawalRetriesTheOriginalEpisode(t *testing.T) {
 // MUTATION: storing over h.set[k] loses the earlier episode's withdrawal.
 func TestStoreRetiresAnotherEpisodesRecord(t *testing.T) {
 	resetState(t)
-	entry := redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("192.0.2.0/24")}
+	entry := redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("192.0.2.0/24")}
 	view := redistRoute("episode-store-source", 0, family.IPv4Unicast, &entry)
-	k := heldKey{consumer: "bgp", source: "episode-store-source", family: family.IPv4Unicast, prefix: entry.Prefix}
+	k := heldKey{table: mainTable, consumer: "bgp", source: "episode-store-source", family: family.IPv4Unicast, prefix: entry.Prefix}
 	earlier, later := &stubConsumer{name: "bgp"}, &stubConsumer{name: "bgp"}
 	_, gen := consumerHeld.evaluator()
 	first, second := sentRoute{episode: earlier}, sentRoute{episode: later}
@@ -147,7 +147,7 @@ func TestRefusedReplacementWithdrawsAtRetiredEpisode(t *testing.T) {
 	stopWatching := watchConsumers(newTestBus(), newReplayCoordinator())
 	t.Cleanup(stopWatching)
 	successor := &stubConsumer{name: "bgp"}
-	require.True(t, configredist.ReregisterConsumer(successor))
+	require.True(t, configredist.ReregisterConsumer(mainTable, successor))
 
 	handleBatch(t.Context(), skipIDs(bgpID), taggedAddBatch(id, "10.0.0.0/8", 43))
 
@@ -160,7 +160,7 @@ func TestRefusedReplacementWithdrawsAtRetiredEpisode(t *testing.T) {
 // MUTATION: keeping the held set across runs retries dead episodes forever.
 func TestBeginRunEndsPreviousEpisodes(t *testing.T) {
 	resetState(t)
-	k := heldKey{consumer: "bgp", source: "episode-run-source", family: family.IPv4Unicast, prefix: netip.MustParsePrefix("192.0.2.0/24")}
+	k := heldKey{table: mainTable, consumer: "bgp", source: "episode-run-source", family: family.IPv4Unicast, prefix: netip.MustParsePrefix("192.0.2.0/24")}
 	consumerHeld.mu.Lock()
 	consumerHeld.retired[k] = []heldRoute{{state: heldUnconfirmed, sent: sentRoute{episode: &stubConsumer{name: "bgp"}}}}
 	consumerHeld.set[k] = heldRoute{state: heldLive, sent: sentRoute{episode: &stubConsumer{name: "bgp"}}}

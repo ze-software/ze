@@ -6,13 +6,13 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/ze"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestStateParserIgnoresReplayReceipt keeps this non-readiness subscriber from
@@ -155,7 +155,7 @@ func resetState(t *testing.T) {
 func registerBGPConsumer(t *testing.T) *stubConsumer {
 	t.Helper()
 	c := &stubConsumer{name: "bgp"}
-	require.NoError(t, configredist.RegisterConsumer(c))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, c))
 	return c
 }
 
@@ -177,7 +177,7 @@ func addBatch(p redistevents.ProtocolID, afi uint16, prefix, nh string) *rediste
 		Protocol: p,
 		AFI:      afi,
 		SAFI:     safiUnicst,
-		Entries:  []redistevents.RouteChangeEntry{{Action: redistevents.ActionAdd, Prefix: pp, NextHop: addr}},
+		Entries:  []redistevents.RouteChangeEntry{{Action: redistevents.ActionAdd, Table: mainTable, Prefix: pp, NextHop: addr}},
 	}
 }
 
@@ -187,7 +187,7 @@ func removeBatch(p redistevents.ProtocolID, afi uint16, prefix string) *redistev
 		Protocol: p,
 		AFI:      afi,
 		SAFI:     safiUnicst,
-		Entries:  []redistevents.RouteChangeEntry{{Action: redistevents.ActionRemove, Prefix: pp}},
+		Entries:  []redistevents.RouteChangeEntry{{Action: redistevents.ActionRemove, Table: mainTable, Prefix: pp}},
 	}
 }
 
@@ -206,7 +206,7 @@ func TestHandleBatchAcceptedAddDispatches(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -228,7 +228,7 @@ func TestHandleBatchAcceptedAddIPv6(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv6Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv6Unicast}},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -249,7 +249,7 @@ func TestHandleBatchExplicitNextHop(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -269,7 +269,7 @@ func TestHandleBatchRejectedAddNoop(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv6Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv6Unicast}},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -287,7 +287,7 @@ func TestHandleBatchRemoveDispatches(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -330,7 +330,7 @@ func TestHandleBatchReloadApplies(t *testing.T) {
 	assert.Empty(t, consumer.snapshotInjected(), "first call should be rejected by empty rules")
 
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 
 	handleBatch(context.Background(), skipIDs(bgpID), batch)
@@ -345,7 +345,7 @@ func TestHandleBatchConsumerSourceSkipped(t *testing.T) {
 	bgpID := redistevents.RegisterProtocol("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -359,12 +359,12 @@ func TestHandleBatchConsumerSourceDispatchesToOtherConsumers(t *testing.T) {
 
 	bgpID := redistevents.RegisterProtocol("bgp")
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "bgp", Final: "accept", Chain: familyChain{family.IPv6Unicast}},
+		{Table: mainTable, Source: "bgp", Final: "accept", Chain: familyChain{family.IPv6Unicast}},
 	}))
 
 	bgpConsumer := registerBGPConsumer(t)
 	ospfConsumer := &stubConsumer{name: "ospf"}
-	require.NoError(t, configredist.RegisterConsumer(ospfConsumer))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, ospfConsumer))
 
 	handleBatch(context.Background(), skipIDs(bgpID), addBatch(bgpID, afiIPv6, "2001:db8:5e5::/48", "fd00:1e::4"))
 
@@ -383,7 +383,7 @@ func TestHandleBatchUnknownProtocol(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -404,7 +404,7 @@ func TestHandleBatchPrefersEntryOriginAS(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 	consumer := registerBGPConsumer(t)
 
@@ -417,6 +417,7 @@ func TestHandleBatchPrefersEntryOriginAS(t *testing.T) {
 		Entries: []redistevents.RouteChangeEntry{{
 			Action:   redistevents.ActionAdd,
 			Prefix:   netip.MustParsePrefix("10.0.0.1/32"),
+			Table:    mainTable,
 			OriginAS: 64512,
 		}},
 	})
@@ -434,6 +435,7 @@ func TestHandleBatchPrefersEntryOriginAS(t *testing.T) {
 		Entries: []redistevents.RouteChangeEntry{{
 			Action: redistevents.ActionAdd,
 			Prefix: netip.MustParsePrefix("10.0.0.2/32"),
+			Table:  mainTable,
 		}},
 	})
 
@@ -471,7 +473,7 @@ func TestSubscribeNonConsumerProducers(t *testing.T) {
 
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+		{Table: mainTable, Source: "fakeredist", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 	}))
 
 	fakeID := redistevents.RegisterProtocol("fakeredist")

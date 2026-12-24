@@ -39,7 +39,7 @@ func orderRig(t *testing.T) (redistevents.ProtocolID, *stubConsumer, *replayCoor
 // orderBatch is one single-entry batch of the reload source.
 func orderBatch(id redistevents.ProtocolID, action redistevents.RouteAction, replayID uint64) *redistevents.RouteChangeBatch {
 	return &redistevents.RouteChangeBatch{Protocol: id, AFI: afiIPv4, SAFI: safiUnicst, ReplayID: replayID, Entries: []redistevents.RouteChangeEntry{
-		{Action: action, Prefix: netip.MustParsePrefix(orderPrefix)},
+		{Action: action, Table: mainTable, Prefix: netip.MustParsePrefix(orderPrefix)},
 	}}
 }
 
@@ -56,7 +56,7 @@ func TestReplayDoesNotReviveRemovedRoute(t *testing.T) {
 	handleBatch(context.Background(), skipIDs(), orderBatch(id, redistevents.ActionAdd, 0))
 	require.Len(t, consumer.snapshotInjected(), 1)
 
-	replayID, fired := coord.onConsumerRegistered(newTestBus(), "bgp")
+	replayID, fired := coord.onConsumerRegistered(newTestBus(), mainTable, "bgp")
 	require.True(t, fired)
 	handleBatch(context.Background(), skipIDs(), orderBatch(id, redistevents.ActionRemove, 0))
 	handleBatch(context.Background(), skipIDs(), orderBatch(id, redistevents.ActionAdd, replayID))
@@ -77,7 +77,7 @@ func TestReplayDispatchesRouteReaddedOrRemovedBefore(t *testing.T) {
 	id, consumer, coord := orderRig(t)
 	bus := newTestBus()
 
-	first, _ := coord.onConsumerRegistered(bus, "bgp")
+	first, _ := coord.onConsumerRegistered(bus, mainTable, "bgp")
 	handleBatch(context.Background(), skipIDs(), orderBatch(id, redistevents.ActionRemove, 0))
 	handleBatch(context.Background(), skipIDs(), orderBatch(id, redistevents.ActionAdd, 0))
 	before := len(consumer.snapshotInjected())
@@ -86,7 +86,7 @@ func TestReplayDispatchesRouteReaddedOrRemovedBefore(t *testing.T) {
 	assert.Len(t, consumer.snapshotInjected(), before+1, "a route announced again after its Remove replays")
 
 	handleBatch(context.Background(), skipIDs(), orderBatch(id, redistevents.ActionRemove, 0))
-	second, _ := coord.onConsumerRegistered(bus, "bgp")
+	second, _ := coord.onConsumerRegistered(bus, mainTable, "bgp")
 	handleBatch(context.Background(), skipIDs(), orderBatch(id, redistevents.ActionAdd, second))
 	assert.Len(t, consumer.snapshotInjected(), before+2, "a Remove before the request does not drop the replay")
 }
@@ -105,9 +105,9 @@ func TestWithdrawScanSparesNewerAcceptedVersion(t *testing.T) {
 	installRules(bgpRules(configredist.ImportRule{Final: "accept", Chain: tagChain(42)}))
 	ev, gen := consumerHeld.evaluator()
 
-	k := heldKey{consumer: "bgp", source: reloadSource, family: family.IPv4Unicast, prefix: netip.MustParsePrefix(prefixTag7)}
+	k := heldKey{table: mainTable, consumer: "bgp", source: reloadSource, family: family.IPv4Unicast, prefix: netip.MustParsePrefix(prefixTag7)}
 	view := func(tag uint32) *configredist.RedistRoute {
-		r := redistRoute(reloadSource, 0, family.IPv4Unicast, &redistevents.RouteChangeEntry{Prefix: k.prefix, Tag: tag})
+		r := redistRoute(reloadSource, 0, family.IPv4Unicast, &redistevents.RouteChangeEntry{Prefix: k.prefix, Table: mainTable, Tag: tag})
 		return &r
 	}
 	sent := sentRoute{}
@@ -139,10 +139,10 @@ func TestReloadDuringDispatchWithdrawsHeldRouteOnce(t *testing.T) {
 	state := installRules(bgpRules(configredist.ImportRule{}))
 	consumer := &reloadingConsumer{stubConsumer: &stubConsumer{name: "bgp"}}
 	consumer.reload = func() { reload(t, state, bgpRules(configredist.ImportRule{Final: "accept", Chain: tagChain(42)})) }
-	require.NoError(t, configredist.RegisterConsumer(consumer))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, consumer))
 
-	k := heldKey{consumer: "bgp", source: reloadSource, family: family.IPv4Unicast, prefix: netip.MustParsePrefix(prefixTag7)}
-	entry := redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Prefix: k.prefix, Tag: 7}
+	k := heldKey{table: mainTable, consumer: "bgp", source: reloadSource, family: family.IPv4Unicast, prefix: netip.MustParsePrefix(prefixTag7)}
+	entry := redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Table: mainTable, Prefix: k.prefix, Tag: 7}
 	held := redistRoute(reloadSource, id, family.IPv4Unicast, &entry)
 	_, gen := consumerHeld.evaluator()
 	// Every held record names the episode that accepted it.

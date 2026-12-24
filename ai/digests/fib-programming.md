@@ -10,7 +10,8 @@ winning route into the kernel (or an alternate dataplane). Two INDEPENDENT mecha
 the kernel, and they are easy to conflate:
 
 1. **Loc-RIB-arbitrated sources** (BGP, OSPF including SR primary labels, IS-IS, RSVP-TE
-   table-0 ingress LSPs at default distance 100, main-table static, connected). Each
+   table-0 ingress LSPs at default distance 100, static in the main table and in the
+   table of a network instance, connected). Each
    inserts its path(s) into the shared cross-protocol `internal/core/rib/locrib` RIB
    (in-process directly, forked over the route-install RPC,
    `internal/core/rib/routeinstall`). The Loc-RIB writes each path's `AdminDistance`
@@ -219,13 +220,18 @@ Route wins in a protocol, then gets programmed in the kernel:
     (`internal/plugins/static/locrib.go`) on every `OnConfigure`/`OnConfigApply`
     (`internal/plugins/static/register.go`). A main-table route becomes a Loc-RIB `Path`
     (`insertPathLocked`, `staticPath`) and follows steps 2-8, so the FIB plugin is its
-    single writer. A named-table route bypasses sysrib and Loc-RIB: `backend.applyRoute`/
+    single writer. A route of a network instance (`throughLocRIB`, `model.go`) does the
+    same in the Loc-RIB of its own table, `1000` to `1999`, which `openStoreLocked`
+    (`instance.go`) opens at the first route: `locrib.DefaultTables()` in-process, a
+    `routeinstall.NewForTable` sink forked. A named-table route bypasses sysrib and Loc-RIB: `backend.applyRoute`/
     `removeRoute` write netlink route `RouteReplace`/`RouteDel` tagged `RTPROT_STATIC=251`
     (`internal/plugins/static/backend_linux.go`), the table resolved to a kernel table ID
     via `Registry.Resolve` in `internal/core/routingtable/`
     (`internal/core/routingtable/registry.go`, called from
     `internal/plugins/static/config.go`). Static ALSO emits `redistevents.RouteChange`
-    (`inject.go`) so `plugins/redistribute` etc. can advertise the route.
+    (`inject.go`) for a Loc-RIB route, so `plugins/redistribute` etc. can advertise it. A
+    batch of an instance names the table of the instance, and no destination runs there
+    yet.
 14. **Connected routes.** `internal/plugins/connected/locrib.go` inserts each connected
     prefix into the Loc-RIB with no next-hop (the end of a recursive chain), and
     `connected.go` emits `redistevents.RouteChange` for redistribution. The protocol is
@@ -267,7 +273,7 @@ Route wins in a protocol, then gets programmed in the kernel:
 | `fib/kernel/register.go` | Plugin registration, `Dependencies: [rib, sysctl]`, startup sweep sequencing |
 | `fib/dummy/register.go`, `fibdummy.go`, `labels.go`, `show.go`, `cmd_show.go`, `doctor.go` | No-plane FIB backend (`ProgramsFIB` + `NoDataPlaneChoice`, empty `DataPlane`): holds selected routes in memory, refuses addressed MPLS label batches, serves `show fib dummy` and its `\| counters` view (the YANG node in `yang/ze-fib-dummy-cmd.yang`, served by the builtin proxy `forwardShowFIBDummy`), `doctor-fib-dummy-holds-routes` |
 | `plugins/isis/spf/install.go`, `plugins/ospf/spf/install.go` | Per-protocol Loc-RIB installers: one `Path` per equal-cost next-hop, `RouteSink` when forked |
-| `plugins/static/locrib.go`, `inject.go`, `backend_linux.go` | Main-table routes into Loc-RIB; named-table routes on static's OWN direct-to-kernel path |
+| `plugins/static/locrib.go`, `instance.go`, `inject.go`, `backend_linux.go` | Main-table routes and those of a network instance into the Loc-RIB of their table; named-table routes on static's OWN direct-to-kernel path |
 | `plugins/connected/locrib.go`, `connected.go` | Connected prefixes into Loc-RIB (OS-installed) and the redistevents emitter; no kernel install |
 | `plugins/kernel/kernel.go` | UNRELATED reverse path: watches the OS kernel table for foreign routes and redistributes them INTO ze (advertisement only, filters `rtproto.IsZe`) |
 

@@ -259,13 +259,13 @@ func TestImportRuleDestinationScoped(t *testing.T) {
 // no BGP destination.
 func TestEvaluatorHasDestination(t *testing.T) {
 	ev := NewEvaluator([]ImportRule{{Source: "connected", Destination: "ospf"}})
-	assert.True(t, ev.HasDestination("ospf"))
-	assert.False(t, ev.HasDestination("bgp"))
+	assert.True(t, ev.HasDestination(0, "ospf"))
+	assert.False(t, ev.HasDestination(0, "bgp"))
 
 	// An empty-Destination (agnostic) rule matches every destination.
 	evAgnostic := NewEvaluator([]ImportRule{{Source: "connected"}})
-	assert.True(t, evAgnostic.HasDestination("bgp"))
-	assert.True(t, evAgnostic.HasDestination("ospf"))
+	assert.True(t, evAgnostic.HasDestination(0, "bgp"))
+	assert.True(t, evAgnostic.HasDestination(0, "ospf"))
 }
 
 // TestRedistributeChainAccept is AC-14 at the rule: `import bgp { filters [ P ];

@@ -3567,8 +3567,9 @@ they name any interface, and a VLAN unit on it is `rb-red.<vlan-id>`. No setting
 the entry `red-blue`. A port that no instance lists is in the default instance, and both
 ports can be in the same one.
 
-- Each instance reaches the addresses of the link. Static routes and routing protocols do
-  not run in a named instance in this version, so they cannot send other networks over it.
+- Each instance reaches the addresses of the link. To reach a network behind the other
+  instance, add a [static route](static-routes.md#routes-in-a-network-instance) in each
+  instance. Routing protocols do not run in a named instance in this version.
 - `mtu` belongs to the pair and applies to both ports.
 - A cross-connect has exactly two ports. When you give one of them another name, Ze deletes
   the pair and makes a new one, so both ports are down for a moment.
@@ -6813,8 +6814,9 @@ Each probe runs a shell command periodically. When the service is UP, routes in 
 
 ## Static Routes
 
-Static routes are programmed directly to the kernel or VPP. The plugin
-auto-loads when the config contains a `static { }` section. Routes are
+Static routes reach the kernel or VPP. The plugin auto-loads when the config
+contains a `static { }` block, at the top level, in a routing table or in a
+[network instance](static-routes.md#routes-in-a-network-instance). Routes are
 grouped under named tables for policy-based routing support.
 
 ```ze

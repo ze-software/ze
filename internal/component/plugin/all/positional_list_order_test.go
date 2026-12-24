@@ -176,6 +176,12 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"populating multiple source slots is refused at verify; no repository " +
 			"config writes a positional one-line policy address-group",
 	},
+	"network/instance/static/route": {
+		slots: "description metric distance tag blackhole last:reject -> description metric distance tag last:reject",
+		reason: "the list is the grouping of static/table/route in a network instance, so its " +
+			"slots differ from the old rule as they do there. Nobody wrote it under the old " +
+			"rule: the list came after the definition order",
+	},
 	"routing/table/static/route": {
 		slots: "description metric distance tag blackhole last:reject -> description metric distance tag",
 		reason: "augment \"/rt:routing/rt:table\" uses static-routes and appends case local " +
@@ -252,6 +258,7 @@ var sharedListSlots = map[string]string{
 	"ospf/address-family/ipv4-multicast/areas/area":              "area-type",
 	"ospf/address-family/ipv4-multicast/areas/area/virtual-link": ospfVirtualLinkSlots,
 	"ospf/address-family/ipv4-multicast/interfaces/interface":    ospfInterfaceSlots,
+	"network/instance/static/route/next/hop":                     staticHopSlots,
 	"ospf/address-family/ipv4-unicast/areas/area":                "area-type",
 	"ospf/address-family/ipv4-unicast/areas/area/virtual-link":   ospfVirtualLinkSlots,
 	"ospf/address-family/ipv4-unicast/interfaces/interface":      ospfInterfaceSlots,

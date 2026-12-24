@@ -313,6 +313,7 @@ func (o *routeObserver) emitID(action redistevents.RouteAction, prefix netip.Pre
 	b.Entries = append(b.Entries, redistevents.RouteChangeEntry{
 		Action:         action,
 		Prefix:         prefix,
+		Table:          networkinstance.DefaultTableID,
 		SourceInstance: pathInstance,
 	})
 	_, err := o.publish(b)

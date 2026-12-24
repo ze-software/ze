@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 )
 
@@ -172,7 +173,7 @@ func TestSubscriberRouteStopWithdrawsLiveContributions(t *testing.T) {
 func assertSubscriberRoutePair(t *testing.T, notices []subscriberRouteNotice, protocol redistevents.ProtocolID, source uint32, replay uint64, action redistevents.RouteAction, host netip.Prefix, framed l2tpevents.FramedRoute) {
 	t.Helper()
 	require.Equal(t, []subscriberRouteNotice{
-		{protocol: protocol, replayID: replay, entry: redistevents.RouteChangeEntry{Action: action, Prefix: host, SourceInstance: source}},
-		{protocol: protocol, replayID: replay, entry: redistevents.RouteChangeEntry{Action: action, Prefix: framed.Prefix, Metric: framed.Metric, SourceInstance: source}},
+		{protocol: protocol, replayID: replay, entry: redistevents.RouteChangeEntry{Action: action, Prefix: host, Table: networkinstance.DefaultTableID, SourceInstance: source}},
+		{protocol: protocol, replayID: replay, entry: redistevents.RouteChangeEntry{Action: action, Prefix: framed.Prefix, Metric: framed.Metric, Table: networkinstance.DefaultTableID, SourceInstance: source}},
 	}, notices)
 }

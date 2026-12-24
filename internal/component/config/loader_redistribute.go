@@ -10,11 +10,13 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/redistribute"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // ExtractRedistributeRules extracts redistribution import rules from a config tree.
 // Reads the top-level "redistribute" container, iterates its "destination" list,
-// and collects the "import" list under each destination protocol.
+// and collects the "import" list under each destination protocol. The top-level
+// block belongs to the main table, so each of its rules states that table.
 //
 // Returns nil with no error when the redistribute container is absent or empty.
 // Returns an error when a source name is not in the registry, or when an
@@ -40,7 +42,7 @@ func ExtractRedistributeRules(tree *Tree) ([]redistribute.ImportRule, error) {
 				if _, ok := redistribute.LookupSource(scalar); !ok {
 					return nil, fmt.Errorf("redistribute: unknown source %q under destination %q", scalar, dest.Key)
 				}
-				rules = append(rules, redistribute.ImportRule{Source: scalar, Destination: dest.Key})
+				rules = append(rules, redistribute.ImportRule{Table: networkinstance.DefaultTableID, Source: scalar, Destination: dest.Key})
 				continue
 			}
 			// A destination that imports nothing states an intention the
@@ -161,7 +163,7 @@ func refuseAbsentRoot(tree *Tree, root, statement, remove string) error {
 // compiled, by the redistribute orchestrator against the policy root, which
 // this package cannot import.
 func importChain(entry *Tree, source, destination string) (redistribute.ImportRule, error) {
-	rule := redistribute.ImportRule{Source: source, Destination: destination, Filters: entry.GetMultiValues("filters")}
+	rule := redistribute.ImportRule{Table: networkinstance.DefaultTableID, Source: source, Destination: destination, Filters: entry.GetMultiValues("filters")}
 	final, ok := entry.Get("final")
 	if !ok {
 		if len(rule.Filters) > 0 {

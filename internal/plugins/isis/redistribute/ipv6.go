@@ -25,6 +25,7 @@ import (
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	"github.com/ze-software/ze/internal/plugins/isis/spf"
@@ -171,6 +172,7 @@ func emitDeltaFamily(delta spf.RouteDelta, protocol redistevents.ProtocolID, afi
 			SourceInstance: 0,
 			Action:         redistevents.ActionRemove,
 			Prefix:         pfx,
+			Table:          networkinstance.DefaultTableID,
 		})
 	}
 	if len(b.Entries) == 0 {

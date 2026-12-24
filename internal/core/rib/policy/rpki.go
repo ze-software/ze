@@ -5,7 +5,9 @@
 package policy
 
 import (
+	"maps"
 	"net/netip"
+	"sync"
 	"sync/atomic"
 )
 
@@ -40,20 +42,48 @@ type OriginValidator func(prefix netip.Prefix, originAS uint32) ValidationState
 
 var (
 	originValidator atomic.Pointer[OriginValidator]
-	localOriginAS   atomic.Uint32
+	// localOriginAS holds the local AS of the BGP speaker of each routing
+	// table. The map is never changed once published: a write publishes a
+	// copy, so LocalOriginAS reads it with no lock.
+	localOriginAS atomic.Pointer[map[uint32]uint32]
+	// localOriginASMu orders the writers of localOriginAS.
+	localOriginASMu sync.Mutex
 )
 
-// SetLocalOriginAS publishes the speaker's global BGP local AS so redistribution
-// policy can validate locally originated non-BGP routes (static, connected,
-// OSPF, IS-IS) that carry no BGP AS_PATH (RFC 8893 Section 3). Passing 0 clears
-// it so routes without an explicit origin AS evaluate as ValidationNotValidated.
-func SetLocalOriginAS(asn uint32) {
-	localOriginAS.Store(asn)
+// PublishLocalOriginAS publishes the local AS of the BGP speaker of the routing table
+// so redistribution policy can validate the locally originated non-BGP routes of
+// that table (static, connected, OSPF, IS-IS), which carry no BGP AS_PATH
+// (RFC 8893 Section 3). Passing asn 0 clears the table, so its routes without an
+// explicit origin AS evaluate as ValidationNotValidated. The caller MUST name a
+// table: table 0 names none, and it panics.
+func PublishLocalOriginAS(table, asn uint32) {
+	if table == 0 {
+		panic("BUG: rib policy: local origin AS published for no routing table")
+	}
+	localOriginASMu.Lock()
+	defer localOriginASMu.Unlock()
+	next := make(map[uint32]uint32)
+	if current := localOriginAS.Load(); current != nil {
+		maps.Copy(next, *current)
+	}
+	if asn == 0 {
+		delete(next, table)
+	} else {
+		next[table] = asn
+	}
+	localOriginAS.Store(&next)
 }
 
-// LocalOriginAS returns the published global BGP local AS, or 0 when unset.
-func LocalOriginAS() uint32 {
-	return localOriginAS.Load()
+// LocalOriginAS returns the local AS published for the routing table, and false
+// when no BGP speaker published one for it. The AS of another table is never the
+// answer.
+func LocalOriginAS(table uint32) (uint32, bool) {
+	current := localOriginAS.Load()
+	if current == nil {
+		return 0, false
+	}
+	asn, ok := (*current)[table]
+	return asn, ok
 }
 
 // SetOriginValidator publishes v as the process-wide RPKI origin validator read

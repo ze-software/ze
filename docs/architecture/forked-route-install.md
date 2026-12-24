@@ -87,7 +87,8 @@ The sink buffers and flushes once per SPF apply, so a delta costs one install
 RPC and one remove RPC, with a bounded retry on a transient error. A sink names
 one table in every entry it sends: `254` for a sink of `routeinstall.New`, and the
 table of a network instance for a sink of `routeinstall.NewForTable`. The connected
-plugin opens one sink for each instance that has a prefix.
+plugin opens one sink for each instance that has a prefix, and static one for each
+instance that has a static route.
 Every caller of `routeinstall.New` (`bgp-rib`, `ospf`, `isis`, `static`,
 `connected`, and `rsvp-te`) passes the plugin's own run context rather than a background
 context, so stopping a forked plugin unblocks any in-flight `route-install` or

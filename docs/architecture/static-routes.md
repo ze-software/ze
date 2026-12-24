@@ -1,9 +1,9 @@
 # Static Routes
 
 The static plugin turns operator-declared routes into forwarding entries. A route
-in the MAIN table becomes a path in the shared Loc-RIB, where the system RIB ranks
-it against every other protocol offering the same prefix and the FIB plugin
-programs the winner. A route in a NAMED table goes straight to the data plane, on
+in the MAIN table, or in the table of a network instance, becomes a path in the
+Loc-RIB of that table, where the system RIB ranks it against every other protocol
+offering the same prefix and the FIB plugin programs the winner. A route in a NAMED table goes straight to the data plane, on
 Linux through netlink and on VPP through GoVPP. Both support ECMP with weighted
 next hops, BFD-tracked failover, blackhole and reject routes, interface-only next
 hops, and redistribution into BGP; named tables on the Linux kernel data plane
@@ -148,6 +148,44 @@ runs.
 <!-- source: internal/component/plugin/registry/dataplane_writer.go -- JudgeDataPlaneWriter, DataPlaneWriter, the refusal boot, reload and doctor share -->
 <!-- source: internal/component/plugin/doctor/check_dataplane_writer.go -- checkDataPlaneWriter, dataPlaneWriterRows -->
 
+## A route of a network instance goes the same way, in its own table
+
+`network { instance <name> { static { route ... } } }` holds the same route list as
+`static { table default }`. The engine delivers one section for each instance, with
+the name and the table of the instance in it, and `parseInstanceStaticRoutes` reads
+them from there. Such a route has the table of the instance and its name
+(`staticRoute.NetworkInstance`).
+
+Two questions decide what happens to a route, and each has one function:
+
+| Question | Main table | Network instance | Named routing table |
+|---|---|---|---|
+| Is it a route of the main table (`ofMainTable`)? | yes | no | no |
+| Is it a path in a Loc-RIB (`throughLocRIB`)? | yes | yes | no |
+
+`throughLocRIB` decides who writes the route: the FIB plugin, or static itself. It
+also decides whether the route is offered to redistribution. So what this page says
+about a main-table route holds for a route of an instance: the distance, the import
+filters, the need for a FIB plugin, the refusals of `staticPath` and the `local`
+action it does not have. A batch names the table by its number, `254` or that of the
+instance (`kernelTable`), because redistribution drops an entry with table `0`.
+
+`openStoreLocked` opens the Loc-RIB of an instance at its first route:
+`locrib.DefaultTables()` in the daemon, or one `routeinstall.NewForTable` sink for
+each table in a forked static. The kernel removes the routes of an instance with its
+VRF device. The FIB plugin writes them again when the device is back, so static does
+nothing then.
+
+A next hop that names an interface outside the instance is refused by the check of
+the `network` block (`InterfaceUse.InInstance`). So is one that names an instance,
+its own included, because a packet sent to a VRF device goes on by the routes of
+that instance. `refuseInstanceBFD` refuses a
+`bfd-profile`, because the session static asks for runs in the default instance.
+<!-- source: internal/plugins/static/instance.go -- parseInstanceStaticRoutes, refuseInstanceBFD, openStoreLocked, localInstanceStores, forkedInstanceStores -->
+<!-- source: internal/plugins/static/model.go -- ofMainTable, throughLocRIB, kernelTable -->
+<!-- source: internal/plugins/static/register_interface_use.go -- inEachInstance -->
+<!-- test: internal/plugins/static/instance_test.go TestStaticInstanceRouteUsesItsLocRIB, TestStaticInstanceBFDProfileRefused, TestStaticInstanceInterfaceOutsideRefused -->
+
 ## ECMP and BFD
 
 ECMP is one multipath route, never one route per next hop. Linux uses
@@ -249,15 +287,15 @@ one thing. In YANG, `container next` inside the `forward` case holds
 `list hop` and `list interface` as siblings, so a mixed ECMP group is valid at
 the schema level.
 
-Routes in a non-default table are not redistributed into BGP: the emit path
-returns early when the table is not 0. The same test decides where the route is
+Routes in a named routing table are not redistributed: the emit path returns early
+when `throughLocRIB` says no. The same function decides where the route is
 installed, so a named table is out of both the Loc-RIB and the redistribute bus.
 
 Named routing tables also admit the `local { interface <name>; }` route action
 (`actionLocal`), grafted onto `choice action` solely inside
 `augment "/rt:routing/rt:table"` in `ze-static-conf.yang` (so YANG rejects `local`
-under top-level `static { table default }`, and `parseRoute` plus `staticPath`
-refuse it in table 0 as defense in depth). On Linux, `buildRoute` installs a
+under top-level `static { table default }` and in a network instance, and
+`parseRoute` plus `staticPath` refuse it there as defense in depth). On Linux, `buildRoute` installs a
 `local` route as `RTN_LOCAL` with `Protocol: rtproto.Static` (251), `LinkIndex`
 resolved via `iface.ResolveIndex`, and `Scope: SCOPE_HOST` for IPv4
 (`SCOPE_UNIVERSE` for IPv6); `removeLocalRoute` deletes it directly while the
@@ -269,7 +307,7 @@ than panicking. `routesEqual` compares `LocalInterface` so changing the target
 interface reconciles the route on reload.
 <!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment /rt:routing/rt:table, case local -->
 <!-- source: internal/plugins/static/model.go -- actionLocal, staticRoute.LocalInterface -->
-<!-- source: internal/plugins/static/config.go -- parseRoute, localInMainTableError -->
+<!-- source: internal/plugins/static/config.go -- parseRoute, localOutsideRoutingTableError -->
 <!-- source: internal/plugins/static/diff.go -- routesEqual -->
 <!-- source: internal/plugins/static/backend_linux.go -- buildRoute, buildLocalNetlinkRoute, removeLocalRoute -->
 <!-- source: internal/plugins/static/backend_vpp_linux.go -- toVPPRoute -->
@@ -506,9 +544,10 @@ answer. An installed member of a group of two or more carries the group's size
 in `ecmp-paths`. `distance` is the route's own `distance` leaf, the override
 the path carries, and null without it, because the Loc-RIB ranks the route at
 the distance `rib { distance { static } }` declares. `table` is `default` for a
-main-table route and the configured routing-table name for a named-table route,
-whose kernel table ID is `table-id` under `attributes`; a routing table renamed
-with its ID kept refreshes the name and reprograms nothing. Under `attributes`
+main-table route, the configured routing-table name for a named-table route, and
+the name of the instance for a route of a network instance. The kernel table ID of
+the last two is `table-id` under `attributes`; a routing table or an instance
+renamed with its ID kept refreshes the name and reprograms nothing. Under `attributes`
 also sit the route's `forwarding-action`, `tag` and `description`, the row's
 member `weight`, `bfd-profile` and `active` flag, and a skipped route's
 `skip-reason`.
@@ -544,6 +583,11 @@ resolve against a loaded backend. That edge declares no config need, so the
 resolver pulls the interface plugin whenever static loads, with or without an
 `interface` stanza; it is optional only in that a build without the interface
 plugin still runs static.
+
+A `static` block in a network instance loads the plugin too. The block is a second
+declared root, `network/instance/*/static`, and a root through a list loads nothing
+by itself. So static adds a config need for it to the `network-instance` plugin,
+which owns the list (`registry.AddConfigNeed`).
 <!-- source: internal/plugins/routingtable/register.go -- init, OptionalDependencies, ConfigNeeds -->
 <!-- source: internal/plugins/static/register.go -- init, HoldsBoot, BootHoldRoots, ConfigReads, verifyStaticSections -->
 <!-- test: internal/plugins/static/config_table_test.go TestStaticNestedTableAutoLoadAndLocal -->
@@ -558,6 +602,11 @@ to both internal and external static, independently of system RIB placement.
 After that, configure redelivery applies immediately. Transaction verify,
 apply and rollback retain their separate pending and undo sets, and shutdown
 withdraws the routes actually applied.
+
+The interface component applies before static, at the start and in a commit, so the
+VRF device of an instance is there when static installs the routes of the instance.
+A commit that finds the device missing makes it again first.
+<!-- test: internal/component/plugin/server/reload_instance_device_test.go TestInstanceEngineAppliesAfterInterfaces -->
 <!-- source: internal/plugins/static/register.go -- registerStaticCallbacks -->
 <!-- test: internal/plugins/static/startup_routes_test.go TestStaticStartupRoutesWaitForAllPluginsReady -->
 
@@ -576,8 +625,8 @@ consumer. A forward route whose next hops are all down is withdrawn.
   mean the main table. Routes written with 0 are read back as 254, so the list
   path normalizes 254 to 0.
 - `show rib static` lists the IPv4 routes before the IPv6 ones, each family in
-  address order then prefix length, and a prefix's main-table route before its
-  named-table ones, so a prefix's rows are contiguous, as the `show rib`
+  address order then prefix length, and a prefix's main-table route before those of
+  the other tables, so a prefix's rows are contiguous, as the `show rib`
   counters need.
 
 <!-- source: internal/plugins/static/config.go -- map-keyed tree traversal, table resolution -->

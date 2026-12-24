@@ -705,10 +705,10 @@ func TestPluginStartsAndReloadsWhileNoBootCountIsSaved(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
-	previous, hadPrevious := configredist.LookupConsumer(ospfredistribute.ConsumerName)
+	previous, hadPrevious := configredist.LookupConsumer(redistTable, ospfredistribute.ConsumerName)
 	t.Cleanup(func() {
 		if hadPrevious {
-			configredist.ReregisterConsumer(previous)
+			configredist.ReregisterConsumer(redistTable, previous)
 		}
 	})
 	pluginEnd, engineEnd := net.Pipe()

@@ -881,7 +881,7 @@ func runOSPFEngine(conn net.Conn) int {
 		if reg := getMetricsRegistry(); reg != nil {
 			consumer.SetMetrics(reg)
 		}
-		if replaced := configredist.ReregisterConsumer(consumer); replaced {
+		if replaced := configredist.ReregisterConsumer(redistTable, consumer); replaced {
 			log.Info("ospf: rewired redistribution consumer for new engine instance")
 		}
 		cfgMu.Lock()

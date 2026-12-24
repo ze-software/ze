@@ -124,7 +124,13 @@ type RouteChangeEntry struct {
 	Prefix  netip.Prefix
 	NextHop netip.Addr
 	Metric  uint32
-	Table   uint32
+
+	// Table is the number of the routing table the route belongs to, 254 for
+	// the main table (networkinstance.DefaultTableID). The producer MUST state
+	// it on an add, a replay and a remove alike. Zero states no table, and the
+	// orchestrator drops and reports such an entry: it never reads zero as the
+	// main table.
+	Table uint32
 
 	// SourceInstance identifies a producer-owned contribution to this native
 	// prefix. Zero is the explicit aggregate used by single-projection sources;

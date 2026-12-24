@@ -98,10 +98,10 @@ func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
-	previous, hadPrevious := configredist.LookupConsumer(ospfredistribute.ConsumerName)
+	previous, hadPrevious := configredist.LookupConsumer(redistTable, ospfredistribute.ConsumerName)
 	t.Cleanup(func() {
 		if hadPrevious {
-			configredist.ReregisterConsumer(previous)
+			configredist.ReregisterConsumer(redistTable, previous)
 		}
 	})
 
@@ -135,7 +135,7 @@ func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 
 	var consumer configredist.RedistConsumer
 	for consumer == nil {
-		if c, ok := configredist.LookupConsumer(ospfredistribute.ConsumerName); ok && (!hadPrevious || c != previous) {
+		if c, ok := configredist.LookupConsumer(redistTable, ospfredistribute.ConsumerName); ok && (!hadPrevious || c != previous) {
 			consumer = c
 			break
 		}
@@ -202,10 +202,10 @@ func TestOSPFFailedApplyThatCannotUndoHandsTheRepairToRollback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
-	previous, hadPrevious := configredist.LookupConsumer(ospfredistribute.ConsumerName)
+	previous, hadPrevious := configredist.LookupConsumer(redistTable, ospfredistribute.ConsumerName)
 	t.Cleanup(func() {
 		if hadPrevious {
-			configredist.ReregisterConsumer(previous)
+			configredist.ReregisterConsumer(redistTable, previous)
 		}
 	})
 

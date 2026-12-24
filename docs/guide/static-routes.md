@@ -2,7 +2,8 @@
 
 Ze supports static routes with ECMP, weighted load balancing, BFD-tracked
 failover, blackhole, and reject. Routes are grouped under named tables for
-policy-based routing support.
+policy-based routing support. A [network instance](#routes-in-a-network-instance) has
+static routes of its own.
 
 A route in the MAIN table is ranked against every other protocol that offers the
 same prefix, and the winner is programmed by the FIB plugin. A route in a NAMED
@@ -58,18 +59,13 @@ routing {
 The same prefix can appear in different tables independently.
 Routes in non-default tables are not redistributed into BGP.
 
-Static routes work in the default instance only. Ze refuses a route in any table whose next
-hop or `local interface` names an interface of a named [network instance](network-instances.md),
-or the instance itself. To send packets from one instance to another, use a
-[cross-connect](configuration.md#join-two-network-instances).
-<!-- source: internal/plugins/static/register_interface_use.go -- init -->
-
-`static filter import` and `rib filter import` apply only to main-table
-routes. Named-table routes bypass the Loc-RIB and go directly to their
-configured backend, so neither import attachment filters them. Use a
-main-table route when it must participate in Loc-RIB policy or compete with
+`static filter import` and `rib filter import` apply to the routes of the main
+table and of network instances. Named-table routes bypass the Loc-RIB and go
+directly to their configured backend, so neither import attachment filters them.
+Use a main-table route when it must participate in Loc-RIB policy or compete with
 another protocol.
-<!-- source: internal/plugins/static/locrib.go -- inMainTable, applyProgrammed -->
+<!-- source: internal/plugins/static/model.go -- throughLocRIB -->
+<!-- source: internal/plugins/static/locrib.go -- applyProgrammed -->
 
 Ze rejects reserved table IDs (0, 253-255 and 1000-3999). A 32-bit build also
 rejects a table ID or route metric above 2147483647, because the netlink library
@@ -80,6 +76,46 @@ Ze's released targets are 64-bit, where the full uint32 range is available.
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef operator-table-id -->
 <!-- source: internal/core/routingtable/registry.go — validateTableID, maxEncodableTableID -->
 <!-- source: internal/plugins/static/config.go — validateRouteMetric, maxNetlinkInt -->
+
+### Routes in a network instance
+
+Write the routes of a [network instance](network-instances.md) in a `static` block
+inside the instance. There is no `table` around them, because the instance has one:
+
+```ze
+network {
+    instance red {
+        table 1001
+        interface [ eth1 ]
+        static {
+            route 0.0.0.0/0 {
+                next hop 192.0.2.254
+            }
+        }
+    }
+}
+```
+
+Packets that arrive on `eth1` now have a default route. Ze looks up the next hop in
+the instance too, so it must be on a network of the instance. You do not need a
+top-level `static` block. Everything on this page that is true for a main-table
+route is true here, except these three:
+
+- `bfd-profile` is refused, because a BFD session of a static route runs in the
+  default instance only.
+- An interface that you name must be in the instance. In the same way, a route of
+  the main table or of a named routing table cannot name an interface of an
+  instance. No route can name an instance as its interface, and a route of `red`
+  cannot name `red`. To send packets from one instance to another, use a
+  [cross-connect](configuration.md#join-two-network-instances).
+- `redistribute` does not import the route yet, because every destination runs in
+  the default instance. See
+  [Sources and Destinations](redistribution.md#sources-and-destinations).
+
+To see the routes, use `show rib static | limit table red`.
+<!-- source: internal/plugins/static/instance.go -- parseInstanceStaticRoutes, refuseInstanceBFD -->
+<!-- source: internal/plugins/static/register_interface_use.go -- init, inEachInstance -->
+<!-- source: internal/core/networkinstance/interface_use.go -- deviceInInstanceRefusal -->
 
 ### Interface-only next-hops
 
@@ -366,7 +402,7 @@ static {
 
 - `description`: operator note (not programmed to kernel)
 - `metric`: route metric (lower is preferred). In a named table it is the kernel
-  route priority. In the main table the kernel priority is the route's
+  route priority. In the main table and in a network instance the kernel priority is the route's
   [administrative distance](#administrative-distance), and the metric only
   decides between routes of equal distance
 - `tag`: opaque value for route policy matching in redistribute
@@ -406,10 +442,10 @@ named tables, the routes Ze skipped included, as rows of `show rib`: one row per
 next hop, and one for a blackhole, reject, or local route (a `local` route sets
 `attributes.forwarding-action` to `"local"` and top-level `interface` to its
 configured interface). A row is `selected` when
-static installed that next hop. `table` is `default` for the main table and the
-routing-table name otherwise. The static fields sit under `attributes`: the
+static installed that next hop. `table` is `default` for the main table, and
+otherwise the name of the routing table or of the network instance. The static fields sit under `attributes`: the
 `forwarding-action`, the next hop's `weight`, `bfd-profile` and `active` flag,
-the route's `tag` and `description`, a named table's `table-id`, and a skipped
+the route's `tag` and `description`, the `table-id` of a table other than the main one, and a skipped
 route's `skip-reason`. `| skipped` keeps only the routes Ze could not program,
 and the `| limit` keys of `show rib` narrow the rows as they do there.
 
@@ -419,8 +455,8 @@ named-table route nor a skipped one: `show rib static` is where they appear.
 
 ## Route programming
 
-A main-table route is programmed with `RTPROT_ZE` (protocol 250) by the FIB
-plugin. A named-table route is programmed with `RTPROT_STATIC` (protocol 251) by
+A route of the main table or of a network instance is programmed with `RTPROT_ZE`
+(protocol 250) by the FIB plugin. A named-table route is programmed with `RTPROT_STATIC` (protocol 251) by
 the static plugin itself. On config reload, the plugin computes the diff between
 old and new routes and applies only the changes.
 
@@ -510,8 +546,8 @@ At 250 a static route LOSES the prefix to an eBGP route at 20, and the kernel
 forwards on the BGP next-hop. At 5 it keeps the prefix. The RIB looks the number
 up each time it ranks, so a commit or reload that changes only the distance
 re-ranks the routes already installed, and the kernel moves to the new winner.
-The number applies to main-table routes: a named-table route has nothing to be
-ranked against.
+The number applies to the routes of the main table and of network instances: a
+named-table route has nothing to be ranked against.
 <!-- source: internal/core/rib/locrib/distance.go -- resolvedDistance, Reselect -->
 <!-- source: internal/component/sysrib/route_view_distances.go -- applyDistances -->
 

@@ -5,12 +5,12 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // taggedAddBatch builds a one-entry add batch carrying tag.
@@ -22,6 +22,7 @@ func taggedAddBatch(p redistevents.ProtocolID, prefix string, tag uint32) *redis
 		Entries: []redistevents.RouteChangeEntry{{
 			Action: redistevents.ActionAdd,
 			Prefix: netip.MustParsePrefix(prefix),
+			Table:  mainTable,
 			Tag:    tag,
 		}},
 	}
@@ -38,7 +39,7 @@ func TestHandleBatchCarriesEntryTag(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "tagsource", Protocol: "tagsource"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "tagsource", Destination: "bgp"},
+		{Table: mainTable, Source: "tagsource", Destination: "bgp"},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -60,7 +61,7 @@ func TestHandleBatchFiltersEntriesByTag(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "tagsource", Protocol: "tagsource"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "tagsource", Destination: "bgp", Final: "accept", Chain: tagChain(42)},
+		{Table: mainTable, Source: "tagsource", Destination: "bgp", Final: "accept", Chain: tagChain(42)},
 	}))
 
 	batch := &redistevents.RouteChangeBatch{
@@ -68,9 +69,9 @@ func TestHandleBatchFiltersEntriesByTag(t *testing.T) {
 		AFI:      afiIPv4,
 		SAFI:     safiUnicst,
 		Entries: []redistevents.RouteChangeEntry{
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.1.0.0/16"), Tag: 42},
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.2.0.0/16"), Tag: 43},
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.3.0.0/16")},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.1.0.0/16"), Tag: 42},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.2.0.0/16"), Tag: 43},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.3.0.0/16")},
 		},
 	}
 
@@ -92,7 +93,7 @@ func TestHandleBatchUntaggedEntryCarriesZero(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "tagsource", Protocol: "tagsource"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "tagsource", Destination: "bgp"},
+		{Table: mainTable, Source: "tagsource", Destination: "bgp"},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -113,7 +114,7 @@ func replayTaggedBatch(t *testing.T, batch *redistevents.RouteChangeBatch) *redi
 	setReplayCoordinator(coord)
 	t.Cleanup(func() { setReplayCoordinator(nil) })
 
-	id, fired := coord.onPeerUp(newTestBus(), "10.0.0.1")
+	id, fired := coord.onPeerUp(newTestBus(), mainTable, "10.0.0.1")
 	require.True(t, fired, "a bgp import must arm the peer-up replay")
 	batch.ReplayID = id
 	return batch
@@ -131,7 +132,7 @@ func TestHandleReplayBatchCarriesEntryTag(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "tagsource", Protocol: "tagsource"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "tagsource", Destination: "bgp"},
+		{Table: mainTable, Source: "tagsource", Destination: "bgp"},
 	}))
 
 	consumer := registerBGPConsumer(t)
@@ -155,7 +156,7 @@ func TestHandleReplayBatchFiltersEntriesByTag(t *testing.T) {
 	bgpID, _ := redistevents.ProtocolIDOf("bgp")
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "tagsource", Protocol: "tagsource"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "tagsource", Destination: "bgp", Final: "accept", Chain: tagChain(42)},
+		{Table: mainTable, Source: "tagsource", Destination: "bgp", Final: "accept", Chain: tagChain(42)},
 	}))
 
 	batch := replayTaggedBatch(t, &redistevents.RouteChangeBatch{
@@ -163,9 +164,9 @@ func TestHandleReplayBatchFiltersEntriesByTag(t *testing.T) {
 		AFI:      afiIPv4,
 		SAFI:     safiUnicst,
 		Entries: []redistevents.RouteChangeEntry{
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.1.0.0/16"), Tag: 42},
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.2.0.0/16"), Tag: 43},
-			{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("10.3.0.0/16")},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.1.0.0/16"), Tag: 42},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.2.0.0/16"), Tag: 43},
+			{Action: redistevents.ActionAdd, Table: mainTable, Prefix: netip.MustParsePrefix("10.3.0.0/16")},
 		},
 	})
 
@@ -195,7 +196,7 @@ func tagRules(t *testing.T, tags ...uint32) redistevents.ProtocolID {
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "tagsource", Protocol: "tagsource"}))
 	rules := make([]configredist.ImportRule, 0, len(tags))
 	for _, tag := range tags {
-		rules = append(rules, configredist.ImportRule{Source: "tagsource", Destination: "bgp", Final: "accept", Chain: tagChain(tag)})
+		rules = append(rules, configredist.ImportRule{Table: mainTable, Source: "tagsource", Destination: "bgp", Final: "accept", Chain: tagChain(tag)})
 	}
 	configredist.SetGlobal(configredist.NewEvaluator(rules))
 	return id
@@ -281,7 +282,7 @@ func TestHandleBatchReregisteredConsumerHoldsNothing(t *testing.T) {
 	defer watchConsumers(newTestBus(), coord)()
 
 	successor := &stubConsumer{name: "bgp"}
-	require.True(t, configredist.ReregisterConsumer(successor))
+	require.True(t, configredist.ReregisterConsumer(mainTable, successor))
 	handleBatch(context.Background(), skipIDs(bgpID), taggedAddBatch(id, "10.0.0.0/8", 43))
 
 	assert.Empty(t, successor.snapshotWithdrawn(), "the successor never held the route its predecessor held")
@@ -297,7 +298,7 @@ func replayIntoISIS(t *testing.T, prefix string) (redistevents.ProtocolID, *stub
 	redistevents.RegisterProducer(fakeID)
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "fakeredist", Destination: "isis", Final: "accept", Chain: tagChain(0)},
+		{Table: mainTable, Source: "fakeredist", Destination: "isis", Final: "accept", Chain: tagChain(0)},
 	}))
 
 	bus := newTestBus()
@@ -321,7 +322,7 @@ func replayIntoISIS(t *testing.T, prefix string) (redistevents.ProtocolID, *stub
 
 	emit(0)
 	isis := &stubConsumer{name: "isis"}
-	require.NoError(t, configredist.RegisterConsumer(isis))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, isis))
 	require.Len(t, isis.snapshotInjected(), 1, "the replay delivers the untagged route")
 	return fakeID, isis
 }
@@ -450,13 +451,13 @@ func TestHandleBatchHeldRouteIsPerConsumerAndSource(t *testing.T) {
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "tagsource", Protocol: "tagsource"}))
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "othersource", Protocol: "othersource"}))
 	configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-		{Source: "tagsource", Destination: "bgp", Final: "accept", Chain: tagChain(42)},
-		{Source: "othersource", Destination: "bgp", Final: "accept", Chain: tagChain(42)},
-		{Source: "tagsource", Destination: "isis", Final: "accept", Chain: tagChain(43)},
+		{Table: mainTable, Source: "tagsource", Destination: "bgp", Final: "accept", Chain: tagChain(42)},
+		{Table: mainTable, Source: "othersource", Destination: "bgp", Final: "accept", Chain: tagChain(42)},
+		{Table: mainTable, Source: "tagsource", Destination: "isis", Final: "accept", Chain: tagChain(43)},
 	}))
 	bgp := registerBGPConsumer(t)
 	isis := &stubConsumer{name: "isis"}
-	require.NoError(t, configredist.RegisterConsumer(isis))
+	require.NoError(t, configredist.RegisterConsumer(mainTable, isis))
 	ctx := context.Background()
 
 	handleBatch(ctx, nil, taggedAddBatch(tagID, "10.0.0.0/8", 42))

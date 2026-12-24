@@ -1,6 +1,6 @@
 # Static Routes Plugin (`internal/plugins/static`)
 
-Owns the `static` system plugin: parsing and diffing configured IPv4/IPv6 static routes, inserting main-table routes into the shared Loc-RIB (or via forked `routeinstall.Sink`), programming named-table routes through the Linux kernel or `ze_vpp`-gated VPP backends, tracking BFD/link state, publishing redistribution events (`events`), answering `show rib static` as the `static` protocol provider of `show rib` (its `| skipped` view included), registering doctor checks, and providing YANG schemas. Does not own Loc-RIB selection (`internal/core/rib/locrib`), `sysrib` (`internal/component/sysrib`), or the named routing-table registry (`internal/plugins/routingtable`).
+Owns the `static` system plugin: parsing and diffing configured IPv4/IPv6 static routes, inserting the routes of the main table and of each network instance into the Loc-RIB of that table (or via forked `routeinstall.Sink`), programming named-table routes through the Linux kernel or `ze_vpp`-gated VPP backends, tracking BFD/link state, publishing redistribution events (`events`), answering `show rib static` as the `static` protocol provider of `show rib` (its `| skipped` view included), registering doctor checks, and providing YANG schemas. Does not own Loc-RIB selection (`internal/core/rib/locrib`), `sysrib` (`internal/component/sysrib`), or the named routing-table registry (`internal/plugins/routingtable`).
 
 ## Primary design document (read first)
 

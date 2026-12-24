@@ -21,9 +21,14 @@ import (
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	isisredistribute "github.com/ze-software/ze/internal/plugins/isis/redistribute"
 )
+
+// redistTable is the routing table whose routes the IS-IS consumer imports. The
+// engine runs in the default network instance, so it is the main table.
+const redistTable = networkinstance.DefaultTableID
 
 // ---- LSPInjector implementation (consumer write seam) ----
 //

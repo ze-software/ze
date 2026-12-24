@@ -41,6 +41,8 @@ func TestStaticRouteInterfaceUse(t *testing.T) {
 	}
 	slices.Sort(covered)
 	if want := []string{
+		"network/instance/static/route/next/hop/interface",
+		"network/instance/static/route/next/interface/name",
 		"routing/table/static/route/local/interface",
 		"routing/table/static/route/next/hop/interface",
 		"routing/table/static/route/next/interface/name",

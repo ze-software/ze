@@ -31,7 +31,7 @@ func TestOrchestratorSkipsReplayOnAttachedUp(t *testing.T) {
 			resetState(t)
 			require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
 			configredist.SetGlobal(configredist.NewEvaluator([]configredist.ImportRule{
-				{Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
+				{Table: mainTable, Source: "fakeredist", Destination: "bgp", Final: "accept", Chain: familyChain{family.IPv4Unicast}},
 			}))
 			bus := newTestBus()
 			var gotIDs []uint64
@@ -48,15 +48,15 @@ func TestOrchestratorSkipsReplayOnAttachedUp(t *testing.T) {
 				reason = parsed
 			}
 
-			fired := coord.onStateUp(bus, peer, reason)
+			fired := coord.onStateUp(bus, mainTable, peer, reason)
 			assert.False(t, fired, "an attached up fires no replay")
 			assert.Empty(t, gotIDs, "an attached up emits no ReplayRequest")
 
-			again := coord.onStateUp(bus, peer, "")
+			again := coord.onStateUp(bus, mainTable, peer, "")
 			assert.False(t, again, "the attached up recorded the peer up, so this up is no edge")
 
-			coord.onPeerDown(peer)
-			edge := coord.onStateUp(bus, peer, "")
+			coord.onPeerDown(mainTable, peer)
+			edge := coord.onStateUp(bus, mainTable, peer, "")
 			assert.True(t, edge, "a down then a normal up is an edge again")
 			assert.Len(t, gotIDs, 1)
 		})

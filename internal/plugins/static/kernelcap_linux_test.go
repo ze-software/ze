@@ -12,8 +12,14 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 )
 
-// VALIDATES: Named routes follow the interface backend, main routes the FIB.
-// PREVENTS: Requiring IPv4 multipath for a single hop, IPv6 or an in-memory FIB.
+// VALIDATES: Named routes follow the interface backend. Main routes and those of a
+// network instance follow the FIB.
+// PREVENTS: Requiring IPv4 multipath for a single hop, IPv6 or an in-memory FIB. Also a
+// kernel without multipath that passes the check with two next hops in an instance.
+//
+// MUTATION: drop the loop over the instances in staticMultipathInUse, and "instance
+// implicit FIB" is not in use. Move the loop above the FIB condition, and "instance dummy
+// FIB" is in use.
 func TestStaticKernelCapabilities(t *testing.T) {
 	const v4 = "192.0.2.0/24"
 	const v6 = "2001:db8::/32"
@@ -21,16 +27,20 @@ func TestStaticKernelCapabilities(t *testing.T) {
 		name, prefix, backend, fib string
 		named, mixed               bool
 		table4, table6, multipath  bool
+		instance                   bool
 	}{
-		{"main single", v4, "", "", false, false, false, false, false},
-		{"implicit FIB", v4, "", "", false, true, false, false, true},
-		{"explicit FIB", v4, "kernel", "kernel", false, true, false, false, true},
-		{"dummy FIB", v4, "", "dummy", false, true, false, false, false},
-		{"named single", v4, "", "", true, false, true, false, false},
-		{"named direct", v4, "", "dummy", true, true, true, false, true},
-		{"named IPv6", v6, "", "", true, true, false, true, false},
-		{"named VPP", v4, "vpp", "", true, true, false, false, false},
-		{"main VPP", v4, "vpp", "", false, true, false, false, false},
+		{"main single", v4, "", "", false, false, false, false, false, false},
+		{"implicit FIB", v4, "", "", false, true, false, false, true, false},
+		{"explicit FIB", v4, "kernel", "kernel", false, true, false, false, true, false},
+		{"dummy FIB", v4, "", "dummy", false, true, false, false, false, false},
+		{"named single", v4, "", "", true, false, true, false, false, false},
+		{"named direct", v4, "", "dummy", true, true, true, false, true, false},
+		{"named IPv6", v6, "", "", true, true, false, true, false, false},
+		{"named VPP", v4, "vpp", "", true, true, false, false, false, false},
+		{"main VPP", v4, "vpp", "", false, true, false, false, false, false},
+		{"instance single", v4, "", "", false, false, false, false, false, true},
+		{"instance implicit FIB", v4, "", "", false, true, false, false, true, true},
+		{"instance dummy FIB", v4, "", "dummy", false, true, false, false, false, true},
 	} {
 		tree := config.NewTree()
 		if tc.backend != "" {
@@ -40,12 +50,18 @@ func TestStaticKernelCapabilities(t *testing.T) {
 			tree.GetOrCreateContainer("fib").GetOrCreateContainer(tc.fib)
 		}
 		parent := config.NewTree()
-		if tc.named {
+		switch {
+		case tc.named:
 			table := config.NewTree()
 			table.Set("id", "101")
 			table.SetContainer("static", parent)
 			tree.GetOrCreateContainer("routing").AddListEntry("table", "blue", table)
-		} else {
+		case tc.instance:
+			instance := config.NewTree()
+			instance.Set("table", "1001")
+			instance.SetContainer("static", parent)
+			tree.GetOrCreateContainer("network").AddListEntry("instance", "red", instance)
+		default:
 			tree.GetOrCreateContainer("static").AddListEntry("table", "default", parent)
 		}
 		route := config.NewTree()

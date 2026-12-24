@@ -4,6 +4,7 @@
 package redistribute
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,11 +18,17 @@ import (
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 )
 
-// ErrConsumerConflict is returned when a consumer name is re-registered.
+// ErrConsumerConflict is returned when a consumer name is re-registered in the
+// same table.
 var ErrConsumerConflict = errors.New("redistribute: consumer already registered")
 
+// ErrConsumerNoTable is returned when a consumer is registered with table 0,
+// which names no routing table. The main table is 254.
+var ErrConsumerNoTable = errors.New("redistribute: consumer registered with no routing table")
+
 // RedistConsumer is the interface that destination protocols implement to receive
-// redistributed routes. Each protocol registers one consumer at startup.
+// redistributed routes. Each protocol registers one consumer at startup for each
+// routing table it runs in, and that consumer receives the routes of its table.
 //
 // WithdrawRoute answers nil when the consumer confirmed the removal, held
 // nothing for it to remove, or refused it for a reason a retry would meet the
@@ -36,7 +43,8 @@ type RedistConsumer interface {
 }
 
 // RouteRemoval identifies the accepted source contribution being removed.
-// Zero SourceInstance and Table are explicit aggregate/native-table values.
+// Zero SourceInstance is the explicit aggregate. Table is the number of the
+// routing table of the route, 254 for the main table, and is never zero.
 // Prefix-only protocols use Prefix; BGP MUST match all original source fields.
 type RouteRemoval struct {
 	Prefix         string
@@ -108,13 +116,23 @@ type RouteEntry struct {
 
 var (
 	consumerMu sync.RWMutex
-	consumers  = map[string]RedistConsumer{}
+	consumers  = map[ConsumerKey]RedistConsumer{}
 	// observer is notified after a consumer becomes visible in the registry.
 	// One slot, replaced rather than appended. The redistribute orchestrator is
 	// the one dispatcher, and an SDK reconnect re-runs its startup, so
 	// appending would leave a handler for a dead engine behind.
-	observer atomic.Pointer[func(string)]
+	observer atomic.Pointer[func(uint32, string)]
 )
+
+// ConsumerKey names one registered consumer. Two consumers of one protocol, one
+// in each of two routing tables, are two entries: a route of one table is never
+// offered to the consumer of the other.
+type ConsumerKey struct {
+	// Table is the number of the routing table, 254 for the main table.
+	Table uint32
+	// Name is the destination protocol.
+	Name string
+}
 
 // SetConsumerObserver installs the function notified after a consumer becomes
 // visible in this registry, and replaces any function installed before.
@@ -125,13 +143,13 @@ var (
 // of the chain can tell that from a batch nobody wanted. The observer is what
 // lets the dispatcher ask the producers to say it again.
 //
-// The registry stays protocol-agnostic: it hands out a name, and what a replay
-// means is the dispatcher's to decide.
+// The registry stays protocol-agnostic: it hands out a table and a name, and what
+// a replay means is the dispatcher's to decide.
 //
 // The observer runs on the registering goroutine, AFTER the write and OUTSIDE
-// the registry lock, so it MAY call back into LookupConsumer and ConsumerNames.
+// the registry lock, so it MAY call back into LookupConsumer and ConsumerKeys.
 // A nil fn clears it.
-func SetConsumerObserver(fn func(name string)) {
+func SetConsumerObserver(fn func(table uint32, name string)) {
 	if fn == nil {
 		observer.Store(nil)
 		return
@@ -139,62 +157,71 @@ func SetConsumerObserver(fn func(name string)) {
 	observer.Store(&fn)
 }
 
-// announceConsumer runs the observer for a name that has just become visible.
+// announceConsumer runs the observer for a consumer that has just become visible.
 // The caller MUST NOT hold consumerMu: the observer reads this registry back.
-func announceConsumer(name string) {
+func announceConsumer(key ConsumerKey) {
 	fn := observer.Load()
 	if fn == nil {
 		return
 	}
-	(*fn)(name)
+	(*fn)(key.Table, key.Name)
 }
 
-// RegisterConsumer adds a redistribution consumer to the registry.
-// Re-registration with the same name is rejected.
-func RegisterConsumer(c RedistConsumer) error {
-	consumerMu.Lock()
-	name := c.Name()
-	if _, ok := consumers[name]; ok {
-		consumerMu.Unlock()
-		return fmt.Errorf("%w: %q", ErrConsumerConflict, name)
+// RegisterConsumer adds the consumer c of the routing table to the registry.
+// Re-registration with the same name in the same table is rejected, and so is
+// table 0, which names no table.
+func RegisterConsumer(table uint32, c RedistConsumer) error {
+	key := ConsumerKey{Table: table, Name: c.Name()}
+	if key.Table == 0 {
+		return fmt.Errorf("%w: %q", ErrConsumerNoTable, key.Name)
 	}
-	consumers[name] = c
+	consumerMu.Lock()
+	if _, ok := consumers[key]; ok {
+		consumerMu.Unlock()
+		return fmt.Errorf("%w: %q in table %d", ErrConsumerConflict, key.Name, key.Table)
+	}
+	consumers[key] = c
 	consumerMu.Unlock()
 
-	slog.Debug("redistribute consumer registered", "name", name)
-	announceConsumer(name)
+	slog.Debug("redistribute consumer registered", "name", key.Name, "table", key.Table)
+	announceConsumer(key)
 	return nil
 }
 
-// ReregisterConsumer installs c under its name, replacing any consumer already
-// registered under that name. Unlike RegisterConsumer it never returns
+// ReregisterConsumer installs c under its name in the routing table, replacing any
+// consumer already registered under that name in that table. The caller MUST name
+// a table: table 0 names none, and it panics. Unlike RegisterConsumer it never returns
 // ErrConsumerConflict: it is the idempotent rewire path for a destination
 // protocol whose engine instance is recreated (e.g. an SDK reconnect re-fires
 // OnStarted). Without it, the second RegisterConsumer would fail and
 // redistribution into that protocol would silently stop for the new instance.
 // Returns true when an existing consumer was replaced (informational; callers
 // may log the rewire).
-func ReregisterConsumer(c RedistConsumer) (replaced bool) {
+func ReregisterConsumer(table uint32, c RedistConsumer) (replaced bool) {
+	key := ConsumerKey{Table: table, Name: c.Name()}
+	if key.Table == 0 {
+		panic("BUG: redistribute: consumer " + key.Name + " registered with no routing table")
+	}
 	consumerMu.Lock()
-	name := c.Name()
-	_, replaced = consumers[name]
-	consumers[name] = c
+	_, replaced = consumers[key]
+	consumers[key] = c
 	consumerMu.Unlock()
 
 	if replaced {
-		slog.Debug("redistribute consumer re-registered", "name", name)
+		slog.Debug("redistribute consumer re-registered", "name", key.Name, "table", key.Table)
 	} else {
-		slog.Debug("redistribute consumer registered", "name", name)
+		slog.Debug("redistribute consumer registered", "name", key.Name, "table", key.Table)
 	}
-	announceConsumer(name)
+	announceConsumer(key)
 	return replaced
 }
 
-// LookupConsumer returns the consumer for the given destination protocol name.
-func LookupConsumer(name string) (RedistConsumer, bool) {
+// LookupConsumer returns the consumer of the given destination protocol name in
+// the routing table.
+func LookupConsumer(table uint32, name string) (RedistConsumer, bool) {
 	consumerMu.RLock()
 	defer consumerMu.RUnlock()
-	c, ok := consumers[name]
+	c, ok := consumers[ConsumerKey{Table: table, Name: name}]
 	return c, ok
 }
 
@@ -203,19 +230,25 @@ func LookupConsumer(name string) (RedistConsumer, bool) {
 // would otherwise see the next test's registrations.
 func ResetConsumersForTest() {
 	consumerMu.Lock()
-	consumers = map[string]RedistConsumer{}
+	consumers = map[ConsumerKey]RedistConsumer{}
 	consumerMu.Unlock()
 	observer.Store(nil)
 }
 
-// ConsumerNames returns all registered consumer names in sorted order.
-func ConsumerNames() []string {
+// ConsumerKeys returns the table and the name of every registered consumer,
+// sorted by table and then by name.
+func ConsumerKeys() []ConsumerKey {
 	consumerMu.RLock()
 	defer consumerMu.RUnlock()
-	names := make([]string, 0, len(consumers))
-	for n := range consumers {
-		names = append(names, n)
+	keys := make([]ConsumerKey, 0, len(consumers))
+	for k := range consumers {
+		keys = append(keys, k)
 	}
-	slices.Sort(names)
-	return names
+	slices.SortFunc(keys, func(a, b ConsumerKey) int {
+		if c := cmp.Compare(a.Table, b.Table); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
+	return keys
 }

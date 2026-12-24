@@ -12,18 +12,20 @@ import (
 	"github.com/ze-software/ze/internal/core/routingtable"
 )
 
-// The two places of the config that hold the routes of a table.
+// The places of the config that hold the routes of the default network instance.
+// instanceBlock (instance.go) is the one of a named instance.
 const (
 	staticTables = pluginName + "/" + routingtable.TableListKey
 	namedTables  = routingtable.TableConfigPath + "/" + pluginName
 )
 
-// init declares the interfaces a static route names. Each route is in a table
-// of the default network instance, so one that leaves by an interface of
-// another instance is refused. So is one that leaves by the kernel device of an
-// instance, because it leads into that instance. Behind a policy route on a
-// member it can also make an IPv6 packet circle in the router until its hop
-// limit ends.
+// init declares the interfaces a static route names. A route leaves by an interface
+// of its own network instance, so one that names an interface of another is refused.
+// Values answers the routes of the default instance, and InInstance those of each
+// named one. A route of the default instance that leaves by the kernel device of an
+// instance is refused too, because it leads into that instance. Behind a policy
+// route on a member it can also make an IPv6 packet circle in the router until its
+// hop limit ends.
 func init() {
 	if err := ni.RegisterInterfaceUse(ni.InterfaceUse{
 		Feature: "a static route",
@@ -33,9 +35,14 @@ func init() {
 			namedTables + "/route/next/hop/interface",
 			namedTables + "/route/next/interface/name",
 			namedTables + "/route/local/interface",
+			instanceBlock + "/route/next/hop/interface",
+			instanceBlock + "/route/next/interface/name",
 		},
-		Kind:         ni.InterfaceUseName,
-		Values:       interfaceUseValues,
+		Kind:   ni.InterfaceUseName,
+		Values: interfaceUseValues,
+		InInstance: func(root map[string]any) []ni.InstanceInterfaceValue {
+			return inEachInstance(root, routeInterfaceValues)
+		},
 		SendsPackets: true,
 	}); err != nil {
 		panic("BUG: static: interface use: " + err.Error())
@@ -55,6 +62,17 @@ func interfaceUseValues(root map[string]any) []ni.InterfaceUseValue {
 	for _, table := range named {
 		values = append(values, routeInterfaceValues(configvalue.Section(pluginName, table.Fields),
 			"routing table "+configtext.QuoteCommandWord(table.Key)+" static")...)
+	}
+	return values
+}
+
+// inEachInstance answers what read finds in the static block of each network instance.
+func inEachInstance(root map[string]any, read func(block map[string]any, path string) []ni.InterfaceUseValue) []ni.InstanceInterfaceValue {
+	var values []ni.InstanceInterfaceValue
+	for _, block := range instanceStaticBlocks(root) {
+		for _, value := range read(block.fields, block.path) {
+			values = append(values, ni.InstanceInterfaceValue{Instance: block.instance, InterfaceUseValue: value})
+		}
 	}
 	return values
 }

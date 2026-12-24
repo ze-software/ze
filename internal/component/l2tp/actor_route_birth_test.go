@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/core/callsink"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 )
 
@@ -72,7 +73,7 @@ func TestActorRouteCapturesOriginalFramedMetadata(t *testing.T) {
 	require.Len(t, adds, 4, "each admitted actor must supply its original address and framed route")
 	require.Contains(t, adds, redistevents.RouteChangeEntry{
 		Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix("198.51.100.0/25"),
-		Metric: 11, SourceInstance: adds[0].SourceInstance,
+		Metric: 11, Table: networkinstance.DefaultTableID, SourceInstance: adds[0].SourceInstance,
 	})
 	require.Len(t, removes, 2, "only the first address and framed route may be withdrawn")
 	require.ElementsMatch(t, []netip.Prefix{

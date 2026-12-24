@@ -8,6 +8,7 @@ package static
 import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -91,7 +92,11 @@ func checkRouteSkipped(_ registry.DoctorCheckContext) []rpc.DoctorCheckDiagnosti
 		if i > 0 {
 			tb.Str("; ")
 		}
-		tb.Str(sk.route.Prefix.String()).Str(" (").Str(sk.reason).Byte(')')
+		tb.Str(sk.route.Prefix.String())
+		if sk.route.NetworkInstance != "" {
+			tb.Str(" of network instance ").Str(sk.route.NetworkInstance)
+		}
+		tb.Str(" (").Str(sk.reason).Byte(')')
 	}
 	return []rpc.DoctorCheckDiagnostic{{
 		Code:     doctorCodeRouteSkipped,
@@ -129,8 +134,8 @@ func checkInterfaceNexthopBackend(ctx registry.DoctorCheckContext) []rpc.DoctorC
 
 // hasInterfaceOnlyNextHop reports whether any static route declares a next-hop
 // under `next > interface` (the address-less, interface-only form). It walks
-// both `static > table > route > next > interface` and
-// `routing > table > static > route > next > interface`.
+// `static > table > route > next > interface`, and the same routes below
+// `routing > table > static` and `network > instance > static`.
 func hasInterfaceOnlyNextHop(tree *config.Tree) bool {
 	if static := tree.GetContainer(pluginName); static != nil {
 		for _, table := range static.GetListOrdered("table") {
@@ -139,15 +144,27 @@ func hasInterfaceOnlyNextHop(tree *config.Tree) bool {
 			}
 		}
 	}
-	if routing := tree.GetContainer(routingtable.ConfigRoot); routing != nil {
-		for _, rt := range routing.GetListOrdered(routingtable.TableListKey) {
-			nested := rt.Value.GetContainer(pluginName)
-			if nested == nil {
-				continue
-			}
-			if routeListHasInterfaceOnlyNextHop(nested) {
-				return true
-			}
+	if nestedInterfaceOnlyNextHop(tree, routingtable.ConfigRoot, routingtable.TableListKey) {
+		return true
+	}
+	return nestedInterfaceOnlyNextHop(tree, networkinstance.ConfigRoot, networkinstance.InstanceListKey)
+}
+
+// nestedInterfaceOnlyNextHop asks the same of the `static` block of each entry of the
+// list below root.
+func nestedInterfaceOnlyNextHop(tree *config.Tree, root, list string) bool {
+	container := tree.GetContainer(root)
+	// refuse-by-default: guards hasInterfaceOnlyNextHop -- a config without the container has no route below it
+	if container == nil {
+		return false
+	}
+	for _, entry := range container.GetListOrdered(list) {
+		nested := entry.Value.GetContainer(pluginName)
+		if nested == nil {
+			continue
+		}
+		if routeListHasInterfaceOnlyNextHop(nested) {
+			return true
 		}
 	}
 	return false

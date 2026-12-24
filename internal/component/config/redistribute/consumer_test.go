@@ -4,11 +4,15 @@ import (
 	"context"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/family"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
+
+// mainTable is the routing table of the default network instance.
+const mainTable = networkinstance.DefaultTableID
 
 type stubConsumer struct {
 	name      string
@@ -34,9 +38,9 @@ func (s *stubConsumer) WithdrawRoute(_ context.Context, _ family.Family, removal
 // PREVENTS: Registered consumers lost or returned with wrong name.
 func TestRegisterConsumer(t *testing.T) {
 	c := &stubConsumer{name: "test-register"}
-	require.NoError(t, RegisterConsumer(c))
+	require.NoError(t, RegisterConsumer(mainTable, c))
 
-	got, ok := LookupConsumer("test-register")
+	got, ok := LookupConsumer(mainTable, "test-register")
 	require.True(t, ok)
 	assert.Equal(t, "test-register", got.Name())
 }
@@ -46,25 +50,24 @@ func TestRegisterConsumer(t *testing.T) {
 // VALIDATES: LookupConsumer returns false for unregistered name.
 // PREVENTS: Panic or incorrect match on unknown consumer.
 func TestLookupConsumer(t *testing.T) {
-	_, ok := LookupConsumer("nonexistent-consumer")
+	_, ok := LookupConsumer(mainTable, "nonexistent-consumer")
 	assert.False(t, ok)
 }
 
-// TestConsumerNames verifies sorted name list.
+// TestConsumerKeysSorted verifies the sorted list of consumers.
 //
-// VALIDATES: ConsumerNames returns all registered names sorted.
+// VALIDATES: ConsumerKeys returns all registered names of a table sorted.
 // PREVENTS: Missing or unsorted names.
-func TestConsumerNames(t *testing.T) {
-	require.NoError(t, RegisterConsumer(&stubConsumer{name: "test-z-consumer"}))
-	require.NoError(t, RegisterConsumer(&stubConsumer{name: "test-a-consumer"}))
+func TestConsumerKeysSorted(t *testing.T) {
+	require.NoError(t, RegisterConsumer(mainTable, &stubConsumer{name: "test-z-consumer"}))
+	require.NoError(t, RegisterConsumer(mainTable, &stubConsumer{name: "test-a-consumer"}))
 
-	names := ConsumerNames()
 	aIdx, zIdx := -1, -1
-	for i, n := range names {
-		if n == "test-a-consumer" {
+	for i, key := range ConsumerKeys() {
+		if key == (ConsumerKey{Table: mainTable, Name: "test-a-consumer"}) {
 			aIdx = i
 		}
-		if n == "test-z-consumer" {
+		if key == (ConsumerKey{Table: mainTable, Name: "test-z-consumer"}) {
 			zIdx = i
 		}
 	}
@@ -78,8 +81,8 @@ func TestConsumerNames(t *testing.T) {
 // VALIDATES: RegisterConsumer rejects duplicate names.
 // PREVENTS: Silent overwrite of existing consumer.
 func TestRegisterConsumerConflict(t *testing.T) {
-	require.NoError(t, RegisterConsumer(&stubConsumer{name: "test-conflict"}))
-	err := RegisterConsumer(&stubConsumer{name: "test-conflict"})
+	require.NoError(t, RegisterConsumer(mainTable, &stubConsumer{name: "test-conflict"}))
+	err := RegisterConsumer(mainTable, &stubConsumer{name: "test-conflict"})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrConsumerConflict)
 }
@@ -99,14 +102,14 @@ func TestReregisterConsumerRewires(t *testing.T) {
 	second := &stubConsumer{name: "test-rewire"}
 
 	// First registration: nothing to replace.
-	require.False(t, ReregisterConsumer(first))
-	got, ok := LookupConsumer("test-rewire")
+	require.False(t, ReregisterConsumer(mainTable, first))
+	got, ok := LookupConsumer(mainTable, "test-rewire")
 	require.True(t, ok)
 	require.Same(t, first, got)
 
 	// Re-register the same name with a new instance: must rewire, not fail.
-	require.True(t, ReregisterConsumer(second), "expected replaced=true on rewire")
-	got, ok = LookupConsumer("test-rewire")
+	require.True(t, ReregisterConsumer(mainTable, second), "expected replaced=true on rewire")
+	got, ok = LookupConsumer(mainTable, "test-rewire")
 	require.True(t, ok)
 	require.Same(t, second, got, "lookup must return the NEW consumer after rewire")
 

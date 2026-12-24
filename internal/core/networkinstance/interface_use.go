@@ -73,8 +73,9 @@ type InterfaceUse struct {
 	Values func(root map[string]any) []InterfaceUseValue
 	// InInstance lists, by name or device, the interfaces root gives the feature
 	// in a named instance, in a fixed order. ValidateInterfaceUses refuses one
-	// outside that instance. It is nil for a feature that runs in the default
-	// instance only. The rules of Values hold for it.
+	// outside that instance, and the kernel device of any instance. It is nil for
+	// a feature that runs in the default instance only. The rules of Values hold
+	// for it.
 	InInstance func(root map[string]any) []InstanceInterfaceValue
 	// SendsPackets says that the feature sends packets out of the interface a
 	// value names. The kernel device of a named instance has the name of the
@@ -175,16 +176,23 @@ func ReplaceInterfaceUsesForTest(uses ...InterfaceUse) (restore func()) {
 // interface with a `mac match` is found by its name alone, because no config
 // says which device it is.
 //
-// It also refuses the first interface of InInstance that is outside its instance.
-// Of a use with SendsPackets it refuses a value that names an instance too.
+// It also refuses the first interface of InInstance that is outside its instance, or
+// that is the name of an instance, its own included. Of a use with SendsPackets it
+// refuses a value of Values that names an instance too.
 func ValidateInterfaceUses(r *Registry, root map[string]any, kinds []string, further ...InterfaceUse) error {
 	members := newMembership(r, root, kinds)
+	named := r.Named()
 	uses := append(InterfaceUses(), further...)
 	for _, use := range uses {
 		if use.InInstance == nil {
 			continue
 		}
 		for _, value := range use.InInstance(root) {
+			// Before outside, which accepts an unknown name while the instance has a
+			// `mac match` member.
+			if namesInstance(named, value.Value) {
+				return deviceInInstanceRefusal(value)
+			}
 			if owner, outside := members.outside(value.Instance, value.Value); outside {
 				return outsideInstanceRefusal(value, owner)
 			}
@@ -195,10 +203,8 @@ func ValidateInterfaceUses(r *Registry, root map[string]any, kinds []string, fur
 			continue
 		}
 		for _, value := range use.Values(root) {
-			for _, instance := range r.Named() {
-				if value.Value == instance.Name {
-					return instanceDeviceRefusal(use, value)
-				}
+			if namesInstance(named, value.Value) {
+				return instanceDeviceRefusal(use, value)
 			}
 		}
 	}
@@ -248,6 +254,28 @@ func instanceDeviceRefusal(use InterfaceUse, value InterfaceUseValue) error {
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
+// namesInstance reports whether value is the name of an instance in named, and with it
+// of the kernel device of that instance.
+func namesInstance(named []Instance, value string) bool {
+	return slices.ContainsFunc(named, func(instance Instance) bool { return instance.Name == value })
+}
+
+// deviceInInstanceRefusal refuses a value of a named instance that names an instance:
+// another one, or its own.
+func deviceInInstanceRefusal(value InstanceInterfaceValue) error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str(value.Path).Str(": ").Quoted(value.Value).Str(" is a network instance, not an interface")
+	why.Str(instanceSubject(value.Instance)).Str(" sends and receives only on its own interfaces, and ")
+	if value.Value == value.Instance {
+		why.Str("its own device sends a packet back to the routes it came from")
+	} else {
+		why.Str("this one would send packets into ").Str(instanceSubject(value.Value)).
+			Str(". Join two instances with an interface cross-connect")
+	}
+	fix.Str("delete ").Str(value.Path)
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
 // outsideInstanceRefusal refuses a value that is not in its instance. owner is the
 // named instance that has the interface, empty when none has it.
 func outsideInstanceRefusal(value InstanceInterfaceValue, owner string) error {
@@ -259,7 +287,7 @@ func outsideInstanceRefusal(value InstanceInterfaceValue, owner string) error {
 		problem.Str(" belongs to ").Str(instanceSubject(owner)).Str(", not to ").Str(instanceSubject(value.Instance))
 		fix.Str("delete ").Str(instancePath(owner)).Str(" interface ").Str(commandWord(value.Value)).Str(", then ")
 	}
-	why.Str("the sockets of ").Str(instanceSubject(value.Instance)).Str(" reach only the interfaces of that instance")
+	why.Str(instanceSubject(value.Instance)).Str(" sends and receives only on its own interfaces")
 	fix.Str("set ").Str(instancePath(value.Instance)).Str(" interface ").Str(commandWord(value.Value))
 	return opererr.New(problem.String(), why.String(), fix.String())
 }

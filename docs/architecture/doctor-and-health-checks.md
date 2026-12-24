@@ -2429,6 +2429,12 @@ The sysctl plugin raises an error event for a kernel tunable that it cannot put 
 <!-- source: internal/component/sysctl/problems.go -- warnWriteFailed, warnDefaultConflict, warnUndecodedEvent -->
 <!-- test: internal/component/sysctl/problems_test.go TestRefusedPutBackIsReported, TestDefaultConflictIsReported, TestUndecodedEventIsReported -->
 
+The redistribute orchestrator raises an error event, `doctor-redistribute-no-table`, for a batch
+with a route that states no routing table (table 0). It gives such a route to no destination, and
+does the same with a withdrawal. The report takes the queue of the withdrawal reports.
+<!-- source: internal/plugins/redistribute/table_diagnostic.go -- noTableMeta, reportNoTable -->
+<!-- test: internal/plugins/redistribute/table_scope_test.go TestRedistributionMainTableIsOneTable -->
+
 BFD raises `doctor-bfd-instance-loop` for the sessions of a named network instance: a warning
 while they cannot be opened on their VRF device, and an error event when the sockets on the old
 device cannot be closed. It raises an error event when a BFD port stays open to other programs

@@ -5,10 +5,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/config/redistribute"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/redistribute"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // Names no other test registers, so the root each declares is the one under test.
@@ -144,7 +145,7 @@ func TestRefuseRedistributeRulesNeedsTheSourceRoot(t *testing.T) {
 func TestRefuseRedistributeRulesNeedsTheDestinationRoot(t *testing.T) {
 	registerRootNeed(t)
 
-	_, hasConsumer := redistribute.LookupConsumer(rootNeedDestination)
+	_, hasConsumer := redistribute.LookupConsumer(networkinstance.DefaultTableID, rootNeedDestination)
 	require.False(t, hasConsumer, "the destination is judged from its declaration, with no consumer")
 	_, hasFactory := redistribute.LookupConsumerFactory(rootNeedDestination)
 	require.False(t, hasFactory, "the destination is judged from its declaration, with no factory")

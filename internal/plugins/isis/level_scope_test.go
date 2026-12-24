@@ -121,18 +121,18 @@ func TestISISInstanceLevelStartupConfigure(t *testing.T) {
 // interface levels agree with the instance. The real SDK config-verify callback
 // must refuse incompatible pairs before config-apply can activate them.
 func TestISISInstanceLevelVerifyPartialConfig(t *testing.T) {
-	var previousConsumers []configredist.RedistConsumer
-	for _, name := range configredist.ConsumerNames() {
-		consumer, ok := configredist.LookupConsumer(name)
+	previousConsumers := make(map[configredist.ConsumerKey]configredist.RedistConsumer)
+	for _, key := range configredist.ConsumerKeys() {
+		consumer, ok := configredist.LookupConsumer(key.Table, key.Name)
 		if !ok {
-			t.Fatalf("registered redistribution consumer %s disappeared", name)
+			t.Fatalf("registered redistribution consumer %s disappeared", key.Name)
 		}
-		previousConsumers = append(previousConsumers, consumer)
+		previousConsumers[key] = consumer
 	}
 	t.Cleanup(func() {
 		configredist.ResetConsumersForTest()
-		for _, consumer := range previousConsumers {
-			configredist.ReregisterConsumer(consumer)
+		for key, consumer := range previousConsumers {
+			configredist.ReregisterConsumer(key.Table, consumer)
 		}
 	})
 	eng, ctx := startISISLevelPlugin(t)

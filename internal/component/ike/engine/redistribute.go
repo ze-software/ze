@@ -11,6 +11,7 @@ import (
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/redistevents"
@@ -280,6 +281,7 @@ func emitRouteChange(bus ze.EventBus, action redistevents.RouteAction, prefix ne
 		SourceInstance: instance,
 		Action:         action,
 		Prefix:         prefix,
+		Table:          networkinstance.DefaultTableID,
 	})
 	n, err := ipsecRouteChange.Emit(bus, batch)
 	if err != nil {

@@ -71,8 +71,8 @@ type ribRowAttributes struct {
 	Active           *bool   `json:"active,omitempty"`
 	Tag              *uint32 `json:"tag,omitempty"`
 	Description      string  `json:"description,omitempty"`
-	// TableID is the kernel table a NAMED-table route is written to; a
-	// main-table route reaches the FIB through the Loc-RIB and names none.
+	// TableID is the kernel table of a route of a routing table or of a
+	// network instance; a main-table route names none.
 	TableID    *uint32 `json:"table-id,omitempty"`
 	SkipReason string  `json:"skip-reason,omitempty"`
 	// skipped marks the row of a route the plugin could not program, the
@@ -120,7 +120,7 @@ func parseRIBProviderQuery(pipes []sdk.PipeOperation) (ribrows.Query, bool, erro
 
 // ribRows builds the rows of every programmed and skipped route the query
 // keeps, the IPv4 routes first, each family in prefix order, a prefix's
-// main-table route before its named-table ones, so a prefix's rows are
+// main-table route before those of the other tables, so a prefix's rows are
 // contiguous.
 func (rm *routeManager) ribRows(query *ribrows.Query) []ribRow {
 	rm.mu.Lock()
@@ -217,7 +217,7 @@ func (r *ribRoute) appendRows(rows []ribRow, query *ribrows.Query) []ribRow {
 			skipped:          r.skipReason != "",
 		},
 	}
-	if route.Table != 0 {
+	if !route.ofMainTable() {
 		row.Table = ribrows.Text(route.TableName)
 		tableID := route.Table
 		row.Attributes.TableID = &tableID

@@ -20,6 +20,7 @@ import (
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 var (
@@ -106,7 +107,7 @@ func runConsume(args []string) (json.RawMessage, error) {
 	// ReregisterConsumer rather than RegisterConsumer. A scenario that registers
 	// one name twice is asking about the second registration, so a conflict
 	// error would report its own subject as a mistake.
-	replaced := configredist.ReregisterConsumer(s)
+	replaced := configredist.ReregisterConsumer(networkinstance.DefaultTableID, s)
 	logger().Debug("fakeredist: synthetic consumer registered", "name", name, "replaced", replaced)
 
 	held := s.held()

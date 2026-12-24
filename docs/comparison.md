@@ -826,14 +826,14 @@ ceiling with second-signal abort and systemd `TimeoutStopSec=90` /
 
 **Administrative distance:** `rib { distance { } }` sets one distance per
 protocol, and every leaf decides which route the kernel forwards on. Connected
-prefixes and main-table static routes are paths in the same Loc-RIB as BGP, OSPF
+prefixes and static routes are paths in the same Loc-RIB as BGP, OSPF
 and IS-IS, so the declared number arbitrates between them, and one FIB writer
 programs the winner. A connected winner withdraws Ze's own route, because the
 kernel already holds the connected one. A static route in a named table is
 programmed straight into that table, where nothing competes with it.
 
 <!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- container distance -->
-<!-- source: internal/plugins/static/locrib.go -- staticPath, inMainTable -->
+<!-- source: internal/plugins/static/locrib.go -- staticPath, applyProgrammed -->
 <!-- source: internal/plugins/connected/locrib.go -- the connected Loc-RIB path and its distance -->
 
 **Reactor RS fast path:** For route-server deployments, Ze can forward eligible UPDATEs from the session read goroutine without the plugin dispatch round trip. This is not a policy bypass: the fast path runs each destination's active export filters itself, and an export filter that could not run, or an export filter refusal that must be withdrawn one address family at a time returns that destination to the plugin rail. A policy rejection sends withdrawals rather than leaving an earlier route installed. Mixed-family updates are reconsidered per section when a next-hop refusal is field-specific or their withdrawals cannot share one layout. Whole-UPDATE policy rejection keeps a merged withdrawal when its layout permits one. Updates assigned to cached forwarding stay on that rail to preserve ordering. Enabled via `rs-fast-path` in the peer group behavior config.

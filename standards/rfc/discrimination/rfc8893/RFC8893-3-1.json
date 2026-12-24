@@ -25,18 +25,18 @@
     "rid": "RFC8893-3-1",
     "polarity": "negative",
     "unit": "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributeInactiveValidatorRefusesValidMatch",
-    "unit-sha": "00b3a08dd7e8ff54",
+    "unit-sha": "3c25552c7c4bd9b7",
     "claim-sha": "91fc1ea002a8cdce",
     "route": "revert",
-    "producer": "internal/component/policy/match_route.go::compileRouteRPKIValidationState",
-    "producer-sha": "01db4125b0eb7af5",
-    "break": "body of compileRouteRPKIValidationState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/core/rib/policy/rpki.go::ValidateOrigin",
+    "producer-sha": "6415b612f7f1aad9",
+    "break": "body of ValidateOrigin replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8893-3-1",
     "polarity": "positive",
     "unit": "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributePolicyFiltersByRPKIValidationState",
-    "unit-sha": "22462677c8bf8d74",
+    "unit-sha": "32cbceb0bf5faca2",
     "claim-sha": "1d22d63fcbbd72dc",
     "route": "revert",
     "producer": "internal/component/policy/match_route.go::compileRouteRPKIValidationState",

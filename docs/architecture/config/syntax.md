@@ -1555,6 +1555,9 @@ network {
     instance <name> {
         table <1000..1999>;
         interface [ <interface> ... ];
+        static {
+            route <prefix> { ... }
+        }
     }
 }
 ```
@@ -1564,14 +1567,16 @@ network {
 | `<name>` | 1 to 15 characters. `default`, `all`, `lo` and the name of a configured interface are refused |
 | `table` | Mandatory, 1000 to 1999, and used by one instance only |
 | `interface` | Interfaces this config declares. An interface belongs to one instance only |
+| `static` | The routes of the instance, as in `static { table default { ... } }` and with no `table` around them. The static plugin owns the block. A `bfd-profile` and an interface outside the instance are refused |
 
 A block that breaks a rule is refused for that rule. A correct one is accepted on
 Linux with the kernel data plane. On another system the last check of the block
 refuses it with `network instance <name>: network instances need Linux`. The `vpp`
 backend is refused too. On a Linux kernel without VRF support, the refusal names
 the missing option, `CONFIG_NET_VRF`. Any other key inside an instance (`bgp`, `ospf`, `isis`,
-`static`, `import`, `route-distinguisher`, `route-target`) is an unknown field,
-and the refusal names the two keys an instance accepts, `interface` and `table`.
+`import`, `route-distinguisher`, `route-target`) is an unknown field, and the
+refusal names the keys an instance accepts.
+<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment of /network/instance -->
 
 A service or protocol of the default instance cannot use an interface of a named
 one. These uses are refused on every system, with the path of the
@@ -1590,7 +1595,8 @@ setting, the interface and its instance:
   names its device is accepted.
 
 A feature that runs in a named instance is judged the other way round: a BFD
-`single-hop-session` with `vrf red` is refused on an interface outside `red`.
+`single-hop-session` with `vrf red`, or a static route of `red`, is refused on an
+interface outside `red`.
 <!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse.InInstance, ValidateInterfaceUses -->
 - An interface that the address of a server names after a `%`, such as `eth0` in
   `environment log destination "[fe80::1%eth0]:514"`, or after `%25` in a URL.
