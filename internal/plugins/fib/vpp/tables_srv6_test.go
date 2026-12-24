@@ -2,6 +2,7 @@
 // Related: tables.go -- removeFormerMain, which these tests drive
 // Related: tables_former_test.go -- what doctor says of steering that stays in a former main table
 // Related: rfc9252_srv6_encap_red_test.go -- srModelChannel, the model of VPP's SRv6 state
+// Related: routesource_test.go -- testIPDumpCtx, which answers the source and route dumps
 
 package fibvpp
 
@@ -9,11 +10,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/fib"
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/sr"
@@ -408,5 +412,170 @@ func TestVPPSRv6FormerMainTableIsCleaned(t *testing.T) {
 		keys, err := store.ListKeys(srv6StatePrefix)
 		require.NoError(t, err)
 		assert.NotContains(t, strings.Join(keys, " "), "fallback/")
+	})
+}
+
+// steeringSourceName is what sourceOrderModel calls the source of SRv6 steering.
+const steeringSourceName = "SR"
+
+// sourceOrderModel is a VPP that chooses between the sources of a prefix: the
+// lowest priority wins, and between equal ones the source registered first. It
+// holds SRv6 state as srModelChannel does. It notes who forwards watched after
+// each request it carried out. NOT safe for concurrent use.
+type sourceOrderModel struct {
+	*srModelChannel
+	sources []fib.FibSource // in the order they were registered
+	routes  map[ipRouteKey]ip.IPRouteV2
+	watched netip.Prefix
+	winners []string
+}
+
+// newSourceOrderModel is a VPP after its start, before Ze connects.
+func newSourceOrderModel(watched netip.Prefix) *sourceOrderModel {
+	return &sourceOrderModel{
+		srModelChannel: newSRv6Model(0),
+		sources:        []fib.FibSource{{ID: 9, Name: steeringSourceName, Priority: 0x10}},
+		routes:         make(map[ipRouteKey]ip.IPRouteV2),
+		watched:        watched,
+	}
+}
+
+// winner names the source that forwards the watched prefix, or "none".
+func (m *sourceOrderModel) winner() string {
+	best := fib.FibSource{Name: "none"}
+	found := false
+	for _, source := range m.sources {
+		if !m.contributes(source) {
+			continue
+		}
+		if !found || source.Priority < best.Priority {
+			best, found = source, true
+		}
+	}
+	return best.Name
+}
+
+func (m *sourceOrderModel) contributes(source fib.FibSource) bool {
+	if source.Name == steeringSourceName {
+		return m.steered()
+	}
+	route, held := m.routes[ipRouteKey{prefix: m.watched}]
+	return held && route.Src == source.ID
+}
+
+func (m *sourceOrderModel) steered() bool {
+	for i := range m.steers {
+		if prefix, err := fromVPPPrefix(m.steers[i].Prefix); err == nil && prefix == m.watched {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *sourceOrderModel) SendRequest(msg api.Message) api.RequestCtx {
+	return &sourceOrderRequest{model: m, msg: msg}
+}
+
+func (m *sourceOrderModel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	switch msg.(type) {
+	case *fib.FibSourceDump, *ip.IPRouteV2Dump:
+		held := &testChannel{fibSources: m.sources}
+		for _, route := range m.routes {
+			held.ipDump = append(held.ipDump, route)
+		}
+		return &testIPDumpCtx{ch: held, msg: msg}
+	}
+	return m.srModelChannel.SendMultiRequest(msg)
+}
+
+type sourceOrderRequest struct {
+	model *sourceOrderModel
+	msg   api.Message
+}
+
+func (r *sourceOrderRequest) ReceiveReply(reply api.Message) error {
+	m := r.model
+	defer func() { m.winners = append(m.winners, m.winner()) }()
+	switch request := r.msg.(type) {
+	case *fib.FibSourceAdd:
+		out, ok := reply.(*fib.FibSourceAddReply)
+		if !ok {
+			return fmt.Errorf("source add reply mismatch: %T", reply)
+		}
+		out.ID = testRouteSourceID
+		m.sources = append(m.sources, fib.FibSource{ID: out.ID, Name: request.Src.Name, Priority: request.Src.Priority})
+		return nil
+	case *ip.IPRouteAddDelV2:
+		prefix, err := fromVPPPrefix(request.Route.Prefix)
+		if err != nil {
+			return err
+		}
+		key := ipRouteKey{table: request.Route.TableID, prefix: prefix}
+		if request.IsAdd {
+			m.routes[key] = request.Route
+		} else {
+			delete(m.routes, key)
+		}
+		return nil
+	}
+	return m.srModelChannel.SendRequest(r.msg).ReceiveReply(reply)
+}
+
+// TestVPPSRv6SteeringStaysAheadOfIPRoute takes a prefix from an IP route to SRv6
+// steering and back, and steers it after a restart that left the IP route behind.
+//
+// VALIDATES: AC-22 -- in each request of a change the prefix goes by the old
+// route or by the new one, steering forwards for as long as VPP holds it, and a
+// leftover IP route takes no packet from it.
+// PREVENTS: service traffic without its SRv6 header.
+// METHOD: the writer the plugin opens, on a VPP that orders the sources by the
+// priority Ze registered. Red with fibSourcePriority 0x0f.
+func TestVPPSRv6SteeringStaysAheadOfIPRoute(t *testing.T) {
+	open := func(t *testing.T, vpp *sourceOrderModel) *fibVPP {
+		t.Helper()
+		f, err := openFibVPPWriterOn(newWriterChannel(vpp, stillConnected), 0, newSRv6TestStore(t))
+		require.NoError(t, err)
+		return f
+	}
+	announce := func(t *testing.T, vpp *sourceOrderModel, f *fibVPP, change incomingChange) []string {
+		t.Helper()
+		vpp.winners = nil
+		f.processEvent(makeBatch(change))
+		require.NotEmpty(t, vpp.winners, "the change reached VPP")
+		return slices.Compact(vpp.winners)
+	}
+	plain, steer := mainRoute(routeaction.Update, steeredPrefix.String()), steerChange(steeredPrefix, testMainTable)
+
+	t.Run("both directions of the change", func(t *testing.T) {
+		vpp := newSourceOrderModel(steeredPrefix)
+		f := open(t, vpp)
+		assert.Equal(t, []string{fibSourceName}, announce(t, vpp, f, plain))
+
+		vpp.winners = nil
+		f.processEvent(makeBatch(steer))
+		steered := slices.Index(vpp.winners, steeringSourceName)
+		require.GreaterOrEqual(t, steered, 0, "steering forwards")
+		require.Equal(t, 1, steered, "it forwards from the request that adds it, right after the one of its policy")
+		assert.Equal(t, []string{fibSourceName, steeringSourceName}, slices.Compact(vpp.winners))
+
+		vpp.winners = nil
+		f.processEvent(makeBatch(plain))
+		require.NotEmpty(t, vpp.winners)
+		assert.Equal(t, steeringSourceName, vpp.winners[0], "the IP route is added beneath steering")
+		assert.Equal(t, []string{steeringSourceName, fibSourceName}, slices.Compact(vpp.winners))
+	})
+
+	t.Run("a leftover after a restart", func(t *testing.T) {
+		vpp := newSourceOrderModel(steeredPrefix)
+		announce(t, vpp, open(t, vpp), plain)
+
+		f := open(t, vpp)
+		require.Equal(t, fibSourceName, vpp.winner(), "the leftover still forwards")
+		announce(t, vpp, f, steer)
+		require.Contains(t, vpp.routes, ipRouteKey{prefix: steeredPrefix}, "the leftover is still in VPP")
+		assert.Equal(t, steeringSourceName, vpp.winner())
+		f.sweepStaleRoutes()
+		assert.Empty(t, vpp.routes)
+		assert.Equal(t, steeringSourceName, vpp.winner())
 	})
 }

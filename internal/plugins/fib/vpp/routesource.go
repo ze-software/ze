@@ -4,6 +4,7 @@
 // Related: mplsstale.go -- the same stale-mark-then-sweep for MPLS table 0
 // Related: doctor_route.go -- the fib-vpp-stale-routes check reports what the sweep could not do
 // Related: route_failure.go -- claims a wanted route that failed, so the sweep keeps it
+// Related: doctor_source_order.go -- reports a source VPP prefers to this one
 //
 // VPP keeps its FIB when Ze stops, so the IP routes and labeled pushes a
 // previous fib-vpp writer installed keep forwarding after a Ze restart. A
@@ -43,10 +44,14 @@ import (
 // shares the source.
 const fibSourceName = "ze-fib-vpp"
 
-// fibSourcePriority is FIB_SOURCE_API's priority (0x80, foreach_fib_source in
-// VPP's fib_source.h), so fib-vpp's routes keep the preference against
-// interface, DHCP and adjacency routes they had under FIB_SOURCE_API.
-const fibSourcePriority = 0x80
+// fibSourcePriority is the priority fibSourceName is registered with. VPP
+// prefers the lower number, and between two sources of one priority the one
+// registered first. SRv6 steering is built in at 0x10 and lcp-rt, the Linux
+// routes typed by hand, is registered at 0x10 when VPP starts, so both stay
+// ahead of fib-vpp's routes. Every other Linux route (lcp-rt-dynamic, 0x11) is
+// behind them. It is not 0x0f, because an IP route would then hide the SRv6
+// steering of its prefix and the traffic would lose its SRv6 header.
+const fibSourcePriority = 0x10
 
 // errFibSource marks a writer that could not find or register its FIB
 // source: it could then mark no route as its own, so it installs none.
@@ -64,6 +69,10 @@ type ipRouteKey struct {
 type routeSource struct {
 	ch api.Channel
 	id uint8
+	// priority is the one VPP holds the source at. VPP never changes it, so a
+	// source an older Ze registered keeps the older one until VPP restarts. Set
+	// when the source is opened, then read only.
+	priority uint8
 
 	mu sync.Mutex
 	// stale holds the routes the source carried when this writer opened, less
@@ -77,35 +86,39 @@ type routeSource struct {
 }
 
 // openRouteSource finds fibSourceName among VPP's FIB sources, or registers
-// it, and returns the source bound to ch. An error wraps errFibSource.
+// it, and returns the source bound to ch. A source VPP holds is used with the
+// priority it has: fib_source_add would make a second source of that name, and
+// the routes under the first would be nobody's to sweep. An error wraps
+// errFibSource.
 func openRouteSource(ch api.Channel) (*routeSource, error) {
-	id, found, err := findFibSource(ch)
+	source, found, err := findFibSource(ch, fibSourceName)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errFibSource, err)
+	}
+	if found {
+		return &routeSource{ch: ch, id: source.ID, priority: source.Priority}, nil
+	}
+	id, err := addFibSource(ch)
 	if err != nil {
 		return nil, err
 	}
-	if !found {
-		id, err = addFibSource(ch)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return &routeSource{ch: ch, id: id}, nil
+	return &routeSource{ch: ch, id: id, priority: fibSourcePriority}, nil
 }
 
-// findFibSource looks fibSourceName up in fib_source_dump.
-func findFibSource(ch api.Channel) (id uint8, found bool, err error) {
+// findFibSource looks the source called name up in fib_source_dump.
+func findFibSource(ch api.Channel, name string) (source fib.FibSource, found bool, err error) {
 	dump := ch.SendMultiRequest(&fib.FibSourceDump{})
 	for {
 		details := &fib.FibSourceDetails{}
 		last, err := dump.ReceiveReply(details)
 		if err != nil {
-			return 0, false, fmt.Errorf("%w: fib_source_dump: %w", errFibSource, err)
+			return fib.FibSource{}, false, fmt.Errorf("fib_source_dump: %w", err)
 		}
 		if last {
-			return id, found, nil
+			return source, found, nil
 		}
-		if details.Src.Name == fibSourceName {
-			id, found = details.Src.ID, true
+		if details.Src.Name == name {
+			source, found = details.Src, true
 		}
 	}
 }
@@ -186,30 +199,43 @@ func (s *routeSource) markStale() {
 // dumpRoutes lists every route this source contributes to, in every IPv4
 // and IPv6 table VPP holds.
 func (s *routeSource) dumpRoutes() ([]ipRouteKey, error) {
-	tables, err := listIPTables(s.ch)
+	var keys []ipRouteKey
+	err := dumpSourceRoutes(s.ch, s.id, func(key ipRouteKey, _ *ip.IPRouteV2) {
+		keys = append(keys, key)
+	})
 	if err != nil {
 		return nil, err
 	}
-	var keys []ipRouteKey
+	return keys, nil
+}
+
+// dumpSourceRoutes calls each with every route the source id contributes to, in
+// every IPv4 and IPv6 table VPP holds. VPP sends the routes of that source only,
+// so a large FIB costs Ze nothing. VPP itself still walks each table once.
+func dumpSourceRoutes(ch api.Channel, id uint8, each func(key ipRouteKey, route *ip.IPRouteV2)) error {
+	tables, err := listIPTables(ch)
+	if err != nil {
+		return err
+	}
 	for _, table := range tables {
-		dump := s.ch.SendMultiRequest(&ip.IPRouteV2Dump{Src: s.id, Table: table})
+		dump := ch.SendMultiRequest(&ip.IPRouteV2Dump{Src: id, Table: table})
 		for {
 			details := &ip.IPRouteV2Details{}
 			last, err := dump.ReceiveReply(details)
 			if err != nil {
-				return nil, fmt.Errorf("ip_route_v2_dump table %d: %w", table.TableID, err)
+				return fmt.Errorf("ip_route_v2_dump table %d: %w", table.TableID, err)
 			}
 			if last {
 				break
 			}
 			prefix, err := fromVPPPrefix(details.Route.Prefix)
 			if err != nil {
-				return nil, fmt.Errorf("ip_route_v2_dump table %d: %w", table.TableID, err)
+				return fmt.Errorf("ip_route_v2_dump table %d: %w", table.TableID, err)
 			}
-			keys = append(keys, ipRouteKey{table: details.Route.TableID, prefix: prefix})
+			each(ipRouteKey{table: details.Route.TableID, prefix: prefix}, &details.Route)
 		}
 	}
-	return keys, nil
+	return nil
 }
 
 // listIPTables lists VPP's IP tables, both families.

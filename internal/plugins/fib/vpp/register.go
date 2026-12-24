@@ -280,7 +280,7 @@ func engineRegistration() *sdk.Registration {
 		Sends:        fibVPPSends(),
 		DoctorChecks: []rpc.DoctorCheckDecl{
 			labelEntriesCheckDecl, staleRoutesCheckDecl, srv6CheckDecl, tableIDCheckDecl,
-			refusedRoutesCheckDecl, routeFailuresCheckDecl,
+			refusedRoutesCheckDecl, routeFailuresCheckDecl, sourcePriorityCheckDecl, linuxRoutesCheckDecl,
 		},
 	}
 }
@@ -299,6 +299,10 @@ func answerDoctorCheck(name string, f *fibVPP, unreachable error) ([]rpc.DoctorC
 		return refusedRouteDoctorFindings(f), nil
 	case routeFailuresCheckName:
 		return routeFailureDoctorFindings(f), nil
+	case sourcePriorityCheckName:
+		return sourcePriorityDoctorFindings(f), nil
+	case linuxRoutesCheckName:
+		return linuxRouteDoctorFindings(f), nil
 	default:
 		return answerLabelDoctorCheck(name, f)
 	}

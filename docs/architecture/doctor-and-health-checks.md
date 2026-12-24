@@ -349,6 +349,8 @@ plugin's process:
 | `fib-vpp-table-id` | `fib-vpp` | a committed `fib vpp table-id` the current VPP writer does not use yet, with both tables and a restart of Ze as fix (warning) | `doctor-fib-vpp-table-id-pending` |
 | `fib-vpp-refused-routes` | `fib-vpp` | a route refused because its table, or the table its next hop is looked up in, is one no route can name, or because it names no table, with the publishing protocol and whether VPP keeps an earlier version of the route | `doctor-fib-vpp-route-refused` |
 | `fib-vpp-route-failures` | `fib-vpp` | a route, or its withdrawal, that VPP refused or did not answer for, or that `fib-vpp` could not carry out, with the reason and a restart of Ze as fix, until a later change of the route succeeds; a route `fib-vpp-srv6` reports is left out (error) | `doctor-fib-vpp-route-failed` |
+| `fib-vpp-source-priority` | `fib-vpp` | VPP holds the source of Ze's routes at the priority an older Ze registered, so every Linux route hides Ze's, with a restart of VPP as fix (warning) | `doctor-fib-vpp-source-priority` |
+| `fib-vpp-linux-routes` | `fib-vpp` | a route typed by hand in Linux that VPP prefers to Ze's, with the prefix, the VPP table, whether VPP forwards by it or drops the traffic, and `ip route del <prefix>` as fix; or VPP did not list its routes, so Ze cannot tell; read from VPP at each answer (warning) | `doctor-fib-vpp-linux-route` |
 | `fib-p4-refused-routes` | `fib-p4` | a route outside the main table, refused because the P4 switch has one forwarding table, or a route that names no table | `doctor-fib-p4-route-refused` |
 | `ipsec-state-scope` | `ike` | a missing, partial or unreadable complete state-scope receipt with configured IPsec peers, before a Child SA attempt; the finding retains the shared installation validator's cause and native kernel-build repair commands | `doctor-ipsec-state-scope` |
 | `ipsec-spd-install` | `ike` | the SPD catch-all (`vpn ipsec unmatched`), or a bound XFRM interface's own final entry, the dataplane refused at start, so that default discard is not in force; an if_id 0 exemption of a bound XFRM interface the dataplane refused on the last install pass, so the traffic routed into that interface is dropped; an operator SPD entry the dataplane refused at start; a selector where a failed undo or removal left the dataplane disagreeing with the running configuration, with its direction, selector, priority and the dataplane's answer | `doctor-ipsec-spd-catch-all-missing`, `doctor-ipsec-spd-exemption-missing`, `doctor-ipsec-spd-install-refused`, `doctor-ipsec-spd-undo-incomplete` |
@@ -400,7 +402,8 @@ What each finding means, and the stale-label sweep behind the
 sweep behind `doctor-fib-vpp-stale-route` is in
 `docs/architecture/fib/fib-vpp-route-ownership.md`. The table mapping behind
 `doctor-fib-vpp-route-refused` and the record behind `doctor-fib-vpp-route-failed`
-are on the same page. The SRv6 refusal and
+are on the same page, with the order of VPP's sources behind
+`doctor-fib-vpp-source-priority` and `doctor-fib-vpp-linux-route`. The SRv6 refusal and
 ownership-restore behavior behind `doctor-fib-vpp-srv6-refused`, and the leftover
 steering behind `doctor-fib-vpp-srv6-former-table`, are in
 `docs/architecture/fib/fib-depth-4-srv6.md`, "Ownership and restart".

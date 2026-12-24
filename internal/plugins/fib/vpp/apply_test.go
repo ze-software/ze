@@ -50,6 +50,9 @@ type testChannel struct {
 	ipTables  []ip.IPTable
 	ipDump    []ip.IPRouteV2
 	ipDumpErr error
+	// bestSource names the source VPP answers a dump of the prefix with, when
+	// another one is ahead of the source the dump asks for.
+	bestSource map[netip.Prefix]uint8
 	// fibSources is what a FibSourceDump answers; fibSourceAddID the id a
 	// FibSourceAdd is given.
 	fibSources     []fib.FibSource

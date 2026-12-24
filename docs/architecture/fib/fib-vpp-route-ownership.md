@@ -21,18 +21,66 @@ source of its own named `ze-fib-vpp`:
 | Step | VPP API | What VPP does |
 |------|---------|---------------|
 | Find the source | `fib_source_dump` | Lists every source with its id, priority and name |
-| Register it when absent | `fib_source_add` (priority `0x80`) | `fib_source_allocate` gives a new id, even for a name it holds, so the writer looks the name up first: every Ze run against one VPP process shares the source |
+| Register it when absent | `fib_source_add` (priority `0x10`) | `fib_source_allocate` gives a new id, even for a name it holds, so the writer looks the name up first: every Ze run against one VPP process shares the source |
 | Install or remove a route | `ip_route_add_del_v2` with `src` set | Adds or removes that source's contribution to the entry; `src` 0 would mean `FIB_SOURCE_API` |
 | List the source's routes | `ip_table_dump`, then `ip_route_v2_dump` per table with `src` set | Walks the table with `fib_table_walk_w_src`, so only entries the source contributes to are listed |
 
-The priority is `FIB_SOURCE_API`'s (`foreach_fib_source` in VPP's
-`fib_source.h`), so fib-vpp's routes keep the preference they had against
-interface, DHCP and adjacency routes. A delete names the source, so it takes
-away only fib-vpp's contribution: an interface, DHCP, CLI or other API
-client's route for the same prefix stays in VPP.
+A delete names the source, so it takes away only fib-vpp's contribution: an
+interface, DHCP, CLI or other API client's route for the same prefix stays in
+VPP. Which source forwards a prefix that several hold is "The order of the
+sources" below.
 
 A writer that VPP gives no source does not open: it could mark no route as its
 own, so it installs none, and `show fib vpp` answers the cause.
+
+## The order of the sources
+
+VPP forwards a prefix by the source with the lowest priority, and between two
+sources of one priority by the one registered first. From the most preferred:
+
+| Priority | Source |
+|----------|--------|
+| `0x03` | VPP's interface routes, so a connected prefix keeps its own |
+| `0x10`, built in | SRv6 steering |
+| `0x10`, registered when VPP starts | `lcp-rt`: the Linux routes typed by hand or of protocol `static`, through the Linux side of a VPP interface, and each such `blackhole`, `unreachable` or `prohibit` route |
+| `0x10`, registered when Ze connects | `ze-fib-vpp`: every route the system RIB selects, Ze's static routes of the main table among them |
+| `0x11` | `lcp-rt-dynamic`: every other Linux route |
+| `0x80` | API clients, such as PPPoE's subscriber routes and the static routes of a named table |
+
+`0x10` puts Ze's routes ahead of what Linux learned and behind steering. At `0x0f`
+an IP route would hide the steering of its prefix, for example one a restart left
+in VPP, and the traffic would leave without its SRv6 header. No number is ahead of
+`lcp-rt` and behind steering, so a Linux route somebody typed still hides Ze's.
+<!-- source: internal/plugins/fib/vpp/routesource.go -- fibSourcePriority -->
+<!-- test: internal/plugins/fib/vpp/routesource_test.go TestFibSourcePriorityBehindSteering -->
+<!-- test: internal/plugins/fib/vpp/tables_srv6_test.go TestVPPSRv6SteeringStaysAheadOfIPRoute -->
+
+Being ahead of the API clients changes no static route against a learned one. In
+the main table the system RIB gives `fib-vpp` one route for a prefix, static or
+learned.
+<!-- test: internal/component/sysrib/sysrib_test.go TestStaticWinnerLeavesNoFibVPPRoute -->
+
+Two runtime checks, answered from `fib-vpp`'s own process, report what the order
+hides. Both are warnings.
+
+| Check and code | Finding | Fix |
+|----------------|---------|-----|
+| `fib-vpp-source-priority`, `doctor-fib-vpp-source-priority` | VPP still holds `ze-fib-vpp` at the `0x80` an older Ze registered it with. VPP never changes the priority of a source, and a second source of that name would leave the routes of the first outside the sweep, so Ze uses the one it finds. Until VPP restarts, every Linux route hides Ze's | `systemctl restart vpp` |
+| `fib-vpp-linux-routes`, `doctor-fib-vpp-linux-route` | A route typed in Linux hides a route Ze installed: the prefix, the VPP table, and whether VPP forwards by it or drops the traffic. 32 routes, one finding each, and a count of the rest. When VPP does not list its routes, one finding says that Ze cannot tell | `ip route del <prefix>`, with `table <n>` outside VPP table 0 |
+
+The second check asks VPP again each time. It finds `lcp-rt` in `fib_source_dump`,
+sends `ip_route_v2_dump` with that source for each table, and keeps the prefixes
+that Ze also installed and does not steer. VPP answers with the few routes typed by
+hand, so a large FIB is not copied to Ze, but it still walks each table once for
+the answer. The writer sends no route meanwhile, because the two share a channel.
+Ze reads the `src` of an answer as the best source of the prefix
+([fib-depth-4-srv6.md](fib-depth-4-srv6.md), "Ownership and restart"), so a
+connected prefix gives no finding, and it reads the type of each path to tell
+whether VPP drops. Neither has been run against a real VPP. With no `lcp-rt`, or no
+route installed, no table is asked.
+<!-- source: internal/plugins/fib/vpp/doctor_source_order.go -- sourcePriorityDoctorFindings, linuxRouteDoctorFindings, linuxRoutesHidingOurs, dropsTraffic -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- openRouteSource, findFibSource, dumpSourceRoutes -->
+<!-- test: internal/plugins/fib/vpp/routesource_test.go TestFibSourceOlderPriorityReported, TestFibLinuxStaticRouteReported, TestFibLinuxRouteThatHidesNothing, TestFibLinuxRouteFixNamesItsTable, TestFibLinuxRouteDumpFailureReported -->
 
 ## The sweep
 

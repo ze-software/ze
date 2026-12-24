@@ -128,6 +128,61 @@ func TestSysRIBStaticWinsOverBGP(t *testing.T) {
 	assert.Equal(t, "static", changes[0].Protocol)
 }
 
+// TestStaticWinnerLeavesNoFibVPPRoute offers a static and a BGP route for one
+// prefix in each order, and keeps what a FIB writer such as fib-vpp holds after
+// the changes the system RIB gives it.
+//
+// VALIDATES: A-6 of spec-bgp-netns -- the writer holds one route of the main
+// table for the prefix, the static one, so its priority in VPP orders no static
+// route against a learned one.
+// PREVENTS: a BGP route that reaches VPP beside a better static route. Red when
+// the system RIB publishes the route that lost.
+func TestStaticWinnerLeavesNoFibVPPRoute(t *testing.T) {
+	prefix := netip.MustParsePrefix("10.0.0.0/24")
+	staticHop := netip.MustParseAddr("10.0.0.1")
+	type offer struct {
+		protocol string
+		change   incomingChange
+	}
+	bgp := offer{"bgp", incomingChange{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.1.1"), Priority: 20}}
+	bgpMoved := offer{"bgp", incomingChange{Action: routeaction.Update, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.1.2"), Priority: 20}}
+	static := offer{"static", incomingChange{Action: routeaction.Add, Prefix: prefix, NextHop: staticHop, Priority: 10}}
+
+	type routeKey struct {
+		table  uint32
+		prefix netip.Prefix
+	}
+	type route struct {
+		protocol string
+		nextHop  netip.Addr
+	}
+	for name, offers := range map[string][]offer{
+		"BGP first":           {bgp, static},
+		"static first":        {static, bgp},
+		"BGP moves afterward": {bgp, static, bgpMoved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			useForwardingBus(t, newTestEventBus())
+			s := newCandidateForwardingFixture(t, fixtureRouteOverride)
+			held := make(map[routeKey]route)
+			for _, o := range offers {
+				_, changes := s.offerCandidates(makePayload(o.protocol, family.IPv4Unicast, []incomingChange{o.change}))
+				for i := range changes {
+					key := routeKey{table: changes[i].TableID, prefix: changes[i].Prefix}
+					if changes[i].Action == routeaction.Withdraw {
+						delete(held, key)
+						continue
+					}
+					held[key] = route{protocol: changes[i].Protocol, nextHop: changes[i].NextHop}
+				}
+			}
+			assert.Equal(t, map[routeKey]route{
+				{table: mainTable, prefix: prefix}: {protocol: "static", nextHop: staticHop},
+			}, held)
+		})
+	}
+}
+
 // VALIDATES: AC-6 -- Static route withdrawn, BGP route still exists.
 // BGP becomes system best with action "update".
 // PREVENTS: Fallback to remaining protocol not working.

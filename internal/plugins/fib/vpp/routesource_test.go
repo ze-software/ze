@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/fib"
+	"go.fd.io/govpp/binapi/fib_types"
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/core"
 
@@ -80,6 +81,11 @@ func (r *testIPDumpCtx) ReceiveReply(reply api.Message) (bool, error) {
 			return true, nil
 		}
 		details.Route = r.rows[r.index]
+		if prefix, err := fromVPPPrefix(details.Route.Prefix); err == nil {
+			if best, ahead := r.ch.bestSource[prefix]; ahead {
+				details.Route.Src = best
+			}
+		}
 		r.index++
 		return false, nil
 	}
@@ -281,8 +287,8 @@ func TestFibVPPStaleRouteRefusalReachesDoctor(t *testing.T) {
 }
 
 // TestOpenRouteSourceFindsOrAddsSource proves the writer reuses the FIB
-// source a previous run registered with VPP, registers it with FIB_SOURCE_API's
-// priority when VPP holds none, and that a refusal stops the writer and is
+// source a previous run registered with VPP, registers it with fibSourcePriority
+// when VPP holds none, and that a refusal stops the writer and is
 // reported by fib-vpp-stale-routes while no writer exists.
 //
 // VALIDATES: ownership is the FIB source, shared across Ze runs on one VPP.
@@ -403,4 +409,165 @@ func TestSweepKeepsWantedRouteThatFailed(t *testing.T) {
 			assert.Empty(t, routeFailureDoctorFindings(f))
 		})
 	}
+}
+
+// TestFibSourcePriorityBehindSteering opens the source of Ze's routes on a VPP
+// that holds none, and reads the priority Ze asks for.
+//
+// VALIDATES: AC-15, AC-22 -- Ze's routes go to 0x10: behind SRv6 steering, which
+// VPP built in at 0x10 before, and ahead of the Linux routes at 0x11.
+// PREVENTS: 0x80, which every Linux route hides, and 0x0f, which hides steering.
+func TestFibSourcePriorityBehindSteering(t *testing.T) {
+	ch := &testChannel{fibSourceAddID: testRouteSourceID}
+	_, err := openRouteSource(ch)
+	require.NoError(t, err)
+	add, ok := ch.lastRequest.(*fib.FibSourceAdd)
+	require.True(t, ok, "got %T", ch.lastRequest)
+	assert.Equal(t, uint8(0x10), add.Src.Priority)
+}
+
+// TestFibSourceOlderPriorityReported opens a writer on a VPP that kept the source
+// of an older Ze, then one on the VPP that restarted.
+//
+// VALIDATES: AC-15 -- the older source is used as it is and `ze show doctor`
+// warns with the restart that clears it. After the restart it says nothing.
+// PREVENTS: an upgraded Ze whose routes every Linux route still hides, in silence.
+func TestFibSourceOlderPriorityReported(t *testing.T) {
+	kept := &testChannel{fibSources: []fib.FibSource{{ID: testRouteSourceID, Name: fibSourceName, Priority: 0x80}}}
+	f := openBoundWriter(t, kept, stillConnected)
+	for _, m := range kept.requests {
+		_, added := m.(*fib.FibSourceAdd)
+		assert.False(t, added, "a second source would leave the routes of the first to nobody")
+	}
+	findings, err := answerDoctorCheck(sourcePriorityCheckName, f, nil)
+	require.NoError(t, err)
+	require.Len(t, findings, 1)
+	assert.Equal(t, codeSourcePriority, findings[0].Code)
+	assert.Equal(t, string(diagnostic.SeverityWarning), findings[0].Severity)
+	assert.Contains(t, findings[0].Message, "(128, now 16)")
+	assert.Equal(t, "systemctl restart vpp", findings[0].Fix)
+
+	findings, err = answerDoctorCheck(sourcePriorityCheckName, openBoundWriter(t, &testChannel{}, stillConnected), nil)
+	require.NoError(t, err)
+	assert.Empty(t, findings)
+}
+
+// lcpStaticSourceID is the id the scripted VPP gives lcp-rt, the source of the
+// Linux routes typed by hand.
+const lcpStaticSourceID = 30
+
+// linuxCopyChannel is a VPP that holds a Linux route typed by hand for prefix in
+// table, with one path of kind.
+func linuxCopyChannel(kind fib_types.FibPathType, table uint32, prefix string) *testChannel {
+	route := vppRoute(table, prefix, lcpStaticSourceID)
+	route.Paths = []fib_types.FibPath{{Type: kind}}
+	return &testChannel{
+		ipTables:   ipTablesOf(table),
+		fibSources: []fib.FibSource{{ID: lcpStaticSourceID, Name: "lcp-rt", Priority: 0x10}},
+		ipDump:     []ip.IPRouteV2{route},
+	}
+}
+
+// TestFibLinuxStaticRouteReported gives VPP a Linux route typed by hand for a
+// prefix Ze also has, and then removes it.
+//
+// VALIDATES: AC-15 -- the finding names the prefix, the table, what VPP does with
+// the traffic, the command that removes the route and the two programs that write
+// it again. It is gone once the route is.
+// PREVENTS: a `blackhole` that protects the host dropping forwarded traffic with
+// nothing that says so.
+func TestFibLinuxStaticRouteReported(t *testing.T) {
+	const forwards, drops = "VPP forwards the prefix by the next hop of the Linux route", "VPP drops the traffic"
+	for name, tc := range map[string]struct {
+		kind   fib_types.FibPathType
+		prefix string
+		does   string
+	}{
+		"next hop":    {fib_types.FIB_API_PATH_TYPE_NORMAL, "10.1.0.0/24", forwards},
+		"blackhole":   {fib_types.FIB_API_PATH_TYPE_DROP, "10.1.0.0/24", drops},
+		"unreachable": {fib_types.FIB_API_PATH_TYPE_ICMP_UNREACH, "10.1.0.0/24", drops},
+		"prohibit":    {fib_types.FIB_API_PATH_TYPE_ICMP_PROHIBIT, "2001:db8:1::/48", drops},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ch := linuxCopyChannel(tc.kind, 0, tc.prefix)
+			f := newStaleRouteWriter(ch)
+			f.processEvent(makeBatch(mainRoute(routeaction.Add, tc.prefix)))
+
+			findings, err := answerDoctorCheck(linuxRoutesCheckName, f, nil)
+			require.NoError(t, err)
+			require.Len(t, findings, 1)
+			assert.Equal(t, codeLinuxRoute, findings[0].Code)
+			assert.Equal(t, string(diagnostic.SeverityWarning), findings[0].Severity)
+			assert.Contains(t, findings[0].Message, tc.prefix)
+			assert.Contains(t, findings[0].Message, "IP table 0")
+			assert.Contains(t, findings[0].Message, tc.does)
+			assert.Contains(t, findings[0].Message, "systemd-networkd or netplan")
+			assert.Equal(t, "ip route del "+tc.prefix, findings[0].Fix)
+
+			ch.ipDump = nil
+			assert.Empty(t, linuxRouteDoctorFindings(f))
+		})
+	}
+}
+
+// TestFibLinuxRouteFixNamesItsTable gives VPP a Linux route in the table of a
+// network instance, over a route of Ze in that table.
+//
+// VALIDATES: AC-15 -- the command removes the route of that table.
+// PREVENTS: a fix that removes the main table's route for the prefix.
+func TestFibLinuxRouteFixNamesItsTable(t *testing.T) {
+	const prefix = "10.1.0.0/24"
+	f := newStaleRouteWriter(linuxCopyChannel(fib_types.FIB_API_PATH_TYPE_NORMAL, testInstanceOne, prefix))
+	change := mainRoute(routeaction.Add, prefix)
+	change.TableID = testInstanceOne
+	f.processEvent(makeBatch(change))
+	findings := linuxRouteDoctorFindings(f)
+	require.Len(t, findings, 1)
+	assert.Equal(t, "ip route del 10.1.0.0/24 table 1001", findings[0].Fix)
+}
+
+// TestFibLinuxRouteThatHidesNothing asks for the finding where the Linux route is
+// not what keeps a route of Ze from forwarding.
+//
+// VALIDATES: AC-15, AC-22 -- a prefix Ze has no route for, a connected prefix, a
+// steered prefix and a VPP that copies no Linux route give no finding.
+// PREVENTS: a fix that removes a Linux route the operator needs.
+func TestFibLinuxRouteThatHidesNothing(t *testing.T) {
+	const prefix = "10.1.0.0/24"
+	parsed := netip.MustParsePrefix(prefix)
+	for name, arrange := range map[string]func(ch *testChannel, f *fibVPP){
+		"no route of Ze": func(_ *testChannel, f *fibVPP) {
+			f.processEvent(makeBatch(mainRoute(routeaction.Withdraw, prefix), mainRoute(routeaction.Add, "10.2.0.0/24")))
+		},
+		"connected": func(ch *testChannel, _ *fibVPP) { ch.bestSource = map[netip.Prefix]uint8{parsed: 5} },
+		"steered": func(_ *testChannel, f *fibVPP) {
+			f.srv6Installed = map[srv6RouteKey]bool{{prefix: parsed}: true}
+		},
+		"no copies": func(ch *testChannel, _ *fibVPP) { ch.fibSources = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ch := linuxCopyChannel(fib_types.FIB_API_PATH_TYPE_NORMAL, 0, prefix)
+			f := newStaleRouteWriter(ch)
+			f.processEvent(makeBatch(mainRoute(routeaction.Add, prefix)))
+			require.Len(t, linuxRouteDoctorFindings(f), 1, "the fixture hides the route")
+			arrange(ch, f)
+			assert.Empty(t, linuxRouteDoctorFindings(f))
+		})
+	}
+}
+
+// TestFibLinuxRouteDumpFailureReported fails the dump of the Linux routes.
+//
+// VALIDATES: AC-15 -- the check says that it cannot tell, with the cause.
+// PREVENTS: a check that could not look reading as "no route is hidden".
+func TestFibLinuxRouteDumpFailureReported(t *testing.T) {
+	ch := linuxCopyChannel(fib_types.FIB_API_PATH_TYPE_NORMAL, 0, "10.1.0.0/24")
+	f := newStaleRouteWriter(ch)
+	f.processEvent(makeBatch(mainRoute(routeaction.Add, "10.1.0.0/24")))
+	ch.ipDumpErr = core.ErrReplyTimeout
+	findings := linuxRouteDoctorFindings(f)
+	require.Len(t, findings, 1)
+	assert.Equal(t, codeLinuxRoute, findings[0].Code)
+	assert.Contains(t, findings[0].Message, "cannot tell")
+	assert.Contains(t, findings[0].Message, core.ErrReplyTimeout.Error())
 }
