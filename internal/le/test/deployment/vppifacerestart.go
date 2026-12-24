@@ -67,8 +67,8 @@ func restartConfig(blocks ...string) string {
 }
 
 // proveZeRestart stops Ze while VPP keeps running, starts it again on the same
-// configuration, then removes two interfaces. The second Ze must delete those
-// two and leave the others under the VPP index they had.
+// configuration, then removes the interfaces of restartGone. The second Ze must
+// delete those and leave the others under the VPP index they had.
 func (v *vppIface) proveZeRestart(container string, one *vppScenario) (ScenarioResult, error) {
 	result := ScenarioResult{Feature: one.feature, Outcome: OutcomeFail, Detail: one.missingDetail}
 	if err := v.stageConfig(container, one.file); err != nil {
