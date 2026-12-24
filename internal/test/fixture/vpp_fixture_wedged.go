@@ -128,17 +128,27 @@ func (rig *wedgedVPP) config(body string) string {
 // stored config `show doctor` runs no check that comes after the config, and the
 // check for skipped static routes is one.
 func (rig *wedgedVPP) store(ctx context.Context, body string) error {
-	path := filepath.Join(rig.dir, "stored.conf")
+	path := filepath.Join(rig.dir, "ze.conf")
 	if err := os.WriteFile(path, []byte(rig.config(body)), 0o600); err != nil {
 		return err
 	}
-	code, stdout, stderr, err := runCaptured(ctx, miscEnvironment(map[string]string{envConfigDir: rig.dir}), "",
-		"ze", "config", "import", "--yes", "--name", "ze.conf", path)
-	if err != nil {
-		return fmt.Errorf("store the config: %w", err)
-	}
-	if code != 0 {
-		return fmt.Errorf("store the config: exit %d: %s%s", code, stdout, stderr)
+	env := miscEnvironment(map[string]string{envConfigDir: rig.dir})
+	// ze init asks for a user, a password, an address and a port. The port is
+	// not used: the daemon listens on a free one.
+	for _, step := range []struct {
+		stdin string
+		argv  []string
+	}{
+		{vppForwardingShowUser + "\n" + valueSecret + "\n127.0.0.1\n2222\n\n", []string{"ze", argInit}},
+		{"", []string{"ze", argConfig, "import", "--yes", path}},
+	} {
+		code, stdout, stderr, err := runCaptured(ctx, env, step.stdin, step.argv...)
+		if err != nil {
+			return fmt.Errorf("%s: %w", strings.Join(step.argv, " "), err)
+		}
+		if code != 0 {
+			return fmt.Errorf("%s: exit %d: %s%s", strings.Join(step.argv, " "), code, stdout, stderr)
+		}
 	}
 	return nil
 }
