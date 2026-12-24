@@ -1,8 +1,8 @@
 # Test: `ze config rollback <N> <name>` ends a rescue on a stored configuration
 #       and clears `doctor-config-rescue`.
-# QUESTION: When a stored configuration `ze.conf` previously ran cleanly, was
+# QUESTION: When a stored configuration `router.conf` previously ran cleanly, was
 #           replaced offline by a refused configuration, and `ze start` runs the
-#           earlier version, does `ze config rollback 2 ze.conf` accept that
+#           earlier version, does `ze config rollback 2 router.conf` accept that
 #           earlier version as active, keep the refused text in history, and
 #           clear `doctor-config-rescue`?
 # WHY A UNIT TEST CANNOT DECIDE IT: Proves the real stored-config `ze start`,
@@ -11,7 +11,7 @@
 #           worker, and doctor finding clearance together.
 #
 # EXPECTED RED against Phase 1 stub: seq=6 exits 1 printing
-# "error: no earlier configuration is available to run for ze.conf" and never
+# "error: no earlier configuration is available to run for router.conf" and never
 # reaches `ze config rollback`.
 
 option=storage:value=disk
@@ -26,6 +26,7 @@ admin
 testpass
 127.0.0.1
 $PORT2
+router
 EOF_INIT
 
 tmpfs=good.conf:terminator=EOF_GOOD
@@ -76,21 +77,21 @@ policy {
 EOF_BAD
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
-cmd=foreground:seq=2:exec=ze config import --yes --name ze.conf good.conf:exit=0
+cmd=foreground:seq=2:exec=ze config import --yes --name router.conf good.conf:exit=0
 cmd=background:seq=3:name=good:exec=ze start:ready=SSH server listening
 cmd=stop:seq=4:name=good:signal=term
 
-cmd=foreground:seq=5:exec=ze config import --yes --name ze.conf bad.conf:exit=0
+cmd=foreground:seq=5:exec=ze config import --yes --name router.conf bad.conf:exit=0
 cmd=background:seq=6:name=rescue:exec=ze start:ready=SSH server listening
 expect=stderr:contains=earlier configuration
-expect=stderr:contains=ze config rollback 2 ze.conf
+expect=stderr:contains=ze config rollback 2 router.conf
 
 cmd=foreground:seq=7:exec=ze show doctor:exit=0
 expect=stdout:contains=doctor-config-rescue
 
-cmd=foreground:seq=8:exec=ze config rollback 2 ze.conf:exit=0
+cmd=foreground:seq=8:exec=ze config rollback 2 router.conf:exit=0
 cmd=foreground:seq=9:exec=ze show doctor:exit=0
 reject=stdout:contains=doctor-config-rescue
-cmd=foreground:seq=10:exec=ze config history ze.conf:exit=0
+cmd=foreground:seq=10:exec=ze config history router.conf:exit=0
 expect=stdout:pattern=(?m)^3[ ]
 cmd=stop:seq=11:name=rescue:signal=term
