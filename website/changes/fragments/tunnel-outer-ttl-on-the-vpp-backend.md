@@ -2,7 +2,7 @@
 spec: tunnel-outer-ttl-on-the-vpp-backend
 topic: VPP
 feature: none: these are defects of the VPP interface backend, which is post-release and has no feature declaration of its own
-pages: docs/guide/vpp.md, docs/features/interfaces.md
+pages: none: docs/guide/vpp.md and docs/features/interfaces.md were updated by 05d86274e0
 compare: none: website/compare/nos.md says only that Ze has a VPP backend, and makes no claim about restarts or the number of tunnels
 ---
 
