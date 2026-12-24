@@ -133,11 +133,11 @@ func appendTextList(buf []byte, members []string, separator string) []byte {
 }
 
 // appendAddPathText is AddPath.__str__: `AddPath(<mode> <afi> <safi>,...)`,
-// each family in the order the peer sent it. ze writes each entry as
+// each family in the order the peer sent it. addPathEntries gives each entry as
 // `<family> <mode>`.
 func appendAddPathText(buf []byte, values []string) []byte {
 	buf = append(buf, "addpath("...)
-	for i, entry := range values {
+	for i, entry := range addPathEntries(values) {
 		if i > 0 {
 			buf = append(buf, ',')
 		}

@@ -4,6 +4,7 @@
 //
 // RFC: standards/rfc/short/rfc4724.md
 // RFC: standards/rfc/short/rfc6793.md
+// RFC: standards/rfc/short/rfc7911.md
 // RFC: standards/rfc/short/rfc8277.md
 // RFC: standards/rfc/short/rfc8654.md
 // RFC: standards/rfc/short/rfc9234.md
@@ -12,6 +13,7 @@ package bridge
 
 import (
 	"encoding/hex"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -222,7 +224,7 @@ func capabilityBody(code int, values []string) map[string]any {
 	case capNextHop:
 		return map[string]any{exabgpMemberName: capNameNextHop, "conversion": nextHopConversions(values)}
 	case capAddPath:
-		return familyKeyedBody("addpath", values, addPathMode)
+		return familyKeyedBody("addpath", addPathEntries(values), addPathMode)
 	case capPathsLimit:
 		return familyKeyedBody("paths-limit", values, pathsLimitValue)
 	}
@@ -315,10 +317,57 @@ func familyKeyedBody(name string, values []string, member func(string) any) map[
 	return body
 }
 
+// addPathEntries answers an ADD-PATH capability as `<family> <mode>` entries.
+// ze's event already writes a valid instance that way. It writes an instance
+// that holds a Send/Receive value outside 1 to 3 as its octets in hex, because
+// ze ignores it (RFC 7911 Section 4). ExaBGP ignores it too and still shows
+// every family with its value, so those octets are read here. A family never
+// spells itself without a space after it, so the space tells the two apart.
+//
+// Each tuple: offset 0 AFI (2 octets), offset 2 SAFI (1 octet), offset 3
+// Send/Receive (1 octet).
+func addPathEntries(values []string) []string {
+	entries := make([]string, 0, len(values))
+	for _, value := range values {
+		if strings.Contains(value, " ") {
+			entries = append(entries, value)
+			continue
+		}
+		payload, err := hex.DecodeString(value)
+		if err != nil {
+			entries = append(entries, value)
+			continue
+		}
+		for tuple := range slices.Chunk(payload, 4) {
+			if len(tuple) != 4 {
+				break // ze refuses an OPEN whose ADD-PATH is not whole tuples.
+			}
+			afi := family.AFI(uint16(tuple[0])<<8 | uint16(tuple[1]))
+			fam := family.Family{AFI: afi, SAFI: family.SAFI(tuple[2])}
+			var tb textbuf.Buffer
+			tb.Str(fam.String()).Byte(' ')
+			switch tuple[3] {
+			case 0:
+				tb.Str("disabled")
+			case 1:
+				tb.Str("receive")
+			case 2:
+				tb.Str("send")
+			case 3:
+				tb.Str("send-receive")
+			default: // the octet is an open wire value
+				tb.Str("invalid (").Int(int64(tuple[3])).Byte(')')
+			}
+			entries = append(entries, tb.String())
+		}
+	}
+	return entries
+}
+
 // addPathMode is AddPath.named. ze's AddPathMode.Label writes the both-ways
-// mode `send-receive` where ExaBGP writes `send/receive`. ze's event omits a
-// family whose mode RFC 7911 does not define, which ExaBGP shows as
-// `disabled` or `invalid (<n>)`: the bridge cannot show what it never reads.
+// mode `send-receive` where ExaBGP writes `send/receive`. The two values
+// RFC 7911 does not define are already in ExaBGP's words, `disabled` and
+// `invalid (<n>)` (addPathEntries).
 func addPathMode(label string) any {
 	if label == "send-receive" {
 		return "send/receive"

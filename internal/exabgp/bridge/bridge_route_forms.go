@@ -67,7 +67,7 @@ func convertEOR(selector, rest string) ([]Command, bool, error) {
 
 // convertRouteRefresh translates `announce route-refresh <afi> <safi>` into ze's
 // `request peer <selector> refresh <family>`, which sends the peer a
-// ROUTE-REFRESH. RFC 2918 Section 3: "A BGP speaker may send a ROUTE-REFRESH
+// ROUTE-REFRESH. RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH
 // message to its peer only if it has received the Route Refresh Capability
 // from its peer"; ze's refresh handler holds that check.
 //

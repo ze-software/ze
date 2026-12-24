@@ -290,6 +290,12 @@ func invertedAddPath(value []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read ze's ADD-PATH capability: %w", err)
 	}
+	if capability.IsIgnored(parsed[0]) {
+		// RFC 7911 Section 4 leaves a value outside 1 to 3 undefined, so it has no
+		// complement. The octets go back unchanged, so a .ci that drove an invalid
+		// direction still drives it.
+		return append([]byte{byte(capability.CodeAddPath), byte(len(value))}, value...), nil
+	}
 	addPath, ok := parsed[0].(*capability.AddPath)
 	if !ok {
 		return nil, fmt.Errorf("ze's ADD-PATH capability did not decode as one")
@@ -301,9 +307,8 @@ func invertedAddPath(value []byte) ([]byte, error) {
 		case capability.AddPathReceive:
 			addPath.Families[i].Mode = capability.AddPathSend
 		case capability.AddPathBoth, capability.AddPathNone:
-			// Both is its own complement, and None is what RFC 7911 Section 4
-			// leaves undefined. Neither is changed, so a .ci that drove an
-			// invalid direction still drives it.
+			// Both is its own complement. None does not get here: an instance
+			// holding it is an ignored one, returned above.
 		default:
 			// The wire mode set is open; preserve unknown octets so malformed fixtures stay malformed.
 		}
