@@ -15,6 +15,7 @@ import (
 	"go.fd.io/govpp/binapi/mpls"
 
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -146,10 +147,7 @@ func (b *govppMPLSBackend) createMPLSTable() error {
 	}
 	reply := &mpls.MplsTableAddDelReply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("mpls MplsTableAddDel table 0: %w: %w", errVPPMutationUncertain, err)
-	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("mpls MplsTableAddDel table 0 retval=%d", reply.Retval)
+		return mutationError("mpls MplsTableAddDel table 0", err)
 	}
 	return nil
 }
@@ -229,12 +227,9 @@ func (b *govppMPLSBackend) sendLabelRoute(add bool, route mpls.MplsRoute) error 
 	req := &mpls.MplsRouteAddDel{MrIsAdd: add, MrRoute: route}
 	reply := &mpls.MplsRouteAddDelReply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("mpls MplsRouteAddDel label %d eos %d: %w: %w",
-			route.MrLabel, route.MrEos, errVPPMutationUncertain, err)
-	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("mpls MplsRouteAddDel label %d eos %d retval=%d",
-			route.MrLabel, route.MrEos, reply.Retval)
+		var op textbuf.Buffer
+		op.Str("mpls MplsRouteAddDel label ").Uint32(route.MrLabel).Str(" eos ").Uint32(uint32(route.MrEos))
+		return mutationError(op.String(), err)
 	}
 	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.fd.io/govpp/api"
 	ipapi "go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/sr"
@@ -480,5 +481,89 @@ func TestSRv6FallbackFlushRetriesDurableRemoval(t *testing.T) {
 	fib.flushRoutes()
 	if len(ip.routes) != 0 || len(channel.steers) != 0 || len(store.files) != 0 {
 		t.Fatal("flush did not retry the failed durable cleanup")
+	}
+}
+
+// TestFibRecordsRoutesDroppedBySRv6 leaves the answer to the second change of a
+// batch in doubt, so SRv6 ownership cannot be reconciled for the changes after it.
+//
+// VALIDATES: AC-15 -- each change the batch leaves is recorded as one fib-vpp
+// could not carry out, and is reported by `show fib vpp` and the doctor check.
+// PREVENTS: the rest of a batch dropped with no trace of its routes.
+func TestFibRecordsRoutesDroppedBySRv6(t *testing.T) {
+	const before, dropped, withdrawn = "10.1.0.0/24", "10.2.0.0/24", "10.3.0.0/24"
+	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
+	f := openSRv6Writer(newSRv6Model(), &srRPCBoundedStore{files: make(map[string][]byte)}, 0)
+	f.backend = ip
+	f.processEvent(makeBatch(steerChange(steeredPrefix, testMainTable)))
+	ip.beforeAdd = func(route vppRichRoute) { ip.uncertainAdd = route.Prefix == steeredPrefix }
+
+	f.processEvent(makeBatch(mainRoute(routeaction.Add, before), mainRoute(routeaction.Update, steeredPrefix.String()),
+		mainRoute(routeaction.Add, dropped), mainRoute(routeaction.Withdraw, withdrawn)))
+
+	rows := failedRows(t, f)
+	if strings.Contains(rows[before], "skip") {
+		t.Errorf("the route before the failure is reported as failed: %s", rows[before])
+	}
+	want := `"skipped":true,"skip-reason":"fib-vpp could not carry the route out: SRv6 ownership reconciliation failed: `
+	if !strings.Contains(rows[dropped], want) {
+		t.Errorf("row of the dropped route = %s, want it to hold %s", rows[dropped], want)
+	}
+	if _, listed := rows[withdrawn]; listed {
+		t.Error("the withdrawal of a route VPP never held is reported as failed")
+	}
+	// The fib-vpp-srv6 check reports the steered prefix.
+	findings := routeFailureDoctorFindings(f)
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, dropped) {
+		t.Errorf("findings = %+v, want one that names %s", findings, dropped)
+	}
+}
+
+// refusingChannel is srModelChannel answering a refusal as GoVPP does: with the
+// retval as an error too.
+type refusingChannel struct{ *srModelChannel }
+
+func (c refusingChannel) SendRequest(msg api.Message) api.RequestCtx {
+	return refusingRequest{c.srModelChannel.SendRequest(msg)}
+}
+
+type refusingRequest struct{ api.RequestCtx }
+
+func (r refusingRequest) ReceiveReply(reply api.Message) error {
+	if err := r.RequestCtx.ReceiveReply(reply); err != nil {
+		return err
+	}
+	switch out := reply.(type) {
+	case *sr.SrPolicyAddReply:
+		return api.RetvalToVPPApiError(out.Retval)
+	case *sr.SrPolicyDelReply:
+		return api.RetvalToVPPApiError(out.Retval)
+	case *sr.SrSteeringAddDelReply:
+		return api.RetvalToVPPApiError(out.Retval)
+	default:
+		return fmt.Errorf("unmodeled SR reply %T", reply)
+	}
+}
+
+// TestSRv6PolicyRefusalLeavesNoRecord has VPP refuse a policy whose binding SID
+// another writer took.
+//
+// VALIDATES: a refusal that GoVPP returns as an error is one: the planned record
+// goes, and the next route is steered.
+// PREVENTS: the record of a refused policy blocking every SRv6 change as an
+// unconfirmed creation.
+func TestSRv6PolicyRefusalLeavesNoRecord(t *testing.T) {
+	model := newSRv6Model()
+	model.collide = true
+	store := &srRPCBoundedStore{files: make(map[string][]byte)}
+	backend := newGovppSRv6Backend(refusingChannel{model}, 0, store)
+	if err := backend.addSRv6Steer(steeredPrefix, steeredSID, 0); failureReasonOf(err) != failureRefused {
+		t.Fatalf("policy collision = %v, want a refusal", err)
+	}
+	if len(store.files) != 0 {
+		t.Fatalf("the refused policy left %d records", len(store.files))
+	}
+	if err := backend.addSRv6Steer(steeredPrefix, steeredSID, 0); err != nil {
+		t.Fatalf("steer after the refusal: %v", err)
 	}
 }

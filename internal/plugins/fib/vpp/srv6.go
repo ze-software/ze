@@ -462,14 +462,18 @@ func (b *govppSRv6Backend) acquirePolicy(sid netip.Addr) (*srv6Policy, error) {
 	}
 	req.Sids.Sids[0] = toIP6Address(sid)
 	reply := &sr.SrPolicyAddReply{}
-	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return nil, fmt.Errorf("sr policy add: %w", err)
+	err := b.ch.SendRequest(req).ReceiveReply(reply)
+	if err == nil {
+		err = api.RetvalToVPPApiError(reply.Retval)
 	}
-	if reply.Retval != 0 {
+	if refusal, refused := errors.AsType[api.VPPApiError](err); refused {
 		// VPP refused creation; this record MUST NOT authorize later adoption
 		// of a colliding foreign policy, even when its contents happen to match.
-		err := b.store.RemoveKey(srv6PolicyStateKey(bsid))
-		return nil, errors.Join(fmt.Errorf("sr policy add retval=%d", reply.Retval), err)
+		return nil, errors.Join(fmt.Errorf("sr policy add retval=%d: %w", int32(refusal), err),
+			b.store.RemoveKey(srv6PolicyStateKey(bsid)))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("sr policy add: %w", err)
 	}
 	policy.Confirmed = true
 	if err := b.savePolicy(policy); err != nil {

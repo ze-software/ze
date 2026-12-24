@@ -43,7 +43,17 @@ func (f *fibVPP) handleMPLSEntry(batch *mplsfib.EntryBatch) {
 		return
 	}
 	for i := range batch.Entries {
-		result = errors.Join(result, f.applyLabelEntryLocked(&batch.Entries[i]))
+		err := f.applyLabelEntryLocked(&batch.Entries[i])
+		result = errors.Join(result, err)
+		if errors.Is(err, errConnectionLost) {
+			// The producer learns from the result that its batch failed, and
+			// the writer that opens on the next connection asks for a replay.
+			if rest := len(batch.Entries) - i - 1; rest > 0 {
+				result = errors.Join(result, fmt.Errorf("mpls-fib: %d more label entries were not sent: %w",
+					rest, errConnectionLost))
+			}
+			return
+		}
 	}
 }
 
@@ -141,7 +151,7 @@ func (f *fibVPP) delLabelEntryLocked(e *mplsfib.Entry) error {
 
 // delLabelSourceLocked retires every label source owns, from the retained
 // owner map rather than the producer's view. A failed deletion stays owned
-// for the next call.
+// for the next call. It ends when the connection to VPP is gone.
 func (f *fibVPP) delLabelSourceLocked(source uint16) error {
 	var result error
 	for label, owner := range f.labelOwners {
@@ -151,6 +161,9 @@ func (f *fibVPP) delLabelSourceLocked(source uint16) error {
 		entry := mplsfib.Entry{Op: mplsfib.OpPop, InLabel: label, Source: source}
 		if err := f.delLabelEntryLocked(&entry); err != nil {
 			result = errors.Join(result, fmt.Errorf("remove MPLS source %d label %d: %w", source, label, err))
+			if errors.Is(err, errConnectionLost) {
+				return result
+			}
 		}
 	}
 	return result

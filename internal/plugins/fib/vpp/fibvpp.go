@@ -2,6 +2,7 @@
 // Detail: backend.go -- GoVPP backend and mock for testing
 // Detail: tables.go -- the VPP table of each route table
 // Detail: doctor_refused.go -- reports the routes refused for the table they name
+// Detail: route_failure.go -- the record of the routes VPP does not hold as Ze wants them
 //
 // fib-vpp subscribes to (system-rib, best-change) on the EventBus and programs
 // VPP's FIB directly via GoVPP binary API. Mirrors the fib-p4/fib-kernel pattern
@@ -236,6 +237,9 @@ type fibVPP struct {
 	// tableRefusals holds each route vppChangeOf refused, for the
 	// fib-vpp-refused-routes doctor check (doctor_refused.go).
 	tableRefusals map[routeTableKey]tableRefusal
+	// routeFailures holds each route VPP does not hold as Ze wants it, until a
+	// later change of the route succeeds (route_failure.go).
+	routeFailures map[srv6RouteKey]routeFailure
 	// labelOwners maps each swap/pop in-label this writer installed to the
 	// source that owns it.
 	labelOwners map[uint32]uint16
@@ -441,15 +445,8 @@ func (f *fibVPP) processEvent(batch *incomingBatch) {
 	var restoreErr error
 	storeUnavailable := false
 	for i := range batch.Changes {
-		if !batch.Changes[i].Prefix.IsValid() {
-			logger().Warn("fib-vpp: skipping change with empty prefix")
-			continue
-		}
-		c, err := f.vppChangeOf(&batch.Changes[i])
-		f.noteTableVerdictLocked(&batch.Changes[i], err)
-		if err != nil {
-			logger().Error("fib-vpp: route refused", "prefix", batch.Changes[i].Prefix,
-				"table", batch.Changes[i].TableID, "error", err, "code", codeRouteRefused)
+		c, ok := f.acceptChangeLocked(&batch.Changes[i])
+		if !ok {
 			continue
 		}
 		if !storeUnavailable {
@@ -457,18 +454,21 @@ func (f *fibVPP) processEvent(batch *incomingBatch) {
 			storeUnavailable = isSRv6StoreUnavailable(restoreErr)
 			if restoreErr != nil {
 				if !storeUnavailable {
-					f.srv6RestoreErr = restoreErr
-					logger().Error("fib-vpp: SRv6 ownership reconciliation failed; preserving forwarding; run 'ze show doctor' for the fix",
-						"error", restoreErr, "code", codeSRv6Refused)
+					f.reconciliationFailedLocked(batch.Changes[i:], restoreErr)
 					return
 				}
 			}
 			f.srv6RestoreErr = nil
 		}
 		// applyChange logged every other error where it happened.
-		err = f.applyChange(&c, restoreErr)
+		err := f.applyChange(&c, restoreErr)
+		f.noteOutcomeLocked(&c, err)
 		if errors.Is(err, errActionUnknown) {
 			logger().Warn("fib-vpp: skipping change with unspecified action", "prefix", c.Prefix)
+		}
+		if errors.Is(err, errConnectionLost) {
+			f.connectionLostLocked(batch.Changes[i+1:])
+			return
 		}
 		if c.routeTable != mainRouteTable {
 			continue
@@ -483,6 +483,23 @@ func (f *fibVPP) processEvent(batch *incomingBatch) {
 			f.removeFormerMain(c.Prefix)
 		}
 	}
+}
+
+// acceptChangeLocked turns change into the one the writer carries out, or logs
+// why it names no route VPP has a table for. Caller MUST hold f.mu.
+func (f *fibVPP) acceptChangeLocked(change *incomingChange) (vppChange, bool) {
+	if !change.Prefix.IsValid() {
+		logger().Warn("fib-vpp: skipping change with empty prefix")
+		return vppChange{}, false
+	}
+	c, err := f.vppChangeOf(change)
+	f.noteTableVerdictLocked(change, err)
+	if err != nil {
+		logger().Error("fib-vpp: route refused", "prefix", change.Prefix,
+			"table", change.TableID, "error", err, "code", codeRouteRefused)
+		return vppChange{}, false
+	}
+	return c, true
 }
 
 // applyChange programs one change into VPP. A nil error means VPP now holds what
@@ -513,7 +530,8 @@ func (f *fibVPP) applyChange(c *vppChange, storeErr error) error {
 	switch c.Action.Verb() {
 	case routeaction.VerbInstall:
 		if err := f.addVPPRoute(c); err != nil {
-			logger().Error("fib-vpp: add route failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			logger().Error("fib-vpp: add route failed", "prefix", c.Prefix, "table", key.table, "error", err,
+				"code", codeRouteFailed)
 			return err
 		}
 		f.installed[key] = installedRoute{nextHop: c.NextHop.String()}
@@ -526,7 +544,8 @@ func (f *fibVPP) applyChange(c *vppChange, storeErr error) error {
 		return nil
 	case routeaction.VerbReplace:
 		if err := f.replaceVPPRoute(c); err != nil {
-			logger().Error("fib-vpp: replace route failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			logger().Error("fib-vpp: replace route failed", "prefix", c.Prefix, "table", key.table, "error", err,
+				"code", codeRouteFailed)
 			return err
 		}
 		f.installed[key] = installedRoute{nextHop: c.NextHop.String()}
@@ -538,7 +557,8 @@ func (f *fibVPP) applyChange(c *vppChange, storeErr error) error {
 		return nil
 	case routeaction.VerbRemove:
 		if err := f.delVPPRoute(c); err != nil {
-			logger().Error("fib-vpp: del route failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			logger().Error("fib-vpp: del route failed", "prefix", c.Prefix, "table", key.table, "error", err,
+				"code", codeRouteFailed)
 			return err
 		}
 		if m := fibVPPMetricsPtr.Load(); m != nil {
@@ -564,7 +584,8 @@ func (f *fibVPP) processMPLSChange(c *vppChange) error {
 	switch c.Action.Verb() {
 	case routeaction.VerbInstall, routeaction.VerbReplace:
 		if err := f.mplsBackend.addMPLSRoute(changeToLabeledPush(c)); err != nil {
-			logger().Error("fib-vpp: MPLS add failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			logger().Error("fib-vpp: MPLS add failed", "prefix", c.Prefix, "table", key.table, "error", err,
+				"code", codeRouteFailed)
 			return err
 		}
 		f.mplsInstalled[key] = true
@@ -576,7 +597,8 @@ func (f *fibVPP) processMPLSChange(c *vppChange) error {
 		return nil
 	case routeaction.VerbRemove:
 		if err := f.mplsBackend.delMPLSRoute(key.prefix, key.table); err != nil {
-			logger().Error("fib-vpp: MPLS del failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			logger().Error("fib-vpp: MPLS del failed", "prefix", c.Prefix, "table", key.table, "error", err,
+				"code", codeRouteFailed)
 			return err
 		}
 		delete(f.mplsInstalled, key)
@@ -658,25 +680,45 @@ func unknownCommand(command string) error {
 		"the fib-vpp plugin serves "+cmdShowVPP+" alone", "ze "+cmdShowVPP)
 }
 
-// showInstalled returns the currently installed routes as JSON. Every row names
-// its VPP table, 0 included: one prefix can be in several.
+// showInstalled returns, as JSON, the routes this writer installed and the ones
+// that failed. Every row names its VPP table, 0 included: one prefix can be in
+// several. A failed route is marked skipped with the reason. It has one row: the
+// installed version when VPP holds one, else what the failed change asked for.
 func (f *fibVPP) showInstalled() any {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 
 	type entry struct {
-		Prefix  string `json:"prefix"`
-		NextHop string `json:"next-hop,omitempty"`
-		MPLS    bool   `json:"mpls,omitempty"`
-		TableID uint32 `json:"table-id"`
+		Prefix     string `json:"prefix"`
+		NextHop    string `json:"next-hop,omitempty"`
+		MPLS       bool   `json:"mpls,omitempty"`
+		TableID    uint32 `json:"table-id"`
+		Skipped    bool   `json:"skipped,omitempty"`
+		SkipReason string `json:"skip-reason,omitempty"`
 	}
 
-	entries := make([]entry, 0, len(f.installed)+len(f.mplsInstalled))
+	entries := make([]entry, 0, len(f.installed)+len(f.mplsInstalled)+len(f.routeFailures))
+	add := func(key srv6RouteKey, e entry) {
+		e.Prefix, e.TableID = key.prefix.String(), key.table
+		if failure, failed := f.routeFailures[key]; failed {
+			e.Skipped, e.SkipReason = true, failure.text()
+		}
+		entries = append(entries, e)
+	}
 	for key, ir := range f.installed {
-		entries = append(entries, entry{Prefix: key.prefix.String(), NextHop: ir.nextHop, TableID: key.table})
+		add(key, entry{NextHop: ir.nextHop})
 	}
 	for key := range f.mplsInstalled {
-		entries = append(entries, entry{Prefix: key.prefix.String(), MPLS: true, TableID: key.table})
+		add(key, entry{MPLS: true})
+	}
+	for key, failure := range f.routeFailures {
+		if _, listed := f.installed[key]; listed {
+			continue
+		}
+		if f.mplsInstalled[key] {
+			continue
+		}
+		add(key, entry{NextHop: failure.nextHop, MPLS: failure.mpls})
 	}
 
 	return entries

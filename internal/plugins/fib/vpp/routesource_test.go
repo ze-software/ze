@@ -17,6 +17,7 @@ import (
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/fib"
 	"go.fd.io/govpp/binapi/ip"
+	"go.fd.io/govpp/core"
 
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -319,4 +320,87 @@ func TestOpenRouteSourceFindsOrAddsSource(t *testing.T) {
 	findings, err = answerDoctorCheck(staleRoutesCheckName, nil, errFibVPPNoConnector)
 	require.NoError(t, err)
 	assert.Empty(t, findings, "an unreachable VPP is the vpp component's finding")
+}
+
+// TestFibRefusalIsNotUncertain has VPP refuse, or not answer, the IP route that
+// replaces SRv6 steering, and sends another route after it.
+//
+// VALIDATES: AC-15 -- a refusal leaves no doubt, so later changes go on. A
+// missing answer still blocks them.
+// PREVENTS: one refused route stopping every later route until Ze restarts.
+func TestFibRefusalIsNotUncertain(t *testing.T) {
+	later := mainRoute(routeaction.Add, "10.9.0.0/24")
+	for name, tc := range map[string]struct {
+		answer    func(ch *testChannel)
+		uncertain bool
+	}{
+		"refused":    {func(ch *testChannel) { ch.retval = -6 }, false},
+		"unanswered": {func(ch *testChannel) { ch.sendErr = core.ErrReplyTimeout }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ch := &testChannel{}
+			f := openSRv6Writer(newSRv6Model(), &srRPCBoundedStore{files: make(map[string][]byte)}, 0)
+			f.backend = newGovppBackend(ch, 0, testRouteSource(ch))
+			f.processEvent(makeBatch(steerChange(steeredPrefix, testMainTable)))
+			key := srv6RouteKey{prefix: steeredPrefix}
+			require.True(t, f.srv6Installed[key], "the fixture steers the prefix")
+
+			tc.answer(ch)
+			f.processEvent(makeBatch(mainRoute(routeaction.Update, steeredPrefix.String())))
+			refusal := f.srv6Refusals[key].err
+			require.Error(t, refusal)
+			assert.Equal(t, tc.uncertain, errors.Is(refusal, errVPPMutationUncertain))
+
+			ch.retval, ch.sendErr = 0, nil
+			f.processEvent(makeBatch(later))
+			_, installed := f.installed[srv6RouteKey{prefix: later.Prefix}]
+			assert.Equal(t, !tc.uncertain, installed)
+		})
+	}
+}
+
+// TestSweepKeepsWantedRouteThatFailed replays one of two leftovers, has that
+// install fail in each way it can, and sweeps.
+//
+// VALIDATES: AC-15 -- the sweep keeps the leftover the system RIB still wants
+// and removes the other. The withdrawal of the kept route is tried, reported
+// while it fails, and forgotten once it succeeds.
+// PREVENTS: the sweep taking away the only version of a route that forwards.
+func TestSweepKeepsWantedRouteThatFailed(t *testing.T) {
+	const wanted, unwanted = "10.1.0.0/24", "10.2.0.0/24"
+	prefix := netip.MustParsePrefix(wanted)
+	noDevice := mainRoute(routeaction.Add, wanted)
+	noDevice.Interface = "ze-no-such-device"
+	for name, tc := range map[string]struct {
+		ch     testChannel
+		change incomingChange
+		reason failureReason
+	}{
+		"unanswered":      {testChannel{silent: map[netip.Prefix]bool{prefix: true}}, mainRoute(routeaction.Add, wanted), failureUnanswered},
+		"refused":         {testChannel{retval: -6}, mainRoute(routeaction.Add, wanted), failureRefused},
+		"not carried out": {testChannel{}, noDevice, failureNotCarriedOut},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ch := &tc.ch
+			ch.ipTables = bothFamilies()
+			ch.ipDump = []ip.IPRouteV2{vppRoute(0, wanted, testRouteSourceID), vppRoute(0, unwanted, testRouteSourceID)}
+			f := newStaleRouteWriter(ch)
+			f.processEvent(makeBatch(tc.change))
+			failure := f.routeFailures[srv6RouteKey{prefix: prefix}]
+			assert.Equal(t, tc.reason, failure.reason)
+			assert.True(t, failure.mayHold, "a previous run left the route in VPP")
+
+			ch.silent, ch.retval = nil, 0
+			before := len(ch.requests)
+			f.sweepStaleRoutes()
+			assert.Equal(t, map[ipRouteKey]uint8{staleKey(0, unwanted): testRouteSourceID}, routeDeletes(ch, before))
+
+			ch.delRetval = map[netip.Prefix]int32{prefix: -6}
+			f.processEvent(makeBatch(mainRoute(routeaction.Withdraw, wanted)))
+			require.Len(t, routeFailureDoctorFindings(f), 1)
+			ch.delRetval = nil
+			f.processEvent(makeBatch(mainRoute(routeaction.Withdraw, wanted)))
+			assert.Empty(t, routeFailureDoctorFindings(f))
+		})
+	}
 }

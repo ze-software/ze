@@ -166,7 +166,7 @@ func TestFibVPPWriterBoundsEveryReply(t *testing.T) {
 	t.Cleanup(env.ResetCache)
 
 	ch := &timeoutChannel{fibSourceAddID: testRouteSourceID, sentBefore: -1}
-	if _, err := openFibVPPWriterOn(ch, 0, nil); err != nil {
+	if _, err := openFibVPPWriterOn(newWriterChannel(ch, stillConnected), 0, nil); err != nil {
 		t.Fatalf("open the writer: %v", err)
 	}
 	if ch.timeout != 3*time.Second {

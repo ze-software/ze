@@ -14,6 +14,7 @@
 package fibvpp
 
 import (
+	"errors"
 	"slices"
 	"time"
 )
@@ -49,8 +50,9 @@ func (f *fibVPP) markStaleLabelsLocked() {
 // sweepStaleLabels removes every leftover label route whose in-label no source
 // re-claimed since markStaleLabelsLocked ran (reclaimStaleLabelLocked drops a
 // re-claimed one; the owner check covers an in-label installed before the
-// mark). A route VPP refuses to remove is kept for the doctor check. Safe for
-// concurrent use: it takes f.mu.
+// mark). A route that could not be removed is kept for the doctor check. The
+// sweep ends when the connection is gone, and keeps the leftovers it did not
+// reach in the same way. Safe for concurrent use: it takes f.mu.
 func (f *fibVPP) sweepStaleLabels() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -58,15 +60,26 @@ func (f *fibVPP) sweepStaleLabels() {
 		return
 	}
 	removed := 0
+	unsent := 0
+	var lostErr error // set once the connection is gone: nothing more is sent
 	for _, p := range f.labelStale {
 		if _, owned := f.labelOwners[p.inLabel]; owned {
 			continue
 		}
-		if err := f.mplsBackend.delLabelRoute(p); err != nil {
-			if f.labelSweepFailures == nil {
-				f.labelSweepFailures = make(map[labelPosition]error)
-			}
-			f.labelSweepFailures[p] = err
+		if lostErr != nil {
+			f.keepLabelFailureLocked(p, lostErr)
+			unsent++
+			continue
+		}
+		err := f.mplsBackend.delLabelRoute(p)
+		if errors.Is(err, errConnectionLost) {
+			lostErr = err
+			f.keepLabelFailureLocked(p, err)
+			unsent++
+			continue
+		}
+		if err != nil {
+			f.keepLabelFailureLocked(p, err)
 			logger().Error("fib-vpp: a label route a previous run left in VPP could not be removed and "+
 				"still forwards; run 'ze show doctor' for the fix", "in-label", p.inLabel, "eos", p.eos,
 				"error", err, "code", codeStaleLabel)
@@ -76,7 +89,20 @@ func (f *fibVPP) sweepStaleLabels() {
 		removed++
 	}
 	f.labelStale = nil
+	if lostErr != nil {
+		logger().Error("fib-vpp: the connection to VPP is gone, so label routes a previous run left in VPP were "+
+			"not removed; run 'ze show doctor' for the fix", "count", unsent, "code", codeStaleLabel)
+	}
 	logger().Info("fib-vpp: label routes left by a previous run removed", "count", removed)
+}
+
+// keepLabelFailureLocked keeps a leftover label route that could not be removed
+// for the doctor check. Caller holds f.mu.
+func (f *fibVPP) keepLabelFailureLocked(p labelPosition, err error) {
+	if f.labelSweepFailures == nil {
+		f.labelSweepFailures = make(map[labelPosition]error)
+	}
+	f.labelSweepFailures[p] = err
 }
 
 // reclaimStaleLabelLocked forgets inLabel as a leftover once a source has

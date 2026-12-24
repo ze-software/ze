@@ -3,6 +3,7 @@
 // Related: mpls.go -- labeled pushes are IP routes and go through sendRoute too
 // Related: mplsstale.go -- the same stale-mark-then-sweep for MPLS table 0
 // Related: doctor_route.go -- the fib-vpp-stale-routes check reports what the sweep could not do
+// Related: route_failure.go -- claims a wanted route that failed, so the sweep keeps it
 //
 // VPP keeps its FIB when Ze stops, so the IP routes and labeled pushes a
 // previous fib-vpp writer installed keep forwarding after a Ze restart. A
@@ -116,9 +117,6 @@ func addFibSource(ch api.Channel) (uint8, error) {
 	if err := ch.SendRequest(req).ReceiveReply(reply); err != nil {
 		return 0, fmt.Errorf("%w: fib_source_add: %w", errFibSource, err)
 	}
-	if reply.Retval != 0 {
-		return 0, fmt.Errorf("%w: fib_source_add retval=%d", errFibSource, reply.Retval)
-	}
 	return reply.ID, nil
 }
 
@@ -142,16 +140,22 @@ func (s *routeSource) sendRoute(op string, isAdd bool, key ipRouteKey, paths []f
 	}
 	reply := &ip.IPRouteAddDelV2Reply{}
 	if err := s.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("%s: %w: %w", op, errVPPMutationUncertain, err)
+		return mutationError(op, err)
 	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("%s retval=%d", op, reply.Retval)
-	}
+	s.claim(key)
+	return nil
+}
+
+// claim takes key out of the leftovers, because this run decides the route now,
+// and reports whether a previous run had left it in VPP.
+func (s *routeSource) claim(key ipRouteKey) bool {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, stale := s.stale[key]
+	_, failed := s.failures[key]
 	delete(s.stale, key)
 	delete(s.failures, key)
-	s.mu.Unlock()
-	return nil
+	return stale || failed
 }
 
 // markStale records every IP route this source holds in VPP. The writer
@@ -226,9 +230,10 @@ func listIPTables(ch api.Channel) ([]ip.IPTable, error) {
 }
 
 // sweep removes every leftover that no add or removal of this run claimed
-// since markStale. A route VPP refuses to remove is kept for the doctor
-// check. The caller holds the writer's lock and has checked that the writer
-// is not retired, so the channel is still open.
+// since markStale. A route that could not be removed is kept for the doctor
+// check. The sweep ends when the connection is gone, and keeps the leftovers it
+// did not reach in the same way. The caller holds the writer's lock and has
+// checked that the writer is not retired, so the channel is still open.
 func (s *routeSource) sweep() {
 	s.mu.Lock()
 	keys := make([]ipRouteKey, 0, len(s.stale))
@@ -237,8 +242,17 @@ func (s *routeSource) sweep() {
 	}
 	s.mu.Unlock()
 	removed := 0
-	for _, k := range keys {
-		if err := s.sendRoute("ip_route_add_del_v2 stale del", false, k, nil); err != nil {
+	for i, k := range keys {
+		err := s.sendRoute("ip_route_add_del_v2 stale del", false, k, nil)
+		if errors.Is(err, errConnectionLost) {
+			for _, unsent := range keys[i:] {
+				s.keepFailure(unsent, err)
+			}
+			logger().Error("fib-vpp: the connection to VPP is gone, so IP routes a previous run left in VPP were "+
+				"not removed; run 'ze show doctor' for the fix", "count", len(keys)-i, "code", codeStaleRoute)
+			break
+		}
+		if err != nil {
 			s.recordFailure(k, err)
 			continue
 		}
@@ -266,11 +280,17 @@ func (f *fibVPP) sweepStaleRoutes() {
 	f.routes.sweep()
 }
 
-// recordFailure keeps a leftover VPP would not remove for the doctor check.
+// recordFailure logs a leftover that could not be removed, and keeps it for the
+// doctor check.
 func (s *routeSource) recordFailure(k ipRouteKey, err error) {
 	logger().Error("fib-vpp: an IP route a previous run left in VPP could not be removed and still "+
 		"forwards; run 'ze show doctor' for the fix", "prefix", k.prefix, "table", k.table,
 		"error", err, "code", codeStaleRoute)
+	s.keepFailure(k, err)
+}
+
+// keepFailure keeps a leftover that could not be removed for the doctor check.
+func (s *routeSource) keepFailure(k ipRouteKey, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.failures == nil {

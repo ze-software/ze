@@ -21,7 +21,7 @@ import (
 // METHOD: engineRegistration, the value runFibVPPPlugin passes to p.Run.
 func TestFibVPPRegistrationDeclaresLabelCheck(t *testing.T) {
 	reg := engineRegistration()
-	require.Len(t, reg.DoctorChecks, 5)
+	require.Len(t, reg.DoctorChecks, 6)
 	check := reg.DoctorChecks[0]
 	assert.Equal(t, labelEntriesCheckName, check.Name)
 	assert.Equal(t, rpc.DoctorPhaseRuntime, check.Phase)
@@ -42,6 +42,10 @@ func TestFibVPPRegistrationDeclaresLabelCheck(t *testing.T) {
 	assert.Equal(t, refusedRoutesCheckName, refused.Name)
 	assert.Equal(t, rpc.DoctorPhaseRuntime, refused.Phase)
 	assert.Equal(t, []string{codeRouteRefused}, refused.Codes)
+	failed := reg.DoctorChecks[5]
+	assert.Equal(t, routeFailuresCheckName, failed.Name)
+	assert.Equal(t, rpc.DoctorPhaseRuntime, failed.Phase)
+	assert.Equal(t, []string{codeRouteFailed}, failed.Codes)
 	assert.Equal(t, commandDecls(), reg.Commands, "the runner still sends the commands init declares")
 }
 

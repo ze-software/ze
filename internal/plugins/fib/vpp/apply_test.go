@@ -21,11 +21,15 @@ import (
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/mpls"
+	"go.fd.io/govpp/core"
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/privilege"
 )
 
 // --- shared fakes and helpers ---
@@ -53,6 +57,22 @@ type testChannel struct {
 	// delRetval is the retval of an IPRouteAddDelV2 delete of a prefix in it,
 	// so one leftover can be refused while the others are removed.
 	delRetval map[netip.Prefix]int32
+	// silent holds the prefixes whose IPRouteAddDelV2 gets no answer, as GoVPP
+	// reports it once the reply timeout passed.
+	silent map[netip.Prefix]bool
+}
+
+// stillConnected is the connection state of a VPP that never goes away.
+func stillConnected() bool { return false }
+
+// openBoundWriter is the writer the plugin opens on ch, with `fib vpp table-id`
+// 0 and no durable store. lost says whether its connection is gone.
+func openBoundWriter(t *testing.T, ch *testChannel, lost func() bool) *fibVPP {
+	t.Helper()
+	ch.fibSourceAddID = testRouteSourceID
+	f, err := openFibVPPWriterOn(newWriterChannel(ch, lost), 0, nil)
+	require.NoError(t, err)
+	return f
 }
 
 // testRouteSourceID is the FIB source id testRouteSource binds, distinct
@@ -72,31 +92,37 @@ type testRequestCtx struct {
 	req api.Message
 }
 
+// ReceiveReply answers as GoVPP does: it decodes the reply, and returns a retval
+// other than zero as an api.VPPApiError too (core.Channel processReply).
 func (r *testRequestCtx) ReceiveReply(msg api.Message) error {
 	if r.ch.sendErr != nil {
 		return r.ch.sendErr
 	}
+	retval := r.ch.retval
 	switch reply := msg.(type) {
 	case *ip.IPRouteAddDelV2Reply:
-		reply.Retval = r.ch.retval
-		if req, ok := r.req.(*ip.IPRouteAddDelV2); ok && !req.IsAdd {
+		if req, ok := r.req.(*ip.IPRouteAddDelV2); ok {
 			if prefix, err := fromVPPPrefix(req.Route.Prefix); err == nil {
-				if retval, refused := r.ch.delRetval[prefix]; refused {
-					reply.Retval = retval
+				if r.ch.silent[prefix] {
+					return core.ErrReplyTimeout
+				}
+				if refusal, refused := r.ch.delRetval[prefix]; refused && !req.IsAdd {
+					retval = refusal
 				}
 			}
 		}
+		reply.Retval = retval
 	case *fib.FibSourceAddReply:
-		reply.Retval = r.ch.retval
+		reply.Retval = retval
 		reply.ID = r.ch.fibSourceAddID
 	case *mpls.MplsRouteAddDelReply:
-		reply.Retval = r.ch.retval
+		reply.Retval = retval
 	case *mpls.MplsTableAddDelReply:
-		reply.Retval = r.ch.retval
+		reply.Retval = retval
 	case *mpls.SwInterfaceSetMplsEnableReply:
-		reply.Retval = r.ch.retval
+		reply.Retval = retval
 	}
-	return nil
+	return api.RetvalToVPPApiError(retval)
 }
 
 func (c *testChannel) SendRequest(msg api.Message) api.RequestCtx {
@@ -1201,4 +1227,211 @@ func TestFibRouteCount(t *testing.T) {
 	if got := installed.get(); got != 0 {
 		t.Errorf("routes_installed after flush: got %v, want 0", got)
 	}
+}
+
+// --- routes VPP refused or did not answer for ---
+
+// mainRoute is a change of the main table for prefix, toward 192.0.2.1.
+func mainRoute(action routeaction.Action, prefix string) incomingChange {
+	return incomingChange{TableID: testMainTable, Action: action,
+		Prefix: netip.MustParsePrefix(prefix), NextHop: netip.MustParseAddr("192.0.2.1")}
+}
+
+// failedRows is the JSON of each row of `show fib vpp`, by prefix.
+func failedRows(t *testing.T, f *fibVPP) map[string]string {
+	t.Helper()
+	data, err := json.Marshal(f.showInstalled())
+	require.NoError(t, err)
+	var rows []json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &rows))
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		var named showRow
+		require.NoError(t, json.Unmarshal(row, &named))
+		out[named.Prefix] = string(row)
+	}
+	require.Len(t, out, len(rows), "one row for each route")
+	return out
+}
+
+// TestFibReportsWedgedDataplane leaves one route of a batch unanswered, then
+// lets a later change of that route succeed.
+//
+// VALIDATES: AC-1, AC-2, AC-4, AC-10 -- the call returns, the timeout is counted
+// once, `show fib vpp` and the doctor check name the route, the healthy route
+// beside it keeps its row, and a later success on the same writer clears both.
+// PREVENTS: a route VPP never confirmed being absent from every report.
+func TestFibReportsWedgedDataplane(t *testing.T) {
+	const wedged, healthy = "10.1.0.0/24", "10.2.0.0/24"
+	for _, recovery := range []routeaction.Action{routeaction.Add, routeaction.Update, routeaction.Withdraw} {
+		t.Run(recovery.String(), func(t *testing.T) {
+			reg := newFibTestRegistry()
+			SetMetricsRegistry(reg)
+			defer fibVPPMetricsPtr.Store(nil)
+			timeouts := reg.counters["ze_fibvpp_reply_timeouts_total"]
+			require.NotNil(t, timeouts)
+
+			ch := &testChannel{}
+			f := openBoundWriter(t, ch, stillConnected)
+			ch.silent = map[netip.Prefix]bool{netip.MustParsePrefix(wedged): true}
+			f.processEvent(makeBatch(mainRoute(routeaction.Add, wedged), mainRoute(routeaction.Add, healthy)))
+
+			assert.InDelta(t, 1, timeouts.get(), 0, "one request went unanswered")
+			rows := failedRows(t, f)
+			assert.JSONEq(t, `{"prefix":"10.1.0.0/24","next-hop":"192.0.2.1","table-id":0,"skipped":true,`+
+				`"skip-reason":"VPP did not answer, so Ze does not know if VPP has this route"}`, rows[wedged])
+			assert.JSONEq(t, `{"prefix":"10.2.0.0/24","next-hop":"192.0.2.1","table-id":0}`, rows[healthy])
+
+			findings, err := answerDoctorCheck(routeFailuresCheckName, f, nil)
+			require.NoError(t, err)
+			require.Len(t, findings, 1)
+			assert.Equal(t, codeRouteFailed, findings[0].Code)
+			assert.Equal(t, string(diagnostic.SeverityError), findings[0].Severity)
+			assert.Equal(t, privilege.RestartRemedy(), findings[0].Fix)
+			assert.Equal(t, "fib-vpp: route 10.1.0.0/24 in IP table 0 failed. VPP did not answer, so Ze does not "+
+				"know if VPP has this route", findings[0].Message)
+
+			ch.silent = nil
+			f.processEvent(makeBatch(mainRoute(recovery, wedged)))
+			assert.NotContains(t, failedRows(t, f)[wedged], "skip")
+			findings, err = answerDoctorCheck(routeFailuresCheckName, f, nil)
+			require.NoError(t, err)
+			assert.Empty(t, findings, "a later success clears the finding")
+			assert.InDelta(t, 1, timeouts.get(), 0, "an answered request is not counted")
+		})
+	}
+}
+
+// TestRejectionIsNotAWedgedDataplane has VPP refuse a route, and the removal of
+// one it holds.
+//
+// VALIDATES: AC-9 -- a refusal is recorded as a refusal, does not match the
+// reply timeout and is not counted as one. The refused withdrawal of a route VPP
+// holds stays reported, and one of a route VPP never held does not.
+func TestRejectionIsNotAWedgedDataplane(t *testing.T) {
+	const refused, held = "10.1.0.0/24", "10.2.0.0/24"
+	reg := newFibTestRegistry()
+	SetMetricsRegistry(reg)
+	defer fibVPPMetricsPtr.Store(nil)
+
+	ch := &testChannel{}
+	f := openBoundWriter(t, ch, stillConnected)
+	f.processEvent(makeBatch(mainRoute(routeaction.Add, held)))
+	ch.retval = -6
+	f.processEvent(makeBatch(mainRoute(routeaction.Add, refused)))
+
+	failure := f.routeFailures[srv6RouteKey{prefix: netip.MustParsePrefix(refused)}]
+	require.Error(t, failure.err)
+	require.NotErrorIs(t, failure.err, core.ErrReplyTimeout)
+	require.NotErrorIs(t, failure.err, errVPPMutationUncertain)
+	assert.Equal(t, failureRefused, failure.reason)
+	assert.Contains(t, failedRows(t, f)[refused], `"skip-reason":"VPP refused the route: ip_route_add_del_v2 retval=-6`)
+
+	f.processEvent(makeBatch(mainRoute(routeaction.Withdraw, refused), mainRoute(routeaction.Withdraw, held)))
+	rows := failedRows(t, f)
+	assert.NotContains(t, rows, refused, "VPP never held the route")
+	assert.Contains(t, rows[held], `"skip-reason":"VPP refused to remove the route: `)
+	findings := routeFailureDoctorFindings(f)
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "the withdrawal of route 10.2.0.0/24 in IP table 0 failed")
+	assert.Contains(t, findings[0].Message, "VPP can still forward the prefix through it")
+
+	assert.InDelta(t, 0, reg.counters["ze_fibvpp_reply_timeouts_total"].get(), 0, "a refusal is an answer")
+}
+
+// TestFibStopsBatchWhenConnectionIsGone leaves every request unanswered, with
+// the connection up and with it gone after the first request.
+//
+// VALIDATES: AC-14 -- a batch over a gone connection ends after the request in
+// flight and records each route it leaves; over a connection that is up it asks
+// for every one.
+// PREVENTS: a full table waiting the reply timeout once for each route while the
+// lifecycle lock is held.
+func TestFibStopsBatchWhenConnectionIsGone(t *testing.T) {
+	prefixes := []string{"10.1.0.0/24", "10.2.0.0/24", "10.3.0.0/24"}
+	swap := func(label uint32) mplsfib.Entry {
+		return mplsfib.Entry{Action: mplsfib.ActionAdd, Op: mplsfib.OpSwap, InLabel: label,
+			OutLabels: []uint32{200}, NextHop: netip.MustParseAddr("192.0.2.1"), Source: 1}
+	}
+	for _, tc := range []struct {
+		name string
+		// run sends the batch and checks that three routes are recorded.
+		run func(t *testing.T, f *fibVPP)
+		up  int // the requests sent while the connection is up
+	}{
+		{"route batch", func(t *testing.T, f *fibVPP) {
+			f.processEvent(makeBatch(mainRoute(routeaction.Add, prefixes[0]), mainRoute(routeaction.Add, prefixes[1]),
+				mainRoute(routeaction.Add, prefixes[2])))
+			require.Len(t, f.routeFailures, 3)
+			for key, failure := range f.routeFailures {
+				assert.Equal(t, failureUnanswered, failure.reason, "%s", key.prefix)
+			}
+		}, 3},
+		{"stale-route sweep", func(t *testing.T, f *fibVPP) {
+			f.sweepStaleRoutes()
+			keys, _, _ := f.routes.staleFailures()
+			assert.Len(t, keys, 3)
+		}, 3},
+		{"stale-label sweep", func(t *testing.T, f *fibVPP) {
+			f.labelStale = []labelPosition{{inLabel: 100, eos: 1}, {inLabel: 100}, {inLabel: 101, eos: 1}}
+			f.sweepStaleLabels()
+			assert.Len(t, f.staleLabelFailuresLocked(), 3)
+		}, 3},
+		{"label batch", func(t *testing.T, f *fibVPP) {
+			f.labelTableReady = true
+			var acknowledged error
+			f.handleMPLSEntry(&mplsfib.EntryBatch{Entries: []mplsfib.Entry{swap(100), swap(101), swap(102)},
+				Acknowledge: func(err error) { acknowledged = err }})
+			require.ErrorIs(t, acknowledged, core.ErrReplyTimeout, "the producer learns that the batch failed")
+			assert.Empty(t, f.labelOwners)
+		}, 3},
+		{"label source removal", func(t *testing.T, f *fibVPP) {
+			f.labelOwners = map[uint32]uint16{100: 1, 101: 1, 102: 1}
+			require.ErrorIs(t, f.delLabelSourceLocked(1), core.ErrReplyTimeout)
+			assert.Len(t, f.labelOwners, 3, "a label that was not removed keeps its owner")
+		}, 6}, // two stack positions for each label
+	} {
+		for _, gone := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, gone=%t", tc.name, gone), func(t *testing.T) {
+				ch := &testChannel{ipTables: bothFamilies()}
+				for _, prefix := range prefixes {
+					ch.ipDump = append(ch.ipDump, vppRoute(0, prefix, testRouteSourceID))
+				}
+				opened := 0 // requests sent before the batch, zero while the writer opens
+				f := openBoundWriter(t, ch, func() bool { return gone && opened > 0 && len(ch.requests) > opened })
+				opened = len(ch.requests)
+				ch.sendErr = core.ErrReplyTimeout
+
+				tc.run(t, f)
+				want := tc.up
+				if gone {
+					want = 1 // the request in flight when the connection went
+				}
+				assert.Len(t, ch.requests, opened+want)
+			})
+		}
+	}
+}
+
+// fakeEpoch is a VPP connector whose connection the test names.
+type fakeEpoch struct {
+	generation uint64
+	err        error
+}
+
+func (e *fakeEpoch) ConnectionGeneration() (uint64, error) { return e.generation, e.err }
+
+// TestConnectionLostSince follows one connection through a loss and a new
+// connection.
+//
+// VALIDATES: AC-14 -- the connection of a writer is gone while there is none,
+// and stays gone once VPP has reconnected.
+func TestConnectionLostSince(t *testing.T) {
+	connector := &fakeEpoch{generation: 4}
+	lost := connectionLostSince(connector, 4)
+	assert.False(t, lost(), "the connection is the one the writer opened on")
+	connector.err = core.ErrNotConnected
+	assert.True(t, lost())
+	connector.generation, connector.err = 6, nil
+	assert.True(t, lost(), "another connection is not the writer's")
 }

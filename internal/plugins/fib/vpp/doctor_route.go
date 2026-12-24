@@ -57,7 +57,7 @@ var staleRouteCodeMeta = diagnostic.CodeMeta{
 		"its writer it lists every route under that source in every IP table, asks the system RIB and the label " +
 		"sources to re-announce what they want, and after 30 seconds removes every listed route nobody " +
 		"re-announced; the removal takes away only fib-vpp's source, never another owner's route for the same " +
-		"prefix. This ERROR means VPP refused to remove one, the IP tables could not be read, or VPP would not " +
+		"prefix. This ERROR means VPP refused to remove one or did not answer, the IP tables could not be read, or VPP would not " +
 		"register the FIB source, in which case fib-vpp programs no route at all. Remedy: restart Ze, " +
 		"which opens a new writer and runs the sweep again; when the FIB source is refused, " +
 		"run a VPP release that serves `fib_source_add` and `ip_route_add_del_v2` first. The finding's fix gives " +
@@ -99,7 +99,7 @@ func staleRouteDoctorFindings(f *fibVPP, unreachable error) []rpc.DoctorCheckDia
 	for _, k := range keys[:shown] {
 		var tb textbuf.Buffer
 		tb.Str("fib-vpp: ").Str(k.prefix.String()).Str(" in IP table ").Int(int64(k.table)).
-			Str(" was left in VPP by a previous run, nothing re-announced it, and VPP refused to remove it (").
+			Str(" was left in VPP by a previous run, nothing re-announced it, and fib-vpp could not remove it (").
 			Str(errs[k].Error()).Str("), so it still forwards")
 		findings = append(findings, staleRouteFinding(tb.String()))
 	}

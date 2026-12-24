@@ -8,8 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"go.fd.io/govpp/api"
-
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -282,7 +280,7 @@ func engineRegistration() *sdk.Registration {
 		Sends:        fibVPPSends(),
 		DoctorChecks: []rpc.DoctorCheckDecl{
 			labelEntriesCheckDecl, staleRoutesCheckDecl, srv6CheckDecl, tableIDCheckDecl,
-			refusedRoutesCheckDecl,
+			refusedRoutesCheckDecl, routeFailuresCheckDecl,
 		},
 	}
 }
@@ -299,6 +297,8 @@ func answerDoctorCheck(name string, f *fibVPP, unreachable error) ([]rpc.DoctorC
 		return srv6DoctorFindings(f), nil
 	case refusedRoutesCheckName:
 		return refusedRouteDoctorFindings(f), nil
+	case routeFailuresCheckName:
+		return routeFailureDoctorFindings(f), nil
 	default:
 		return answerLabelDoctorCheck(name, f)
 	}
@@ -331,12 +331,19 @@ func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6Stat
 	if connector == nil {
 		return nil, errFibVPPNoConnector
 	}
+	// Read before the channel opens: when VPP reconnects in between, the writer
+	// counts the connection as gone, and the event of the new one opens another.
+	generation, err := connector.ConnectionGeneration()
+	if err != nil {
+		return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
+			"why VPP is not answering", err)
+	}
 	ch, err := connector.NewChannel()
 	if err != nil {
 		return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
 			"why VPP is not answering", err)
 	}
-	return openFibVPPWriterOn(ch, table, store)
+	return openFibVPPWriterOn(newWriterChannel(ch, connectionLostSince(connector, generation)), table, store)
 }
 
 // openFibVPPWriterOn is openFibVPPWriter on an open channel. It bounds every
@@ -344,7 +351,7 @@ func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6Stat
 // open, or a route, instead of holding the lifecycle lock for ever
 // (reply_timeout.go). It owns ch: it closes it when it refuses, and the writer
 // it returns closes it otherwise.
-func openFibVPPWriterOn(ch api.Channel, table uint32, store srv6StateStore) (*fibVPP, error) {
+func openFibVPPWriterOn(ch *writerChannel, table uint32, store srv6StateStore) (*fibVPP, error) {
 	ch.SetReplyTimeout(vppReplyTimeout())
 	routes, err := openRouteSource(ch)
 	if err != nil {
@@ -478,7 +485,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:          cmdShowVPP,
 			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{"prefix", "next-hop", "table-id", "mpls"},
+			Columns:       []string{"prefix", "next-hop", "table-id", "mpls", "skipped", "skip-reason"},
 			AddressFields: []string{"prefix", "next-hop"},
 		},
 	}

@@ -61,7 +61,7 @@ var staleLabelCodeMeta = diagnostic.CodeMeta{
 	Description: "VPP keeps its FIB when Ze stops, so the label routes a previous fib-vpp writer installed in MPLS " +
 		"table 0 survive a Ze restart. When fib-vpp opens its writer it reads MPLS table 0, asks every label source " +
 		"(LDP, RSVP-TE, OSPF-SR, BGP EPE) to re-apply the entries it wants, and after 30 seconds removes every label " +
-		"route with an unreserved in-label that no source re-claimed. This ERROR means VPP refused to remove one, or " +
+		"route with an unreserved in-label that no source re-claimed. This ERROR means VPP refused to remove one or did not answer, or " +
 		"MPLS table 0 could not be read, so a label nobody advertises may still forward packets. A push (a labeled " +
 		"IP route) is not in MPLS table 0: the stale IP route sweep removes one a previous run left, and reports " +
 		"what it could not remove under doctor-fib-vpp-stale-route. Remedy: restart Ze, which opens a new writer and runs the sweep again; " +
@@ -120,7 +120,7 @@ func (f *fibVPP) staleLabelFindingsLocked() []rpc.DoctorCheckDiagnostic {
 	for _, p := range failures[:shown] {
 		var tb textbuf.Buffer
 		tb.Str("fib-vpp: in-label ").Int(int64(p.inLabel)).Str(" (").Str(eosName(p.eos)).
-			Str(") was left in MPLS table 0 by a previous run, no label source claims it, and VPP refused to remove it (").
+			Str(") was left in MPLS table 0 by a previous run, no label source claims it, and fib-vpp could not remove it (").
 			Str(f.labelSweepFailures[p].Error()).Str("), so it still forwards")
 		findings = append(findings, staleLabelFinding(tb.String()))
 	}

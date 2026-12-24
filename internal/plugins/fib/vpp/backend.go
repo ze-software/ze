@@ -4,7 +4,6 @@
 package fibvpp
 
 import (
-	"errors"
 	"fmt"
 	"net/netip"
 
@@ -16,9 +15,6 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 )
-
-// A missing API reply cannot prove that VPP rejected an ordinary mutation.
-var errVPPMutationUncertain = errors.New("VPP mutation result is uncertain")
 
 // vppRichRoute carries all attributes needed for full VPP FIB programming.
 type vppRichRoute struct {
