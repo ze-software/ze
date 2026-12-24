@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | blocked |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | config-cli |
@@ -938,6 +938,15 @@ or brings that opinion back.
 - [ ] **Commit B:** `remove plan/release/fixes/spec-start-from-an-accepted-configuration.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
 
 ---
+
+## Blocker
+
+Commit A (`3e30e80a72`) landed with the closure verification, news fragment, and `Design-approved: spec-start-from-an-accepted-configuration ddf4bbb67968...` trailer. Commit B (`remove plan/release/fixes/spec-start-from-an-accepted-configuration.md`) is blocked by two closure gates (not by code, tests, or review):
+
+1. **`departureRefusal` (`internal/le/commit/designapproval.go`, `departureRefusal` -> `closureChangeSet` -> `internal/le/commit/review.go`, `SpecWorkPopulation`):** All 6 departed pages (`docs/architecture/config/syntax.md`, `docs/guide/configuration.md`, `docs/architecture/appliance/device-config.md`, `docs/architecture/policyroute/policy-routing.md`, `docs/architecture/core-design.md`, and `docs/architecture/config/yang-config-design.md`) were already updated in `288ae261ab`, which carried `Spec-work: pre-upgrade-config-validation` because Spec 2 was `./le spec current` when `288ae261ab` landed. `SpecWorkPopulation` for `start-from-an-accepted-configuration` therefore contains none of those 6 pages.
+2. **Sibling citers of `plan/release/fixes/spec-start-from-an-accepted-configuration.md`:** Four citing files hold foreign uncommitted edits from concurrent sessions (`docs/architecture/core-design.md`, `plan/post-release/features/spec-vrf-4-protocols-and-services.md`, `plan/release/fixes/spec-ipsec-local-address-explicit.md`, `plan/release/fixes/spec-outbound-source-address-explicit.md`), and `plan/release/fixes/spec-no-built-in-servers.md` holds an approved design digest in `tmp/spec-design/approved/`.
+
+What clears it: Thomas's instruction on clearing `departureRefusal` for the 6 already-updated departed pages (without fabricating dummy edits), and clearing the 5 sibling citers once concurrent sessions finish with the foreign-dirty files.
 
 ## Implementation Summary
 
