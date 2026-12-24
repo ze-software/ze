@@ -79,6 +79,11 @@ and asked to confirm. His two next messages build on the embedding:
 
 > VPP should only be installed if the configuration is used.
 
+And on VPP running as Ze's user rather than as root:
+
+> With systemd we can make sure that the permissions are correct for the program
+> to run even if the files are owned by Z.
+
 "For free" is "for three", "VPPNZ" is "VPP and Ze", "Z" is "Ze", "the index
 server" is "a Linux server".
 
