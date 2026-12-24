@@ -10,7 +10,7 @@
 # this file cannot prove the internal path a second time.
 #
 # VALIDATES: spec-vrf-2-route-tables AC-8 for AC-1, AC-2, AC-18 without its Tab
-#            completion, and AC-19.
+#            completion and its BMP row, and AC-19.
 # PREVENTS:  a table number lost on the way to or from the forked system RIB.
 #
 # NOT PROVEN: AC-8 for AC-5. One plugin runs here.

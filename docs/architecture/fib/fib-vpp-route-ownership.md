@@ -170,6 +170,18 @@ in: the one of the entry's next-hop table when it names one, otherwise the
 route's own. A path with a device names the device and no table. A discard path
 names no table. The same holds for each equal-cost member and for a labeled
 route.
+
+A route can change between a labeled path, a group of equal-cost paths, a plain
+path and a discard. Each announcement goes by what it asks for, not by what the
+writer holds. It is one add under `ze-fib-vpp`, in the same table and without the
+multipath flag, so its path list replaces the one VPP holds. A route that loses its
+label is then an IP route, and VPP stops pushing the label. A withdrawal names no
+path, so it goes by what the writer holds.
+
+A discard keeps no label and no SRv6 SID, although BGP can leave them on a route it
+honors `BLACKHOLE` for: a push or a steering would forward the traffic.
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- isSinglePathMPLS -->
+<!-- test: internal/plugins/fib/vpp/tables_test.go TestVPPLabeledRouteLosesItsLabel, TestVPPLabeledRouteBecomesAGroupAndBack, TestVPPLabelLossThatFailsIsRetried, TestVPPDiscardReplacesSteering -->
 <!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf, vppTableOf, refuseInstanceTable -->
 <!-- source: internal/plugins/fib/vpp/doctor_refused.go -- noteTableVerdictLocked, refusedRouteDoctorFindings -->
 <!-- test: internal/plugins/fib/vpp/doctor_refused_test.go TestFibVPPReportsARefusedRoute, TestFibVPPRefusedRouteClears -->

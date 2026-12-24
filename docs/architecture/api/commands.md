@@ -2949,7 +2949,7 @@ show rib bgp [| limit <key> <value>...] [| view] [| terminal]  # Unified BGP rou
     views: received (default) | advertised | sent-received | candidates | best [| reason] |
            hidden | ecmp | adj-rib-in | pre-policy | status | summary
     limit keys: shared show rib keys (family, prefix, exact, covering, longest-match, longer,
-                next-hop, table, protocol) plus BGP provider keys (peer, asn, path, regexp,
+                next-hop, table, table-id, protocol) plus BGP provider keys (peer, asn, path, regexp,
                 community, community-list, as-path-list, origin, rpki, stale)
     covering, longest-match, exact: read the received routes (the default scope; refused on
              advertised and sent-received). covering lists every prefix containing the address,

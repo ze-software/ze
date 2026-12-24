@@ -1722,7 +1722,10 @@ var scopeKeywords = map[string]string{
 }
 
 // validLimitKeysList lists all keyed filters accepted under `| limit <key> <val>`.
-const validLimitKeysList = "peer, asn, family, prefix, exact, covering, longest-match, longer, next-hop, table, path, regexp, community, community-list, as-path-list, origin, rpki, stale, protocol"
+// The dispatcher refuses any other key before it forwards the line, so only an
+// internal caller meets this list. TestValidLimitKeysAreTheDeclaredKeys holds it
+// to the keys show rib and its bgp provider declare.
+const validLimitKeysList = "peer, asn, family, prefix, exact, covering, longest-match, longer, next-hop, table, table-id, path, regexp, community, community-list, as-path-list, origin, rpki, stale, protocol"
 
 // parsePipelineOperations reads the operations the engine declared for the
 // line into scope, selector, received walk and ordered stage list.

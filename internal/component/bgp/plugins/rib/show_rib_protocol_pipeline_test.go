@@ -97,8 +97,8 @@ func protocolRoutePrefixes(t *testing.T, r *RIBManager, extra ...string) []strin
 
 // TestProtocolPipelineSharedLimitKeys proves an injected protocol RIB accepts
 // every shared `| limit` key of show rib (`prefix`, `longest-match`, `exact`,
-// `covering`, `longer`, `next-hop`, `family`, `table`) with the documented
-// semantics, and that `request bgp rib query-routes` declares `| limit` so
+// `covering`, `longer`, `next-hop`, `family`, `table`, `table-id`) with the
+// documented semantics, and that `request bgp rib query-routes` declares `| limit` so
 // `show bmp | rib` passes the pipe partition.
 //
 // VALIDATES: spec-show-rib-5-bgp-rib AC-17 (C-8) for shared `| limit` keys
@@ -122,6 +122,11 @@ func TestProtocolPipelineSharedLimitKeys(t *testing.T) {
 		{"next-hop_v6", []string{"limit", "next-hop", "2001:db8::1"}, []string{"2001:db8::/32"}},
 		{"family_v6", []string{"limit", "family", "ipv6/unicast"}, []string{"2001:db8::/32"}},
 		{"table_matches_no_injected_row", []string{"limit", "table", "default"}, []string{}},
+		// VALIDATES: spec-vrf-2 AC-18: a BMP route is in none of Ze's tables.
+		// MUTATION: in routeTableIDMatch, answer true for an injected row; both
+		// rows below list every BMP route.
+		{"main_table_id_matches_no_injected_row", []string{"limit", "table-id", "254"}, []string{}},
+		{"other_table_id_matches_no_injected_row", []string{"limit", "table-id", "1001"}, []string{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

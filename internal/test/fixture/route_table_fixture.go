@@ -170,6 +170,9 @@ func routeTableScenario(ctx context.Context, p routeTablePlugin) error {
 	if err := requireShownRoute(ctx, p, cmdShowRIB, shownRoute{link: routeTableMainLink, named: true}, 0); err != nil {
 		return err
 	}
+	if err := requireEmptiedTable(ctx, p); err != nil {
+		return err
+	}
 	return importSay("withdrawing the table 1001 route left the main-table route in place")
 }
 
@@ -351,13 +354,40 @@ func requireShownRoute(ctx context.Context, p routeTablePlugin, line string, wan
 	if err := checkShownRow(&rows[0], want); err != nil {
 		return fmt.Errorf("%s: %w", line, err)
 	}
+	return requireOtherTables(line, &answer, otherTables)
+}
+
+// requireOtherTables checks that the answer of line counts want tables beside
+// the one it lists.
+func requireOtherTables(line string, answer *tableAnswer, want int) error {
 	if answer.OtherTables == nil {
 		return fmt.Errorf("%s carries no other-tables-total", line)
 	}
-	if *answer.OtherTables != otherTables {
-		return fmt.Errorf("%s counts %d other tables, want %d", line, *answer.OtherTables, otherTables)
+	if *answer.OtherTables != want {
+		return fmt.Errorf("%s counts %d other tables, want %d", line, *answer.OtherTables, want)
 	}
 	return nil
+}
+
+// requireEmptiedTable checks that `show rib | limit table-id 1001` is still
+// accepted once table 1001 lost its last route, lists no route for
+// routeTablePrefix, and counts the main table as the one other table.
+//
+// MUTATION: in the system RIB, leave a store with no route out of the known
+// table numbers; the command is refused.
+// MUTATION: count the listed table in place of the others; 0 is not 1.
+func requireEmptiedTable(ctx context.Context, p routeTablePlugin) error {
+	line := showTableCommand(routeTableInstance)
+	answer, err := showTable(ctx, p, line)
+	if err != nil {
+		return err
+	}
+	for i := range answer.Routes {
+		if answer.Routes[i].Prefix == routeTablePrefix {
+			return fmt.Errorf("%s still lists %s after its withdrawal", line, routeTablePrefix)
+		}
+	}
+	return requireOtherTables(line, &answer, 1)
 }
 
 func checkShownRow(row *tableRow, want shownRoute) error {
@@ -392,7 +422,11 @@ func checkShownRow(row *tableRow, want shownRoute) error {
 }
 
 // requireShownTables checks every way `show rib` selects a table while tables
-// 254 and 1001 hold the prefix.
+// 254 and 1001 hold the prefix. `| limit table` takes a name, so it refuses the
+// number 1001 that `| limit table-id` takes.
+//
+// MUTATION: let the check of a routing table name accept one the registry does
+// not hold; `| limit table 1001` is then accepted.
 func requireShownTables(ctx context.Context, p routeTablePlugin) error {
 	main := shownRoute{link: routeTableMainLink, named: true}
 	other := shownRoute{link: routeTableOtherLink}
@@ -409,11 +443,19 @@ func requireShownTables(ctx context.Context, p routeTablePlugin) error {
 			return err
 		}
 	}
-	return requireRouteTableRefusal(func() error {
+	if err := requireRouteTableRefusal(func() error {
 		_, err := p.command(ctx, showTableCommand(routeTableUnused))
 		return err
 	}, "a table that does not exist",
-		tableWord(routeTableUnused), tableWord(networkinstance.DefaultTableID), tableWord(routeTableInstance))
+		tableWord(routeTableUnused), tableWord(networkinstance.DefaultTableID), tableWord(routeTableInstance)); err != nil {
+		return err
+	}
+	number := tableWord(routeTableInstance)
+	return requireRouteTableRefusal(func() error {
+		_, err := p.command(ctx, cmdShowRIB+" | limit table "+number)
+		return err
+	}, "a table number where `| limit table` takes a name",
+		"unknown routing table "+number, "A routing table is default, the kernel main table")
 }
 
 // requireRouteTableRefusal runs call and requires the daemon to refuse it with a message

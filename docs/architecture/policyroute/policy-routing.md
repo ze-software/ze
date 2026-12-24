@@ -643,8 +643,8 @@ The fwmark range is `0x50000` to `0x5FFFF`. The auto table range is 2000 to 2999
 Policies that name the same next hop share its table
 ([allocation](#a-reinstall-changes-only-what-changed)).
 
-Ze reserves three table ranges: VRF tables (1000 to 1999, held for VRFs, no
-producer yet), policy-routing auto tables (2000 to 2999) and the IKE engine's
+Ze reserves three table ranges: VRF tables (1000 to 1999, one for each network
+instance, with the number the operator gives it), policy-routing auto tables (2000 to 2999) and the IKE engine's
 IPv6 tunnel-source guard tables (3000 to 3999). Each is declared once in
 `internal/core/iprule` (`VRFTables`, `PolicyRouteAutoTables`,
 `IPsecSourceGuardTables`), `TestTableRangesAreDisjoint` checks them against each

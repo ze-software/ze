@@ -10,8 +10,8 @@
 #
 # VALIDATES: spec-vrf-2-route-tables AC-1 and AC-2 (two tables hold the prefix,
 #            each route through its own device, and withdrawing one leaves the
-#            other), AC-18 without its Tab completion, and AC-19, with the system
-#            RIB inside the daemon.
+#            other), AC-18 without its Tab completion and its BMP row, and AC-19,
+#            with the system RIB inside the daemon.
 # PREVENTS:  a route of table 1001 written to the main table or replacing the
 #            main-table route, and a withdrawal that takes both.
 #

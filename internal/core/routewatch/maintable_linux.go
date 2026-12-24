@@ -280,7 +280,7 @@ func hidesIPv6Losses() bool {
 // that lacks it always sends the events. One that cannot be read may have it, and
 // a read too many is better than a loss not noticed.
 func settingIs(name string, value byte) bool {
-	data, err := os.ReadFile("/proc/sys/net/" + name) //nolint:gosec // name is one of the constants hidesIPv6Losses passes
+	data, err := os.ReadFile("/proc/sys/net/" + name) //nolint:gosec // name is a constant of this file
 	if errors.Is(err, fs.ErrNotExist) {
 		return false
 	}

@@ -391,6 +391,66 @@ func TestAdjRIBInLimitTable(t *testing.T) {
 	assert.Equal(t, float64(0), otherPreCount[pipeOpCount])
 }
 
+// TestAdjRIBInLimitOtherTableID proves `| limit table-id 1001` answers no
+// received route on `| adj-rib-in`, its `| status` and `| pre-policy`, whose
+// routes are all in the main table.
+//
+// VALIDATES: spec-vrf-2 AC-18 for the received routes.
+// PREVENTS: either view listing or counting main-table routes under the number
+// of an instance table.
+// MUTATION: under `case limitKeyTableID` in rib_commands.go, drop the line that
+// sets emptyTable; the adj-rib-in rows, count and status are those of every route.
+// MUTATION: drop the same line in pre_policy_view.go; the pre-policy ones are.
+func TestAdjRIBInLimitOtherTableID(t *testing.T) {
+	r := asnTestAdjRIBIn(t)
+	store := asnPrePolicyStore(t)
+	other := asnLimit(limitKeyTableID, "1001")
+	adj := sdk.PipeOperation{Name: pipeOpAdjRIBIn}
+	pre := sdk.PipeOperation{Name: pipeOpPrePolicy}
+	count := sdk.PipeOperation{Name: pipeOpCount}
+	status := sdk.PipeOperation{Name: pipeOpStatus}
+
+	// The control: with no limit each view holds routes, so an empty answer
+	// below comes from the limit.
+	require.NotEmpty(t, spec11RowPrefixes(t, spec11QueryJSON(t, r, cmdAdjRIBInQueryRoutes, adj)))
+	require.Equal(t, float64(3), spec11QueryJSON(t, r, cmdAdjRIBInQueryStatus, adj, status)["total-routes"])
+	require.NotEmpty(t, spec11RowPrefixes(t, spec11PrePolicyJSON(t, store, pre)))
+
+	otherAdj := spec11QueryJSON(t, r, cmdAdjRIBInQueryRoutes, other, adj)
+	assert.Empty(t, spec11RowPrefixes(t, otherAdj))
+	assert.Equal(t, float64(0), otherAdj[ribrows.EnvelopeRoutesTotal])
+	assert.Equal(t, float64(0), otherAdj[ribrows.EnvelopePrefixesTotal])
+	assert.Equal(t, float64(0), otherAdj[ribrows.EnvelopeRoutesSelected])
+	assert.Equal(t, float64(0), spec11QueryJSON(t, r, cmdAdjRIBInQueryRoutes, other, adj, count)[pipeOpCount])
+	assert.Equal(t, float64(0), spec11QueryJSON(t, r, cmdAdjRIBInQueryStatus, other, adj, status)["total-routes"])
+
+	otherPre := spec11PrePolicyJSON(t, store, other, pre)
+	assert.Empty(t, spec11RowPrefixes(t, otherPre))
+	assert.Equal(t, float64(0), otherPre[ribrows.EnvelopeRoutesTotal])
+	assert.Equal(t, float64(0), otherPre[ribrows.EnvelopePrefixesTotal])
+	assert.Nil(t, otherPre[ribrows.EnvelopeRoutesSelected])
+	assert.Equal(t, float64(0), spec11PrePolicyJSON(t, store, other, pre, count)[pipeOpCount])
+}
+
+// TestAdjRIBInUnknownLimitKeyListsTableID proves the refusal of an unknown
+// `| limit` key names table-id among the keys each view takes. The dispatcher
+// refuses such a key first, so only an internal caller meets this text.
+//
+// VALIDATES: spec-vrf-2 AC-18: both key lists name table-id.
+// PREVENTS: a list that leaves out a key the view accepts.
+// MUTATION: remove table-id from either list in parseAttrLimit's default case.
+func TestAdjRIBInUnknownLimitKeyListsTableID(t *testing.T) {
+	unknown := asnLimit("no-such-key", "1")
+	_, _, adjErr := asnTestAdjRIBIn(t).handleCommand(cmdAdjRIBInQueryRoutes, nil, "*",
+		unknown, sdk.PipeOperation{Name: pipeOpAdjRIBIn})
+	_, preErr := asnPrePolicyStore(t).show("*", []sdk.PipeOperation{unknown, {Name: pipeOpPrePolicy}})
+	for view, err := range map[string]error{pipeOpAdjRIBIn: adjErr, pipeOpPrePolicy: preErr} {
+		var refusal *opererr.Error
+		require.ErrorAs(t, err, &refusal, view)
+		assert.Contains(t, refusal.Why(), "table, table-id,", view)
+	}
+}
+
 // TestAdjRIBInSharedKeys proves every shared `show rib` `| limit` key
 // (`family`, `longest-match`, `covering`, `longer`, `exact`, `prefix`,
 // `next-hop`, `table`) works on both `| adj-rib-in` and `| pre-policy`.

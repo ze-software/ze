@@ -238,13 +238,13 @@ func parseAttrLimit(view, key, val string, definitions *policy.Registry, dst *ad
 		if view == pipeOpPrePolicy {
 			return opererr.New(
 				"unsupported pre-policy limit key "+strconv.Quote(key),
-				"Pre-policy route queries support peer, asn, family, prefix, exact, covering, longest-match, longer, next-hop, table, path, regexp, community, community-list, as-path-list, and origin",
+				"Pre-policy route queries support peer, asn, family, prefix, exact, covering, longest-match, longer, next-hop, table, table-id, path, regexp, community, community-list, as-path-list, and origin",
 				fixShowRIBPrePol,
 			)
 		}
 		return opererr.New(
 			"unsupported Adj-RIB-In limit key "+strconv.Quote(key),
-			"Adj-RIB-In route queries support peer, asn, family, prefix, exact, covering, longest-match, longer, next-hop, table, path, regexp, community, community-list, as-path-list, origin, and rpki",
+			"Adj-RIB-In route queries support peer, asn, family, prefix, exact, covering, longest-match, longer, next-hop, table, table-id, path, regexp, community, community-list, as-path-list, origin, and rpki",
 			fixShowRIBAdjIn,
 		)
 	}

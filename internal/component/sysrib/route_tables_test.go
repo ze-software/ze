@@ -184,6 +184,13 @@ func TestSysRIBWithdrawsFromTheTableARouteLeaves(t *testing.T) {
 // same address in its own table.
 // PREVENTS: a leaked route left on a dead device, or every table re-evaluated
 // for one table's change.
+//
+// A re-evaluation that changes nothing publishes nothing, so the publications
+// alone cannot show that the blue route was left alone. The test also reads the
+// dependents a change of each cover reaches, the list cascadeChanges starts from.
+//
+// MUTATION: in nhResolvers.covered, append the hops of every table's resolver.
+// MUTATION: in nhResolvers.track, record every hop in the main table's resolver.
 func TestSysRIBCascadePerTable(t *testing.T) {
 	forEachPlacement(t, func(t *testing.T, f *tablesFixture) {
 		f.insert(t, mainTable, "192.0.2.0/24", locrib.Path{Interface: "main0"})
@@ -195,6 +202,20 @@ func TestSysRIBCascadePerTable(t *testing.T) {
 		f.await(t, redTable, "198.51.100.0/24", overDevice("main0"))
 		f.await(t, blueTable, "198.51.100.0/24", overDevice("blue0"))
 		before := len(f.published(blueTable, "198.51.100.0/24"))
+
+		cover := netip.MustParsePrefix("192.0.2.0/24")
+		for coverTable, routeTable := range map[uint32]uint32{mainTable: redTable, blueTable: blueTable} {
+			reached, err := readConsumer(f.client.rib, f.client, "ze show rib nexthop", func(resolvers *nhResolvers) []nhDependent {
+				var dependents []nhDependent
+				for _, hop := range resolvers.covered(coverTable, cover, nil) {
+					dependents = append(dependents, resolvers.dependents(hop)...)
+				}
+				return dependents
+			})
+			require.NoError(t, err)
+			assert.Equal(t, []nhDependent{{table: routeTable, prefix: netip.MustParsePrefix("198.51.100.0/24")}}, reached,
+				"a change of the cover in table %d reaches the route of table %d alone", coverTable, routeTable)
+		}
 
 		f.insert(t, mainTable, "192.0.2.0/24", locrib.Path{Interface: "main1"})
 		f.await(t, redTable, "198.51.100.0/24", overDevice("main1"))

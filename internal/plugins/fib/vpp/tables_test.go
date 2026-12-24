@@ -233,6 +233,224 @@ func TestVPPPerTableRouteIdentity(t *testing.T) {
 	}
 }
 
+// requireOneAdd returns the one request ch got from index from on. It must be an
+// add in table under fib-vpp's source that replaces the paths VPP holds.
+func requireOneAdd(t *testing.T, ch *testChannel, from int, table uint32) *ip.IPRouteAddDelV2 {
+	t.Helper()
+	requests := ipRouteRequests(ch, from)
+	require.Len(t, requests, 1)
+	assert.True(t, requests[0].IsAdd)
+	assert.False(t, requests[0].IsMultipath, "the add replaces the path list")
+	assert.Equal(t, table, requests[0].Route.TableID)
+	assert.Equal(t, uint8(testRouteSourceID), requests[0].Route.Src)
+	return requests[0]
+}
+
+// requireRouteKind checks that the writer owns the route at key as a labeled
+// route or as an IP route, and never as both.
+func requireRouteKind(t *testing.T, f *fibVPP, key srv6RouteKey, labeled bool) {
+	t.Helper()
+	_, plain := f.installed[key]
+	assert.Equal(t, !labeled, plain, "owned as an IP route")
+	assert.Equal(t, labeled, f.mplsInstalled[key], "owned as a labeled route")
+}
+
+// TestVPPLabeledRouteLosesItsLabel installs a labeled route, updates it without
+// a label, then withdraws it, in the main table and in an instance table.
+//
+// VALIDATES: the update is one add in the same VPP table and under the same FIB
+// source, with one path and no label, so VPP replaces the path that pushes. The
+// writer then owns an IP route, and the withdrawal is one delete. The same holds
+// for a route that becomes a discard, also when BGP leaves the label on it.
+// PREVENTS: VPP pushing a label the peer withdrew, or forwarding traffic that a
+// blackhole must drop.
+// MUTATION: let isSinglePathMPLS also answer true for an update over a route this
+// writer holds as labeled, and the unlabeled updates send nothing. Without the Discards clause of
+// vppChangeOf, the last two cases push label 300 again.
+func TestVPPLabeledRouteLosesItsLabel(t *testing.T) {
+	const configured = 7
+	prefix, gateway := netip.MustParsePrefix("198.51.100.0/24"), netip.MustParseAddr("192.0.2.1")
+	labels := []uint32{300}
+	for name, tc := range map[string]struct {
+		routeType sysribevents.RouteType
+		labels    []uint32
+		want      fib_types.FibPathType
+	}{
+		"plain":             {0, nil, fib_types.FIB_API_PATH_TYPE_NORMAL},
+		"blackhole":         {sysribevents.RouteTypeBlackhole, nil, fib_types.FIB_API_PATH_TYPE_DROP},
+		"unreachable":       {sysribevents.RouteTypeUnreachable, nil, fib_types.FIB_API_PATH_TYPE_ICMP_UNREACH},
+		"prohibit":          {sysribevents.RouteTypeProhibit, nil, fib_types.FIB_API_PATH_TYPE_ICMP_PROHIBIT},
+		"labeled blackhole": {sysribevents.RouteTypeBlackhole, labels, fib_types.FIB_API_PATH_TYPE_DROP},
+		"labeled prohibit":  {sysribevents.RouteTypeProhibit, labels, fib_types.FIB_API_PATH_TYPE_ICMP_PROHIBIT},
+	} {
+		for tableName, table := range map[string]struct{ route, vpp uint32 }{
+			"main": {testMainTable, configured}, "instance": {testInstanceOne, testInstanceOne},
+		} {
+			t.Run(name+" in "+tableName, func(t *testing.T) {
+				ch := &testChannel{}
+				f := newTableWriter(ch, configured)
+				key := srv6RouteKey{prefix: prefix, table: table.vpp}
+				change := incomingChange{Action: routeaction.Add, Prefix: prefix, NextHop: gateway,
+					TableID: table.route, Labels: labels}
+				f.processEvent(makeBatch(change))
+				added := requireOneAdd(t, ch, 0, table.vpp)
+				require.Len(t, added.Route.Paths, 1)
+				require.Equal(t, uint8(1), added.Route.Paths[0].NLabels)
+				requireRouteKind(t, f, key, true)
+
+				before := len(ch.requests)
+				change.Action, change.Labels, change.RouteType = routeaction.Update, tc.labels, tc.routeType
+				f.processEvent(makeBatch(change))
+				replaced := requireOneAdd(t, ch, before, table.vpp)
+				require.Len(t, replaced.Route.Paths, 1)
+				assert.Equal(t, tc.want, replaced.Route.Paths[0].Type)
+				assert.Zero(t, replaced.Route.Paths[0].NLabels)
+				requireRouteKind(t, f, key, false)
+				assert.Empty(t, f.routeFailures)
+
+				before = len(ch.requests)
+				f.processEvent(makeBatch(withdrawChange(prefix, table.route)))
+				require.Len(t, ch.requests, before+1)
+				assert.Equal(t, map[ipRouteKey]uint8{{table: table.vpp, prefix: prefix}: testRouteSourceID},
+					routeDeletes(ch, before))
+				assert.Empty(t, f.installed)
+				assert.Empty(t, f.mplsInstalled)
+			})
+		}
+	}
+}
+
+// TestVPPLabeledRouteBecomesAGroupAndBack moves one route from a labeled path to
+// a labeled equal-cost group, back, to an unlabeled group and to a plain path.
+//
+// VALIDATES: each step is one add that replaces the path list with exactly the
+// paths and labels of that step, the writer owns the route as one kind, and the
+// withdrawal at the end is one delete.
+// PREVENTS: a stale label or a stale member after a step, and a route owned as
+// both kinds, which a withdrawal would leave half recorded.
+// MUTATION: remove delete(f.mplsInstalled, key) from the replace case of
+// applyChange, and the first group is owned as both kinds.
+func TestVPPLabeledRouteBecomesAGroupAndBack(t *testing.T) {
+	prefix := netip.MustParsePrefix("198.51.100.0/24")
+	first, second := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.2")
+	key := srv6RouteKey{prefix: prefix, table: testInstanceOne}
+	path := func(gateway netip.Addr, labels ...uint32) labeledPath {
+		return labeledPath{gateway: gateway, table: testInstanceOne, labels: append([]uint32{}, labels...)}
+	}
+	ch := &testChannel{}
+	f := newTableWriter(ch, 7)
+	for _, step := range []struct {
+		name    string
+		labels  []uint32
+		members []sysribevents.ECMPPath
+		push    bool
+		want    []labeledPath
+	}{
+		{"labeled", []uint32{300}, nil, true, []labeledPath{path(first, 300)}},
+		{"labeled group", []uint32{300}, []sysribevents.ECMPPath{{NextHop: second, Labels: []uint32{400}}}, false,
+			[]labeledPath{path(first, 300), path(second, 400)}},
+		{"labeled again", []uint32{301}, nil, true, []labeledPath{path(first, 301)}},
+		{"unlabeled group", nil, []sysribevents.ECMPPath{{NextHop: second}}, false,
+			[]labeledPath{path(first), path(second)}},
+		{"plain", nil, nil, false, []labeledPath{path(first)}},
+	} {
+		before := len(ch.requests)
+		f.processEvent(makeBatch(incomingChange{Action: routeaction.Update, Prefix: prefix, NextHop: first,
+			TableID: testInstanceOne, Labels: step.labels, ECMPPaths: step.members}))
+		assert.Equal(t, step.want, labeledPaths(requireOneAdd(t, ch, before, testInstanceOne)), step.name)
+		requireRouteKind(t, f, key, step.push)
+	}
+	before := len(ch.requests)
+	f.processEvent(makeBatch(withdrawChange(prefix, testInstanceOne)))
+	require.Len(t, ch.requests, before+1)
+	assert.Len(t, routeDeletes(ch, before), 1)
+	assert.Empty(t, f.installed)
+	assert.Empty(t, f.mplsInstalled)
+}
+
+// TestVPPLabelLossThatFailsIsRetried has VPP refuse the unlabeled update of a
+// labeled route, then announces the update again.
+//
+// VALIDATES: the writer still owns the labeled route VPP holds after the refusal
+// and records the failure. The second update replaces the route and clears it.
+// PREVENTS: a refused update that forgets the label VPP still pushes.
+// MUTATION: move delete(f.mplsInstalled, key) of the replace case above the call
+// that can fail, and the refused update loses the labeled route.
+func TestVPPLabelLossThatFailsIsRetried(t *testing.T) {
+	prefix := netip.MustParsePrefix("198.51.100.0/24")
+	key := srv6RouteKey{prefix: prefix, table: testInstanceOne}
+	ch := &testChannel{}
+	f := newTableWriter(ch, 7)
+	change := incomingChange{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.1"),
+		TableID: testInstanceOne, Labels: []uint32{300}}
+	f.processEvent(makeBatch(change))
+	requireRouteKind(t, f, key, true)
+
+	change.Action, change.Labels = routeaction.Update, nil
+	ch.retval = -1
+	f.processEvent(makeBatch(change))
+	require.Len(t, ch.requests, 2, "the update reaches VPP")
+	requireRouteKind(t, f, key, true)
+	require.Contains(t, f.routeFailures, key)
+	assert.Equal(t, failureRefused, f.routeFailures[key].reason)
+
+	ch.retval = 0
+	f.processEvent(makeBatch(change))
+	added := requireOneAdd(t, ch, 2, testInstanceOne)
+	require.Len(t, added.Route.Paths, 1)
+	assert.Zero(t, added.Route.Paths[0].NLabels)
+	requireRouteKind(t, f, key, false)
+	assert.Empty(t, f.routeFailures)
+}
+
+// TestVPPDiscardReplacesSteering turns an SRv6 route into a blackhole that still
+// carries its SID.
+//
+// VALIDATES: VPP is sent the drop, and the steering goes.
+// PREVENTS: steering that forwards the traffic a blackhole must drop.
+// MUTATION: remove the Discards clause of vppChangeOf, and the steering stays.
+func TestVPPDiscardReplacesSteering(t *testing.T) {
+	ch := newSRv6Model(0, 7, testInstanceOne)
+	f := openSRv6Writer(ch, newSRv6TestStore(t), 7)
+	plain := &mockBackend{}
+	f.backend = plain
+	change := steerChange(steeredPrefix, testInstanceOne)
+	f.processEvent(makeBatch(change))
+	require.Len(t, ch.steers, 1)
+
+	change.Action, change.RouteType = routeaction.Update, sysribevents.RouteTypeBlackhole
+	f.processEvent(makeBatch(change))
+	assert.Empty(t, ch.steers)
+	require.Len(t, plain.richReplaces, 1)
+	assert.Equal(t, sysribevents.RouteTypeBlackhole, plain.richReplaces[0].routeType)
+	assert.Equal(t, uint32(testInstanceOne), plain.richReplaces[0].tableID)
+}
+
+// TestVPPRouteCountFollowsTheLabel reads the gauge of installed IP routes while
+// one route loses its label and gets it back.
+//
+// VALIDATES: ze_fibvpp_routes_installed counts the route only while it is an IP
+// route.
+// PREVENTS: a gauge that stays at its old value until the next add or removal.
+// MUTATION: remove either routesInstalled.Set that the replace case of
+// applyChange and the install case of processMPLSChange make.
+func TestVPPRouteCountFollowsTheLabel(t *testing.T) {
+	reg := newFibTestRegistry()
+	SetMetricsRegistry(reg)
+	t.Cleanup(func() { fibVPPMetricsPtr.Store(nil) })
+	f := newTableWriter(&testChannel{}, 7)
+	change := testChange()
+	change.Action = routeaction.Update
+	for _, step := range []struct {
+		labels []uint32
+		want   float64
+	}{{[]uint32{300}, 0}, {nil, 1}, {[]uint32{300}, 0}} {
+		change.Labels = step.labels
+		f.processEvent(makeBatch(change))
+		assert.InDelta(t, step.want, reg.gauges["ze_fibvpp_routes_installed"].get(), 0, "labels %v", step.labels)
+	}
+}
+
 // tableIfaceBackend answers one link, for paths that name a device. The
 // embedded Backend is nil: the resolver calls GetLink and nothing else.
 type tableIfaceBackend struct{ iface.Backend }

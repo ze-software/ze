@@ -48,8 +48,8 @@ func TestRichBackendWithdrawDeletesInstalledPrefix(t *testing.T) {
 	assert.Empty(t, backend.added, "rich path must not also use the plain addRoute")
 	assert.Equal(t, nh.String(), f.installed[mainRoute(pfx.String())])
 
-	// sysrib's Withdraw carries only Action+Prefix (recomputeBest's
-	// len(protocols)==0 branch), so the delete must key on the prefix alone.
+	// sysrib's Withdraw carries the action, the prefix and the route table, and
+	// no path, so the delete must key on the prefix and the table.
 	f.processEvent(makeSysribPayload([]incomingChange{
 		{Action: routeaction.Withdraw, TableID: mainTableID, Prefix: pfx},
 	}))

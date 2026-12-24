@@ -103,7 +103,7 @@ func TestVPPSRv6SteeringLeftInFormerTableIsReported(t *testing.T) {
 // TestVPPSRv6FormerTableWarningWaitsForTheReplay runs the writer over steering
 // left in table 0, with no route to announce.
 //
-// VALIDATES: AC-25 -- doctor says nothing for labelSweepDelay, then reports the
+// VALIDATES: AC-38 -- doctor says nothing for labelSweepDelay, then reports the
 // steering, also when no route arrived to restore the ownership records.
 // PREVENTS: a warning for every prefix during the replay after a restart, and a
 // writer whose run never ends the wait.
@@ -135,7 +135,7 @@ func TestVPPSRv6FormerTableWarningWaitsForTheReplay(t *testing.T) {
 // TestVPPSRv6FailedFormerCleanupFinding announces a prefix whose steering in
 // the former table cannot be removed.
 //
-// VALIDATES: AC-25 -- the finding says the old steering can still forward, and
+// VALIDATES: AC-38 -- the finding says the old steering can still forward, and
 // a clean-up that failed only after the steering went leaves no finding.
 // PREVENTS: "it is not forwarding via SRv6" for a prefix the old and the new
 // steering both forward.

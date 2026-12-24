@@ -65,8 +65,8 @@ func (r Local) Priority() int {
 	return LocalPriority
 }
 
-// TableRange is a run of routing table IDs one Ze producer allocates from, First
-// and Last included.
+// TableRange is a run of routing table IDs held for one Ze use, First and Last
+// included.
 type TableRange struct {
 	First uint32
 	Last  uint32
@@ -83,12 +83,14 @@ func (r TableRange) Overlaps(other TableRange) bool {
 }
 
 // The table ranges Ze reserves. Each is declared once, here, so a new producer is
-// checked against every other (TestTableRangesAreDisjoint), and every operator table
-// ID is refused inside any of them (Reserved).
+// checked against every other (TestTableRangesAreDisjoint). An operator table ID is
+// refused inside any of them (Reserved), except the one of a network instance, which
+// MUST be in VRFTables.
 var (
-	// VRFTables is held for VRF tables, one per VRF. No producer allocates from it
-	// yet; it is reserved so an operator table placed there today does not collide
-	// with the VRF tables later.
+	// VRFTables holds the table of each network instance. The operator gives the
+	// instance its number, and networkinstance.ValidateTableID refuses one outside
+	// this range. The table of a `routing table` entry or of a policy's `then table`
+	// is refused inside it (Reserved), so neither shares a table with an instance.
 	VRFTables = TableRange{First: 1000, Last: 1999}
 	// PolicyRouteAutoTables is where the policy routing plugin places its auto
 	// tables, one per next hop.

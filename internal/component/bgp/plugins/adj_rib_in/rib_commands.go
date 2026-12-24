@@ -687,8 +687,9 @@ type adjRIBInQueryOptions struct {
 	// resolveLongestMatchLocked before admits reads it.
 	longestMatchAddr netip.Addr
 	longestBits      map[family.Family]int
-	// emptyTable is true when `| limit table` names a routing table other than
-	// BGP's `default` table (Spec 11 C-1, AC-5).
+	// emptyTable is true when `| limit table` or `| limit table-id` names a
+	// routing table other than the main table, which holds every received route
+	// (Spec 11 C-1, AC-5).
 	emptyTable  bool
 	hasRPKI     bool
 	rpkiState   uint8

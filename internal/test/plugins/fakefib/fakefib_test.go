@@ -79,7 +79,7 @@ func (b *recordingBus) Subscribe(_, _ string, _ func(any)) func() { return func(
 // VALIDATES: an add and a withdraw with no tableid, or with 0, are refused
 // before any emit; with tableid 1001 or 254 the batch carries that number.
 // PREVENTS: a functional test whose route reaches a FIB writer with no table,
-// which the writers read as the main table today and refuse later.
+// which every FIB writer refuses.
 func TestRunEmitRefusesAMissingTable(t *testing.T) {
 	previous := eventBusPtr.Load()
 	t.Cleanup(func() { eventBusPtr.Store(previous) })

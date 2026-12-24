@@ -4419,7 +4419,9 @@ and programs VPP's FIB via the GoVPP binary API. Every IP route and labeled push
 is installed through `ip_route_add_del_v2` under `fib-vpp`'s own VPP FIB source
 `ze-fib-vpp`, so a restarted writer can mark and sweep unclaimed IP routes from a
 previous run (`docs/architecture/fib/fib-vpp-route-ownership.md`). Single-path
-MPLS pushes dispatch through `processMPLSChange`, while labeled or unlabeled ECMP
+MPLS pushes, and the withdrawal of one the writer holds, dispatch through
+`processMPLSChange`. A route that loses its label takes the ordinary IP path, which
+replaces the labeled one, while labeled or unlabeled ECMP
 entries (`len(ECMPPaths) > 0`) dispatch through `addRichRoute` with per-path
 uniform-mode MPLS labels (`applyPathLabels`). Label swap and pop entries from
 LDP, RSVP-TE, OSPF-SR, and BGP EPE program VPP MPLS table 0 via `MplsRouteAddDel`

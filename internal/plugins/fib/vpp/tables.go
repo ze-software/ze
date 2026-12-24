@@ -43,7 +43,9 @@ func (c *vppChange) key() srv6RouteKey {
 // a VPP table belongs. The answer is a copy: other subscribers read the same
 // batch. A withdrawal sends no path, so its next-hop tables are not read. A
 // change that names no route table is refused, a withdrawal included: this
-// writer guesses no table and searches for none.
+// writer guesses no table and searches for none. A discard loses its label stack
+// and its SID here: BGP keeps them on a route it honors BLACKHOLE for, and a
+// push or a steering would forward the traffic the route must drop.
 func (f *fibVPP) vppChangeOf(change *incomingChange) (vppChange, error) {
 	c := vppChange{incomingChange: *change, routeTable: change.TableID}
 	var err error
@@ -52,6 +54,9 @@ func (f *fibVPP) vppChangeOf(change *incomingChange) (vppChange, error) {
 	}
 	if c.Action.Verb() == routeaction.VerbRemove {
 		return c, nil
+	}
+	if c.RouteType.Discards() {
+		c.Labels, c.SRv6SID = nil, netip.Addr{}
 	}
 	if c.NextHopTableID, err = f.lookupTableOf(change.NextHopTableID, c.TableID); err != nil {
 		return vppChange{}, err

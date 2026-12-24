@@ -382,16 +382,15 @@ func (c *vppChange) singlePathPush() bool {
 }
 
 // isSinglePathMPLS reports whether c belongs to the single-path MPLS push
-// handler rather than the rich multipath IP route path. That is one labeled
-// path, or an entry with no ECMP members over a labeled route this writer holds.
+// handler rather than the IP route path. An announcement goes by what it asks
+// for, so a route that lost its label becomes an IP route: the add replaces the
+// labeled path in VPP. A withdrawal names no path, so it goes by what this
+// writer holds.
 func (f *fibVPP) isSinglePathMPLS(c *vppChange) bool {
-	if c.singlePathPush() {
-		return true
+	if c.Action.Verb() == routeaction.VerbRemove {
+		return f.mplsInstalled[c.key()]
 	}
-	if len(c.ECMPPaths) > 0 {
-		return false
-	}
-	return f.mplsInstalled[c.key()]
+	return c.singlePathPush()
 }
 
 // addVPPRoute dispatches to rich, multi-path, or single-path based on fields present.
@@ -553,6 +552,8 @@ func (f *fibVPP) applyChange(c *vppChange, storeErr error) error {
 		delete(f.srv6Refusals, key)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeUpdates.Inc()
+			// A route that was labeled until now joins the IP routes.
+			m.routesInstalled.Set(float64(len(f.installed)))
 		}
 		return nil
 	case routeaction.VerbRemove:
@@ -593,6 +594,8 @@ func (f *fibVPP) processMPLSChange(c *vppChange) error {
 		delete(f.srv6Refusals, key)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeInstalls.Inc()
+			// A route that was an IP route until now leaves that count.
+			m.routesInstalled.Set(float64(len(f.installed)))
 		}
 		return nil
 	case routeaction.VerbRemove:
