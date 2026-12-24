@@ -9,17 +9,17 @@
 | Kind | daemon |
 | Subsystem | config-cli |
 | Scope | partial |
-| Scope gaps | live external plugin OnConfigVerify runs only inside daemon reload and commit transactions, full YANG conformance for bits, identityref, instance-identifier, leafref, deviation, if-feature and submodules remains tracked in plan/post-release/features/spec-config-yang-*.md |
+| Scope gaps | full YANG conformance for bits, identityref, instance-identifier, leafref, deviation, if-feature and submodules remains tracked in plan/post-release/features/spec-config-yang-*.md |
 | Level | experimental |
 | Components | internal/component/config |
 | Real-path tests | test/reload/commit-transactional.ci, test/reload/commit-verify-reject.ci, test/reload/config-reload-invalid-validator.ci, test/parse/config-startup-refuses-invalid-validator.ci, test/parse/config-secret-roundtrip.ci |
 | Docs | docs/features/configuration.md |
-| Doc review | 2026-11-28: `validateYangType` now checks bits, identityref, instance-identifier and leafref. `suppliedHandler`, `cmdRenameThrough` and `rollbackConfigThroughDaemon` implement the documented supplied-byte and storage-owner routes. |
+| Doc review | 2026-12-24: `TxCoordinator.VerifyOnly`, `OnConfigVerifyWithContext`, hub `SessionRoute` resolution, and owning-plugin `"risk"` warning gates now run across SSH, Web, REST, gRPC, and gNMI (`spec-commit-verify-risk-protocol`). Earlier: `validateYangType` checks bits, identityref, instance-identifier and leafref. |
 | Defect review | 2026-10-07: open: plan/release/fixes/spec-config-verify-rejects-unknown-keys.md, spec-config-leaf-consumption-gate.md, and the plan/post-release/features/spec-config-yang-*.md set |
 
 ## Description
 
-YANG-modeled config with prefix limits, update groups, session resilience, duplicate list-key rejection, side-effect-free in-process plugin verifiers for static/API/CLI validation, and transactional commits using active/candidate/rollback pointers. Live external plugin `OnConfigVerify` callbacks run only in daemon reload/commit transactions.
+YANG-modeled config with prefix limits, update groups, session resilience, duplicate list-key rejection, side-effect-free in-process plugin verifiers for static/API/CLI validation, live non-mutating `commit verify` with `VerifyOrigin` / `SessionRoute` and plugin `"risk"` warning gates, and transactional commits using active/candidate/rollback pointers.
 
 Read-only commands under `show config supplied` inspect bounded caller-held
 bytes through the same dump, validation, formatting, graph and comparison

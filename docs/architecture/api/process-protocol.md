@@ -2811,12 +2811,12 @@ site.
 | `deliver-event` | `{"event":"<json>"}` | `ok` | Single event |
 | `deliver-batch` | `{"events":[...]}` | `ok` | Batched events |
 | `execute-command` | `ExecuteCommandInput` | a record answer, read as one value into `ExecuteCommandOutput` | Command execution |
-| `config-verify` | `ConfigVerifyInput` | `ConfigVerifyOutput` | Validate candidate config |
+| `config-verify` | `ConfigVerifyInput` | `ConfigVerifyOutput` | Validate candidate config; optional `origin` carries committing session origin and hub-resolved `session-route`, optional `warnings` returns `VerifyWarning` rows |
 | `config-apply` | `ConfigApplyInput` | `ConfigApplyOutput` | Apply config changes |
 | `config-rollback` | `{"transaction-id":"..."}` | `ok` | Undo changes for a config transaction. The SDK runs the handler only for an accepted apply not yet committed |
 | `config-committed` | `{"transaction-id":"..."}` | `ok` | The transaction committed: its applies are permanent, and a later rollback must not undo them. A plugin built on an SDK older than this callback answers "unknown method": the engine logs it and the plugin keeps running its rollback handler on every rollback, as before |
 | `config-operation-decompose` | `ConfigOperationDecomposeInput` | `ConfigOperationDecomposeOutput` | Decompose a config diff into operations |
-| `config-operation-verify` | `ConfigOperationVerifyInput` | `ConfigOperationVerifyOutput` | Validate one config operation |
+| `config-operation-verify` | `ConfigOperationVerifyInput` | `ConfigOperationVerifyOutput` | Validate one config operation; optional `origin` and `warnings` match `config-verify` |
 | `config-operation-apply` | `ConfigOperationApplyInput` | `ConfigOperationApplyOutput` | Apply one config operation |
 | `config-operation-rollback` | `ConfigOperationRollbackInput` | `ConfigOperationRollbackOutput` | Undo applied config operations |
 | `config-operation-commit` | `ConfigOperationCommitInput` | `ConfigOperationCommitOutput` | Commit a config operation transaction |

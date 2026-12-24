@@ -257,6 +257,13 @@ client addresses may open SSH sessions. Refused clients are closed at `Accept`
 before the SSH banner (`ze_ssh_source_refused_total`), list edits apply live
 without rebinding or dropping open sessions, and a plain commit that would lock
 out your own SSH source address is refused unless you use `commit confirmed`.
+Remote commits that trigger plugin `"risk"` warnings against the committing
+session's resolved egress route also stop before apply unless you run
+`commit confirmed <seconds>` or `commit now force`; `force` never bypasses
+direct service ACL or interface-VRF lockouts. Run `commit verify` (SSH, Web, or
+API) to inspect live plugin warnings without applying state. Over gNMI `Set`,
+optional `ze-commit-confirmed` and `ze-commit-force` metadata (`"true"` or
+`"1"`) plumb the same flags while keeping the socket peer address authoritative.
 See [Service source access lists](source-access-lists.md).
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/ssh/metrics.go -- countSSHSourceRefusal -->

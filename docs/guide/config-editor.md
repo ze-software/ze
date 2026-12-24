@@ -311,8 +311,24 @@ and a `fix:` line you can type where you are. At the root the fix is
 `top set <full path> <value>`, which works from any position. A refused member
 of a leaf-list gets `delete <path> <member>` instead. A missing mandatory leaf
 names its `set` in brackets the same way, with `top` in front inside a
-context. `commit verify` and `show | errors` give the same list and apply
-nothing. They judge the configuration the daemon loads, without its
+context. `commit verify` and `show | errors` give the same static list and apply
+nothing. When connected to a running daemon, `commit verify` (over SSH, Web, or
+API) also runs the live verify-only plugin transaction (`TxCoordinator.VerifyOnly`),
+passing the committing session origin and hub-resolved `session-route` to each
+participating plugin (internal and external), displaying any structured warnings
+(`code`, `severity`, `subject`, `message`, `fix`), and discarding staged
+capabilities via `EventVerifyAbort` without changing running state.
+
+When a remote plain `commit now` triggers any plugin warning with severity
+`"risk"` (for example, a BGP, OSPF, IS-IS, static, interface, firewall, or policy-route
+change that affects the committing session's egress path), Ze stops before apply
+and lists each warning and fix (`commit confirmed <seconds>` or
+`commit now force`). `force` overrides plugin `"risk"` warnings only; direct
+service ACL and interface-VRF lockouts remain hard-gated on `commit confirmed`.
+Local console commits proceed and still report the warnings.
+<!-- source: internal/component/cli/verify_live.go -- FormatVerifyWarning, FormatVerifyWarnings -->
+<!-- source: cmd/ze/hub/verify_hook.go -- newLiveVerifyHook, newReloadWithOriginFunc -->
+<!-- source: cmd/ze/hub/verify_origin.go -- VerifyCandidateConfig, resolveVerifyOrigin --> They judge the configuration the daemon loads, without its
 deactivated entries: a deactivated peer beside an active one at the same
 remote address is no duplicate, and a list entry written beside a deactivated
 one under the same key is judged under that key. The editor's own messages

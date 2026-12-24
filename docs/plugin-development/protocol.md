@@ -1729,13 +1729,27 @@ A reply that fails to write while `Run` is still active returns an error,
 including when the peer disconnects during the callback.
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, isConnectionClosed -->
 
-**Config reload errors:** `config-verify` and `config-apply` return structured results
+**Config reload errors and risk warnings:** `config-verify` and `config-apply` return structured results
 with `{"status":"ok"}` or `{"status":"error","error":"..."}`. A plugin with no
 `OnConfigVerify` handler accepts at config-verify. A plugin that registered neither
 `OnConfigApply` nor `DeclareAppliesNothing` answers both with an error naming the
 plugin and the roots, so the reload is refused rather than accepted and ignored
 (handlers.md, "A plugin with no apply handler").
+
+Plugins that want to inspect the committing session origin and hub-resolved
+`session-route` during verification register `OnConfigVerifyWithContext` or
+`OnConfigOperationVerifyWithContext` instead of the legacy callback. Both receive
+an optional `*rpc.VerifyOrigin` and return optional `[]rpc.VerifyWarning` rows
+(`code`, `severity`, `subject`, `message`, `fix`). `composeCapabilityVerify`
+preserves `Warnings` alongside candidate `Capabilities`. Legacy `OnConfigVerify`
+handlers remain compatible and emit zero warnings. Warnings with severity
+`"risk"` hold a plain remote `commit now` behind `commit confirmed <seconds>` or
+`commit now force`; direct ACL and VRF lockouts checked by
+`sourceaccess.CheckCommitLockout` remain hard-gated on `commit confirmed`.
+Unknown severities are normalized to `"info"` and logged.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigVerify, OnConfigApply, initCallbackDefaults, configVerifyCallback, refuseConfigApply -->
+<!-- source: pkg/plugin/sdk/config_verify_context.go -- OnConfigVerifyWithContext, OnConfigOperationVerifyWithContext -->
+<!-- source: pkg/plugin/rpc/types.go -- VerifyOrigin, SessionRoute, VerifyWarning -->
 
 ## Batched Event Delivery
 

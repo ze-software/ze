@@ -293,7 +293,8 @@ route](#a-path-that-is-not-a-route)).
 | `PUT` | `/api/v1/config/sessions/{id}` | Set a value: `{"path":["bgp","router-id"],"value":"10.0.0.1"}` |
 | `DELETE` | `/api/v1/config/sessions/{id}/{path}` | Delete a config path, one URL segment per word (`%2F` keeps `/` inside a key) |
 | `GET` | `/api/v1/config/sessions/{id}/diff` | Preview pending changes |
-| `POST` | `/api/v1/config/sessions/{id}/commit` | Apply changes |
+| `POST` | `/api/v1/config/sessions/{id}/verify` | Run static and live verify-only checks without applying or closing the session; returns `{"valid": true, "warnings": [...]}` |
+| `POST` | `/api/v1/config/sessions/{id}/commit` | Apply changes; accepts optional JSON body `{"confirmed": bool, "force": bool}` (empty body remains valid; client IP headers are ignored) |
 | `DELETE` | `/api/v1/config/sessions/{id}` | Discard session |
 
 Sessions are owned by the authenticated user. Another user cannot access a
@@ -469,7 +470,8 @@ Typed config session management (same semantics as REST config sessions).
 | `EnterSession` | Start a candidate session |
 | `SetConfig` / `DeleteConfig` | Modify the candidate; `path` is `repeated string` (one word per element, keeping keys with dots intact) |
 | `DiffSession` | Preview pending changes |
-| `CommitSession` | Apply changes |
+| `VerifySession` | Run static and live verify-only checks without applying or closing the session; returns `VerifyResponse` (`valid`, `warnings`) |
+| `CommitSession` | Apply changes; optional `confirmed` and `force` fields plumb into `CommitOrigin` (peer socket address only) |
 | `DiscardSession` | Throw away changes |
 
 ### gRPC authentication
