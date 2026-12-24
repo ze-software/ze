@@ -327,11 +327,14 @@ to.
 - When Thomas sets a multi-phase goal and says he is away, run to completion
   without stopping at phase boundaries; return only for choices no RFC, agreed
   design, or rule answers.
-- During design, ask Thomas all open questions (with concrete configuration or
-  API examples, a high-level diagram showing how the pieces plug together,
-  rejected alternatives, and checked owner rulings). Once answered and approved
-  by the independent design judge (`ze-design-judge`), move the spec straight to
+- During design, ask Thomas all open questions and show a high-level summary
+  on screen of what you are going to do (concrete configuration or API examples,
+  a high-level diagram showing how the pieces plug together, rejected
+  alternatives, and checked owner rulings). Once answered and approved by the
+  independent design judge (`ze-design-judge`), move the spec straight to
   `ready` and implement it—no manual terminal-approval command is required.
+  When Thomas is marked away from keyboard, carry on without blocking and give
+  him that high-level presentation back when he returns.
 - Never depart from design documentation or earlier rulings without discussing
   it with Thomas (before/after user examples, alternatives, contradicted docs),
   unless the answer already follows from what he ruled, an RFC, or how the

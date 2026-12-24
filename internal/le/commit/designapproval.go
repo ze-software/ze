@@ -90,7 +90,7 @@ func departureRefusal(root string, options *Options, paths, removed []string, se
 	if len(departures) == 0 {
 		return nil
 	}
-	approval, approved, err := specdesign.Approved(root, name, text)
+	approval, approved, err := specdesign.ApprovedOrJudged(root, name, text)
 	if err != nil {
 		return couldNotRun(err)
 	}
@@ -101,10 +101,10 @@ func departureRefusal(root string, options *Options, paths, removed []string, se
 	var problems []string
 	for _, departure := range departures {
 		if !approved || !slices.Contains(approval.Departures, departure) {
-			problems = append(problems, name+" departs from "+departure.Page+" without Thomas's approval\n"+
-				"  why: a spec never departs from the design documentation without a discussion with Thomas, and his approval lists each departure\n"+
-				"  fix: present the departure to Thomas; he runs, from his own terminal: ./le spec design approve spec "+closed+
-				` words "<what he said>"`)
+			problems = append(problems, name+" departs from "+departure.Page+" without an approved design review\n"+
+				"  why: a spec never departs from the design documentation without a discussion with Thomas and an independent design-judge review\n"+
+				"  fix: run ./le spec design check spec "+closed+
+				` and have an independent ze-design-judge record ./le spec design judge spec `+closed+` verdict approve sentence "<verdict>"`)
 			continue
 		}
 		if !slices.Contains(changed, departure.Page) {

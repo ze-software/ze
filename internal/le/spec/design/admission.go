@@ -15,6 +15,7 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,14 +26,16 @@ import (
 // Admission is what lets a spec's design text start implementation, or why
 // nothing does.
 type Admission struct {
-	// Approval is Thomas's approval of this text, or, with Approval.Away set,
-	// the admission of a judged fix spec while he is away. It is valid only
-	// when Admitted.
+	// Approval is the design approval of this text (an independent judge
+	// verdict, a historical owner/carried approval, or an away admission). It
+	// is valid only when Admitted.
 	Approval Approval `json:"approval"`
 	Admitted bool     `json:"admitted"`
 	// ApprovedBefore is the day Thomas approved an earlier text of this spec,
 	// "" when he approved none (AC-24).
 	ApprovedBefore string `json:"approved-before,omitempty"`
+	// Problems names each check or judge problem blocking admission.
+	Problems []string `json:"problems,omitempty"`
 	// Away is Thomas's absence when he is recorded away, nil otherwise.
 	Away *Away `json:"away,omitempty"`
 	// AwayProblems names each condition of the away admission the spec fails,
@@ -41,17 +44,13 @@ type Admission struct {
 }
 
 // Admit answers whether the design text of the spec at relative, a
-// checkout-relative path, may start implementation on the day now falls on:
-// Thomas's approval of this text (the local record or a reachable
-// Design-approved: line), his approval of an earlier text carried to this one
-// (carry.go), else, while he is away, a fix spec with no departs
-// row whose check passes with the judge's current approval. An error is a
-// record or a history that could not be read, or a file name no record can
-// key on, never "not admitted".
-//
-// An away admission a trailer recorded admits only while Thomas is still
-// away: once he is back, the design waits for him ("he reviews it on return").
+// checkout-relative path, may start implementation: a historical owner or
+// carried approval, an already-committed judged trailer, or a passing
+// `./le spec design check` backed by a current `ze-design-judge` approval. An
+// error is a record or a history that could not be read, or a file name no
+// record can key on, never "not admitted".
 func Admit(root, relative, text string, now time.Time) (Admission, error) {
+	_ = now
 	spec, keyed := specText(relative, text)
 	if !keyed {
 		return Admission{}, errors.New(relative + errNotASpec)
@@ -63,16 +62,25 @@ func Admit(root, relative, text string, now time.Time) (Admission, error) {
 	if found && !approval.Away {
 		return Admission{Approval: approval, Admitted: true}, nil
 	}
-	away, problems, err := awayAdmission(root, spec, now)
+	judged, hasJudge, err := localJudgmentApproved(root, spec.stem, text, DesignDigest(text))
 	if err != nil {
 		return Admission{}, err
 	}
-	if away != nil && len(problems) == 0 {
-		admitted := Approval{Stem: spec.stem, Digest: DesignDigest(text), Date: away.From,
-			Away: true, From: away.From, Until: away.Until}
-		return Admission{Approval: admitted, Admitted: true, Away: away}, nil
+	if hasJudge {
+		derived, err := derive(root, spec)
+		if err != nil {
+			return Admission{}, err
+		}
+		checked, err := checkSpec(root, spec, derived, judgeStepOwed)
+		if err != nil {
+			return Admission{}, err
+		}
+		if len(checked) == 0 {
+			return Admission{Approval: judged, Admitted: true}, nil
+		}
+		return Admission{Admitted: false, Problems: checked}, nil
 	}
-	admission := Admission{Away: away, AwayProblems: problems}
+	admission := Admission{Problems: []string{spec.name() + ": no judge has judged this design"}}
 	record, recorded, err := ReadApproval(root, spec.stem)
 	if err != nil {
 		return Admission{}, err
@@ -83,40 +91,31 @@ func Admit(root, relative, text string, now time.Time) (Admission, error) {
 	return admission, nil
 }
 
-// Reason answers why the design cannot start, for a refusal's headline
-// (example 5, AC-24).
+// Reason answers why the design cannot start, for a refusal's headline.
 func (a Admission) Reason() string {
 	if a.ApprovedBefore != "" {
-		return "its design changed after Thomas approved it on " + a.ApprovedBefore
+		return "its design changed after approval on " + a.ApprovedBefore
 	}
-	return "its design has no owner approval, and only Thomas records one"
+	return "its design has not passed ./le spec design check and an independent ze-design-judge review"
 }
 
 // Refusal answers the lines under a refusal's headline for the spec at
-// relative: why, the away rule and what fails it when Thomas is away, and the
-// commands that check, judge and approve the design (example 5, AC-29).
+// relative: why, each check or judge problem, and the commands that clear it.
 func (a Admission) Refusal(relative string) []string {
-	lines := []string{`  why: a design reaches implementation only once Thomas approved it (ai/META-DECISIONS.md, "How agents work")`}
-	if a.Away != nil {
-		lines = append(lines, "  while Thomas is away, only a judged fix spec with no departure starts without his approval ("+
-			a.Away.From+" to "+a.Away.Until+"):")
-		for _, problem := range a.AwayProblems {
-			lines = append(lines, "    - "+problem)
-		}
+	lines := []string{`  why: a design reaches implementation once ./le spec design check passes and an independent ze-design-judge approves it (ai/META-DECISIONS.md, "How agents work")`}
+	for _, problem := range a.Problems {
+		lines = append(lines, "    - "+problem)
 	}
-	lines = append(lines,
-		"  if the change only adds rows for decisions Thomas made, or follows a rename on a page a row quotes, "+
-			"his earlier approval carries over: have ze-design-judge judge it, then run",
-		"    ./le spec design carry spec "+relative)
 	return append(lines,
-		"  fix: otherwise run ./le spec design check spec "+relative+", have ze-design-judge judge it, present its ## "+
-			presentationHeading+" to Thomas; he runs, from his own terminal:",
-		"    ./le spec design approve spec "+relative+` words "<what he said>"`)
+		"  fix: resolve the items above, run ./le spec design check spec "+relative+
+			`, and have an independent ze-design-judge record ./le spec design judge spec `+relative+` verdict approve sentence "<verdict>"`)
 }
 
-// Report answers the line a started spec's claim report carries: Thomas's
-// approval (AC-23), or the away admission he reviews on return (AC-28).
+// Report answers the line a started spec's claim report carries.
 func (a Admission) Report() string {
+	if a.Approval.Judged {
+		return "judged: " + a.Approval.Date + " " + strconv.Quote(a.Approval.JudgeSentence)
+	}
 	if a.Approval.Away {
 		return "admitted while Thomas is away (" + a.Approval.From + " to " + a.Approval.Until +
 			"): no design approval; he reviews it on return"
@@ -131,14 +130,10 @@ func (a Admission) Report() string {
 
 // OwedApprovalTrailer answers the Design-approved: line a commit carrying the
 // spec at relative, with text, owes on the day now falls on: Thomas's approval
-// from the local record whose digest matches, his own or the one carry wrote
-// (AC-31, carry.go), else the away admission
-// of the text (AC-28), and "" when no reachable commit is to carry it: one
-// already carries his approval of this stem and digest, an away line already
-// carries it and he has not approved it since, or nothing admits the text.
-// An away line of the same digest does not stop his approval, so a later
-// commit carries it to every checkout (AC-30, AC-31). A file
-// name no record can key on owes none, since no approval of it can exist.
+// from the local record whose digest matches, a judged clean design's verdict,
+// else the away admission of the text, and "" when no reachable commit is to
+// carry it. A file name no record can key on owes none, since no approval of
+// it can exist.
 func OwedApprovalTrailer(root, relative, text string, now time.Time) (string, error) {
 	spec, keyed := specText(relative, text)
 	if !keyed {
@@ -169,6 +164,30 @@ func OwedApprovalTrailer(root, relative, text string, now time.Time) (string, er
 	// his trailer every other checkout keeps listing the spec as waiting for him.
 	if found {
 		return FormatApprovalTrailer(record.approval(spec.stem)), nil
+	}
+	judgment, judgedFound, err := readJudgment(root, spec.stem)
+	if err != nil {
+		return "", err
+	}
+	if judgedFound && judgment.Verdict == judgeApprove && judgment.Digest == digest {
+		derived, err := derive(root, spec)
+		if err != nil {
+			return "", err
+		}
+		checked, err := checkSpec(root, spec, derived, judgeStepOwed)
+		if err != nil {
+			return "", err
+		}
+		if len(checked) == 0 {
+			return FormatApprovalTrailer(Approval{
+				Stem:          spec.stem,
+				Digest:        digest,
+				Date:          judgment.Date,
+				Words:         judgment.Sentence,
+				JudgeSentence: judgment.Sentence,
+				Judged:        true,
+			}), nil
+		}
 	}
 	if awayCarried {
 		return "", nil

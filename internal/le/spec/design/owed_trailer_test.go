@@ -89,3 +89,61 @@ func TestOwedApprovalTrailerAfterAwayAdmission(t *testing.T) {
 		t.Fatalf("the lookup answers %#v, want Thomas's approval from the trailer", approval)
 	}
 }
+
+// TestOwedApprovalTrailerForJudgedSpec verifies that a judged clean spec emits
+// a Design-approved: judged trailer once and Approved reads it back from git
+// history after the local judge file is removed.
+func TestOwedApprovalTrailerForJudgedSpec(t *testing.T) {
+	root := t.TempDir()
+	if err := designtest.InitRepository(root); err != nil {
+		t.Fatal(err)
+	}
+	spec, text := designtest.CleanSpec, designtest.CleanSpecText
+	if err := designtest.WriteCleanTree(root, spec, text); err != nil {
+		t.Fatal(err)
+	}
+	if err := designtest.SeedJudgment(root, spec, text, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+	owed, err := specdesign.OwedApprovalTrailer(root, spec, text, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := specdesign.FormatApprovalTrailer(specdesign.Approval{
+		Stem:          "spec-widget",
+		Digest:        specdesign.DesignDigest(text),
+		Date:          "2026-11-20",
+		JudgeSentence: "every verdict holds",
+		Judged:        true,
+	})
+	if owed != want {
+		t.Fatalf("judged spec owes %q, want %q", owed, want)
+	}
+
+	writeTree(t, root, map[string]string{spec: text})
+	for _, args := range [][]string{{"add", "--", spec}, {"commit", "-q", "-m", "judged\n\n" + owed}} {
+		if err := designtest.Git(root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owed, err = specdesign.OwedApprovalTrailer(root, spec, text, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owed != "" {
+		t.Fatalf("a second trailer was owed after the judged trailer landed: %q", owed)
+	}
+
+	if err := os.Remove(filepath.Join(root, "tmp", "spec-design", "judged", "spec-widget.md")); err != nil {
+		t.Fatal(err)
+	}
+	approval, found, err := specdesign.Approved(root, "spec-widget", text)
+	if err != nil || !found {
+		t.Fatalf("the judged trailer was not found: %v", err)
+	}
+	if !approval.Judged || approval.JudgeSentence != "every verdict holds" || approval.Commit == "" {
+		t.Fatalf("the lookup answers %#v, want the judged approval from the trailer", approval)
+	}
+}

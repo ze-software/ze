@@ -231,10 +231,10 @@ func TestClaimRefusesReadySpecWithoutApproval(t *testing.T) {
 	if !ok {
 		t.Fatalf("the refused claim answered %#v, want the claim report carrying the refusal", payload)
 	}
-	requireClaimText(t, report.Text(), "refusing to start spec-a.md: its design has no owner approval, and only Thomas records one",
-		"why: a design reaches implementation only once Thomas approved it",
+	requireClaimText(t, report.Text(), "refusing to start spec-a.md: its design has not passed ./le spec design check and an independent ze-design-judge review",
+		"why: a design reaches implementation once ./le spec design check passes and an independent ze-design-judge approves it",
 		"./le spec design check spec plan/post-release/engineering/spec-a.md",
-		`./le spec design approve spec plan/post-release/engineering/spec-a.md words "<what he said>"`)
+		`./le spec design judge spec plan/post-release/engineering/spec-a.md verdict approve sentence "<verdict>"`)
 	body, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -360,8 +360,8 @@ func TestClaimRefusesStaleApproval(t *testing.T) {
 	if report.Transitioned {
 		t.Fatal("a spec whose Task changed after the approval started")
 	}
-	requireClaimText(t, report.Text(), "refusing to start spec-a.md: its design changed after Thomas approved it on 2026-11-19",
-		"./le spec design check spec "+relative, "./le spec design approve spec "+relative)
+	requireClaimText(t, report.Text(), "refusing to start spec-a.md: its design changed after approval on 2026-11-19",
+		"./le spec design check spec "+relative, "./le spec design judge spec "+relative)
 	requireStillReady(t, owner, relative)
 
 	writeClaimSpec(t, root, relative, approvedSpecText)
@@ -418,25 +418,19 @@ func TestClaimFailsClosedOnUnreadableRecord(t *testing.T) {
 	requireStillReady(t, owner, relative)
 }
 
-// TestClaimAwayAdmitsJudgedFixSpecOnly is AC-28 and AC-29. Method: Thomas
-// away from 2026-11-19 to 2026-11-25. The judged clean fix spec starts and its
-// report names the away admission. A spec outside the fixes category, one
-// with a departs row, and one no judge approved are each refused with the
-// away rule and their problem. On 2026-11-26 the absence has lapsed and the
-// clean spec is refused as an unapproved one.
+// TestClaimAwayAdmitsJudgedFixSpecOnly verifies that judged clean specs start
+// immediately regardless of bucket or away state, while unjudged and
+// judge-refused specs are refused naming the missing judge verdict.
 func TestClaimAwayAdmitsJudgedFixSpecOnly(t *testing.T) {
-	awayRoot := func(t *testing.T, relative, text string, judged bool) string {
+	judgedRoot := func(t *testing.T, relative, text, verdict string) string {
 		t.Helper()
 		root := t.TempDir()
 		initFixtureRepository(t, root)
 		if err := designtest.WriteCleanTree(root, relative, text); err != nil {
 			t.Fatal(err)
 		}
-		if err := designtest.SeedAway(root, "2026-11-19", "2026-11-25"); err != nil {
-			t.Fatal(err)
-		}
-		if judged {
-			if err := designtest.SeedJudgment(root, relative, text, "approve"); err != nil {
+		if verdict != "" {
+			if err := designtest.SeedJudgment(root, relative, text, verdict); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -444,47 +438,48 @@ func TestClaimAwayAdmitsJudgedFixSpecOnly(t *testing.T) {
 	}
 	claim := func(t *testing.T, root, relative string, day time.Time) (specOwner, ClaimReport) {
 		t.Helper()
-		owner := specOwner{Root: root, SessionID: "away", WIPCap: 12, Now: func() time.Time { return day }}
+		owner := specOwner{Root: root, SessionID: "judged", WIPCap: 12, Now: func() time.Time { return day }}
 		report, err := owner.Claim(filepath.Base(relative))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return owner, report
 	}
-	awayRule := "while Thomas is away, only a judged fix spec with no departure starts without his approval"
 
-	root := awayRoot(t, designtest.CleanSpec, designtest.CleanSpecText, true)
+	root := judgedRoot(t, designtest.CleanSpec, designtest.CleanSpecText, "approve")
 	_, report := claim(t, root, designtest.CleanSpec, claimFixtureDay)
 	if !report.Transitioned {
-		t.Fatalf("the judged clean fix spec did not start while Thomas is away:\n%s", report.Text())
+		t.Fatalf("the judged clean fix spec did not start:\n%s", report.Text())
 	}
-	requireClaimText(t, report.Text(), "admitted while Thomas is away (2026-11-19 to 2026-11-25): no design approval; he reviews it on return")
+	requireClaimText(t, report.Text(), `judged: 2026-11-20 "every verdict holds"`)
 
-	departing := strings.Replace(designtest.CleanSpecText, "| agrees |", "| departs |", 1)
 	engineering := "plan/post-release/engineering/spec-widget.md"
-	for _, refused := range []struct {
-		name, relative, text, problem string
-		judged                        bool
-	}{
-		{"outside the fixes category", engineering, designtest.CleanSpecText, "is not a fix spec", true},
-		{"a departs row", designtest.CleanSpec, departing, "departs from docs/architecture/widget.md", true},
-		{"no judge approval", designtest.CleanSpec, designtest.CleanSpecText, "no judge has judged this design", false},
-	} {
-		t.Run(refused.name, func(t *testing.T) {
-			root := awayRoot(t, refused.relative, refused.text, refused.judged)
-			owner, report := claim(t, root, refused.relative, claimFixtureDay)
-			requireClaimText(t, report.Text(), "refusing to start spec-widget.md", awayRule, refused.problem)
-			requireStillReady(t, owner, refused.relative)
-		})
-	}
-
-	t.Run("lapsed", func(t *testing.T) {
-		root := awayRoot(t, designtest.CleanSpec, designtest.CleanSpecText, true)
-		owner, report := claim(t, root, designtest.CleanSpec, time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC))
-		requireClaimText(t, report.Text(), "refusing to start spec-widget.md: its design has no owner approval")
-		if strings.Contains(report.Text(), awayRule) {
-			t.Errorf("a lapsed absence still applied the away rule:\n%s", report.Text())
+	t.Run("engineering spec judged", func(t *testing.T) {
+		root := judgedRoot(t, engineering, designtest.CleanSpecText, "approve")
+		_, report := claim(t, root, engineering, claimFixtureDay)
+		if !report.Transitioned {
+			t.Fatalf("the judged engineering spec did not start:\n%s", report.Text())
 		}
+		requireClaimText(t, report.Text(), `judged: 2026-11-20 "every verdict holds"`)
+	})
+
+	t.Run("no judge approval", func(t *testing.T) {
+		root := judgedRoot(t, designtest.CleanSpec, designtest.CleanSpecText, "")
+		owner, report := claim(t, root, designtest.CleanSpec, claimFixtureDay)
+		if report.Transitioned {
+			t.Fatalf("an unjudged spec started:\n%s", report.Text())
+		}
+		requireClaimText(t, report.Text(), "refusing to start spec-widget.md", "no judge has judged this design")
+		requireStillReady(t, owner, designtest.CleanSpec)
+	})
+
+	t.Run("judge refused", func(t *testing.T) {
+		root := judgedRoot(t, designtest.CleanSpec, designtest.CleanSpecText, "refuse")
+		owner, report := claim(t, root, designtest.CleanSpec, claimFixtureDay)
+		if report.Transitioned {
+			t.Fatalf("a judge-refused spec started:\n%s", report.Text())
+		}
+		requireClaimText(t, report.Text(), "refusing to start spec-widget.md", "no judge has judged this design")
 		requireStillReady(t, owner, designtest.CleanSpec)
 	})
 }

@@ -188,3 +188,18 @@ func TestApprovedFlipFromSubagentIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestJudgedFlipToReadyPassesEachReadGate verifies a judged clean design's
+// design-to-ready flip passes each read gate from the main session.
+func TestJudgedFlipToReadyPassesEachReadGate(t *testing.T) {
+	root := approvedReadyFixture(t, approvedReadySpec)
+	if err := designtest.SeedJudgment(root, specFixturePath, approvedReadySpec, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	ready := flipped(t, approvedReadySpec)
+	for _, gate := range approvedReadyGates {
+		if code, message := probeApprovedReady(t, root, "", gate.check, ready); code != 0 {
+			t.Errorf("%s refused the judged design's move to ready (%d):\n%s", gate.check, code, message)
+		}
+	}
+}

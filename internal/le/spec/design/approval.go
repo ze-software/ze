@@ -34,6 +34,7 @@ import (
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
 	"github.com/ze-software/ze/internal/le/gitenv"
 	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
+	specpath "github.com/ze-software/ze/internal/le/spec/path"
 )
 
 // digestSections are the four sections the design digest covers, in order.
@@ -161,6 +162,9 @@ const awayWord = "away "
 // approval opens with its date, so neither word can open his words.
 const carriedWord = "carried "
 
+// judgedWord opens the value of a judge-approved design's trailer.
+const judgedWord = "judged "
+
 // The words between the cells of a carried approval's trailer value.
 const (
 	carriedJudgeWord    = "judge "
@@ -169,16 +173,19 @@ const (
 
 // Approval is a design approval the lookup found: Thomas's, from his record or
 // a trailer, his approval of an earlier text carried to this one
-// (CarriedFrom), or an admission while he was away (Away, From, Until).
+// (CarriedFrom), an independent judge's approval (Judged), or an admission
+// while he was away (Away, From, Until).
 type Approval struct {
 	Stem   string `json:"stem"`
 	Digest string `json:"digest"`
-	// Date is the day Thomas approved; for an away admission it is From.
-	Date  string `json:"date"`
-	Words string `json:"owner-words"`
-	Away  bool   `json:"away"`
-	From  string `json:"from"`
-	Until string `json:"until"`
+	// Date is the day Thomas approved (or the judge approved, when Judged);
+	// for an away admission it is From.
+	Date   string `json:"date"`
+	Words  string `json:"owner-words"`
+	Away   bool   `json:"away"`
+	Judged bool   `json:"judged,omitempty"`
+	From   string `json:"from"`
+	Until  string `json:"until"`
 	// Commit is the commit whose trailer carried the approval, or "" for the
 	// local record.
 	Commit     string      `json:"commit"`
@@ -200,11 +207,39 @@ func FormatApprovalTrailer(approval Approval) string {
 	if approval.Away {
 		return head + awayWord + approval.From + ".." + approval.Until
 	}
+	if approval.Judged {
+		return head + judgedWord + approval.Date + " " + strconv.Quote(approval.JudgeSentence)
+	}
 	if approval.CarriedFrom != "" {
 		return head + carriedWord + approval.CarriedFrom + " " + approval.CarriedOn + " " + carriedJudgeWord +
 			strconv.Quote(approval.JudgeSentence) + carriedApprovedWord + approval.Date + " " + approval.Words
 	}
 	return head + approval.Date + " " + approval.Words
+}
+
+// parseJudged reads the value of a judge-approved design's trailer after its
+// opening word, as FormatApprovalTrailer spells it, into approval.
+func parseJudged(value string, approval *Approval) error {
+	date, rest, found := strings.Cut(value, " ")
+	if !found {
+		return errors.New("it names no judge sentence")
+	}
+	if date == "" {
+		return errors.New("it names no judgment date")
+	}
+	quotedSentence, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return fmt.Errorf("its judge sentence is not a quoted string: %w", err)
+	}
+	sentence, err := strconv.Unquote(quotedSentence)
+	if err != nil {
+		return fmt.Errorf("its judge sentence is not a quoted string: %w", err)
+	}
+	approval.Judged = true
+	approval.Date = date
+	approval.JudgeSentence = sentence
+	approval.Words = sentence
+	return nil
 }
 
 // parseCarried reads the value of a carried approval's trailer after its
@@ -301,6 +336,22 @@ type approvalTrailer struct {
 	value string
 }
 
+// ApprovedOrJudged answers Approved first, then a matching local judge
+// approval record when no owner, carried, or committed trailer approval exists.
+func ApprovedOrJudged(root, stem, text string) (approval Approval, found bool, err error) {
+	approval, found, err = Approved(root, stem, text)
+	if err != nil {
+		return Approval{}, false, err
+	}
+	if found {
+		return approval, true, nil
+	}
+	if !specStem.MatchString(stem) {
+		return Approval{}, false, errors.New(stem + errNotASpec)
+	}
+	return localJudgmentApproved(root, stem, text, DesignDigest(text))
+}
+
 // approved answers the approval of text for stem (Approved).
 func (l *approvalLookup) approved(stem, text string) (Approval, bool, error) {
 	if !specStem.MatchString(stem) {
@@ -327,6 +378,34 @@ func (l *approvalLookup) approved(stem, text string) (Approval, bool, error) {
 	return Approval{}, false, nil
 }
 
+// localJudgmentApproved reads the local judge record of stem and answers an
+// Approval when the independent judge approved digest.
+func localJudgmentApproved(root, stem, text, digest string) (Approval, bool, error) {
+	record, found, err := readJudgment(root, stem)
+	if err != nil {
+		return Approval{}, false, err
+	}
+	if !found {
+		return Approval{}, false, nil
+	}
+	if record.Verdict != judgeApprove {
+		return Approval{}, false, nil
+	}
+	if record.Digest != digest {
+		return Approval{}, false, nil
+	}
+	departures := departsRows(specFile{text: text, sections: readrecord.Sections(text)})
+	return Approval{
+		Stem:          stem,
+		Digest:        record.Digest,
+		Date:          record.Date,
+		Words:         record.Sentence,
+		JudgeSentence: record.Sentence,
+		Judged:        true,
+		Departures:    departures,
+	}, true, nil
+}
+
 // trailerApproval converts a trailer to the lookup's answer, with the
 // departures of the spec text the trailer's commit carries.
 func (l *approvalLookup) trailerApproval(trailer approvalTrailer) (Approval, bool, error) {
@@ -340,7 +419,12 @@ func (l *approvalLookup) trailerApproval(trailer approvalTrailer) (Approval, boo
 		approval.Away, approval.From, approval.Until, approval.Date = true, from, until, from
 		return approval, true, nil
 	}
-	if rest, carried := strings.CutPrefix(trailer.value, carriedWord); carried {
+	if rest, judged := strings.CutPrefix(trailer.value, judgedWord); judged {
+		if err := parseJudged(rest, &approval); err != nil {
+			return Approval{}, false, fmt.Errorf("commit %s carries a Design-approved: judged line that cannot be read: %w; "+
+				"fix: have ze-design-judge judge %s.md again (./le spec design judge)", trailer.commit, err, trailer.stem)
+		}
+	} else if rest, carried := strings.CutPrefix(trailer.value, carriedWord); carried {
 		if err := parseCarried(rest, &approval); err != nil {
 			return Approval{}, false, fmt.Errorf("commit %s carries a Design-approved: carried line that cannot be read: %w; "+
 				"fix: have Thomas approve %s.md (./le spec design approve)", trailer.commit, err, trailer.stem)
@@ -516,6 +600,13 @@ func DepartureApproved(root, page string, row docconsistency.DecisionRow) (bool,
 			return true, nil
 		}
 	}
+	judged, err := departureJudged(root, page, row)
+	if err != nil {
+		return false, err
+	}
+	if judged {
+		return true, nil
+	}
 	lookup := approvalLookup{root: root}
 	trailers, err := lookup.load()
 	if err != nil {
@@ -565,6 +656,60 @@ func departureRecorded(root, dir, repair, page string, row docconsistency.Decisi
 			continue
 		}
 		if departureNamed(record.departures, page, row) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// departureJudged reports whether a local judge approval record names a live
+// spec whose current design digest matches and whose Design documents table
+// lists a departure from row of page.
+func departureJudged(root, page string, row docconsistency.DecisionRow) (bool, error) {
+	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(judgedDir)))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("read %s: %w", judgedDir, err)
+	}
+	for _, entry := range entries {
+		stem, isRecord := strings.CutSuffix(entry.Name(), ".md")
+		if !isRecord {
+			continue
+		}
+		if !specStem.MatchString(stem) {
+			continue
+		}
+		record, found, err := readJudgment(root, stem)
+		if err != nil {
+			return false, err
+		}
+		if !found {
+			continue
+		}
+		if record.Verdict != judgeApprove {
+			continue
+		}
+		relative, err := specpath.Find(root, stem+".md")
+		if errors.Is(err, specpath.ErrNoSpec) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relative))) //nolint:gosec // validated spec path inside root
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		text := string(body)
+		if DesignDigest(text) != record.Digest {
+			continue
+		}
+		if departureNamed(departsRows(specFile{text: text, sections: readrecord.Sections(text)}), page, row) {
 			return true, nil
 		}
 	}

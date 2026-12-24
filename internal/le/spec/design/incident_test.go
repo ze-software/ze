@@ -105,7 +105,7 @@ func TestIncidentPipeChainSpecIsRefused(t *testing.T) {
 		t.Fatalf("the refused claim answered %#v, want the claim report carrying the refusal", claimAnswer)
 	}
 	requireContains(t, "the incident claim", claim.Text(),
-		"refusing to start spec-plugin-dispatch-pipe-chain-reaches-the-handler.md: its design has no owner approval")
+		"refusing to start spec-plugin-dispatch-pipe-chain-reaches-the-handler.md: its design has not passed ./le spec design check and an independent ze-design-judge review")
 	body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(incidentSpec)))
 	if err != nil {
 		t.Fatal(err)

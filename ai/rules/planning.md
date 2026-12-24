@@ -24,7 +24,7 @@
 
 **Every spec MUST carry its metadata table right under `# Spec:`, and update `Status` at the start of each phase** so the file never lies about its state (`docs/contributing/spec-workflow.md`). Hooks validate the table and refuse source edits unless the claimed spec is `in-progress`.
 
-**A spec MUST reach `ready` only from the main session, after `./le spec design check` passes and an independent `ze-design-judge` approves it.** Ask Thomas all open design questions during the design stage (with concrete configuration or API examples and a high-level integration diagram); once answered and judged clean, move straight to `ready` and implement with no manual terminal-approval command (`docs/contributing/spec-workflow.md`).
+**A spec MUST reach `ready` only from the main session, after `./le spec design check` passes and an independent `ze-design-judge` approves it.** During design, ask Thomas all open questions and show a high-level summary on screen of what you are going to do (concrete configuration or API examples and a high-level integration diagram); once answered and judged clean, move straight to `ready` and implement with no manual terminal-approval command. If Thomas is marked away from keyboard, carry on and give him that high-level presentation when he returns (`docs/contributing/spec-workflow.md`).
 
 **Every spec in `design`, `ready`, `in-progress`, or `verification` MUST carry a `## Existing Mechanisms` table** (between `## Current Behavior` and `## Data Flow`) naming each existing Ze mechanism that does part of the job and whether the spec extends, replaces, or declines it with reason (`plan/templates/TEMPLATE.md`). Designs proposed beside an existing mechanism instead of extending it are refused at review.
 

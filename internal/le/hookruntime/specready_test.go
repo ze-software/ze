@@ -77,9 +77,9 @@ func TestSpecReadyNeedsTheApproval(t *testing.T) {
 		t.Fatalf("the refusal exited %d, want 2: %q", result.code, result.message)
 	}
 	for _, want := range []string{
-		specFixturePath + " cannot be marked ready: its design has no owner approval matching this text",
+		specFixturePath + " cannot be marked ready: its design has not passed ./le spec design check and an independent ze-design-judge review",
 		"./le spec design check spec " + specFixturePath,
-		"./le spec design approve spec " + specFixturePath + ` words "<what he said>"`,
+		"./le spec design judge spec " + specFixturePath + ` verdict approve sentence "<verdict>"`,
 	} {
 		if !strings.Contains(result.message, want) {
 			t.Errorf("the refusal does not say %q:\n%s", want, result.message)
@@ -92,6 +92,28 @@ func TestSpecReadyNeedsTheApproval(t *testing.T) {
 	}
 	if result := toReady(); result != nil {
 		t.Fatalf("the move to ready Thomas approved was refused: %q", result.message)
+	}
+
+	judgedRoot := t.TempDir()
+	if err := designtest.InitRepository(judgedRoot); err != nil {
+		t.Fatal(err)
+	}
+	cleanDesign := strings.Replace(designtest.CleanSpecText, "| Status | ready |", "| Status | design |", 1)
+	if err := designtest.WriteCleanTree(judgedRoot, designtest.CleanSpec, cleanDesign); err != nil {
+		t.Fatal(err)
+	}
+	if err := designtest.SeedJudgment(judgedRoot, designtest.CleanSpec, designtest.CleanSpecText, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	judgedCtx, ok := newContext(Payload{
+		SessionID: "sess-a", ToolName: "Edit",
+		ToolInput: map[string]any{"file_path": designtest.CleanSpec, "old_string": "| Status | design |", "new_string": "| Status | ready |"},
+	}, judgedRoot)
+	if !ok {
+		t.Fatal("newContext refused the judged fixture root")
+	}
+	if result := writeSpecReady(judgedCtx); result != nil {
+		t.Fatalf("the move to ready of a judged clean spec was refused: %q", result.message)
 	}
 
 	already := t.TempDir()

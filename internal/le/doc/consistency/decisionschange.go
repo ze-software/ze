@@ -298,8 +298,8 @@ func decisionRefusal(malformed, unadmitted, misplaced, unbound []string) string 
 	}
 	if len(unadmitted) != 0 {
 		tb.Str("  why: a decision row holds what Thomas decided, and it changes only with him\n").
-			Str("  fix: record the departure in the spec's ## Design documents and have Thomas approve it ").
-			Str(`(./le spec design approve spec <spec-path> words "<what he said>"),` + "\n").
+			Str("  fix: record the departure in the spec's ## Design documents and have an independent ze-design-judge approve it ").
+			Str("(./le spec design judge spec <spec-path>),\n").
 			Str(`       or, outside a spec, give Thomas this commit command with decision-change "<what he said>" to run from his terminal` + "\n")
 	}
 	return strings.TrimSuffix(tb.String(), "\n")

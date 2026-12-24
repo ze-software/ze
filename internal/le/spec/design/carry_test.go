@@ -252,7 +252,7 @@ func TestCarryReachesEveryGate(t *testing.T) {
 		t.Fatal("the changed text is admitted before any carry")
 	}
 	requireContains(t, "the admission refusal", strings.Join(admission.Refusal(widgetSpec), "\n"),
-		"./le spec design carry spec "+widgetSpec, "./le spec design approve spec "+widgetSpec)
+		"./le spec design check spec "+widgetSpec, "./le spec design judge spec "+widgetSpec)
 
 	writeJudgeRecord(t, root, text, "approve")
 	if output, code := runCarry(t, root, text); code != 0 {

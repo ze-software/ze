@@ -110,21 +110,23 @@ func TestClosureRefusesUnapprovedDeparture(t *testing.T) {
 		t.Fatal("a closure whose departure Thomas never approved was prepared")
 	}
 	for _, want := range []string{
-		"spec-departure departs from " + departurePage + " without Thomas's approval",
-		"./le spec design approve spec " + departureSpec,
+		"spec-departure departs from " + departurePage + " without an approved design review",
+		"./le spec design judge spec " + departureSpec,
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the closure was refused without saying %q: %v", want, err)
 		}
 	}
 
-	seedDepartureApproval(t, root)
+	if err := designtest.SeedJudgment(root, departureSpec, departureSpecText, "approve"); err != nil {
+		t.Fatal(err)
+	}
 	commitFixture(t, root, "the page states the new decision\n\nSpec-work: departure", map[string]string{
 		departurePage: "# Widget\n\n## Design decisions\n\n| Decision | It forbids | Source | Date |\n|---|---|---|---|\n" +
 			"| The widget renders its own text | Rendering in the surface | " + departureSpec + " | 2026-11-19 |\n",
 	}, nil)
 	if _, err := closeDeparture(root); err != nil {
-		t.Fatalf("the closure of an approved departure whose page the work corrected was refused: %v", err)
+		t.Fatalf("the closure of a judged departure whose page the work corrected was refused: %v", err)
 	}
 }
 

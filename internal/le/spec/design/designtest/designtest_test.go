@@ -52,8 +52,8 @@ func TestSeededRecordsAreRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !admission.Admitted || !admission.Approval.Away {
-		t.Fatalf("the judged clean fix spec was not admitted while away: %#v", admission)
+	if !admission.Admitted || !admission.Approval.Judged {
+		t.Fatalf("the judged clean fix spec was not admitted: %#v", admission)
 	}
 
 	if err := CommitAwayAdmission(away, CleanSpec, CleanSpecText, "2026-11-19", "2026-11-25"); err != nil {

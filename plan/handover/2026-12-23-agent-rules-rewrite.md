@@ -27,8 +27,15 @@ nothing here is ordered: it waits until he returns to it.
   he shapes user feel (configuration syntax, CLI, API format) and high-level
   software structure (module boundaries, separation of concerns, integration,
   performance architecture), leaving low-level internals to agents. Designs
-  presented to him include concrete configuration or API examples and a
-  high-level diagram showing how pieces plug together.
+  presented to him on screen include concrete configuration or API examples and
+  a high-level diagram showing how pieces plug together; when he is marked away
+  from keyboard, agents continue and hand that high-level summary back when he
+  returns.
+- Thomas removed the manual terminal design-approval gate (recorded in
+  `ai/META-DECISIONS.md` and `ai/rules/planning.md`, with the `./le` gate
+  updated to admit judged clean designs directly): ask all open questions
+  during design, and once answered and approved by `ze-design-judge`, move
+  straight to `ready` and implement.
 
 ## Still to rewrite
 
@@ -44,11 +51,6 @@ nothing here is ordered: it waits until he returns to it.
 
 Take one root cause at a time and keep the git bans and gated hooks absolute.
 
-- Thomas removed the manual terminal design-approval gate (recorded in
-  `ai/META-DECISIONS.md` and `ai/rules/planning.md`, with the `./le` gate
-  updated to admit judged clean designs directly): ask all open questions
-  during design, and once answered and approved by `ze-design-judge`, move
-  straight to `ready` and implement.
 - `docs/contributing/spec-workflow.md` and `docs/contributing/committing.md`
   carried concurrent edits from another session; update their "Design
   approval" and "Decision-changed" prose once those edits land.
