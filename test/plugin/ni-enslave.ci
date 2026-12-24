@@ -186,7 +186,7 @@ expect=stdout:pattern=local 192\.0\.2\.1 .*table 1001
 
 # raw_l3mdev_accept is 1 in a new network namespace, so a 0 is Ze's.
 cmd=foreground:seq=17:exec=cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
-expect=stdout:pattern=^0\n0\n0\s*$
+expect=stdout:pattern=^0\n0\n0\n
 
 cmd=foreground:seq=18:exec=ze cli -c "show network instance red | json compact":exit=0
 expect=stdout:contains="table-id":1001
