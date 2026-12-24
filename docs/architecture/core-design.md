@@ -4104,7 +4104,7 @@ the imported routes can be out of date, with the cause and its fix:
 | The socket cannot be opened, or failed | `doctor-kernel-routewatch-down`, error, both families | a round of reads of the family succeeds |
 | The system has no such table | `doctor-kernel-routewatch-down`, error | the plugin stops: it does not try again |
 | A read of a family failed | `doctor-kernel-routes-unreadable`, warning, that family | a whole round of reads of the family succeeds, or no route is left to read for |
-| Events were lost | `doctor-kernel-route-events-lost`, an error event and no finding, at most once in ten minutes | the reads that follow repair it |
+| Events were lost | `doctor-kernel-route-events-lost`, an error event, at most once in ten minutes; this check has no finding for it, and `recent-events` lists it as history | the reads that follow repair it |
 
 When the importer does not run, the check answers an error, because it cannot know
 whether the routes are up to date.

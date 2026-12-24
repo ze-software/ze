@@ -98,10 +98,10 @@ func kernelImportEventsLost(ctx context.Context, plugin *sdk.Plugin) (result err
 	if err := kernelImportLossReported(ctx, plugin); err != nil {
 		return err
 	}
-	if err := kernelImportLossNoFinding(ctx, plugin); err != nil {
+	if err := kernelImportLossHistoryOnly(ctx, plugin); err != nil {
 		return err
 	}
-	return importSay("two losses are one error event, and no doctor finding")
+	return importSay("two losses are one error event, which show doctor lists as history only")
 }
 
 // kernelImportLoseEvents stops the daemon, changes routes until the kernel dropped
@@ -251,9 +251,11 @@ func kernelImportLossReported(ctx context.Context, plugin *sdk.Plugin) error {
 	return nil
 }
 
-// kernelImportLossNoFinding requires that `show doctor` answers, and that no finding
-// has the code of the event.
-func kernelImportLossNoFinding(ctx context.Context, plugin *sdk.Plugin) error {
+// kernelImportLossHistoryOnly requires that `show doctor` has one row with the code of the
+// event, and that this is the row of the check recent-events, which lists each recent error
+// event. A row of the check kernel-route-import would tell the operator to repair what the
+// importer repairs by itself.
+func kernelImportLossHistoryOnly(ctx context.Context, plugin *sdk.Plugin) error {
 	data, err := plugin01RequireDone(ctx, plugin, "show doctor")
 	if err != nil {
 		return err
@@ -262,10 +264,18 @@ func kernelImportLossNoFinding(ctx context.Context, plugin *sdk.Plugin) error {
 	if !ok {
 		return fmt.Errorf("show doctor answered no list of diagnostics: %v", data)
 	}
+	var rows []map[string]any
 	for _, finding := range findings {
-		if plugin01Object(finding)["code"] == kernelImportLossCode {
-			return fmt.Errorf("show doctor has a finding for the lost events: %v", finding)
+		if row := plugin01Object(finding); row["code"] == kernelImportLossCode {
+			rows = append(rows, row)
 		}
+	}
+	if len(rows) != 1 {
+		return fmt.Errorf("show doctor has %d rows for the lost events, want the one of the history: %v", len(rows), rows)
+	}
+	const history = "error event on " + kernelImportLossSubject + ": 1 time, last at "
+	if message := fmt.Sprint(rows[0][fieldMessage]); !strings.Contains(message, history) {
+		return fmt.Errorf("show doctor: the row of the lost events does not say %q: %q", history, message)
 	}
 	return nil
 }

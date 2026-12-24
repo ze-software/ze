@@ -11,7 +11,8 @@
 #    each family can have found. `show errors` lists one event
 # 3. it does the same with the removal of both routes. The consumer loses both, and
 #    still holds a route that stayed in the kernel
-# 4. `show errors` still lists one event, and `show doctor` has no finding for it
+# 4. `show errors` still lists one event, and `show doctor` has one row for it, that of its
+#    history of events (recent-events), and none of the importer's own check
 #
 # VALIDATES: spec-vrf-2-route-tables AC-37 -- events lost twice within ten minutes raise
 #            one doctor-kernel-route-events-lost error, which `show errors` lists, and
@@ -85,7 +86,7 @@ cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=135s
 expect=exit:code=0
 expect=stderr:contains=OK: the importer found both routes whose events were lost
 expect=stderr:contains=OK: show errors names the lost events and the next command
-expect=stderr:contains=OK: two losses are one error event, and no doctor finding
+expect=stderr:contains=OK: two losses are one error event, which show doctor lists as history only
 # The importer logs each report with the count of losses. The second loss is reported
 # to nobody, and a report still on its way to the daemon when the fixture read
 # `show errors` would be in the log.
