@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -385,9 +386,10 @@ func TestClearBarrierSuccessFailureTimeoutRetry(t *testing.T) {
 	o := newOwner(st, notices, nil, barrier, nil)
 	o.clock = func() time.Time { return now }
 	g := groupConfig{
-		Name:   "drop",
-		Source: policygroup.SourceIdentity{Kind: sourceKindURL, URL: srv.URL},
-		URL:    srv.URL,
+		Name:          "drop",
+		Source:        policygroup.SourceIdentity{Kind: sourceKindURL, URL: srv.URL},
+		URL:           srv.URL,
+		SourceAddress: network.SourceAddressAuto(),
 	}
 	o.enqueueConfig(ownerConfig{systemRefresh: 3600, systemRetry: 60, groups: []groupConfig{g}})
 

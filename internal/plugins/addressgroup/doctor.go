@@ -27,6 +27,11 @@ import (
 const (
 	exampleDoctorJSON = "ze doctor '|' json"
 
+	// codeDoctorServiceNotStarted matches the code cmd/ze/hub/doctor_codes.go
+	// registers for services and entries kept unstarted because a required
+	// setting such as source-address is missing or unusable.
+	codeDoctorServiceNotStarted = "doctor-service-not-started"
+
 	codeAddressGroupStale       = "doctor-address-group-stale"
 	codeAddressGroupNoData      = "doctor-address-group-no-data"
 	codeAddressGroupUnreadable  = "doctor-address-group-unreadable"
@@ -187,6 +192,17 @@ func evaluateStoredGroupDiagnostics(ctx context.Context, cfg ownerConfig, reader
 	var diags []diagnostic.Diagnostic
 	for i := range cfg.groups {
 		g := &cfg.groups[i]
+		if g.Source.Kind == sourceKindURL && g.SourceErr != nil {
+			fix := urlSourceFix(g.Name)
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeDoctorServiceNotStarted,
+				Severity: diagnostic.SeverityWarning,
+				Message:  g.SourceErr.Error(),
+				Help:     "set a concrete IP address or auto on this URL address group",
+				Fix:      fix,
+			})
+			continue
+		}
 		stored, err := policygroup.ReadGroup(ctx, reader, g.Name, g.Source)
 		if errors.Is(err, policygroup.ErrNotStored) {
 			var tb textbuf.Buffer

@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	mdns "github.com/miekg/dns"
 
 	"github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/certpath"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -91,6 +93,9 @@ type urlFetcher struct {
 	tlsConfig *tls.Config
 	transport *http.Transport
 	client    *http.Client
+
+	mu       sync.Mutex
+	bySource map[network.SourceAddress]*http.Client
 }
 
 // listServerTLS is the TLS configuration of the production fetcher: the system
@@ -108,6 +113,7 @@ func newURLFetcher(resolve resolveFunc, tlsConfig *tls.Config) *urlFetcher {
 	f := &urlFetcher{
 		resolve:   resolve,
 		tlsConfig: tlsConfig,
+		bySource:  make(map[network.SourceAddress]*http.Client),
 	}
 	f.transport = &http.Transport{
 		// Never read HTTP_PROXY/HTTPS_PROXY environment variables so an
@@ -130,32 +136,102 @@ func newURLFetcher(resolve resolveFunc, tlsConfig *tls.Config) *urlFetcher {
 	return f
 }
 
+// clientForSource returns an HTTP client whose DialContext binds src via
+// network.RealDialer.SetSourceAddress. Each concrete source owns its own
+// Transport so pooled keep-alive connections never cross source addresses.
+func (f *urlFetcher) clientForSource(src network.SourceAddress) (*http.Client, error) {
+	var check network.RealDialer
+	if err := check.SetSourceAddress(src); err != nil {
+		return nil, err
+	}
+	if src.IsAuto() {
+		return f.client, nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if existing, ok := f.bySource[src]; ok {
+		return existing, nil
+	}
+	var tlsCfg *tls.Config
+	if f.transport != nil && f.transport.TLSClientConfig != nil {
+		tlsCfg = f.transport.TLSClientConfig.Clone()
+	} else if f.tlsConfig != nil {
+		tlsCfg = f.tlsConfig.Clone()
+	}
+	tr := &http.Transport{
+		Proxy:                 nil,
+		DisableCompression:    true,
+		TLSHandshakeTimeout:   fetchTLSHandshakeTimeout,
+		ResponseHeaderTimeout: fetchResponseHeaderTimeout,
+		TLSClientConfig:       tlsCfg,
+		DialContext: func(ctx context.Context, nw, addr string) (net.Conn, error) {
+			return f.dialContextWithSource(ctx, nw, addr, src)
+		},
+	}
+	client := &http.Client{
+		Transport: tr,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return errRedirectRefused
+		},
+	}
+	f.bySource[src] = client
+	return client, nil
+}
+
 // closeIdleConnections releases idle pooled HTTP connections on shutdown.
 func (f *urlFetcher) closeIdleConnections() {
-	if f != nil && f.transport != nil {
+	if f == nil {
+		return
+	}
+	if f.transport != nil {
 		f.transport.CloseIdleConnections()
+	}
+	f.mu.Lock()
+	clients := make([]*http.Client, 0, len(f.bySource))
+	for _, c := range f.bySource {
+		clients = append(clients, c)
+	}
+	f.mu.Unlock()
+	for _, c := range clients {
+		if tr, ok := c.Transport.(*http.Transport); ok {
+			tr.CloseIdleConnections()
+		}
 	}
 }
 
 // dialContext dials IP literals directly and resolves non-IP hostnames
 // exclusively through f.resolve (resolve:dns), preserving the original URL
-// hostname for HTTP Host and TLS ServerName verification.
-func (f *urlFetcher) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+// hostname for HTTP Host and TLS ServerName verification. Used by fetchBounded
+// (RIR delegated files, whose source-address belongs to spec-no-built-in-servers).
+func (f *urlFetcher) dialContext(ctx context.Context, nw, addr string) (net.Conn, error) {
+	return f.dialContextWithSource(ctx, nw, addr, network.SourceAddressAuto())
+}
+
+// dialContextWithSource binds src through network.RealDialer, checks IP literal
+// targets against src's family, and resolves non-IP hostnames exclusively
+// through f.resolve (resolve:dns), dialing only addresses matching src's family.
+func (f *urlFetcher) dialContextWithSource(ctx context.Context, nw, addr string, src network.SourceAddress) (net.Conn, error) {
+	dialer := &network.RealDialer{Timeout: fetchDialTimeout}
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return nil, err
+	}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
 	}
-	dialer := &net.Dialer{Timeout: fetchDialTimeout}
-	if _, parseErr := netip.ParseAddr(host); parseErr == nil {
-		return dialer.DialContext(ctx, network, addr)
+	if parsed, parseErr := netip.ParseAddr(host); parseErr == nil {
+		if famErr := network.CheckSourceFamily(src, parsed.Unmap().String()); famErr != nil {
+			return nil, famErr
+		}
+		return dialer.DialContext(ctx, nw, addr)
 	}
-	ips, resolveErr := f.resolveHost(ctx, host)
+	ips, resolveErr := f.resolveHostForSource(ctx, host, src)
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
 	var lastErr error
 	for _, ip := range ips {
-		conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip, port))
+		conn, dialErr := dialer.DialContext(ctx, nw, net.JoinHostPort(ip, port))
 		if dialErr == nil {
 			return conn, nil
 		}
@@ -167,16 +243,25 @@ func (f *urlFetcher) dialContext(ctx context.Context, network, addr string) (net
 	return nil, errNoResolvedAddress
 }
 
-// resolveHost queries A and AAAA through f.resolve (resolve:dns). It never
-// falls back to net.DefaultResolver or /etc/resolv.conf.
-func (f *urlFetcher) resolveHost(ctx context.Context, host string) ([]string, error) {
+// resolveHostForSource queries A and/or AAAA through f.resolve (resolve:dns)
+// matching src's address family. It never falls back to net.DefaultResolver or
+// /etc/resolv.conf.
+func (f *urlFetcher) resolveHostForSource(ctx context.Context, host string, src network.SourceAddress) ([]string, error) {
 	if f.resolve == nil {
 		return nil, errors.New("address-group: DNS resolver is not wired")
+	}
+	qtypes := []uint16{mdns.TypeA, mdns.TypeAAAA}
+	if src.IsAddr() {
+		if src.Addr().Is4() {
+			qtypes = []uint16{mdns.TypeA}
+		} else {
+			qtypes = []uint16{mdns.TypeAAAA}
+		}
 	}
 	var ips []string
 	seen := make(map[string]struct{})
 	var firstErr error
-	for _, qtype := range []uint16{mdns.TypeA, mdns.TypeAAAA} {
+	for _, qtype := range qtypes {
 		records, _, statusText, err := f.resolve(ctx, host, qtype)
 		if err != nil {
 			if firstErr == nil {
@@ -196,7 +281,11 @@ func (f *urlFetcher) resolveHost(ctx context.Context, host string) ([]string, er
 			if parsed.Zone() != "" {
 				continue
 			}
-			canonical := parsed.String()
+			unmapped := parsed.Unmap()
+			if err := network.CheckSourceFamily(src, unmapped.String()); err != nil {
+				continue
+			}
+			canonical := unmapped.String()
 			if _, dup := seen[canonical]; dup {
 				continue
 			}
@@ -215,31 +304,38 @@ func (f *urlFetcher) resolveHost(ctx context.Context, host string) ([]string, er
 	return nil, errors.Join(errNoResolvedAddress, errors.New(tb.String()))
 }
 
-// fetchURL is a convenience entry point calling f.fetch.
-func fetchURL(ctx context.Context, f *urlFetcher, rawURL string, vals storedValidators) fetchResponse {
-	return f.fetch(ctx, rawURL, vals)
+// fetchURL is a convenience entry point calling f.fetch without conditional validators.
+func fetchURL(ctx context.Context, f *urlFetcher, rawURL string, src network.SourceAddress) fetchResponse {
+	return f.fetch(ctx, rawURL, src, storedValidators{})
 }
 
 // fetch downloads rawURL using conditional validators when vals.hasDataset is
-// true. On a 304 validator mismatch (RFC 9111 Section 4.3.4), it records
-// revalidateMismatch and performs one immediate unconditional GET without
-// preconditions.
-func (f *urlFetcher) fetch(ctx context.Context, rawURL string, vals storedValidators) fetchResponse {
+// true, binding outbound sockets to src. On a 304 validator mismatch (RFC 9111
+// Section 4.3.4), it records revalidateMismatch and performs one immediate
+// unconditional GET without preconditions.
+func (f *urlFetcher) fetch(ctx context.Context, rawURL string, src network.SourceAddress, vals storedValidators) fetchResponse {
 	if err := validateURL(rawURL); err != nil {
+		return fetchResponse{outcome: outcomeFailedTransport, err: err}
+	}
+	client, err := f.clientForSource(src)
+	if err != nil {
+		return fetchResponse{outcome: outcomeFailedTransport, err: err}
+	}
+	if err := network.CheckSourceFamily(src, urlTargetHost(rawURL)); err != nil {
 		return fetchResponse{outcome: outcomeFailedTransport, err: err}
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, fetchRequestTimeout)
 	defer cancel()
 
 	conditional := vals.hasDataset && (vals.etag != "" || vals.lastModified != "")
-	resp := f.doOneGET(reqCtx, rawURL, vals, conditional)
+	resp := f.doOneGET(reqCtx, client, rawURL, vals, conditional)
 	if !resp.revalidateMismatch {
 		return resp
 	}
 	// RFC 9111 Section 4.3.4: a 304 whose validators do not identify the stored
 	// response must not update stored headers or data; perform one immediate
 	// unconditional GET without preconditions.
-	retry := f.doOneGET(reqCtx, rawURL, storedValidators{}, false)
+	retry := f.doOneGET(reqCtx, client, rawURL, storedValidators{}, false)
 	retry.revalidateMismatch = true
 	if errors.Is(retry.err, errUnconditionalNotMod) {
 		retry.outcome = outcomeRevalidateMismatch
@@ -247,7 +343,7 @@ func (f *urlFetcher) fetch(ctx context.Context, rawURL string, vals storedValida
 	return retry
 }
 
-func (f *urlFetcher) doOneGET(ctx context.Context, rawURL string, vals storedValidators, conditional bool) fetchResponse {
+func (f *urlFetcher) doOneGET(ctx context.Context, client *http.Client, rawURL string, vals storedValidators, conditional bool) fetchResponse {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, http.NoBody)
 	if err != nil {
 		return fetchResponse{outcome: outcomeFailedTransport, err: err}
@@ -268,7 +364,7 @@ func (f *urlFetcher) doOneGET(ctx context.Context, rawURL string, vals storedVal
 		}
 	}
 
-	httpResp, err := f.client.Do(req)
+	httpResp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, errRedirectRefused) {
 			return fetchResponse{outcome: outcomeFailedRedirect, err: errRedirectRefused}

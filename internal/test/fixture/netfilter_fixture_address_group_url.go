@@ -314,9 +314,9 @@ func addressGroupURLNotModified(ctx context.Context, args []string) error {
 	var cfg textbuf.Buffer
 	cfg.Str(agBaseSystemAndSSH(sshPort, false))
 	cfg.Str("policy {\n")
-	cfg.Str("\taddress-group ").Str(groupETag).Str(" { url \"").Str(pub.url(pathETag)).Str("\"; }\n")
-	cfg.Str("\taddress-group ").Str(groupLastMod).Str(" { url \"").Str(pub.url(pathLastMod)).Str("\"; }\n")
-	cfg.Str("\taddress-group ").Str(groupBoth).Str(" { url \"").Str(pub.url(pathBoth)).Str("\"; }\n")
+	cfg.Str("\taddress-group ").Str(groupETag).Str(" { url \"").Str(pub.url(pathETag)).Str("\"; source-address auto; }\n")
+	cfg.Str("\taddress-group ").Str(groupLastMod).Str(" { url \"").Str(pub.url(pathLastMod)).Str("\"; source-address auto; }\n")
+	cfg.Str("\taddress-group ").Str(groupBoth).Str(" { url \"").Str(pub.url(pathBoth)).Str("\"; source-address auto; }\n")
 	cfg.Str("}\n")
 	cfg.Str(agFirewallTableBlock(agURLTableNotMod, groupBoth))
 
@@ -644,6 +644,7 @@ func agUnfetchedConfig(sshPort, rawURL string, includeFeedTable bool) string {
 	tb.Str("policy {\n")
 	tb.Str("\taddress-group ").Str(agURLGroupFeed).Str(" {\n")
 	tb.Str("\t\turl \"").Str(rawURL).Str("\";\n")
+	tb.Str("\t\tsource-address auto;\n")
 	tb.Str("\t\tretry-interval 60;\n")
 	tb.Str("\t}\n")
 	tb.Str("}\n")
@@ -683,6 +684,7 @@ func agURLFirewallConfig(sshPort, table, group, rawURL string, forked bool) stri
 	tb.Str("policy {\n")
 	tb.Str("\taddress-group ").Str(group).Str(" {\n")
 	tb.Str("\t\turl \"").Str(rawURL).Str("\";\n")
+	tb.Str("\t\tsource-address auto;\n")
 	tb.Str("\t}\n")
 	tb.Str("}\n")
 	tb.Str(agFirewallTableBlock(table, group))

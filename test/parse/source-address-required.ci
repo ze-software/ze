@@ -553,3 +553,29 @@ expect=stdout:contains=configuration valid
 cmd=foreground:seq=34:exec=ze config validate -:stdin=mcp-source-listener
 expect=exit:code=0
 expect=stdout:contains=configuration valid
+
+stdin=ag-missing:terminator=EOF_AGM
+policy {
+	address-group feed {
+		url "https://lists.example.net/drop.txt";
+	}
+}
+EOF_AGM
+
+stdin=ag-auto:terminator=EOF_AGA
+policy {
+	address-group feed {
+		url "https://lists.example.net/drop.txt";
+		source-address auto;
+	}
+}
+EOF_AGA
+
+cmd=foreground:seq=35:exec=ze config validate -:stdin=ag-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set policy address-group feed source-address auto
+
+cmd=foreground:seq=36:exec=ze config validate -:stdin=ag-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid

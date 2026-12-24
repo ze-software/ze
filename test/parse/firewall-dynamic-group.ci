@@ -167,6 +167,7 @@ stdin=target-url:terminator=EOF_TGT_URL
 policy {
 	address-group url_g {
 		url "https://lists.example.net/drop.txt";
+		source-address auto;
 	}
 }
 firewall {

@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -333,9 +334,10 @@ func TestLiveRestoreFencesEarlierURLFetch(t *testing.T) {
 	st := newMemStateStore()
 	notices := &memNoticeSink{store: st}
 	urlGroup := groupConfig{
-		Name:   testRestoreURLGroup,
-		Source: policygroup.SourceIdentity{Kind: sourceKindURL, URL: srv.URL},
-		URL:    srv.URL,
+		Name:          testRestoreURLGroup,
+		Source:        policygroup.SourceIdentity{Kind: sourceKindURL, URL: srv.URL},
+		URL:           srv.URL,
+		SourceAddress: network.SourceAddressAuto(),
 	}
 
 	o := newOwner(st, notices, nil, nil, nil)

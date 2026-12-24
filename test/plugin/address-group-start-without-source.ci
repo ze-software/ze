@@ -1,0 +1,42 @@
+# Test: ze start keeps a URL address-group without source-address defined and never downloads it.
+# VALIDATES: AC-21 -- a url address-group with no source-address referenced by a
+#   firewall rule keeps the group defined at ze start, holds back the table when
+#   no stored list exists, runs no download, and reports doctor-service-not-started
+#   with the exact fix command.
+# PREVENTS: missing source-address dropping a policy address-group at start or
+#   starting an unstated HTTP fetch.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=20s
+
+stdin=no-source:terminator=EOF_NO_SOURCE
+policy {
+	address-group feed {
+		url "http://127.0.0.1:$PORT2/drop.txt";
+	}
+}
+firewall {
+	backend kernel;
+	table ag_missing_src {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-feed {
+				when {
+					source-address @feed;
+				}
+				then {
+					drop;
+				}
+			}
+		}
+	}
+}
+EOF_NO_SOURCE
+
+cmd=foreground:seq=1:exec=ze -:stdin=no-source:timeout=20s
+await=stderr:contains=doctor-service-not-started
+await=stderr:contains=set policy address-group feed source-address auto:timeout=20s:then=stop

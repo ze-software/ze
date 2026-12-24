@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -39,6 +40,7 @@ func TestParseDomainConfigReadsGroupsAndNames(t *testing.T) {
 					},
 					"drop": {
 						"url": "https://lists.example.net/drop.txt",
+						"source-address": "auto",
 						"refresh-interval": "7200",
 						"retry-interval": "45"
 					}
@@ -79,6 +81,9 @@ func TestParseDomainConfigReadsGroupsAndNames(t *testing.T) {
 	}
 	if drop.URL != "https://lists.example.net/drop.txt" {
 		t.Errorf("drop.URL = %q, want https://lists.example.net/drop.txt", drop.URL)
+	}
+	if !drop.SourceAddress.IsAuto() || drop.SourceErr != nil {
+		t.Errorf("drop source = (%v, %v), want (auto, nil)", drop.SourceAddress, drop.SourceErr)
 	}
 	if drop.RefreshInterval != 7200 {
 		t.Errorf("drop.RefreshInterval = %d, want 7200", drop.RefreshInterval)
@@ -224,6 +229,7 @@ func TestParseTTLFloorBoundaries(t *testing.T) {
 		t.Run("refresh-interval-"+tc.name, func(t *testing.T) {
 			g, err := parseURLGroup("drop", map[string]any{
 				sourceKindURL:       "https://lists.example.net/drop.txt",
+				leafSourceAddress:   "auto",
 				leafRefreshInterval: tc.val,
 			})
 			if tc.wantOK {
@@ -260,6 +266,7 @@ func TestParseTTLFloorBoundaries(t *testing.T) {
 		t.Run("retry-interval-"+tc.name, func(t *testing.T) {
 			g, err := parseURLGroup("drop", map[string]any{
 				sourceKindURL:     "https://lists.example.net/drop.txt",
+				leafSourceAddress: "auto",
 				leafRetryInterval: tc.val,
 			})
 			if tc.wantOK {
@@ -383,7 +390,7 @@ func TestParseOwnerConfigUnwrapsDaemonConfigSections(t *testing.T) {
 		},
 		{
 			Root: policy.RootName,
-			Data: `{"policy":{"address-group":{"feed":{"url":"https://lists.example.net/feed.txt"},"web":{"dns":["a.example.net"]},"static":{"cidr":["192.0.2.0/24"]}}}}`,
+			Data: `{"policy":{"address-group":{"feed":{"url":"https://lists.example.net/feed.txt","source-address":"auto"},"web":{"dns":["a.example.net"]},"static":{"cidr":["192.0.2.0/24"]}}}}`,
 		},
 	}
 
@@ -399,6 +406,9 @@ func TestParseOwnerConfigUnwrapsDaemonConfigSections(t *testing.T) {
 	}
 	if cfg.groups[0].Name != "feed" || cfg.groups[0].Source.Kind != sourceKindURL {
 		t.Errorf("group[0] = %+v, want feed/url", cfg.groups[0])
+	}
+	if cfg.groups[0].SourceAddress != network.SourceAddressAuto() || cfg.groups[0].SourceErr != nil {
+		t.Errorf("group[0] source = (%v, %v), want (auto, nil)", cfg.groups[0].SourceAddress, cfg.groups[0].SourceErr)
 	}
 	if cfg.groups[1].Name != "web" || cfg.groups[1].Source.Kind != sourceKindDNS {
 		t.Errorf("group[1] = %+v, want web/dns", cfg.groups[1])

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -76,6 +77,19 @@ type SourceAddressRegistration struct {
 	// WholeBlock skips closed-leaf registration and reports failures at the
 	// enclosing block path so startup drops the whole service block instead.
 	WholeBlock bool
+}
+
+var sourceAddressRegistry struct {
+	sync.RWMutex
+	entries []SourceAddressRegistration
+}
+
+// RegisteredSourceAddresses returns a snapshot of all registered outbound
+// source-address sites for schema-coverage tests.
+func RegisteredSourceAddresses() []SourceAddressRegistration {
+	sourceAddressRegistry.RLock()
+	defer sourceAddressRegistry.RUnlock()
+	return slices.Clone(sourceAddressRegistry.entries)
 }
 
 // sourceLeafError remembers which leaf on an entry produced the refusal so
@@ -209,12 +223,18 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 	}
 
 	schemaPath := strings.ReplaceAll(normalized, serviceBlockWildcardSuffix, "") + PathSep + leaf
-	return ni.RegisterInterfaceUse(ni.InterfaceUse{
+	if err := ni.RegisterInterfaceUse(ni.InterfaceUse{
 		Feature:     reg.Feature,
 		SchemaPaths: []string{schemaPath},
 		Kind:        ni.InterfaceUseLocalAddress,
 		Values:      sourceAddressInterfaceUses(normalized, leaf, isList),
-	})
+	}); err != nil {
+		return err
+	}
+	sourceAddressRegistry.Lock()
+	sourceAddressRegistry.entries = append(sourceAddressRegistry.entries, reg)
+	sourceAddressRegistry.Unlock()
+	return nil
 }
 
 func sourceAddressInterfaceUses(normalized, leaf string, isList bool) func(map[string]any) []ni.InterfaceUseValue {

@@ -130,6 +130,9 @@ func (s *schedule) resetWithRIR(cfg ownerConfig, urlDue urlStoredDue, dnsExp dns
 		}
 		switch g.Source.Kind {
 		case sourceKindURL:
+			if g.SourceErr != nil {
+				continue
+			}
 			u := urlUnit(g.Name)
 			if when, ok := s.due[u]; ok {
 				fresh[u] = when

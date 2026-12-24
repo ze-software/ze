@@ -750,6 +750,9 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 			if refusal, external := externalStartupRefusal(treeFailures, sectionFailures); external {
 				return nil, refusal
 			}
+			if unscopedErr := unscopedValidationError(treeFailures, sectionFailures); unscopedErr != nil {
+				return nil, unscopedErr
+			}
 			return nil, originalErr
 		}
 
@@ -803,6 +806,31 @@ func strictValidationError(treeFailures []treeValidatorFailure, sectionFailures 
 		return fmt.Errorf("%w: %w", ErrCustomValidation, treeFailures[0].err)
 	}
 	return joinSectionRefusals(sectionFailures)
+}
+
+// unscopedValidationError returns the failure(s) that caused
+// groupScopedFailures to return scoped=false so a kept closed leaf earlier in
+// treeFailures never masks the unregistered error that actually refused start.
+func unscopedValidationError(treeFailures []treeValidatorFailure, sectionFailures []SectionValidationError) error {
+	for _, f := range treeFailures {
+		if f.blockPath == "" {
+			return fmt.Errorf("%w: %w", ErrCustomValidation, f.err)
+		}
+	}
+	var unscoped []SectionValidationError
+	for _, ve := range sectionFailures {
+		if ve.Err.ExternalEndpoint != "" {
+			unscoped = append(unscoped, ve)
+			continue
+		}
+		if _, matched := matchServiceBlock(ve.Err.Path); !matched {
+			unscoped = append(unscoped, ve)
+		}
+	}
+	if len(unscoped) > 0 {
+		return joinSectionRefusals(unscoped)
+	}
+	return nil
 }
 
 func groupScopedFailures(treeFailures []treeValidatorFailure, sectionFailures []SectionValidationError) ([]*pendingExclusion, bool) {

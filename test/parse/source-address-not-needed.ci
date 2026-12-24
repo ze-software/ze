@@ -74,3 +74,15 @@ expect=stdout:contains=configuration valid
 cmd=foreground:seq=4:exec=ze config validate -:stdin=syslog-local-daemon
 expect=exit:code=0
 expect=stdout:contains=configuration valid
+
+stdin=address-group-cidr:terminator=EOF_AGC
+policy {
+	address-group static-nets {
+		cidr [ 192.0.2.0/24 ];
+	}
+}
+EOF_AGC
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=address-group-cidr
+expect=exit:code=0
+expect=stdout:contains=configuration valid

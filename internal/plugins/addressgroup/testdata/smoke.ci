@@ -31,6 +31,7 @@ environment {
 policy {
 	address-group smoke-feed {
 		url "http://127.0.0.1:$PORT2/feed.txt";
+		source-address auto;
 	}
 }
 EOF_CONF

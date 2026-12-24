@@ -189,6 +189,11 @@ func TestServerFixLinesStateSource(t *testing.T) {
 			commitLines:  []string{"set system archive offsite location https://backup.example.net/ze", "set system archive offsite source-address auto"},
 		},
 		{
+			fileContains: "cmd/ze/hub/service_mcp.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set environment mcp auth-mode oauth", "set environment mcp oauth authorization-server https://as.example.net", "set environment mcp oauth audience https://mcp.example.net", "set environment mcp oauth source-address auto"},
+		},
+		{
 			fileContains: "internal/component/config/mcp_target.go",
 			lineContains: "source-address auto",
 			commitLines:  []string{"set environment mcp auth-mode oauth", "set environment mcp oauth authorization-server https://as.example.net", "set environment mcp oauth audience https://mcp.example.net", "set environment mcp oauth source-address auto"},

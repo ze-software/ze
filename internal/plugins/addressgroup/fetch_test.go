@@ -23,6 +23,7 @@ import (
 	mdns "github.com/miekg/dns"
 
 	"github.com/ze-software/ze/internal/component/resolve/dns"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // TestFetchSendsStoredValidators verifies conditional GET sends stored ETag in
@@ -45,7 +46,7 @@ func TestFetchSendsStoredValidators(t *testing.T) {
 	defer srv.Close()
 
 	fetcher := newURLFetcher(nil, nil)
-	res := fetcher.fetch(context.Background(), srv.URL, storedValidators{
+	res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 		hasDataset:   true,
 		etag:         `"v1"`,
 		lastModified: "Mon, 14 Dec 2026 00:00:00 GMT",
@@ -81,7 +82,7 @@ func TestNotModifiedRefreshesMatchingOnly(t *testing.T) {
 		defer srv.Close()
 
 		fetcher := newURLFetcher(nil, nil)
-		res := fetcher.fetch(context.Background(), srv.URL, storedValidators{
+		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 			hasDataset: true,
 			etag:       `"same-tag"`,
 		})
@@ -102,7 +103,7 @@ func TestNotModifiedRefreshesMatchingOnly(t *testing.T) {
 		defer srv.Close()
 
 		fetcher := newURLFetcher(nil, nil)
-		res := fetcher.fetch(context.Background(), srv.URL, storedValidators{
+		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 			hasDataset:   true,
 			lastModified: lm,
 		})
@@ -200,7 +201,7 @@ func TestNotModifiedMismatchFetchesUnconditionally(t *testing.T) {
 		defer srv.Close()
 
 		fetcher := newURLFetcher(nil, nil)
-		res := fetcher.fetch(context.Background(), srv.URL, storedValidators{
+		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 			hasDataset: true,
 			etag:       `"a"`,
 		})
@@ -234,7 +235,7 @@ func TestNotModifiedMismatchFetchesUnconditionally(t *testing.T) {
 		defer srv.Close()
 
 		fetcher := newURLFetcher(nil, nil)
-		res := fetcher.fetch(context.Background(), srv.URL, storedValidators{
+		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 			hasDataset: true,
 			etag:       `"a"`,
 		})
@@ -263,7 +264,7 @@ func TestRejectPartialAndRedirect(t *testing.T) {
 		defer srv.Close()
 
 		fetcher := newURLFetcher(nil, nil)
-		res := fetcher.fetch(context.Background(), srv.URL, storedValidators{})
+		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{})
 		if res.err == nil || res.outcome != outcomeFailedRedirect {
 			t.Fatalf("got (err=%v, outcome=%q), want failed-redirect", res.err, res.outcome)
 		}
@@ -277,7 +278,7 @@ func TestRejectPartialAndRedirect(t *testing.T) {
 		defer srv.Close()
 
 		fetcher := newURLFetcher(nil, nil)
-		res := fetcher.fetch(context.Background(), srv.URL, storedValidators{})
+		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{})
 		if res.err == nil || res.outcome != outcomeFailedStatus {
 			t.Fatalf("got (err=%v, outcome=%q), want failed-status", res.err, res.outcome)
 		}
@@ -303,7 +304,7 @@ func TestBodyAtCapFails(t *testing.T) {
 	defer srv.Close()
 
 	fetcher := newURLFetcher(nil, nil)
-	res := fetcher.fetch(context.Background(), srv.URL, storedValidators{})
+	res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{})
 	if !errors.Is(res.err, errBodyTruncated) || res.outcome != outcomeFailedTruncated {
 		t.Fatalf("got (err=%v, outcome=%q), want errBodyTruncated/failed-truncated", res.err, res.outcome)
 	}
@@ -332,14 +333,14 @@ func TestFetchProxyDisabledAndDecompressedCap(t *testing.T) {
 	fetcher := newURLFetcher(nil, nil)
 
 	// Mode 0: plain 200 succeeds despite broken HTTP_PROXY env var.
-	res := fetcher.fetch(context.Background(), srv.URL, storedValidators{})
+	res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{})
 	if res.err != nil {
 		t.Fatalf("fetchURL failed with HTTP_PROXY set (proxy not disabled): %v", res.err)
 	}
 
 	// Mode 1: unexpected Content-Encoding: gzip is refused.
 	mode.Store(1)
-	res = fetcher.fetch(context.Background(), srv.URL, storedValidators{})
+	res = fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{})
 	if !errors.Is(res.err, errUnexpectedEncoding) || res.outcome != outcomeFailedEncoding {
 		t.Fatalf("got (err=%v, outcome=%q), want errUnexpectedEncoding/failed-encoding", res.err, res.outcome)
 	}
@@ -395,7 +396,7 @@ func TestFetchURLResolvesHostnameViaResolveDNSNotResolvConf(t *testing.T) {
 		MinVersion: tls.VersionTLS12,
 	})
 	targetURL := "https://" + net.JoinHostPort(testHost, port) + "/drop.txt"
-	res := fetchURL(context.Background(), fetcher, targetURL, storedValidators{})
+	res := fetchURL(context.Background(), fetcher, targetURL, network.SourceAddressAuto())
 	if res.err != nil {
 		t.Fatalf("HTTPS fetch via resolve:dns failed: %v", res.err)
 	}
@@ -413,7 +414,7 @@ func TestFetchURLResolvesHostnameViaResolveDNSNotResolvConf(t *testing.T) {
 	failFetcher := newURLFetcher(func(_ context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
 		return nil, 0, dns.StatusServerFailure.String(), errors.New("resolver unavailable")
 	}, &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
-	failRes := failFetcher.fetch(context.Background(), "https://localhost:"+port+"/drop.txt", storedValidators{})
+	failRes := failFetcher.fetch(context.Background(), "https://localhost:"+port+"/drop.txt", network.SourceAddressAuto(), storedValidators{})
 	if failRes.err == nil || failRes.outcome != outcomeFailedTransport {
 		t.Fatalf("expected failed-transport when resolve:dns fails, got (err=%v, outcome=%q)", failRes.err, failRes.outcome)
 	}

@@ -276,3 +276,33 @@ expect=exit:code=1
 expect=stdout:contains=0.0.0.0
 expect=stdout:contains=auto
 expect=stdout:contains=set environment mcp oauth source-address auto
+
+stdin=address-group-v4:terminator=EOF_AG4
+policy {
+	address-group feed {
+		url "https://lists.example.net/drop.txt";
+		source-address 0.0.0.0;
+	}
+}
+EOF_AG4
+
+stdin=address-group-v6:terminator=EOF_AG6
+policy {
+	address-group feed {
+		url "https://lists.example.net/drop.txt";
+		source-address ::;
+	}
+}
+EOF_AG6
+
+cmd=foreground:seq=16:exec=ze config validate -:stdin=address-group-v4
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set policy address-group feed source-address auto
+
+cmd=foreground:seq=17:exec=ze config validate -:stdin=address-group-v6
+expect=exit:code=1
+expect=stdout:contains=::
+expect=stdout:contains=auto
+expect=stdout:contains=set policy address-group feed source-address auto

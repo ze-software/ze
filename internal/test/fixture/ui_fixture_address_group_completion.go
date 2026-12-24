@@ -33,7 +33,7 @@ const (
 // add, rename, and remove without restarting the daemon.
 func addressGroupSourceCompletion(ctx context.Context, args []string) error {
 	stage1Policy := agCompletionPolicyBlock([]agCompGroup{
-		{name: agCompAlpha, sourceLine: `url "http://127.0.0.1:1/alpha.txt";`},
+		{name: agCompAlpha, sourceLine: `url "http://127.0.0.1:1/alpha.txt"; source-address auto;`},
 		{name: agCompBeta, sourceLine: `dns [ web.example.test ];`},
 		{name: agCompStatic, sourceLine: `cidr [ 192.0.2.0/24 ];`},
 	})
@@ -104,8 +104,8 @@ func addressGroupSourceCompletion(ctx context.Context, args []string) error {
 		return err
 	}
 	stage2Policy := agCompletionPolicyBlock([]agCompGroup{
-		{name: agCompDelta, sourceLine: `url "http://127.0.0.1:1/alpha.txt";`},
-		{name: agCompGamma, sourceLine: `url "http://127.0.0.1:1/gamma.txt";`},
+		{name: agCompDelta, sourceLine: `url "http://127.0.0.1:1/alpha.txt"; source-address auto;`},
+		{name: agCompGamma, sourceLine: `url "http://127.0.0.1:1/gamma.txt"; source-address auto;`},
 		{name: agCompStatic, sourceLine: `cidr [ 192.0.2.0/24 ];`},
 	})
 	updatedConf := replacePolicyBlock(string(currentConfBytes), stage2Policy)

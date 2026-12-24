@@ -24,8 +24,9 @@ func init() {
 // groupURLZoneUses answers the interface that the URL of each address group
 // names.
 func groupURLZoneUses(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	for _, group := range configvalue.ListEntries(configvalue.Section("policy", root)[leafAddressGroup]) {
+	entries := configvalue.ListEntries(configvalue.Section("policy", root)[leafAddressGroup])
+	values := make([]ni.InterfaceUseValue, 0, len(entries))
+	for _, group := range entries {
 		location, _ := group.Fields[sourceKindURL].(string) // a group of another source has no URL
 		path := "policy address-group " + configtext.QuoteCommandWord(group.Key) + " url"
 		values = append(values, ni.ServerInterfaceUse(location, path)...)

@@ -119,3 +119,30 @@ cmd=foreground:seq=7:exec=ze config validate -:stdin=syslog-mismatch
 expect=exit:code=1
 expect=stdout:contains=2001:db8::1
 expect=stdout:contains=192.0.2.60
+
+stdin=ag-mismatch:terminator=EOF_AGMM
+policy {
+	address-group feed {
+		url "https://192.0.2.80/drop.txt";
+		source-address 2001:db8::1;
+	}
+}
+EOF_AGMM
+
+stdin=ag-hostname-ok:terminator=EOF_AGOK
+policy {
+	address-group feed {
+		url "https://lists.example.net/drop.txt";
+		source-address 2001:db8::1;
+	}
+}
+EOF_AGOK
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=ag-mismatch
+expect=exit:code=1
+expect=stdout:contains=2001:db8::1
+expect=stdout:contains=192.0.2.80
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=ag-hostname-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid

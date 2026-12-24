@@ -1,0 +1,48 @@
+# Test: ze start still validates every other section beside a kept URL address-group source error.
+# VALIDATES: AC-10 -- with a policy address-group lacking source-address and a
+#   second unrelated error in the same file: (1) a registered service error still
+#   lets ze start and reports both errors with fixes; (2) an unregistered block
+#   error still refuses ze start and names the second error.
+# PREVENTS: a kept closed leaf under a definition list hiding validation errors
+#   in other sections during startup.
+
+option=timeout:value=20s
+
+tmpfs=registered-second.conf:terminator=EOF_REG
+policy {
+	address-group feed {
+		url "http://127.0.0.1:$PORT2/drop.txt";
+	}
+}
+system {
+	update-check {
+		url "https://updates.example.net/ze.json";
+		source-address 0.0.0.0;
+	}
+}
+EOF_REG
+
+tmpfs=unregistered-second.conf:terminator=EOF_UNREG
+policy {
+	address-group feed {
+		url "http://127.0.0.1:$PORT2/drop.txt";
+	}
+}
+bgp {
+	router-id 1.2.3.4;
+	filter {
+		import {
+			filters [ nonesuch ];
+			final accept;
+		}
+	}
+}
+EOF_UNREG
+
+cmd=background:seq=1:name=reg:exec=ze start registered-second.conf:ready=Ze running.
+cmd=stop:seq=2:name=reg:signal=term
+
+cmd=foreground:seq=3:exec=ze start unregistered-second.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=nonesuch
+reject=stderr:pattern=Ze running

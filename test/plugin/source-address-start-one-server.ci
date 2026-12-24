@@ -129,6 +129,19 @@ environment {
 		}
 	}
 }
+policy {
+	address-group good-feed {
+		url "https://lists.example.net/good.txt";
+		source-address auto;
+	}
+	address-group bad-feed {
+		url "https://lists.example.net/bad.txt";
+		source-address 0.0.0.0;
+	}
+	address-group missing-feed {
+		url "https://lists.example.net/missing.txt";
+	}
+}
 EOF_OM
 
 cmd=foreground:seq=1:exec=ze --plugin ze.bgp-rpki --plugin ze.bgp-bmp -:stdin=one-missing:timeout=20s
@@ -142,4 +155,6 @@ await=stderr:contains=bad
 await=stderr:contains=update-check
 await=stderr:contains=syslog
 await=stderr:contains=mcp
+await=stderr:contains=bad-feed
+await=stderr:contains=missing-feed
 await=stderr:contains=missing:timeout=20s:then=stop

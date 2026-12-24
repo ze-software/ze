@@ -89,6 +89,7 @@ func TestMemberUseRefused(t *testing.T) {
 		{feature: "config archive uploads", kind: address, before: "set system archive offsite location https://backup.example.net/ze\n", setting: "system archive offsite source-address", value: "192.0.2.1"},
 		{feature: "the system update check", kind: address, before: "set system update-check url https://updates.example.net/ze.json\n", setting: "system update-check source-address", value: "192.0.2.1"},
 		{feature: "an outbound connection to the MCP OAuth authorization server", kind: address, before: "set environment mcp auth-mode oauth\nset environment mcp oauth authorization-server https://as.example.net\n", setting: "environment mcp oauth source-address", value: "192.0.2.1"},
+		{feature: "a URL-sourced policy address group", kind: address, before: "set policy address-group feed url https://lists.example.net/drop.txt\n", setting: "policy address-group feed source-address", value: "192.0.2.1"},
 		{feature: "RSVP-TE", kind: name, setting: "rsvp-te interface eth0"},
 		{feature: "RSVP-TE", kind: address, setting: "rsvp-te router-id", value: "192.0.2.1"},
 		{feature: "TACACS+", kind: address, setting: "system authentication tacacs server 203.0.113.20 source-address", value: "192.0.2.1"},

@@ -113,9 +113,19 @@ a DNS outage never empties a live firewall rule.
 - **`url`:** Fetches plain address/prefix lists over HTTP or HTTPS without a
   scheme warning or opt-in (refusing other schemes, userinfo, redirects,
   environment proxies, unexpected `Content-Encoding`, and bodies reaching the
-  64 MiB decompressed cap). Uses a custom `DialContext` that dials IP literals
-  directly and resolves non-IP hostnames exclusively through the hub's
-  `resolve:dns` RPC while preserving HTTP `Host` and TLS `ServerName`. An HTTPS
+  64 MiB decompressed cap). Requires an explicit `source-address` (`<ip | auto>`,
+  registered via `config.RegisterSourceAddress` as a closed leaf on
+  `policy/address-group[*]/source-address` with `networkinstance.InterfaceUse`).
+  Validate, commit, and reload refuse a missing, unspecified (`0.0.0.0`, `::`,
+  `::0`, `::ffff:0:0`), `listener`, or family-mismatched source. At `ze start`,
+  the group stays defined with any stored dataset still enforced, no download is
+  scheduled or run, and the log and `ze doctor` report
+  `doctor-service-not-started` with `set policy address-group <name> source-address auto`.
+  Uses a custom `DialContext` backed by `network.RealDialer.SetSourceAddress`
+  (one pooled `http.Transport` per concrete source address) that dials IP
+  literals directly and resolves non-IP hostnames exclusively through the hub's
+  `resolve:dns` RPC for the source's address family while preserving HTTP `Host`
+  and TLS `ServerName`. An HTTPS
   server is verified against the system roots and the RFC 5280 path rules
   (`listServerTLS`, `docs/architecture/pki/pki-store.md`, "Certification path
   rules"). Sends
@@ -284,7 +294,8 @@ explicit `update policy address-group <name>`.
     `doctor-address-group-unsaved`, `doctor-address-group-change-log`,
     `doctor-address-group-fetch-failed`, `doctor-address-group-oversize`
     (covering URL, DNS, and per-RIR fetch, checksum, parse, corruption, and
-    blocked-GC findings).
+    blocked-GC findings), plus `doctor-service-not-started` when a `url` group
+    lacks a usable `source-address`.
   - Firewall consumer runtime check: `doctor-firewall-sourced-group-pending`,
     `doctor-firewall-sourced-group-unreadable`,
     `doctor-firewall-sourced-group-apply-failed`.
@@ -348,6 +359,9 @@ explicit `update policy address-group <name>`.
 <!-- source: test/plugin/address-group-show.ci -- AC-24 show policy address-group fields, selector parity, and refusal -->
 <!-- source: test/plugin/address-group-url-schemes.ci -- AC-21 plain HTTP and verified HTTPS transport without HTTP fallback -->
 <!-- source: test/plugin/address-group-container-destination-view.ci -- AC-28 container port check over applied firewall destinations -->
+<!-- source: test/plugin/address-group-source-address.ci -- AC-1/AC-3/AC-4/AC-6/AC-28 URL address-group source-address validation -->
+<!-- source: test/plugin/address-group-start-without-source.ci -- AC-21 URL address-group kept at start without source-address -->
+<!-- source: test/plugin/source-address-start-second-error.ci -- AC-10 kept URL source-address error does not hide second section error -->
 <!-- source: test/firewall/firewall-cli-address-group-show.ci -- AC-11 show firewall ruleset DNS provenance enrichment -->
 <!-- source: test/ui/address-group-source-completion.ci -- AC-18 dynamic SSH tab completion of sourced address-group names -->
 

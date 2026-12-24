@@ -1783,6 +1783,7 @@ system {
 policy {
     address-group drop-list {
         url https://lists.example.net/drop.txt;
+        source-address auto;
         refresh-interval 1800;
         retry-interval 60;
     }

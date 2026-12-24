@@ -51,6 +51,11 @@ system {
 		location "https://backup.example.net/ze";
 	}
 }
+policy {
+	address-group feed {
+		url "https://lists.example.net/drop.txt";
+	}
+}
 EOF_NU
 
 cmd=foreground:seq=1:exec=ze --plugin ze.bgp-rpki -:stdin=none-usable:timeout=20s
@@ -60,4 +65,5 @@ await=stderr:contains=198.51.100.53
 await=stderr:contains=198.51.100.54
 await=stderr:contains=t1
 await=stderr:contains=offsite
+await=stderr:contains=feed
 await=stderr:contains=c1:timeout=20s:then=stop

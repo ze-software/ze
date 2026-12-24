@@ -14,6 +14,7 @@ stdin=pbr:refused=config-yang-reference:terminator=EOF_PBR
 policy {
 	address-group drop-list {
 		url "https://lists.example.net/drop.txt";
+		source-address auto;
 	}
 	route web {
 		interface "eth*";
@@ -33,6 +34,7 @@ stdin=ssh-allow:refused=config-yang-reference:terminator=EOF_ALLOW
 policy {
 	address-group drop-list {
 		url "https://lists.example.net/drop.txt";
+		source-address auto;
 	}
 }
 environment {
@@ -59,6 +61,7 @@ stdin=prefix-list:refused=config-yang-reference:terminator=EOF_PL
 policy {
 	address-group drop-list {
 		url "https://lists.example.net/drop.txt";
+		source-address auto;
 	}
 	prefix-list pl1 {
 		entry e1 {
@@ -72,6 +75,7 @@ stdin=firewall-ok:terminator=EOF_FW
 policy {
 	address-group drop-list {
 		url "https://lists.example.net/drop.txt";
+		source-address auto;
 	}
 	address-group partners {
 		dns [ api.partner.example ];

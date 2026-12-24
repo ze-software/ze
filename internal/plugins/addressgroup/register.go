@@ -90,6 +90,20 @@ func init() {
 	); err != nil {
 		panic("BUG: address-group: register country entry validator failed: " + err.Error())
 	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "address-group-url-source-address",
+		Path:    policy.RootName + "/" + leafAddressGroup + "[*]",
+		Service: "policy address-group",
+		Feature: "a URL-sourced policy address group",
+		Effect:  "keeps the group defined without downloading its URL list",
+		Target:  urlSourceTarget,
+		Required: func(node *config.Tree, _ string) bool {
+			u, _ := node.Get(sourceKindURL)
+			return u != ""
+		},
+	}); err != nil {
+		panic("BUG: address-group: register url source-address failed: " + err.Error())
+	}
 	if err := config.RegisterEntryTreeValidator(
 		"address-group-rir-source",
 		configPathSystemRIR+"/"+leafDelegationSource+"[*]",

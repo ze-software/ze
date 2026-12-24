@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	addressgroupyang "github.com/ze-software/ze/internal/plugins/addressgroup/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -98,9 +99,10 @@ func TestShowAddressGroupRowsPipeAndErrors(t *testing.T) {
 				TTLFloor: 60,
 			},
 			{
-				Name:   testCmdURLGroup,
-				Source: policygroup.SourceIdentity{Kind: sourceKindURL, URL: srv.URL},
-				URL:    srv.URL,
+				Name:          testCmdURLGroup,
+				Source:        policygroup.SourceIdentity{Kind: sourceKindURL, URL: srv.URL},
+				URL:           srv.URL,
+				SourceAddress: network.SourceAddressAuto(),
 			},
 		},
 	}
@@ -253,9 +255,10 @@ func TestUpdateAddressGroupRequiresNameResolvesAndReports(t *testing.T) {
 				TTLFloor: 60,
 			},
 			{
-				Name:   testCmdURLGroup,
-				Source: policygroup.SourceIdentity{Kind: sourceKindURL, URL: srv.URL},
-				URL:    srv.URL,
+				Name:          testCmdURLGroup,
+				Source:        policygroup.SourceIdentity{Kind: sourceKindURL, URL: srv.URL},
+				URL:           srv.URL,
+				SourceAddress: network.SourceAddressAuto(),
 			},
 		},
 	}
@@ -350,9 +353,10 @@ func TestClearAddressGroupRequiresNameAndHandlesUnknownAndPopulated(t *testing.T
 				TTLFloor: 60,
 			},
 			{
-				Name:   testCmdURLGroup,
-				Source: policygroup.SourceIdentity{Kind: sourceKindURL, URL: "https://lists.example.net/drop.txt"},
-				URL:    "https://lists.example.net/drop.txt",
+				Name:          testCmdURLGroup,
+				Source:        policygroup.SourceIdentity{Kind: sourceKindURL, URL: "https://lists.example.net/drop.txt"},
+				URL:           "https://lists.example.net/drop.txt",
+				SourceAddress: network.SourceAddressAuto(),
 			},
 		},
 	}

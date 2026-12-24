@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/url"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/redact"
@@ -49,6 +51,7 @@ const (
 	leafDelegationSource       = "delegation-source"
 	leafFile                   = "file"
 	leafVerifyMD5              = "verify-md5"
+	leafSourceAddress          = "source-address"
 
 	// Default and boundary intervals in seconds, matching ze-address-group-conf.yang.
 	defaultRefreshInterval        uint32 = 3600
@@ -142,6 +145,9 @@ type groupConfig struct {
 	TTLFloor        uint32 // DNS only; 0 defaults to defaultTTLFloor
 	DNSNames        []string
 	URL             string
+	SourceAddress   network.SourceAddress
+	SourceRaw       string
+	SourceErr       error
 	Countries       []string
 }
 
@@ -313,10 +319,29 @@ func (g groupConfig) equal(other groupConfig) bool {
 	if g.URL != other.URL {
 		return false
 	}
+	if !g.sourceAddressEqual(other) {
+		return false
+	}
 	if !slices.Equal(g.Countries, other.Countries) {
 		return false
 	}
 	return slices.Equal(g.DNSNames, other.DNSNames)
+}
+
+func (g groupConfig) sourceAddressEqual(other groupConfig) bool {
+	if g.SourceAddress != other.SourceAddress {
+		return false
+	}
+	if g.SourceRaw != other.SourceRaw {
+		return false
+	}
+	if (g.SourceErr == nil) != (other.SourceErr == nil) {
+		return false
+	}
+	if g.SourceErr != nil && g.SourceErr.Error() != other.SourceErr.Error() {
+		return false
+	}
+	return true
 }
 
 // parseOwnerConfig parses the system, system/rir, and policy sections delivered
@@ -523,10 +548,14 @@ func parseURLGroup(name string, entry map[string]any) (groupConfig, error) {
 	if err != nil {
 		return groupConfig{}, err
 	}
+	src, srcRaw, srcErr := parseURLSourceAddress(name, id.URL, entry)
 	g := groupConfig{
-		Name:   name,
-		Source: id,
-		URL:    id.URL,
+		Name:          name,
+		Source:        id,
+		URL:           id.URL,
+		SourceAddress: src,
+		SourceRaw:     srcRaw,
+		SourceErr:     srcErr,
 	}
 	if raw, present := entry[leafRefreshInterval]; present {
 		var pathBuf, fixBuf textbuf.Buffer
@@ -549,6 +578,94 @@ func parseURLGroup(name string, entry map[string]any) (groupConfig, error) {
 		g.RetryInterval = val
 	}
 	return g, nil
+}
+
+func urlSourceTarget(node *config.Tree, _ string) string {
+	raw, ok := node.Get(sourceKindURL)
+	// refuse-by-default: guards config.RegisterSourceAddress -- groups without a url leaf have no remote host to check family against
+	if !ok {
+		return ""
+	}
+	return urlTargetHost(raw)
+}
+
+func urlTargetHost(rawURL string) string {
+	if rawURL == "" {
+		return ""
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return parsed.Hostname()
+}
+
+func urlSourceFix(name string) string {
+	var tb textbuf.Buffer
+	return tb.Str("set policy address-group ").Str(name).Str(" source-address auto").String()
+}
+
+// parseURLSourceAddress parses the source-address leaf of a URL-sourced
+// address group without dropping the group on missing, unspecified, listener,
+// invalid, or family-mismatched values so startup keeps the group defined
+// while never starting a download (AC-21).
+func parseURLSourceAddress(name, rawURL string, entry map[string]any) (network.SourceAddress, string, error) {
+	cliPath := "policy address-group " + name
+	fix := urlSourceFix(name)
+	rawVal, present := entry[leafSourceAddress]
+	if !present {
+		return network.SourceAddress{}, "", opererr.New(
+			cliPath+": source-address is not set",
+			"Ze opens this connection, so the configuration states the address it sends from",
+			fix,
+		)
+	}
+	raw, ok := rawVal.(string)
+	if !ok {
+		return network.SourceAddress{}, "", opererr.New(
+			cliPath+": source-address must be a string",
+			"The source-address leaf accepts an IP address or auto.",
+			fix+", or give an address of this router",
+		)
+	}
+	if raw == "" {
+		return network.SourceAddress{}, "", opererr.New(
+			cliPath+": source-address is not set",
+			"Ze opens this connection, so the configuration states the address it sends from",
+			fix,
+		)
+	}
+	src, err := network.ParseSourceAddress(raw)
+	if err != nil {
+		if errors.Is(err, network.ErrUnspecifiedSource) {
+			return network.SourceAddress{}, raw, opererr.New(
+				cliPath+": source-address "+raw+" is not an address Ze can send from",
+				"it means any address, and the word for that is auto",
+				fix+", or give an address of this router",
+			)
+		}
+		return network.SourceAddress{}, raw, opererr.New(
+			cliPath+": source-address "+raw+" is not a valid source address",
+			err.Error(),
+			fix+", or give an address of this router",
+		)
+	}
+	if src.IsListener() {
+		return network.SourceAddress{}, raw, opererr.New(
+			cliPath+": source-address listener is not supported on this service",
+			"this service binds no listener of its own to reuse as an outbound source address",
+			fix+", or give an address of this router",
+		)
+	}
+	target := urlTargetHost(rawURL)
+	if err := network.CheckSourceFamily(src, target); err != nil {
+		return network.SourceAddress{}, raw, opererr.New(
+			cliPath+": "+err.Error(),
+			"source-address and target must use the same IP address family",
+			fix+", or give an address of the same family as "+target,
+		)
+	}
+	return src, raw, nil
 }
 
 func parseDNSGroup(name string, entry map[string]any) (groupConfig, error) {

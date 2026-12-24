@@ -77,7 +77,7 @@ func addressGroupShowCommand(ctx context.Context, args []string) error {
 	var cfg textbuf.Buffer
 	cfg.Str(agBaseSystemAndSSH(sshPort, true))
 	cfg.Str("policy {\n")
-	cfg.Str("\taddress-group ").Str(groupURL).Str(" { url \"").Str(pub.url(pathURL)).Str("\"; }\n")
+	cfg.Str("\taddress-group ").Str(groupURL).Str(" { url \"").Str(pub.url(pathURL)).Str("\"; source-address auto; }\n")
 	cfg.Str("\taddress-group ").Str(groupDNS).Str(" { dns [ ").Str(addressGroupDNSName).Str(" ]; ttl-floor 60; }\n")
 	cfg.Str("\taddress-group ").Str(groupStatic).Str(" { cidr [ 10.0.0.0/8 ]; }\n")
 	cfg.Str("}\n")
@@ -264,8 +264,8 @@ func addressGroupURLSchemes(ctx context.Context, args []string) error {
 	var cfg textbuf.Buffer
 	cfg.Str(agBaseSystemAndSSH(sshPort, false))
 	cfg.Str("policy {\n")
-	cfg.Str("\taddress-group ").Str(groupHTTP).Str(" { url \"").Str(httpPub.url(agPathList)).Str("\"; }\n")
-	cfg.Str("\taddress-group ").Str(groupHTTPS).Str(" { url \"").Str(httpsPub.url(agPathList)).Str("\"; }\n")
+	cfg.Str("\taddress-group ").Str(groupHTTP).Str(" { url \"").Str(httpPub.url(agPathList)).Str("\"; source-address auto; }\n")
+	cfg.Str("\taddress-group ").Str(groupHTTPS).Str(" { url \"").Str(httpsPub.url(agPathList)).Str("\"; source-address auto; }\n")
 	cfg.Str("}\n")
 	cfg.Str("firewall {\n")
 	cfg.Str("\tbackend kernel;\n")
@@ -374,7 +374,7 @@ func addressGroupContainerDestinationView(ctx context.Context, args []string) er
 	var cfg textbuf.Buffer
 	cfg.Str(agBaseSystemAndSSH(sshPort, false))
 	cfg.Str("policy {\n")
-	cfg.Str("\taddress-group ").Str(agURLGroupFeed).Str(" { url \"").Str(pub.url(agPathFeed)).Str("\"; retry-interval 60; }\n")
+	cfg.Str("\taddress-group ").Str(agURLGroupFeed).Str(" { url \"").Str(pub.url(agPathFeed)).Str("\"; source-address auto; retry-interval 60; }\n")
 	cfg.Str("}\n")
 	cfg.Str("interface {\n\tbackend kernel;\n}\n")
 	cfg.Str("firewall {\n")

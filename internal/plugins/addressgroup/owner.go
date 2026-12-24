@@ -419,6 +419,12 @@ func (o *owner) installConfig(ctx context.Context, next ownerConfig) {
 			if exists && !updated.Source.Equal(old.Source) {
 				o.sched.resumeGroup(old.Name)
 			}
+			if !exists {
+				o.clearProblem(old.Name, codeDoctorServiceNotStarted)
+			}
+		} else if !updated.sourceAddressEqual(*old) {
+			o.cancelGroupInFlight(old.Name)
+			o.sched.dropGroup(old.Name)
 		}
 	}
 
@@ -433,6 +439,24 @@ func (o *owner) installConfig(ctx context.Context, next ownerConfig) {
 	o.mu.Lock()
 	o.snapshotCfg = next
 	o.mu.Unlock()
+
+	for i := range next.groups {
+		g := &next.groups[i]
+		if g.Source.Kind != sourceKindURL {
+			continue
+		}
+		if g.SourceErr != nil {
+			fix := urlSourceFix(g.Name)
+			prevProb, hadProb := o.problems[g.Name]
+			if !hadProb || prevProb.code != codeDoctorServiceNotStarted || prevProb.err.Error() != g.SourceErr.Error() {
+				logger().Warn("address-group: URL group has no usable source-address, skipping downloads",
+					"group", g.Name, "error", g.SourceErr, "code", codeDoctorServiceNotStarted, "fix", fix)
+			}
+			o.recordProblem(g.Name, codeDoctorServiceNotStarted, g.SourceErr, fix)
+		} else {
+			o.clearProblem(g.Name, codeDoctorServiceNotStarted)
+		}
+	}
 
 	o.dns.open(ctx, next.groups)
 	if !next.hasCountryGroups() {
@@ -706,12 +730,16 @@ func (o *owner) rebuildCountryGroup(ctx context.Context, g groupConfig, now time
 
 // refreshURLGroup fetches, classifies, parses, validates, and stores one URL group.
 func (o *owner) refreshURLGroup(ctx context.Context, g groupConfig) (changed bool, err error) {
+	if g.SourceErr != nil {
+		o.recordProblem(g.Name, codeDoctorServiceNotStarted, g.SourceErr, urlSourceFix(g.Name))
+		return false, g.SourceErr
+	}
 	vals := o.validatorsFor(g)
 
 	reqCtx, cancel := o.beginGroupWork(ctx, g.Name)
 	defer cancel()
 
-	resp := o.fetcher.fetch(reqCtx, g.URL, vals)
+	resp := o.fetcher.fetch(reqCtx, g.URL, g.SourceAddress, vals)
 	now := o.clock()
 
 	if o.restoreHeld() {
@@ -980,6 +1008,10 @@ func (o *owner) refreshGroupNow(ctx context.Context, groupName string) (changed 
 
 	switch g.Source.Kind {
 	case sourceKindURL:
+		if g.SourceErr != nil {
+			o.recordProblem(g.Name, codeDoctorServiceNotStarted, g.SourceErr, urlSourceFix(g.Name))
+			return 0, g.SourceErr
+		}
 		didChange, fetchErr := o.refreshURLGroup(ctx, g)
 		if didChange {
 			changed = 1

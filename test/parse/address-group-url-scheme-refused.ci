@@ -14,6 +14,7 @@ stdin=ftp:terminator=EOF_FTP
 policy {
 	address-group bad-ftp {
 		url "ftp://lists.example.net/drop.txt";
+		source-address auto;
 	}
 }
 EOF_FTP
@@ -22,6 +23,7 @@ stdin=file:terminator=EOF_FILE
 policy {
 	address-group bad-file {
 		url "file:///etc/hosts";
+		source-address auto;
 	}
 }
 EOF_FILE
@@ -30,6 +32,7 @@ stdin=malformed:terminator=EOF_BAD
 policy {
 	address-group bad-url {
 		url "lists.example.net/drop.txt";
+		source-address auto;
 	}
 }
 EOF_BAD
@@ -38,9 +41,11 @@ stdin=valid-schemes:terminator=EOF_OK
 policy {
 	address-group plain-http {
 		url "http://lists.example.net/drop.txt";
+		source-address auto;
 	}
 	address-group secure-https {
 		url "https://lists.example.net/drop.txt";
+		source-address auto;
 	}
 }
 EOF_OK
