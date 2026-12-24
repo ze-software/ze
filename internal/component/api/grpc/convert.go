@@ -68,6 +68,33 @@ func fromProtoCommitRequest(pb *zepb.CommitRequest, username string) *api.Config
 	}
 }
 
+func fromProtoVerifyRequest(pb *zepb.SessionRequest, username string) *api.ConfigVerifyRequest {
+	return &api.ConfigVerifyRequest{
+		Username:  username,
+		SessionID: pb.GetSessionId(),
+	}
+}
+
+func verifyResultToProto(res *api.ConfigVerifyResult) *zepb.VerifyResponse {
+	if res == nil {
+		return &zepb.VerifyResponse{}
+	}
+	out := &zepb.VerifyResponse{Valid: res.Valid}
+	if len(res.Warnings) > 0 {
+		out.Warnings = make([]*zepb.VerifyWarning, len(res.Warnings))
+		for i, w := range res.Warnings {
+			out.Warnings[i] = &zepb.VerifyWarning{
+				Code:     w.Code,
+				Severity: w.Severity,
+				Subject:  w.Subject,
+				Message:  w.Message,
+				Fix:      w.Fix,
+			}
+		}
+	}
+	return out
+}
+
 func fromProtoDiscardRequest(pb *zepb.SessionRequest, username string) *api.ConfigDiscardRequest {
 	return &api.ConfigDiscardRequest{
 		Username:  username,

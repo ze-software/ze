@@ -1248,6 +1248,29 @@ func (s *zeConfigServiceImpl) DiffSession(ctx context.Context, req *zepb.Session
 	return &zepb.DiffResponse{Diff: diff}, nil
 }
 
+func (s *zeConfigServiceImpl) VerifySession(ctx context.Context, req *zepb.SessionRequest) (*zepb.VerifyResponse, error) {
+	if s.sessions == nil {
+		return nil, status.Error(codes.Unavailable, opererr.New(
+			"config sessions not available",
+			"the daemon has no config session manager configured",
+			"start the daemon with configuration storage enabled, or check 'show doctor'",
+		).Error())
+	}
+	if err := s.requireWriteAccess(ctx, plugin.ConfigAuthCommit); err != nil {
+		return nil, err
+	}
+	caller := callerIdentityFromContext(ctx)
+	remoteAddr := grpcPeerAddr(ctx, caller.RemoteAddr)
+	verifyReq := fromProtoVerifyRequest(req, caller.Username)
+	verifyReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false).
+		WithLocalAddr(grpcLocalAddr(ctx))
+	res, err := s.sessions.Verify(verifyReq)
+	if err != nil {
+		return nil, sessionStatusError(err)
+	}
+	return verifyResultToProto(res), nil
+}
+
 func (s *zeConfigServiceImpl) CommitSession(ctx context.Context, req *zepb.CommitRequest) (*zepb.CommitResponse, error) {
 	if s.sessions == nil {
 		return nil, status.Error(codes.Unavailable, "config sessions not available")
@@ -1259,8 +1282,9 @@ func (s *zeConfigServiceImpl) CommitSession(ctx context.Context, req *zepb.Commi
 	remoteAddr := grpcPeerAddr(ctx, caller.RemoteAddr)
 	detail, _ := s.sessions.Diff(fromProtoSessionRequest(&zepb.SessionRequest{SessionId: req.GetSessionId()}, caller.Username))
 	commitReq := fromProtoCommitRequest(req, caller.Username)
-	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false).
-		WithLocalAddr(grpcLocalAddr(ctx))
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, req.GetConfirmed(), false).
+		WithLocalAddr(grpcLocalAddr(ctx)).
+		WithForce(req.GetForce())
 	if err := s.sessions.Commit(commitReq); err != nil {
 		return nil, sessionStatusError(err)
 	}
@@ -1277,7 +1301,11 @@ func (s *zeConfigServiceImpl) CommitSession(ctx context.Context, req *zepb.Commi
 
 func (s *zeConfigServiceImpl) DiscardSession(ctx context.Context, req *zepb.SessionRequest) (*zepb.DiscardResponse, error) {
 	if s.sessions == nil {
-		return nil, status.Error(codes.Unavailable, "config sessions not available")
+		return nil, status.Error(codes.Unavailable, opererr.New(
+			"config sessions not available",
+			"the daemon has no config session manager configured",
+			"start the daemon with configuration storage enabled, or check 'show doctor'",
+		).Error())
 	}
 	if err := s.requireWriteAccess(ctx, plugin.ConfigAuthDiscard); err != nil {
 		return nil, err

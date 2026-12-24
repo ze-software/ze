@@ -1283,6 +1283,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	lm.setSSHExcluded(excludedBlocks[blockPathSSH])
 	lm.setActiveSourceAccess(buildBootHubSourceAccessPolicies(loadResult.Tree, hubListenHost))
 	defer clearActiveTelemetryExporter(nil)
+	var liveVerify liveVerifyFunc
 	setupHubManagement(apiServer, hubManagementConfig{
 		ConfigTree: loadResult.Tree,
 		ConfigDir:  loadResult.ConfigDir,
@@ -1291,6 +1292,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		Recorder:   auditLog,
 		Mutations:  sessionMutations,
 		LiveUsers:  liveAcceptedLocalUsers,
+		LiveVerify: func() liveVerifyFunc { return liveVerify },
 		LM:         lm,
 	})
 	apiServer.SetProcessSpawner(pm)
@@ -1357,6 +1359,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if configPath != "" && configPath != "-" {
 		loadConfigFromDisk, loadBoth = diskConfigLoaders(store, configPath, plugins, startedExternal, coordinator.GetConfigTree, caSource)
 		apiServer.SetConfigLoader(loadConfigFromDisk)
+		liveVerify = newLiveVerifyHook(apiServer, configPath, plugins, startedExternal, coordinator.GetConfigTree, caSource)
 	}
 
 	// apiServer implements ze.EventBus via its Emit/Subscribe methods, so the
@@ -1768,6 +1771,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				ConfigPath:       configPath,
 				Authentication:   liveAcceptedAPIAuthentication,
 				ReloadHook:       reloadAfterCommit,
+				ReloadOriginHook: newReloadWithOriginFunc(sessionMutations),
+				VerifyHook:       newAPILiveVerifyHook(liveVerify),
 				Recorder:         auditLog,
 				RESTSourceAccess: restSourceAccess,
 				GRPCSourceAccess: grpcSourceAccess,
@@ -1814,6 +1819,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			Store:             store,
 			ConfigPath:        configPath,
 			ReloadAfterCommit: reloadAfterCommit,
+			ReloadWithOrigin:  newReloadWithOriginFunc(sessionMutations),
 			Recorder:          auditLog,
 			SourceAccess:      gnmiSourceAccess,
 		})
@@ -1909,6 +1915,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		WebPortalServices:  webPortalServices,
 		WebArgumentTree:    apiServer.WithArgCompletion,
 		OperationalCommand: serverOperationalCommand(apiServer),
+		WebLiveVerify:      liveVerify,
 		// MCP is built through the registry (service_mcp.go, //go:build ze_mcp)
 		// like web/lg. The listen/token/config resolution stays always-on here
 		// (plain values); the gated factory converts them into zemcp types. With
@@ -2009,7 +2016,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}
 
 	if cliAttach {
-		editor := attachedConsoleEditor(store, configPath, reloadAfterCommit)
+		editor := attachedConsoleEditorWithHooks(store, configPath, reloadAfterCommit, newReloadWithOriginFunc(sessionMutations), liveVerify)
 		if editor != nil {
 			editor.SetRunningPasswordSource(coordinator.GetConfigTree)
 		}

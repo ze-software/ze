@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
@@ -180,11 +181,13 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	if remoteAddr == "" {
 		remoteAddr = caller.RemoteAddr
 	}
+	confirmed, force := gnmiCommitFlags(ctx)
 	commitErr := s.sessions.Commit(&api.ConfigCommitRequest{
 		Username:  caller.Username,
 		SessionID: sessionID,
-		Origin: sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, remoteAddr, false, false).
-			WithLocalAddr(peerLocalAddr(ctx)),
+		Origin: sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, remoteAddr, confirmed, false).
+			WithLocalAddr(peerLocalAddr(ctx)).
+			WithForce(force),
 	})
 	if commitErr != nil {
 		s.recordError("Set", codes.Aborted)
@@ -211,6 +214,25 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 		Response:  results,
 		Timestamp: ts,
 	}, nil
+}
+
+// gnmiCommitFlags parses optional ze-commit-confirmed and ze-commit-force
+// metadata entries strictly as "true" or "1". Any other value evaluates false.
+func gnmiCommitFlags(ctx context.Context) (confirmed, force bool) {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return false, false
+	}
+	return strictBoolMetadata(md, "ze-commit-confirmed"), strictBoolMetadata(md, "ze-commit-force")
+}
+
+func strictBoolMetadata(md metadata.MD, key string) bool {
+	vals := md.Get(key)
+	if len(vals) == 0 {
+		return false
+	}
+	v := strings.TrimSpace(vals[0])
+	return v == "true" || v == "1"
 }
 
 // applyUpdate sets a single path/value via the config session. The path and

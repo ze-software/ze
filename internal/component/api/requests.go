@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // ExecuteRequest is the domain request for command execution. Pipe is the
@@ -70,6 +71,21 @@ type ConfigCommitRequest struct {
 	Username  string
 	SessionID string
 	Origin    sourceaccess.CommitOrigin
+}
+
+// ConfigVerifyRequest is the domain request for verifying a session without
+// mutating or closing it.
+type ConfigVerifyRequest struct {
+	Username  string
+	SessionID string
+	Origin    sourceaccess.CommitOrigin
+}
+
+// ConfigVerifyResult carries the outcome and structured plugin warnings of a
+// live verify-only check on a config session.
+type ConfigVerifyResult struct {
+	Valid    bool                `json:"valid"`
+	Warnings []rpc.VerifyWarning `json:"warnings,omitempty"`
 }
 
 // ConfigDiscardRequest is the domain request for discarding a session.

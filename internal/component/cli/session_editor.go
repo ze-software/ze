@@ -26,6 +26,11 @@ type SessionEditorSpec struct {
 	// Reload accepts a staged candidate in the running daemon. Nil means no
 	// daemon: a commit writes the config without the transactional path.
 	Reload ReloadNotifier
+	// ReloadWithOrigin accepts a staged candidate carrying the committing
+	// session's trusted origin. When set, it takes precedence over Reload.
+	ReloadWithOrigin ReloadWithOriginNotifier
+	// LiveVerify runs non-mutating live plugin verification for `commit verify`.
+	LiveVerify LiveVerifyHook
 	// ConfirmWindow answers the daemon's confirmed-commit window, read at
 	// each commit. It is installed only with Reload: a window reverts through
 	// the daemon's reload, so an editor with no daemon has no window.
@@ -57,11 +62,19 @@ func NewSessionEditor(spec SessionEditorSpec) (*Editor, error) {
 			return nil, errors.Join(fmt.Errorf("load saved draft for %s", spec.ConfigPath), ed.Close())
 		}
 	}
-	if spec.Reload != nil {
-		ed.SetReloadNotifier(spec.Reload)
+	if spec.Reload != nil || spec.ReloadWithOrigin != nil {
+		if spec.Reload != nil {
+			ed.SetReloadNotifier(spec.Reload)
+		}
+		if spec.ReloadWithOrigin != nil {
+			ed.SetReloadWithOriginNotifier(spec.ReloadWithOrigin)
+		}
 		// The daemon's own config: commits go through its confirmed-commit
 		// window, read at each commit.
 		ed.SetConfirmWindow(spec.ConfirmWindow)
+	}
+	if spec.LiveVerify != nil {
+		ed.SetLiveVerifyHook(spec.LiveVerify)
 	}
 	return ed, nil
 }

@@ -60,6 +60,13 @@ func fromRESTConfigCommitRequest(username, sessionID string) *api.ConfigCommitRe
 	}
 }
 
+func fromRESTConfigVerifyRequest(username, sessionID string) *api.ConfigVerifyRequest {
+	return &api.ConfigVerifyRequest{
+		Username:  username,
+		SessionID: sessionID,
+	}
+}
+
 func fromRESTConfigDiscardRequest(username, sessionID string) *api.ConfigDiscardRequest {
 	return &api.ConfigDiscardRequest{
 		Username:  username,

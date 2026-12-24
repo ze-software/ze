@@ -1399,8 +1399,16 @@ func (m *Model) SetCommitOrigin(origin sourceaccess.CommitOrigin) {
 // effectiveCommitOrigin returns the trusted CommitOrigin for the current commit
 // request, setting Confirmed and SupportsConfirm from this model's capabilities.
 func (m *Model) effectiveCommitOrigin(confirmed bool) sourceaccess.CommitOrigin {
+	return m.effectiveCommitOriginFor(confirmed, false)
+}
+
+// effectiveCommitOriginFor returns the trusted CommitOrigin for the current
+// commit request with both Confirmed and Force populated. CheckCommitLockout
+// ignores Force so direct ACL/VRF lockouts remain hard-gated on Confirmed.
+func (m *Model) effectiveCommitOriginFor(confirmed, force bool) sourceaccess.CommitOrigin {
 	origin := m.commitOrigin
 	origin.Confirmed = confirmed
+	origin.Force = force
 	if m.editor != nil {
 		if m.editor.HasSession() {
 			origin.SupportsConfirm = m.editor.daemonWindow() != nil && m.editor.store != nil

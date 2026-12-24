@@ -205,6 +205,9 @@ func sighupHistoryTrigger(trigger string) string {
 
 func sighupReload(ctx context.Context, reloads *sync.Mutex, s *pluginserver.Server, eng *engine.Engine, cp *zeconfig.Provider, store storage.Storage, configPath string, load func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error), lm *listenerMigrator, recorder audit.Recorder, trigger string) error {
 	ctx, opID := opid.Ensure(ctx)
+	if _, ok := sourceaccess.CommitOriginFromContext(ctx); !ok {
+		ctx = sourceaccess.WithCommitOrigin(ctx, sourceaccess.LocalCommitOrigin())
+	}
 	reloads.Lock()
 	err := signalReload(withReloadTrigger(ctx, sighupHistoryTrigger(trigger)), s, eng, cp, store, configPath, load, lm)
 	reloads.Unlock()

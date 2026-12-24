@@ -330,6 +330,7 @@ const (
 	ZeConfigService_SetConfig_FullMethodName        = "/ze.api.v1.ZeConfigService/SetConfig"
 	ZeConfigService_DeleteConfig_FullMethodName     = "/ze.api.v1.ZeConfigService/DeleteConfig"
 	ZeConfigService_DiffSession_FullMethodName      = "/ze.api.v1.ZeConfigService/DiffSession"
+	ZeConfigService_VerifySession_FullMethodName    = "/ze.api.v1.ZeConfigService/VerifySession"
 	ZeConfigService_CommitSession_FullMethodName    = "/ze.api.v1.ZeConfigService/CommitSession"
 	ZeConfigService_DiscardSession_FullMethodName   = "/ze.api.v1.ZeConfigService/DiscardSession"
 )
@@ -350,6 +351,8 @@ type ZeConfigServiceClient interface {
 	DeleteConfig(ctx context.Context, in *ConfigDeleteRequest, opts ...grpc.CallOption) (*ConfigDeleteResponse, error)
 	// DiffSession returns the pending changes for a session.
 	DiffSession(ctx context.Context, in *SessionRequest, opts ...grpc.CallOption) (*DiffResponse, error)
+	// VerifySession runs static and live verify-only checks without mutating or closing the session.
+	VerifySession(ctx context.Context, in *SessionRequest, opts ...grpc.CallOption) (*VerifyResponse, error)
 	// CommitSession applies the pending changes.
 	CommitSession(ctx context.Context, in *CommitRequest, opts ...grpc.CallOption) (*CommitResponse, error)
 	// DiscardSession throws away the candidate changes.
@@ -414,6 +417,16 @@ func (c *zeConfigServiceClient) DiffSession(ctx context.Context, in *SessionRequ
 	return out, nil
 }
 
+func (c *zeConfigServiceClient) VerifySession(ctx context.Context, in *SessionRequest, opts ...grpc.CallOption) (*VerifyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(VerifyResponse)
+	err := c.cc.Invoke(ctx, ZeConfigService_VerifySession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *zeConfigServiceClient) CommitSession(ctx context.Context, in *CommitRequest, opts ...grpc.CallOption) (*CommitResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CommitResponse)
@@ -450,6 +463,8 @@ type ZeConfigServiceServer interface {
 	DeleteConfig(context.Context, *ConfigDeleteRequest) (*ConfigDeleteResponse, error)
 	// DiffSession returns the pending changes for a session.
 	DiffSession(context.Context, *SessionRequest) (*DiffResponse, error)
+	// VerifySession runs static and live verify-only checks without mutating or closing the session.
+	VerifySession(context.Context, *SessionRequest) (*VerifyResponse, error)
 	// CommitSession applies the pending changes.
 	CommitSession(context.Context, *CommitRequest) (*CommitResponse, error)
 	// DiscardSession throws away the candidate changes.
@@ -478,6 +493,9 @@ func (UnimplementedZeConfigServiceServer) DeleteConfig(context.Context, *ConfigD
 }
 func (UnimplementedZeConfigServiceServer) DiffSession(context.Context, *SessionRequest) (*DiffResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiffSession not implemented")
+}
+func (UnimplementedZeConfigServiceServer) VerifySession(context.Context, *SessionRequest) (*VerifyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method VerifySession not implemented")
 }
 func (UnimplementedZeConfigServiceServer) CommitSession(context.Context, *CommitRequest) (*CommitResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CommitSession not implemented")
@@ -596,6 +614,24 @@ func _ZeConfigService_DiffSession_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ZeConfigService_VerifySession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SessionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ZeConfigServiceServer).VerifySession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ZeConfigService_VerifySession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ZeConfigServiceServer).VerifySession(ctx, req.(*SessionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ZeConfigService_CommitSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CommitRequest)
 	if err := dec(in); err != nil {
@@ -658,6 +694,10 @@ var ZeConfigService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiffSession",
 			Handler:    _ZeConfigService_DiffSession_Handler,
+		},
+		{
+			MethodName: "VerifySession",
+			Handler:    _ZeConfigService_VerifySession_Handler,
 		},
 		{
 			MethodName: "CommitSession",

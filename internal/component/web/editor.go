@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // userSession holds the per-user editor state for web-based config editing.
@@ -54,19 +55,21 @@ type EditorManager struct {
 	editSessionFactory contract.EditSessionFactory
 	// validator judges a terminal commit the way the SSH editor's commit
 	// does (validateTransition); built once, at the first commit.
-	validatorOnce sync.Once
-	validator     *cli.ConfigValidator
-	validatorErr  error
-	validateMu    sync.Mutex // one validation at a time: ConfigValidator is not safe for concurrent use
-	schema        *config.Schema
-	maxSessions   int
-	idleTimeout   time.Duration
-	commitHook    func() error
-	readSource    func() ([]byte, error)
-	commitSource  func(expected, content []byte) error
-	confirmWindow func() *confirm.Window // The daemon's window; SetConfirmWindow.
-	watchMu       sync.Mutex
-	windowWatches map[string]*cli.WindowWatch // Per user, what WindowNotices saw of the window.
+	validatorOnce    sync.Once
+	validator        *cli.ConfigValidator
+	validatorErr     error
+	validateMu       sync.Mutex // one validation at a time: ConfigValidator is not safe for concurrent use
+	schema           *config.Schema
+	maxSessions      int
+	idleTimeout      time.Duration
+	commitHook       func() error
+	commitOriginHook func(origin sourceaccess.CommitOrigin) error
+	liveVerifyHook   func(origin sourceaccess.CommitOrigin, candidate string) ([]rpc.VerifyWarning, error)
+	readSource       func() ([]byte, error)
+	commitSource     func(expected, content []byte) error
+	confirmWindow    func() *confirm.Window // The daemon's window; SetConfirmWindow.
+	watchMu          sync.Mutex
+	windowWatches    map[string]*cli.WindowWatch // Per user, what WindowNotices saw of the window.
 	// commitsInFlight counts, per user, the window commits runCommit holds:
 	// a guard, so pollWindow never reads a window the user's own commit is
 	// closing as closed by another session. Guarded by watchMu.
@@ -103,6 +106,22 @@ func NewEditorManager(store storage.Storage, configPath string, schema *config.S
 func (m *EditorManager) SetCommitHook(hook func() error) {
 	m.mu.Lock()
 	m.commitHook = hook
+	m.mu.Unlock()
+}
+
+// SetCommitOriginHook sets an origin-carrying reload hook called after staging
+// a web commit candidate. When set, it takes precedence over SetCommitHook.
+func (m *EditorManager) SetCommitOriginHook(hook func(origin sourceaccess.CommitOrigin) error) {
+	m.mu.Lock()
+	m.commitOriginHook = hook
+	m.mu.Unlock()
+}
+
+// SetLiveVerifyHook sets a non-mutating live verify-only hook invoked by
+// `commit verify` after static validation succeeds.
+func (m *EditorManager) SetLiveVerifyHook(hook func(origin sourceaccess.CommitOrigin, candidate string) ([]rpc.VerifyWarning, error)) {
+	m.mu.Lock()
+	m.liveVerifyHook = hook
 	m.mu.Unlock()
 }
 
@@ -416,8 +435,9 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 
 	m.mu.RLock()
 	hook := m.commitHook
+	originHook := m.commitOriginHook
 	m.mu.RUnlock()
-	if hook == nil {
+	if hook == nil && originHook == nil {
 		if hasOrigin {
 			if force {
 				return originEd.CommitSessionForceWithOrigin(origin)
@@ -447,9 +467,15 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 	if err != nil || result == nil || len(result.Conflicts) > 0 || result.Applied == 0 {
 		return result, err
 	}
-	if err := hook(); err != nil {
+	var hookErr error
+	if originHook != nil {
+		hookErr = originHook(origin)
+	} else {
+		hookErr = hook()
+	}
+	if hookErr != nil {
 		_ = storage.ClearCandidate(m.store, m.configPath)
-		return nil, err
+		return nil, hookErr
 	}
 	if err := us.editor.MarkCommittedContent(content); err != nil {
 		// The commit landed: what its cleanup left undone is a warning on it.

@@ -201,7 +201,7 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 			return in.ConfigOwner.Reload(context.Background())
 		}
 	}
-	baseModelFactory := buildSessionModelFactory(srv, sessionParams, in.Recorder, reloadFn)
+	baseModelFactory := buildSessionModelFactoryWithHooks(srv, sessionParams, in.Recorder, reloadFn, in.ReloadWithOrigin, in.LiveVerify)
 	srv.SetSessionModelFactory(wrapSessionModelWithInteractive(baseModelFactory, func() *pluginserver.Server { return in.APIServer }))
 	wireSSHServer(srv, in.APIServer, in.Callbacks)
 

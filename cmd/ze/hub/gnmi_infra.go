@@ -70,6 +70,7 @@ type gnmiBuildInputs struct {
 	Store             storage.Storage
 	ConfigPath        string
 	ReloadAfterCommit func() error
+	ReloadWithOrigin  func(sourceaccess.CommitOrigin) error
 	Recorder          audit.Recorder
 	Authenticate      aaa.Authenticator
 	LocalUsers        func() ([]aaa.UserCredential, error)

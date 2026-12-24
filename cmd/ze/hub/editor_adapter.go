@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // editorAdapter wraps *cli.Editor to satisfy contract.Editor.
@@ -67,6 +68,18 @@ func (a *editorAdapter) CommitSessionForce() (*contract.CommitResult, error) {
 }
 func (a *editorAdapter) CommitSessionCandidateForce(stamp time.Time) (*contract.CommitResult, string, error) {
 	return a.ed.CommitSessionCandidateForce(stamp)
+}
+func (a *editorAdapter) CommitSessionWithOrigin(origin sourceaccess.CommitOrigin) (*contract.CommitResult, error) {
+	return a.ed.CommitSessionWithOrigin(origin)
+}
+func (a *editorAdapter) CommitSessionForceWithOrigin(origin sourceaccess.CommitOrigin) (*contract.CommitResult, error) {
+	return a.ed.CommitSessionForceWithOrigin(origin)
+}
+func (a *editorAdapter) CommitSessionCandidateWithOrigin(now time.Time, origin sourceaccess.CommitOrigin) (*contract.CommitResult, string, error) {
+	return a.ed.CommitSessionCandidateWithOrigin(now, origin)
+}
+func (a *editorAdapter) CommitSessionCandidateForceWithOrigin(now time.Time, origin sourceaccess.CommitOrigin) (*contract.CommitResult, string, error) {
+	return a.ed.CommitSessionCandidateForceWithOrigin(now, origin)
 }
 func (a *editorAdapter) MarkCommittedContent(content string) error {
 	return a.ed.MarkCommittedContent(content)

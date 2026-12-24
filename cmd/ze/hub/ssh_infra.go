@@ -111,19 +111,21 @@ type sshBuildInputs struct {
 	// in aaa_lifecycle.go). Public-key authentication answers from it, so a user
 	// a reload removed loses their key access without a daemon restart. It
 	// REPLACES Users at the server rather than adding to it.
-	UsersFunc     func() ([]aaa.UserCredential, error)
-	Authenticator aaa.Authenticator
-	Authorizer    aaa.Authorizer
-	Recorder      audit.Recorder
-	ConfigDir     string
-	Storage       storage.Storage
-	ConfigPath    string
-	EphemeralFile string
-	APIServer     *pluginserver.Server
-	Callbacks     *hubReactorCallbacks
-	ConfigOwner   *configMutationOwner
-	SourceAccess  *sourceaccess.Policy
-	Log           *slog.Logger
+	UsersFunc        func() ([]aaa.UserCredential, error)
+	Authenticator    aaa.Authenticator
+	Authorizer       aaa.Authorizer
+	Recorder         audit.Recorder
+	ConfigDir        string
+	Storage          storage.Storage
+	ConfigPath       string
+	EphemeralFile    string
+	APIServer        *pluginserver.Server
+	Callbacks        *hubReactorCallbacks
+	ConfigOwner      *configMutationOwner
+	SourceAccess     *sourceaccess.Policy
+	LiveVerify       liveVerifyFunc
+	ReloadWithOrigin func(sourceaccess.CommitOrigin) error
+	Log              *slog.Logger
 }
 
 // sshBuild builds, wires, and starts the hub-owned ssh server, returning a

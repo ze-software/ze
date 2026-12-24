@@ -135,6 +135,9 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 
 	gnmiCtx, gnmiCancel := context.WithCancel(context.Background())
 	gnmiSessions := buildGNMISessionManager(in.Store, in.ConfigPath, in.ReloadAfterCommit)
+	if in.ReloadWithOrigin != nil {
+		gnmiSessions.SetCommitOriginHook(in.ReloadWithOrigin)
+	}
 	go gnmiSessions.RunCleanup(gnmiCtx)
 
 	activeGNMINotifier = zegnmi.NewChangeNotifier()

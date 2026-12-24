@@ -42,6 +42,9 @@ service ZeConfigService {
   // DiffSession returns the pending changes for a session.
   rpc DiffSession(SessionRequest) returns (DiffResponse);
 
+  // VerifySession runs static and live verify-only checks without mutating or closing the session.
+  rpc VerifySession(SessionRequest) returns (VerifyResponse);
+
   // CommitSession applies the pending changes.
   rpc CommitSession(CommitRequest) returns (CommitResponse);
 
@@ -188,6 +191,23 @@ message DiffResponse {
 message CommitRequest {
   string session_id = 1 [json_name = "session-id"];
   string commit_msg = 2 [json_name = "commit-msg"];
+  bool confirmed = 3;
+  bool force = 4;
+}
+
+// VerifyWarning reports a structured verification warning from a plugin.
+message VerifyWarning {
+  string code = 1;
+  string severity = 2;
+  string subject = 3;
+  string message = 4;
+  string fix = 5;
+}
+
+// VerifyResponse carries the result and warnings of VerifySession.
+message VerifyResponse {
+  bool valid = 1;
+  repeated VerifyWarning warnings = 2;
 }
 
 // CommitResponse indicates success or failure.

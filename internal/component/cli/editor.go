@@ -8,6 +8,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -27,12 +28,23 @@ import (
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // ReloadNotifier is called after a successful save to notify the running daemon.
 // Returns nil on success, or an error if the daemon could not be reached.
 type ReloadNotifier func() error
+
+// ReloadWithOriginNotifier is called after a successful save with the trusted
+// committing session origin so the daemon can resolve SessionRoute and gate
+// management-path risk warnings on remote plain commits.
+type ReloadWithOriginNotifier func(origin sourceaccess.CommitOrigin) error
+
+// LiveVerifyHook executes the daemon's non-mutating live verify-only pipeline
+// against candidate for origin and returns all structured plugin warnings.
+type LiveVerifyHook func(ctx context.Context, origin sourceaccess.CommitOrigin, candidate string) ([]rpc.VerifyWarning, error)
 
 // Editor manages an editing session for a configuration file.
 // The tree is the canonical in-memory representation when treeValid is true.
@@ -42,31 +54,33 @@ type Editor struct {
 	passwords             config.EditorPasswords
 	runningPasswordSource func() map[string]any
 
-	originalPath      string
-	store             storage.Storage // Shared store, or history-only for a loose-file editor.
-	looseFile         bool            // Explicit file authority; store, if present, holds history only.
-	viewScope         editorViewScope // Immutable construction choice: shared draft or own candidate.
-	ownsStore         bool            // Close releases an offline editor's lifetime ownership.
-	originalContent   string
-	workingContent    string         // Fallback when tree can't parse
-	tree              *config.Tree   // Parsed config tree (canonical when treeValid)
-	schema            *config.Schema // YANG schema for Serialize
-	treeValid         bool           // True when tree was parsed successfully
-	dirty             atomic.Bool
-	hasPendingEdit    bool                                 // true if .edit file exists
-	session           *EditSession                         // Optional: concurrent editing session
-	meta              *config.MetaTree                     // Optional: metadata tree for write-through
-	draftMtime        time.Time                            // Last known draft file mtime (for polling)
-	commitWriter      func(expected, content []byte) error // Daemon-owned source publication.
-	onReload          ReloadNotifier                       // Optional: called after successful save
-	confirmWindow     func() *confirm.Window               // Optional: the daemon's confirmed-commit window (model_commit_window.go)
-	offlinePromotion  bool                                 // onReload promotes in the editor's own store; no daemon.
-	onArchive         archive.Notifier                     // Optional: called after successful save to archive config
-	preCommitValidate func(candidate string) error         // Optional: validate candidate config before writing
-	validationCtx     config.ValidationContext             // Target deployment context for validation (zero = detached)
-	showColumns       map[string]bool                      // In-memory show column preferences (sticky per session)
-	diffGutter        bool                                 // Whether diff gutter (+/-) markers are shown (default true)
-	draftSaved        bool                                 // True when changes have been persisted to draft (reset on new edits)
+	originalPath       string
+	store              storage.Storage // Shared store, or history-only for a loose-file editor.
+	looseFile          bool            // Explicit file authority; store, if present, holds history only.
+	viewScope          editorViewScope // Immutable construction choice: shared draft or own candidate.
+	ownsStore          bool            // Close releases an offline editor's lifetime ownership.
+	originalContent    string
+	workingContent     string         // Fallback when tree can't parse
+	tree               *config.Tree   // Parsed config tree (canonical when treeValid)
+	schema             *config.Schema // YANG schema for Serialize
+	treeValid          bool           // True when tree was parsed successfully
+	dirty              atomic.Bool
+	hasPendingEdit     bool                                 // true if .edit file exists
+	session            *EditSession                         // Optional: concurrent editing session
+	meta               *config.MetaTree                     // Optional: metadata tree for write-through
+	draftMtime         time.Time                            // Last known draft file mtime (for polling)
+	commitWriter       func(expected, content []byte) error // Daemon-owned source publication.
+	onReload           ReloadNotifier                       // Optional: called after successful save
+	onReloadWithOrigin ReloadWithOriginNotifier             // Optional: origin-carrying daemon reload
+	liveVerify         LiveVerifyHook                       // Optional: non-mutating live verify-only hook
+	confirmWindow      func() *confirm.Window               // Optional: the daemon's confirmed-commit window (model_commit_window.go)
+	offlinePromotion   bool                                 // onReload promotes in the editor's own store; no daemon.
+	onArchive          archive.Notifier                     // Optional: called after successful save to archive config
+	preCommitValidate  func(candidate string) error         // Optional: validate candidate config before writing
+	validationCtx      config.ValidationContext             // Target deployment context for validation (zero = detached)
+	showColumns        map[string]bool                      // In-memory show column preferences (sticky per session)
+	diffGutter         bool                                 // Whether diff gutter (+/-) markers are shown (default true)
+	draftSaved         bool                                 // True when changes have been persisted to draft (reset on new edits)
 
 	// unknownLines holds the lines of originalContent that tree does not hold,
 	// because this build does not know them (parseEditingLines). A write from
@@ -446,6 +460,20 @@ func (e *Editor) SetReloadNotifier(fn ReloadNotifier) {
 	e.onReload = fn
 }
 
+// SetReloadWithOriginNotifier sets an optional origin-carrying reload hook
+// called after staging a candidate. When unset, notifyReloadWithOrigin falls
+// back to the plain ReloadNotifier.
+func (e *Editor) SetReloadWithOriginNotifier(fn ReloadWithOriginNotifier) {
+	e.onReloadWithOrigin = fn
+}
+
+// SetLiveVerifyHook sets an optional hook invoked by `commit verify` after
+// static validation succeeds to run the daemon's non-mutating verify-only
+// pipeline and report structured plugin warnings.
+func (e *Editor) SetLiveVerifyHook(fn LiveVerifyHook) {
+	e.liveVerify = fn
+}
+
 // SetOfflinePromotion makes a commit publish its staged candidate in the
 // editor's own store, for a store no daemon owns (`ze config edit --backup`).
 // A daemon accepts a candidate by reloading it and then promotes it; an
@@ -475,7 +503,7 @@ func (e *Editor) acceptedVerb() string {
 // HasReloadNotifier returns true if a reload notifier is configured.
 // Use this to distinguish "no daemon" from "reload succeeded".
 func (e *Editor) HasReloadNotifier() bool {
-	return e.onReload != nil
+	return e.onReload != nil || e.onReloadWithOrigin != nil
 }
 
 // NotifyReload calls the reload notifier if one is configured.
@@ -490,7 +518,19 @@ func (e *Editor) notifyReload(stagedCandidate bool) error {
 	if e.onReload == nil {
 		return nil
 	}
-	err := e.onReload()
+	return e.handleReloadResult(stagedCandidate, e.onReload())
+}
+
+// notifyReloadWithOrigin invokes the origin-carrying reload hook when set,
+// falling back to the plain ReloadNotifier otherwise.
+func (e *Editor) notifyReloadWithOrigin(stagedCandidate bool, origin sourceaccess.CommitOrigin) error {
+	if e.onReloadWithOrigin != nil {
+		return e.handleReloadResult(stagedCandidate, e.onReloadWithOrigin(origin))
+	}
+	return e.notifyReload(stagedCandidate)
+}
+
+func (e *Editor) handleReloadResult(stagedCandidate bool, err error) error {
 	if err == nil {
 		e.lastReloadError.Store(nil)
 		return nil

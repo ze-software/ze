@@ -168,6 +168,8 @@ type apiBuildInputs struct {
 	// generation per request. Reload swaps its backing state atomically.
 	Authentication   api.AuthenticationProvider
 	ReloadHook       func() error
+	ReloadOriginHook func(sourceaccess.CommitOrigin) error
+	VerifyHook       api.ConfigVerifyHook
 	Recorder         audit.Recorder
 	RESTSourceAccess *sourceaccess.Policy
 	GRPCSourceAccess *sourceaccess.Policy

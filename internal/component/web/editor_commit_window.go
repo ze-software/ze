@@ -77,7 +77,7 @@ func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (
 // CommitNow) passes nil and gets the root form.
 func (m *EditorManager) runCommitFrom(username string, req contract.CommitRequest, operator []string, remoteAddr, localAddr string) (webCommitAnswer, error) {
 	if req.Action == contract.CommitVerify {
-		return m.verifyCommit(username)
+		return m.verifyCommitFrom(username, remoteAddr, localAddr)
 	}
 	m.beginWindowCommit(username)
 	defer m.endWindowCommit(username)
@@ -88,7 +88,7 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 		remoteAddr,
 		req.Action == contract.CommitConfirmed,
 		window != nil && m.store != nil,
-	).WithLocalAddr(localAddr)
+	).WithLocalAddr(localAddr).WithForce(req.Force)
 	forced := contract.ForcedCommand(req)
 	var refusal string
 	var skipped int
@@ -240,6 +240,13 @@ func (m *EditorManager) appliedAnswer(username string, req contract.CommitReques
 
 // verifyCommit validates username's view and applies nothing (AC-26).
 func (m *EditorManager) verifyCommit(username string) (webCommitAnswer, error) {
+	return m.verifyCommitFrom(username, "", "")
+}
+
+// verifyCommitFrom runs static verification and, when installed, the daemon's
+// live verify-only hook for the committing HTTP socket address without
+// mutating editor or daemon state (AC-8, AC-26).
+func (m *EditorManager) verifyCommitFrom(username, remoteAddr, localAddr string) (webCommitAnswer, error) {
 	us, err := m.GetOrCreate(username)
 	if err != nil {
 		return webCommitAnswer{}, err
@@ -249,7 +256,30 @@ func (m *EditorManager) verifyCommit(username string) (webCommitAnswer, error) {
 	if err := us.editor.VerifySession(); err != nil {
 		return webCommitAnswer{}, err
 	}
-	return webCommitAnswer{message: webCommitVerified}, nil
+	m.mu.RLock()
+	liveVerify := m.liveVerifyHook
+	m.mu.RUnlock()
+	// refuse-by-default: guards EditorManager.runCommitFrom -- standalone and web-only managers install no live daemon verify hook, so static VerifySession is the complete check
+	if liveVerify == nil {
+		return webCommitAnswer{message: webCommitVerified}, nil
+	}
+	origin := sourceaccess.RemoteCommitOrigin(
+		sourceaccess.SurfaceWeb,
+		remoteAddr,
+		false,
+		m.daemonWindow() != nil && m.store != nil,
+	).WithLocalAddr(localAddr)
+	warnings, err := liveVerify(origin, us.editor.WorkingContent())
+	if err != nil {
+		return webCommitAnswer{}, err
+	}
+	if len(warnings) == 0 {
+		return webCommitAnswer{message: webCommitVerified}, nil
+	}
+	var b textbuf.Buffer
+	b.Str("commit verify: nothing was applied; ").Int(int64(len(warnings))).Str(" warning(s)\n").
+		Str(cli.FormatVerifyWarnings(warnings))
+	return webCommitAnswer{message: b.String(), hasWarnings: true}, nil
 }
 
 // refreshCommittedView rebuilds username's view after the window reverted

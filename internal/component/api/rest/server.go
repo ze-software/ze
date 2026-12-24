@@ -34,6 +34,7 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 var errSessionIdRequired = errors.New("session ID required")
@@ -1063,6 +1064,10 @@ func (s *RESTServer) handleConfigCommit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, configSessionsPrefix)
+	if id, hasVerify := strings.CutSuffix(path, "/verify"); hasVerify {
+		s.handleConfigVerify(w, r, id)
+		return
+	}
 	id, hasCommit := strings.CutSuffix(path, "/commit")
 	if id == "" || !hasCommit {
 		writeError(w, http.StatusNotFound, configSessionRouteNotFound(http.MethodPost, r.URL.Path, "commit",
@@ -1077,10 +1082,19 @@ func (s *RESTServer) handleConfigCommit(w http.ResponseWriter, r *http.Request) 
 	if !s.requireWriteAccess(w, caller, plugin.ConfigAuthCommit) {
 		return
 	}
+	var body struct {
+		Confirmed bool `json:"confirmed"`
+		Force     bool `json:"force"`
+	}
+	if err := readOptionalJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	detail, _ := s.sessions.Diff(fromRESTConfigDiffRequest(caller.Username, id))
 	commitReq := fromRESTConfigCommitRequest(caller.Username, id)
-	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false).
-		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context()))
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, body.Confirmed, false).
+		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context())).
+		WithForce(body.Force)
 	if err := s.sessions.Commit(commitReq); err != nil {
 		writeSessionError(w, err)
 		return
@@ -1094,6 +1108,58 @@ func (s *RESTServer) handleConfigCommit(w http.ResponseWriter, r *http.Request) 
 		Outcome:    audit.OutcomeSuccess,
 	})
 	writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "committed"})
+}
+
+func (s *RESTServer) handleConfigVerify(w http.ResponseWriter, r *http.Request, id string) {
+	if id == "" {
+		writeError(w, http.StatusNotFound, configSessionRouteNotFound(http.MethodPost, r.URL.Path, "verify",
+			"verifies the changes a config session holds without applying them").Error())
+		return
+	}
+	if err := validateSessionID(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	caller := s.callerIdentity(r)
+	if !s.requireWriteAccess(w, caller, plugin.ConfigAuthCommit) {
+		return
+	}
+	verifyReq := fromRESTConfigVerifyRequest(caller.Username, id)
+	verifyReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false).
+		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context()))
+	res, err := s.sessions.Verify(verifyReq)
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	warnings := res.Warnings
+	if warnings == nil {
+		warnings = []rpc.VerifyWarning{}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Valid    bool                `json:"valid"`
+		Warnings []rpc.VerifyWarning `json:"warnings"`
+	}{
+		Valid:    res.Valid,
+		Warnings: warnings,
+	})
+}
+
+func readOptionalJSON(r *http.Request, dst any) error {
+	if r.Body == nil {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody+1))
+	if err != nil {
+		return fmt.Errorf("read body: %w", err)
+	}
+	if len(data) > maxRequestBody {
+		return fmt.Errorf("request body exceeds %d bytes", maxRequestBody)
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, dst)
 }
 
 func (s *RESTServer) recordAudit(entry audit.Entry) {
@@ -1140,10 +1206,22 @@ func attemptedBearerUser(header string) string {
 // ErrSessionForbidden becomes 403, other errors become 400.
 func writeSessionError(w http.ResponseWriter, err error) {
 	if errors.Is(err, api.ErrSessionForbidden) {
-		writeError(w, http.StatusForbidden, err.Error())
+		writeError(w, http.StatusForbidden, opererr.New(
+			err.Error(),
+			"the caller does not own or cannot access this configuration session",
+			"ze show sessions",
+		).Error())
 		return
 	}
-	writeError(w, http.StatusBadRequest, err.Error())
+	if refusal, incomplete := opererr.FromRendered(err.Error()); incomplete == nil {
+		writeError(w, http.StatusBadRequest, refusal.Error())
+		return
+	}
+	writeError(w, http.StatusBadRequest, opererr.New(
+		err.Error(),
+		"the configuration session request could not be completed",
+		"ze show sessions",
+	).Error())
 }
 
 func (s *RESTServer) handleStream(w http.ResponseWriter, r *http.Request) {

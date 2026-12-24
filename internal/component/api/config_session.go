@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // ErrSessionForbidden is returned when a user tries to access another user's session.
@@ -53,8 +54,16 @@ type ConfigEditorFactory func() (ConfigEditor, error)
 // ConfigCommitHook applies a saved config to the running daemon.
 type ConfigCommitHook func() error
 
+// ConfigCommitOriginHook applies a saved config to the running daemon carrying
+// the committing session's trusted CommitOrigin.
+type ConfigCommitOriginHook func(origin sourceaccess.CommitOrigin) error
+
 // ConfigValidationHook validates a candidate config before it is saved.
 type ConfigValidationHook func(previous, candidate string) error
+
+// ConfigVerifyHook runs the daemon's live verify-only pipeline against a
+// candidate config for origin without mutating state.
+type ConfigVerifyHook func(origin sourceaccess.CommitOrigin, previous, candidate string) ([]rpc.VerifyWarning, error)
 
 // ConfigSession tracks a single config editing session.
 type ConfigSession struct {
@@ -76,12 +85,14 @@ const DefaultSessionTimeout = 30 * time.Minute
 // Idle sessions are automatically reaped by a background goroutine started
 // via RunCleanup. Sessions idle beyond the timeout are discarded.
 type ConfigSessionManager struct {
-	mu         sync.RWMutex
-	sessions   map[string]*ConfigSession
-	factory    ConfigEditorFactory
-	onCommit   ConfigCommitHook
-	onValidate ConfigValidationHook
-	timeout    time.Duration
+	mu                 sync.RWMutex
+	sessions           map[string]*ConfigSession
+	factory            ConfigEditorFactory
+	onCommit           ConfigCommitHook
+	onCommitWithOrigin ConfigCommitOriginHook
+	onValidate         ConfigValidationHook
+	onVerify           ConfigVerifyHook
+	timeout            time.Duration
 	// confirmWindow returns the daemon's confirmed-commit window, nil when it
 	// has none; SetConfirmWindow. Nil here too until the composition root sets it.
 	confirmWindow func() *confirm.Window
@@ -102,6 +113,22 @@ func NewConfigSessionManager(factory ConfigEditorFactory) *ConfigSessionManager 
 func (m *ConfigSessionManager) SetCommitHook(hook ConfigCommitHook) {
 	m.mu.Lock()
 	m.onCommit = hook
+	m.mu.Unlock()
+}
+
+// SetCommitOriginHook sets an origin-carrying hook called after staging a
+// session candidate. When set, it takes precedence over SetCommitHook.
+func (m *ConfigSessionManager) SetCommitOriginHook(hook ConfigCommitOriginHook) {
+	m.mu.Lock()
+	m.onCommitWithOrigin = hook
+	m.mu.Unlock()
+}
+
+// SetVerifyHook sets the non-mutating live verify-only hook invoked by Verify
+// after static validation succeeds.
+func (m *ConfigSessionManager) SetVerifyHook(hook ConfigVerifyHook) {
+	m.mu.Lock()
+	m.onVerify = hook
 	m.mu.Unlock()
 }
 
@@ -258,6 +285,36 @@ func (m *ConfigSessionManager) Diff(req *ConfigDiffRequest) (string, error) {
 	return session.Editor.Diff(), nil
 }
 
+// Verify validates the session's candidate statically and, when a live verify
+// hook is configured, invokes it without closing or mutating the session.
+func (m *ConfigSessionManager) Verify(req *ConfigVerifyRequest) (*ConfigVerifyResult, error) {
+	session, err := m.getLocked(req.Username, req.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer session.mu.Unlock()
+	m.mu.RLock()
+	onValidate := m.onValidate
+	onVerify := m.onVerify
+	m.mu.RUnlock()
+	previous := session.Editor.OriginalContent()
+	candidate := session.Editor.WorkingContent()
+	if onValidate != nil {
+		if validateErr := onValidate(previous, candidate); validateErr != nil {
+			return nil, fmt.Errorf("verify validation: %w", validateErr)
+		}
+	}
+	var warnings []rpc.VerifyWarning
+	if onVerify != nil {
+		liveWarnings, verifyErr := onVerify(req.Origin, previous, candidate)
+		if verifyErr != nil {
+			return nil, fmt.Errorf("verify live check: %w", verifyErr)
+		}
+		warnings = liveWarnings
+	}
+	return &ConfigVerifyResult{Valid: true, Warnings: warnings}, nil
+}
+
 // Commit applies the pending changes.
 func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 	session, err := m.getLocked(req.Username, req.SessionID)
@@ -280,6 +337,7 @@ func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 	}
 	m.mu.RLock()
 	onCommit := m.onCommit
+	onCommitWithOrigin := m.onCommitWithOrigin
 	confirmWindow := m.confirmWindow
 	m.mu.RUnlock()
 	var window *confirm.Window
@@ -287,7 +345,7 @@ func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 		window = confirmWindow()
 	}
 	writeErr := confirm.WriteOutside(window, confirm.WriteChange, func() error {
-		return commitSession(session.Editor, req.Username, onCommit)
+		return commitSession(session.Editor, req.Username, req.Origin, onCommit, onCommitWithOrigin)
 	})
 	if writeErr != nil {
 		return writeErr
@@ -318,8 +376,8 @@ func checkConfigSessionLockout(origin sourceaccess.CommitOrigin, editor ConfigEd
 
 // commitSession writes the session's candidate: staged and applied by the
 // runtime reload hook when the daemon set one, else saved to the file.
-func commitSession(editor ConfigEditor, username string, onCommit ConfigCommitHook) error {
-	if onCommit == nil {
+func commitSession(editor ConfigEditor, username string, origin sourceaccess.CommitOrigin, onCommit ConfigCommitHook, onCommitWithOrigin ConfigCommitOriginHook) error {
+	if onCommit == nil && onCommitWithOrigin == nil {
 		warnings, saveErr := editor.Save()
 		if saveErr != nil {
 			return fmt.Errorf("commit: %w", saveErr)
@@ -335,7 +393,13 @@ func commitSession(editor ConfigEditor, username string, onCommit ConfigCommitHo
 	configSessionLogger().Debug("commit: candidate staged", "user", username, "elapsed", time.Since(stageStart))
 	logCommitWarnings(username, warnings)
 	hookStart := time.Now()
-	if hookErr := onCommit(); hookErr != nil {
+	var hookErr error
+	if onCommitWithOrigin != nil {
+		hookErr = onCommitWithOrigin(origin)
+	} else {
+		hookErr = onCommit()
+	}
+	if hookErr != nil {
 		return fmt.Errorf("commit runtime reload failed: %w", hookErr)
 	}
 	configSessionLogger().Debug("commit: runtime reload applied", "user", username, "elapsed", time.Since(hookStart))

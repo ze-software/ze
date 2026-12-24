@@ -40,6 +40,17 @@ import (
 // reloadFn is wired into every session editor as the reload notifier
 // (see newSessionEditor); nil leaves commits non-transactional.
 func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, recorder audit.Recorder, reloadFn func() error) zessh.SessionModelFactory {
+	return buildSessionModelFactoryWithHooks(srv, params, recorder, reloadFn, nil, nil)
+}
+
+func buildSessionModelFactoryWithHooks(
+	srv *zessh.Server,
+	params infra.HookParams,
+	recorder audit.Recorder,
+	reloadFn func() error,
+	reloadWithOrigin func(sourceaccess.CommitOrigin) error,
+	liveVerify liveVerifyFunc,
+) zessh.SessionModelFactory {
 	log := slogutil.Logger("hub.session")
 
 	return func(sessionCtx context.Context, username, remoteAddr string, authorizer plugin.Authorizer, request zessh.SessionRequest) (tea.Model, error) {
@@ -166,7 +177,13 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 			}
 		}
 		if withEditor {
-			ed, err := newSessionEditor(params.Store, configPath, username, sessionOriginSSH, commitReload)
+			var ed *cli.Editor
+			var err error
+			if daemonOwnConfig {
+				ed, err = newSessionEditorWithHooks(params.Store, configPath, username, sessionOriginSSH, commitReload, reloadWithOrigin, cli.LiveVerifyHook(liveVerify))
+			} else {
+				ed, err = newSessionEditor(params.Store, configPath, username, sessionOriginSSH, commitReload)
+			}
 			if err != nil {
 				if request.Mode == sshclient.CLIModeEdit {
 					return nil, err

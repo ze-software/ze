@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -208,11 +209,25 @@ func (m *Model) cmdCommitConfirmedNested(seconds int) (commandResult, error) {
 	return result, nil
 }
 
-// cmdCommitVerify runs the validation `commit now` runs and applies nothing:
-// the candidate, its pending changes and any window stay as they are (AC-26).
+// cmdCommitVerify runs the validation `commit now` runs and, when static
+// errors are zero and a daemon live-verify hook is installed, invokes live
+// verify-only without applying or mutating state (AC-8, AC-26).
 func (m *Model) cmdCommitVerify() (commandResult, error) {
 	result := m.validateCommit()
-	if len(result.Errors) == 0 && len(result.Warnings) == 0 {
+	var liveWarningsText string
+	var liveWarningCount int
+	var liveErr error
+	if len(result.Errors) == 0 && m.editor != nil && m.editor.liveVerify != nil {
+		origin := m.effectiveCommitOriginFor(false, false)
+		liveWarnings, err := m.editor.liveVerify(context.Background(), origin, m.editor.WorkingContent())
+		if err != nil {
+			liveErr = err
+		} else if len(liveWarnings) > 0 {
+			liveWarningCount = len(liveWarnings)
+			liveWarningsText = FormatVerifyWarnings(liveWarnings)
+		}
+	}
+	if len(result.Errors) == 0 && len(result.Warnings) == 0 && liveErr == nil && liveWarningCount == 0 {
 		return commandResult{statusMessage: "commit verify: the candidate is valid; nothing was applied"}, nil
 	}
 	issues := make([]ConfigValidationError, 0, len(result.Errors)+len(result.Warnings))
@@ -220,8 +235,22 @@ func (m *Model) cmdCommitVerify() (commandResult, error) {
 	issues = append(issues, result.Warnings...)
 	var header textbuf.Buffer
 	header.Str("commit verify: nothing was applied; ").Int(int64(len(result.Errors))).Str(" error(s), ").
-		Int(int64(len(result.Warnings))).Str(" warning(s)")
-	return issuesInViewport(header.String(), issues, m.operatorPosition()), nil
+		Int(int64(len(result.Warnings) + liveWarningCount)).Str(" warning(s)")
+	if liveErr != nil {
+		header.Str("; live verification failed")
+	}
+	var b textbuf.Buffer
+	b.Str(header.String())
+	if len(issues) > 0 {
+		appendIssueSummary(&b, issues, m.operatorPosition())
+	}
+	if liveWarningsText != "" {
+		b.Byte('\n').Str(liveWarningsText)
+	}
+	if liveErr != nil {
+		b.Str("\n  live verify error: ").Err(liveErr)
+	}
+	return commandResult{statusMessage: header.String(), output: b.Byte('\n').String()}, nil
 }
 
 // issuesInViewport answers a refusal or a report of issues as the conflicts
@@ -466,7 +495,8 @@ func (m *Model) commitCandidateAndReload(detail string, force bool) (commandResu
 		return commandResult{}, err
 	}
 	m.searchCache = ""
-	if err := m.editor.notifyReload(true); err != nil {
+	origin := m.effectiveCommitOriginFor(false, force)
+	if err := m.editor.notifyReloadWithOrigin(true, origin); err != nil {
 		return reloadFailure(err), nil
 	}
 	if err := m.editor.MarkCommittedContent(content); err != nil {
@@ -519,7 +549,7 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 		err          error
 	)
 	transactional := m.editor.HasReloadNotifier()
-	origin := m.effectiveCommitOrigin(req.Action == contract.CommitConfirmed)
+	origin := m.effectiveCommitOriginFor(req.Action == contract.CommitConfirmed, req.Force)
 	// Force also overrides LIVE and STALE conflicts (AC-32), never lockout checks.
 	switch {
 	case transactional && force:
@@ -550,7 +580,7 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 
 	if transactional && commitResult.Applied > 0 {
 		m.searchCache = ""
-		if err := m.editor.notifyReload(true); err != nil {
+		if err := m.editor.notifyReloadWithOrigin(true, origin); err != nil {
 			return reloadFailure(err), false, nil
 		}
 		if err := m.editor.MarkCommittedContent(content); err != nil {

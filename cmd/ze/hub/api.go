@@ -66,6 +66,12 @@ func buildAPIShared(in *apiBuildInputs) *apiShared {
 	})
 	sessions.SetValidationHook(configValidationHookWithStore(in.Store != nil, in.ConfigPath))
 	sessions.SetCommitHook(in.ReloadHook)
+	if in.ReloadOriginHook != nil {
+		sessions.SetCommitOriginHook(in.ReloadOriginHook)
+	}
+	if in.VerifyHook != nil {
+		sessions.SetVerifyHook(in.VerifyHook)
+	}
 	sessions.SetConfirmWindow(daemonConfirmWindow.Load)
 	if ctx := in.Server.Context(); ctx != nil {
 		go sessions.RunCleanup(ctx)

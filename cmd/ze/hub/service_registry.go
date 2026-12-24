@@ -129,6 +129,9 @@ type serviceDeps struct {
 	// OperationalCommand recognizes the live dispatch registrations before an
 	// editor convenience can change modes. It never grants authorization.
 	OperationalCommand func(string) bool
+	// WebLiveVerify executes non-mutating live plugin verification for web
+	// `commit verify` without exposing pluginserver directly to the web package.
+	WebLiveVerify liveVerifyFunc
 
 	// MCP resolved bindings + command source (all generic types). Consumed only
 	// by the ze_mcp-gated factory (service_mcp.go); populated always-on so a

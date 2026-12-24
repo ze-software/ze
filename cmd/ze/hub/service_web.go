@@ -157,6 +157,7 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 		webStartExtras{
 			streams:      deps.Streams,
 			sourceAccess: deps.WebSourceAccess,
+			liveVerify:   deps.WebLiveVerify,
 		},
 	)
 	if webSrv == nil {
@@ -333,6 +334,7 @@ func wireEventRingToBroker(ring *pluginserver.EventRing, broker *zeweb.EventBrok
 type webStartExtras struct {
 	streams      plugin.CommandStreamHandlers
 	sourceAccess *sourceaccess.Policy
+	liveVerify   liveVerifyFunc
 }
 
 func startWebServer(store storage.Storage, configPath string, listenAddrs []string, insecureWeb bool, certName string, dispatch zeweb.CommandDispatcher, lineResolver command.CommandResolver, resolvers *resolve.Resolvers, authorizer aaa.Authorizer, recorder audit.Recorder, configOwner *configMutationOwner, powerUsers []authz.UserConfig, localUsersLive func() ([]authz.UserConfig, error), argumentTree func(*command.Node, command.ArgumentQuery) *command.Node, registered func(string) bool, extras ...webStartExtras) (*zeweb.WebServer, *zeweb.EventBroker, *zeweb.EditorManager) {
@@ -491,6 +493,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	if commitHook != nil {
 		// Install before serving so early commits cannot bypass daemon reload.
 		editorMgr.SetCommitHook(commitHook)
+		editorMgr.SetCommitOriginHook(newReloadWithOriginFunc(configOwner))
 		// The web commits through the daemon's confirmed-commit window, the
 		// one the SSH session editors use (cli.WindowCommit).
 		editorMgr.SetConfirmWindow(daemonConfirmWindow.Load)
@@ -499,6 +502,9 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		}, func(expected, content []byte) error {
 			return configOwner.Commit(context.Background(), expected, content)
 		})
+	}
+	if extra.liveVerify != nil {
+		editorMgr.SetLiveVerifyHook(newWebLiveVerifyHook(extra.liveVerify))
 	}
 
 	// Plugin commands are overlaid live per completion request (plugins

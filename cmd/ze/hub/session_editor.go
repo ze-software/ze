@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // Session origins. The origin goes into the edit session identity
@@ -37,14 +38,26 @@ const (
 // notifier, and the editor then commits through the daemon's confirmed-commit
 // window (confirm_window.go).
 func newSessionEditor(store storage.Storage, configPath, username, origin string, reloadFn func() error) (*cli.Editor, error) {
+	return newSessionEditorWithHooks(store, configPath, username, origin, reloadFn, nil, nil)
+}
+
+func newSessionEditorWithHooks(
+	store storage.Storage,
+	configPath, username, origin string,
+	reloadFn func() error,
+	reloadWithOrigin cli.ReloadWithOriginNotifier,
+	liveVerify cli.LiveVerifyHook,
+) (*cli.Editor, error) {
 	return cli.NewSessionEditor(cli.SessionEditorSpec{
-		Store:         store,
-		ConfigPath:    configPath,
-		User:          username,
-		Origin:        origin,
-		Start:         time.Now(),
-		Reload:        reloadFn,
-		ConfirmWindow: daemonConfirmWindow.Load,
+		Store:            store,
+		ConfigPath:       configPath,
+		User:             username,
+		Origin:           origin,
+		Start:            time.Now(),
+		Reload:           reloadFn,
+		ReloadWithOrigin: reloadWithOrigin,
+		LiveVerify:       liveVerify,
+		ConfirmWindow:    daemonConfirmWindow.Load,
 	})
 }
 
@@ -121,10 +134,20 @@ func failedAnswerText(rendered *plugin.RenderedResponse, err error) (string, err
 // reloadFn is the notifier the SSH sessions get. A `commit` typed at the
 // attached console therefore reaches the running daemons.
 func attachedConsoleEditor(store storage.Storage, configPath string, reloadFn func() error) *cli.Editor {
+	return attachedConsoleEditorWithHooks(store, configPath, reloadFn, nil, nil)
+}
+
+func attachedConsoleEditorWithHooks(
+	store storage.Storage,
+	configPath string,
+	reloadFn func() error,
+	reloadWithOrigin func(sourceaccess.CommitOrigin) error,
+	liveVerify liveVerifyFunc,
+) *cli.Editor {
 	if store == nil || configPath == "" || configPath == "-" {
 		return nil
 	}
-	ed, err := newSessionEditor(store, configPath, attachedConsoleUser(), sessionOriginLocal, reloadFn)
+	ed, err := newSessionEditorWithHooks(store, configPath, attachedConsoleUser(), sessionOriginLocal, reloadFn, reloadWithOrigin, cli.LiveVerifyHook(liveVerify))
 	if err != nil {
 		slogutil.Logger("hub.cli").Warn("attached console config mode unavailable", "error", err)
 		return nil

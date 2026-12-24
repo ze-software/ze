@@ -1088,6 +1088,8 @@ type CommitRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=session-id,proto3" json:"session-id,omitempty"`
 	CommitMsg     string                 `protobuf:"bytes,2,opt,name=commit_msg,json=commit-msg,proto3" json:"commit-msg,omitempty"`
+	Confirmed     bool                   `protobuf:"varint,3,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
+	Force         bool                   `protobuf:"varint,4,opt,name=force,proto3" json:"force,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1136,6 +1138,150 @@ func (x *CommitRequest) GetCommitMsg() string {
 	return ""
 }
 
+func (x *CommitRequest) GetConfirmed() bool {
+	if x != nil {
+		return x.Confirmed
+	}
+	return false
+}
+
+func (x *CommitRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+// VerifyWarning reports a structured verification warning from a plugin.
+type VerifyWarning struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	Severity      string                 `protobuf:"bytes,2,opt,name=severity,proto3" json:"severity,omitempty"`
+	Subject       string                 `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`
+	Message       string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	Fix           string                 `protobuf:"bytes,5,opt,name=fix,proto3" json:"fix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VerifyWarning) Reset() {
+	*x = VerifyWarning{}
+	mi := &file_api_proto_ze_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VerifyWarning) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VerifyWarning) ProtoMessage() {}
+
+func (x *VerifyWarning) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_ze_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VerifyWarning.ProtoReflect.Descriptor instead.
+func (*VerifyWarning) Descriptor() ([]byte, []int) {
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *VerifyWarning) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *VerifyWarning) GetSeverity() string {
+	if x != nil {
+		return x.Severity
+	}
+	return ""
+}
+
+func (x *VerifyWarning) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *VerifyWarning) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *VerifyWarning) GetFix() string {
+	if x != nil {
+		return x.Fix
+	}
+	return ""
+}
+
+// VerifyResponse carries the result and warnings of VerifySession.
+type VerifyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Valid         bool                   `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
+	Warnings      []*VerifyWarning       `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VerifyResponse) Reset() {
+	*x = VerifyResponse{}
+	mi := &file_api_proto_ze_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VerifyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VerifyResponse) ProtoMessage() {}
+
+func (x *VerifyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_ze_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VerifyResponse.ProtoReflect.Descriptor instead.
+func (*VerifyResponse) Descriptor() ([]byte, []int) {
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *VerifyResponse) GetValid() bool {
+	if x != nil {
+		return x.Valid
+	}
+	return false
+}
+
+func (x *VerifyResponse) GetWarnings() []*VerifyWarning {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
 // CommitResponse indicates success or failure.
 type CommitResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1147,7 +1293,7 @@ type CommitResponse struct {
 
 func (x *CommitResponse) Reset() {
 	*x = CommitResponse{}
-	mi := &file_api_proto_ze_proto_msgTypes[21]
+	mi := &file_api_proto_ze_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1159,7 +1305,7 @@ func (x *CommitResponse) String() string {
 func (*CommitResponse) ProtoMessage() {}
 
 func (x *CommitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[21]
+	mi := &file_api_proto_ze_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1172,7 +1318,7 @@ func (x *CommitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitResponse.ProtoReflect.Descriptor instead.
 func (*CommitResponse) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{21}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *CommitResponse) GetSuccess() bool {
@@ -1199,7 +1345,7 @@ type DiscardResponse struct {
 
 func (x *DiscardResponse) Reset() {
 	*x = DiscardResponse{}
-	mi := &file_api_proto_ze_proto_msgTypes[22]
+	mi := &file_api_proto_ze_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1211,7 +1357,7 @@ func (x *DiscardResponse) String() string {
 func (*DiscardResponse) ProtoMessage() {}
 
 func (x *DiscardResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[22]
+	mi := &file_api_proto_ze_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1224,7 +1370,7 @@ func (x *DiscardResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardResponse.ProtoReflect.Descriptor instead.
 func (*DiscardResponse) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{22}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DiscardResponse) GetSuccess() bool {
@@ -1252,7 +1398,7 @@ type SessionClientMessage struct {
 
 func (x *SessionClientMessage) Reset() {
 	*x = SessionClientMessage{}
-	mi := &file_api_proto_ze_proto_msgTypes[23]
+	mi := &file_api_proto_ze_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1264,7 +1410,7 @@ func (x *SessionClientMessage) String() string {
 func (*SessionClientMessage) ProtoMessage() {}
 
 func (x *SessionClientMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[23]
+	mi := &file_api_proto_ze_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1277,7 +1423,7 @@ func (x *SessionClientMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionClientMessage.ProtoReflect.Descriptor instead.
 func (*SessionClientMessage) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{23}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SessionClientMessage) GetPayload() isSessionClientMessage_Payload {
@@ -1378,7 +1524,7 @@ type SessionTerminal struct {
 
 func (x *SessionTerminal) Reset() {
 	*x = SessionTerminal{}
-	mi := &file_api_proto_ze_proto_msgTypes[24]
+	mi := &file_api_proto_ze_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1390,7 +1536,7 @@ func (x *SessionTerminal) String() string {
 func (*SessionTerminal) ProtoMessage() {}
 
 func (x *SessionTerminal) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[24]
+	mi := &file_api_proto_ze_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1403,7 +1549,7 @@ func (x *SessionTerminal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionTerminal.ProtoReflect.Descriptor instead.
 func (*SessionTerminal) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{24}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SessionTerminal) GetTerm() string {
@@ -1439,7 +1585,7 @@ type SessionOpenRequest struct {
 
 func (x *SessionOpenRequest) Reset() {
 	*x = SessionOpenRequest{}
-	mi := &file_api_proto_ze_proto_msgTypes[25]
+	mi := &file_api_proto_ze_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1451,7 +1597,7 @@ func (x *SessionOpenRequest) String() string {
 func (*SessionOpenRequest) ProtoMessage() {}
 
 func (x *SessionOpenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[25]
+	mi := &file_api_proto_ze_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1464,7 +1610,7 @@ func (x *SessionOpenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionOpenRequest.ProtoReflect.Descriptor instead.
 func (*SessionOpenRequest) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{25}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *SessionOpenRequest) GetCommand() string {
@@ -1499,7 +1645,7 @@ type SessionInput struct {
 
 func (x *SessionInput) Reset() {
 	*x = SessionInput{}
-	mi := &file_api_proto_ze_proto_msgTypes[26]
+	mi := &file_api_proto_ze_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1511,7 +1657,7 @@ func (x *SessionInput) String() string {
 func (*SessionInput) ProtoMessage() {}
 
 func (x *SessionInput) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[26]
+	mi := &file_api_proto_ze_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1524,7 +1670,7 @@ func (x *SessionInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionInput.ProtoReflect.Descriptor instead.
 func (*SessionInput) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{26}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SessionInput) GetData() []byte {
@@ -1552,7 +1698,7 @@ type SessionResize struct {
 
 func (x *SessionResize) Reset() {
 	*x = SessionResize{}
-	mi := &file_api_proto_ze_proto_msgTypes[27]
+	mi := &file_api_proto_ze_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1564,7 +1710,7 @@ func (x *SessionResize) String() string {
 func (*SessionResize) ProtoMessage() {}
 
 func (x *SessionResize) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[27]
+	mi := &file_api_proto_ze_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1577,7 +1723,7 @@ func (x *SessionResize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionResize.ProtoReflect.Descriptor instead.
 func (*SessionResize) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{27}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SessionResize) GetCols() int32 {
@@ -1604,7 +1750,7 @@ type SessionSignal struct {
 
 func (x *SessionSignal) Reset() {
 	*x = SessionSignal{}
-	mi := &file_api_proto_ze_proto_msgTypes[28]
+	mi := &file_api_proto_ze_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1616,7 +1762,7 @@ func (x *SessionSignal) String() string {
 func (*SessionSignal) ProtoMessage() {}
 
 func (x *SessionSignal) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[28]
+	mi := &file_api_proto_ze_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1629,7 +1775,7 @@ func (x *SessionSignal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionSignal.ProtoReflect.Descriptor instead.
 func (*SessionSignal) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{28}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *SessionSignal) GetSignal() string {
@@ -1649,7 +1795,7 @@ type SessionClose struct {
 
 func (x *SessionClose) Reset() {
 	*x = SessionClose{}
-	mi := &file_api_proto_ze_proto_msgTypes[29]
+	mi := &file_api_proto_ze_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1661,7 +1807,7 @@ func (x *SessionClose) String() string {
 func (*SessionClose) ProtoMessage() {}
 
 func (x *SessionClose) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[29]
+	mi := &file_api_proto_ze_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1674,7 +1820,7 @@ func (x *SessionClose) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionClose.ProtoReflect.Descriptor instead.
 func (*SessionClose) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{29}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SessionClose) GetReason() string {
@@ -1701,7 +1847,7 @@ type SessionServerMessage struct {
 
 func (x *SessionServerMessage) Reset() {
 	*x = SessionServerMessage{}
-	mi := &file_api_proto_ze_proto_msgTypes[30]
+	mi := &file_api_proto_ze_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1713,7 +1859,7 @@ func (x *SessionServerMessage) String() string {
 func (*SessionServerMessage) ProtoMessage() {}
 
 func (x *SessionServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[30]
+	mi := &file_api_proto_ze_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1726,7 +1872,7 @@ func (x *SessionServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionServerMessage.ProtoReflect.Descriptor instead.
 func (*SessionServerMessage) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{30}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SessionServerMessage) GetPayload() isSessionServerMessage_Payload {
@@ -1797,7 +1943,7 @@ type SessionOpened struct {
 
 func (x *SessionOpened) Reset() {
 	*x = SessionOpened{}
-	mi := &file_api_proto_ze_proto_msgTypes[31]
+	mi := &file_api_proto_ze_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1809,7 +1955,7 @@ func (x *SessionOpened) String() string {
 func (*SessionOpened) ProtoMessage() {}
 
 func (x *SessionOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[31]
+	mi := &file_api_proto_ze_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1822,7 +1968,7 @@ func (x *SessionOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionOpened.ProtoReflect.Descriptor instead.
 func (*SessionOpened) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{31}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *SessionOpened) GetSessionId() string {
@@ -1858,7 +2004,7 @@ type SessionOutput struct {
 
 func (x *SessionOutput) Reset() {
 	*x = SessionOutput{}
-	mi := &file_api_proto_ze_proto_msgTypes[32]
+	mi := &file_api_proto_ze_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1870,7 +2016,7 @@ func (x *SessionOutput) String() string {
 func (*SessionOutput) ProtoMessage() {}
 
 func (x *SessionOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[32]
+	mi := &file_api_proto_ze_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1883,7 +2029,7 @@ func (x *SessionOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionOutput.ProtoReflect.Descriptor instead.
 func (*SessionOutput) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{32}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *SessionOutput) GetStream() string {
@@ -1913,7 +2059,7 @@ type SessionExit struct {
 
 func (x *SessionExit) Reset() {
 	*x = SessionExit{}
-	mi := &file_api_proto_ze_proto_msgTypes[33]
+	mi := &file_api_proto_ze_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1925,7 +2071,7 @@ func (x *SessionExit) String() string {
 func (*SessionExit) ProtoMessage() {}
 
 func (x *SessionExit) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_ze_proto_msgTypes[33]
+	mi := &file_api_proto_ze_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1938,7 +2084,7 @@ func (x *SessionExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionExit.ProtoReflect.Descriptor instead.
 func (*SessionExit) Descriptor() ([]byte, []int) {
-	return file_api_proto_ze_proto_rawDescGZIP(), []int{33}
+	return file_api_proto_ze_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *SessionExit) GetExitStatus() int32 {
@@ -2046,14 +2192,25 @@ const file_api_proto_ze_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\n" +
 	"session-id\"\"\n" +
 	"\fDiffResponse\x12\x12\n" +
-	"\x04diff\x18\x01 \x01(\tR\x04diff\"O\n" +
+	"\x04diff\x18\x01 \x01(\tR\x04diff\"\x83\x01\n" +
 	"\rCommitRequest\x12\x1e\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\n" +
 	"session-id\x12\x1e\n" +
 	"\n" +
 	"commit_msg\x18\x02 \x01(\tR\n" +
-	"commit-msg\"D\n" +
+	"commit-msg\x12\x1c\n" +
+	"\tconfirmed\x18\x03 \x01(\bR\tconfirmed\x12\x14\n" +
+	"\x05force\x18\x04 \x01(\bR\x05force\"\x85\x01\n" +
+	"\rVerifyWarning\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1a\n" +
+	"\bseverity\x18\x02 \x01(\tR\bseverity\x12\x18\n" +
+	"\asubject\x18\x03 \x01(\tR\asubject\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\x12\x10\n" +
+	"\x03fix\x18\x05 \x01(\tR\x03fix\"\\\n" +
+	"\x0eVerifyResponse\x12\x14\n" +
+	"\x05valid\x18\x01 \x01(\bR\x05valid\x124\n" +
+	"\bwarnings\x18\x02 \x03(\v2\x18.ze.api.v1.VerifyWarningR\bwarnings\"D\n" +
 	"\x0eCommitResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"+\n" +
@@ -2113,13 +2270,14 @@ const file_api_proto_ze_proto_rawDesc = "" +
 	"\fListCommands\x12\x1e.ze.api.v1.ListCommandsRequest\x1a\x1f.ze.api.v1.ListCommandsResponse\x12S\n" +
 	"\x0fDescribeCommand\x12!.ze.api.v1.DescribeCommandRequest\x1a\x1d.ze.api.v1.CommandDescription\x12C\n" +
 	"\bComplete\x12\x1a.ze.api.v1.CompleteRequest\x1a\x1b.ze.api.v1.CompleteResponse\x12O\n" +
-	"\aSession\x12\x1f.ze.api.v1.SessionClientMessage\x1a\x1f.ze.api.v1.SessionServerMessage(\x010\x012\xfb\x03\n" +
+	"\aSession\x12\x1f.ze.api.v1.SessionClientMessage\x1a\x1f.ze.api.v1.SessionServerMessage(\x010\x012\xc2\x04\n" +
 	"\x0fZeConfigService\x12?\n" +
 	"\x10GetRunningConfig\x12\x10.ze.api.v1.Empty\x1a\x19.ze.api.v1.ConfigResponse\x12<\n" +
 	"\fEnterSession\x12\x10.ze.api.v1.Empty\x1a\x1a.ze.api.v1.SessionResponse\x12F\n" +
 	"\tSetConfig\x12\x1b.ze.api.v1.ConfigSetRequest\x1a\x1c.ze.api.v1.ConfigSetResponse\x12O\n" +
 	"\fDeleteConfig\x12\x1e.ze.api.v1.ConfigDeleteRequest\x1a\x1f.ze.api.v1.ConfigDeleteResponse\x12A\n" +
-	"\vDiffSession\x12\x19.ze.api.v1.SessionRequest\x1a\x17.ze.api.v1.DiffResponse\x12D\n" +
+	"\vDiffSession\x12\x19.ze.api.v1.SessionRequest\x1a\x17.ze.api.v1.DiffResponse\x12E\n" +
+	"\rVerifySession\x12\x19.ze.api.v1.SessionRequest\x1a\x19.ze.api.v1.VerifyResponse\x12D\n" +
 	"\rCommitSession\x12\x18.ze.api.v1.CommitRequest\x1a\x19.ze.api.v1.CommitResponse\x12G\n" +
 	"\x0eDiscardSession\x12\x19.ze.api.v1.SessionRequest\x1a\x1a.ze.api.v1.DiscardResponseB*Z(github.com/ze-software/ze/api/proto;zepbb\x06proto3"
 
@@ -2135,7 +2293,7 @@ func file_api_proto_ze_proto_rawDescGZIP() []byte {
 	return file_api_proto_ze_proto_rawDescData
 }
 
-var file_api_proto_ze_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_api_proto_ze_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_api_proto_ze_proto_goTypes = []any{
 	(*Empty)(nil),                  // 0: ze.api.v1.Empty
 	(*CommandRequest)(nil),         // 1: ze.api.v1.CommandRequest
@@ -2158,69 +2316,74 @@ var file_api_proto_ze_proto_goTypes = []any{
 	(*SessionRequest)(nil),         // 18: ze.api.v1.SessionRequest
 	(*DiffResponse)(nil),           // 19: ze.api.v1.DiffResponse
 	(*CommitRequest)(nil),          // 20: ze.api.v1.CommitRequest
-	(*CommitResponse)(nil),         // 21: ze.api.v1.CommitResponse
-	(*DiscardResponse)(nil),        // 22: ze.api.v1.DiscardResponse
-	(*SessionClientMessage)(nil),   // 23: ze.api.v1.SessionClientMessage
-	(*SessionTerminal)(nil),        // 24: ze.api.v1.SessionTerminal
-	(*SessionOpenRequest)(nil),     // 25: ze.api.v1.SessionOpenRequest
-	(*SessionInput)(nil),           // 26: ze.api.v1.SessionInput
-	(*SessionResize)(nil),          // 27: ze.api.v1.SessionResize
-	(*SessionSignal)(nil),          // 28: ze.api.v1.SessionSignal
-	(*SessionClose)(nil),           // 29: ze.api.v1.SessionClose
-	(*SessionServerMessage)(nil),   // 30: ze.api.v1.SessionServerMessage
-	(*SessionOpened)(nil),          // 31: ze.api.v1.SessionOpened
-	(*SessionOutput)(nil),          // 32: ze.api.v1.SessionOutput
-	(*SessionExit)(nil),            // 33: ze.api.v1.SessionExit
-	nil,                            // 34: ze.api.v1.CommandRequest.ParamsEntry
-	nil,                            // 35: ze.api.v1.SessionOpenRequest.ParamsEntry
+	(*VerifyWarning)(nil),          // 21: ze.api.v1.VerifyWarning
+	(*VerifyResponse)(nil),         // 22: ze.api.v1.VerifyResponse
+	(*CommitResponse)(nil),         // 23: ze.api.v1.CommitResponse
+	(*DiscardResponse)(nil),        // 24: ze.api.v1.DiscardResponse
+	(*SessionClientMessage)(nil),   // 25: ze.api.v1.SessionClientMessage
+	(*SessionTerminal)(nil),        // 26: ze.api.v1.SessionTerminal
+	(*SessionOpenRequest)(nil),     // 27: ze.api.v1.SessionOpenRequest
+	(*SessionInput)(nil),           // 28: ze.api.v1.SessionInput
+	(*SessionResize)(nil),          // 29: ze.api.v1.SessionResize
+	(*SessionSignal)(nil),          // 30: ze.api.v1.SessionSignal
+	(*SessionClose)(nil),           // 31: ze.api.v1.SessionClose
+	(*SessionServerMessage)(nil),   // 32: ze.api.v1.SessionServerMessage
+	(*SessionOpened)(nil),          // 33: ze.api.v1.SessionOpened
+	(*SessionOutput)(nil),          // 34: ze.api.v1.SessionOutput
+	(*SessionExit)(nil),            // 35: ze.api.v1.SessionExit
+	nil,                            // 36: ze.api.v1.CommandRequest.ParamsEntry
+	nil,                            // 37: ze.api.v1.SessionOpenRequest.ParamsEntry
 }
 var file_api_proto_ze_proto_depIdxs = []int32{
-	34, // 0: ze.api.v1.CommandRequest.params:type_name -> ze.api.v1.CommandRequest.ParamsEntry
+	36, // 0: ze.api.v1.CommandRequest.params:type_name -> ze.api.v1.CommandRequest.ParamsEntry
 	2,  // 1: ze.api.v1.CommandRequest.pipe:type_name -> ze.api.v1.PipeOperation
 	6,  // 2: ze.api.v1.ListCommandsResponse.commands:type_name -> ze.api.v1.CommandInfo
 	7,  // 3: ze.api.v1.CommandInfo.params:type_name -> ze.api.v1.ParamInfo
 	6,  // 4: ze.api.v1.CommandDescription.info:type_name -> ze.api.v1.CommandInfo
-	25, // 5: ze.api.v1.SessionClientMessage.open:type_name -> ze.api.v1.SessionOpenRequest
-	26, // 6: ze.api.v1.SessionClientMessage.input:type_name -> ze.api.v1.SessionInput
-	27, // 7: ze.api.v1.SessionClientMessage.resize:type_name -> ze.api.v1.SessionResize
-	28, // 8: ze.api.v1.SessionClientMessage.signal:type_name -> ze.api.v1.SessionSignal
-	29, // 9: ze.api.v1.SessionClientMessage.close:type_name -> ze.api.v1.SessionClose
-	35, // 10: ze.api.v1.SessionOpenRequest.params:type_name -> ze.api.v1.SessionOpenRequest.ParamsEntry
-	24, // 11: ze.api.v1.SessionOpenRequest.terminal:type_name -> ze.api.v1.SessionTerminal
-	31, // 12: ze.api.v1.SessionServerMessage.opened:type_name -> ze.api.v1.SessionOpened
-	32, // 13: ze.api.v1.SessionServerMessage.output:type_name -> ze.api.v1.SessionOutput
-	33, // 14: ze.api.v1.SessionServerMessage.exit:type_name -> ze.api.v1.SessionExit
-	1,  // 15: ze.api.v1.ZeService.Execute:input_type -> ze.api.v1.CommandRequest
-	1,  // 16: ze.api.v1.ZeService.Stream:input_type -> ze.api.v1.CommandRequest
-	4,  // 17: ze.api.v1.ZeService.ListCommands:input_type -> ze.api.v1.ListCommandsRequest
-	8,  // 18: ze.api.v1.ZeService.DescribeCommand:input_type -> ze.api.v1.DescribeCommandRequest
-	10, // 19: ze.api.v1.ZeService.Complete:input_type -> ze.api.v1.CompleteRequest
-	23, // 20: ze.api.v1.ZeService.Session:input_type -> ze.api.v1.SessionClientMessage
-	0,  // 21: ze.api.v1.ZeConfigService.GetRunningConfig:input_type -> ze.api.v1.Empty
-	0,  // 22: ze.api.v1.ZeConfigService.EnterSession:input_type -> ze.api.v1.Empty
-	14, // 23: ze.api.v1.ZeConfigService.SetConfig:input_type -> ze.api.v1.ConfigSetRequest
-	16, // 24: ze.api.v1.ZeConfigService.DeleteConfig:input_type -> ze.api.v1.ConfigDeleteRequest
-	18, // 25: ze.api.v1.ZeConfigService.DiffSession:input_type -> ze.api.v1.SessionRequest
-	20, // 26: ze.api.v1.ZeConfigService.CommitSession:input_type -> ze.api.v1.CommitRequest
-	18, // 27: ze.api.v1.ZeConfigService.DiscardSession:input_type -> ze.api.v1.SessionRequest
-	3,  // 28: ze.api.v1.ZeService.Execute:output_type -> ze.api.v1.CommandResponse
-	3,  // 29: ze.api.v1.ZeService.Stream:output_type -> ze.api.v1.CommandResponse
-	5,  // 30: ze.api.v1.ZeService.ListCommands:output_type -> ze.api.v1.ListCommandsResponse
-	9,  // 31: ze.api.v1.ZeService.DescribeCommand:output_type -> ze.api.v1.CommandDescription
-	11, // 32: ze.api.v1.ZeService.Complete:output_type -> ze.api.v1.CompleteResponse
-	30, // 33: ze.api.v1.ZeService.Session:output_type -> ze.api.v1.SessionServerMessage
-	12, // 34: ze.api.v1.ZeConfigService.GetRunningConfig:output_type -> ze.api.v1.ConfigResponse
-	13, // 35: ze.api.v1.ZeConfigService.EnterSession:output_type -> ze.api.v1.SessionResponse
-	15, // 36: ze.api.v1.ZeConfigService.SetConfig:output_type -> ze.api.v1.ConfigSetResponse
-	17, // 37: ze.api.v1.ZeConfigService.DeleteConfig:output_type -> ze.api.v1.ConfigDeleteResponse
-	19, // 38: ze.api.v1.ZeConfigService.DiffSession:output_type -> ze.api.v1.DiffResponse
-	21, // 39: ze.api.v1.ZeConfigService.CommitSession:output_type -> ze.api.v1.CommitResponse
-	22, // 40: ze.api.v1.ZeConfigService.DiscardSession:output_type -> ze.api.v1.DiscardResponse
-	28, // [28:41] is the sub-list for method output_type
-	15, // [15:28] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	21, // 5: ze.api.v1.VerifyResponse.warnings:type_name -> ze.api.v1.VerifyWarning
+	27, // 6: ze.api.v1.SessionClientMessage.open:type_name -> ze.api.v1.SessionOpenRequest
+	28, // 7: ze.api.v1.SessionClientMessage.input:type_name -> ze.api.v1.SessionInput
+	29, // 8: ze.api.v1.SessionClientMessage.resize:type_name -> ze.api.v1.SessionResize
+	30, // 9: ze.api.v1.SessionClientMessage.signal:type_name -> ze.api.v1.SessionSignal
+	31, // 10: ze.api.v1.SessionClientMessage.close:type_name -> ze.api.v1.SessionClose
+	37, // 11: ze.api.v1.SessionOpenRequest.params:type_name -> ze.api.v1.SessionOpenRequest.ParamsEntry
+	26, // 12: ze.api.v1.SessionOpenRequest.terminal:type_name -> ze.api.v1.SessionTerminal
+	33, // 13: ze.api.v1.SessionServerMessage.opened:type_name -> ze.api.v1.SessionOpened
+	34, // 14: ze.api.v1.SessionServerMessage.output:type_name -> ze.api.v1.SessionOutput
+	35, // 15: ze.api.v1.SessionServerMessage.exit:type_name -> ze.api.v1.SessionExit
+	1,  // 16: ze.api.v1.ZeService.Execute:input_type -> ze.api.v1.CommandRequest
+	1,  // 17: ze.api.v1.ZeService.Stream:input_type -> ze.api.v1.CommandRequest
+	4,  // 18: ze.api.v1.ZeService.ListCommands:input_type -> ze.api.v1.ListCommandsRequest
+	8,  // 19: ze.api.v1.ZeService.DescribeCommand:input_type -> ze.api.v1.DescribeCommandRequest
+	10, // 20: ze.api.v1.ZeService.Complete:input_type -> ze.api.v1.CompleteRequest
+	25, // 21: ze.api.v1.ZeService.Session:input_type -> ze.api.v1.SessionClientMessage
+	0,  // 22: ze.api.v1.ZeConfigService.GetRunningConfig:input_type -> ze.api.v1.Empty
+	0,  // 23: ze.api.v1.ZeConfigService.EnterSession:input_type -> ze.api.v1.Empty
+	14, // 24: ze.api.v1.ZeConfigService.SetConfig:input_type -> ze.api.v1.ConfigSetRequest
+	16, // 25: ze.api.v1.ZeConfigService.DeleteConfig:input_type -> ze.api.v1.ConfigDeleteRequest
+	18, // 26: ze.api.v1.ZeConfigService.DiffSession:input_type -> ze.api.v1.SessionRequest
+	18, // 27: ze.api.v1.ZeConfigService.VerifySession:input_type -> ze.api.v1.SessionRequest
+	20, // 28: ze.api.v1.ZeConfigService.CommitSession:input_type -> ze.api.v1.CommitRequest
+	18, // 29: ze.api.v1.ZeConfigService.DiscardSession:input_type -> ze.api.v1.SessionRequest
+	3,  // 30: ze.api.v1.ZeService.Execute:output_type -> ze.api.v1.CommandResponse
+	3,  // 31: ze.api.v1.ZeService.Stream:output_type -> ze.api.v1.CommandResponse
+	5,  // 32: ze.api.v1.ZeService.ListCommands:output_type -> ze.api.v1.ListCommandsResponse
+	9,  // 33: ze.api.v1.ZeService.DescribeCommand:output_type -> ze.api.v1.CommandDescription
+	11, // 34: ze.api.v1.ZeService.Complete:output_type -> ze.api.v1.CompleteResponse
+	32, // 35: ze.api.v1.ZeService.Session:output_type -> ze.api.v1.SessionServerMessage
+	12, // 36: ze.api.v1.ZeConfigService.GetRunningConfig:output_type -> ze.api.v1.ConfigResponse
+	13, // 37: ze.api.v1.ZeConfigService.EnterSession:output_type -> ze.api.v1.SessionResponse
+	15, // 38: ze.api.v1.ZeConfigService.SetConfig:output_type -> ze.api.v1.ConfigSetResponse
+	17, // 39: ze.api.v1.ZeConfigService.DeleteConfig:output_type -> ze.api.v1.ConfigDeleteResponse
+	19, // 40: ze.api.v1.ZeConfigService.DiffSession:output_type -> ze.api.v1.DiffResponse
+	22, // 41: ze.api.v1.ZeConfigService.VerifySession:output_type -> ze.api.v1.VerifyResponse
+	23, // 42: ze.api.v1.ZeConfigService.CommitSession:output_type -> ze.api.v1.CommitResponse
+	24, // 43: ze.api.v1.ZeConfigService.DiscardSession:output_type -> ze.api.v1.DiscardResponse
+	30, // [30:44] is the sub-list for method output_type
+	16, // [16:30] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_ze_proto_init() }
@@ -2228,26 +2391,26 @@ func file_api_proto_ze_proto_init() {
 	if File_api_proto_ze_proto != nil {
 		return
 	}
-	file_api_proto_ze_proto_msgTypes[23].OneofWrappers = []any{
+	file_api_proto_ze_proto_msgTypes[25].OneofWrappers = []any{
 		(*SessionClientMessage_Open)(nil),
 		(*SessionClientMessage_Input)(nil),
 		(*SessionClientMessage_Resize)(nil),
 		(*SessionClientMessage_Signal)(nil),
 		(*SessionClientMessage_Close)(nil),
 	}
-	file_api_proto_ze_proto_msgTypes[30].OneofWrappers = []any{
+	file_api_proto_ze_proto_msgTypes[32].OneofWrappers = []any{
 		(*SessionServerMessage_Opened)(nil),
 		(*SessionServerMessage_Output)(nil),
 		(*SessionServerMessage_Exit)(nil),
 	}
-	file_api_proto_ze_proto_msgTypes[33].OneofWrappers = []any{}
+	file_api_proto_ze_proto_msgTypes[35].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_ze_proto_rawDesc), len(file_api_proto_ze_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   36,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

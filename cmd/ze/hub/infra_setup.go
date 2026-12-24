@@ -104,6 +104,7 @@ type hubManagementConfig struct {
 	Recorder   audit.Recorder
 	Mutations  *configMutationOwner
 	LiveUsers  func() ([]aaa.UserCredential, error)
+	LiveVerify func() liveVerifyFunc
 	LM         *listenerMigrator
 }
 
@@ -284,22 +285,28 @@ func startHubManagement(owner *pluginserver.Server, cfg hubManagementConfig, cal
 	if sshBuild == nil {
 		return nil
 	}
+	var liveVerify liveVerifyFunc
+	if cfg.LiveVerify != nil {
+		liveVerify = cfg.LiveVerify()
+	}
 	return sshBuild(&sshBuildInputs{
-		Config:        sshCfg,
-		Users:         users,
-		UsersFunc:     aaaLiveUsers,
-		Authenticator: liveAAABundleAuthenticator{},
-		Authorizer:    liveAAABundleAuthorizer{},
-		Recorder:      cfg.Recorder,
-		ConfigDir:     cfg.ConfigDir,
-		Storage:       cfg.Store,
-		ConfigPath:    cfg.ConfigPath,
-		EphemeralFile: ephemeralFile,
-		APIServer:     owner,
-		Callbacks:     callbacks,
-		ConfigOwner:   cfg.Mutations,
-		SourceAccess:  sshSourceAccess,
-		Log:           log,
+		Config:           sshCfg,
+		Users:            users,
+		UsersFunc:        aaaLiveUsers,
+		Authenticator:    liveAAABundleAuthenticator{},
+		Authorizer:       liveAAABundleAuthorizer{},
+		Recorder:         cfg.Recorder,
+		ConfigDir:        cfg.ConfigDir,
+		Storage:          cfg.Store,
+		ConfigPath:       cfg.ConfigPath,
+		EphemeralFile:    ephemeralFile,
+		APIServer:        owner,
+		Callbacks:        callbacks,
+		ConfigOwner:      cfg.Mutations,
+		SourceAccess:     sshSourceAccess,
+		LiveVerify:       liveVerify,
+		ReloadWithOrigin: newReloadWithOriginFunc(cfg.Mutations),
+		Log:              log,
 	})
 }
 
