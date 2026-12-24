@@ -10,11 +10,11 @@
     "internal/component/plugin/server/rfc8907_accounting_test.go::TestRFC8907TypedDispatchAccountsDeniedCommand": "fa1fd0a7a8116381",
     "internal/component/plugin/server/rfc8907_command_test.go::TestDispatcherAccountingWithoutUsername": "379973b0ecf7ce2e",
     "internal/component/plugin/server/rfc8907_command_test.go::TestDispatcherAccountsRefusedCommands": "379973b0ecf7ce2e",
-    "internal/component/tacacs/rfc8907_accountant_test.go::TestRFC8907AccountingSaturationRetainsEveryStart": "6adcca5068bdc7f8",
-    "internal/component/tacacs/rfc8907_accountant_test.go::TestRFC8907AccountingStopDrainsAcceptedStarts": "6adcca5068bdc7f8",
-    "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907OversizedCommandAccountingStillReachesWire": "6fc4b9f8025ac517",
-    "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire": "6fc4b9f8025ac517",
-    "internal/component/tacacs/rfc8907_security_config_test.go::TestRFC8907AccountingRequiresDestination": "2f7cb9ed0258662a"
+    "internal/component/tacacs/rfc8907_accountant_test.go::TestRFC8907AccountingSaturationRetainsEveryStart": "751e09e429810609",
+    "internal/component/tacacs/rfc8907_accountant_test.go::TestRFC8907AccountingStopDrainsAcceptedStarts": "751e09e429810609",
+    "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907OversizedCommandAccountingStillReachesWire": "4c40aa98e059160d",
+    "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire": "4c40aa98e059160d",
+    "internal/component/tacacs/rfc8907_security_config_test.go::TestRFC8907AccountingRequiresDestination": "d092818fd152c19d"
   },
   "units": {
     "cmd/ze/hub/rfc8907_aaa_lifecycle_test.go::TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap": "8d20cbd6fc06ab4e",

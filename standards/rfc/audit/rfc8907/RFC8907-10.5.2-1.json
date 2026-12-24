@@ -1,17 +1,17 @@
 {
-  "note": "Rejudged 2026-09-29. Clause (a), keyed server + TAC_PLUS_UNENCRYPTED_FLAG: TestRFC8907ObfuscationMismatchClosesAndFails asserts AUTHEN FAIL and AUTHOR FAIL (the two session kinds the RFC names) AND that the client closed the TCP (probe reads EOF/ECONNRESET after writing a single-connect reply); producer trySend closeAndEvict + sendToServers errObfuscationMismatch->FAIL. Positive TestRFC8907MatchingObfuscationKeepsStatusAndConnection keeps PASS/PASS_ADD and the TCP open, so a client closing on every reply goes red. Clause (b), keyless server + flag clear, cannot arise: Packet.MarshalInto refuses an empty key, so the keyless probe sees no request (asserted); the trySend guard still covers both directions. Old units in rfc8907_obfuscation_test.go remain valid.",
+  "note": "Rejudged 2026-12-24 after be76d27791 added explicit SourceAddress: \"auto\" in mismatchClient (rfc8907_header_test.go) and rfc8907_obfuscation_test.go; no obfuscation mismatch guard or assertion changed. Read RFC 8907 Section 10.5.2. Clause (a), keyed server + TAC_PLUS_UNENCRYPTED_FLAG: negative TestRFC8907ObfuscationMismatchClosesAndFails asserts NoError + AuthenStatusFail and NoError + AuthorStatusFail AND that the client closed the single-connect TCP (probe sees EOF/ECONNRESET); TestRFC8907ClientRefusesUnobfuscatedReply also verifies FAIL conversion. Positive TestRFC8907MatchingObfuscationKeepsStatusAndConnection keeps PASS/PASS_ADD and leaves the single-connect TCP open; TestRFC8907ClientAcceptsObfuscatedReply verifies PASS. Clause (b), keyless server + flag clear: with SourceAddress: \"auto\" the keyless probe accepts the TCP connection and reports requestSeen == false because MarshalInto refuses nil key before write (exchange also checks unencrypted != (len(srv.Key) == 0)).",
   "requirement_sha": "819fc56a315bc87e",
   "tests": {
-    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907MatchingObfuscationKeepsStatusAndConnection": "879b13e19509fb75",
-    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ObfuscationMismatchClosesAndFails": "879b13e19509fb75",
-    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientAcceptsObfuscatedReply": "f08ee3a6ab81099d",
-    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientRefusesUnobfuscatedReply": "f08ee3a6ab81099d"
+    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907MatchingObfuscationKeepsStatusAndConnection": "995bbc8dad3646a0",
+    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ObfuscationMismatchClosesAndFails": "995bbc8dad3646a0",
+    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientAcceptsObfuscatedReply": "fb5e128b7cb12550",
+    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientRefusesUnobfuscatedReply": "fb5e128b7cb12550"
   },
   "units": {
     "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907MatchingObfuscationKeepsStatusAndConnection": "ecc8bd38e6f5cf21",
     "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ObfuscationMismatchClosesAndFails": "070d0aecd4b97279",
-    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientAcceptsObfuscatedReply": "2dc14061e67a6397",
-    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientRefusesUnobfuscatedReply": "4969abbf36034547"
+    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientAcceptsObfuscatedReply": "a0a3e92935f04dfe",
+    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientRefusesUnobfuscatedReply": "3cd8fcaa95ecb726"
   },
   "verdict": "enforced"
 }

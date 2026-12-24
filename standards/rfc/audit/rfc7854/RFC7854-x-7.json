@@ -1,11 +1,11 @@
 {
-  "note": "live Initiation carries sysName equal to the system identity and a sysDescr; single-polarity marker",
+  "note": "Independent re-judgment 2026-12-24 against RFC 7854 Section 4.3 ('The sysDescr and sysName Information TLVs MUST be sent, any others are optional.') after be76d27791 added SourceAddress: \"auto\" to collectorConfig in rfc7854_sender_test.go::TestBMPSenderInitiation. The live loopback TCP Initiation read and assertions for InitTLVSysName (matching defaultSystemIdentity().name) and InitTLVSysDescr presence are unchanged; single-polarity marker holds. Verdict remains enforced.",
   "requirement_sha": "f8527623bb343db3",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderInitiation": "5f13c9ef2fd8dcb4"
+    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderInitiation": "80ddec6caaad4ede"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderInitiation": "5e81b25bfa147221"
+    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderInitiation": "fa09fc6a950d5286"
   },
   "verdict": "enforced"
 }

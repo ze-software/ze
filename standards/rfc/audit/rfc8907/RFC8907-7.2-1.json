@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/tacacs/rfc8907_accounting_test.go::TestRFC8907StopRecordCarriesStopFlagOnly": "d6e03486f174ca78",
     "internal/component/tacacs/rfc8907_accounting_test.go::TestRFC8907StopRecordNeverCarriesWatchdog": "d6e03486f174ca78",
-    "internal/component/tacacs/rfc8907_validation_test.go::TestRFC8907AccountingStopWatchdogCombinationRefused": "e3a1b128cdede2d6"
+    "internal/component/tacacs/rfc8907_validation_test.go::TestRFC8907AccountingStopWatchdogCombinationRefused": "95a97bd20ac551c9"
   },
   "units": {
     "internal/component/tacacs/rfc8907_accounting_test.go::TestRFC8907StopRecordCarriesStopFlagOnly": "a81ed9cb4b325beb",

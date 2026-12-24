@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC3954SequenceCountsEveryExportPacket sends template-only, counter Data and flow Data packets from two encoders on one sender over two rounds and requires ten consecutive sequence values, so a template-only packet left out, or a per-encoder counter, goes red (recorded, sendTemplatePacket). Negative TestNetflow9SeqNumNotAdvancedOnSendError: an unsent packet does not advance the count of packets sent (recorded).",
+  "note": "Re-judged 2026-12-24 after commit be76d27791 passed explicit SourceAddress \"auto\" to flowexport.NewSender in newLoopbackEncoderTarget and TestNetflow9SeqNumNotAdvancedOnSendError; zero assertions or sequence logic changed. RFC 3954 Section 5.1: \"Incremental sequence counter of all Export Packets sent from the current Observation Domain by the Exporter. This value MUST be cumulative\". TestRFC3954SequenceCountsEveryExportPacket sends two rounds of template-only, counter Data and flow Data packets from two encoders over one Sender (10 Export Packets total) and asserts 10 consecutive sequence values at header offset 12. TestNetflow9FlowSeqNumPerPacket sends 3 then 2 flows and asserts seq1-seq0 == 1 (counts packets, not records). Negative TestNetflow9SeqNumNotAdvancedOnSendError closes the sender, requires an Encode error, and asserts Sequence() does not advance on an unsent packet.",
   "requirement_sha": "a8e194547afca21e",
   "tests": {
-    "internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go::TestNetflow9SeqNumNotAdvancedOnSendError": "a0a2734ee2e7877a",
-    "internal/plugins/flowexport/netflow9/rfc3954_flow_adapter_test.go::TestNetflow9FlowSeqNumPerPacket": "02cf4ff90ef1f4b1",
+    "internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go::TestNetflow9SeqNumNotAdvancedOnSendError": "1146b4d143b043cc",
+    "internal/plugins/flowexport/netflow9/rfc3954_flow_adapter_test.go::TestNetflow9FlowSeqNumPerPacket": "88ebacc41c0d4298",
     "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954SequenceCountsEveryExportPacket": "6f1d1ac6cc9c72ac"
   },
   "units": {
-    "internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go::TestNetflow9SeqNumNotAdvancedOnSendError": "ba975a43e2467d77",
+    "internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go::TestNetflow9SeqNumNotAdvancedOnSendError": "605a92ac5727eccb",
     "internal/plugins/flowexport/netflow9/rfc3954_flow_adapter_test.go::TestNetflow9FlowSeqNumPerPacket": "80668a109a568110",
     "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954SequenceCountsEveryExportPacket": "ac85259fe2819c50"
   },

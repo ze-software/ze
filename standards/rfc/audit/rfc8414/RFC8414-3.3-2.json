@@ -1,17 +1,17 @@
 {
-  "note": "Clause 1 (issuer MUST be identical): TestRFC8414MetadataIssuerIdentity asserts slash, dot-path and NFC aliases of the configured issuer return an error and zero metadata, and the identical (JSON-escaped) issuer is accepted; TestNewStreamable_OAuth_RejectsIssuerMismatch-style unit asserts 'does not match configured'. Clause 2 (data MUST NOT be used): TestOAuthRejectsIssuerAliases asserts keyRequests==0, so the mismatched document's jwks_uri is never fetched, and no server is returned.",
+  "note": "Re-judged after f862675a61 added SourceAddress: \"auto\" (OS-chosen dialing; CheckSourceFamily returns nil for non-addr sources). Clause 1 (issuer MUST match configured identifier): TestRFC8414MetadataIssuerIdentity asserts decomposed/JSON-escaped match succeeds and composed, trailing-slash, and dot-path aliases fail with zero metadata; TestNewStreamable_OAuth_AcceptsValidToken verifies matching startup and HTTP 200 bearer auth; TestNewStreamable_OAuth_RejectsIssuerMismatch asserts error contains \"does not match configured\". Clause 2 (data MUST NOT be used): TestOAuthRejectsIssuerAliases asserts slash, dot-path, and query aliases fail NewStreamable with nil server, \"does not match configured\", and keyRequests==0 so jwks_uri is never fetched. SourceAddress: \"auto\" does not mask or alter fetchASMetadata's md.Issuer != baseURL check.",
   "requirement_sha": "3d6bb0158b73e67d",
   "tests": {
-    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_AcceptsValidToken": "c0c6cc65f5adb2a3",
-    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_RejectsIssuerMismatch": "c0c6cc65f5adb2a3",
-    "internal/component/mcp/oauth_e2e_test.go::TestOAuthRejectsIssuerAliases": "c0c6cc65f5adb2a3",
+    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_AcceptsValidToken": "bdcc5a7e35a6ce36",
+    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_RejectsIssuerMismatch": "bdcc5a7e35a6ce36",
+    "internal/component/mcp/oauth_e2e_test.go::TestOAuthRejectsIssuerAliases": "bdcc5a7e35a6ce36",
     "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerIdentity": "2c83fe81d9e36a44",
     "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerIdentity#2": "2c83fe81d9e36a44"
   },
   "units": {
-    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_AcceptsValidToken": "a0be4da11d76a9d6",
-    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_RejectsIssuerMismatch": "91e2f0d7eab9b530",
-    "internal/component/mcp/oauth_e2e_test.go::TestOAuthRejectsIssuerAliases": "39d0bba3fe3c5acc",
+    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_AcceptsValidToken": "79bc4f876f0e94bc",
+    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_RejectsIssuerMismatch": "71f96fe289fdfea9",
+    "internal/component/mcp/oauth_e2e_test.go::TestOAuthRejectsIssuerAliases": "5a0484e19f3df2ef",
     "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerIdentity": "93bb9c8813eeb775",
     "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerIdentity#2": "93bb9c8813eeb775"
   },

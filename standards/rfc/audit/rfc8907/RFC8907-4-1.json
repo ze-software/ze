@@ -1,15 +1,15 @@
 {
-  "note": "Rejudged 2026-09-29. Positive TestRFC8907EveryRequestCarriesMajorVersion12 reads the captured request header (not an echo) and requires major nibble 0xc for authentication, authorization and accounting, so a client emitting 0xd goes red. Negative TestRFC8907ReplyWithOtherMajorVersionRefused mutates only the reply major nibble (header check runs before the body is read) for all 15 other values x 3 kinds and requires error + zero status; producer validateResponseHeader.",
+  "note": "Rejudged 2026-12-24 after be76d27791 added explicit SourceAddress: \"auto\" to TacacsServer literals in rfc8907_client_test.go and validationClient (rfc8907_validation_test.go); no header encoding, check, or assertion changed. Read RFC 8907 Section 4.1 (TAC_PLUS_MAJOR_VER := 0xc). Positive TestRFC8907EveryRequestCarriesMajorVersion12 captures the client's outbound header across authentication, authorization, and accounting and requires major nibble 0xc; TestTacacsClientAuthenticatePass accepts a 0xC reply. Negative TestRFC8907ReplyWithOtherMajorVersionRefused mutates only the reply major nibble across all 15 values != 0xc for all 3 packet kinds (checked before minor version, seq, obfuscation, session_id, and body in validateResponseHeader) and requires error + zero status; TestTacacsClientRejectsBadResponseHeader checks 0xD0 fails with \"major version mismatch\".",
   "requirement_sha": "8401b7be0414da04",
   "tests": {
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "6fa45e82f62db1dd",
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientRejectsBadResponseHeader": "6fa45e82f62db1dd",
-    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907EveryRequestCarriesMajorVersion12": "879b13e19509fb75",
-    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyWithOtherMajorVersionRefused": "879b13e19509fb75"
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "7cb841a376d8518c",
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientRejectsBadResponseHeader": "7cb841a376d8518c",
+    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907EveryRequestCarriesMajorVersion12": "995bbc8dad3646a0",
+    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyWithOtherMajorVersionRefused": "995bbc8dad3646a0"
   },
   "units": {
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "40c135cf6049f3c4",
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientRejectsBadResponseHeader": "00ca9353da5902e6",
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "fa3caa69dd7153d9",
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientRejectsBadResponseHeader": "8cad5142b3e7be3c",
     "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907EveryRequestCarriesMajorVersion12": "2bd864dcf94b81d1",
     "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyWithOtherMajorVersionRefused": "c1cbadd445d5cedb"
   },

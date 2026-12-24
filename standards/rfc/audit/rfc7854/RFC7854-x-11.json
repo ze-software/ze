@@ -3,7 +3,7 @@
   "requirement_sha": "56e09620e7c035a8",
   "tests": {
     "internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector": "e85c0227bc1a21d2",
-    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderTermination": "5f13c9ef2fd8dcb4"
+    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderTermination": "80ddec6caaad4ede"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector": "4e7bf6a440dd0715",

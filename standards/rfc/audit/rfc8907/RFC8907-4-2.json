@@ -1,15 +1,15 @@
 {
-  "note": "Rejudged 2026-09-29. Positive TestRFC8907ClientSendsOddSequenceNumbers reads the captured request seq_no and requires it odd for all 3 kinds, closing the old echo-server hole (a client sending 2 now goes red). Negative TestRFC8907ReplyWithOddSequenceNumberRefused sends each of the 128 odd server seq_no values x 3 kinds and requires refusal; only the reply seq_no differs.",
+  "note": "Rejudged 2026-12-24 after be76d27791 added explicit SourceAddress: \"auto\" to TacacsServer literals in rfc8907_client_test.go and validationClient (rfc8907_validation_test.go); no sequence encoding, check, or assertion changed. Read RFC 8907 Section 4.1 (clients send odd seq_no, servers send even seq_no). Positive TestRFC8907ClientSendsOddSequenceNumbers captures the client's outbound seq_no for all 3 packet kinds and requires odd parity; TestTacacsClientAuthenticatePass accepts the seq 2 reply. Negative TestRFC8907ReplyWithOddSequenceNumberRefused mutates only reply.SeqNo across all 128 odd values (1..255) for all 3 packet kinds and requires error + zero status; TestTacacsClientRejectsBadResponseHeader checks reply seq 7 fails with \"sequence mismatch\".",
   "requirement_sha": "8778ccaa92c999c4",
   "tests": {
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "6fa45e82f62db1dd",
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientRejectsBadResponseHeader": "6fa45e82f62db1dd",
-    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ClientSendsOddSequenceNumbers": "879b13e19509fb75",
-    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyWithOddSequenceNumberRefused": "879b13e19509fb75"
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "7cb841a376d8518c",
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientRejectsBadResponseHeader": "7cb841a376d8518c",
+    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ClientSendsOddSequenceNumbers": "995bbc8dad3646a0",
+    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyWithOddSequenceNumberRefused": "995bbc8dad3646a0"
   },
   "units": {
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "40c135cf6049f3c4",
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientRejectsBadResponseHeader": "00ca9353da5902e6",
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "fa3caa69dd7153d9",
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientRejectsBadResponseHeader": "8cad5142b3e7be3c",
     "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ClientSendsOddSequenceNumbers": "4356a589584f42a2",
     "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyWithOddSequenceNumberRefused": "16ee2565dce3673b"
   },

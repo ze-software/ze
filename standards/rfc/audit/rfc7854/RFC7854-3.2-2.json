@@ -1,13 +1,13 @@
 {
-  "note": "after the collector closes a session the sender reconnects, and not before the base wait since the first session",
+  "note": "Independent re-judgment 2026-12-24 against RFC 7854 Section 3.2 ('The router MUST also restrict the rate at which sessions may be established.') after be76d27791 added SourceAddress: \"auto\" to collectorConfig in rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited. Ze's monitored-router role is active-only (sender.go enforces waitOrStop(reconnectWait) with default reconnectMin=30s after holdConnection exits). The test still accepts and closes the first session, confirms a second session is established (positive), and asserts second.at.Sub(first.at) >= base (negative). Verdict remains enforced.",
   "requirement_sha": "7b983ab8eba0bf8a",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited": "960c1e1155cd2b97",
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited#2": "960c1e1155cd2b97"
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited": "6d9e6647f91cb43b",
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited#2": "6d9e6647f91cb43b"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited": "08ff67d65f4e1ea6",
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited#2": "08ff67d65f4e1ea6"
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited": "5bc58f511c749d0e",
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited#2": "5bc58f511c749d0e"
   },
   "verdict": "enforced"
 }

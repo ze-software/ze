@@ -1,13 +1,13 @@
 {
-  "note": "[MAY] permission row with {single-polarity: positive}, which holds: no challenge Ze sends can violate a permission. TestRFC9728ChallengeNamesMetadataURL asserts the 401 WWW-Authenticate is Bearer with resource_metadata EXACTLY https://mcp.example/.well-known/oauth-protected-resource/api for a metadata resource that differs from the audience, and a GET there returns that resource's document, so a prefix, the audience-derived URL, or a missing parameter goes red. The oauth_test.go and oauth_e2e_test.go prefix-only positives keep their tags.",
+  "note": "Re-judged after f862675a61 added SourceAddress: \"auto\" to TestNewStreamable_OAuth_RejectsMissingBearer and newMetadataServer. [MAY] permission row with valid {single-polarity: positive}. TestRFC9728ChallengeNamesMetadataURL differentiates MetadataResource (https://mcp.example/api) from Audience (https://mcp.example/), asserts 401 WWW-Authenticate uses Bearer with resource_metadata equal to exactly https://mcp.example/.well-known/oauth-protected-resource/api, and GETs that URL to verify the document carries resource https://mcp.example/api. TestNewStreamable_OAuth_RejectsMissingBearer (with SourceAddress: \"auto\") and TestOAuth_Authenticate_MissingHeader remain prefix-only positives. SourceAddress: \"auto\" does not alter authError.WWWAuthenticate or challenge generation.",
   "requirement_sha": "d5562ccb14f23c74",
   "tests": {
-    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_RejectsMissingBearer": "c0c6cc65f5adb2a3",
-    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728ChallengeNamesMetadataURL": "244924855d841199",
+    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_RejectsMissingBearer": "bdcc5a7e35a6ce36",
+    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728ChallengeNamesMetadataURL": "afb41507a8a43c85",
     "internal/component/mcp/rfc9728_oauth_test.go::TestOAuth_Authenticate_MissingHeader": "d85fe90f1f52f8d8"
   },
   "units": {
-    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_RejectsMissingBearer": "212d03f3614335a2",
+    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_RejectsMissingBearer": "53921c052d993a93",
     "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728ChallengeNamesMetadataURL": "bcba5dc1f782c4b9",
     "internal/component/mcp/rfc9728_oauth_test.go::TestOAuth_Authenticate_MissingHeader": "81bee8a0e0f14c69"
   },

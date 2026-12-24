@@ -1,21 +1,21 @@
 {
-  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7854 Section 3.3 (\"Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer\") and the stale units at HEAD against the diff from the stamped revision. TestDumpMarkersFollowRoutesWithQueuedRIB changed only in the composite-literal type name (BMPPlugin -> bmpPlugin). test/plugin/bmp-locrib-dump-order.ci and bmp-locrib-forked-rib.ci changed only in their header comments, which now spell the observer's commands in the current pipe form (`show bmp | collectors`, `show rib bgp | best`); the cmd= lines, the configs and the fixture invocations that carry the ordering assertion are unchanged. Inputs and assertions are otherwise identical, so the earlier judgement below still holds. Verdict unchanged. Earlier judgement follows. Independent re-audit against RFC 7854 Section 3.3 ('Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer') and Section 5. Positives: rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily asserts the exact 4-message Adj-RIB-In replay stream (Peer Up, surviving route only, IPv4 EOR, IPv6 EOR); rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB proves against a gated queued stand-in RIB that nothing is written before RIB delivery and the exact 5-message Loc-RIB stream is Peer Up, 2 non-EOR routes, then IPv4 and IPv6 EORs; test/plugin/bmp-locrib-dump-order.ci and bmp-locrib-forked-rib.ci prove end-to-end SIGHUP loc-rib dump ordering (Peer Up -> 10.20.30.0/24 -> IPv4+IPv6 EORs, failing immediately if any EOR precedes the route) for internal and forked bgp-rib. Negatives: TestRFC7854AdjReplayCompletionIsSessionScoped proves session isolation and no EOR on incremental UPDATE; TestRFC7854IncompleteAdjReplayCannotClaimCompletion proves replayErr emits zero EORs and closes the collector.",
+  "note": "Independent re-judgment 2026-12-24 against RFC 7854 Section 3.3 ('Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer') after be76d27791 added `source-address auto;` inside both the initial and reload collector blocks of test/plugin/bmp-locrib-dump-order.ci and test/plugin/bmp-locrib-forked-rib.ci. All other lines in both .ci files (configs, bus endpoints, collector fixture, observer assertions, expect/reject lines) and all four Go unit tests (TestDumpMarkersFollowRoutesWithQueuedRIB, TestRFC7854AdjReplayEndsEachFamily, TestRFC7854AdjReplayCompletionIsSessionScoped, TestRFC7854IncompleteAdjReplayCannotClaimCompletion) are unchanged. Verdict remains enforced.",
   "requirement_sha": "9e950d05f2096cce",
   "tests": {
     "internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB": "63438fe441b46f73",
     "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayCompletionIsSessionScoped": "91e577c123c7b210",
     "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily": "91e577c123c7b210",
     "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854IncompleteAdjReplayCannotClaimCompletion": "91e577c123c7b210",
-    "test/plugin/bmp-locrib-dump-order.ci": "a6811a5682015bf2",
-    "test/plugin/bmp-locrib-forked-rib.ci": "d4adc9bed71a30e1"
+    "test/plugin/bmp-locrib-dump-order.ci": "fd9224d04a3ae9d3",
+    "test/plugin/bmp-locrib-forked-rib.ci": "d2ef14baac475485"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB": "8c8c22047373d96e",
     "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayCompletionIsSessionScoped": "fc92d70bcfce5e19",
     "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily": "2e3fdbc4c38f546c",
     "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854IncompleteAdjReplayCannotClaimCompletion": "d8238646ff226e91",
-    "test/plugin/bmp-locrib-dump-order.ci": "a6811a5682015bf2",
-    "test/plugin/bmp-locrib-forked-rib.ci": "d4adc9bed71a30e1"
+    "test/plugin/bmp-locrib-dump-order.ci": "fd9224d04a3ae9d3",
+    "test/plugin/bmp-locrib-forked-rib.ci": "d2ef14baac475485"
   },
   "verdict": "enforced"
 }

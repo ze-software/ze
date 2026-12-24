@@ -3,8 +3,8 @@
   "requirement_sha": "b7a324d0806e58ab",
   "tests": {
     "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapChallengeLoopCarriesState": "8967744347c5fe2f",
-    "internal/component/radius/rfc2865_authenticator_test.go::TestRadiusClassIsNotInterpretedLocally": "f875f3126cd04440",
-    "internal/component/radius/rfc2865_config_test.go::TestExtractRadiusConfigProfileAttrNeverClass": "68ca02d852314cc6",
+    "internal/component/radius/rfc2865_authenticator_test.go::TestRadiusClassIsNotInterpretedLocally": "c2ee4272e4e2ff1e",
+    "internal/component/radius/rfc2865_config_test.go::TestExtractRadiusConfigProfileAttrNeverClass": "732af970f73ef44d",
     "internal/component/radius/rfc2865_walk_test.go::TestStateIsNotInterpretedLocally": "1d4ab05a160fc58d"
   },
   "units": {

@@ -3,7 +3,7 @@
   "requirement_sha": "8004323dfce1f0b5",
   "tests": {
     "internal/component/bgp/plugins/bmp/rfc7854_codec_test.go::TestRFC7854SenderRefusesEmptyStatistics": "ed0110c2a4d87e3b",
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854StatsReportCarriesAStatistic": "960c1e1155cd2b97"
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854StatsReportCarriesAStatistic": "6d9e6647f91cb43b"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_codec_test.go::TestRFC7854SenderRefusesEmptyStatistics": "7b755fac31a0361e",

@@ -1,23 +1,23 @@
 {
-  "note": "TestRTRResetQueryWithoutFastResyncData records the first query on the wire in each lacking-data case: no remembered session, expired lease (serial 42 held), cache switch (standby holds serial 42 over a current lease, so only startFullSync forces the Reset), and version downgrade (v2 Serial answered with code 4 at v1, retried as v1 Reset). Negative: same cache with a current lease opens with a Serial Query carrying Session ID 7 and serial 42. Each case isolated from the others.",
+  "note": "Re-judged after be76d27791 changed only \"\" to \"auto\" in TestRFC8210ResetQueryFallback and TestRTRResetQueryWithoutFastResyncData (no assertion changed). RFC 8210 \u00a78.1 requires falling back to Reset Query whenever fast-resync data is lacking. Positive cases cover Cache Reset cleared serial, no remembered session, expired lease, cache switch with standby holding serial 42 over unexpired data, and v2->v1 downgrade. Negative confirms the same cache with an unexpired lease opens with Serial Query (Session ID 7, serial 42).",
   "requirement_sha": "c1be3184bdc95278",
   "tests": {
-    "internal/component/bgp/plugins/rpki/rfc8210_resync_test.go::TestRFC8210ResetQueryFallback": "a740d72fd092e361",
-    "internal/component/bgp/plugins/rpki/rfc8210_resync_test.go::TestRFC8210ResetQueryFallback#2": "a740d72fd092e361",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData": "32e957f944f0ee92",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#2": "32e957f944f0ee92",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#3": "32e957f944f0ee92",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#4": "32e957f944f0ee92",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#5": "32e957f944f0ee92"
+    "internal/component/bgp/plugins/rpki/rfc8210_resync_test.go::TestRFC8210ResetQueryFallback": "955d0618a8e84aa4",
+    "internal/component/bgp/plugins/rpki/rfc8210_resync_test.go::TestRFC8210ResetQueryFallback#2": "955d0618a8e84aa4",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData": "fd7ca051aa07357c",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#2": "fd7ca051aa07357c",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#3": "fd7ca051aa07357c",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#4": "fd7ca051aa07357c",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#5": "fd7ca051aa07357c"
   },
   "units": {
     "internal/component/bgp/plugins/rpki/rfc8210_resync_test.go::TestRFC8210ResetQueryFallback": "169bd3f47fd3330a",
     "internal/component/bgp/plugins/rpki/rfc8210_resync_test.go::TestRFC8210ResetQueryFallback#2": "169bd3f47fd3330a",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData": "c813049ad69cc206",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#2": "c813049ad69cc206",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#3": "c813049ad69cc206",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#4": "c813049ad69cc206",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#5": "c813049ad69cc206"
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData": "ca8ccf04bb1a22ef",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#2": "ca8ccf04bb1a22ef",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#3": "ca8ccf04bb1a22ef",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#4": "ca8ccf04bb1a22ef",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData#5": "ca8ccf04bb1a22ef"
   },
   "verdict": "enforced"
 }

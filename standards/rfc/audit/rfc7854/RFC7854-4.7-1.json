@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/bgp/plugins/bmp/rfc7854_codec_test.go::TestRFC7854ErroredMirrorWithPDUAccepted": "ed0110c2a4d87e3b",
     "internal/component/bgp/plugins/bmp/rfc7854_codec_test.go::TestRFC7854MirrorBGPMessageNotLastEndsSession": "ed0110c2a4d87e3b",
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RouteMirroringBGPMessageTLVLast": "960c1e1155cd2b97"
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RouteMirroringBGPMessageTLVLast": "6d9e6647f91cb43b"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_codec_test.go::TestRFC7854ErroredMirrorWithPDUAccepted": "3bbc3dde4867b1af",

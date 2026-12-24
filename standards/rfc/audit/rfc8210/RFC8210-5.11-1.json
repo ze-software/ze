@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: answering an Error Report with an Error Report. TestRTRErrorReportIsNotAnswered writes an Error Report with version 99 (which would otherwise draw Unsupported Protocol Version) into readLoop and asserts the cache side's one-byte io.ReadFull ends in io.EOF, so any reply byte goes red. Negative TestASPAProviderListErrorOnWire: a malformed ASPA PDU does draw an Error Report (report[1] == pduErrorRpt, code 9, the encapsulated PDU echoed), so a router that never sent Error Reports goes red.",
+  "note": "Re-judged after be76d27791 changed only \"\" to \"auto\" in TestRTRErrorReportIsNotAnswered and TestASPAProviderListErrorOnWire (no assertion changed). RFC 8210 \u00a75.11 forbids sending an Error Report PDU for an Error Report PDU. Positive feeds a version-99 Error Report into readLoop and asserts the cache reads io.EOF with zero reply bytes. Negative sends a malformed ASPA PDU and asserts an Error Report code 9 encapsulating the bad PDU is transmitted.",
   "requirement_sha": "99375afb02930375",
   "tests": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire": "14f5a125bb046303",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRErrorReportIsNotAnswered": "14f5a125bb046303"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire": "d4063675a634be0c",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRErrorReportIsNotAnswered": "d4063675a634be0c"
   },
   "units": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire": "d36b3d3dab633423",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRErrorReportIsNotAnswered": "be7d69809f6ab5de"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire": "388c58e818e1efd7",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRErrorReportIsNotAnswered": "2d19faca7d6102da"
   },
   "verdict": "enforced"
 }

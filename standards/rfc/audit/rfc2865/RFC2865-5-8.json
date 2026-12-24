@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberZeroLengthUserNameOmitted": "1147f999ce6a8df8",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberZeroLengthUserNameOmitted#2": "1147f999ce6a8df8",
-    "internal/component/radius/rfc2865_nas_obligations_test.go::TestRFC2865ZeroLengthTextIsOmitted": "2231a37272bad887",
-    "internal/component/radius/rfc2865_nas_obligations_test.go::TestRFC2865ZeroLengthTextIsOmitted#2": "2231a37272bad887",
+    "internal/component/radius/rfc2865_nas_obligations_test.go::TestRFC2865ZeroLengthTextIsOmitted": "4966df1b671b2368",
+    "internal/component/radius/rfc2865_nas_obligations_test.go::TestRFC2865ZeroLengthTextIsOmitted#2": "4966df1b671b2368",
     "internal/component/radius/rfc2865_walk_test.go::TestOneOctetAttributeIsNotOmitted": "1d4ab05a160fc58d",
     "internal/component/radius/rfc2865_walk_test.go::TestZeroLengthAttributeIsOmitted": "1d4ab05a160fc58d"
   },

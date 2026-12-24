@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-10-12 (independent auditor). SHIFTED by 6e063fb498 (tests: give ten assert-nothing tests a real assertion), whose hunks sit in untagged sibling tests and the import block. The tagged unit is byte-identical (gate-verified) and no helper it calls changed. Verdict stands. (a) forbidden: a client request whose flags octet has 0x01 set, or a send with no key. (b) TestRFC8907ClientNeverSendsUnobfuscatedBody fails when wire[3]&FlagUnencrypted != 0 and requires the body to decode through the pad; TestPacketMarshalNoEncryption requires ErrNoSharedSecret for nil and empty keys with zero bytes written; TestRFC8907BuildRejectsMissingSecret requires Build to refuse a keyless server with ErrNoSharedSecret and no authenticator.",
+  "note": "Rejudged 2026-12-24 after be76d27791 added explicit SourceAddress: \"auto\" in rfc8907_obfuscation_test.go; no flag handling or assertion changed. Read RFC 8907 Section 10.5.2 (clients MUST NOT set TAC_PLUS_UNENCRYPTED_FLAG). Positive TestRFC8907ClientNeverSendsUnobfuscatedBody reads captured wire bytes from obfuscationProbe, fails if wire[3]&FlagUnencrypted != 0, rejects plaintext, and verifies MD5 pseudo-pad XOR recovers plaintext. Negative TestPacketMarshalNoEncryption confirms Marshal(nil), Marshal([]byte{}), and MarshalInto(buf, nil) return ErrNoSharedSecret with zero bytes written and buffer untouched. Negative TestRFC8907BuildRejectsMissingSecret passes a keyless server without source-address, and register.go checks len(srv.Key) == 0 before parseServerSource, so Build returns ErrNoSharedSecret and nil Authenticator (not masked by source-address check).",
   "requirement_sha": "84f6c26612a40f44",
   "tests": {
-    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientNeverSendsUnobfuscatedBody": "f08ee3a6ab81099d",
+    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientNeverSendsUnobfuscatedBody": "fb5e128b7cb12550",
     "internal/component/tacacs/rfc8907_packet_test.go::TestPacketMarshalNoEncryption": "540fad3fac560cd1",
-    "internal/component/tacacs/rfc8907_security_config_test.go::TestRFC8907BuildRejectsMissingSecret": "2f7cb9ed0258662a"
+    "internal/component/tacacs/rfc8907_security_config_test.go::TestRFC8907BuildRejectsMissingSecret": "d092818fd152c19d"
   },
   "units": {
-    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientNeverSendsUnobfuscatedBody": "0c92650dfaa20700",
+    "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientNeverSendsUnobfuscatedBody": "ed92a2669fd114d3",
     "internal/component/tacacs/rfc8907_packet_test.go::TestPacketMarshalNoEncryption": "3077fa6bf0aa75a8",
     "internal/component/tacacs/rfc8907_security_config_test.go::TestRFC8907BuildRejectsMissingSecret": "e7a2fbe87313aa1a"
   },

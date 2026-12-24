@@ -1,16 +1,16 @@
 {
-  "note": "[MAY] parameter definition. TestRFC9728AuthorizationServersAreIssuerIdentifiers + authorization_servers decodes as a JSON array of strings holding exactly the validated issuer, https with no query and no fragment; - http, ?tenant=a and #frag authorization-server values are refused by NewStreamable so no document lists them. The refusals are overdetermined: asMetadataURL/oauthHTTPSURL refuse first, and the fetch's issuer match or transport would also refuse, so the negative proves the published property rather than which guard holds it. The oauth_test.go and oauth_e2e_test.go positives keep their tags.",
+  "note": "Re-judged after f862675a61 added SourceAddress: \"auto\" to newMetadataServer and the negative loop in TestRFC9728AuthorizationServersAreIssuerIdentifiers plus TestNewStreamable_OAuth_MetadataEndpoint. Positives verify authorization_servers is a JSON array of strings containing the exact HTTPS issuer with no query or fragment (TestRFC9728AuthorizationServersAreIssuerIdentifiers, TestNewStreamable_OAuth_MetadataEndpoint, TestResourceMetadata_Document). Negative verifies http://, ?tenant=a, and #frag authorization-server values fail NewStreamable with SourceAddress: \"auto\" so no server starts and no document lists them. Caveat preserved: the negative checks err != nil without pinning the error substring, so refusal is overdetermined across asMetadataURL/oauthHTTPSURL and fetch validation; SourceAddress: \"auto\" matches the passing positive setup and does not mask refusal.",
   "requirement_sha": "25903091f6f48826",
   "tests": {
-    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_MetadataEndpoint": "c0c6cc65f5adb2a3",
-    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728AuthorizationServersAreIssuerIdentifiers": "244924855d841199",
-    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728AuthorizationServersAreIssuerIdentifiers#2": "244924855d841199",
+    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_MetadataEndpoint": "bdcc5a7e35a6ce36",
+    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728AuthorizationServersAreIssuerIdentifiers": "afb41507a8a43c85",
+    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728AuthorizationServersAreIssuerIdentifiers#2": "afb41507a8a43c85",
     "internal/component/mcp/rfc9728_oauth_test.go::TestResourceMetadata_Document": "d85fe90f1f52f8d8"
   },
   "units": {
-    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_MetadataEndpoint": "33b84f87a8f4a2ae",
-    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728AuthorizationServersAreIssuerIdentifiers": "d566454bba218419",
-    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728AuthorizationServersAreIssuerIdentifiers#2": "d566454bba218419",
+    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_MetadataEndpoint": "8672f0e499f59c6c",
+    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728AuthorizationServersAreIssuerIdentifiers": "0626be47655cc597",
+    "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728AuthorizationServersAreIssuerIdentifiers#2": "0626be47655cc597",
     "internal/component/mcp/rfc9728_oauth_test.go::TestResourceMetadata_Document": "d9504d74e4d6dd3a"
   },
   "verdict": "enforced"

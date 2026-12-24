@@ -2,8 +2,8 @@
   "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. TestRadiusAdminEapNeverSendsAPasswordCredential requires EAP-Message and neither User-Password nor CHAP-Password on every request of a successful eap-mschapv2 login. TestRadiusAdminEapDoesNotDowngradeAfterARejection requires the same on every request the server received after an Access-Reject, which is also what Section 4.3.6 makes a server without EAP answer, so a PAP or CHAP retry is captured and goes red. AuthenticateWith returns the result of authenticateEAPWith with no fallback. Limit: a retry with a weaker method after an EAP error that is not a rejection, such as a server offering another EAP type, has no tagged case; by reading there is no such retry in the RADIUS client. The next AAA method after such an error is recorded under the gap RFC3579-4.3.6-1.",
   "requirement_sha": "293e15fa7692bbf7",
   "tests": {
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapDoesNotDowngradeAfterARejection": "32aa940f2ee0973f",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapNeverSendsAPasswordCredential": "32aa940f2ee0973f"
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapDoesNotDowngradeAfterARejection": "3ca5129ca395f9d7",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapNeverSendsAPasswordCredential": "3ca5129ca395f9d7"
   },
   "units": {
     "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapDoesNotDowngradeAfterARejection": "1c846c7b53a52c6a",

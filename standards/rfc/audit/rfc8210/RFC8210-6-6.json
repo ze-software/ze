@@ -1,13 +1,13 @@
 {
-  "note": "TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess: a cacheGroup whose only cache refuses every connection returns 600s (rtrIntervalRetryDefault) from poll; negative: after one successful sync whose EOD sets Retry 30, a failed poll waits 30s, so the default governs only before the first success. Run repeats poll, which is the periodic retry.",
+  "note": "Re-judged after be76d27791 changed only \"\" to \"auto\" in TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess (no assertion changed). RFC 8210 \u00a76 SHOULD retry using the default Retry Interval (600s) before any successful query. Positive confirms poll() returns 600s when every connection fails before any success; negative confirms a subsequent failed poll waits the cache-supplied 30s Retry Interval.",
   "requirement_sha": "6551cca3bf2d226a",
   "tests": {
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess": "32e957f944f0ee92",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess#2": "32e957f944f0ee92"
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess": "fd7ca051aa07357c",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess#2": "fd7ca051aa07357c"
   },
   "units": {
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess": "a2aacfe791e1720b",
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess#2": "a2aacfe791e1720b"
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess": "bd6ff5de9c28d21e",
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess#2": "bd6ff5de9c28d21e"
   },
   "verdict": "enforced"
 }

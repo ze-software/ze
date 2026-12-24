@@ -1,15 +1,15 @@
 {
-  "note": "Forbidden: accepting an unrecognized-version PDU, terminating without a report, or answering an unknown-version Error Report. TestRTRUnknownNegotiationVersion: v99 PDU yields errRtrUnsupportedProtocol plus Error Report code 4 then EOF; v2 completes. New negative TestRTRUnknownVersionErrorReportIsNotAnswered: a v99 Error Report with code 0 and code 4 fails the sync and the cache's io.ReadFull of one byte ends in io.EOF, so any reply byte goes red (the exception clause, guarded by handlePDU's Error Report exemption and readLoop's hdr.Type != pduErrorRpt).",
+  "note": "Re-judged after be76d27791 changed only \"\" to \"auto\" in TestRTRUnknownNegotiationVersion and TestRTRUnknownVersionErrorReportIsNotAnswered (no assertion changed). RFC 8210 \u00a77 requires dropping an unrecognized-version PDU with an Error Report unless the received PDU is itself an Error Report. Positive confirms v99 Cache Response yields errRtrUnsupportedProtocol, Error Report code 4, and EOF (v2 completes). Negative confirms v99 Error Report with code 0 or 4 terminates with EOF and zero reply bytes.",
   "requirement_sha": "c2e34e481c7b7121",
   "tests": {
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRUnknownVersionErrorReportIsNotAnswered": "32e957f944f0ee92",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion": "14f5a125bb046303",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion#2": "14f5a125bb046303"
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRUnknownVersionErrorReportIsNotAnswered": "fd7ca051aa07357c",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion": "d4063675a634be0c",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion#2": "d4063675a634be0c"
   },
   "units": {
-    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRUnknownVersionErrorReportIsNotAnswered": "58dfbd9e888614e9",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion": "97a99b4688b5e693",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion#2": "97a99b4688b5e693"
+    "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRUnknownVersionErrorReportIsNotAnswered": "ad469d0ebcce0129",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion": "dd6b8f52dbce7f4d",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion#2": "dd6b8f52dbce7f4d"
   },
   "verdict": "enforced"
 }

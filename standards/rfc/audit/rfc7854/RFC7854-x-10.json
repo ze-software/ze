@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/bgp/plugins/bmp/event_test.go::TestHandleSenderStatePeerDown": "8e161abf37d75bd5",
     "internal/component/bgp/plugins/bmp/rfc7854_peerdown_cause_test.go::TestRFC7854PeerDownTransportLossIsReason4": "9670cb870441e913",
-    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderPeerDown": "5f13c9ef2fd8dcb4",
+    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderPeerDown": "80ddec6caaad4ede",
     "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheCongestionTeardownLocal": "3ed1b320856853b8",
     "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheTransportLoss": "3ed1b320856853b8"
   },

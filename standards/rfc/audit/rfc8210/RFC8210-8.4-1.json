@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: after No Data Available with no other cache, stopping, sending Serial Queries, or not repeating the Reset Query until a usable load arrives. TestNoDataAvailableKeepsResetQueryMode runs a single-session cacheGroup (no other cache), the cache answers two queries with Error Report code 2, and the test asserts three consecutive queries are pduResetQuery each within 4s at a 1s retry (a router that stopped hits t.Fatal, one that sent a Serial Query fails assert.Equal); the negative asserts that once a complete load is published the next query is pduSerialQuery, which pins the 'until it gets a new usable load' bound. The widened quote adds the SHOULD failover sentence only as the condition's context; this row judges its MUST.",
+  "note": "Re-judged after be76d27791 changed only \"\" to \"auto\" in TestNoDataAvailableKeepsResetQueryMode (no assertion changed). RFC 8210 \u00a78.4 requires periodic Reset Queries after No Data Available when no other cache is available until a usable load arrives. Single-session cacheGroup receives two code 2 Error Reports and asserts three consecutive pduResetQuery within 4s at 1s retry; negative asserts the next query after a complete load is pduSerialQuery.",
   "requirement_sha": "6710360c92babbd0",
   "tests": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestNoDataAvailableKeepsResetQueryMode": "14f5a125bb046303",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestNoDataAvailableKeepsResetQueryMode#2": "14f5a125bb046303"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestNoDataAvailableKeepsResetQueryMode": "d4063675a634be0c",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestNoDataAvailableKeepsResetQueryMode#2": "d4063675a634be0c"
   },
   "units": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestNoDataAvailableKeepsResetQueryMode": "0e9dd875028c53d8",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestNoDataAvailableKeepsResetQueryMode#2": "0e9dd875028c53d8"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestNoDataAvailableKeepsResetQueryMode": "e7737cf96b637a0e",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestNoDataAvailableKeepsResetQueryMode#2": "e7737cf96b637a0e"
   },
   "verdict": "enforced"
 }

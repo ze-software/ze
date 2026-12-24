@@ -2,8 +2,8 @@
   "note": "sysName is the configured host.domain FQDN, the MIB-II sysName convention, survives rollback, and follows a configuration change",
   "requirement_sha": "2b65141400495b10",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationSystemNameChanges": "e632ff1d0cf5f6ae",
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationUsesConfiguredSystemName": "e632ff1d0cf5f6ae"
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationSystemNameChanges": "14d0cc29084f1594",
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationUsesConfiguredSystemName": "14d0cc29084f1594"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationSystemNameChanges": "d3dccdd2f753fa5f",

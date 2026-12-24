@@ -2,7 +2,7 @@
   "note": "Route Monitoring wraps the body in a full RFC 4271 header of type UPDATE; single-polarity marker",
   "requirement_sha": "a9fca9f4729a4777",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderRouteMonitoring": "5f13c9ef2fd8dcb4"
+    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderRouteMonitoring": "80ddec6caaad4ede"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderRouteMonitoring": "a166c5963293a5fd"

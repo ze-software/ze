@@ -2,8 +2,8 @@
   "note": "type 200 is skipped and the following Termination is consumed; a malformed Peer Up still ends the session",
   "requirement_sha": "1a3a13edba299c64",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854MalformedKnownTypeStillEndsSession": "960c1e1155cd2b97",
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854UnrecognizedMessageTypeIgnored": "960c1e1155cd2b97"
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854MalformedKnownTypeStillEndsSession": "6d9e6647f91cb43b",
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854UnrecognizedMessageTypeIgnored": "6d9e6647f91cb43b"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854MalformedKnownTypeStillEndsSession": "8838e8908cca26d2",

@@ -1,11 +1,11 @@
 {
-  "note": "Forbidden: an IPFIX UDP datagram sent without a valid UDP checksum. TestRFC7011UDPChecksumEnabledOnSenderSocket (Linux) reads the socket NewSender dials and asserts SO_NO_CHECK clear for IPv4 and UDP_NO_CHECK6_TX clear for IPv6, red if either is set, so the kernel writes the checksum. Single-polarity marker: NewSender never sets either option.",
+  "note": "Re-judged 2026-12-24 after commit be76d27791 passed explicit sourceAddress \"auto\" to NewSender in TestRFC7011UDPChecksumEnabledOnSenderSocket and routed socket creation through internal/core/network/source/source.go::DialUDP. RFC 7011 Section 10.3.2: \"Exporting Processes exporting IPFIX Messages via UDP MUST include a valid UDP checksum [UDP] in UDP datagrams including IPFIX Messages.\" On Linux, TestRFC7011UDPChecksumEnabledOnSenderSocket reads SO_NO_CHECK on the IPv4 socket and UDP_NO_CHECK6_TX on the IPv6 socket returned by NewSender and asserts both are 0, so Linux computes the UDP checksum on every datagram. Both NewSender and DialUDP were inspected: neither sets SO_NO_CHECK or UDP_NO_CHECK6_TX, so the {single-polarity} annotation holds (note: the annotation names sender.go::NewSender and does not yet mention the new DialUDP helper). Minor limit: the test exercises \"auto\" on loopback (and skips IPv6 if unavailable), though DialUDP uses the same net.DialUDP path with no checksum sockopt for concrete source addresses too.",
   "requirement_sha": "edb4c407110ae739",
   "tests": {
-    "internal/plugins/flowexport/rfc7011_sender_linux_test.go::TestRFC7011UDPChecksumEnabledOnSenderSocket": "fde3dd6a423425cf"
+    "internal/plugins/flowexport/rfc7011_sender_linux_test.go::TestRFC7011UDPChecksumEnabledOnSenderSocket": "9165df9d55f90ad5"
   },
   "units": {
-    "internal/plugins/flowexport/rfc7011_sender_linux_test.go::TestRFC7011UDPChecksumEnabledOnSenderSocket": "4bf2079f343d7eaf"
+    "internal/plugins/flowexport/rfc7011_sender_linux_test.go::TestRFC7011UDPChecksumEnabledOnSenderSocket": "29d17dc86d4c5299"
   },
   "verdict": "enforced"
 }

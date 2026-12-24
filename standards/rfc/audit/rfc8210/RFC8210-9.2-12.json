@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.connectAndSync": "f6e49f1b56fcee4b",
+    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.connectAndSync": "a39407611af50a25",
     "internal/component/bgp/plugins/rpki/rtr_tls.go::RTRSession.startTLS": "84293c330dd56d36",
     "internal/component/bgp/plugins/rpki/rtr_tls.go::buildRTRTLSConfig": "b3872119887f7aa4"
   },
-  "note": "Re-judged 2026-12-21 (independent judge) against RFC 8210 Section 9.2 in standards/rfc/full/rfc8210.txt: 'when authenticating the router's certificate, the cache MUST check the IP address of the TLS connection against these iPAddress identities and SHOULD reject the connection if none of the iPAddress identities match the connection.' The SHOULD binds the cache. Ze is the router alone: internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.connectAndSync dials the cache, internal/component/bgp/plugins/rpki/rtr_tls.go::RTRSession.startTLS is the TLS client, and no shipped code listens for a router. What changed under this verdict is that internal/component/bgp/plugins/rpki/rtr_tls.go::buildRTRTLSConfig wraps its configuration in certpath.Enforce. That makes Ze refuse a cache whose chain breaks an RFC 5280 path rule, which is the opposite direction, and it compares no address, so it does not touch this row. The refusal of Ze's own client certificate without an iPAddress subjectAltName is unchanged and belongs to RFC8210-9.2-2. No test carries this id. The verdict follows the summary's {gap}: the sentence's first keyword is the MUST on the router's certificate, and neither the section heading nor a scoping sentence of Section 9.2 names the cache, so no not-applicable shape the gate accepts fits. The obligation binds a role Ze does not fill; no Ze behaviour is at fault.",
+  "note": "Re-judged after be76d27791 updated RTRSession.connectAndSync to parse s.sourceAddress unconditionally without an empty-as-auto fallback. RFC 8210 \u00a79.2 cache-side SHOULD reject connecting routers whose client certificate iPAddress SANs do not match the connection IP still has no Ze producer: connectAndSync, startTLS, and buildRTRTLSConfig implement only the router TLS client role and accept no incoming RTR connections. Verdict remains unimplemented matching the row's {gap} annotation.",
   "requirement_sha": "002f49d51572adc5",
   "verdict": "unimplemented"
 }

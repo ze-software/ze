@@ -4,8 +4,8 @@
   "tests": {
     "internal/plugins/flowexport/sflow/sflow_v5_test.go::TestSFlowV5OutstandingCountersAllSent": "2b3441f1e34ff01f",
     "internal/plugins/flowexport/sflow/sflow_v5_test.go::TestSFlowV5TailDatagramNotWithheld": "2b3441f1e34ff01f",
-    "internal/plugins/flowexport/sflow_v5_polling_test.go::TestSFlowV5DueCountersAreSent": "86e3042da06611be",
-    "internal/plugins/flowexport/sflow_v5_polling_test.go::TestSFlowV5DueCountersAreSent#2": "86e3042da06611be"
+    "internal/plugins/flowexport/sflow_v5_polling_test.go::TestSFlowV5DueCountersAreSent": "8779f0cf8252513d",
+    "internal/plugins/flowexport/sflow_v5_polling_test.go::TestSFlowV5DueCountersAreSent#2": "8779f0cf8252513d"
   },
   "units": {
     "internal/plugins/flowexport/sflow/sflow_v5_test.go::TestSFlowV5OutstandingCountersAllSent": "f29492873650df5d",

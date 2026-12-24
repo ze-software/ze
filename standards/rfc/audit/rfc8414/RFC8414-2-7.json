@@ -1,13 +1,13 @@
 {
-  "note": "The local HTTPS metadata fixture advertises either an acceptable JWKS URL or an HTTP JWKS URL. The negative case now checks metadata fetching itself rejects the HTTP URL before the independent key-set fetcher's guard can mask the outcome; the original startup and end-to-end cases remain. This covers the jwks_uri transport scheme required in RFC 8414 section 2.",
+  "note": "Re-judged after f862675a61 added SourceAddress: \"auto\" to NewStreamable in TestRFC8414JWKSMetadataSecurity. Positive (\"labeled keys\") loads HTTPS jwks_uri through NewStreamable with SourceAddress: \"auto\" and authenticates a signed token with HTTP 200, confirming startup reaches the JWKS fetch. Negative (\"HTTP keys\") directly calls fetchASMetadata to verify it rejects HTTP jwks_uri with zero metadata before jwksCache.fetch can mask it, then verifies NewStreamable returns nil server, error, and plainHits==0. Negative (\"redirect to HTTP\") verifies HTTPS-to-HTTP redirect on /jwks fails NewStreamable with nil server, error, and plainHits==0. Caveat: the NewStreamable negative branches do not assert the error substring, though \"labeled keys\" shares the setup and plainHits==0 proves no plaintext key request occurred.",
   "requirement_sha": "a96dd431b6a7578b",
   "tests": {
-    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity": "c0c6cc65f5adb2a3",
-    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity#2": "c0c6cc65f5adb2a3"
+    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity": "bdcc5a7e35a6ce36",
+    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity#2": "bdcc5a7e35a6ce36"
   },
   "units": {
-    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity": "ddbe4eab21f76b91",
-    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity#2": "ddbe4eab21f76b91"
+    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity": "3bb14d58650b1404",
+    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity#2": "3bb14d58650b1404"
   },
   "verdict": "enforced"
 }

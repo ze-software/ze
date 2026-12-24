@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.connectAndSync": "f6e49f1b56fcee4b",
+    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.connectAndSync": "a39407611af50a25",
     "internal/component/bgp/plugins/rpki/rtr_tls.go::RTRSession.startTLS": "84293c330dd56d36"
   },
-  "note": "Re-judged 2026-10-30 (independent judge) after the row's annotation moved from {not-applicable} to {gap}. RFC 8210 Section 9.1 reads 'User authentication MUST be supported; host authentication MAY be supported.  Implementations MAY support password authentication.' The sentence binds both ends of an SSH transport, and the router end is Ze's role. Section 9 makes SSHv2 a transport Ze may offer, and no owner decision declines it, so the absent SSH transport is an implementation gap, not an exclusion: the earlier not-applicable verdict, which read 'no SSH transport code exists' as no code path, recorded an unimplemented feature as an exclusion. internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.connectAndSync dials TCP and, for a cache configured with it, hands the connection to internal/component/bgp/plugins/rpki/rtr_tls.go::RTRSession.startTLS; no code offers an SSH transport, so neither host nor password authentication exists.",
+  "note": "Re-judged after be76d27791 updated RTRSession.connectAndSync to parse s.sourceAddress unconditionally without an empty-as-auto fallback. RFC 8210 \u00a79.1 SSH host/password authentication MAY still has no Ze implementation: connectAndSync dials TCP and optionally starts TLS via startTLS with no SSH transport. Verdict remains unimplemented matching the row's {gap} annotation.",
   "requirement_sha": "a195ddb5e0dccde9",
   "verdict": "unimplemented"
 }

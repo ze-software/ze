@@ -1,11 +1,11 @@
 {
-  "note": "Forbidden: a nonzero Length of Error Text on a report carrying no diagnostic text. TestASPAProviderListErrorOnWire reads the transmitted Error Report and asserts the uint32 after the encapsulated PDU is 0 (assert.Equal uint32(0)). Row carries {single-polarity: positive}: writeErrorReport takes no text, so no input produces a report with text to contrast.",
+  "note": "Re-judged after be76d27791 changed only \"\" to \"auto\" in TestASPAProviderListErrorOnWire (no assertion changed). RFC 8210 \u00a75.11 requires Length of Error Text to be zero when diagnostic text is omitted. Row carries valid {single-polarity: positive} because writeErrorReport takes no text argument; the test asserts the transmitted Error Report encodes uint32(0) after the encapsulated PDU.",
   "requirement_sha": "56bfe768964079f7",
   "tests": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire": "14f5a125bb046303"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire": "d4063675a634be0c"
   },
   "units": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire": "d36b3d3dab633423"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire": "388c58e818e1efd7"
   },
   "verdict": "enforced"
 }

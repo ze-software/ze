@@ -2,9 +2,9 @@
   "note": "Re-judged 2026-12-23 by reading, no mutant run by the auditor. RFC 3579 Section 3: \"The NAS-Port or NAS-Port-Id attributes SHOULD be included by the NAS in Access-Request packets\". (*radiusAuthenticator).request, named exchange until now, appends NAS-Port-Id from AuthRequest.Service for PAP, CHAP and EAP. The test bodies and the .ci are unchanged; two tag claims and the code now name request. TestRadiusAdminEapAccessRequestNamesThePort reads every Access-Request of an ssh and a web EAP login off the wire and compares the text, so a dropped append or a fixed port goes red; the PAP test does the same for ssh, and aaa-radius-admin.ci shows the mock server reading nas-port-id=ssh from a real SSH login. The four login services that reach RADIUS each pass a name: ssh, web, gnmi and looking-glass. The negative (no channel, no attribute) tests RFC 2865 Section 5 more than this SHOULD; its value is catching a fixed port. Outside this verdict: checkServer (silent_server.go) sends a PAP Access-Request with neither attribute to a server that is down; it carries no EAP-Message, so this document's scope does not reach it, and no test covers it. The recorded breaks replace the whole function body, so they fail the login and do not isolate the attribute.",
   "requirement_sha": "54081f847fd5c92e",
   "tests": {
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesThePort": "32aa940f2ee0973f",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesThePort#2": "32aa940f2ee0973f",
-    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminPapAccessRequestNamesThePort": "32aa940f2ee0973f",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesThePort": "3ca5129ca395f9d7",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesThePort#2": "3ca5129ca395f9d7",
+    "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminPapAccessRequestNamesThePort": "3ca5129ca395f9d7",
     "test/plugin/aaa-radius-admin.ci": "3b4127f22a21a842"
   },
   "units": {

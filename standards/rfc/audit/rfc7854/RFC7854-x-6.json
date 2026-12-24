@@ -1,11 +1,11 @@
 {
-  "note": "collector reads the first message off a live TCP connection and asserts type Initiation; single-polarity marker",
+  "note": "Independent re-judgment 2026-12-24 against RFC 7854 Section 4.3 ('An initiation message MUST be sent as the first message after the TCP session comes up.') after be76d27791 added SourceAddress: \"auto\" to collectorConfig in rfc7854_sender_test.go::TestBMPSenderConnects. The live loopback TCP accept, ss.run(), common-header decode, and assertion that the first message has ch.Type == MsgInitiation are unchanged; single-polarity marker holds. Verdict remains enforced.",
   "requirement_sha": "b998a062402f9bb5",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderConnects": "5f13c9ef2fd8dcb4"
+    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderConnects": "80ddec6caaad4ede"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderConnects": "6fb0f387226d2698"
+    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderConnects": "08e42728bf13125d"
   },
   "verdict": "enforced"
 }

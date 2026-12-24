@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/bgp/plugins/bmp/event_test.go::TestHandleSenderStatePeerUp": "8e161abf37d75bd5",
     "internal/component/bgp/plugins/bmp/rfc7854_peerup_openless_test.go::TestPeerUpOnCacheMissNeverReachesTheCollector": "01e122b7f1a529dc",
-    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderPeerUp": "5f13c9ef2fd8dcb4"
+    "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderPeerUp": "80ddec6caaad4ede"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/event_test.go::TestHandleSenderStatePeerUp": "4246783d9fc2ad0b",

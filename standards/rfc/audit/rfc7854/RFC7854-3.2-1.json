@@ -1,13 +1,13 @@
 {
-  "note": "nextReconnectWait doubles and caps at reconnectMax; a refused dial is not retried before the base wait even when the port reopens early",
+  "note": "Independent re-judgment 2026-12-24 against RFC 7854 Section 3.2 ('Retries MUST be subject to some variety of backoff.') after be76d27791 added SourceAddress: \"auto\" to collectorConfig in rfc7854_test.go::TestRFC7854RetryNotBeforeBackoff. Positive TestRFC7854RetryBackoffDoubles is unchanged (nextReconnectWait doubles and caps at reconnectMax). Negative TestRFC7854RetryNotBeforeBackoff still parses \"auto\" in nanoseconds, dials a closed port, reopens at base/4, and asserts arrival >= base. Verdict remains enforced.",
   "requirement_sha": "09dc7992f47e0cd1",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryBackoffDoubles": "960c1e1155cd2b97",
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryNotBeforeBackoff": "960c1e1155cd2b97"
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryBackoffDoubles": "6d9e6647f91cb43b",
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryNotBeforeBackoff": "6d9e6647f91cb43b"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryBackoffDoubles": "b734bd8042f71ee4",
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryNotBeforeBackoff": "763c4dcd93714eba"
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryNotBeforeBackoff": "72f32d01db5b7067"
   },
   "verdict": "enforced"
 }

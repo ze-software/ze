@@ -1,21 +1,21 @@
 {
-  "note": "Independent re-judgment 2026-12-20 against RFC 6811 Section 4 (\"When a mapping is added or deleted, the implementation MUST re-validate any affected prefixes and run the BGP decision process if needed.\"). test/plugin/rpki-revalidate-selected-route.ci now also configures fib { dummy { } } and its fixture (internal/test/fixture/rpki_selected_revalidation.go) additionally requires the Invalid route to leave the system RIB's forwarding output (show fib dummy) while the Valid control stays there; its claim was reworded to match. This strengthens the addition half. Q4 still fails: no tagged unit removes a VRP and checks that affected prefixes are re-validated and the decision process re-run, and the .ci itself says mapping deletion stays unproven. The other tagged units (rfc6811_origin_tracker_test.go, rfc6811_rib_validation_test.go, rpki-revalidate-late-sync.ci) are unchanged. Verdict remains weak.",
+  "note": "Independent re-judgment 2026-12-24 against RFC 6811 Section 4 ('When a mapping is added or deleted, the implementation MUST re-validate any affected prefixes and run the BGP decision process if needed.') after be76d27791 added `source-address auto` to the `cache-server 127.0.0.1` blocks in test/plugin/rpki-revalidate-late-sync.ci and test/plugin/rpki-revalidate-selected-route.ci to satisfy the required explicit source-address leaf. All other lines in both .ci files and the tagged Go unit tests (rfc6811_origin_tracker_test.go::TestHandleROAChangeReValidates, rfc6811_rib_validation_test.go::TestReValidationAppliesToInstalledRoutes) are unchanged. Q1-Q3 hold for the addition half, but Q4 still fails: no tagged test deletes a VRP mapping and verifies that affected prefixes are re-validated and the BGP decision process runs if needed (rpki-revalidate-selected-route.ci notes mapping deletion remains unproven). Verdict remains weak.",
   "requirement_sha": "cc59fbb90d854f3f",
   "tests": {
     "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go::TestReValidationAppliesToInstalledRoutes": "ce0d69bd2e7e0f13",
     "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go::TestReValidationAppliesToInstalledRoutes#2": "ce0d69bd2e7e0f13",
     "internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go::TestHandleROAChangeReValidates": "520744101a1f0499",
     "internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go::TestHandleROAChangeReValidates#2": "520744101a1f0499",
-    "test/plugin/rpki-revalidate-late-sync.ci": "91279031ddeeccb8",
-    "test/plugin/rpki-revalidate-selected-route.ci": "e7e0cf208878379a"
+    "test/plugin/rpki-revalidate-late-sync.ci": "f30a6b9d371fd0a1",
+    "test/plugin/rpki-revalidate-selected-route.ci": "471fd6ee72888ab4"
   },
   "units": {
     "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go::TestReValidationAppliesToInstalledRoutes": "54c12b42f54e6013",
     "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go::TestReValidationAppliesToInstalledRoutes#2": "54c12b42f54e6013",
     "internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go::TestHandleROAChangeReValidates": "11eff415477b47c9",
     "internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go::TestHandleROAChangeReValidates#2": "11eff415477b47c9",
-    "test/plugin/rpki-revalidate-late-sync.ci": "91279031ddeeccb8",
-    "test/plugin/rpki-revalidate-selected-route.ci": "e7e0cf208878379a"
+    "test/plugin/rpki-revalidate-late-sync.ci": "f30a6b9d371fd0a1",
+    "test/plugin/rpki-revalidate-selected-route.ci": "471fd6ee72888ab4"
   },
   "verdict": "weak"
 }

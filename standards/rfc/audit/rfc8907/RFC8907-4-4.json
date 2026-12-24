@@ -1,13 +1,13 @@
 {
-  "note": "Rejudged 2026-09-29 after the invalid {single-polarity} marker was removed (correction recorded). Negative TestRFC8907ReplyChangingSessionIDRefused flips bit 0, bit 31 and all bits of the reply session_id (only field changed; type/version/seq/flags intact so the trySend session_id guard is the refusing check) for 3 kinds and requires error + zero status. Positive TestRFC8907ReplyKeepingSessionIDAccepted is the accepting path for all 3 kinds.",
+  "note": "Rejudged 2026-12-24 after be76d27791 added explicit SourceAddress: \"auto\" to TacacsServer literals in rfc8907_client_test.go and validationClient (rfc8907_validation_test.go); no session_id guard or assertion changed. Read RFC 8907 Section 4.1 (session_id does not change for the duration of the session). Positive TestRFC8907ReplyKeepingSessionIDAccepted accepts replies retaining the request session_id across all 3 packet kinds (and confirms the server saw the header); TestTacacsClientAuthenticatePass verifies end-to-end authentication. Negative TestRFC8907ReplyChangingSessionIDRefused flips bit 0, bit 31, and all bits of reply.SessionID only (type/version/seq/flags match, and exchange checks respHdr.SessionID != pkt.Header.SessionID before reading/decrypting the body) across all 3 packet kinds and requires error + zero status.",
   "requirement_sha": "8bf61ab756a32be3",
   "tests": {
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "6fa45e82f62db1dd",
-    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyChangingSessionIDRefused": "879b13e19509fb75",
-    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyKeepingSessionIDAccepted": "879b13e19509fb75"
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "7cb841a376d8518c",
+    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyChangingSessionIDRefused": "995bbc8dad3646a0",
+    "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyKeepingSessionIDAccepted": "995bbc8dad3646a0"
   },
   "units": {
-    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "40c135cf6049f3c4",
+    "internal/component/tacacs/rfc8907_client_test.go::TestTacacsClientAuthenticatePass": "fa3caa69dd7153d9",
     "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyChangingSessionIDRefused": "82f1d57802fd0072",
     "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ReplyKeepingSessionIDAccepted": "3d9c92c431514763"
   },

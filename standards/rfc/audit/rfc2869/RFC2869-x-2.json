@@ -3,7 +3,7 @@
   "requirement_sha": "ecd7a59b5ce3eb18",
   "tests": {
     "internal/component/l2tp/plugins/authradius/rfc2869_accounting_test.go::TestRFC2869GigawordsAbsentOnStart": "81d06721da7242c1",
-    "internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords": "dcc127d27c0d07f1",
+    "internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords": "b4d519cb3fbf0ecc",
     "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEGigawordBoundary": "4b6ed90d666aeeb7",
     "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEStartCarriesNoGigawords": "4b6ed90d666aeeb7"
   },

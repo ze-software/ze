@@ -1,13 +1,13 @@
 {
-  "note": "Independent rejudgment 2026-11-24 against RFC 8210 Section 9 (rfc/full/rfc8210.txt): \"Caches and routers MUST implement unprotected transport over TCP using a port, rpki-rtr (323); see Section 14.\" Single-polarity positive annotation remains sound (mandatory-to-implement transport; trust-boundary refusal is tested separately under RFC8210-3-1). Verified the sole change since c13129b990 (4a520c98b9): TestParseRPKIConfigDefaults updated the unrelated RFC 6811 OriginInvalidAction default assertion to ASPAPolicyAccept; its `assert.Equal(t, uint16(323), cs.Port)` assertion is untouched. TestRTRUnprotectedTCPFromConfig is byte-identical, asserting port 323 default on a trusted-network cache-server and running a live plain-TCP RTR session that receives a clear-text Reset Query and syncs a VRP to ValidationValid. Verdict stands: enforced.",
+  "note": "Re-judged after be76d27791 added \"source-address\":\"auto\" to TestRTRUnprotectedTCPFromConfig (TestParseRPKIConfigDefaults is unchanged). RFC 8210 \u00a79 requires unprotected TCP transport defaulting to port 323 (rpki-rtr). Both tests verify default port 323 on a trusted-network cache-server, and TestRTRUnprotectedTCPFromConfig completes a live plain-TCP RTR exchange with a clear-text Reset Query and ValidationValid VRP. Row carries valid {single-polarity: positive}; trust-boundary refusal is checked under RFC8210-3-1.",
   "requirement_sha": "c36afe55d7037dc6",
   "tests": {
     "internal/component/bgp/plugins/rpki/rfc8210_rpki_config_test.go::TestParseRPKIConfigDefaults": "e96731eddd41ad7d",
-    "internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go::TestRTRUnprotectedTCPFromConfig": "e06bab82da0b7c87"
+    "internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go::TestRTRUnprotectedTCPFromConfig": "bd56db9494272b73"
   },
   "units": {
     "internal/component/bgp/plugins/rpki/rfc8210_rpki_config_test.go::TestParseRPKIConfigDefaults": "41fce1985e31204f",
-    "internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go::TestRTRUnprotectedTCPFromConfig": "8143c4abff24a8df"
+    "internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go::TestRTRUnprotectedTCPFromConfig": "8adff36696e1d1ca"
   },
   "verdict": "enforced"
 }

@@ -3,7 +3,7 @@
   "requirement_sha": "c8c69648254189bc",
   "tests": {
     "internal/plugins/flowexport/ipfix/integral_rfc7011_test.go::TestRFC7011TemplateIDsUniqueInSession": "d2589d22d82f3024",
-    "internal/plugins/flowexport/ipfix/rfc7011_test.go::TestRFC7011TemplateIDAbove255": "4abd5ce3b6b85026"
+    "internal/plugins/flowexport/ipfix/rfc7011_test.go::TestRFC7011TemplateIDAbove255": "93ba476e0277115d"
   },
   "units": {
     "internal/plugins/flowexport/ipfix/integral_rfc7011_test.go::TestRFC7011TemplateIDsUniqueInSession": "3f33a6573c64643c",
