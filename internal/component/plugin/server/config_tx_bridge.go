@@ -1182,5 +1182,9 @@ func diffSectionToDiffRPCSection(d transaction.DiffSection) rpc.ConfigDiffSectio
 		Removed:  d.Removed,
 		Changed:  d.Changed,
 		Resolved: d.Resolved,
+
+		NetworkInstance: d.NetworkInstance,
+		Table:           d.Table,
+		Interfaces:      d.Interfaces,
 	}
 }

@@ -420,20 +420,34 @@ func (a *reloadAcceptance) completeBatchesBounded(accepted bool) error {
 // absent from the tree that did not change is not delivered, so a reader is
 // never told its own root was deleted.
 //
+// A root that crosses the list of network instances changes for each instance
+// alone: when the block of one instance changed, or the table or interfaces of
+// that instance, a plugin that reads no other root receives that instance only.
+//
 // The caller MUST pass the same endpoint plan for the forward and reverse
 // transition. Inferred reads only invalidate the answer on a requested root.
-func reloadConfigSections(plan *yang.ProjectionPlan, previous, tree map[string]any, diff *config.ConfigDiff, reg *plugin.PluginRegistration) ([]rpc.ConfigSection, map[string]string, error) {
-	changed := make(map[string]bool)
+func reloadConfigSections(plan *yang.ProjectionPlan, previous, tree map[string]any, diff *config.ConfigDiff, reg *plugin.PluginRegistration) ([]rpc.ConfigSection, map[rpc.SectionKey]transaction.DiffSection, error) {
+	entries, err := config.DeclaredRootEntries(previous, tree, reg.WantsConfigRoots)
+	if err != nil {
+		return nil, nil, err
+	}
+	changed := make(map[rpc.SectionKey]bool)
+	changedRoots := make(map[string]bool)
+	for i := range entries {
+		entry := &entries[i]
+		if !entry.PlacementChanged && !rootHasChanges(diff, entry.Path) {
+			continue
+		}
+		changed[entry.Key()] = true
+		changedRoots[entry.Root] = true
+	}
 	var invalidated []string
 	hasChanges := func(root string) bool { return rootHasChanges(diff, root) }
 	for _, root := range reg.WantsConfigRoots {
-		if hasChanges(root) {
-			changed[root] = true
-		}
 		if plan == nil {
 			continue
 		}
-		if changed[root] {
+		if changedRoots[root] {
 			invalidated = append(invalidated, root)
 			continue
 		}
@@ -447,7 +461,8 @@ func reloadConfigSections(plan *yang.ProjectionPlan, previous, tree map[string]a
 			return nil, nil, err
 		}
 		for _, answer := range answers {
-			changed[answer.Root] = true
+			changed[answer.Key()] = true
+			changedRoots[answer.Root] = true
 		}
 	}
 	if len(changed) == 0 {
@@ -455,26 +470,32 @@ func reloadConfigSections(plan *yang.ProjectionPlan, previous, tree map[string]a
 	}
 	roots := reg.WantsConfigRoots
 	if len(reg.ConfigReads) == 0 {
-		roots = slices.DeleteFunc(slices.Clone(roots), func(root string) bool { return !changed[root] })
+		roots = slices.DeleteFunc(slices.Clone(roots), func(root string) bool { return !changedRoots[root] })
 	}
 	sections, err := config.BuildReloadSections(plan, previous, tree, roots, changed)
 	if err != nil {
 		return nil, nil, err
 	}
+	if len(reg.ConfigReads) == 0 {
+		sections = slices.DeleteFunc(sections, func(section rpc.ConfigSection) bool { return !changed[section.Key()] })
+	}
 	// ConfigReads can add unchanged sections to verify. Only changed roots
 	// may contribute an effective diff to apply.
-	var projected map[string]string
+	var projected map[rpc.SectionKey]transaction.DiffSection
 	for _, section := range sections {
 		if section.Resolved == "" {
 			continue
 		}
-		if !changed[section.Root] {
+		if !changed[section.Key()] {
 			continue
 		}
 		if projected == nil {
-			projected = make(map[string]string)
+			projected = make(map[rpc.SectionKey]transaction.DiffSection)
 		}
-		projected[section.Root] = section.Resolved
+		projected[section.Key()] = transaction.DiffSection{
+			Root: section.Root, Resolved: section.Resolved,
+			NetworkInstance: section.NetworkInstance, Table: section.Table, Interfaces: section.Interfaces,
+		}
 	}
 	return sections, projected, nil
 }

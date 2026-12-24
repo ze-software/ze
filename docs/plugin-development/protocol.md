@@ -178,7 +178,7 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `dependencies` | `[]string` | Plugin names that must also be loaded |
 | `optional-dependencies` | `[]string` | Plugins this one starts after when both run. It loads nothing |
 | `start-after` | `[]string` | Plugins this one starts after when both run, as an ordering edge alone. It loads nothing |
-| `wants-config` | `[]string` | Config roots the plugin wants to receive |
+| `wants-config` | `[]string` | Config roots the plugin wants to receive. `network/instance/*/<block>` asks for that block in each network instance |
 | `config-operations` | `[]ConfigOperationDecl` | Config operation callbacks the plugin supports, and the operation labels it emits for each root. The labels are the plugin's own: the engine keeps no list of them |
 | `config-completion` | `bool` | Whether the plugin answers `config-complete`, the acknowledged cleanup after a whole reload was published or restored. The Go SDK sets it from `OnConfigComplete` |
 | `source-policy-owner` | `bool` | Whether the plugin retains source state, declared apart from `source-policy` |
@@ -544,6 +544,15 @@ Each `ConfigSection` has:
 | `root` | `string` | Config root name (e.g., `"bgp"`) |
 | `data` | `string` | JSON-encoded config data |
 | `resolved` | `string` | JSON array of resolved references for a projected root. Omitted for other roots |
+| `network-instance` | `string` | Network instance that holds the block. Omitted for the default instance |
+| `table` | `uint32` | Kernel routing table of that instance. Omitted for the default instance |
+| `interface` | `[]string` | Interfaces of that instance, sorted. Omitted for the default instance, and when the instance has none |
+
+A plugin that asked for `network/instance/*/<block>` receives one section for
+each instance that has the block, all with the same `root`. Find a section by
+`root` and `network-instance` together. When the block of an instance goes, a
+reload delivers its section with the data `{}`.
+<!-- source: internal/component/config/declared_root.go -- DeclaredRootEntries -->
 
 If your external module uses a projected type, request the enclosing root
 in `wants-config`. Keep the tokens in `data` unchanged. Read `resolved` as a

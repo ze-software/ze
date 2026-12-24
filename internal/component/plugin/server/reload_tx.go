@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -626,7 +627,7 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 		return nil
 	}
 
-	participants, diffs, verifySections, err := buildTxInputsWithDeferred(affected, deferredProcs, diff, candidateTree)
+	participants, diffs, verifySections, err := buildTxInputsWithDeferred(affected, deferredProcs, diff, runningTree, candidateTree)
 	if err != nil {
 		return fmt.Errorf("build transaction inputs: %w", err)
 	}
@@ -639,7 +640,7 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 			}
 			// The owner verifies the staged root through its named operation.
 			// Other roots and read recipients keep the ordinary verify path.
-			delete(participant.Projected, root)
+			maps.DeleteFunc(participant.Projected, func(key rpc.SectionKey, _ transaction.DiffSection) bool { return root == key.Root })
 			participant.ConfigRoots = slices.DeleteFunc(participant.ConfigRoots, func(candidate string) bool { return root == candidate })
 			participant.WantsConfig = slices.DeleteFunc(participant.WantsConfig, func(candidate string) bool { return root == candidate })
 			verifySections[participant.Name] = slices.DeleteFunc(verifySections[participant.Name], func(section rpc.ConfigSection) bool { return root == section.Root })
@@ -1163,7 +1164,9 @@ func checkDisturbanceSettled(disturbed []string, operations []transaction.Config
 func sortedDiffRoots(diffs map[string][]transaction.DiffSection, participants []transaction.Participant) []string {
 	roots := slices.Collect(maps.Keys(diffs))
 	for _, participant := range participants {
-		roots = slices.AppendSeq(roots, maps.Keys(participant.Projected))
+		for key := range participant.Projected {
+			roots = append(roots, key.Root)
+		}
 	}
 	slices.Sort(roots)
 	return slices.Compact(roots)
@@ -1285,11 +1288,16 @@ func marshalOperationRoot(tree map[string]any, root string) (string, error) {
 // Wildcard config roots (["*"]) are expanded to the concrete (sorted)
 // list of roots present in the diff, because Participant.FilterDiffs does exact
 // match lookups and has no wildcard awareness.
-func buildTxInputs(affected []affectedPlugin, diff *config.ConfigDiff, candidateTree map[string]any) ([]transaction.Participant, map[string][]transaction.DiffSection, map[string][]rpc.ConfigSection, error) {
-	return buildTxInputsWithDeferred(affected, nil, diff, candidateTree)
+//
+// A root that crosses the list of network instances has one section for each
+// instance, filed under the root as the plugin declared it. An instance whose
+// table or interfaces alone changed has a section with no change in it, so its
+// block is verified and applied again.
+func buildTxInputs(affected []affectedPlugin, diff *config.ConfigDiff, runningTree, candidateTree map[string]any) ([]transaction.Participant, map[string][]transaction.DiffSection, map[string][]rpc.ConfigSection, error) {
+	return buildTxInputsWithDeferred(affected, nil, diff, runningTree, candidateTree)
 }
 
-func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*process.Process, diff *config.ConfigDiff, candidateTree map[string]any) ([]transaction.Participant, map[string][]transaction.DiffSection, map[string][]rpc.ConfigSection, error) {
+func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*process.Process, diff *config.ConfigDiff, runningTree, candidateTree map[string]any) ([]transaction.Participant, map[string][]transaction.DiffSection, map[string][]rpc.ConfigSection, error) {
 	// Group the diff by the roots the participants actually declared, so the
 	// exact-match Participant.FilterDiffs can find a nested root's section
 	// (see buildDiffSections). Collected before grouping because the grouping
@@ -1309,14 +1317,9 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 		return nil, nil, nil, err
 	}
 
-	diffMap := make(map[string][]transaction.DiffSection)
-	for _, section := range buildDiffSections(diff, declaredRoots) {
-		diffMap[section.Root] = append(diffMap[section.Root], transaction.DiffSection{
-			Root:    section.Root,
-			Added:   section.Added,
-			Removed: section.Removed,
-			Changed: section.Changed,
-		})
+	diffMap, err := declaredDiffSections(diff, runningTree, candidateTree, declaredRoots)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	allRoots := make([]string, 0, len(diffMap))
 	for root := range diffMap {
@@ -1386,6 +1389,56 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 	// stand in for that, and it was a central enumeration of one component's
 	// name in a core file (ai/rules/principles.md).
 	return participants, diffMap, verifySections, nil
+}
+
+// declaredDiffSections files the changes of a transaction under the roots the
+// plugins declared. buildDiffSections compares paths of the tree, so it gets
+// the path of each entry, and its answer goes back under the declared root with
+// the identity of the instance.
+func declaredDiffSections(diff *config.ConfigDiff, runningTree, candidateTree map[string]any, declaredRoots []string) (map[string][]transaction.DiffSection, error) {
+	declared := slices.Compact(slices.Sorted(slices.Values(declaredRoots)))
+	entries, err := config.DeclaredRootEntries(runningTree, candidateTree, declared)
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(entries))
+	byPath := make(map[string][]*config.RootEntry, len(entries))
+	for i := range entries {
+		entry := &entries[i]
+		paths = append(paths, entry.Path)
+		byPath[entry.Path] = append(byPath[entry.Path], entry)
+	}
+	diffs := make(map[string][]transaction.DiffSection)
+	filed := make(map[rpc.SectionKey]bool, len(entries))
+	file := func(entry *config.RootEntry, change rpc.ConfigDiffSection) {
+		filed[entry.Key()] = true
+		diffs[entry.Root] = append(diffs[entry.Root], transaction.DiffSection{
+			Root: entry.Root, Added: change.Added, Removed: change.Removed, Changed: change.Changed,
+			NetworkInstance: entry.NetworkInstance, Table: entry.Table, Interfaces: entry.Interfaces,
+		})
+	}
+	for _, section := range buildDiffSections(diff, paths) {
+		owners := byPath[section.Root]
+		// A change below no declared root is filed under its top-level root.
+		if len(owners) == 0 {
+			owners = []*config.RootEntry{{Root: section.Root, Path: section.Root}}
+		}
+		for _, entry := range owners {
+			file(entry, section)
+		}
+	}
+	for i := range entries {
+		entry := &entries[i]
+		if entry.PlacementChanged && !filed[entry.Key()] {
+			file(entry, rpc.ConfigDiffSection{})
+		}
+	}
+	for _, sections := range diffs {
+		slices.SortStableFunc(sections, func(a, b transaction.DiffSection) int {
+			return strings.Compare(a.NetworkInstance, b.NetworkInstance)
+		})
+	}
+	return diffs, nil
 }
 
 // expandWildcardRoots replaces a "*" entry in the plugin's declared roots

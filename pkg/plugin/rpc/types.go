@@ -1160,6 +1160,15 @@ type ConfigSection struct {
 	// Resolved replaces this root's projected values. A projected root MUST
 	// carry a JSON array, including [] to clear all previous values.
 	Resolved string `json:"resolved,omitempty"`
+	// NetworkInstance names the network instance whose block this section
+	// holds. Root then crosses the list of instances with "*", as the plugin
+	// declared it. Empty means a section of the default instance. A receiver
+	// finds a section by Root and NetworkInstance together (SectionKey).
+	NetworkInstance string `json:"network-instance,omitempty"`
+	// Table is the kernel routing table of NetworkInstance.
+	Table uint32 `json:"table,omitempty"`
+	// Interfaces names the interfaces of NetworkInstance, sorted.
+	Interfaces []string `json:"interface,omitempty"`
 }
 
 // ConfigureInput is the input for ze-plugin-callback:configure (Stage 2).
@@ -1927,7 +1936,9 @@ type ConfigVerifyOutput struct {
 	Capabilities *DeclareCapabilitiesInput `json:"capabilities,omitempty"` // Candidate declaration; nil keeps the current one
 }
 
-// ConfigDiffSection describes what changed in a single config root.
+// ConfigDiffSection describes what changed in a single config root, or in the
+// block of one network instance below it. When only the table or the interfaces
+// of the instance changed, it carries no added, removed or changed config.
 type ConfigDiffSection struct {
 	Root    string `json:"root"`              // Config root name (e.g., "bgp")
 	Added   string `json:"added,omitempty"`   // JSON-encoded added config
@@ -1936,6 +1947,15 @@ type ConfigDiffSection struct {
 	// Resolved replaces this root's projected values. A projected root MUST
 	// carry a JSON array, including [] to clear all previous values.
 	Resolved string `json:"resolved,omitempty"`
+	// NetworkInstance names the network instance whose block this section
+	// holds. Root then crosses the list of instances with "*", as the plugin
+	// declared it. Empty means a section of the default instance. A receiver
+	// finds a section by Root and NetworkInstance together (SectionKey).
+	NetworkInstance string `json:"network-instance,omitempty"`
+	// Table is the kernel routing table of NetworkInstance.
+	Table uint32 `json:"table,omitempty"`
+	// Interfaces names the interfaces of NetworkInstance, sorted.
+	Interfaces []string `json:"interface,omitempty"`
 }
 
 // ConfigApplyInput is the input for ze-plugin-callback:config-apply.
@@ -2053,6 +2073,9 @@ type ConfigOperation struct {
 	Produces []ResourceRef         `json:"produces,omitempty"`
 	Consumes []ResourceRef         `json:"consumes,omitempty"`
 	Params   ConfigOperationParams `json:"params,omitzero"`
+	// NetworkInstance names the instance whose section of Root the operation
+	// applies. Empty means the default instance.
+	NetworkInstance string `json:"network-instance,omitempty"`
 }
 
 // ConfigOperationDecomposeInput is the input for

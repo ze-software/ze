@@ -85,6 +85,14 @@ p.OnConfigure(func(sections []sdk.ConfigSection) error {
 | `Root` | `string` | Config root name (e.g., `"bgp"`) |
 | `Data` | `string` | JSON-encoded config data |
 | `Resolved` | `string` | Read-only JSON array for a root with [projected references](protocol.md#stage-2-config-engine-to-plugin) |
+| `NetworkInstance` | `string` | Network instance that holds the block. Empty for the default instance |
+| `Table` | `uint32` | Kernel routing table of that instance |
+| `Interfaces` | `[]string` | Interfaces of that instance, sorted |
+
+A plugin that wants `network/instance/*/<block>` receives one section for each
+instance. Compare `s.Key()`, which joins `Root` and `NetworkInstance`, and never
+`Root` alone.
+<!-- source: pkg/plugin/rpc/section_key.go -- SectionKey, ConfigSection.Key, ConfigDiffSection.Key -->
 
 Return `nil` to accept the config, or an error to reject (aborts startup).
 
@@ -284,6 +292,12 @@ p.OnConfigApply(func(diffs []sdk.ConfigDiffSection) error {
 | `Removed` | `string` | JSON-encoded removed config |
 | `Changed` | `string` | JSON-encoded changed config |
 | `Resolved` | `string` | Full replacement of the projected values. `[]` clears them |
+| `NetworkInstance`, `Table`, `Interfaces` | `string`, `uint32`, `[]string` | The network instance of the change, as in `ConfigSection` |
+
+When only the table or the interfaces of an instance changed, the diff has no
+`Added`, `Removed` or `Changed`. Take the block from the section of the verify
+that came before it.
+<!-- source: internal/component/plugin/server/reload_tx.go -- declaredDiffSections -->
 
 A change to a referenced definition can produce a diff with only `Root` and
 `Resolved`. When the root has projected references, refuse missing or malformed

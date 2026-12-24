@@ -265,6 +265,10 @@ func Int(v any) (int64, bool) {
 // every default, and logs nothing: the silent discard this package exists to
 // end, one level up from the type assertions LeafList and Bool answer.
 //
+// A "*" inside the root crosses a list. Such a section holds the block of one
+// entry (its NetworkInstance field names which), so "*" stands for the one key
+// the list holds, and a list that holds several is not such a section.
+//
 // It returns nil when the wrapper does not hold the declared path, which is
 // what a section carrying a different root looks like. A single-segment root
 // still wraps, so "storage" arrives as {"storage":{...}} and unwraps here too.
@@ -283,6 +287,11 @@ func Section(root string, delivered map[string]any) map[string]any {
 	for segment := range strings.SplitSeq(root, "/") {
 		if segment == "" {
 			continue
+		}
+		if segment == "*" && len(current) == 1 {
+			for key := range current {
+				segment = key
+			}
 		}
 		next, ok := current[segment].(map[string]any)
 		if !ok {

@@ -86,7 +86,7 @@ func setupInstanceVerdictTest(t *testing.T) {
 
 	registerTestSelectors(t, []string{"kernel", "vpp"}, nil, nil)
 	backends := func() []string { return []string{"kernel", "vpp"} }
-	registerInstanceTestPlugin(t, registry.Registration{
+	registerInstanceTestPlugin(t, &registry.Registration{
 		Name:        "ike",
 		ConfigRoots: []string{"vpn/ipsec", "network/instance/*/vpn/ipsec"},
 		DataPlaneFeatures: []registry.DataPlaneFeature{{
@@ -96,7 +96,7 @@ func setupInstanceVerdictTest(t *testing.T) {
 			InUseKind:  registry.DataPlaneInUseConfigRoot,
 		}},
 	})
-	registerInstanceTestPlugin(t, registry.Registration{
+	registerInstanceTestPlugin(t, &registry.Registration{
 		Name:        "firewall",
 		ConfigRoots: []string{"firewall", "network/instance/*/firewall"},
 		DataPlaneSelector: &registry.DataPlaneSelector{
@@ -105,7 +105,7 @@ func setupInstanceVerdictTest(t *testing.T) {
 			RegisteredBackends: backends,
 		},
 	})
-	registerInstanceTestPlugin(t, registry.Registration{
+	registerInstanceTestPlugin(t, &registry.Registration{
 		Name:        "shaper",
 		ConfigRoots: []string{"network/instance/*/shaper"},
 		DataPlaneSelector: &registry.DataPlaneSelector{
@@ -114,7 +114,7 @@ func setupInstanceVerdictTest(t *testing.T) {
 			RegisteredBackends: backends,
 		},
 	})
-	registerInstanceTestPlugin(t, registry.Registration{
+	registerInstanceTestPlugin(t, &registry.Registration{
 		Name:        "shaper-rules",
 		ConfigRoots: []string{"network/instance/*/shaper-rules"},
 		DataPlaneFeatures: []registry.DataPlaneFeature{{
@@ -126,12 +126,12 @@ func setupInstanceVerdictTest(t *testing.T) {
 	})
 }
 
-func registerInstanceTestPlugin(t *testing.T, reg registry.Registration) {
+func registerInstanceTestPlugin(t *testing.T, reg *registry.Registration) {
 	t.Helper()
 	reg.Description = "test plugin " + reg.Name
 	reg.RunEngine = func(net.Conn) int { return 0 }
 	reg.CLIHandler = func([]string) int { return 0 }
-	require.NoError(t, registry.Register(reg))
+	require.NoError(t, registry.Register(*reg))
 }
 
 // verdictLine is the part of one finding that names a place in the config.
@@ -323,7 +323,7 @@ func TestDataPlaneStartRefusesInstanceBlock(t *testing.T) {
 	// "network/instance/*/vpn/ipsec" lies under the hold of the instance list.
 	hold := func(t *testing.T) {
 		t.Helper()
-		registerInstanceTestPlugin(t, registry.Registration{
+		registerInstanceTestPlugin(t, &registry.Registration{
 			Name:          "network-instance",
 			ConfigRoots:   []string{"network/instance"},
 			BootHoldRoots: []string{"network/instance"},

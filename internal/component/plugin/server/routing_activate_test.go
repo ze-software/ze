@@ -1120,7 +1120,7 @@ func TestExternalPluginRoutingDistanceActivation(t *testing.T) {
 	participants, _, _, err := buildTxInputs([]affectedPlugin{
 		{proc: extProc},
 		{proc: pm.GetProcess("test-ospf-ext")},
-	}, &config.ConfigDiff{}, tree)
+	}, &config.ConfigDiff{}, tree, tree)
 	require.NoError(t, err)
 	require.Len(t, participants, 2)
 	assert.True(t, participants[0].IsRouting)

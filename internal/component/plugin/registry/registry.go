@@ -773,6 +773,14 @@ func Register(reg Registration) error { //nolint:gocritic // hugeParam: Registra
 
 	stored := cloneRegistration(&reg)
 	fillDataPlaneFeatureNames(stored)
+	for _, need := range waitingNeeds[reg.Name] {
+		updated, err := withConfigNeed(stored, need)
+		if err != nil {
+			return err
+		}
+		stored = updated
+	}
+	delete(waitingNeeds, reg.Name)
 	plugins[reg.Name] = stored
 	for _, ft := range reg.FilterTypes {
 		filterTypes[ft] = reg.Name
@@ -1311,12 +1319,14 @@ func AddConfigRead(name, root string) error {
 }
 
 // AddConfigNeed adds need (and each provider it names as an optional
-// dependency) to the registered plugin owner, from the init() of an augmenting
-// package whose config leaf needs a provider plugin without the parent
-// component naming that provider. Adding an identical need already present is a
-// no-op. An unregistered owner or invalid need returns an error without
-// mutating the registry. After Seal it refuses with ErrRegistrySealed and
-// changes nothing.
+// dependency) to the plugin owner, from the init() of an augmenting package
+// whose config leaf needs a provider plugin without the parent component
+// naming that provider. Adding an identical need already present is a no-op.
+// Go orders two packages that do not import each other by their paths, so the
+// owner may register later: the need then waits and Register adds it, and Seal
+// refuses a need whose owner never came. An invalid need returns an error at
+// once, whether or not the owner is registered, without mutating the registry.
+// After Seal it refuses with ErrRegistrySealed and changes nothing.
 //
 // It stores a new registration rather than writing the stored one, so a
 // Snapshot taken before it keeps the registration it recorded.
@@ -1326,35 +1336,19 @@ func AddConfigNeed(owner string, need ConfigNeed) error {
 	if err := refuseSealedLocked("plugin "+strconv.Quote(owner)+" config need", strings.Join(need.Path, " ")); err != nil {
 		return err
 	}
-	reg, ok := plugins[owner]
-	if !ok {
-		return fmt.Errorf("plugin %q is not registered, so it cannot declare config need %q", owner, strings.Join(need.Path, " "))
+	if owner == "" {
+		return ErrEmptyName
 	}
-	for _, provider := range need.Providers {
-		if provider == "" {
-			return fmt.Errorf("%w: plugin %q", ErrEmptyDependency, owner)
+	reg, registered := plugins[owner]
+	if !registered {
+		if _, err := withConfigNeed(&Registration{Name: owner}, need); err != nil {
+			return err
 		}
-		if provider == owner {
-			return fmt.Errorf("%w: plugin %q", ErrSelfDependency, owner)
-		}
+		waitingNeeds[owner] = append(waitingNeeds[owner], cloneConfigNeed(need))
+		return nil
 	}
-	updated := cloneRegistration(reg)
-	for _, provider := range need.Providers {
-		if !slices.Contains(updated.OptionalDependencies, provider) {
-			updated.OptionalDependencies = append(updated.OptionalDependencies, provider)
-		}
-	}
-	clonedNeed := ConfigNeed{
-		Path:      slices.Clone(need.Path),
-		Value:     need.Value,
-		Providers: slices.Clone(need.Providers),
-	}
-	if !slices.ContainsFunc(updated.ConfigNeeds, func(existing ConfigNeed) bool {
-		return equalConfigNeed(existing, clonedNeed)
-	}) {
-		updated.ConfigNeeds = append(updated.ConfigNeeds, clonedNeed)
-	}
-	if err := validateConfigNeeds(updated); err != nil {
+	updated, err := withConfigNeed(reg, need)
+	if err != nil {
 		return err
 	}
 	plugins[owner] = updated
@@ -2020,6 +2014,7 @@ func Reset() {
 	defer mu.Unlock()
 	sealed = false
 	plugins = make(map[string]*Registration)
+	waitingNeeds = make(map[string][]ConfigNeed)
 	familyIndex = make(map[string]*Registration)
 	filterTypes = make(map[string]string)
 	standaloneDataPlaneFeatures = nil
@@ -2052,6 +2047,7 @@ func Reset() {
 // RegistrySnapshot holds a complete copy of the registry state for test save/restore.
 type RegistrySnapshot struct {
 	plugins                     map[string]*Registration
+	waitingNeeds                map[string][]ConfigNeed
 	standaloneDataPlaneFeatures []DataPlaneFeature
 	setupResults                map[string]SetupResult
 	rpcHandlers                 map[string]func(json.RawMessage) (any, error)
@@ -2087,7 +2083,7 @@ func Snapshot() RegistrySnapshot {
 	loaded := filterDeclarations.loaded
 	filterDeclarations.mu.RUnlock()
 	return RegistrySnapshot{
-		plugins: ps, standaloneDataPlaneFeatures: dpf, setupResults: sr, rpcHandlers: rh,
+		plugins: ps, waitingNeeds: cloneWaitingNeeds(waitingNeeds), standaloneDataPlaneFeatures: dpf, setupResults: sr, rpcHandlers: rh,
 		eventBusInstance: eventBusInstance, ntpSyncProvider: ntpSyncProvider,
 		runtimeSessionReady: runtimeSessionReady, runtimeReplayFence: runtimeReplayFence,
 		runtimeRegistryNames: runtimeRegistryNames,
@@ -2101,6 +2097,7 @@ func Restore(snap RegistrySnapshot) {
 	mu.Lock()
 	defer mu.Unlock()
 	plugins = snap.plugins
+	waitingNeeds = cloneWaitingNeeds(snap.waitingNeeds)
 	standaloneDataPlaneFeatures = cloneStandaloneDataPlaneFeatures(snap.standaloneDataPlaneFeatures)
 	setupResults = snap.setupResults
 	rpcHandlers = snap.rpcHandlers

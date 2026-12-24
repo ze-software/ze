@@ -737,6 +737,27 @@ callback.
 | `root` | `string` | Config root name (e.g., `"bgp"`) |
 | `data` | `string` | JSON-encoded config data for this root |
 | `resolved` | `string` | Optional (`omitempty`). Complete JSON array of projected reference values for a projected root (`[]` clears all previous values); omitted for roots without a projection contract |
+| `network-instance` | `string` | Optional (`omitempty`). The network instance whose block `data` holds. Absent for a section of the default instance |
+| `table` | `uint32` | Optional (`omitempty`). Kernel routing table of that instance |
+| `interface` | `[]string` | Optional (`omitempty`). Interfaces of that instance, sorted. Absent when it has none |
+
+**A root inside a network instance.** A plugin that owns a block in each network
+instance asks for `network/instance/*/<block>`. It receives one section for each
+instance that has the block, in the order of the instance names. `root` stays the
+path as the plugin wrote it, so `root` and `network-instance` together identify a
+section, in `configure`, `config-verify` and `config-apply`. `data` holds that one
+block, wrapped in its full path:
+
+```
+{"root":"network/instance/*/static","data":"{\"network\":{\"instance\":{\"red\":{\"static\":{...}}}}}","network-instance":"red","table":1001,"interface":["eth1"]}
+```
+
+No section carries the block of another feature. Ze refuses a path whose `*`
+stands for an entry of another list, because no field of a section could name
+that entry.
+<!-- source: internal/component/config/declared_root.go -- DeclaredRootEntries, checkInstanceRoot -->
+<!-- source: pkg/plugin/rpc/section_key.go -- SectionKey -->
+<!-- test: internal/component/plugin/server/instance_delivery_test.go TestConfigSectionNamesItsInstance -->
 
 See [Stage 2](../../plugin-development/protocol.md#stage-2-config-engine-to-plugin)
 and [Using Policy Address Groups](../../plugin-development/schema.md#using-policy-address-groups)
@@ -6721,6 +6742,13 @@ its roots and the restart that applies the change at startup:
 | `removed` | `string` | JSON-encoded removed config |
 | `changed` | `string` | JSON-encoded changed config |
 | `resolved` | `string` | Optional (`omitempty`). Complete JSON array replacing projected values for a projected root (`[]` clears previous answers); omitted for non-projected roots |
+| `network-instance`, `table`, `interface` | `string`, `uint32`, `[]string` | Optional (`omitempty`). The network instance of the change, with the meaning they have in `ConfigSection` |
+
+When only the table or the interfaces of a network instance changed, the plugin
+gets a diff with no `added`, `removed` or `changed`. The verify section before it
+carries the block and the new table and interfaces.
+<!-- source: internal/component/plugin/server/reload_tx.go -- declaredDiffSections -->
+<!-- test: internal/component/plugin/server/instance_delivery_test.go TestNestedInstanceConfigDelivery -->
 
 A dependency can change only the answers. In that case the recipient gets
 a diff with `root` and `resolved` alone. The dependency gives no access to

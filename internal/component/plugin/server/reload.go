@@ -38,7 +38,7 @@ var (
 type affectedPlugin struct {
 	proc      *process.Process
 	sections  []rpc.ConfigSection
-	projected map[string]string
+	projected map[rpc.SectionKey]transaction.DiffSection
 }
 
 type reloadCallerContextKey struct{}

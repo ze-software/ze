@@ -1750,12 +1750,17 @@ func TestAddConfigNeed(t *testing.T) {
 		t.Fatalf("register address-group: %v", err)
 	}
 
+	// An owner that is not registered yet may register later, so the need waits
+	// (TestInstanceNeedIndependentOfInitOrder) and registers no plugin itself.
 	if err := AddConfigNeed("unknown-owner", ConfigNeed{
 		Path:      []string{"policy", "address-group", AnyEntry, "url"},
 		Value:     AnyValue,
 		Providers: []string{"address-group"},
-	}); err == nil {
-		t.Fatal("AddConfigNeed on unregistered owner succeeded, want error")
+	}); err != nil {
+		t.Fatalf("AddConfigNeed on an owner not registered yet: %v", err)
+	}
+	if Lookup("unknown-owner") != nil {
+		t.Fatal("AddConfigNeed registered the owner it waits for")
 	}
 
 	invalidCases := []struct {

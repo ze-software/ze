@@ -4,6 +4,10 @@
 
 package transaction
 
+import (
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
 // VerifyEvent is published by the engine to a per-plugin topic.
 // Contains the config diffs filtered to roots this plugin owns or watches.
 type VerifyEvent struct {
@@ -172,7 +176,8 @@ type RollbackAck struct {
 	Error         string `json:"error,omitempty"` // Details if broken.
 }
 
-// DiffSection describes what changed in a single config root.
+// DiffSection describes what changed in a single config root, or in the block
+// of one network instance below it.
 // Mirrors rpc.ConfigDiffSection but lives in the transaction package
 // to avoid an import cycle between transaction and plugin/rpc.
 type DiffSection struct {
@@ -181,4 +186,15 @@ type DiffSection struct {
 	Added    string `json:"added,omitempty"`
 	Removed  string `json:"removed,omitempty"`
 	Changed  string `json:"changed,omitempty"`
+	// NetworkInstance, Table and Interfaces say which entry of the list of
+	// network instances the section belongs to. All three are empty for a
+	// section of the default instance.
+	NetworkInstance string   `json:"network-instance,omitempty"`
+	Table           uint32   `json:"table,omitempty"`
+	Interfaces      []string `json:"interface,omitempty"`
+}
+
+// Key answers the root and the network instance that identify the section.
+func (d DiffSection) Key() rpc.SectionKey {
+	return rpc.SectionKey{Root: d.Root, NetworkInstance: d.NetworkInstance}
 }

@@ -340,23 +340,37 @@ func BuildEndpointSections(plan *yang.ProjectionPlan, previous, candidate map[st
 // BuildReloadSections also delivers changed roots that are absent from both
 // visible trees. Editing only inactive members still selects the leaf owner.
 // Callers MUST supply the held plan and mark only effective changes.
-func BuildReloadSections(plan *yang.ProjectionPlan, previous, candidate map[string]any, roots []string, changed map[string]bool) ([]rpc.ConfigSection, error) {
+//
+// A root that crosses the list of network instances gives one section for each
+// instance that has the block (DeclaredRootEntries), and an empty one for an
+// instance whose block went.
+func BuildReloadSections(plan *yang.ProjectionPlan, previous, candidate map[string]any, roots []string, changed map[rpc.SectionKey]bool) ([]rpc.ConfigSection, error) {
 	active := PluginConfigMap(candidate)
 	before := PluginConfigMap(previous)
-	sections := make([]rpc.ConfigSection, 0, len(roots))
-	for _, root := range roots {
-		subtree := extractVisibleSubtree(active, root)
-		section := rpc.ConfigSection{Root: root}
+	entries, err := visibleRootEntries(before, active, roots)
+	if err != nil {
+		return nil, err
+	}
+	sections := make([]rpc.ConfigSection, 0, len(entries))
+	for i := range entries {
+		entry := &entries[i]
+		subtree := extractVisibleSubtree(active, entry.Path)
+		section := rpc.ConfigSection{
+			Root:            entry.Root,
+			NetworkInstance: entry.NetworkInstance,
+			Table:           entry.Table,
+			Interfaces:      entry.Interfaces,
+		}
 		if plan != nil {
-			resolved, err := plan.Project(root, active)
+			resolved, err := plan.Project(entry.Root, active)
 			if err != nil {
 				return nil, err
 			}
 			section.Resolved = resolved
 		}
 		if subtree == nil {
-			if !changed[root] {
-				if extractVisibleSubtree(before, root) == nil {
+			if !changed[entry.Key()] {
+				if extractVisibleSubtree(before, entry.Path) == nil {
 					continue
 				}
 			}
@@ -364,7 +378,7 @@ func BuildReloadSections(plan *yang.ProjectionPlan, previous, candidate map[stri
 		} else {
 			data, err := json.Marshal(subtree)
 			if err != nil {
-				return nil, fmt.Errorf("marshal %s config: %w", root, err)
+				return nil, fmt.Errorf("marshal %s config: %w", entry.Path, err)
 			}
 			section.Data = string(data)
 		}
@@ -375,23 +389,28 @@ func BuildReloadSections(plan *yang.ProjectionPlan, previous, candidate map[stri
 
 // BuildEndpointDiffs merges projected changes into one endpoint's ordinary
 // diffs. Pass nil ordinary to select changed projections alone. Callers MUST
-// pass the same plan for both snapshots and swap snapshots for undo.
+// pass the same plan for both snapshots and swap snapshots for undo. Two diffs
+// with one root and one network instance are refused.
 func BuildEndpointDiffs(plan *yang.ProjectionPlan, previous, candidate map[string]any, roots []string, ordinary []rpc.ConfigDiffSection) ([]rpc.ConfigDiffSection, error) {
 	requested := make(map[string]bool, len(roots))
 	for _, root := range roots {
 		requested[root] = true
 	}
-	indices := make(map[string]int, len(ordinary))
+	indices := make(map[rpc.SectionKey]int, len(ordinary))
 	var diffs []rpc.ConfigDiffSection
 	for _, raw := range ordinary {
 		if !requested[raw.Root] {
 			continue
 		}
-		if _, duplicate := indices[raw.Root]; duplicate {
-			return nil, fmt.Errorf("duplicate configuration diff for root %q", raw.Root)
+		key := raw.Key()
+		if _, duplicate := indices[key]; duplicate {
+			if key.NetworkInstance != "" {
+				return nil, fmt.Errorf("duplicate configuration diff for root %q in network instance %q", key.Root, key.NetworkInstance)
+			}
+			return nil, fmt.Errorf("duplicate configuration diff for root %q", key.Root)
 		}
 		raw.Resolved = ""
-		indices[raw.Root] = len(diffs)
+		indices[key] = len(diffs)
 		diffs = append(diffs, raw)
 	}
 	if plan == nil {
@@ -399,25 +418,35 @@ func BuildEndpointDiffs(plan *yang.ProjectionPlan, previous, candidate map[strin
 	}
 	before := PluginConfigMap(previous)
 	active := PluginConfigMap(candidate)
-	for _, root := range roots {
-		if !requested[root] {
+	entries, err := visibleRootEntries(before, active, roots)
+	if err != nil {
+		return nil, err
+	}
+	answered := make(map[rpc.SectionKey]bool, len(entries))
+	for i := range entries {
+		entry := &entries[i]
+		key := entry.Key()
+		if answered[key] {
 			continue
 		}
-		delete(requested, root)
-		resolved, err := plan.Project(root, active)
+		answered[key] = true
+		resolved, err := plan.Project(entry.Root, active)
 		if err != nil {
 			return nil, err
 		}
-		if i, changed := indices[root]; changed {
-			diffs[i].Resolved = resolved
+		if at, changed := indices[key]; changed {
+			diffs[at].Resolved = resolved
 			continue
 		}
-		old, err := plan.Project(root, before)
+		old, err := plan.Project(entry.Root, before)
 		if err != nil {
 			return nil, err
 		}
 		if old != resolved {
-			diffs = append(diffs, rpc.ConfigDiffSection{Root: root, Resolved: resolved})
+			diffs = append(diffs, rpc.ConfigDiffSection{
+				Root: entry.Root, Resolved: resolved,
+				NetworkInstance: entry.NetworkInstance, Table: entry.Table, Interfaces: entry.Interfaces,
+			})
 		}
 	}
 	return diffs, nil

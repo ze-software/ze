@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -145,6 +146,72 @@ func optionalProviderPulled(reg *Registration, provider string, needHolds NeedHo
 		}
 	}
 	return !named
+}
+
+// waitingNeeds holds, by owner, each need that AddConfigNeed took before its
+// owner registered. Register moves them onto the owner, and Seal refuses the
+// ones whose owner never came. Guarded by mu.
+var waitingNeeds = make(map[string][]ConfigNeed)
+
+// withConfigNeed answers a copy of reg that declares need, with each provider
+// of the need as an optional dependency. It refuses a need that could never be
+// honored, and changes nothing the caller holds. AddConfigNeed and Register
+// both use it, so a need that waited for its owner passes the checks of one
+// that did not.
+func withConfigNeed(reg *Registration, need ConfigNeed) (*Registration, error) {
+	for _, provider := range need.Providers {
+		if provider == "" {
+			return nil, fmt.Errorf("%w: plugin %q", ErrEmptyDependency, reg.Name)
+		}
+		if provider == reg.Name {
+			return nil, fmt.Errorf("%w: plugin %q", ErrSelfDependency, reg.Name)
+		}
+	}
+	updated := cloneRegistration(reg)
+	for _, provider := range need.Providers {
+		if !slices.Contains(updated.OptionalDependencies, provider) {
+			updated.OptionalDependencies = append(updated.OptionalDependencies, provider)
+		}
+	}
+	if !slices.ContainsFunc(updated.ConfigNeeds, func(existing ConfigNeed) bool {
+		return equalConfigNeed(existing, need)
+	}) {
+		updated.ConfigNeeds = append(updated.ConfigNeeds, cloneConfigNeed(need))
+	}
+	if err := validateConfigNeeds(updated); err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+func cloneConfigNeed(need ConfigNeed) ConfigNeed {
+	return ConfigNeed{
+		Path:      slices.Clone(need.Path),
+		Value:     need.Value,
+		Providers: slices.Clone(need.Providers),
+	}
+}
+
+func cloneWaitingNeeds(needs map[string][]ConfigNeed) map[string][]ConfigNeed {
+	cloned := make(map[string][]ConfigNeed, len(needs))
+	for owner, waiting := range needs {
+		cloned[owner] = slices.Clone(waiting)
+	}
+	return cloned
+}
+
+// waitingNeedsText names each need whose owner never registered, sorted, or
+// answers "" when there is none. The caller MUST hold mu.
+func waitingNeedsText() string {
+	var lines []string
+	for owner, needs := range waitingNeeds {
+		for _, need := range needs {
+			lines = append(lines, "plugin "+strconv.Quote(owner)+" never registered, and "+
+				strings.Join(need.Providers, ", ")+" is needed by its config "+strconv.Quote(strings.Join(need.Path, " ")))
+		}
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "; ")
 }
 
 func equalConfigNeed(a, b ConfigNeed) bool {

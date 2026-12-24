@@ -137,6 +137,17 @@ change and is absent is not delivered at all. **Parser trap:** a section parser
 that returns `(nil, nil)` for an empty body treats a removed root as "no change"
 and leaves stale kernel or runtime state behind. Always distinguish an absent
 root from an empty `{}` root (as `sdk.ConfigTx` does).
+
+A root with `*`, `network/instance/*/<block>`, has one section for each network
+instance, and each instance changes alone. A plugin without `ConfigReads` receives
+the instances whose block, table or interfaces changed. One with `ConfigReads`
+receives every instance to verify, and applies those that changed. The coverage
+guard compares root and instance, so an operation for one instance does not cover
+the change of another.
+<!-- source: internal/component/config/declared_root.go -- DeclaredRootEntries -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- declaredDiffSections -->
+<!-- test: internal/component/plugin/server/instance_delivery_test.go TestInstanceReaderReceivesEveryInstance -->
+<!-- test: internal/component/config/transaction/instance_section_test.go TestCoverageIsCheckedForEachInstance -->
 <!-- source: internal/component/plugin/server/startup.go -- joinConfigReads -->
 <!-- source: internal/component/plugin/server/reload_compensation.go -- reloadConfigSections -->
 <!-- source: internal/component/plugin/server/startup.go -- registryConfigReads -->
@@ -156,8 +167,8 @@ of its raw configuration.
 The engine sends section verify only to participants with a matching change.
 Each sees the candidate sections and must answer exactly once. An endpoint
 with a changed projection receives its own section even when the raw edit
-affected only the dependency. Apply carries one diff per affected root.
-Its `resolved` field replaces the complete set of answers for that root,
+affected only the dependency. Apply carries one diff per affected root and
+network instance. Its `resolved` field replaces the complete set of answers for that root,
 alongside any raw `added`, `removed` or `changed` fields. Removing the root
 sends `{}` as the verify data and `[]` as the replacement answers. Other
 participants see only their own changes. A participant without a matching

@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func logger() *slog.Logger { return slogutil.Logger("config.transaction") }
@@ -86,7 +87,9 @@ var ErrShutdown = errors.New("config transaction canceled by shutdown")
 
 // Participant describes a plugin participating in a config transaction.
 type Participant struct {
-	Projected        map[string]string // Replacement JSON by affected owned root. Nil for ordinary participants.
+	// Projected holds, by section, the replacement JSON of each affected owned
+	// root in Resolved. Nil for ordinary participants.
+	Projected        map[rpc.SectionKey]DiffSection
 	Name             string
 	ConfigRoots      []string // Roots this plugin owns.
 	WantsConfig      []string // Roots this plugin reads (not owner).
@@ -891,17 +894,28 @@ func (p Participant) HasRoutingPriority() bool {
 // A projected change alone creates a section only for this participant.
 func (p Participant) OwnedDiffs(root string, allDiffs map[string][]DiffSection) []DiffSection {
 	sections := allDiffs[root]
-	resolved, projected := p.Projected[root]
-	if !projected {
+	var answers []DiffSection
+	for key, answer := range p.Projected {
+		if key.Root == root {
+			answers = append(answers, answer)
+		}
+	}
+	if len(answers) == 0 {
 		return sections
 	}
-	// The shared diff has at most one section per root.
-	section := DiffSection{Root: root}
-	if len(sections) > 0 {
-		section = sections[0]
+	slices.SortFunc(answers, func(a, b DiffSection) int { return strings.Compare(a.NetworkInstance, b.NetworkInstance) })
+	// The shared diff has at most one section for each root and instance. It
+	// belongs to every participant, so the answers go on a copy.
+	owned := slices.Clone(sections)
+	for _, answer := range answers {
+		at := slices.IndexFunc(owned, func(section DiffSection) bool { return section.Key() == answer.Key() })
+		if at < 0 {
+			owned = append(owned, answer)
+			continue
+		}
+		owned[at].Resolved = answer.Resolved
 	}
-	section.Resolved = resolved
-	return []DiffSection{section}
+	return owned
 }
 
 // FilterDiffs returns the diff sections this participant receives, deduplicating
@@ -998,7 +1012,9 @@ var ErrParticipantRootUncovered = errors.New("participant decomposes one of its 
 // participant receives one section apply carrying every root it declared. A
 // participant that decomposes root A therefore reads as covered, and its diff
 // on root B reaches no phase: no operation carries it, no coarse node stands
-// for it, and the transaction commits over a change nothing applied.
+// for it, and the transaction commits over a change nothing applied. One root
+// has a section for each network instance, so the check is made for each root
+// and instance: an operation for one instance covers no other.
 //
 // It counts only the roots a participant OWNS (ConfigRoots). A root it reads
 // (WantsConfig) reaches its verify through FilterDiffs and is applied by the
@@ -1021,16 +1037,16 @@ var ErrParticipantRootUncovered = errors.New("participant decomposes one of its 
 // or none of them: the all-or-nothing contract on participantsWithoutOperations
 // stated for one root, stated across them.
 func (o *TxCoordinator) checkOperationRootCoverage(ops []ConfigOperation, diffs map[string][]DiffSection) error {
-	rootsByOwner := make(map[string]map[string]struct{}, len(ops))
+	rootsByOwner := make(map[string]map[rpc.SectionKey]struct{}, len(ops))
 	for i := range ops {
 		owner := ops[i].Owner
 		if owner == "" {
 			continue
 		}
 		if rootsByOwner[owner] == nil {
-			rootsByOwner[owner] = make(map[string]struct{}, 1)
+			rootsByOwner[owner] = make(map[rpc.SectionKey]struct{}, 1)
 		}
-		rootsByOwner[owner][ops[i].Root] = struct{}{}
+		rootsByOwner[owner][rpc.SectionKey{Root: ops[i].Root, NetworkInstance: ops[i].NetworkInstance}] = struct{}{}
 	}
 
 	for _, p := range o.participants {
@@ -1043,8 +1059,11 @@ func (o *TxCoordinator) checkOperationRootCoverage(ops []ConfigOperation, diffs 
 		// reader's verify through FilterDiffs, and the owner applies it.
 		for _, root := range p.ConfigRoots {
 			for _, section := range p.OwnedDiffs(root, diffs) {
-				if _, ok := owned[section.Root]; ok {
+				if _, ok := owned[section.Key()]; ok {
 					continue
+				}
+				if section.NetworkInstance != "" {
+					return fmt.Errorf("%w: plugin %s, root %s, network instance %s", ErrParticipantRootUncovered, p.Name, section.Root, section.NetworkInstance)
 				}
 				return fmt.Errorf("%w: plugin %s, root %s", ErrParticipantRootUncovered, p.Name, section.Root)
 			}

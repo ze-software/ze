@@ -715,11 +715,13 @@ module ze-plugin-callback {
         ze:help "Engine delivers configuration sections to the plugin.";
         input {
             list section {
-                key "root";
                 description
                     "The list holds one entry for each root the plugin asked for that has
-                     config, in the order the plugin named them. A plugin that asked for
-                     nothing receives an empty list and the claims beside it.";
+                     config, in the order the plugin named them. A root that crosses the
+                     list of network instances has one entry for each instance that has
+                     the block, so root and network-instance identify an entry together.
+                     A plugin that asked for nothing receives an empty list and the
+                     claims beside it.";
                 ze:help "Config subtrees the plugin asked for at Stage 1.";
                 leaf root {
                     type string;
@@ -745,6 +747,26 @@ module ze-plugin-callback {
                          clears them. The plugin must refuse missing or malformed answers
                          for a projected root and must keep data unchanged.";
                     ze:help "Read-only reference values for this root.";
+                }
+                leaf network-instance {
+                    type string { length "1..max"; }
+                    description
+                        "Present when root crosses the list of network instances. data then
+                         holds the block of this instance alone. Absent means a section of
+                         the default instance.";
+                    ze:help "Network instance that holds the block.";
+                }
+                leaf table {
+                    type uint32;
+                    description "Present together with network-instance.";
+                    ze:help "Kernel routing table of the network instance.";
+                }
+                leaf-list interface {
+                    type string;
+                    description
+                        "Sorted by name. Absent when the instance has no interface, or when
+                         the section belongs to the default instance.";
+                    ze:help "Interfaces of the network instance.";
                 }
             }
             list bus-catalog {

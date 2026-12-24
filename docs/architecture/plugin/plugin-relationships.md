@@ -549,10 +549,12 @@ this is which plugins participate in config transactions and why.
 **Who participates.** A plugin is a participant in a transaction when a root it
 wants changed. The roots it wants are its SDK `Registration.WantsConfig` joined
 with its registry `ConfigReads` (`joinConfigReads`, `server/startup.go`). There
-is no subtree granularity: every plugin that wants `bgp` takes part in every
-`bgp` edit, and every plugin that wants `service` in every `service` edit, so
-each one compares its parsed candidate with what it runs and does nothing when
-they are equal. `ConfigRoots` alone autoloads a plugin and does not make it a
+is no granularity below a wanted root: every plugin that wants `bgp` takes part in
+every `bgp` edit, and every plugin that wants `service` in every `service` edit,
+so each one compares its parsed candidate with what it runs and does nothing when
+they are equal. A plugin that wants its block in each network instance
+(`network/instance/*/<block>`) takes part when that block, the table or the
+interfaces of an instance changed, and in no other edit of the instance. `ConfigRoots` alone autoloads a plugin and does not make it a
 participant.
 
 **How a participant answers.** Every participant registers one of three

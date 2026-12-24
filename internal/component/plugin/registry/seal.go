@@ -38,9 +38,17 @@ func panicIfSealedLocked(fn, kind, argument string) {
 // program's main, after every package initializer has run and before any
 // command dispatches; every registering function MUST call refuseSealedLocked
 // under mu before it writes. Safe for concurrent use.
+//
+// It panics when a config need still waits for its owner (AddConfigNeed): no
+// registration can follow, so the config that needs the provider would never
+// load it. Only a Ze defect leaves one, a wrong owner name or a build that
+// carries the declaring package without the owner.
 func Seal() {
 	mu.Lock()
 	defer mu.Unlock()
+	if waiting := waitingNeedsText(); waiting != "" {
+		panic("BUG: registry.Seal(): " + waiting)
+	}
 	sealed = true
 }
 
