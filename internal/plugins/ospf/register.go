@@ -800,6 +800,9 @@ func runOSPFEngine(conn net.Conn) int {
 		return applyErr
 	})
 	tx.Register(p)
+	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
+		return verifyOSPFWithContext(tx, &cfgMu, &active, sections, origin)
+	})
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		if err := tx.Configure(sections); err != nil {
 			return err

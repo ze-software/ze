@@ -766,22 +766,22 @@ func runEngine(conn net.Conn) int {
 	p.OnDoctorCheck(reader.answerDoctorCheck)
 	reader.registerRestore(p, &activeCfg)
 
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
+	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
 		cfg, err := parseAndVerifyFirewallSections(sections, activeCfg.Load())
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if reader.isBound() && len(cfg.AllSourcedGroups) > 0 {
 			datasets, parsed, err := reader.verifyCandidate(context.Background(), cfg)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			cfg.attachLoweredSourced(parsed, datasets)
 		}
 		pendingCfg = cfg
 		log.Debug("firewall config verified", "backend", cfg.Backend, "tables", len(cfg.Tables),
 			"sourced-tables", len(cfg.SourcedTables), "conntrack-helpers", cfg.Helpers)
-		return nil
+		return firewallRiskWarnings(activeCfg.Load(), cfg, origin), nil
 	})
 
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {

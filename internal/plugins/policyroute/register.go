@@ -224,20 +224,20 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 	// and the apply that follows still owes the transaction its answer.
 	// verifyPolicySections also runs the translation, so a refusal only
 	// translate can give is a commit refusal rather than an apply failure.
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
+	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
 		policies, err := verifyPolicySections(sections)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		config, err := configWith(policies, sections)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		mu.Lock()
 		pending.stage(policies)
 		pendingConfig = config
 		mu.Unlock()
-		return nil
+		return policyRouteRiskWarnings(policyRouting.snapshot(), policies, origin), nil
 	})
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {

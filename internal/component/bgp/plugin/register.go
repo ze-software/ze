@@ -406,6 +406,9 @@ func runBGPEngine(conn net.Conn) (result int) {
 		}
 	}()
 
+	var activeTreeMu sync.RWMutex
+	var activeTree map[string]any
+
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		bgpMu.Lock()
 		server := bgpServer
@@ -438,6 +441,11 @@ func runBGPEngine(conn net.Conn) (result int) {
 		bgpReactor = createdReactor
 		initialPeers = &initialPeerConfig{}
 		reactorMu.Unlock()
+		if initialBGP, ok := selected[configRootBGP].(map[string]any); ok {
+			activeTreeMu.Lock()
+			activeTree = initialBGP
+			activeTreeMu.Unlock()
+		}
 
 		// The startup config gets the bfd-profile check a commit gets, before
 		// anything starts: a peer naming an undefined profile cannot boot,
@@ -546,7 +554,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 	operationJournals := make(map[string]*bgpOperationJournal)
 	var operationMu sync.Mutex
 
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
+	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
 		var bfdData string
 		for _, s := range sections {
 			if s.Root == bfdapi.ConfigRoot {
@@ -555,34 +563,39 @@ func runBGPEngine(conn net.Conn) (result int) {
 		}
 		policyLookup, err := parseBGPPolicyLookup(sections)
 		if err != nil {
-			return wrapBGPVerifyErr(err)
+			return nil, wrapBGPVerifyErr(err)
 		}
+		activeTreeMu.RLock()
+		runningTree := activeTree
+		activeTreeMu.RUnlock()
+		var warnings []rpc.VerifyWarning
 		for _, s := range sections {
 			if s.Root != configRootBGP {
 				continue
 			}
 			bgpTree, err := parseBGPSection(s.Data)
 			if err != nil {
-				return wrapBGPVerifyErr(err)
+				return nil, wrapBGPVerifyErr(err)
 			}
 			if err := verifyBGPDrainOnShutdown(bgpTree); err != nil {
-				return wrapBGPVerifyErr(err)
+				return nil, wrapBGPVerifyErr(err)
 			}
 			if err := verifyBGPDynamicGroupRanges(bgpTree, policyLookup); err != nil {
-				return wrapBGPVerifyErr(err)
+				return nil, wrapBGPVerifyErr(err)
 			}
 			// Validate via reactor (checks peer field constraints).
 			if bgpReactor != nil {
 				if _, err := bgpReactor.PeerDiffCount(bgpTree); err != nil {
-					return wrapBGPVerifyErr(err)
+					return nil, wrapBGPVerifyErr(err)
 				}
 				if err := bgpReactor.VerifyPeerBFDProfiles(bgpTree, bfdData); err != nil {
-					return wrapBGPVerifyErr(err)
+					return nil, wrapBGPVerifyErr(err)
 				}
 			}
+			warnings = append(warnings, checkBGPRiskWarnings(runningTree, bgpTree, origin)...)
 			pendingTree = bgpTree
 		}
-		return nil
+		return warnings, nil
 	})
 
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
@@ -603,6 +616,9 @@ func runBGPEngine(conn net.Conn) (result int) {
 			completeBGPExportReconcileSection(bgpReactor, false)
 			return fmt.Errorf("bgp apply: %w", err)
 		}
+		activeTreeMu.Lock()
+		activeTree = tree
+		activeTreeMu.Unlock()
 		activeJournal = j
 		log.Info("bgp config applied via transaction")
 		return nil
@@ -674,6 +690,11 @@ func runBGPEngine(conn net.Conn) (result int) {
 	})
 
 	p.OnConfigOperationCommit(func(input sdk.ConfigOperationCommitInput) error {
+		if pendingTree != nil {
+			activeTreeMu.Lock()
+			activeTree = pendingTree
+			activeTreeMu.Unlock()
+		}
 		pendingTree = nil
 		if err := handleBGPOperationCommit(input.TransactionID, bgpReactor); err != nil {
 			return err

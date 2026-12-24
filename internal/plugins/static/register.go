@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -159,7 +160,9 @@ func init() {
 		Description: "Static routes: config-driven kernel/VPP route programming with ECMP",
 		Features:    "yang",
 		YANG:        staticyang.ZeStaticConf,
-		ConfigRoots: []string{pluginName},
+		// The second root is the block of each network instance. A path through a
+		// list loads nothing, so the need added below loads static for it.
+		ConfigRoots: []string{pluginName, instanceRoot},
 		// A next-hop's bfd-profile names a profile under the bfd root, so
 		// commit hands static the candidate bfd section to check it against
 		// (checkBFDProfiles). A read never auto-loads static.
@@ -170,7 +173,7 @@ func init() {
 		// (candidateDeclaredNames) and the configured data-plane selector
 		// (candidateDataPlane) for named-table route backends.
 		ConfigReads: []string{bfdapi.ConfigRoot, routingtable.ConfigRoot, iface.ConfigRoot},
-		// The system RIB is where a main-table static route is arbitrated against
+		// The system RIB is where a static route of a Loc-RIB is arbitrated against
 		// every other protocol offering the same prefix, so static cannot run
 		// without it. It is not a data-plane choice: sysrib seeds every
 		// protocol's declared distance from the schema at start, so a config with
@@ -189,7 +192,7 @@ func init() {
 		// while still allowing VPP startup pruning of sibling `routing/rule`.
 		HoldsBoot:     true,
 		BootHoldRoots: []string{routingtable.TableConfigPath},
-		// A main-table static route is a Loc-RIB path, so the system RIB
+		// Such a route is a Loc-RIB path, so the system RIB
 		// selects it and a FIB plugin writes it. With no writer the route
 		// reaches arbitration and stops there. The engine resolves the writer
 		// from the data plane `interface { backend }` selects, so a config with
@@ -239,6 +242,13 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: static: registration failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, pluginName},
+		Value:     registry.AnyValue,
+		Providers: []string{pluginName},
+	}); err != nil {
+		panic("BUG: static: config need of the network instances: " + err.Error())
 	}
 }
 
@@ -379,10 +389,11 @@ func candidateTables(sections []sdk.ConfigSection) (*routingtable.Registry, erro
 	return routingtable.New(nil), nil
 }
 
-// verifyStaticSections parses static routes from both the top-level `static`
-// section (main table 0) and any `routing { table <name> { static { ... } } }`
-// entries in the `routing` section, and reports whether either section was
-// delivered.
+// verifyStaticSections parses static routes from the top-level `static` section
+// (main table 0), from any `routing { table <name> { static { ... } } }` entries in
+// the `routing` section, and from the section of each network instance. It reports
+// whether one of them was delivered. Static reads other roots, so a delivery holds
+// all of them whole, and the answer is every route of the config.
 func verifyStaticSections(sections []sdk.ConfigSection, tables *routingtable.Registry) ([]staticRoute, bool, error) {
 	var routes []staticRoute
 	found := false
@@ -402,6 +413,13 @@ func verifyStaticSections(sections []sdk.ConfigSection, tables *routingtable.Reg
 				return nil, true, err
 			}
 			routes = append(routes, tableRoutes...)
+		case instanceRoot:
+			found = true
+			instanceRoutes, err := parseInstanceStaticRoutes(section)
+			if err != nil {
+				return nil, true, err
+			}
+			routes = append(routes, instanceRoutes...)
 		}
 	}
 	if !found {
@@ -482,7 +500,7 @@ func warnIfExternal(isInternal bool) {
 func runStaticPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	return runStaticPluginWithRIB(ctx, conn, locrib.Default)
+	return runStaticPluginWithStores(ctx, conn, locrib.Default, locrib.DefaultTables)
 }
 
 // runStaticPluginWithContext runs the static plugin bound to ctx and loc. When
@@ -492,11 +510,18 @@ func runStaticPluginWithContext(ctx context.Context, conn net.Conn, loc *locrib.
 	return runStaticPluginWithRIB(ctx, conn, func() *locrib.RIB { return loc })
 }
 
-// runStaticPluginWithRIB runs the static plugin bound to ctx, deferring
+// runStaticPluginWithRIB is runStaticPluginWithStores with the main table alone.
+func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB func() *locrib.RIB) int {
+	return runStaticPluginWithStores(ctx, conn, resolveLocRIB, nil)
+}
+
+// runStaticPluginWithStores runs the static plugin bound to ctx, deferring
 // issuequeue, Loc-RIB resolution, activeRouteManager publication, and replay
 // subscription into one-time Stage 2 OnConfigure initialization so a Stage 1
-// abort leaves host and process state untouched.
-func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB func() *locrib.RIB) int {
+// abort leaves host and process state untouched. resolveTables answers the set that
+// holds the Loc-RIB of each network instance. In-process, a nil one leaves the run
+// with the main table alone, and a route of an instance is skipped with the reason.
+func runStaticPluginWithStores(ctx context.Context, conn net.Conn, resolveLocRIB func() *locrib.RIB, resolveTables func() *locrib.TableSet) int {
 	logger().Debug("static plugin starting (RPC)")
 
 	p := sdk.NewWithConn(pluginName, conn)
@@ -542,10 +567,11 @@ func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB fu
 		initialized = true
 		issues = issuequeue.Start(p)
 		rm.setIssueQueue(issues)
-		// Main-table routes are installed as Loc-RIB Paths. In-process that is
-		// the shared Loc-RIB; forked, locrib.Default() answers nil and the
-		// operations travel to the engine over the route-install RPC, which
-		// rebuilds the Path in the engine's own Loc-RIB
+		// Routes of the main table and of the network instances are installed as
+		// Loc-RIB Paths. In-process that is the shared Loc-RIB of the table;
+		// forked, locrib.Default() answers nil and the operations travel to the
+		// engine over the route-install RPC, which rebuilds the Path in the
+		// engine's own Loc-RIB
 		// (internal/component/plugin/server/dispatch_route.go).
 		var loc *locrib.RIB
 		if resolveLocRIB != nil {
@@ -556,6 +582,11 @@ func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB fu
 			remote = routeinstall.New(ctx, p)
 		}
 		rm.setLocRIB(loc, remote)
+		if loc == nil {
+			rm.setInstanceStores(forkedInstanceStores(ctx, p))
+		} else if resolveTables != nil {
+			rm.setInstanceStores(localInstanceStores(resolveTables()))
+		}
 		// Publish the live route manager so the static-route-skipped doctor
 		// check can report routes skipped at apply time (per-route isolation,
 		// AC-3). Cleared via CAS on exit so a stopped plugin leaves no stale
@@ -597,7 +628,7 @@ func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB fu
 		// (server reloadConfigSections): an interface-only reload re-parses the
 		// unchanged static section and applyRoutes diffs it to a no-op
 		// (spec-fixit-static-interface-nexthops C-8/R-10/R-11).
-		WantsConfig:        []string{pluginName, "interface"},
+		WantsConfig:        []string{pluginName, instanceRoot, "interface"},
 		RoutingDistanceKey: pluginName,
 		VerifyBudget:       1,
 		ApplyBudget:        applyBudgetSeconds(),
@@ -651,19 +682,22 @@ func registerStaticCallbacksWithInit(p *sdk.Plugin, rm *routeManager, onFirstCon
 		return nil
 	}
 
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
+	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
 		// This transaction's delivery starts empty, so a section verified in a
 		// transaction that later aborted cannot be applied by a reload that
 		// carries no static section of its own.
 		pending.reset()
 		routes, dataPlane, found, err := verifyCandidateStaticWithDataPlane(sections)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if found {
 			pending.setWithDataPlane(routes, dataPlane)
 		}
-		return nil
+		mu.Lock()
+		running := currentRoutes
+		mu.Unlock()
+		return checkStaticRiskWarnings(running, routes, origin), nil
 	})
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {

@@ -1108,6 +1108,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		txCtx = pluginserver.WithManagementApplyHook(reloadCtx, mgmtHook)
 	}
 
+	txCtx = attachVerifyOrigin(txCtx)
 	var pluginReloadErr error
 	if filterRestore != nil {
 		pluginReloadErr = s.ReloadConfigWithFilterRestore(txCtx, newTree, selection, pluginserver.FilterRestorePlan{

@@ -1200,34 +1200,34 @@ func runEngine(conn net.Conn) int {
 		return nil
 	})
 
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
+	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
 		pendingCfg = nil
 		running := activeCfg.Load()
 		concerned, err := concernsInterfaces(sections, running)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !concerned {
 			log.Debug("interface config verify: no interface section and no named network instance delivered, nothing to apply")
-			return nil
+			return nil, nil
 		}
 		cfg, err := parseAndVerifyIfaceSections(sections)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		cfg.keepUndeliveredInstances(sections, running)
 		if err := verifyInstancePairs(cfg); err != nil {
-			return err
+			return nil, err
 		}
 		if err := cfg.refuseInstanceBackend(nil); err != nil {
-			return err // readHeld judges the backend of running.
+			return nil, err // readHeld judges the backend of running.
 		}
 		if err := cfg.readHeld(running); err != nil {
-			return err
+			return nil, err
 		}
 		pendingCfg = cfg
 		log.Debug("interface config verified", "backend", cfg.Backend)
-		return nil
+		return checkIfaceRiskWarnings(running, cfg, origin), nil
 	})
 
 	// releaseDeparted releases what next drops, while its device is still there

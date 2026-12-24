@@ -521,6 +521,9 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 		return nil
 	})
 	tx.Register(p)
+	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
+		return verifyISISWithContext(tx, &cfgMu, &activeCfg, sections, origin)
+	})
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		if err := parser.start(tx.Configure, sections); err != nil {
 			return err
