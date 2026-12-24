@@ -3889,6 +3889,23 @@ so it needs no DPDK, vfio, root, or Python helper.
 <!-- source: internal/test/cli/cmd_vpp_stub.go -- CmdVPPStub, runVPPStub -->
 <!-- source: internal/test/cli/cmd_vpp.go -- CmdVpp -->
 
+To test a VPP that accepts a request and never answers it, start the stub with
+`--inject <message>:no-reply:while=<path>`. While the file at `<path>` exists,
+the stub reads that request, writes it to its log with `"withheld": true`, makes
+no change and sends no reply. It answers every other request, the health ping
+included, so the connection stays up. Remove the file and the stub answers
+again. Repeat the option for another message. The stub refuses to start on a
+message it does not know, and on one without a `<message>_reply`: a dump ends
+with a ping the stub answers, so a silent dump reads as an empty one.
+<!-- source: internal/test/cli/cmd_vpp_stub_inject.go -- vppStubSilence -->
+<!-- test: internal/test/cli/cmd_vpp_stub_inject_test.go TestVPPStubInjectWithholdsOneReplyWhileItsFileExists, TestVPPStubInjectRefusesWhatItCannotMake -->
+
+Three tests of the plugin suite use it: `vpp-wedged-fib-reports`,
+`vpp-wedged-static-reports` and `vpp-wedged-iface-commit-reports`. Each sets the
+reply limit to one second and checks the report, the counter against the number
+of withheld requests, that Ze still answers commands, and the recovery.
+<!-- source: internal/test/fixture/vpp_fixture_wedged_drivers.go -- wedgedFIBReports, wedgedStaticReports, wedgedIfaceCommitReports -->
+
 The shutdown question, at
 `test/vpp/vpp-shutdown.ci`, starts the normal hub with the stub and waits
 for the hub's ready file after interface configuration. It requests SIGTERM,

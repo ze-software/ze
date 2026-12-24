@@ -1,5 +1,6 @@
 // Design: docs/functional-tests.md -- the GoVPP socket stub used by VPP tests.
 // Related: cmd_vpp_stub_interfaces.go -- acknowledged interface state readback.
+// Related: cmd_vpp_stub_inject.go -- the requests the stub leaves unanswered.
 
 package cli
 
@@ -58,6 +59,8 @@ type vppStubState struct {
 	interfaces    vppStubInterfaceTable
 	// labels holds the MPLS routes clients added, so mpls_route_dump answers them.
 	labels vppStubLabelTable
+	// silent names the requests a test leaves unanswered (--inject).
+	silent vppStubSilence
 }
 
 // CmdVPPStub is the harness command `le test vpp stub`, registered by
@@ -70,6 +73,8 @@ func CmdVPPStub(args []string) int {
 	deadlineSeconds := flags.Float64("deadline", 30, "maximum lifetime in seconds")
 	verbose := flags.Bool("verbose", false, "log requests to stderr")
 	flags.BoolVar(verbose, "v", false, "log requests to stderr")
+	silent := make(vppStubSilence)
+	flags.Func("inject", "a fault, <message>:no-reply:while=<path>: read that request and do not answer it while the file exists (repeatable)", silent.add)
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -77,7 +82,7 @@ func CmdVPPStub(args []string) int {
 		fmt.Fprintln(os.Stderr, "vpp stub: --socket and --log are required")
 		return 2
 	}
-	if err := runVPPStub(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose); err != nil {
+	if err := runVPPStub(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, silent); err != nil {
 		fmt.Fprintf(os.Stderr, "vpp stub: %v\n", err)
 		return 1
 	}
@@ -122,7 +127,7 @@ func newVPPStubState(logPath string, verbose bool) (*vppStubState, error) {
 	return &vppStubState{messages: messages, names: byID, log: logFile, verbose: verbose}, nil
 }
 
-func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool) error {
+func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool, silent vppStubSilence) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if deadline > 0 {
@@ -147,7 +152,11 @@ func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool
 	if err != nil {
 		return err
 	}
-	defer state.log.Close()                        //nolint:errcheck // shutdown cleanup
+	defer state.log.Close() //nolint:errcheck // shutdown cleanup
+	if err := silent.check(state.messages); err != nil {
+		return err
+	}
+	state.silent = silent
 	go func() { <-ctx.Done(); listener.Close() }() //nolint:errcheck // unblocks Accept on shutdown
 	if verbose {
 		fmt.Fprintf(os.Stderr, "vpp stub: listening on %s (log=%s, deadline=%s)\n", socketPath, logPath, deadline)
@@ -280,6 +289,18 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 		name := state.names[id]
 		if name == "" {
 			name = fmt.Sprintf("unknown_%d", id)
+		}
+		withheld, err := state.silent.withholds(name)
+		if err != nil {
+			return err
+		}
+		if withheld {
+			// The change is not made either, so what the stub holds is what it
+			// answered for.
+			if err := state.writeLog(name, contextID, map[string]any{"client_index": clientIndex, "withheld": true}); err != nil {
+				return err
+			}
+			continue
 		}
 		if name == "mpls_route_dump" {
 			if err := state.serveMPLSRouteDump(connection, &state.labels, contextID); err != nil {

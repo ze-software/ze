@@ -26,6 +26,8 @@ import (
 
 const (
 	vppMsgIPRouteAddDelV2 = "ip_route_add_del_v2"
+	vppMsgConnect         = "sockclnt_create" // The first message of a client of the VPP API socket.
+	vppStubWord           = "stub"            // The word of `le test vpp stub`.
 	vppEnvXDGDataHome     = "XDG_DATA_HOME"
 )
 
@@ -135,8 +137,10 @@ func vppWorkPaths(prefix string) (string, string, string, error) {
 	return dir, socket, filepath.Join(dir, "vpp-requests.jsonl"), nil
 }
 
-func startVPPStub(ctx context.Context, socket, log string, deadline int) (*fixtureProcess, error) {
-	return startFixtureProcess(ctx, os.Environ(), "le", "test", "vpp", "stub", "--socket", socket, "--log", log, "--deadline", strconv.Itoa(deadline), "-v")
+// startVPPStub starts the VPP stub. extra are more words of `le test vpp stub`.
+func startVPPStub(ctx context.Context, socket, log string, deadline int, extra ...string) (*fixtureProcess, error) {
+	words := append([]string{"test", "vpp", vppStubWord, "--socket", socket, "--log", log, "--deadline", strconv.Itoa(deadline), "-v"}, extra...)
+	return startFixtureProcess(ctx, os.Environ(), "le", words...)
 }
 
 func startVPPPeer(ctx context.Context, port int, script string, mode testpeer.Mode) (*fixtureProcess, error) {
@@ -216,7 +220,7 @@ func vppBootDriver(ctx context.Context, args []string) error {
 	}
 	var scanErr error
 	seen := Poll(ctx, 50, 100*time.Millisecond, func() bool {
-		matched, err := vppLogMatches(log, func(entry map[string]any) bool { return entry["msg"] == "sockclnt_create" })
+		matched, err := vppLogMatches(log, func(entry map[string]any) bool { return entry["msg"] == vppMsgConnect })
 		scanErr = err
 		return matched || err != nil
 	})
@@ -556,7 +560,7 @@ func vppFIBDummyDriver(ctx context.Context, args []string) error {
 	stopFixtureProcess(ze, 3*time.Second)
 
 	connected, err := vppLogMatches(log, func(entry map[string]any) bool {
-		return entry["msg"] == "sockclnt_create"
+		return entry["msg"] == vppMsgConnect
 	})
 	if err != nil {
 		return err
