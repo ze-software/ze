@@ -790,7 +790,11 @@ has no value bytes. This contract applies to both received and sent OPEN events.
 A capability that lists one entry per family (Add-Path, Extended Next Hop,
 Paths-Limit) gives one list member per family. An Extended Next Hop or a
 Paths-Limit capability that lists no family is still one member, with no value,
-because the peer sent it. An OPEN in the RFC 9072 extended envelope, whose
+because the peer sent it. An Extended Next Hop entry whose SAFI is above 255
+names no family, and is written with that number, for example
+`ipv4/safi-257 ipv6`. An Add-Path capability that Ze ignores, because it
+holds a Send/Receive value RFC 7911 does not define, is one member named
+`unknown-69` whose value is its octets. An OPEN in the RFC 9072 extended envelope, whose
 parameters carry two-octet lengths, lists its capabilities the same way as one
 in the RFC 4271 envelope.
 <!-- source: internal/component/bgp/format/decode.go -- DecodedCapability, formatCapability, parseCapabilitiesFromOptParams -->

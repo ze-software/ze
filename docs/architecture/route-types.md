@@ -19,8 +19,8 @@ Ze has multiple route representations serving different purposes in the data flo
 <!-- source: internal/component/bgp/types/types.go -- RouteSpec, FlowSpecRoute, L3VPNRoute, L2VPNRoute, MUPRouteSpec -->
 <!-- source: internal/component/bgp/rib/route.go -- rib.Route (core engine) -->
 
-**Note:** `rib.Route` in `internal/component/bgp/rib/` is what a named commit and
-the route API build and hand to `CommitService`. It stores nothing: the engine keeps
+**Note:** `rib.Route` in `internal/component/bgp/rib/` is what the reactor's
+`SendRoutes` hands to `CommitService`. A named commit holds parsed NLRI groups instead. It stores nothing: the engine keeps
 no RIB, and route storage lives in the `bgp-rib` plugin.
 Its `Index()` identity holds the RFC 7911 Path Identifier whenever the NLRI carries
 one (`nlri.HasPathID`), identifier 0 included: presence comes from the negotiation

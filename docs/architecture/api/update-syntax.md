@@ -164,10 +164,14 @@ update text next-hop 10.0.0.1 nlri add prefix 1.0.0.0/24 del prefix 2.0.0.0/24
 #### Withdrawing a route the config also announces
 
 `restore-configured`, written before the first `nlri` or `mp` section, changes
-what the command's withdrawals do on each peer whose static config holds the
-same route: the configured route is announced again in its place, instead of
-the prefix being withdrawn. A withdrawn route the config does not hold is
-withdrawn as usual, and the keyword does nothing to an announcement. It is
+what the command's withdrawals do on each peer whose config announces the same
+route, as a static route or as the default route of `default-originate`: the
+configured route is announced again in its place, instead of the prefix being
+withdrawn. When the configured route is the very one the peer holds, nothing is
+sent and the peer keeps it. When Ze cannot send the configured route, for example
+because its next hop does not resolve, the prefix is withdrawn. A withdrawn route
+that the config does not announce is withdrawn as usual, and the keyword does
+nothing to an announcement. It is
 ExaBGP's `withdraw_owner`: when a script exits, the ExaBGP bridge writes it into
 each withdrawal it sends for that script's routes, so a route that replaced a
 configured one gives the configured route back
@@ -186,7 +190,8 @@ under another RD is another route and is withdrawn as asked. Written after a
 section, the keyword is refused.
 
 <!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- kwRestoreConfigured, ParseUpdateText -->
-<!-- source: internal/component/bgp/reactor/peer_static_restore.go -- restoreConfigured, staticRouteNamesNLRI, staticRouteKey -->
+<!-- source: internal/component/bgp/reactor/peer_static_restore.go -- restoreConfigured, configuredReplaced, staticRouteKey -->
+<!-- test: internal/component/bgp/reactor/refused_review_test.go TestIdenticalConfiguredRouteIsGivenBack -->
 
 #### Withdrawing everything a peer was sent
 
@@ -704,6 +709,13 @@ and `1.2.3.4` is 16909060. ExaBGP writes the dotted form. The config's
 an IPv6 address included, is refused with an error that names it and both
 accepted forms.
 <!-- source: internal/core/parse/pathid.go -- PathID -->
+
+A top-level `path-information` also applies to flowspec, vpls and evpn, to every
+NLRI their section adds or deletes. For these three it goes before the section:
+written after the family, the command is refused.
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text_flowspec.go -- parseFlowSpecSection -->
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text_vpls.go -- parseVPLSSection -->
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text_evpn.go -- parseEVPNSection -->
 
 A top-level `path-information` also applies to the section of a family a
 plugin encodes (mup, mvpn, sr-policy, rtc): the NLRI the plugin builds goes out

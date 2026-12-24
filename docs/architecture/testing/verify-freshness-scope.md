@@ -395,7 +395,7 @@ them nor treats a truncated message as evidence that nothing is owed.
 |--------|---------------------------------|-------------------------------------------------|-----------------------------------|
 | not applicable | the commit closes no spec (`closedSpecStem`) | the commit does not change that unit (`changedTaggedUnits`) | - |
 | closed | the removed spec, read at the commit's parent, records its Review Gate, or its Status is design or skeleton (`answerClosed`) | - | - |
-| reviewed | a clean `tmp/review/<stem>-*.md` artifact covering the spec's change set, the closure commit's paths plus those of every commit reachable from it that carries `Spec-work: <stem>` (`specWorkPopulation`, the producer the closure gate uses), whose hashes match the blobs at the closure commit (`answerReviewed`) | - | - |
+| reviewed | a clean `tmp/review/<stem>-*.md` artifact covering the spec's change set, the closure commit's paths plus those of every commit reachable from it that carries `Spec-work: <stem>` (`SpecWorkPopulation`, the producer the closure gate uses), whose hashes match the blobs at the closure commit (`answerReviewed`) | - | - |
 | approved | - | an ordinary `RFC-approved:` on the obligation's own carrier, or a unique same-carrier `RFC-approved:` / `RFC-approved-for: <fullSHA> <unit>` pair targeting that exact change/unit; the target precedes the approval and is either in range or an already-published ancestor carrying `RFC-approval-owed:` for that unit | - |
 | owner | an `Owner-attested:` trailer in range naming the commit's stable patch-id | the same | the same |
 

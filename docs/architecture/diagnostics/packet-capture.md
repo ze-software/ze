@@ -31,8 +31,8 @@ enable a ring that a reactor goroutine reads on the hot path.
 (`show capture raw action dump protocol bgp format pcap`) or alone, since no
 word belongs to two of them (`show capture raw dump bgp pcap`). A word that
 no unfilled leaf's enumeration holds, a second protocol included, is refused
-naming it, where it was once skipped; a line with no action is refused with
-the grammar.
+naming it, where it was once skipped. `action` is mandatory, so a line without
+one is refused as a missing argument.
 
 <!-- source: internal/plugins/diag/cmd/capture_raw.go -- captureRawLeaves, captureRawUsage -->
 
@@ -134,9 +134,15 @@ output as "there is no BGP here".
 ## Live interface capture
 
 `show capture interface` reads frames from AF_PACKET and compiles a tcpdump
-filter expression to BPF.
+filter expression to BPF. The `iface` leaf is mandatory, typed alone or after its
+keyword (`show capture interface iface eth0`). The options `duration`, `snap-len`
+and `format` follow it, each after its keyword. The `filter` leaf is last and
+takes the rest of the line (`ze:rest-of-line`), so
+`show capture interface eth0 format text tcp port 179` needs no quotes. An option
+typed after the filter is refused with the reordered line as the fix, because
+the filter compiler drops some words it does not know.
 
-<!-- source: internal/plugins/diag/cmd/capture_interface.go -- portable types, argument parser, text formatter -->
+<!-- source: internal/plugins/diag/cmd/capture_interface.go -- types, argument parser, text formatter -->
 <!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- AF_PACKET reader and BPF compilation -->
 <!-- source: internal/plugins/diag/cmd/capture_interface_other.go -- non-Linux stub -->
 
@@ -154,10 +160,8 @@ filter expression to BPF.
 - One capture per interface at a time, guarded by a `sync.Map`. The load
   pattern is rare writes and lock-free reads, and concurrent captures contend
   on the AF_PACKET socket.
-- Portable types, the argument parser and the text formatter live in a file
-  with no build tag. Only AF_PACKET and the BPF compilation are Linux-tagged,
-  so the tests run on a developer machine. A test file with no build tag that
-  names a type from a `_linux.go` file fails to compile elsewhere.
+- The capture types, the argument parser, the text formatter, AF_PACKET and the
+  BPF compilation are all built for Linux only, so their tests run on Linux.
 
 ## The filter compiler is a three-step API
 

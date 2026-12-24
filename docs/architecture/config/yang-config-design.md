@@ -1411,7 +1411,9 @@ fail this check.
 and joined schema. It checks all branches before any values exist. A leaf
 in an augment belongs to the module that instantiated it, even when its
 parent or grouping comes from another module. The endpoint must request
-the enclosing root in `wants-config`. The plan holds its schema and
+the enclosing root in `wants-config`. For a leaf in the block of a network
+instance that root is `network/instance/*/<block>`, and `RootEntry.Resolve`
+gives `Project` a tree with one instance for each section. The plan holds its schema and
 callbacks for that generation. A read can invalidate an answer. It grants
 no ownership and sends no section or diff from the dependency.
 
@@ -1427,6 +1429,8 @@ An empty array clears all previous answers for a section. A section with
 no projection contract has no companion.
 
 <!-- source: internal/component/config/yang/projection.go -- RegisterProjectionSource, NewProjectionPlan, Project -->
+<!-- source: internal/component/config/declared_root.go -- RootEntry.Resolve -->
+<!-- test: internal/component/config/yang/projection_instance_test.go TestProjectionPlanInNetworkInstance -->
 <!-- source: internal/component/config/yang/projection_walk.go -- project, emit -->
 <!-- source: internal/component/policy/register_projection.go -- projectAddressGroup -->
 <!-- test: internal/component/policy/address_projection_test.go TestAddressProjectionMixed -->

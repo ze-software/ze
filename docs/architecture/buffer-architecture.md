@@ -275,8 +275,8 @@ func (b *UpdateBuilder) Reset()
 
 ## The Engine Route Value
 
-The engine keeps no RIB. `rib.Route` is the value a named commit hands to
-`CommitService`, and it carries parsed fields only:
+The engine keeps no RIB. `rib.Route` is the value the reactor's `SendRoutes`
+hands to `CommitService`, and it carries parsed fields only:
 
 ```go
 // internal/component/bgp/rib/route.go
@@ -496,6 +496,7 @@ none of them is a defect until this table names the new trigger.
 | The UPDATE does not fit | RFC 7606 Section 5.1 and the message size (4096, or 65535 with Extended Message) split one UPDATE into several; ordinary policy or next-hop growth is sized again before final writer admission | `SplitWireUpdate`, `fwdSplitParsedUpdate`, `(*Session).writeOrdinaryUpdateBody` |
 | A mixed originated UPDATE names its recipient as a next hop | Refusing one announcement must preserve original withdrawals and permitted families. The input can borrow the session's output buffer, so one read-pool copy remains owned until every synchronous partition callback finishes | `(*Session).writeOriginatedPeerOwnUpdate` |
 | Ingress PATHS-LIMIT refuses a path | A received UPDATE carries more paths for one prefix than Ze advertised it accepts. The refused NLRIs are removed into one fresh copy, keeping the session's `ContextID`; an UPDATE that refuses nothing is not copied | `(*Session).receiveCeiling` |
+| A received UPDATE announces a multicast prefix as a unicast route | RFC 4271 Section 6.3: the prefix is ignored and the rest of the UPDATE is kept. The surviving NLRIs are rebuilt into a fresh body, keeping the session's `ContextID`; an UPDATE with no such prefix is not copied | `(*Session).ignoreMulticastPrefixes` |
 | A received route has no next hop Ze can resolve | A route whose only next hop is Link-Local, on no link Ze shares with the peer, is taken out of its UPDATE. The rest of the UPDATE and the refused routes are each rebuilt into a fresh body. An UPDATE that refuses nothing is not copied | `(*Session).refuseOffLinkRoutes`, `splitOffLinkRoutes` |
 | Ingress AS4 reconciliation | A 2-octet speaker, or an UPDATE that carries AS4_PATH or AS4_AGGREGATOR, gets one canonical four-octet AS path | `(*Session).collapseASPathFamily` |
 | An external plugin reads the UPDATE | The plugin needs JSON text, not wire bytes | `appendParsedUpdateJSONDirect` |
@@ -522,6 +523,7 @@ none of them is a defect until this table names the new trigger.
 <!-- source: internal/component/bgp/reactor/session_write.go -- writeOrdinaryUpdateBody -->
 <!-- source: internal/component/bgp/reactor/session_aigp.go -- writeOriginatedPeerOwnUpdate -->
 <!-- source: internal/component/bgp/reactor/session_read.go -- Session.collapseASPathFamily -->
+<!-- source: internal/component/bgp/reactor/session_multicast_prefix.go -- Session.ignoreMulticastPrefixes -->
 <!-- source: internal/component/bgp/reactor/session_paths_limit_recv.go -- Session.receiveCeiling -->
 <!-- source: internal/component/bgp/format/text_update.go -- appendParsedUpdateJSONDirect -->
 <!-- source: internal/component/bgp/plugins/rs/server.go -- routeServer.dispatchStructured -->

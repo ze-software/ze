@@ -40,7 +40,7 @@ FlowSpec, FlowSpec VPN, EVPN, VPLS, BGP-LS, MPLS, MUP, MVPN, RTC, SR-Policy), 15
 (Multiprotocol Extensions, ASN4, ADD-PATH, PATHS-LIMIT, Extended Message,
 Extended Next Hop, Graceful Restart, Long-Lived Graceful Restart, Route Refresh,
 Enhanced Route Refresh, BGP Role, Hostname, Software Version, Link-Local Next Hop, BFD Strict-Mode), 91+ registered plugins,
-and BGP path attribute support including AIGP. RFC 8203 Administrative Shutdown
+and BGP path attribute support including AIGP. RFC 9003 Administrative Shutdown
 Communication provides graceful teardown with human-readable messages. Encode,
 decode, and round-trip paths share the same wire representation.
 <!-- source: internal/component/plugin/all/all.go -- generated plugin imports -->
@@ -690,7 +690,7 @@ Where RFCs say "MAY", Ze documents the decision explicitly:
 
 | RFC | Clause | Ze Decision |
 |-----|--------|-------------|
-| RFC 4760 section 6 | Non-negotiated AFI/SAFI handling | Strict by default (NOTIFICATION). Config option `ignore-mismatch` for buggy peers. |
+| RFC 4760 section 7 | Non-negotiated AFI/SAFI handling | Strict by default (NOTIFICATION). Config option `ignore-mismatch` for buggy peers. |
 
 Decisions are tracked in `docs/architecture/rfc-may-decisions.md`.
 

@@ -42,7 +42,7 @@ profile takes effect without a restart.
 units. `ze-cos-conf` imports that module and adds a `class-of-service` leaf to
 each list and its unit list through YANG augments. The interface module
 supplies the list keys, constraints, help, and inline QoS maps.
-<!-- source: internal/plugins/cos/yang/ze-cos-conf.yang -- cos-interface-leaves, cos-unit-leaves and interface augments -->
+<!-- source: internal/plugins/cos/yang/ze-cos-conf.yang -- cos-profile and interface augments -->
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- interface lists and qos-maps -->
 
 ### The profile reference is a string, validated in Go

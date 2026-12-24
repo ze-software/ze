@@ -58,6 +58,12 @@ still follows the cache lifecycle. In debug builds, a read after that buffer
 returns to the pool sees poison.
 <!-- source: internal/component/bgp/server/events.go -- structuredUpdateSnapshot -->
 
+The per-peer outgoing pool follows the same rule. A forwarded body that Ze
+edited borrows its pool slot until the message is written, and a debug build
+poisons the slot when it goes back.
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- peerPool.Return -->
+<!-- test: internal/component/bgp/reactor/forward_refused_callers_test.go TestForwardKeepsEditBufferUntilWritten -->
+
 **An index of offsets shares the boundary of the bytes it indexes.** The
 attribute span index (`attribute.SpanIndex`) holds offsets and lengths, never
 bytes, so it carries no lifetime of its own: it is exactly as valid as the base

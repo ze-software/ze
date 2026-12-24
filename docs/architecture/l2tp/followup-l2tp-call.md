@@ -137,9 +137,9 @@ reachability predicate so configuration validation matches runtime selection.
 <!-- source: internal/component/l2tp/config.go -- validateDialSources, checkDialSources -->
 <!-- source: internal/component/l2tp/subsystem_reload.go -- reloadDialSources -->
 
-**The functional test drives the RPC over the token-guarded REST API.** The
-no-authentication REST surface is read-only, so the test config sets an API
-token and the test peer sends a bearer header. That is the only way a functional
+**The functional test drives the RPC over the token-guarded REST API.** REST
+serves only callers that logged in, so the test config sets an API token and the
+test peer sends a bearer header. That is the only way a functional
 test can invoke a mutating `request` verb. SSH would need keys, which the
 functional tests do not carry.
 

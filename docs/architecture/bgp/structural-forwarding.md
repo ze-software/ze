@@ -289,6 +289,14 @@ ownership claim, the question about the sources or a replay page) was refused
 because no running plugin serves it. Before the first answer it takes the store
 as present.
 
+bgp-rs reports the discards of one source peer at most once a minute, the log
+line and the event together. The next report gives the number held back and how
+many of them withdraw a route. The first withdrawal after a report of
+announcements alone is reported at once, so its error is not held back. A new
+session of the source starts with no bound.
+<!-- source: internal/component/bgp/plugins/rs/doctor.go -- discardReports, admitDiscardReport, reportForwardDiscarded -->
+<!-- test: internal/component/bgp/plugins/rs/doctor_bounds_test.go TestForwardDiscardReportsAreBoundedPerSource -->
+
 Three losses stay silent:
 
 - bgp-rs reports nothing for an UPDATE the fast path claimed or handed back,

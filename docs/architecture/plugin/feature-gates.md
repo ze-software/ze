@@ -583,6 +583,13 @@ ungated plugin, which `registry.Lookup` finds, or a name no build of this tree
 registers, such as an external plugin or a typo. A caller tells those two apart
 with `Lookup` and never prints a tag for either.
 
+`registry.BuiltWithoutAll(name, alternatives...)` is the wording a doctor check
+uses. It answers "this ze was built without the build tag ze_flowexport" only
+when the build has none of the named plugins. While it has one of them, the
+check offers that one's commands and names no tag.
+<!-- source: internal/component/plugin/registry/compiled_out_value.go -- BuiltWithoutAll, BuildTagsPhrase -->
+<!-- test: internal/component/plugin/registry/built_without_test.go TestBuiltWithoutAll -->
+
 `./le plugin gated-table update` generates the table, and `./le repo update`
 runs it after `./le plugin imports update`. It joins two facts that are each
 declared once. Registration names, source directories and the gate manifest

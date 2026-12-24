@@ -25,7 +25,7 @@ developer host.
 | `./le test qemu all`, inside a guest booting the runtime kernel. Its integration phase is where the iface package's PPPoE client end-to-end tests reach a verdict | `qemu-nightly.yml`, job `needs-linux` | schedule `43 4 * * *` | advisory |
 | The LDP, IS-IS and VRRP protocol labs, each inside `./le test qemu run`. The LDP and IS-IS guests run a test binary the job builds before they boot | `qemu-nightly.yml`, job `protocol-labs` | schedule | advisory |
 | The L2TP appliance proof, the accel-ppp lab and the traffic-usage eBPF proof, plus the PPPoE suite and the plugin namespace subset (ASPA, RFC 2545 replay, route policy and system-RIB placement) inside `./le test qemu docker-lab harness` | `qemu-nightly.yml`, job `runtime-kernel-labs` | schedule | advisory |
-| `./le perf track --check` against `test/perf/history/ze.ndjson` | `perf-nightly.yml`, job `perf-regression-check` | schedule `42 3 * * *` | advisory | <!-- doc-links: ignore (the history is recorded on the owner's Mac and committed when available; absent or empty history fails this job) -->
+| `./le perf track --check` against `test/perf/history/ze.ndjson` | `perf-nightly.yml`, job `perf-regression-check` | schedule `42 3 * * *` | advisory | <!-- doc-links: ignore (the history is recorded on the owner's Mac and committed when available; an absent or empty history, or one with fewer than two runs, fails this job) -->
 | `./le verify deps vulnerability` | `govulncheck.yml` | schedule `37 5 * * *` | advisory |
 | CodeQL | `codeql.yml` | push, pull_request, schedule `21 16 * * 3` | as configured by the action |
 | Re-applying the vendor patches (`internal/le/vendorpatch/patches`) that a Dependabot Go update drops, then dispatching `verify.yml` on the patched commit | `dependabot-vendor-patches.yml`, job `apply` | push to `dependabot/go_modules/**` by Dependabot | yes: a patch that no longer applies fails it |
@@ -184,10 +184,14 @@ steps and reusable jobs rather than accepting a pinned example in a comment.
 
 The performance nightly reads committed history and never measures the hosted
 runner. `Bench.HistoryRecord` appends existing measurements, while
-`Bench.EvidenceRecord` measures Ze, records it and checks the history. Both write the per-DUT series under `test/perf/history/`.
+`Bench.EvidenceRecord` measures Ze, records it and checks the history. A first
+run has nothing to be compared with: it is recorded, the command succeeds and
+the answer says that no comparison was made. Both write the per-DUT series under `test/perf/history/`.
 Both refuse any result produced with a config overlay, so committed history never receives a route-path or filter-overlay figure. Missing or empty Ze history fails
 the nightly before comparison; it asks the owner to run
-`./le perf record evidence` on the Mac and commit the resulting history.
+`./le perf record evidence` on the Mac and commit the resulting history. A
+history with one run fails the check too, because it cannot detect a regression
+until a second run is recorded.
 <!-- source: internal/le/perf/bench.go -- Bench.HistoryRecord, Bench.EvidenceRecord, Bench.historyFile -->
 <!-- source: .github/workflows/perf-nightly.yml -- Perf regression check -->
 

@@ -198,7 +198,7 @@ written for the configured duration, the session is torn down.
 | GoBGP | **No** | - | Stuck write blocks sendMessageloop forever |
 | RustBGPd | **No** | - | Stuck write_all blocks peer task forever |
 | bio-rd | **No** | - | Stuck unix.Write blocks FSM goroutine forever |
-| Ze | **Yes** | max(8min, 2x holdTime) | Try NOTIFICATION Code 8, then close |
+| Ze | **Yes** | max(8min, 2x negotiated holdTime), configurable | Try NOTIFICATION Code 8, then close |
 
 *Sources: BIRD [bgp.c `bgp_send_hold_timeout`](https://gitlab.nic.cz/labs/bird/-/blob/v3.2.0/proto/bgp/bgp.c), FRR [bgp_packet.c `bgp_packet_add`](https://github.com/FRRouting/frr/blob/frr-10.5.3/bgpd/bgp_packet.c), ze `session_write.go` (sendHoldTimerExpired)*
 

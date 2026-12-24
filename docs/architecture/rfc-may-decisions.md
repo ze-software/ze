@@ -82,49 +82,6 @@ peer upstream1 {
 
 ---
 
-## RFC 7606 Section 5.1 - MP Attribute Placement
-
-**RFC Text (RFC 7606, updates RFC 4271 and RFC 4760):**
-> "The MP_REACH_NLRI or MP_UNREACH_NLRI attribute (if present) SHALL be
-> encoded as the very first path attribute in an UPDATE message."
->
-> "An UPDATE message MUST NOT contain more than one of the following:
-> non-empty Withdrawn Routes field, non-empty Network Layer Reachability
-> Information field, MP_REACH_NLRI attribute, and MP_UNREACH_NLRI attribute."
-
-**Decision:** Half-compliant. MP_UNREACH first (compliant). MP_REACH at its
-type-code position (non-compliant).
-
-**Implementation:**
-`attribute.OrderAttributes` puts MP_UNREACH_NLRI (15) first when present, then
-every other attribute by type code, MP_REACH_NLRI (14) included, so ORIGIN and
-AS_PATH precede MP_REACH. RFC 7606 prohibits both in the same UPDATE, so only
-one is present per message.
-
-MP_UNREACH is placed first per RFC 7606. MP_REACH once went last, and moved to
-its type-code position so that the three builders emitting the same route
-produce one byte string. RFC 7606 says MP_REACH SHALL be first, and other
-implementations are optimized for that ordering, so Ze's order can prevent
-fast-path optimizations in receivers that expect MP_REACH first.
-`TestRFC7606Section51MPAttributeEncodedFirst` demonstrates the gap
-(RFC7606-5.1-1) and fails the day MP_REACH is encoded first.
-
-<!-- source: internal/core/bgp/attribute/origin.go -- OrderAttributes -->
-
-**History:** RFC 4271 Section 5 recommended (SHOULD) ordering by type code.
-RFC 4760 assigned type code 14 to MP_REACH (announcements) and 15 to
-MP_UNREACH (withdrawals), which would place announcements before withdrawals
-when sorted by type code. This contradicted RFC 4271's Withdrawn-before-NLRI
-wire format design. RFC 7606 resolved this by requiring MP attributes first
-(SHALL, overriding the SHOULD) and prohibiting both in the same UPDATE.
-
-**Files:**
-- `docs/architecture/wire/mp-nlri-ordering.md` - full analysis
-- `internal/component/bgp/message/update_build.go` - attribute ordering
-<!-- source: internal/component/bgp/message/update_build.go -- attribute ordering -->
-
----
-
 ## Template for Future Decisions
 
 ### RFC NNNN Section X.Y - Feature Name

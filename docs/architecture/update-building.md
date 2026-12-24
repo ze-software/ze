@@ -305,6 +305,20 @@ loader judges the route's SRv6 Prefix-SID against.
 <!-- test: internal/component/bgp/reactor/rfc2545_api_origination_test.go TestOriginatedIPv6NextHopAdmissionAfterExportPolicy -->
 <!-- test: internal/component/bgp/reactor/rfc2545_static_origination_test.go TestStaticOriginateContinuesAfterUnusablePolicyNextHop -->
 
+A named commit goes on after a group that it cannot build or send. It withdraws
+the version of those routes that the peer holds, and the peer's row in its report
+carries `CommitReasonAnnounceRefused`. Only a failure of the session ends the
+commit. The readvertise worker then sends the route of a participant or of the
+configuration that the commit had displaced. A route of the RIB that a commit
+displaced is not known, so it is not sent again. The same holds for a route of the
+RIB that a static route displaced, when that static route is refused or removed.
+<!-- source: internal/component/bgp/reactor/refused_give_back.go -- giveBackDisplaced -->
+<!-- test: internal/component/bgp/reactor/refused_give_back_test.go TestRefusedNamedCommitGivesTheConfiguredRouteBack -->
+<!-- source: internal/component/bgp/rib/commit.go -- deliver, endsCommit, withdrawUnbuilt -->
+<!-- source: internal/component/bgp/reactor/commit_refused.go -- SendErrorEndsCommit, WithdrawUnbuiltRoutes -->
+<!-- test: internal/component/bgp/reactor/configured_refused_test.go TestRefusedCommitGroupWithdrawsHeldVersion -->
+<!-- test: internal/component/bgp/rib/commit_refused_test.go TestCommitGoesOnAfterARefusedGroup, TestCommitStopsOnASessionError -->
+
 The shared splitter receives an ADD-PATH selector per family. Homogeneous
 original builder calls supply their fixed framing through a selector; final
 Session and parsed-relay splitting use the destination encoding context's
@@ -314,10 +328,22 @@ negotiated framing in a mixed policy replacement.
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- queueBehindForwards, sendWithdrawals, withdrawBatchFromPeers -->
 <!-- test: internal/component/bgp/reactor/ordinary_withdraw_result_test.go TestOrdinaryWithdrawalFinalResult -->
 
-IPv6 default origination uses that peer resolution gate too. With automatic local
-addressing, next-hop self resolves to the actual connected session endpoint.
-An absent or unusable IPv6 endpoint refuses the route; the producer does not
-invent `::1`. The ordinary End-of-RIB still closes initial synchronization.
+IPv4 and IPv6 default origination use that peer resolution gate too. With no
+local address configured, both take the address the session is connected on. When
+that address is absent or unusable, the route is refused; the producer invents
+neither `::1` nor `0.0.0.0`. The ordinary End-of-RIB still closes initial synchronization.
+When a reload, a changed condition or a route refresh meets a default route that
+Ze can no longer send, Ze withdraws the default route that `default-originate`
+sent. A default route that a command, a static route, a plugin or a named commit
+put there stays, and a refused static default leaves the one of
+`default-originate` alone. When a reload removes the static default, or cannot
+send its new version, Ze sends the default route of `default-originate` in its
+place. The static one is withdrawn when that route cannot be sent either.
+<!-- source: internal/component/bgp/reactor/peer_static_restore.go -- giveDefaultBackFor -->
+<!-- test: internal/component/bgp/reactor/refused_give_back_test.go TestStaticDefaultGivesDefaultOriginateBack, TestWithheldDefaultIsNotCountedAsSent, TestDefaultOriginateFilterRefusesDuringAReconcile -->
+<!-- source: internal/component/bgp/reactor/configured_refused.go -- withdrawRefusedDefault -->
+<!-- test: internal/component/bgp/reactor/configured_refused_test.go TestRefusedDefaultRouteWithdrawsHeldVersion, TestRefusedDefaultRouteSparesADirectRoute -->
+<!-- test: internal/component/bgp/reactor/configured_origin_test.go TestRefusedDefaultOriginateSparesTheStaticDefault, TestRefusedStaticDefaultSparesDefaultOriginate -->
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- defaultRouteForAFI, sendDefaultOriginateRoutes -->
 <!-- source: internal/component/bgp/reactor/session_connection.go -- connectedLocalAddress -->
 <!-- test: internal/component/bgp/reactor/peer_initial_sync_test.go TestDefaultOriginateRefusesUnusableIPv6NextHop -->
@@ -754,6 +780,14 @@ forwarding path.
 <!-- source: internal/component/bgp/reactor/selected_flush.go -- writeSelected, retireSelected -->
 <!-- source: internal/component/bgp/reactor/source_receipt_write.go -- admitWrite, writeContext -->
 
+A selected local route that cannot be built, does not fit, or has no next hop this
+peer can use also retires the prior selected output. The batch goes on with its
+next route, and the result of the refused one is `rpc.SelectedRefused` with its
+cause.
+<!-- source: internal/component/bgp/reactor/selected_origin.go -- selectOrigin -->
+<!-- source: internal/component/bgp/reactor/origin_refused.go -- writeSelectedItems, refusedSelection -->
+<!-- test: internal/component/bgp/reactor/origin_refused_owner_test.go TestRefusedSelectedOriginWithdrawsAndGoesOn -->
+
 The final writer checks the issued origin write under the socket lock.
 Revocation cancels its private writer context, and the final writer joins the
 actual flush. Completion releases that exact lease. Replacement, exclusion and
@@ -828,6 +862,13 @@ the final writer (`adjRIBOutRoute.directHeld`, `displacedRIB`,
   withdrawal, increments `adjRIBOut.heldForRIB` (`HeldForRIBCount()`), logs an
   Info line naming the peer and prefix, and returns a wrapped
   `route.ErrWithdrawHeldForRIB` (distinct from `route.ErrWithdrawWithheld`).
+- A direct announcement that Ze refuses withdraws only what its own origin sent.
+  When that origin had displaced a RIB route, the prefix goes back to the RIB as
+  above, also when the refusal is a next hop that is the peer's own address.
+  Each slot records which kind of origin sent its route: the operator, a
+  participant, a static route, `default-originate`, a plugin, or another one. The
+  kind stays while the RIB is asked, so a prefix it does not take is withdrawn.
+<!-- source: internal/component/bgp/reactor/adj_rib_out.go -- adjRIBOutRoute.originSlot -->
 
 On the forward and relay rails, `Peer.mayForwardOrRelay` and
 `filterForwardPermittedPeers` block non-explicit cached-UPDATE forwards and
@@ -835,6 +876,8 @@ stored-route relays toward any peer whose compiled bus filter sets
 `rib from disable`, permitting only an explicit dissemination owner (such as a
 route-server or route-reflector process holding an explicit claim on that peer)
 so nothing writes forwarded routes outside the reactor's refresh bracket.
+<!-- source: internal/component/bgp/reactor/origin_refused.go -- withdrawRefusedBatch, settleRefusedOrigins -->
+<!-- test: internal/component/bgp/reactor/origin_refused_rails_test.go TestRefusedPeerOwnNextHopHandsPrefixBackToRIB -->
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- replayDirectOriginsForSession -->
 <!-- source: internal/component/bgp/reactor/peer_queued_withdraw.go -- sendQueuedWithdrawalRun -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- initBatchOwner, queueBehindForwards, writeWithdrawNLRIBatch, partitionDirectWithdrawals, handBackDisplacedPrefixes -->
@@ -1109,7 +1152,8 @@ it can reach the socket. The existing raw ownership preflight supplies that last
 proof without a second walk. A complete recognized non-UPDATE control packet is
 unaffected; uncertain framing or trailing bytes require an accepting final.
 Raw's AS_SET diagnostic exception does not waive this export admission.
-RFC 7607 Section 2 also applies to raw injection: the shared final writer scans
+RFC 7607 Section 2 also applies to a raw UPDATE that Ze can parse (bytes it cannot
+read as one UPDATE are not judged): the shared final writer scans
 AS_PATH, AS4_PATH, AGGREGATOR and AS4_AGGREGATOR for an AS number of zero after
 policy replacement. An offending announcement becomes a withdrawal; original
 withdrawals and MP families survive with their negotiated ADD-PATH framing.
@@ -1399,6 +1443,25 @@ the run is halved until it fits. Only the piece that is finally built or
 refused is logged and counted. With `group-updates false`, and for a route
 queued on its own, every entry leaves alone. A failed send charges, and names
 in its log line, only the routes of the run the split had not yet written.
+
+A refused announcement withdraws the version the peer holds, on the direct write
+and on both drains alike: the routes of a build that was refused, those whose next
+hop does not resolve, and those the split had not yet written. The routes behind
+it are still sent. In a drain, a next hop that does not resolve refuses the routes
+its command queued together, and they are withdrawn as one run, normally in one
+message. A drain also gives back what the refused origin had displaced, and the
+refused version leaves the record of its participant, as on the direct write.
+A participant's route enters that record when it is queued, and only if the queue
+took it: a route that a full queue refuses is not recorded.
+`bgp/structural-forwarding.md`, "Withheld routes are withdrawn", states which held
+routes are spared.
+<!-- test: internal/component/bgp/reactor/refused_review_test.go TestQueuedCommandRecordsWhatWasQueued -->
+<!-- source: internal/component/bgp/reactor/queued_refused.go -- sendQueuedUnit, settleQueuedRefusal -->
+<!-- test: internal/component/bgp/reactor/configured_origin_test.go TestRefusedQueuedRouteGivesTheRouteBack -->
+<!-- source: internal/component/bgp/reactor/configured_refused.go -- refusedQueuedRunLocked -->
+<!-- test: internal/component/bgp/reactor/configured_refused_test.go TestQueuedCommandWithoutNextHopIsWithdrawnInOneMessage -->
+<!-- source: internal/component/bgp/reactor/origin_refused.go -- withdrawRefusedUpdate, withdrawRefusedRoutes, withdrawRefusedBatch -->
+<!-- test: internal/component/bgp/reactor/origin_refused_test.go TestRefusedQueuedRouteWithdrawsHeldVersion, TestRefusedCommandWithdrawsHeldVersion -->
 <!-- source: internal/component/bgp/reactor/peer_queued_announce.go -- queueAnnounceBatch, queuedAnnounceRunLocked, buildQueuedAnnounceLocked, queuedSendSentOctets, queuedUnitUnsentLocked -->
 <!-- source: internal/component/bgp/reactor/peer_queued_withdraw.go -- queueWithdrawBatch, queuedWithdrawalRunLocked, sendQueuedWithdrawalRun, queuedWithdrawal.buildRun -->
 <!-- source: internal/component/bgp/reactor/peer_rib_routes.go -- buildQueuedRoutesUpdate, logRIBRouteRefusal -->
@@ -1626,7 +1689,14 @@ under the internal `engineRefreshHolder` sentinel, which no plugin can overwrite
 or end and which session teardown clears. Inside the bracket, the reactor
 resends configured static routes and `default-originate` (skipping any prefix
 currently held by a standing direct route), followed by all standing direct
-routes in `directOriginTable`.
+routes in `directOriginTable`. When a direct route cannot be sent, the reactor
+resends the route that stands in for it, an older direct one or a configured one,
+before EoRR. A static route first sent by a refresh is withdrawn when a reload
+removes it, like any other.
+<!-- source: internal/component/bgp/reactor/refused_give_back.go -- refreshGivenBack -->
+<!-- source: internal/component/bgp/reactor/peer_static_wire.go -- refreshStaticRoutesWhere, recordStaticWireSent -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestRefreshSendsTheConfiguredRouteBehindARefusedOne -->
+<!-- test: internal/component/bgp/reactor/refused_review_test.go TestRefreshedStaticRouteCanBeRemoved -->
 <!-- source: internal/component/bgp/reactor/selected_refresh.go -- SelectRefresh, sendEngineRefreshMarker -->
 <!-- source: internal/component/bgp/reactor/selected_refresh_owner.go -- selectedRefreshPending, selectedRefreshHolder, engineRefreshHolder, recordSelectedRefreshHolder -->
 <!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- ResendDirectAndConfiguredForPeer, ResendRIBFromDisabledPeers, ResendRIBFromDisabledPeersFamily -->

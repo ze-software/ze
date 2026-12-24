@@ -59,11 +59,13 @@ pointer-free and carry no label snapshot.
 <!-- source: internal/component/bgp/plugins/rib/rib_validation.go -- receivedFamilyAttrs, reconcileReceived, reconcileReceivedNLRIs -->
 A negotiated family with no registered `nlrisplit` splitter (a family an
 external plugin registered at runtime) cannot be stored. Its routes are not
-stored, selected or re-sent, and the RIB says so at Warn once per peer and
-family, naming the fix, on both receive paths (`reportUnstorableFamily`).
+stored, selected or re-sent, and the RIB says so at Warn once per session, peer
+and family, naming the fix, on both receive paths (`reportUnstorableFamily`).
+The `doctor-bgp-family-unstorable` finding goes when the session ends
+(`forgetUnstorableFamilies`).
 
-<!-- source: internal/component/bgp/plugins/rib/rib.go -- handleReceivedPool, insertPoolNLRIs -->
-<!-- source: internal/component/bgp/plugins/rib/rib_unstorable.go -- reportUnstorableFamily -->
+<!-- source: internal/component/bgp/plugins/rib/rib.go -- handleReceivedPool, insertPoolNLRIs, settlePeerTransition -->
+<!-- source: internal/component/bgp/plugins/rib/rib_unstorable.go -- reportUnstorableFamily, forgetUnstorableFamilies -->
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- bestPrevStore, checkRouteBestChange, purgeBestPrevForPeer -->
 
 ### Received attribute flags

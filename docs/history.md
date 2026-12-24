@@ -21,7 +21,7 @@ The ExaBGP migration path preserves two useful ideas:
 - Existing ExaBGP configuration can be converted into Ze's configuration model.
 - Existing process scripts can continue through the compatibility bridge before being ported to the native plugin SDK.
 
-This allows a routing-engine migration and an application rewrite to happen separately. The [ExaBGP migration example](https://ze-software.net/use-cases/exabgp-migration/) documents that path.
+This allows a routing-engine migration and an application rewrite to happen separately. The [ExaBGP migration example](https://ze-software.net/release/master/use-cases/exabgp-migration/) documents that path.
 
 ## Why the architecture changed
 
@@ -31,4 +31,4 @@ The shared registration model also keeps operator surfaces aligned. A command re
 
 ## Current state
 
-Ze remains pre-release. Capability and maturity claims are generated from current source and evidence where possible. Use the [feature inventory](https://ze-software.net/features/), [RFC status](features/rfc-status.md), [quality evidence](https://ze-software.net/quality/), and [roadmap](https://ze-software.net/project/roadmap/) for current decisions rather than treating this history as a readiness statement.
+Ze remains pre-release. Capability and maturity claims are generated from current source and evidence where possible. Use the [feature inventory](https://ze-software.net/release/master/features/), [RFC status](features/rfc-status.md), [quality evidence](https://ze-software.net/release/master/quality/), and [roadmap](https://ze-software.net/project/roadmap/) for current decisions rather than treating this history as a readiness statement.

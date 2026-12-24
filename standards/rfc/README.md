@@ -87,7 +87,7 @@ after the first release
 | [5492](full/rfc5492.txt) | Capabilities Advertisement with BGP-4 | Core |
 | [8950](full/rfc8950.txt) | IPv4 NLRI with IPv6 Next Hop | **Implemented** |
 | [5549](full/rfc5549.txt) | IPv4 NLRI with IPv6 Next Hop | Obsoleted by RFC 8950 |
-| [9072](full/rfc9072.txt) | Extended Optional Parameters Length | Partial |
+| [9072](full/rfc9072.txt) | Extended Optional Parameters Length | Implemented |
 | [2918](full/rfc2918.txt) | Route Refresh Capability | Implemented |
 | [7313](full/rfc7313.txt) | Enhanced Route Refresh | Partial |
 | [7911](full/rfc7911.txt) | Advertisement of Multiple Paths (Add-Path) | Implemented |
