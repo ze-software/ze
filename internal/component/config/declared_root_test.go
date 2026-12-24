@@ -4,6 +4,7 @@
 package config
 
 import (
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -133,9 +134,7 @@ func TestInstanceBlockLoadsItsOwnerOnly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			entry := map[string]any{"table": "1001"}
-			for block, body := range tc.blocks {
-				entry[block] = body
-			}
+			maps.Copy(entry, tc.blocks)
 			tree := instanceTree(map[string]any{"red": entry})
 			parsed, err := TreeFromPluginMap(tree)
 			require.NoError(t, err)

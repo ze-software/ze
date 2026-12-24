@@ -512,7 +512,14 @@ func (s *Server) collectNonFIBAddedPlugins(
 	return needed, seedReasons, pathSet
 }
 
-func computeWillRunProducers(pm *process.ProcessManager, nonFIBStopped map[string]bool, nonFIBAdded []string) []string {
+// computeWillRunProducers answers the sorted producers the writer judgement
+// counts: the ones that run and do not stop, the ones in nonFIBAdded, and the
+// ones that own the configuration of a need tree holds, declared by a plugin
+// that nonFIBAdded starts (registry.HeldNeedProducers). The resolution of the
+// dependencies starts those last ones only after the judgement, so without them
+// a commit that adds the first network instance starts its producer and no
+// writer. An error is a hard dependency that nonFIBAdded cannot resolve.
+func computeWillRunProducers(pm *process.ProcessManager, nonFIBStopped map[string]bool, nonFIBAdded []string, tree map[string]any) ([]string, error) {
 	var producers []string
 	if pm != nil {
 		for _, proc := range pm.AllProcesses() {
@@ -530,8 +537,26 @@ func computeWillRunProducers(pm *process.ProcessManager, nonFIBStopped map[strin
 			producers = append(producers, name)
 		}
 	}
+	if len(nonFIBAdded) > 0 {
+		held, err := registry.HeldNeedProducers(nonFIBAdded, config.ConfigNeedHolds(tree))
+		if err != nil {
+			return nil, err
+		}
+		producers = append(producers, held...)
+	}
 	slices.Sort(producers)
-	return slices.Compact(producers)
+	return slices.Compact(producers), nil
+}
+
+// refuseReloadResolution reports that the dependencies of names, the plugins
+// the candidate starts, do not resolve, and answers the refusal of the reload.
+func refuseReloadResolution(names []string, err error) error {
+	logger().Error("config reload: dependency resolution failed, aborting auto-load",
+		"plugins", names, "error", err, "code", CodeDoctorConfigReloadRefused)
+	raiseReloadRefused(reloadRefusalMessage(
+		"ze could not resolve the plugins the configuration needs, so it started none of them",
+		names, err), err)
+	return fmt.Errorf("config-path auto-load dependency resolution: %w", err)
 }
 
 func (s *Server) effectiveReloadSelections(candidateSelection []plugin.PluginConfig, hasSelection bool) (runningSel, effectiveCandidate []plugin.PluginConfig) {
@@ -569,7 +594,10 @@ func (s *Server) selectReloadAutoLoadWithReasons(
 			nonFIBNeeded, err), err)
 		return nil, fmt.Errorf("config-path removal: %w", err)
 	}
-	willRunProducers := computeWillRunProducers(pm, nonFIBStopped, nonFIBNeeded)
+	willRunProducers, err := computeWillRunProducers(pm, nonFIBStopped, nonFIBNeeded, newTree)
+	if err != nil {
+		return nil, refuseReloadResolution(nonFIBNeeded, err)
+	}
 
 	runningSel, effectiveCandidate := s.effectiveReloadSelections(candidateSelection, hasSelection)
 	verdict, err := s.judgeReloadWriters(runningTree, newTree, runningSel, effectiveCandidate, willRunProducers, pathSet)
@@ -608,12 +636,7 @@ func (s *Server) selectReloadAutoLoadWithReasons(
 	needHolds := config.ConfigNeedHolds(newTree)
 	resolved, err := registry.ResolveDependencies(resolveInput, nil, needHolds)
 	if err != nil {
-		logger().Error("config reload: dependency resolution failed, aborting auto-load",
-			"plugins", resolveInput, "error", err, "code", CodeDoctorConfigReloadRefused)
-		raiseReloadRefused(reloadRefusalMessage(
-			"ze could not resolve the plugins the configuration needs, so it started none of them",
-			resolveInput, err), err)
-		return nil, fmt.Errorf("config-path auto-load dependency resolution: %w", err)
+		return nil, refuseReloadResolution(resolveInput, err)
 	}
 
 	reasons := attributeResolvedReasons(resolveInput, resolved, seedReasons, needHolds)
@@ -675,7 +698,12 @@ func (s *Server) collectReloadStopProcesses(
 	nonFIBStopped := s.collectNonFIBRemovedProcesses(pm, removedRoots, newTree)
 	nonFIBAdded, _, pathSet := s.collectNonFIBAddedPlugins(pm, newTree, addedRoots)
 	nonFIBStoppedExpanded := s.keepRequiredOrAll(pm, s.collectOrphanedDependencies(pm, nonFIBStopped), nonFIBAdded, newTree)
-	willRunProducers := computeWillRunProducers(pm, nonFIBStoppedExpanded, nonFIBAdded)
+	willRunProducers, err := computeWillRunProducers(pm, nonFIBStoppedExpanded, nonFIBAdded, newTree)
+	if err != nil {
+		// autoLoadForReload refuses the reload on the same failure before any
+		// stop executes; return only the non-FIB removals here.
+		return nonFIBStoppedExpanded
+	}
 
 	runningSel, effectiveCandidate := s.effectiveReloadSelections(candidateSelection, hasSelection)
 	verdict, err := s.judgeReloadWriters(runningTree, newTree, runningSel, effectiveCandidate, willRunProducers, pathSet)

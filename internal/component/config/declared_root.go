@@ -10,7 +10,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -54,6 +56,73 @@ type RootEntry struct {
 // Key answers the identity of the section that carries this entry.
 func (e *RootEntry) Key() rpc.SectionKey {
 	return rpc.SectionKey{Root: e.Root, NetworkInstance: e.NetworkInstance}
+}
+
+// Resolve answers the references of this place, resolved against visible, a tree
+// from PluginConfigMap. The plan answers for every instance at once, so a place
+// in an instance gives it a tree in which that instance is the only one. It
+// answers "" when plan is nil or has no contract for the root.
+func (e *RootEntry) Resolve(plan *yang.ProjectionPlan, visible map[string]any) (string, error) {
+	if plan == nil {
+		return "", nil
+	}
+	view, err := e.instanceView(visible)
+	if err != nil {
+		return "", err
+	}
+	return plan.Project(e.Root, view)
+}
+
+// instanceView answers visible with the instance of e alone in the list of
+// instances, or visible itself for a place in the default instance. visible is
+// not changed.
+func (e *RootEntry) instanceView(visible map[string]any) (map[string]any, error) {
+	if e.NetworkInstance == "" {
+		return visible, nil
+	}
+	network, held := visible[networkinstance.ConfigRoot].(map[string]any)
+	// refuse-by-default: guards Resolve -- a tree with no network section has no block of an instance, so nothing in it is left to resolve
+	if !held {
+		return visible, nil
+	}
+	alone := make(map[string]any, 1)
+	for _, entry := range configvalue.ListEntries(network[networkinstance.InstanceListKey]) {
+		name, err := configvalue.EntryKey(entry.Key, entry.Fields)
+		if err != nil {
+			return nil, err
+		}
+		if name == e.NetworkInstance {
+			alone[entry.Key] = entry.Fields
+		}
+	}
+	network = maps.Clone(network)
+	network[networkinstance.InstanceListKey] = alone
+	// The order names entries that the view does not have.
+	delete(network, configorder.OrderKey(networkinstance.InstanceListKey))
+	view := maps.Clone(visible)
+	view[networkinstance.ConfigRoot] = network
+	return view, nil
+}
+
+// DeclaredRootPaths lists the paths at which tree has the container that root
+// declares: one for each instance that has the block when root crosses the list
+// of instances, and root itself or nothing for any other root. An empty answer
+// means that tree has nothing for a plugin that owns root.
+func DeclaredRootPaths(tree map[string]any, root string) []string {
+	segments := rootSegments(root)
+	if !crossesList(root) {
+		var paths []string
+		if _, held := subtreeAt(tree, segments).(map[string]any); held {
+			paths = append(paths, root)
+		}
+		return paths
+	}
+	settings := heldSettings(tree, registry.ConfigNeed{Path: segments, Value: registry.AnyValue})
+	paths := make([]string, len(settings))
+	for i := range settings {
+		paths[i] = strings.Join(settings[i], PathSep)
+	}
+	return paths
 }
 
 // DeclaredRootEntries lists the places that roots name in two configurations,

@@ -609,10 +609,13 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 	}
 	// The roots come from the registry row of the implementation the process
 	// runs (registryRow), never from its name: an external block that shares a
-	// compiled-in row's name owns none of that row's roots.
+	// compiled-in row's name owns none of that row's roots. A root goes to the
+	// restart as the plugin declared it, also one that crosses the list of
+	// network instances: the declared text selects its owner, while the path of
+	// one instance would select nothing.
 	var roots []string
 	for _, root := range registryConfigRoots(proc.Config()) {
-		if navigateNestedMap(tree, root) != nil {
+		if len(config.DeclaredRootPaths(tree, root)) > 0 {
 			roots = append(roots, root)
 		}
 	}

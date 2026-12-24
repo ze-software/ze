@@ -278,7 +278,13 @@ func (s *Server) reattributeAutoLoadReasons(tree map[string]any) {
 			}
 			continue
 		}
-		if reason.Kind == AutoLoadReasonDependency && heldRoot != "" {
+		if heldRoot == "" {
+			continue
+		}
+		// The section that the reason names can go while the plugin keeps
+		// another one, such as its block in a network instance.
+		sourceGone := reason.Kind == AutoLoadReasonConfigPath && navigateNestedMap(tree, reason.Source) == nil
+		if sourceGone || reason.Kind == AutoLoadReasonDependency {
 			entries = append(entries, impliedEntry(name, AutoLoadReason{
 				Kind:   AutoLoadReasonConfigPath,
 				Source: heldRoot,
@@ -303,16 +309,17 @@ func impliedEntry(name string, reason AutoLoadReason) AutoLoadedEndpoint {
 	}
 }
 
-// heldConfigRoot answers the first config section name owns that tree holds,
-// or "" when it holds none of them.
+// heldConfigRoot answers the path of the first config section name owns that
+// tree holds, or "" when it holds none of them. A block in a network instance
+// answers the path that names the instance.
 func heldConfigRoot(name string, tree map[string]any) string {
 	reg := registry.Lookup(name)
 	if reg == nil {
 		return ""
 	}
 	for _, root := range reg.ConfigRoots {
-		if navigateNestedMap(tree, root) != nil {
-			return root
+		if held := config.DeclaredRootPaths(tree, root); len(held) > 0 {
+			return held[0]
 		}
 	}
 	return ""

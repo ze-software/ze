@@ -9,6 +9,7 @@ package registry
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -35,6 +36,77 @@ func JudgeDataPlaneWriter(producers, chosenFIB []string, dataPlane string) (stri
 		return "", nil
 	}
 	return DataPlaneWriter(producers[producerIndex], dataPlane)
+}
+
+// HeldNeedProducers answers the producers that names pull through a held
+// ConfigNeed and that own what the need asks about: the path of the need stands
+// below a root that the producer receives (ConfigSectionRoots). A need that
+// loads the owner of a block in a network instance, or of a routing table, is
+// one: that block is the producer's own configuration, as its top-level block
+// is, so its routes need a writer.
+//
+// A producer pulled for the setting of another feature is left out. It runs,
+// and the choice of the writer does not count it when names start, as it does
+// not count any other dependency.
+//
+// Every place that chooses the writer for plugins that start, or says which one
+// boot loads, MUST ask this: boot (Server.getConfigPathAutoLoaded), a reload and
+// its undo (server.computeWillRunProducers), the offline answers
+// (server.EvaluateImpliedEndpoints, doctor.checkDataPlaneWriter, the doctor
+// check of fib-dummy) and the kernel checks (kernelcap.pluginsThatWillRun).
+//
+// An error is a hard dependency that names cannot resolve, which refuses boot.
+func HeldNeedProducers(names []string, needHolds NeedHolds) ([]string, error) {
+	closure, err := DependencyClosure(names, nil, needHolds)
+	if err != nil {
+		return nil, err
+	}
+	mu.RLock()
+	defer mu.RUnlock()
+	var producers []string
+	for _, name := range closure {
+		reg := plugins[name]
+		if reg == nil {
+			continue
+		}
+		for _, need := range reg.ConfigNeeds {
+			if !need.PullsProvider() {
+				continue
+			}
+			provider := plugins[need.Providers[0]]
+			if provider == nil {
+				continue
+			}
+			if !provider.NeedsDataPlane {
+				continue
+			}
+			if slices.Contains(producers, provider.Name) {
+				continue
+			}
+			if !provider.receivesPath(need.Path) {
+				continue
+			}
+			if needHolds(reg.Name, need) {
+				producers = append(producers, provider.Name)
+			}
+		}
+	}
+	return producers, nil
+}
+
+// receivesPath reports whether path is a root that r receives, or stands below
+// one. Both write "*" for the entry of a list.
+func (r *Registration) receivesPath(path []string) bool {
+	return slices.ContainsFunc(r.ConfigSectionRoots(), func(root string) bool {
+		if root == AnyEntry {
+			return true
+		}
+		segments := strings.Split(strings.Trim(root, "/"), "/")
+		if len(segments) > len(path) {
+			return false
+		}
+		return slices.Equal(segments, path[:len(segments)])
+	})
 }
 
 // DataPlaneWriter answers the plugin that programs dataPlane for producer, a

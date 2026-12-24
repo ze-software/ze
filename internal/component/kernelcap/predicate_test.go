@@ -34,7 +34,10 @@ func TestMPLSTransitMTUInUse(t *testing.T) {
 		t.Error("LDP installs no path MTU, but the predicate says in use")
 	}
 
+	// The other writer is named, because RSVP-TE with no fib block loads the
+	// kernel writer under the kernel backend.
 	otherBackend := config.NewTree()
+	otherBackend.GetOrCreateContainer("fib").GetOrCreateContainer("vpp")
 	otherBackend.GetOrCreateContainer("rsvp-te")
 	if MPLSTransitMTUInUse(otherBackend) {
 		t.Error("RSVP-TE without the kernel FIB programs no AF_MPLS route, but the predicate says in use")

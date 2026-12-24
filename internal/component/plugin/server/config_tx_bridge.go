@@ -368,8 +368,13 @@ type operationIDProbe struct {
 }
 
 type opDecomposeProbe struct {
-	TransactionID string `json:"transaction-id"`
-	Root          string `json:"root"`
+	TransactionID   string `json:"transaction-id"`
+	Root            string `json:"root"`
+	NetworkInstance string `json:"network-instance"`
+}
+
+func (p opDecomposeProbe) key() rpc.SectionKey {
+	return rpc.SectionKey{Root: p.Root, NetworkInstance: p.NetworkInstance}
 }
 
 type opApplyProbe struct {
@@ -415,18 +420,20 @@ func (b *configTxBridge) subscribeOperationDecompose(parentCtx context.Context, 
 				"plugin", name, "event-type", eventType, "error", err,
 				"code", diagnostic.CodeDoctorInternalDefect)
 			raiseServerEvent(diagnostic.CodeDoctorInternalDefect, name, "config tx bridge: unmarshal operation decompose event: "+err.Error())
-			b.emitOperationDecomposeFailed(probe.TransactionID, name, probe.Root, "unmarshal operation decompose event: "+err.Error())
+			b.emitOperationDecomposeFailed(probe.TransactionID, name, probe.key(), "unmarshal operation decompose event: "+err.Error())
 			return
 		}
 
+		key := rpc.SectionKey{Root: ev.Root, NetworkInstance: ev.NetworkInstance}
+
 		proc := b.lookupProcess(name)
 		if proc == nil {
-			b.emitOperationDecomposeFailed(ev.TransactionID, name, ev.Root, "plugin process not found (crashed?)")
+			b.emitOperationDecomposeFailed(ev.TransactionID, name, key, "plugin process not found (crashed?)")
 			return
 		}
 		conn := b.participants[name].conn
 		if conn == nil {
-			b.emitOperationDecomposeFailed(ev.TransactionID, name, ev.Root, "plugin connection closed (crashed?)")
+			b.emitOperationDecomposeFailed(ev.TransactionID, name, key, "plugin connection closed (crashed?)")
 			return
 		}
 
@@ -436,27 +443,33 @@ func (b *configTxBridge) subscribeOperationDecompose(parentCtx context.Context, 
 		out, err := conn.SendConfigOperationDecompose(rpcCtx, &rpc.ConfigOperationDecomposeInput{
 			TransactionID: ev.TransactionID,
 			Root:          ev.Root,
-			Active:        rpc.ConfigSection{Root: ev.Root, Data: ev.ActiveRoot, Resolved: ev.ActiveResolved},
-			Candidate:     rpc.ConfigSection{Root: ev.Root, Data: ev.CandidateRoot, Resolved: ev.CandidateResolved},
-			Diff:          diffSectionToDiffRPCSection(ev.Diff),
+			Active: rpc.ConfigSection{
+				Root: ev.Root, Data: ev.ActiveRoot, Resolved: ev.ActiveResolved, NetworkInstance: ev.NetworkInstance,
+				Table: ev.ActivePlacement.Table, Interfaces: ev.ActivePlacement.Interfaces,
+			},
+			Candidate: rpc.ConfigSection{
+				Root: ev.Root, Data: ev.CandidateRoot, Resolved: ev.CandidateResolved, NetworkInstance: ev.NetworkInstance,
+				Table: ev.CandidatePlacement.Table, Interfaces: ev.CandidatePlacement.Interfaces,
+			},
+			Diff: diffSectionToDiffRPCSection(ev.Diff),
 			// The commit's disturbed addresses ride to the plugin with its
 			// own diff: a binder whose address moves has no diff of its own
 			// and answers from this field alone.
 			DisturbedAddresses: ev.DisturbedAddresses,
 		})
 		if err != nil {
-			b.emitOperationDecomposeFailed(ev.TransactionID, name, ev.Root, err.Error())
+			b.emitOperationDecomposeFailed(ev.TransactionID, name, key, err.Error())
 			return
 		}
 		if out != nil && out.Status == plugin.StatusError {
-			b.emitOperationDecomposeFailed(ev.TransactionID, name, ev.Root, out.Error)
+			b.emitOperationDecomposeFailed(ev.TransactionID, name, key, out.Error)
 			return
 		}
 		var ops []transaction.ConfigOperation
 		if out != nil {
 			ops = out.Operations
 		}
-		b.emitOperationDecomposeOK(ev.TransactionID, name, ev.Root, ops)
+		b.emitOperationDecomposeOK(ev.TransactionID, name, key, ops)
 	})
 	b.addUnsub(unsub)
 }
@@ -1016,24 +1029,26 @@ func (b *configTxBridge) emitApplyFailed(txID, name, errMsg string) {
 	b.emitAck(transaction.EventApplyFailed, ack, txID, name)
 }
 
-func (b *configTxBridge) emitOperationDecomposeOK(txID, name, root string, ops []transaction.ConfigOperation) {
+func (b *configTxBridge) emitOperationDecomposeOK(txID, name string, key rpc.SectionKey, ops []transaction.ConfigOperation) {
 	ack := transaction.ConfigOperationDecomposeAck{
-		TransactionID: txID,
-		Plugin:        name,
-		Root:          root,
-		Status:        transaction.CodeOK,
-		Operations:    ops,
+		TransactionID:   txID,
+		Plugin:          name,
+		Root:            key.Root,
+		NetworkInstance: key.NetworkInstance,
+		Status:          transaction.CodeOK,
+		Operations:      ops,
 	}
 	b.emitAck(transaction.EventOperationDecomposeOK, ack, txID, name)
 }
 
-func (b *configTxBridge) emitOperationDecomposeFailed(txID, name, root, errMsg string) {
+func (b *configTxBridge) emitOperationDecomposeFailed(txID, name string, key rpc.SectionKey, errMsg string) {
 	ack := transaction.ConfigOperationDecomposeAck{
-		TransactionID: txID,
-		Plugin:        name,
-		Root:          root,
-		Status:        transaction.CodeError,
-		Error:         errMsg,
+		TransactionID:   txID,
+		Plugin:          name,
+		Root:            key.Root,
+		NetworkInstance: key.NetworkInstance,
+		Status:          transaction.CodeError,
+		Error:           errMsg,
 	}
 	b.emitAck(transaction.EventOperationDecomposeFailed, ack, txID, name)
 }

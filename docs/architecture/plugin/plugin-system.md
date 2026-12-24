@@ -290,6 +290,30 @@ reader of a declared root uses that answer. The sections of a configure, a verif
 and an apply are built from it, one for each instance, and a block that went gives
 an empty section for its instance. On a reload, a plugin without `ConfigReads`
 receives only the instances whose block, table or interfaces changed.
+
+A plugin holds such a path while one instance has the block
+(`config.DeclaredRootPaths`). So its process stays when the top-level block goes and an
+instance keeps its own, and when the block of one instance goes. It stops when the whole
+list of instances goes and nothing else needs it. When that commit is rejected, the
+plugin starts again with its blocks.
+
+The operations of a commit are planned for each instance: a decomposer is asked once for
+each block that changed, and each operation carries the name of its instance.
+
+A plugin that asks for every root (`*`) receives its verify as one section, and its apply
+as one change for each top-level root. A block that changed in an instance is in the
+change of `network`.
+
+The tools read the same places. `show config graph` has one section for each block,
+the audit of claims reads the `*` as the entry of the list, `ze plugin test` prints one
+section for each instance, and a projected reference is resolved against a config in
+which that instance is the only one.
+<!-- source: internal/component/config/declared_root.go -- DeclaredRootPaths, RootEntry.Resolve -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- operationPlan.places, operationPlace.sign, expandWildcardRoots -->
+<!-- source: internal/component/config/graph.go -- addPluginRegistryEdges -->
+<!-- source: internal/component/config/claims/claims.go -- schemaPath, sameSegments -->
+<!-- test: internal/component/plugin/server/instance_autoload_test.go TestInstanceBlockKeepsItsOwner -->
+<!-- test: internal/component/plugin/server/instance_operations_test.go TestInstanceOperationsArePlannedApart -->
 <!-- source: internal/component/config/declared_root.go -- DeclaredRootEntries, RootEntry -->
 <!-- source: internal/component/config/plugin_verify.go -- BuildReloadSections -->
 <!-- source: internal/component/plugin/server/reload_compensation.go -- reloadConfigSections -->
@@ -828,8 +852,24 @@ producer that will run, in-process or `process separate`, so boot's config-path
 phase counts it although the explicit phase starts it: the writer and its own
 dependencies (`rib` for `fib-kernel`) start first. A foreign program an
 `external { run }` block names is not the compiled registration that shares
-its name, declares its own needs, and counts as no producer. `ze doctor` and
-the offline `| implied` evaluation judge the same set. The producers that declare it are
+its name, declares its own needs, and counts as no producer.
+
+A producer that a held `ConfigNeeds` entry pulls counts when the path of the need
+is configuration that the producer declares, in `ConfigRoots` or `ConfigReads`
+(`registry.HeldNeedProducers`). The static routes of a network instance or of a routing
+table are such configuration, so they load the writer. An IGP that `bgp ls-export` pulls
+is not: the path is a setting of BGP, so the IGP runs and loads no writer at boot. `ze doctor`,
+the kernel capability checks and
+the offline `| implied` evaluation judge the same set. A reload, and the undo of a rejected
+one, ask the same question for the plugins that they start (`computeWillRunProducers`), so
+the commit that adds the first network instance with static routes loads the writer too. A
+reload also counts each producer that already runs, whatever loaded it.
+<!-- source: internal/component/plugin/registry/dataplane_writer.go -- HeldNeedProducers -->
+<!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- computeWillRunProducers -->
+<!-- test: internal/component/plugin/server/instance_autoload_test.go TestFirstInstanceBlockLoadsFIBWriter -->
+<!-- test: internal/component/plugin/server/instance_autoload_test.go TestInstanceProducerGetsFIBWriter -->
+
+The producers that declare it are
 `static`, `ospf`, `isis`, `ldp`, `rsvp-te` and BGP EPE
 (`internal/component/bgp/plugins/epe`): none of them names a FIB plugin in
 `Dependencies`, and `TestNoRegistrationDependsOnAFIBWriter`
@@ -1231,6 +1271,9 @@ Instead, Ze attaches the read-only `resolved` JSON companion alongside `root`
 and `data` on the plugin's requested sections during configure, verify, apply,
 and rollback or compensation (`BuildEndpointSections`, `BuildReloadSections`,
 `BuildEndpointDiffs`).
+A path in the block of a network instance belongs to the root
+`network/instance/*/<block>`, and Ze refuses a plugin that does not request it.
+The `resolved` value of a section has the references of its own instance only.
 <!-- source: internal/component/config/yang/projection.go -- NewProjectionPlan, Resolved.WithProjections, ProjectionPlan.Reads, ProjectionPlan.Project -->
 <!-- source: internal/component/config/plugin_verify.go -- BuildEndpointSections, BuildReloadSections, BuildEndpointDiffs -->
 

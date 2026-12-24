@@ -89,7 +89,7 @@ func BuildGraph(tree *Tree, schema *Schema) *Graph {
 	addBusEdges(g, tree)
 	addAuthzEdges(g, tree)
 	addListenerNodes(g, tree, schema)
-	addPluginRegistryEdges(g)
+	addPluginRegistryEdges(g, tree)
 	addAddressNodes(g, tree)
 	addAddressUsageEdges(g, tree)
 
@@ -346,12 +346,32 @@ const (
 )
 
 // addPluginRegistryEdges adds edges from registered plugins to their declared config roots.
-func addPluginRegistryEdges(g *Graph) {
+// A root that crosses the list of network instances has one section node for each instance
+// that has the block, because the declared text names no section of the config.
+func addPluginRegistryEdges(g *Graph, tree *Tree) {
 	var tb textbuf.Buffer
+	treeMap := tree.ToMap()
+	sections := make(map[string]bool)
+	addEntries := func(pluginID, root string) {
+		for _, path := range DeclaredRootPaths(treeMap, root) {
+			sectionID := tb.Reset().Str("section/").Str(path).String()
+			if !sections[sectionID] {
+				sections[sectionID] = true
+				g.addNode(sectionID, NodeSection, path)
+				top, _, _ := strings.Cut(path, PathSep)
+				g.addEdge(tb.Reset().Str("section/").Str(top).String(), sectionID, EdgeContains)
+			}
+			g.addEdge(pluginID, sectionID, EdgeConfigRoot)
+		}
+	}
 	for pluginName, roots := range registry.ConfigRootsMap() {
 		pluginID := tb.Reset().Str("plugin/").Str(pluginName).String()
 		g.addNode(pluginID, NodePlugin, pluginName)
 		for _, root := range roots {
+			if crossesList(root) {
+				addEntries(pluginID, root)
+				continue
+			}
 			g.addEdge(pluginID, tb.Reset().Str("section/").Str(root).String(), EdgeConfigRoot)
 		}
 	}

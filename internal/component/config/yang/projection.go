@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -29,6 +30,13 @@ type ProjectionAnswer struct {
 	HasIPv4  bool           `json:"has-ipv4"`
 	HasIPv6  bool           `json:"has-ipv6"`
 }
+
+// anyEntry stands for every entry of a list in a declared root, and alone for
+// every root.
+const anyEntry = "*"
+
+// instanceList is the path of the list of network instances.
+var instanceList = []string{networkinstance.ConfigRoot, networkinstance.InstanceListKey}
 
 type projectionSource struct {
 	read    string
@@ -61,9 +69,12 @@ type ProjectionPlan struct {
 type projectionPath struct {
 	nodes           []Cursor
 	addressablePath string
-	qualified       string
-	name            string
-	source          projectionSource
+	// entryPath is the whole path with "*" after each list, as a declared root
+	// that crosses a list writes it.
+	entryPath string
+	qualified string
+	name      string
+	source    projectionSource
 }
 
 // WithProjections binds the external declarations to this generation of the
@@ -166,7 +177,7 @@ func NewProjectionPlan(schema *Resolved, modules, roots []string) (*ProjectionPl
 		return strings.Compare(a.qualified, b.qualified)
 	})
 	for _, path := range discovered {
-		root, ok := matchProjectionRoot(path.addressablePath, roots)
+		root, ok := matchProjectionRoot(path, roots)
 		if !ok {
 			return nil, missingRootError(path, neededProjectionRoot(path))
 		}
@@ -193,11 +204,17 @@ func missingRootError(path projectionPath, needed string) error {
 		"add "+quoted(needed)+" to wants-config in the plugin's Stage 1 registration")
 }
 
-func matchProjectionRoot(addressablePath string, roots []string) (string, bool) {
+// matchProjectionRoot answers the most specific root that covers path. A root
+// that crosses a list compares with the path that names its entries.
+func matchProjectionRoot(path projectionPath, roots []string) (string, bool) {
 	bestRoot := ""
 	bestScore := -1
 	for _, root := range roots {
-		score, ok := rootMatchSpecificity(root, addressablePath)
+		target := path.addressablePath
+		if strings.Contains(root, "/"+anyEntry+"/") {
+			target = path.entryPath
+		}
+		score, ok := rootMatchSpecificity(root, target)
 		if !ok {
 			continue
 		}
@@ -213,7 +230,7 @@ func matchProjectionRoot(addressablePath string, roots []string) (string, bool) 
 }
 
 func rootMatchSpecificity(root, addressablePath string) (int, bool) {
-	if root == "*" {
+	if root == anyEntry {
 		return 0, addressablePath != ""
 	}
 	norm := strings.Trim(root, "/")
@@ -247,6 +264,9 @@ func addressableNodes(nodes []Cursor) []Cursor {
 func neededProjectionRoot(path projectionPath) string {
 	leaf := path.nodes[len(path.nodes)-1]
 	leafModule := leaf.Node().Module
+	if root, inInstance := instanceBlockRoot(path); inInstance {
+		return root
+	}
 	addressable := addressableNodes(path.nodes)
 	limit := min(len(addressable), len(path.nodes)-1)
 	for i := range limit {
@@ -260,10 +280,42 @@ func neededProjectionRoot(path projectionPath) string {
 	return leaf.Node().Name
 }
 
+// instanceBlockRoot answers the root of the block of a network instance that
+// path is in. A plugin gets such a block for each instance, and never the whole
+// list, which holds the blocks of other features.
+func instanceBlockRoot(path projectionPath) (string, bool) {
+	block := len(instanceList)
+	if len(path.nodes) <= block+1 {
+		return "", false
+	}
+	for i, name := range instanceList {
+		if path.nodes[i].Node().Name != name {
+			return "", false
+		}
+	}
+	return joinEntryNames(path.nodes[:block+1]), true
+}
+
 func joinNodeNames(nodes []Cursor) string {
 	names := make([]string, len(nodes))
 	for i, cursor := range nodes {
 		names[i] = cursor.Node().Name
+	}
+	return strings.Join(names, "/")
+}
+
+// joinEntryNames writes nodes as a declared root does: "*" stands for the entry
+// of each list on the way.
+func joinEntryNames(nodes []Cursor) string {
+	names := make([]string, 0, 2*len(nodes))
+	for i, cursor := range nodes {
+		names = append(names, cursor.Node().Name)
+		if i == len(nodes)-1 {
+			break
+		}
+		if cursor.Node().IsList() {
+			names = append(names, anyEntry)
+		}
 	}
 	return strings.Join(names, "/")
 }
@@ -281,6 +333,7 @@ func newProjectionPath(leaf Cursor, name string, source projectionSource) projec
 	}
 	path.qualified = strings.Join(names, "/")
 	path.addressablePath = joinNodeNames(addressableNodes(path.nodes))
+	path.entryPath = joinEntryNames(path.nodes)
 	return path
 }
 

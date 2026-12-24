@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -691,7 +692,7 @@ func TestPlanGivesUpOnAPluginThatDoesNotAnswer(t *testing.T) {
 	})
 	plan := &operationPlan{gateway: gateway, txID: "tx-silent", budget: 20 * time.Millisecond}
 
-	_, err := plan.decomposeRoot(t.Context(), objectOwner, nil, transaction.DecomposeRequest{Root: objectRoot})
+	_, err := plan.decomposeRoot(t.Context(), objectOwner, nil, &operationPlace{entry: &config.RootEntry{Root: objectRoot}}, transaction.DecomposeRequest{Root: objectRoot})
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.ErrorContains(t, err, objectOwner)

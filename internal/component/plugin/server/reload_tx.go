@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -932,62 +933,181 @@ type operationPlan struct {
 	budget time.Duration
 }
 
-// decomposeRoots orders the requests by root. A projected change belongs to
+// operationPlace is one place of a declared root: the root itself, or the block
+// of one network instance when the root crosses the list of instances. active
+// and candidate hold that place in each configuration, with "{}" as the data of
+// a configuration that does not have it.
+type operationPlace struct {
+	entry             *config.RootEntry
+	active, candidate rpc.ConfigSection
+}
+
+// places lists the places of root in the running and the candidate
+// configuration, by instance name. Each configuration is read alone, because
+// the key that a tree stores an instance under can differ between them.
+func (p *operationPlan) places(root string) ([]*operationPlace, error) {
+	byInstance := make(map[string]*operationPlace)
+	read := func(tree map[string]any, side func(*operationPlace) *rpc.ConfigSection) error {
+		entries, err := config.DeclaredRootEntries(nil, tree, []string{root})
+		if err != nil {
+			return err
+		}
+		for i := range entries {
+			entry := &entries[i]
+			place := byInstance[entry.NetworkInstance]
+			if place == nil {
+				absent := rpc.ConfigSection{Root: root, NetworkInstance: entry.NetworkInstance, Data: "{}"}
+				place = &operationPlace{active: absent, candidate: absent}
+				byInstance[entry.NetworkInstance] = place
+			}
+			place.entry = entry
+			section := side(place)
+			section.Table = entry.Table
+			section.Interfaces = entry.Interfaces
+			if section.Data, err = marshalOperationRoot(tree, entry.Path); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	// The candidate is last, so entry has its table and interfaces when both
+	// configurations have the place.
+	if err := read(p.runningTree, func(place *operationPlace) *rpc.ConfigSection { return &place.active }); err != nil {
+		return nil, err
+	}
+	if err := read(p.candidateTree, func(place *operationPlace) *rpc.ConfigSection { return &place.candidate }); err != nil {
+		return nil, err
+	}
+	places := make([]*operationPlace, 0, len(byInstance))
+	for _, name := range slices.Sorted(maps.Keys(byInstance)) {
+		places = append(places, byInstance[name])
+	}
+	return places, nil
+}
+
+// diffs returns the sections of this place, or one empty section for a place
+// with no change of its own that is asked all the same: a binder answers for a
+// disturbed address, and a decomposer for a further root that changed.
+func (l *operationPlace) diffs(sections []transaction.DiffSection, asked bool) []transaction.DiffSection {
+	var own []transaction.DiffSection
+	for i := range sections {
+		if sections[i].NetworkInstance == l.entry.NetworkInstance {
+			own = append(own, sections[i])
+		}
+	}
+	if len(own) == 0 && asked {
+		own = append(own, transaction.DiffSection{
+			Root: l.entry.Root, NetworkInstance: l.entry.NetworkInstance,
+			Table: l.entry.Table, Interfaces: l.entry.Interfaces,
+		})
+	}
+	return own
+}
+
+// sign puts the network instance of this place on the operations that answer
+// for it, so the coverage check and an undo find the section they apply. It
+// refuses an answer that names another instance, which was not asked.
+func (l *operationPlace) sign(ops []transaction.ConfigOperation) ([]transaction.ConfigOperation, error) {
+	signed := slices.Clone(ops)
+	for i := range signed {
+		op := &signed[i]
+		if op.Root != l.entry.Root {
+			continue
+		}
+		if op.NetworkInstance == "" {
+			op.NetworkInstance = l.entry.NetworkInstance
+		}
+		if op.NetworkInstance != l.entry.NetworkInstance {
+			return nil, fmt.Errorf("plugin %s answered operation %s for network instance %q, and ze asked it about %s",
+				op.Owner, op.ID, op.NetworkInstance, placeName(l.entry.Key()))
+		}
+	}
+	return signed, nil
+}
+
+// placeName names a section for the operator.
+func placeName(key rpc.SectionKey) string {
+	if key.NetworkInstance == "" {
+		return key.Root
+	}
+	return key.Root + " in network instance " + key.NetworkInstance
+}
+
+// decomposeRoots orders the requests by root, and by network instance for a
+// root that crosses the list of instances. A projected change belongs to
 // one endpoint, even if other endpoints also decompose the same root.
 //
 // Only a registered in-process decomposer can name further roots, so it alone
 // gets their sides and is asked for a change of one. The decompose message to a
 // plugin that declares its own decomposition carries its own root.
 func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []string) ([]transaction.ConfigOperation, error) {
-	retainedRoots, _ := ctx.Value(retainedOperationRootsKey{}).(map[string]bool)
+	retained, _ := ctx.Value(retainedOperationRootsKey{}).(map[rpc.SectionKey]bool)
 	var operations []transaction.ConfigOperation
 	for _, root := range roots {
-		if retainedRoots[root] {
+		places, err := p.places(root)
+		if err != nil {
+			return nil, err
+		}
+		for _, place := range places {
+			if retained[place.entry.Key()] {
+				continue
+			}
+			ops, err := p.decomposePlace(ctx, place, disturbed)
+			if err != nil {
+				return nil, err
+			}
+			operations = append(operations, ops...)
+		}
+	}
+	return operations, nil
+}
+
+// decomposePlace asks each decomposer of the root for the operations of one
+// place.
+func (p *operationPlan) decomposePlace(ctx context.Context, place *operationPlace, disturbed []string) ([]transaction.ConfigOperation, error) {
+	root := place.entry.Root
+	req := transaction.DecomposeRequest{
+		TransactionID: p.txID, Root: root,
+		ActiveRoot: place.active.Data, CandidateRoot: place.candidate.Data,
+		DisturbedAddresses: disturbed, Origin: transaction.ReloadOriginFrom(ctx),
+	}
+	var operations []transaction.ConfigOperation
+	answer := func(ops []transaction.ConfigOperation, err error) error {
+		if err != nil {
+			return err
+		}
+		signed, err := place.sign(ops)
+		if err != nil {
+			return err
+		}
+		operations = append(operations, signed...)
+		return nil
+	}
+	decomposer, registered := transaction.OperationDecomposerFor(root)
+	if registered {
+		further := p.further[root]
+		req.Further = further.sides
+		asked := len(disturbed) > 0 || further.changed
+		for _, diff := range place.diffs(p.diffs[root], asked) {
+			req.Diff = diff
+			if err := answer(decomposer(ctx, req)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, participant := range p.participants {
+		if !decomposesRoot(participant, root) {
 			continue
 		}
-		activeRoot, err := marshalOperationRoot(p.runningTree, root)
-		if err != nil {
-			return nil, err
+		plan := p.schema.Projection(participant.Name)
+		if registered && plan == nil {
+			continue
 		}
-		candidateRoot, err := marshalOperationRoot(p.candidateTree, root)
-		if err != nil {
-			return nil, err
-		}
-		req := transaction.DecomposeRequest{
-			TransactionID: p.txID, Root: root,
-			ActiveRoot: activeRoot, CandidateRoot: candidateRoot,
-			DisturbedAddresses: disturbed, Origin: transaction.ReloadOriginFrom(ctx),
-		}
-		decomposer, registered := transaction.OperationDecomposerFor(root)
-		if registered {
-			further := p.further[root]
-			req.Further = further.sides
-			asked := len(disturbed) > 0 || further.changed
-			for _, diff := range diffsOrEmpty(root, p.diffs[root], asked) {
-				req.Diff = diff
-				ops, err := decomposer(ctx, req)
-				if err != nil {
-					return nil, err
-				}
-				operations = append(operations, ops...)
-			}
-		}
-		for _, participant := range p.participants {
-			if !decomposesRoot(participant, root) {
-				continue
-			}
-			plan := p.schema.Projection(participant.Name)
-			if registered && plan == nil {
-				continue
-			}
-			sections := participant.OwnedDiffs(root, p.diffs)
-			for _, diff := range diffsOrEmpty(root, sections, len(disturbed) > 0) {
-				req.Diff = diff
-				ops, err := p.decomposeRoot(ctx, participant.Name, plan, req)
-				if err != nil {
-					return nil, err
-				}
-				operations = append(operations, ops...)
+		sections := participant.OwnedDiffs(root, p.diffs)
+		for _, diff := range place.diffs(sections, len(disturbed) > 0) {
+			req.Diff = diff
+			if err := answer(p.decomposeRoot(ctx, participant.Name, plan, place, req)); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -1031,16 +1151,6 @@ func (p *operationPlan) splitActivateOnly(ops []transaction.ConfigOperation) (ke
 	return kept, activations
 }
 
-// diffsOrEmpty returns the diff sections of one root, or one empty section for
-// a root with no change of its own that is asked all the same: a binder answers
-// for a disturbed address, and a decomposer for a further root that changed.
-func diffsOrEmpty(root string, sections []transaction.DiffSection, asked bool) []transaction.DiffSection {
-	if len(sections) == 0 && asked {
-		return []transaction.DiffSection{{Root: root}}
-	}
-	return sections
-}
-
 func decomposesRoot(participant transaction.Participant, root string) bool {
 	if !slices.Contains(participant.ConfigRoots, root) {
 		return false
@@ -1052,24 +1162,27 @@ func decomposesRoot(participant transaction.Participant, root string) bool {
 
 // decomposeRoot pairs each section with answers from its own snapshot. A
 // plugin can retain the active answers for undo until the transaction settles.
-func (p *operationPlan) decomposeRoot(ctx context.Context, owner string, plan *yang.ProjectionPlan, req transaction.DecomposeRequest) ([]transaction.ConfigOperation, error) {
+func (p *operationPlan) decomposeRoot(ctx context.Context, owner string, plan *yang.ProjectionPlan, place *operationPlace, req transaction.DecomposeRequest) ([]transaction.ConfigOperation, error) {
 	if p.gateway == nil {
 		return nil, fmt.Errorf("plugin %s declares operation decomposition for root %s but no event gateway is available", owner, req.Root)
 	}
 	event := transaction.ConfigOperationDecomposeEvent{
 		TransactionID:      p.txID,
 		Root:               req.Root,
+		NetworkInstance:    place.entry.NetworkInstance,
+		ActivePlacement:    transaction.OperationPlacement{Table: place.active.Table, Interfaces: place.active.Interfaces},
+		CandidatePlacement: transaction.OperationPlacement{Table: place.candidate.Table, Interfaces: place.candidate.Interfaces},
 		ActiveRoot:         req.ActiveRoot,
 		CandidateRoot:      req.CandidateRoot,
 		Diff:               req.Diff,
 		DisturbedAddresses: req.DisturbedAddresses,
 	}
 	if plan != nil {
-		active, err := plan.Project(req.Root, config.PluginConfigMap(p.runningTree))
+		active, err := place.entry.Resolve(plan, config.PluginConfigMap(p.runningTree))
 		if err != nil {
 			return nil, err
 		}
-		candidate, err := plan.Project(req.Root, config.PluginConfigMap(p.candidateTree))
+		candidate, err := place.entry.Resolve(plan, config.PluginConfigMap(p.candidateTree))
 		if err != nil {
 			return nil, err
 		}
@@ -1088,12 +1201,12 @@ func (p *operationPlan) decomposeRoot(ctx context.Context, owner string, plan *y
 	if _, err := p.gateway.EmitConfigEvent(transaction.EventOperationDecomposeFor(owner), payload); err != nil {
 		return nil, fmt.Errorf("emit operation decompose %s: %w", req.Root, err)
 	}
-	operations, err := waitDecomposeAck(answerCtx, owner, req.Root, p.okCh, p.failedCh)
+	operations, err := waitDecomposeAck(answerCtx, owner, place.entry.Key(), p.okCh, p.failedCh)
 	if err == nil {
 		return operations, nil
 	}
 	if ctx.Err() == nil && answerCtx.Err() != nil {
-		return nil, fmt.Errorf("plugin %s did not plan the change of %s within %s: %w", owner, req.Root, p.budget, err)
+		return nil, fmt.Errorf("plugin %s did not plan the change of %s within %s: %w", owner, placeName(place.entry.Key()), p.budget, err)
 	}
 	return nil, err
 }
@@ -1191,22 +1304,28 @@ func trySendDecomposeAck(done <-chan struct{}, ch chan<- transaction.ConfigOpera
 	}
 }
 
-func waitDecomposeAck(ctx context.Context, pluginName, root string, okCh, failedCh <-chan transaction.ConfigOperationDecomposeAck) ([]transaction.ConfigOperation, error) {
+func waitDecomposeAck(ctx context.Context, pluginName string, key rpc.SectionKey, okCh, failedCh <-chan transaction.ConfigOperationDecomposeAck) ([]transaction.ConfigOperation, error) {
 	for {
 		select {
 		case ack := <-okCh:
-			if ack.Plugin != pluginName || ack.Root != root {
+			if ack.Plugin != pluginName {
+				continue
+			}
+			if key != (rpc.SectionKey{Root: ack.Root, NetworkInstance: ack.NetworkInstance}) {
 				continue
 			}
 			if ack.Status != transaction.CodeOK {
-				return nil, fmt.Errorf("operation decompose for %s/%s failed: %s", pluginName, root, ack.Error)
+				return nil, fmt.Errorf("operation decompose for %s/%s failed: %s", pluginName, placeName(key), ack.Error)
 			}
 			return ack.Operations, nil
 		case ack := <-failedCh:
-			if ack.Plugin != pluginName || ack.Root != root {
+			if ack.Plugin != pluginName {
 				continue
 			}
-			return nil, fmt.Errorf("operation decompose for %s/%s failed: %s", pluginName, root, ack.Error)
+			if key != (rpc.SectionKey{Root: ack.Root, NetworkInstance: ack.NetworkInstance}) {
+				continue
+			}
+			return nil, fmt.Errorf("operation decompose for %s/%s failed: %s", pluginName, placeName(key), ack.Error)
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
@@ -1312,6 +1431,12 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 		procs = append(procs, ap.proc)
 		if reg := ap.proc.Registration(); reg != nil {
 			declaredRoots = append(declaredRoots, reg.WantsConfigRoots...)
+			// The blocks in the instances are filed below under the text that
+			// another plugin declared. A plugin that asks for every root gets
+			// them in the change of the whole section instead.
+			if slices.Contains(reg.WantsConfigRoots, wildcardConfigRoot) {
+				declaredRoots = append(declaredRoots, networkinstance.ConfigRoot)
+			}
 		}
 	}
 	procs = append(procs, deferredProcs...)
@@ -1325,7 +1450,10 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 		return nil, nil, nil, err
 	}
 	allRoots := make([]string, 0, len(diffMap))
-	for root := range diffMap {
+	for root, sections := range diffMap {
+		if slices.ContainsFunc(sections, func(section transaction.DiffSection) bool { return section.NetworkInstance != "" }) {
+			continue
+		}
 		allRoots = append(allRoots, root)
 	}
 	slices.Sort(allRoots)
@@ -1448,9 +1576,11 @@ func declaredDiffSections(diff *config.ConfigDiff, runningTree, candidateTree ma
 // with the concrete list of roots that actually changed this transaction.
 // Plugins with explicit roots are copied verbatim so the orchestrator sees
 // exactly the roots the plugin registered interest in. The wildcard list
-// is sorted by the caller, so the resulting slice is deterministic.
+// is sorted by the caller, so the resulting slice is deterministic. It has no
+// root that crosses the list of network instances, which is another plugin's
+// declaration: "network" is in it when a block in an instance changed.
 func expandWildcardRoots(declared, allRoots []string) []string {
-	if slices.Contains(declared, "*") {
+	if slices.Contains(declared, wildcardConfigRoot) {
 		out := make([]string, len(allRoots))
 		copy(out, allRoots)
 		return out

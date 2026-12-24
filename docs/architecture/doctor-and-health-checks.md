@@ -1289,18 +1289,23 @@ programs kernel labels is the one that carries the requirement. The answer
 |--------|--------------------|
 | `fib { kernel { } }`, or a bus endpoint that runs `fib-kernel` | yes |
 | No FIB writer chosen, a plugin that declares `NeedsDataPlane` (LDP, RSVP-TE and others), and `interface { backend }` is `kernel` or absent | yes |
-| The same with `backend vpp` | no, the engine loads `fib-vpp` |
+| The same, and the producer is loaded by its own block in a network instance or in a routing table (`static`) | yes |
+| A producer that the setting of another feature loads, such as the IGP of `bgp ls-export`, and nothing else | no |
+| The same as the second row with `backend vpp` | no, the engine loads `fib-vpp` |
 | Another FIB writer chosen, such as `fib { p4 { } }` | no |
 | A labeled BGP family, with no FIB writer and no such plugin | no, nothing writes routes |
 
 The second row comes from `registry.JudgeDataPlaneWriter`, the judgement boot and
-reload make (`docs/architecture/plugin/plugin-system.md`). So an `ldp { }` block
+reload make (`docs/architecture/plugin/plugin-system.md`), and the next two from
+`registry.HeldNeedProducers`. So an `ldp { }` block
 with no `fib { }` block is refused on a kernel with no MPLS. The predicates read
 the config only: a plugin given with `--plugin` on the command line is not in
 their answer.
 <!-- source: internal/component/kernelcap/predicate.go -- kernelFIBLoads, pluginsThatWillRun -->
 <!-- source: internal/component/plugin/registry/dataplane_writer.go -- JudgeDataPlaneWriter -->
+<!-- source: internal/component/plugin/registry/dataplane_writer.go -- HeldNeedProducers -->
 <!-- test: internal/component/doctor/capability_test.go TestKernelPredicatesFollowTheLoadedFIBWriter -->
+<!-- test: internal/component/kernelcap/predicate_instance_test.go TestProducerOfAnInstanceWillRun -->
 
 ### A dead label space is repaired, not reported
 
@@ -2613,7 +2618,7 @@ remains owned by that original resource until its recovery is confirmed.
 | `plugin-fatal-stop` | pre-config | `doctor-plugin-stop-cleanup-late` (warning) | each `stop-cleanup-late` entry of the last-stop record: the stop went on before that plugin finished its cleanup, so state it installs may remain | `journalctl -u ze --until <time> \| grep <plugin>` |
 | `plugin-autoload` | post-config | `doctor-plugin-autoload-unresolved` (error) | the config's auto-load set that `registry.ResolveDependencies` refuses, with the boot refusal's text | the fix the refusal names |
 | `plugin-setup` | pre-config | `doctor-plugin-setup-failed` (error for hard, warning for soft) | each `registry.SetupResults` failure, with the recorded reason | the remedy after the reason's last `; `, else `ze show plugin list` |
-| `plugin-dataplane-writer` | post-config | `doctor-plugin-no-dataplane-writer` (error) | the plugins the config runs (its auto-load set, less any name a plugin block declares, and its compiled-in plugin blocks; a foreign `external { run }` program is none of them) hold a `NeedsDataPlane` producer, no `ProgramsFIB` plugin is selected or configured, and `registry.JudgeDataPlaneWriter` refuses the data plane the config selects: the boot and reload refusal of `appendDataPlaneWriterWithReason` / `judgeReloadWriters`, in its words | the fix the refusal names |
+| `plugin-dataplane-writer` | post-config | `doctor-plugin-no-dataplane-writer` (error) | the plugins the config runs (its auto-load set, less any name a plugin block declares, its compiled-in plugin blocks, and the producers that own the block of a held need; a foreign `external { run }` program is none of them) hold a `NeedsDataPlane` producer, no `ProgramsFIB` plugin is selected or configured, and `registry.JudgeDataPlaneWriter` refuses the data plane the config selects: the boot and reload refusal of `appendDataPlaneWriterWithReason` / `judgeReloadWriters`, in its words | the fix the refusal names |
 | `fib-dummy-holds-routes` | post-config | `doctor-fib-dummy-holds-routes` (warning when any `NeedsDataPlane` producer is selected, naming each; info otherwise; silent without `fib dummy`) | `fib dummy` holds selected system RIB routes in memory and writes them to no forwarding table (named-table static routes, policy routing, IPsec tunnel-source guards, and interface addresses are outside the system RIB and untouched) | `delete fib dummy` |
 | `recent-events` | runtime | `doctor-fib-dummy-invalid-change` (warning event, raised once for each reason via `RaiseIssue`) | `fib-dummy` received a `(system-rib, best-change)` entry carrying an invalid prefix or no route table, counted it in `invalid-changes`, and held it nowhere | `ze show fib dummy \| counters` |
 | `plugin-removal-recovery` | runtime | `doctor-plugin-removal-unrecovered` (error) | each `pluginRemoval` whose restore after a refused reload failed (`recoveryErr`), with plugin and cause | `ze request reload`, which retries the restore first |

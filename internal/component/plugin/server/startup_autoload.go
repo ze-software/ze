@@ -201,7 +201,18 @@ func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
 	// The judgement runs even when no config root selected a plugin: an
 	// explicit bus endpoint is a producer that will run too, and its writer
 	// starts in this phase, before the explicit phase starts the producer.
-	needed, err := s.appendDataPlaneWriterWithReason(needed, s.config.DataPlane, seedReasons)
+	//
+	// With no answer about the config needs, the resolution below refuses a set
+	// that has one, so nothing is judged from them here.
+	var held []string
+	if s.config.ConfigNeedHolds != nil {
+		producers, err := registry.HeldNeedProducers(slices.Concat(needed, s.configuredCompiledPlugins()), s.config.ConfigNeedHolds)
+		if err != nil {
+			return nil, err
+		}
+		held = producers
+	}
+	needed, err := s.appendDataPlaneWriterWithReason(needed, held, s.config.DataPlane, seedReasons)
 	if err != nil {
 		return nil, err
 	}
@@ -242,9 +253,13 @@ func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
 // An unresolvable data plane refuses the entire selection before any route
 // producer starts. Both boot and reload MUST propagate that refusal.
 // reasons, when not nil, records why each added writer was loaded.
-func (s *Server) appendDataPlaneWriterWithReason(needed []string, dataPlane string, reasons map[string]AutoLoadReason) ([]string, error) {
+//
+// held are the producers that own the configuration of a held need
+// (registry.HeldNeedProducers). They count, and the resolution of the
+// dependencies is what adds them to the set.
+func (s *Server) appendDataPlaneWriterWithReason(needed, held []string, dataPlane string, reasons map[string]AutoLoadReason) ([]string, error) {
 	chosenFIB := s.bootChosenFIB(needed)
-	producers := append(slices.Clone(needed), s.configuredCompiledPlugins()...)
+	producers := slices.Concat(needed, s.configuredCompiledPlugins(), held)
 	// The judgement boot, reload, and `ze doctor` share.
 	writer, err := registry.JudgeDataPlaneWriter(producers, chosenFIB, dataPlane)
 	if err != nil {
@@ -536,7 +551,9 @@ func (s *Server) collectProcessesForRemovedConfigPaths(removedRoots []string, tr
 // the last: the firewall owns `firewall` and `system/conntrack`, and stopping
 // it on `system conntrack` alone would run its stop flush over the tables the
 // remaining `firewall {}` block still configures. Presence is the test
-// removal recovery uses (navigateNestedMap, restoreRemovedPlugin).
+// removal recovery uses (config.DeclaredRootPaths, restoreRemovedPlugin): a root
+// that crosses the list of network instances is held while one of them has the
+// block.
 func rootRemovalStopsOwner(roots []string, removedSet map[string]bool, tree map[string]any) bool {
 	removed := false
 	for _, root := range roots {
@@ -544,7 +561,7 @@ func rootRemovalStopsOwner(roots []string, removedSet map[string]bool, tree map[
 			removed = true
 			continue
 		}
-		if navigateNestedMap(tree, root) != nil {
+		if len(config.DeclaredRootPaths(tree, root)) > 0 {
 			return false
 		}
 	}

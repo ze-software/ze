@@ -410,7 +410,16 @@ func EvaluateImpliedEndpoints(tree *config.Tree) []config.ImpliedEndpoint {
 	}
 
 	// Rule 2: DataPlane writer (data-plane).
-	appendOfflineDataPlaneWriter(&needed, seen, seedReasons, explicitNames, explicitCompiled, treeMap)
+	var held []string
+	if needHolds != nil {
+		willRun := slices.Concat(needed, slices.Sorted(maps.Keys(explicitCompiled)))
+		// The daemon refuses a set that does not resolve, and rule 4b then
+		// lists the plugins without their dependencies.
+		if producers, err := registry.HeldNeedProducers(willRun, needHolds); err == nil {
+			held = producers
+		}
+	}
+	appendOfflineDataPlaneWriter(&needed, held, seen, seedReasons, explicitNames, explicitCompiled, treeMap)
 
 	// Rule 3: Families (family).
 	for _, fam := range collectConfiguredFamiliesFromTree(tree) {
@@ -522,15 +531,14 @@ func collectExplicitEndpointSets(tree *config.Tree) (names, compiled map[string]
 
 func appendOfflineDataPlaneWriter(
 	needed *[]string,
+	held []string,
 	seen map[string]bool,
 	seedReasons map[string]AutoLoadReason,
 	explicitNames map[string]bool,
 	explicitCompiled map[string]bool,
 	treeMap map[string]any,
 ) {
-	producers := make([]string, 0, len(*needed)+len(explicitCompiled))
-	producers = append(producers, *needed...)
-	producers = append(producers, slices.Sorted(maps.Keys(explicitCompiled))...)
+	producers := slices.Concat(*needed, slices.Sorted(maps.Keys(explicitCompiled)), held)
 	producerIndex := slices.IndexFunc(producers, registry.NeedsDataPlane)
 	if producerIndex < 0 {
 		return

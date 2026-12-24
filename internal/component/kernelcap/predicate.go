@@ -54,7 +54,7 @@ func kernelFIBLoads(tree *config.Tree) bool {
 		return false
 	}
 	willRun, err := pluginsThatWillRun(tree)
-	// refuse-by-default: guards MPLSInUse -- the config loader refuses the same bus block, so no plugin runs for this config
+	// refuse-by-default: guards MPLSInUse -- the config loader refuses the same bus block, and boot refuses the same unresolved dependency, so no plugin runs for this config
 	if err != nil {
 		return false
 	}
@@ -81,7 +81,8 @@ func kernelFIBLoads(tree *config.Tree) bool {
 
 // pluginsThatWillRun answers the compiled plugins boot counts when it judges
 // the data-plane writer (Server.appendDataPlaneWriterWithReason): the ones the
-// config sections select, then the ones the bus endpoints run. An endpoint that
+// config sections select, the ones the bus endpoints run, then the producers
+// that own the config of a held need (registry.HeldNeedProducers). An endpoint that
 // has the name of a compiled plugin replaces it, also when it runs a foreign
 // program, and a foreign program is no compiled plugin.
 func pluginsThatWillRun(tree *config.Tree) ([]string, error) {
@@ -97,7 +98,12 @@ func pluginsThatWillRun(tree *config.Tree) ([]string, error) {
 	}
 	selected := registry.PluginsForConfigPaths(config.CollectContainerPaths(tree))
 	selected = slices.DeleteFunc(selected, func(name string) bool { return written[name] })
-	return append(selected, compiled...), nil
+	willRun := slices.Concat(selected, compiled)
+	held, err := registry.HeldNeedProducers(willRun, config.ConfigNeedHolds(tree.ToMap()))
+	if err != nil {
+		return nil, err
+	}
+	return append(willRun, held...), nil
 }
 
 // MPLSInUse reports whether the configuration asks the LINUX KERNEL to forward

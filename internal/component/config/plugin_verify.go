@@ -361,16 +361,15 @@ func BuildReloadSections(plan *yang.ProjectionPlan, previous, candidate map[stri
 			Table:           entry.Table,
 			Interfaces:      entry.Interfaces,
 		}
-		if plan != nil {
-			resolved, err := plan.Project(entry.Root, active)
-			if err != nil {
-				return nil, err
-			}
-			section.Resolved = resolved
+		section.Resolved, err = entry.Resolve(plan, active)
+		if err != nil {
+			return nil, err
 		}
 		if subtree == nil {
 			if !changed[entry.Key()] {
-				if extractVisibleSubtree(before, entry.Path) == nil {
+				// The key of the entry can differ in the previous tree, so ask
+				// the entry and not its path.
+				if !entry.InPrevious {
 					continue
 				}
 			}
@@ -430,7 +429,7 @@ func BuildEndpointDiffs(plan *yang.ProjectionPlan, previous, candidate map[strin
 			continue
 		}
 		answered[key] = true
-		resolved, err := plan.Project(entry.Root, active)
+		resolved, err := entry.Resolve(plan, active)
 		if err != nil {
 			return nil, err
 		}
@@ -438,7 +437,7 @@ func BuildEndpointDiffs(plan *yang.ProjectionPlan, previous, candidate map[strin
 			diffs[at].Resolved = resolved
 			continue
 		}
-		old, err := plan.Project(entry.Root, before)
+		old, err := entry.Resolve(plan, before)
 		if err != nil {
 			return nil, err
 		}
@@ -466,7 +465,7 @@ func ExtractConfigSubtree(configTree map[string]any, path string) any {
 }
 
 func extractVisibleSubtree(configTree map[string]any, path string) any {
-	if path == "*" {
+	if path == wildcardRoot {
 		return configTree
 	}
 

@@ -250,8 +250,15 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 		for _, participant := range undo.affected {
 			if operationOwners[participant.proc.Name()] {
 				for _, decl := range participant.proc.Registration().ConfigOperations {
-					if decl.Decompose {
-						retainedRoots[decl.Root] = true
+					if !decl.Decompose {
+						continue
+					}
+					entries, err := config.DeclaredRootEntries(undo.after, undo.before, []string{decl.Root})
+					if err != nil {
+						return errors.Join(err, restoring.finishWithLock(false, false))
+					}
+					for i := range entries {
+						retainedRoots[entries[i].Key()] = true
 					}
 				}
 				continue
@@ -378,13 +385,13 @@ func (a *reloadAcceptance) operationOwners() map[string]bool {
 	return owners
 }
 
-// registeredOperationRoots answers the roots whose committed operations a decomposer compiled
+// registeredOperationRoots answers the roots, each with its network instance, whose committed operations a decomposer compiled
 // into Ze answered, for the operations that a retained owner undoes from its original journal.
 // Such an owner declares its operations without Decompose, because the registered decomposer
 // answers for the root. An operation the caller passed in, such as a filter restore, says
 // nothing about who decomposes its root.
-func (a *reloadAcceptance) registeredOperationRoots() map[string]bool {
-	roots := make(map[string]bool)
+func (a *reloadAcceptance) registeredOperationRoots() map[rpc.SectionKey]bool {
+	roots := make(map[rpc.SectionKey]bool)
 	for _, batch := range a.operationBatches() {
 		for i := range batch.operations {
 			op := &batch.operations[i]
@@ -395,7 +402,7 @@ func (a *reloadAcceptance) registeredOperationRoots() map[string]bool {
 				continue
 			}
 			if _, registered := transaction.OperationDecomposerFor(op.Root); registered {
-				roots[op.Root] = true
+				roots[rpc.SectionKey{Root: op.Root, NetworkInstance: op.NetworkInstance}] = true
 			}
 		}
 	}

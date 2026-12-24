@@ -759,8 +759,14 @@ has a named instance.
 
 Both operations are addressing, so they run before the management boundary and before each
 section apply. A commit that adds only a block of a protocol to an instance therefore has the
-device before a running engine of the protocol applies. No address operation is in the plan for the lost device: an address that went with it comes
+device before a running engine of the protocol applies.
+The order also holds for an engine that the commit starts. Its startup gives it the config before
+the interface operations, and it opens no socket there: it registers `OnRoutingActivate`, and
+`routing-activate` comes after the interfaces. An engine that opens a socket in an instance MUST
+register it.
+No address operation is in the plan for the lost device: an address that went with it comes
 back in `configure-interfaces`.
+<!-- test: internal/component/plugin/server/reload_instance_device_test.go TestInstanceEngineAppliesAfterInterfaces -->
 
 The kernel is not asked in three cases:
 

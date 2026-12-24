@@ -32,10 +32,24 @@ type ConfigOperationApplyEvent struct {
 	DeadlineMS    int64           `json:"deadline-ms,omitempty"`
 }
 
+// OperationPlacement says where the network instance of a section is in one
+// configuration. It is empty for the default instance, and for a configuration
+// in which the instance does not have the block.
+type OperationPlacement struct {
+	Table      uint32   `json:"table,omitempty"`
+	Interfaces []string `json:"interface,omitempty"`
+}
+
 // ConfigOperationDecomposeEvent asks one plugin to decompose a root diff.
 type ConfigOperationDecomposeEvent struct {
-	TransactionID     string      `json:"transaction-id"`
-	Root              string      `json:"root"`
+	TransactionID string `json:"transaction-id"`
+	Root          string `json:"root"`
+	// NetworkInstance names the instance whose block of Root the event is
+	// about. Empty means the default instance.
+	NetworkInstance    string             `json:"network-instance,omitempty"`
+	ActivePlacement    OperationPlacement `json:"active-placement,omitzero"`
+	CandidatePlacement OperationPlacement `json:"candidate-placement,omitzero"`
+
 	ActiveRoot        string      `json:"active-root,omitempty"`
 	CandidateRoot     string      `json:"candidate-root,omitempty"`
 	ActiveResolved    string      `json:"active-resolved,omitempty"`
@@ -136,6 +150,8 @@ type ConfigOperationDecomposeAck struct {
 	Status        string            `json:"status"`
 	Error         string            `json:"error,omitempty"`
 	Operations    []ConfigOperation `json:"operations,omitempty"`
+	// NetworkInstance is the one of the event that the ack answers.
+	NetworkInstance string `json:"network-instance,omitempty"`
 }
 
 // ConfigOperationVerifyAck acknowledges one operation verify callback.

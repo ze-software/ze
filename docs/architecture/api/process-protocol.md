@@ -3156,6 +3156,16 @@ plugin cannot name further roots to plan from: `config-operations` has no key
 for them, and Stage 1 refuses an entry that carries one. A decomposer compiled
 into Ze can (`docs/architecture/config/apply-ordering.md`, "A decomposer that
 plans from further roots").
+
+For the root `network/instance/*/<block>` the engine asks once for each network instance
+that changed. `active`, `candidate` and `diff` then carry `network-instance`, and each
+side carries the `table` and `interface` the instance has in that configuration. A side
+without the block has `{}` as its data, with no table and no interfaces. The engine puts
+the instance in `network-instance` of each operation that the plugin answers for that
+root, and refuses the commit when an operation names another one. An operation ID is
+unique in the whole commit, so put the name of the instance in it.
+<!-- source: internal/component/plugin/server/reload_tx.go -- operationPlan.places, operationPlace.sign -->
+<!-- test: internal/component/plugin/server/instance_operations_test.go TestInstanceDecomposeCarriesItsBlock -->
 <!-- source: pkg/plugin/rpc/types.go -- ConfigOperationDecl, ConfigOperationDecomposeInput -->
 
 None of the five has a default handler in the SDK, so a plugin that registered

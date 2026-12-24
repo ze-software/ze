@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -173,36 +174,89 @@ func cmdPluginTest(args []string) int {
 	// sends is worse than one that shows nothing.
 	treeMap := tree.ToPluginMap()
 
+	var deliveries []rootDelivery
+	for _, root := range roots {
+		answer, err := rootDeliveries(treeMap, root)
+		if err != nil {
+			var refusal textbuf.Buffer
+			refusal.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // the exit code carries the failure; a stderr write error has no other channel
+			return 1
+		}
+		deliveries = append(deliveries, answer...)
+	}
+
+	var out textbuf.Buffer
+
 	// Show tree if requested
 	if *showTree {
-		for _, root := range roots {
-			fmt.Printf("\n🌳 Config tree (root=%s):\n", root)
-			subtree := pluginserver.ExtractConfigSubtree(treeMap, root)
-			if subtree != nil {
-				jsonBytes, _ := json.MarshalIndent(subtree, "   ", "  ")
-				fmt.Printf("   %s\n", string(jsonBytes))
-			} else {
-				fmt.Printf("   (root %q not found in tree)\n", root)
-				fmt.Printf("   Available roots: %v\n", mapKeys(treeMap))
+		for _, delivery := range deliveries {
+			out.Str("\n🌳 Config tree (root=").Str(delivery.title).Str("):\n")
+			if delivery.subtree != nil {
+				jsonBytes, _ := json.MarshalIndent(delivery.subtree, "   ", "  ")
+				out.Str("   ").Str(string(jsonBytes)).Byte('\n')
+				continue
 			}
+			out.Str("   (root ").Str(strconv.Quote(delivery.root)).Str(" not found in tree)\n").
+				Str("   Available roots: [").Join(mapKeys(treeMap), " ").Str("]\n")
 		}
 	}
 
 	// Show JSON that would be sent to plugins
 	if *showJSON {
-		for _, root := range roots {
-			fmt.Printf("\n📤 JSON delivery for root=%s:\n", root)
-			subtree := pluginserver.ExtractConfigSubtree(treeMap, root)
-			if subtree != nil {
-				jsonBytes, _ := json.Marshal(subtree)
-				fmt.Printf("   config json %s %s\n", root, string(jsonBytes))
-			} else {
-				fmt.Printf("   (root %q not found)\n", root)
+		for _, delivery := range deliveries {
+			out.Str("\n📤 JSON delivery for root=").Str(delivery.title).Str(":\n")
+			if delivery.subtree != nil {
+				jsonBytes, _ := json.Marshal(delivery.subtree)
+				out.Str("   config json ").Str(delivery.root).Byte(' ').Str(string(jsonBytes)).Byte('\n')
+				continue
 			}
+			out.Str("   (root ").Str(strconv.Quote(delivery.root)).Str(" not found)\n")
 		}
+	}
+	if err := out.StdOut(); err != nil {
+		return 1
 	}
 
 	return 0
+}
+
+// rootDelivery is one section that a plugin receives for a root it asks for.
+// title is the root, with the network instance, its table and its interfaces
+// for a block of an instance. subtree is nil when the config has no such root.
+type rootDelivery struct {
+	root    string
+	title   string
+	subtree any
+}
+
+// rootDeliveries lists the sections for root: one for each network instance
+// that has the block when root crosses the list of instances, and one for any
+// other root.
+func rootDeliveries(treeMap map[string]any, root string) ([]rootDelivery, error) {
+	entries, err := config.DeclaredRootEntries(nil, treeMap, []string{root})
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return []rootDelivery{{root: root, title: root}}, nil
+	}
+	deliveries := make([]rootDelivery, 0, len(entries))
+	for i := range entries {
+		entry := &entries[i]
+		var title textbuf.Buffer
+		title.Str(root)
+		if entry.NetworkInstance != "" {
+			title.Str(" network-instance=").Str(entry.NetworkInstance).
+				Str(" table=").Uint32(entry.Table)
+		}
+		if len(entry.Interfaces) > 0 {
+			title.Str(" interface=").Join(entry.Interfaces, ",")
+		}
+		deliveries = append(deliveries, rootDelivery{
+			root: root, title: title.String(), subtree: pluginserver.ExtractConfigSubtree(treeMap, entry.Path),
+		})
+	}
+	return deliveries, nil
 }
 
 // pluginModuleFiles names selected internal modules in command-line order.

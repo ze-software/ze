@@ -432,7 +432,7 @@ Each `ConfigOperationDecl` has these fields:
 | Field | Type | Description |
 |-------|------|-------------|
 | `root` | `string` | The config root the entry is about |
-| `decompose` | `bool` | Whether the plugin answers `config-operation-decompose` for the root (`OnConfigOperationDecompose` in the Go SDK). The question carries this root alone: an entry cannot name further roots |
+| `decompose` | `bool` | Whether the plugin answers `config-operation-decompose` for the root (`OnConfigOperationDecompose` in the Go SDK). The question carries this root alone: an entry cannot name further roots. For `network/instance/*/<block>` there is one question for each network instance that changed, and `network-instance` names it |
 | `operations` | `[]string` | The operation labels the plugin emits for the root |
 
 A plugin that a reload starts, and that declares operations for a root whose

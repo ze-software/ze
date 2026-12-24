@@ -443,12 +443,21 @@ at `ze config validate`, commit, reload, and daemon start (and reported by
 - `fib vpp` under `interface backend kernel` is refused with `set interface backend vpp`.
 - `fib kernel` alone under `interface backend vpp` is refused with `set fib vpp`, because VPP's FIB would otherwise receive no routes. Writing `fib kernel` beside `fib vpp` is accepted so Linux keeps routes for the host's own traffic.
 
-A configuration whose static routes are all in named tables needs no FIB plugin
-at all, because static programs those routes itself. Named-table routes follow
+Ze loads that plugin at start for static routes in a named table too, also when no
+route is in the main table. Static programs the named-table routes itself, and the
+plugin writes every route that the system RIB selects. Named-table routes follow
 the data plane selected by `interface backend` (`kernel` or `vpp`) and never
 fall back to the kernel when `vpp` is selected. See
 [Features by Data Plane](dataplane-features.md).
+
+When `fib-kernel` starts, it also turns on IPv4 and IPv6 forwarding in the kernel, so
+the machine forwards packets between its interfaces. A value that you set wins. To keep
+IPv4 forwarding off, write
+`sysctl { setting net.ipv4.conf.all.forwarding { value 0; } }`. The IPv6 setting is
+`net.ipv6.conf.all.forwarding`.
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- emitForwardingDefaults -->
 <!-- source: internal/plugins/static/backend_linux.go -- newStaticBackendForDataPlane -->
+<!-- source: internal/component/plugin/registry/dataplane_writer.go -- HeldNeedProducers -->
 <!-- source: internal/component/config/dataplane_verdict.go -- evaluateFIBWriters -->
 
 **When VPP does not answer**, Ze waits 10 seconds for the first named-table route

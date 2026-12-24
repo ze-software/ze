@@ -17,8 +17,11 @@ import (
 // crossesList reports whether a declared path names the entries of a list
 // ("network/instance/*/static"). A lone "*" is every root and no list.
 func crossesList(declared string) bool {
-	segments := SplitPath(strings.TrimPrefix(declared, PathSep))
-	return slices.Contains(segments[1:], registry.AnyEntry)
+	path := strings.TrimPrefix(declared, PathSep)
+	if path == wildcardRoot {
+		return false
+	}
+	return slices.Contains(SplitPath(path), registry.AnyEntry)
 }
 
 // namesEntry reports whether path holds a list entry ("instance[red]").

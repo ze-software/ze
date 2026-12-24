@@ -553,7 +553,7 @@ func (p *Plugin) configVerifyCallback(fn ConfigVerifyHandler) callbackHandler {
 		if !applies {
 			roots := make([]string, 0, len(input.Sections))
 			for i := range input.Sections {
-				roots = append(roots, input.Sections[i].Root)
+				roots = append(roots, sectionName(input.Sections[i].Key()))
 			}
 			return marshalStatusError(p.refuseWithoutApply(roots))
 		}
@@ -594,11 +594,20 @@ func (p *Plugin) refuseWithoutApply(roots []string) string {
 	return message.String()
 }
 
-// diffSectionRoots answers the root of each section of a config-apply.
+// sectionName names a section for the operator: its root, and the network
+// instance it belongs to when it has one.
+func sectionName(key rpc.SectionKey) string {
+	if key.NetworkInstance == "" {
+		return key.Root
+	}
+	return key.Root + " in network instance " + key.NetworkInstance
+}
+
+// diffSectionRoots names each section of a config-apply.
 func diffSectionRoots(sections []ConfigDiffSection) []string {
 	roots := make([]string, 0, len(sections))
 	for i := range sections {
-		roots = append(roots, sections[i].Root)
+		roots = append(roots, sectionName(sections[i].Key()))
 	}
 	return roots
 }

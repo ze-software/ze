@@ -91,7 +91,9 @@ p.OnConfigure(func(sections []sdk.ConfigSection) error {
 
 A plugin that wants `network/instance/*/<block>` receives one section for each
 instance. Compare `s.Key()`, which joins `Root` and `NetworkInstance`, and never
-`Root` alone.
+`Root` alone. An engine that opens sockets in an instance registers
+`OnRoutingActivate` and opens them there, because the device of the instance can be
+missing until then.
 <!-- source: pkg/plugin/rpc/section_key.go -- SectionKey, ConfigSection.Key, ConfigDiffSection.Key -->
 
 Return `nil` to accept the config, or an error to reject (aborts startup).

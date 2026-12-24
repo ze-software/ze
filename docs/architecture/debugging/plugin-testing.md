@@ -86,6 +86,12 @@ Output shows the exact line sent to plugins:
    config json bgp {"peer":{"127.0.0.1":{"capability":{"hostname":{"domain":"my-domain-name.com","host":"my-host-name"}}}}}
 ```
 
+For a root such as `network/instance/*/static`, `--tree` and `--json` print one section
+for each network instance that has the block. Its heading has the name, the table and the
+interfaces of the instance.
+<!-- source: internal/component/plugin/cli/test_cmd.go -- rootDeliveries -->
+<!-- test: internal/component/plugin/cli/root_delivery_test.go TestRootDeliveriesListEachInstance -->
+
 ### Troubleshooting
 
 | Symptom | Cause | Fix |

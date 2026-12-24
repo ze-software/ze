@@ -194,16 +194,40 @@ func FromHubHandlers(paths []string) []Claim {
 
 // covers reports whether a claim path delivers a config path. Same rule as
 // rootHasChanges (internal/component/plugin/server/reload.go): the wildcard
-// takes everything, and a claim takes its own path plus everything below it.
+// takes everything, and a claim takes its own path plus everything below it. A
+// claim that crosses a list takes each entry of it.
 func covers(claim, path string) bool {
 	if claim == wildcardClaim {
 		return true
 	}
-	if claim == path {
-		return true
+	want := strings.Split(claim, config.PathSep)
+	have := strings.Split(path, config.PathSep)
+	return len(want) <= len(have) && sameSegments(want, have[:len(want)])
+}
+
+// sameSegments reports whether claim names path. A "*" in a claim is the entry
+// of a list, whatever its key. Both have the same length.
+func sameSegments(claim, path []string) bool {
+	for i := range path {
+		if claim[i] == wildcardClaim {
+			continue
+		}
+		if claim[i] != path[i] {
+			return false
+		}
 	}
-	var tb textbuf.Buffer
-	return strings.HasPrefix(path, tb.Str(claim).Str(config.PathSep).String())
+	return true
+}
+
+// schemaPath answers the node of the config schema that claim names. The schema
+// has no level for the entry of a list, so the "*" that stands for one goes. The
+// lone "*" names no node and stays.
+func schemaPath(claim string) string {
+	if claim == wildcardClaim {
+		return claim
+	}
+	segments := strings.Split(claim, config.PathSep)
+	return textbuf.Join(slices.DeleteFunc(segments, func(segment string) bool { return segment == wildcardClaim }), config.PathSep)
 }
 
 // Audit compares the config schema against the claim union.
@@ -240,7 +264,7 @@ func Audit(root *Node, cs []Claim, allow []Allow) Report {
 			})
 			continue
 		}
-		claimPaths = append(claimPaths, c.Path)
+		claimPaths = append(claimPaths, schemaPath(c.Path))
 	}
 
 	allowed := auditAllowlist(&r, root, allow, claimPaths)
@@ -363,7 +387,8 @@ func auditPhantomClaims(r *Report, root *Node, cs []Claim) {
 			continue
 		}
 		seen[key] = true
-		if root.lookup(c.Path) != nil {
+		named := schemaPath(c.Path)
+		if root.lookup(named) != nil {
 			continue
 		}
 		r.Findings = append(r.Findings, Finding{
@@ -371,7 +396,7 @@ func auditPhantomClaims(r *Report, root *Node, cs []Claim) {
 			Path: c.Path,
 			Detail: tb.Reset().Str(c.Source).
 				Str(" claims a config path that no YANG config module defines: ").
-				Str(nearestNodeHint(root, c.Path)).String(),
+				Str(nearestNodeHint(root, named)).String(),
 		})
 	}
 }
@@ -433,14 +458,11 @@ func anyCovers(claimPaths []string, path string) bool {
 }
 
 func hasClaimBelow(claimPaths []string, path string) bool {
-	var tb textbuf.Buffer
-	prefix := tb.Str(path).Str(config.PathSep).String()
-	for _, c := range claimPaths {
-		if strings.HasPrefix(c, prefix) {
-			return true
-		}
-	}
-	return false
+	have := strings.Split(path, config.PathSep)
+	return slices.ContainsFunc(claimPaths, func(c string) bool {
+		claim := strings.Split(c, config.PathSep)
+		return len(claim) > len(have) && sameSegments(claim[:len(have)], have)
+	})
 }
 
 // nearestClaim names the claim sharing the longest path-segment prefix with

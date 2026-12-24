@@ -559,7 +559,7 @@ participant.
 
 **How a participant answers.** Every participant registers one of three
 answers. A participant with none is refused by the SDK at config-verify, naming
-the plugin and the changed roots, with the restart steps
+the plugin and the changed roots, each with its network instance, with the restart steps
 (`refuseWithoutApply`, `pkg/plugin/sdk/sdk_callbacks.go`); a reload never
 reports success for a plugin that kept its old config.
 

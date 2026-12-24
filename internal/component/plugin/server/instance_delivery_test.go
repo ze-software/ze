@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -67,6 +68,17 @@ func staticSection(instance string, table uint32, route string, interfaces ...st
 	return rpc.ConfigSection{Root: instanceStaticRoot, Data: data, NetworkInstance: instance, Table: table, Interfaces: interfaces}
 }
 
+// withoutOperations empties the registry of operation decomposers for one test.
+// The test binary links the interface component, whose decomposer plans from
+// "network" too. It would ask for an interface backend that these tests do not
+// load. The registry is back for the next test.
+func withoutOperations(t *testing.T) {
+	t.Helper()
+	saved := transaction.SnapshotOperationRegistry()
+	t.Cleanup(func() { transaction.RestoreOperationRegistry(saved) })
+	transaction.RestoreOperationRegistry(transaction.OperationRegistrySnapshot{})
+}
+
 // lastDelivery answers what the responder received last, and how often.
 func lastDelivery(responder *mockPluginResponder) (verify []rpc.ConfigSection, apply []rpc.ConfigDiffSection, verifies, applies int) {
 	responder.mu.Lock()
@@ -85,6 +97,7 @@ func lastDelivery(responder *mockPluginResponder) (verify []rpc.ConfigSection, a
 // there and "table" and "interfaces" turn red. Pass declaredRoots in place of
 // paths to buildDiffSections in declaredDiffSections and no apply arrives.
 func TestNestedInstanceConfigDelivery(t *testing.T) {
+	withoutOperations(t)
 	red := staticSection("red", 1001, "a", "eth1")
 	cases := []struct {
 		name   string
@@ -178,6 +191,7 @@ func TestNestedInstanceConfigDelivery(t *testing.T) {
 // MUTATION: remove the len(reg.ConfigReads) == 0 condition before the
 // DeleteFunc over sections in reloadConfigSections and blue is missing.
 func TestInstanceReaderReceivesEveryInstance(t *testing.T) {
+	withoutOperations(t)
 	plugins := []pluginDef{{name: "reader", roots: []string{instanceStaticRoot}, reads: []string{instanceStaticRoot}}}
 	s := newTestReloadServer(t, &mockReloadReactor{tree: twoInstances(nil)}, plugins)
 	require.NoError(t, s.ReloadConfig(t.Context(), twoInstances(setRed("static", map[string]any{"route": "c"}))))

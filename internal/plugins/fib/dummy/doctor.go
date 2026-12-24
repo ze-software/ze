@@ -112,11 +112,18 @@ func selectedDataPlaneProducers(tree *config.Tree, ctx diagnostic.DoctorCheckCon
 		producers = append(producers, name)
 	}
 
-	for _, name := range registry.PluginsForConfigPaths(config.CollectContainerPaths(tree)) {
-		add(name)
-	}
+	willRun := registry.PluginsForConfigPaths(config.CollectContainerPaths(tree))
 	for i := range ctx.Plugins {
-		add(ctx.Plugins[i].CompiledIdentity())
+		if name := ctx.Plugins[i].CompiledIdentity(); name != "" {
+			willRun = append(willRun, name)
+		}
+	}
+	// A set that does not resolve is the row of doctor-plugin-autoload-unresolved.
+	if held, err := registry.HeldNeedProducers(willRun, config.ConfigNeedHolds(tree.ToMap())); err == nil {
+		willRun = append(willRun, held...)
+	}
+	for _, name := range willRun {
+		add(name)
 	}
 	slices.Sort(producers)
 	return producers

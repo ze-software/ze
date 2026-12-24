@@ -41,7 +41,13 @@ func checkDataPlaneWriter(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagno
 	for i := range ctx.Plugins {
 		configured = append(configured, zeplugin.RegistryNames(ctx.Plugins[i])...)
 	}
-	return dataPlaneWriterRows(autoloadSet(tree, ctx.Plugins), configured, server.ConfigDataPlane(tree.ToMap()))
+	selected := autoloadSet(tree, ctx.Plugins)
+	treeMap := tree.ToMap()
+	// A set that does not resolve is the row of doctor-plugin-autoload-unresolved.
+	if held, err := registry.HeldNeedProducers(slices.Concat(selected, configured), config.ConfigNeedHolds(treeMap)); err == nil {
+		selected = append(selected, held...)
+	}
+	return dataPlaneWriterRows(selected, configured, server.ConfigDataPlane(treeMap))
 }
 
 // dataPlaneWriterRows judges one selection through registry.JudgeDataPlaneWriter,
