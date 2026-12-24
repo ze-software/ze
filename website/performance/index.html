@@ -80,6 +80,8 @@
                             cover only <code>live-forwarding</code>. The raw
                             result files are not published.
                         </p>
+                        <!-- source: internal/test/perfrunner/run.go -- DUTs, Runner -->
+                        <!-- source: internal/le/perf/bench.go -- measureDUTs -->
                     </div>
                     <div class="status-table" aria-label="Ze live forwarding results">
                         <div class="status-row">
@@ -140,6 +142,8 @@
                             works against any BGP implementation, not just
                             Ze -- point it at your own DUT.
                         </p>
+                        <!-- source: internal/le/perf/actions.go -- runHere -->
+                        <!-- source: internal/perf/cli/cmd_report.go -- cmdReport -->
                         <div class="link-list">
                             <a href="../guides/benchmarking/"
                                 >Benchmarking guide
@@ -175,7 +179,7 @@
                         <span class="card-label concept-software">Docker</span>
                         <ul>
                             <li>Ze programs <strong>FIB, traffic, and firewall</strong> into a real <span class="concept-software">VPP</span> daemon</li>
-                            <li>Dataplane throughput backs the numbers in the VPP guide</li>
+                            <li>The lab checks what Ze programs, not speed: the throughput figures in the VPP guide are IPng Networks' own</li>
                         </ul>
                     </article>
                     <article class="card cat-services" data-cat="services">

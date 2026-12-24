@@ -35,6 +35,8 @@ These answers cover what Ze does, its release status, and what adopting it invol
         <div>
           <p>Ze is an open-source configuration and protocol engine, also available as a Linux network operating system. It speaks BGP, manages network interfaces, updates the forwarding table, and lets you manage the same configuration through SSH, a web interface, APIs, and AI tools using MCP (Model Context Protocol).</p>
           <p>The core manages configuration, plugins, and communication between components, while individual subsystems implement the network protocols. Each subsystem defines its configuration in a YANG schema. Ze uses those definitions for its command syntax, completion, validation, web editor, reference pages, and MCP tools.</p>
+          <!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
+          <!-- source: internal/component/mcp/tools.go -- generateTools -->
         </div>
       </details>
       <details class="faq-card cat-meta" id="ready">
@@ -48,6 +50,9 @@ These answers cover what Ze does, its release status, and what adopting it invol
         <summary>What can Ze actually do today?</summary>
         <div>
           <p>Ze implements BGP and manages Linux interfaces and forwarding tables. You can change configuration through SSH, a web interface, or APIs, review and commit those changes, and roll them back. If startup refuses the current configuration text, Ze also starts the last configuration version that ran on the router and reports the refusal until a corrected configuration is accepted. It also provides monitoring and a plugin system.</p>
+          <!-- source: internal/component/cli/commit_window.go -- WindowCommit.Run -->
+          <!-- source: internal/component/cli/model_commands_commit.go -- Model.cmdRollback -->
+          <!-- source: internal/plugins/fib/kernel/fibkernel.go -- fibKernel -->
           <p>OSPF, IS-IS, MPLS, firewall, VPN, PPPoE, and L2TP code also exists, but those areas remain experimental. Use the <a href="../features/">feature catalog</a> for current status instead of treating this answer as a compatibility matrix.</p>
         </div>
       </details>
@@ -81,6 +86,7 @@ These answers cover what Ze does, its release status, and what adopting it invol
         <summary>I run ExaBGP. Can I move to Ze?</summary>
         <div>
           <p>Yes. Ze includes <code>ze exabgp migrate</code> for configuration conversion and a compatibility bridge that lets existing ExaBGP process scripts run while you port them.</p>
+          <!-- source: internal/plugins/exabgp/main.go -- cmdMigrate, cmdPlugin -->
           <p>The <a href="../use-cases/exabgp-migration/">ExaBGP migration guide</a> covers conversion, known differences, and the point where a native Ze plugin becomes the better choice.</p>
         </div>
       </details>
@@ -89,6 +95,7 @@ These answers cover what Ze does, its release status, and what adopting it invol
         <div>
           <p>Start with the daemon. It fits into Linux infrastructure you already supervise and is easier to inspect while Ze is still pre-release.</p>
           <p>The appliance packages the same binary and configuration into a read-only system with automatic supervision and no package manager. There is no shell over SSH. The serial console offers a recovery shell after an administrator logs in. Use it when you want a purpose-built router image rather than another managed Linux host.</p>
+          <!-- source: cmd/ze/login.go -- loginMain -->
         </div>
       </details>
       <details class="faq-card cat-operate" id="config-stability">
@@ -102,7 +109,11 @@ These answers cover what Ze does, its release status, and what adopting it invol
         <summary>Does Ze need an LLM to run?</summary>
         <div>
           <p>No. Ze runs without an AI service. MCP is an optional operator interface generated from the same schemas and command catalog as the CLI and web interface. It lets an authorized assistant discover and operate the capabilities compiled into a running daemon.</p>
+          <!-- source: cmd/ze/hub/service_mcp.go -- startMCPServer -->
+          <!-- source: internal/component/mcp/tools.go -- generateTools -->
           <p>Ze also includes a built-in <a href="../guides/ssh-ai-assistant/">SSH-forwarded AI assistant</a> that keeps API keys and LLM access on the engineer's laptop with no router TCP port, RBAC <code>edit</code> controls, and human-reviewed commits.</p>
+          <!-- source: internal/component/cli/sshclient/ai_relay.go -- RegisterAIRelay -->
+          <!-- source: cmd/ze/hub/view_ai.go -- runAISessionTurn, authorizeAIAction -->
         </div>
       </details>
     </div>

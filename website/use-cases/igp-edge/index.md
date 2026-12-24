@@ -16,6 +16,7 @@ Deploy Ze as a campus or distribution router without BGP: pair OSPFv2 (with sing
 ## Ze configuration: OSPFv2 with BFD
 
 Both the top-level `bfd { enabled true; }` container and the per-interface `bfd` block under `ospf` are required so the BFD plugin starts and registers sessions (based on `test/interop/scenarios/ospf-bfd-frr/ze.conf`):
+<!-- source: internal/plugins/ospf/bfd_client.go -- checkBFDOptIns, engine.startBFDSession -->
 
 ```ze
 bfd {
@@ -52,10 +53,14 @@ ospf {
 ```
 
 Note the unit difference: inline `ospf ... bfd { min-tx; min-rx; }` timers are in **milliseconds**, while named profiles under `bfd { profile <name> { desired-min-tx; required-min-rx; } }` are in **microseconds**.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- min-tx and min-rx -->
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- desired-min-tx and required-min-rx -->
 
 ## Ze configuration: dual-stack IS-IS alternative
 
 For IS-IS networks carrying IPv4 and IPv6 together on point-to-point links (based on `test/interop/scenarios/isis-dualstack-frr/ze.conf`):
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- circuit-type and address-family -->
+<!-- source: internal/plugins/isis/config.go -- parseInterface -->
 
 ```ze
 isis {
@@ -82,6 +87,9 @@ isis {
 ## Ze configuration: VRRPv3 with uplink tracking
 
 VRRPv3 runs on the access-facing interface and decrements priority by `150` if uplink `eth1` goes down, triggering deterministic failover to the standby router (based on `test/interop/scenarios/vrrp-mastership-keepalived/ze.conf` and `docs/guide/vrrp.md`):
+<!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- the vrrp group -->
+<!-- source: internal/plugins/vrrp/instance.go -- instance.evaluateTracking -->
+<!-- source: internal/plugins/vrrp/groups.go -- GroupSpec.EffectivePriority -->
 
 ```ze
 interface {
@@ -200,8 +208,15 @@ show vrrp | statistics
 ## Current limits
 
 - **BFD is not wired to IS-IS yet:** Ze wires BFD session notifications to BGP, OSPF, and static routes; IS-IS does not yet consume BFD events.
-- **Experimental status:** OSPF and VRRP are currently marked Experimental.
+- **Experimental status:** OSPF, IS-IS, BFD, and VRRP are all currently marked Experimental.
+<!-- source: features/ospf.md -- the Level row -->
+<!-- source: features/is-is.md -- the Level row -->
+<!-- source: features/bfd-liveness-detection.md -- the Level row -->
+<!-- source: features/vrrp.md -- the Level row -->
 - **VRRP interoperability details:** VRRP requires Linux `backend kernel` (not VPP), `CAP_NET_RAW`, `CAP_NET_ADMIN`, and `net.ipv4.ip_forward=1`. Against keepalived on IPv4 VRRPv3, set `checksum rfc5798-compatible` in Ze and `version 3` in keepalived. `accept-mode` defaults to `false` (RFC 9568), so non-owner Active routers drop pings to the VIP unless `accept-mode true` is configured. `track` monitors interface operational state only (route and script tracking are not implemented).
+<!-- source: internal/component/bgp/reactor/peer_bfd.go -- Peer.startBFDClient; internal/plugins/static/inject.go -- routeManager.setupBFDLocked -->
+<!-- source: internal/plugins/vrrp/groups.go -- parseChecksumMode, GroupSpec.EffectiveAcceptMode -->
+<!-- source: internal/plugins/vrrp/acceptfilter.go -- setAcceptFilter -->
 
 ## Related guides
 

@@ -43,6 +43,15 @@ daemon was run, and no cell here claims interop.
 
 <!-- comparison:ospf -->
 
+<!-- source: internal/plugins/ospf/te_ted.go -- LookupLink -->
+<!-- source: internal/plugins/ospf/gr_helper.go -- graceOnReceive -->
+<!-- source: internal/plugins/ospf/opaque.go -- originateOpaqueLSAs -->
+<!-- source: internal/plugins/ospf/ldp_sync.go -- effectiveP2PCost -->
+<!-- source: internal/plugins/ospf/ext_prefix.go -- extPrefixOnOriginate -->
+<!-- source: internal/plugins/ospf/ri.go -- riOriginate -->
+<!-- source: internal/plugins/ospf/sr_install.go -- installRoutes -->
+<!-- source: internal/plugins/ospf/spf/lfa.go -- selectLFA -->
+
 RFC 8666 carries segment identifiers in the Extended LSAs defined in RFC 8362.
 [FRR 10.7.1](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) sends these types to the unknown LSA handler.
 [BIRD 2.20.1](https://bird.nic.cz/download/bird-2.20.1.tar.gz) and [3.4.1](https://bird.nic.cz/download/bird-3.4.1.tar.gz) accept them without decoding the segment identifiers.
@@ -60,6 +69,8 @@ stopped at the first router in a mixed area that did not support them.
 
 Ze originates 3 of the 7 Extended LSA types: E-Router, E-Intra-Area-Prefix and
 E-Inter-Area-Prefix, the three OSPFv3 Segment Routing rides on.
+<!-- source: internal/plugins/ospf/sr_origination_v6.go -- v6OriginateSR, v6BuildERouterBody, v6EIntraAreaPrefixBody -->
+<!-- source: internal/plugins/ospf/sr_interarea_v6.go -- v6EInterAreaPrefixBody -->
 
 ## OSPF areas and authentication
 
@@ -73,6 +84,11 @@ apply to both; FRR gates the same origination on
 Per-interface authentication covers simple password, keyed-MD5 (RFC 2328),
 HMAC-SHA (RFC 5709), and the RFC 7474 extended-sequence variant, with key
 chains for hitless rotation and sequence-number replay protection.
+<!-- source: internal/plugins/ospf/nssa.go -- translatorEffective, applyNSSADefaults, wantsType7Default -->
+<!-- source: internal/plugins/ospf/origination_v6_nssa.go -- v6OriginateNSSADefault -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- leaf area-type, container authentication -->
+<!-- source: internal/plugins/ospf/packet/auth_verify.go -- Sign, Verify -->
+<!-- source: internal/plugins/ospf/auth_keystore.go -- signKey -->
 
 ## IS-IS
 
@@ -86,6 +102,15 @@ An FRR cell names the configuration command, or the source file, at release tag
 
 <!-- comparison:isis -->
 
+<!-- source: internal/plugins/isis/spf/leak.go -- LeakPrefixes -->
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- leaf overload, leaf circuit-type, leaf metric-style, leaf key-chain -->
+<!-- source: internal/plugins/isis/show.go -- hostnameFromLSP -->
+<!-- source: internal/plugins/isis/adjacency/fsm.go -- bidirectional -->
+<!-- source: internal/plugins/isis/packet/auth_verify.go -- VerifyPDU -->
+<!-- source: internal/plugins/isis/bgpls_export.go -- extendedLinks, linkAttribute, capabilities -->
+<!-- source: internal/plugins/isis/locator_origin.go -- locatorAd -->
+<!-- source: internal/plugins/isis/redistribute/consumer.go -- InjectRoute -->
+
 ## Where Ze is behind today
 
 - **OSPF as PE/CE (RFC 4577)** is absent from Ze at this revision. [BIRD](https://bird.nic.cz/download/bird-2.20.1.tar.gz) sets and checks the DN bit when `vpn pe` is on. We could not establish full PE/CE support in BIRD. In FRR 10.7.1 the [Type 3](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1266-L1276) and [Type 5](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1788-L1798) LSA builders omit the [required DN bit](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.1).
@@ -94,3 +119,6 @@ An FRR cell names the configuration command, or the source file, at release tag
 - **A Level 1 router does not follow the attached bit (RFC 1195).** It gets no default route toward the router that leaves the area. FRR has it.
 - **IS-IS uses one topology** for IPv4 and IPv6 in Ze. [FRR][isisfr] offers Multi-Topology. Ze computes [one SPF tree per level](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/computer.go#L373-L405) and installs [active next hops](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/install.go#L221-L264) without a standby path. Its [link metrics](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb_wiring.go#L470-L531) are independent of LDP, and its [BFD clients](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/bfd.md#L1-L9) exclude IS-IS. Ze can [export received SR-MPLS information](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L757-L796) through BGP-LS. Its [IPv4 reachability advertisements](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb/encode.go#L167-L182) omit Prefix-SIDs.
 - **Ze has no IS-IS SPF timer settings.** FRR has several timers.
+<!-- source: internal/plugins/fib/kernel/backup_report.go -- reportBackupsLocked -->
+<!-- source: internal/plugins/isis/spf/computer.go -- Computer.Run -->
+<!-- source: internal/plugins/isis/spf/install.go -- Installer.Apply -->

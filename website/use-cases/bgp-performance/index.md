@@ -8,9 +8,9 @@ AMS-IX used ExaBGP as a lightweight BGP route source. bgperf formalized the same
 
 This page shows Ze in the tester role. The device under test can be FRR, BIRD, GoBGP, OpenBGPD, a route-server appliance, or Ze itself.
 
-<!-- source: ../main/internal/perf/cli/cmd_run.go -- le perf sender, receiver, repeat, JSON, and output flags -->
-<!-- source: ../main/internal/perf/result.go -- result fields -->
-<!-- source: ../main/internal/test/perfrunner/run.go -- Runner.RunCLI -->
+<!-- source: internal/perf/cli/cmd_run.go -- le perf sender, receiver, repeat, JSON, and output flags -->
+<!-- source: internal/perf/result.go -- result fields -->
+<!-- source: internal/test/perfrunner/run.go -- Runner.Execute, DUTs -->
 
 ## What a good test answers
 
@@ -43,6 +43,8 @@ AS 65001             AS 65000             AS 65002
 | Receiver | 65002 | `le perf` | Record when each prefix arrives |
 
 `le perf` matches the prefixes the sender injected against the ones the receiver saw, so it can report convergence, throughput, latency percentiles, withdrawal time, and lost routes. In bgperf terms, the sender is the tester, the DUT is the target, and the receiver is the monitor.
+<!-- source: internal/perf/benchmark.go -- RunBenchmark, runIteration -->
+<!-- source: internal/perf/metrics.go -- CalculateLatencies, CalculateThroughput -->
 
 ## Fastest working test
 
@@ -96,6 +98,7 @@ Then render the report.
 ```
 
 Use `--family ipv6/unicast` for IPv6. Use `--force-mp` to encode IPv4 NLRI through MP_REACH_NLRI and test the DUT multiprotocol path. Use `--batch-size 1` when you want one prefix per UPDATE instead of packed UPDATEs.
+<!-- source: internal/perf/sender.go -- Sender.buildInlineBatch, Sender.buildMPBatch, Sender.BuildRoute -->
 
 ## FRR as the DUT
 
@@ -176,12 +179,14 @@ birdc show route count
 | Field | Why it matters |
 | --- | --- |
 | `convergence-ms` | Time from the sender writing the first UPDATE to the receiver collecting the expected routes |
-| `throughput-rps` | Sustained route propagation rate over the convergence window |
+| `throughput-avg`, `throughput-peak` | Average route propagation rate over the convergence window, and the most routes received in any one-second window |
 | `latency-p50-ms`, `latency-p90-ms`, `latency-p99-ms`, `latency-max-ms` | Per-route propagation distribution |
 | `withdrawal-ms` | Time for the receiver to become idle after withdrawal |
 | `routes-lost` | Route loss, which invalidates a throughput claim until fixed |
 | `repeat`, `warmup-runs`, `repeat-kept` | How much measurement stability the run has |
-| `seed`, `family`, `force-mp`, `batch-size` | Inputs needed to reproduce the route stream |
+| `routes`, `seed`, `family`, `force-mp` | Inputs needed to reproduce the route stream. The result does not record `--batch-size`, so publish that value beside it when you set it |
+<!-- source: internal/perf/result.go -- Result -->
+<!-- source: internal/perf/metrics.go -- Aggregate -->
 
 Use JSON for anything you intend to publish.
 

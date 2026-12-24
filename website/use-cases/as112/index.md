@@ -23,10 +23,12 @@ This example runs AS112 inside a local network. If you intend to advertise an AS
 | DNS service addresses hosted by Ze | 192.175.48.1, 192.31.196.1, 2620:4f:8000::1, 2001:4:112::1 |
 
 The prefixes you route are the covering `/24` and `/48` prefixes. The host addresses are the DNS service addresses Ze binds on `lo`; do not import or advertise `/32` or `/128` host routes for AS112.
+<!-- source: internal/plugins/as112/register.go -- hostAddresses, applyAddressRegistration -->
 
 ## Ze config
 
 `import as112` is the trigger. Without it, Ze can answer AS112 DNS locally, but BGP will not receive the AS112 covering prefixes.
+<!-- source: internal/plugins/as112/redistribute.go -- registerAS112Sources -->
 
 ```ze
 service {
@@ -117,6 +119,10 @@ What this does:
 - `watchdog true` keeps the BGP routes withdrawn until the DNS listener is serving.
 - The top-level `session` sets Ze's local ASN once; each peer declares only the remote ASN.
 - `community [ no-export ]` marks the routes so the network can keep them local. Use `nopeer` instead, or in addition, for a bilateral AS112 peering policy.
+<!-- source: internal/plugins/as112/yang/ze-as112-conf.yang -- the settings of the as112 service -->
+<!-- source: internal/plugins/as112/server.go -- answerQuery, as112Server.servingFor -->
+<!-- source: internal/plugins/as112/zones.go -- answerQuestions -->
+<!-- source: internal/plugins/as112/redistribute.go -- coveringPrefixesFor, as112Producer.reconcile -->
 
 ## FRR core router
 
@@ -402,6 +408,9 @@ request as112 healthcheck target 2001:4:112::1
 ```
 
 On the core router, verify exactly the covering prefixes. The expected eBGP AS path is `65001 112`: the Ze BGP session AS first, then the AS112 origin AS supplied by the `as112` service.
+<!-- source: internal/plugins/as112/show.go -- handleShowAS112 -->
+<!-- source: internal/plugins/as112/health.go -- handleAS112Health -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- announceASPathASNs -->
 
 Also check that these routes are absent:
 

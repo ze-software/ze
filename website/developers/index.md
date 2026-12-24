@@ -13,6 +13,10 @@ The public plugin SDK lets you extend Ze. These pages explain how plugins commun
 - [Commands](plugins/commands/): add commands to CLI, web, API, gRPC, and MCP.
 - [Metrics](plugins/metrics/): publish operational measurements.
 - [Plugin testing](plugins/testing/): test plugin registration and behavior while Ze runs.
+<!-- source: pkg/plugin/sdk/sdk.go -- NewFromEnv, Plugin.Run -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigure, OnEvent, OnExecuteCommand, OnFilter -->
+<!-- source: pkg/plugin/sdk/metrics.go -- MetricsPublisher -->
+<!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput, CommandDecl, SchemaDecl -->
 
 ## Contribute to Ze
 

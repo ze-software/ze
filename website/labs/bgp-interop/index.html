@@ -123,6 +123,7 @@
                             start conditionally per scenario, so each run
                             only spins up what it needs.
                         </p>
+                        <!-- source: internal/le/interoplab/bgp/run.go -- RunAt, suiteFor -->
                         <p>
                             The shared suite’s {{ze:interop.suites.interop}} routing and
                             network-service scenarios include eBGP/iBGP, 4-byte ASN, IPv6, Add-Path,
@@ -133,6 +134,8 @@
                             max-prefix, GTSM, AS112, VRRP against keepalived,
                             and OSPF/IS-IS interop with FRR.
                         </p>
+                        <!-- source: internal/le/interoplab/bgp/register_catalog.go -- init -->
+                        <!-- source: internal/le/test/integration/actions.go -- runGeneralInterop -->
                     </div>
                     <div class="status-table" aria-label="Lab facts">
                         <div class="status-row">
@@ -184,6 +187,8 @@
                             <code>NO_BUILD=1</code> to skip rebuilding images
                             on repeat runs.
                         </p>
+                        <!-- source: internal/le/interoplab/kernelcheck.go -- DockerKernelFor, DockerKernelRoute -->
+                        <!-- source: internal/le/interoplab/discover.go -- FRRImage, ReadEnvironment -->
                         <div class="link-list">
                             <a
                                 href="https://github.com/ze-software/ze/tree/main/test/interop" target="_blank" rel="noopener"

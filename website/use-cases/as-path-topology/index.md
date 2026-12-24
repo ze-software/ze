@@ -7,6 +7,8 @@ Use the built-in Looking Glass to turn the AS paths for a prefix into a topology
 ## What the graph shows
 
 For one prefix, Ze collects eligible paths visible through the Looking Glass and builds a directed AS graph. Nodes are AS numbers and edges are observed AS-path adjacencies. Multiple peers may contribute the same edge or different paths to the same origin.
+<!-- source: internal/component/lg/graph.go -- buildGraph, extractASPath -->
+<!-- source: internal/component/lg/handler_graph.go -- LGServer.handleASPathGraph -->
 
 The graph helps answer:
 
@@ -20,6 +22,7 @@ The graph helps answer:
 
 The graph reads the routes Ze holds, so enable the read-only Looking Glass. The lab serves HTTP without authentication
 on loopback only. Save this configuration as `as-path-lab.conf`.
+<!-- source: internal/component/lg/yang/ze-lg-conf.yang -- enabled, auth-mode and server -->
 
 ```ze
 environment {
@@ -80,12 +83,16 @@ curl -fsS "http://127.0.0.1:8443/lg/graph?prefix=203.0.113.0%2F24" -o as-path.sv
 Open `http://127.0.0.1:8443/lg/search?prefix=203.0.113.0%2F24` for the route
 details and inline graph. The graph endpoint returns SVG without a client-side
 graph engine or external topology service.
+<!-- source: internal/component/lg/server.go -- LGServer.registerRoutes -->
+<!-- source: internal/component/lg/handler_api.go -- LGServer.handleAPIRoutesSearch -->
+<!-- source: internal/component/lg/layout.go -- computeLayout, renderGraphSVG -->
 
 ## Interpret the result
 
 Read paths from the observing peer toward the origin. Repeated AS numbers may be intentional prepending. Private ASNs, confederation segments, and path sanitization can change what the graph can display.
 
 Compare the graph with route detail. A graph shows adjacency and path alternatives, while route detail carries local preference, MED, communities, validation state, next hop, and the reason one path won.
+<!-- source: internal/component/lg/handler_ui.go -- LGServer.handleUIRouteDetail -->
 
 ## Operator uses
 

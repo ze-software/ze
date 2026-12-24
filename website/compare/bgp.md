@@ -66,6 +66,11 @@ concurrency rows describe implementation choices. They do not predict throughput
 
 <!-- comparison:overview -->
 
+<!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
+<!-- source: internal/component/ssh/subsystem.go -- RegisterSubsystem -->
+<!-- source: internal/component/api/rest/server.go -- registerRoutes -->
+<!-- source: internal/component/api/grpc/server.go -- NewGRPCServer -->
+
 FRR's [bgpd threads][frr-threads] handle work such as I/O and keepalives.
 [OpenBGPD][ob-daemon] separates the session engine, decision process and parent
 by privilege. Process separation answers a different question from threading.
@@ -76,6 +81,13 @@ These rows cover the exchange of routing information. A reflector can relay
 routes without providing the corresponding VPN service or installing labels.
 
 <!-- comparison:address-families -->
+
+<!-- source: internal/core/family/registry.go -- newEmptyState, RegisterFamily -->
+<!-- source: internal/component/bgp/plugins/nlri/labeled/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/nlri/vpn/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/nlri/evpn/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/nlri/vpls/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/nlri/flowspec/register.go -- init -->
 
 [BIRD 2][bird2] and [BIRD 3][bird3] call SAFI 4 `ipv4 mpls` and `ipv6 mpls`.
 RustyBGP has a [VPNv6 round trip](https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/daemon/src/event/mod.rs#L10789-L10820) and lists
@@ -110,6 +122,10 @@ A Yes indicates the operation in the row. It does not certify every requirement
 of the cited RFC. For example, [Ze's BGP record][ze] lists open requirements.
 
 <!-- comparison:core -->
+
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- container capability, leaf route-refresh, container update-delay, leaf-list local-options, container shutdown -->
+<!-- source: internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang -- container long-lived -->
+<!-- source: internal/component/bgp/plugins/role/yang/ze-role.yang -- container role -->
 
 [FRR][frr] supports `bgp update-delay`, local roles and the Only to Customer
 attribute. For local AS migration, check whether the intended neighbor is
@@ -177,13 +193,19 @@ filter routes when a peer announces them.
 depends on, so no second binding is written by hand. A consumer that registers
 after a producer emitted is replayed that producer's current set, so the outcome
 does not depend on which protocol started first.
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- list destination, list import -->
+<!-- source: internal/plugins/redistribute/redistribute.go -- subscribe, replayConsumers, handleBatch -->
 
 Ze redistributes routes between IS-IS and BGP in both directions. IPv4 and
 IPv6 share one SPF tree. [FRR][isisfr] also offers RFC 5120 Multi-Topology.
 Ze does not implement it.
+<!-- source: internal/plugins/isis/redistribute/consumer.go -- InjectRoute -->
+<!-- source: internal/plugins/isis/spf/computer.go -- Computer.Run -->
 
 Ze exports OSPFv2 routes into BGP and injects connected/static/BGP routes as Type 5 AS-External LSAs.
 The [IGP comparison](../igp/) covers OSPF and IS-IS themselves.
+<!-- source: internal/plugins/ospf/redistribute/consumer.go -- InjectRoute -->
+<!-- source: internal/plugins/ospf/redist_wiring.go -- InjectExternal -->
 
 ## Policy & Route Manipulation
 
@@ -245,6 +267,13 @@ members speak the versioned, batched `filter-update` RPC contract.
 
 <!-- comparison:policy -->
 
+<!-- source: internal/component/bgp/plugins/filter_prefix/yang/ze-filter-prefix.yang -- leaf prefix-list -->
+<!-- source: internal/component/bgp/plugins/filter_aspath/yang/ze-filter-aspath.yang -- list as-path-list -->
+<!-- source: internal/component/bgp/plugins/filter_aspath_length/filter_aspath_length.go -- RunFilterAsPathLength -->
+<!-- source: internal/component/bgp/plugins/filter_community_match/filter_community_match.go -- runFilterCommunityMatch -->
+<!-- source: internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang -- container community -->
+<!-- source: internal/component/bgp/policychain/statement_ops.go -- compileStatementRuleOps -->
+
 An assignment replaces an attribute. A delta adds to or subtracts from the old
 value. [bio-rd][bio-policy] documents MED and local preference assignments.
 [GoBGP][go-policy] also documents signed MED changes and AS path length tests.
@@ -258,14 +287,24 @@ the import filter decides which routes enter Ze's routing table, and the export
 filter decides which redistributed routes are advertised. Static and connected
 routes have an import filter, and one more import filter covers routes from every
 source. Ze marks this feature Experimental.
+<!-- source: internal/core/rib/locrib/policy.go -- admit, PublishPolicy -->
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- list import -->
 
 ## Security
 
 <!-- comparison:security -->
 
+<!-- source: internal/core/network/md5_linux.go -- setTCPMD5Sig -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- container md5, container ttl -->
+<!-- source: internal/component/bgp/plugins/rpki/rtr_pdu.go -- parsePrefixPDU, parseASPAPDU -->
+<!-- source: internal/component/bgp/plugins/filter_remove_private_as/filter_remove_private_as.go -- evaluateRemovePrivateAS -->
+<!-- source: internal/core/privilege/drop_linux.go -- Drop, switchCredentials -->
+
 At the reviewed revision, Ze enforces TCP MD5 for explicitly addressed peers.
 A [dynamic group password](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/bgp-peering.md#L223-L241) does not enforce MD5 on the listener.
 The initial SYN-ACK can also use the default TTL before the group settings apply.
+<!-- source: internal/component/bgp/reactor/listener.go -- Listener.md5Peers -->
+<!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- buildDynamicPeerSettings -->
 <!-- source: docs/guide/bgp-peering.md -- dynamic groups, TCP MD5 and GTSM -->
 
 [BIRD 2][bird2] and [BIRD 3][bird3] support TCP-AO on supported systems and
@@ -276,6 +315,10 @@ does not identify a specific revision of the ASPA algorithm. The [FRR 10.7.1 RPK
 ## Monitoring & Observability
 
 <!-- comparison:monitoring -->
+
+<!-- source: internal/component/telemetry/exporter/server.go -- server.start -->
+<!-- source: internal/component/bgp/plugins/bmp/yang/ze-bmp-conf.yang -- container bmp -->
+<!-- source: internal/plugins/mrt/yang/ze-mrt-conf.yang -- container mrt -->
 
 The session status row gives examples of what each implementation reports for
 a peer. Ze's `show bgp | status` also reports whether all configured sessions
@@ -295,6 +338,12 @@ reassembles TCP streams. An MRT route dump and a byte capture answer different q
 
 <!-- comparison:api -->
 
+<!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
+<!-- source: internal/component/gnmi/server.go -- NewServer -->
+<!-- source: internal/component/api/grpc/server.go -- NewGRPCServer -->
+<!-- source: internal/component/api/rest/server.go -- registerRoutes -->
+<!-- source: internal/plugins/help/help_command.go -- answerHelpCommand -->
+
 [OpenBGPD's bgplgd][ob-lg] exposes queries. [bgpctl][ob-cli] adds and removes
 announced networks at runtime. [rustbgpd's gNMI service][rust-gnmi] supports
 Capabilities, Get and Subscribe for selected BGP state. Set covers a subset of
@@ -307,6 +356,11 @@ output. Generated schema and structured logging are separate capabilities.
 ## Operations
 
 <!-- comparison:operations -->
+
+<!-- source: internal/plugins/fib/kernel/backend_linux.go -- netlinkBackend.addRoute -->
+<!-- source: internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang -- container route-server -->
+<!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- findDynamicGroup, createDynamicPeer -->
+<!-- source: internal/component/bgp/reactor/update_group.go -- UpdateGroupIndex -->
 
 BFD in this table means a BGP session can react to loss of BFD connectivity.
 [GoBGP][go-bfd] documents single-hop asynchronous operation. [rustbgpd][tour]
@@ -328,6 +382,10 @@ signals peers before closing sessions.
 ## Management and configuration
 
 <!-- comparison:management -->
+
+<!-- source: internal/component/config/cli/cmd_validate.go -- cmdValidate -->
+<!-- source: internal/component/config/cli/cmd_rollback.go -- cmdRollback, cmdRollbackThrough -->
+<!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- container distance -->
 
 [BIRD 2][bird2] and [BIRD 3][bird3] can check a configuration, undo the last
 change or require confirmation before a timer expires. [FRR MGMTd][frr-config]
@@ -367,6 +425,9 @@ selection for forwarding is outside its role.
 
 <!-- comparison:selection -->
 
+<!-- source: internal/component/bgp/plugins/rib/bestpath.go -- compareBeforeMED, compareAfterMED, compareAIGP, SelectMultipath -->
+<!-- source: internal/component/sysrib/nhresolver.go -- nhResolver.Resolve, nhResolver.IGPMetric -->
+
 [BIRD 2][bird2] and [BIRD 3][bird3] compare the total AIGP metric after local
 preference and before AS path length when AIGP is active. FRR offers
 `bgp bestpath aigp`. [freeRtr](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/tab/tabRouteAttr.java#L1431-L1436) compares the accumulated
@@ -388,6 +449,8 @@ next hops in the kernel are separate operations.
 - **BFD** can track BGP peers. [Ze's BFD record][ze-bfd-guide] lists outstanding requirements, including Demand mode.
 - **Embedding and policy** differ. [GoBGP][go-lib] documents an embedding interface. Ze exposes [Go interfaces for extensions](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/ze/README.md#L1-L4). The [BGP reactor constructor](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/reactor.go#L649-L664) is internal. [BIRD][bird3] and [rustbgpd][tour] offer policy languages.
 - **Operational experience** is limited. Ze is pre-release. The [published propagation run][perf] covers two peers on one host.
+<!-- source: internal/core/privilege/drop_linux.go -- Drop -->
+<!-- source: internal/component/plugin/sysproc_linux.go -- NewSysProcAttr -->
 
 ## Positioning
 
@@ -448,6 +511,9 @@ that match on prefixes, AS paths, communities and RPKI state, change the route,
 and accept or deny it. Where the rules are not enough, an external plugin can
 filter routes too. Ze sends it batches of routes and it answers accept, reject or
 modify, so you write it in Go, Python, or whatever you already know.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list statement -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnFilter -->
+<!-- source: pkg/plugin/rpc/types.go -- FilterUpdateBatchInput, FilterUpdateBatchOutput -->
 
 **What did the performance comparison measure?**
 

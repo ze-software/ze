@@ -2,12 +2,12 @@
 
 This page covers package tests in Go and ways to examine their coverage and assertions. Named `_test.go` cases establish expected results, fuzz targets try more inputs, and gomu changes the code to see whether the tests detect a mistake. Race runs check for unsafe concurrent access.
 
-<!-- source: ../main/internal/le/testunit/actions.go -- unit test actions -->
-<!-- source: ../main/internal/le/fuzz/actions.go -- fuzz actions -->
-<!-- source: ../main/.gomuignore -- gomu exclusions -->
-<!-- source: ../main/internal/le/mutation/actions.go -- mutation report actions -->
-<!-- source: ../main/internal/le/mutation/combine.go -- mutation report combination -->
-<!-- source: ../main/internal/le/mutation/history.go -- mutation history -->
+<!-- source: internal/le/test/unit/actions.go -- actionsFor, allRunner -->
+<!-- source: internal/le/test/fuzz/actions.go -- runList, runSweep -->
+<!-- source: .gomuignore -- gomu exclusions -->
+<!-- source: internal/le/test/mutation/actions.go -- combineAnswer, recordHistoryAnswer -->
+<!-- source: internal/le/test/mutation/combine.go -- Combine -->
+<!-- source: internal/le/test/mutation/history.go -- recordHistory -->
 
 ## The local test loop
 
@@ -17,9 +17,9 @@ Start with a normal Go test. It names the behavior and fixes the expected result
 <thead><tr><th>Mode</th><th>Question</th><th>Command</th></tr></thead>
 <tbody>
 <tr><td>Example test</td><td>Does this named input produce the exact expected behavior?</td><td><code>go test -race -run TestName ./path/...</code></td></tr>
-<tr><td>Fuzz target</td><td>Does the same rule hold for generated inputs and saved corpus entries?</td><td><code>FUZZ=FuzzParseNLRI PKG=./internal/component/bgp/wire/ TIME=30s ./le test fuzz run</code></td></tr>
+<tr><td>Fuzz target</td><td>Does the same rule hold for generated inputs and saved corpus entries?</td><td><code>FUZZ=FuzzParseNLRIs PKG=./internal/component/bgp/wireu/ TIME=30s ./le test fuzz run</code></td></tr>
 <tr><td>gomu mutation run</td><td>Would the tests fail if the implementation made a small wrong decision?</td><td><code>go run github.com/sivchari/gomu/cmd/gomu run --incremental --base-branch=main --fail-on-gate=false</code></td></tr>
-<tr><td>Race run</td><td>Does the behavior still hold when goroutines are scheduled differently?</td><td><code>./le test unit</code></td></tr>
+<tr><td>Race run</td><td>Does the behavior still hold when goroutines are scheduled differently?</td><td><code>./le test unit all</code></td></tr>
 <tr><td>Coverage report</td><td>Which branches ran without a strong assertion attached?</td><td><code>go test -coverprofile coverage.out ./path/...</code></td></tr>
 </tbody>
 </table>
@@ -39,7 +39,7 @@ A normal unit test is the right tool when the behavior sits inside one package o
 <tr><td>Plugin group</td><td><code>./le test unit plugins</code></td><td>Runtime plugin logic and plugin boundaries.</td></tr>
 <tr><td>Config group</td><td><code>./le test unit config</code></td><td>YANG, config parsing, validation, and rendering.</td></tr>
 <tr><td>CLI group</td><td><code>./le test unit cli</code></td><td>Command parsing and user-visible formatting.</td></tr>
-<tr><td>All unit groups</td><td><code>./le test unit</code></td><td>Run every unit test group.</td></tr>
+<tr><td>Whole checkout</td><td><code>./le test unit all</code></td><td>Run every package, then the groups whose build tags hide their tests from that run.</td></tr>
 </tbody>
 </table>
 
@@ -49,7 +49,7 @@ A Go fuzz target is a test function with generated inputs. It should start from 
 
 ```bash
 ./le test fuzz run
-FUZZ=FuzzParseNLRI PKG=./internal/component/bgp/wire/ TIME=30s ./le test fuzz run
+FUZZ=FuzzParseNLRIs PKG=./internal/component/bgp/wireu/ TIME=30s ./le test fuzz run
 ```
 
 Keep the target deterministic and small. Be strict about accepted errors and round trips. When fuzzing finds a crash or semantic bug, keep the corpus entry. That saved input becomes the named regression case that explains the failure.

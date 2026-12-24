@@ -1,6 +1,11 @@
 # Home and SMB FTTP CPE
 
 Use Ze as a single-box Linux CPE on a PPPoE fiber circuit: terminate PPPoE on the WAN interface, request an IPv6 prefix via DHCPv6-PD, advertise delegated `/64` subnets on the LAN via Router Advertisements, serve DHCPv4 leases, forward LAN DNS queries to upstream resolvers learned over PPPoE, and filter, clamp TCP MSS and apply source NAT with nftables.
+<!-- source: internal/component/iface/pppoe_client.go -- PPPoEClient.runSession -->
+<!-- source: internal/component/iface/delegated_prefix.go -- deriveDelegatedAddress -->
+<!-- source: internal/plugins/iface/ra/advertiser.go -- advertiser.build -->
+<!-- source: internal/plugins/dhcpserver/handler.go -- dhcpHandler.buildReply -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSetTCPMSS, lowerMasquerade -->
 
 ## Role and topology
 
@@ -17,8 +22,12 @@ ISP / BNG (accel-ppp)
 ## Ze configuration
 
 This is one complete configuration. `eth1` faces the fiber terminal, and `eth2` is the LAN port in the bridge `br0`. Replace the interface names, the PPPoE account and the addresses with your own. It is based on `test/interop-topology/cpe/ze-cpe.conf`, `test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/ze-cpe.conf` and `test/pppoe/dns-resolver-forward-ppp-lease.ci`.
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- pppoe-client, delegated-prefix and router-advertisement -->
+<!-- source: internal/plugins/dhcpserver/yang/ze-dhcp-server-conf.yang -- dhcp-server; internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- dns-resolver -->
 
 The `cpe-filter` table drops what the Internet sends to the router or to the LAN unasked. It accepts SSH, DHCP and DNS from the LAN only. **Commit it from the LAN side with `commit confirmed 120`**, then type `commit accept` once you still have access; without that answer Ze restores the previous configuration.
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- the tables, chains and terms of the firewall -->
+<!-- source: internal/component/cli/commit_window.go -- WindowCommit.Run -->
 
 ```ze
 interface {
@@ -220,6 +229,9 @@ service {
 ```
 
 The `wan-mss` table lowers the TCP segment size so that packets fit the 1492-byte PPPoE MTU. The DNS resolver asks the servers learned over PPPoE first and uses `192.0.2.53` as the fallback: replace that address with a resolver you can reach.
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSetTCPMSS -->
+<!-- source: internal/component/iface/pppoe_client.go -- PPPoEClient.leaseDNS -->
+<!-- source: internal/plugins/dnsresolver/config.go -- parseForwardSources -->
 
 ## Access concentrator configuration (accel-ppp)
 
@@ -285,6 +297,9 @@ ze doctor
 - `show interface pppoe-client` reports session state, negotiated addresses, learned WAN DNS servers, and delegated IPv6 prefixes with remaining lifetimes.
 - `show interface delegated-prefix` reports each LAN unit's delegated `/64`, interface address, and prefix lifetimes.
 - `show system dns` shows learned WAN DNS records alongside the upstream server selected by `dns-resolver` and the local address advertised by `dhcp-server`.
+<!-- source: internal/component/iface/pppoe_client_command.go -- pppoeClientAnswer -->
+<!-- source: internal/component/iface/delegated_prefix_command.go -- delegatedPrefixAnswer -->
+<!-- source: internal/plugins/system-dns-cmd/cmd/show_dns.go -- showSystemDNS -->
 
 ## Lab evidence
 
@@ -299,6 +314,8 @@ ze doctor
 - **DHCPv4 server only:** `service { dhcp-server }` serves IPv4 leases; LAN IPv6 hosts autoconfigure via SLAAC and Router Advertisements. There is no `show dhcp` lease table command yet.
 - **Linux kernel backend required:** `pppoe-client` and `router-advertisement` require Linux with `backend kernel`, and Router Advertisements require `ipv6 { forwarding true; }`.
 - **Forwarding DNS resolver:** `service { dns-resolver }` operates in forwarding mode over plain UDP/TCP only (no full root recursion, DNSSEC validation, DoT/DoH, or wildcard `0.0.0.0`/`::` listeners).
+<!-- source: internal/plugins/iface/ra/doctor.go -- checkRAForwarding -->
+<!-- source: internal/plugins/dnsresolver/config.go -- parseListener -->
 
 ## Related guides
 

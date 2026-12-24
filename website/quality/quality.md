@@ -2,19 +2,19 @@
 
 Ze uses different tests for package logic, running daemons, and behavior that depends on Linux or another router. This page explains which test fits a change and how a failure points to the next check.
 
-<!-- source: ../main/internal/le/testunit/actions.go -- unit and race actions -->
-<!-- source: ../main/internal/le/functional/actions.go -- functional suite actions -->
-<!-- source: ../main/docs/architecture/testing/ci-format.md -- .ci and .et formats -->
-<!-- source: ../main/docs/architecture/testing/runner-architecture.md -- runner architecture and .wb format -->
-<!-- source: ../main/internal/le/qemu/actions.go -- QEMU actions -->
-<!-- source: ../main/internal/le/integration/gates.go -- integration and interop actions -->
-<!-- source: ../main/internal/le/fuzz/actions.go -- fuzz actions -->
-<!-- source: ../main/internal/le/mutation/actions.go -- mutation reporting actions -->
-<!-- source: ../main/internal/le/evidence/actions.go -- release evidence -->
-<!-- source: ../main/internal/le/verify/engine/run.go -- staged verify runner -->
-<!-- source: ../main/internal/le/verify/lock/register.go -- shared verify lock -->
-<!-- source: ../main/internal/le/rfc/actions.go -- RFC requirement gate -->
-<!-- source: ../main/internal/le/hookruntime/writeedit.go -- RFC-tagged test edit guard -->
+<!-- source: internal/le/test/unit/actions.go -- actionsFor, allRunner -->
+<!-- source: internal/le/test/functional/actions.go -- areaActions -->
+<!-- source: docs/architecture/testing/ci-format.md -- .ci and .et formats -->
+<!-- source: docs/architecture/testing/runner-architecture.md -- runner architecture and .wb format -->
+<!-- source: internal/le/test/qemu/actions.go -- runQEMUHere, runAllTestsHere -->
+<!-- source: internal/le/test/integration/gates.go -- Table -->
+<!-- source: internal/le/test/fuzz/actions.go -- runList, runSweep -->
+<!-- source: internal/le/test/mutation/actions.go -- combineAnswer, recordHistoryAnswer -->
+<!-- source: internal/le/verify/evidence/actions.go -- runReleaseCandidate -->
+<!-- source: internal/le/verify/engine/run.go -- RunMode -->
+<!-- source: internal/le/job/job.go -- Admission.Admit -->
+<!-- source: internal/le/rfc/actions.go -- checkAnswer -->
+<!-- source: internal/le/hookruntime/writeedit.go -- writeWeakening -->
 <div class="quality-hero">
   <div class="quality-hero-card">
     <span class="quality-hero-kicker concept-evidence">Quality model</span>
@@ -93,7 +93,7 @@ Ze uses different tests for package logic, running daemons, and behavior that de
     <h3>Edit loop</h3>
     <p>Use one focused command while changing code.</p>
     <pre><code>go test -race -run TestName ./internal/component/config/...
-FUZZ=FuzzParseNLRI PKG=./internal/component/bgp/wire/ TIME=30s ./le test fuzz run
+FUZZ=FuzzParseNLRIs PKG=./internal/component/bgp/wireu/ TIME=30s ./le test fuzz run
 go run github.com/sivchari/gomu/cmd/gomu run --incremental --base-branch=main --fail-on-gate=false
 ./le test bgp plugin 42 -v</code></pre>
   </article>
@@ -116,7 +116,7 @@ go run github.com/sivchari/gomu/cmd/gomu run --incremental --base-branch=main --
 
 ## How a failure becomes useful
 
-`./le verify current` writes per-stage logs under `tmp/`, groups related failures, and prints the rerun commands. Its lock prevents overlapping verification runs. The functional runner adds per-step traces for `.ci`, `.wb`, and `.et` files. BGP expectations decode wire messages before showing differences, so a failed UPDATE is reported as protocol fields that can be compared.
+`./le verify current` writes per-stage logs under `tmp/`, groups related failures, and prints the rerun commands. The job scheduler limits how many heavy jobs run at once: a verification run waits for a free slot, or takes the result of an identical run already in progress. The functional runner adds per-step traces for `.ci`, `.wb`, and `.et` files. BGP expectations decode wire messages before showing differences, so a failed UPDATE is reported as protocol fields that can be compared.
 
 <div class="quality-panel">
   <h3>The rule</h3>

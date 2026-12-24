@@ -54,17 +54,19 @@
                         <span class="tag">Daemon</span>
                         <p>
                             In this pairing, accel-ppp is the PPPoE server
-                            (access concentrator) and Ze is the client. Their
-                            L2TP implementations both take the LNS responder
-                            role, so they cannot form an L2TP tunnel with each
-                            other. PPPoE gives them complementary roles for
-                            testing discovery and PPP negotiation.
+                            (access concentrator) and Ze is the client. These
+                            complementary roles test discovery and PPP
+                            negotiation between two implementations.
                         </p>
                         <p>
                             A peer-isolated Docker lab tests Ze's PPPoE
                             client discovers, negotiates PPP, and establishes
                             a session against a real accel-ppp AC.
                         </p>
+                        <!-- source: internal/le/interoplab/pppoe/check_client.go -- checkZeClient, checkZeClientSession -->
+                        <!-- source: internal/le/interoplab/pppoe/scenarios.go -- prepareZeClient -->
+                        <!-- source: internal/component/l2tp/pppoeclient/session.go -- negotiateSession -->
+                        <!-- source: internal/component/iface/pppoe_client.go -- runSession -->
                     </div>
                     <div class="status-table" aria-label="Lab facts">
                         <div class="status-row">
@@ -115,6 +117,7 @@
                             action uses paired network namespaces and needs
                             <code>ip</code>, <code>ping</code>, <code>accel-pppd</code>, and PPPoE kernel support.
                         </p>
+                        <!-- source: internal/le/test/qemu/pppoe_accel_linux.go -- probePPPoEKernel, setupPPPoENamespaces, runPPPoEAccelGuest -->
                         <div class="link-list">
                             <a
                                 href="https://github.com/ze-software/ze/tree/main/test/interop-pppoe" target="_blank" rel="noopener"

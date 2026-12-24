@@ -153,6 +153,8 @@ those routes.
 | Ze | Typed Go interface backend abstraction. The `iface` component parses configuration into typed entries, then dispatches lifecycle, addressing, routes, link state, tunnels, VLANs, bridge operations, MAC, MTU, and route queries through the active `Backend`. `kernel` is the default backend, `vpp` is also registered, and `OnConfigure` loads the configured backend. Some interface leaves and kinds are still explicitly Linux/kernel-gated, including DHCP client, mirror, veth, bridge, tunnel, WireGuard, XFRM, and PPPoE, so Ze is narrower than VyOS/freeRtr in appliance breadth, but its interface control plane is not kernel-only. VPP works, but the first release does not support it. VXLAN is a `tunnel` encapsulation (`buildVxlan`). Bonding/LACP (`interface bond`) works on both kernel (`CreateBond`, `enslaveBondMembers`, proven on `7.3.0-ze` in QEMU) and VPP (`BondEthernet` + `lacp_plugin.so`, post-release, proven on VPP v26.06). | [internal/plugins/iface/netlink/tunnel_linux.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/iface/netlink/tunnel_linux.go), [internal/plugins/iface/netlink/bond_linux.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/iface/netlink/bond_linux.go), [internal/plugins/iface/vpp/bond.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/iface/vpp/bond.go), [internal/component/iface/config_bond_apply.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/iface/config_bond_apply.go), [internal/component/iface/backend.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/iface/backend.go), [internal/component/iface/register.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/iface/register.go), [internal/plugins/iface/netlink/register.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/iface/netlink/register.go), [internal/plugins/iface/vpp/register.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/iface/vpp/register.go), [internal/plugins/iface/vpp/ifacevpp.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/iface/vpp/ifacevpp.go) |
 | <span class="concept-software">VyOS</span> | Schema-first around interface-definitions XML and Python `conf_mode` owners. Feature breadth is high in the inspected source: many discrete interface kinds are first-class CLI nodes, with includes for common addressing, DHCP, VRF, MTU, IPv6 ND, mirror, VLAN, QoS, and containers. VPP has parallel interface definitions for selected kinds. | [interface-definitions/interfaces_\*.xml.in](https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions), [interface-definitions/include/interface/vif-s.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/interface/vif-s.xml.i) |
 | <span class="concept-software">freeRtr</span> | Centralizes a very large router-native interface model in [cfgIfc.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgIfc.java) and related configuration classes, with broad protocol handlers and custom dataplane backends. It exposes many interface and tunnel functions through `cfgIfc` commands, VPDN types, service daemons, and native/P4/XDP dataplane code. It is broad and router-specific, but feature evidence often lives in large Java configuration classes rather than small per-feature files. | [src/org/freertr/cfg/cfgIfc.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgIfc.java), [src/org/freertr/cfg/cfgVpdn.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgVpdn.java), [src/org/freertr/cfg/cfgInit.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java), [misc/native/p4emu_\*.h](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/native), [misc/native/p4xdp_\*.c](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/native) |
+<!-- source: internal/component/iface/backend.go -- Backend, RegisterBackend, LoadBackend -->
+<!-- source: internal/component/iface/config.go -- ifaceConfig, parseTunnelEntry -->
 
 ### IPv6 customer edge router
 
@@ -193,6 +195,12 @@ delegation over PPPoE and subsequent LAN advertisements unconfirmed.
 
 <!-- comparison:security-evidence -->
 
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock -->
+<!-- source: internal/component/firewall/cmd_show_conntrack.go -- handleShowSystemConntrack -->
+<!-- source: internal/component/authz/authz.go -- Profile.Authorize -->
+<!-- source: cmd/ze/hub/service_ssh.go -- sshBuildImpl -->
+<!-- source: internal/core/sourceaccess/policy.go -- Policy.Allows -->
+
 ### Gaps and unclear items
 
 The scope of the evidence matters for these features.
@@ -219,6 +227,13 @@ The scope of the evidence matters for these features.
 
 <!-- comparison:services-evidence -->
 
+<!-- source: internal/component/l2tp/ppp/ipv6_service.go -- handleDHCPv6 -->
+<!-- source: internal/plugins/iface/dhcp/dhcp_v4_linux.go -- runV4 -->
+<!-- source: internal/plugins/iface/dhcp/dhcp_v6_linux.go -- runV6 -->
+<!-- source: internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- container dns-resolver -->
+<!-- source: cmd/ze/hub/service_rest.go -- restBuildImpl -->
+<!-- source: internal/component/traceroute/yang/ze-traceroute-cmd.yang -- container traceroute -->
+
 ### Gaps and unclear items
 
 - Ze DHCPv6 server: source evidence confirms DHCPv6-PD server for PPP/L2TP sessions, not a general LAN DHCPv6 server. General `service dhcpv6-server` was not found in inspected Ze sources.
@@ -241,6 +256,12 @@ The scope of the evidence matters for these features.
 ### Feature inventory
 
 <!-- comparison:management-evidence -->
+
+<!-- source: internal/component/cli/contract/commit.go -- commitSubcommands -->
+<!-- source: internal/component/cli/commit_window.go -- errCommitConfirmedNeedsDaemon, WindowCommit.Run -->
+<!-- source: internal/component/config/cli/cmd_history.go -- cmdHistoryImpl -->
+<!-- source: cmd/ze/hub/config_upload_ssh.go -- registerSSHConfigUpload -->
+<!-- source: internal/component/web/handler_config_commit.go -- HandleConfigChanges -->
 
 ### Gaps and unclear items
 
@@ -265,6 +286,14 @@ The scope of the evidence matters for these features.
 ### Feature inventory
 
 <!-- comparison:platform-evidence -->
+
+<!-- source: internal/le/repo/featuretags/daemontags.go -- DaemonTags -->
+<!-- source: internal/appliance/cmd_push.go -- runPush -->
+<!-- source: internal/component/config/system/selfupdate.go -- selfUpdater.Rollback -->
+<!-- source: internal/component/config/system/backend_gokrazy.go -- newGokrazyBackend -->
+<!-- source: internal/component/sysctl/backend_linux.go -- linuxBackend -->
+<!-- source: internal/component/host/inventory.go -- PlatformType -->
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 
 ### Gaps and unclear items
 
@@ -292,6 +321,12 @@ The scope of the evidence matters for these features.
 ### Feature inventory
 
 <!-- comparison:observability-evidence -->
+
+<!-- source: internal/core/slogutil/slogutil.go -- Logger -->
+<!-- source: internal/analyze/export_bmp.go -- newExportDispatcher -->
+<!-- source: internal/component/support/sanitize.go -- sanitizeConfig -->
+<!-- source: internal/le/test/functional/suites.go -- Suites -->
+<!-- source: internal/le/test/integration/gates.go -- Table -->
 
 ### Path MTU measurements
 
@@ -333,6 +368,10 @@ Neither probe selects a live IKE association or calculates a tunnel setting from
 ### Feature inventory
 
 <!-- comparison:architecture-evidence -->
+
+<!-- source: internal/component/plugin/process/manager_shutdown.go -- startProcess -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdPool, peerPool -->
+<!-- source: cmd/ze/ze_core_start.go -- cmdStart -->
 
 ### Adding a command
 

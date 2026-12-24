@@ -10,6 +10,7 @@ The router can take either of these roles:
 
 1. A FlowSpec route reflector receives rules from an authorized controller and reflects them to clients.
 2. A protected router receives FlowSpec and translates accepted rules into local firewall actions.
+<!-- source: internal/plugins/flowspec-firewall/translate.go -- translateFlowSpec -->
 
 The existing [FlowSpec route-reflector](../../guides/flowspec-route-reflector/) and [protected-router](../../guides/flowspec-protected-router/) guides cover those complete roles. This page explains how an automation system sends and withdraws rules.
 
@@ -59,6 +60,9 @@ ze cli -c "send bgp flowspec-client update text extended-community [rate-limit:0
 
 The command uses the same registered dispatcher through CLI, REST, gRPC, and
 MCP. Confirm the remote router installed the rule, then withdraw the exact NLRI:
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- handleUpdate, ParseUpdateText -->
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text_flowspec.go -- parseFlowSpecSection -->
+<!-- source: internal/component/bgp/plugins/nlri/flowspec/plugin_encode_text.go -- EncodeFlowSpecComponents -->
 
 ```console
 ze cli -c "send bgp flowspec-client update text mp ipv4/flow del destination-ipv4 203.0.113.0/24 protocol tcp destination-port =443"
@@ -79,10 +83,13 @@ ze cli -c "request commit end mitigation-42"
 Ze checks each rule when you stage it and sends nothing until `end`. If the
 review fails, use `request commit rollback mitigation-42` in place of `end`. No
 rule is sent.
+<!-- source: internal/component/bgp/plugins/cmd/commit/announce.go -- handleNamedCommitAnnounce -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleNamedCommitShow, handleNamedCommitRollback -->
 
 `end` sends the rules one after another, so a client can hold the first for a
 moment before the second arrives. `send bgp` always sends at once, even while a
 commit is open.
+<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleNamedCommitEnd -->
 
 ## Authorization and policy
 
@@ -94,6 +101,7 @@ Treat route injection as a privileged operation:
 - reject rules outside the protected address space;
 - record the actor and request in the audit trail;
 - arrange for another service or an operator to withdraw temporary rules when they expire.
+<!-- source: internal/component/authz/register.go -- StoreAuthorizer.AuthorizeCommandArgs -->
 
 A controller must be able to withdraw every rule it installs. Do not rely on process exit as cleanup.
 
@@ -113,6 +121,8 @@ Then verify the destination appropriate to the deployment:
 - On a reflector, confirm the rule is present in the client's received FlowSpec RIB.
 - On a protected router, confirm the translated firewall rule and counters.
 - In both cases, withdraw the rule and confirm the destination state disappears.
+<!-- source: internal/component/bgp/plugins/rib/rib_flowspec_validation.go -- flowSpecAuthorized -->
+<!-- source: internal/plugins/flowspec-firewall/selected.go -- bridge.handleSelected -->
 
 Test rule replacement as well as add and withdraw. A mitigation controller often changes rate or match criteria while an incident is active.
 
@@ -125,5 +135,6 @@ Test rule replacement as well as add and withdraw. A mitigation controller often
 - The protected router cannot translate one component or action.
 - The controller restarted without recovering its installed-rule inventory.
 - The BGP withdrawal succeeded but local firewall cleanup failed.
+<!-- source: internal/plugins/flowspec-firewall/translate.go -- componentToMatch, unperformableAction -->
 
 Monitor both BGP state and the enforcement backend. One without the other is incomplete evidence.

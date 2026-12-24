@@ -22,6 +22,7 @@ binary you run, with the version, license, and copyright holder of each, and
 `ze thanks licence` prints their license texts, which the binary carries. The
 [Dependencies page](../reference/dependencies/) lists the same works and the
 development tools Ze is built with.
+<!-- source: internal/plugins/thanks/thanks.go -- listHandler, licenceHandler -->
 
 ## License
 

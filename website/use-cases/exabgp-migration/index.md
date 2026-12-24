@@ -25,10 +25,12 @@ ze config validate ze.conf              # Validate the result
 | `capability { ... }` | `session { capability { ... } }` |
 | `static { route ... }` | Static route config or update commands |
 | Template inheritance | Group-based inheritance |
+<!-- source: internal/exabgp/migration/migrate.go -- MigrateFromExaBGPWithOptions, migrateSingleNeighbor, migrateCapability, expandInheritance -->
 
 The converter derives a peer name from the neighbour description when possible
 and otherwise assigns a name such as `peer-1`. The address goes under
 `connection remote ip` in either case.
+<!-- source: internal/exabgp/migration/migrate.go -- derivePeerName, uniquePeerName -->
 
 ### Limitations
 
@@ -100,8 +102,13 @@ connects back via TLS using the SDK. The SDK handles the 5-stage startup protoco
 and MuxConn multiplexing automatically. In standalone mode (no env var), the bridge
 uses stdin/stdout with inline MuxConn framing.
 
-After each route command, the bridge sends `peer <addr> flush` and waits until
-the forward pool drains. The engine processes the route before continuing.
+The bridge takes the lines a script writes in batches. It hands Ze the commands
+of a batch, then sends one `request peer <selector> flush` for each peer
+selector its route commands address. It waits until those peers' forward pools
+drain, and only then answers the script.
+<!-- source: internal/exabgp/bridge/bridge_lines.go -- ScriptLines.Batch, ScriptLines.dispatch -->
+<!-- source: internal/exabgp/bridge/bridge_batch.go -- BatchSelectors -->
+<!-- source: internal/exabgp/bridge/bridge_muxconn.go -- formatFlushRequest -->
 
 <!-- source: internal/plugins/exabgp/main_sdk.go -- runSDKMode TLS connect-back -->
 

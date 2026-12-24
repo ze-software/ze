@@ -2,13 +2,13 @@
 
 `.ci` is Ze's process and protocol test format. Use it when correctness is visible through a real command, daemon, socket, HTTP request, syslog line, file artifact, process exit, or BGP wire message.
 
-<!-- source: ../main/docs/architecture/testing/ci-format.md -- format reference -->
-<!-- source: ../main/internal/test/runner/record_parse.go -- parser -->
-<!-- source: ../main/internal/test/runner/runner_exec.go -- process orchestration -->
-<!-- source: ../main/internal/test/runner/runner_validate.go -- expectations -->
-<!-- source: ../main/internal/test/peer/peer.go -- BGP test peer -->
-<!-- source: ../main/internal/test/cli/ci_runner.go -- shared suite runner -->
-<!-- source: ../main/internal/test/cli/cmd_bgp.go -- BGP suite routing -->
+<!-- source: docs/architecture/testing/ci-format.md -- format reference -->
+<!-- source: internal/test/runner/record_parse.go -- ParseCIFile, linuxOnlySkipReason -->
+<!-- source: internal/test/runner/runner_exec.go -- Runner.runOrchestrated -->
+<!-- source: internal/test/runner/runner_validate.go -- validateJSON, validateFileChecks, executeHTTPChecks -->
+<!-- source: internal/test/peer/peer.go -- Peer.Run -->
+<!-- source: internal/test/cli/ci_runner.go -- RunCISubcommand -->
+<!-- source: internal/test/cli/cmd_bgp.go -- CmdBgp -->
 
 A `.ci` file is an executable transcript. The runner reads key-value directives, creates a temporary workspace, writes embedded files, allocates ports, starts foreground and background commands, waits for readiness, and checks the observable result. That makes the test close to the debugging session a developer would run by hand, and repeatable enough to run automatically during verification.
 

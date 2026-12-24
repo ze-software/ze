@@ -64,6 +64,11 @@
                             segment, and that firewall state applies
                             correctly.
                         </p>
+                        <!-- source: internal/le/test/deployment/vppevidence.go -- VPP.Run -->
+                        <!-- source: internal/le/test/deployment/vppevidencerun.go -- runIPv4FIB, runFirewall, runTrafficInterface -->
+                        <!-- source: internal/plugins/fib/vpp/backend.go -- govppBackend.addRoute -->
+                        <!-- source: internal/component/vpp/runtime_stats.go -- GetInterfaceStats, GetSystemStats -->
+                        <!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.Apply -->
                         <p>
                             This lab is evidence for the later release that
                             supports VPP; the first release does not support it. It

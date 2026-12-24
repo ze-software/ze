@@ -43,6 +43,8 @@ Keep `ze.conf`, the event logs, the seed, the Ze version, and the final command
 output as one evidence bundle. See the
 [chaos testing guide](../../guides/chaos-testing/) for pipeline, FRR, BIRD,
 and dashboard modes.
+<!-- source: internal/chaos/orchestrator/cli.go -- CLIRun, writeConfig -->
+<!-- source: internal/chaos/scenario/config.go -- GenerateConfig -->
 
 ## State the properties
 
@@ -55,6 +57,7 @@ A useful scenario has explicit properties rather than a general expectation that
 - no route crosses a policy or family boundary;
 - the final RIB agrees with the final peer state;
 - warning and error output contains no unexplained event.
+<!-- source: internal/chaos/validation/property.go -- AllPropertiesWithReachability, SelectProperties -->
 
 Choose deadlines from the intended timers and route volume. A deadline copied from a small lab is not evidence for a full table.
 
@@ -69,6 +72,8 @@ Select faults that exercise the deployment's real risks:
 - slow consumers and backpressure;
 - malformed messages on an untrusted peer;
 - plugin delay or failure where policy depends on a plugin.
+<!-- source: internal/chaos/engine/action.go -- ActionTCPDisconnect, ActionDisconnectDuringBurst, ActionMalformedUpdate, ActionSlowRead, ActionRouteFlap -->
+<!-- source: internal/chaos/mocknet/fault_conn.go -- FaultConn -->
 
 Run one type of fault at a time before combining them. This makes failures easier to trace and helps the tool reduce a failing run to the events that caused it.
 
@@ -82,6 +87,8 @@ When a scenario fails:
 ```
 
 Replay checks whether the failure repeats with the same input. Shrink removes unrelated events until the smallest useful reproduction remains. Keep the seed, event log, configuration, binary version, and final report together.
+<!-- source: internal/chaos/replay/replay.go -- Run -->
+<!-- source: internal/chaos/shrink/shrink.go -- Run, binarySearch, singleStepEliminate -->
 
 ## Checks before deployment
 

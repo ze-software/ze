@@ -1,6 +1,8 @@
 # Immutable appliance A/B lifecycle and safe rollback
 
 Build a self-contained read-only Ze appliance image on gokrazy, deploy OS updates to the inactive A/B root slot with `--testboot` before committing permanently, protect live configuration changes with timed `commit confirmed` rollback windows, and back up both the live ZeFS store and encrypted bastion state.
+<!-- source: internal/appliance/cmd_push.go -- runPush, doPushUpdater -->
+<!-- source: internal/component/cli/commit_window.go -- WindowCommit.Run -->
 
 ## Role and topology
 
@@ -14,6 +16,7 @@ Operator workstation (./bin/ze-host)                Ze gokrazy appliance (10.12.
 ## Appliance manifest (`appliance.json`)
 
 Define credentials, management listeners, TLS identity, target device address, and image geometry in one manifest (based on `docs/guide/appliance.md`):
+<!-- source: internal/appliance/config.go -- applianceConfig, CredentialsConfig, DeviceConfig, ImageConfig -->
 
 ```json
 {
@@ -30,6 +33,8 @@ Define credentials, management listeners, TLS identity, target device address, a
 ## Automatic config archiving on commit
 
 Retain local commit history and ship snapshots to `/perm` or an HTTPS archive endpoint automatically on every commit (based on `docs/guide/config-archive.md`):
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- commit-revisions and archive -->
+<!-- source: internal/component/config/archive/archive.go -- ToFile, ToHTTP, ChangeTracker.HasChanged -->
 
 ```ze
 system {
@@ -54,6 +59,8 @@ system {
 ```
 
 *(For writable Linux/systemd hosts rather than read-only gokrazy appliances, Ze also supports `system { update-check { url ...; source-address auto; maintenance-window { ... }; } }` with `update system firmware check|download|apply|restart|rollback`; see the [self-update guide](../../guides/self-update/).)*
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- update-check and maintenance-window -->
+<!-- source: internal/plugins/update-cmd/cmd/firmware.go -- handleFirmwareCheck, handleFirmwareDownload, handleFirmwareApply, handleFirmwareRestart, handleFirmwareRollback -->
 
 ## Build, A/B testboot, and promote workflow
 
@@ -73,6 +80,8 @@ export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
 **Warning: installing from this ISO erases the target disk** unless the disk already holds a usable Ze install, which keeps its `/perm`. If the disk holds another operating system or other data, the installer names it and asks before it writes. See [what an install erases](../../guides/ze-install/#what-an-appliance-install-erases). The [appliance guide](../../guides/appliance/) lists the build prerequisites.
 
 To update a running appliance later, run `./bin/ze-host appliance build ze-prod` again and continue with the steps below.
+<!-- source: internal/appliance/cmd_build.go -- runBuild, buildOne -->
+<!-- source: internal/appliance/cmd_iso.go -- runIso -->
 
 2. Take a live ZeFS backup on the appliance before upgrading:
 
@@ -104,10 +113,14 @@ ssh -p 2222 exa@10.12.104.10 "request reboot"
 ```
 
 Use the file name of the image you tested, and wait for the appliance to answer again before the push. If you skip this step, the next reboot returns to the previous image.
+<!-- source: internal/appliance/cmd_sign.go -- runSignImage -->
+<!-- source: internal/appliance/statement.go -- writeImageStatement -->
 
 ## Safe live config changes (`commit confirmed`)
 
 In the SSH or web configuration editor, bare `commit` is refused. Use `commit confirmed <seconds>` (1 to 3600 seconds) so a bad change that locks out management reverts automatically when the timer expires:
+<!-- source: internal/component/cli/contract/commit.go -- ParseCommit, CommitConfirmedSecondsMin, CommitConfirmedSecondsMax -->
+<!-- source: internal/component/config/confirm/confirm.go -- Window.Confirmed, Window.Accept, Window.Abort -->
 
 ```text
 commit verify
@@ -119,6 +132,7 @@ commit abort
 ```
 
 To restore a previous store snapshot on the running appliance:
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataBackup, handleDataRestore -->
 
 ```text
 request data restore path /perm/ze/pre-upgrade.zefs config
@@ -127,6 +141,8 @@ request data restore path /perm/ze/pre-upgrade.zefs full
 ```
 
 For workstation disaster recovery of the appliance credentials and manifest, export an Argon2id + XChaCha20-Poly1305 encrypted bundle:
+<!-- source: internal/appliance/crypto.go -- DeriveKey, Encrypt -->
+<!-- source: internal/appliance/cmd_export.go -- exportAppliance; internal/appliance/cmd_import.go -- importArchive -->
 
 ```bash
 ./bin/ze-host appliance export ze-prod
@@ -149,6 +165,9 @@ For workstation disaster recovery of the appliance credentials and manifest, exp
 - **No external shell plugins on gokrazy:** Read-only gokrazy images have no `/bin/sh` or `PATH`, so only built-in internal plugins run on the appliance. The one shell in the image is an emergency shell on the serial console, after a login.
 - **Separate backups for workstation vs. live store:** `./bin/ze-host appliance export` backs up the bastion manifest and keys, not disk images or the appliance's live ZeFS database (keep `request data backup` separately).
 - **`update system firmware` is Linux/systemd only:** Self-update is not supported on read-only gokrazy filesystems; use `./bin/ze-host appliance push`.
+<!-- source: internal/appliance/cmd_config_push.go -- configPushOne -->
+<!-- source: internal/component/config/system/backend_gokrazy.go -- gokrazyBackend.Apply -->
+<!-- source: cmd/ze/login.go -- loginMain -->
 
 ## Related guides
 

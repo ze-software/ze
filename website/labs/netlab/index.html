@@ -174,7 +174,7 @@
                         lab down with no container left. No amd64 run from the
                         committed templates is recorded.
                     </p>
-                    <!-- source: internal/le/test/netlab/live.go -- RunLive, proveNode -->
+                    <!-- source: internal/le/test/netlab/live.go -- runLive, proveNode -->
                     <p>
                         Ze also sends and receives no LLDP frame, so a netlab
                         validation that reads LLDP data cannot pass. containerlab
@@ -234,7 +234,7 @@
                         lists. The tool build prints its Python and tool versions
                         and checks Python dependency compatibility.
                     </p>
-                    <!-- source: deploy/netlab/Dockerfile.tools -- pinned packages, Python/tool version receipts and dependency check -->
+                    <!-- source: internal/le/test/netlab/images.go -- toolImageBuild -->
                     <p>
                         The host needs Docker access; Python, netlab and
                         containerlab run in the tool container, and Ansible
@@ -258,7 +258,7 @@
                         second invocation cannot tear down another run's
                         topology.
                     </p>
-                    <!-- source: internal/le/test/netlab/live.go -- RunLive, proveNode -->
+                    <!-- source: internal/le/test/netlab/live.go -- runLive, proveNode -->
                     <!-- source: internal/le/test/netlab/run.go -- runContainerLab -->
                 </div>
             </section>
@@ -293,7 +293,7 @@
                             node names for live checks, failure capture, and cleanup.
                         </p>
                         <!-- source: internal/le/test/netlab/live_diagnostics.go -- keepLiveDiagnostics, keepLiveCommand -->
-                        <!-- source: internal/le/test/netlab/live.go -- RunLive -->
+                        <!-- source: internal/le/test/netlab/live.go -- runLive -->
                     </details>
                 </div>
             </section>

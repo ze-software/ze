@@ -2,11 +2,11 @@
 
 When a test fails, its failure report should identify the next command to run. This page explains how to read those reports and enable logging for the part of Ze under investigation.
 
-<!-- source: ../main/internal/le/verify/engine/run.go -- verify entry point -->
-<!-- source: ../main/internal/le/verify/lock/register.go -- verify lock -->
-<!-- source: ../main/internal/test/runner/failure_group.go -- failure grouping -->
-<!-- source: ../main/internal/test/trace/trace.go -- per-step trace output -->
-<!-- source: ../main/docs/guide/debugging-tools.md -- debugging tools -->
+<!-- source: internal/le/verify/engine/run.go -- RunMode -->
+<!-- source: internal/le/job/job.go -- Admission.Admit -->
+<!-- source: internal/test/runner/failure_group.go -- groupFunctionalFailures, FormatRerunCommand -->
+<!-- source: internal/test/trace/trace.go -- PrintTrace, PrintFailedSteps -->
+<!-- source: docs/guide/debugging-tools.md -- debugging tools -->
 
 `./le verify current` is a release check. GitHub Actions starts the same verification for each pushed commit, and [the list of runs](https://github.com/ze-software/ze/actions/workflows/verify.yml) shows whether it passed. The command runs checks in stages, prevents overlapping verification runs, and reports commands for reproducing failures. During development, a change is checked with the tests for the affected packages and behavior; a full verification run is scheduled by the maintainer.
 
@@ -27,7 +27,7 @@ When a test fails, its failure report should identify the next command to run. T
 </tbody>
 </table>
 
-The verify runner writes logs under `tmp/`, keeps an index of failures, and groups related failures in its report. The job scheduler in `internal/le/job/job.go` (`./le job run`) prevents resource-intensive verification runs from overlapping and interfering with shared temporary files or their reports.
+The verify runner writes logs under `tmp/`, keeps an index of failures, and groups related failures in its report. The job scheduler in `internal/le/job/job.go` limits how many resource-intensive jobs run at once. A verification run waits for a free slot, or takes the result of an identical run already in progress.
 
 ## Reading the failure
 

@@ -63,12 +63,21 @@
                             dataplane connectivity, and BGP route
                             redistribution from a live PPP session.
                         </p>
+                        <!-- source: internal/le/interoplab/l2tp/l2tp.go -- RunAt, zePeer, lacPeer, frrPeer -->
+                        <!-- source: internal/component/l2tp/route_observer.go -- StartSubscriberRouteObserver -->
                         <p>
                             {{ze:interop.protocols.l2tp}} scenarios. One tests the PPP/IPv4 dataplane end
                             to end and verifies the cleanup. Another tests BGP
                             redistribution of a subscriber /32: advertised to FRR
-                            when the session comes up, withdrawn on teardown.
+                            when the session comes up, withdrawn on teardown. The
+                            others include Ze as the LAC that dials an
+                            <code>xl2tpd</code> LNS, RADIUS accounting, LCP
+                            renegotiation, MRU limits, and many sessions from
+                            <code>kl2tpd</code> LACs.
                         </p>
+                        <!-- source: internal/le/interoplab/l2tp/checkers.go -- checkPPPIPv4, checkBGPRedistribute, checkInitiator, checkRadiusAttributes -->
+                        <!-- source: internal/le/interoplab/l2tp/register_scenarios.go -- registerStandardScenario -->
+                        <!-- source: internal/le/interoplab/l2tp/scale.go -- checkScaleSessions -->
                     </div>
                     <div class="status-table" aria-label="Lab facts">
                         <div class="status-row">
@@ -77,7 +86,7 @@
                         </div>
                         <div class="status-row">
                             <strong>Peer</strong>
-                            <span>Real xl2tpd/pppd (LAC), optionally FRR as BGP peer</span>
+                            <span>Real xl2tpd/pppd, or kl2tpd for many sessions, optionally FRR as BGP peer</span>
                         </div>
                         <div class="status-row">
                             <strong>Requires</strong>
@@ -119,6 +128,7 @@
                             --target runtime --arch arm64</code> and works where
                             Docker Desktop's VM lacks the PPPoL2TP kernel module.
                         </p>
+                        <!-- source: internal/le/test/deployment/gokrazyl2tp.go -- gokrazyL2TP.Run -->
                         <div class="link-list">
                             <a
                                 href="https://github.com/ze-software/ze/tree/main/test/interop-l2tp" target="_blank" rel="noopener"

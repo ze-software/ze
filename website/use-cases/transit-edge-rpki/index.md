@@ -24,6 +24,9 @@ Save this two-transit example as `transit-edge.conf`. Transit A receives local
 preference 200 and Transit B receives 100, so Transit A wins when both paths are
 otherwise eligible. RPKI Invalid routes remain in Adj-RIB-In but cannot be selected
 or exported.
+<!-- source: internal/component/bgp/policychain/statement_ops.go -- parseStatementSetBlock -->
+<!-- source: internal/component/bgp/plugins/rib/bestpath.go -- SelectBest -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- AdjRIBInManager.routeEligible -->
 
 ```ze
 policy {
@@ -143,6 +146,8 @@ Replace the documentation addresses, RTR cache, ASNs, limits, and transit-AS lis
 The example permits plaintext RTR on a trusted network; use TLS for a cache
 outside that boundary. Keep `strict false` until both providers advertise a
 compatible BGP Role, then test and enable strict enforcement deliberately.
+<!-- source: internal/component/bgp/plugins/rpki/rtr_tls.go -- buildRTRTLSConfig -->
+<!-- source: internal/component/bgp/plugins/role/yang/ze-role.yang -- import and strict -->
 
 ```console
 ze config validate transit-edge.conf
@@ -154,10 +159,14 @@ For a full table, confirm memory and convergence evidence on the
 as a capacity claim. The example's maximum leaves room above a full IPv4 table,
 which held [1,083,585 routes on 10 October 2026](https://seclists.org/nanog/2026/Oct/13).
 Ze disconnects a peer that exceeds its maximum, so check the current table size first.
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- Session.checkPrefixLimits -->
+<!-- source: internal/component/bgp/reactor/peer_run.go -- Peer.holdDownAfterPrefixTeardown -->
 
 ## Add origin validation
 
 Configure one or more RTR cache servers and the validation actions under `bgp { rpki { } }`. Validation is separate from the import filter chain, so do not name it in `filters`. The deployment policy must state what happens to Valid, Invalid, and NotFound routes.
+<!-- source: internal/component/bgp/plugins/rpki/yang/ze-rpki.yang -- cache-server and action -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- rPKIPlugin.buildDecisions -->
 
 A common starting policy is:
 
@@ -177,6 +186,7 @@ RPKI is one input to policy, not a replacement for prefix and AS-path controls. 
 - maximum prefix protection;
 - local preference or another explicit primary/backup policy;
 - community handling for operator and upstream control.
+<!-- source: internal/component/bgp/reactor/loopdetect/loop.go -- LoopIngress -->
 
 Use [BGP policy](../../guides/bgp-policy/) to keep these filters ordered and independently testable.
 
@@ -187,6 +197,8 @@ original RTR expiration deadline. Expiry removes that set and revalidates retain
 routes against the remaining cache data. Pending validations have a separate
 fail-open timeout. Test both transitions with the deployment's Invalid and NotFound
 actions; a disconnected cache alone does not make its unexpired VRPs disappear.
+<!-- source: internal/component/bgp/plugins/rpki/rtr_expire.go -- rtrDataLease.renewLocked, rtrDataLease.expire -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_validation.go -- AdjRIBInManager.sweepExpiredPending -->
 
 A transit failure and an RPKI cache failure are different events. Monitor them separately so a routing incident does not hide a validation outage.
 
@@ -203,6 +215,7 @@ ze cli -c "show warnings"
 ```
 
 Test at least four routes:
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- rPKIPlugin.statusCommand, rPKIPlugin.cacheCommand, rPKIPlugin.summaryCommand -->
 
 1. A Valid route from the preferred transit.
 2. An Invalid route that must be rejected.

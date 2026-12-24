@@ -2,12 +2,12 @@
 
 Some behavior can only be checked with a Linux kernel, another routing daemon, or a service outside Ze. This page explains the QEMU, Docker, live-data, and performance tests used for those cases, and how their results contribute to release verification.
 
-<!-- source: ../main/ai/META-DECISIONS.md -- Test systems and labs -->
-<!-- source: ../main/internal/le/qemu/actions.go -- native QEMU actions -->
-<!-- source: ../main/internal/le/qemu/run.go -- host QEMU runner -->
-<!-- source: ../main/internal/le/qemu/alltests.go -- complete guest suite -->
-<!-- source: ../main/internal/le/integration/gates.go -- interop and live actions -->
-<!-- source: ../main/internal/le/evidence/actions.go -- release evidence action -->
+<!-- source: ai/META-DECISIONS.md -- Test systems and labs -->
+<!-- source: internal/le/test/qemu/actions.go -- runQEMUHere, runAllTestsHere -->
+<!-- source: internal/le/test/qemu/run.go -- Run.Plan -->
+<!-- source: internal/le/test/qemu/alltests.go -- allTestsRun.Execute -->
+<!-- source: internal/le/test/integration/gates.go -- Table -->
+<!-- source: internal/le/verify/evidence/actions.go -- runReleaseCandidate -->
 
 Day-to-day changes use the tests that exercise the affected behavior. When that behavior depends on Linux or another implementation, the relevant QEMU or interoperability test is part of that work. GitHub Actions starts the full verification for each pushed commit, and [the list of runs](https://github.com/ze-software/ze/actions/workflows/verify.yml) shows whether it passed.
 

@@ -2,14 +2,14 @@
 
 Ze has two formats for testing its interfaces. A `.wb` file drives the web interface through a browser session, while an `.et` file drives the interactive configuration editor through the CLI testing harness. Both exercise the actions a person takes and the responses they see.
 
-<!-- source: ../main/docs/architecture/testing/runner-architecture.md -- web runner architecture -->
-<!-- source: ../main/internal/component/web/testing/parser.go -- web parser -->
-<!-- source: ../main/internal/component/web/testing/runner.go -- web runner -->
-<!-- source: ../main/internal/component/web/testing/expect.go -- web expectations -->
-<!-- source: ../main/internal/test/cli/cmd_web.go -- web test CLI -->
-<!-- source: ../main/internal/component/cli/testing/parser.go -- editor parser -->
-<!-- source: ../main/internal/component/cli/testing/expect.go -- editor expectations -->
-<!-- source: ../main/internal/test/cli/cmd_editor.go -- editor test CLI -->
+<!-- source: docs/architecture/testing/runner-architecture.md -- web runner architecture -->
+<!-- source: internal/component/web/testing/parser.go -- ParseWBFile, parseWBAction, parseWBExpect -->
+<!-- source: internal/component/web/testing/runner.go -- RunWBCase, executeAction -->
+<!-- source: internal/component/web/testing/expect.go -- checkExpectation -->
+<!-- source: internal/test/cli/cmd_web.go -- CmdWeb, runWebTests -->
+<!-- source: internal/component/cli/testing/parser.go -- parseETFile -->
+<!-- source: internal/component/cli/testing/expect.go -- checkExpectation -->
+<!-- source: internal/test/cli/cmd_editor.go -- CmdEditor, runEditorTests -->
 
 There is no `.wt` parser in the current tree. Web tests use `.wb`; editor tests use `.et`.
 
