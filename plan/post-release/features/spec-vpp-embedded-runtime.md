@@ -13,19 +13,35 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-The file keeps its name because other specs and pages cite it. Since 2026-11-28 nothing in this design is embedded: the name is history.
+On a Linux server the `ze` program carries VPP again (Thomas, 2026-12-24, `plan/records/ruling-vpp-control-and-recovery.md`). On the appliance VPP stays files of the image. "The bundle" below is the same set of VPP files in both cases.
 
 ## Task
 
 Ze starts and supervises VPP itself, but it does not carry VPP. The VPP component runs the program at a fixed host path, `/usr/bin/vpp`, and expects an operator to have installed it there. The gokrazy appliance has no package manager and no C library, so nothing can put VPP at that path: an appliance configured for the VPP backend cannot start its data plane. On a plain Linux host the operator installs a distribution VPP, which the PPPoE backend then refuses, because it needs Ze's patched build.
 
-Goal: Ze's own VPP build is always installed with Ze. The image build places it in the appliance image. A Ze package installs it on Linux. Ze finds it by scanning its own folder and starts it. Ze starts only that VPP: with none in its folder it starts none (owner, 2026-11-28). That VPP is one version, v26.06, carrying every Ze patch (owner, 2026-11-28).
+Goal: whoever installs Ze has Ze's own VPP, and Ze runs no other.
 
-A second defect is fixed here because the goal depends on it. A VPP that Ze starts loads only the plugins Ze names, and Ze names none for firewall rules, NAT, VXLAN tunnels or GRE tunnels. Ze's backends call the APIs of those plugins. So on a VPP that Ze started, that configuration is accepted and then refused by VPP when applied. It is unnoticed today because the only proofs of those features run against a VPP the lab starts itself with every plugin on.
+- **Linux server.** The one `ze` program carries VPP and the hash of each of its files. When the configuration uses VPP, Ze writes the files into the folder of its own version, as its own user, and checks them. VPP runs as that same user, in a systemd unit that the installation made and that Ze may control. When no configuration uses VPP, no VPP file is on disk.
+- **Appliance.** The image build places the same files in the image, and Ze starts VPP itself.
+
+That VPP is one version, v26.06, carrying every Ze patch (owner, 2026-11-28). Without it the VPP backend does not run (owner, 2026-12-24).
+
+A second defect was fixed because the goal depends on it. A VPP that Ze starts loads only the plugins Ze names, and until 2026-12-23 Ze named none for firewall rules, NAT, VXLAN tunnels or GRE tunnels. The declarations landed in cdbde191e2 ("What is already in the code", below). Their proof on a VPP that Ze started from its own bundle is still owed here.
+
+### What is already in the code
+
+Each commit was read for this revision. No run was repeated.
+
+| Commit | What it did of this spec | What stays owed here |
+|--------|--------------------------|----------------------|
+| cdbde191e2 | Each backend declares the VPP plugin it needs: ACL, NAT, VXLAN, GRE and the policer. The config section of a startup feature is optional. `ze doctor` names a plugin the running VPP lacks. A commit that needs another plugin restarts VPP, and is rolled back when VPP does not become ready. `TestBackendPluginAPIsAreDeclared` holds the backends to it. Its Linux tests passed in containers | AC-11 and AC-12 on a real VPP that Ze started from the bundle |
+| e2204e092f | The interfaces of the VPP backend are put back after a VPP restart, with their network instances | Nothing in this spec. AC-33 relies on it, because an update restarts VPP |
+| 99b7e21f43 | Firewall and traffic control on VPP do what a rule says or refuse it, and are programmed again after a VPP restart | The same |
+| 188fccb027 | The deployment run deletes an interface on a real VPP. The dispatch of this revision says it passed at a909ed6ab1 | Nothing. That VPP was started by the lab, not by Ze |
 
 ### What the owner decided
 
@@ -47,6 +63,25 @@ His messages are voice-transcribed and are read for their meaning.
 | 2026-11-28 | Asked whether every image carries VPP, test images included ((a) yes, one path and no setting; (b) a field in the appliance config leaves it out): "A" | Every appliance image carries the bundle, and no field leaves it out. The size check of the image root (AC-7) is this design's consequence, not his words |
 | 2026-11-28 | "The automatic update should only be for Linux, for the appliance it should be immutable infrastructure." | On the appliance `ze` and its VPP are files of the image, in one version, and they change only when the image is replaced. This design places no version directory and no launcher there |
 | 2026-11-28 | Not asked (the earlier choice C-3). Asked who installs a self-update: "C We do not require root users to run Ze. It could be run as a Ze user, provided the capability required to run the programs is available." | An update on plain Linux installs a version directory, `ze` and its VPP together, so no `ze` runs beside the VPP of another release. `spec-release-build` owns that update of the version directory; the `vpp/` it carries is this spec's (AC-24); nothing in between is built here |
+| 2026-12-24 | "As we patch VPP in that case, we should refuse to use OS VPP and require ours. We could have the same systemd install script for VPP that we use for installing Z to ensure that it works. We could have the VP binary added as embedded file system into the Z binary so it can be extracted on the file system set up next to Ze. Which will allow to only deploy still one file when we install, but on runtime it will be two. And we should be able to check that the VPP binary hash is what we expect." | On a Linux server VPP is inside `ze` and is written next to it. The hashes travel with it. This reverses the 2026-11-28 answer for a Linux server only |
+| 2026-12-24 | "We can install VPP as the user, so we have the right to modify it later on. I believe it's also possible to give the user the right to restart service" | Ze's user owns the VPP files and may control the VPP service |
+| 2026-12-24 | "VPP should only be installed if the configuration is used." | No VPP file on disk while no configuration uses VPP |
+| 2026-12-24 | "With systemd we can make sure that the permissions are correct for the program to run even if the files are owned by Z." | The systemd unit gives VPP its rights. VPP does not run as root |
+| 2026-12-24 | "Yes, if the user doesn't install our VPP, we refuse to run the backend." and "we cannot make sure the software works if it's not our version." | No VPP backend without Ze's own VPP, and no use of a VPP Ze did not build |
+| 2026-12-24 | "On Debian or RPM or all other things we want to keep the same single binary and use a Debian install steps to set up the system." | Every package carries the same `ze`. No package carries a VPP file, and there is no VPP package. The install steps, which run as root, set up the system |
+
+Rows of 2026-11-28 above that say a package or a tarball carries the VPP files are history: the last row replaces them.
+
+What the design adds to his words, each judged here rather than copied from the brief:
+
+| Rule | Where it comes from |
+|------|---------------------|
+| Nothing that runs as root is a file Ze's user can write | His row of 2026-12-06 forbids the case for the launcher under `/usr/local`. This design extends the rule to every VPP file |
+| Every file is checked, libraries and plugins included, before each start of VPP | "running VPP files that do not match the hashes" is forbidden by his row of 2026-12-24, and VPP runs its libraries and plugins as much as its program |
+| Ze's VPP is known by its hashes, never by a version string | A distribution VPP can report the same version |
+| The files are removed when VPP leaves the configuration | His row forbids "VPP files on disk while no configuration uses VPP" |
+
+What the hash check gives, and what it does not. It finds a damaged, partial or foreign set of files. It does not stop someone who already controls Ze's user: that person can replace the files and the program that checks them. The protection against that person is that VPP and the check never run as root.
 
 ### The standards he named
 
@@ -60,6 +95,7 @@ He said LSB. The LSB text itself was not read for this spec (its site refused th
 | FHS 3.0, 4.9.1 | "Locally installed software must be placed within /usr/local rather than /usr unless it is being installed to replace or upgrade software in /usr." | An install that is not a package goes under `/usr/local` |
 | Debian Policy, 9.1.1 | "The location of all files and directories must comply with the Filesystem Hierarchy Standard (FHS), version 3.0, with the exceptions noted below" | The DEB follows the FHS clauses above |
 | Debian Policy, 9.1.1, exception 1 | "a subdirectory of ``/usr/lib`` may be used by a package (or a collection of packages) to hold a mixture of architecture-independent and architecture-dependent files." | The manifest and licence texts may sit beside the binaries |
+| FHS 3.0, chapter 4 | Not quoted: the text was not read for this revision. From memory it calls `/usr` read-only data that a running system does not write | A cost of this design. Writing VPP under `/usr/lib/ze/<release>/vpp` after the installation departs from it, and Thomas's row of 2026-11-28 fixes that place. The phase that writes the package reads the clause first |
 | Debian Policy, 7.6.1 | "It is usually an error for a package to contain files which are on the system in another package." | Ze's VPP is never placed at `/usr/bin/vpp`, where a distribution's `vpp` package installs |
 
 Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
@@ -68,10 +104,10 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 
 | Item | Why | Where it lives |
 |------|-----|----------------|
-| Assembling the DEB, the RPM and the tarball, and their Ze-only layout: the version directory holding `ze`, the launcher, the licence files | `spec-release-build` builds them for the first release, which carries no VPP. This spec adds the VPP parts to that layout ("The VPP parts of the release artifacts", below) | `spec-release-build` (closed in a5bc224794), `plan/release/delivery/spec-release-distribution.md` |
+| Assembling the DEB, the RPM and the tarball, and their layout: the version directory holding `ze`, the launcher, the licence files | It is in the code (`internal/le/build/release`, `internal/core/installlayout`). This spec changes what `ze` carries and what the install steps set up, not the layout | `spec-release-build` (closed in a5bc224794), `plan/release/delivery/spec-release-distribution.md` |
 | The versioned install: one directory per version under `/usr/local/lib/ze` and `/usr/lib/ze`, the launcher script, the version listing and removal, the tarball, and a self-update that installs a version directory | A design of its own, none of it VPP. It was written into the spec that owns the tarball, the packages and the self-update refusal on 2026-11-28 | `spec-release-build` (closed in a5bc224794) |
 | A second program in the Ze folder (a switch chip daemon) | Owner decision: reusable shape only | None yet; the owner opens it |
-| Changing how Ze supervises VPP once it runs | The supervisor exists | `plan/post-release/features/spec-vpp-failure-lifecycle.md` |
+| Changing how Ze detects a loss, how often it tries again, what it withdraws and when interfaces return | This spec makes the unit and starts it. When to start it again, and with which delays, is the lifecycle design | `plan/post-release/features/spec-vpp-failure-lifecycle.md` |
 | New VPP features | The four plugin declarations make existing backends work on a managed VPP | - |
 
 ### The VPP parts of the release artifacts (owned here since 2026-11-28)
@@ -80,14 +116,14 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 
 | VPP part | Carried there as | Owed here by |
 |----------|------------------|--------------|
-| `<release>/vpp/` in the version directory of the tarball, the DEB and the RPM, with the modes of the bundle's manifest | The `vpp/` rows of the installed layout and the tarball, and the VPP clauses of its AC-13 and AC-14 | AC-24 |
+| VPP inside the one Linux `ze`, the same bytes in the tarball, the DEB and the RPM. No member of any of them is a VPP file (Thomas, 2026-12-24). The packages and `ze install systemd` set up the VPP unit | The `vpp/` rows of the installed layout and the tarball, and the VPP clauses of its AC-13 and AC-14, which this replaces | AC-24, AC-36 |
 | The source archive of every LGPL component of the bundle, as release assets listed in `checksums.txt` | The "VPP source" artifact row and a clause of its AC-9 | AC-25 |
 | The bundle as an input of the release build, pinned by its SHA-256 and fetched by digest by the local build and the CI rebuild; a fetched file whose digest differs refuses the build, naming both digests. Never built by the release build, because a native C build is not byte-identical on two hosts and the publish gate compares bytes (R-9) | Its AC-56, Q-12 and `TestReleaseBuildFetchesBundleByDigest` | AC-25, N-9 |
 | The bundled VPP components named in the licence and copyright file under `/usr/share/doc/ze/` | A clause of its AC-14 | AC-24 |
 | The VPP field of the version listing, and the version's `vpp/` in the removal of a version | The listing fields and its AC-40 | AC-26 |
 | A `ze` that is not root starting its VPP under the unit's capabilities | Its A-9 and R-17 | A-16, R-12 |
 | Every appliance image carrying the bundle, and the size check of the image root | The handover's C-5 | AC-1, AC-7 |
-| The payload rule of `spec-release-distribution` (its AC-10 declares no VPP file and no VPP source archive) declaring `vpp/` and the source archives | That spec's AC-10, amended on 2026-11-28 to name this spec | AC-24, AC-25 |
+| The payload rule of `spec-release-distribution` (its AC-10 declares no VPP file and no VPP source archive) declaring the source archives, the VPP unit and its companions. It keeps refusing a VPP program, library or plugin as a package member | That spec's AC-10, amended on 2026-11-28 to name this spec | AC-24, AC-25 |
 
 ## Required Reading
 
@@ -111,14 +147,20 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 - [ ] `ai/doors/system-plugins.md` - the firewall backends
   → Constraint: always-on code never imports a gated plugin. The firewall VPP backend's startup declaration stays in its own gated package
 - [ ] `ai/doors/hub-engine.md` - build flavors
-  → Decision: no build tag is added. The appliance `ze` and the package `ze` are the binaries they are today
+  → Decision: one packaging tag, `ze_vpp_runtime`, says that this `ze` carries the bundle. The release build sets it for Linux on the architectures that have a bundle. The appliance image, macOS, Homebrew and a developer's build do not set it
 - [ ] `docs/architecture/core-design.md`, "Design decisions", row of 2026-11-26 "Ze always starts"
   → Constraint: a missing or wrong bundle never makes `ze start` exit. The VPP service stays down, and the log and `ze doctor` report it under one code with its fix
 - [ ] `docs/architecture/appliance/build-artifacts.md`, "The runtime kernel the appliance image boots"
   → Constraint: a cached artifact has two tiers, its cache entry or a native build on a host of the target's architecture. A build for another architecture is refused before it starts, with the command that works
   → Constraint: a test never builds an artifact
 - [ ] `third_party/vpp-patches/README.md` and `third_party/vpp-patches-v26.06/README.md`
-  → Constraint: Ze holds two patched VPP builds at two versions: v25.10 with the PPPoE series, and v26.06 with the IPsec patch. No build holds both. Decided on 2026-11-28: every patch moves to v26.06, in this spec's first phase
+  → Constraint: Ze holds two patched VPP builds at two versions: v25.10 with thirteen patches, seven of them backports and six Ze's own, and v26.06 with the IPsec, DPDK MTU and linux-cp resync patches. No build holds both. Decided on 2026-11-28: every patch moves to v26.06, in this spec's first phase
+- [ ] `docs/architecture/cli/plugin-modes.md`, "Design decisions", and `internal/plugins/systemd/README.md`
+  → Constraint: on a package install root owns `/usr/lib/ze` and every version directory, and the root step that loads kernel modules depends on it
+  → Constraint: on a `/usr/local` install Ze's user owns `/usr/local/lib/ze`, so no root step may run a file from there
+- [ ] `docs/architecture/appliance/self-update.md` and `docs/architecture/appliance/release-build.md`
+  → Constraint: self-update exists for a `/usr/local` install only. A package install is updated by its package manager, and an appliance by its image
+  → Constraint: a release archive is refused when it holds a link or a member outside the version directory, and above 500 MB
 - [ ] `ai/rules/config.md`, `ai/rules/repo-maintenance.md`
   → Constraint: an environment key is registered with `env.MustRegister` beside its reader
   → Constraint: a new runtime dependency owes a registered doctor check, an `ai/INDEX.md` row and its page in the same work
@@ -129,7 +171,12 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 - gokrazy places a tar archive or a host directory into the image root through `ExtraFilePaths`. The vendored packer is the code `ze appliance build` runs: `internal/appliance/gok_execute.go` imports `github.com/gokrazy/tools/gok` in process
 - The image has two root partitions of 500 MB each, fixed in the vendored packer's partition table. Nothing in `overwriteFile` compares the root file system's size with that
 - gokrazy puts `ze` at `/user/ze`, so on the appliance "the folder of ze" is gokrazy's own directory, not a Ze one
-- `selfUpdater.stageBinary` renames one file over the running executable. No package-managed update backend exists in the code today: `internal/component/config/system` holds the gokrazy backend and the self-update backend only
+- Measured on 2026-12-24 (lab image, amd64, all 96 plugins, no DPDK): 132 MB of files, about 53 MB compressed, 0.23 s to hash
+- VPP v26.06 ran as uid 1000 with only `CAP_NET_ADMIN`, `CAP_NET_RAW` and `CAP_IPC_LOCK`, in a container where `/dev/net/tun` and `/dev/vhost-net` were open to it. It made a tap, a loopback and its linux-cp pair (2026-12-24). Not tried: a network card, vfio, hugepages, forwarding, a polkit rule for one unit
+- `ze.service` gives Ze four capabilities, without `CAP_IPC_LOCK`, and a child cannot hold more than its parent. VPP started by that Ze would lack one it had in the run above. A unit of its own does not have that limit
+- A VPP that is not root skips the DPDK plugin's own step that rebinds network cards (`dpdk_config`, `geteuid () == 0`, read at v26.06). Ze names its cards and rebinds them itself, but that needs root too, and `ze.service` is not root
+- VPP that is not root takes `/run/user/<uid>` as its runtime directory unless its config names one (`vlib/unix/main.c`, read at v26.06). Ze's generated config names none today, and writes its log under `/var/log/vpp`
+- `selfUpdater.stageVersionDirectory` unpacks a release into a hidden directory beside the versions, asks its `ze` for its version, checks the configuration with it, and renames it into place
 - `RegisterStartupFeature` is the existing registry where a feature declares its VPP plugin and API messages. PPPoE was its only user when this was written. Since 2026-12-22 the firewall, tunnel and traffic backends use it too (AC-11), so the second defect of the Task is closed in the code, and its proof on a real VPP is owed
 - The three directives the guide names as v26.06 grammar (`default data-size`, `nl-rx-buffer-size`, `main-heap-size`) are also parsed by upstream v25.10 (read at that tag, 2026-11-28)
 
@@ -158,10 +205,18 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 - [ ] `vendor/github.com/gokrazy/tools/internal/packer/write.go` - `addToFileInfo`, `writeFileInfo`, `findBins`
 - [ ] `vendor/github.com/gokrazy/tools/internal/packer/packerwrite.go` - `overwriteFile`
 - [ ] `vendor/github.com/gokrazy/tools/packer/packer.go` - the partition table: boot 100 MB, two root partitions of 500 MB, then `/perm`
-- [ ] `internal/component/config/system/selfupdate.go` - `stageBinary` and `resolveTarget`
+- [ ] `internal/component/config/system/selfupdate.go` - `manualApply` stages the release, then restarts Ze; `downloadMaxBytes` is 500 MB
+- [ ] `internal/component/config/system/selfupdate_archive.go` - `stageVersionDirectory`; the unpacked total is refused above twice that limit
+- [ ] `internal/plugins/systemd/unit.go` - `BuildUnitFile` writes `ze.service` for both kinds of install: `User=ze`, `ProtectSystem=true`, `ReadWritePaths` only when Ze's user owns the Ze home, `LimitMEMLOCK=infinity`, and the root step only when it does not
+- [ ] `internal/plugins/systemd/native_trust.go` - `trustedVersionDirWithPolicy` looks at a version directory and the `ze` in it, and at nothing else in it
+- [ ] `internal/plugins/systemd/cmd_install.go` - `writableZeHome` answers no for `/usr` and for a prefix with a package marker; `chownZeHome` gives a `/usr/local` Ze home to Ze's user
+- [ ] `internal/le/build/release/packages.go` - `PackageServiceFiles` is the one list of system files in a package; `validatePackageFilePath` refuses every path that contains "vpp"
+- [ ] `internal/le/build/release/scripts/postinstall.sh`, `preremove.sh`, `postremove.sh` - make the user, run `systemd-tmpfiles`, stop the service on removal
+- [ ] `internal/plugins/memlock/memlock.go` - locks the pages of the running `ze` that are touched, and is charged for its whole mapped size
+- [ ] `internal/component/vpp/dpdk.go` - the card binding: loads the vfio modules and writes sysfs, which needs root
 - [ ] `internal/plugins/local/native.go` - `packageOwnership` finds `share/ze/install-method` from the prefix of the `bin` directory that holds a binary
 - [ ] `internal/le/test/deployment/vppevidencescenarios.go` - the real-VPP lab sets `external true`
-- [ ] `internal/le/arch/fspersistence/fspersistence.go`, `internal/core/diagnostic/codes.go` - read for the first version of this design; this design writes no file at run time and adds its codes in the owning package
+- [ ] `internal/le/arch/fspersistence/fspersistence.go`, `internal/core/diagnostic/codes.go` - read for the first version of this design; the VPP files are program files unpacked from `ze`, not daemon state, so their writer owes an entry in `fileAllowlist` with that reason; the codes are added in the owning package
 
 ### What the packer does with `ExtraFilePaths` (read at the producer)
 
@@ -177,8 +232,9 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 | Memory | Each archived file is read whole into memory | `extractArchive` |
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
-- The whole supervision loop: config generation, NIC binding and restoration, the connect bound, the process witness, the restart backoff, the events
-- The operator-supervised mode (`external true`) as it stands today: Ze runs nothing. Its removal is owned by `spec-vpp-failure-lifecycle`
+- The supervision loop where Ze spawns VPP, as on the appliance: config generation, NIC binding and restoration, the connect bound, the process witness, the restart backoff, the events
+- `external true` as it stands today, until `spec-vpp-failure-lifecycle` removes it. It conflicts with the rows of 2026-12-24, and that spec owns the removal (Work Not Done)
+- The root-owned version tree of a package install, and the root step that depends on it
 - A build without the VPP tag refuses a `vpp` config exactly as today
 - The lab actions `./le build vpp run` and `./le build vpp deployment` and their proofs. After the port phase both build the one VPP version, v26.06
 - The PPPoE startup registration and its doctor check
@@ -188,7 +244,9 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 - A managed start runs the VPP found in Ze's own folder and no other. `/usr/bin/vpp` is never started
 - Ze's patches live on one VPP version, v26.06. The v25.10 patch directory, its pin and its lab image are deleted once the ported series passes its proofs
 - Every appliance image carries Ze's VPP bundle in its root file system
-- A managed start loads the ACL, NAT, VXLAN and GRE plugins when the configuration uses them
+- The Linux `ze` of a release carries the bundle, writes it when the configuration uses VPP, and removes it when it no longer does
+- On a Linux server VPP runs in its own systemd unit, as Ze's user, and Ze controls that unit
+- Ze does not use a VPP it did not build, also when one answers on the API socket
 - The linux-cp plugin check stops running `vppctl` and reads the running VPP's API message table
 
 ## Existing Mechanisms (MANDATORY)
@@ -209,10 +267,16 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 | VPP doctor checks with overridable roots | `internal/component/vpp/doctor_linux.go`, `vppHugepagesDoctorCheck`, `doctorHugepagesRootEnv` | A registered check reads host files behind roots a registered private key overrides | Extends: the bundle check is built the same way |
 | Core leaf registry | `ai/doors/core.md`, "Boundaries"; `internal/core/ipsecinventory` | A core package holds a registry, the owner registers from `init()`, and no registration answers an error | Extends: the program registry copies that shape |
 | Image validation before a push | `docs/architecture/appliance/ota-push.md`, the row "Validate GPT checksums, partition bounds, FAT and SquashFS lengths before contacting the device" | A push checks the root file system's length against the partition | Extends: the build refuses an oversized root too, so the failure is met at build, not at the first push (A-4) |
-| In-place self-update | `internal/component/config/system/selfupdate.go`, `stageBinary` | Renames a new binary over the running one | Does not apply here: it replaces one file and cannot carry a bundle. Its replacement, an update that installs a version directory, is designed in `spec-release-build`; the `vpp/` that directory carries with its `ze` is this spec's (AC-24). Nothing in between is built here |
+| Self-update that installs a version directory | `internal/component/config/system/selfupdate_archive.go`, `stageVersionDirectory` | Unpacks a release beside the others, asks its `ze` for its version, checks the configuration with it, and renames it into place | Extends: when the configuration uses VPP, the staged `ze` also writes its VPP into the staged directory before the rename. A full disk or a damaged copy is then found while the running version still works (AC-33) |
+| Systemd unit writer | `internal/plugins/systemd/unit.go`, `BuildUnitFile`; `internal/le/build/release/packages.go`, `PackageUnitContent` | One Go function writes `ze.service` for `ze install systemd` and for the packages | Extends: the VPP unit and its companions are written by the same package for both, so the two installs cannot differ (AC-36) |
+| Package install steps | `internal/le/build/release/scripts/postinstall.sh`, `preremove.sh`, `postremove.sh`; the `tmpfiles.d` file of `PackageServiceFiles` | Make the user and the directories as root, and undo them | Extends: one more directory, and the stop and clean-up of VPP |
+| Trust check of a package install | `internal/plugins/systemd/native_trust.go`, `verifyRootOwnedPackageInstall` | Refuses the root step unless root owns the launcher, the Ze home, each version directory and the `ze` in it | Relies on it, and keeps it. A `vpp` directory of Ze's user inside a version directory is not looked at, so the check still passes. The check gains one rule: nothing under `vpp` is ever a root step |
+| Capability list | `internal/core/privilege/capabilities.go`, `DaemonCapabilities` | The four capabilities of `ze.service` | Does not apply: it is not widened. VPP's three are written in VPP's own unit |
+| Executable lock | `internal/plugins/memlock` | Locks the pages of `ze` that are touched, and is charged for its whole mapped size | Relies on it. "What embedding costs in memory", below |
+| Free disk space | `internal/core/diskspace` | Answers the free bytes of a file system | Extends: asked before VPP is written |
 | The `./le` launcher and its build store | the `le` script at the repository root; `docs/contributing/running-commands.md` | Keeps several builds, selects one by an environment value, sets a failed one aside | Does not apply here: the owner named it as the model for the `ze` launcher, which `spec-release-build` designs |
-| Packaging tag `ze_vpp_runtime`, unpack library, `storage` leaf, `/perm/ze/runtime` | The first version of this spec | Never built | Removed from the design: nothing is embedded, so nothing is tagged, unpacked, repaired or cleaned, and no path is added under `/perm` |
-| Ze-run container images | `spec-container-0-umbrella` (`docs/architecture/container/runtime.md`) | Closed, after the release | Does not apply: the owner chose files on disk |
+| Packaging tag `ze_vpp_runtime`, unpack library, `storage` leaf, `/perm/ze/runtime` | The first version of this spec | Never built | The tag and the unpacking return, for a Linux server only. The `storage` leaf and the path under `/perm` do not: the appliance unpacks nothing |
+| Ze-run container images | `spec-container-0-umbrella` (`docs/architecture/container/runtime.md`) | Closed, after the release | Does not apply: the owner chose a systemd unit on a server and files in the image on the appliance |
 
 ## Design documents
 
@@ -231,28 +295,49 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 | `docs/architecture/appliance/builder.md` | Decisions | the `// Design:` page of `internal/appliance/cmd_build.go` | | silent | The page records build host decisions; none is about what the image root holds |
 | `docs/architecture/appliance/gokrazy-build-pins.md` | Decisions | the `// Design:` page of `internal/appliance/instance/kernelpkg.go` | | silent | No module pin changes. The page was not read for this spec; the phase that edits `instance/` reads it first |
 | `docs/architecture/doctor-and-health-checks.md` | Where each owner registers its check | a page this spec modifies | "`diagnostic.RegisterDoctorCheck()` from the owning backend or component, with build-tagged files where needed" | agrees | The bundle check and the four plugin checks register that way |
-| `ai/rules/repo-maintenance.md` | Directives | the `// Design:` page of `internal/plugins/iface/vpp/doctor.go` | "A change that adds or changes a surface future agents use, verify, document or avoid MUST update its discovery path in the same work: `ai/INDEX.md` for a keyword or a project fact, `ai/CODE-TO-DOCS.md` and `ai/DOCS-TO-CODE.md` for a file or a page, the owning `docs/architecture/` page for a contract, and a registered `ze doctor` check for a new runtime dependency." | agrees | The bundle is the new runtime dependency. Its doctor check is registered by the VPP component, and the four plugin checks by the backends that own them (Integration Checklist). `ai/INDEX.md` gains the keywords, and `docs/research/vpp-deployment-reference.md` and `docs/architecture/doctor-and-health-checks.md` are the pages (Files to Modify) |
+| `ai/rules/repo-maintenance.md` | Directives | the `// Design:` page of `internal/plugins/iface/vpp/doctor.go` | "and a `ze doctor` check for new runtime dependencies" | agrees | The bundle is the new runtime dependency. Its doctor check is registered by the VPP component, and the four plugin checks by the backends that own them (Integration Checklist). `ai/INDEX.md` gains the keywords, and `docs/research/vpp-deployment-reference.md` and `docs/architecture/doctor-and-health-checks.md` are the pages (Files to Modify) |
 | `docs/architecture/core-design.md` | Design decisions | an owner rule added beyond the derivation, decision of 2026-11-26 | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started, ze runs with its other services, and the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code." | agrees | A missing or wrong bundle keeps VPP down and is reported; Ze starts (AC-4) |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Ze's own VPP build is always installed with Ze: no installation of Ze is without it. On the appliance the image build places the built VPP bundle as files in the image's root file system. On Linux the VPP files are installed in a Ze-owned folder for internal binaries, placed as the Filesystem Hierarchy Standard says, and Ze finds its VPP by scanning its own folder. One package carries ze and the VPP files, as a DEB built the usual Debian way and as an RPM. In Thomas's words (voice-transcribed): "on the appliance we should manage the VPP binary. Can we generate it and add it to the file system ?", "So we should always install our VPP with the software.", "VPP bundle placed in the image's file system", "for linux it should be installed in a ze folder for binaries following the LSB", "ok for having a .deb for installation too follow the usal debian packaging method in repos", "One package", "you can do rpm too", "same for vpp install it in the same folder as ze and make sure ze will scan that folder". This supersedes his decision of 2026-11-19 that the runtime lives inside the ze binary, and the words "as it does with the embedded runtime" of the row "Ze knows how to manage and restart an external VPP"; correcting that row needs Thomas's decision-change" | agrees | This design is that decision |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Ze's own VPP build is always installed with Ze: no installation of Ze is without it. On the appliance the image build places the built VPP bundle as files in the image's root file system. On Linux the VPP files are installed in a Ze-owned folder for internal binaries, placed as the Filesystem Hierarchy Standard says, and Ze finds its VPP by scanning its own folder. One package carries ze and the VPP files, as a DEB built the usual Debian way and as an RPM. In Thomas's words (voice-transcribed): "on the appliance we should manage the VPP binary. Can we generate it and add it to the file system ?", "So we should always install our VPP with the software.", "VPP bundle placed in the image's file system", "for linux it should be installed in a ze folder for binaries following the LSB", "ok for having a .deb for installation too follow the usal debian packaging method in repos", "One package", "you can do rpm too", "same for vpp install it in the same folder as ze and make sure ze will scan that folder". This supersedes his decision of 2026-11-19 that the runtime lives inside the ze binary, and the words "as it does with the embedded runtime" of the row "Ze knows how to manage and restart an external VPP"; correcting that row needs Thomas's decision-change" | departs | The appliance half stands. For a Linux server the design embeds the bundle and unpacks it, and no package holds a VPP file, as his rows of 2026-12-24 say. What stands on a server: VPP sits in the folder of the `ze` it belongs to, and Ze finds it there. The older row is corrected by Thomas's decision-change only |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Ze starts only its own VPP, the one installed with Ze. When Ze finds no VPP in its own folder it starts none: a VPP at /usr/bin/vpp is never started in its place. In Thomas's words (voice-transcribed), asked whether a VPP at /usr/bin/vpp is ever started when Ze finds none in its folder: "No, the only start is on VPP." This withdraws the fallback to an operator-installed /usr/bin/vpp that he kept on 2026-11-19" | agrees | The constant path is deleted, and a missing bundle keeps VPP down (AC-4) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Every Ze patch is ported to VPP version 26, and that one version is used everywhere. In Thomas's words (voice-transcribed), asked which patched VPP is ours, (a) v26.06 with the IPsec patch, (b) v25.10 with the PPPoE patches, or (c) both patch sets on one version before the first release: "Oh, we should port all our patches to version 26 and use that version everywhere. C"" | agrees | The port phase is this spec's first phase, and AC-18 holds the tree to one pin. The GoVPP bindings vendored from upstream are regenerated from v26.06 and `third_party/vpp-linux-cp` is refreshed to v26.06 (N-7, taken as (a)) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Every appliance image carries Ze's VPP, test images included, by one path and with no setting that leaves it out. In Thomas's words (voice-transcribed), asked whether every image carries VPP, test images included, (a) yes, one path and no setting, or (b) a field in the appliance config leaves it out: "A"" | agrees | The image build places the bundle in every image and adds no field (AC-1, AC-7) |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "The DEB "built the usual Debian way" of the row "Ze's own VPP build is always installed with Ze" means this: nFPM stays the tool that assembles the package, the package follows Debian Policy, and the APT and DNF repository comes after the first release. In Thomas's words (voice-transcribed), asked what "the usual Debian packaging method in repos" changes, (A) nFPM stays, the package follows Debian Policy for file locations, maintainer scripts and configuration kept on removal, and the APT and DNF repository stays after the first release, (B) the repository in the first release, or (C) debhelper in place of nFPM: "a"" | agrees | The package is assembled with nFPM by the release build of `spec-release-build`; this spec adds the bundle's files to it as nFPM contents (AC-24) and changes no tool |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "The DEB "built the usual Debian way" of the row "Ze's own VPP build is always installed with Ze" means this: nFPM stays the tool that assembles the package, the package follows Debian Policy, and the APT and DNF repository comes after the first release. In Thomas's words (voice-transcribed), asked what "the usual Debian packaging method in repos" changes, (A) nFPM stays, the package follows Debian Policy for file locations, maintainer scripts and configuration kept on removal, and the APT and DNF repository stays after the first release, (B) the repository in the first release, or (C) debhelper in place of nFPM: "a"" | agrees | This spec changes no packaging tool. The code no longer uses nFPM (`internal/le/build/release/packages.go` writes both formats itself); that change is not this spec's, and the row is his to correct |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze refuses to run VPP unmanaged. When VPP is external, the operator accepts that Ze may terminate and restart it" | agrees | This design changes where the program comes from, not who supervises it |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze knows how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly, as it does with the embedded runtime" | agrees | Ze still starts the binary directly. The words "the embedded runtime" name what the 2026-11-28 row withdrew; that row says so, and correcting this one needs Thomas's decision-change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze knows how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly, as it does with the embedded runtime" | agrees | Both ways are used: the unit on a Linux server, the direct start on the appliance |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a failure, when the VPP process is alive, forwarding continued, and Ze reconnects and can read the state it configured, Ze continues from where it is" | agrees | The restart path is untouched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "When VPP could have crashed or stopped forwarding, Ze reflects it in its own model and makes sure IGP and BGP peers are updated" | agrees | Untouched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "One timer: the alive test and the loss declaration use the same time, and a probe missed inside it is not a loss. This narrows the row "After a failure, when the VPP process is alive": Ze continues from where it is only through form (1) below, inside the timer, and a declared loss is never adopted" | agrees | No timer is added or changed |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "As soon as a loss is declared, Ze makes sure the process is terminal (kill through the retained pidfd, then wait for the exit proof), then restarts and reconfigures VPP. Ze is the only restarter: a systemd unit it drives does not restart VPP itself (Restart=no)" | agrees | The child Ze starts is still the process the witness binds (A-6) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | ""Recovered" has exactly two forms. (1) Inside the single timer Ze reconnects to the same pidfd-proven process and a full readback of what it installed (interfaces, LCP pairs, owned routes, PPPoE sessions) matches: Ze continues, with no kill and no withdrawal. Any mismatch means form (1) failed. (2) A forced restart (kill through the retained pidfd, exit proof) followed by a correct reconfiguration, exactly as at boot. Routes are withdrawn only when neither form succeeds within the recovery deadline and the crash-loop limit" | agrees | A restart runs the same bundle the first start ran |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Blackholing during the restart is accepted. Routes are withdrawn (VPP-backed interfaces down in Ze's model, so IGP and BGP react) only when neither recovery form succeeds within the recovery deadline and the crash-loop limit. This narrows the row "When VPP could have crashed or stopped forwarding": Ze updates IGP and BGP peers only then" | agrees | Untouched |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "systemd configuration: Ze cannot be sure that an OS update will not change the unit's settings, so it detects the settings and adapts. No unit policy is required: Ze reads the unit's effective settings each time it acts on VPP, and adapts its restart to them. This supersedes the second sentence of the row "As soon as a loss is declared" (Ze the only restarter, Restart=no) and its forbids clause "or leaving the restart to systemd or another supervisor"; correcting that row needs Thomas's decision-change" | agrees | This design installs no systemd unit for VPP |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "systemd configuration: Ze cannot be sure that an OS update will not change the unit's settings, so it detects the settings and adapts. No unit policy is required: Ze reads the unit's effective settings each time it acts on VPP, and adapts its restart to them. This supersedes the second sentence of the row "As soon as a loss is declared" (Ze the only restarter, Restart=no) and its forbids clause "or leaving the restart to systemd or another supervisor"; correcting that row needs Thomas's decision-change" | agrees | The unit Ze installs says `Restart=no`, so Ze decides each start and there is one retry timer. That is the text of Ze's own file, not a condition: when a drop-in changes it, VPP still runs, Ze reads the setting and adapts, and the files are still checked before each start because the check is the unit's own start command |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Two limits. The alive test and the loss declaration use the same time: a probe missed inside it is not a loss, and a failed alive test is the loss declaration. A second, separate limit then bounds the reconnect-and-verify attempt of form (1). When that limit expires without form (1), Ze makes the process terminal (kill through the retained pidfd, then wait for the exit proof), then restarts and reconfigures VPP. This supersedes the row "One timer" (its single timer, "a declared loss is never adopted" and its forbids clause "a second window after the declaration"), and narrows the row "As soon as a loss is declared": the kill follows the second limit, not the declaration" | agrees | Untouched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Form (1) adopts on the presence of data ("We should take the presence of data as a sign that the software is still running and reconciliation may be then happening in the background."). Inside the reconnect-and-verify limit, the same pidfd-proven process answering over the API with the data Ze configured is the sign it is alive: Ze adopts it, with no kill and no withdrawal, and reconciles in the background, as the fib-vpp replay and sweep and the iface reconcile do. A mismatch the background reconciliation finds is repaired, not treated as a loss. Form (2) stays a forced restart followed by a correct reconfiguration, exactly as at boot. This narrows the row "Recovered has exactly two forms": a full readback match is no longer required, and a mismatch no longer fails form (1)" | agrees | Untouched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "A recovery deadline and a crash-loop limit (N restarts inside a window) bound recovery. Past either, Ze withdraws: VPP-backed interfaces go down in Ze's model, so IGP and BGP react, and ze doctor reports it. Blackholing while Ze restarts inside both limits is accepted. The default values are proposed at design review for Thomas's approval. This adopts the recovery deadline and the crash-loop limit that the rows "Recovered has exactly two forms" and "Blackholing during the restart is accepted" carried as proposals, and narrows the row "When VPP could have crashed or stopped forwarding": Ze updates IGP and BGP peers only past a limit" | agrees | Untouched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a withdrawal Ze keeps retrying recovery with a growing backoff. When VPP recovers, the VPP-backed interfaces come up in Ze's model and the routes return by themselves, and ze doctor reports the state throughout. This narrows the crash-loop limit: past it Ze withdraws and keeps restarting" | agrees | Untouched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "The VPP loss itself triggers no withdrawal: no VPP-backed interface goes down in Ze's model while Ze recovers. Ze's own protocol timers (BFD detection, OSPF and IS-IS dead intervals, BGP hold) keep running during recovery, as their RFCs say" | agrees | Untouched |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "A process on VPP's API socket whose pidfd does not resolve to the configured systemd unit is reported, never refused or killed ("We should report but not refuse if the customers have changed the software, for example. It may mean that we have an out of date configuration. We should make sure the customer updates it but not cause a routing outage."). ze doctor names the process, the configured unit, that the configuration may be out of date, and the exact fix, and Ze keeps working with that process" | agrees | That row is about a VPP that already runs. The bundle check of this design refuses only to start a bundle that is not the one this Ze was built for, before any VPP runs |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "A process on VPP's API socket whose pidfd does not resolve to the configured systemd unit is reported, never refused or killed ("We should report but not refuse if the customers have changed the software, for example. It may mean that we have an out of date configuration. We should make sure the customer updates it but not cause a routing outage."). ze doctor names the process, the configured unit, that the configuration may be out of date, and the exact fix, and Ze keeps working with that process" | agrees | For Ze's own VPP started outside the unit. The row of 2026-12-24 "Ze does not work with a VPP that is not its own" narrows it to that case |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "it spawns the process itself, which the appliance needs, or it drives a systemd unit, which a Linux server needs" | agrees | Exactly these two ways. The installation makes the unit, so a server has one from the start (AC-30, AC-36) |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Who starts VPP and which VPP runs are two questions" | agrees | The unit is the way to start. The hash list decides which VPP runs, in both ways |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze writes VPP to disk, as the user it runs as, only when the configuration uses VPP, and checks the hashes" | agrees | AC-2, AC-6, AC-34 and AC-39 |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Without Ze's own VPP, Ze refuses to run the VPP backend" | agrees | AC-4. Ze runs its other services, and never turns to the kernel in silence |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "A DEB, an RPM and every other package carry the same single `ze` program, with VPP inside it" | agrees | AC-24. The packages gain a unit file and its companions, never a VPP file |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze does not work with a VPP that is not its own: it reports it and does not use it" | agrees | AC-39 |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "The time between two tries to start VPP doubles, up to a maximum that is not long" | agrees | The lifecycle design owns the values. A start refused by the file check or by the unit is one try like any other |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "The wait starts at 60 s, doubles, and is at most 10 minutes" | agrees | Untouched |
+| `docs/architecture/appliance/self-update.md` | Design decisions | decision of 2026-11-28 | "The automatic update is for Linux only. The appliance is immutable infrastructure" | agrees | Only a `/usr/local` install writes the next VPP in an update. The appliance writes no VPP file and repairs none; its VPP changes with its image |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | an owner rule added beyond the derivation, decision of 2026-11-28 | "Ze's VPP placed outside the folder of the ze it belongs to" | agrees | VPP is written to `<release>/vpp` beside its `ze`, on a package install too ("Where VPP is written", below) |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | added, decision of 2026-11-28 | "A version chosen by anything other than version order and that variable" | agrees | The VPP unit runs the launcher. Ze tells it which release is running through that same variable, `ZE_VERSION`, in a file it writes at each start of VPP under `/run`. The launcher reads no file, and no other command sees the value. This is this design's reading of the row, for the judge to test |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | added, decision of 2026-11-28 | "A unit whose start command names the ze program of one version directory" | agrees | The VPP unit names the launcher |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | added, decision of 2026-11-28 | "Removing one version removes its whole directory, ze and its VPP together" | agrees | AC-26, AC-33 |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | added, decision of 2026-11-28 | "A version command spelled outside the grammar" | agrees | No version command is added |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | added, decision of 2026-11-28 | "There is no install.sh" | agrees | The setup is done by `ze install systemd` and by the package's install steps |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | added, decision of 2026-11-28 | "Ze does not require root to run" | agrees | Only the installation and the unit's card step are root |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | added, decision of 2026-11-28 | "A first-release version directory holds ze alone" | agrees | No first-release `ze` is built with the packaging tag |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | added, decision of 2026-12-06 | "Running the launcher as root in a systemd unit pre-step when `/usr/local/lib/ze` is writable by user `ze`" | agrees | The VPP unit runs the launcher as Ze's user, never as root. Its one root step is a script that root owns, outside the Ze home (N-10) |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init` claims every discovered device by default, including the ones another program owns" | agrees | `ze init` is not changed |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init --confirm` takes only an explicit answer" | agrees | Untouched |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-12-06 | "are declarative through configuration editing and `commit`" | agrees | Untouched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "VPP is post-release. The first release ships the Linux kernel data plane and carries no VPP" | agrees | This spec lives under `plan/post-release/`; its bundle, packaging and image rows apply from the first release that ships VPP, and no first-release artifact carries Ze's VPP |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rules: a live VPP that Ze cannot adopt is killed and restarted, so its exit proof always arrives and retires the retained owners" | agrees | Untouched |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "When Ze adopts the VPP, retained owners are read back by exact identity over the new connection of the same pidfd-proven process, and cleaned there (option C)" | agrees | Untouched |
@@ -271,12 +356,44 @@ The Ze folder is the directory of an installation that holds `ze` and the progra
 
 | Installation | Where `ze` is | The Ze folder | How Ze learns it |
 |--------------|---------------|---------------|------------------|
-| DEB or RPM | `/usr/lib/ze/<release>/ze`, started by the launcher `/usr/bin/ze` | `/usr/lib/ze/<release>` | It is the directory that holds the resolved executable |
+| DEB or RPM | `/usr/lib/ze/<release>/ze`, started by the launcher `/usr/bin/ze` | `/usr/lib/ze/<release>`, owned by root; its `vpp` directory is owned by Ze's user | It is the directory that holds the resolved executable |
 | `/usr/local` install | `/usr/local/lib/ze/<release>/ze`, started by the launcher `/usr/local/bin/ze` | `/usr/local/lib/ze/<release>` | The same rule. The launcher replaces itself with that `ze`, so the resolved executable is the real file |
 | Appliance | `/user/ze`, chosen by gokrazy (`findBins`) | `/usr/lib/ze` | The environment value the image build writes, because `/user` is gokrazy's directory |
 | A test | the test binary | a fixture directory | The same environment value |
 
 One registered environment key names the Ze folder and wins when set. Unset, the folder is the directory that holds the resolved executable: his "same folder as ze", read literally (owner, 2026-11-28). `<release>` is the release string, `YY.WW.DR` (ISO week-year, ISO week, ISO weekday, release within the day; owner ruling of 2026-12-09). The appliance has one version and no launcher, so its folder carries no release name.
+
+### Where VPP is written on a server
+
+His rows of 2026-11-28 put VPP in the version directory of the `ze` it belongs to, on a package install too. Root owns that directory there. The install steps make one directory in it, `<release>/vpp`, and give that one to Ze's user. Everything else stays root's. The five questions this raises:
+
+| Question | Answer | Read at |
+|----------|--------|---------|
+| Does the trust check still pass? | Yes. It looks at the Ze home, each version directory and the `ze` in it, and at nothing else in a version directory. The kernel module step of 2026-12-06 keeps working | `trustedVersionDirWithPolicy` |
+| Can Ze write there under `ProtectSystem=true`? | Not today: that setting makes `/usr` read-only for `ze.service`, and a package's unit names no exception. The unit gains `ReadWritePaths` for the Ze home, as it has under `/usr/local`. Root still owns the rest, so Ze's user can write in `vpp` alone. The path carries no release name, so the unit text is the same for every release | `BuildUnitFile` |
+| What does a package upgrade do? | The package manager does not know the files in `vpp`, so it leaves the old version directory behind with only `vpp` in it. The install steps remove each version directory that has no `ze`. On an RPM the new package's step runs before the old files go, so the old package's last step does it. VPP keeps running from the removed files until Ze starts the new one | `postinstall.sh`, `postremove.sh` |
+| What does a package removal do? | It stops VPP, then removes `vpp` with the version directory | `preremove.sh`, `postremove.sh` |
+| What on a system whose `/usr` is read-only? | It fails: no setting makes a read-only file system writable. Ze refuses the VPP backend and names the way that works, a `/usr/local` install. Ze's kernel backend is not affected (AC-32) | - |
+
+The cost is that a running system writes under `/usr`, which the FHS does not want ("The standards he named"). The smallest alternative is `/var/lib/ze/vpp/<release>`, owned by Ze's user. It has none of the upgrade work and works with a read-only `/usr`. It needs Thomas to change his row that forbids VPP outside the folder of its `ze`, so it is not used.
+
+Inside `vpp` Ze keeps one directory, `runtime`, with the files. It writes a new copy in a hidden directory beside it, flushes it to disk, and renames it. An interrupted write leaves a hidden directory that the next start removes, never a partial `runtime`. Before it writes, Ze compares the free space with the unpacked size.
+
+### What the installation sets up on a server
+
+The same Go package writes every file below, for `ze install systemd` and for the packages. A package holds them under `/usr/lib` and `/usr/share`, and `ze install systemd` writes them under `/etc`. The paths and the owner of the Ze home are the only inputs that differ.
+
+| Item | Content |
+|------|---------|
+| The unit `ze-vpp.service` | Runs the launcher with Ze's start command for VPP. User and group `ze`. Exactly `CAP_NET_ADMIN`, `CAP_NET_RAW` and `CAP_IPC_LOCK`. No new privileges. Read-only `/usr`. No limit on locked memory. Access to `/dev/net/tun`, `/dev/vhost-net` and `/dev/vfio`. `Restart=no`. Not enabled at boot: only Ze starts it, and only when the configuration uses VPP |
+| The right to control it | One polkit rule: user `ze`, action `org.freedesktop.systemd1.manage-units`, unit `ze-vpp.service`, and the verbs start, stop, restart, kill and reset-failed. No other unit |
+| Directories | `/run/vpp` and `/var/log/vpp`, owned by Ze's user, made again at each boot. On a package install also `<release>/vpp` |
+| Device access | A udev rule gives Ze's user the vfio group devices. An access list entry gives it `/dev/vhost-net`, so the group that owns the device for other programs keeps it |
+| The card step (N-10) | A small script that root owns, outside the Ze home. The unit runs it as root before VPP starts and after it stops. It loads the vfio modules and moves the cards that Ze lists to vfio, and back |
+
+The card script reads a list that Ze's user wrote, and it is the only place where root reads something of Ze's user. It takes PCI addresses only, refuses anything that is not an Ethernet card, follows no link, prints no line of the file, keeps the card's first driver in a directory only root can write, and never turns on vfio without an IOMMU.
+
+Installing Ze never starts VPP, and leaves the unit idle when no configuration uses VPP.
 
 ### The bundle
 
@@ -288,54 +405,109 @@ One registered environment key names the Ze folder and wins when set. Unset, the
 | Manifest | Name, VPP version, source commit, a digest of the patch series, architecture, the entry program, the loader, the library directory, the plugin directory, and each file's path, mode, size and SHA-256 |
 | Licences | Each component's licence text, and the list of components per licence |
 
-The bundle is one archive, the same bytes for the appliance, the package and a version directory. It is built for a portable CPU, not the build host's.
+The bundle is one archive, the same bytes for the appliance image and inside `ze`. It is built for a portable CPU, not the build host's.
+
+Which `ze` carries it:
+
+| Build | Carries VPP | Why |
+|-------|-------------|-----|
+| The Linux release `ze`, on each architecture that has a bundle | Yes, by the packaging tag `ze_vpp_runtime` | One program for the tarball, the DEB, the RPM and any other Linux package |
+| The Linux release `ze` on an architecture with no bundle | No | It says so when the configuration asks for VPP |
+| The appliance `ze` | No | Its VPP is in the image. A second copy would take root space for nothing |
+| macOS and Homebrew | No | VPP runs on Linux only |
+| A developer's build | No | It would make each build about 53 MB larger. The proofs build the release form |
+
+The hash list is the manifest. It is embedded beside the archive as a file of its own, so a check reads a few kilobytes and never the archive. On the appliance the same `ze` holds the manifest without the archive.
+
+### What embedding costs in memory
+
+The archive becomes part of the mapped `ze`, which has two effects.
+
+- **Locked pages.** The memlock plugin locks each page of `ze` that is touched. A daemon that unpacked the archive itself would keep about 53 MB locked until it stops. So the daemon does not: it runs its own program once as a short-lived child, which unpacks, checks and ends. Its locks end with it.
+- **The limit.** The kernel charges the whole mapped size against the limit on locked memory, so the limit `ze` needs grows by the size of the archive. `ze.service` sets no limit, so nothing changes for the daemon. A shell command run by a user whose limit is already below the size of `ze` keeps today's soft failure.
+
+`ze` itself grows from about 120 MB to about 173 MB on amd64 without DPDK. Self-update refuses a release archive above 500 MB, and unpacked above 1 GB. A release archive holds `ze` alone, so it is estimated far below both. The build phase measures it with DPDK (A-3).
 
 ### How the program is run
 
-The first version of this spec chose to run the bundled loader directly with the library directory, because the unpack location varied. That reason was re-examined. The location still varies: `/usr/lib/ze/vpp` on the appliance, and a different directory for every version in a package and under `/usr/local`. A program file cannot name its loader by a relative path, so a bundle linked for one prefix cannot run from a version directory. The decision therefore stands, on its merits: Ze runs the bundled loader, with the bundle's library directory, the program and the config argument. One archive then serves every installation.
+The first version of this spec chose to run the bundled loader directly with the library directory, because the unpack location varied. That reason was re-examined. The location still varies: `/usr/lib/ze/vpp` on the appliance, and a different directory for every version on a server. A program file cannot name its loader by a relative path, so a bundle linked for one prefix cannot run from a version directory. The decision therefore stands, on its merits: Ze runs the bundled loader, with the bundle's library directory, the program and the config argument. One archive then serves every installation.
 
 Costs accepted: the process's executable is the loader, so `/proc/<pid>/exe` and the short process name show the loader and not `vpp`. The command sets the program name the process reports where the loader allows it (A-7). The bundle check and the witness are built for this (A-6).
 
 ### Transformation Path
 1. Build. `./le build vpp bundle` builds the one pinned VPP, v26.06 with every Ze patch (the port phase makes that pin), in a container for the host's architecture, collects the parts above, writes the manifest, and stores the archive and the source archive of every LGPL component in the keyed cache
 2. Image placement. `ze appliance build` resolves the archive for the image's architecture, and the prepared config gains two things for the `cmd/ze` package: an `ExtraFilePaths` entry from `/usr/lib/ze/vpp` to the cached archive, and the environment value naming `/usr/lib/ze`
-3. Package placement (this spec, on the release build `spec-release-build` lays out). The release build fetches the archive and its LGPL source archives by the SHA-256 the pin names, refuses a digest that differs, and places the archive's files under `/usr/lib/ze/<release>/vpp` in the one `ze` package and under `usr/local/lib/ze/<release>/vpp` in the Linux tarball, beside the `ze` of the version directory that spec builds. The source archives are published as release assets listed in `checksums.txt`
-4. Scan. At a managed start the VPP component asks the program registry for `vpp`. The registry lists the Ze folder, reads the manifest in the `vpp` subdirectory, and answers the bundle or the reason it has none
-5. Start check. Before the program runs, Ze compares the manifest's name, architecture, VPP version, source commit and patch digest with the identity compiled into this `ze`, and checks that the entry program and the loader exist and can be executed. It does not hash every file at each start
-6. Run. The component generates the config with the bundle's plugin directory and hands the supervisor the command
-7. Supervise. Unchanged: connect, witness, the per-feature API checks, events, restart
-8. Doctor. `ze doctor` runs the start check and, in addition, compares every file with the manifest's size and SHA-256
+3. Release build. It fetches the archive and its LGPL source archives by the SHA-256 the pin names, refuses a digest that differs, and compiles the Linux `ze` with the archive and its manifest inside. The tarball, the DEB and the RPM hold that `ze`. The source archives are published as release assets listed in `checksums.txt`
+4. Look. When the configuration uses VPP, the VPP component asks the program registry for `vpp`. The registry looks in the `vpp` subdirectory of the Ze folder and compares it with the manifest that this `ze` carries
+5. Write, on a server only. When the files are absent or differ, Ze writes them once from its own copy, as "Where VPP is written" says. A second difference after that write is refused, not repaired again: the disk or something else on the host changes the files
+6. Start. The component generates the VPP config, with the bundle's plugin directory and `/run/vpp` as the runtime directory. On a server it writes the release name and the card list beside it, and asks systemd to start `ze-vpp.service`. On the appliance it spawns the same start command itself
+7. The start command. It is `ze` in a second role. It checks every file against the manifest it carries, then becomes VPP. In the unit it runs as Ze's user with VPP's three capabilities, so the check and VPP are one process
+8. Supervise. Connect, witness, the per-feature API checks, events. When to start again is the lifecycle design's
+9. Clean up. When a commit removes VPP from the configuration, Ze stops VPP, then removes the `runtime` directory of every version it can write
+10. Doctor. `ze doctor` makes the same check of every file, and checks the unit, its rights and Ze's right to control it
 
-### What Ze checks before it starts a VPP it finds
+### What Ze checks before VPP runs
 
-| Check | When | Why this and not more |
-|-------|------|-----------------------|
-| The manifest is there and names `vpp` for this architecture | Each managed start, and `ze doctor` | A missing or foreign bundle is the common failure |
-| The bundle's identity equals the one this `ze` was built for | Each managed start, and `ze doctor` | Ze's API bindings are generated from one VPP build. A different build is refused, not tried (exact or refuse) |
-| The entry program and the loader exist and can be executed | Each managed start, and `ze doctor` | Cheap, and it names the file |
-| Every file's size and SHA-256 | `ze doctor` only | The appliance root is read-only and checked at update, and a package's files are the package manager's. Hashing the whole bundle at each restart would delay recovery after a crash |
+| Check | When | Why |
+|-------|------|-----|
+| This `ze` carries a manifest for this architecture | The configuration uses VPP, and `ze doctor` | A `ze` built without VPP cannot say which files are right |
+| Every file: path, size, mode and SHA-256, and no file more | Before each start of VPP by any cause, in the start command itself, and in `ze doctor` | It took 0.23 s for 132 MB. Because it is the unit's start command, a start that Ze did not ask for is checked too. The first design left it to `ze doctor`, to restart sooner. His row of 2026-12-24 decides otherwise |
+| The process on the API socket is the one of `ze-vpp.service`, or the child Ze spawned | At connect | Only that process went through the check. Ze cannot read which program another process runs when that process holds a capability Ze lacks, so it compares the process with the unit (A-20) |
 | The plugin APIs the configuration needs | After connect, as today | The per-feature checks of the startup registry already do it |
 
+On the appliance the check is the same. A difference there cannot be repaired from `ze`, so it is refused with the instruction to write the image again.
+
 A failed check never ends `ze start` (the "Ze always starts" decision). VPP is not started, and one error line and one doctor finding name the cause and the fix.
+
+### What an operator sees when the setup is incomplete
+
+| State | What Ze does | The fix the finding ends with |
+|-------|--------------|-------------------------------|
+| The unit is not installed | VPP stays down, `doctor-vpp-unit-missing` | `sudo ze install systemd --force` on a `/usr/local` install, or the command that reinstalls the package. The finding names the one that applies |
+| The unit is there and Ze may not control it | VPP stays down, `doctor-vpp-unit-control`, with systemd's answer | The same command when the rule is absent. When polkit is older than the version that can limit a rule to one unit, or is not installed, the finding names the version found and the one needed |
+| Another VPP answers on the API socket | Ze programs nothing in it, `doctor-vpp-foreign-process` of the lifecycle design | Stop that VPP. The finding names the process and its unit |
+| `/usr` is read-only, or the disk is full | VPP stays down, `doctor-vpp-files-write`, with the space needed and the space free | Free the space, or install under `/usr/local` |
+
+A polkit that cannot limit a rule to one unit gets no rule. The other choice would let Ze's user start and stop every service of the host, so it is not offered. Such a host runs Ze with the kernel backend.
+
+### How an update brings the next VPP
+
+| Install | Steps |
+|---------|-------|
+| `/usr/local`, self-update | The next `ze` is staged beside the running one. When the configuration uses VPP, the staged `ze` writes its VPP into the staged directory, and a failure there refuses the update with the running version untouched. The directory is renamed into place and Ze restarts. The new Ze sees VPP running from another release, stops it and starts its own |
+| DEB or RPM | The package manager replaces `ze` and restarts it. The new Ze writes its VPP first, then stops the old VPP and starts its own. The clean-up removes the old directory |
+| Appliance | The image is replaced. Nothing here changes |
+
+VPP forwards nothing from the stop of the old one until the new one is ready and programmed. The update text says so. An update whose VPP files are the same as those running does not restart VPP: the manifests are compared, not the release names.
+
+Two versions stay beside each other, each with its own VPP, until the older is removed. That is 132 MB for each kept version whose VPP was used. Going back to the older version needs no write. `ze` removes a version with its VPP, and refuses while a daemon uses that version.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Build host container to cache | An archive and its manifest, keyed by a hash of the inputs | No |
 | Cache to image | An `ExtraFilePaths` entry in the prepared config | No |
-| Pinned bundle to package | The release build fetches the bundle by digest and adds its files to the version directory (this spec's step on the build of `spec-release-build`) | No |
+| Pinned bundle to `ze` | The release build fetches the bundle by digest and compiles it in | No |
 | VPP component to program registry | A registration from `init()`; the registry names no program | No |
-| Ze to the file system | Reads only | No |
-| Ze to VPP | The supervisor's existing child process and API socket | No |
+| Ze to the file system | On a server Ze's user writes `<release>/vpp`, `/run/vpp` and nothing else. The appliance writes `/run/vpp` only | No |
+| Ze's user to root | The installation; the polkit rule for one unit; the card script, which reads a list of PCI addresses | No |
+| Ze to systemd | The existing `systemctl` route, as the lifecycle design plans it | No |
+| Ze to VPP | The API socket. On the appliance also the existing child process | No |
 
 ### Changed-Wire Census
 
-**Search evidence:** Scope: the whole tree outside `vendor/`, `tmp/` and `gokrazy/modcache/`. Terms: `defaultVPPBinary` and `vppBinary` (one writer, `register.go`; one reader, `vpp.go` `runOnce`); `/usr/bin/vpp` (the constant, the YANG description, the guide); `ExtraFilePaths` (one user, `gokrazy/docker-host/config.json`; none in `gokrazy/ze/config.json` or `internal/appliance`); `ExtraFileContents` (`gokrazy/ze/config.json` and `kernelpkg.go`); `RegisterStartupFeature` (one caller, the PPPoE backend); `vppctl` in non-test Go (`internal/plugins/iface/vpp/doctor.go`); `install-method` (`internal/plugins/local/native.go`). Positive control: the same searches find the constant, the docker-host entry, the notice entry and the PPPoE registration. Finding: no bundle and no manifest exist today, so both are new wires with no speaker to migrate.
+**Search evidence:** Scope: the whole tree outside `vendor/`, `tmp/` and `gokrazy/modcache/`. Terms: `defaultVPPBinary` and `vppBinary` (one writer, `register.go`; one reader, `vpp.go` `runOnce`); `/usr/bin/vpp` (the constant, the YANG description, the guide); `ExtraFilePaths` (one user, `gokrazy/docker-host/config.json`; none in `gokrazy/ze/config.json` or `internal/appliance`); `ExtraFileContents` (`gokrazy/ze/config.json` and `kernelpkg.go`); `RegisterStartupFeature` (one caller, the PPPoE backend); `vppctl` in non-test Go (`internal/plugins/iface/vpp/doctor.go`); `install-method` (`internal/plugins/local/native.go`). Positive control: the same searches find the constant, the docker-host entry, the notice entry and the PPPoE registration. Finding: no bundle and no manifest exist today, so both are new wires with no speaker to migrate. Added on 2026-12-24: `BuildUnitFile` (callers `cmdInstall` and `PackageUnitContent`), `PackageServiceFiles`, `validatePackageFilePath`, `stageVersionDirectory`, `trustedVersionDirWithPolicy`; `/var/lib/ze` in shipped Go (path rules and a container message, no writer that creates it). The launcher and `ListVersions` skip a version directory that holds no `ze`, so a left-over `vpp` is never selected as a version.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
 | Bundle archive | writer | New: the `bundle` action in `internal/le/build/vpp`, with a new Dockerfile beside the pin it builds | The two existing Dockerfiles end in a container image, not an archive | New wire |
-| Bundle archive | reader | The vendored packer, `extractArchive`; the release build's VPP placement step (this spec, added to the build of `spec-release-build`) | Reads tar headers: name, mode, link target | Preserved: the archive holds only what that reader keeps (no hard link, no empty file) |
+| Bundle archive | reader | The vendored packer, `extractArchive`, for the image; the unpack step of `internal/core/programbundle`, for a server | Reads tar headers: name, mode, link target | Preserved: the archive holds only what the packer keeps (no hard link, no empty file). The unpack step refuses anything the manifest does not list |
+| Setup files of the VPP unit | writer | New: `internal/plugins/systemd`, called by `cmdInstall` and by `PackageServiceFiles`: unit, polkit rule, udev rule, `tmpfiles.d` file, card script | `BuildUnitFile` serves both callers today | New wire with one writer for both installs |
+| Setup files of the VPP unit | reader | systemd, polkit and udev on the host; the `ze doctor` check, which reads the effective unit as it does for `ze.service` | `internal/plugins/systemd/doctor.go` | New wire |
+| Release name and card list under `/run/vpp` | writer | New: the VPP component, at each start | No existing writer | New wire, written again at each start |
+| Release name and card list under `/run/vpp` | reader | The VPP unit reads the first, the card script the second | No existing reader | New wire |
+| Package member list | writer | `internal/le/build/release/packages.go`, `PackageServiceFiles`, `buildPackagePayload` | Four system files today | Changes: gains the setup files |
+| Package member list | reader | `validatePackageFilePath`; the payload rule of `spec-release-distribution` | Refuses each path that contains "vpp" | Changes: the refusal names the exact companions it allows, and keeps refusing every other such path |
 | Bundle manifest | writer | New: the `bundle` action in `internal/le/build/vpp` | No existing writer | New wire. Its format is declared once, in `internal/core/programbundle`, and the writer uses that declaration |
 | Bundle manifest | reader | New: `internal/core/programbundle`, called by the VPP component | No existing reader | New wire |
 | Prepared image config | writer | `internal/appliance/instance`, a sibling of `addLinuxNotice` called from `Prepare` | `addLinuxNotice` writes `ExtraFileContents` only | Changes: one `ExtraFilePaths` entry and one environment value are added. Every other field is preserved, and an entry already at that destination is refused |
@@ -352,7 +524,9 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 - The program registry in `internal/core/programbundle` - the VPP component registers `vpp`
 - `Prepare` in `internal/appliance/instance` and `buildOne` in `internal/appliance` - the image build resolves and places the bundle
 - `./le build vpp` - gains the `bundle` action
-- The release build of `spec-release-build` (closed in a5bc224794) (`./le build release`, not yet in the tree) - this spec adds the step that fetches the pinned bundle and its source archives by digest and places the bundle's files in the version directory; the Ze-only layout stays that spec's
+- `./le build release` - gains the step that fetches the pinned bundle and its source archives by digest and compiles the bundle into the Linux `ze`
+- `BuildUnitFile`'s package and `PackageServiceFiles` - gain the VPP unit and its companions
+- `stageVersionDirectory` - asks the staged `ze` to write its VPP
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -371,7 +545,7 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | VPP takes its plugin directory from the config file | Upstream `vlib_plugin_config` at v25.10 matches `path %s` (read 2026-11-28) | The bundle needs one fixed location | The QEMU proof | confirmed by reading |
 | A-2 | The bundled loader can be run directly with a library directory, and the libraries that plugins load later resolve the same way | General behavior of the GNU loader, not verified in this repository | The bundle must be linked for one prefix, which a version directory under `/usr/local` cannot be | The QEMU proof and the container proof, in the first phase | unvalidated |
-| A-3 | The product bundle with DPDK is small enough. Measured without DPDK: about 63 MB unpacked (lab image, arm64, 2026-11-19). The `ze` binary on the development host is 120 MB (`bin/ze`, not a release build) | Those two measurements | The package and the image grow by more than estimated | The build phase measures the bundle packed and unpacked per architecture and records it on the build-artifacts page | unvalidated |
+| A-3 | The product bundle with DPDK is small enough: `ze` with it stays far below the 500 MB of a self-update archive, and the image root holds it. Measured without DPDK on 2026-12-24: 132 MB unpacked with all 96 plugins, about 53 MB compressed (amd64). An older figure of 63 MB was for three plugins on arm64 | That measurement | `ze` and the image grow by more than estimated, and a self-update could be refused | The build phase measures the bundle packed and unpacked per architecture and records it on the build-artifacts page | unvalidated |
 | A-4 | The image root, with the bundle, fits a 500 MB root partition, and the packer does not refuse a root that does not | `vendor/github.com/gokrazy/tools/packer/packer.go` (two partitions of 500 MB); `overwriteFile` holds no size check. The current root's size was not measured | An image is built whose root overruns its partition | The image build measures the root and refuses above the partition size (AC-7) | unvalidated |
 | A-5 | Extra-file roots merge into the image root, so `/usr/lib/ze/vpp` appears beside what gokrazy places | `gokrazy/docker-host/config.json` places a directory at `/`. The merge code was not read | The destination needs another form | The QEMU proof lists the directory on the booted image | unvalidated |
 | A-6 | The loader becomes the VPP program inside the process Ze started, so the witness and the API peer check see one process | How a loader works in general | The witness refuses the connection | `TestManagedStartThroughLoaderBindsWitness` and the QEMU proof | unvalidated |
@@ -382,19 +556,30 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 | A-11 | The licences of DPDK and of each bundled library permit shipping them in the image and the package with their notices | Only LGPL 2.1 and Apache 2.0 were read. The full list is known once the bundle is built | A library cannot be shipped this way | The build phase lists every file's licence in the manifest; each distribution clause relied on is quoted in the bundle's README before the bundle is used | unvalidated |
 | A-12 | A bundle carrying its own C library runs on every distribution of the package test matrix | The bundle depends on the kernel only | Linux needs a build per distribution | The container proof runs on the matrix `spec-release-distribution` names | unvalidated |
 | A-13 | gokrazy does not start or otherwise read what sits under `/usr/lib/ze` | Not read | A file there is treated as a service | The QEMU proof | unvalidated |
-| A-15 | Each of the seven patches under `third_party/vpp-patches/` applies to v26.06 or has an equivalent there, and the PPPoE plugin with Ze's API additions builds and passes its proofs on v26.06 | Not read: no patch was tried against v26.06 for this spec | The port is more than a rebase, and the first release that ships VPP waits on it or the owner decides the one-version question again | The port phase: each patch applied with no fuzz, and the PPPoE proofs re-run on v26.06 | unvalidated |
+| A-15 | Each of the thirteen patches under `third_party/vpp-patches/` (seven backports and Ze's six, 0100 to 0105) applies to v26.06 or has an equivalent there, and the PPPoE plugin with Ze's API additions builds and passes its proofs on v26.06 | Not read: no patch was tried against v26.06 for this spec | The port is more than a rebase, and the first release that ships VPP waits on it or the owner decides the one-version question again | The port phase: each patch applied with no fuzz, and the PPPoE proofs re-run on v26.06 | unvalidated |
 | A-14 | A failed managed start of VPP can be kept from ending `ze start`. Today `runVPPEngine` returns the error of `vppLifecycle.Start` from the plugin's `OnStarted`, bounded by `startupReadyTimeout`, and `ai/doors/hub-engine.md` says one plugin failure aborts the whole startup tier. What the plugin server does with that error was not traced | `internal/component/vpp/register.go` `runVPPEngine`; `startup_lifecycle.go` `Start`, `replace` | AC-4 and AC-5 need a change outside the VPP component, or the "Ze always starts" decision already has an owner for this path | The second phase traces `OnStarted` to the plugin server before any code. When a bundle refusal would end the start, the component reports it and starts without VPP, and that change is in this spec | unvalidated |
-| A-16 | A `ze` that is not root, holding the unit's four capabilities (`privilege.DaemonCapabilities`: `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, `CAP_BPF`), can start its VPP | The owner's condition "provided the capability required to run the programs is available" (2026-11-28). Not shown by anything read: the VPP component loads kernel modules and rebinds NICs before the start. Moved from `spec-release-build` A-9 on 2026-11-28 | "Ze runs as user `ze`" holds for Ze and not for its VPP, and the unit needs more capabilities or a root step | The container proof `./le test deployment vpp-bundle`, run as the `ze` user under the unit's capability set | unvalidated |
+| A-16 | VPP runs as Ze's user with exactly `CAP_NET_ADMIN`, `CAP_NET_RAW` and `CAP_IPC_LOCK`, given by its unit | Measured on 2026-12-24 in a container as uid 1000: it started and made a tap, a loopback and its linux-cp pair. Not measured: under systemd, and with a card | The unit needs another capability, which is named and justified before Ze's VPP ships | Second phase, `./le test qemu vpp-unit`: the unit on a systemd guest, started by Ze's user | partly measured |
+| A-17 | A card bound to vfio works for that user: it opens `/dev/vfio/vfio` and the group device, maps the device, and forwards. DPDK needs no root when the card is already bound | Read at v26.06: `open_vfio_iommu_group` opens those two devices; the step DPDK's plugin skips for a user that is not root is the rebinding (`dpdk_config`), which happens before VPP starts | VPP with a network card needs more rights, and Thomas decides which. Taps and loopbacks still work | Second phase, the same run with an emulated card and an emulated IOMMU: red with the udev rule left out, then green with packets forwarded | unvalidated |
+| A-18 | Hugepages reserved by the host are usable by that user | Read at v26.06: `mem.c` creates them with `memfd_create`, and locks them, which `CAP_IPC_LOCK` allows. The kernel side was not read | VPP falls back to small pages or does not start. The unit then needs the hugepage group | Second phase, the same run with 2 MB pages reserved: VPP's own memory report shows them in use | unvalidated |
+| A-19 | A polkit rule can give Ze's user one unit and no other, for start, stop, restart, kill and reset-failed | The systemd manual of 255 names the action. That polkit passes the unit and the verb to a rule, and the first versions of polkit and systemd where it works, are from memory | The rule cannot be limited on that version. No rule is installed there, and the finding names the version needed | Second phase, the same run on Ubuntu 24.04 (systemd 255, polkit 124): the five verbs work on `ze-vpp.service` and are refused on `ssh.service`. Then each distribution of the package test matrix, its polkit version recorded | unvalidated |
+| A-20 | Ze's user can prove which process is VPP, and end it, without a capability more | A signal needs the same user. Reading another process's program link needs its capabilities, from memory of the kernel's rule, so the design compares the process with the unit instead | The proof uses another reading, or `ze.service` gains a capability | Second phase, the same run: Ze names the unit of the process on the socket, and kills it | unvalidated |
+| A-21 | An access list entry on `/dev/vhost-net` and the udev rule for vfio survive a boot, and take nothing from another program that uses the device | Not read | Another group arrangement is needed | Second phase, the same run after a reboot of the guest, with the group owner still able to open the device | unvalidated |
+| A-22 | `go:embed` data is not read, and so not locked, until something reads it, and a child that reads it leaves nothing locked in the daemon | The memlock plugin locks a page when it is touched (`MLOCK_ONFAULT`) | The archive stays in memory, 53 MB for each daemon | Third phase, `TestUnpackLeavesNothingLocked`: the locked size of the daemon before and after, on Linux | unvalidated |
+| A-23 | `ReadWritePaths` for `/usr/lib/ze` lets Ze's user write in `vpp` and nowhere else on a package install | The unit does the same for `/usr/local/lib/ze` today; root owns the rest | The unit names the exact directory of the release instead | Second phase, the same run: a write in `vpp` works, a write beside `ze` is refused | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-12 | A Ze that is not root cannot start its VPP (A-16). Moved from `spec-release-build` R-17 on 2026-11-28 | The container proof passes as root only | The proof is run as the `ze` user before Ze's VPP ships; a capability it lacks is named, with the unit change, before the package carries VPP |
+| R-12 | VPP as Ze's user works with taps and not with a network card (A-17), so a server gets no fast forwarding from it. Moved from `spec-release-build` R-17 on 2026-11-28 | The card step of `./le test qemu vpp-unit` stays red | It is tried in the second phase, before any code depends on it. If it fails, the measured cause goes to Thomas, and VPP is not run as root without his word |
+| R-14 | Whoever controls Ze's user also gets VPP's capabilities and its devices, because that user owns the files that run | A review of the unit | Accepted by the owner's choice that Ze's user owns the files. No root step runs those files, a card is used only behind an IOMMU, and VPP cannot gain new privileges |
+| R-15 | Writing under `/usr` after the installation surprises a file integrity tool or a read-only system | A report from an operator | The guide names the one directory. A read-only `/usr` is refused with its fix (AC-32) |
+| R-16 | A package upgrade leaves old VPP files on disk, or removes files that a running VPP still opens later | `TestPackageUpgradeRemovesOldRuntime` | The clean-up removes only a version directory with no `ze`. VPP loads its plugins when it starts, so a running one opens none later; the container run upgrades a package under a running VPP |
+| R-17 | The lifecycle design is written for a unit that something else installed, and says Ze writes no VPP config there. Two designs of one unit | The first review that reads both | The conflicts are listed in Work Not Done. That spec is aligned before phase 3 of this one starts |
 | R-1 | VPP has never run on the appliance, so the first real start meets host assumptions this spec did not list | The QEMU proof fails after the program starts | The proof is an acceptance criterion and runs in the first phase. Each failure is fixed inside this spec |
 | R-2 | Every appliance image build needs the bundle, so a first build on a machine costs a VPP build, and every test that builds an image needs a warm cache | An image build that started at once now refuses or runs a container | The cache is keyed and preserved. The refusal names the command. CI caches the bundle as it caches the kernel. Every image carries it (owner, 2026-11-28) |
-| R-3 | A self-updated `ze` runs beside the bundle of the release it replaced | The start check reports another identity | An update installs a version directory (`spec-release-build`), `ze` and its VPP together (the `vpp/` is this spec's, AC-24). Until that lands, the start check refuses the old bundle and `ze doctor` names the fix |
+| R-3 | A self-updated `ze` runs beside the bundle of the release it replaced | The new Ze finds VPP running from another version directory | VPP travels inside `ze`, so an update always brings both. The new Ze stops the old VPP and starts its own (AC-33) |
 | R-4 | No build holds both the PPPoE series and the IPsec patch | One backend's API check fails on the product bundle | The port phase moves every patch to v26.06 before the bundle is built (owner, 2026-11-28) |
-| R-12 | The port changes the patch directory and the bindings that `spec-pppoe-vpp-dataplane`, in progress in another session, works on | Conflicting edits under `third_party/vpp-patches/` or in the PPPoE bindings | The port lands as one phase. That spec is amended to build on v26.06 (Work Not Done), and its session is told before the phase starts |
+| R-13 | The port changes the patch directory and the bindings that `spec-pppoe-vpp-dataplane`, in progress in another session, works on | Conflicting edits under `third_party/vpp-patches/` or in the PPPoE bindings | The port lands as one phase. That spec is amended to build on v26.06 (Work Not Done), and its session is told before the phase starts |
 | R-5 | The container base image changes between builds | Two builds of the same inputs differ | The Dockerfile pins the base image by digest and every package by version; the cache key includes the Dockerfile |
 | R-6 | A backend added later calls a plugin API and declares no startup feature | A feature works on a lab VPP and fails on a managed one | `TestBackendPluginAPIsAreDeclared` |
 | R-7 | The image is built for an architecture whose bundle is not cached | `ze appliance build` cannot place a bundle | It refuses before writing anything, with the cache path and the command for a host of that architecture |
@@ -407,8 +592,8 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | A managed VPP does not start, so a host configured for the VPP backend forwards nothing. The operator-supervised mode is untouched |
-| How is it reverted? | The program source is one commit: reverting it returns the constant path. The image entry and the four plugin declarations are separate commits |
+| What breaks if this is wrong? | A managed VPP does not start, so a host configured for the VPP backend forwards nothing. A wrong setup step could also give Ze's user more of the host than one unit, which AC-31 and AC-37 test. A host with no VPP configured gains a larger `ze`, an idle unit and nothing else |
+| How is it reverted? | The program source is one commit: reverting it returns the constant path. The embedding is one build tag, the setup files are one commit, and the image entry is another |
 | Who else touches this path? | `plan/post-release/features/spec-vpp-failure-lifecycle.md`, `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, `spec-release-build` (closed in a5bc224794), `plan/release/delivery/spec-release-distribution.md`, and the release fixes named `spec-vpp-*` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
@@ -418,6 +603,9 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 | A `vpp` config with `enabled true`, the Ze folder holding a bundle of the VPP stub | → | The component finds the bundle, checks it, and the supervisor runs its command | `test/vpp/bundle-start.ci` |
 | The same config, the Ze folder holding no bundle | → | Ze starts, VPP stays down, the doctor finding names the fix | `test/vpp/bundle-missing.ci` |
 | A firewall rule under `backend vpp` | → | The firewall backend's startup registration selects the ACL plugin | `TestFirewallConfigEnablesACLPlugin` |
+| A `ze` built with a small embedded bundle, and a config that starts to use VPP, then stops using it | → | The files are written, checked and run, then removed | `test/vpp/bundle-unpack.ci` |
+| `ze install systemd --dry-run`, and the package build | → | Both render the VPP unit and its companions from one function | `TestVPPSetupIsOneSource` |
+| A commit that enables VPP on a systemd host with the package installed | → | Ze's user writes VPP and starts `ze-vpp.service` | `./le test qemu vpp-unit` |
 | `./le build vpp bundle` | → | The bundle build writes an archive and manifest into the keyed cache | `TestBundleActionWritesCacheEntry` |
 | `./le build vpp run`, after the port phase | → | The lab image is built from the one v26.06 pin, PPPoE series included | `TestOneVPPPin` |
 | `ze appliance build` | → | The prepared config places the bundle and names the Ze folder, or the build refuses | `TestPrepareAddsBundleEntry`, `TestApplianceBuildRefusesMissingBundle` |
@@ -428,11 +616,11 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | An appliance image built by `ze appliance build`, booted with a config that enables a managed VPP | The image root holds the bundle under `/usr/lib/ze/vpp`, the image's `ze` starts VPP from it, the API answers with the bundle's VPP version, and Ze publishes `connected` | The operator-supervised mode stays as it is, because its removal belongs to another spec |
-| AC-2 | A Linux container holding `/usr/lib/ze/<release>/ze` and the bundle beside it under `/usr/lib/ze/<release>/vpp`, with no C library and no other VPP | `ze` finds the bundle in its own directory, with no setting, starts VPP and the API answers with the bundle's VPP version | A distribution VPP at `/usr/bin/vpp` on the same host stays as installed, because Ze's files do not share its paths |
-| AC-3 | The same directory, `ze` and `vpp` together, moved to another path | Ze finds the bundle in the new directory, starts VPP from it, and the API answers with the bundle's VPP version, with every setting unchanged | The bundle at the old prefix, when left in place, is ignored, because the scan follows the `ze` that runs |
-| AC-4 | A managed VPP config, and the Ze folder holds no `vpp` bundle | `ze start` succeeds and its other services run. VPP is not started. One error line and one `ze doctor` finding, under the same code, name the folder that was scanned and the fix | A VPP at `/usr/bin/vpp` on the same host is left alone and is not started, because Ze starts only its own (owner, 2026-11-28) |
-| AC-5 | The Ze folder holds a bundle whose identity is not the one this `ze` was built for | `ze start` succeeds, VPP is not started, and the finding names both identities and the fix | A bundle of the right identity starts, because the identity is what the API bindings were generated from |
-| AC-6 | One bundle file altered after installation | `ze doctor` names the file and its expected checksum, and the fix | A managed start still passes its check when the altered file is neither the program nor the loader, because the full comparison is doctor's |
+| AC-2 | A Linux container holding the release `ze` at `/usr/lib/ze/<release>/ze` with an empty `vpp` directory of Ze's user, no C library and no other VPP. The configuration starts to use VPP | Ze's user writes the files under `<release>/vpp/runtime`, every one with the hash the manifest gives, VPP starts from them and the API answers with the bundle's VPP version | A distribution VPP at `/usr/bin/vpp` on the same host stays as installed, because Ze's files do not share its paths |
+| AC-3 | The version directory moved to another path | Ze finds or writes the files in the new directory, starts VPP from it, and the API answers with the bundle's VPP version, with every setting unchanged | The files at the old prefix, when left in place, are ignored, because Ze follows the `ze` that runs |
+| AC-4 | A VPP config, and a `ze` that carries no VPP: a developer's build, or an architecture with no bundle | `ze start` succeeds and its other services run. VPP is not started. The error line and the `ze doctor` finding, under `doctor-vpp-bundle-missing`, say that this `ze` carries no VPP and name the package or archive that does | A VPP at `/usr/bin/vpp` on the same host is left alone and is not started, because Ze starts only its own. Its presence is named in the finding |
+| AC-5 | The appliance image holds a bundle that is not the one its `ze` was built for | `ze start` succeeds, VPP is not started, and the finding names both identities and the fix | On a server the same difference is repaired by writing the files again (AC-6), because the right ones are in `ze` |
+| AC-6 | One file under `runtime` is altered, removed or added while VPP is down: the program, a library, or a plugin that the configuration does not load | The next start of VPP, whoever asks systemd for it, runs no VPP. Ze writes the files once from its own copy and VPP starts from the right ones. The log names the file. When the file differs again after that write, VPP stays down with `doctor-vpp-bundle-damaged` | A VPP already running is not stopped, because the check is made at a start. `ze doctor` reports the file meanwhile |
 | AC-7 | `ze appliance build` for an architecture whose bundle is not cached, or whose root file system exceeds the root partition | The build is refused before the image is written, naming the cache path or the two sizes, and ending with the command that works | A warm cache and a root that fits build as today, because neither refusal applies |
 | AC-8 | The appliance config directory already places a file at the bundle's destination | The build is refused naming the entry to remove, as the kernel notice entry is | Every other field of the config is preserved, because only the two additions are written |
 | AC-9 | `./le build vpp bundle` run twice with unchanged inputs | The second run answers with the cached entry and starts no container. The cache holds the archive, its manifest and the source archive of every LGPL component | A changed input (pin, patch, plugin list, Dockerfile) builds again, because its key differs |
@@ -445,27 +633,40 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 | AC-16 | A second program registered with the program registry in a test, its bundle placed in the Ze folder | The registry answers that program's bundle by the same scan, while no file of the registry or of the scan names it | `vpp` is still found beside it, because each program is its own subdirectory |
 | AC-18 | The tree after the port phase | One patch directory and one pin, v26.06, hold the IPsec patch and the ported PPPoE series. `./le build vpp run`, `./le build vpp deployment` and `./le build vpp bundle` build from that pin, Ze's own generated bindings are generated from it, the 32 GoVPP binding packages vendored under `vendor/go.fd.io/govpp/binapi` are regenerated from it and their headers name v26.06, `third_party/vpp-linux-cp` holds the v26.06 source and its README says so, and no build action, Dockerfile, lab image, binding or page names another version as a VPP Ze builds or tests against (N-7, taken as (a)) | Dated reading records such as "read at v25.10" in this spec stay, because they record what was read on a day, not a version Ze builds or tests against |
 | AC-19 | A PPPoE config under the VPP backend, on a VPP started from the bundle | The PPPoE startup feature's API check passes: the bundle's VPP answers every message the PPPoE backend needs | PPPoE on VPP is not announced as a feature of the first release that ships VPP, and `spec-pppoe-vpp-dataplane` stays after that release, because only the port moves into it (N-8, taken as (a)) |
-| AC-17 | An operator reads the VPP guide, the appliance guide and the `vpp` config help after this work | Each says where VPP comes from on the appliance and on Linux, how to tell which VPP a `ze` runs, and what `ze doctor` reports when it is missing | The operator-supervised section stays while that mode stays |
+| AC-17 | An operator reads the VPP guide, the appliance guide and the `vpp` config help after this work | Each says where VPP comes from on the appliance and on Linux, when its files appear on disk and when they go, which unit runs it and with which rights, what an update interrupts, and what `ze doctor` reports when a part is missing | The section on `external` stays while that setting stays |
 | AC-20 | From `plan/release/fixes/spec-lifecycle-invariants.md` AC-13 (I-3), moved 2026-11-28 because VPP is post-release (owner ruling, `ai/META-DECISIONS.md` Goal and scope). An operator configures a sub-millisecond `vpp { poll-sleep <N>us }` value (e.g. `500us`) | Config validation accepts `0us..100000us` (alongside existing `ms` values) and `GenerateStartupConf` emits `poll-sleep-usec <N>` in microseconds, while existing whole-millisecond configs emit byte-identical output. Files: `internal/component/vpp/config.go` (`parsePollSleepMs` takes whole `ms` only today), `internal/component/vpp/yang/ze-vpp-conf.yang`. Test: `TestParsePollSleepMicroseconds` (`internal/component/vpp/config_test.go`) | Values outside `0..100000` microseconds remain rejected by YANG and parser validation |
 | AC-21 | From `plan/release/fixes/spec-lifecycle-invariants.md` AC-14 (I-3), moved 2026-11-28 for the same reason. `ze doctor` runs against a VPP daemon whose reported version is outside the supported range (this spec makes v26.06 the one version) | `checkVPPVersion` (`internal/plugins/iface/vpp/doctor_api.go`, which today checks only for the substring `"vpp "`) parses the major.minor version and emits a `doctor-vpp-version` warning naming the found version, the supported range, and the remediation. Test: `TestCheckVPPVersionRejectsUnsupportedRange` (`internal/plugins/iface/vpp/doctor_api_test.go`), with the boundary rows highest supported minor, one minor below the lowest, one minor above the highest | Supported VPP versions pass cleanly; an unreachable `vppctl` keeps its existing non-fatal warning rather than blocking daemon startup |
 | AC-22 | From `plan/release/validation/spec-lab-containers-least-privilege.md` AC-7, moved 2026-11-28 because VPP is post-release: its grants (`NET_ADMIN`, `--device /dev/net/tun`, `--device /dev/vhost-net`, no `IPC_LOCK`, no `--privileged`) landed there in 6ac9aa5b10 and 28df8df562 with `TestVPPDeploymentContainerRunsWithoutPrivilege`, and the proof run did not. `./le test deployment vpp-iface` and `./le test deployment vpp` (that spec's `vpp-iface-test` and `vpp-test`, retired spellings in `internal/le/le/retired/retired.go`) on a Docker host that runs Ze's kernel (`./le test qemu docker-lab lab "test deployment vpp-iface"`) | Both pass with the VPP deployment container (`internal/le/test/deployment/vppiface.go` `containerArgs`) holding only those grants: VPP starts, creates its tap interface and moves traffic. The 2026-10-10 refusals at the Docker kernel check are recorded in the source spec's TDD row | Hugepages are added only if the run shows VPP needs them (that spec's A-4) |
 | AC-23 | Moved 2026-11-28 because VPP is post-release (owner, voice-transcribed: "VPP is for post-release"): the real-VPP release evidence category `vpp-deployment`, which `plan/release/validation/spec-release-evidence-gate.md` (row 10 of its category table) and the stable mandatory set of `plan/release/delivery/spec-release-distribution.md` (Evidence Path, step 2) carried until that day, and the `vpp` functional suite (`./le test vpp`), which row 7 (`functional-extra`) of the same table ran beside `static`, `traffic` and `l2tp-wire` until that day. The release that first ships Ze's VPP | `vpp-deployment` (`./le test deployment vpp`) is a mandatory, unskippable category of that release's evidence again, added in one change to the release matrix and to the stable category set (or to the native matrix action and the evidence policy those two specs produced), and the stable evidence of that release records it `pass`; in the same change `functional-extra` runs the `vpp` suite again, and that release's stable evidence records `functional-extra` `pass` with it | The first release's evidence holds no VPP category and no VPP suite, because no VPP work, test or evidence holds the first release |
-| AC-24 | The DEB, the RPM and the Linux tarball of the release that ships Ze's VPP (moved from `spec-release-build` AC-13 and AC-14 on 2026-11-28) | Each holds the bundle's files under the version directory's `vpp/`, beside its `ze`: `/usr/lib/ze/<release>/vpp/` in the DEB and the RPM, `usr/local/lib/ze/<release>/vpp/` in the tarball, every file with the mode the bundle's manifest gives it. The licence and copyright file under `/usr/share/doc/ze/` names every bundled component with its licence. No VPP file sits outside the version directory, and none at `/usr/bin/vpp`. The payload rule of `spec-release-distribution` (its AC-10) declares that `vpp/` | Every Ze-only member `spec-release-build` AC-13 and AC-14 list stays as it is, because the launcher's contract with a version directory does not change (its AC-41) |
+| AC-24 | The DEB, the RPM and the Linux tarball of the release that ships Ze's VPP (moved from `spec-release-build` AC-13 and AC-14 on 2026-11-28) | The three hold the same `ze`, byte for byte for one architecture, and it carries the bundle and its manifest. None has a member that is a VPP program, library or plugin. The licence and copyright file under `/usr/share/doc/ze/` names every bundled component with its licence. The packages hold the VPP unit and its companions, and the payload rule of `spec-release-distribution` (its AC-10) lists those by name | Every Ze-only member `spec-release-build` AC-13 and AC-14 list stays as it is, because the launcher's contract with a version directory does not change (its AC-41) |
 | AC-25 | The local release build and the CI rebuild of a release that ships Ze's VPP (moved from `spec-release-build` AC-56, AC-9 and Q-12 on 2026-11-28) | Both read the bundle and the source archive of every LGPL component as inputs named by SHA-256 in a pin, fetched by digest from where N-9 says, and never build them. A fetched file whose digest differs refuses the build, naming both digests and the command that fetches again. Each source archive is a release asset listed in `checksums.txt`, and the CI rebuild compares the package bytes, bundle included | A release that ships no VPP reads none of these inputs, `spec-release-build` AC-56 |
-| AC-26 | The version listing and the removal of one version, on a host whose version directories carry Ze's VPP (moved from `spec-release-build` AC-40 and its listing fields on 2026-11-28) | The listing shows, for each version, the identity of the bundle in its `vpp/` (name, architecture, VPP version, source commit, patch digest) or that it holds none. Removing a version removes its `vpp/` with its `ze`, and no other version's files change | Each refusal of that spec's removal table stays as it is: a version a running daemon uses is refused whatever its `vpp/` holds |
+| AC-26 | The version listing and the removal of one version, on a host whose version directories carry Ze's VPP (moved from `spec-release-build` AC-40 and its listing fields on 2026-11-28) | The listing shows, for each version, the identity of the bundle its `ze` carries (VPP version, source commit, patch digest) or that it carries none, and whether its VPP files are on disk. Removing a version removes its `vpp/` with its `ze`, and no other version's files change | Each refusal of that spec's removal table stays as it is: a version a running daemon uses is refused whatever its `vpp/` holds |
 | AC-27 | Added 2026-12-18 for the `spec-vpp-edge-0-umbrella.md` set (Items B, C, D, E, F): VPP v26.06 bundle variants, plugins, patches, and vendored bindings | (1) The VPP v26.06 bundle includes `sflow_plugin.so` (for Child 2 `spec-vpp-edge-2-sampled-telemetry.md`). (2) Alongside generic `linux-amd64` and `linux-arm64`, the bundle builder produces a `linux-arm64-octeon10` variant built with `-DVPP_PLATFORM_NAME=octeon10` and SHA-256-pinned Marvell `octeon-roc` (selected by a hardware model's `vpp-platform: octeon10` in Child 4 `spec-vpp-edge-4-octeon10-platform.md`, keeping generic `linux-arm64` free of `octeon-roc`). (3) Once Gate G-5 passes, `third_party/vpp-patches-v26.06/` carries the Apache-2.0 flow-counter patch wiring `VNET_DEV_PORT_CFG_GET_RX_FLOW_COUNTER` in `src/drivers/octeon/flow.c` to `oct_flow_query()` and adding `flow_counter_get` + `flow_dump` to `src/vnet/flow/flow.api` (Child 5 `spec-vpp-edge-5-hw-drop-offload.md`). (4) The vendored VPP v26.06 GoVPP bindings (`AC-18`) additionally include the `dev`, `flow`, and `sflow` binapi packages | Generic `linux-amd64` and `linux-arm64` bundles remain free of `octeon-roc`, and every appliance image still carries a Ze VPP bundle with no opt-out flag |
 | AC-28 | Added 2026-12-22, read in the VPP v26.06 source, not run: a NIC whose driver reports a maximum MTU below its maximum receive length by an overhead VPP does not accept (`src/plugins/dpdk/device/init.c`) | The interface comes up on Ze's VPP, with an MTU no larger than the driver's maximum. When `rte_eth_dev_configure` refuses a device, the VPP log names the interface and that error. First reproduce the failure on such a NIC or a driver stub: that DPDK refuses the MTU is inferred. **State on 2026-12-22:** patch 0107 (`third_party/vpp-patches-v26.06/`) makes `dpdk_device_setup` ask the driver for no more than its `max_mtu`, gives the interface that MTU too, and logs a refused configuration with the interface name. A virtio NIC whose host sets an MTU of 1500 is such a device. The patch is not compiled: the deployment image has no DPDK, so building that image shows only that the patch applies. Owed: a compile in a VPP built with its DPDK, then a run on such a NIC or a driver stub, red without the patch and green with it | A NIC that starts today keeps its MTU |
 | AC-29 | Added 2026-12-22, read in the VPP v26.06 source, not run: a netlink overflow makes linux-cp read the kernel state again (`nl_route_process`, `src/plugins/linux-cp/lcp_nl.c`), and the address, neighbor or route dump ends with a receive error or too early | No address, neighbor or route that the kernel still holds leaves VPP, and the resync is tried again until each dump is complete. The test forces the receive error and is red on unpatched v26.06, where the sweep removes each entry the dump did not refresh. **State on 2026-12-22:** with patch 0108 (`third_party/vpp-patches-v26.06/`), linux-cp removes nothing for a dump that did not complete or for the types after it, goes back to kernel notifications, and tries again after 2 seconds, then after twice as long each time up to 60 seconds, without end. The main session of that day reports that the patch compiles; no build record was found when this row was written. The failure is not reproduced yet. Owed: the forced receive error, red on unpatched v26.06 and green with the patch | An address, neighbor or route the kernel no longer holds is removed once its dump is complete. Until then an entry whose deletion was lost stays in VPP |
+| AC-30 | A Linux server where `ze-vpp.service` is not installed, and a config that uses VPP | `ze start` succeeds, VPP stays down, and the error line and `ze doctor` say under `doctor-vpp-unit-missing` that the unit is absent and give the one command that installs it for this kind of install. After that command VPP starts with no other step | The other services run, because a missing unit is VPP's problem alone. The appliance needs no unit |
+| AC-31 | The unit is installed, and polkit has no rule for Ze's user, has one too old to limit to a unit, or is absent | VPP stays down with `doctor-vpp-unit-control`, which gives systemd's answer, the polkit version found and the fix. With the rule in place Ze's user starts, stops and kills `ze-vpp.service`, and the same request for `ssh.service` is refused. No rule that covers another unit is ever installed | Root controls every unit as before, because the rule adds a right and removes none |
+| AC-32 | Writing VPP is interrupted by a power loss or a kill, the disk is full, or `/usr` is read-only | The next start removes what the interrupted write left, writes again and starts VPP: `runtime` is absent or whole, never partial. A disk too small is refused before the first byte, with both sizes. A read-only `/usr` is refused with the `/usr/local` install as the fix | Files of another version are not touched, because each version writes in its own directory |
+| AC-33 | A self-update on a `/usr/local` install, and a package upgrade, each on a host that runs VPP | The next Ze runs the VPP it carries, and its interfaces, routes and rules are back in VPP. On a self-update a failed VPP write refuses the update, and the running version and its VPP go on. The older version and its VPP files stay until that version is removed, and going back to it starts its own VPP. When the two bundles are the same, VPP is not restarted | Forwarding stops while the new VPP starts, because VPP cannot be replaced while it runs. A package upgrade keeps one version, because the package manager removes the older `ze` |
+| AC-34 | A commit removes VPP from the configuration | VPP is stopped, its files are removed from every version directory Ze can write, and a later commit that uses VPP again writes them and starts it. An installation that never used VPP has the empty directory only | The unit and its companions stay installed and idle, because the installation owns them |
+| AC-35 | A package is upgraded, then removed, on a host that runs VPP | After the upgrade `/usr/lib/ze` holds exactly one version directory, the new one, and its VPP runs. The removal succeeds with VPP stopped and `/usr/lib/ze` gone | `/etc/ze` stays on removal, as today |
+| AC-36 | `ze install systemd` and a package, on two hosts of the same distribution | The VPP unit, the polkit rule, the udev rule, the directory rules and the card script are the same, apart from the launcher path and the Ze home. A second `ze install systemd --force` writes the same bytes | The place of the files differs (`/etc` or `/usr`), because `ze install systemd` is the administrator's own act and a package's files belong under `/usr` |
+| AC-37 | The whole setup, on both kinds of install | Every file that a root process runs, loads or sources is owned by root, in directories only root can write. The card script refuses a line that is not a PCI address, a device that is not an Ethernet card, and a link, and its error prints no content. The trust check of a package install still passes with a `vpp` directory of Ze's user | Root reads the card list, which Ze's user writes, because it is data and each line is checked |
+| AC-38 | A server config with a network card for VPP, on a guest with an IOMMU, all as the unit runs it (N-10) | The card moves to vfio before VPP starts, VPP forwards packets through it, hugepages are in use, and the card returns to its first driver when VPP stops | A card already bound to vfio is used and left as it is, as today |
+| AC-39 | VPP running under the unit | It runs as Ze's user with the three capabilities and no other, and the process that Ze programs is the one of that unit. When a VPP that Ze did not build answers on the socket, Ze reports it and sends it no change | Ze's own VPP, started by an operator through the unit, is used, because its files were checked by the same start command |
+| AC-40 | A daemon that has written VPP to disk | The memory it holds locked grows by less than 1 MB, measured before and after | The limit on locked memory that `ze` needs grows by the size of the archive, because the kernel charges the whole mapping |
 
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
 | 1 | Builds an appliance image and boots it with VPP enabled | image build resolves the bundle → prepared config places it → `ze` scans `/usr/lib/ze` → supervisor runs it → `connected` | `./le test qemu vpp-bundle` |
-| 2 | Installs Ze on a Linux host and enables VPP | `ze` derives the Ze folder from its path → finds `vpp` → runs it | `./le test deployment vpp-bundle` |
+| 2 | Installs one Ze package on a Linux host and enables VPP | the install steps make the unit and the directory → the commit writes the files from `ze` → systemd starts VPP as Ze's user → `connected` | `./le test qemu vpp-unit`, `./le test deployment vpp-bundle` |
+| 6 | Updates Ze on that host, then removes VPP from the configuration | the next `ze` writes its own VPP → the old VPP is stopped, the new one starts and is programmed → the later commit stops it and removes the files | `./le test qemu vpp-unit` |
+| 7 | Copies a bare `ze` to a host and enables VPP | the unit is absent → `ze doctor` gives `sudo ze install systemd` → VPP starts after it | `test/vpp/unit-missing.ci`, `./le test qemu vpp-unit` |
 | 3 | Adds a firewall rule under the VPP backend | firewall registration selects the ACL plugin → VPP loads it → rule applied | `./le test qemu vpp-bundle` (firewall step) |
 | 4 | Runs `ze doctor` on a host whose bundle is missing or damaged | the bundle check scans, compares, reports the fix | `test/vpp/bundle-missing.ci`, `test/vpp/bundle-damaged.ci` |
-| 5 | Bumps the pinned VPP | new bundle identity → new cache entry → an image or package built from it starts; an old bundle is refused with both identities named | `TestBundleCacheKeyChangesWithPin`, `test/vpp/bundle-mismatch.ci` |
+| 5 | Bumps the pinned VPP | new bundle identity → new cache entry → an image or a `ze` built from it starts; on the appliance an old bundle is refused with both identities named | `TestBundleCacheKeyChangesWithPin`, `test/vpp/bundle-mismatch.ci` |
 
 ## 🧪 TDD Test Plan
 
@@ -505,32 +706,59 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 | `TestPrepareRefusesTakenDestination` | `internal/appliance/instance/bundle_test.go` | An entry already at the destination is refused by name | |
 | `TestApplianceBuildRefusesMissingBundle` | `internal/appliance/vppbundle_test.go` | A cold cache for another architecture refuses with the command | |
 | `TestApplianceBuildRefusesOversizedRoot` | `internal/appliance/rootsize_test.go` | A root above the partition size is refused with both sizes | |
-| `TestArchiveLayoutCarriesBundle`, `TestPackagePayloadCarriesBundle` | `internal/le/build/release/archive_test.go`, `internal/le/build/release/packages_test.go` (files `spec-release-build` creates) | AC-24: the tarball, the DEB and the RPM hold the bundle under the version directory's `vpp/` with the manifest's modes, and the copyright file names every bundled component; a member outside `vpp/` or at `/usr/bin/vpp` fails it | |
+| `TestUnpackWritesWholeRuntimeOrNone` | `internal/core/programbundle/unpack_test.go` | AC-2, AC-32: an unpack stopped after each step leaves `runtime` absent or whole, and the next one completes it | |
+| `TestUnpackRefusesUnlistedEntry` | `internal/core/programbundle/unpack_test.go` | An archive entry that the manifest does not list, a link that leaves the directory, or an unpacked size above the manifest's total is refused | |
+| `TestUnpackRefusesShortDisk` | `internal/core/programbundle/unpack_test.go` | AC-32: too little space is refused before the first write, with both sizes | |
+| `TestVerifyNamesExtraAndMissingFile` | `internal/core/programbundle/verify_test.go` | AC-6: a file added and a file removed are each named | |
+| `TestStartCommandRunsNothingAfterFailedCheck` | `internal/component/vpp/startcommand_test.go` | AC-6: an altered plugin ends the start command before VPP runs | |
+| `TestSecondDifferenceIsNotRepaired` | `internal/component/vpp/bundle_test.go` | AC-6: files are written once, then refused | |
+| `TestUnpackLeavesNothingLocked` | `internal/component/vpp/unpack_integration_linux_test.go` | AC-40, A-22: the locked size of the parent before and after | |
+| `TestVPPSetupIsOneSource` | `internal/plugins/systemd/vppunit_test.go` | AC-36: the package's files and those `ze install systemd` writes are the same bytes but for the two paths | |
+| `TestVPPUnitRunsNothingWritableAsRoot` | `internal/plugins/systemd/vppunit_test.go` | AC-37: each root step of the unit names a path outside the Ze home | |
+| `TestPackageTrustAcceptsServiceOwnedRuntime` | `internal/plugins/systemd/native_trust_test.go` | AC-37: the trust check passes with a `vpp` of Ze's user, and still refuses a `ze` or a version directory of that user | |
+| `TestPolkitRuleNamesOneUnit` | `internal/plugins/systemd/vppunit_test.go` | AC-31: the rule grants the five verbs on `ze-vpp.service` and nothing else | |
+| `TestCardScriptRefusesBadLines` | `internal/plugins/systemd/vppcard_test.go` | AC-37: a path, a link, a device that is not an Ethernet card and a long line are each refused, against a sysfs fixture | |
+| `TestVPPUnitDoctorChecks` | `internal/component/vpp/unit_doctor_test.go` | AC-30, AC-31: the unit absent, the rule absent and polkit too old each give their code and fix | |
+| `TestStagedUpdateWritesVPPFirst` | `internal/component/config/system/selfupdate_archive_test.go` | AC-33: a failed VPP write refuses the update and leaves the running version untouched | |
+| `TestLeavingVPPRemovesItsFiles` | `internal/component/vpp/bundle_test.go` | AC-34: the commit stops VPP, then removes the files | |
+| `TestPackageUpgradeRemovesOldRuntime` | `internal/le/build/release/scripts_test.go` | AC-35: only a version directory with no `ze` is removed, by the step each format runs last | |
+| `TestForeignVPPIsNotProgrammed` | `internal/component/vpp/foreign_test.go` | AC-39: a process outside the unit on the socket receives no change | |
+| `TestEveryArtifactHoldsTheSameZe`, `TestPackageHoldsNoVPPFile` | `internal/le/build/release/archive_test.go`, `internal/le/build/release/packages_test.go` | AC-24: one `ze` in the tarball, the DEB and the RPM, carrying the bundle; a member that is a VPP program, library or plugin fails it; the copyright file names every bundled component | |
 | `TestReleaseBuildFetchesBundleByDigest` | `internal/le/build/release/build_test.go` | AC-25: the pinned bundle and source archives are fetched by digest, a differing digest refuses naming both, and no build step builds VPP (moved from `spec-release-build`) | |
-| `TestVersionListNamesBundle`, `TestVersionDeleteRemovesBundle` | `internal/plugins/local/versions_test.go`, `internal/core/installlayout/launcher_test.go` (files `spec-release-build` creates) | AC-26: the listing shows each version's bundle identity or none, and removing a version removes its `vpp/` | |
+| `TestVersionListNamesBundle`, `TestVersionDeleteRemovesBundle` | `internal/plugins/local/versions_test.go`, `internal/core/installlayout/launcher_test.go` (files `spec-release-build` creates) | AC-26: the listing shows the bundle each version carries or none, and whether its files are on disk; removing a version removes its `vpp/` | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
 | A file's size against its manifest size | exact match | the manifest size | one byte fewer | one byte more |
 | The root file system against the root partition | at most the partition | exactly the partition size | N/A | one byte more |
+| Free space against the unpacked size and its margin | at least the need | exactly the need | one byte fewer | N/A |
+| Unpacked bytes against the manifest's total | exact match | the total | one byte fewer | one byte more |
+| Cards in the list the root step reads | 0 to 256 | 256 | N/A | 257 |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `bundle-start` | `test/vpp/bundle-start.ci` | A `ze` whose Ze folder holds a bundle of the VPP stub runs it and reports VPP connected | |
-| `bundle-missing` | `test/vpp/bundle-missing.ci` | With no bundle, `ze` starts, and `ze doctor` names the folder and the fix | |
-| `bundle-mismatch` | `test/vpp/bundle-mismatch.ci` | A bundle of another identity is not started and both identities are named | |
-| `bundle-damaged` | `test/vpp/bundle-damaged.ci` | `ze doctor` names an altered file | |
+| `bundle-missing` | `test/vpp/bundle-missing.ci` | With a `ze` that carries no VPP and an empty folder, `ze` starts, and `ze doctor` says so with the fix | |
+| `bundle-mismatch` | `test/vpp/bundle-mismatch.ci` | A placed bundle of another identity, as on the appliance, is not started and both identities are named | |
+| `bundle-damaged` | `test/vpp/bundle-damaged.ci` | `ze doctor` names an altered plugin, and VPP is not started from it | |
+| `bundle-unpack` | `test/vpp/bundle-unpack.ci` | A `ze` that carries the stub bundle writes it when a commit uses VPP, repairs one altered file, and removes it when a commit drops VPP | |
+| `unit-missing` | `test/vpp/unit-missing.ci` | With no unit on the host, `ze` starts and the finding gives the install command | |
+| `vpp-unit` | `./le test qemu vpp-unit` | A systemd guest with the real package: Ze's user starts VPP through the unit, a card behind an emulated IOMMU forwards, the rule refuses another unit, an upgrade and a removal leave nothing behind, and a reboot keeps it all | |
 | `vpp-bundle` | `./le test qemu vpp-bundle` | A real image boots, its `ze` starts real VPP, a firewall rule is applied and read back, and the run repeats on a second CPU model | |
-| `vpp-bundle` | `./le test deployment vpp-bundle` | A container with no C library runs `ze` and real VPP starts from `/usr/lib/ze/<release>/vpp` | |
+| `vpp-bundle` | `./le test deployment vpp-bundle` | A container with no C library runs the release `ze` as Ze's user, which writes real VPP under `/usr/lib/ze/<release>/vpp` and starts it. A container has no systemd, so the test itself gives the start command the unit's three capabilities | |
 
 The stub tests build a small bundle holding the existing Go VPP stub in a fixture directory and point the Ze folder at it with the environment value. No VPP is built.
 
 ## Files to Modify
 - `internal/component/vpp/register.go` - `runConfiguredVPP` asks the program registry and hands the supervisor a command; the constant path is deleted
 - `internal/component/vpp/vpp.go` - the supervisor runs a command of several arguments
-- `internal/component/vpp/startupconf.go` - plugin directory in the plugins section; built-in plugin names read from one declaration
+- `internal/component/vpp/startupconf.go` - plugin directory in the plugins section; built-in plugin names read from one declaration; the runtime directory, the log and the sockets named in directories Ze's user owns
+- `internal/plugins/systemd/` - the VPP unit, the polkit, udev and `tmpfiles.d` texts, the card script, their writing by `ze install systemd`, their doctor checks, and the trust check's new test
+- `internal/le/build/release/` - the packaging tag on the Linux build, the setup files in the packages, the narrowed path refusal, the maintainer scripts
+- `internal/component/config/system/` - after the staged `ze` has checked the configuration, it writes its VPP, then the rename follows
+- `internal/le/arch/fspersistence/` - the entry for the unpack step
 - `internal/component/vpp/config.go`, `internal/component/vpp/yang/ze-vpp-conf.yang` - AC-20: microsecond `poll-sleep` (`0us..100000us`) beside `ms` (moved from `plan/release/fixes/spec-lifecycle-invariants.md` on 2026-11-28)
 - `internal/plugins/iface/vpp/doctor_api.go` - AC-21: `checkVPPVersion` parses the version and checks the supported major.minor range (moved from the same spec on the same day)
 - `internal/component/vpp/startup_feature.go` - the config section becomes optional
@@ -543,10 +771,11 @@ The stub tests build a small bundle holding the existing Go VPP stub in a fixtur
 - `internal/appliance/instance/prepare.go` - `Prepare` calls the bundle step
 - `third_party/vpp-patches-v26.06/README.md` - the one patch directory: the ported PPPoE series, the bundle build, its plugin list, the licences read
 - `third_party/vpp-patches-v26.06/Dockerfile` - builds the one pin with every patch, the PPPoE plugin included
-- `third_party/vpp-patches/README.md` - removed with its directory by the port phase, once the seven patches, the API Dockerfile and the proofs have their v26.06 form
+- `third_party/vpp-patches/README.md` - removed with its directory by the port phase, once the thirteen patches, the API Dockerfile and the proofs have their v26.06 form
 - `vendor/go.fd.io/govpp/binapi/` - the 32 upstream GoVPP binding packages regenerated from Ze's v26.06 API files, so no binding comes from 25.10 (N-7, taken as (a))
 - `third_party/vpp-linux-cp/` and its `README.md` - the reference copy of the linux-cp plugin source refreshed from v25.10 to v26.06 (N-7, taken as (a))
-- `docs/guide/vpp.md`, `docs/guide/appliance.md` - where VPP comes from, how to check it
+- `docs/guide/vpp.md`, `docs/guide/appliance.md`, `docs/guide/ze-install.md`, `docs/guide/self-update.md` - where VPP comes from, what the installation sets up, what an update interrupts, how to check it
+- `docs/architecture/cli/plugin-modes.md`, `docs/architecture/appliance/self-update.md`, `docs/architecture/appliance/release-build.md`, `internal/plugins/systemd/README.md` - the VPP unit, the directory of Ze's user in a version directory, the package contents. Their decision rows are not edited: only Thomas's decision-change does that
 - `docs/research/vpp-deployment-reference.md` - the design page of the VPP component
 - `docs/architecture/appliance/build-artifacts.md` - the bundle as a cached artifact, with its measured sizes and the measured root size
 - `docs/architecture/doctor-and-health-checks.md` - the new checks
@@ -554,20 +783,22 @@ The stub tests build a small bundle holding the existing Go VPP stub in a fixtur
 - `ai/digests/vpp-dataplane.md`, `ai/INDEX.md` - the flow and the keywords
 
 ## Files to Create
-- In the release build and the versioned install that `spec-release-build` creates (`internal/le/build/release/`, `internal/core/installlayout/`, `internal/plugins/local/`; none is in the tree yet): the bundle pin and its fetch by digest, the `vpp/` members of the tarball, the DEB and the RPM, the source archives as release assets, the copyright file's VPP components, and the listing's bundle field (AC-24 to AC-26). The file names follow that spec's layout when it lands
-- `internal/core/programbundle/` - the program registry, the Ze folder rule and its environment key, the manifest format, the checks, the command. No VPP name
-- `internal/component/vpp/bundle.go` - registers `vpp`, holds the start check and the doctor check
+- In `internal/le/build/release/`: the bundle pin and its fetch by digest, the source archives as release assets, the copyright file's VPP components. In `internal/plugins/local/`: the listing's bundle field (AC-24 to AC-26)
+- `internal/core/programbundle/` - the program registry, the Ze folder rule and its environment key, the manifest format, the unpack step, the check of every file, the command. No VPP name
+- `internal/component/vpp/bundle.go` - registers `vpp`, holds the repair rule, the clean-up and the doctor check
+- `internal/component/vpp/startcommand.go` - `ze` in its second role: check, then become VPP. Its spelling follows the CLI grammar and is judged by `./le cli grammar`
 - `internal/component/vpp/bundle_pin.go` - the identity this `ze` was built for, written by the tooling
-- `internal/plugins/firewall/vpp/register_startup.go` - the ACL and NAT declarations
-- `internal/plugins/iface/vpp/register_startup.go` - the VXLAN and GRE declarations
+- `internal/component/vpp/bundle_embed.go` and its twin for a `ze` without the bundle - the archive and the manifest, by the packaging tag
+- `internal/plugins/systemd/vppunit.go`, `vppcard.sh` - the setup files
+- `internal/le/test/qemu/vppunit.go` - the systemd proof. It extends the Debian guest of `debianguest.go` (Debian 13) with an Ubuntu 24.04 image, the host the polkit facts were read for
 - `internal/le/build/vpp/bundle.go` - the bundle build, the plugin list writer and the pin writer
 - `internal/appliance/vppbundle.go` - cache key, path and resolution
 - `internal/appliance/instance/bundle.go` - the prepared config step
 - `internal/appliance/rootsize.go` - the root size refusal
 - `third_party/vpp-patches-v26.06/Dockerfile.bundle`, `bundle-plugins.txt` - the product bundle build and its plugin list
-- The seven patches of the PPPoE series, in their v26.06 form, under `third_party/vpp-patches-v26.06/`
+- The thirteen patches of `third_party/vpp-patches/`, in their v26.06 form, under `third_party/vpp-patches-v26.06/`
 - `internal/le/test/qemu/vppbundle.go`, `internal/le/test/deployment/vppbundle.go` - the two proofs
-- `test/vpp/bundle-start.ci`, `bundle-missing.ci`, `bundle-mismatch.ci`, `bundle-damaged.ci`
+- `test/vpp/bundle-start.ci`, `bundle-missing.ci`, `bundle-mismatch.ci`, `bundle-damaged.ci`, `bundle-unpack.ci`, `unit-missing.ci`
 - The unit test files named in the test plan
 
 ### Integration Checklist
@@ -576,14 +807,14 @@ The stub tests build a small bundle holding the existing Go VPP stub in a fixtur
 | YANG schema (new RPCs/config) | No | Two descriptions change in `ze-vpp-conf.yang`. No leaf is added: nothing about the program's location is configuration |
 | YANG validation constraints | N-A | No leaf |
 | YANG custom validators | N-A | No leaf |
-| CLI commands/flags | Yes | `./le build vpp bundle` in `internal/le/build/vpp/register.go`. No `ze` command is added |
+| CLI commands/flags | Yes | `./le build vpp bundle` in `internal/le/build/vpp/register.go`. `ze` gains one command that only the unit and Ze itself run: check the files, then become VPP |
 | CLI grammar (keyword before value) | Yes | The action takes no positional value; `./le cli grammar` judges it |
 | Editor autocomplete | N-A | No leaf |
 | Functional test for new RPC/API | N-A | No RPC is added |
 | Pipe completeness | N-A | No `ze` command output is added |
 | Env var registration | Yes | One key naming the Ze folder, registered with `env.MustRegister` in `internal/core/programbundle` beside its reader. The appliance image sets it; tests set it. `spec-vpp-failure-lifecycle` plans a `ze.vpp.binary` key for the same purpose and owes a change to use this one (Work Not Done) |
 | Doctor check for runtime dependencies | Yes | The bundle check in `internal/component/vpp/bundle.go`, registered by the VPP component, with unit and `.ci` tests |
-| Doctor code per problem class | Yes | `doctor-vpp-bundle-missing` (no bundle in the Ze folder, at start and in doctor); `doctor-vpp-bundle-mismatch` (another identity, at start and in doctor); `doctor-vpp-bundle-damaged` (a file differs from the manifest, in doctor); `doctor-vpp-acl-plugin`, `doctor-vpp-nat-plugin`, `doctor-vpp-vxlan-plugin`, `doctor-vpp-gre-plugin` (API absent from the running VPP), each registered by the package that owns the feature |
+| Doctor code per problem class | Yes | `doctor-vpp-bundle-missing` (this `ze` carries no VPP and its folder has none); `doctor-vpp-bundle-mismatch` (another identity, on the appliance); `doctor-vpp-bundle-damaged` (a file differs from the manifest); `doctor-vpp-files-write` (no space, or a read-only place); `doctor-vpp-unit-missing`; `doctor-vpp-unit-control`, each at start and in doctor. Another VPP on the socket is `doctor-vpp-foreign-process` of the lifecycle design. In the code since cdbde191e2: `doctor-vpp-acl-plugin`, `doctor-vpp-nat-plugin`, `doctor-vpp-vxlan-plugin`, `doctor-vpp-gre-plugin` (API absent from the running VPP), each registered by the package that owns the feature |
 | Prometheus counters/metrics | N-A | A check at start whose outcome is a doctor finding, not a rate |
 | BGP family surface (new SAFI / capability / attribute) | N-A | No BGP surface |
 
@@ -595,7 +826,7 @@ The stub tests build a small bundle holding the existing Go VPP stub in a fixtur
 | 3 | CLI command added/changed? | No | No `ze` command changes. The `le` action is documented by its own help |
 | 4 | API/RPC added/changed? | No | None |
 | 5 | Plugin added/changed? | No | Four backends gain a startup declaration, covered by row 15 |
-| 6 | Has a user guide page? | Yes | `docs/guide/vpp.md`, `docs/guide/appliance.md` |
+| 6 | Has a user guide page? | Yes | `docs/guide/vpp.md`, `docs/guide/appliance.md`, `docs/guide/ze-install.md`, `docs/guide/self-update.md` |
 | 7 | Wire format changed? | No | No protocol wire changes |
 | 8 | Plugin SDK/protocol changed? | No | The registry is a core package, not in `pkg/` |
 | 9 | RFC behavior implemented, changed, or newly proven? | No | None |
@@ -608,29 +839,48 @@ The stub tests build a small bundle holding the existing Go VPP stub in a fixtur
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived at implementation with `./le spec citation anchors spec plan/post-release/features/spec-vpp-embedded-runtime.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/vpp.md`: every statement about where the VPP program comes from |
 
+### Public Pages (BLOCKING when an operator sees the change)
+
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/installation.md`, `features/self-update.md`, `features/vpp-firewall-backend.md`, `features/vpp-traffic-control-backend.md` | `ze` now carries VPP; an update restarts it; the two backends need Ze's own VPP | 7 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vpp.md` | "Where the VPP program comes from" says that Ze starts `/usr/bin/vpp` and does not install it | 4 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ze-install.md`, `docs/guide/self-update.md`, `docs/guide/appliance.md` | The VPP unit and its rights; the interruption at an update; VPP in the image | 4, 7, 5 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/labs/vpp-dataplane/index.html` | Read it for where its VPP comes from. The other hits of `grep -rni vpp website` for installation words are dated news, which stay | 7 |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `website/compare/nos.md` | Read each VPP row for a statement that VPP is installed separately | 7 |
+| Wiki | The pages "vpp" and "feature-inventory" | Both describe a VPP that the operator installs | wiki sync |
+
 ## Design presentation
 
 ### What changes
 
-Ze stops expecting someone else to install VPP, and starts no VPP but its own. Ze has one patched VPP, v26.06 with every Ze patch. That build is a set of files in the Ze folder, beside `ze`: the appliance image build puts it in the image, and the one Ze package installs it on Linux. Ze finds it by scanning that folder and starts it. When it is missing or is not the build this Ze was made for, Ze still starts, keeps VPP down, and `ze doctor` says what to do. Nothing is embedded in the `ze` binary and nothing is unpacked.
+Ze starts no VPP but its own: v26.06 with every Ze patch.
+
+On a Linux server you still install one thing, `ze`, from a DEB, an RPM or a tarball. VPP is inside it. The installation, which runs as root, also adds a systemd service for VPP and lets Ze's user control that one service. Nothing of VPP is on the disk yet. When you commit a configuration that uses VPP, Ze writes its files beside `ze`, checks each of them against the list it carries, and starts the service. VPP runs as Ze's user, not as root. The files are checked again before each start. When you take VPP out of the configuration, Ze stops it and removes the files.
+
+On the appliance VPP is in the image and Ze starts it directly.
+
+When Ze's VPP cannot run, Ze itself still starts, VPP stays down, and `ze doctor` names the cause and the command that repairs it. Ze never uses another VPP and never falls back to the kernel on its own.
 
 ### Before and after
 
 1. **Appliance, VPP enabled.** Before: the image holds no VPP program, so the start of `/usr/bin/vpp` fails and nothing forwards. What the daemon as a whole does when the VPP plugin's start fails was not traced for this spec (A-14). After: the image holds `/usr/lib/ze/vpp`, `ze` starts VPP from it and logs the VPP process started and connected. The operator installs nothing.
 
-2. **Ubuntu, VPP enabled.** Before: the operator installs a VPP package from the distribution or from FD.io so that `/usr/bin/vpp` exists. Ze starts it. A PPPoE config on VPP then fails `ze doctor` with "VPP PPPoE plugin APIs unavailable", because a stock VPP lacks Ze's patches, and the fix is to build a VPP by hand. After: the operator installs the Ze package. It places the launcher `/usr/bin/ze` and the directory `/usr/lib/ze/<release>/`, which holds `ze` and `vpp`. Ze starts that VPP. A distribution `vpp` package can stay installed; Ze does not read it and the two share no file.
+2. **Ubuntu, VPP enabled.** Before: the operator installs a VPP package from the distribution or from FD.io so that `/usr/bin/vpp` exists. Ze starts it. A PPPoE config on VPP then fails `ze doctor` with "VPP PPPoE plugin APIs unavailable", because a stock VPP lacks Ze's patches, and the fix is to build a VPP by hand. After: the operator installs the Ze package and commits the configuration. Ze writes VPP under `/usr/lib/ze/<release>/vpp` and starts `ze-vpp.service`. `systemctl status ze-vpp` shows it, running as user `ze`. A distribution `vpp` package can stay installed. Ze does not start it, and if it is running and answers where Ze expects its own VPP, Ze reports it and does not use it.
 
-3. **A Ze whose VPP files are missing.** Before: not a case, since Ze never looked for its own. After, in `ze doctor`: an error under `doctor-vpp-bundle-missing` saying that Ze's VPP was not found in `/usr/lib/ze/<release>`, that VPP was not started and Ze's other services run, and the command that reinstalls the package (or, on the appliance, the instruction to rebuild the image).
+3. **A `ze` copied to a host by hand, VPP enabled.** Before: Ze tries `/usr/bin/vpp`. After, in `ze doctor`: an error under `doctor-vpp-unit-missing` saying that the service Ze uses to run VPP is not installed, that VPP is down and Ze's other services run, and `sudo ze install systemd`.
 
-4. **A Ze and a VPP of different builds.** After, in `ze doctor`: an error under `doctor-vpp-bundle-mismatch` naming the build this Ze needs and the build found, and the fix.
+4. **A damaged VPP file on a server.** Before: VPP fails in its own way, or runs with it. After: the start is refused, Ze writes the files again from its own copy, VPP starts, and the log names the file. If the file is wrong again, VPP stays down with `doctor-vpp-bundle-damaged`.
 
-5. **Package size.** Before: the package holds `ze`, about 120 MB as built on the development host. After: it also holds the VPP files, measured at about 63 MB without DPDK, so an estimated 190 MB or more unpacked once DPDK is in. Every package install carries VPP whatever data plane it uses. The build phase replaces this estimate with measured figures, packed and unpacked.
+5. **Size.** Before: `ze` is about 120 MB. After: about 173 MB for every Linux server install, and 132 MB more on disk where VPP is used, without DPDK. The build phase replaces these with the measured figures, DPDK included.
 
-6. **Firewall on a VPP that Ze started.** Before: the rule is accepted at commit and VPP refuses it when applied, because Ze did not load the ACL plugin. After: Ze loads the plugin when the configuration has a firewall rule, and the rule is applied.
+6. **Firewall on a VPP that Ze started.** Before cdbde191e2: the rule is accepted at commit and VPP refuses it when applied, because Ze did not load the ACL plugin. Now: Ze loads the plugin when the configuration has a firewall rule. This spec proves it on a VPP that Ze started.
 
 7. **One VPP version.** Before: v25.10 with the PPPoE patches for the PPPoE lab, and v26.06 with the IPsec patch for the deployment run. After: v26.06 with every patch, for the bundle, for both lab actions and for Ze's generated bindings.
 
-8. **A host with a distribution VPP and no Ze VPP.** Before (the 2026-11-19 design): Ze starts `/usr/bin/vpp` as a fallback. After: Ze starts no VPP, and `ze doctor` reports `doctor-vpp-bundle-missing` with the command that reinstalls Ze.
+8. **An update of Ze on a host that forwards with VPP.** Before: VPP is not Ze's, so an update leaves it alone. After: the new Ze brings its own VPP. Forwarding through VPP stops while the new one starts and is programmed, unless both releases carry the same VPP. The update text says so first.
+
+9. **A server with a network card for VPP.** Before: Ze, which is not root under its service, fails to move the card to vfio. After: the VPP service moves it as root, with a script that Ze's user cannot change, then starts VPP as Ze's user (choice N-10).
 
 ### Alternatives set aside
 
@@ -640,10 +890,17 @@ Ze stops expecting someone else to install VPP, and starts no VPP but its own. Z
 | v26.06 with the IPsec patch alone, with the PPPoE patches ported after it | The owner chose both patch sets on one version, ported before the first release that ships VPP |
 | `ze` at `<prefix>/bin/ze` with the Ze folder at `<prefix>/lib/ze` | The owner chose the real `ze` inside the folder, behind a launcher script |
 | A field that leaves the bundle out of a test image | The owner chose one path and no setting |
-| The bundle embedded in the `ze` binary and unpacked at start (the 2026-11-19 design) | Withdrawn by the owner on 2026-11-28. It also needed a packaging tag, an unpack library, a storage setting and a permanent path under `/perm` |
+| The bundle embedded in the appliance `ze` too | The image already holds the files, and Thomas's row of 2026-12-24 keeps them there |
+| VPP files as members of the package, or a VPP package | Ruled out by Thomas on 2026-12-24 |
+| `/var/lib/ze/vpp/<release>` as the place on a package install | Fits a read-only `/usr` and an upgrade better, and is outside the folder of its `ze`, which his row of 2026-11-28 forbids |
+| VPP as root, or `ze.service` with VPP's capabilities | VPP needs three capabilities, and Ze needs neither more rights nor VPP as its child on a server |
+| The check in the daemon only, before it asks for the start | A start that Ze did not ask for would run unchecked files. As the unit's start command the check cannot be passed by |
+| The check as a root step of the unit | Root would run a `ze` that Ze's user may write under `/usr/local` |
+| Reading `/proc/<pid>/exe` to know whose VPP runs | Ze lacks a capability VPP holds, so the kernel may refuse the read (A-20) |
+| A polkit rule for every unit where polkit cannot name one | It gives Ze's user every service of the host |
+| Restart by systemd (`Restart=on-failure`) | Two timers for one retry. The lifecycle design owns the delays, with their maximum |
 | A bundle linked for one fixed prefix, started as an ordinary program | It cannot run from a version directory under `/usr/local`, where the owner wants several versions side by side. The process would show as `vpp`, which is its only gain |
 | A host directory, not an archive, in the image config | The packer follows symbolic links in a directory, so every library link would become a second copy of the library |
-| Hashing every bundle file at each managed start | It delays the restart after a VPP crash, on a root that is read-only and already checked at update |
 | A VPP path written into the appliance config file in the repository | The archive path is a cache path known only at build time, so the prepared config is where it can be written, as the kernel notice is |
 | A VPP built against each distribution's own libraries | One build per distribution and architecture, and the appliance still needs the self-contained one. A-12 is the proof that one bundle is enough |
 | A second package for the VPP files | The owner decided one package |
@@ -654,10 +911,13 @@ Ze stops expecting someone else to install VPP, and starts no VPP but its own. Z
 |----------|---------|----------------|-------------------------------|
 | `docs/labs/pppoe-interop.md` | VPP mechanism image | "Its recipe and patch provenance live in [`third_party/vpp-patches`](../../third_party/vpp-patches/README.md)." | The port phase deletes `third_party/vpp-patches/`; the recipe and the PPPoE series live in `third_party/vpp-patches-v26.06/`, and the page is corrected in that phase |
 
+| `docs/research/vpp-deployment-reference.md` | Design decisions, row of 2026-11-28 "Ze's own VPP build is always installed with Ze" | The VPP files are a bundle beside `ze`, installed by the package, with nothing embedded and nothing unpacked | On a Linux server `ze` carries the bundle and writes it when the configuration uses VPP, by the rows of 2026-12-24 on the same page. On the appliance the older row holds. Correcting it needs Thomas's decision-change |
+
 ### Choices for Thomas
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
+| N-10 | Who moves a network card to VPP on a server? The move writes to files that only root can write, and neither Ze nor VPP is root. Your row of 2026-12-06 keeps root steps away from `/usr/local`, because Ze's user can change the program there. Example: `vpp { dpdk { interface 0000:03:00.0; } }` on Ubuntu | (a) recommended: the VPP service runs a small script as root before VPP starts. Root owns the script, outside Ze's folder, so your reason of 2026-12-06 does not apply to it. It moves only Ethernet cards that Ze lists. Someone who controls Ze's user could then take another Ethernet card of the host from the kernel, which Ze's own right to configure interfaces already comes near to. (b) no root step: you bind the card yourself once, and Ze refuses to start VPP until it is bound, with the command to run. One more manual step, and nothing of Ze runs as root | Open |
 | N-9 | Where do the local release build and the CI rebuild get the pinned bundle? The release is published only when CI rebuilds every artifact to the same bytes, a VPP build is not byte-identical on two hosts, and CI has no cache and no secret. Moved from `spec-release-build` Q-12 on 2026-11-28 with the pin | (a) recommended: the bundle archive and its source archives are uploaded once, by the maintainer, as assets of a public GitHub release named for their digest, and both builds fetch them by digest. (b) CI builds its own bundle, and the comparison skips the bundle's bytes, which removes the witness for a third of the package. (c) the archives are committed to the repository, which he ruled out for the bundle on 2026-11-19 | (a), taken on the design's recommendation in `spec-release-build` on 2026-11-28. Not his choice in his words: he declined further questions there and may change it |
 | N-8 | Does accepting PPPoE on VPP as a feature move with the port into the first release that ships VPP? You decided that every patch moves to v26.06, and VPP is post-release, so the port happens before the first release that ships VPP. The port itself (patches, pin, Ze's generated bindings, the PPPoE proofs re-run) is therefore work of that release, and this spec carries it as its first phase. `plan/post-release/features/spec-pppoe-vpp-dataplane.md` is post-release and in progress. Example: the first release that ships VPP carries a bundle whose VPP has the PPPoE plugin with Ze's patches; does that release also announce and test "PPPoE subscribers terminated in VPP"? | (a) recommended: only the port moves. PPPoE on VPP stays a feature after that release, is not announced with it, and its spec builds on v26.06 from then on. (b) the feature's acceptance moves into that release too, as a condition of shipping it | (a), taken on the design's recommendation, 2026-11-28. Not his choice in his words: he declined further questions and may change it |
 | N-7 | Does "use that version everywhere" include the GoVPP bindings every VPP backend links? They are vendored from upstream GoVPP v0.13.0, which upstream generated from VPP 25.10 (`vendor/go.fd.io/govpp/binapi`, 32 packages, headers "VPP: 25.10-release"; recorded by the server session in handover 64, not re-read here). Ze's own generated bindings (PPPoE, feature, memclnt) are regenerated from v26.06 in any case. A second case of the same question is `third_party/vpp-linux-cp`, a reference copy of the linux-cp plugin source whose README says it is frozen at v25.10. Example: the interface backend calls a message through a binding generated from 25.10 while the VPP it talks to is 26.06 | (a) recommended by this design on 2026-11-28, reading your word "everywhere" (handover 64 recorded no recommendation): regenerate them from Ze's v26.06 into the tree, so no binding comes from another version, and refresh the reference copy to v26.06. Its cost is not measured: which messages differ between 25.10 and 26.06 was not read. (b) keep upstream's bindings and the reference copy at v25.10, and rely on the message check Ze runs against the live VPP at connect | (a), taken on the design's recommendation, 2026-11-28. Not his choice in his words: he declined further questions and may change it |
@@ -666,27 +926,31 @@ Ze stops expecting someone else to install VPP, and starts no VPP but its own. Z
 
 1. **Phase: Port every patch to v26.06 (FIRST)** -- one patched VPP version (owner, 2026-11-28)
    - Tests: `TestOneVPPPin`, the PPPoE proofs under the patch directory re-run on v26.06, `./le build vpp run` and `./le build vpp deployment` built from the one pin
-   - Files: `third_party/vpp-patches-v26.06/` receives the seven patches of `third_party/vpp-patches/`, its Dockerfile gains the PPPoE plugin, Ze's generated bindings are regenerated, the GoVPP bindings vendored under `vendor/go.fd.io/govpp/binapi` are regenerated from v26.06, `third_party/vpp-linux-cp` is refreshed to v26.06 (N-7, taken as (a)), `internal/le/build/vpp/register.go` reads one pin, `third_party/vpp-patches/` is removed, and `docs/labs/pppoe-interop.md` names the v26.06 directory
-   - Verify: A-15 settled patch by patch before anything else. A patch with no v26.06 form stops the phase and is reported to the owner. The session working `spec-pppoe-vpp-dataplane` is told before the phase starts (R-12)
-2. **Phase: Bundle build and the two real proofs** -- the archive, the cache, real VPP on the appliance and in a container
-   - Tests: `TestBundleActionWritesCacheEntry`, `TestBundleArchiveHoldsOnlyWhatThePackerKeeps`, `TestBundleCacheKeyChangesWithPin`, `TestBundleCacheIsPreservedByCleanup`, a first form of `./le test qemu vpp-bundle` and `./le test deployment vpp-bundle` that start VPP by hand from the placed bundle
-   - Files: `Dockerfile.bundle`, `bundle.go`, `vppbundle.go`
-   - Verify: A-2, A-3, A-4, A-5, A-7, A-8, A-9, A-11, A-12 and A-13 settled before any daemon code depends on them. The sizes recorded on the build-artifacts page
-3. **Phase: Program registry and the VPP component** -- the registry, the folder rule, the checks, the command
-   - Tests: every `internal/core/programbundle` row, `TestManagedStart*`, `TestExternalModeNeverScans`, `TestStartupConfNamesBundlePluginDirectory`, `TestBuiltinPluginsDeclaredOnce`, `TestBundleDoctorCheck`, `TestBundlePinMatchesPatchDirectory`, the four `.ci` tests
-   - Files: `internal/core/programbundle/`, `bundle.go`, `bundle_pin.go`, `register.go`, `vpp.go`, `startupconf.go`, the YANG descriptions
-   - Verify: the wiring test passes with the stub bundle. A-6 settled
-4. **Phase: Image placement** -- the prepared config, the two refusals
+   - Files: `third_party/vpp-patches-v26.06/` receives the thirteen patches of `third_party/vpp-patches/`, its Dockerfile gains the PPPoE plugin, Ze's generated bindings are regenerated, the GoVPP bindings vendored under `vendor/go.fd.io/govpp/binapi` are regenerated from v26.06, `third_party/vpp-linux-cp` is refreshed to v26.06 (N-7, taken as (a)), `internal/le/build/vpp/register.go` reads one pin, `third_party/vpp-patches/` is removed, and `docs/labs/pppoe-interop.md` names the v26.06 directory
+   - Verify: A-15 settled patch by patch before anything else. A patch with no v26.06 form stops the phase and is reported to the owner. The session working `spec-pppoe-vpp-dataplane` is told before the phase starts (R-13)
+2. **Phase: Bundle build and the three real proofs** -- the archive, the cache, real VPP on the appliance, in a container, and as Ze's user in a systemd unit
+   - Tests: `TestBundleActionWritesCacheEntry`, `TestBundleArchiveHoldsOnlyWhatThePackerKeeps`, `TestBundleCacheKeyChangesWithPin`, `TestBundleCacheIsPreservedByCleanup`, a first form of `./le test qemu vpp-bundle` and `./le test deployment vpp-bundle` that start VPP by hand from the placed bundle, and a first form of `./le test qemu vpp-unit` with the unit, the rule, the udev rule and the card step written by hand in the guest
+   - Files: `Dockerfile.bundle`, `bundle.go`, `vppbundle.go`, `vppunit.go` of the QEMU proofs
+   - Verify: A-2, A-3, A-4, A-5, A-7, A-8, A-9, A-11, A-12, A-13, A-16, A-17, A-18, A-19, A-20, A-21 and A-23 settled before any daemon code depends on them. A card, vfio, hugepages, forwarding and the rule for one unit were never tried: a failure of any of them goes to Thomas with its measured cause. The sizes recorded on the build-artifacts page
+3. **Phase: Program registry, the unpack step and the VPP component** -- the registry, the folder rule, the unpack, the check, the start command, the clean-up. Starts after `spec-vpp-failure-lifecycle` is aligned (R-17)
+   - Tests: every `internal/core/programbundle` row, `TestManagedStart*`, `TestStartCommandRunsNothingAfterFailedCheck`, `TestSecondDifferenceIsNotRepaired`, `TestUnpackLeavesNothingLocked`, `TestLeavingVPPRemovesItsFiles`, `TestExternalModeNeverScans`, `TestStartupConfNamesBundlePluginDirectory`, `TestBuiltinPluginsDeclaredOnce`, `TestBundleDoctorCheck`, `TestBundlePinMatchesPatchDirectory`, the five `bundle-*.ci` tests
+   - Files: `internal/core/programbundle/`, `bundle.go`, `bundle_embed.go`, `startcommand.go`, `bundle_pin.go`, `register.go`, `vpp.go`, `startupconf.go`, the YANG descriptions
+   - Verify: the wiring test passes with the stub bundle. A-6, A-14 and A-22 settled
+4. **Phase: The setup on a server** -- the unit and its companions from one source, start through systemd, whose VPP runs, the findings
+   - Tests: the `internal/plugins/systemd` rows, `TestVPPUnitDoctorChecks`, `TestForeignVPPIsNotProgrammed`, `test/vpp/unit-missing.ci`, `./le test qemu vpp-unit` with `ze install systemd`
+   - Files: `internal/plugins/systemd/`, the VPP component's systemd start, the guide and install pages
+   - Verify: AC-30, AC-31, AC-36 to AC-39. N-10 is answered before the card step is written
+5. **Phase: Image placement** -- the prepared config, the two refusals
    - Tests: `TestPrepareAddsBundleEntry`, `TestPrepareRefusesTakenDestination`, `TestApplianceBuildRefusesMissingBundle`, `TestApplianceBuildRefusesOversizedRoot`, the full `./le test qemu vpp-bundle`
    - Files: `instance/bundle.go`, `prepare.go`, `cmd_build.go`, `rootsize.go`
    - Verify: the image's own `ze` starts real VPP
-5. **Phase: Plugin declarations** -- ACL, NAT, VXLAN, GRE; the linux-cp check
-   - Tests: the four plugin-selection rows, `TestStartupFeatureWithoutSection`, `TestBackendPluginAPIsAreDeclared`, `TestBundlePluginListMatchesDeclarations`, `TestLCPPluginCheckReadsAPITable`, the firewall step of the QEMU proof
-   - Files: the two `register_startup.go` files, `startup_feature.go`, `iface/vpp/doctor.go`, the PPPoE diagnostic text
-   - Verify: the firewall step is run before the declaration and recorded red (A-10), then green. Each declaration is its own commit
-6. **Phase: The VPP parts of the release artifacts (after `spec-release-build` lands its release build and versioned install)** -- AC-24, AC-25, AC-26, A-16, N-9; and AC-23 for the release that first ships Ze's VPP
-   - Tests: `TestArchiveLayoutCarriesBundle`, `TestPackagePayloadCarriesBundle`, `TestReleaseBuildFetchesBundleByDigest`, `TestVersionListNamesBundle`, `TestVersionDeleteRemovesBundle`, and `./le test deployment vpp-bundle` run as the `ze` user under the unit's capability set (A-16)
-   - Files: the release build and versioned install files named under Files to Create, and the payload rule of `spec-release-distribution` (its AC-10)
+6. **Phase: Plugin declarations** -- the declarations of ACL, NAT, VXLAN, GRE and the policer are in the code (cdbde191e2). What is left: their proof on Ze's own VPP, the bundle's plugin list, the linux-cp check
+   - Tests: `TestBundlePluginListMatchesDeclarations`, `TestLCPPluginCheckReadsAPITable`, the firewall step of the QEMU proof
+   - Files: `iface/vpp/doctor.go`, the bundle's plugin list, the PPPoE diagnostic text
+   - Verify: the firewall step is run with the declaration taken out and recorded red (A-10), then green
+7. **Phase: The VPP parts of the release artifacts and of an update** -- AC-24, AC-25, AC-26, AC-33, AC-35, N-9; and AC-23 for the release that first ships Ze's VPP
+   - Tests: `TestEveryArtifactHoldsTheSameZe`, `TestPackageHoldsNoVPPFile`, `TestReleaseBuildFetchesBundleByDigest`, `TestStagedUpdateWritesVPPFirst`, `TestPackageUpgradeRemovesOldRuntime`, `TestVersionListNamesBundle`, `TestVersionDeleteRemovesBundle`, `./le test deployment vpp-bundle` with the release `ze`, and `./le test qemu vpp-unit` with the real DEB, upgraded and removed. The RPM runs on the matrix of `spec-release-distribution`
+   - Files: `internal/le/build/release/`, `internal/component/config/system/`, `internal/plugins/local/`, and the payload rule of `spec-release-distribution` (its AC-10)
    - Verify: each test is run red against the first-release build, which carries no VPP, then green; the evidence category of AC-23 is added to both release lists, and the `vpp` suite to `functional-extra`, in one commit
 
 Each phase edits the pages its changes make wrong before the next phase starts (`ai/rules/documentation.md`).
@@ -722,7 +986,11 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 | Check | What to look for |
 |-------|-----------------|
 | Manifest entries | Paths are relative and stay inside the bundle |
-| Who can write the Ze folder | Root, in the package and in the image. On a `/usr/local` install the `ze` user may own the version directory (owner, 2026-11-28); which owners are accepted is choice Q-4 of `spec-release-build`. The start check refuses a bundle directory that group or others can write |
+| Who can write the Ze folder | Root, in the image. On a package install root, except `<release>/vpp`, which is Ze's user's. On a `/usr/local` install Ze's user (owner, 2026-11-28). The start check refuses a bundle directory that group or others can write |
+| What runs as root | The installation, and the card script when N-10 is (a). Neither runs, loads or sources a file of Ze's user |
+| What Ze's user gains | One unit through polkit, the vfio group devices, `/dev/vhost-net`, and VPP's three capabilities by way of the files it owns. A review names each and says why VPP needs it |
+| A card without an IOMMU | Refused. VPP could otherwise write any memory of the host |
+| The window between check and run | The check and VPP are one process, and only Ze's user can change the files between them. That user is trusted with them (the statement under "What the owner decided") |
 | The environment value | It selects a directory of programs Ze runs with VPP's privileges. Only whoever starts Ze can set it |
 | Build provenance | The VPP source archive checksum is verified, patches apply with no fuzz, the base image is pinned by digest |
 | Error text | A finding names paths and causes and never prints file contents |
@@ -736,6 +1004,8 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 | Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
 | A-2 proves false (the loader cannot be run directly) | DESIGN: the bundle is linked for one prefix, and the version directory design is told it cannot move the bundle |
 | A-4 proves false (the root does not fit) | Stop and report the measured sizes to the owner |
+| A-16, A-17 or A-18 proves false (VPP as Ze's user lacks a right) | Stop and report the exact right that is missing, and why, to the owner. VPP does not run as root without his word |
+| A-19 proves false (polkit cannot name one unit on a supported distribution) | Stop and report the distribution and its version to the owner: that host would have no VPP backend |
 | A-15 proves false (a patch has no v26.06 form) | Stop and report the patch and the upstream change to the owner: one version is his decision |
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
@@ -745,13 +1015,15 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 |------|--------------|-------------------|
 | The versioned install: version directories, the launcher, the listing and removal, the tarball with final paths, a self-update that installs a version directory | A design of its own, none of it VPP. Written into that spec on 2026-11-28; its design is not yet approved | `spec-release-build` (closed in a5bc224794) |
 | The sentence "The package must install only the normal `ze` Linux daemon and its operational support files" in the historical record of the payload rule | That spec's AC-10, amended on 2026-11-28, declares the launcher and a version directory with no VPP and names this spec for the VPP parts (AC-24, AC-25 here); the historical sentence stays there as history | `plan/release/delivery/spec-release-distribution.md` |
-| `ze.vpp.binary`, R-2 and the "Embedded runtime start" row name the embedded runtime and a program path | That spec is the reader of this design. Not edited by this work | `plan/post-release/features/spec-vpp-failure-lifecycle.md` |
+| Where that design and this one say different things: its default unit `vpp.service` (here `ze-vpp.service`); a unit that something else installed (here Ze's installation makes it); no VPP config and no card binding under systemd (here Ze writes the config and the unit binds the card); a choice of method per host (his rows of 2026-12-24 fix it: systemd on a server, direct on the appliance); `ze.vpp.binary` and a program path; its polkit choice C-1 (settled here as one rule for one unit) | That spec owns recovery, the delays with their maximum, the withdrawal and the removal of `external`. It is another session's work and is not edited by this one. It is aligned before phase 3 starts (R-17) | `plan/post-release/features/spec-vpp-failure-lifecycle.md` |
 | That spec's patches, Dockerfiles, proofs and bindings are named at v25.10 (`third_party/vpp-patches/`). After the port phase of this spec they live on v26.06. The feature's acceptance does not move into the first release that ships VPP (N-8, taken as (a)) | It is PPPoE work, in progress in another session. Not edited by this work | `plan/post-release/features/spec-pppoe-vpp-dataplane.md` |
 
 ## Design Insights
 
-- The first design embedded the bundle so that one `ze` file carried VPP everywhere. The owner replaced the carrier, not the goal: VPP still always comes with Ze, as files.
-- The appliance and Linux differ in one fact only: who decides where `ze` sits. gokrazy puts it in `/user`, so the appliance is told its Ze folder; everywhere else Ze derives it.
+- The carrier changed twice: inside `ze` (2026-11-19), files beside it (2026-11-28), and inside `ze` again for a server only (2026-12-24). The goal never changed: Ze's own VPP always comes with Ze.
+- The appliance and a server differ in two facts. gokrazy puts `ze` in `/user`, so the appliance is told its Ze folder, where a server derives it. And a server has systemd, which can give VPP rights that Ze does not have.
+- A hash list that travels with the program it checks proves integrity, not trust. The trust boundary is that root runs none of it.
+- The start command of a unit is the one place no start can go around. That is why the check lives there.
 - A stock VPP is not enough for Ze: the PPPoE backend refuses one. That is the practical reason Ze carries its own.
 - The proofs of firewall and tunnels on real VPP all ran against a VPP the lab started with every plugin on. A feature proven only against a permissive environment says nothing about the restrictive one Ze itself creates.
 - Ze has no single patched VPP today. Carrying "our VPP" forces that question, which no lab had to answer.
@@ -765,20 +1037,24 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
-| The bundle is files in a Ze folder beside `ze` | Embedded in `ze`; a container image | Owner decision, 2026-11-28 |
+| On a server the bundle is inside `ze` and is written beside it when used. On the appliance it is files of the image | Files in the package; a VPP package; a container image | Owner decisions, 2026-11-28 and 2026-12-24 |
+| VPP runs in its own unit as Ze's user | VPP as root; VPP as a child of `ze.service` | Owner decision, 2026-12-24. A child would lack a capability VPP needs |
+| One Go source writes the setup for packages and for `ze install systemd` | A text in the package scripts beside one in Go | Two copies would differ in time |
 | Ze starts only its own VPP | A fallback to `/usr/bin/vpp` | Owner decision, 2026-11-28 |
 | One VPP version, v26.06, with every Ze patch | Two pins; the PPPoE series ported after the release | Owner decision, 2026-11-28 |
 | Every image carries the bundle | A field that leaves it out | Owner decision, 2026-11-28 |
 | The folder is the directory of the resolved executable, or the one a single environment value names | A compiled-in path; a config leaf; `<prefix>/lib/ze` beside `<prefix>/bin/ze` | Owner decisions ("scan that folder", "like B"). The value exists because gokrazy chooses where `ze` sits |
 | The loader is run directly with the library directory | A bundle linked for one prefix | The bundle must run from any version directory |
 | The bundle is an archive in the image config, not a directory | A host directory | The packer copies through symbolic links in a directory |
-| The start check compares identity; the full comparison is doctor's | Hashing at each start | Restart time after a crash |
+| Every file is checked before each start, in the start command | Identity at start and the full comparison in doctor only (the 2026-11-28 design) | Owner decision, 2026-12-24. Measured cost 0.23 s |
 | Programs register; the scan names none | A VPP-only lookup in the component | Owner wish for a second program; the registration rule |
 | Plugins are declared in the startup feature registry, and the bundle's list derives from it | A hand-written list | One declaration |
 | The linux-cp check reads the API message table | Shipping `vppctl` in the bundle | The registry already gives that check |
 
 ## Known Limitations
 - One VPP version per `ze`.
+- A server without systemd, or with a polkit that cannot limit a rule to one unit, has no VPP backend. Neither has a package install on a read-only `/usr`.
+- An update that changes VPP interrupts forwarding through it.
 - A bundle exists only for the architectures Ze builds a runtime kernel for.
 - The process started through the loader does not show as `vpp` in every tool.
 
