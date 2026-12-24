@@ -25,8 +25,9 @@ func init() {
 
 // mirrorZoneValues answers the interface the mirror of each registry names.
 func mirrorZoneValues(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	for _, registry := range configvalue.ListEntries(configvalue.Section(configRoot, root)["registry"]) {
+	registries := configvalue.ListEntries(configvalue.Section(configRoot, root)["registry"])
+	values := make([]ni.InterfaceUseValue, 0, len(registries))
+	for _, registry := range registries {
 		address, _ := configvalue.Section("mirror", registry.Fields)["address"].(string) // a registry with no mirror names no server
 		values = append(values, ni.ServerInterfaceUse(address,
 			"container registry "+configtext.QuoteCommandWord(registry.Key)+" mirror address")...)

@@ -32,14 +32,14 @@ func init() {
 // gatewayZoneValues answers the interface that each gateway of the main table
 // and of each named routing table names.
 func gatewayZoneValues(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	tables := configvalue.Section(pluginName, root)[routingtable.TableListKey]
-	for _, table := range configvalue.ListEntries(tables) {
+	tables := configvalue.ListEntries(configvalue.Section(pluginName, root)[routingtable.TableListKey])
+	named := configvalue.ListEntries(configvalue.Section(routingtable.ConfigRoot, root)[routingtable.TableListKey])
+	values := make([]ni.InterfaceUseValue, 0, len(tables)+len(named))
+	for _, table := range tables {
 		values = append(values, routeGatewayZones(table.Fields,
 			"static table "+configtext.QuoteCommandWord(table.Key))...)
 	}
-	tables = configvalue.Section(routingtable.ConfigRoot, root)[routingtable.TableListKey]
-	for _, table := range configvalue.ListEntries(tables) {
+	for _, table := range named {
 		values = append(values, routeGatewayZones(configvalue.Section(pluginName, table.Fields),
 			"routing table "+configtext.QuoteCommandWord(table.Key)+" static")...)
 	}

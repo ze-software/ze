@@ -24,6 +24,7 @@ import (
 	_ "github.com/ze-software/ze/internal/plugins/explain/yang"
 	_ "github.com/ze-software/ze/internal/plugins/firewall/nft"
 	_ "github.com/ze-software/ze/internal/plugins/host-cmd/yang"
+	_ "github.com/ze-software/ze/internal/plugins/iface/netlink" // The default interface backend, which the config loader requires.
 	"github.com/ze-software/ze/internal/plugins/signal"
 )
 

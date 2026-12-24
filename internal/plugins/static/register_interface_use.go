@@ -45,14 +45,14 @@ func init() {
 // interfaceUseValues answers the interfaces of the routes of the main table and
 // of each named routing table.
 func interfaceUseValues(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	tables := configvalue.Section(pluginName, root)[routingtable.TableListKey]
-	for _, table := range configvalue.ListEntries(tables) {
+	tables := configvalue.ListEntries(configvalue.Section(pluginName, root)[routingtable.TableListKey])
+	named := configvalue.ListEntries(configvalue.Section(routingtable.ConfigRoot, root)[routingtable.TableListKey])
+	values := make([]ni.InterfaceUseValue, 0, len(tables)+len(named))
+	for _, table := range tables {
 		values = append(values, routeInterfaceValues(table.Fields,
 			"static table "+configtext.QuoteCommandWord(table.Key))...)
 	}
-	tables = configvalue.Section(routingtable.ConfigRoot, root)[routingtable.TableListKey]
-	for _, table := range configvalue.ListEntries(tables) {
+	for _, table := range named {
 		values = append(values, routeInterfaceValues(configvalue.Section(pluginName, table.Fields),
 			"routing table "+configtext.QuoteCommandWord(table.Key)+" static")...)
 	}
