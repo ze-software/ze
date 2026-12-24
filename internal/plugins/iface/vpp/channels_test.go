@@ -502,7 +502,14 @@ func TestCommitViewKeepsFirstMissingAnswer(t *testing.T) {
 		read func(*testing.T, iface.CommitView) error
 	}{
 		{"the LCP pair VPP kept", func(_ *testing.T, view iface.CommitView) error {
-			return view.SetupLCPPair("eth0", "eth0")
+			sides, ok := view.(iface.HostSideBackend)
+			if !ok {
+				return errors.New("the view gives no Linux side, and its backend does")
+			}
+			_, err := sides.EnsureHostSide(iface.HostSideRequest{
+				Interface: "eth0", Configured: "eth0", HostName: "eth0", Kind: iface.HostSideOwned,
+			})
+			return err
 		}},
 		{"the LCP pair of a session", func(t *testing.T, view iface.CommitView) error {
 			reader, ok := view.(iface.LCPPairReader)
