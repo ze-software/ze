@@ -379,8 +379,9 @@ type supervisor struct {
 	// raisedIssues tracks spanning doctor issues currently raised so warnings
 	// and report-bus calls fire only on state transitions.
 	raisedIssues map[issueKey]struct{}
-	// restartPending marks running containers whose config changed on reload
-	// so their worker stops and restarts only those containers (AC-18).
+	// restartPending marks running containers whose config changed on reload,
+	// or while the start that runs them was made, so their worker stops and
+	// restarts only those containers (AC-18).
 	restartPending map[string]bool
 	// started is set by begin; apply wakes no worker before it.
 	started bool
@@ -746,10 +747,10 @@ func (s *supervisor) work(name string, wake chan struct{}) {
 }
 
 // converge makes one step toward what the config asks for the container: a
-// restart when its config changed while running, a start when it is enabled
-// and neither running, waiting for its image, backing off, nor halted by its
-// restart policy, or a stop when it is running and the config removed or
-// disabled it.
+// restart when its config changed while running or starting, a start when it
+// is enabled and neither running, waiting for its image, backing off, nor
+// halted by its restart policy, or a stop when it is running and the config
+// removed or disabled it.
 func (s *supervisor) converge(name string) {
 	if s.isStopping() {
 		// The drain or the plugin's exit stops what runs; nothing starts or
@@ -1168,9 +1169,10 @@ func (s *supervisor) dispatchIssueChanges(changes []pendingIssue) {
 }
 
 // setState records state for a configured container. A container that left
-// the config keeps no state. A container that leaves the failed state, by a
-// start that went as far as running or waiting for its image, loses its
-// failed record with it.
+// the config keeps no state, and one the config disabled during its start
+// stays disabled, as it does while its worker stops it. A container that
+// leaves the failed state, by a start that went as far as running or waiting
+// for its image, loses its failed record with it.
 func (s *supervisor) setState(name string, state State) {
 	var (
 		changes   []pendingIssue
@@ -1184,7 +1186,9 @@ func (s *supervisor) setState(name string, state State) {
 		s.mu.Unlock()
 		return
 	}
-	s.states[name] = state
+	if inst.enabled {
+		s.states[name] = state
+	}
 	if state == StateWaitingImage {
 		absentRef = s.waiting[name].Reference
 		cfgImage = inst.image
@@ -1327,7 +1331,9 @@ func (s *supervisor) problemsOf(kind problemKind) []namedProblem {
 // create, the created calls, release. It answers the state the container
 // holds after it: running, or waiting-image when the store answered that the
 // image is absent, which is no error. A container that already runs is left
-// running. The state MUST NOT be read when the error is not nil.
+// running. A config commit made during the start can ask for another state,
+// which the container's worker then brings about. The state MUST NOT be read
+// when the error is not nil.
 func (s *supervisor) start(ctx context.Context, name string) (State, error) {
 	lifecycle := s.lifecycle(name)
 	lifecycle.Lock()
@@ -1383,10 +1389,9 @@ func (s *supervisor) startLocked(ctx context.Context, name string) (State, error
 	}
 	switch resolved := answer.(type) {
 	case Absent:
-		s.mu.Lock()
-		s.waiting[name] = resolved
-		s.mu.Unlock()
-		s.setState(name, StateWaitingImage)
+		if s.recordWaiting(&instance, resolved) {
+			s.setState(name, StateWaitingImage)
+		}
 		return StateWaitingImage, nil
 	case Ready:
 		return s.run(ctx, &instance, resolved)
@@ -1396,10 +1401,61 @@ func (s *supervisor) startLocked(ctx context.Context, name string) (State, error
 	return StateUnspecified, errors.New("container " + name + ": the image store answered neither ready nor absent")
 }
 
+// recordWaiting records that the container started waits for the image the
+// store answered absent, and answers whether it does. A commit during the
+// resolve may have removed the container, disabled it or named another image:
+// it then waits for nothing, and the worker that commit woke resolves the new
+// image once the start ended.
+func (s *supervisor) recordWaiting(started *instanceConfig, absent Absent) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, configured := s.desired[started.name]
+	if !configured {
+		return false
+	}
+	if !current.enabled {
+		return false
+	}
+	if current.image != started.image {
+		return false
+	}
+	s.waiting[started.name] = absent
+	return true
+}
+
+// settleStartLocked compares the config a container was started with to the
+// config now in force, and wakes the container's worker when they disagree.
+// install marks only a container that already runs, so a commit made during
+// the start is seen here: a changed container is marked to restart, and one
+// the commit disabled or removed is stopped by its worker. A mark made while
+// the previous run was stopping is dropped when this start already used that
+// config. Each start reads the config anew, so only another commit can mark
+// the container again. MUST be called in the hold of s.mu that adds the
+// container to the running set, so no commit falls between the two.
+func (s *supervisor) settleStartLocked(started *instanceConfig) {
+	delete(s.restartPending, started.name)
+	current, configured := s.desired[started.name]
+	if configured && current.enabled {
+		if instanceConfigEqual(started, &current) {
+			return
+		}
+		s.restartPending[started.name] = true
+	}
+	if s.closed {
+		return
+	}
+	// begin wakes every worker, so nothing is lost before it.
+	if !s.started {
+		return
+	}
+	s.wakeLocked(started.name)
+}
+
 // run starts a container whose image the store holds: the hold, the
 // contributions, the create, the created calls and the release. A failure
 // after the create destroys the container, makes the ended calls and releases
-// the hold, so a failed start leaves nothing behind.
+// the hold, so a failed start leaves nothing behind. A config commit made
+// meanwhile is acted on once the container runs (settleStartLocked).
 func (s *supervisor) run(ctx context.Context, instance *instanceConfig, ready Ready) (State, error) {
 	name := instance.name
 	signal, err := stopSignalOf(name, instance.stopSignal, ready.StopSignal)
@@ -1470,6 +1526,7 @@ func (s *supervisor) run(ctx context.Context, instance *instanceConfig, ready Re
 	m.failedStarts = 0
 	m.haltedByPolicy = false
 	s.cancelRetryLocked(name)
+	s.settleStartLocked(instance)
 	s.mu.Unlock()
 	s.sessions.clearSurvived(name)
 	s.setState(name, StateRunning)

@@ -807,3 +807,453 @@ func TestWithStoppedInstance(t *testing.T) {
 		}
 	})
 }
+
+// gatedLibrary is a fakeLibrary whose creates wait until proceed is closed,
+// so a test commits a config while a start is in progress. entered carries
+// the config of each create as it is asked for, and destroyed one value for
+// each container destroyed. Both hold more than any test here makes.
+type gatedLibrary struct {
+	fake      *fakeLibrary
+	entered   chan instanceConfig
+	proceed   chan struct{}
+	openOnce  sync.Once
+	destroyed chan struct{}
+}
+
+func newGatedLibrary() *gatedLibrary {
+	return &gatedLibrary{
+		fake:      &fakeLibrary{events: &eventLog{}, initProcess: 4242},
+		entered:   make(chan instanceConfig, 16),
+		proceed:   make(chan struct{}),
+		destroyed: make(chan struct{}, 16),
+	}
+}
+
+// open lets the create in progress and every later one go on.
+func (g *gatedLibrary) open() { g.openOnce.Do(func() { close(g.proceed) }) }
+
+func (g *gatedLibrary) sweep() []leftover { return nil }
+
+func (g *gatedLibrary) create(ctx context.Context, request *startRequest) (createdContainer, error) {
+	g.entered <- request.instance
+	<-g.proceed
+	created, err := g.fake.create(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &gatedCreated{createdContainer: created, destroyed: g.destroyed}, nil
+}
+
+// gatedCreated is a container of gatedLibrary, which reports its destroy.
+type gatedCreated struct {
+	createdContainer
+	destroyed chan struct{}
+}
+
+func (c *gatedCreated) destroy() error {
+	err := c.createdContainer.destroy()
+	c.destroyed <- struct{}{}
+	return err
+}
+
+// receiveWithin answers the next value of ch. The limit bounds a failing test
+// only: a passing one goes on as soon as the value is there.
+func receiveWithin[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case value := <-ch:
+		return value
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s did not happen", what)
+	}
+	panic("BUG: t.Fatalf returned")
+}
+
+// settledWeb answers the run of the container web, nil when it does not run,
+// once the start or stop in progress for it ended: each holds the container's
+// lifecycle lock until then.
+func settledWeb(sup *supervisor) *runningContainer {
+	lifecycle := sup.lifecycle("web")
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	return runningWeb(sup)
+}
+
+// runningWeb answers the run of the container web, nil when it does not run.
+func runningWeb(sup *supervisor) *runningContainer {
+	sup.mu.Lock()
+	defer sup.mu.Unlock()
+	return sup.running["web"]
+}
+
+// webConfig answers a config whose one container, web, has a memory limit of
+// memoryMiB.
+func webConfig(memoryMiB uint32) containerConfig {
+	return configOf(instanceConfig{name: "web", image: "probe", enabled: true, memoryMiB: memoryMiB})
+}
+
+// gatedFixture is a supervisor over a gated library with no container.
+func gatedFixture(t *testing.T) (*supervisor, *gatedLibrary) {
+	t.Helper()
+	store := &fakeStore{}
+	store.setAnswer(readyImage())
+	library := newGatedLibrary()
+	sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), nil)
+	// The cleanups run last first: a create still held goes on, what runs is
+	// killed, then the workers end.
+	t.Cleanup(sup.close)
+	t.Cleanup(sup.killRunning)
+	t.Cleanup(library.open)
+	return sup, library
+}
+
+// restartInBackground makes the restart command start web, and returns once
+// the start is held in the create. The channel carries the command's error.
+func restartInBackground(t *testing.T, sup *supervisor, library *gatedLibrary) <-chan error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		_, err := sup.restart(context.Background(), "web")
+		done <- err
+	}()
+	receiveWithin(t, library.entered, "the start of web")
+	return done
+}
+
+// TestCommitDuringStartRestartsOnTheNewConfig proves a config committed while
+// a container starts reaches it: the container is restarted once, on the new
+// config, whether its worker or the restart command made the start.
+//
+// Method: the first create is held while a config with another memory limit
+// is committed. The second create must then ask for that limit, and nothing
+// is left to restart after it.
+//
+// MUTATION: drop settleStartLocked from run and no second create is made.
+func TestCommitDuringStartRestartsOnTheNewConfig(t *testing.T) {
+	const before, after = 256, 512
+
+	assertRestartedOnce := func(t *testing.T, sup *supervisor, library *gatedLibrary) {
+		t.Helper()
+		second := receiveWithin(t, library.entered, "the restart on the committed config")
+		if second.memoryMiB != after {
+			t.Fatalf("the restart asked for %d MiB, want the committed %d", second.memoryMiB, after)
+		}
+		if settledWeb(sup) == nil {
+			t.Fatal("the container does not run after its restart")
+		}
+		if sup.consumeRestartPending("web") {
+			t.Fatal("the container is still marked to restart after it started on the committed config")
+		}
+		sup.converge("web")
+		if creates := library.fake.creates(); creates != 2 {
+			t.Fatalf("the library created %d containers, want 2: the start and one restart", creates)
+		}
+	}
+
+	t.Run("started by its worker", func(t *testing.T) {
+		sup, library := gatedFixture(t)
+		sup.begin()
+		if err := sup.apply(webConfig(before)); err != nil {
+			t.Fatalf("apply failed: %v", err)
+		}
+		first := receiveWithin(t, library.entered, "the start of web")
+		if first.memoryMiB != before {
+			t.Fatalf("the start asked for %d MiB, want %d", first.memoryMiB, before)
+		}
+		if err := sup.apply(webConfig(after)); err != nil {
+			t.Fatalf("the apply during the start failed: %v", err)
+		}
+		library.open()
+
+		assertRestartedOnce(t, sup, library)
+	})
+
+	// install without the wake apply gives: the worker may take that wake
+	// while the container does not run yet, and then nothing is left of it.
+	t.Run("started by the restart command", func(t *testing.T) {
+		sup, library := gatedFixture(t)
+		sup.begin()
+		if err := sup.install(webConfig(before)); err != nil {
+			t.Fatalf("install failed: %v", err)
+		}
+		done := restartInBackground(t, sup, library)
+		if err := sup.install(webConfig(after)); err != nil {
+			t.Fatalf("the install during the start failed: %v", err)
+		}
+		library.open()
+		if err := receiveWithin(t, done, "the end of the restart command"); err != nil {
+			t.Fatalf("the restart command failed: %v", err)
+		}
+
+		assertRestartedOnce(t, sup, library)
+	})
+}
+
+// TestCommitDuringStartLeavesAnUnchangedContainerRunning proves a commit that
+// changes nothing a run depends on does not restart the container it finds
+// starting: the same config again, and a config that changes only the health
+// check, which the run takes over without a restart.
+//
+// Method: no begin, so no worker acts and the mark to restart stays where the
+// test reads it; then converge, which is the worker's own step.
+//
+// MUTATION: mark the restart in settleStartLocked without comparing the two
+// configs and both cases restart.
+func TestCommitDuringStartLeavesAnUnchangedContainerRunning(t *testing.T) {
+	const probeInterval = 25
+	withHealthCheck := webConfig(256)
+	withHealthCheck.instances[0].healthCheck = testHealthCfg("/bin/probe", probeInterval, 3, 2, 0)
+
+	for _, tc := range []struct {
+		name       string
+		committed  containerConfig
+		wantProbes int
+	}{
+		{name: "same config", committed: webConfig(256)},
+		{name: "only the health check changed", committed: withHealthCheck, wantProbes: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sup, library := gatedFixture(t)
+			clock := newFakeClock()
+			sup.now = clock.current
+			sup.afterFunc = clock.after
+			if err := sup.install(webConfig(256)); err != nil {
+				t.Fatalf("install failed: %v", err)
+			}
+			done := restartInBackground(t, sup, library)
+			if err := sup.install(tc.committed); err != nil {
+				t.Fatalf("the install during the start failed: %v", err)
+			}
+			library.open()
+			if err := receiveWithin(t, done, "the end of the restart command"); err != nil {
+				t.Fatalf("the restart command failed: %v", err)
+			}
+
+			started := runningWeb(sup)
+			if started == nil {
+				t.Fatal("the container does not run after its start")
+			}
+			if sup.consumeRestartPending("web") {
+				t.Fatal("the commit marked the container to restart")
+			}
+			sup.converge("web")
+			if runningWeb(sup) != started {
+				t.Fatal("the container was replaced")
+			}
+			if creates := library.fake.creates(); creates != 1 {
+				t.Fatalf("the library created %d containers, want 1", creates)
+			}
+			probes := 0
+			for _, delay := range clock.delays() {
+				if delay == probeInterval*time.Second {
+					probes++
+				}
+			}
+			if probes != tc.wantProbes {
+				t.Errorf("%d probes are scheduled at the committed interval, want %d", probes, tc.wantProbes)
+			}
+		})
+	}
+}
+
+// TestCommitDuringStartStopsADisabledOrRemovedContainer proves a container
+// the config disables or removes while it starts is stopped, and that a
+// disabled one is shown disabled.
+//
+// Method: begin with no container and install rather than apply, so no worker
+// and no wake exist but the one the start itself makes.
+//
+// MUTATION: drop the wake from settleStartLocked and no container is
+// destroyed; record the state of a disabled container in setState and it is
+// shown running once stopped.
+func TestCommitDuringStartStopsADisabledOrRemovedContainer(t *testing.T) {
+	disabled := webConfig(256)
+	disabled.instances[0].enabled = false
+
+	assertStopped := func(t *testing.T, sup *supervisor) {
+		t.Helper()
+		if settledWeb(sup) != nil {
+			t.Fatal("the container still runs")
+		}
+	}
+	assertDisabled := func(t *testing.T, sup *supervisor) {
+		t.Helper()
+		if state, known := sup.state("web"); !known || state != StateDisabled {
+			t.Errorf("the container holds state %s (known=%v), want %s", state, known, StateDisabled)
+		}
+	}
+
+	for _, tc := range []struct {
+		name      string
+		committed containerConfig
+		disabled  bool
+	}{
+		{name: "disabled", committed: disabled, disabled: true},
+		{name: "removed", committed: configOf()},
+	} {
+		t.Run(tc.name+" while the restart command starts it", func(t *testing.T) {
+			sup, library := gatedFixture(t)
+			sup.begin()
+			if err := sup.install(webConfig(256)); err != nil {
+				t.Fatalf("install failed: %v", err)
+			}
+			done := restartInBackground(t, sup, library)
+			if err := sup.install(tc.committed); err != nil {
+				t.Fatalf("the install during the start failed: %v", err)
+			}
+			library.open()
+			if err := receiveWithin(t, done, "the end of the restart command"); err != nil {
+				t.Fatalf("the restart command failed: %v", err)
+			}
+
+			receiveWithin(t, library.destroyed, "the stop of the container")
+			assertStopped(t, sup)
+			if tc.disabled {
+				assertDisabled(t, sup)
+			}
+		})
+	}
+
+	// apply wakes the workers of the configured and the running containers.
+	// This one is neither during its start.
+	t.Run("removed while its worker starts it", func(t *testing.T) {
+		sup, library := gatedFixture(t)
+		sup.begin()
+		if err := sup.apply(webConfig(256)); err != nil {
+			t.Fatalf("apply failed: %v", err)
+		}
+		receiveWithin(t, library.entered, "the start of web")
+		if err := sup.apply(configOf()); err != nil {
+			t.Fatalf("the apply during the start failed: %v", err)
+		}
+		library.open()
+
+		receiveWithin(t, library.destroyed, "the stop of the container")
+		assertStopped(t, sup)
+	})
+
+	// The start reads a config that already disables the container.
+	t.Run("disabled while the store works on its stopped layer", func(t *testing.T) {
+		sup, library := gatedFixture(t)
+		library.open()
+		sup.begin()
+		if err := sup.install(webConfig(256)); err != nil {
+			t.Fatalf("install failed: %v", err)
+		}
+		if _, err := sup.start(context.Background(), "web"); err != nil {
+			t.Fatalf("start failed: %v", err)
+		}
+		if _, err := sup.WithStoppedInstance(context.Background(), "web", func() error {
+			return sup.install(disabled)
+		}); err != nil {
+			t.Fatalf("WithStoppedInstance failed: %v", err)
+		}
+
+		receiveWithin(t, library.destroyed, "the stop before the work")
+		receiveWithin(t, library.destroyed, "the stop of the disabled container")
+		assertStopped(t, sup)
+		assertDisabled(t, sup)
+	})
+}
+
+// TestCommitDuringStartWakesNoWorkerAfterClose proves a start that ends after
+// close starts no worker, which nothing would end.
+//
+// MUTATION: drop the closed test from settleStartLocked and one worker is
+// left.
+func TestCommitDuringStartWakesNoWorkerAfterClose(t *testing.T) {
+	sup, library := gatedFixture(t)
+	sup.begin()
+	if err := sup.install(webConfig(256)); err != nil {
+		t.Fatalf("install failed: %v", err)
+	}
+	done := restartInBackground(t, sup, library)
+	if err := sup.install(configOf()); err != nil {
+		t.Fatalf("the install during the start failed: %v", err)
+	}
+	// What close records. The cleanup makes the one call of close.
+	sup.mu.Lock()
+	sup.closed = true
+	sup.mu.Unlock()
+	library.open()
+	if err := receiveWithin(t, done, "the end of the restart command"); err != nil {
+		t.Fatalf("the restart command failed: %v", err)
+	}
+
+	if count := workerCount(sup); count != 0 {
+		t.Fatalf("the start left %d workers after close, want 0", count)
+	}
+}
+
+// committingStore answers every resolve absent. During the first it runs
+// commit, as a config commit that lands while the store works.
+type committingStore struct {
+	commit   func()
+	resolved []string
+}
+
+func (s *committingStore) Resolve(_ context.Context, request ResolveRequest) (Resolution, error) {
+	s.resolved = append(s.resolved, request.Reference)
+	if len(s.resolved) == 1 {
+		s.commit()
+	}
+	return Absent{Reference: request.Reference, Reason: AbsentNeverFetched}, nil
+}
+
+func (s *committingStore) Hold(string, Ready) func() { return func() {} }
+
+// TestCommitDuringResolveEndsTheWaitForTheOldImage proves a container does not
+// wait for an image its config stopped naming while the store looked for it:
+// with another image it asks for that one next, and a disabled container
+// waits for none.
+//
+// Method: a store that commits a config inside the resolve, then converge,
+// which resolves only a container that does not wait.
+//
+// MUTATION: record the wait without reading the config in recordWaiting and
+// the container waits for the old image in both cases.
+func TestCommitDuringResolveEndsTheWaitForTheOldImage(t *testing.T) {
+	const first, second = "ghcr.io/ze/probe:1.0", "ghcr.io/ze/probe:2.0"
+	for _, tc := range []struct {
+		name         string
+		committed    instanceConfig
+		wantResolved []string
+	}{
+		{
+			name:         "another image",
+			committed:    instanceConfig{name: "web", image: second, enabled: true},
+			wantResolved: []string{first, second},
+		},
+		{
+			name:         "disabled",
+			committed:    instanceConfig{name: "web", image: first},
+			wantResolved: []string{first},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &committingStore{}
+			library := &fakeLibrary{events: &eventLog{}}
+			sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), nil)
+			store.commit = func() {
+				if err := sup.install(configOf(tc.committed)); err != nil {
+					t.Errorf("the install during the resolve failed: %v", err)
+				}
+			}
+			if err := sup.install(configOf(instanceConfig{name: "web", image: first, enabled: true})); err != nil {
+				t.Fatalf("install failed: %v", err)
+			}
+
+			if _, err := sup.start(context.Background(), "web"); err != nil {
+				t.Fatalf("start failed: %v", err)
+			}
+
+			if sup.isWaiting("web") {
+				t.Fatalf("the container waits for %s, which its config no longer asks for", first)
+			}
+			sup.converge("web")
+			if !slices.Equal(store.resolved, tc.wantResolved) {
+				t.Errorf("the store was asked for %v, want %v", store.resolved, tc.wantResolved)
+			}
+		})
+	}
+}
