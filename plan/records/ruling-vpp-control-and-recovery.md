@@ -57,6 +57,22 @@ Sixth message:
 > The doubling should to have a maximum as well because we don't want the time
 > to be too long between try.
 
+Seventh message, after the answer that Ze does patch VPP:
+
+> As we patch VPP in that case, we should refuse to use OS VPP and require ours.
+> We could have the same systemd install script for VPP that we use for
+> installing Z to ensure that it works. We could have the VP binary added as
+> embedded file system into the Z binary so it can be extracted on the file
+> system set up next to Ze. Which will allow to only deploy still one file when
+> we install, but on runtime it will be two. And we should be able to check that
+> the VPP binary hash is what we expect. So we could use effectively an hash we
+> store on the embedded file system as well with the VPP to check that the one
+> running is the one we want.
+
+The embedding reverses the decision of 2026-11-28 that nothing is embedded in
+the `ze` program (`docs/research/vpp-deployment-reference.md`). He was told so
+the same day and asked to confirm. Until he does, the older decision stands.
+
 "For free" is "for three", "VPPNZ" is "VPP and Ze", "Z" is "Ze", "the index
 server" is "a Linux server".
 
