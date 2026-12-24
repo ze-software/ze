@@ -177,7 +177,7 @@ func driveCommitVerifyRiskEditor(ctx context.Context, env []string, config strin
 	if _, err := terminal.WriteString("commit confirmed 60\r"); err != nil {
 		return fmt.Errorf("%w\n%s", err, transcript.String())
 	}
-	tail, err := waitForActiveEditorCommit04(ctx, terminal, config)
+	tail, err := waitForConfirmedEditorCommit(ctx, terminal, config)
 	transcript.WriteString(tail)
 	if err != nil {
 		return fmt.Errorf("%w\n%s", err, transcript.String())
@@ -197,4 +197,37 @@ func driveCommitVerifyRiskEditor(ctx context.Context, env []string, config strin
 		return fmt.Errorf("config editor exited: %w\n%s", err, transcript.String())
 	}
 	return nil
+}
+
+// waitForConfirmedEditorCommit waits for the confirmed commit's active slot and
+// its countdown banner. Unlike commit now, Bubble Tea may coalesce the transient
+// "Session committed:" status line before flushing the countdown frame.
+func waitForConfirmedEditorCommit(ctx context.Context, terminal *os.File, config string) (string, error) {
+	deadline, finish := context.WithTimeout(ctx, ptyReadTimeout04)
+	defer finish()
+	wait, cancel := context.WithCancel(deadline)
+	published := make(chan error, 1)
+	go pollActiveEditorCommit04(wait, cancel, config, published)
+
+	tail, readErr := readPTYUntilContext04(wait, terminal, nil, false)
+	cancel()
+	commitErr := <-published
+	if readErr != nil && !errors.Is(readErr, context.Canceled) {
+		return tail, errors.Join(fmt.Errorf("reading editor after commit confirmed: %w", readErr), commitErr)
+	}
+	if commitErr != nil {
+		return tail, commitErr
+	}
+
+	const confirmPrefix = "Confirm within "
+	const confirmAction = "Use 'commit accept' or 'commit abort'."
+	tail, readErr = readPTYUntilContext04(deadline, terminal, []byte(tail), false, confirmPrefix)
+	if readErr != nil {
+		return tail, fmt.Errorf("router-id published but editor did not show %q: %w", confirmPrefix, readErr)
+	}
+	tail, readErr = readPTYUntilContext04(deadline, terminal, []byte(tail), false, confirmAction)
+	if readErr != nil {
+		return tail, fmt.Errorf("router-id published but editor did not show %q: %w", confirmAction, readErr)
+	}
+	return tail, nil
 }
