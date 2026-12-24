@@ -287,7 +287,7 @@ func checkIfaceRiskWarnings(running, candidate *ifaceConfig, origin *rpc.VerifyO
 		// MTU change check.
 		if rm.entry.MTU != cm.entry.MTU {
 			var msg textbuf.Buffer
-			msg.Str("changes MTU on ").Str(rm.targetName).Str(" from ").Int(rm.entry.MTU).Str(" to ").Int(cm.entry.MTU).Str(" (session egress ").Str(egress).Byte(')')
+			msg.Str("changes MTU on ").Str(rm.targetName).Str(" from ").Int(int64(rm.entry.MTU)).Str(" to ").Int(int64(cm.entry.MTU)).Str(" (session egress ").Str(egress).Byte(')')
 			addWarning(riskCodeIfaceChanged, rm.targetName, msg.String())
 		}
 
@@ -322,7 +322,7 @@ func checkIfaceRiskWarnings(running, candidate *ifaceConfig, origin *rpc.VerifyO
 			}
 			if rm.unit.VLANID != cm.unit.VLANID {
 				var msg textbuf.Buffer
-				msg.Str("changes VLAN ID on session egress unit ").Str(rm.targetName).Str(" from ").Int(rm.unit.VLANID).Str(" to ").Int(cm.unit.VLANID)
+				msg.Str("changes VLAN ID on session egress unit ").Str(rm.targetName).Str(" from ").Int(int64(rm.unit.VLANID)).Str(" to ").Int(int64(cm.unit.VLANID))
 				addWarning(riskCodeIfaceChanged, rm.targetName, msg.String())
 			}
 			continue
