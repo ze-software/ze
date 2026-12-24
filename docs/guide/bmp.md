@@ -29,6 +29,12 @@ NOTIFICATION, and the peer keeps its routes under Graceful Restart.
 BMP receiver is configured under `environment { bmp { ... } }` (like SSH,
 web, looking glass). Sender config lives under `bgp { bmp { ... } }`.
 
+BMP runs in the default instance only. Ze refuses a receiver `ip` or a collector
+`source-address` that only an interface of a named [network instance](network-instances.md)
+has.
+<!-- source: internal/component/bgp/plugins/bmp/register_interface_use.go -- init -->
+<!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
+
 ### Receiver
 
 The receiver listens for TCP connections from BMP-enabled routers.
@@ -142,7 +148,20 @@ Load the `bgp-bmp` internal plugin as a bus endpoint. It automatically receives
 the OPEN, session-state, and UPDATE events it registered for across BGP peers;
 add a `bus` block only if you want to restrict monitoring to specific peers:
 
-```
+```ze
+bgp {
+    router-id 192.0.2.1;
+    peer monitored-peer {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 1000; } } }
+        }
+    }
+}
 bus {
     endpoint bgp-bmp {
         internal bgp-bmp;
@@ -153,7 +172,7 @@ bus {
 }
 ```
 
-The peer still needs its normal connection and session configuration. Enable
+Use the peer's normal connection and session configuration. Enable
 BMP before establishing that BGP session, because replay depends on observing
 the OPEN exchange and subsequent updates. Widening BMP monitoring to an already
 established peer requires that BGP peer to reconnect before it can be monitored.
@@ -316,7 +335,9 @@ quiet.
 - With `adj-rib-out-pre-policy true`, streams pre-policy Adj-RIB-Out candidate UPDATEs with O=1 and L=0 flags before outbound policy runs (RFC 8671 Section 5.2). Unknown mandatory attributes such as next hop encode as zero or empty length
 - With `route-mirroring true`, wraps every BGP message (OPEN, UPDATE, NOTIFICATION,
   KEEPALIVE, ROUTE-REFRESH, both directions) as Route Mirroring (RFC 7854 Section 4.7).
-  The O flag follows the direction, as it does for Route Monitoring
+  The O flag follows the direction, as it does for Route Monitoring. An OPEN,
+  UPDATE or ROUTE-REFRESH that Ze refuses because the session state does not
+  allow it is not mirrored
 - With `statistics-timeout` set to a nonzero number of seconds, sends one
   Statistics Report per established BGP peer, to every collector, at that
   interval. Each report carries RFC 7854 Section 4.8 Stat Type 13, "Number of

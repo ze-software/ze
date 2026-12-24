@@ -7,6 +7,12 @@ Ze includes an experimental native OSPF engine under the `ospf` config root. The
 <!-- source: internal/plugins/ospf/afstrategy_v6.go -- v6Strategy -->
 <!-- source: internal/plugins/ospf/v3/transport/transport.go -- Transport -->
 
+OSPF runs in the default instance only. Ze refuses an OSPF interface that a named
+[network instance](network-instances.md) lists, and a `router-address` that only such an
+interface has.
+<!-- source: internal/plugins/ospf/register_interface_use.go -- init -->
+<!-- source: internal/plugins/ospf/register_router_address.go -- init -->
+
 ## Check a lab adjacency
 
 Use two routers on a dedicated link. Give them distinct router IDs, put both

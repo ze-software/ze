@@ -79,6 +79,11 @@ This example defines no local announcement. For a test with two advertised
 prefixes, use the [external peer example](quickstart.md#minimal-config).
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes -->
 
+BGP runs in the default instance only. Ze refuses a peer whose `local ip` only an interface
+of a named [network instance](network-instances.md) has, and a peer that names such an
+interface.
+<!-- source: internal/component/bgp/config/register_interface_use.go -- init -->
+
 Use the generated [configuration reference](https://ze-software.net/release/master/reference/configuration/) for the current leaf names and constraints.
 
 ## Groups and inheritance
@@ -177,6 +182,7 @@ bgp {
                 local 64500
             }
             router-id 198.51.100.1
+            rs-client true
             family {
                 ipv4/unicast {
                     prefix {
@@ -256,14 +262,30 @@ connect, because Linux drops a signed SYN from an address the listen socket
 holds no key for. Do not rely on
 `md5` on a dynamic group: configure a neighbor that needs TCP-MD5 as a peer
 with its own address.
+
+A TCP-MD5 password has at most 80 octets, the room Linux has for the key. Ze
+refuses a longer one on a peer, a group or a dynamic group when it reads the
+configuration. The limit counts octets: `é` takes two.
+<!-- source: internal/component/bgp/reactor/config.go -- parsePeerSettings -->
+<!-- source: internal/core/network/network.go -- TCPMD5KeyMaxOctets -->
 <!-- source: internal/component/bgp/reactor/reactor.go -- md5PeersForListener -->
 <!-- source: internal/core/network/md5_linux.go -- setTCPMD5Sig -->
 
 A dynamic group's `ttl` (GTSM, RFC 5082) is not applied to the listen socket
-either. Ze takes a listen socket's TTL from the peers that exist, and from the
-ones a commit is replacing at that moment, so the SYN-ACK that answers the first SYN of a group's neighbor leaves with the
-default TTL, not 255.
+either. Ze chooses a listen socket's TTL when it opens the socket. It is 255
+when a peer that exists then sends with TTL 255, or one that a commit is
+replacing at that moment. Otherwise the socket keeps the default TTL, and so
+does the SYN-ACK that answers the first SYN of a group's neighbor. A GTSM peer
+added later does not change a socket that another peer keeps open. Restart Ze
+to open that socket with TTL 255. A lower `ttl set`, as an eBGP multihop peer has, is never on
+the listen socket. It applies to that peer's own connection.
+
+When a member connects, Ze gives it the rest of the GTSM protection before it
+sends its OPEN: a route that sends related ICMP errors with TTL 255, and rules
+that drop those that arrive below the member's floor. Both go when the member is
+removed.
 <!-- source: internal/component/bgp/reactor/reactor.go -- listenTTLForListener -->
+<!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- tryCreateDynamicPeerEligible -->
 
 Seven values diverge, and only these seven.
 
@@ -371,6 +393,34 @@ When a member's session has ended and its address connects again with another AS
 
 A member with no session is removed one `connect-retry` of its group (120 seconds by default) after its last session ended, and its place under `max-peers` is free again. While Graceful Restart still retains its routes it stays, and keeps that place, until the retention is over. See [graceful-restart.md](graceful-restart.md), "When the engine ends a retention".
 <!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- removeIdleDynamicPeer -->
+
+## TTL security and the path to a peer
+
+For each peer to which Ze sends with TTL 255 (`ttl max`, or `ttl set 255`), Ze
+adds a host route to the kernel. It is a copy of the path to that peer at that
+moment, and it does not follow a later change of the path. When you
+add, change or remove another peer, a peer keeps its route, with one exception: a
+peer in the subnet of an interface whose route does not go straight to that
+interface gets a new one.
+
+| Situation | What to do |
+|-----------|------------|
+| The path to a multi-hop peer changed, and packets to it still use the old next hop | Delete the peer and commit, then add it again and commit. This ends its session. A restart of Ze does the same for every peer |
+| The subnet of a directly connected peer moved to another interface, and packets to it still leave through the old one | The same: delete the peer and commit, then add it again and commit, or restart Ze. Ze also corrects this at the next commit that adds, changes or removes another peer with TTL security. In each case the new interface must be up |
+| A directly connected peer does not establish, because its interface was down when Ze started or when you added the peer: `ip route get <address>` shows a gateway, such as the one of the default route | Bring the interface up, then do the same as in the row above |
+| The log says that a route to an IPv6 peer has metric 1, which the GTSM route needs | Another route to exactly that address is there already. Give it a higher metric or distance: `ip -6 route show exact <address>/128` shows it. Ze never replaces it. Until then, ICMP errors to that peer leave with the default hop limit |
+| A static route to exactly the address of an IPv6 peer with TTL security | Give it a distance above 1, or the kernel cannot hold both routes. The default, 10, is correct |
+| The log says that a link-local address names no interface | Write the interface after the address of the peer, as in `fe80::1%eth0`, or after its `local ip`. One address on two interfaces is two peers, and then at least one of them needs the interface in its own address, because Ze refuses two peers with the same `remote ip`. `fe80::1` with a `local ip` on `eth1`, such as `fe80::2%eth1`, and `fe80::1%eth1` are one neighbor, so Ze refuses the two together, also with two remote ports. Each peer has its own route and its own `ze_gtsm` rule, and the rule of one does not judge the packets of the other. Without the interface the peer has neither |
+| The log or `ze show doctor` says that no rule protects a link-local peer, or applies to the range of a group, whose interface is a number, as in `fe80::1%3` | No interface had that index when Ze published the rules. `ip link show` lists the indexes. Write the name of the interface instead, because an interface that is made again gets another index |
+| You gave an interface another name, and a link-local peer, or the local address of a group, is written with the old one | Write the new name and commit. Until then no `ze_gtsm` rule matches the packets of that peer or group. Ze removes the host route that the peer had under the old name at that commit, or when you remove the peer |
+| You removed `bgp` | A running Ze removes the routes and the `ze_gtsm` rules at that commit. `ze show doctor` reports what it could not remove, with the command that does |
+| You removed `bgp` while Ze was stopped | Nothing removes what the last run left. Run `ip -4 route flush table main proto 249; ip -6 route flush table main proto 249`, then `nft delete table inet ze_gtsm` if that table is there |
+
+<!-- source: internal/component/gtsm/route_linux.go -- applyHopLimitRoutes, installHopLimitRoute, occupiedRouteError -->
+<!-- source: internal/component/gtsm/link_local_linux.go -- peerLink, peerOnLink, leaving -->
+<!-- source: internal/component/gtsm/gtsm.go -- fromLink, unnamedLinks -->
+<!-- source: internal/component/gtsm/doctor.go -- unsettledDiagnostics, unnamedLinkDiagnostic, removeRoutesCommand -->
+<!-- source: internal/component/bgp/plugin/register.go -- withdrawStoppedKernelState -->
 
 ## Address families
 
@@ -570,8 +620,8 @@ session {
     family {
         ipv4/unicast {
             prefix {
-                maximum      1000000
-                warning       900000
+                maximum      1300000
+                warning      1170000
                 teardown         true
                 idle-timeout      300
                 reconnect       timer
@@ -579,7 +629,7 @@ session {
         }
         ipv6/unicast {
             prefix {
-                maximum       250000
+                maximum       300000
                 teardown        false
             }
         }
@@ -591,7 +641,7 @@ session {
 |------|------|---------|-------------|
 | `maximum` | uint32 | required | Hard cap. Exceeding it stops the session with NOTIFICATION Cease / Maximum Number of Prefixes Reached. |
 | `warning` | uint32 | 90% of `maximum` | Warning threshold. Logged and exported as a metric. |
-| `teardown` | boolean | `true` | Stop the session on exceed. `false` warns and drops further NLRI of that family. |
+| `teardown` | boolean | `true` | Stop the session on exceed. `false` keeps the session up, logs an error and drops each whole UPDATE that takes the count above `maximum`, its withdrawals included. |
 | `count` | enum | `offered` | `offered` counts each announcement on the wire. `installed` counts the prefix set this family holds. Every family keeps that set whatever `count` says, and its size is the peer's `routes-received` in `show bgp peer`; `count` chooses only which number `maximum` judges. Exported as the `mode` label on count-derived prefix-limit Prometheus metrics (`ze_bgp_prefix_count`, `ze_bgp_prefix_ratio`, `ze_bgp_prefix_warning_exceeded`, `ze_bgp_prefix_maximum_exceeded_total`). |
 | `idle-timeout` | uint16 | `0` | Seconds to wait before reconnect. The wait doubles on each repeat teardown, up to one hour. |
 | `reconnect` | enum | see below | `never`, `backoff`, or `timer`. |
@@ -698,7 +748,7 @@ When the hold timer expires, Ze runs the full RFC 4271 Section 8.2.2 Event 10 ac
 
 Ze granted one reprieve on a hold expiry until 2026-08-03. That grace is removed. Event 10 does not permit it, and worst-case dead-peer detection falls from two hold times to one. A daemon whose CPU is saturated now drops sessions that the grace used to keep.
 
-ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as `connect-retry-counter` in `show bgp peer | limit name <name>`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.
+ConnectRetryCounter is mandatory session attribute 2 of RFC 4271 Section 8. Read it as `connect-retry-counter` in `show bgp peer | limit name <name>`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.
 
 ### A second OPEN is refused
 

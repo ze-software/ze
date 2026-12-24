@@ -67,6 +67,11 @@ rsvp-te {
 }
 ```
 
+RSVP-TE runs in the default instance only. Ze refuses an `interface` that a named
+[network instance](network-instances.md) lists, and a `router-id` that is an address only
+such an interface has.
+<!-- source: internal/plugins/rsvpte/register_interface_use.go -- init -->
+
 - `router-id` identifies this LSR and sets the SESSION extended-tunnel-id.
   RESV replies use an IPv4 address assigned to the outgoing interface.
   <!-- source: internal/plugins/rsvpte/register.go -- tunnelKey -->
@@ -91,8 +96,10 @@ rsvp-te {
   hop `address` (IPv4 prefix) from this node toward the `destination` (the egress
   tunnel endpoint); `type strict|loose` defaults to strict.
 - `fast-reroute` (on a tunnel) -- request RFC 4090 local protection. `backup`
-  is `facility` (one bypass protects many LSPs, the default) or `one-to-one`;
-  `node-protection true` asks for a backup around the next node, so the backup
+  is `facility` (one bypass protects many LSPs, the default) or `one-to-one`.
+  With `one-to-one`, Ze signals the request but never builds the detour, so the
+  setting gives no protection by itself: use `facility` with a configured
+  `bypass`. `node-protection true` asks for a backup around the next node, so the backup
   avoids the next link and the next router; `bandwidth-protection` and `hop-limit` (default 16) tune the
   backup. Presence of the container is what enables protection.
 - `bypass` -- a facility-backup bypass LSP from this node (a Point of Local
@@ -256,12 +263,11 @@ resource):
 
 Without a usable bypass, Ze withdraws the affected LSP. Transit and egress nodes
 send `PathErr` to a known upstream hop; the ingress publishes a local path-error
-event. One-to-one (detour) backup is tracked separately
-(`spec-mpls-9-rsvp-te-one-to-one-backup`).
+event. Ze never builds a one-to-one (detour) backup.
 
 ## Inspecting LSPs
 
-The RSVP-TE component exposes three introspection commands that report LSP,
+The RSVP-TE component exposes four introspection commands that report LSP,
 interface, and tunnel state as JSON, available both under the top-level `show`
 grammar and as direct plugin commands:
 

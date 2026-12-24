@@ -173,6 +173,12 @@ Multiple cache servers are supported for redundancy. Ze tries them in preference
 <!-- source: internal/component/bgp/plugins/rpki/rpki_config.go -- parseRPKIConfig, sortCachesByPreference -->
 <!-- source: internal/component/bgp/plugins/rpki/yang/ -- ze-rpki YANG schema -->
 
+RPKI runs in the default instance only. Ze refuses a cache server whose `source-address`
+only an interface of a named [network instance](network-instances.md) has, and one whose
+address names such an interface, as `fe80::1%eth1` does.
+<!-- source: internal/component/bgp/plugins/rpki/register_interface_use.go -- init -->
+<!-- source: internal/component/bgp/plugins/rpki/register_cache_zone.go -- init -->
+
 #### Per-peer and per-group actions
 
 The `action` block (both the origin `action` and the ASPA `action`) can also be set under a

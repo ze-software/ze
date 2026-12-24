@@ -16,6 +16,10 @@ user-facing behaviour; the wire format is documented in
 <!-- source: internal/plugins/isis/circuits.go -- interfaceIPv4/interfaceIPv6LinkLocal via iface.Addresses -->
 <!-- source: internal/plugins/isis/transport/backend_linux.go -- resolveInterface via iface.Resolve -->
 
+IS-IS runs in the default instance only. Ze refuses an IS-IS interface that a named
+[network instance](network-instances.md) lists.
+<!-- source: internal/plugins/isis/register_interface_use.go -- init -->
+
 ## Check a lab adjacency
 
 Connect two routers on the same Layer 2 link. Use distinct system IDs, a

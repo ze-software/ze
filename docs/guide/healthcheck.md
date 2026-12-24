@@ -5,7 +5,7 @@ Ze's healthcheck plugin monitors service availability by running shell commands 
 
 ## Quick Start
 
-```
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -20,7 +20,18 @@ bgp {
         }
     }
     peer upstream {
-        # ... peer config ...
+        connection {
+            local { ip 192.0.2.1 }
+            remote { ip 192.0.2.2 }
+        }
+        session {
+            asn { remote 65001 }
+            family { ipv4/unicast { prefix { maximum 1000 } } }
+        }
+        filter {
+            import { final deny }
+            export { final accept }
+        }
         update {
             attribute { origin igp; next-hop self; }
             nlri { ipv4/unicast add 10.0.0.1/32; }
@@ -66,7 +77,7 @@ All leaves go under `bgp { healthcheck { probe <name> { ... } } }`.
 
 ### IP Management (internal mode only)
 
-```
+```ze-routing-probe
 ip-setup {
     interface lo
     dynamic false
@@ -81,12 +92,17 @@ ip-setup {
 | `dynamic` | boolean | false | When true, remove IPs on DOWN/DISABLED, restore on UP. |
 | `ip` | leaf-list | - | VIP addresses in CIDR notation. |
 
+The `interface` is one of the default instance: Ze refuses an interface that a named
+[network instance](network-instances.md) lists, because BGP announces the addresses
+from the default instance.
+<!-- source: internal/component/bgp/plugins/healthcheck/register_interface_use.go -- init -->
+
 IPs are added at probe startup (before the first check), regardless of the `dynamic` setting. Non-dynamic probes keep IPs present through all states except EXIT. Not available in external plugin mode.
 <!-- source: internal/component/bgp/plugins/healthcheck/ip.go -- ipTracker -->
 
 ### Hooks
 
-```
+```ze-routing-probe
 on-up "curl -X POST http://notify/up"
 on-down "curl -X POST http://notify/down"
 on-disabled "curl -X POST http://notify/disabled"
