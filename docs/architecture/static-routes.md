@@ -562,13 +562,16 @@ The bare command lists every table. `show network instance red rib static` lists
 table of `red` alone, in either placement, and an instance with no static route answers
 an empty list. The number of the table names the rows: `routing { table }` refuses the
 numbers of the instances, so no routing table can be taken for one. For `default` the
-answer is the main table, without the routing tables. The hidden command declares the
+answer is the main table, without the routing tables. `| limit table` compares the name
+instead. A routing table and an instance can have the same name, and then
+`show rib static | limit table red` lists the rows of both, told apart by
+`attributes.table-id`. The hidden command declares the
 instance form twice, from the one `commandDecls`: in Stage 1, and in-core for the
 daemon's own proxy of it.
 <!-- source: internal/plugins/static/instance.go -- answersFor -->
 <!-- source: internal/plugins/static/register_shapes.go -- init, the in-core declarations -->
 <!-- source: internal/core/routingtable/registry.go -- ValidateTableID -->
-<!-- test: internal/plugins/static/show_rib_instance_test.go TestStaticAnswersOneInstance -->
+<!-- test: internal/plugins/static/show_rib_instance_test.go TestStaticAnswersOneInstance, TestShowRIBStaticLimitTable -->
 <!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, routeManager.answerShowRIB, routeManager.ribRows, ribRoute.appendRows -->
 <!-- source: internal/plugins/static/cmd_show.go -- forwardShowRIBProvider -->
 <!-- source: internal/plugins/static/yang/ze-static-cmd.yang -- the hidden show static rib command -->

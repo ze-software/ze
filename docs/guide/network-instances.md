@@ -79,6 +79,7 @@ To connect two instances inside the router, see
 | `show interface \| limit type vrf` | The Linux device of each instance |
 | `show rib connected` | The connected networks. The column `table` has the name of the instance |
 | `show rib static \| limit table red` | The static routes of the instance |
+| `show rib \| limit table red` | All the routes in the table of the instance |
 | `show doctor` | An interface that is not in its instance, and other faults, each with the command that repairs it |
 
 ### Run a command in one instance

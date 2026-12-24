@@ -1,0 +1,483 @@
+# Test: static routes in a network instance, from the config to a packet
+#
+# QUESTION: red holds eth0, with a host behind it, and eth1, with a gateway behind it. Do
+# the static routes of red reach table 1001 and no other table? Does the host reach an
+# address that only a static route covers? Does a commit change three routes and leave the
+# fourth alone? Do the routes come back after the VRF device of red was deleted?
+# WHY NOT A UNIT TEST: the kernel looks up the next hop, forwards the packet and removes
+# the routes of a deleted device. A unit test ends at the Loc-RIB.
+#
+# VALIDATES: spec-vrf-4a-instance-base-and-static AC-8, AC-9, AC-10 (a) (b) (c) without its
+#            BFD loop, AC-11 and AC-30 (a) (b), in the daemon. AC-8 and AC-9 also with a
+#            forked system RIB and a forked static. A-1 and A-3.
+# PREVENTS:  a customer route in the main table, a route written twice, and an instance
+#            whose routes need a commit to come back.
+#
+# No config here has a `fib` block or a top-level `static`, so the boot loads the FIB
+# writer and static for the block of red alone. fib-kernel writes the routes: protocol 250.
+#
+# CONTROL: before the first start of Ze the host gets no answer from beyond the gateway.
+#
+# MUTATION: internal/plugins/static/model.go, throughLocRIB: return r.ofMainTable(). Static
+# writes the routes itself, so they have protocol 251, and seq 32 goes red.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-static.ci
+#
+# The BFD loop of AC-10 is not judged here: no config can ask for one yet.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_FIRST
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth1 ];
+		static {
+			route 0.0.0.0/0 { next { hop 198.51.100.254 { } } }
+			route 10.9.1.0/24 { next { hop 198.51.100.254 { } } }
+			route 10.9.2.0/24 { next { hop 198.51.100.254 { } } }
+			route 10.9.4.0/24 { next { hop 198.51.100.254 { } } }
+		}
+	}
+}
+EOF_FIRST
+
+tmpfs=second.conf:terminator=EOF_SECOND
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth1 ];
+		static {
+			route 0.0.0.0/0 { next { hop 198.51.100.254 { } } }
+			route 10.9.1.0/24 { next { hop 198.51.100.253 { } } }
+			route 10.9.3.0/24 { next { hop 198.51.100.254 { } } }
+			route 10.9.4.0/24 { next { hop 198.51.100.254 { } } }
+		}
+	}
+}
+EOF_SECOND
+
+tmpfs=none.conf:terminator=EOF_NONE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth1 ];
+	}
+}
+EOF_NONE
+
+tmpfs=again.conf:terminator=EOF_AGAIN
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth1 ];
+		static {
+			route 0.0.0.0/0 { next { hop 198.51.100.254 { } } }
+			route 10.9.1.0/24 { next { hop 198.51.100.254 { } } }
+			route 10.9.2.0/24 { next { hop 198.51.100.254 { } } }
+			route 10.9.4.0/24 { next { hop 198.51.100.254 { } } }
+		}
+	}
+}
+EOF_AGAIN
+
+tmpfs=forked.conf:terminator=EOF_FORKED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+		process separate;
+	}
+	endpoint static {
+		internal static;
+		process separate;
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth1 ];
+		static {
+			route 0.0.0.0/0 { next { hop 198.51.100.254 { } } }
+			route 10.9.1.0/24 { next { hop 198.51.100.254 { } } }
+			route 10.9.2.0/24 { next { hop 198.51.100.254 { } } }
+			route 10.9.4.0/24 { next { hop 198.51.100.254 { } } }
+		}
+	}
+}
+EOF_FORKED
+
+tmpfs=forked-second.conf:terminator=EOF_FORKED_SECOND
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+		process separate;
+	}
+	endpoint static {
+		internal static;
+		process separate;
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 eth1 ];
+		static {
+			route 0.0.0.0/0 { next { hop 198.51.100.254 { } } }
+			route 10.9.1.0/24 { next { hop 198.51.100.253 { } } }
+			route 10.9.3.0/24 { next { hop 198.51.100.254 { } } }
+			route 10.9.4.0/24 { next { hop 198.51.100.254 { } } }
+		}
+	}
+}
+EOF_FORKED_SECOND
+
+# The host has one address. The gateway has two, and one address behind each route.
+# Nobody listens on port 9, so a reset is the answer of the gateway.
+cmd=foreground:seq=1:exec=ip netns add zesh$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zesh$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zesh$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip netns add zesg$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev host1 netns zesg$PORT:exit=0
+cmd=foreground:seq=6:exec=ip -n zesg$PORT link set dev lo up:exit=0
+cmd=foreground:seq=7:exec=ip -n zesh$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=8:exec=ip -n zesg$PORT address add 198.51.100.254/24 dev host1:exit=0
+cmd=foreground:seq=9:exec=ip -n zesg$PORT address add 198.51.100.253/24 dev host1:exit=0
+cmd=foreground:seq=10:exec=ip -n zesh$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zesg$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=12:exec=ip -n zesh$PORT route add default via 192.0.2.1:exit=0
+cmd=foreground:seq=13:exec=ip -n zesg$PORT route add default via 198.51.100.1:exit=0
+cmd=foreground:seq=14:exec=ip -n zesg$PORT address add 203.0.113.1/32 dev lo:exit=0
+cmd=foreground:seq=15:exec=ip -n zesg$PORT address add 10.9.1.1/32 dev lo:exit=0
+cmd=foreground:seq=16:exec=ip -n zesg$PORT address add 10.9.2.1/32 dev lo:exit=0
+cmd=foreground:seq=17:exec=ip -n zesg$PORT address add 10.9.3.1/32 dev lo:exit=0
+cmd=foreground:seq=18:exec=ip -n zesg$PORT address add 10.9.4.1/32 dev lo:exit=0
+cmd=foreground:seq=19:exec=ip netns exec zesh$PORT ze-containerprobe refused 203.0.113.1 9:exit=1
+cmd=foreground:seq=20:exec=ze init:stdin=init-answers:exit=0
+
+# AC-10 (c): a device of another type has the name red.
+cmd=foreground:seq=21:exec=ip link add red type dummy:exit=0
+cmd=foreground:seq=22:exec=le test fixture runner/run-to-file stderr refused.err run ze start ze-bgp.conf:exit=1
+expect=stderr:contains=network instance red: the kernel has a device of type dummy of that name, and Ze did not make it
+cmd=foreground:seq=23:exec=le test fixture runner/run-to-file stdout seq23.out run ip link show dev eth0:exit=0
+expect=file:path=seq23.out:not-contains=master
+cmd=foreground:seq=24:exec=ip link del dev red:exit=0
+
+# AC-8, AC-10 (a), AC-11: red has no device, and the start makes it.
+cmd=background:seq=25:exec=ip monitor route:name=boot-default
+cmd=background:seq=26:exec=ip monitor route:name=boot-fourth
+cmd=background:seq=28:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=stop:seq=29:name=boot-default:signal=term:await=default via 198.51.100.254
+cmd=stop:seq=30:name=boot-fourth:signal=term:await=10.9.4.0/24 via 198.51.100.254
+cmd=foreground:seq=31:exec=le test fixture daemon/await-answer '"next-hop":"198.51.100.254"' "show rib static | limit table red | json compact":exit=0
+cmd=foreground:seq=32:exec=ip route show table 1001:exit=0
+expect=stdout:pattern=(?m)^default via 198\.51\.100\.254 dev eth1 proto 250\b
+expect=stdout:pattern=(?m)^10\.9\.4\.0/24 via 198\.51\.100\.254 dev eth1 proto 250\b
+cmd=foreground:seq=33:exec=le test fixture runner/run-to-file stdout seq33.out run ip route show table main:exit=0
+expect=file:path=seq33.out:not-contains=10.9.
+expect=file:path=seq33.out:not-contains=default
+cmd=foreground:seq=34:exec=ip netns exec zesh$PORT ze-containerprobe refused 203.0.113.1 9:exit=0
+cmd=foreground:seq=35:exec=ip netns exec zesh$PORT ze-containerprobe refused 10.9.4.1 9:exit=0
+cmd=foreground:seq=36:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:contains="name":"static"
+reject=stdout:pattern="name":"(bgp|ospf|isis)"
+
+# AC-9: one route is added, one gets another next hop, one goes. The watch reads until
+# after the commit, and the kernel says nothing of the fourth route.
+cmd=background:seq=40:exec=le test fixture runner/run-to-file stdout commit.monitor run ip monitor route:name=commit
+expect=file:path=commit.monitor:contains=10.9.3.0/24
+expect=file:path=commit.monitor:not-contains=10.9.4.0/24
+cmd=foreground:seq=41:exec=le test fixture plugin/bus-sighup-reload second.conf ze-bgp.conf second.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload second.conf applied
+cmd=foreground:seq=42:exec=ip netns exec zesh$PORT ze-containerprobe refused 10.9.3.1 9:exit=0
+cmd=foreground:seq=43:exec=ip route add blackhole 10.99.0.0/16:exit=0
+cmd=stop:seq=44:name=commit:signal=term:await=10.99.0.0/16
+cmd=foreground:seq=45:exec=le test fixture runner/run-to-file stdout seq45.out run ip route show table 1001:exit=0
+expect=stdout:pattern=(?m)^10\.9\.1\.0/24 via 198\.51\.100\.253 dev eth1 proto 250\b
+expect=stdout:pattern=(?m)^10\.9\.3\.0/24 via 198\.51\.100\.254 dev eth1 proto 250\b
+expect=stdout:pattern=(?m)^10\.9\.4\.0/24 via 198\.51\.100\.254 dev eth1 proto 250\b
+expect=file:path=seq45.out:not-contains=10.9.2.0/24
+cmd=foreground:seq=46:exec=ip netns exec zesh$PORT ze-containerprobe refused 10.9.1.1 9:exit=0
+cmd=foreground:seq=47:exec=ip netns exec zesh$PORT ze-containerprobe refused 10.9.4.1 9:exit=0
+
+# AC-10 (b), A-3: the device goes, and comes back by hand with another index. No commit
+# follows, and the routes are there again.
+cmd=foreground:seq=50:exec=ip link del dev red:exit=0
+cmd=foreground:seq=51:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-instance-device "network instance red: its VRF device is missing":exit=0
+cmd=background:seq=52:exec=ip monitor route:name=back
+cmd=foreground:seq=53:exec=ip link add red type vrf table 1001:exit=0
+cmd=foreground:seq=54:exec=ip link set dev red up:exit=0
+cmd=foreground:seq=55:exec=ip link set dev eth0 master red:exit=0
+cmd=foreground:seq=56:exec=ip link set dev eth1 master red:exit=0
+cmd=stop:seq=57:name=back:signal=term:await=10.9.4.0/24 via 198.51.100.254
+cmd=foreground:seq=58:exec=ip route show table 1001:exit=0
+expect=stdout:pattern=(?m)^10\.9\.4\.0/24 via 198\.51\.100\.254 dev eth1 proto 250\b
+cmd=foreground:seq=59:exec=ip netns exec zesh$PORT ze-containerprobe refused 10.9.4.1 9:exit=0
+
+# AC-30 (a): red has no static block and no device, and the commit adds the block.
+cmd=foreground:seq=60:exec=le test fixture plugin/bus-sighup-reload none.conf ze-bgp.conf none.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload none.conf applied
+cmd=foreground:seq=61:exec=le test fixture runner/run-to-file stdout seq61.out run ip route show table 1001:exit=0
+expect=file:path=seq61.out:not-contains=proto 250
+cmd=foreground:seq=62:exec=ip link del dev red:exit=0
+cmd=background:seq=63:exec=ip monitor route:name=again
+cmd=foreground:seq=64:exec=le test fixture plugin/bus-sighup-reload again.conf ze-bgp.conf again.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload again.conf applied
+cmd=stop:seq=65:name=again:signal=term:await=10.9.4.0/24 via 198.51.100.254
+cmd=foreground:seq=66:exec=ip link show dev eth1:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=67:exec=ip netns exec zesh$PORT ze-containerprobe refused 10.9.4.1 9:exit=0
+
+# AC-30 (b): the same commit while a device of another type has the name. It is refused.
+cmd=foreground:seq=70:exec=le test fixture plugin/bus-sighup-reload none.conf ze-bgp.conf none-again.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload none.conf applied
+cmd=foreground:seq=71:exec=ip link del dev red:exit=0
+cmd=foreground:seq=72:exec=ip link add red type dummy:exit=0
+cmd=foreground:seq=73:exec=le test fixture plugin/bus-sighup-reload-refused again.conf ze-bgp.conf again.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload again.conf failed
+cmd=foreground:seq=74:exec=le test fixture runner/run-to-file stdout seq74.out run ip route show table 1001:exit=0
+expect=file:path=seq74.out:not-contains=proto 250
+cmd=foreground:seq=75:exec=ip link del dev red:exit=0
+cmd=stop:seq=76:name=daemon:signal=term
+
+# AC-8 and AC-9 with the system RIB and static in processes of their own.
+cmd=foreground:seq=80:exec=ip route flush table 1001
+cmd=background:seq=81:exec=ip monitor route:name=forked-boot
+cmd=background:seq=82:exec=ze start forked.conf:name=forked:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=stop:seq=83:name=forked-boot:signal=term:await=10.9.4.0/24 via 198.51.100.254
+cmd=foreground:seq=84:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"static"[^}]*"process-mode":"external"
+cmd=foreground:seq=85:exec=ip netns exec zesh$PORT ze-containerprobe refused 10.9.4.1 9:exit=0
+cmd=background:seq=86:exec=ip monitor route:name=forked-commit
+cmd=foreground:seq=87:exec=le test fixture plugin/bus-sighup-reload forked-second.conf forked.conf forked-second.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload forked-second.conf applied
+cmd=stop:seq=88:name=forked-commit:signal=term:await=10.9.3.0/24 via 198.51.100.254
+cmd=foreground:seq=89:exec=le test fixture runner/run-to-file stdout seq89.out run ip route show table 1001:exit=0
+expect=stdout:pattern=(?m)^10\.9\.1\.0/24 via 198\.51\.100\.253 dev eth1 proto 250\b
+expect=stdout:pattern=(?m)^10\.9\.4\.0/24 via 198\.51\.100\.254 dev eth1 proto 250\b
+expect=file:path=seq89.out:not-contains=10.9.2.0/24
+cmd=foreground:seq=90:exec=le test fixture runner/run-to-file stdout seq90.out run ip route show table main:exit=0
+expect=file:path=seq90.out:not-contains=10.9.
+cmd=stop:seq=95:name=forked:signal=term
+cmd=foreground:seq=96:exec=ip netns delete zesh$PORT:exit=0
+cmd=foreground:seq=97:exec=ip netns delete zesg$PORT:exit=0

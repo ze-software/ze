@@ -663,19 +663,36 @@ Every row carries the fourteen core keys:
 A key the path holds no value for is JSON `null`. `age` is always `null`,
 because the Loc-RIB keeps no per-path age. The answer lists one route table: the
 main table, whose rows write `table` `default`, unless `| limit table-id` names
-another by number or the line names a network instance. `show network instance red
-rib` lists the table of `red`, and refuses a `| limit table-id` of another table. A
+another by number, `| limit table` names another by name, or the line names a
+network instance. `show network instance red
+rib` lists the table of `red`, and refuses another table, by number or by name. A
 network instance's table has a number and no name, so its
 rows write `table` null and the number in `attributes.table-id`. A row of a
 protocol provider that sits in no table, such as a BMP station's, writes `table`
 null and no `table-id`. The envelope's `other-tables-total` counts the other
 tables that hold a route. The daemon counts them with the scan, and no key but
-`table-id` changes the count. `route-type` is the OSPF path type,
+`table-id` and `table` changes the count. `route-type` is the OSPF path type,
 the field a `rib import` filter matches. `| limit` keys narrow the rows before
 any view runs. `| best`, `| hidden` and `| ecmp` keep the selected, hidden and
 equal-cost selected rows. `| totals` and `| histogram` replace the answer with
 the counters per protocol and family and the prefix count per prefix length.
 <!-- source: internal/component/sysrib/show_rib.go -- ShowRIB, otherTableRefusal, showRIBAnswer, showRIBRowBuilder.prefixRows, placeRow, parseShowRIBQuery -->
+
+`| limit table` takes `default`, the name of a network instance, or the name of a
+routing table. The rows of an instance have no name to compare, and a forked system
+RIB holds no names. So the daemon turns the name into the number before it forwards
+the line, and `| limit table red` is the line `| limit table-id 1001`, in both
+placements. The proxies of `show rib` and `show rib connected` do this. `show rib
+static` compares the name, because static writes it on each row, also when it is
+forked. If a routing table and an instance have the same name, the number is the one
+of the instance, because the Loc-RIB holds no route of a routing table. The name of a
+routing table therefore lists no route in `show rib`: `show rib static` lists them. A
+name nothing has is refused, and the refusal does not list the names that exist, because
+a user without the right to list the instances can read it.
+<!-- source: internal/core/rib/ribrows/table_name.go -- TableNumber, NumberedTable -->
+<!-- source: internal/component/sysrib/cmd_show.go -- forwardShowRIB -->
+<!-- source: internal/component/sysrib/register_route_value_kinds.go -- checkRoutingTable -->
+<!-- test: internal/component/sysrib/limit_table_name_test.go TestShowRIBLimitTableNamesAnInstance, TestLimitTableRefusalNamesNoTable -->
 
 The row, its null encoding, the `| limit` keys and the views are declared once,
 in `internal/core/rib/ribrows`, a core package that names no protocol. The

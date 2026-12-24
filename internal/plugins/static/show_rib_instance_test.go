@@ -205,3 +205,64 @@ func TestShowNetworkInstanceRIBStatic(t *testing.T) {
 	answer("show network instance red rib")
 	assert.Equal(t, []string{"red"}, own)
 }
+
+// VALIDATES: `show rib static | limit table red`, on a line as an operator types it,
+// lists the static routes of the network instance red alone, and `| limit table lab`
+// those of the routing table lab, also with a forked static. A name nothing has is
+// refused.
+// PREVENTS: the filter the static route guide gives refused as an unknown routing table.
+//
+// MUTATION: ask routingtable.GetRegistry().Resolve alone in checkRoutingTable
+// (internal/component/sysrib), and the line for red is refused.
+func TestShowRIBStaticLimitTable(t *testing.T) {
+	instances, tables := ni.GetRegistry(), routingtable.GetRegistry()
+	t.Cleanup(func() { ni.SetRegistry(instances) })
+	t.Cleanup(func() { routingtable.SetRegistry(tables) })
+	published, err := ni.NewRegistry([]ni.Instance{{Name: "red", TableID: inRed.TableID}, {Name: "blue", TableID: inBlue.TableID}})
+	require.NoError(t, err)
+	ni.SetRegistry(published)
+	routingtable.SetRegistry(routingtable.New(map[string]uint32{"lab": 100}))
+
+	for name, rm := range instanceManagers(t) {
+		t.Run(name, func(t *testing.T) {
+			d := pluginserver.NewDispatcher()
+			require.NoError(t, d.Register("show rib", func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+				return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
+			}, "the system RIB"))
+			require.NoError(t, d.Register(cmdShowRIBProvider, func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+				var pipes []sdk.PipeOperation
+				for _, operation := range args.PipeOperations() {
+					pipes = append(pipes, sdk.PipeOperation{Name: operation.Name, Args: operation.Args})
+				}
+				status, answer, err := rm.answerShowRIB(sdk.CommandInstance{}, pipes)
+				if err != nil {
+					return nil, err
+				}
+				text, err := json.Marshal(answer)
+				if err != nil {
+					return nil, err
+				}
+				return plugin.NewResponse(status, plugin.RawJSON(text)), nil
+			}, "the hidden command of static"))
+			run := func(line string) (string, error) {
+				resp, err := d.Dispatch(&pluginserver.CommandContext{Username: "operator", Sender: plugin.OperatorSender()}, line)
+				return plugin.ResponseJSON(resp, err)
+			}
+
+			red, err := run("show rib static | limit table red")
+			require.NoError(t, err)
+			assert.Contains(t, red, `"routes-total":2`)
+			assert.Contains(t, red, `"table":"red"`)
+			assert.NotContains(t, red, blueHop)
+
+			lab, err := run("show rib static | limit table lab")
+			require.NoError(t, err)
+			assert.Contains(t, lab, `"routes-total":1`)
+			assert.Contains(t, lab, `"table":"lab"`)
+
+			_, err = run("show rib static | limit table nosuch")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "unknown routing table nosuch")
+		})
+	}
+}

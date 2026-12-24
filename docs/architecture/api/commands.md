@@ -2892,15 +2892,18 @@ show rib [<word>] [| limit <key> <value>...] [| view]  # Every Loc-RIB candidate
              the counters taken after every | limit and view, and
              "other-tables-total", how many route tables other than the listed one
              hold a route. The rows are the main table's unless | limit table-id
-             names another. One flat row per path,
+             or | limit table names another. One flat row per path,
              and one per equal-cost next hop of a path, each carrying the fourteen
              core keys (prefix, family, protocol, selected, next-hop, interface,
              distance, metric, age, table, route-type, hidden, hidden-reason,
              ecmp-paths), null where the path holds no value; a protocol's own
              fields sit under attributes
     limit keys: protocol, family, longest-match, covering, next-hop, exact, longer,
-             prefix, table, table-id (the number of a route table: 254 is main; a
-             number no table has is refused with the numbers that exist). A row of
+             prefix, table (default, or the name of a network instance or a routing
+             table; a name nothing has is refused, and the names are not listed),
+             table-id (the number of a route table: 254 is main; a
+             number no table has is refused with the numbers that exist). One line
+             takes table or table-id, not both. A row of
              a table with no name writes table null and attributes.table-id
     views: best (the selected rows), hidden (the paths an import chain hid, with
              the chain in hidden-reason), ecmp (the selected rows of the prefixes

@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -52,9 +53,9 @@ const (
 	// answered with no rows. It carries no Belongs: a command's leftover-word
 	// redirect, registered by its owner, says which key a refused word meant.
 	valueKindIPPrefixFragment = "ip-prefix-fragment"
-	// valueKindRoutingTable is the name of a routing table the routing-table
-	// registry resolves (`| limit table`): `default` for the kernel main
-	// table, or a configured table's name.
+	// valueKindRoutingTable is the name of a route table (`| limit table`):
+	// `default` for the kernel main table, or the name of a configured routing
+	// table or network instance.
 	valueKindRoutingTable = "routing-table"
 	// valueKindRoutingTableID is the number of a routing table that exists: the
 	// main table, a table the daemon's Loc-RIB holds, or a table the
@@ -115,7 +116,7 @@ func init() {
 		Name: valueKindRoutingTable, Check: checkRoutingTable,
 		Noun: "routing table", Plural: "routing tables", Example: routingtable.MainTableName,
 		Form: "A routing table is default, the kernel main table, or the name of a routing table " +
-			"the configuration declares, one word of at most 64 bytes.",
+			"or a network instance the configuration declares, one word of at most 64 bytes.",
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: valueKindRoutingTableID, Check: checkRoutingTableID,
@@ -271,13 +272,14 @@ func checkRouteProtocol(value string) (string, command.ValueVerdict, string) {
 	return value, command.ValueAccepted, ""
 }
 
-// checkRoutingTable accepts a name the routing-table registry resolves
-// (routingtable.Registry.Resolve): `default`, the kernel main table, in every
-// process, and a configured table's name in the daemon, where the dispatcher
-// judges the value. The value is bounded and must be one word before the
-// registry is asked; a well-formed name the registry does not resolve, a
-// table ID typed as a number included, is unknown, never answered with no
-// rows.
+// checkRoutingTable accepts a name that names a route table
+// (ribrows.TableNumber): `default`, the kernel main table, in every process,
+// and the name of a configured routing table or network instance in the daemon,
+// where the dispatcher judges the value. The value is bounded and must be one
+// word before a registry is asked; a well-formed name nothing has, a table ID
+// typed as a number included, is unknown, never answered with no rows. The kind
+// enumerates nothing, so a refusal shows no name of an instance to a user who
+// has no right to list the instances.
 func checkRoutingTable(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
 		return "", command.ValueMalformed, ""
@@ -293,7 +295,7 @@ func checkRoutingTable(value string) (string, command.ValueVerdict, string) {
 			return "", command.ValueMalformed, ""
 		}
 	}
-	if _, err := routingtable.GetRegistry().Resolve(value); err != nil {
+	if _, known := ribrows.TableNumber(value); !known {
 		return "", command.ValueUnknown, ""
 	}
 	return value, command.ValueAccepted, ""

@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 )
 
 // The commands the system RIB serves, each the path of its node. show rib rpf
@@ -36,7 +37,7 @@ const (
 // dispatcher judges against their YANG types before the proxy forwards them.
 func showCommandRPCs() []pluginserver.RPCRegistration {
 	return []pluginserver.RPCRegistration{
-		{WireMethod: "ze-sysrib:show-rib", Handler: forwardShow(cmdShowRIB), PluginCommand: cmdShowRIB},
+		{WireMethod: "ze-sysrib:show-rib", Handler: forwardShowRIB, PluginCommand: cmdShowRIB},
 		{WireMethod: "ze-sysrib:show-rib-rpf", Handler: forwardShowRIBRPF, PluginCommand: cmdShowRIBRPF},
 		{WireMethod: "ze-sysrib:show-rib-nexthop", Handler: forwardShow(cmdShowRIBNexthop), PluginCommand: cmdShowRIBNexthop},
 	}
@@ -49,6 +50,28 @@ func forwardShow(name string) pluginserver.Handler {
 	return func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return forwardShowWords(ctx, name, nil)
 	}
+}
+
+// forwardShowRIB forwards show rib with its declared operations. It names the
+// table of `| limit table` by its number (ribrows.NumberedTable): the system RIB
+// reads no name of a table, a row of another table than the main one has a
+// number alone, and a forked system RIB holds no names at all. So the name lists
+// the table that `| limit table-id` lists, and `show network instance <name>
+// rib` refuses the name of another table as it refuses its number.
+func forwardShowRIB(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	d := ctx.Dispatcher()
+	if d == nil {
+		return forwardShow(cmdShowRIB)(ctx, validated)
+	}
+	operations := ctx.PipeOperations()
+	for i := range operations {
+		args, err := ribrows.NumberedTable(operations[i].Name, operations[i].Args)
+		if err != nil {
+			return nil, err
+		}
+		operations[i].Args = args
+	}
+	return d.ForwardToPluginWithPipe(ctx, cmdShowRIB, nil, operations, ctx.PeerSelector())
 }
 
 // forwardShowRIBRPF forwards show rib rpf with its two leaves, keyword before

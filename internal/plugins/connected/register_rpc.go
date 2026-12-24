@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 )
 
 func init() {
@@ -27,7 +28,9 @@ func init() {
 
 // forwardShowRIBProvider is reached only by the dispatcher's provider
 // forwarding of a `show rib` line that selects connected, which hands it the
-// line's operations; typed directly, the dispatcher refuses it first.
+// line's operations; typed directly, the dispatcher refuses it first. It names
+// the table of `| limit table` by its number (ribrows.NumberedTable), because a
+// forked connected holds no names and writes no table on the rows of an instance.
 func forwardShowRIBProvider(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
@@ -37,5 +40,13 @@ func forwardShowRIBProvider(ctx *pluginserver.CommandContext, _ command.Validate
 			"ze show status",
 		)), nil
 	}
-	return d.ForwardToPlugin(ctx, cmdShowRIBProvider, nil, ctx.PeerSelector())
+	operations := ctx.PipeOperations()
+	for i := range operations {
+		args, err := ribrows.NumberedTable(operations[i].Name, operations[i].Args)
+		if err != nil {
+			return nil, err
+		}
+		operations[i].Args = args
+	}
+	return d.ForwardToPluginWithPipe(ctx, cmdShowRIBProvider, nil, operations, ctx.PeerSelector())
 }
