@@ -654,3 +654,8 @@ pipe operators.
   optional: no gate refuses a command that has none. Work that adds a command,
   or that finds a way an existing command fails, records that failure in the
   command's declaration, so the commands gain theirs as work reaches them.
+- Whenever a setting has an environment variable, precedence is strictly:
+  environment variable first, command-line option second, configuration third
+  (then default, if any). Every registered environment setting automatically
+  exposes a matching command-line option derived from its name rather than
+  hand-wiring flags one by one (`plan/records/ruling-env-cli-config-precedence.md`).

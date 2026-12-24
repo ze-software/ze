@@ -52,10 +52,11 @@ See `ai/rules/config.md` for the YANG vs env-only decision framework.
 | `ze.ready.file` | string | (unset) | ENV | Test infrastructure: signal file written when hub is ready |
 | `ze.config.dir` | string | (unset) | ENV | Override default config directory; when unset the directory is derived from the binary location |
 | `ze.version` | string | (unset) | ENV | Select a specific installed Ze release through the `<prefix>/bin/ze` launcher (`ZE_VERSION`); exported to child processes so subprocesses run the parent's release |
+| `ze.removal.report` | int | (unset) | ENV | Exit status on which the launcher deletes the installation (`ZE_REMOVAL_REPORT`). The launcher sets it on its `ze uninstall all` call only, a version refuses complete removal without it, and the first read clears it (private) |
 | `ze.data.dir` | string | (unset) | ENV | Override default data directory, where container images, layers and volumes are stored; when unset the directory is derived from the binary location, beside the config directory: `/perm/var/lib/ze` on the appliance, `/var/lib/ze` under a system prefix, `<prefix>/var/lib/ze` under another prefix. A binary in no known layout has no data directory, and the container store refuses every operation until this is set |
 | `ze.backup.directory` | string | platform data directory + `/backups` | YANG | OS override of the absolute parent for private backup workspaces and downloads. `environment/backup/directory` is prepared and selected after successful commits without writing this OS variable. Removing the leaf restores the default unless the override is set. Unknown unconfigured development layouts retain the OS temporary folder |
 <!-- source: internal/component/config/environment.go -- env var registrations -->
-<!-- source: internal/core/installlayout/layout.go -- EnvVersion -->
+<!-- source: internal/core/installlayout/layout.go -- EnvVersion, EnvRemovalReport -->
 <!-- source: internal/core/paths/paths.go -- ze.config.dir registration; DefaultConfigDir override-then-binary resolution; dataDirKey, DataDirFromBinary, DefaultDataDir -->
 <!-- source: internal/core/paths/backup.go -- BackupDirectoryKey -->
 <!-- source: internal/component/config/artifact/directory.go -- configuredBackupParent, backupDirectory -->
@@ -467,6 +468,12 @@ See `ai/rules/config.md`.
 | Env var | Replacement | Reason |
 |---------|-------------|--------|
 | `ze.fwd.pool.size` | `ze.fwd.pool.maxbytes` | Legacy overlap, confusing semantics |
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Whenever a setting has an environment variable, precedence is strictly: (1) environment variable, (2) command-line option, (3) configuration (then default, if any). Every registered environment setting automatically exposes a matching command-line option derived from its name rather than wiring flags one by one. In Thomas's words (voice-transcribed, 2026-12-24; "common lag" for "command-line", "he should" for "it should"): "Having a common lag argument to override it is a good idea. It should be first environment, second command line, third configuration. Make a rule of that layering of how a user can change settings when it's an environment. All environments should probably lead to an automatic command line option matching it automatically. Yes, he should and make a rule of it so that it's always the case when we have one." | Giving a command-line option higher precedence than an environment variable, letting configuration override either one, or adding an environment variable setting without an automatic matching command-line option. | plan/records/ruling-env-cli-config-precedence.md | 2026-12-24 |
 
 ## Facts
 
