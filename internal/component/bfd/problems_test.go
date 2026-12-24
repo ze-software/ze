@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bfd/transport"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -114,7 +115,7 @@ func TestInstanceProblemCodesAreDeclared(t *testing.T) {
 // VALIDATES: the warning of a session with no VRF device stands until the session is open, or
 // until the config no longer has it, or BFD stops.
 // PREVENTS: a warning that stays in `ze show warnings` after its state ended.
-// MUTATION: drop the settleWaitingInstances call of reopenInstanceLoops ("device appears"), of
+// MUTATION: drop the settleWaitingInstances call of openOnDevice ("device appears"), of
 // applyPinned ("session removed") or of stopAll ("bfd disabled").
 func TestWaitingInstanceWarningEndsWithItsState(t *testing.T) {
 	for name, end := range map[string]func(*testing.T, *instanceFixture){
@@ -129,7 +130,6 @@ func TestWaitingInstanceWarningEndsWithItsState(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newMissingDeviceFixture(t)
-			f.state.followsDevices = true
 			bus := f.report()
 			f.apply(t, redSession)
 
@@ -243,7 +243,7 @@ func TestFailedLookWarningEndsWithItsInstance(t *testing.T) {
 // warning of a session that waits, once.
 // PREVENTS: sessions that are down with no warning, because the next look finds no device and
 // ends without an error.
-// MUTATION: drop the noteLostDevice call of reopenInstanceLoops, or its waitingInstances guard.
+// MUTATION: drop the noteLostDevice call of openOnDevice, or its waitingInstances guard.
 func TestLostDeviceGivesTheWaitingWarning(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	bus := f.report()
@@ -264,35 +264,53 @@ func TestLostDeviceGivesTheWaitingWarning(t *testing.T) {
 	}
 }
 
-// VALIDATES: BFD in a process of its own raises one error event when it opens a loop of a
-// named instance, with the restart that opens the loop again.
-// PREVENTS: a limit that only the log of that process tells of.
-// MUTATION: drop the raiseInstanceEvent call of warnUnfollowed.
-func TestUnfollowedInstanceIsRaised(t *testing.T) {
+// VALIDATES: AC-103: with no event bus, a session with no VRF device gives the warning of a
+// session that waits and no error event. The look after the device appears opens the session
+// and clears the warning.
+// PREVENTS: a report that asks for a restart of Ze, which no session needs.
+// MUTATION: return err in place of the awaitInstanceDevice branch of applyPinned (the commit
+// fails), or drop the reopenLoop call of openOnDevice (the warning stays).
+func TestInstanceWithNoEventBusRaisesOnlyTheWait(t *testing.T) {
 	f := newMissingDeviceFixture(t)
 	bus := f.report()
-	f.state.unfollowedOnce = sync.Once{}
-	f.indexes["red"] = 9
 	f.apply(t, redSession)
-	want := raisedReport{code: instanceLoopCode, subject: redSubject, fix: restartFix}
-	events := bus.events()
-	if len(events) != 1 {
-		t.Fatalf("%d error events, want 1: %+v", len(events), events)
+	clk := newStepClock()
+	stop := f.state.startReopener(nil, clk)
+	defer stop()
+	clk.awaitLook(t)
+
+	warnings, raises := bus.standing()
+	got, stands := warnings[redSubject]
+	if !stands || raises != 1 {
+		t.Fatalf("%d raises, warnings %+v, want one about %q", raises, warnings, redSubject)
 	}
-	got := events[0]
-	got.message = ""
-	if got != want {
-		t.Errorf("event = %+v, want %+v", got, want)
+	if got.code != instanceLoopCode || got.fix != instanceFix {
+		t.Errorf("warning = %+v, want code %s and fix %q", got, instanceLoopCode, instanceFix)
+	}
+
+	f.indexes["red"] = 9
+	clk.tick(t)
+	if session := f.onlySession(t); session.VRF != "red" {
+		t.Errorf("the open session is in %s, want red", session.VRF)
+	}
+	if warnings, _ := bus.standing(); len(warnings) != 0 {
+		t.Errorf("warnings left: %+v", warnings)
+	}
+	if events := bus.events(); len(events) != 0 {
+		t.Errorf("error events = %+v, want none", events)
 	}
 }
 
 // VALIDATES: a "created" event that cannot be read is raised as a defect of Ze.
 // PREVENTS: a defect that only an uncoded log line tells of.
-// MUTATION: drop the raiseUnreadCreatedEvent call of onCreatedLink.
+// MUTATION: drop the raiseUnreadCreatedEvent call of unreadCreatedEvent.
 func TestUnreadCreatedEventIsRaised(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	bus := f.report()
-	f.state.onCreatedLink(func() {})("not json")
+	created := &createdBus{}
+	stop := f.state.startReopener(created, clock.RealClock{})
+	defer stop()
+	created.handler("not json")
 	if events := bus.events(); len(events) != 1 || events[0].code != diagnostic.CodeDoctorInternalDefect {
 		t.Errorf("error events = %+v, want one under %s", events, diagnostic.CodeDoctorInternalDefect)
 	}

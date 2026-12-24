@@ -83,14 +83,21 @@ session-driving thread.
 Linux binds a socket to the index of a device. A VRF device that is deleted and
 made again keeps its name and gets a new index, so a loop of a named network
 instance would send and receive nothing from then on. `loopFor` never binds a
-running loop again. The reopen worker replaces the loop instead:
+running loop again. BFD registers each such loop with a `vrfnet.Follower`, whose
+one worker replaces the loop instead. Any service with a socket in a named
+instance can use the same follower:
 
-1. The interface monitor publishes `created` for each new link. The worker wakes
-   when the type of the link is `vrf`, and once when it starts.
-2. Under `runtimeStateGuard` it compares the index of each named VRF device with
-   the index the loop was opened on. The same index, or no device, changes
-   nothing.
-3. Otherwise it stops the loop and opens a new one for the pinned sessions, with
+1. The worker looks once when it starts, and when a loop is registered. After
+   that, the interface monitor publishes `created` for each new link, and the
+   worker looks when the type of the link is `vrf`. A process with no event bus,
+   such as BFD in a process of its own, gets no such event: there the worker
+   looks on its clock, after 1 second at first, then after twice as long each
+   time, up to 1 minute. So a loop there can wait up to 1 minute for a device
+   that exists.
+2. A look reads the links of the host once, and gives each registered loop the
+   index of its VRF device. Under `runtimeStateGuard`, BFD compares it with the
+   index the loop was opened on. The same index, or no device, changes nothing.
+3. Otherwise BFD stops the loop and opens a new one for the pinned sessions, with
    the requests they had. It does not derive the requests again: the members
    join the device after it exists, and a request derived before that could get
    another session key.
@@ -104,9 +111,9 @@ session again when its subscription closes.
 
 A commit can come before the VRF device exists. `applyPinned` then keeps the
 request of each session of that instance, warns under `doctor-bfd-instance-loop`,
-and opens the other sessions. The `created` event of the device wakes the worker,
-which opens the kept ones. A device that goes away before the worker could open
-the sessions on it gives the same warning.
+and opens the other sessions. The first look that finds the device opens the kept
+ones. This is the same in the daemon and in a process of its own. A device that
+goes away before the worker could open the sessions on it gives the same warning.
 
 Each problem of these loops is a WARN line and a report through the plugin
 report queue, under the same code:
@@ -115,7 +122,7 @@ report queue, under the same code:
 |---------|--------|---------|
 | The VRF device does not exist | warning, the subject is the instance and the hop mode | when each pinned session of that instance and mode is open, when the config has none, or when BFD stops |
 | A loop cannot be opened on the device | warning, the subject is `network instances`; one line and one raise for each cause, not for each try | at the next look that succeeds, when the config has no session of a named instance, or when BFD stops |
-| BFD cannot follow the device, or cannot close the old sockets | error event | never: it is an event |
+| BFD cannot close the old sockets | error event | never: it is an event |
 | A `created` event cannot be read | error event under `doctor-internal-defect` | never: it is an event |
 
 The raises only enter a queue, so they do not wait for the daemon while
@@ -123,10 +130,6 @@ The raises only enter a queue, so they do not wait for the daemon while
 <!-- source: internal/component/bfd/problems.go -- raiseWaitingInstance, settleWaitingInstances, reportFailedLook, clearFailedLook, raiseInstanceEvent, raiseUnreadCreatedEvent -->
 <!-- source: internal/component/bfd/reopen.go -- noteLostDevice -->
 <!-- test: internal/component/bfd/problems_test.go TestWaitingInstanceWarningEndsWithItsState, TestFailedLookIsReportedOnce, TestFailedLookWarningEndsWithItsInstance, TestLostDeviceGivesTheWaitingWarning -->
-
-A process with no event bus has no worker. There a missing device still fails the
-commit, because nothing would open the session later. `loopFor` warns once when
-it opens a loop of a named instance in such a process.
 
 A loop of the default instance is bound to no device in most configs, and the
 kernel refuses a second socket on the port while such a socket is open. The
@@ -139,8 +142,11 @@ program, not only the sockets of this process, so the window stays. When the
 kernel refuses to clear the option, the port stays open to other programs, and
 the transport raises the error event `doctor-bfd-port-shared`.
 
-<!-- source: internal/component/bfd/reopen.go -- startReopener, reopenInstanceLoops, reopenLoop, awaitInstanceDevice, warnUnfollowed -->
-<!-- test: internal/component/bfd/instance_device_missing_test.go TestMissingInstanceDeviceKeepsTheOtherSessions, TestMissingInstanceDeviceFailsWithNoWorker, TestOwnProcessWarnsThatItFollowsNoDevice -->
+<!-- source: internal/core/vrfnet/follower.go -- Follower, Register, Start, FollowRetryMax -->
+<!-- source: internal/component/bfd/reopen.go -- startReopener, followInstances, openOnDevice, reopenLoop, awaitInstanceDevice -->
+<!-- test: internal/core/vrfnet/follower_test.go TestFollowerOpensOnReturnedDevice, TestFollowerTriesAgainAfterAnError, TestRegistrationStartsALook, TestOnlyAVRFDeviceStartsALook -->
+<!-- test: internal/component/bfd/instance_device_missing_test.go TestMissingInstanceDeviceKeepsTheOtherSessions, TestMissingInstanceDeviceWaitsWithNoEventBus, TestOwnProcessFollowsTheDevice -->
+<!-- test: internal/component/bfd/problems_test.go TestInstanceWithNoEventBusRaisesOnlyTheWait -->
 <!-- source: internal/component/bfd/transport/udp_port_share.go -- portTable, warnPortShared -->
 <!-- test: internal/component/bfd/transport/udp_port_share_test.go TestPortSharedIsRaised -->
 

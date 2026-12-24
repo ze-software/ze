@@ -38,6 +38,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -69,7 +70,7 @@ type loopKey struct {
 }
 
 // pinnedRequest is what a pinned session was opened with, so that its loop can
-// be opened again with no new config (reopenInstanceLoops).
+// be opened again with no new config (openOnDevice).
 type pinnedRequest struct {
 	req      api.SessionRequest
 	shutdown bool
@@ -77,7 +78,7 @@ type pinnedRequest struct {
 
 // runtimeState owns the live engine.Loop instances and the handles for
 // each pinned session. The SDK callbacks, the clients of pluginService and the
-// reopen worker (startReopener) all change it, so each of them holds
+// follower (startReopener) all change it, so each of them holds
 // runtimeStateGuard while it does.
 type runtimeState struct {
 	loops map[loopKey]*engine.Loop
@@ -112,11 +113,12 @@ type runtimeState struct {
 	// test that builds the state alone, whose loops then log each problem
 	// with the reason it reached no bus.
 	issues engine.IssueReporter
-	// followsDevices is set in the daemon, whose event bus starts the worker that
-	// opens the loops of a named network instance again (startReopener).
-	followsDevices bool
-	// unfollowedOnce keeps warnUnfollowed to one line.
-	unfollowedOnce sync.Once
+	// follower calls openOnDevice for each loop of a named network instance, nil
+	// until startReopener.
+	follower *vrfnet.Follower
+	// followed holds what ends the registration of each loop with follower
+	// (followInstances).
+	followed map[loopKey]func()
 	// waitingInstances holds the loops whose warning is raised because a pinned session has no
 	// VRF device (raiseWaitingInstance), until settleWaitingInstances clears it.
 	waitingInstances map[loopKey]bool
@@ -136,7 +138,8 @@ func newRuntimeState() *runtimeState {
 		loopIndexes:      make(map[loopKey]int),
 		pinned:           make(map[api.Key]api.SessionHandle),
 		pinnedRequests:   make(map[api.Key]pinnedRequest),
-		linkIndexes:      hostLinkIndexes,
+		linkIndexes:      vrfnet.LinkIndexes,
+		followed:         make(map[loopKey]func()),
 		waitingInstances: make(map[loopKey]bool),
 	}
 	r.newLoop = r.udpLoop
@@ -152,7 +155,7 @@ func newRuntimeState() *runtimeState {
 // and logs a warning so the operator notices the reduced GTSM depth.
 //
 // It never binds a running loop again. When the VRF device of a named network
-// instance is made again, reopenInstanceLoops replaces the loop.
+// instance is made again, openOnDevice replaces the loop.
 func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error) {
 	if l, ok := r.loops[key]; ok {
 		// The socket is already bound, and SO_BINDTODEVICE cannot be changed on
@@ -206,7 +209,7 @@ func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error)
 	r.loops[key] = loop
 	r.loopDevices[key] = device
 	r.loopIndexes[key] = index
-	r.warnUnfollowed(key)
+	r.followInstances()
 	logger().Info("bfd loop started",
 		"vrf", key.vrf,
 		"mode", key.mode.String(),
@@ -260,6 +263,7 @@ func (r *runtimeState) stopAll() {
 	r.pinned = map[api.Key]api.SessionHandle{}
 	r.pinnedRequests = map[api.Key]pinnedRequest{}
 	r.settleWaitingInstances()
+	r.followInstances()
 }
 
 // applyConfig installs cfg and makes the runtime match it. A disabled plugin
@@ -357,7 +361,7 @@ func (r *runtimeState) applyPinned(cfg *pluginConfig) error {
 		req := requests[key]
 		req.PersistDir = cfg.persistDir
 		loop, err := r.loopFor(lk, deviceForLoop[lk])
-		if r.followsDevices && errors.Is(err, errNoInstanceDevice) {
+		if errors.Is(err, errNoInstanceDevice) {
 			r.awaitInstanceDevice(key, pinnedRequest{req: req, shutdown: s.shutdown}, err)
 			continue
 		}
@@ -406,6 +410,7 @@ func (r *runtimeState) applyPinned(cfg *pluginConfig) error {
 
 	r.cfg = cfg
 	r.settleWaitingInstances()
+	r.followInstances()
 	return reprofileErr
 }
 
@@ -938,8 +943,7 @@ func runBFDPlugin(conn net.Conn) int {
 	)
 
 	state := newRuntimeState()
-	state.followsDevices = daemonBus() != nil
-	// stopReopener ends the reopen worker OnStarted started. The worker takes
+	// stopReopener ends the follower OnStarted started. Its worker takes
 	// runtimeStateGuard, so it ends before stopAll does and outside the lock.
 	var stopReopener atomic.Pointer[func()]
 	defer func() {

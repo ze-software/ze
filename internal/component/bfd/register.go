@@ -82,15 +82,14 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 	Examples: []string{"ze show warnings", showBFDCommand, "ze show diagnostic " + engine.SendFailedCode},
 }, {
 	Code:  instanceLoopCode,
-	Title: "BFD sessions of a network instance cannot follow its VRF device",
+	Title: "BFD sessions of a network instance are not on its VRF device",
 	Description: "The sessions of a named network instance run on sockets bound to the Linux VRF device of that " +
-		"instance. Ze logs this code when the device does not exist, when the sockets cannot be opened on it, or " +
-		"when BFD runs in a process of its own, which is not told that the device was made again. In the first " +
-		"two cases the sessions of that instance are down, and Ze tries again when the device appears and then at " +
-		"growing intervals; the other sessions are not affected. In a process of its own BFD does not try again. " +
+		"instance. Ze logs this code when the device does not exist, or when the sockets cannot be opened on it. " +
+		"The sessions of that instance are then down, and Ze opens them by itself: when the device appears, and at " +
+		"growing intervals of at most a minute. BFD that runs in a process of its own is not told that the device " +
+		"appeared, so there it can take up to a minute. The other sessions are not affected. " +
 		"Ze also logs this code when it cannot close the sockets on the old device. " +
-		"Remedy: run ze show interface and look for the device named after the instance; when the log line says " +
-		"that BFD cannot follow the device, restart ze after a change of that instance. The warning clears when " +
+		"Remedy: run ze show interface and look for the device named after the instance. The warning clears when " +
 		"the sessions of the instance are open, or when the configuration no longer has them.",
 	Examples: []string{"ze show interface", showBFDCommand, "ze show diagnostic " + instanceLoopCode},
 }, {

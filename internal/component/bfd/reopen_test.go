@@ -74,11 +74,53 @@ func (f *instanceFixture) apply(t *testing.T, section string) {
 	}
 }
 
-// look runs what the worker runs at each wake.
+// look gives each loop of a named instance the index of its device, as a look of the
+// follower does.
 func (f *instanceFixture) look() error {
 	runtimeStateGuard.Lock()
 	defer runtimeStateGuard.Unlock()
-	return f.state.reopenInstanceLoops()
+	indexes, err := f.state.linkIndexes()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, key := range f.state.instanceLoopKeys() {
+		errs = append(errs, f.state.openOnDevice(key, indexes[key.vrf]))
+	}
+	return errors.Join(errs...)
+}
+
+// stepClock is a clock whose waits end only when the test ends them. It is for a
+// follower with no event bus, which asks for one wait after each look.
+type stepClock struct {
+	clock.RealClock
+	waits   chan chan time.Time
+	current chan time.Time
+}
+
+func newStepClock() *stepClock { return &stepClock{waits: make(chan chan time.Time, 64)} }
+
+func (c *stepClock) After(time.Duration) <-chan time.Time {
+	fire := make(chan time.Time, 1)
+	c.waits <- fire
+	return fire
+}
+
+// awaitLook waits for the end of a look.
+func (c *stepClock) awaitLook(t *testing.T) {
+	t.Helper()
+	select {
+	case c.current = <-c.waits:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the end of a look")
+	}
+}
+
+// tick ends the wait after the last look, and waits for the end of the next one.
+func (c *stepClock) tick(t *testing.T) {
+	t.Helper()
+	c.current <- time.Time{}
+	c.awaitLook(t)
 }
 
 // onlySession answers the one session `show bfd` prints.
@@ -96,7 +138,7 @@ func (f *instanceFixture) onlySession(t *testing.T) api.SessionState {
 // The next commit finds that session and opens no other.
 // PREVENTS: a session that stays down until ze restarts, because its socket is
 // bound to a device that is gone.
-// MUTATION: drop the r.reopenLoop call from reopenInstanceLoops, and the old
+// MUTATION: drop the r.reopenLoop call from openOnDevice, and the old
 // loop stays.
 func TestInstanceLoopReopensOnANewDevice(t *testing.T) {
 	f := newInstanceFixture(t, "")
@@ -105,7 +147,7 @@ func TestInstanceLoopReopensOnANewDevice(t *testing.T) {
 
 	f.indexes["red"] = 9
 	if err := f.look(); err != nil {
-		t.Fatalf("reopenInstanceLoops: %v", err)
+		t.Fatalf("look: %v", err)
 	}
 	if f.state.loops[redLoop] == old {
 		t.Fatal("the loop is still the one bound to the device that is gone")
@@ -132,7 +174,7 @@ func TestInstanceLoopReopensOnANewDevice(t *testing.T) {
 // again.
 // PREVENTS: a BFD session that flaps, and takes BGP with it, each time some
 // other VRF device is made.
-// MUTATION: drop the index comparison, the `present` guard or the DeleteFunc on
+// MUTATION: drop the index comparison, the `index == 0` guard or the DeleteFunc on
 // api.DefaultVRF, and one case opens a loop.
 func TestInstanceLoopStaysWhileItsDeviceDoes(t *testing.T) {
 	f := newInstanceFixture(t, "")
@@ -175,7 +217,7 @@ func TestReopenedSessionStaysShutDown(t *testing.T) {
 	}
 	f.indexes["red"] = 9
 	if err := f.look(); err != nil {
-		t.Fatalf("reopenInstanceLoops: %v", err)
+		t.Fatalf("look: %v", err)
 	}
 	if got := f.onlySession(t).State; got != want {
 		t.Errorf("state on the new loop = %s, want %s", got, want)
@@ -192,7 +234,7 @@ func TestFailedReopenIsTriedAgain(t *testing.T) {
 	f.indexes["red"] = 9
 	f.refuse = true
 	if err := f.look(); !errors.Is(err, errNoSuchDevice) {
-		t.Fatalf("reopenInstanceLoops = %v, want %v", err, errNoSuchDevice)
+		t.Fatalf("look = %v, want %v", err, errNoSuchDevice)
 	}
 	f.refuse = false
 	if err := f.look(); err != nil {
@@ -210,7 +252,7 @@ func TestLoopWithoutSessionsIsDropped(t *testing.T) {
 	f.apply(t, `{"bfd":{"enabled":"true"}}`)
 	f.indexes["red"] = 9
 	if err := f.look(); err != nil {
-		t.Fatalf("reopenInstanceLoops: %v", err)
+		t.Fatalf("look: %v", err)
 	}
 	if _, open := f.state.loops[redLoop]; open {
 		t.Error("the loop of red is still open with no session")
@@ -236,29 +278,11 @@ func (b *createdBus) Subscribe(namespace, eventType string, handler func(any)) f
 	return func() { b.ended = true }
 }
 
-// VALIDATES: only the "created" event of a VRF device, or one that cannot be
-// read, starts a look.
-// PREVENTS: a read of every link of the host each time any link is made.
-// MUTATION: drop the linkType comparison of onCreatedLink.
-func TestOnlyAVRFDeviceStartsALook(t *testing.T) {
-	for payload, want := range map[string]int{
-		`{"name":"red","unit":0,"type":"vrf","index":9,"mtu":65575}`:   1,
-		`{"name":"dum0","unit":0,"type":"dummy","index":8,"mtu":1500}`: 0,
-		`not json`: 1,
-	} {
-		signals := 0
-		newRuntimeState().onCreatedLink(func() { signals++ })(payload)
-		if signals != want {
-			t.Errorf("%s: %d signals, want %d", payload, signals, want)
-		}
-	}
-}
-
 // VALIDATES: AC-22: the worker looks once at the start, and again after the
 // "created" event of a VRF device. It ends when it is stopped.
 // PREVENTS: a worker that nothing wakes.
-// MUTATION: subscribe to another event, or drop the reopenInstanceLoops call
-// from reopenOn.
+// MUTATION: give the follower no Bus in startReopener, or drop its followInstances
+// call.
 func TestVRFDeviceEventWakesTheReopener(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	looks := make(chan struct{}, 8)

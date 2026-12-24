@@ -1119,16 +1119,18 @@ instance when the device appears. `show bfd` does not list them until then.
 `ze show warnings` lists both warnings until the sessions are open, or until the
 configuration no longer has them.
 
-There are two exceptions, and both need a restart of Ze:
+BFD that runs in a process of its own does the same, but it is not told that a
+device was made. It looks by itself, so its sessions can stay down for up to a
+minute after the device appears.
 
-- BFD that runs in a process of its own is not told that a device was made again.
-  It logs one warning and raises one error event, under the same code, when it
-  opens a session of a named instance. There a commit fails while the VRF device does not exist.
-- A single-hop socket of the default instance that is bound to an interface stays
-  on that interface when it is deleted and made again, and then reaches nothing.
-<!-- source: internal/component/bfd/reopen.go -- reopenInstanceLoops, startReopener, awaitInstanceDevice, warnUnfollowed -->
+One case needs a restart of Ze: a single-hop socket of the default instance that
+is bound to an interface stays on that interface when it is deleted and made
+again, and then reaches nothing.
+<!-- source: internal/component/bfd/reopen.go -- openOnDevice, startReopener, awaitInstanceDevice -->
+<!-- source: internal/core/vrfnet/follower.go -- Follower, FollowRetryMax -->
 <!-- source: internal/component/bfd/problems.go -- settleWaitingInstances, clearFailedLook -->
 <!-- test: internal/component/bfd/reopen_test.go TestInstanceLoopReopensOnANewDevice -->
+<!-- test: internal/component/bfd/instance_device_missing_test.go TestOwnProcessFollowsTheDevice -->
 
 `SO_BINDTODEVICE` can only name one device per socket, so under a
 non-default VRF the session `interface` leaf is ignored -- the socket

@@ -144,5 +144,5 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `tmplink` — Checkout `tmp/` path layout and 9p share mapping for QEMU guests.
 - `version` — Build and VCS version metadata for Ze binaries.
 - `vpp/events` — Event constants published by the VPP component.
-- `vrfnet` — Opens sockets inside a named network instance (a Linux VRF device), tells which links belong to one, and holds whether this router has one, and whether a watcher of the links would know.
+- `vrfnet` — Opens sockets inside a named network instance (a Linux VRF device), tells which links belong to one, holds whether this router has one, and whether a watcher of the links would know, and calls the users of an instance when its device is made again (`Follower`).
 - `watchdog` — Bounded background goroutine monitoring scheduler drift and registered liveness probes.

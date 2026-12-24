@@ -2425,8 +2425,8 @@ The sysctl plugin raises an error event for a kernel tunable that it cannot put 
 <!-- test: internal/component/sysctl/problems_test.go TestRefusedPutBackIsReported, TestDefaultConflictIsReported, TestUndecodedEventIsReported -->
 
 BFD raises `doctor-bfd-instance-loop` for the sessions of a named network instance: a warning
-while they cannot be opened on their VRF device, and an error event when BFD cannot follow that
-device. It raises an error event when a BFD port stays open to other programs
+while they cannot be opened on their VRF device, and an error event when the sockets on the old
+device cannot be closed. It raises an error event when a BFD port stays open to other programs
 (`doctor-bfd-port-shared`). LDP raises an error event when a session starts and the addresses of
 this router cannot be listed (`doctor-ldp-addresses-unread`).
 <!-- source: internal/component/bfd/problems.go -- raiseWaitingInstance, reportFailedLook, raiseInstanceEvent -->

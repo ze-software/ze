@@ -4,14 +4,12 @@ package bfd
 
 import (
 	"bytes"
-	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bfd/engine"
-	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // twoInstanceSessions holds three sessions of the default instance and one of red.
@@ -58,7 +56,6 @@ func captureLog(t *testing.T) *bytes.Buffer {
 // second count is 3).
 func TestMissingInstanceDeviceKeepsTheOtherSessions(t *testing.T) {
 	f := newMissingDeviceFixture(t)
-	f.state.followsDevices = true
 	log := captureLog(t)
 	count := func() (defaults, red int) {
 		for _, session := range (&pluginService{state: f.state}).Snapshot() {
@@ -90,58 +87,120 @@ func TestMissingInstanceDeviceKeepsTheOtherSessions(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-22: in a process with no worker, a missing VRF device still fails the
-// commit, because nothing would open the session later.
-// PREVENTS: a commit that succeeds and leaves a session closed for good.
-// MUTATION: drop the followsDevices condition of applyPinned.
-func TestMissingInstanceDeviceFailsWithNoWorker(t *testing.T) {
+// VALIDATES: AC-103: with no event bus, a commit whose VRF device does not exist opens every
+// session of the default instance and keeps the one of red. The look after the device appears
+// opens it, on the clock alone.
+// PREVENTS: a commit that fails in a process of its own, and a session closed for good.
+// MUTATION: return err in place of the awaitInstanceDevice branch of applyPinned (the commit
+// fails), or drop the followInstances call of startReopener (no look comes).
+func TestMissingInstanceDeviceWaitsWithNoEventBus(t *testing.T) {
 	f := newMissingDeviceFixture(t)
-	cfg, err := parseSections([]sdk.ConfigSection{{Root: configRoot, Data: twoInstanceSessions}})
-	if err != nil {
-		t.Fatalf("parseSections: %v", err)
+	want := func(when string, defaults, red int) {
+		t.Helper()
+		open := map[string]int{}
+		for _, session := range (&pluginService{state: f.state}).Snapshot() {
+			open[session.VRF]++
+		}
+		if open[api.DefaultVRF] != defaults || open["red"] != red {
+			t.Fatalf("%s: open sessions = %v, want %d default and %d of red", when, open, defaults, red)
+		}
 	}
-	runtimeStateGuard.Lock()
-	defer runtimeStateGuard.Unlock()
-	if err := f.state.applyConfig(cfg); !errors.Is(err, errNoInstanceDevice) {
-		t.Errorf("applyConfig = %v, want %v", err, errNoInstanceDevice)
-	}
+
+	f.apply(t, twoInstanceSessions)
+	want("after the commit", 3, 0)
+	clk := newStepClock()
+	stop := f.state.startReopener(nil, clk)
+	defer stop()
+	clk.awaitLook(t)
+	want("after a look with no device", 3, 0)
+
+	f.indexes["red"] = 11
+	clk.tick(t)
+	want("after a look with the device", 3, 1)
 }
 
-// VALIDATES: AC-22: BFD in a process of its own warns once when it opens a loop of a
-// named instance. It does not warn for the default instance, and the daemon, which
-// follows the device, never does.
-// PREVENTS: sessions that stay down after a device was made again, with nothing in the
-// log to say why.
-// MUTATION: drop the warnUnfollowed call from loopFor (own process), its followsDevices
-// return (daemon), or its DefaultVRF return (default instance).
-func TestOwnProcessWarnsThatItFollowsNoDevice(t *testing.T) {
-	for name, tc := range map[string]struct {
-		follows bool
-		vrfs    []string
-		want    int
-	}{
-		"own process":      {vrfs: []string{"blue", "green"}, want: 1},
-		"daemon":           {follows: true, vrfs: []string{"blue"}},
-		"default instance": {vrfs: []string{api.DefaultVRF}},
-	} {
+// VALIDATES: AC-103: BFD in a process of its own opens the loops of two named instances again
+// when their devices are made again, as the daemon does, and no line says that it cannot. A
+// loop of the default instance is not followed.
+// PREVENTS: sessions that stay down after a device was made again, until Ze restarts.
+// MUTATION: drop the followInstances call of startReopener (both processes), give the follower
+// no Bus (daemon), or drop the DeleteFunc of instanceLoopKeys (default instance).
+func TestOwnProcessFollowsTheDevice(t *testing.T) {
+	const twoNamedInstances = `{"bfd":{"enabled":"true","multi-hop-session":{` +
+		`"192.0.2.8":{"local":"192.0.2.1","vrf":"blue"},"192.0.2.9":{"local":"192.0.2.1","vrf":"green"}}}}`
+	blue := loopKey{vrf: "blue", mode: api.MultiHop}
+	green := loopKey{vrf: "green", mode: api.MultiHop}
+
+	for _, daemon := range []bool{false, true} {
+		name := "own process"
+		if daemon {
+			name = "daemon"
+		}
 		t.Run(name, func(t *testing.T) {
 			f := newInstanceFixture(t, "")
-			state := newRuntimeState()
-			state.linkIndexes = func() (map[string]int, error) { return map[string]int{"blue": 3, "green": 4}, nil }
-			state.newLoop = f.state.newLoop
-			state.followsDevices = tc.follows
 			log := captureLog(t)
-			runtimeStateGuard.Lock()
-			defer runtimeStateGuard.Unlock()
-			defer state.stopAll()
-			for _, vrf := range tc.vrfs {
-				if _, err := state.loopFor(loopKey{vrf: vrf, mode: api.MultiHop}, vrf); err != nil {
-					t.Fatalf("loopFor %s: %v", vrf, err)
-				}
+			f.indexes = map[string]int{"blue": 3, "green": 4}
+			f.apply(t, twoNamedInstances)
+			// Each look reads the links once, and each loop it opens reads them again.
+			reads := make(chan struct{}, 64)
+			f.state.linkIndexes = func() (map[string]int, error) {
+				indexes := f.indexes
+				reads <- struct{}{}
+				return indexes, nil
 			}
-			if got := strings.Count(log.String(), "cannot follow the VRF device"); got != tc.want {
-				t.Errorf("%d warnings, want %d: %s", got, tc.want, log)
+
+			clk := newStepClock()
+			var stop, look func()
+			if daemon {
+				bus := &createdBus{}
+				stop = f.state.startReopener(bus, clk)
+				look = func() { bus.handler(`{"name":"blue","unit":0,"type":"vrf","index":13,"mtu":65575}`) }
+				awaitLook(t, reads, "the look at the start")
+			} else {
+				stop = f.state.startReopener(nil, clk)
+				look = func() { clk.tick(t) }
+				clk.awaitLook(t)
+				awaitLook(t, reads, "the look at the start")
+			}
+
+			f.indexes = map[string]int{"blue": 13, "green": 14}
+			look()
+			for _, what := range []string{"the next look", "the first loop", "the second loop"} {
+				awaitLook(t, reads, what)
+			}
+			// The last read is made under the guard, so stop waits for the loop it is for.
+			stop()
+
+			if got := f.state.loopIndexes[blue]; got != 13 {
+				t.Errorf("the loop of blue is on index %d, want 13", got)
+			}
+			if got := f.state.loopIndexes[green]; got != 14 {
+				t.Errorf("the loop of green is on index %d, want 14", got)
+			}
+			if sessions := (&pluginService{state: f.state}).Snapshot(); len(sessions) != 2 {
+				t.Errorf("%d open sessions, want 2: %+v", len(sessions), sessions)
+			}
+			if strings.Contains(log.String(), "cannot follow") {
+				t.Errorf("a line says that BFD cannot follow the device: %s", log)
 			}
 		})
 	}
+
+	t.Run("default instance", func(t *testing.T) {
+		f := newInstanceFixture(t, "")
+		f.indexes = map[string]int{api.DefaultVRF: 3}
+		f.apply(t, `{"bfd":{"enabled":"true","multi-hop-session":{"192.0.2.8":{"local":"192.0.2.1"}}}}`)
+		// The loop of red has no session left. A look that finds its device made again drops it.
+		f.indexes["red"] = 9
+		if err := f.look(); err != nil {
+			t.Fatalf("setup: %v", err)
+		}
+		stop := f.state.startReopener(nil, newStepClock())
+		defer stop()
+		runtimeStateGuard.Lock()
+		defer runtimeStateGuard.Unlock()
+		if len(f.state.followed) != 0 {
+			t.Errorf("%d loops are followed, want none", len(f.state.followed))
+		}
+	})
 }

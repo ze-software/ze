@@ -18,8 +18,6 @@ import (
 const (
 	// instanceFix shows whether the VRF device of an instance exists.
 	instanceFix = "ze show interface"
-	// restartFix opens every loop again.
-	restartFix = "ze request restart"
 	// lookSubject is the subject of a look that failed: it is about every named instance.
 	lookSubject = "network instances"
 )
@@ -105,7 +103,7 @@ type failedLook struct {
 	raises issuequeue.RunRaises
 }
 
-// reportFailedLook logs and raises that a look could not open the loops it had to. The worker
+// reportFailedLook logs and raises that a look could not open the loops it had to. The follower
 // tries again up to every minute, so one cause is logged and raised once: only a raise that the
 // daemon refused is repeated. The warning stands until clearFailedLook. The caller MUST hold
 // runtimeStateGuard.

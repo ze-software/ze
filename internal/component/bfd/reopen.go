@@ -1,18 +1,15 @@
 // Design: docs/architecture/bfd.md -- a loop follows the VRF device of its instance
 // Related: bfd.go -- runtimeState, whose loops this file opens again
-// Related: register.go -- eventBus, the bus the worker listens on
+// Related: register.go -- eventBus, the bus the follower listens on
 // Related: problems.go -- the reports that go with the Warn lines
 
 package bfd
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
@@ -21,20 +18,15 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/events"
-	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
-// The wait before the next try after a loop could not be opened again. It
-// doubles from the first to the second.
-const (
-	reopenRetryMin = time.Second
-	reopenRetryMax = time.Minute
-)
+// reopenRetryMax is the longest time between two tries to open a loop again.
+const reopenRetryMax = vrfnet.FollowRetryMax
 
 // instanceLoopCode is the doctor code of a loop of a named network instance that
-// is not on the VRF device of that instance, or cannot follow it.
+// is not on the VRF device of that instance.
 const instanceLoopCode = "doctor-bfd-instance-loop"
 
 // errNoInstanceDevice says that a loop could not be opened because the VRF device
@@ -65,19 +57,6 @@ func (r *runtimeState) udpLoop(key loopKey, device string, bindV6 bool) *engine.
 	return engine.NewLoopWithEcho(tr, echoTr, clock.RealClock{})
 }
 
-// hostLinkIndexes is runtimeState.linkIndexes on a running router.
-func hostLinkIndexes() (map[string]int, error) {
-	links, err := net.Interfaces()
-	if err != nil {
-		return nil, fmt.Errorf("read the interfaces of this host: %w", err)
-	}
-	indexes := make(map[string]int, len(links))
-	for i := range links {
-		indexes[links[i].Name] = links[i].Index
-	}
-	return indexes, nil
-}
-
 // instanceIndex answers the index of the VRF device a loop of key is about to
 // be bound to. It is 0 for the default instance, which has no such device, and
 // for a device that does not exist, which the bind then refuses.
@@ -93,8 +72,8 @@ func (r *runtimeState) instanceIndex(key loopKey) (int, error) {
 }
 
 // awaitInstanceDevice keeps the pinned session of key, whose VRF device does not
-// exist, for the worker. The "created" event of the device starts the look that
-// opens it. The caller MUST hold runtimeStateGuard.
+// exist, for the follower. The first look that finds the device opens it
+// (openOnDevice). The caller MUST hold runtimeStateGuard.
 func (r *runtimeState) awaitInstanceDevice(key api.Key, request pinnedRequest, cause error) {
 	r.pinnedRequests[key] = request
 	raiseErr := r.raiseWaitingInstance(loopKey{vrf: key.VRF, mode: key.Mode}, cause)
@@ -123,33 +102,35 @@ func (r *runtimeState) noteLostDevice(key loopKey) {
 		"fix", instanceFix, issuequeue.Outcome(raiseErr))
 }
 
-// warnUnfollowed says once that no worker follows the VRF device of the loop of
-// key. The caller MUST hold runtimeStateGuard.
-func (r *runtimeState) warnUnfollowed(key loopKey) {
-	if r.followsDevices {
+// followInstances registers each loop of instanceLoopKeys with the follower, and
+// withdraws every other one. It does nothing before startReopener, which calls it.
+// The caller MUST hold runtimeStateGuard.
+func (r *runtimeState) followInstances() {
+	if r.follower == nil {
 		return
 	}
-	if key.vrf == api.DefaultVRF {
-		return
+	keys := r.instanceLoopKeys()
+	for key, withdraw := range r.followed {
+		if !slices.Contains(keys, key) {
+			withdraw()
+			delete(r.followed, key)
+		}
 	}
-	r.unfollowedOnce.Do(func() {
-		raiseErr := r.raiseInstanceEvent(instanceLoopCode, instanceSubject(key),
-			"BFD runs in a process of its own and cannot follow the VRF device of a network instance: "+
-				"restart ze after a change of the instance, or its BFD sessions stay down", restartFix)
-		logger().Warn("bfd runs in a process of its own and cannot follow the VRF device of a network instance",
-			"code", instanceLoopCode, "vrf", key.vrf, "mode", key.mode.String(),
-			"effect", "when ze makes that device again, the BFD sessions of the instance stay down until ze restarts",
-			"fix", restartFix, issuequeue.Outcome(raiseErr))
-	})
+	for _, key := range keys {
+		if _, follows := r.followed[key]; follows {
+			continue
+		}
+		r.followed[key] = r.follower.Register(key.vrf, func(index int) error {
+			runtimeStateGuard.Lock()
+			defer runtimeStateGuard.Unlock()
+			return r.openOnDevice(key, index)
+		})
+	}
 }
 
-// reopenInstanceLoops opens again each loop of a named network instance whose
-// VRF device is not the one its sockets are bound to, with the pinned sessions
-// it carried. After an error the caller has to try again.
-//
-// Linux binds a socket to the index of a device. A device that is deleted and
-// made again keeps its name and has a new index, so the old socket receives
-// nothing and sends nothing until it is opened again.
+// openOnDevice opens the loop of key again, with the pinned sessions it carried,
+// when its sockets are not on the VRF device with index. An index of 0 says that
+// the device does not exist. After an error the follower tries again.
 //
 // The sessions keep the requests they were opened with. The members join the
 // new device after it exists, so a request made canonical at this moment could
@@ -161,30 +142,21 @@ func (r *runtimeState) warnUnfollowed(key loopKey) {
 // has to treat a closed subscription as they do, and ask for its session again.
 //
 // The caller MUST hold runtimeStateGuard.
-func (r *runtimeState) reopenInstanceLoops() error {
-	keys := r.instanceLoopKeys()
-	if len(keys) == 0 {
+func (r *runtimeState) openOnDevice(key loopKey, index int) error {
+	if index == 0 {
+		// The look that finds the device again opens the loop.
+		r.noteLostDevice(key)
 		return nil
 	}
-	indexes, err := r.linkIndexes()
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, key := range keys {
-		index, present := indexes[key.vrf]
-		if !present {
-			// The event of the device that comes back starts the next look.
-			r.noteLostDevice(key)
-			continue
+	if _, open := r.loops[key]; open {
+		if r.loopIndexes[key] == index {
+			return nil
 		}
-		if _, open := r.loops[key]; open && r.loopIndexes[key] == index {
-			continue
-		}
-		errs = append(errs, r.reopenLoop(key))
 	}
+	err := r.reopenLoop(key)
 	r.settleWaitingInstances()
-	return errors.Join(errs...)
+	r.followInstances()
+	return err
 }
 
 // instanceLoopKeys answers, in a fixed order, the loops of the named network
@@ -270,92 +242,46 @@ func (r *runtimeState) restorePinned(loop *engine.Loop, key api.Key) error {
 	return nil
 }
 
-// createdLinkType reads the kind of link an interface "created" event is about.
-func createdLinkType(payload string) (string, error) {
-	var link struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal([]byte(payload), &link); err != nil {
-		return "", fmt.Errorf("read the created event of an interface: %w", err)
-	}
-	return link.Type, nil
+// unreadCreatedEvent logs and raises that the payload of an interface "created"
+// event could not be read.
+func (r *runtimeState) unreadCreatedEvent(cause error) {
+	raiseErr := r.raiseUnreadCreatedEvent(cause)
+	logger().Warn("bfd compares every VRF device, because it cannot tell which link was made",
+		"code", diagnostic.CodeDoctorInternalDefect, "err", cause, "fix", "ze show errors",
+		issuequeue.Outcome(raiseErr))
 }
 
-// onCreatedLink answers a handler of the interface "created" event that calls
-// signal when the link is a VRF device.
-func (r *runtimeState) onCreatedLink(signal func()) func(payload string) {
-	return func(payload string) {
-		linkType, err := createdLinkType(payload)
-		if err != nil {
-			// The look compares indexes, so one too many changes nothing.
-			raiseErr := r.raiseUnreadCreatedEvent(err)
-			logger().Warn("bfd compares every VRF device, because it cannot tell which link was made",
-				"code", diagnostic.CodeDoctorInternalDefect, "err", err, "fix", "ze show errors",
-				issuequeue.Outcome(raiseErr))
-			signal()
-			return
-		}
-		if linkType == vrfLinkType {
-			signal()
-		}
-	}
-}
-
-// startReopener starts the worker that opens a loop again when the VRF device
-// of its instance comes back. The answer ends the worker and waits for it. The
-// caller MUST call it once, without runtimeStateGuard held. A process with no
-// event bus has no worker.
+// startReopener starts the follower that opens a loop again when the VRF device
+// of its instance comes back. With no event bus, which is so in a process of its
+// own, the follower looks on clk alone. The answer ends the follower and waits for
+// it. The caller MUST call it once, without runtimeStateGuard held.
 func (r *runtimeState) startReopener(bus ze.EventBus, clk clock.Clock) (stop func()) {
-	if bus == nil {
-		return func() {}
-	}
-	// One slot is enough: a wake that waits is for a look that has not started,
-	// and that look sees every device made before it.
-	wake := make(chan struct{}, 1)
-	signal := func() {
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
-	}
-	unsubscribe := bus.Subscribe(ifaceevents.Namespace, ifaceevents.EventCreated, events.AsString(r.onCreatedLink(signal)))
-	// A device made again before the subscription sent its event to nobody.
-	signal()
-
-	done := make(chan struct{})
-	var worker sync.WaitGroup
-	worker.Go(func() { r.reopenOn(wake, done, clk) })
-	return func() {
-		unsubscribe()
-		close(done)
-		worker.Wait()
-	}
+	follower := vrfnet.NewFollower(vrfnet.FollowerInputs{
+		Bus:    bus,
+		Clock:  clk,
+		Links:  r.linkIndexes,
+		Looked: func(err error) { r.reportLook(err, clk.Now()) },
+		Unread: r.unreadCreatedEvent,
+	})
+	runtimeStateGuard.Lock()
+	r.follower = follower
+	r.followInstances()
+	runtimeStateGuard.Unlock()
+	return follower.Start()
 }
 
-// reopenOn is the reopen worker. It ends when done closes.
-func (r *runtimeState) reopenOn(wake, done <-chan struct{}, clk clock.Clock) {
-	delay := reopenRetryMin
-	var retry <-chan time.Time
-	for {
-		select {
-		case <-done:
-			return
-		case <-wake:
-			delay = reopenRetryMin
-		case <-retry:
-		}
-		runtimeStateGuard.Lock()
-		err := r.reopenInstanceLoops()
-		if err != nil {
-			r.reportFailedLook(err, clk.Now())
-		} else {
-			r.clearFailedLook()
-		}
-		runtimeStateGuard.Unlock()
-		retry = nil
-		if err != nil {
-			retry = clk.After(delay)
-			delay = min(2*delay, reopenRetryMax)
-		}
+// reportLook reports the outcome of one look of the follower.
+func (r *runtimeState) reportLook(err error, now time.Time) {
+	runtimeStateGuard.Lock()
+	defer runtimeStateGuard.Unlock()
+	if err == nil {
+		r.clearFailedLook()
+		return
 	}
+	// A commit can remove the last loop of a named instance after the look failed.
+	if len(r.instanceLoopKeys()) == 0 {
+		r.clearFailedLook()
+		return
+	}
+	r.reportFailedLook(err, now)
 }
