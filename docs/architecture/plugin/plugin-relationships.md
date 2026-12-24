@@ -585,10 +585,11 @@ plugin's registration changes.
 | bgp-watchdog | Yes (`bgp`) | own handlers: merges pools, keeps announce state, withdraws removed announced entries |
 | bgp-rpki | Yes (`bgp`; reads `pki`) | own handlers |
 | bgp-bmp | Yes (`bgp`, `environment`, `system`; reads `policy`) | own handlers |
+| redistribute-orchestrator | Yes (`redistribute`, `network/instance/*/redistribute`; reads `policy`) | own handlers: compiles the import rules of each table and replaces them together |
 | bgp-epe, bgp-ls-export | Yes (`bgp epe`, `bgp ls-export`) | own handlers |
 | bgp-gr, bgp-hostname, bgp-llnh, bgp-softver | Yes (`bgp`) | applies nothing: their config is a capability declaration, and a change to it is refused by `DeclareCapabilitiesFrom` |
 | bgp-route-refresh | Yes (`bgp`) | applies nothing: reads no leaf; the engine advertises route-refresh |
-| bgp-adj-rib-in, bgp-aigp, bgp-capa, bgp-rr, bgp-rpki-decorator, redistribute-orchestrator | No | no `WantsConfig`, no `ConfigReads` |
+| bgp-adj-rib-in, bgp-aigp, bgp-capa, bgp-rr, bgp-rpki-decorator | No | no `WantsConfig`, no `ConfigReads` |
 | iface-dhcp | No | no config root, no `WantsConfig`: the `interface` plugin creates its DHCP clients through the factory iface-dhcp registers (`iface.SetDHCPClientFactory`) |
 | All NLRI plugins | No | Pure codec, no config involvement |
 
