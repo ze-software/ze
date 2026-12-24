@@ -86,6 +86,9 @@ func startWedgedVPP(ctx context.Context, args []string, message, body string) (r
 	if !waitForFile(ctx, socket, WaitAttempts(10, wedgedPollDelay, 100), wedgedPollDelay) {
 		return nil, nil, errors.New("the stub socket did not appear")
 	}
+	if err := rig.store(ctx, body); err != nil {
+		return nil, nil, err
+	}
 	ready := filepath.Join(dir, "ready")
 	ze, err := startVPPZe(ctx, rig.config(body), map[string]string{
 		envConfigDir: dir, envSSHEphemeral: rig.addressFile(), envReadyFile: ready,
@@ -119,6 +122,25 @@ func (rig *wedgedVPP) config(body string) string {
 		"telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port " + rig.metricsPort + "; } } }\n" +
 		"vpp { enabled true; external true; api-socket " + rig.socket + "; lcp { enabled false; } }\n" +
 		body + rig.login
+}
+
+// store puts the config around body in the store of ze, as on a router. Without a
+// stored config `show doctor` runs no check that comes after the config, and the
+// check for skipped static routes is one.
+func (rig *wedgedVPP) store(ctx context.Context, body string) error {
+	path := filepath.Join(rig.dir, "stored.conf")
+	if err := os.WriteFile(path, []byte(rig.config(body)), 0o600); err != nil {
+		return err
+	}
+	code, stdout, stderr, err := runCaptured(ctx, miscEnvironment(map[string]string{envConfigDir: rig.dir}), "",
+		"ze", "config", "import", "--yes", "--name", "ze.conf", path)
+	if err != nil {
+		return fmt.Errorf("store the config: %w", err)
+	}
+	if code != 0 {
+		return fmt.Errorf("store the config: exit %d: %s%s", code, stdout, stderr)
+	}
+	return nil
 }
 
 // silence makes the stub leave the message of the rig unanswered.

@@ -139,7 +139,7 @@ func vppWorkPaths(prefix string) (string, string, string, error) {
 
 // startVPPStub starts the VPP stub. extra are more words of `le test vpp stub`.
 func startVPPStub(ctx context.Context, socket, log string, deadline int, extra ...string) (*fixtureProcess, error) {
-	words := append([]string{"test", "vpp", vppStubWord, "--socket", socket, "--log", log, "--deadline", strconv.Itoa(deadline), "-v"}, extra...)
+	words := append([]string{areaTest, "vpp", vppStubWord, "--socket", socket, "--log", log, "--deadline", strconv.Itoa(deadline), "-v"}, extra...)
 	return startFixtureProcess(ctx, os.Environ(), "le", words...)
 }
 
