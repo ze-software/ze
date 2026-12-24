@@ -5387,7 +5387,7 @@ the IPv6 routes again after one, when the kernel is set to hide these losses
 address a socket is bound to
 (`plan/release/fixes/spec-outbound-source-address-explicit.md`, sections 1 and 2).
 The Junos row is what another vendor does when a boot refuses its configuration
-(`plan/release/fixes/spec-start-from-an-accepted-configuration.md`).
+(`spec-start-from-an-accepted-configuration`).
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|

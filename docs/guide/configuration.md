@@ -6571,6 +6571,7 @@ terminal, in the log, in `ze show doctor`, and at each SSH login. Only when no
 earlier version is recorded, on `ze -`, or when that earlier version is refused
 too does Ze exit with status 1 and bind nothing. Some refusals add the reason and
 the fix on the lines below it:
+<!-- source: cmd/ze/hub/rescue_report.go -- activateAndReportRescue -->
 
 ```
 error: load config: config validation failed:

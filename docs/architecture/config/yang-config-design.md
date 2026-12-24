@@ -2706,6 +2706,7 @@ merges them, so concatenating two valid config texts produces valid config.
 |---------------------|------|
 | Parsed YANG tree | When a loaded config tree is in memory |
 | Set command lines | When building or merging config text |
+<!-- source: cmd/ze/hub/rescue.go -- BuildRescueMark -->
 
 ### Environment plumbing trap (`envPlumbingTable`)
 

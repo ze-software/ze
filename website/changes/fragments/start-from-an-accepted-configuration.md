@@ -2,8 +2,8 @@
 spec: start-from-an-accepted-configuration
 topic: Config
 feature: config-rescue
-pages: docs/guide/authentication.md, docs/guide/bgp-policy.md, docs/guide/config-editor.md, docs/guide/config-reload.md, docs/guide/configuration.md, docs/guide/health-checks.md, docs/guide/operations.md, docs/guide/policy-routing.md, website/faq/faq.md
-compare: website/compare/nos.md
+pages: docs/guide/configuration.md
+compare: none: website/compare/nos.md was updated by 288ae261ab
 ---
 
 ## Before

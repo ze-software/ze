@@ -35,6 +35,7 @@ never excludes that route at startup. Instead, startup treats it as a refused
 configuration text and runs the earlier configuration recorded on this router
 (`docs/architecture/hub-architecture.md`, "Starting from an earlier accepted
 configuration").
+<!-- source: cmd/ze/hub/rescue.go -- newRescueRequest -->
 
 ### One `ze_pr` table for every policy
 

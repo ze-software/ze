@@ -51,6 +51,7 @@ writing `meta/config/last-known-good-pushed`. Accepted full-store recovery and
 single-exec earlier-configuration restarts therefore run immediately after this
 last borrower and the daemon's own deferred cleanup have finished.
 <!-- source: cmd/ze/ze_core_start.go -- cmdStart -->
+<!-- source: cmd/ze/ze_core_start_recovery.go -- execRescueOrReport -->
 <!-- source: cmd/ze/health_revert.go -- HealthRevert.Start, HealthRevert.Cancel, HealthRevert.Wait -->
 <!-- source: cmd/ze/hub/config_upload.go -- configMutationOwner.Upload -->
 
