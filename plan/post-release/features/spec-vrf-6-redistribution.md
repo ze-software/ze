@@ -24,6 +24,8 @@ Phase 6 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lifts Phas
 - **Static `next-table <instance>`:** native VPP table-lookup `FibPath` (`SwIfIndex = ~0`, zero next-hop, `FibPath.TableID = targetTable`) and Ze kernel `lwtunnel` patch (`deploy/kernel/runtime/patches/`, refused on stock distro kernels). Direct self-loops (`X -> X`) and exact-same-prefix cycles are refused at verify. **Overlapping two-way `next-table` routes** (e.g., `red` `0.0.0.0/0 -> default` and `default` `10.1.0.0/24 -> red`) are allowed, protected by the runtime recursion depth cap and mandatory non-deferrable bounce-drop tests.
 - **LNS Surfprotect return-path routing half:** installs `next-table default` for subscriber pool prefixes inside `surfprotect` (`table 1001`). Full end-to-end stateful/NAT LNS return completes in Phase 7 (`spec-vrf-7-firewall-and-conntrack.md`) once the full VyOS conntrack-zone fix lands.
 
+- **`policy route ... then { network-instance <name>; }`:** a packet that a policy matches is routed by the table of the instance it names. It moved here from Phase 4: option (a) of choice C-5 in `spec-vrf-4-protocols-and-services.md`, taken at the recommended option while Thomas is away. It is not his ruling, and he can reverse it. The design of this spec writes its criteria.
+
 ## Required Reading
 
 ### Architecture Docs
