@@ -71,7 +71,13 @@ Seventh message, after the answer that Ze does patch VPP:
 
 The embedding reverses the decision of 2026-11-28 that nothing is embedded in
 the `ze` program (`docs/research/vpp-deployment-reference.md`). He was told so
-the same day and asked to confirm. Until he does, the older decision stands.
+and asked to confirm. His two next messages build on the embedding:
+
+> We can install VPP as the user, so we have the right to modify it later on. I
+> believe it's also possible to give the user the right to restart service which
+> will mean that we don't have any problem of right after the installation.
+
+> VPP should only be installed if the configuration is used.
 
 "For free" is "for three", "VPPNZ" is "VPP and Ze", "Z" is "Ze", "the index
 server" is "a Linux server".
@@ -92,6 +98,10 @@ server" is "a Linux server".
   runs and starts, and may leave the starting to systemd. Which VPP runs depends
   on the patches: while Ze patches VPP, the VPP of the operating system is not
   accepted. The appliance always carries Ze's own.
+- **How VPP reaches a Linux server.** The `ze` program carries Ze's VPP and the
+  hashes of its files. Ze writes VPP to disk, as the user Ze runs as, only when
+  the configuration uses VPP. Ze checks the hashes. The installation gives that
+  user the right to control the VPP service.
 - **Return after repeated crashes.** The interfaces wait before they return. The
   wait starts at 60 s, doubles, and has a maximum of 10 minutes.
 - **Time between two tries to start VPP.** It doubles, and it has a maximum that
@@ -103,6 +113,15 @@ server" is "a Linux server".
 
 - "As long as the log are the duplicating entries" was read as: the log does not
   repeat the same entry at each attempt. His fifth message agrees.
+- The embedding is taken as confirmed for a Linux server, because he built on it.
+  The appliance keeps VPP as files of its image, as decided on 2026-11-28: he
+  was told so and did not object.
+- "Install VPP as the user" is read with one condition, which is an agent's: a
+  VPP whose files Ze's user can change must not run as root, or whoever takes
+  over Ze gets root. VPP v26.06 was run as user 1000 on 2026-12-24 with only
+  CAP_NET_ADMIN, CAP_NET_RAW and CAP_IPC_LOCK, in a container with access to
+  `/dev/net/tun` and `/dev/vhost-net`: it started, made a tap, a loopback and its
+  linux-cp pair. A network card, hugepages and forwarding were not tried.
 - "Add our move interfaces" is read as "add or move interfaces", and an address
   that returns to an interface already there counts too.
 - The ruling of 2026-11-23 on a process that is not in the configured unit
