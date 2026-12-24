@@ -221,7 +221,7 @@ apply with a reload, so use `commit confirmed` for this change every time.
 - A [cross-connect](configuration.md#join-two-network-instances) to another instance.
 - A tunnel or WireGuard interface. The packets inside the tunnel belong to the instance, and
   the tunnel itself runs over the default instance.
-- A [BFD session](bfd.md) with `vrf red`.
+- A [BFD session](bfd.md) with `network-instance red`.
 <!-- source: internal/component/iface/instance_route.go -- tableFor, InDefaultInstance -->
 <!-- source: internal/component/iface/instance_config.go -- instanceMembers -->
 <!-- source: internal/component/bfd/register_interface_use.go -- instanceSessionInterfaces -->

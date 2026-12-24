@@ -33,8 +33,8 @@ func (h *stopTestBFDHandle) Enable() error                                { retu
 func (s *stopTestBFDService) Snapshot() []bfdapi.SessionState             { return nil }
 func (s *stopTestBFDService) Profiles() []bfdapi.ProfileState             { return nil }
 func (s *stopTestBFDService) ReleaseSession(_ bfdapi.SessionHandle) error { return nil }
-func (s *stopTestBFDService) SessionDetail(_ string) (bfdapi.SessionState, bool) {
-	return bfdapi.SessionState{}, false
+func (s *stopTestBFDService) SessionDetail(_ string) []bfdapi.SessionState {
+	return nil
 }
 
 func (s *stopTestBFDService) EnsureSession(req bfdapi.SessionRequest) (bfdapi.SessionHandle, error) {

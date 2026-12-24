@@ -136,7 +136,7 @@ func TestBFDReceivePanicContained(t *testing.T) {
 	}
 	want := map[string]string{
 		"level": "ERROR", "component": "bfd", "task": taskReceive, "panic": "boom",
-		"unit": "single-hop socket " + local.String() + " in vrf default",
+		"unit": "single-hop socket " + local.String() + " in network instance default",
 	}
 	for key, value := range want {
 		if line[key] != value {

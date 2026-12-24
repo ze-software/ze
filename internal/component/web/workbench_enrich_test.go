@@ -226,11 +226,11 @@ func TestEntryHasPendingChange(t *testing.T) {
 	peer.KeyName = "name"
 	session := config.List(config.TypeString,
 		config.Field("peer", config.Leaf(config.TypeString)),
-		config.Field("vrf", config.LeafWithDefault(config.TypeString, "default")),
+		config.Field("network-instance", config.LeafWithDefault(config.TypeString, "default")),
 		config.Field("interface", config.Leaf(config.TypeString)),
 		config.Field("profile", config.Leaf(config.TypeString)),
 	)
-	session.KeyName = "peer vrf interface"
+	session.KeyName = "peer network-instance interface"
 	peerPath := []string{"bgp", "peer"}
 	sessionPath := []string{"bfd", "single-hop-session"}
 
@@ -252,7 +252,7 @@ func TestEntryHasPendingChange(t *testing.T) {
 		{name: "multi-leaf shorter address not flagged", paths: []string{"bfd/single-hop-session/fe80::b/interface/zbl1/profile"}, listPath: sessionPath, node: session, key: "fe80::b", want: false},
 		{name: "multi-leaf first value only", paths: []string{"bfd/single-hop-session/fe80::b/profile"}, listPath: sessionPath, node: session, key: "fe80::b", want: true},
 		{name: "multi-leaf longer address not flagged", paths: []string{"bfd/single-hop-session/fe80::b/profile"}, listPath: sessionPath, node: session, key: "fe80::b interface zbl1", want: false},
-		{name: "multi-leaf default vrf named", paths: []string{"bfd/single-hop-session/fe80::b/vrf/default/interface/zbl1"}, listPath: sessionPath, node: session, key: "fe80::b interface zbl1", want: true},
+		{name: "multi-leaf default network-instance named", paths: []string{"bfd/single-hop-session/fe80::b/network-instance/default/interface/zbl1"}, listPath: sessionPath, node: session, key: "fe80::b interface zbl1", want: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

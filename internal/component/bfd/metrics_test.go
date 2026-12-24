@@ -3,7 +3,6 @@ package bfd
 import (
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bfd/packet"
 	"github.com/ze-software/ze/internal/core/metrics"
 )
@@ -65,24 +64,4 @@ func TestMetricsHookStateChangeCounters(t *testing.T) {
 	// requires a CollectAndCount helper we do not import here.
 	h.OnTxPacket("single-hop")
 	h.OnRxPacket("multi-hop")
-}
-
-// VALIDATES: refreshSessionsGauge walks a snapshot and writes one
-// gauge value per (state, mode, vrf) bucket. The test just exercises
-// the code path; precise value assertions on a GaugeVec require
-// Prometheus internals.
-// PREVENTS: panic on a nil snapshot or an uninitialised registry.
-func TestRefreshSessionsGauge(t *testing.T) {
-	resetMetrics(t)
-	// With a nil registry refreshSessionsGauge is a no-op.
-	refreshSessionsGauge(nil)
-	refreshSessionsGauge([]api.SessionState{{State: "up", Mode: "single-hop", VRF: "default"}})
-
-	reg := metrics.NewPrometheusRegistry()
-	bindMetricsRegistry(reg)
-	refreshSessionsGauge([]api.SessionState{
-		{State: "up", Mode: "single-hop", VRF: "default"},
-		{State: "up", Mode: "single-hop", VRF: "default"},
-		{State: "down", Mode: "multi-hop", VRF: "red"},
-	})
 }

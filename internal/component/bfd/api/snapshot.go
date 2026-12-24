@@ -31,7 +31,7 @@ type SessionState struct {
 	Peer              string             `json:"peer"`
 	Local             string             `json:"local,omitempty"`
 	Interface         string             `json:"interface,omitempty"`
-	VRF               string             `json:"vrf"`
+	VRF               string             `json:"network-instance"`
 	Mode              string             `json:"mode"`
 	State             string             `json:"state"`
 	Diag              string             `json:"diag"`

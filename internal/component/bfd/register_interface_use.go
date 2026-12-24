@@ -11,11 +11,12 @@ import (
 
 // instanceUseFeature starts the reason of a refusal of a session of the default
 // instance.
-const instanceUseFeature = "a BFD session with no vrf, or with vrf default,"
+const instanceUseFeature = "a BFD session with no network-instance, or with network-instance default,"
 
 // A session of the default instance cannot use an interface of a named one, nor
-// an address only such an interface holds, and a session with `vrf <name>` cannot
-// use an interface outside that instance. The commit refuses all three.
+// an address only such an interface holds, and a session with
+// `network-instance <name>` cannot use an interface outside that instance. The
+// commit refuses all three.
 func init() {
 	for _, use := range []ni.InterfaceUse{{
 		Feature:     instanceUseFeature,
@@ -49,7 +50,7 @@ func defaultSessionValues(root map[string]any, list, leaf, suffix string) []ni.I
 	section, _ := root[configRoot].(map[string]any) // no bfd block names no interface
 	var values []ni.InterfaceUseValue
 	for _, entry := range configvalue.ListEntries(section[list]) {
-		if defaultVRF(stringField(entry.Fields, "vrf")) != api.DefaultVRF {
+		if defaultVRF(stringField(entry.Fields, keyNetworkInstance)) != api.DefaultVRF {
 			continue
 		}
 		value := stringField(entry.Fields, leaf)
@@ -71,7 +72,7 @@ func instanceSessionInterfaces(root map[string]any) []ni.InstanceInterfaceValue 
 	section, _ := root[configRoot].(map[string]any) // no bfd block names no interface
 	var values []ni.InstanceInterfaceValue
 	for _, entry := range configvalue.ListEntries(section[list]) {
-		vrf := defaultVRF(stringField(entry.Fields, "vrf"))
+		vrf := defaultVRF(stringField(entry.Fields, keyNetworkInstance))
 		if vrf == api.DefaultVRF {
 			continue
 		}

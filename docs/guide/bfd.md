@@ -924,13 +924,13 @@ retirement and restores the link without replacing the shown Ze process.
 ```
 operator@router> show bfd | raw
 {"sessions": [
-  {"peer":"192.0.2.2","vrf":"default","mode":"single-hop","state":"up","diag":"no-diagnostic","local-discriminator":1,"remote-discriminator":2147518038,"tx-interval":50000000,"rx-interval":50000000,"detection-interval":150000000,"detect-multiplier":3,"profile":"fast-link","tx-packets":2312,"rx-packets":2310,"refcount":1,...},
-  {"peer":"198.51.100.7","vrf":"default","mode":"multi-hop","state":"down","diag":"control-detection-time-expired","tx-interval":200000000,"rx-interval":200000000,"detection-interval":600000000,"detect-multiplier":3,"profile":"gateway",...}
+  {"peer":"192.0.2.2","network-instance":"default","mode":"single-hop","state":"up","diag":"no-diagnostic","local-discriminator":1,"remote-discriminator":2147518038,"tx-interval":50000000,"rx-interval":50000000,"detection-interval":150000000,"detect-multiplier":3,"profile":"fast-link","tx-packets":2312,"rx-packets":2310,"refcount":1,...},
+  {"peer":"198.51.100.7","network-instance":"default","mode":"multi-hop","state":"down","diag":"control-detection-time-expired","tx-interval":200000000,"rx-interval":200000000,"detection-interval":600000000,"detect-multiplier":3,"profile":"gateway",...}
 ]}
 ```
 
 `show bfd` answers one object whose `sessions` list holds a row for each
-session. Rows are sorted stably by `(mode, vrf, peer)` so successive scrapes
+session. Rows are sorted stably by `(mode, network-instance, peer)` so successive scrapes
 produce diff-able output. `| raw` prints that answer as the daemon sends it;
 the default format renders the rows as a table, and `| json` unwraps the
 single `sessions` list into a bare array.
@@ -938,9 +938,9 @@ single `sessions` list into a bare array.
 ### Session detail
 
 `show bfd | limit address <peer>` answers the same `sessions` envelope with
-the one matching session, which carries the most recent state transitions
-kept in a bounded in-memory ring (eight entries by default -- see
-`api.TransitionHistoryDepth`):
+every session to that address, one row for each network instance and link that
+has one. A row carries the most recent state transitions, kept in a bounded
+in-memory ring (eight entries by default -- see `api.TransitionHistoryDepth`):
 
 ```
 operator@router> show bfd | limit address 192.0.2.2 | raw
@@ -948,7 +948,7 @@ operator@router> show bfd | limit address 192.0.2.2 | raw
   "peer": "192.0.2.2",
   "local": "192.0.2.1",
   "interface": "eth0",
-  "vrf": "default",
+  "network-instance": "default",
   "mode": "single-hop",
   "state": "up",
   "diag": "no-diagnostic",
@@ -1018,11 +1018,11 @@ The plugin registers the metric families below via
 `internal/component/bfd/metrics.go`. The families appear on the
 telemetry endpoint when `telemetry { prometheus { enabled true } }`
 is set.
-<!-- source: internal/component/bfd/metrics.go — bindMetricsRegistry, metricsHook, refreshSessionsGauge -->
+<!-- source: internal/component/bfd/metrics.go — bindMetricsRegistry, metricsHook, sessionCounts -->
 
 | Metric | Type | Labels | Meaning |
 |--------|------|--------|---------|
-| `ze_bfd_sessions` | gauge | state, mode, vrf | Live session count, updated on every `show bfd` scrape |
+| `ze_bfd_sessions` | gauge | state, mode, network_instance | Live session count. It changes when a session is made, changes its state or is removed. A state that no session has any more stays at 0 |
 | `ze_bfd_transitions_total` | counter | from, to, diag, mode | Every session state change |
 | `ze_bfd_detection_expired_total` | counter | mode | Detection-timer expirations (RFC 5880 §6.8.4) |
 | `ze_bfd_tx_packets_total` | counter | mode | Control packets transmitted |
@@ -1066,10 +1066,10 @@ that floor are discarded before reaching the FSM. Pick `min-ttl` to be
 `256 - max-hops`.
 <!-- source: internal/component/bfd/engine/loop.go — passesTTLGate -->
 
-### Multi-VRF and interface binding
+### Network instances and interface binding
 
 A single-hop session to an IPv6 link-local peer (`fe80::/10`) must name its
-link in `interface`, in the default VRF and in any other: the same address can
+link in `interface`, in the default network instance and in any other: the same address can
 be in use on every link, and the interface is what says which one. One peer on
 two links is two entries:
 
@@ -1095,22 +1095,22 @@ and needs no IPv6 one.
 <!-- source: internal/component/bfd/bfd.go -- pluginService.EnsureSession, newTransport -->
 
 Single-hop pinned sessions may specify an `interface` leaf. When every
-pinned session in the same `(vrf, single-hop)` pair names the same
+pinned session in the same network instance names the same
 interface, the plugin binds the socket to that interface via
 `SO_BINDTODEVICE` so egress and ingress are guaranteed to traverse the
-named device. If a pinned set mixes interfaces in the same VRF, the
+named device. If a pinned set mixes interfaces in the same instance, the
 bind-to-device fallback is disabled (a warning is logged) and the
 engine-side TTL gate remains the sole protection.
 
-The `vrf` of a session names a network instance of the config: `default`, or
+The `network-instance` of a session names a network instance of the config: `default`, or
 an entry of `network { instance <name> { ... } }`. Any other name is refused by
 `ze config validate`, at a commit and at a start, also when a VRF device of that
 name exists because somebody made it by hand.
-<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- grouping session-vrf -->
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- grouping session-network-instance -->
 <!-- test: internal/component/bfd/vrf_instance_test.go TestBFDVRFNamesInstance -->
 
 The `interface` of a session belongs to the instance of that session. Ze refuses
-a session with `vrf red` on an interface that is not in `red`, and a session of
+a session with `network-instance red` on an interface that is not in `red`, and a session of
 the default instance on an interface that is in `red`.
 <!-- source: internal/component/bfd/register_interface_use.go -- instanceSessionInterfaces, defaultSessionValues -->
 <!-- test: internal/component/bfd/interface_outside_instance_test.go TestBFDInterfaceIsInTheInstanceOfItsSession -->

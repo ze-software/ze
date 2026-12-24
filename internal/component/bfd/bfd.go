@@ -26,6 +26,7 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -172,12 +173,12 @@ func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error)
 		// path, on every BGP peer, for a loop applyPinned bound correctly.
 		if bound := r.loopDevices[key]; device != "" && bound != device {
 			logger().Warn("bfd loop is already bound and cannot be rebound; the new interface is not applied",
-				"vrf", key.vrf,
+				keyNetworkInstance, key.vrf,
 				"mode", key.mode.String(),
 				"bound-device", bound,
 				"requested-device", device,
 				"effect", "every session on this loop transmits from the bound device",
-				"action", "restart ze to rebind, or keep one interface per VRF for single-hop sessions")
+				"action", "restart ze to rebind, or keep one interface per network instance for single-hop sessions")
 		}
 		return l, nil
 	}
@@ -187,7 +188,7 @@ func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error)
 	// index than the one recorded, and the loop is opened again.
 	index, err := r.instanceIndex(key)
 	if err != nil {
-		return nil, fmt.Errorf("bfd: start engine loop for %s (vrf=%s device=%s): %w", key.mode, key.vrf, device, err)
+		return nil, fmt.Errorf("bfd: start engine loop for %s (network-instance=%s device=%s): %w", key.mode, key.vrf, device, err)
 	}
 	loop := r.newLoop(key, device, bindV6)
 	attachMetricsHook(loop)
@@ -201,7 +202,7 @@ func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error)
 		if key.vrf != api.DefaultVRF && index == 0 {
 			startErr = fmt.Errorf("%w: %w", errNoInstanceDevice, startErr)
 		}
-		return nil, fmt.Errorf("bfd: start engine loop for %s (vrf=%s device=%s): %w", key.mode, key.vrf, device, startErr)
+		return nil, fmt.Errorf("bfd: start engine loop for %s (network-instance=%s device=%s): %w", key.mode, key.vrf, device, startErr)
 	}
 	if r.captureEnabled {
 		loop.EnableRawCapture()
@@ -211,7 +212,7 @@ func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error)
 	r.loopIndexes[key] = index
 	r.followInstances()
 	logger().Info("bfd loop started",
-		"vrf", key.vrf,
+		keyNetworkInstance, key.vrf,
 		"mode", key.mode.String(),
 		"device", device,
 		"ipv6", bindV6,
@@ -254,7 +255,7 @@ func (r *runtimeState) profileAuthFor(mode api.HopMode) engine.ProfileAuth {
 func (r *runtimeState) stopAll() {
 	for key, loop := range r.loops {
 		if err := loop.Stop(); err != nil {
-			logger().Warn("bfd loop stop failed", "vrf", key.vrf, "mode", key.mode.String(), "err", err)
+			logger().Warn("bfd loop stop failed", keyNetworkInstance, key.vrf, "mode", key.mode.String(), "err", err)
 		}
 	}
 	r.loops = map[loopKey]*engine.Loop{}
@@ -394,7 +395,7 @@ func (r *runtimeState) applyPinned(cfg *pluginConfig) error {
 			}
 			handle = h
 			r.pinned[key] = handle
-			logger().Info("bfd pinned session created", "peer", key.Peer.String(), "mode", key.Mode.String(), "vrf", key.VRF)
+			logger().Info("bfd pinned session created", "peer", key.Peer.String(), "mode", key.Mode.String(), keyNetworkInstance, key.VRF)
 		}
 		r.pinnedRequests[key] = pinnedRequest{req: req, shutdown: s.shutdown}
 		if s.shutdown {
@@ -442,7 +443,7 @@ func (r *runtimeState) reprofileClients(cfg *pluginConfig) error {
 	for key, loop := range r.loops {
 		// RFC 5882 Section 4.1
 		if err := loop.Reprofile(resolve); err != nil {
-			errs = append(errs, fmt.Errorf("bfd: %s loop vrf %s: profile edit: %w", key.mode, key.vrf, err))
+			errs = append(errs, fmt.Errorf("bfd: the %s loop of network instance %s: profile edit: %w", key.mode, key.vrf, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -513,8 +514,8 @@ func resolveLoopDevices(wanted map[api.Key]sessionConfig) map[loopKey]string {
 			out[lk] = st.vrfBind
 			if len(st.overriddenByVRF) > 0 {
 				slices.Sort(st.overriddenByVRF)
-				logger().Info("bfd non-default VRF binds to VRF device; session interface leaves ignored",
-					"vrf", lk.vrf,
+				logger().Info("bfd binds the sessions of a network instance to its VRF device; session interface leaves ignored",
+					keyNetworkInstance, lk.vrf,
 					"mode", lk.mode.String(),
 					"device", st.vrfBind,
 					"dropped-interfaces", textbuf.Join(dedupSorted(st.overriddenByVRF), ","))
@@ -526,7 +527,7 @@ func resolveLoopDevices(wanted map[api.Key]sessionConfig) map[loopKey]string {
 		if st.sawEmptyIface || len(st.ifaces) != 1 {
 			if len(st.ifaces) > 1 || (len(st.ifaces) >= 1 && st.sawEmptyIface) {
 				logger().Warn("bfd single-hop loop interface mismatch, skipping SO_BINDTODEVICE",
-					"vrf", lk.vrf,
+					keyNetworkInstance, lk.vrf,
 					"interfaces", textbuf.Join(sortedKeys(st.ifaces), ","),
 					"sessions-without-interface", st.sawEmptyIface)
 			}
@@ -792,9 +793,9 @@ func (s *pluginService) ReleaseSession(h api.SessionHandle) error {
 
 // Snapshot walks every live engine.Loop and returns the concatenation
 // of their Loop.Snapshot() results. A stable sort is applied inside
-// each Loop, but the combined slice is re-sorted by (mode, vrf, peer)
-// so the plugin-level view mirrors a single-loop ordering even when
-// sessions span multiple (vrf, mode) loops.
+// each Loop, but the combined slice is re-sorted by (mode, network
+// instance, peer, interface, local address), so two calls give one order
+// even when sessions span several loops.
 //
 // Safe for concurrent use. Takes runtimeStateGuard so a concurrent
 // config reload cannot tear down a loop mid-iteration.
@@ -823,29 +824,26 @@ func (s *pluginService) Snapshot() []api.SessionState {
 		if out[i].VRF != out[j].VRF {
 			return out[i].VRF < out[j].VRF
 		}
-		return out[i].Peer < out[j].Peer
+		if out[i].Peer != out[j].Peer {
+			return out[i].Peer < out[j].Peer
+		}
+		// One peer can have a session on each of two links, or from each of two
+		// local addresses.
+		if out[i].Interface != out[j].Interface {
+			return out[i].Interface < out[j].Interface
+		}
+		return out[i].Local < out[j].Local
 	})
-	refreshSessionsGauge(out)
 	return out
 }
 
-// SessionDetail searches every loop for a session whose Key.Peer.String()
-// matches peer. Returns the first match with a true second value; the
-// zero SessionState and false otherwise.
-func (s *pluginService) SessionDetail(peer string) (api.SessionState, bool) {
-	runtimeStateGuard.Lock()
-	loops := make([]*engine.Loop, 0, len(s.state.loops))
-	for _, loop := range s.state.loops {
-		loops = append(loops, loop)
-	}
-	runtimeStateGuard.Unlock()
-
-	for _, loop := range loops {
-		if st, ok := loop.SessionDetail(peer); ok {
-			return st, true
-		}
-	}
-	return api.SessionState{}, false
+// SessionDetail answers every session whose peer address is peer, in the order
+// of Snapshot, and none when no session has it. One address can be the peer of a
+// session in each of several network instances, and on each of several links.
+func (s *pluginService) SessionDetail(peer string) []api.SessionState {
+	return slices.DeleteFunc(s.Snapshot(), func(session api.SessionState) bool {
+		return !strings.EqualFold(session.Peer, peer)
+	})
 }
 
 // Profiles returns every configured profile as an api.ProfileState

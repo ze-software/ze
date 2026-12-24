@@ -14,7 +14,7 @@ import (
 
 // twoInstanceSessions holds three sessions of the default instance and one of red.
 const twoInstanceSessions = `{"bfd":{"enabled":"true","multi-hop-session":{` +
-	`"192.0.2.7":{"local":"192.0.2.1","vrf":"red"},` +
+	`"192.0.2.7":{"local":"192.0.2.1","network-instance":"red"},` +
 	`"192.0.2.8":{"local":"192.0.2.1"},"192.0.2.9":{"local":"192.0.2.1"},"192.0.2.10":{"local":"192.0.2.1"}}}}`
 
 // newMissingDeviceFixture is a runtime with no loop and no VRF device red. A loop
@@ -72,7 +72,7 @@ func TestMissingInstanceDeviceKeepsTheOtherSessions(t *testing.T) {
 	if defaults, red := count(); defaults != 3 || red != 0 {
 		t.Fatalf("with no device: %d default sessions and %d of red, want 3 and 0", defaults, red)
 	}
-	for _, want := range []string{"level=WARN", "code=" + instanceLoopCode, "peer=192.0.2.7", "vrf=red"} {
+	for _, want := range []string{"level=WARN", "code=" + instanceLoopCode, "peer=192.0.2.7", "network-instance=red"} {
 		if !strings.Contains(log.String(), want) {
 			t.Errorf("log does not hold %q: %s", want, log)
 		}
@@ -127,7 +127,7 @@ func TestMissingInstanceDeviceWaitsWithNoEventBus(t *testing.T) {
 // no Bus (daemon), or drop the DeleteFunc of instanceLoopKeys (default instance).
 func TestOwnProcessFollowsTheDevice(t *testing.T) {
 	const twoNamedInstances = `{"bfd":{"enabled":"true","multi-hop-session":{` +
-		`"192.0.2.8":{"local":"192.0.2.1","vrf":"blue"},"192.0.2.9":{"local":"192.0.2.1","vrf":"green"}}}}`
+		`"192.0.2.8":{"local":"192.0.2.1","network-instance":"blue"},"192.0.2.9":{"local":"192.0.2.1","network-instance":"green"}}}}`
 	blue := loopKey{vrf: "blue", mode: api.MultiHop}
 	green := loopKey{vrf: "green", mode: api.MultiHop}
 

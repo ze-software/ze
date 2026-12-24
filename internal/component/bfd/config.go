@@ -440,10 +440,15 @@ func addressFirstValue(listKey string) string {
 	return first
 }
 
+// keyNetworkInstance is the word an operator writes and reads for the network
+// instance of a session: the leaf of both session lists, and the key of a log
+// line. The Go names say VRF, as in api.Key.
+const keyNetworkInstance = "network-instance"
+
 // parseSingleHopSession decodes one entry under `single-hop-session`. The
-// YANG list key is "peer vrf interface"; the entry arrives under its
+// YANG list key is "peer network-instance interface"; the entry arrives under its
 // address (`fe80::b interface zbl1`), whose first value is the peer, and
-// its `interface` and `vrf` leaves. Fall back to fields["peer"] when the
+// its `interface` and `network-instance` leaves. Fall back to fields["peer"] when the
 // config is delivered via an API writer that populated the leaves directly.
 func parseSingleHopSession(listKey string, fields map[string]any) (sessionConfig, error) {
 	peerStr, _ := fields["peer"].(string)
@@ -460,7 +465,7 @@ func parseSingleHopSession(listKey string, fields map[string]any) (sessionConfig
 	s := sessionConfig{
 		mode:    api.SingleHop,
 		peer:    peer,
-		vrf:     defaultVRF(stringField(fields, "vrf")),
+		vrf:     defaultVRF(stringField(fields, keyNetworkInstance)),
 		profile: stringField(fields, "profile"),
 	}
 	// The link is held once, in `interface`: a zone on `peer` or `local`
@@ -513,7 +518,7 @@ func isIPv6LinkLocal(addr netip.Addr) bool {
 
 // parseMultiHopSession decodes one entry under `multi-hop-session`. Same
 // address/peer fallback as parseSingleHopSession; the YANG key is
-// "peer local vrf", so the address carries `local` too
+// "peer local network-instance", so the address carries `local` too
 // (`198.51.100.9 local 10.0.0.1`).
 func parseMultiHopSession(listKey string, fields map[string]any) (sessionConfig, error) {
 	peerStr, _ := fields["peer"].(string)
@@ -539,7 +544,7 @@ func parseMultiHopSession(listKey string, fields map[string]any) (sessionConfig,
 		mode:    api.MultiHop,
 		peer:    peer,
 		local:   local,
-		vrf:     defaultVRF(stringField(fields, "vrf")),
+		vrf:     defaultVRF(stringField(fields, keyNetworkInstance)),
 		profile: stringField(fields, "profile"),
 	}
 	if v, ok := fields["min-ttl"].(string); ok && v != "" {

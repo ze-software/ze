@@ -196,13 +196,13 @@ Two indexes:
 | Index | Key | Used when |
 |-------|-----|-----------|
 | `byDiscr` | local discriminator (uint32) | `Your Discriminator != 0` — fast path |
-| `byKey` | `(peer, vrf, mode, interface)` | First-packet (`Your Discriminator == 0`) |
+| `byKey` | `(peer, network instance, mode, interface)` | First-packet (`Your Discriminator == 0`) |
 
 The first-packet index is essential because RFC 5880 §6.8.6 leaves the
 demultiplexing tuple to the application. Falling back to a linear scan over
 the session map (a tempting shortcut) is non-deterministic across Go's
 randomised map iteration order — two sessions sharing the same `(peer, mode)`
-but differing by interface/VRF would race for the first incoming packet.
+but differing by interface or network instance would race for the first incoming packet.
 
 Two rules decide when two keys are one session, and both live beside the
 index. A key field the session left UNSET does not participate in the match,
@@ -299,7 +299,8 @@ release and edit recomputes it from the clients still attached
 address with it, the one that created the session included, so the next client
 pinned elsewhere shares the session instead of opening a second one to the same
 remote system (RFC 5882 §4.4). A BGP multi-hop peer with no local address
-therefore shares the pinned `multi-hop-session` to the same peer in any VRF, and a BGP peer with no
+therefore shares the pinned `multi-hop-session` to the same peer in the same
+network instance, and a BGP peer with no
 interface leaf shares the OSPF session to a global neighbor that `Canonical`
 could not place on one link.
 
@@ -857,20 +858,46 @@ Stage 4 adds the operator-facing surface on top of the engine Snapshot:
 two `show bfd` commands (`show bfd` and `show bfd profile`) and the `ze_bfd_*` Prometheus metrics.
 <!-- source: internal/component/bfd/engine/snapshot.go — Loop.Snapshot, Loop.SessionDetail -->
 <!-- source: internal/component/bfd/cmd/bfd.go — handleShowBFD, handleShowProfile -->
-<!-- source: internal/component/bfd/metrics.go — bfdMetrics, metricsHook, refreshSessionsGauge -->
+<!-- source: internal/component/bfd/metrics.go — bfdMetrics, metricsHook, sessionCounts -->
 
 | Layer | File | Responsibility |
 |-------|------|----------------|
 | Snapshot types | `internal/component/bfd/api/snapshot.go` | `SessionState`, `TransitionRecord`, `ProfileState` |
 | Engine Snapshot | `internal/component/bfd/engine/snapshot.go` | `Loop.Snapshot`, `Loop.SessionDetail`, `sessionEntry.snapshot` |
 | Transition ring | `internal/component/bfd/engine/engine.go` | `sessionEntry.recordTransition` (`api.TransitionHistoryDepth=8`) |
-| Metrics hook | `internal/component/bfd/engine/engine.go` | `Loop.SetMetricsHook`, `MetricsHook` interface |
-| Prometheus wiring | `internal/component/bfd/metrics.go` | `bindMetricsRegistry`, `metricsHook`, `refreshSessionsGauge` |
+| Metrics hook | `internal/component/bfd/engine/engine.go` | `Loop.SetMetricsHook`, `MetricsHook` interface. `OnSessionAdded` and `OnSessionRemoved` bound the life of a session, `OnStateChange` the states between |
+| Prometheus wiring | `internal/component/bfd/metrics.go` | `bindMetricsRegistry`, `metricsHook`, `sessionCounts` |
 | Service surface | `internal/component/bfd/api/service.go` | `Snapshot`, `SessionDetail`, `Profiles` |
 | CLI handlers | `internal/component/bfd/cmd/bfd.go` | `handleShowBFD`, `handleShowProfile` |
 | YANG API | `internal/component/bfd/yang/ze-bfd-api.yang` | `show-bfd`, `show-profile` RPCs |
 | YANG cmd tree | `internal/component/bfd/yang/ze-bfd-cmd.yang` | augments `clishowcmd:show` with `bfd { profile }`: bare `bfd` lists the sessions |
 
+**The operator reads and writes `network-instance`.** That is the leaf of a
+session, the JSON key, the column and the key of the log lines of the plugin. The
+Prometheus label is `network_instance`, because Prometheus accepts no hyphen in
+a label. The Go names keep `VRF`, as in `api.Key`.
+<!-- source: internal/component/bfd/config.go -- keyNetworkInstance -->
+<!-- source: internal/component/bfd/metrics.go -- labelInstance -->
+
+**`SessionDetail` answers a list.** One peer address can have a session in each
+of several network instances, and on each of several links.
+`pluginService.SessionDetail` keeps the rows of `Snapshot` with that address, so
+`show bfd | limit address` lists them in the order of `show bfd`: mode, network
+instance, peer, interface, local address.
+<!-- source: internal/component/bfd/bfd.go -- pluginService.Snapshot, pluginService.SessionDetail -->
+<!-- test: internal/component/bfd/network_instance_word_test.go TestSnapshotSortsByInstance, TestLimitAddressListsEachSession -->
+
+**The gauge `ze_bfd_sessions` is pushed.** The engine calls the hook under
+`Loop.mu` when it makes a session, when a session changes its state, and when it
+removes one or stops the loop. `sessionCounts` moves the count and sets the series
+at once, so a scrape needs no `show bfd` before it. It keeps the counts beside the
+gauge, because a session can be made before the registry is bound:
+`bindMetricsRegistry` then publishes all of them. `Loop.Stop` ends the count of each
+session it still holds and drops the hook, so a client that releases its handle
+later changes nothing.
+<!-- source: internal/component/bfd/metrics.go -- sessionCounts, bindMetricsRegistry -->
+<!-- source: internal/component/bfd/engine/engine.go -- createSessionLocked, sessionRemovedLocked, Loop.Stop -->
+<!-- test: internal/component/bfd/sessions_gauge_test.go TestSessionsGaugeFollowsEachChange -->
 
 ### Things that are intentionally done the way they are
 

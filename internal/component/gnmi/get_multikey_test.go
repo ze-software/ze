@@ -7,7 +7,7 @@ import (
 
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
 
-	_ "github.com/ze-software/ze/internal/component/bfd/yang" // Register the BFD YANG: single-hop-session is keyed `peer vrf interface`.
+	_ "github.com/ze-software/ze/internal/component/bfd/yang" // Register the BFD YANG: single-hop-session is keyed `peer network-instance interface`.
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 )
 
@@ -25,11 +25,11 @@ func sessionPath(keys map[string]string, rest ...string) *gpb.Path {
 //
 // GOAL: gNMI addresses each entry of a multi-leaf-key list by its named keys.
 // METHOD: Get each AC-2 entry by `[peer][interface]`, with and without
-// `[vrf=default]`, Get a key leaf, and apply a Set of a key leaf, over the
+// `[network-instance=default]`, Get a key leaf, and apply a Set of a key leaf, over the
 // registered BFD YANG.
 //
-// VALIDATES: each Get returns its own entry's profile; `vrf=default` names
-// the same entry; the notification path names peer, vrf and interface from
+// VALIDATES: each Get returns its own entry's profile; `network-instance=default` names
+// the same entry; the notification path names peer, network-instance and interface from
 // the schema; a Get of `interface` reads the zbl1 entry; a Set of
 // `interface` is refused naming `interface` as given twice.
 // PREVENTS: pathToSegments refusing every multi-key path (errMultipleKeys),
@@ -59,14 +59,14 @@ func TestGetSelectsEachOfTwoMultiLeafKeyEntries(t *testing.T) {
 		want := "p" + link[len(link)-1:]
 		for _, keys := range []map[string]string{
 			{"peer": "fe80::b", "interface": link},
-			{"peer": "fe80::b", "interface": link, "vrf": "default"},
+			{"peer": "fe80::b", "interface": link, "network-instance": "default"},
 		} {
 			upd := get(sessionPath(keys, "profile"))
 			if got := upd.Val.GetStringVal(); got != want {
 				t.Errorf("Get %v profile = %q, want %q (never the other entry)", keys, got, want)
 			}
 			named := upd.Path.Elem[1].Key
-			wantKeys := map[string]string{"peer": "fe80::b", "vrf": "default", "interface": link}
+			wantKeys := map[string]string{"peer": "fe80::b", "network-instance": "default", "interface": link}
 			if len(named) != len(wantKeys) {
 				t.Errorf("notification keys = %v, want %v", named, wantKeys)
 			}

@@ -3,18 +3,19 @@
 // Related: engine/engine.go -- MetricsHook interface implemented here
 //
 // Prometheus metrics for the BFD plugin. Counters are incremented
-// directly from the engine express-loop via a MetricsHook; the
-// sessions gauge is populated from Snapshot at scrape time.
+// directly from the engine via a MetricsHook. The sessions gauge is
+// pushed the same way, each time a session is made, changes its state
+// or is removed (sessionCounts), so nothing runs at a scrape.
 //
 // Metric naming follows the ze_<subsystem>_<name>_<unit> convention
 // used by other plugins (see sysrib.go for the reference shape).
 package bfd
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bfd/engine"
 	"github.com/ze-software/ze/internal/component/bfd/packet"
 	"github.com/ze-software/ze/internal/component/bfd/transport"
@@ -24,11 +25,15 @@ import (
 // labelMode is the Prometheus label carrying the BFD session mode.
 const labelMode = "mode"
 
+// labelInstance is the Prometheus label carrying the network instance of a
+// session. Prometheus accepts no hyphen in the name of a label.
+const labelInstance = "network_instance"
+
 // bfdMetrics is the set of Prometheus metrics the BFD plugin publishes.
 // The fields are populated once in bindMetricsRegistry; subsequent reads
 // load through bfdMetricsPtr atomically.
 type bfdMetrics struct {
-	sessions         metrics.GaugeVec     // labels: state, mode, vrf
+	sessions         metrics.GaugeVec     // labels: state, mode, network_instance
 	transitions      metrics.CounterVec   // labels: from, to, diag, mode
 	detectionExpired metrics.CounterVec   // labels: mode
 	txPackets        metrics.CounterVec   // labels: mode
@@ -69,7 +74,7 @@ func bindMetricsRegistry(reg metrics.Registry) {
 		return
 	}
 	m := &bfdMetrics{
-		sessions:    reg.GaugeVec("ze_bfd_sessions", "Live BFD session count by state.", []string{"state", labelMode, "vrf"}),
+		sessions:    reg.GaugeVec("ze_bfd_sessions", "Live BFD session count by state.", []string{"state", labelMode, labelInstance}),
 		transitions: reg.CounterVec("ze_bfd_transitions_total", "BFD session state transitions.", []string{"from", "to", "diag", labelMode}),
 		detectionExpired: reg.CounterVec("ze_bfd_detection_expired_total",
 			"Detection-timer expirations (RFC 5880 Section 6.8.4).", []string{labelMode}),
@@ -89,10 +94,56 @@ func bindMetricsRegistry(reg metrics.Registry) {
 			echoRTTBuckets, []string{labelMode}),
 	}
 	bfdMetricsPtr.Store(m)
+	liveSessions.publishAll()
 	// ze_task_panics_total{component="bfd"}: the receive and express tasks'
 	// panic boundaries, one per package that owns the task.
 	transport.SetPanicMetrics(reg)
 	engine.SetPanicMetrics(reg)
+}
+
+// sessionCell names one series of ze_bfd_sessions.
+type sessionCell struct {
+	state          packet.State
+	mode, instance string
+}
+
+// sessionCounts counts the sessions of every loop. It keeps the counts itself,
+// because a session can be made before a registry is bound: runBFDPlugin binds
+// the registry again once the plugin has started. Safe for concurrent use. Its
+// lock is a leaf: the engine calls it with the lock of a loop held.
+type sessionCounts struct {
+	mu    sync.Mutex
+	cells map[sessionCell]int
+}
+
+// liveSessions is what ze_bfd_sessions shows.
+var liveSessions = &sessionCounts{cells: make(map[sessionCell]int)}
+
+// change adds delta sessions to cell and pushes the new count. A cell that
+// falls to 0 stays, so that a scrape shows the 0 and not the last value.
+func (c *sessionCounts) change(cell sessionCell, delta int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cells[cell] += delta
+	c.publishLocked(cell)
+}
+
+// publishAll pushes every count to the registry that was just bound.
+func (c *sessionCounts) publishAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for cell := range c.cells {
+		c.publishLocked(cell)
+	}
+}
+
+// publishLocked pushes the count of cell. The caller MUST hold c.mu.
+func (c *sessionCounts) publishLocked(cell sessionCell) {
+	m := bfdMetricsPtr.Load()
+	if m == nil {
+		return
+	}
+	m.sessions.With(cell.state.String(), cell.mode, cell.instance).Set(float64(c.cells[cell]))
 }
 
 // metricsHook is the engine.MetricsHook implementation that forwards
@@ -100,11 +151,24 @@ func bindMetricsRegistry(reg metrics.Registry) {
 // no-op so the engine can run without telemetry wired up.
 type metricsHook struct{}
 
-// OnStateChange increments the transitions counter and, on a
+// OnSessionAdded counts a new session in the sessions gauge.
+func (metricsHook) OnSessionAdded(state packet.State, mode, instance string) {
+	liveSessions.change(sessionCell{state: state, mode: mode, instance: instance}, 1)
+}
+
+// OnSessionRemoved takes a session that is gone out of the sessions gauge.
+func (metricsHook) OnSessionRemoved(state packet.State, mode, instance string) {
+	liveSessions.change(sessionCell{state: state, mode: mode, instance: instance}, -1)
+}
+
+// OnStateChange moves the session to its new state in the sessions
+// gauge, increments the transitions counter and, on a
 // Control-Detect-Expired diagnostic, also the detection-expired
 // counter. RFC 5880 Section 6.8.4 is the sole path that sets that
 // diagnostic in the current engine, so the two events are one-to-one.
-func (metricsHook) OnStateChange(from, to packet.State, diag packet.Diag, mode, _ string) {
+func (metricsHook) OnStateChange(from, to packet.State, diag packet.Diag, mode, instance string) {
+	liveSessions.change(sessionCell{state: from, mode: mode, instance: instance}, -1)
+	liveSessions.change(sessionCell{state: to, mode: mode, instance: instance}, 1)
 	m := bfdMetricsPtr.Load()
 	if m == nil {
 		return
@@ -198,34 +262,10 @@ func (metricsHook) OnEchoRTT(mode string, rtt time.Duration) {
 // attachMetricsHook installs the metricsHook on a newly-created Loop.
 // Called from loopFor immediately after engine.NewLoop so every TX/RX
 // and state change flows through the same hook regardless of which
-// (vrf, mode) tuple created the loop.
+// (network instance, mode) tuple created the loop.
 func attachMetricsHook(loop *engine.Loop) {
 	if loop == nil {
 		return
 	}
 	loop.SetMetricsHook(metricsHook{})
-}
-
-// refreshSessionsGauge rebuilds the ze_bfd_sessions gauge from a
-// snapshot. Each call sets every (state, mode, vrf) cell to the count
-// observed at that moment; missing cells are not cleared because
-// GaugeVec has no "zero all" primitive -- labels that vanish from the
-// config stay at their last recorded value until the daemon exits.
-// That matches the Prometheus gauge semantics operators expect.
-func refreshSessionsGauge(snapshot []api.SessionState) {
-	m := bfdMetricsPtr.Load()
-	if m == nil {
-		return
-	}
-	type bucket struct {
-		state, mode, vrf string
-	}
-	counts := make(map[bucket]float64, len(snapshot))
-	for i := range snapshot {
-		s := &snapshot[i]
-		counts[bucket{state: s.State, mode: s.Mode, vrf: s.VRF}]++
-	}
-	for b, n := range counts {
-		m.sessions.With(b.state, b.mode, b.vrf).Set(n)
-	}
 }

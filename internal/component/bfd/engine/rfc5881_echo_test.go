@@ -47,6 +47,8 @@ func newEchoHook() *echoHook {
 }
 
 func (h *echoHook) OnStateChange(_, _ packet.State, _ packet.Diag, _, _ string) {}
+func (h *echoHook) OnSessionAdded(_ packet.State, _, _ string)                  {}
+func (h *echoHook) OnSessionRemoved(_ packet.State, _, _ string)                {}
 func (h *echoHook) OnTxPacket(_ string)                                         {}
 func (h *echoHook) OnRxPacket(_ string)                                         {}
 func (h *echoHook) OnAuthFailure(_ string)                                      {}

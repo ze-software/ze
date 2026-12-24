@@ -15,6 +15,10 @@ module ze-bfd-conf {
          OSPF, static routes) are created at runtime via the plugin
          Service interface and do not appear here.";
 
+    revision 2026-12-24 {
+        description "The leaf that names the network instance of a session is network-instance. It was vrf.";
+    }
+
     revision 2026-12-22 {
         description "The vrf of a session names a configured network instance.";
     }
@@ -71,14 +75,14 @@ module ze-bfd-conf {
         }
     }
 
-    grouping session-vrf {
-        leaf vrf {
+    grouping session-network-instance {
+        leaf network-instance {
             type network-instance:network-instance-name;
             default "default";
-            description "Network instance (VRF) the session runs in. The default is default. Any other
+            description "The network instance the session runs in. The default is default. Any other
                 name has to be an entry of network { instance <name> { ... } }, and the session
                 then reaches its peer through the interfaces of that instance.";
-            ze:help "Network instance (VRF) of this BFD session.";
+            ze:help "Network instance of this BFD session.";
         }
     }
 
@@ -115,7 +119,7 @@ module ze-bfd-conf {
             type boolean;
             default false;
             description "When this leaf is true, the BFD plugin also binds an IPv6 socket (::0) alongside the IPv4 socket for
-                every (vrf, mode) loop. The paired sockets share the same RX channel through a transport.Dual
+                every pair of network instance and hop mode. The paired sockets share the same RX channel through a transport.Dual
                 wrapper, and send routes by destination address family. Stage 2b (spec-bfd-2b-ipv6-transport) ships
                 this leaf. A pinned IPv6 session requires the leaf to be set explicitly, so an operator who does not
                 need IPv6 does not open a second socket per loop.";
@@ -277,7 +281,7 @@ module ze-bfd-conf {
         }
 
         list single-hop-session {
-            key "peer vrf interface";
+            key "peer network-instance interface";
             description "Per-link BFD session (RFC 5881). Port 3784, TTL=255. A protocol client MUST NOT use this list. A
                 protocol client calls the plugin Service interface at runtime.";
             ze:help "Per-link BFD session on port 3784 with TTL 255 (RFC 5881).";
@@ -286,19 +290,20 @@ module ze-bfd-conf {
             leaf interface {
                 type string;
                 description "Ze binds the socket of the loop to this interface with SO_BINDTODEVICE. One
-                    socket serves every session of one VRF and hop mode. Ze binds it only when each
-                    session in the default VRF names the same interface. A mix of names leaves the
-                    socket unbound, with a warning in the log. In a VRF other than default the VRF
-                    device wins, and this leaf is dropped from the socket binding; it still names the
-                    session's link. An IPv6 link-local peer needs this leaf in every VRF.";
+                    socket serves every session of one network instance and hop mode. Ze binds it only
+                    when each session in the default instance names the same interface. A mix of names
+                    leaves the socket unbound, with a warning in the log. In an instance other than
+                    default the VRF device wins, and this leaf is dropped from the socket binding; it
+                    still names the session's link. An IPv6 link-local peer needs this leaf in every
+                    instance.";
                 ze:help "Egress interface name.";
             }
-            uses session-vrf;
+            uses session-network-instance;
             uses session-settings;
         }
 
         list multi-hop-session {
-            key "peer local vrf";
+            key "peer local network-instance";
             description
                 "The 255-TTL test of a single-hop session cannot work over several hops. The
                 min-ttl leaf is the cheap protection here, and authentication is the strong one. Ze
@@ -308,7 +313,7 @@ module ze-bfd-conf {
             ze:help "Multi-hop BFD session (RFC 5883). Port 4784, no GTSM.";
 
             uses session-addresses;
-            uses session-vrf;
+            uses session-network-instance;
             leaf min-ttl {
                 type uint8;
                 default 254;

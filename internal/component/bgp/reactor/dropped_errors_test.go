@@ -64,8 +64,8 @@ func (s *failingBFDReleaseService) ReleaseSession(api.SessionHandle) error {
 }
 
 func (s *failingBFDReleaseService) Snapshot() []api.SessionState { return nil }
-func (s *failingBFDReleaseService) SessionDetail(string) (api.SessionState, bool) {
-	return api.SessionState{}, false
+func (s *failingBFDReleaseService) SessionDetail(string) []api.SessionState {
+	return nil
 }
 func (s *failingBFDReleaseService) Profiles() []api.ProfileState { return nil }
 

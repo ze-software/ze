@@ -159,7 +159,7 @@ func TestSetFormReplayKeepsTwoLinkLocalSessions(t *testing.T) {
 // plugin's parseSections, as a commit, a reload and a start all do.
 //
 // VALIDATES: a `fe80::/10` peer with no `interface` is refused in the default
-// VRF and in `vrf blue`, the error naming the peer and `interface`; the same
+// VRF and in `network-instance blue`, the error naming the peer and `interface`; the same
 // peer with `interface`, a global IPv6 peer and an IPv4 peer (link-local
 // included) without one are accepted.
 // PREVENTS: a link-local session that names no link loading and then sending
@@ -171,9 +171,9 @@ func TestSingleHopLinkLocalPeerNeedsInterface(t *testing.T) {
 		refused bool
 	}{
 		{"link-local without interface", `single-hop-session fe80::b { local fe80::a; }`, true},
-		{"link-local without interface in vrf blue", `single-hop-session fe80::b { vrf blue; }`, true},
+		{"link-local without interface in network-instance blue", `single-hop-session fe80::b { network-instance blue; }`, true},
 		{"link-local with interface", `single-hop-session fe80::b { interface zbl0; }`, false},
-		{"link-local with interface in vrf blue", `single-hop-session fe80::b { interface zbl0; vrf blue; }`, false},
+		{"link-local with interface in network-instance blue", `single-hop-session fe80::b { interface zbl0; network-instance blue; }`, false},
 		{"global IPv6 without interface", `single-hop-session 2001:db8::b { }`, false},
 		{"IPv4 without interface", `single-hop-session 192.0.2.9 { }`, false},
 		{"IPv4 link-local without interface", `single-hop-session 169.254.0.9 { }`, false},

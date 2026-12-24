@@ -36,11 +36,12 @@ type Service interface {
 	// concurrent use.
 	Snapshot() []SessionState
 
-	// SessionDetail returns the same view as Snapshot but for a single
-	// session matched by peer address (case-insensitive compare against
-	// Key.Peer.String()). The second return is false if no session with
-	// that peer exists. Safe for concurrent use.
-	SessionDetail(peer string) (SessionState, bool)
+	// SessionDetail returns the rows of Snapshot whose peer address is peer
+	// (case-insensitive compare against Key.Peer.String()), in the order of
+	// Snapshot. Several sessions can have one peer address, in different
+	// network instances or on different links. The answer is empty if no
+	// session has it. Safe for concurrent use.
+	SessionDetail(peer string) []SessionState
 
 	// Profiles returns a copy of every resolved (post-default) BFD
 	// profile currently configured on the plugin. Order is sorted by

@@ -19,10 +19,10 @@ import (
 )
 
 // redSubject is the subject of the reports about redLoop.
-const redSubject = "vrf red multi-hop"
+const redSubject = "network instance red multi-hop"
 
 // redSession is a config with one session, in the instance red.
-const redSession = `{"bfd":{"enabled":"true","multi-hop-session":{"192.0.2.7":{"local":"192.0.2.1","vrf":"red"}}}}`
+const redSession = `{"bfd":{"enabled":"true","multi-hop-session":{"192.0.2.7":{"local":"192.0.2.1","network-instance":"red"}}}}`
 
 // raisedReport is one report a reportRecorder took.
 type raisedReport struct{ code, subject, message, fix string }

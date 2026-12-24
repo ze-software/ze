@@ -40,8 +40,8 @@ func (*sentinelBFDService) ReleaseSession(api.SessionHandle) error { return nil 
 
 func (*sentinelBFDService) Snapshot() []api.SessionState { return nil }
 
-func (*sentinelBFDService) SessionDetail(string) (api.SessionState, bool) {
-	return api.SessionState{}, false
+func (*sentinelBFDService) SessionDetail(string) []api.SessionState {
+	return nil
 }
 
 func (*sentinelBFDService) Profiles() []api.ProfileState { return nil }

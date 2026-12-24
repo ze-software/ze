@@ -217,7 +217,7 @@ EOF_CONF3
 
 # P sends once a second while it is Down (RFC 5880 Section 6.8.3), so four
 # packets from P is three seconds in which each one would have reached S.
-# "tx-packets" is followed by "vrf" in a session's JSON object, and P, which never
+# "tx-packets" is the last key of a session's JSON object, and P, which never
 # changes state, carries no "transitions". S's transitions list every state
 # change it made, so a Down that P's packets caused stays in the answer.
 tmpfs=stages.script:terminator=EOF_SCRIPT
@@ -226,7 +226,7 @@ reload config2.conf
 has show bfd => "state":"up"
 reload config3.conf
 has show bfd => "local":"127.0.0.2"
-has show bfd => "tx-packets":4,"vrf"
+has show bfd => "tx-packets":4}
 lacks show bfd => "neighbor-signaled-session-down"
 has show bfd => "state":"up"
 say BFD-PINNED-SOURCE: the session pinned to 127.0.0.2 sent while its sibling stayed up

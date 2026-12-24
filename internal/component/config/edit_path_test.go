@@ -28,7 +28,7 @@ func TestEditPathQuotedRoundTrip(t *testing.T) {
 // prefixes, while preserving the actual list and container ancestor boundaries.
 func TestEditPathCanonicalIdentity(t *testing.T) {
 	schema := editPathSchema()
-	input := []string{"bfd", "session", "fe80::b", "interface", "zbl0", "vrf", "default"}
+	input := []string{"bfd", "session", "fe80::b", "interface", "zbl0", "network-instance", "default"}
 	canonical, err := CanonicalEditPath(schema, input)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"bfd", "session", "fe80::b", "interface", "zbl0"}, canonical)
@@ -38,7 +38,7 @@ func TestEditPathCanonicalIdentity(t *testing.T) {
 	assertEditPathPrefix(t, schema, path+" description", path, true)
 	assertEditPathPrefix(t, schema, path, "bfd session fe80::b", false)
 	assertEditPathPrefix(t, schema, "bfd session fe80::b", path, false)
-	assertEditPathPrefix(t, schema, path, "bfd session fe80::b vrf default interface zbl0", true)
+	assertEditPathPrefix(t, schema, path, "bfd session fe80::b network-instance default interface zbl0", true)
 
 	rebased, err := RebaseEditPath(schema, path+" description", "bfd session fe80::b interface zbl0", "bfd session fe80::c interface zbl0")
 	require.NoError(t, err)
@@ -59,15 +59,15 @@ func TestEditPathRebaseQuotedAncestor(t *testing.T) {
 }
 
 func editPathSchema() *Schema {
-	vrf := Leaf(TypeString)
-	vrf.Default = "default"
+	instance := Leaf(TypeString)
+	instance.Default = "default"
 	sessions := List(TypeString,
 		Field("peer", Leaf(TypeString)),
-		Field("vrf", vrf),
+		Field("network-instance", instance),
 		Field("interface", Leaf(TypeString)),
 		Field("description", Leaf(TypeString)),
 	)
-	sessions.KeyName = "peer vrf interface"
+	sessions.KeyName = "peer network-instance interface"
 	schema := NewSchema()
 	schema.Define("bfd", Container(Field("session", sessions)))
 	return schema

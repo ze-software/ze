@@ -15,11 +15,11 @@ import (
 )
 
 // This file is the one codec for list entry ADDRESSES. A YANG list whose key
-// names several leaves (`key "peer vrf interface"`) stores each entry under
+// names several leaves (`key "peer network-instance interface"`) stores each entry under
 // its canonical address: the first key leaf's value, then, in YANG key order,
 // `name value` for each other key leaf whose value is not its YANG default.
 // A key leaf with no default is omitted only when absent. So `fe80::b` is the
-// entry with no `interface` and `vrf` absent or `default`, and
+// entry with no `interface` and `network-instance` absent or `default`, and
 // `fe80::b interface zbl1` is the one on the second link. A list whose key
 // names one leaf keeps its key exactly as written: every function here
 // returns it unchanged.
@@ -276,7 +276,7 @@ func ListKeyTokens(node *ListNode, key string) []string {
 // its key leaves. It is the one creator every addressing surface calls, so
 // an entry reached from an address always holds the key leaves its key
 // names. Writing onto an existing entry changes no key leaf: an equal key
-// means equal pairs, and a pair at its default (an explicit `vrf default`)
+// means equal pairs, and a pair at its default (an explicit `network-instance default`)
 // only keeps the leaf explicit, as written.
 //
 // listPath is the setting path of the list, ending with its name, and node

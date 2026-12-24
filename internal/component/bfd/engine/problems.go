@@ -85,7 +85,7 @@ func (l *Loop) warnAuthFailedLocked(entry *sessionEntry, in transport.Inbound, e
 	if !entry.authWarnAt.IsZero() {
 		if now.Sub(entry.authWarnAt) < sendWarnInterval {
 			engineLog().Debug("bfd packet failed authentication", "peer", in.From,
-				"interface", key.Interface, "vrf", key.VRF, "mode", key.Mode.String(), "err", err)
+				"interface", key.Interface, "network-instance", key.VRF, "mode", key.Mode.String(), "err", err)
 			return
 		}
 	}
@@ -106,7 +106,7 @@ func (l *Loop) warnAuthFailedLocked(entry *sessionEntry, in transport.Inbound, e
 		entry.authRaisedAt = now
 	}
 	engineLog().Warn("bfd packet from the peer failed authentication and was dropped, so the session cannot stay Up",
-		"code", AuthFailedCode, "peer", in.From, "interface", key.Interface, "vrf", key.VRF,
+		"code", AuthFailedCode, "peer", in.From, "interface", key.Interface, "network-instance", key.VRF,
 		"mode", key.Mode.String(), "local-discriminator", entry.machine.LocalDiscriminator(),
 		"profile", entry.authFrom, "reason", err.Error(), "fix", fixText, reportOutcome(raiseErr))
 }
@@ -143,7 +143,7 @@ func resetAuthWarning(entry *sessionEntry) {
 func sessionSubject(entry *sessionEntry) string {
 	key := entry.machine.Key()
 	var subject textbuf.Buffer
-	subject.Reset().Str("peer ").Addr(entry.machine.PeerAddr()).Str(" vrf ").Str(key.VRF).
+	subject.Reset().Str("peer ").Addr(entry.machine.PeerAddr()).Str(" network instance ").Str(key.VRF).
 		Byte(' ').Str(key.Mode.String()).Str(" discriminator ").Int(int64(entry.machine.LocalDiscriminator()))
 	return subject.String()
 }
@@ -181,7 +181,7 @@ func reportSeqUnsaved(issues *issueSink, key api.Key, problem string, err error)
 	subject := seqSubject(key)
 	raiseErr := issues.raiseError(SeqUnsavedCode, subject, problem+": "+err.Error(), seqUnsavedFix,
 		seqReportFailed(subject))
-	engineLog().Warn(problem, "code", SeqUnsavedCode, "peer", key.Peer, "vrf", key.VRF,
+	engineLog().Warn(problem, "code", SeqUnsavedCode, "peer", key.Peer, "network-instance", key.VRF,
 		"mode", key.Mode.String(), "reason", err.Error(), "effect", seqUnsavedEffect,
 		"fix", seqUnsavedFix, reportOutcome(raiseErr))
 }
@@ -190,7 +190,7 @@ func reportSeqUnsaved(issues *issueSink, key api.Key, problem string, err error)
 // number is saved under: its peer, VRF and hop mode.
 func seqSubject(key api.Key) string {
 	var subject textbuf.Buffer
-	subject.Reset().Str("peer ").Addr(key.Peer).Str(" vrf ").Str(key.VRF).Byte(' ').Str(key.Mode.String())
+	subject.Reset().Str("peer ").Addr(key.Peer).Str(" network instance ").Str(key.VRF).Byte(' ').Str(key.Mode.String())
 	return subject.String()
 }
 
@@ -303,7 +303,7 @@ func (l *Loop) warnSendFailedLocked(entry *sessionEntry, kind sendKind, err erro
 	record.failedAt = now
 	if !record.warnDue(now) {
 		engineLog().Debug("bfd send failed", "packet", label, "peer", key.Peer,
-			"interface", key.Interface, "vrf", key.VRF, "mode", key.Mode.String(), "err", err)
+			"interface", key.Interface, "network-instance", key.VRF, "mode", key.Mode.String(), "err", err)
 		return
 	}
 	record.warnAt = now
@@ -316,7 +316,7 @@ func (l *Loop) warnSendFailedLocked(entry *sessionEntry, kind sendKind, err erro
 		record.raisedAt = now
 	}
 	engineLog().Warn(problem, "code", SendFailedCode, "packet", label, "peer", key.Peer,
-		"interface", key.Interface, "vrf", key.VRF, "mode", key.Mode.String(),
+		"interface", key.Interface, "network-instance", key.VRF, "mode", key.Mode.String(),
 		"local-discriminator", entry.machine.LocalDiscriminator(), "reason", err.Error(),
 		"fix", fix, reportOutcome(raiseErr))
 }

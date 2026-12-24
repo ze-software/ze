@@ -88,7 +88,7 @@ func joinAuthCheck(entry *sessionEntry, req api.SessionRequest, key api.Key, pro
 	}
 	current := sourceCurrent(profiles, entry.auth, entry.authFrom)
 	what, fix := authMismatchCase(entry.auth, entry.authFrom, current, req)
-	return fmt.Errorf("bfd: session to peer %s%s vrf %s: %w: %s; %s; to fix it, %s",
+	return fmt.Errorf("bfd: session to peer %s%s in network instance %s: %w: %s; %s; to fix it, %s",
 		key.Peer, refusalInterface(key.Interface), key.VRF, ErrAuthMismatch, what,
 		authMismatchWhy, fix)
 }

@@ -216,8 +216,8 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 // line changed meaning. Moving a uses statement, or a leaf inside its grouping,
 // fails here with the list named.
 var sharedListSlots = map[string]string{
-	"bfd/multi-hop-session":                                      "peer local vrf min-ttl profile last:shutdown",
-	"bfd/single-hop-session":                                     "peer local interface vrf profile last:shutdown",
+	"bfd/multi-hop-session":                                      "peer local network-instance min-ttl profile last:shutdown",
+	"bfd/single-hop-session":                                     "peer local interface network-instance profile last:shutdown",
 	"bgp/bmp/sender/collector":                                   "address port last:source-address",
 	"bgp/group/bus/send/message":                                 "to",
 	"bgp/group/peer/bus/send/message":                            "to",

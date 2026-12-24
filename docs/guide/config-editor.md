@@ -1182,7 +1182,7 @@ Tab completion is driven by registered YANG schemas. The editor suggests:
 - The keys of a list whose key is an enumeration, including the ones the config
   does not hold yet, each with the help text the schema declares
 - For a list whose key names several leaves (`bfd single-hop-session`, keyed
-  `peer vrf interface`), the first value of each configured entry, once, so
+  `peer network-instance interface`), the first value of each configured entry, once, so
   one peer on two links is offered once; the key leaf names follow it
 - Well-known values a plugin offers for one of its own leaves, such as the
   transit-free ASNs on `policy reject-asn ... via`

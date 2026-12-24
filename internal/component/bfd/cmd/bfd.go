@@ -44,7 +44,7 @@ const (
 	fieldPeer              = "peer"
 	fieldState             = "state"
 	fieldMode              = "mode"
-	fieldVRF               = "vrf"
+	fieldNetworkInstance   = "network-instance"
 	fieldDiag              = "diag"
 	fieldInterface         = "interface"
 	fieldProfile           = "profile"
@@ -82,7 +82,7 @@ func init() {
 	command.RegisterShape([]string{cmdShowBFD}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowBFD},
 		command.ColumnOrder{
-			fieldPeer, fieldState, fieldMode, fieldVRF, fieldDiag,
+			fieldPeer, fieldState, fieldMode, fieldNetworkInstance, fieldDiag,
 			fieldDetectMultiplier, fieldTxInterval, fieldRxInterval, fieldDetectionInterval,
 			"tx-packets", "rx-packets", "local-discriminator", "remote-discriminator", "refcount",
 		},
@@ -140,8 +140,8 @@ func init() {
 	)
 }
 
-// handleShowBFD serves `show bfd`, narrowing server-side when
-// `| limit address <peer>` is present and projecting views for `| status`
+// handleShowBFD serves `show bfd`, narrowing server-side to every session
+// with the address when `| limit address <peer>` is present and projecting views for `| status`
 // and `| summary`. Bare `show bfd` returns a named `{"sessions": [...]}`
 // envelope. The dispatcher judges every word typed after the command
 // (command.CanonicalLine) and the address by its ip-address kind, so no
@@ -178,15 +178,14 @@ func handleShowBFD(_ *pluginserver.CommandContext, validated command.ValidatedAr
 		if svc == nil {
 			return bfdServiceUnavailableResponse(), nil
 		}
-		session, ok := svc.SessionDetail(peer)
-		if !ok {
+		sessions = svc.SessionDetail(peer)
+		if len(sessions) == 0 {
 			return plugin.OperatorErrorResponse(opererr.New(
 				"bfd: no session for peer "+peer,
 				"no active BFD session matches that peer address",
 				cmdShowBFD,
 			)), nil
 		}
-		sessions = []bfdapi.SessionState{session}
 	} else {
 		svc := bfdapi.GetService()
 		if svc == nil {
@@ -252,11 +251,11 @@ func formatShowBFDStatus(sessions []bfdapi.SessionState) *plugin.Response {
 			down++
 		}
 		row := map[string]any{
-			fieldPeer:  sessions[i].Peer,
-			fieldState: sessions[i].State,
-			fieldMode:  sessions[i].Mode,
-			fieldVRF:   sessions[i].VRF,
-			fieldDiag:  sessions[i].Diag,
+			fieldPeer:            sessions[i].Peer,
+			fieldState:           sessions[i].State,
+			fieldMode:            sessions[i].Mode,
+			fieldNetworkInstance: sessions[i].VRF,
+			fieldDiag:            sessions[i].Diag,
 		}
 		if sessions[i].Interface != "" {
 			row[fieldInterface] = sessions[i].Interface
@@ -286,7 +285,7 @@ func formatShowBFDSummary(sessions []bfdapi.SessionState) *plugin.Response {
 			fieldPeer:              sessions[i].Peer,
 			fieldState:             sessions[i].State,
 			fieldMode:              sessions[i].Mode,
-			fieldVRF:               sessions[i].VRF,
+			fieldNetworkInstance:   sessions[i].VRF,
 			fieldDetectMultiplier:  sessions[i].DetectMult,
 			fieldTxInterval:        sessions[i].TxInterval,
 			fieldRxInterval:        sessions[i].RxInterval,

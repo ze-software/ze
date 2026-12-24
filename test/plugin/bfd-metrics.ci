@@ -1,12 +1,12 @@
 # Test: BFD plugin wires Prometheus metrics into the telemetry server.
 #
-# VALIDATES: spec-bfd-4 AC-6 -- ze_bfd_sessions gauge is populated
-#            from Snapshot after a scrape. The telemetry HTTP server
-#            is enabled, the plugin calls bindMetricsRegistry at
-#            startup, and an external scraper sees the ze_bfd_sessions
-#            metric family.
-# PREVENTS:  regression where the metrics pointer is not wired or the
-#            gauge refresh is never called.
+# VALIDATES: spec-bfd-4 AC-6 and spec-vrf-4d AC-4 -- a scrape of the
+#            telemetry server shows the configured session in
+#            ze_bfd_sessions, with its state and its network instance.
+#            Nothing enters `show bfd`. ni-bfd-metrics.ci has the
+#            change from up to down, which needs two ends.
+# PREVENTS:  a metrics pointer that is not wired, and a gauge that has
+#            no value until somebody enters `show bfd`.
 
 option=env:var=ze.bfd.test-parallel:value=true
 # BFD listens on the RFC 5881 / RFC 5883 FIXED ports, so every concurrently

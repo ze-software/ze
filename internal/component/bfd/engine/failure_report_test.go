@@ -37,6 +37,8 @@ func (h *failureHook) OnFirstPacketIgnored(string) {
 }
 
 func (*failureHook) OnStateChange(_, _ packet.State, _ packet.Diag, _, _ string) {}
+func (*failureHook) OnSessionAdded(packet.State, string, string)                 {}
+func (*failureHook) OnSessionRemoved(packet.State, string, string)               {}
 func (*failureHook) OnTxPacket(string)                                           {}
 func (*failureHook) OnRxPacket(string)                                           {}
 func (*failureHook) OnEchoTx(string)                                             {}

@@ -4,10 +4,10 @@
   "tests": {
     "internal/component/bfd/engine/rfc5882_admindown_test.go::TestRFC5882NeighborDownIsNotRemoteAdminDown": "c179cec33f80bf77",
     "internal/component/bfd/engine/rfc5882_admindown_test.go::TestRFC5882RemoteAdminDownIsDistinguished": "c179cec33f80bf77",
-    "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDClientAdminDownDoesNotTeardown": "80ba15c556b70c16",
-    "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDRemoteAdminDownDoesNotTeardown": "80ba15c556b70c16",
-    "internal/plugins/ospf/rfc5882_bfd_client_test.go::TestOSPFBFDAdminDownTakesNoAction": "abe20aac01f65880",
-    "internal/plugins/ospf/rfc5882_bfd_client_test.go::TestOSPFBFDRemoteAdminDownTakesNoAction": "abe20aac01f65880"
+    "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDClientAdminDownDoesNotTeardown": "e4fbee2c5fd00a71",
+    "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDRemoteAdminDownDoesNotTeardown": "e4fbee2c5fd00a71",
+    "internal/plugins/ospf/rfc5882_bfd_client_test.go::TestOSPFBFDAdminDownTakesNoAction": "18d27f9c6626e305",
+    "internal/plugins/ospf/rfc5882_bfd_client_test.go::TestOSPFBFDRemoteAdminDownTakesNoAction": "18d27f9c6626e305"
   },
   "units": {
     "internal/component/bfd/engine/rfc5882_admindown_test.go::TestRFC5882NeighborDownIsNotRemoteAdminDown": "e12a0686a3d133a5",

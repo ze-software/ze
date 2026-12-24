@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	_ "github.com/ze-software/ze/internal/component/bfd/yang" // Register the BFD YANG: single-hop-session is keyed `peer vrf interface`.
+	_ "github.com/ze-software/ze/internal/component/bfd/yang" // Register the BFD YANG: single-hop-session is keyed `peer network-instance interface`.
 	"github.com/ze-software/ze/internal/component/config"
 )
 
@@ -362,7 +362,7 @@ func countOf(texts []string, want string) int {
 // GOAL: `edit` completes a multi-leaf-key address past its first value.
 // METHOD: complete `edit` lines inside `bfd` over the registered BFD YANG.
 //
-// VALIDATES: after the first value the other key leaves (`vrf`,
+// VALIDATES: after the first value the other key leaves (`network-instance`,
 // `interface`) are offered; a key leaf already given is not offered again;
 // a typed prefix narrows the offer; nothing is offered where a key leaf
 // value is due.
@@ -372,10 +372,10 @@ func TestCompleterEditOffersTheKeyLeavesOfAMultiLeafKeyAddress(t *testing.T) {
 	c := newTestCompleter(t)
 
 	texts := completionTexts(c.Complete(nil, "edit single-hop-session fe80::b ", []string{"bfd"}))
-	assert.ElementsMatch(t, []string{"vrf", "interface"}, texts)
+	assert.ElementsMatch(t, []string{"network-instance", "interface"}, texts)
 
 	texts = completionTexts(c.Complete(nil, "edit single-hop-session fe80::b interface zbl1 ", []string{"bfd"}))
-	assert.Equal(t, []string{"vrf"}, texts, "a key leaf given is not offered again")
+	assert.Equal(t, []string{"network-instance"}, texts, "a key leaf given is not offered again")
 
 	texts = completionTexts(c.Complete(nil, "edit single-hop-session fe80::b int", []string{"bfd"}))
 	assert.Equal(t, []string{"interface"}, texts)
@@ -388,17 +388,17 @@ func TestCompleterEditOffersTheKeyLeavesOfAMultiLeafKeyAddress(t *testing.T) {
 // SetParser routes are TestMultiLeafKeyAbsentLeafComparesAsItsDefault in
 // internal/component/config.
 //
-// VALIDATES: `vrf default` and an absent `vrf` address one entry; an absent
+// VALIDATES: `network-instance default` and an absent `network-instance` address one entry; an absent
 // `interface` addresses a different entry from `interface zbl0`; a key value
 // holding a space or an empty one is refused, naming the list and the leaf.
 // PREVENTS: an editor `set` storing an entry under a key the file parser
 // would refuse or read as another entry.
 func TestEditorMultiLeafKeyAbsentLeafComparesAsItsDefault(t *testing.T) {
-	t.Run("vrf absent and vrf default address one entry", func(t *testing.T) {
+	t.Run("network-instance absent and network-instance default address one entry", func(t *testing.T) {
 		m := newTestModel(t)
 		for _, line := range []string{
 			"bfd single-hop-session fe80::b interface zbl0 profile slow",
-			"bfd single-hop-session fe80::b vrf default interface zbl0 profile fast",
+			"bfd single-hop-session fe80::b network-instance default interface zbl0 profile fast",
 		} {
 			_, err := m.cmdSet(splitArgs(line))
 			require.NoError(t, err, line)
@@ -421,14 +421,14 @@ func TestEditorMultiLeafKeyAbsentLeafComparesAsItsDefault(t *testing.T) {
 	})
 
 	// The tokens are what the command line tokenizer hands cmdSet for
-	// `interface "zbl 0"` and `vrf ""`.
+	// `interface "zbl 0"` and `network-instance ""`.
 	refusals := []struct {
 		name string
 		args []string
 		leaf string
 	}{
 		{"whitespace in a key value", []string{"bfd", "single-hop-session", "fe80::b", "interface", "zbl 0", "profile", "p"}, "interface"},
-		{"empty vrf", []string{"bfd", "single-hop-session", "fe80::b", "interface", "zbl0", "vrf", "", "profile", "p"}, "vrf"},
+		{"empty network-instance", []string{"bfd", "single-hop-session", "fe80::b", "interface", "zbl0", "network-instance", "", "profile", "p"}, "network-instance"},
 		{"empty interface", []string{"bfd", "single-hop-session", "fe80::b", "interface", "", "profile", "p"}, "interface"},
 	}
 	for _, tc := range refusals {

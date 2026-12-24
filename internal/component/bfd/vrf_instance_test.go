@@ -12,13 +12,13 @@ import (
 	_ "github.com/ze-software/ze/internal/plugins/networkinstance"
 )
 
-// VALIDATES: AC-22 and AC-24: the `vrf` of a BFD session, in both session
+// VALIDATES: AC-22 and AC-24: the `network-instance` of a BFD session, in both session
 // lists, takes default, no leaf and a configured instance. A name with no
 // instance is refused, on a router with an instance and on one without. The
 // refusal names the session, the instance, and the block that configures it.
 // PREVENTS: a session bound to a VRF device somebody made by hand, which Ze
 // does not own and cannot follow.
-// MUTATION: give the vrf leaf of ze-bfd-conf.yang the type string, and no case
+// MUTATION: give the network-instance leaf of ze-bfd-conf.yang the type string, and no case
 // is refused. The words "configure" and "instance green" of the fix come from
 // checkInstanceName in internal/plugins/networkinstance/reference.go.
 func TestBFDVRFNamesInstance(t *testing.T) {
@@ -34,11 +34,11 @@ func TestBFDVRFNamesInstance(t *testing.T) {
 		refused bool
 	}{
 		{name: "no leaf, no instance"},
-		{name: "default, no instance", vrf: "vrf default;"},
-		{name: "default, with an instance", network: red, vrf: "vrf default;"},
-		{name: "configured instance", network: red, vrf: "vrf red;"},
-		{name: "unknown, no instance", vrf: "vrf green;", refused: true},
-		{name: "unknown, with an instance", network: red, vrf: "vrf green;", refused: true},
+		{name: "default, no instance", vrf: "network-instance default;"},
+		{name: "default, with an instance", network: red, vrf: "network-instance default;"},
+		{name: "configured instance", network: red, vrf: "network-instance red;"},
+		{name: "unknown, no instance", vrf: "network-instance green;", refused: true},
+		{name: "unknown, with an instance", network: red, vrf: "network-instance green;", refused: true},
 	}
 	for _, list := range []string{"single-hop-session", "multi-hop-session"} {
 		for _, tc := range cases {
@@ -58,7 +58,7 @@ func TestBFDVRFNamesInstance(t *testing.T) {
 				if len(failures) != 1 {
 					t.Fatalf("%d failures, want 1: %+v", len(failures), failures)
 				}
-				for _, want := range []string{list, "192.0.2.7", "vrf"} {
+				for _, want := range []string{list, "192.0.2.7", "network-instance"} {
 					if !strings.Contains(failures[0].Path, want) {
 						t.Errorf("path %q does not name %q", failures[0].Path, want)
 					}
@@ -75,17 +75,17 @@ func TestBFDVRFNamesInstance(t *testing.T) {
 
 // VALIDATES: the sessions of the default instance register the interface and
 // the local addresses they name, each with the path an operator types. A
-// session with `vrf red` registers nothing: that is how one names a member.
+// session with `network-instance red` registers nothing: that is how one names a member.
 // PREVENTS: a session of the default instance on an interface that left it,
 // accepted at commit and down ever after.
-// MUTATION: drop the vrf comparison of defaultSessionValues, or one of the two
+// MUTATION: drop the instance comparison of defaultSessionValues, or one of the two
 // registrations.
 func TestDefaultBFDSessionsRegisterTheirInterfaces(t *testing.T) {
 	tree, err := config.ParseTreeForValidation("bfd { " +
 		"single-hop-session 192.0.2.7 { interface eth0; local 192.0.2.1; } " +
-		"single-hop-session 192.0.2.8 { interface eth1; local 192.0.2.2; vrf red; } " +
+		"single-hop-session 192.0.2.8 { interface eth1; local 192.0.2.2; network-instance red; } " +
 		"multi-hop-session 198.51.100.7 { local 10.0.0.1; } " +
-		"multi-hop-session 198.51.100.8 { local 10.0.0.2; vrf red; } }")
+		"multi-hop-session 198.51.100.8 { local 10.0.0.2; network-instance red; } }")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}

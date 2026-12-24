@@ -128,7 +128,7 @@ func listRestOmitsKey(entry *model.Node, rest []string) bool {
 // getListKeyEntry returns the YANG entry for a list's first key leaf, the
 // one the first value of an entry address is typed for.
 // For example, peer list with key "address" returns the address leaf entry,
-// and single-hop-session with key "peer vrf interface" returns peer.
+// and single-hop-session with key "peer network-instance interface" returns peer.
 func (c *Completer) getListKeyEntry(listPath []string) *model.Node {
 	listEntry := c.getEntry(listPath)
 	if !listEntry.IsList() {

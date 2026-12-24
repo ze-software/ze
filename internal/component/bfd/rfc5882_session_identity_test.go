@@ -59,9 +59,9 @@ func TestPinnedSessionReachesTheSharedKey(t *testing.T) {
 	// The operator writes every leaf. The same key, or writing them costs a
 	// second session.
 	full, err := parseSingleHopSession("172.30.0.10", map[string]any{
-		"local":     "172.30.0.2",
-		"interface": "eth0",
-		"vrf":       "default",
+		"local":            "172.30.0.2",
+		"interface":        "eth0",
+		"network-instance": "default",
 	})
 	if err != nil {
 		t.Fatalf("parseSingleHopSession (all leaves): %v", err)

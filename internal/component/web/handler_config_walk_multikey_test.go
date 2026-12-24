@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	_ "github.com/ze-software/ze/internal/component/bfd/yang" // Register the BFD YANG: single-hop-session is keyed `peer vrf interface`.
+	_ "github.com/ze-software/ze/internal/component/bfd/yang" // Register the BFD YANG: single-hop-session is keyed `peer network-instance interface`.
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/test/yangtest"
@@ -310,7 +310,7 @@ func TestWebAddKeepsTheCaseOfTheFirstKeyValue(t *testing.T) {
 //
 // GOAL: an absent key leaf compares as its YANG default, so a second create
 // that spells the default out names the entry the first one made. METHOD: add
-// `fe80::b interface zbl0`, then add it again posting `vrf default`.
+// `fe80::b interface zbl0`, then add it again posting `network-instance default`.
 //
 // VALIDATES: the second add is refused with "already exists" naming the
 // canonical key `fe80::b interface zbl0`, and the list still holds one entry.
@@ -333,11 +333,11 @@ func TestWebAddRefusesASecondCreateOfOneMultiLeafAddress(t *testing.T) {
 	require.Less(t, rec.Code, http.StatusBadRequest, rec.Body.String())
 	require.NotNil(t, sessionList(t, mgr.snapshotTree("alice"))["fe80::b interface zbl0"], rec.Body.String())
 
-	rec = add(url.Values{"name": {"fe80::b"}, "field:interface": {"zbl0"}, "field:vrf": {"default"}})
+	rec = add(url.Values{"name": {"fe80::b"}, "field:interface": {"zbl0"}, "field:network-instance": {"default"}})
 	assert.Contains(t, rec.Body.String(), `entry &#34;fe80::b interface zbl0&#34; already exists`,
 		"the second create is refused as the entry the first one made")
 	sessions := sessionList(t, mgr.snapshotTree("alice"))
 	assert.Len(t, sessions, 1, "one entry, never two: %v", sessions)
-	_, vrfWritten := sessions["fe80::b interface zbl0"].Get("vrf")
+	_, vrfWritten := sessions["fe80::b interface zbl0"].Get("network-instance")
 	assert.False(t, vrfWritten, "the refused create wrote nothing into the existing entry")
 }

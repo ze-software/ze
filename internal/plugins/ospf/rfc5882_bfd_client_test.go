@@ -92,8 +92,8 @@ func (s *fakeBFDService) ReleaseSession(h api.SessionHandle) error {
 }
 
 func (s *fakeBFDService) Snapshot() []api.SessionState { return nil }
-func (s *fakeBFDService) SessionDetail(string) (api.SessionState, bool) {
-	return api.SessionState{}, false
+func (s *fakeBFDService) SessionDetail(string) []api.SessionState {
+	return nil
 }
 func (s *fakeBFDService) Profiles() []api.ProfileState { return nil }
 

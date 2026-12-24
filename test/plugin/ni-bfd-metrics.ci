@@ -1,0 +1,69 @@
+# Test: the metrics endpoint shows a BFD session of a network instance go up and down
+#
+# QUESTION: nobody enters `show bfd`. Does a scrape show the session of `red` as Up,
+# and does the next one after the link fails show it as Down, and 0 in Up?
+# WHY NOT A UNIT TEST: TestSessionsGaugeFollowsEachChange has the counts. Only the
+# binary shows that the plugin binds the registry the endpoint serves, and that the
+# label has the name of the instance.
+#
+# VALIDATES: spec-vrf-4d-bfd AC-4. bfd-metrics.ci has the part that needs no Linux.
+# PREVENTS: a gauge that a monitoring system reads as Up after the path failed.
+#
+# One Ze runs both ends, as in ni-bfd-session.ci. eth0 is in `red`, and its veth peer
+# host0 stays in the default instance with the address 192.0.2.2.
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=exclusive:group=bfd-ports
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
+option=timeout:value=120s
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+telemetry {
+	prometheus {
+		enabled true;
+		server primary {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+bfd {
+	single-hop-session 192.0.2.2 {
+		local 192.0.2.1;
+		network-instance red;
+	}
+	single-hop-session 192.0.2.1 {
+		local 192.0.2.2;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip address add 192.0.2.2/24 dev host0:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_bfd_sessions{mode="single-hop",network_instance="red",state="up"} 1':exit=0
+
+# The case under test: the link fails, and only the endpoint is read.
+cmd=foreground:seq=4:exec=ip link set dev host0 down:exit=0
+cmd=foreground:seq=5:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_bfd_sessions{mode="single-hop",network_instance="red",state="down"} 1':exit=0
+cmd=foreground:seq=6:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_bfd_sessions{mode="single-hop",network_instance="red",state="up"} 0':exit=0
+
+cmd=stop:seq=7:name=daemon:signal=term

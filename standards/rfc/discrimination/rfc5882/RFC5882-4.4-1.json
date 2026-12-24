@@ -58,7 +58,7 @@
     "rid": "RFC5882-4.4-1",
     "polarity": "positive",
     "unit": "internal/component/bfd/rfc5882_session_identity_test.go::TestPinnedSessionReachesTheSharedKey",
-    "unit-sha": "06a9209e49622d8d",
+    "unit-sha": "c83997f14eca375d",
     "claim-sha": "8a326ef203433f79",
     "route": "revert",
     "producer": "internal/component/bfd/config.go::toSessionRequest",
@@ -69,23 +69,23 @@
     "rid": "RFC5882-4.4-1",
     "polarity": "positive",
     "unit": "internal/component/bfd/rfc5882_vrf_shared_key_test.go::TestMultiHopClientsInAVRFShareOneSession",
-    "unit-sha": "b364b49bdf9804bc",
+    "unit-sha": "ec12deedb3cd44fe",
     "claim-sha": "9e7c7d41a6d40134",
     "route": "revert",
     "producer": "internal/component/bfd/engine/shared_session.go::sharedEntryLocked",
-    "producer-sha": "17874ce427ea519b",
-    "break": "body of sharedEntryLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "5eb5f8a8da9592fa",
+    "break": "body of sharedEntryLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC5882-4.4-1",
     "polarity": "negative",
     "unit": "internal/component/bfd/rfc5882_vrf_shared_key_test.go::TestMultiHopClientsToTwoRemoteSystemsGetTwoSessions",
-    "unit-sha": "f530dc1c0a163e4a",
+    "unit-sha": "8d01cda772a487a8",
     "claim-sha": "bce0592b8c92beae",
     "route": "revert",
     "producer": "internal/component/bfd/engine/shared_session.go::sharesSession",
     "producer-sha": "bf035fdad178f792",
-    "break": "body of sharesSession replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of sharesSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC5882-4.4-1",

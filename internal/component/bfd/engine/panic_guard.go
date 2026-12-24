@@ -49,7 +49,7 @@ func (l *Loop) describeExpress() taskguard.Context {
 // describeSessionKey writes a session key for the operator: the peer, then
 // each field that sets the session apart.
 func describeSessionKey(key api.Key) string {
-	unit := "session to " + key.Peer.String() + " (" + key.Mode.String() + ", vrf " + key.VRF
+	unit := "session to " + key.Peer.String() + " (" + key.Mode.String() + ", network instance " + key.VRF
 	if key.Local.IsValid() {
 		unit += ", local " + key.Local.String()
 	}

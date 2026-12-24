@@ -326,8 +326,8 @@ var positionalMeaningChangesReviewed = map[string]string{
 // had before it shared a declaration, so moving a uses statement cannot
 // silently change the meaning of an existing positional entry.
 var sharedListSlots = map[string]string{
-	"bfd/single-hop-session":                            "peer local interface vrf profile last:shutdown",
-	"bfd/multi-hop-session":                             "peer local vrf min-ttl profile last:shutdown",
+	"bfd/single-hop-session":                            "peer local interface network-instance profile last:shutdown",
+	"bfd/multi-hop-session":                             "peer local network-instance min-ttl profile last:shutdown",
 	"bgp/peer/session/capability/add-path/family":       addPathSlots,
 	"bgp/group/session/capability/add-path/family":      addPathSlots,
 	"bgp/group/peer/session/capability/add-path/family": addPathSlots,

@@ -54,7 +54,7 @@ func multiHopServiceIn(t *testing.T, vrf string, pinned map[string]any) (*runtim
 // MUTATION: make Loop.sharedEntryLocked return (nil, false) and the BGP
 // request opens a second session, so this test goes red.
 func TestMultiHopClientsInAVRFShareOneSession(t *testing.T) {
-	state, loop := multiHopServiceIn(t, "red", map[string]any{"local": "172.30.9.2", "vrf": "red"})
+	state, loop := multiHopServiceIn(t, "red", map[string]any{"local": "172.30.9.2", "network-instance": "red"})
 
 	bgp := api.SessionRequest{Peer: netip.MustParseAddr("203.0.113.9"), VRF: "red", Mode: api.MultiHop}
 	if _, err := (&pluginService{state: state}).EnsureSession(bgp); err != nil {
@@ -79,7 +79,7 @@ func TestMultiHopClientsInAVRFShareOneSession(t *testing.T) {
 // MUTATION: drop the Peer comparison from sharesSession and the BGP request
 // joins the pinned session, so this test goes red.
 func TestMultiHopClientsToTwoRemoteSystemsGetTwoSessions(t *testing.T) {
-	state, loop := multiHopServiceIn(t, "red", map[string]any{"local": "172.30.9.2", "vrf": "red"})
+	state, loop := multiHopServiceIn(t, "red", map[string]any{"local": "172.30.9.2", "network-instance": "red"})
 
 	other := api.SessionRequest{Peer: netip.MustParseAddr("203.0.113.8"), VRF: "red", Mode: api.MultiHop}
 	if _, err := (&pluginService{state: state}).EnsureSession(other); err != nil {

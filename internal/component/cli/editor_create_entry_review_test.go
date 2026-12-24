@@ -153,8 +153,8 @@ func TestSessionCreationReviewCanonicalAddress(t *testing.T) {
 		oldKey  string
 		newPath []string
 	}{
-		{"explicit default", []string{"bfd", "single-hop-session", "fe80::b", "vrf", "default", "interface", "zbl0"}, "fe80::b interface zbl0", []string{"bfd", "single-hop-session", "fe80::c", "interface", "zbl0"}},
-		{"key order", []string{"bfd", "single-hop-session", "fe80::b", "interface", "zbl0", "vrf", "blue"}, "fe80::b vrf blue interface zbl0", []string{"bfd", "single-hop-session", "fe80::c", "vrf", "blue", "interface", "zbl0"}},
+		{"explicit default", []string{"bfd", "single-hop-session", "fe80::b", "network-instance", "default", "interface", "zbl0"}, "fe80::b interface zbl0", []string{"bfd", "single-hop-session", "fe80::c", "interface", "zbl0"}},
+		{"key order", []string{"bfd", "single-hop-session", "fe80::b", "interface", "zbl0", "network-instance", "blue"}, "fe80::b network-instance blue interface zbl0", []string{"bfd", "single-hop-session", "fe80::c", "network-instance", "blue", "interface", "zbl0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ed, _, _ := newLoadSessionEditor(t, validBGPConfig)

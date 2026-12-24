@@ -56,7 +56,7 @@ func newInstanceFixture(t *testing.T, sessionBody string) *instanceFixture {
 		f.state.stopAll()
 	})
 	f.apply(t, `{"bfd":{"enabled":"true","multi-hop-session":{"192.0.2.7":{`+
-		`"local":"192.0.2.1","vrf":"red"`+sessionBody+`}}}}`)
+		`"local":"192.0.2.1","network-instance":"red"`+sessionBody+`}}}}`)
 	return f
 }
 
@@ -160,7 +160,7 @@ func TestInstanceLoopReopensOnANewDevice(t *testing.T) {
 		t.Errorf("bound device = %q, want red", got)
 	}
 
-	f.apply(t, `{"bfd":{"enabled":"true","multi-hop-session":{"192.0.2.7":{"local":"192.0.2.1","vrf":"red"}}}}`)
+	f.apply(t, `{"bfd":{"enabled":"true","multi-hop-session":{"192.0.2.7":{"local":"192.0.2.1","network-instance":"red"}}}}`)
 	if got := f.onlySession(t); got.Refcount != 1 {
 		t.Errorf("refcount after a commit = %d, want 1", got.Refcount)
 	}

@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	_ "github.com/ze-software/ze/internal/component/bfd/yang" // Register the BFD YANG: single-hop-session is keyed `peer vrf interface`.
+	_ "github.com/ze-software/ze/internal/component/bfd/yang" // Register the BFD YANG: single-hop-session is keyed `peer network-instance interface`.
 	"github.com/ze-software/ze/internal/component/config"
 )
 
@@ -87,11 +87,11 @@ func TestChangedSecretPathsPairsMultiLeafKeyEntriesByAddress(t *testing.T) {
 	secret.Sensitive = true
 	session := config.List(config.TypeString,
 		config.Field("peer", config.Leaf(config.TypeString)),
-		config.Field("vrf", config.LeafWithDefault(config.TypeString, "default")),
+		config.Field("network-instance", config.LeafWithDefault(config.TypeString, "default")),
 		config.Field("interface", config.Leaf(config.TypeString)),
 		config.Field("secret", secret),
 	)
-	session.KeyName = "peer vrf interface"
+	session.KeyName = "peer network-instance interface"
 	schema := config.NewSchema()
 	schema.Define("session", session)
 	parse := func(text string) *config.Tree {

@@ -32,7 +32,9 @@ type reportingTransport interface {
 }
 
 // instanceSubject names the loop of key on the report bus.
-func instanceSubject(key loopKey) string { return "vrf " + key.vrf + " " + key.mode.String() }
+func instanceSubject(key loopKey) string {
+	return "network instance " + key.vrf + " " + key.mode.String()
+}
 
 // reportRefused answers the callback of a report under code that the daemon did not take.
 // The line has the code of the loops of an instance, and names the lost report beside it.

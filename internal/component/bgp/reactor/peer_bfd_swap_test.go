@@ -45,8 +45,8 @@ func (s *swapBFDService) ReleaseSession(h api.SessionHandle) error {
 }
 
 func (s *swapBFDService) Snapshot() []api.SessionState { return nil }
-func (s *swapBFDService) SessionDetail(_ string) (api.SessionState, bool) {
-	return api.SessionState{}, false
+func (s *swapBFDService) SessionDetail(_ string) []api.SessionState {
+	return nil
 }
 func (s *swapBFDService) Profiles() []api.ProfileState { return nil }
 

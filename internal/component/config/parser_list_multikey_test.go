@@ -10,17 +10,17 @@ import (
 )
 
 // multiKeySchema holds one list whose YANG key names three leaves, the shape
-// of the BFD `single-hop-session` list: `key "peer vrf interface"`, with
-// `vrf` defaulting to `default` and `interface` carrying no default.
+// of the BFD `single-hop-session` list: `key "peer network-instance interface"`, with
+// `network-instance` defaulting to `default` and `interface` carrying no default.
 func multiKeySchema() *Schema {
 	schema := NewSchema()
 	session := List(TypeString,
 		Field("peer", Leaf(TypeString)),
-		Field("vrf", LeafWithDefault(TypeString, "default")),
+		Field("network-instance", LeafWithDefault(TypeString, "default")),
 		Field("interface", Leaf(TypeString)),
 		Field("profile", Leaf(TypeString)),
 	)
-	session.KeyName = "peer vrf interface"
+	session.KeyName = "peer network-instance interface"
 	schema.Define("session", session)
 	return schema
 }
@@ -38,7 +38,7 @@ func sortedListKeys(tree *Tree) []string {
 // TestMultiLeafKeyAbsentLeafComparesAsItsDefault proves the config file
 // parser stores a multi-leaf-key entry under its canonical address and
 // compares whole addresses for duplicates. Method: parse configs over a list
-// keyed `peer vrf interface` and read the stored map keys or the refusal.
+// keyed `peer network-instance interface` and read the stored map keys or the refusal.
 func TestMultiLeafKeyAbsentLeafComparesAsItsDefault(t *testing.T) {
 	schema := multiKeySchema()
 
@@ -58,12 +58,12 @@ session fe80::b { interface zbl1; profile fast; }
 		}
 	})
 
-	t.Run("vrf absent and vrf default are one entry", func(t *testing.T) {
+	t.Run("network-instance absent and network-instance default are one entry", func(t *testing.T) {
 		_, err := NewParser(schema).Parse(`session fe80::b { interface zbl0; }
-session fe80::b { interface zbl0; vrf default; }
+session fe80::b { interface zbl0; network-instance default; }
 `)
 		if err == nil {
-			t.Fatal("vrf absent and vrf default accepted as two entries")
+			t.Fatal("network-instance absent and network-instance default accepted as two entries")
 		}
 		if !strings.Contains(err.Error(), "duplicate list key for session: fe80::b interface zbl0") {
 			t.Errorf("error %q is not the duplicate refusal for the canonical key", err)
@@ -83,12 +83,12 @@ session fe80::b { interface zbl0; }
 		}
 	})
 
-	t.Run("vrf other than default is in the address", func(t *testing.T) {
-		tree, err := NewParser(schema).Parse("session fe80::b { vrf blue; interface zbl0; }\n")
+	t.Run("network-instance other than default is in the address", func(t *testing.T) {
+		tree, err := NewParser(schema).Parse("session fe80::b { network-instance blue; interface zbl0; }\n")
 		if err != nil {
 			t.Fatalf("parse: %v", err)
 		}
-		want := []string{"fe80::b vrf blue interface zbl0"}
+		want := []string{"fe80::b network-instance blue interface zbl0"}
 		if got := sortedListKeys(tree); !slices.Equal(got, want) {
 			t.Fatalf("keys %q, want %q (YANG key order)", got, want)
 		}
@@ -98,7 +98,7 @@ session fe80::b { interface zbl0; }
 		name, text, leaf string
 	}{
 		{"whitespace in a key value", "session fe80::b { interface \"zbl 0\"; }\n", "interface"},
-		{"empty vrf", "session fe80::b { interface zbl0; vrf \"\"; }\n", "vrf"},
+		{"empty network-instance", "session fe80::b { interface zbl0; network-instance \"\"; }\n", "network-instance"},
 		{"empty interface", "session fe80::b { interface \"\"; }\n", "interface"},
 	}
 	for _, tc := range refusals {
@@ -116,8 +116,8 @@ session fe80::b { interface zbl0; }
 		})
 	}
 
-	t.Run("brace form writes the first value and keeps explicit vrf default", func(t *testing.T) {
-		tree, err := NewParser(schema).Parse(`session fe80::b { interface zbl0; vrf default; }
+	t.Run("brace form writes the first value and keeps explicit network-instance default", func(t *testing.T) {
+		tree, err := NewParser(schema).Parse(`session fe80::b { interface zbl0; network-instance default; }
 session fe80::b { interface zbl1; }
 `)
 		if err != nil {
@@ -127,8 +127,8 @@ session fe80::b { interface zbl1; }
 		if strings.Contains(out, `"`) {
 			t.Errorf("brace form quotes an address into one key:\n%s", out)
 		}
-		if !strings.Contains(out, "vrf default") {
-			t.Errorf("explicit vrf default not printed back:\n%s", out)
+		if !strings.Contains(out, "network-instance default") {
+			t.Errorf("explicit network-instance default not printed back:\n%s", out)
 		}
 		again, err := NewParser(schema).Parse(out)
 		if err != nil {
@@ -143,9 +143,9 @@ session fe80::b { interface zbl1; }
 	// The SetParser route: a set line addresses an entry, so the two
 	// spellings of one canonical address land on one entry rather than
 	// being refused as a duplicate, and the refusals are the file parser's.
-	t.Run("set form: vrf absent and vrf default address one entry", func(t *testing.T) {
+	t.Run("set form: network-instance absent and network-instance default address one entry", func(t *testing.T) {
 		tree, err := NewSetParser(schema).Parse(`set session fe80::b interface zbl0 profile slow
-set session fe80::b vrf default interface zbl0 profile fast
+set session fe80::b network-instance default interface zbl0 profile fast
 `)
 		if err != nil {
 			t.Fatalf("parse: %v", err)
@@ -176,7 +176,7 @@ set session fe80::b interface zbl0 profile q
 		name, text, leaf string
 	}{
 		{"set form: whitespace in a key value", "set session fe80::b interface \"zbl 0\" profile p\n", "interface"},
-		{"set form: empty vrf", "set session fe80::b interface zbl0 vrf \"\" profile p\n", "vrf"},
+		{"set form: empty network-instance", "set session fe80::b interface zbl0 network-instance \"\" profile p\n", "network-instance"},
 		{"set form: empty interface", "set session fe80::b interface \"\" profile p\n", "interface"},
 	}
 	for _, tc := range setRefusals {
@@ -213,7 +213,7 @@ func TestParseListAddressReadsLeftToRight(t *testing.T) {
 		{[]string{"fe80::b", "interface", "zbl1"}, "fe80::b interface zbl1", 3},
 		{[]string{"fe80::b", "interface", "zbl1", "interface"}, "fe80::b interface zbl1", 3},
 		{[]string{"fe80::b", "interface", "zbl1", "profile", "fast"}, "fe80::b interface zbl1", 3},
-		{[]string{"fe80::b", "vrf", "default", "interface", "zbl1"}, "fe80::b interface zbl1", 5},
+		{[]string{"fe80::b", "network-instance", "default", "interface", "zbl1"}, "fe80::b interface zbl1", 5},
 		{[]string{"fe80::b", "interface", "interface"}, "fe80::b interface interface", 3},
 	}
 	for _, tc := range cases {

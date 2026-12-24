@@ -78,7 +78,7 @@ func (r *runtimeState) awaitInstanceDevice(key api.Key, request pinnedRequest, c
 	r.pinnedRequests[key] = request
 	raiseErr := r.raiseWaitingInstance(loopKey{vrf: key.VRF, mode: key.Mode}, cause)
 	logger().Warn("bfd session waits for the VRF device of its network instance",
-		"code", instanceLoopCode, "peer", key.Peer.String(), "mode", key.Mode.String(), "vrf", key.VRF,
+		"code", instanceLoopCode, "peer", key.Peer.String(), "mode", key.Mode.String(), keyNetworkInstance, key.VRF,
 		"err", cause,
 		"effect", "this BFD session is down until the device exists",
 		"fix", instanceFix, issuequeue.Outcome(raiseErr))
@@ -97,7 +97,7 @@ func (r *runtimeState) noteLostDevice(key loopKey) {
 	}
 	raiseErr := r.raiseWaitingInstance(key, errNoInstanceDevice)
 	logger().Warn("bfd sessions wait for the VRF device of their network instance, which went away before they were open",
-		"code", instanceLoopCode, "mode", key.mode.String(), "vrf", key.vrf,
+		"code", instanceLoopCode, "mode", key.mode.String(), keyNetworkInstance, key.vrf,
 		"effect", "the BFD sessions of this instance are down until the device exists",
 		"fix", instanceFix, issuequeue.Outcome(raiseErr))
 }
@@ -186,7 +186,7 @@ func (r *runtimeState) reopenLoop(key loopKey) error {
 				"BFD could not close the sockets on the old VRF device of a network instance, so one can stay open: "+err.Error(),
 				showBFDCommand)
 			logger().Warn("bfd could not close the sockets on the old VRF device of a network instance",
-				"code", instanceLoopCode, "vrf", key.vrf, "mode", key.mode.String(), "err", err,
+				"code", instanceLoopCode, keyNetworkInstance, key.vrf, "mode", key.mode.String(), "err", err,
 				"fix", showBFDCommand, issuequeue.Outcome(raiseErr))
 		}
 		delete(r.loops, key)
@@ -215,7 +215,7 @@ func (r *runtimeState) reopenLoop(key loopKey) error {
 	var errs []error
 	for _, session := range sessions {
 		if err := r.restorePinned(loop, session); err != nil {
-			errs = append(errs, fmt.Errorf("%s session %s in vrf %s: %w", key.mode, session.Peer, key.vrf, err))
+			errs = append(errs, fmt.Errorf("%s session %s in network instance %s: %w", key.mode, session.Peer, key.vrf, err))
 		}
 	}
 	if len(errs) > 0 {
@@ -224,7 +224,7 @@ func (r *runtimeState) reopenLoop(key loopKey) error {
 		return errors.Join(errs...)
 	}
 	logger().Info("bfd loop opened again on the new VRF device of its network instance",
-		"vrf", key.vrf, "mode", key.mode.String(), "sessions", len(sessions))
+		keyNetworkInstance, key.vrf, "mode", key.mode.String(), "sessions", len(sessions))
 	return nil
 }
 

@@ -27,12 +27,12 @@ func TestBFDInterfaceIsInTheInstanceOfItsSession(t *testing.T) {
 		problem string
 		fix     string
 	}{
-		"member":                {session: "interface eth1; vrf red;"},
+		"member":                {session: "interface eth1; network-instance red;"},
 		"default on default":    {session: "interface eth0;"},
-		"red with no interface": {session: "vrf red;"},
-		"red on default": {session: "interface eth0; vrf red;",
+		"red with no interface": {session: "network-instance red;"},
+		"red on default": {session: "interface eth0; network-instance red;",
 			problem: `interface "eth0" is not in network instance red`, fix: "fix: set network instance red interface eth0"},
-		"red on blue": {session: "interface eth2; vrf red;",
+		"red on blue": {session: "interface eth2; network-instance red;",
 			problem: `interface "eth2" belongs to network instance blue, not to network instance red`,
 			fix:     "fix: delete network instance blue interface eth2, then set network instance red interface eth2"},
 		"default on red": {session: "interface eth1;",

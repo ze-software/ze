@@ -1,0 +1,25 @@
+# Test: a BFD session with the old word `vrf` is refused
+#
+# QUESTION: does `ze config validate` refuse `vrf red` in a BFD session, and does
+# the message show the word to write?
+#
+# VALIDATES: spec-vrf-4d-bfd AC-2.
+# PREVENTS: an old config that loads, and puts the session in the default instance.
+
+stdin=config:refused=config-parse:terminator=EOF_CONF
+network {
+    instance red {
+        table 1001;
+    }
+}
+bfd {
+    single-hop-session 192.0.2.7 {
+        vrf red;
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=config
+expect=exit:code=1
+expect=stdout:contains=unknown field in single-hop-session: vrf (valid keys:
+expect=stdout:contains=network-instance

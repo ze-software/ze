@@ -766,7 +766,7 @@ drops the value at exactly one member. A list is never a slice at any count.
 Its key leaf is the map key rather than a field inside the entry, so asserting a
 slice drops it at every count.
 
-A list whose YANG key names several leaves (`key "peer vrf interface"`, the
+A list whose YANG key names several leaves (`key "peer network-instance interface"`, the
 BFD `single-hop-session` list) is keyed by the entry's canonical ADDRESS, not
 by its first word: the first key leaf's value, then `name value` for each other
 key leaf in YANG key order whose value is not its YANG `default`. A key leaf
@@ -774,7 +774,7 @@ with no default is omitted only when absent. So the entries
 `single-hop-session fe80::b { interface zbl0; }` and
 `single-hop-session fe80::b { interface zbl1; }` are stored, and delivered to
 the plugin, under `fe80::b interface zbl0` and `fe80::b interface zbl1`, and
-`vrf default` written or omitted is the same entry. The other key leaves stay
+`network-instance default` written or omitted is the same entry. The other key leaves stay
 leaves of the entry as written. A key value of such a list that is empty or
 holds whitespace is refused at parse, because it would make the address
 ambiguous, and two entries with one address are refused as a duplicate list
@@ -815,8 +815,8 @@ the key column with the first key leaf and links each row to its own segments,
 and its add form posts the other key leaves as fields that complete the
 address. Neither the add form nor the rename form changes the case of a key.
 gNMI names the keys (`single-hop-session[peer=fe80::b][interface=zbl1]`): a
-path must name the first key leaf, `[vrf=default]` names the same entry as no
-`vrf`, a response path names every key leaf from the schema (an absent one at
+path must name the first key leaf, `[network-instance=default]` names the same entry as no
+`network-instance`, a response path names every key leaf from the schema (an absent one at
 its default), and a Set of a key leaf is refused as naming it twice.
 <!-- source: internal/component/config/list_key.go -- BuildListKey, ParseListAddress, canonicalParsedListKey, ListKeyOpeningValue, setFormEntry, emitAddressLine, ListPathStep, ListAddressSpan, WalkListEntryPath, ResolveListEntryTarget, ListEntryDestination, splitQuotedTokens -->
 <!-- source: internal/component/config/serialize_set.go -- FilterSetByPath, setPathSegments -->
@@ -1599,7 +1599,7 @@ setting, the interface and its instance:
   names its device is accepted.
 
 A feature that runs in a named instance is judged the other way round: a BFD
-`single-hop-session` with `vrf red`, or a static route of `red`, is refused on an
+`single-hop-session` with `network-instance red`, or a static route of `red`, is refused on an
 interface outside `red`.
 <!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse.InInstance, ValidateInterfaceUses -->
 - An interface that the address of a server names after a `%`, such as `eth0` in

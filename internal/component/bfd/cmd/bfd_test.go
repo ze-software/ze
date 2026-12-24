@@ -32,13 +32,14 @@ func (s *stubService) EnsureSession(_ bfdapi.SessionRequest) (bfdapi.SessionHand
 }
 func (s *stubService) ReleaseSession(_ bfdapi.SessionHandle) error { return nil }
 func (s *stubService) Snapshot() []bfdapi.SessionState             { return s.sessions }
-func (s *stubService) SessionDetail(peer string) (bfdapi.SessionState, bool) {
+func (s *stubService) SessionDetail(peer string) []bfdapi.SessionState {
+	var matching []bfdapi.SessionState
 	for i := range s.sessions {
 		if s.sessions[i].Peer == peer {
-			return s.sessions[i], true
+			matching = append(matching, s.sessions[i])
 		}
 	}
-	return bfdapi.SessionState{}, false
+	return matching
 }
 func (s *stubService) Profiles() []bfdapi.ProfileState { return s.profiles }
 
@@ -218,6 +219,43 @@ func TestHandleShowBFD_LimitAddress(t *testing.T) {
 	}
 	if resp.Status != plugin.StatusError {
 		t.Fatalf("dup status = %q, want %q", resp.Status, plugin.StatusError)
+	}
+}
+
+// VALIDATES: spec-vrf-4d AC-3 and AC-5: `| limit address <peer>` answers the
+// session of that peer in each instance, in the whole answer and in both views,
+// and every row names its instance under network-instance.
+// PREVENTS: an operator who sees one of two sessions, or two rows that do not say
+// which is which.
+// MUTATION: keep only sessions[:1] of the answer of SessionDetail in
+// handleShowBFD, and red is missing. Name the constant fieldNetworkInstance or the
+// JSON key of SessionState.VRF "vrf", and that view has no network-instance.
+func TestHandleShowBFD_LimitAddressListsEachInstance(t *testing.T) {
+	withStubService(t, &stubService{sessions: []bfdapi.SessionState{
+		{Peer: "192.0.2.7", VRF: "default", Mode: "single-hop", State: "up"},
+		{Peer: "192.0.2.9", VRF: "default", Mode: "single-hop", State: "up"},
+		{Peer: "192.0.2.7", VRF: "red", Mode: "single-hop", State: "down"},
+	}})
+	limit := command.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyAddress, "192.0.2.7"}}
+	for name, operations := range map[string][]command.PipeOperation{
+		"whole":   {limit},
+		"status":  {limit, {Name: pipeOpStatus}},
+		"summary": {limit, {Name: pipeOpSummary}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp, err := handleShowBFD(nil, commandtest.Args().WithPipeOperations(operations))
+			require.NoError(t, err)
+			var answer struct {
+				Sessions []map[string]any `json:"sessions"`
+			}
+			require.NoError(t, json.Unmarshal(marshalBFDRespJSON(t, resp), &answer))
+			require.Len(t, answer.Sessions, 2)
+			for i, instance := range []string{"default", "red"} {
+				require.Equal(t, "192.0.2.7", answer.Sessions[i]["peer"])
+				require.Equal(t, instance, answer.Sessions[i]["network-instance"])
+				require.NotContains(t, answer.Sessions[i], "vrf")
+			}
+		})
 	}
 }
 

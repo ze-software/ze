@@ -648,7 +648,7 @@ func (u *UDP) receive(slots *rxSlots) (again bool) {
 // can ask for port 0. The reader runs only between Start and Stop, so conn is
 // set.
 func (u *UDP) describeReceive() taskguard.Context {
-	return taskguard.Context{Unit: u.Mode.String() + " socket " + u.conn.LocalAddr().String() + " in vrf " + u.VRF}
+	return taskguard.Context{Unit: u.Mode.String() + " socket " + u.conn.LocalAddr().String() + " in network instance " + u.VRF}
 }
 
 // now reads the transport's time source, defaulting to the real clock so a

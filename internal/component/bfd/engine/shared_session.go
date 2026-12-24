@@ -215,7 +215,7 @@ func reprofileEntryLocked(entry *sessionEntry, sessionKey api.Key, resolve func(
 		if edited == "" {
 			edited, holder = holder, edited
 		}
-		return fmt.Errorf("bfd: session to peer %s%s vrf %s: %w: after this commit %s and %s "+
+		return fmt.Errorf("bfd: session to peer %s%s in network instance %s: %w: after this commit %s and %s "+
 			"ask for different auth blocks; %s; to fix it, %s",
 			sessionKey.Peer, refusalInterface(sessionKey.Interface), sessionKey.VRF, ErrAuthMismatch,
 			describeClientProfile(edited), describeClientProfile(holder), authEditRefusedWhy,
@@ -285,7 +285,7 @@ func updateAuthLocked(entry *sessionEntry, client *sessionClient, req api.Sessio
 		if sameAuth(held.req.Auth, req.Auth) {
 			continue
 		}
-		return fmt.Errorf("bfd: session to peer %s%s vrf %s: %w: after this commit %s asks for "+
+		return fmt.Errorf("bfd: session to peer %s%s in network instance %s: %w: after this commit %s asks for "+
 			"another auth block than %s, which shares the session; %s; to fix it, %s",
 			key.Peer, refusalInterface(key.Interface), key.VRF, ErrAuthMismatch,
 			describeEditedClient(req.Profile), describeClientProfile(held.req.Profile),

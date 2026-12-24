@@ -110,21 +110,17 @@ func bfdJSONShow03(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
+// bfdMetrics03 reads the endpoint alone. Nothing here enters `show bfd`, so the
+// gauge has its value only if the plugin pushes it when the session is made.
 func bfdMetrics03(ctx context.Context, p *sdk.Plugin) error {
 	if !waitPeersEOR03(ctx, p, 1) {
 		return fmt.Errorf("initial-sync EOR never reached the BGP peer")
 	}
-	if _, err := donePoll03(ctx, p, "show bfd"); err != nil {
-		return fmt.Errorf("prime metrics: %w", err)
-	}
-	body, err := pollHTTP03(ctx, "http://127.0.0.1:19273/metrics", 20, func(body string) bool {
-		return strings.Contains(body, "ze_bfd_sessions")
-	})
-	if err != nil {
-		return err
-	}
-	if !strings.Contains(body, "ze_bfd_sessions") {
-		return fmt.Errorf("missing ze_bfd_sessions in scrape body")
+	const sample = `ze_bfd_sessions{mode="single-hop",network_instance="default",state="down"} 1`
+	if _, err := pollHTTP03(ctx, "http://127.0.0.1:19273/metrics", 20, func(body string) bool {
+		return strings.Contains(body, sample+"\n")
+	}); err != nil {
+		return fmt.Errorf("the scrape never had %s: %w", sample, err)
 	}
 	return nil
 }
@@ -227,7 +223,7 @@ func bfdSessionsShow03(ctx context.Context, p *sdk.Plugin) error {
 		}
 		peer, _ := session["peer"].(string)
 		peers[peer] = true
-		for _, key := range []string{fieldMode, fieldState, "vrf", "local-discriminator"} {
+		for _, key := range []string{fieldMode, fieldState, "network-instance", "local-discriminator"} {
 			if _, exists := session[key]; !exists {
 				return fmt.Errorf("show bfd: missing field %s in %s", key, peer)
 			}

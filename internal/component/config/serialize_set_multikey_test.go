@@ -11,7 +11,7 @@ import (
 
 // TestSetFormRoundTripKeepsTwoSessionsForOnePeer proves a set-form save of
 // two entries for one peer on two interfaces replays into two entries.
-// Method: parse brace form over a list keyed `peer vrf interface`, write set
+// Method: parse brace form over a list keyed `peer network-instance interface`, write set
 // form, check every line names its entry's whole address and that no line
 // sets `interface` on its own, then replay through Parse and ParseWithMeta.
 func TestSetFormRoundTripKeepsTwoSessionsForOnePeer(t *testing.T) {
@@ -79,8 +79,8 @@ session fe80::b { interface zbl1; profile fast; }
 		}
 	})
 
-	t.Run("explicit vrf default survives set form", func(t *testing.T) {
-		explicit, err := NewParser(schema).Parse("session fe80::b { interface zbl0; vrf default; }\n")
+	t.Run("explicit network-instance default survives set form", func(t *testing.T) {
+		explicit, err := NewParser(schema).Parse("session fe80::b { interface zbl0; network-instance default; }\n")
 		if err != nil {
 			t.Fatalf("parse: %v", err)
 		}
@@ -92,8 +92,8 @@ session fe80::b { interface zbl1; profile fast; }
 		if entry == nil {
 			t.Fatalf("replayed keys %q", sortedListKeys(replayed))
 		}
-		if v, ok := entry.Get("vrf"); !ok || v != "default" {
-			t.Errorf("vrf %q present %v, want explicit default", v, ok)
+		if v, ok := entry.Get("network-instance"); !ok || v != "default" {
+			t.Errorf("network-instance %q present %v, want explicit default", v, ok)
 		}
 	})
 

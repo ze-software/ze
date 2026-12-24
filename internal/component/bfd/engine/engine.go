@@ -91,10 +91,17 @@ var ErrAuthMismatch = errors.New("BFD authentication differs from the live sessi
 
 // MetricsHook is the Loop-level notification channel for the BFD
 // plugin's Prometheus metrics. The engine calls the hook's methods
-// from the express loop goroutine (except OnStateChange, which is
-// called from makeNotify while l.mu is held). Implementations MUST
+// from the express loop goroutine, except the first three, which
+// any caller of the loop reaches with l.mu held. Implementations MUST
 // be cheap and non-blocking; the hook runs inside the hot path.
 type MetricsHook interface {
+	// OnSessionAdded counts a session that the loop made, in the state it was
+	// made in. A hook installed after a session was made is never told of that
+	// session, so the plugin installs its hook before Start.
+	OnSessionAdded(state packet.State, mode, vrf string)
+	// OnSessionRemoved ends the count of a session, in the state it had last: its
+	// entry was removed, or its loop was stopped.
+	OnSessionRemoved(state packet.State, mode, vrf string)
 	OnStateChange(from, to packet.State, diag packet.Diag, mode, vrf string)
 	OnTxPacket(mode string)
 	OnRxPacket(mode string)
@@ -673,7 +680,11 @@ func (l *Loop) Stop() error {
 		closeAuth(entry)
 		resetAuthWarning(entry)
 		clearSendWarnings(entry)
+		l.sessionRemovedLocked(entry)
 	}
+	// A client can hold a handle after the stop, and release it or shut it down.
+	// Its session is no longer counted, so the hook hears of it no more.
+	l.metricsHook.Store(nil)
 	l.mu.Unlock()
 
 	stopErr := l.transport.Stop()
@@ -737,7 +748,7 @@ func (l *Loop) joinSessionLocked(entry *sessionEntry, req api.SessionRequest) (a
 		engineLog().Info("bfd session shared",
 			"peer", key.Peer.String(),
 			"mode", key.Mode.String(),
-			"vrf", key.VRF,
+			"network-instance", key.VRF,
 			"request-local", key.Local.String(),
 			"session-local", entry.localInUse().String())
 	}
@@ -802,7 +813,19 @@ func (l *Loop) createSessionLocked(req api.SessionRequest, discr uint32) (api.Se
 	l.entries = append(l.entries, entry)
 	l.sessions[entry.named] = entry
 	l.byDiscr[discr] = entry
+	if hook := l.metricsHook.Load(); hook != nil {
+		(*hook).OnSessionAdded(entry.lastState, key.Mode.String(), key.VRF)
+	}
 	return l.addClientLocked(entry, key, req), nil
+}
+
+// sessionRemovedLocked tells the metrics hook that the loop no longer runs the
+// session of entry. The caller MUST hold l.mu.
+func (l *Loop) sessionRemovedLocked(entry *sessionEntry) {
+	if hook := l.metricsHook.Load(); hook != nil {
+		key := entry.machine.Key()
+		(*hook).OnSessionRemoved(entry.lastState, key.Mode.String(), key.VRF)
+	}
 }
 
 // buildAuthPair converts api.AuthSettings into a session.AuthPair,
@@ -964,6 +987,7 @@ func (l *Loop) removeEntryLocked(key api.Key, entry *sessionEntry) {
 	}
 	l.entries = slices.DeleteFunc(l.entries, func(held *sessionEntry) bool { return held == entry })
 	delete(l.byDiscr, entry.machine.LocalDiscriminator())
+	l.sessionRemovedLocked(entry)
 	l.closeSubscribersLocked(entry)
 }
 

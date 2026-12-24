@@ -46,6 +46,10 @@ func (h *upPanicHook) OnStateChange(_, to packet.State, _ packet.Diag, _, vrf st
 		panic("boom")
 	}
 }
+
+func (*upPanicHook) OnSessionAdded(packet.State, string, string)   {}
+func (*upPanicHook) OnSessionRemoved(packet.State, string, string) {}
+
 func (*upPanicHook) OnTxPacket(string)               {}
 func (*upPanicHook) OnRxPacket(string)               {}
 func (*upPanicHook) OnAuthFailure(string)            {}
@@ -157,7 +161,7 @@ func TestBFDReadPanicContained(t *testing.T) {
 	want := map[string]string{
 		"level": "ERROR", "component": "bfd", "task": taskExpress, "panic": "boom",
 		"message-type": workControl,
-		"unit":         "session to " + addrB + " (single-hop, vrf red, local " + addrA + ", interface loop)",
+		"unit":         "session to " + addrB + " (single-hop, network instance red, local " + addrA + ", interface loop)",
 	}
 	for key, value := range want {
 		if line[key] != value {
