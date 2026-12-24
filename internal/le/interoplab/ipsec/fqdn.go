@@ -40,8 +40,8 @@ const (
 )
 
 // checkFQDNRemoteDynamicLocal proves a Ze initiator that names its remote by DNS and
-// configures no local address at all (no `interface`, no `local-address`: the
-// route-chosen source) against strongSwan, booted while DNS is down.
+// configures `local-address auto` with no `interface` (the route-chosen source)
+// against strongSwan, booted while DNS is down.
 //
 // Method, in order:
 //

@@ -80,6 +80,7 @@ var scenarioCheckers = map[string]scenarioCheck{
 	// Ze rekeys its IKE SA with strongSwan, and `show vpn ipsec` keeps the
 	// SA's established-at and uptime and advances its created-at (rekeyuptime.go).
 	"ipsec-rekey-uptime-strongswan":                   {run: checkIPsecRekeyUptimeStrongSwan},
+	"local-address-auto-uses-interface":               {run: checkLocalAddressAutoUsesInterface},
 	"mobike-initiator":                                {run: checkMOBIKEInitiator},
 	"mobike-responder":                                {run: checkMOBIKEResponder},
 	"mtu-nat-installed-endpoint":                      {run: checkMTUNATInstalledEndpoint},

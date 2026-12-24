@@ -3690,6 +3690,15 @@ run first, naming `ipsec-mobike (CONFIG_XFRM_MIGRATE)`.
 
 <!-- source: internal/le/interoplab/ipsec/mobike.go -- checkMOBIKEInitiator, checkMOBIKEResponder -->
 
+### `local-address auto` with `interface`
+
+| Scenario | Proves |
+|----------|--------|
+| `local-address-auto-uses-interface` | AC-4: Ze sets both `vpn ipsec interface eth0` and `local-address auto` with `mobike = no` and `encap = no` on strongSwan. After establishing from `172.28.0.2[500]`, the checker adds secondary `172.28.0.8/24` on `eth0`, replaces the route to `172.28.0.3/32` with `src 172.28.0.8`, confirms `ip route get 172.28.0.3` prefers `src 172.28.0.8`, clears Ze's SAs, waits for a new IKE SA initiator SPI on strongSwan, and requires strongSwan to report Ze at `172.28.0.2[500]` (refusing `172.28.0.8`) |
+
+<!-- source: internal/le/interoplab/ipsec/local_address_auto.go -- checkLocalAddressAutoUsesInterface, preferSecondaryRouteSource, parseLocalAddressAutoSwanSA, swanSAHasNewInitiatorSPI, requireSwanRemoteEndpoint, routeGetPrefersSource -->
+<!-- test: internal/le/interoplab/ipsec/local_address_auto_test.go TestLocalAddressAutoUsesInterfacePasses, TestLocalAddressAutoUsesInterfaceRejectsRouteSource, TestLocalAddressAutoUsesInterfaceRejectsUnpreferredRoute, TestLocalAddressAutoUsesInterfaceRejectsUnchangedSPI -->
+
 ### The IPsec NAT box
 
 A scenario that carries `nat.conf` starts a third container, `nat`, at
@@ -3885,7 +3894,7 @@ operator with a DNS-named peer writes the same entry for their resolver
 
 | Scenario | Proves |
 |----------|--------|
-| `fqdn-remote-dynamic-local` | Ze names no `interface` and no `local-address` (the route-chosen source) and dials `vpn.example.net`. With DNS down, Ze logs `ike: connect cycle cannot start` naming the name and "does not resolve", logs it again (the retry), and charon parses no IKE_SA_INIT. Once `startDNS` runs, the SA establishes; charon's parsed IKE_SA_INIT request and its generated response both carry `N(NATD_S_IP)` and `N(NATD_D_IP)`; charon logs no NAT condition and Ze reports `nat-detected` false; charon received the request from 172.28.0.2 port 500, and the IKE SA sits on Ze's port 4500 (MOBIKE, RFC 4555); both ends hold the Child SA between 172.28.0.2 and 172.28.0.3, and traffic crosses it |
+| `fqdn-remote-dynamic-local` | Ze writes `local-address auto` with no `interface` (the route-chosen source) and dials `vpn.example.net`. With DNS down, Ze logs `ike: connect cycle cannot start` naming the name and "does not resolve", logs it again (the retry), and charon parses no IKE_SA_INIT. Once `startDNS` runs, the SA establishes; charon's parsed IKE_SA_INIT request and its generated response both carry `N(NATD_S_IP)` and `N(NATD_D_IP)`; charon logs no NAT condition and Ze reports `nat-detected` false; charon received the request from 172.28.0.2 port 500, and the IKE SA sits on Ze's port 4500 (MOBIKE, RFC 4555); both ends hold the Child SA between 172.28.0.2 and 172.28.0.3, and traffic crosses it |
 | `fqdn-remote-real-nat` | `real-nat-tunnel-control` with `remote-address vpn.example.net`, answered with strongSwan's public 172.28.0.7. charon logs "local host is behind NAT" and "remote host is behind NAT", Ze reports the NAT verdict, the IKE SA sits on Ze's public 172.28.0.6 port 4500, Ze's inbound state carries `encap type espinudp`, and ESP crosses the box in all four directions |
 
 charon answers NAT detection only when the request carried both payloads (strongSwan
