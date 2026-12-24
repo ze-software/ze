@@ -384,6 +384,10 @@ cmd=foreground:seq=24:exec=ip link del dev red:exit=0
 # AC-8, AC-10 (a), AC-11: red has no device, and the start makes it.
 cmd=background:seq=25:exec=ip monitor route:name=boot-default
 cmd=background:seq=26:exec=ip monitor route:name=boot-fourth
+# The control probe left the host with a lookup of 192.0.2.1 that nobody answered. Linux
+# gives it up after three seconds, and a later probe that joins it fails with "no route to
+# host", whatever Ze did. So the host starts a new lookup.
+cmd=foreground:seq=27:exec=ip -n zesh$PORT neigh del 192.0.2.1 dev host0:exit=0
 cmd=background:seq=28:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
 reject=stderr:pattern=panic
 cmd=stop:seq=29:name=boot-default:signal=term:await=default via 198.51.100.254
