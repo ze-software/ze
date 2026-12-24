@@ -5,11 +5,10 @@
 // Detail: links_other.go -- the same question on other systems
 // Detail: members.go -- which links of a list belong to a network instance
 // Detail: inuse.go -- whether this router has a network instance
-// Detail: follower.go -- tells a user of an instance that its device was made again
+// Related: ../vrffollow/follower.go -- tells a user of an instance that its device was made again
 //
 // Package vrfnet opens sockets inside a named network instance, tells which links belong
-// to one, holds whether this router has one, and calls the users of an instance when its
-// device is made again. A named instance is a Linux VRF device
+// to one, and holds whether this router has one. A named instance is a Linux VRF device
 // with the name of the instance. It is a core leaf: the interface component makes the
 // devices, and every protocol and service uses this package without importing that
 // component.

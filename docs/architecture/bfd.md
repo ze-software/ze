@@ -83,7 +83,7 @@ session-driving thread.
 Linux binds a socket to the index of a device. A VRF device that is deleted and
 made again keeps its name and gets a new index, so a loop of a named network
 instance would send and receive nothing from then on. `loopFor` never binds a
-running loop again. BFD registers each such loop with a `vrfnet.Follower`, whose
+running loop again. BFD registers each such loop with a `vrffollow.Follower`, whose
 one worker replaces the loop instead. Any service with a socket in a named
 instance can use the same follower:
 
@@ -142,9 +142,9 @@ program, not only the sockets of this process, so the window stays. When the
 kernel refuses to clear the option, the port stays open to other programs, and
 the transport raises the error event `doctor-bfd-port-shared`.
 
-<!-- source: internal/core/vrfnet/follower.go -- Follower, Register, Start, FollowRetryMax -->
+<!-- source: internal/core/vrffollow/follower.go -- Follower, Register, Start, FollowRetryMax -->
 <!-- source: internal/component/bfd/reopen.go -- startReopener, followInstances, openOnDevice, reopenLoop, awaitInstanceDevice -->
-<!-- test: internal/core/vrfnet/follower_test.go TestFollowerOpensOnReturnedDevice, TestFollowerTriesAgainAfterAnError, TestRegistrationStartsALook, TestOnlyAVRFDeviceStartsALook -->
+<!-- test: internal/core/vrffollow/follower_test.go TestFollowerOpensOnReturnedDevice, TestFollowerTriesAgainAfterAnError, TestRegistrationStartsALook, TestOnlyAVRFDeviceStartsALook -->
 <!-- test: internal/component/bfd/instance_device_missing_test.go TestMissingInstanceDeviceKeepsTheOtherSessions, TestMissingInstanceDeviceWaitsWithNoEventBus, TestOwnProcessFollowsTheDevice -->
 <!-- test: internal/component/bfd/problems_test.go TestInstanceWithNoEventBusRaisesOnlyTheWait -->
 <!-- source: internal/component/bfd/transport/udp_port_share.go -- portTable, warnPortShared -->

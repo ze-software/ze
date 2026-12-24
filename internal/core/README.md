@@ -93,6 +93,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `naming` — Validates configuration node names against the shared node-name pattern.
 - `ndp` — IPv6 Neighbor Discovery (RFC 4861) and RDNSS option (RFC 8106) encoders.
 - `network` — Injectable dialer/listener abstractions, TCP-MD5, TTL/GTSM and network-instance socket options, the addresses of the default network instance, and exposure checks.
+- `network/source` — `vrfnet`-free leaf package holding `SourceAddress`, `ParseSourceAddress`, `CheckSourceFamily`, `ListenUDP`, and `DialUDP` shared by `slogutil`, `crashlog`, and `network` without creating an import cycle.
 - `networkinstance` — Names, kernel table IDs and interfaces of the configured network instances (VRFs), the checks that refuse a bad one, and the registry of features that cannot use an interface of a named instance.
 - `nldump` — Repeats a netlink dump that changed while it was read.
 - `observation` — In-process multi-subscriber feed for traffic observations.
@@ -144,5 +145,6 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `tmplink` — Checkout `tmp/` path layout and 9p share mapping for QEMU guests.
 - `version` — Build and VCS version metadata for Ze binaries.
 - `vpp/events` — Event constants published by the VPP component.
-- `vrfnet` — Opens sockets inside a named network instance (a Linux VRF device), tells which links belong to one, holds whether this router has one, and whether a watcher of the links would know, and calls the users of an instance when its device is made again (`Follower`).
+- `vrfnet` — Opens sockets inside a named network instance (a Linux VRF device), tells which links belong to one, and holds whether this router has one, and whether a watcher of the links would know. It imports no package that logs, because the logger opens its sockets through it.
+- `vrffollow` — Calls the users of a named network instance when its VRF device is made again.
 - `watchdog` — Bounded background goroutine monitoring scheduler drift and registered liveness probes.

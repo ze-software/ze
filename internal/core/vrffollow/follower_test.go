@@ -1,7 +1,7 @@
 // Design: docs/architecture/bfd.md -- a loop follows the VRF device of its instance
 // Related: follower.go -- Follower
 
-package vrfnet
+package vrffollow
 
 import (
 	"errors"

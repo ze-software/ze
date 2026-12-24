@@ -1,7 +1,11 @@
 // Design: docs/architecture/bfd.md -- a loop follows the VRF device of its instance
-// Overview: vrfnet.go -- what a named network instance is
+// Related: ../vrfnet/vrfnet.go -- what a named network instance is, and how a socket goes into one
 
-package vrfnet
+// Package vrffollow calls the users of a named network instance when its VRF device is made
+// again. It is not part of package vrfnet, because it needs the event bus, which needs the
+// logger. The logger opens its own sockets through vrfnet, so vrfnet imports no package that
+// logs.
+package vrffollow
 
 import (
 	"encoding/json"
@@ -15,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -138,7 +143,7 @@ func (f *Follower) onCreatedLink(payload string) {
 		f.signal()
 		return
 	}
-	if kind == linkKindVRF {
+	if kind == vrfnet.LinkKindVRF {
 		f.signal()
 	}
 }

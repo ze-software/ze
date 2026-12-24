@@ -38,7 +38,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/internal/core/vrfnet"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -115,7 +115,7 @@ type runtimeState struct {
 	issues engine.IssueReporter
 	// follower calls openOnDevice for each loop of a named network instance, nil
 	// until startReopener.
-	follower *vrfnet.Follower
+	follower *vrffollow.Follower
 	// followed holds what ends the registration of each loop with follower
 	// (followInstances).
 	followed map[loopKey]func()
@@ -138,7 +138,7 @@ func newRuntimeState() *runtimeState {
 		loopIndexes:      make(map[loopKey]int),
 		pinned:           make(map[api.Key]api.SessionHandle),
 		pinnedRequests:   make(map[api.Key]pinnedRequest),
-		linkIndexes:      vrfnet.LinkIndexes,
+		linkIndexes:      vrffollow.LinkIndexes,
 		followed:         make(map[loopKey]func()),
 		waitingInstances: make(map[loopKey]bool),
 	}

@@ -6,8 +6,8 @@ package vrfnet
 
 import "strings"
 
-// linkKindVRF is the kernel's name for the kind of a VRF device.
-const linkKindVRF = "vrf"
+// LinkKindVRF is the kernel's name for the kind of a VRF device.
+const LinkKindVRF = "vrf"
 
 // Link is what tells whether a link belongs to a named network instance. Index and Master
 // are of one numbering, that of the list the link comes from. Master is 0 for a link with
@@ -48,7 +48,7 @@ func LinksInside(links []Link) map[int]struct{} {
 }
 
 func (l *Link) isInstance() bool {
-	if l.Kind != linkKindVRF {
+	if l.Kind != LinkKindVRF {
 		return false
 	}
 	return strings.HasPrefix(l.Alias, OwnedAliasPrefix)

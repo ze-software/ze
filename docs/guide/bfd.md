@@ -1127,7 +1127,7 @@ One case needs a restart of Ze: a single-hop socket of the default instance that
 is bound to an interface stays on that interface when it is deleted and made
 again, and then reaches nothing.
 <!-- source: internal/component/bfd/reopen.go -- openOnDevice, startReopener, awaitInstanceDevice -->
-<!-- source: internal/core/vrfnet/follower.go -- Follower, FollowRetryMax -->
+<!-- source: internal/core/vrffollow/follower.go -- Follower, FollowRetryMax -->
 <!-- source: internal/component/bfd/problems.go -- settleWaitingInstances, clearFailedLook -->
 <!-- test: internal/component/bfd/reopen_test.go TestInstanceLoopReopensOnANewDevice -->
 <!-- test: internal/component/bfd/instance_device_missing_test.go TestOwnProcessFollowsTheDevice -->

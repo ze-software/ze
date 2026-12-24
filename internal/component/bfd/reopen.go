@@ -18,12 +18,12 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/vrfnet"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
 // reopenRetryMax is the longest time between two tries to open a loop again.
-const reopenRetryMax = vrfnet.FollowRetryMax
+const reopenRetryMax = vrffollow.FollowRetryMax
 
 // instanceLoopCode is the doctor code of a loop of a named network instance that
 // is not on the VRF device of that instance.
@@ -256,7 +256,7 @@ func (r *runtimeState) unreadCreatedEvent(cause error) {
 // own, the follower looks on clk alone. The answer ends the follower and waits for
 // it. The caller MUST call it once, without runtimeStateGuard held.
 func (r *runtimeState) startReopener(bus ze.EventBus, clk clock.Clock) (stop func()) {
-	follower := vrfnet.NewFollower(vrfnet.FollowerInputs{
+	follower := vrffollow.NewFollower(vrffollow.FollowerInputs{
 		Bus:    bus,
 		Clock:  clk,
 		Links:  r.linkIndexes,
