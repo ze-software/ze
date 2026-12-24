@@ -29,8 +29,8 @@ import (
 
 const (
 	// codeOSPFRouterIDMissing fires when `ospf {}` is configured but no router-id is set
-	// and none can be derived from an interface IPv4 address (the engine cannot originate
-	// LSAs without a router-id).
+	// and none can be derived from an interface IPv4 address, or the interfaces cannot be
+	// listed (the engine cannot originate LSAs without a router-id).
 	codeOSPFRouterIDMissing = "doctor-ospf-router-id-missing"
 	// codeOSPFInterfaceAreaUnbound fires when an OSPF interface references an area that is
 	// not declared under `areas` (the interface forms no adjacency).

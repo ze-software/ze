@@ -46,9 +46,14 @@ adjacency down inside the BFD detection window instead of the
   that the session is in state AdminDown, clients SHOULD NOT take any control
   protocol action." A local `AdminDown`, and a `Down` whose
   `api.StateChange.RemoteAdminDown` is set, are logged at debug and change no
-  OSPF state: one end switched BFD off, and the path may be fine. Any other
-  `Down` (detection time expired, neighbor signaled Down) declares the neighbor
-  down. A path that really fails while BFD is off still drops the adjacency on
+  OSPF state: one end switched BFD off, and the path may be fine. A `Down` of a
+  BFD session that was not Up before changes none either
+  (`api.StateChange.PathFailed`, RFC 5882 Section 3.3). A move from Up to `Down`
+  (detection time expired, neighbor signaled Down) declares the neighbor down
+  (Section 4.2.1), and so does a `Down` whose previous state is unknown. So does a
+  change in any state that carries `MissedPathFailure`: the engine discarded an
+  earlier failure because this client was behind. The client therefore asks
+  `PathFailed` before it looks at the state. A path that really fails while BFD is off still drops the adjacency on
   the RouterDeadInterval, the independent liveness detection Section 3.2
   assumes. The check names each state explicitly, because a future state value
   is not readable as "link down" by a range comparison.

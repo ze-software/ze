@@ -247,8 +247,9 @@ func (e *engine) startBFDSession(iface string, id types.RouterID, area string, p
 // drains the subscription channel until stop is signaled or the channel closes (the BFD
 // engine stopped: the client detaches itself).
 //
-// On a Down that is a path failure it declares the OSPF neighbor down through the existing
-// NSM seam; AdminDown, and a Down the neighbor's AdminDown caused, take no action. It
+// On a change that reports a path failure it declares the OSPF neighbor down through the existing
+// NSM seam; AdminDown, a Down the neighbor's AdminDown caused, and a Down of a BFD session
+// that was not Up before take no action (RFC 5882 Sections 3.3 and 4.2). It
 // detaches ITSELF from the client map first (without joining, since it IS the subscriber),
 // then calls NeighborDown -- so the resulting NeighborLost release finds nothing and never
 // deadlocks waiting on this goroutine, then returns (closing done). Up/Init are logged at
@@ -295,6 +296,22 @@ func (e *engine) runBFDSubscriber(c *bfdClient, svc api.Service) {
 					"bfd-state", change.State.String())
 				continue
 			}
+			// RFC 5880 sec 6.8.1: Down carries Diag 1 (Control Detection Time Expired) on a
+			// timer miss and Diag 3 (Neighbor Signaled Session Down) when the peer reports Down.
+			// Either is a path failure when the session was Up, and declares the neighbor down.
+			// RFC 5882 Sections 3.3 and 4.2.1 (api.StateChange.PathFailed)
+			//
+			// It is asked before the state is looked at: a change in any state can stand for a
+			// failure this client was too far behind to read (api.StateChange.MissedPathFailure).
+			if change.PathFailed() {
+				e.log.Warn("bfd reported ospf neighbor down; declaring adjacency down",
+					"interface", c.key.iface, "neighbor", c.key.router.String(),
+					"bfd-state", change.State.String(), "bfd-diag", change.Diag.String())
+				e.bfdMetrics.SessionDownTotal.With(c.key.iface).Inc()
+				e.detachBFDClient(c, svc)
+				e.neighbors.NeighborDown(c.key.iface, c.key.router)
+				return
+			}
 			// RFC 5882 Section 4.2: "If a BFD session transitions from Up state to
 			// AdminDown, or the session transitions from Up to Down because the remote
 			// system is indicating that the session is in state AdminDown, clients
@@ -314,19 +331,8 @@ func (e *engine) runBFDSubscriber(c *bfdClient, svc api.Service) {
 					"bfd-diag", change.Diag.String())
 				continue
 			}
-			// RFC 5880 sec 6.8.1: Down carries Diag 1 (Control Detection Time Expired) on a
-			// timer miss and Diag 3 (Neighbor Signaled Session Down) when the peer reports Down.
-			// Either is a path failure and declares the neighbor down.
-			if change.State == api.StateDown {
-				e.log.Warn("bfd reported ospf neighbor down; declaring adjacency down",
-					"interface", c.key.iface, "neighbor", c.key.router.String(),
-					"bfd-state", change.State.String(), "bfd-diag", change.Diag.String())
-				e.bfdMetrics.SessionDownTotal.With(c.key.iface).Inc()
-				e.detachBFDClient(c, svc)
-				e.neighbors.NeighborDown(c.key.iface, c.key.router)
-				return
-			}
-			// RFC 5882: a BFD Up/Init transition does not itself bring the OSPF adjacency up.
+			// RFC 5882: a BFD Up/Init transition does not itself bring the OSPF adjacency up,
+			// and a Down of a session that was not Up says nothing about the path.
 			e.log.Debug("bfd state change for ospf neighbor",
 				"interface", c.key.iface, "neighbor", c.key.router.String(), "bfd-state", change.State.String())
 		}
