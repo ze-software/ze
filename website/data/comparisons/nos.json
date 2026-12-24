@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-22",
+  "reviewed": "2026-12-24",
   "products": {
     "ze": {
       "name": "Ze",
@@ -342,6 +342,7 @@
     "ze-confirm-go-l356-l385": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/confirm/confirm.go#L356-L385",
     "vyos-configsession-py-l360": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/configsession.py#L360",
     "ze-cmd-rollback-go-l29-l48": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/cli/cmd_rollback.go#L29-L48",
+    "ze-ze-core-start-recovery-go-l49-l96": "https://github.com/ze-software/ze/blob/288ae261abe3426df5bcd442d3d4332e15ee1cdd/cmd/ze/ze_core_start_recovery.go#L49-L96",
     "vyos-config-mgmt-py-l344": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/config_mgmt.py#L344",
     "free-userexec-java-l2554": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userExec.java#L2554",
     "ze-cmd-diff-go-l39-l63": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/cli/cmd_diff.go#L39-L63",
@@ -2233,9 +2234,9 @@
           "feature": "Refused configuration at start",
           "notes": "Ze runs the last configuration version that ran on the router (the recovery pointer), leaves the refused text untouched, refuses commits, and reports `doctor-config-rescue`. For context outside this matrix, Junos activates an operator-saved rescue configuration when boot cannot activate the current configuration (`UI_DEVICE_IN_RECOVERY_MODE`, `docs/architecture/core-design.md` Facts).",
           "cells": {
-            "ze": {"status": "Yes", "qualification": "(runs last accepted version automatically)", "explanation": "Added after snapshot 3451913435 in cmd/ze/hub/rescue.go, cmd/ze/hub/rescue_report.go, and cmd/ze/ze_core_start_recovery.go.", "reviewed": "2026-12-24"},
-            "vyos": {"status": "Not checked", "reviewed": "2026-12-24"},
-            "free": {"status": "Not checked", "reviewed": "2026-12-24"}
+            "ze": {"status": "Yes", "qualification": "(runs last accepted version automatically)", "source": "ze-ze-core-start-recovery-go-l49-l96", "version": "288ae261ab", "explanation": "Added after snapshot 3451913435 in cmd/ze/hub/rescue.go, cmd/ze/hub/rescue_report.go, and cmd/ze/ze_core_start_recovery.go.", "reviewed": "2026-12-24"},
+            "vyos": {"status": "Not checked", "explanation": "Not yet verified against VyOS source or documentation."},
+            "free": {"status": "Not checked", "explanation": "Not yet verified against freeRtr source or documentation."}
           }
         },
         {
