@@ -143,6 +143,7 @@
 1 internal/le/test/deployment/vppevidencecleartext.go
 # mplsFIBEntries reads the VPP MPLS FIB entry's numeric label, not an AS number.
 1 internal/le/test/deployment/vppevidencempls.go
+1 internal/le/test/deployment/vppifacedelete.go
 3 internal/le/test/deployment/vppifaceqos.go
 # requireVPPIP4MTU reads the VPP interface's L3/IP4/IP6/MPLS MTU tuple, not AS numbers.
 1 internal/le/test/deployment/vpppppoe/mtu.go
