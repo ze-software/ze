@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | bgp |
@@ -17,14 +17,14 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-A BGP peer can name the address its session uses on this router (`connection local ip`). Today an operator can delete that address from its interface while the peer still names it. The commit is accepted, the session is stopped, and Ze then tries again and again to connect from an address the router does not have.
+A BGP peer can name the address its session uses on this router (`connection local ip`). Today an operator can delete that address from its interface while the peer still names it, and Ze finds the problem too late. It stops the session and removes the address first. A peer that only connects (`accept false`) then tries again and again from an address the router does not have. A peer that also listens cannot open its listener, so the commit fails there, after the session was cut.
 
 Thomas ruled two things on 2026-12-24 (`docs/architecture/bgp/interface-event-reactions.md`, "Design decisions"):
 
 1. A commit that removes an address BGP uses is refused. When the address goes away in another way, Ze handles it, on every backend.
 2. The loss of its local address does not stop an established session. When the session leaves Established while the address is gone, the peer is dormant and Ze does not try to establish it. When the address is there again, Ze brings the peer back with no operator.
 
-This spec defines both for the default network instance: which configuration values use an address, what "the router has the address" means, which commits are refused and with what text, what a move of an address does, and how a dormant peer sleeps, wakes and is reported. Each rule is written for one network instance, so that child 4e-2 of `spec-vrf-4-protocols-and-services.md` can apply it to a named one.
+This spec defines both for the default network instance: which configuration values use an address, what "the router has the address" means, which commits are refused and with what text, and how a dormant peer sleeps, wakes and is reported. A commit that moves an address goes on as today: it stops the sessions bound to the address and starts them after the move. Each rule is written for one network instance, so that child 4e-2 of `spec-vrf-4-protocols-and-services.md` can apply it to a named one.
 
 Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addresses when VPP fails) and child 4e-2 (contract K-19 points 4 to 8, K-20, AC-32, AC-40, P-17).
 
@@ -35,6 +35,7 @@ Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addres
   → Decision: the two rows of 2026-12-24 are the requirement of this spec
   → Constraint: the kernel's answer to a bind decides that no device holds an address
 - [ ] `docs/architecture/config/apply-ordering.md` - which operations a commit makes when an address is disturbed
+  → Decision: Thomas's requirement of 2026-09-11: a session stops before its address moves and starts after it. This spec keeps it
   → Constraint: the core computes the disturbed addresses, and each binder decides what it does about them
 - [ ] `docs/architecture/behavior/peer-lifecycle.md` - the run loop, the states and the reasons of a peer
   → Decision: a peer that waits for its filter data sits in `idle-hold` with a reason; a dormant peer uses the same state
@@ -48,6 +49,8 @@ Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addres
 ### RFC Summaries
 - [ ] `standards/rfc/short/rfc4271.md` - the finite state machine
   → Constraint: a dormant peer is in Idle. Section 8.2.2 says that in Idle the FSM "refuses all incoming BGP connections for this peer" and allocates no resources. It leaves Idle on ManualStart or AutomaticStart, and Section 8.1.2 makes AutomaticStart optional. Ze withholds AutomaticStart while the address is absent
+- [ ] `standards/rfc/short/rfc4486.md` - the subcodes of a Cease
+  → Constraint: `[RFC4486-4-5]`: a connection that Ze accepts and then refuses SHOULD get Cease, Connection Rejected
 - [ ] `standards/rfc/short/rfc4724.md` - graceful restart
   → Constraint: `[RFC4724-4.2-7]`: stale routes go when the session is not back within the Restart Time. A dormant peer gets no longer time
 - [ ] `standards/rfc/short/rfc2545.md` - the link-local next hop
@@ -57,7 +60,8 @@ Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addres
 - The commit check has its seam already: `RegisterCandidateVerifier` gives the running and the new configuration, on every path that commits.
 - "Has the address" has two meanings. At commit it is what the configuration gives an interface. At run time it is what the kernel lets Ze bind.
 - The gate for a dormant peer goes in `Peer.run`, beside `awaitFilterData`, before `runOnce`. A strict BFD client is made in `runOnce`, so it never starts for a dormant peer.
-- Today a commit that moves, re-prefixes or removes an address stops the sessions bound to it. `docs/guide/config-reload.md` says it does not.
+- A commit that moves or re-prefixes an address stops the sessions bound to it and starts them again. That is Thomas's requirement of 2026-09-11, and this spec keeps it. `docs/guide/config-reload.md` says today that it does not happen.
+- An address that a commit moves is not an address that is lost. The ruling of 2026-12-24 is about the lost one.
 
 ## Current Behavior (MANDATORY)
 
@@ -69,24 +73,47 @@ Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addres
 - [ ] `internal/component/bgp/reactor/peer_readiness.go` - the hold before a start, its 10 s question, its warning after one minute, its gauge
 - [ ] `internal/component/bgp/reactor/peer_reason.go` - the order in which one reason is chosen for a peer
 - [ ] `internal/component/bgp/reactor/session.go` - an outgoing connection binds the configured local address, zone included
+- [ ] `internal/component/bgp/reactor/reactor_connection.go` - gives an accepted connection to a peer. `peerForListener` finds the peer by the remote address, and refuses the connection when it arrived on another local address or port than the one the peer names
+- [ ] `internal/component/bgp/reactor/inbound_refusal_diagnostic.go` - `refuseInbound` closes a refused connection and warns with `doctor-bgp-inbound-refused`. For another local address it sends no NOTIFICATION
+- [ ] `internal/component/bgp/reactor/peer_admin.go` - a peer that is held down answers a connection with Cease, Connection Rejected (`refuseHeldInbound`)
+- [ ] `internal/component/bgp/config/loader_create.go` - a configured daemon opens no listener for all addresses, so each connection arrives on the listener of a peer or a group
 - [ ] `internal/component/bgp/config/register_interface_use.go` - the list of BGP values that name a local address
 - [ ] `internal/component/bgp/plugin/operation.go` - `peerBindingDisturbed` stops and starts a peer when its address is disturbed, and a peer with no address or `auto` when any address is
 - [ ] `internal/component/config/plugin_verify.go` - candidate verifiers receive the previous and the new configuration; the previous one is nil when a single file is judged
 - [ ] `internal/component/plugin/server/reload.go` - runs the candidate verifiers with the running tree, and knows when a reload brings an earlier configuration back
 - [ ] `internal/component/config/transaction/reload_origin.go` - the cause of a reload: it applies, reverts a trial, or undoes a rejected reload
-- [ ] `internal/core/networkinstance/interface_use.go` - which interfaces of one configuration hold an address, for each instance
+- [ ] `internal/core/networkinstance/interface_use.go` - which interfaces of one configuration hold an address, for each instance. It reads the `address` leaves of the units only, so it does not see a VRRP `virtual-address`
+- [ ] `internal/plugins/vrrp/register_interface_use.go` - VRRP registers the interface of each group from `init`, with the config path of the group. It says nothing about the addresses of the group
+- [ ] `internal/component/bgp/reactor/reactor_peers.go` - a peer that listens and is added while Ze runs opens its listener at once. A refused listener takes the peer out again and fails the reload
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
 - An address that leaves the kernel closes its listeners and ends no established session. Its return opens the listeners.
 - The start and the reload refuse a listen address that nothing will bring (`listen_wait.go`). The commit check of this spec comes before it and has the better text.
 - `ze config validate <file>` judges one file. It has no running configuration to compare with.
 - A peer whose own settings change, its local address included, is stopped and started as today, in the order the operation graph gives.
+- A commit that moves an address, or changes its prefix length, stops the sessions bound to it before the address leaves and starts them after it is there. A peer with `auto` or no local address is stopped and started when a commit moves or deletes any address (`peerBindingDisturbed`). Choices C-2 and C-4 ask Thomas whether this stays.
 - `filter-data-wait`, its text, its interval and its gauge.
+- A connection that a neighbor opens to another local address than the one its peer names is refused, with the warning `doctor-bgp-inbound-refused`. A peer that names no address, or `auto`, takes a connection on each address where Ze listens.
 
 **Behavior to change:** (only what the user asked for)
 - A commit that removes an address a BGP value of the new configuration still names is refused.
 - A peer whose local address is absent does not dial. It is dormant, and it comes back when the address does.
-- A commit that moves an address, or changes its prefix length, no longer stops the sessions bound to it (choice C-2).
+- Three refusals of an accepted connection say why to the neighbor: Cease, Connection Rejected. They are a connection to another local address or port than the peer names, a connection on a port whose socket does not hold the peer's password, and a connection from an address that no peer and no group answers. Today Ze closes them with no message, and RFC 4486 Section 4 says that a speaker SHOULD send this one.
+
+### What FRR and BIRD do
+
+Source: the rows of 2026-12-24 in the `## Facts` section of `docs/architecture/bgp/interface-event-reactions.md`, which name the file and the function of each. They were read in the source of FRR 10.7.1 and BIRD 3.4.1, and nothing was run.
+
+"Direct" and "multihop" are the two modes of a BIRD peer.
+
+| Situation | FRR 10.7.1 | BIRD 3.4.1 | Ze, by this spec |
+|-----------|------------|------------|------------------|
+| A peer starts and its local address is absent | tries again and again. The bind fails before any packet. The state is Active, and the delay grows from 30 s to 120 s | multihop: tries again about every 5 s, in Active. Direct: waits in Idle while no connected subnet holds the neighbor | waits in Idle with the reason `address-wait`, and tries nothing |
+| The address goes under an established session | the session stays until TCP or the hold timer ends it. It ends at once only with `ttl-security hops 1` or fast convergence, when the route to the neighbor goes too | direct: ends at once with a Cease when the neighbor is in no connected subnet any more. Multihop and iBGP: stays | the session stays until TCP or the hold timer ends it |
+| The address moves to another interface, or gets another prefix length | no restart by default | multihop: no restart. Direct: normally a restart | a restart, as today (open question C-2) |
+| What brings the peer back | the route to the neighbor, or else only the timer, up to 120 s | direct: the event of the interface or the address. Multihop: only the timer | the address watch, or else a question every 10 s |
+| A commit removes the address | not refused | BIRD configures no addresses, so the question does not arise | refused |
+| The peer names no local address | no code follows the address the kernel chose | no code follows the address the kernel chose | a commit that moves or deletes any address restarts the session, as today (open question C-4). A loss with no commit stops nothing |
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -94,14 +121,22 @@ Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addres
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Check of a change from one configuration to the next | `internal/component/config/plugin_verify.go` `RegisterCandidateVerifier`, `RunCandidateVerifiers` | Runs each registered check on the running and the new configuration, in the editor, the API commit, the daemon reload and the verify-only reload | extends: BGP registers one check |
 | List of BGP values that name a local address | `internal/component/bgp/config/register_interface_use.go` `localAddressValues` | Names the local address of peers, groups and grouped peers, their `link-local`, and the `next-hop` of an aggregate | extends: the check reads this list, less the unspecified addresses |
-| Interfaces that hold an address in a configuration | `internal/core/networkinstance/interface_use.go` `ValidateInterfaceUses`, `addressHolders`, `unitAddresses` | Judges one configuration, for each network instance. A disabled interface or unit holds nothing in the default instance, and still counts in a named one | extends: a new function answers the addresses of one instance, from the same code. A disabled interface gives none in any instance |
+| Interfaces that hold an address in a configuration | `internal/core/networkinstance/interface_use.go` `ValidateInterfaceUses`, `addressHolders`, `unitAddresses` | Judges one configuration, for each network instance. A disabled interface or unit holds nothing in the default instance, and still counts in a named one | extends: a new function answers the addresses of one instance, from the same code. A disabled interface gives none in any instance. It also reads the addresses that a feature registered (next row) |
+| Registration of what a feature's configuration says about interfaces | `internal/core/networkinstance/interface_use.go` `RegisterInterfaceUse`; `internal/plugins/vrrp/register_interface_use.go` `interfaceUseValues` | A feature registers from `init` a function that reads a whole configuration and answers the interfaces or addresses it USES, each with its config path. VRRP registers the interface of each group | extends: this is the mechanism for VRRP. The registry takes a second kind of statement, the addresses that a feature's configuration GIVES the router, each with its interface and its config path. VRRP states its `virtual-address` values there, in the file that registers its groups today. BGP and the config engine name no feature, and a build without VRRP registers nothing |
+| Addresses that a feature puts on an interface at run time | `internal/component/iface/address_owner.go` `RegisterOwnedAddresses` | Holds what a plugin asked the interface component to install now. VRRP fills it when the router becomes master | does not apply: its answer changes with the VRRP state and cannot be asked of two configurations |
+| Address on its way, which the listener check asks | `internal/core/network/address_owed.go` `RegisterAddressOwed` | Answers at run time whether the interface component still owes an address | does not apply: it knows no VRRP address and takes no configuration |
 | Cause of a reload | `internal/component/config/transaction/reload_origin.go` `ReloadOrigin` | Tells a commit from a return that Ze makes itself | extends: a return is not compared with the configuration it replaces |
 | Listener that waits for its address | `internal/component/bgp/reactor/listen_wait.go` `listenerWaitFor`; `internal/core/network/address_owed.go` `AddressOwed` | Waits for an owed address or the end of detection, by the kernel's answer `EADDRNOTAVAIL` | does not apply to the peer: it answers for a listener. The peer uses the same kernel answer |
-| Address watch | `internal/component/bgp/reactor/reactor_address_watch.go` `addressSync` | Opens and closes listeners, publishes link scopes | extends: at the end of each pass it wakes the peers that have no session |
+| Address watch | `internal/component/bgp/reactor/reactor_address_watch.go` `addressSync` | Opens and closes listeners, publishes link scopes | extends: at the end of each pass it wakes each peer that is not Established |
 | Hold before a start | `internal/component/bgp/reactor/peer_readiness.go` `awaitFilterData`; `peer_run.go` `run` | Keeps a peer in `idle-hold` until its filter has data | extends: a second question in the same place, with the same wait and its own reason |
 | Reason of a state | `internal/component/bgp/reactor/peer_reason.go` `stateReasonLocked`; `internal/component/plugin/types_bgp.go` `PeerStateReason` | One reason for each peer, in a fixed order | extends: the value `address-wait` |
 | Administrative stop and start | `internal/component/bgp/reactor/peer_admin.go` `Disable`, `Enable` | Holds a peer and wakes its loop | extends: `Enable` makes a dormant peer ask again |
-| Disturbed addresses of a commit | `internal/component/config/transaction/operation.go` `DisturbedAddresses`; `internal/component/bgp/plugin/operation.go` `peerBindingDisturbed` | Stops and starts each peer bound to a disturbed address | replaces, for BGP only: `peerBindingDisturbed` goes. The core list and its other readers stay |
+| Check of the local address of an accepted connection | `internal/component/bgp/reactor/reactor_connection.go` `peerForListener`; `inbound_refusal_diagnostic.go` `refuseInbound`, `inboundRefusedLocalAddress` | Refuses a connection that arrived on another local address or port than the peer names, warns, and closes it with no NOTIFICATION | extends: the decision and the warning stay, for a dormant peer too. The neighbor also gets Cease, Connection Rejected |
+| Check of the port a password was set on | `internal/component/bgp/reactor/peer_replacement_password.go` `passwordOnAnotherPort` | Refuses a connection accepted on a port whose socket does not hold the peer's TCP-MD5 password. It answers the same outcome, `inboundRefusedLocalAddress` | extends: it shares the outcome, so its neighbor gets the same Cease |
+| Connection from an unknown address | `internal/component/bgp/reactor/inbound_refusal_diagnostic.go` `refuseInbound`, `reportUnknownInbound`, `inboundRefusedNoPeer` | Closes it with no NOTIFICATION, and warns at most once a minute for all of them | extends: the warning and its limit stay. The sender gets the same Cease |
+| Writer of that Cease | `internal/component/bgp/reactor/peer_admin.go` `rejectInboundConnection` | Writes Cease, Connection Rejected with a time limit, and closes | extends: the refusals above call it. Each has its own goroutine and an empty send buffer, so the write holds up nothing |
+| Connection kept for the next session | `internal/component/bgp/reactor/peer_connection.go` `setInboundConnection` | Keeps a connection that arrives while the peer has no session, and wakes the run loop | extends: a connection on the peer's own address makes a dormant peer ask the kernel at once |
+| Disturbed addresses of a commit | `internal/component/config/transaction/operation.go` `DisturbedAddresses`; `internal/component/bgp/plugin/operation.go` `peerBindingDisturbed` | Stops and starts each peer bound to a disturbed address | does not change: this is Thomas's requirement of 2026-09-11 at work. Choices C-2 and C-4 ask whether it stays |
 | Lockout check of a commit | `internal/core/sourceaccess/commit_check.go` `RegisterCommitCheck` | Stops a commit that would lock its own session out | does not apply: it is skipped for a confirmed commit and for the local console, and it judges management access |
 | Risk warnings of a BGP commit | `internal/component/bgp/plugin/verify_risk.go` | Warns when a commit touches the session that carries the management connection | does not apply: it warns and does not refuse, and it judges another question |
 
@@ -110,18 +145,35 @@ Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addres
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "A commit that removes an address BGP uses is refused." | agrees | The commit check is this row. The dormant peer handles every other loss, on every backend |
-| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "The loss of its local address does not stop an established" | agrees | No path of this design stops an established session for an address. The gate and the wake are the rest of the row |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "The loss of its local address does not stop an established" | agrees | No path of this design stops an established session for an address that is lost. An ordered move is another case (choice C-2). The gate and the wake are the rest of the row |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439)" | agrees | A dormant peer waits for an address, and no route is dampened |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | "Interface and neighbor change re-advertisement runs the first flip immediately" | agrees | Re-advertisement is untouched |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "The unit of an interface or neighbor change re-advertisement is the" | agrees | Re-advertisement is untouched |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "A peer's link scope is published by the watch fan-out" | agrees | The wake comes after that publication, in the same pass |
 | `standards/rfc/short/rfc4271.md` | Compliance Checklist | derived standard | "[RFC4271-8.2.1-1] [MUST] BGP MUST maintain a separate FSM for each configured peer (§8.2.1)" | agrees | A dormant peer keeps its own FSM, in Idle, and holds back no other peer |
 | `standards/rfc/short/draft-ietf-idr-bgp-bfd-strict-mode.md` | Compliance Checklist | derived standard | "[DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-2] [MUST NOT] That is, BFD hold-down procedures MUST NOT prevent BGP from establishing a connection with the remote BGP speaker. (§10)" | agrees | The gate holds a peer for its missing address. BFD hold-down has no part in it, and it runs as today once the peer starts |
-| `docs/architecture/config/apply-ordering.md` | Phases 2 and 5, for BGP | the `// Design:` page of `operation.go` | "A commit that disturbs an address stops the BGP sessions bound to it before the address leaves the host and starts them after it arrives." | departs | Under choice C-2 no session is stopped for a disturbed address. A peer whose own settings change keeps the order |
-| `docs/architecture/config/apply-ordering.md` | Phases 2 and 5, for BGP | the `// Design:` page of `operation.go` | "A peer whose source address the kernel picks is stopped too." | departs | Under choices C-2 and C-4 it is not stopped |
-| `docs/architecture/config/apply-ordering.md` | When a binder is disturbed | the `// Design:` page of `operation.go` | "Apply. Stop the binder, then start it" | departs | Holds for other binders. For BGP, the listener follows the address watch and the session keeps its socket |
-| `docs/architecture/core-design.md` | 14. Interface Management | a page this spec corrects | "draining sessions when addresses disappear" | departs | The code drains nothing, and the ruling of 2026-12-24 forbids it |
-| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits. Apply interfaces, then SSH, then eligible routing changes by configured RIB distance. Measure one second between the beginnings of successive protocol applies." | departs | The Decision cell holds unchanged. Its "It forbids" cell names "skipping the stops needed before an address move", and choice C-2 drops that stop for BGP. The later ruling, that the loss of the address does not stop an established session, is the reason |
+| `standards/rfc/short/rfc4486.md` | Compliance Checklist | derived standard | "[RFC4486-4-5] [SHOULD] If a BGP speaker decides to disallow a BGP connection (e.g., the peer is not configured locally) after the speaker accepts a transport protocol connection, then the BGP speaker SHOULD send a NOTIFICATION message with the Error Code Cease and the Error Subcode "Connection Rejected" (§4)" | agrees | The refusals for the local address, for the port of a password and for an unknown sender all send this message. There is no split between a configured peer and an unknown one: the example of the RFC is a peer that is not configured locally, and no reason was found to treat it in another way |
+| `docs/architecture/core-design.md` | Facts | what the kernel answers | "Linux v7.3 refuses with `EADDRNOTAVAIL` to bind a TCP or UDP socket to a unicast address, IPv4 or IPv6, that the host does not hold. Three settings lift the refusal: the sysctl `ip_nonlocal_bind` of the address family, and the socket options for a free bind and for a transparent socket." | agrees | The probe reads this answer. Ze sets neither socket option for BGP. With the sysctl the peer dials, as today (R-2) |
+| `docs/architecture/iface/management.md` | Facts | what the kernel does | "When an interface joins a VRF, Linux v7.3 moves the local and connected routes of its addresses to the VRF table and drops every other route over the interface. Its global IPv6 addresses are lost when it goes down, unless `keep_addr_on_down` is set." | agrees | The source of "IPv6 leaves an interface that is down" in "What the router has the address means". For IPv4 no page has a source, so it is assumption A-7 |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | FRR, start without the address | "When the configured local address of a peer is absent, FRR 10.7.1 tries to connect again and again. The bind of the local address fails before any packet leaves, the state is Active, and the wait between two tries doubles from 30 s to 120 s." | agrees | Ze differs by the ruling: a dormant peer tries nothing. The guide tells the operator |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | BIRD, start without the address | "When the configured local address of a peer is absent, BIRD 3.4.1 in multihop mode tries again about every 5 s and is in Active. A direct peer stays in Idle while no connected subnet holds the neighbor." | agrees | The dormant peer is nearest to the direct one |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | FRR, address removed | "When the local address of an established session is removed, FRR 10.7.1 keeps the session until TCP or the hold timer ends it, for a single-hop eBGP peer too. It ends the session at once only with `ttl-security hops 1` or fast convergence, when the route to the neighbor goes too." | agrees | Ze does the same, by the ruling |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | BIRD, address removed | "When an address is removed and the neighbor of a direct peer is in no connected subnet any more, BIRD 3.4.1 stops the session at once with a Cease. It keeps the session of a multihop peer and of an iBGP peer." | agrees | Ze keeps every session, by the ruling. The guide tells the operator |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | FRR, moved address | "When the local address of a session moves to another interface, or gets another prefix length, FRR 10.7.1 does not restart the session by default." | agrees | Ze restarts it, by Thomas's requirement of 2026-09-11. Choice C-2 shows him this fact |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | BIRD, moved address | "When the local address of a session moves to another interface, or gets another prefix length, BIRD 3.4.1 does not restart a multihop session, and normally restarts a direct one." | agrees | As the row above |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | FRR, what wakes a peer | "What makes FRR 10.7.1 try a peer again whose local address was absent is a change of the route to the neighbor, or else the connect timer alone." | agrees | Ze wakes on the address itself |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | BIRD, what wakes a peer | "What makes BIRD 3.4.1 try a peer again whose local address was absent is the event of the address or of the interface for a direct peer, and the timer alone for a multihop peer." | agrees | The wake is that of a direct peer, for every peer |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | FRR, a commit that removes the address | "FRR 10.7.1 refuses no configuration change because it removes an address that a BGP peer uses." | agrees | Ze refuses it, by the ruling. The guide tells the operator |
+| `docs/architecture/bgp/interface-event-reactions.md` | Facts | no local address configured | "For a peer with no configured local address, neither FRR 10.7.1 nor BIRD 3.4.1 follows the address that the kernel chose for the session: no code reacts to the loss of that address as such." | agrees | Choice C-4 shows Thomas this fact |
+| `docs/architecture/config/apply-ordering.md` | Phases 2 and 5, for BGP | the `// Design:` page of `operation.go` | "A commit that disturbs an address stops the BGP sessions bound to it before the address leaves the host and starts them after it arrives." | agrees | Unchanged. For an address that a commit deletes, the check refuses the commit first when a BGP value names it |
+| `docs/architecture/config/apply-ordering.md` | Phases 2 and 5, for BGP | the `// Design:` page of `operation.go` | "A peer whose source address the kernel picks is stopped too." | agrees | Unchanged |
+| `docs/architecture/config/apply-ordering.md` | When a binder is disturbed | the `// Design:` page of `operation.go` | "Apply. Stop the binder, then start it" | agrees | Unchanged |
+| `docs/architecture/config/apply-ordering.md` | The requirement | Thomas's requirement of 2026-09-11 | "if an IP is deleted to move, the move require BGP for the peer to be stopped, then the move then readded." | agrees | Kept. His ruling of 2026-12-24 is about an address that is lost, not about an ordered move. Choice C-2 asks him whether it changes this |
+| `docs/architecture/config/apply-ordering.md` | The requirement | Thomas's requirement of 2026-09-11 | "If it is not easy to establish what action will lead to what, be safe and deconf/reconf" | agrees | Kept for a peer with `auto` or no local address. Choice C-4 asks him whether it stays |
+| `docs/architecture/config/apply-ordering.md` | The five phases | the design of that requirement | "Stop the binders whose bound address is DISTURBED." | agrees | The five phases are unchanged. A dormant peer only waits inside phase 5 |
+| `docs/architecture/config/apply-ordering.md` | The fail-safe default | the design of that requirement | "Where the core cannot establish whether a binding context still means what it meant, it treats the binder as disturbed." | agrees | Unchanged |
+| `docs/architecture/core-design.md` | 14. Interface Management | a page this spec corrects | "draining sessions when addresses disappear" | departs | When an address is lost with no commit, the code drains nothing, and the ruling of 2026-12-24 forbids it. Only a commit stops a session for its address |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits. Apply interfaces, then SSH, then eligible routing changes by configured RIB distance. Measure one second between the beginnings of successive protocol applies." | agrees | Unchanged, with its "It forbids" cell: no stop needed before an address move is skipped. `plan/records/ruling-essential-services-hold-boot.md` says the same: "Preserve the stop and removal steps for address moves." |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start interfaces first, then configured SSH independently of BGP" | agrees | The order of a boot is unchanged. A peer that starts before its address waits |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start eligible routing protocols in ascending order of configured `rib distance`" | agrees | Unchanged |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start configured SSH without waiting for VPP firewall programming" | agrees | Unchanged |
@@ -134,7 +186,7 @@ Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addres
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-29 | "The two rows of 2026-11-26 above hold for the additional services" | agrees | Untouched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-24 | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration" | agrees | A start from an earlier configuration is not compared with another one, so this check does not refuse it |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An incomplete BGP peer definition, an undecodable peer family or a" | agrees | One dormant peer is reported for itself and holds no other peer |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An accepted configuration commit retries every BGP neighbour whose effective definition" | agrees | A moved address changes no peer definition, so keeping the session follows the row. A changed definition restarts as today |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An accepted configuration commit retries every BGP neighbour whose effective definition" | agrees | A changed definition restarts as today. A moved address restarts the peers bound to it, and no other peer |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the" | agrees | The wake uses the same published peer list and takes no reactor lock |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-18 | "The two reactor commands that write to a peer's session under" | agrees | The gate acts when no session exists and writes to none |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only" | agrees | The check judges addresses in the configuration, the same on each data plane |
@@ -349,10 +401,37 @@ Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addres
 
 1. The editor, an API commit or a reload calls `RunCandidateVerifiers` with the running and the new tree.
 2. The BGP check collects from the NEW tree each value that uses an address (`localAddressValues`), with the text that names its owner.
-3. The core package `networkinstance` answers, for one instance and one tree, which address is on which interface. It is asked for both trees.
+3. The core package `networkinstance` answers, for one instance and one tree, which address is on which interface. It is asked for both trees. Its answer has the addresses of the interface units, and the addresses that a feature's configuration gives, which the feature registered. VRRP registers its `virtual-address` values.
 4. A value is a problem when the running tree gave its address to the instance and the new one does not.
 5. All problems of one commit are returned together. The commit is refused and nothing is applied.
 6. When the running tree is absent, or when the reload brings an earlier configuration back, there is nothing to compare and the check answers nothing.
+
+A return that Ze makes itself is never refused by this check. These are all of them:
+
+| Return | Why the check does not refuse it |
+|--------|----------------------------------|
+| The window of a confirmed commit ends and nobody confirmed | the reload carries the cause `revert`, and the verifiers then get no previous tree |
+| The operator aborts a confirmed commit | the same reload, with the same cause |
+| Ze undoes a reload that was applied and then failed, at once or when it tries the undo again later | the cause is `rejected`, and the undo runs no candidate verifier |
+| The daemon stopped inside the window of a confirmed commit, and its next start brings the earlier configuration back | a start has no running configuration to compare with |
+| A start refuses the stored configuration and runs the last one that ran | the same |
+
+A `rollback <n>` is not in this list: the operator chooses the revision, and the `commit` after it is judged like each other commit (choice C-3).
+
+**What the listener rule does with a return**
+
+Another rule can still refuse a return. A return that deletes an address stops each peer that names it and starts it again, as today. When such a peer listens, it opens its listener as it starts, and `listen_wait.go` refuses an address that no interface has and that nothing will bring.
+
+| Question | Answer |
+|----------|--------|
+| When it happens | the earlier configuration names an address that no interface has in it. It ran because the address came from elsewhere, for example from a DHCP lease. The trial then put the address on an interface, and the lease is gone when the return runs |
+| What the operator sees | the refusal of the listener, with the address, the port, the peer, the cause and the fix, as for each listener today |
+| After a confirmed commit | the return failed, so its window stays open. Ze tries again up to eight times in about two minutes, and logs each failure. After that the operator accepts, aborts again, or restarts the daemon |
+| After a rejected reload | the undo stays pending, and Ze tries it again before the next reload |
+| A peer that does not listen (`accept false`) | the return succeeds, and the peer is dormant |
+| A peer whose address the return does not touch | nothing: it is not started again |
+
+This spec does not change that rule. Choice C-5 names the work that would.
 
 **The dormant peer**
 
@@ -360,8 +439,25 @@ Two specs wait for it: `spec-vpp-failure-lifecycle.md` (the withdrawal of addres
 2. The question is a bind of a TCP socket to the address, zone included, and port 0. The socket is closed at once. It never listens.
 3. The kernel's answer `EADDRNOTAVAIL`, or a zone that names no device, means that the router does not have the address. Every other answer lets the peer start, so an unrelated fault keeps its own report.
 4. With no address the peer goes to `idle-hold` with the reason `address-wait`. The FSM is in Idle.
-5. At the end of each pass of the address watch, after the listeners are open and the link scopes are published, each peer without a session is told to ask again. A dormant peer also asks by itself every 10 s.
+5. At the end of each pass of the address watch, after the listeners are open and the link scopes are published, each peer that is not Established is told to ask again. A dormant peer also asks by itself every 10 s.
 6. The first positive answer starts the session at once, and the retry delay is back at its shortest.
+
+**A connection that the neighbor opens to a dormant peer**
+
+| The connection arrives on | What Ze does |
+|---------------------------|--------------|
+| another local address, where Ze listens for another peer or group | `peerForListener` refuses it, as today for each peer that names a local address, dormant or not. Ze sends Cease, Connection Rejected, closes the connection and warns with `doctor-bgp-inbound-refused`. The peer stays dormant. RFC 4271 Section 8.2.2 agrees: in Idle the FSM refuses all incoming connections for the peer |
+| another local address, where Ze does not listen | the kernel refuses it, and Ze sees nothing |
+| the peer's own local address | the address is back, and the wake of the watch did not come yet. The peer asks the kernel at once, starts, and takes this connection. If the address is gone again, Ze closes the connection and the peer stays dormant |
+
+Two refusals that need no dormant peer get the same Cease, because they are the same case for the neighbor: a connection that Ze accepted and then disallows.
+
+| The connection | What Ze does |
+|----------------|--------------|
+| arrives on a port whose socket does not hold the password of the peer (`passwordOnAnotherPort`) | the outcome is the one of another local address, so Cease, Connection Rejected and the warning are the same |
+| comes from an address that no peer and no group answers | Cease, Connection Rejected. The warning and its limit of one a minute stay as today |
+
+A peer that names no address, or `auto`, takes a connection on each address where Ze listens, as today. Such a peer is never dormant. A listener with its own port and one single peer gives each connection to that peer, as today (`listenerPeerKey`).
 
 ### What uses an address
 
@@ -379,14 +475,15 @@ A peer that is administratively disabled still uses its address: an `enable` wit
 
 ### What "the router has the address" means
 
-| Case | In the commit check: the configuration gives the address to an enabled interface unit, or to the loopback, of the instance | At run time: the kernel lets Ze bind it |
+| Case | In the commit check: the configuration gives the address to an enabled interface unit, or to the loopback, of the instance, or a feature registered it for such a unit | At run time: the kernel lets Ze bind it |
 |------|---|---|
 | Address written on an interface | yes | yes, once it is applied |
-| Interface or unit disabled, or deleted | no, so the commit is refused | the kernel answers. IPv4 stays bindable on an interface that is down. IPv6 leaves it |
+| `virtual-address` of a VRRP group | yes: VRRP registers it. A commit that deletes it, its group or its interface is refused | only while this router is the VRRP master. On a backup router the peer is dormant, and it starts when the router becomes master |
+| Interface or unit disabled, or deleted | no, so the commit is refused | the kernel answers. An IPv4 address stays bindable on an interface that is down (assumption A-7). A global IPv6 address leaves it, unless `keep_addr_on_down` is set (`docs/architecture/iface/management.md`, "Facts") |
 | Address from DHCP, PPP, PPPoE or IPv6 autoconfiguration | no configuration holds it, so its loss is never refused | yes while the lease or the session lasts |
 | Link-local address the kernel makes | no configuration holds it, so its loss is never refused | yes while the device has it, with its zone |
 | IPv6 address in duplicate address detection, or that failed it | the configuration gives it | no, until detection ends well. The watch wakes the peer then |
-| Address a plugin or VRRP puts on an interface | no configuration holds it, so its loss is never refused | yes while it is there |
+| Address that a plugin puts on an interface and that no feature registered, such as a fixed address of the plugin itself | no configuration holds it, so its loss is never refused | yes while it is there |
 | `127.0.0.2` on the loopback, a routed local prefix, `ip_nonlocal_bind` | only what is written | yes: the kernel decides |
 | Address moved to another network instance | lost for this instance, so the commit is refused | no, for a socket of this instance |
 
@@ -396,7 +493,8 @@ For a named instance both columns take the instance as a parameter. The run-time
 
 | What happens | Established session | Peer that is not Established |
 |--------------|--------------------|------------------------------|
-| The address leaves the kernel | keeps running. The hold timer or TCP ends it when packets no longer pass | a peer that listens or waits for a retry goes to `address-wait`. No NOTIFICATION is sent, because there is no connection. A peer whose connection is already open finishes that attempt first |
+| A commit moves the address or changes its prefix length | is stopped before the address leaves and started after it is there, as today | is stopped and started too. While an IPv6 address is in detection the peer waits in `address-wait` |
+| The address leaves the kernel with no commit | keeps running. The hold timer or TCP ends it when packets no longer pass | a peer that listens or waits for a retry goes to `address-wait`. No NOTIFICATION is sent, because there is no connection. A peer whose connection is already open finishes that attempt first |
 | The address comes back | nothing changes | starts at once |
 | The session ends while the address is gone | the peer becomes dormant | - |
 | `disable` | ends as today | `operator-shutdown` replaces `address-wait` |
@@ -408,6 +506,7 @@ For a named instance both columns take the instance as a parameter. The run-time
 | Boundary | How | Verified |
 |----------|-----|----------|
 | BGP configuration ↔ core `networkinstance` | a function call with a tree and an instance name; the core imports no BGP code | No |
+| VRRP configuration ↔ core `networkinstance` | a registration from `init`: a function that reads a tree and answers addresses with their interface and config path. The core imports no VRRP code | No |
 | Editor, API and reload ↔ BGP check | the registry of candidate verifiers | No |
 | Reload ↔ candidate verifiers | the cause of the reload in its context | No |
 | Address watch ↔ peer loop | a wake with no data; the peer asks the kernel itself | No |
@@ -433,13 +532,14 @@ For a named instance both columns take the instance as a parameter. The run-time
 - `ReloadOriginFrom` - the reload passes no previous tree to the verifiers when the cause is a return.
 - `addressSync.apply` - ends with the wake.
 - `Peer.run` - one more question before a start.
-- `decomposeBGPOperations` - loses the replacement for a disturbed address.
+- `RegisterInterfaceUse` and its registry - gets the second statement, the addresses a feature's configuration gives. VRRP makes it.
+- `refuseInbound` - sends Cease, Connection Rejected for two more outcomes and for an unknown sender.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
 | No bypassed layers (data flows through the intended path) | Yes | the check uses the verifier registry; the wake goes through the address watch |
-| No unintended coupling (components stay isolated) | Yes | core `networkinstance` learns no BGP name; BGP imports it already |
+| No unintended coupling (components stay isolated) | Yes | core `networkinstance` learns no BGP name and no VRRP name; both import it already |
 | No duplicated functionality (extends existing, does not recreate) | Yes | one list of values, one reader of configured addresses, one kind of hold |
 | Zero-copy preserved where applicable (refs, not copies) | Yes | no message path is touched |
 | Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | the check registers itself. The reason joins the BGP enumeration that holds the others |
@@ -450,12 +550,13 @@ For a named instance both columns take the instance as a parameter. The run-time
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Linux keeps an established TCP connection when its local address is removed, and the connection goes on when the address is back before the hold time ends, on the same interface or another | knowledge of the kernel; no page states it | choice C-2 falls back to the restart of today | `TestEstablishedTCPSurvivesAddressMove` (Linux, network namespace) and `bgp-address-move-keeps-session` | unvalidated |
-| A-2 | A bind to an absent address answers `EADDRNOTAVAIL`, for IPv4, IPv6 and an IPv6 address in detection | `listen_wait.go` uses this answer for a listener today | the probe needs a second question | `TestLocalAddressPresentAnswers` (Linux, network namespace) | unvalidated |
+| A-1 | Linux keeps an established TCP connection when its local address is removed, and the connection goes on when the address is back before the hold time ends. Only the ruling of 2026-12-24 needs it, for an address that is lost with no commit. A commit that moves an address stops the session itself | knowledge of the kernel. The `## Facts` rows on FRR and BIRD say that they keep such a session until TCP or the hold timer ends it, and nothing was run | the kernel ends the connection when the address goes. The session then leaves Established without Ze, and the peer is dormant and comes back with the address. Ze still stops nothing, so the ruling holds and no phase changes. The guide then says that the session ends when the address goes, and the main session tells Thomas | phase 2: `TestEstablishedTCPSurvivesAddressLoss` (Linux, network namespace) | unvalidated |
+| A-2 | A bind to an absent address answers `EADDRNOTAVAIL`, for IPv4, IPv6 and an IPv6 address in detection | `docs/architecture/core-design.md`, "Facts", for an address no device has; `listen_wait.go` uses this answer for a listener today, detection included | the probe needs a second question | `TestLocalAddressPresentAnswers` (Linux, network namespace) | unvalidated |
 | A-3 | A socket bound to a VRF device answers for that VRF, and an unbound socket refuses an address that only a VRF member has | knowledge of the kernel | 4e-2 has to define another question for a named instance | `TestLocalAddressPresentPerInstance` (Linux, network namespace, v4 and v6) | unvalidated |
 | A-4 | Every commit path passes the running tree to the candidate verifiers | read: `validator.go` `ValidateTransition`, `api.go`, `reload.go`, `verify_only.go` | that path would accept the commit, and the reload would refuse it after | functional tests for the editor, the API and the reload | unvalidated |
 | A-5 | The other user of the verifiers, the VPP reference check, is right to skip its comparison for a return | read: `verifyVPPInterfaceRefs` compares deletions only when a previous tree exists, and judges the new tree always | the exemption moves into the BGP check, by the cause of the reload | `TestCandidateVerifiersOnReturnGetNoPrevious` and the existing VPP tests | unvalidated |
 | A-6 | An interface that changes its network instance may give no address notice for IPv4 | knowledge of the kernel | none: the question every 10 s covers it | `TestDormantPeerAsksWithoutWatch` | unvalidated |
+| A-7 | An IPv4 address stays bindable on an interface that is down | knowledge of the kernel; no page states it. The IPv6 half has a source: `docs/architecture/iface/management.md`, "Facts" | a peer with an IPv4 address is dormant while its interface is down, like one with an IPv6 address. The peer asks the kernel in each case, so only the table of "What the router has the address means" changes | phase 2: `TestLocalAddressPresentOnDownInterface` (Linux, network namespace, v4 and v6) | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -463,15 +564,16 @@ For a named instance both columns take the instance as a parameter. The run-time
 | R-1 | A peer stays dormant while the address is there | `doctor-bgp-peer-awaits-address` with an address that `show interface` lists | the peer asks the kernel itself every 10 s; a wake that is lost delays it by at most that time |
 | R-2 | The probe answers wrongly for a kernel that allows any bind | `ip_nonlocal_bind` is set | the peer dials, as it does today |
 | R-3 | A commit is refused that the operator needs in an emergency | a report of a refused commit | the text names a change that is accepted in the same commit; the interface can also be taken down with the shell command |
-| R-4 | An address that moves is away longer than the hold time, for example during IPv6 detection with a hold time of 3 s | the session drops on a move | the peer waits in `address-wait` and comes back at once |
+| R-4 | A commit moves an IPv6 address, and the peer is started while the address is still in detection | `address-wait` for some seconds after a move | the peer starts when detection ends. Today it dials, fails and waits for its retry |
 | R-5 | Many dormant peers ask at once when an interface with their address returns | a burst of starts | the starts are those of a daemon start; the wake sends no packet itself |
 | R-6 | The peer flaps when the address flaps | repeated transitions in the peer's history | each return starts one attempt, and the established session is not stopped by a loss |
+| R-7 | A return fails on the listener rule ("What the listener rule does with a return"), and a configuration nobody accepted runs on | the failed return in the log and in the editor | the text of the refusal names the address and the peer. `TestReturnThatAddsPeerOnAbsentAddress` keeps this visible. Choice C-5 names the work that removes it |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | A peer that should run stays down, a valid commit is refused, or a session drops on an address move |
+| What breaks if this is wrong? | A peer that should run stays down, or a valid commit is refused |
 | How is it reverted? | One commit revert for each phase. No configuration changes its form |
 | Who else touches this path? | `spec-vpp-failure-lifecycle.md`, `spec-vrf-4-protocols-and-services.md` (child 4e-2), and `spec-apply-refuses-to-destroy-live-session-state.md`, which asks the general question for every protocol |
 
@@ -483,7 +585,7 @@ For a named instance both columns take the instance as a parameter. The run-time
 | SIGHUP after the file lost the address | → | the same verifier in `reloadConfig` | `test/reload/bgp-local-address-sighup-refused.ci` |
 | abort of a confirmed commit that added the address | → | the return with no previous tree | `test/reload/bgp-local-address-abort-accepted.ci` |
 | `ip address del` and `ip address add` on the host | → | the address watch, the wake, the gate in `Peer.run` | `test/plugin/bgp-peer-address-wait.ci` |
-| commit that moves the address to another interface | → | `decomposeBGPOperations` | `test/reload/bgp-address-move-keeps-session.ci` |
+| commit that deletes a VRRP `virtual-address` a peer names | → | the registration of VRRP, read by the BGP verifier | `test/reload/bgp-local-address-vrrp-refused.ci` |
 
 ## Acceptance Criteria
 
@@ -491,11 +593,11 @@ For a named instance both columns take the instance as a parameter. The run-time
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | A commit removes an address from an interface, and a peer of the new configuration names it as `connection local ip` | The commit is refused with the text of "Before and after" 1: the peer, the address, the interface that had it, and a fix in commands. The running configuration and the session stay as they were | An address no BGP value names is removed as today |
 | AC-2 | The same with the value on a group, a grouped peer, a dynamic group, a `session link-local`, and an aggregate `next-hop` | Each is refused, and the text names that value and its owner. Several problems of one commit are listed together | `auto`, no value, `0.0.0.0`, `::` and the source of an RPKI or BMP server never refuse: none of them ties a BGP value to one address |
-| AC-3 | A commit disables or deletes the interface or the unit that has the address | It is refused with the same text, and the text says the interface is disabled or deleted | Another enabled interface of the instance that has the address lets the commit pass |
+| AC-3 | A commit disables or deletes the interface or the unit that has the address | It is refused with the same text, and the text says the interface is disabled or deleted. A commit that deletes a VRRP `virtual-address`, its group or its interface is refused in the same way, and the text names the group | Another enabled interface or VRRP group of the instance that has the address lets the commit pass. An address that no configuration holds, such as a lease, is outside this check |
 | AC-4 | The same commit also deletes the peer, gives it an address that stays, or sets `auto` | The commit is accepted, and the peer stops or restarts on its new address | Nothing is refused, because no value of the new configuration names the removed address |
-| AC-5 | A commit moves the address to another interface of the instance, or changes its prefix length | The commit is accepted. An established session keeps its TCP connection, and its uptime goes on. The listener is open again after the move | A session drops when the address is away longer than its hold time. It is then dormant until the address is there |
+| AC-5 | A commit moves the address to another interface of the instance, or changes its prefix length | The check accepts the commit. As today, each session bound to the address is stopped before the address leaves and started after it is there, and its listener is open again. A peer with `auto` or no local address is stopped and started too, also when a commit deletes an address | A session bound to another address runs on: this commit does not touch its address |
 | AC-6 | `commit confirmed`, an API commit, a web commit, and a SIGHUP reload with a removed address in use | Each is refused with the text of AC-1, and the daemon runs on with its configuration | `ze config validate <file>` accepts the file: it has no running configuration to compare with. The start of the daemon is not judged by this check for the same reason |
-| AC-7 | A confirmed commit added an address, the peer on it existed before, and the operator aborts, or the window ends | The earlier configuration is back in full. The peer goes on while its session lives and is dormant after | No return that Ze makes itself is refused by this check, because a refusal would keep a configuration nobody accepted |
+| AC-7 | A confirmed commit added an address, a peer with `accept false` named it before, and the operator aborts, or the window ends | This check does not refuse the return, and the earlier configuration is back in full. The peer is stopped before the address goes, and is dormant after | The listener rule can refuse the return when the peer also listens and nothing brings its address. The error is then the one of the listener, the window stays open, and Ze tries again ("What the listener rule does with a return"). That rule is older than this spec and is not changed here (choice C-5) |
 | AC-8 | The address of an established session leaves the kernel, with no commit | The session stays Established for as long as TCP and the hold timer allow | The neighbor or the hold timer may end it. Ze does not |
 | AC-9 | A session ends, or a peer starts, while the kernel does not have its address | `show bgp peer` answers `state: idle`, `peer-state: idle-hold`, `state-reason: address-wait` and a detail that names the address. No connection is attempted, and no strict BFD client is made | Other peers run as before. A peer with no named address or `auto` dials as before |
 | AC-10 | The address of a dormant peer is back, on any interface of the instance, and for IPv6 after detection | The peer starts at once with no operator, and the session comes up | With a stopped or absent address watch the start comes within 10 s |
@@ -504,6 +606,8 @@ For a named instance both columns take the instance as a parameter. The run-time
 | AC-13 | A peer is dormant for more than one minute | `ze show doctor` lists `doctor-bgp-peer-awaits-address` with the peer, the address and a fix, and the gauge `ze_peer_address_wait` is 1. Both clear when the peer starts | A shorter wait is not reported by doctor: detection takes a few seconds |
 | AC-14 | A dynamic group loses its local address and gets it back | Its listener closes and opens again, and new neighbors connect | Sessions that are established stay, as in AC-8 |
 | AC-15 | Graceful restart: the session ends while the address is gone, for longer than the Restart Time | The retained routes of the peer are deleted when the Restart Time ends | Routes stay retained until then, as RFC 4724 Section 4.2 says |
+| AC-16 | The neighbor of a dormant peer opens a connection to another local address of the router, where Ze listens for another peer | Ze sends Cease, Connection Rejected, and closes the connection. The warning `doctor-bgp-inbound-refused` says that the connection arrived on another local address or port than the one configured for this peer. The peer still shows `address-wait`. The same refusal holds for a peer that names an address and is not dormant | A peer with no named address or `auto` takes the connection, because it is tied to no address. A dormant peer takes a connection on its own address, because the address is then back |
+| AC-17 | A connection arrives on a port whose socket does not hold the password of its peer, or from an address that no peer and no group answers | Ze sends Cease, Connection Rejected, and closes the connection. The warnings and their limits stay as they are | None: each connection that Ze accepts and then refuses for one of these reasons gets the message |
 
 ## End-to-End User Stories
 
@@ -511,7 +615,7 @@ For a named instance both columns take the instance as a parameter. The run-time
 |---|-----------|--------------------|-----------------------|
 | 1 | Deletes an address a peer uses and types `commit` | editor -> candidate verifiers -> BGP check -> refusal | `test/reload/bgp-local-address-commit-refused.ci` |
 | 2 | Deletes the peer and the address in one commit | editor -> check accepts -> operation graph stops the peer, then removes the address | `test/reload/bgp-local-address-removed-with-peer.ci` |
-| 3 | Moves the address to a bond | editor -> check accepts -> interface apply -> address watch -> listener open, session still up | `test/reload/bgp-address-move-keeps-session.ci` |
+| 3 | Moves an address to another interface | editor -> check accepts -> operation graph stops the peer, moves the address, starts the peer | `test/reload/config-apply-ordering-address-swap.ci`, which exists |
 | 4 | Loses a DHCP lease, then gets it again | kernel -> address watch -> gate -> `address-wait` -> watch -> start | `test/plugin/bgp-peer-address-wait.ci` |
 | 5 | Asks why a peer is down | `show bgp peer`, `ze show doctor` | `test/plugin/bgp-peer-address-wait.ci` |
 
@@ -527,8 +631,11 @@ For a named instance both columns take the instance as a parameter. The run-time
 | `TestLocalAddressNoPreviousConfig` | AC-6: one file is not judged | |
 | `TestInstanceAddresses` | the addresses of one instance: loopback, VLAN unit, disabled unit, another instance | |
 | `TestCandidateVerifiersOnReturnGetNoPrevious` | AC-7: both causes of a return, and a commit that keeps its previous tree | |
-| `TestDisturbedAddressKeepsPeer` | AC-5: no operation for an unchanged peer, named address and `auto` | |
-| `TestChangedLocalAddressStillOrdered` | a peer that takes a new address stops before the old one leaves and starts after the new one is there | |
+| `TestReturnThatAddsPeerOnAbsentAddress` | AC-7: a return starts a listening peer whose address nothing brings. The error is the one of the listener, with its address, port and owner, and not the one of this check. The same return with `accept false` succeeds | |
+| `TestFeatureAddressesOfInstance` | AC-3: a registered address counts for the instance of its interface, and a disabled unit gives none. The test registers a feature of its own | |
+| `TestVRRPStatesItsVirtualAddresses` | AC-3: each `virtual-address` with its interface, VLAN unit included, and the config path of its group | |
+| `TestLocalAddressRemovedWithVRRPGroupRefused` | AC-3: virtual address, group and interface deleted; the address kept by another group is accepted | |
+| `TestBGPStopsThePeerBoundToAnAddressThatChangesInterface`, `TestBGPStopsThePeerWhoseSourceAddressTheKernelPicks`, `TestBGPStartsTheAutoSourcePeerAfterTheRemovals` | AC-5: these tests exist and stay as they are | |
 | `TestPeerAddressWaitBeforeStart` | AC-9: state, reason, detail, no dial, no BFD client | |
 | `TestPeerAddressWaitWakes` | AC-10: the wake starts the peer with the shortest delay | |
 | `TestDormantPeerAsksWithoutWatch` | AC-10: the question every 10 s, with a fake clock | |
@@ -537,10 +644,15 @@ For a named instance both columns take the instance as a parameter. The run-time
 | `TestDormantPeerReported` | AC-13 | |
 | `TestDynamicGroupHasNoDormantPeer` | AC-14 | |
 | `TestDormantPeerKeepsRestartTime` | AC-15 | |
+| `TestOtherLocalAddressIsRejected` | AC-16: the Cease and the warning, for a dormant peer and one that is not; a peer with no named address takes the connection | |
+| `TestDormantPeerTakesConnectionOnItsAddress` | AC-16: a connection on the peer's own address starts it | |
+| `TestPasswordOnAnotherPortIsRejected` | AC-17: the Cease on a port whose socket does not hold the password | |
+| `TestUnknownSenderIsRejected` | AC-17: the Cease for an address no peer and no group answers, and one warning a minute | |
 | `TestStateReasonOrderAddressWait` | operator shutdown and prefix limit come before it, filter data after | |
 | `TestLocalAddressPresentAnswers` | A-2, Linux network namespace | |
 | `TestLocalAddressPresentPerInstance` | A-3, Linux network namespace | |
-| `TestEstablishedTCPSurvivesAddressMove` | A-1, Linux network namespace | |
+| `TestLocalAddressPresentOnDownInterface` | A-7, Linux network namespace | |
+| `TestEstablishedTCPSurvivesAddressLoss` | A-1, Linux network namespace: the address goes and comes back with no commit | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -556,8 +668,9 @@ No numeric configuration value is added.
 | `bgp-local-address-removed-with-peer` | `test/reload/*.ci` | Peer and address go in one commit | |
 | `bgp-local-address-sighup-refused` | `test/reload/*.ci` | A reload of an edited file is refused and the daemon runs on | |
 | `bgp-local-address-abort-accepted` | `test/reload/*.ci` | An abort brings the earlier configuration back | |
-| `bgp-address-move-keeps-session` | `test/reload/*.ci` | The address moves and the session keeps its connection | |
-| `bgp-peer-address-wait` | `test/plugin/*.ci` | The address goes and comes back, and the peer reports and returns | |
+| `bgp-local-address-vrrp-refused` | `test/reload/*.ci` | A commit that deletes the `virtual-address` a peer names is refused, and the text names the VRRP group | |
+| `config-apply-ordering-address-swap` | `test/reload/*.ci`, exists | The address moves, and the session stops and comes back (AC-5) | |
+| `bgp-peer-address-wait` | `test/plugin/*.ci` | The address goes and comes back, and the peer reports and returns. While it is dormant, its neighbor connects to another local address and is rejected (AC-16) | |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -567,9 +680,9 @@ No numeric configuration value is added.
 ## Subsystems changed
 
 - `internal/component/bgp/reactor` - the question before each start, the wake from the address watch, the reason, the report, the gauge
-- `internal/component/bgp/plugin` - a disturbed address stops no peer
 - `internal/component/bgp/config` - the check of a commit that removes an address BGP uses, and its doctor code
-- `internal/core/networkinstance` - which addresses the interfaces of one instance have in a configuration
+- `internal/core/networkinstance` - which addresses the interfaces of one instance have in a configuration, and the registration of the addresses a feature's configuration gives
+- `internal/plugins/vrrp` - states the virtual addresses of its configuration
 - `internal/component/plugin` - the peer reason beside the others, and in `server` a return to an earlier configuration that is not compared with the one it replaces
 - `internal/component/config/yang/coreyang` - the new code in the text of the peer reason
 
@@ -601,10 +714,10 @@ No numeric configuration value is added.
 | 6 | Has a user guide page? | Yes | `docs/guide/bgp-peering.md`, `docs/guide/config-reload.md` |
 | 7 | Wire format changed? | No | no BGP message changes |
 | 8 | Plugin SDK/protocol changed? | No | the decompose request keeps its fields |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | the peer is in Idle and the withheld event is optional; no requirement row changes |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4486.md`, `RFC4486-4-5`: the refusals of AC-16 and AC-17 send Cease, Connection Rejected. Their test carries the tag, with a discrimination record. For RFC 4271 no requirement row changes: the peer is in Idle and the withheld event is optional |
 | 10 | Test infrastructure changed? | No | none |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | No | no comparison page lists it (search in Public Pages) |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` section 14; `docs/architecture/config/apply-ordering.md`; `docs/architecture/hub-architecture.md`; `docs/architecture/bgp/interface-event-reactions.md`; `docs/architecture/behavior/peer-lifecycle.md` |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` section 14; `docs/architecture/config/apply-ordering.md`, one paragraph: a commit that deletes an address a BGP value names is refused, so its text on a deleted address holds for a peer with `auto` and for a return; `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`: VRRP states its virtual addresses by registration; `docs/architecture/bgp/interface-event-reactions.md`; `docs/architecture/behavior/peer-lifecycle.md` |
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | Yes | `docs/guide/monitoring.md` |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
@@ -615,22 +728,25 @@ No numeric configuration value is added.
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
 | Feature declaration (`features/`) | `features/bgp-protocol.md`, `features/configuration-reload.md` | the refusal and the dormant peer are missing | 3 and 4 |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/config-reload.md` | the table says a removal stops the sessions. The section on a moved address says the session is not stopped, which is false today, and advises two commits | 3 and 5 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/config-reload.md` | the table says a removal stops the sessions. The section "Limitation: an Address That Moves Between Interfaces" is false today: it says that a move does not stop the session, that Ze owes a stop and a start, and that the operator should use two commits. Ze stops the session and starts it again in one commit. This is a correction of the page, and no code changes for it | 3 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/features/interfaces.md` | false today: it says that a move adds the new address, waits for BGP and then removes the old one, and so prevents the loss of a session. The order is stop, remove, add, start. A correction of the page | 3 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vrrp.md` | it does not say that a commit cannot delete a virtual address a BGP peer uses, or that such a peer is up on the master only | 3 and 4 |
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/bgp-peering.md`, `docs/guide/monitoring.md` | the code `address-wait` and the gauge are missing | 4 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/use-cases/fttp-cpe/index.md`, `website/use-cases/bgp-performance/index.md`: found by a search for "local address", "address moves" and "idle-hold". Not read for this design | the phase reads the two hits and edits one only if it says what a lost address does | 5 |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `website/compare/nos.md`: the one hit of the same search. Not read for this design | as above | 5 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/bgp-peering.md`, a new section on the local address of a peer | an operator who knows FRR or BIRD is told nothing about the differences. The section has the text of "Before and after" 7 | 4 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none`: the search for "local address", "address moves" and "idle-hold" finds `website/use-cases/fttp-cpe/index.md` and `website/use-cases/bgp-performance/index.md`. Their lines are about the address a DHCP server advertises and about test setup | nothing | - |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none`: the one hit of the same search is in `website/compare/nos.md`, on IPv6 unique local addresses and RFC 7084 | nothing | - |
 | Wiki (`grep -il "<subject>" ../wiki/*.md`) | `../wiki/peers.md`, `../wiki/configuration-bgp.md` | the list of reasons | wiki sync |
 
 ## Design presentation
 
 ### What changes
 
-You can no longer delete an address by mistake while BGP uses it: the commit is refused, and the message names the peer and the commands that fix it. When you delete the peer in the same commit, or give it another address, the commit is accepted. When an address goes away in another way, such as a lost DHCP lease, an established session goes on for as long as it can. When it ends, the peer goes to sleep, says that it waits for its address, and comes back by itself when the address is there. A commit that moves an address to another interface no longer restarts the session.
+You can no longer delete an address by mistake while BGP uses it: the commit is refused, and the message names the peer and the commands that fix it. When you delete the peer in the same commit, or give it another address, the commit is accepted. When an address goes away in another way, such as a lost DHCP lease, an established session goes on for as long as it can. When it ends, the peer goes to sleep, says that it waits for its address, and comes back by itself when the address is there. A commit that moves an address to another interface restarts the session, as today: two questions below ask you whether that should change.
 
 ### Before and after
 
 1. **An address in use is deleted.** The operator has peer `customer-a` on `192.0.2.1`, which is on `eth0`. He deletes the address from `eth0` and types `commit`.
-   - Before: the commit is accepted. The session stops. The peer tries to connect again and again and shows a connect failure.
+   - Before: Ze stops the session and removes the address, and only then finds the problem. With `accept false` the commit is accepted, and the peer tries to connect again and again. Without it the commit fails when the listener cannot open, after the session was cut.
    - After: the commit is refused, and nothing changes:
 
      ```
@@ -639,9 +755,13 @@ You can no longer delete an address by mistake while BGP uses it: the commit is 
        fix: keep the address on an interface, or change the peer in the same commit: "set bgp peer customer-a connection local ip <address>" or "delete bgp peer customer-a"
      ```
 
-2. **An address moves in one commit** from `eth0` to `bond0`.
-   - Before: Ze stops the session, moves the address and starts the session. All routes of the neighbor go and come back.
-   - After: the session stays up. `show bgp peer` shows an uptime that goes on.
+2. **A VRRP address in use is deleted.** Peer `customer-b` uses `192.0.2.254`, the `virtual-address` of the VRRP group `g1` on `eth0`. The operator deletes the group and types `commit`.
+   - Before: the commit is accepted. When the session ends, the peer cannot come back.
+   - After: the commit is refused, and the text names the group:
+
+     ```
+     bgp peer customer-b connection local ip: this commit removes 192.0.2.254 from interface ethernet eth0 unit 0 ipv4 vrrp group g1, and no other interface has it
+     ```
 
 3. **An address goes away with no commit**, for example a DHCP lease that ends.
    - Before: when the session ends, Ze tries to connect every 5 to 60 seconds.
@@ -658,9 +778,32 @@ You can no longer delete an address by mistake while BGP uses it: the commit is 
    - Before: a connect failure of the peer.
    - After: the warning `doctor-bgp-peer-awaits-address`, with the peer, the address and the fix: put the address on an interface, or change `connection local ip`.
 
-5. **An abort of a confirmed commit.** The confirmed commit added `192.0.2.1`, and a peer that existed before names it. The operator aborts.
+5. **An abort of a confirmed commit.** The confirmed commit added `192.0.2.1`, and a peer with `accept false` that existed before names it. The operator aborts.
    - Before: the address goes, and the peer tries to connect from it again and again.
-   - After: the abort is never refused. The address goes, and the peer waits as in 3.
+   - After: the new check does not refuse the abort. The address goes, and the peer waits as in 3. A peer that also listens can still make the abort fail, by the listener rule of today (choice C-5).
+
+6. **The neighbor connects to another address of the router.** `customer-a` waits for `192.0.2.1`. Its neighbor connects to `198.51.100.1`, where Ze listens for another peer.
+   - Before: Ze closes the connection and logs a warning. The neighbor is not told why.
+   - After: Ze refuses it as before, with the same warning, and tells the neighbor "Connection Rejected". The peer goes on waiting.
+
+7. **The guide speaks to an operator who knows FRR or BIRD.**
+   - Before: `docs/guide/bgp-peering.md` says nothing about the differences.
+   - After: it has this text:
+
+     ```
+     If you know FRR or BIRD, four things are different in Ze:
+
+     - Ze refuses a commit that removes an address a peer uses. FRR accepts it, and BIRD
+       does not configure addresses.
+     - A peer whose local address is absent shows "idle" with the reason "address-wait".
+       FRR, and BIRD in multihop mode, show Active and try again and again. Ze tries
+       nothing until the address is there.
+     - An established session does not end when its local address is lost. It ends when
+       TCP fails or the hold time ends. BIRD in direct mode ends it at once when the
+       neighbor is in no connected subnet any more.
+     - A commit that moves an address to another interface, or changes its prefix length,
+       restarts the sessions that use it. FRR, and BIRD in multihop mode, do not.
+     ```
 
 ### Alternatives set aside
 
@@ -678,43 +821,36 @@ You can no longer delete an address by mistake while BGP uses it: the commit is 
 
 | Page | Statement | What the page says after this work |
 |------|-----------|------------------------------------|
-| `docs/architecture/config/apply-ordering.md`, "Phases 2 and 5, for BGP" | "A commit that disturbs an address stops the BGP sessions bound to it before the address leaves the host and starts them after it arrives." | A disturbed address stops no BGP session. A peer whose own settings change is still ordered around its address. An address the commit deletes is not in use, because the check refused it otherwise |
-| `docs/architecture/config/apply-ordering.md`, "Phases 2 and 5, for BGP" | "A peer whose source address the kernel picks is stopped too." | Such a peer goes on. If its address is gone, the session ends by itself and the next one uses another address (choice C-4) |
-| `docs/architecture/config/apply-ordering.md`, "When a binder is disturbed" | "Apply. Stop the binder, then start it" | The table keeps the rule for other binders and has a line for BGP |
-| `docs/architecture/core-design.md`, section 14 | "draining sessions when addresses disappear" | BGP follows the kernel's address table: it closes and opens listeners, keeps established sessions, and holds a peer whose address is absent |
-| `docs/architecture/hub-architecture.md`, "Design decisions", 2026-12-14 | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits. Apply interfaces, then SSH, then eligible routing changes by configured RIB distance. Measure one second between the beginnings of successive protocol applies." | The row stays. A new row of the later date says that BGP needs no stop before an address move |
+| `docs/architecture/core-design.md`, section 14 | "draining sessions when addresses disappear" | BGP follows the kernel's address table: it closes and opens listeners, keeps established sessions, and holds a peer whose address is absent. A commit that moves an address stops the session and starts it after the move |
 
-`docs/guide/config-reload.md` is corrected too. Its text on a moved address is false today, and under choice C-2 its first sentence becomes true.
+No decision of Thomas is departed from. `docs/guide/config-reload.md` and `docs/features/interfaces.md` are corrected too, because their text on a moved address is false today (Public Pages).
 
 ### Choices for Thomas
 
-He is away. The work goes on with the recommended option of each row. That is not his ruling, and his answer replaces it.
+He is away. The work goes on with the option that the last column names: the recommended one, and for C-2 and C-4 his own requirement of 11 September 2026. His answer replaces it.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
 | C-1 | Which BGP values block the removal of an address. Example: no session uses `192.0.2.9`, but an aggregate for `198.51.100.0/24` has `next-hop 192.0.2.9`, and the operator deletes that address from its interface | (a) recommended: also `session link-local` and the `next-hop` of an aggregate. The commit is refused, because the neighbors would send traffic to an address nobody has. (b) only the local address of a peer or a group. The commit is accepted, and that traffic is lost with no message | open; work goes on with (a) |
-| C-2 | Whether a session restarts when one commit moves its address, or changes its prefix length. Example: `192.0.2.1/24` moves from `eth0` to `bond0` | (a) recommended: no. The session stays up, as you said for a bond. (b) yes, as today. The neighbor sees a Cease, and all its routes go and come back. The phase that changes the operations is then dropped, and only the page is corrected | open; work goes on with (a) |
-| C-3 | Whether `rollback 3` and `commit` may remove an address in use. Example: revision 3 has the peer and no interface with its address | (a) recommended: it is judged like each commit and refused, because the operator chose it and can correct it first. Only the returns Ze makes itself are always accepted: the end or abort of a confirmed commit, and the undo of a failed reload. (b) a rollback is always accepted, and the peer then waits for its address. Ze must then record that a candidate came from a rollback | open; work goes on with (a) |
-| C-4 | A peer with `auto` or no local address, when a commit deletes an address. Ze does not know from the configuration whether the session uses it. Example: the kernel chose `192.0.2.1`, and the commit deletes it | (a) recommended: the session is not stopped. If it used that address it ends when its hold time ends (90 s with the usual values), and the next one takes another address. This follows your ruling that a lost address stops no established session. (b) as today: each deleted address restarts each such peer. Recovery takes seconds, and peers that did not use the address restart too | open; work goes on with (a) |
-| C-5 | A daemon that starts before DHCP has brought the address of a BGP peer. Today the listener rule calls this address a mistake, because no configured interface has it. Example: the router reboots, and the lease comes 5 seconds after BGP starts | (a) recommended: a spec of its own teaches the listener rule that a DHCP or PPP interface can still bring an address. The reason to separate it: it changes what a start refuses, which neither ruling names. (b) this spec does it, with one more phase in the interface component | open; work goes on with (a) |
+| C-2 | Whether a session restarts when one commit moves its address, or changes its prefix length. Example: `192.0.2.1/24` moves from `eth0` to `bond0` | Two of your texts point in different directions. On 11 September 2026 (`docs/architecture/config/apply-ordering.md`, "The requirement"): "if an IP is deleted to move, the move require BGP for the peer to be stopped, then the move then readded". On 24 December 2026 (`plan/records/ruling-vpp-control-and-recovery.md`): "Yes, if you bond an interface, I think you may be able to keep BGP alive." FRR does not restart the session by default. BIRD does not in multihop mode, and normally does in direct mode. (a) no: the session stays up over the move, and the neighbor keeps its routes. This would take away the stop and the start for a moved address, and it needs proof that Linux keeps the connection. It is a work of its own, not part of this spec. (b) yes, as today: the neighbor sees a Cease, and its routes go and come back | open; until you answer, your requirement of 11 September stands, and this spec builds (b) |
+| C-3 | Whether `rollback 3` and `commit` may remove an address in use. Example: revision 3 has the peer and no interface with its address | (a) recommended: it is judged like each commit and refused, because the operator chose it and can correct it first. (b) a rollback is always accepted, and the peer then waits for its address. Ze must then record that a candidate came from a rollback. This check never refuses a return that Ze makes itself, under (a) and under (b). These returns are: the end of a confirmed commit that nobody confirmed, the abort of a confirmed commit, the undo of a reload that failed, a start that brings back the configuration from before an open confirmed commit, and a start that runs the last good configuration because the stored one is refused | open; work goes on with (a) |
+| C-4 | A peer with `auto` or no local address, when a commit deletes an address. Ze does not know from the configuration whether the session uses it. Example: the kernel chose `192.0.2.1`, and the commit deletes it | The same two texts apply. On 11 September 2026: "If it is not easy to establish what action will lead to what, be safe and deconf/reconf". On 24 December 2026: "I think you may be able to keep BGP alive", said of a bond. FRR and BIRD have no code that follows the address the kernel chose. (a) the session is not stopped. If it used that address, it ends when its hold time ends, and the next one takes another address. This would take away the stop for such a peer. It is a work of its own, not part of this spec. (b) as today: each moved or deleted address restarts each such peer. Recovery takes seconds, and peers that did not use the address restart too | open; until you answer, your requirement of 11 September stands, and this spec builds (b) |
+| C-5 | A daemon that starts before DHCP has brought the address of a BGP peer. Today the listener rule calls this address a mistake, because no configured interface has it. Example: the router reboots, and the lease comes 5 seconds after BGP starts. The same rule can refuse the abort of a confirmed commit ("What the listener rule does with a return"), and it refuses a listening peer on a VRRP address while the router is a backup | (a) recommended: a spec of its own teaches the listener rule that a DHCP or PPP interface, or VRRP, can still bring an address, and that a return is not refused for it. The reason to separate it: it changes what a start refuses, which neither ruling names. (b) this spec does it, with one more phase in the interface component | open; work goes on with (a) |
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- register a check that answers nothing, add the gate with an answer that is always yes, write the five wiring tests
+1. **Phase: Wiring (MANDATORY FIRST)** -- register a check that answers nothing, add the gate with an answer that is always yes, write the wiring tests
    - Tests: the tests of the Wiring Test table
    - Verify: each test reaches its entry point and fails for the missing behavior
-2. **Phase: kernel facts** -- the probe, and the three network-namespace tests
-   - Tests: `TestLocalAddressPresentAnswers`, `TestLocalAddressPresentPerInstance`, `TestEstablishedTCPSurvivesAddressMove`
-   - Verify: A-1, A-2 and A-3 are confirmed or broken before a later phase relies on them. A broken A-1 goes back to choice C-2
-3. **Phase: the commit check** -- the addresses of an instance, the check, its text and code, the return with no previous tree; the refusal in `config-reload.md`, `interface-event-reactions.md` and the feature declaration
-   - Tests: `TestInstanceAddresses`, the `TestLocalAddress...` unit tests, `TestCandidateVerifiersOnReturnGetNoPrevious`, the four functional tests on refusal and acceptance
-   - Verify: AC-1 to AC-4, AC-6 and AC-7
-4. **Phase: the dormant peer** -- the gate, the wake, the 10 s question, the reason, the detail, the doctor row, the gauge, the log lines; `core-design.md`, `peer-lifecycle.md`, `bgp-peering.md`, `monitoring.md`, the doctor page
-   - Tests: the peer tests, `bgp-peer-address-wait`, `bgp-local-address-dormant-frr`
-   - Verify: AC-8 to AC-15
-5. **Phase: a moved address** -- remove the replacement for a disturbed address; correct `apply-ordering.md`, `hub-architecture.md`, `config-reload.md`. It comes after the dormant peer, which catches a session that a move ends
-   - Tests: `TestDisturbedAddressKeepsPeer`, `TestChangedLocalAddressStillOrdered`, `bgp-address-move-keeps-session`. The present tests that expect a stop and a start are rewritten to the new rule, each with its reason, and judged by the test judge
-   - Verify: AC-5
+2. **Phase: kernel facts** -- the probe, and the four network-namespace tests
+   - Tests: `TestLocalAddressPresentAnswers`, `TestLocalAddressPresentPerInstance`, `TestLocalAddressPresentOnDownInterface`, `TestEstablishedTCPSurvivesAddressLoss`
+   - Verify: A-1, A-2, A-3 and A-7 are confirmed or broken before a later phase relies on them. Each row says what is true when it proves wrong
+3. **Phase: the commit check** -- the addresses of an instance, the registration of the addresses a feature gives and the one VRRP makes, the check, its text and code, the return with no previous tree; the refusal in `config-reload.md`, `interface-event-reactions.md`, `vrrp.md`, the VRRP page and the feature declaration. This phase also corrects what the pages say about a moved address: `config-reload.md`, `docs/features/interfaces.md`, and the paragraph of `apply-ordering.md` on a deleted address
+   - Tests: `TestInstanceAddresses`, `TestFeatureAddressesOfInstance`, `TestVRRPStatesItsVirtualAddresses`, the `TestLocalAddress...` unit tests, `TestCandidateVerifiersOnReturnGetNoPrevious`, the five functional tests on refusal and acceptance, and the present tests of a moved address, which stay green unchanged
+   - Verify: AC-1 to AC-6
+4. **Phase: the dormant peer** -- the gate, the wake, the 10 s question, the reason, the detail, the doctor row, the gauge, the log lines, the Cease for a refused connection; `core-design.md`, `peer-lifecycle.md`, `bgp-peering.md` with its text for FRR and BIRD operators, `vrrp.md`, `monitoring.md`, the doctor page
+   - Tests: the peer tests, `TestReturnThatAddsPeerOnAbsentAddress`, `bgp-peer-address-wait`, `bgp-local-address-dormant-frr`
+   - Verify: AC-7 to AC-17
 
 The phase of the dormant peer does not depend on the commit check. `spec-vpp-failure-lifecycle.md` needs phases 2 and 4, and child 4e-2 needs all.
 
@@ -723,7 +859,7 @@ The phase of the dormant peer does not depend on the commit check. `spec-vpp-fai
 |-------|------------------------------|
 | Completeness | Every AC-N has an implementation at file:line |
 | Feature completeness | Every user story has a working path, no broken links |
-| Correctness | the check reads holders from the NEW tree and lost addresses from the difference; the gate comes before the strict BFD client; no path stops an established session for an address |
+| Correctness | the check reads holders from the NEW tree and lost addresses from the difference; the gate comes before the strict BFD client; no path stops an established session for an address that is lost with no commit |
 | Naming | `address-wait`, `ze_peer_address_wait`, `doctor-bgp-peer-awaits-address` read alike in code, YANG text and pages |
 | Data flow | the core package names no protocol; the peer asks the kernel and does not trust the wake |
 | Operator errors and doctor codes | Every refusal is an `opererr` error with its fix on the last line, every `Warn`/`Error` line and raise names the code the Integration Checklist's doctor row lists, and each doctor check carries `Fix` at the phase that holds its state (`ai/rules/user-facing-errors.md`) |
@@ -734,12 +870,13 @@ The phase of the dormant peer does not depend on the commit check. `spec-vpp-fai
 |-------------|---------------------|
 | The registered check | the unit tests of `internal/component/bgp/config`, and the refused commit in `bgp-local-address-commit-refused` |
 | The dormant peer | `bgp-peer-address-wait` and the interop scenario |
-| No stop for a disturbed address | a search for `peerBindingDisturbed` finds nothing |
-| Corrected pages | a search of `docs/` for "draining sessions when addresses disappear" and "use two commits" finds nothing |
+| VRRP states its addresses, and nothing names VRRP | `bgp-local-address-vrrp-refused`, and a search of `internal/component/bgp`, `internal/component/config` and `internal/core/networkinstance` for "vrrp" finds no new line |
+| Corrected pages | a search of `docs/` for "draining sessions when addresses disappear", "use two commits" and "Prevents session loss during address moves" finds nothing |
 
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
+| Answer to an unknown sender | one message of 21 octets for each finished TCP handshake, with a write limit, and then the close. The sender address is proven by the handshake, so nothing is amplified. The log keeps its limit |
 | Input validation | addresses come from validated leaves; a zone that names no device is an absent address and no failure |
 | Resource use | the probe opens one socket and closes it on each path; a dormant peer asks once in 10 s |
 | Fail open | an unexpected answer of the kernel lets the peer dial, as today. A tree the check cannot read refuses the commit with its reason |
@@ -760,16 +897,17 @@ The phase of the dormant peer does not depend on the commit check. `spec-vpp-fai
 ## Design Insights
 
 - The three places that must agree on "the address is absent" are the listener, the peer and the operator's report. All three use the kernel's answer to a bind.
-- The stop before an address move protected against a session that holds an address the host lost. With the check, such an address can only come back or move. With the gate, a peer that starts too early waits.
+- A moved address and a lost address have two different rules. The operator orders the move, so Ze stops the session first and starts it after. Nobody orders the loss, so Ze stops nothing and waits for the address.
 
 ### What the waiting specs get, and where this spec differs
 
 | Spec | Point | Answer here |
 |------|-------|-------------|
 | `spec-vpp-failure-lifecycle.md` | dormant peer: Idle, a second reason on `idle-hold`, wake by the watch, after detection for IPv6 | as it expects |
-| `spec-vpp-failure-lifecycle.md` | whether a move restarts the session | it does not (choice C-2) |
+| `spec-vpp-failure-lifecycle.md` | whether a move restarts the session | it does, as today (open question C-2) |
+| `spec-vpp-failure-lifecycle.md` | an address that VPP loses with no commit | the session is not stopped, by the ruling of 2026-12-24 |
 | child 4e-2, K-19 | holders, the accepted commits, an address moved to another instance is lost | as it expects; the narrower list is choice C-1 |
-| child 4e-2, K-19 | "A peer with no stated local address, or with `auto`, stops for each disturbed address" | **differs**: it is not stopped (choice C-4). The sentence of K-19 follows this spec |
+| child 4e-2, K-19 (4) | "A peer with no stated local address, or with `auto`, stops for each disturbed address of its instance." | the two specs agree: this spec keeps it for the default instance (open question C-4), and a named instance follows |
 | child 4e-2 | a disabled interface that is a member of a named instance | it holds no address for this check. `ValidateInterfaceUses` counts it, for its own question, and stays as it is |
 | child 4e-2, K-20 and AC-40 | the listener waits for detection, for each instance | the rule stays; the kernel is asked on a socket of the instance (A-3) |
 | child 4e-2, K-19 | "has the address" for a link-local address the kernel makes | no configuration holds it, so its loss refuses no commit |
@@ -784,12 +922,17 @@ The phase of the dormant peer does not depend on the commit check. `spec-vpp-fai
 | Two meanings of "has the address": the configuration at commit, the kernel at run time | one meaning for both | a commit judges what the operator writes, and only the kernel knows what a socket can use |
 | Compare two configurations | judge one | only the comparison shows that THIS commit removes the address |
 | The gate stands before the filter question | after it | a peer with no address needs no list, and one reason is enough |
-| Every peer without a session asks for itself on a wake | the watch passes the address that arrived | the question is cheap, and a peer cannot miss a notice that was spelled in another way |
+| Every peer that is not Established asks for itself on a wake | the watch passes the address that arrived | the question is cheap, and a peer cannot miss a notice that was spelled in another way |
+| A connection to another local address stays refused | accept it | the operator tied the peer to one address, and in Idle the FSM refuses each connection for the peer |
+| Every sender refused for one of the three reasons gets the Cease, a configured peer or not | send it to a configured peer only | the example in RFC 4486 Section 4 is a peer that is not configured locally |
+| A feature states the addresses its configuration gives, by registration | the check reads the VRRP configuration itself; or it asks the run-time list of installed addresses | the first makes BGP or the core name a feature. The second changes with the VRRP state and cannot judge a configuration that is not applied |
 | `enable` and `clear` do not force a dial | dial once on a manual start | the kernel refuses the connection for certain, and the reason would change to a connect failure |
 
 ## Known Limitations
+- The refusals that this spec does not name, such as a connection to a peer with `accept false`, still close with no message. `[RFC4486-4-5]` covers them too, and no spec owns them yet.
 - A daemon that starts before DHCP or PPP has brought the address of a peer follows today's listener rule (`listen_wait.go`), which does not know that such an address will come. Choice C-5 decides where this is done. With its option (a), the work needs a spec of its own, which does not exist yet.
 - `ze config validate <file>` cannot see that an address was removed.
+- A BGP peer cannot use an address the router does not have, and Ze has no option for it.
 - Each other protocol keeps its present behavior for a lost address (`spec-apply-refuses-to-destroy-live-session-state.md`).
 
 ## RFC Documentation (Scope: protocol)
@@ -797,6 +940,7 @@ The phase of the dormant peer does not depend on the commit check. `spec-vpp-fai
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
 | RFC 4271 Section 8.2.2, Idle, and Section 8.1.2, AutomaticStart | Peer with a local address the router does not have: the FSM is in Idle, refuses connections and holds no resources. The optional AutomaticStart comes when the address is there | `disable` and `enable` stay the manual events | `TestPeerAddressWaitBeforeStart`, `TestPeerAddressWaitWakes` | `TestDormantPeerAdmin` |
+| RFC 4486 Section 4, `[RFC4486-4-5]` | A connection to another local address than the one the peer names, on a port whose socket does not hold the peer's password, or from an address that no peer and no group answers gets Cease, Connection Rejected, and is closed | a peer with no named address, or `auto`, takes the connection | `TestOtherLocalAddressIsRejected`, `TestPasswordOnAnotherPortIsRejected`, `TestUnknownSenderIsRejected` | the case of a peer with no named address in the same test |
 | RFC 4724 Section 4.2, `[RFC4724-4.2-7]` | Graceful restart: stale routes go when the Restart Time ends, dormant or not | the long-lived times stay as configured | `TestDormantPeerKeepsRestartTime` | the present tests of long-lived graceful restart |
 
 ## Checklist
@@ -815,7 +959,7 @@ The phase of the dormant peer does not depend on the commit check. `spec-vpp-fai
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-15 all demonstrated
+- [ ] AC-1..AC-17 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches. No agent runs any `./le verify` command: GitHub CI verifies the pushed commit, and the full verification is Thomas's release check. A red CI reports gets a fix commit
