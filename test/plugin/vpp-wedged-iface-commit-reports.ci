@@ -1,0 +1,24 @@
+# Test: an interface commit VPP does not answer is refused and undone, and the
+#       same commit is accepted when VPP answers.
+# Question: when a commit makes a loopback and VPP never answers the request for
+#           its address, does the operator read that VPP did not answer and what to
+#           do, is the loopback of the commit deleted again, does the daemon go on
+#           answering, and does the same commit pass once VPP answers?
+#           A unit test gives the component a fake backend: only a daemon proves
+#           that the refusal reaches the operator through the transaction, and
+#           that the undo runs on the same connection.
+# VALIDATES: spec-vpp-reply-deadline-iface-fib-static AC-2 and AC-3 (iface).
+# PREVENTS: a silent VPP that holds every later commit for good, a refusal that
+#           names a missed deadline and not VPP, and an interface of a refused
+#           commit that stays in VPP.
+#
+# The stub leaves sw_interface_add_del_address unanswered while a file exists. It
+# answers the health pings all along, so the connection to VPP stays up.
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/vpp-wedged-iface-commit-reports $PORT2:timeout=120s
+expect=exit:code=0
+expect=stderr:contains=OK: the interface commit VPP did not answer was refused and undone, and accepted when VPP answered
+reject=stderr:pattern=panic

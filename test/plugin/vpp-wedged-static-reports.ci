@@ -1,0 +1,23 @@
+# Test: a commit of named-table static routes VPP does not answer for succeeds,
+#       reports them, and the next commit sends them again.
+# Question: when a commit adds two routes to a named table and VPP never answers
+#           the first request, does the commit end after one wait, keep the route
+#           VPP already has, say in `show rib static` which route is not known
+#           and which was not sent, raise the warning and the doctor finding, and
+#           send both routes again at the next commit?
+#           A unit test gives static a fake backend: only a daemon proves the
+#           limit on the real channel, the report bus and the reload that waits.
+# VALIDATES: spec-vpp-reply-deadline-iface-fib-static AC-2 and AC-5 (static).
+# PREVENTS: a silent VPP that holds a commit for one wait per route, or for good,
+#           and a route that is reported as installed and is not.
+#
+# The stub leaves ip_route_add_del unanswered while a file exists. It answers the
+# health pings all along, so the connection to VPP stays up.
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/vpp-wedged-static-reports $PORT2:timeout=120s
+expect=exit:code=0
+expect=stderr:contains=OK: static reported the routes VPP did not answer for, and sent them again at the next commit
+reject=stderr:pattern=panic

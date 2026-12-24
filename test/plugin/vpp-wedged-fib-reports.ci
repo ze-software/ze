@@ -1,0 +1,23 @@
+# Test: a route VPP does not answer for is reported, and taken back when VPP answers.
+# Question: when a static route reaches fib-vpp through the system RIB and VPP
+#           accepts the request and never answers it, does the running daemon
+#           report that route and no other in `show fib vpp`, `show doctor` and
+#           the metrics page, go on answering commands, and clear the report
+#           when VPP answers for the route again?
+#           A unit test gives fib-vpp a fake channel: only a daemon proves that
+#           the limit is on the connection fib-vpp uses, and that a wait inside
+#           the best-change handler does not hold up the daemon.
+# VALIDATES: spec-vpp-reply-deadline-iface-fib-static AC-2 and AC-4 (fib/vpp).
+# PREVENTS: a silent VPP that stops the FIB for good, and a route missing from
+#           VPP that no command shows.
+#
+# The stub leaves ip_route_add_del_v2 unanswered while a file exists. It answers
+# the health pings all along, so the connection to VPP stays up.
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/vpp-wedged-fib-reports $PORT2:timeout=120s
+expect=exit:code=0
+expect=stderr:contains=OK: fib-vpp reported the route VPP did not answer for, and took it back when VPP answered
+reject=stderr:pattern=panic
