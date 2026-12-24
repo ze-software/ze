@@ -1,0 +1,166 @@
+# Test: the default route of a router goes with the Router Lifetime of its advertisements
+#
+# QUESTION: a router that keeps answering advertises a Router Lifetime of 0, and later one that
+# advertised a short lifetime falls silent. Does the default route of Ze go both times, in the
+# default network instance and in `red`, and does it come back in between?
+# WHY NOT A UNIT TEST: the route of the kernel, its lifetime and the event of its deletion are
+# the kernel's, and so is the metric that Ze has it use.
+#
+# VALIDATES: spec-vrf-3-linux-instances AC-18; RFC 4861 Sections 6.3.4 and 6.3.5.
+# PREVENTS:  an uplink that sends its packets to a router which said it is none.
+#
+# CONTROL: before each loss the route is there (seq 18, 19, 40 and 41).
+#
+# MUTATION: internal/component/iface/router_lifetime.go, routerEntry.follow: answer true for a
+# route that is not listed. Seq 25 and 26 end with no message, and the test is red. Remove the
+# followDueRouters call of applyLinkEvent, and seq 47 and 48 do.
+#
+# The router is a namespace with its own Ze, which goes and comes with another lifetime. The
+# kernel of the namespace has its addresses all the time, so the neighbor always answers. In
+# the last part Ze is killed, so nothing says goodbye.
+# The waits are on the messages of the kernel: `cmd=stop:await=` ends when the text is there.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-ra-router-lifetime.ci
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin,net-raw:daemon=root
+option=netns-link:name=eth1:peer=isp1
+option=netns-link:name=eth2:peer=isp2
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# The goodbye of a router that stops leaves 3 seconds after its last advertisement, and the
+# stop has about as long. These intervals and the ping of seq 21 keep the two apart.
+tmpfs=isp/long.conf:terminator=EOF_LONG
+interface {
+	backend kernel;
+	ethernet isp1 { unit 0 { ipv6 { forwarding true; router-advertisement { enabled true; maximum-interval 12; minimum-interval 9; router-lifetime 1800; } } } }
+	ethernet isp2 { unit 0 { ipv6 { forwarding true; router-advertisement { enabled true; maximum-interval 12; minimum-interval 9; router-lifetime 1800; } } } }
+}
+EOF_LONG
+
+tmpfs=isp/none.conf:terminator=EOF_NONE
+interface {
+	backend kernel;
+	ethernet isp1 { unit 0 { ipv6 { forwarding true; router-advertisement { enabled true; maximum-interval 4; minimum-interval 3; router-lifetime 0; } } } }
+	ethernet isp2 { unit 0 { ipv6 { forwarding true; router-advertisement { enabled true; maximum-interval 4; minimum-interval 3; router-lifetime 0; } } } }
+}
+EOF_NONE
+
+tmpfs=isp/short.conf:terminator=EOF_SHORT
+interface {
+	backend kernel;
+	ethernet isp1 { unit 0 { ipv6 { forwarding true; router-advertisement { enabled true; maximum-interval 4; minimum-interval 3; router-lifetime 12; } } } }
+	ethernet isp2 { unit 0 { ipv6 { forwarding true; router-advertisement { enabled true; maximum-interval 4; minimum-interval 3; router-lifetime 12; } } } }
+}
+EOF_SHORT
+
+# The two priorities tell the messages of the two uplinks apart.
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { route-priority 254; ipv6 { accept-ra 2; forwarding true; } } }
+	ethernet eth2 { unit 0 { route-priority 253; ipv6 { accept-ra 2; forwarding true; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zerai$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev isp1 netns zerai$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev isp2 netns zerai$PORT:exit=0
+cmd=foreground:seq=4:exec=ip netns exec zerai$PORT sysctl -w net.ipv6.conf.isp1.accept_dad=0 net.ipv6.conf.isp2.accept_dad=0:exit=0
+cmd=foreground:seq=5:exec=ip -n zerai$PORT link set dev lo up:exit=0
+cmd=foreground:seq=6:exec=ip -n zerai$PORT link set dev isp1 up:exit=0
+cmd=foreground:seq=7:exec=ip -n zerai$PORT link set dev isp2 up:exit=0
+cmd=foreground:seq=8:exec=sysctl -w net.ipv6.conf.all.forwarding=1 net.ipv6.conf.all.accept_dad=0 net.ipv6.conf.eth1.accept_dad=0 net.ipv6.conf.eth2.accept_dad=0:exit=0
+
+cmd=background:seq=10:exec=ip netns exec zerai$PORT env ZE_CONFIG_DIR=isp XDG_DATA_HOME=isp XDG_RUNTIME_DIR=isp ze start isp/long.conf:name=long:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=background:seq=12:exec=ip -6 -d monitor route:name=learned-red
+cmd=background:seq=13:exec=ip -6 -d monitor route:name=learned-main
+cmd=background:seq=14:exec=ip -6 -d monitor route:name=copy
+expect=stdout:pattern=(?m)^unicast default via fe80::\S+ dev eth[12] .*\bmetric 4278198271\b
+cmd=foreground:seq=16:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=17:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=stop:seq=18:name=learned-red:signal=term:await=metric 254
+cmd=stop:seq=19:name=learned-main:signal=term:await=metric 253
+# The kernel keeps a route of its own, behind that of Ze.
+cmd=stop:seq=20:name=copy:signal=term:await=metric 4278198271
+
+# The router stays, and says that it is no default router.
+cmd=foreground:seq=21:exec=ping -6 -c 3 -i 1 -w 20 -I eth2 ff02::1:exit=0
+cmd=background:seq=22:exec=ip -6 -d monitor route:name=zero-red
+expect=stdout:pattern=(?m)^Deleted unicast default via fe80::\S+ dev eth1 table 1001 .*\bmetric 254\b
+cmd=background:seq=23:exec=ip -6 -d monitor route:name=zero-main
+expect=stdout:pattern=(?m)^Deleted unicast default via fe80::\S+ dev eth2 .*\bmetric 253\b
+cmd=stop:seq=24:name=long:signal=term
+cmd=stop:seq=25:name=zero-red:signal=term:await=metric 254
+cmd=stop:seq=26:name=zero-main:signal=term:await=metric 253
+cmd=background:seq=27:exec=ip netns exec zerai$PORT env ZE_CONFIG_DIR=isp XDG_DATA_HOME=isp XDG_RUNTIME_DIR=isp ze start isp/none.conf:name=none:ready=Ze running.
+# The neighbor answers, and is still no router. The link-local all-nodes address reaches it.
+cmd=foreground:seq=28:exec=ping -6 -c 6 -i 1 -w 30 -I eth2 ff02::1:exit=0
+cmd=foreground:seq=29:exec=le test fixture runner/run-to-file stdout zero-red.routes run ip -6 route show table 1001:exit=0
+expect=file:path=zero-red.routes:not-contains=default via
+expect=file:path=zero-red.routes:contains=unreachable default
+cmd=foreground:seq=30:exec=le test fixture runner/run-to-file stdout zero-main.routes run ip -6 route show table main:exit=0
+expect=file:path=zero-main.routes:contains=dev eth2
+expect=file:path=zero-main.routes:not-contains=default
+
+# It is a router again, with a short lifetime.
+cmd=background:seq=36:exec=ip -6 -d monitor route:name=again-red
+cmd=background:seq=37:exec=ip -6 -d monitor route:name=again-main
+cmd=stop:seq=38:name=none:signal=term
+cmd=background:seq=39:exec=ip netns exec zerai$PORT env ZE_CONFIG_DIR=isp XDG_DATA_HOME=isp XDG_RUNTIME_DIR=isp ze start isp/short.conf:name=short:ready=Ze running.
+cmd=stop:seq=40:name=again-red:signal=term:await=metric 254
+cmd=stop:seq=41:name=again-main:signal=term:await=metric 253
+
+# Three advertisements refresh the lifetime, which causes no event, and the route stays.
+cmd=background:seq=42:exec=ip -6 -d monitor route:name=end-red
+expect=stdout:pattern=(?m)^Deleted unicast default via fe80::\S+ dev eth1 table 1001 .*\bmetric 254\b
+cmd=background:seq=43:exec=ip -6 -d monitor route:name=end-main
+expect=stdout:pattern=(?m)^Deleted unicast default via fe80::\S+ dev eth2 .*\bmetric 253\b
+cmd=foreground:seq=44:exec=ping -6 -c 16 -i 1 -w 40 -I eth2 ff02::1:exit=0
+cmd=foreground:seq=45:exec=le test fixture runner/run-to-file stdout refreshed.routes run ip -6 route show default dev eth2 table main:exit=0
+expect=file:path=refreshed.routes:contains=metric 253
+
+# It is killed, so its last advertisement keeps the lifetime of 12 seconds.
+cmd=stop:seq=46:name=short:signal=kill
+cmd=stop:seq=47:name=end-red:signal=term:await=metric 254
+cmd=stop:seq=48:name=end-main:signal=term:await=metric 253
+
+cmd=stop:seq=52:name=daemon:signal=term
+cmd=foreground:seq=53:exec=ip netns delete zerai$PORT:exit=0
