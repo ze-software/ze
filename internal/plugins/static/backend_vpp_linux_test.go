@@ -11,8 +11,11 @@ package static
 
 import (
 	"errors"
+	"fmt"
+	"net"
 	"net/netip"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -398,6 +401,24 @@ func TestRejectionIsNotAWedgedDataplane(t *testing.T) {
 		_, err := newVPPStaticBackend()
 		assertNoTimeout(t, err)
 	})
+
+	for name, cause := range map[string]error{
+		"GoVPP is not connected": fmt.Errorf("unable to process request: %w", core.ErrNotConnected),
+		"the socket is closed":   net.ErrClosed,
+		"the write fails":        &net.OpError{Op: "write", Net: "unix", Err: syscall.EPIPE},
+	} {
+		t.Run(name, func(t *testing.T) {
+			backend := &vppStaticBackend{ch: &scriptedChannel{
+				outcome: func(string) (int32, error) { return 0, cause },
+			}}
+			for _, err := range []error{backend.applyRoute(route), backend.removeRoute(route)} {
+				assertNoTimeout(t, err)
+				if !errors.Is(err, errBackendLost) {
+					t.Errorf("%v does not match errBackendLost", err)
+				}
+			}
+		})
+	}
 
 	t.Run("missing answer", func(t *testing.T) {
 		backend := &vppStaticBackend{ch: &scriptedChannel{

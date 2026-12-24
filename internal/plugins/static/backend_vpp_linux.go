@@ -7,6 +7,7 @@ package static
 import (
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	"go.fd.io/govpp/api"
@@ -63,23 +64,40 @@ func newVPPStaticBackend() (routeBackend, error) {
 func (v *vppStaticBackend) applyRoute(r staticRoute) error {
 	route, err := toVPPRoute(r)
 	if err != nil {
-		return asReplyTimeout(err)
+		return asMissingAnswer(err)
 	}
-	return asReplyTimeout(staticvpp.NewBackend(v.ch, r.Table).ApplyRoute(route))
+	return asMissingAnswer(staticvpp.NewBackend(v.ch, r.Table).ApplyRoute(route))
 }
 
 func (v *vppStaticBackend) removeRoute(r staticRoute) error {
-	return asReplyTimeout(staticvpp.NewBackend(v.ch, r.Table).RemoveRoute(r.Prefix))
+	return asMissingAnswer(staticvpp.NewBackend(v.ch, r.Table).RemoveRoute(r.Prefix))
 }
 
-// asReplyTimeout adds errBackendReplyTimeout to an error that means VPP did not
-// answer in time, and returns every other error, and nil, as it is. The lookup
-// of a next-hop interface asks VPP too, so its error comes through here as well.
-func asReplyTimeout(err error) error {
+// asMissingAnswer adds errBackendReplyTimeout to an error that means VPP did not
+// answer in time, and errBackendLost to one that means the connection is gone:
+// GoVPP knows that it is, or the write to the socket failed. It returns every
+// other error, and nil, as it is. The lookup of a next-hop interface asks VPP
+// too, so its error comes through here as well.
+func asMissingAnswer(err error) error {
 	if errors.Is(err, core.ErrReplyTimeout) {
 		return fmt.Errorf("%w: %w", errBackendReplyTimeout, err)
 	}
+	if connectionLost(err) {
+		return fmt.Errorf("%w: %w", errBackendLost, err)
+	}
 	return err
+}
+
+// connectionLost reports whether err says that the connection to VPP is gone.
+func connectionLost(err error) bool {
+	if errors.Is(err, core.ErrNotConnected) {
+		return true
+	}
+	if errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	_, failedOnSocket := errors.AsType[*net.OpError](err)
+	return failedOnSocket
 }
 
 // namedTableReplyWait is the longest wait for one answer of the data plane that

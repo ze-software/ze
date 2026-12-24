@@ -29,9 +29,11 @@ import (
 
 // muteBackend stands in for VPP. While mute is true it leaves each request
 // unanswered, as the VPP backend reports it. asked counts the requests, each of
-// which costs a real caller one whole reply timeout.
+// which costs a real caller one whole reply timeout. While lost is true the
+// connection to VPP is gone, so each request fails at once.
 type muteBackend struct {
 	mute    bool
+	lost    bool
 	asked   int
 	applied []staticRoute
 	removed []staticRoute
@@ -39,6 +41,9 @@ type muteBackend struct {
 
 func (b *muteBackend) answer() error {
 	b.asked++
+	if b.lost {
+		return fmt.Errorf("%w: %w", errBackendLost, errors.New("not connected to VPP"))
+	}
 	if b.mute {
 		return fmt.Errorf("%w: %w", errBackendReplyTimeout, errors.New("no reply received"))
 	}
@@ -278,6 +283,27 @@ func TestStaticRemovesARouteVPPDidNotConfirm(t *testing.T) {
 				t.Fatalf("applyRoutes(nil): %v", err)
 			}
 		}},
+		{"the connection was gone at the removal", func(t *testing.T, rm *routeManager, backend *muteBackend) {
+			t.Helper()
+			if err := rm.applyRoutes([]staticRoute{lnsRoute(prefix)}); err != nil {
+				t.Fatalf("applyRoutes: %v", err)
+			}
+			backend.lost = true
+			if err := rm.applyRoutes(nil); err != nil {
+				t.Fatalf("applyRoutes(nil): %v", err)
+			}
+		}},
+		{"the connection went after an add that was not answered", func(t *testing.T, rm *routeManager, backend *muteBackend) {
+			t.Helper()
+			backend.mute = true
+			if err := rm.applyRoutes([]staticRoute{lnsRoute(prefix)}); err != nil {
+				t.Fatalf("applyRoutes: %v", err)
+			}
+			backend.lost = true
+			if err := rm.applyRoutes(nil); err != nil {
+				t.Fatalf("applyRoutes(nil): %v", err)
+			}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			backend := &muteBackend{}
@@ -291,7 +317,7 @@ func TestStaticRemovesARouteVPPDidNotConfirm(t *testing.T) {
 				t.Fatalf("setup removed %d routes, want 0", len(backend.removed))
 			}
 
-			backend.mute = false
+			backend.mute, backend.lost = false, false
 			if err := rm.applyRoutes(nil); err != nil {
 				t.Fatalf("applyRoutes(nil): %v", err)
 			}

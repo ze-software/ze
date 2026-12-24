@@ -455,7 +455,8 @@ fall back to the kernel when `vpp` is selected. See
 and then sends no other one in that commit. The commit succeeds, and main-table
 routes are not affected. `ze show warnings` lists `doctor-static-vpp-timeout`
 with the routes, and `show rib static | skipped` gives a `skip-reason` that says
-VPP did not answer. VPP may or may not have the first route, because it can act
+VPP did not answer. A commit while the connection to VPP is lost does the same,
+without the wait. VPP may or may not have the first route, because it can act
 on the request later. Ze sends the routes again at the next commit that changes a
 static route, a routing table, BFD or an interface, and when VPP reconnects. A
 next hop that BFD holds down stays out of a route that Ze sends again. To send

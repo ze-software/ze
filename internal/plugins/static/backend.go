@@ -20,13 +20,18 @@ const (
 
 // errBackendReplyTimeout marks a request that VPP accepted and did not answer
 // in time. VPP can still act on it later, so the state of the route is unknown.
-// Only the VPP backend answers it, never for a refusal or an absent VPP. It
+// Only the VPP backend answers it, never for a refusal or a lost connection. It
 // exists because this package builds without GoVPP, whose own error the VPP
 // backend wraps beside it.
 var errBackendReplyTimeout = errors.New("VPP did not answer, so Ze does not know if VPP has this route")
 
-// errBackendNotAsked marks a request static did not send, because VPP left an
-// earlier one of the same pass unanswered (unansweredRoutes.silent).
+// errBackendLost marks a request that failed because the connection to VPP is
+// gone. An external VPP can run on with the route it has, so this is no answer
+// either. Only the VPP backend answers it, for a channel it opened before.
+var errBackendLost = errors.New("the connection to VPP is lost, so Ze does not know if VPP has this route")
+
+// errBackendNotAsked marks a request static did not send, because an earlier
+// one of the same pass got no answer (unansweredRoutes.silent).
 var errBackendNotAsked = errors.New("VPP did not answer the request for another route, so Ze did not send this one")
 
 type routeBackend interface {

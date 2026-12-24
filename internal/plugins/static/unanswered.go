@@ -35,8 +35,9 @@ const abandonedFix = "systemctl restart vpp"
 // reconnect, a BFD or device event, the plugin stop. It starts with
 // beginPassLocked and ends with endPassLocked.
 type unansweredRoutes struct {
-	// silent is true once VPP left a request of this pass unanswered. Every
-	// request waits for the whole reply timeout, so the pass sends no other.
+	// silent is true once a request of this pass got no answer: VPP was silent,
+	// or its connection is gone. Each request to a silent VPP waits for the whole
+	// reply timeout, so the pass sends no other.
 	silent bool
 	// routes holds each named-table route whose last change VPP did not
 	// confirm: VPP can hold the old route, the new one, or none. A route that
@@ -67,16 +68,21 @@ func (rm *routeManager) endPassLocked() {
 }
 
 // sendLocked sends one named-table route to the data plane, or its withdrawal.
-// After VPP leaves one request unanswered, it refuses the rest of the pass with
+// After one request got no answer, it refuses the rest of the pass with
 // errBackendNotAsked: 100 routes would otherwise hold rm.mu for 100 timeouts.
 //
 // REQUIRES: the caller holds rm.mu, inside a pass.
 func (rm *routeManager) sendLocked(r staticRoute, withdraw bool) error {
+	key := routeKey{table: r.Table, prefix: r.Prefix}
 	be, err := rm.ensureBackendLocked()
 	if err != nil {
+		// Static withdraws only a route that VPP had or could have. With no
+		// channel to ask on, VPP can still have it.
+		if withdraw && rm.dataPlane == dataPlaneVPP {
+			rm.unanswered.routes[key] = r
+		}
 		return err
 	}
-	key := routeKey{table: r.Table, prefix: r.Prefix}
 	if rm.unanswered.silent {
 		rm.unanswered.routes[key] = r
 		return errBackendNotAsked
@@ -86,10 +92,12 @@ func (rm *routeManager) sendLocked(r staticRoute, withdraw bool) error {
 	} else {
 		err = be.applyRoute(r)
 	}
-	if errors.Is(err, errBackendReplyTimeout) {
+	if unanswered(err) {
 		rm.unanswered.silent = true
 		rm.unanswered.routes[key] = r
-		countReplyTimeout()
+		if errors.Is(err, errBackendReplyTimeout) {
+			countReplyTimeout()
+		}
 		return err
 	}
 	if err == nil {
@@ -114,9 +122,10 @@ func (rm *routeManager) confirmedLocked(key routeKey) bool {
 }
 
 // unanswered reports whether err leaves the state of a route in VPP unknown:
-// VPP did not answer for it, or static did not ask because VPP was silent.
+// VPP did not answer for it, the connection to VPP is gone, or static did not
+// ask because an earlier request met one of these.
 func unanswered(err error) bool {
-	return errors.Is(err, errBackendReplyTimeout) || errors.Is(err, errBackendNotAsked)
+	return errors.Is(err, errBackendReplyTimeout) || errors.Is(err, errBackendLost) || errors.Is(err, errBackendNotAsked)
 }
 
 // reprogramLocked programs a route static already holds, after an event or to
@@ -263,7 +272,7 @@ func (rm *routeManager) unansweredNamesLocked() string {
 func (rm *routeManager) reportUnansweredLocked() {
 	message := ""
 	if len(rm.unanswered.routes) > 0 {
-		message = report.FitMessage("VPP did not answer in time, so Ze does not know if VPP has the configured state of these static routes: " +
+		message = report.FitMessage("VPP did not answer, so Ze does not know if VPP has the configured state of these static routes: " +
 			rm.unansweredNamesLocked() + ". Traffic for them can be lost or take an old path. When VPP answers again, restart the static plugin to send them again")
 	}
 	refused := rm.unanswered.refused.Swap(false)

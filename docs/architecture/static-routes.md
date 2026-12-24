@@ -394,10 +394,11 @@ routes need nothing here, because `fib-vpp` programs them from the Loc-RIB. Unde
 Every request to VPP waits at most `ze.vpp.reply-timeout`, 10 seconds by default.
 `vppStaticBackend` marks a missing answer with `errBackendReplyTimeout`, beside
 the GoVPP error it wraps, so the always-on code can tell it from a refusal and
-import no GoVPP package. A refusal, a non-zero `Retval` and an absent VPP never
-match it.
+import no GoVPP package. A request that fails because the connection is gone gets
+`errBackendLost`. It is no answer either, because an external VPP can run on with
+the routes it has. A refusal and a non-zero `Retval` never match one of the two.
 
-**Static sends nothing more in a pass once VPP left one request unanswered.** A
+**Static sends nothing more in a pass once one request got no answer.** A
 pass is one hold of `routeManager.mu`: a commit, a VPP reconnect, a BFD or device
 event, or the plugin stop. The other named-table routes of the pass fail at once
 with `errBackendNotAsked`. 100 routes would otherwise hold the lock for 1000
@@ -410,7 +411,8 @@ answering VPP is not affected, and main-table routes never are.
 on the request later. `unansweredRoutes.routes` holds each such route until VPP
 confirms it. The next pass that applies the configuration, or follows a
 reconnect, sends the route again even when its configuration did not change, and
-withdraws one that left the configuration or is skipped. A commit reaches static
+withdraws one that left the configuration or is skipped. A withdrawal for which
+static cannot open a channel to VPP stays open too. A commit reaches static
 when it changes a static route, a routing table, BFD or an interface
 (`ConfigRoots`, `ConfigReads`). A BFD or device event sends only the routes it
 changes. A change of the interface backend away from VPP forgets the open
@@ -436,7 +438,7 @@ A forked static never meets a missing answer. Its process holds no VPP
 connection, so it opens no channel, skips every named-table route and raises
 `doctor-static-vpp-channel`.
 <!-- source: internal/plugins/static/unanswered.go -- sendLocked, reprogramLocked, sendAgainLocked, withdrawLeftoverLocked, withdrawUnansweredLocked, abandonUnansweredLocked, reportUnansweredLocked -->
-<!-- source: internal/plugins/static/backend_vpp_linux.go -- asReplyTimeout -->
+<!-- source: internal/plugins/static/backend_vpp_linux.go -- asMissingAnswer -->
 <!-- source: internal/plugins/static/register.go -- applyBudgetSeconds -->
 <!-- test: internal/plugins/static/unanswered_test.go TestStaticStopsAskingASilentVPP, TestStaticRemovesARouteVPPDidNotConfirm, TestStaticSendsAgainAfterAnUnansweredBFDChange, TestStaticResendKeepsHeldNextHopOut, TestStaticBFDDownWithdrawsARouteVPPDidNotConfirm, TestStaticReconnectKeepsTheReasonOfTheRouteAsked, TestStaticLogsAConfirmationOnlyWhenVPPConfirmed -->
 <!-- test: internal/plugins/static/backend_vpp_linux_test.go TestStaticReportsWedgedDataplaneAndKeepsIsolation, TestRejectionIsNotAWedgedDataplane, TestStaticApplyBudgetFollowsReplyLimit -->
